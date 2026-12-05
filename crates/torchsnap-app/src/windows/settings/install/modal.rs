@@ -10,8 +10,8 @@ use gpui::{
     AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, Text, div, px, svg,
 };
-use torchsnap_core::gadget_install::permission_groups::{EntryTag, GroupEntry, PermissionGroup};
-use torchsnap_core::gadget_install::review::Change;
+use torchsnap_install::permission_groups::{EntryTag, GroupEntry, PermissionGroup};
+use torchsnap_install::review::Change;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::{Button, ButtonVariant};

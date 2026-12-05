@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Entity, Global};
-use torchsnap_core::gadget_install::InstallOrigin;
+use torchsnap_install::InstallOrigin;
 use torchsnap_platform::ForwardedLaunch;
 
 use crate::adapters::install::run_startup;

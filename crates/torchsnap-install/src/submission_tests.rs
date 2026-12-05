@@ -8,12 +8,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::gadget_install::GadgetInstaller;
-use crate::gadget_install::paths::InstallPaths;
-use crate::gadget_install::queue::{QueueContext, RequestStateView};
-use crate::gadget_install::registered::RegisteredGadgets;
-use crate::gadget_install::staging::StagingArea;
-use crate::wasm::manifest::test_helpers::archive_with_manifest;
+use crate::GadgetInstaller;
+use crate::paths::InstallPaths;
+use crate::queue::{QueueContext, RequestStateView};
+use crate::registered::RegisteredGadgets;
+use crate::staging::StagingArea;
+use torchsnap_core::wasm::manifest::test_helpers::archive_with_manifest;
 
 struct TestQueue {
     _root: tempfile::TempDir,
@@ -40,7 +40,7 @@ impl TestQueue {
 
     /// Staging runs on a worker thread; wait until every request
     /// has left the `Staging` state.
-    fn wait_until_processed(&self) -> Vec<crate::gadget_install::queue::InstallRequestView> {
+    fn wait_until_processed(&self) -> Vec<crate::queue::InstallRequestView> {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let snapshot = self.queue.snapshot();

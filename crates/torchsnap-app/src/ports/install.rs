@@ -13,9 +13,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use futures::stream::BoxStream;
-use torchsnap_core::gadget_install::InstallOrigin;
-use torchsnap_core::gadget_install::InstallRequestView;
-use torchsnap_core::gadget_install::PendingGadget;
+use torchsnap_install::InstallOrigin;
+use torchsnap_install::InstallRequestView;
+use torchsnap_install::PendingGadget;
 
 use super::PortError;
 

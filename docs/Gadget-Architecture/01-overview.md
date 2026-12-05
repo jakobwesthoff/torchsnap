@@ -170,7 +170,7 @@ rest of the host treats them interchangeably.
 
 ### Install and uninstall
 
-`crates/torchsnap-core/src/gadget_install/` handles installing, replacing,
+`crates/torchsnap-install/src/` handles installing, replacing,
 undoing and uninstalling user gadgets at runtime (ADR 0051). Each
 submodule's header comment has the details.
 

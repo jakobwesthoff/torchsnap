@@ -18,6 +18,7 @@ and `cargo torchsnap pack`).
 | Crate | Holds |
 |-------|-------|
 | `torchsnap-core` | Host logic: gadget runtime and host, settings, logging collector, mascot selection. No UI toolkit. |
+| `torchsnap-install` | Gadget installation: the queue, staging, the permission review, replace, undo and uninstall. |
 | `torchsnap-control` | The control server: JSON-RPC over a Unix socket that drives a running app. |
 | `torchsnap-updates` | The updater (feed, download, signature check, extraction, update state machine) and the welcome state. |
 | `torchsnap-test-support` | Helpers shared by the tests of the crates: a capturing logger and a read-only directory guard. Dev-dependency only. |
@@ -36,6 +37,7 @@ where to start. Gadget authors find one in each gadget directory too.
 - [`torchsnap-test-support`](../crates/torchsnap-test-support/README.md)
 - [`torchsnap-updates`](../crates/torchsnap-updates/README.md)
 - [`torchsnap-control`](../crates/torchsnap-control/README.md)
+- [`torchsnap-install`](../crates/torchsnap-install/README.md)
 - [`torchsnap-gadget-ui`](../gadgets/gadget-ui/README.md)
 - [`torchsnap-gadget-sdk`](../gadgets/gadget-sdk/README.md)
 - [`torchsnap-gadget-manifest`](../gadgets/gadget-manifest/README.md)

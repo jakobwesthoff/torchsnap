@@ -26,7 +26,7 @@ use super::review::{
     ArgvRule, Change, CommandLimits, Permission, PermissionItem, PrivatePlace, Severity,
     private_place,
 };
-pub use crate::paths::{Platform, is_for_other_system};
+pub use torchsnap_core::paths::{Platform, is_for_other_system};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GroupId {
@@ -234,10 +234,10 @@ fn duration_text(ms: u64) -> String {
 /// than the host's own, `None` when the rule limits nothing beyond them.
 fn limits_text(limits: &CommandLimits) -> Option<String> {
     let mut parts = Vec::new();
-    if limits.timeout_ms < crate::caps::timeout_ceiling_ms(None) {
+    if limits.timeout_ms < torchsnap_core::caps::timeout_ceiling_ms(None) {
         parts.push(duration_text(limits.timeout_ms));
     }
-    if limits.output_bytes < crate::caps::output_ceiling_bytes(None) {
+    if limits.output_bytes < torchsnap_core::caps::output_ceiling_bytes(None) {
         parts.push(format!(
             "{} of output per stream",
             size_text(limits.output_bytes)

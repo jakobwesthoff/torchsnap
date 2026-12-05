@@ -54,6 +54,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 torchsnap-control = { path = "../torchsnap-control" }
 torchsnap-core = { version = "0.16.0", path = "../torchsnap-core" }
 torchsnap-gadget-ui = { path = "../../gadgets/gadget-ui" }
+torchsnap-install = { path = "../torchsnap-install" }
 torchsnap-markdown = { path = "../torchsnap-markdown" }
 torchsnap-platform = { path = "../torchsnap-platform" }
 torchsnap-ui = { path = "../torchsnap-ui" }

@@ -15,9 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{Context, EventEmitter, Task};
-use torchsnap_core::gadget_install::{
-    InstallOrigin, InstallRequestView, PendingGadget, QueueArrival,
-};
+use torchsnap_install::{InstallOrigin, InstallRequestView, PendingGadget, QueueArrival};
 
 use crate::bridge::call::BlockingPool;
 use crate::bridge::pump;

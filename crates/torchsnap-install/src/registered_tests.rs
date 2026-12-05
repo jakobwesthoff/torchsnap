@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::gadget_source::source::ArchiveSource;
-use crate::wasm::manifest::test_helpers::archive_with_manifest;
+use torchsnap_core::gadget_source::source::ArchiveSource;
+use torchsnap_core::wasm::manifest::test_helpers::archive_with_manifest;
 
 #[test]
 fn user_gadgets_carry_their_manifest_and_source_form() {

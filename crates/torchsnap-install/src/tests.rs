@@ -3,8 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::gadget_install::registered::Registration;
-use crate::wasm::manifest::test_helpers::{archive_with_manifest, write_archive_without_manifest};
+use crate::registered::Registration;
+use torchsnap_core::wasm::manifest::test_helpers::{
+    archive_with_manifest, write_archive_without_manifest,
+};
 use torchsnap_gadget_manifest::Manifest;
 
 fn temp_paths() -> (tempfile::TempDir, InstallPaths) {
@@ -220,7 +222,7 @@ fn install_rejects_a_name_that_looks_like_an_installed_gadget_and_publishes_noth
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
         "#;
-    let (_second, renamed) = crate::wasm::manifest::test_helpers::write_archive(
+    let (_second, renamed) = torchsnap_core::wasm::manifest::test_helpers::write_archive(
         manifest,
         &[("gadget.wasm", b"fake wasm")],
     );
@@ -795,7 +797,7 @@ fn assert_io_failure_after(prefix: &str, error: anyhow::Error) {
         "expected `{prefix}` first: {chain}"
     );
     assert!(
-        crate::error::find_source::<std::io::Error>(error.as_ref()).is_some(),
+        torchsnap_core::error::find_source::<std::io::Error>(error.as_ref()).is_some(),
         "no io::Error among the sources of {chain}"
     );
 }
@@ -937,7 +939,7 @@ fn uninstalling_a_gadget_that_no_longer_loads_keeps_its_archive_as_the_backup_an
     ));
     assert!(data_kept(&paths, "weather"), "data stays until the restart");
 
-    let settings = crate::settings::memory::MemorySettings::with_keys(&[]);
+    let settings = torchsnap_core::settings::memory::MemorySettings::with_keys(&[]);
     let cleaned = process_uninstall_markers(&paths, &settings).expect("the next start cleans up");
 
     assert_eq!(cleaned, vec!["weather".to_owned()]);
@@ -1166,7 +1168,7 @@ fn a_gadget_that_no_longer_loads_behind_a_symlink_leaves_its_target_alone() {
     assert!(target_is_untouched());
 
     uninstall_unloaded_id(&paths, &registered, &mut pending, "weather").expect("uninstall again");
-    let settings = crate::settings::memory::MemorySettings::with_keys(&[]);
+    let settings = torchsnap_core::settings::memory::MemorySettings::with_keys(&[]);
     process_uninstall_markers(&paths, &settings).expect("the next start cleans up");
 
     assert!(!paths.home("weather").exists());

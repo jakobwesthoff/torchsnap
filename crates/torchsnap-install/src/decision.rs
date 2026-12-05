@@ -11,7 +11,7 @@
 
 use super::pending::{PendingChange, PendingChanges};
 use super::registered::{RegisteredGadgets, Registration};
-use crate::gadget_name::{ProtectedName, check_display_name, fixed_protected_names};
+use torchsnap_core::gadget_name::{ProtectedName, check_display_name, fixed_protected_names};
 use torchsnap_gadget_manifest::Manifest;
 
 #[derive(Debug)]

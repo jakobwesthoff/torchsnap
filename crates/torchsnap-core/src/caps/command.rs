@@ -43,14 +43,14 @@ const MAX_COMMAND_OUTPUT_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The longest a command of a rule may run: the rule's `timeout-ms-max`
 /// cut to the host maximum. The install review shows this value.
-pub(crate) fn timeout_ceiling_ms(rule: Option<u32>) -> u64 {
+pub fn timeout_ceiling_ms(rule: Option<u32>) -> u64 {
     rule.map_or(u64::MAX, u64::from).min(MAX_COMMAND_TIMEOUT_MS)
 }
 
 /// The most output per stream a command of a rule may keep: the rule's
 /// `max-output-bytes` cut to the host maximum. The install review shows
 /// this value.
-pub(crate) fn output_ceiling_bytes(rule: Option<u64>) -> u64 {
+pub fn output_ceiling_bytes(rule: Option<u64>) -> u64 {
     rule.unwrap_or(u64::MAX).min(MAX_COMMAND_OUTPUT_BYTES)
 }
 

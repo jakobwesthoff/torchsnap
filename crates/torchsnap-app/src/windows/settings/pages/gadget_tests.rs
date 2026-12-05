@@ -116,7 +116,7 @@ fn the_switch_is_off_limits_while_the_gadget_waits_to_be_removed(cx: &mut TestAp
             vec![(
                 "calculator",
                 crate::test_support::install::pending_gadget(
-                    torchsnap_core::gadget_install::pending::PendingKind::Uninstalled,
+                    torchsnap_install::pending::PendingKind::Uninstalled,
                 ),
             )],
         );

@@ -10,13 +10,13 @@ use std::sync::Arc;
 
 use futures::StreamExt as _;
 use futures::stream::BoxStream;
-use torchsnap_core::gadget_install::{
+use torchsnap_core::paths::PlatformPaths;
+use torchsnap_core::settings::SettingsStore;
+use torchsnap_install::{
     GadgetInstaller, InstallOrigin, InstallPaths, InstallQueue, InstallRequestView, PendingGadget,
     QueueContext, RegisteredGadgets, StagingArea, process_in_background, process_uninstall_markers,
     remove_stale_backups, submit_inputs, take_reopen_marker,
 };
-use torchsnap_core::paths::PlatformPaths;
-use torchsnap_core::settings::SettingsStore;
 
 use crate::bridge::pump;
 use crate::ports::PortError;

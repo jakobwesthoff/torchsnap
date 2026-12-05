@@ -4,10 +4,10 @@
 
 use std::path::Path;
 
-use torchsnap_core::gadget_install::decision::InstallDecision;
-use torchsnap_core::gadget_install::permission_groups::GroupId;
-use torchsnap_core::gadget_install::review::build_review;
 use torchsnap_core::wasm::manifest::Manifest;
+use torchsnap_install::decision::InstallDecision;
+use torchsnap_install::permission_groups::GroupId;
+use torchsnap_install::review::build_review;
 
 use super::*;
 use crate::test_support::install::request;

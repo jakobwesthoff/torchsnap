@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::gadget_install::decision::InstallDecision;
-use crate::gadget_install::review::{EnvRule, build_review};
+use crate::decision::InstallDecision;
+use crate::review::{EnvRule, build_review};
 use torchsnap_gadget_manifest::Manifest;
 
 fn item(permission: Permission, severity: Severity, change: Change) -> PermissionItem {

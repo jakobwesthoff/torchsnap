@@ -31,7 +31,7 @@ use torchsnap_app::bridge::open_intake;
 use torchsnap_app::install::attach_intake_to;
 use torchsnap_app::ports::install::InstallPort;
 use torchsnap_app::single_instance::{self, LaunchAction};
-use torchsnap_core::gadget_install::RegisteredGadgets;
+use torchsnap_install::RegisteredGadgets;
 use torchsnap_platform::PlatformSinks;
 
 const ROLE: &str = "TORCHSNAP_SI_ROLE";

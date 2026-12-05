@@ -34,13 +34,11 @@ infer = "0.22"
 log = { version = "0.4.35", features = ["kv"] }
 nucleo-matcher = "0.3.1"
 percent-encoding = "2"
-plist = "1.8.0"
 regex = "1.12.3"
 reqwest = { version = "0.13.2", default-features = false, features = ["rustls", "json", "http2", "gzip", "brotli", "deflate", "zstd"] }
 rusqlite = { version = "0.40", features = ["bundled", "hooks", "limits"] }
 rusqlite_migration = "2.6"
 scraper = "0.29"
-semver = "1.0.28"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 tempfile = "3.27.0"

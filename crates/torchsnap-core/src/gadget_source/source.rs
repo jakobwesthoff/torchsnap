@@ -102,11 +102,11 @@ impl GadgetSourceKind {
 // =========================================================
 
 /// Largest WASM component read from an archive.
-pub(crate) const MAX_WASM_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_WASM_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Largest file read from an archive through [`GadgetSource::read_file`]:
 /// assets, migrations and data files.
-pub(crate) const MAX_ASSET_BYTES: u64 = 32 * 1024 * 1024;
+pub const MAX_ASSET_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Largest `manifest.toml` of an archive.
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;

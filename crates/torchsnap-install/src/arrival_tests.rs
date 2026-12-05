@@ -5,8 +5,8 @@
 use std::time::Duration;
 
 use super::*;
-use crate::gadget_install::intake::InstallOrigin;
-use crate::gadget_install::queue::RequestStateView;
+use crate::intake::InstallOrigin;
+use crate::queue::RequestStateView;
 
 fn request(id: &str) -> InstallRequestView {
     InstallRequestView {

@@ -7430,6 +7430,7 @@ dependencies = [
  "torchsnap-control",
  "torchsnap-core",
  "torchsnap-gadget-ui",
+ "torchsnap-install",
  "torchsnap-markdown",
  "torchsnap-platform",
  "torchsnap-ui",
@@ -7477,13 +7478,11 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "percent-encoding",
- "plist",
  "regex",
  "reqwest",
  "rusqlite",
  "rusqlite_migration",
  "scraper",
- "semver",
  "serde",
  "serde_json",
  "tempfile",
@@ -7556,6 +7555,26 @@ dependencies = [
  "serde_json",
  "unicode-normalization",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "torchsnap-install"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "libc",
+ "log",
+ "plist",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "torchsnap-core",
+ "torchsnap-gadget-manifest",
+ "torchsnap-test-support",
+ "ulid",
+ "url",
 ]
 
 [[package]]

@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::gadget_source::source::{GadgetSource, GadgetSourceKind};
+use torchsnap_core::gadget_source::source::{GadgetSource, GadgetSourceKind};
 use torchsnap_gadget_manifest::Manifest;
 
 /// How a gadget id was registered at startup.

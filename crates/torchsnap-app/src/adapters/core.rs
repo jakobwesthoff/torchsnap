@@ -22,7 +22,6 @@ use torchsnap_core::console::Collector;
 use torchsnap_core::frecency::FrecencyStore;
 use torchsnap_core::gadget_host::settings_dispatch::spawn_settings_dispatch;
 use torchsnap_core::gadget_host::{GadgetHost, ProvisioningContext};
-use torchsnap_core::gadget_install::RegisteredGadgets;
 use torchsnap_core::host::{HostEvent, HostServices};
 use torchsnap_core::icons::IconCache;
 use torchsnap_core::network::website_metadata::WebsiteMetadataService;
@@ -31,6 +30,7 @@ use torchsnap_core::settings::keys::{self, SettingKey as _, WebsiteMetadataCache
 use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_core::settings::{FileSettingsStore, Recovered, SettingsInit, SettingsStore};
 use torchsnap_core::{gadget_loader, gadget_source, runtime};
+use torchsnap_install::RegisteredGadgets;
 use torchsnap_platform::{Platform, ResourceName, Resources};
 use torchsnap_updates::welcome::{SEEN_REVISION_KEY, WELCOME_REVISION};
 

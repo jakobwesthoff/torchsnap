@@ -21,7 +21,6 @@ pub mod frecency;
 mod fs_read;
 pub mod gadget_contract;
 pub mod gadget_host;
-pub mod gadget_install;
 pub mod gadget_loader;
 pub mod gadget_name;
 pub mod gadget_source;

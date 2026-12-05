@@ -12,11 +12,11 @@ use gpui::{
     AppContext as _, ExternalPaths, FileDropEvent, Modifiers, Pixels, Point, TestAppContext,
     VisualTestContext,
 };
-use torchsnap_core::gadget_install::InstallRequestView;
-use torchsnap_core::gadget_install::decision::InstallDecision;
-use torchsnap_core::gadget_install::queue::RequestStateView;
-use torchsnap_core::gadget_install::review::build_review;
 use torchsnap_core::wasm::manifest::Manifest;
+use torchsnap_install::InstallRequestView;
+use torchsnap_install::decision::InstallDecision;
+use torchsnap_install::queue::RequestStateView;
+use torchsnap_install::review::build_review;
 use torchsnap_platform::Platform;
 
 use crate::app_state::{AppState, Models};
@@ -27,7 +27,7 @@ use crate::test_support::gadgets::{FakeGadgets, gadgets_model};
 use crate::test_support::install::{FakeInstall, install_model, pending_gadget, request};
 use crate::test_support::settings::{FakeSettings, settings_model};
 use crate::windows::settings::Settings;
-use torchsnap_core::gadget_install::pending::PendingKind;
+use torchsnap_install::pending::PendingKind;
 
 fn ready_request(id: &str) -> InstallRequestView {
     let manifest = Manifest::parse(
@@ -57,7 +57,7 @@ fn ready_request(id: &str) -> InstallRequestView {
 fn open_with(
     cx: &mut TestAppContext,
     queue: Vec<InstallRequestView>,
-    pending: Vec<(&'static str, torchsnap_core::gadget_install::PendingGadget)>,
+    pending: Vec<(&'static str, torchsnap_install::PendingGadget)>,
 ) -> (Arc<FakeInstall>, VisualTestContext) {
     let (install_fake, _, visual) = open_over(cx, Vec::new(), queue, pending);
     (install_fake, visual)
@@ -68,7 +68,7 @@ fn open_over(
     cx: &mut TestAppContext,
     gadgets: Vec<crate::ports::gadgets::GadgetDescription>,
     queue: Vec<InstallRequestView>,
-    pending: Vec<(&'static str, torchsnap_core::gadget_install::PendingGadget)>,
+    pending: Vec<(&'static str, torchsnap_install::PendingGadget)>,
 ) -> (Arc<FakeInstall>, Arc<FakeGadgets>, VisualTestContext) {
     let gadget_fake = FakeGadgets::new(gadgets);
     let install_fake = FakeInstall::new(queue, pending);

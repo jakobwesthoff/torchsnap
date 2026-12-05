@@ -11,14 +11,14 @@
 //! written, "Any arguments" and "Any value" tags where the rule leaves a
 //! value to the gadget.
 
-use torchsnap_core::gadget_install::InstallRequestView;
-use torchsnap_core::gadget_install::decision::VersionRelation;
-use torchsnap_core::gadget_install::permission_groups::{
+use torchsnap_install::InstallRequestView;
+use torchsnap_install::decision::VersionRelation;
+use torchsnap_install::permission_groups::{
     ChangeSummary, PermissionGroup, Platform, change_summary, group_permissions,
 };
-use torchsnap_core::gadget_install::provenance::Provenance;
-use torchsnap_core::gadget_install::queue::RequestStateView;
-use torchsnap_core::gadget_install::review::{InstallReview, ReviewAction};
+use torchsnap_install::provenance::Provenance;
+use torchsnap_install::queue::RequestStateView;
+use torchsnap_install::review::{InstallReview, ReviewAction};
 
 /// The review of one request, ready to draw.
 #[derive(Debug, Clone, PartialEq)]

@@ -8,8 +8,8 @@ use std::rc::Rc;
 
 use gpui::{AppContext as _, Entity, Subscription, TestAppContext};
 use torchsnap_core::error::SharedError;
-use torchsnap_core::gadget_install::InstallOrigin;
-use torchsnap_core::gadget_install::pending::PendingKind;
+use torchsnap_install::InstallOrigin;
+use torchsnap_install::pending::PendingKind;
 
 use super::*;
 use crate::test_support::install::{FakeInstall, pending_gadget, request};

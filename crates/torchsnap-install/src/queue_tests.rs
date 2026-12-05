@@ -3,17 +3,17 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::gadget_install::intake::InstallOrigin;
-use crate::gadget_install::paths::InstallPaths;
-use crate::gadget_install::registered::{RegisteredGadgets, Registration};
-use crate::gadget_install::review::ReviewAction;
-use crate::gadget_install::staging::StagingArea;
-use crate::gadget_source::source::{ArchiveSource, GadgetSource};
-use crate::wasm::manifest::test_helpers::{
-    archive_with_manifest, write_archive, write_archive_without_manifest,
-};
+use crate::intake::InstallOrigin;
+use crate::paths::InstallPaths;
+use crate::registered::{RegisteredGadgets, Registration};
+use crate::review::ReviewAction;
+use crate::staging::StagingArea;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use torchsnap_core::gadget_source::source::{ArchiveSource, GadgetSource};
+use torchsnap_core::wasm::manifest::test_helpers::{
+    archive_with_manifest, write_archive, write_archive_without_manifest,
+};
 
 struct Fixture {
     root: tempfile::TempDir,
@@ -33,7 +33,7 @@ impl Fixture {
                 registered,
             ),
             staging: StagingArea::new(root.path().join("staging")),
-            platform: Some(Arc::new(crate::paths::PlatformPaths {
+            platform: Some(Arc::new(torchsnap_core::paths::PlatformPaths {
                 home: root.path().join("home"),
                 xdg_config: root.path().join("config"),
                 xdg_data: root.path().join("xdg-data"),
@@ -169,7 +169,7 @@ fn an_ignored_install_input_is_not_logged_by_its_text() {
     let records = torchsnap_test_support::log_capture::records_of(std::thread::current().id());
     let ours: Vec<_> = records
         .iter()
-        .filter(|record| record.target.ends_with("gadget_install::queue"))
+        .filter(|record| record.target.ends_with("torchsnap_install::queue"))
         .collect();
     assert!(!ours.is_empty(), "the input is logged as ignored");
     assert!(ours.iter().all(|record| !record.message.contains("SECRET")));
@@ -552,7 +552,7 @@ fn confirming_publishes_the_pending_overview() {
 
     assert_eq!(
         overview.borrow_and_update()["weather"].kind,
-        crate::gadget_install::pending::PendingKind::Installed
+        crate::pending::PendingKind::Installed
     );
 }
 

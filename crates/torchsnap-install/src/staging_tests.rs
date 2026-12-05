@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::gadget_source::source::{MAX_ASSET_BYTES, MAX_WASM_BYTES};
-use crate::wasm::manifest::test_helpers::{
+use torchsnap_core::gadget_source::source::{MAX_ASSET_BYTES, MAX_WASM_BYTES};
+use torchsnap_core::wasm::manifest::test_helpers::{
     archive_with_manifest, write_archive, write_archive_declaring, write_archive_without_manifest,
 };
 

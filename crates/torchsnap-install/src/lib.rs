@@ -98,7 +98,7 @@ use decision::{
 };
 use pending::PendingChange;
 
-use crate::gadget_source::source::{ArchiveSource, GadgetSource};
+use torchsnap_core::gadget_source::source::{ArchiveSource, GadgetSource};
 use torchsnap_gadget_manifest::validate_gadget_id;
 
 // =========================================================

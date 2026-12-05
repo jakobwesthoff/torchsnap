@@ -32,7 +32,7 @@ use crate::error::Cause;
 /// Whether `ip` is loopback, private, link-local, shared (CGNAT),
 /// unspecified or another address a gadget request must not reach
 /// unless its grant names it.
-pub(crate) fn is_private(ip: IpAddr) -> bool {
+pub fn is_private(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => is_private_v4(ip),
         IpAddr::V6(ip) => is_private_v6(ip),

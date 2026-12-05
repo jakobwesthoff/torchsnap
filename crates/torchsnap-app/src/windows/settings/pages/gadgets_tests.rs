@@ -269,7 +269,7 @@ fn the_permission_line_names_the_groups_and_flags_broad_access() {
     .expect("the manifest parses");
     let items = declared_permission_items(
         manifest.permissions.as_ref(),
-        torchsnap_core::gadget_install::review::database_bytes(&manifest),
+        torchsnap_install::review::database_bytes(&manifest),
     );
     let groups = group_permissions(&items, &[], Platform::MacOs);
 
@@ -304,7 +304,7 @@ struct Rig {
 fn app(
     cx: &mut TestAppContext,
     gadgets: Vec<GadgetDescription>,
-    queue: Vec<torchsnap_core::gadget_install::InstallRequestView>,
+    queue: Vec<torchsnap_install::InstallRequestView>,
     pending: Vec<(&'static str, PendingGadget)>,
 ) -> Rig {
     let gadget_fake = FakeGadgets::new(gadgets);

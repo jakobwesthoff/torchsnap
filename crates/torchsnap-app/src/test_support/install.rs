@@ -12,10 +12,10 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use futures::stream::BoxStream;
 use gpui::{App, AppContext as _, Entity};
-use torchsnap_core::gadget_install::InstallPaths;
-use torchsnap_core::gadget_install::pending::PendingKind;
-use torchsnap_core::gadget_install::queue::RequestStateView;
-use torchsnap_core::gadget_install::{InstallOrigin, InstallRequestView, PendingGadget};
+use torchsnap_install::InstallPaths;
+use torchsnap_install::pending::PendingKind;
+use torchsnap_install::queue::RequestStateView;
+use torchsnap_install::{InstallOrigin, InstallRequestView, PendingGadget};
 
 use crate::bridge::call::BlockingPool;
 use crate::models::install::InstallModel;

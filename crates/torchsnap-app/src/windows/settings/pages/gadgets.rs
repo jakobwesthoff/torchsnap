@@ -20,13 +20,11 @@ use gpui::{
     ParentElement, SharedString, StatefulInteractiveElement, Styled, Text, Window, div, px,
 };
 use serde_json::json;
-use torchsnap_core::gadget_install::PendingGadget;
-use torchsnap_core::gadget_install::pending::PendingKind;
-use torchsnap_core::gadget_install::permission_groups::{
-    PermissionGroup, Platform, group_permissions,
-};
-use torchsnap_core::gadget_install::review::{PermissionItem, declared_permission_items};
 use torchsnap_core::gadget_source::source::GadgetSourceKind;
+use torchsnap_install::PendingGadget;
+use torchsnap_install::pending::PendingKind;
+use torchsnap_install::permission_groups::{PermissionGroup, Platform, group_permissions};
+use torchsnap_install::review::{PermissionItem, declared_permission_items};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::controls::badge::{Badge, Tone};

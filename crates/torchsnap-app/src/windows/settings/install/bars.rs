@@ -11,7 +11,7 @@ use gpui::{
     App, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
     PathPromptOptions, Styled, Text, div, px,
 };
-use torchsnap_core::gadget_install::InstallOrigin;
+use torchsnap_install::InstallOrigin;
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::{Button, ButtonVariant};
 use torchsnap_ui::controls::drop_zone::DropZone;

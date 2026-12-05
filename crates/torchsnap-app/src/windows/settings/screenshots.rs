@@ -392,8 +392,8 @@ fn settings_unloaded(appearance: WindowAppearance, removed: bool) -> RgbaImage {
             let pending = removed.then(|| {
                 (
                     "tides",
-                    torchsnap_core::gadget_install::PendingGadget {
-                        kind: torchsnap_core::gadget_install::pending::PendingKind::Uninstalled,
+                    torchsnap_install::PendingGadget {
+                        kind: torchsnap_install::pending::PendingKind::Uninstalled,
                         name: "tides".to_owned(),
                         description: String::new(),
                         version: None,
@@ -612,9 +612,9 @@ fn settings_wasm_gadget_page() {
 /// folder, a variable and all three limits, one with a timeout bound
 /// only.
 fn settings_install_review(appearance: WindowAppearance) -> RgbaImage {
-    use torchsnap_core::gadget_install::decision::InstallDecision;
-    use torchsnap_core::gadget_install::queue::RequestStateView;
-    use torchsnap_core::gadget_install::review::build_review;
+    use torchsnap_install::decision::InstallDecision;
+    use torchsnap_install::queue::RequestStateView;
+    use torchsnap_install::review::build_review;
 
     let store = FakeSettings::new(Vec::new());
     let resources = tempfile::tempdir().expect("tempdir");

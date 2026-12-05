@@ -231,7 +231,7 @@ fn the_schedule_ends_with_the_model(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_pending_gadget_count_follows_the_install_model(cx: &mut TestAppContext) {
-    use torchsnap_core::gadget_install::pending::PendingKind;
+    use torchsnap_install::pending::PendingKind;
 
     use crate::test_support::install::{FakeInstall, install_model, pending_gadget};
 

@@ -20,7 +20,7 @@ use serde::Serialize;
 
 use super::decision::{InstallDecision, VersionRelation};
 use super::provenance::Provenance;
-use crate::gadget_source::source::GadgetSource;
+use torchsnap_core::gadget_source::source::GadgetSource;
 use torchsnap_gadget_manifest::{ArgvConstraint, Manifest, PermissionsDef};
 
 // =========================================================
@@ -93,8 +93,8 @@ impl CommandLimits {
         max_stdin_bytes: Option<u64>,
     ) -> Self {
         Self {
-            timeout_ms: crate::caps::timeout_ceiling_ms(timeout_ms_max),
-            output_bytes: crate::caps::output_ceiling_bytes(max_output_bytes),
+            timeout_ms: torchsnap_core::caps::timeout_ceiling_ms(timeout_ms_max),
+            output_bytes: torchsnap_core::caps::output_ceiling_bytes(max_output_bytes),
             stdin_bytes: max_stdin_bytes,
         }
     }
@@ -317,7 +317,7 @@ pub fn private_place(origin: &str) -> Option<PrivatePlace> {
     .to_canonical();
     if ip.is_loopback() {
         Some(PrivatePlace::ThisMachine)
-    } else if crate::network::is_private(ip) {
+    } else if torchsnap_core::network::is_private(ip) {
         Some(PrivatePlace::LocalNetwork)
     } else {
         None
