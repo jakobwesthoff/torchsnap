@@ -29,4 +29,6 @@ pub mod marker;
 pub mod release_notes;
 pub mod schedule;
 pub mod state;
+#[cfg(test)]
+mod testkit;
 pub mod verify;
