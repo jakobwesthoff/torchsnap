@@ -119,8 +119,8 @@ open-path = ["${xdg-data}/myapp/exports/*", "/Applications/Calendar.app"]
 ```
 Reuse the existing canonicalizing matcher. `crates/torchsnap-core/src/caps/filesystem.rs`
 already has `compile_fs_patterns` (glob `*` and `**`, `${...}` substitution,
-prefix canonicalization) and `path_in_allowlist`, which canonicalizes the
-request path, resolving symlinks, before matching (`resolve_request` in `filesystem.rs`).
+prefix canonicalization) and `resolve_request` in `crates/torchsnap-core/src/caps/filesystem.rs`,
+which matches the canonicalized request path against the compiled `FsAllowlist`.
 Alternatively, reuse command's `path-under` primitive directly. Canonicalize the
 request path and require a declared-root match before forwarding. This
 brings `open_path` in line with the rest of the permission model. Filesystem read and command arguments are already root-scoped, and opener is the outlier.
@@ -175,8 +175,8 @@ model.
 - `crates/torchsnap-platform/src/unsupported/opener.rs` (the unsupported
   backend)
 - `gadgets/gadget-manifest/src/permissions/opener.rs` (bool grants, no roots)
-- `crates/torchsnap-core/src/caps/filesystem.rs` (reusable `compile_fs_patterns` and
-  `path_in_allowlist`)
+- `crates/torchsnap-core/src/caps/filesystem.rs` (`FsAllowlist` and `resolve_request`, reusable for the root-scoped matcher; `compile_fs_patterns` and
+  `canonicalize_pattern` for pattern compilation)
 - `gadgets/gadget-manifest/src/permissions/command.rs`
   (opener-binary ban in the module doc and the parser, `path-under`
   primitive)

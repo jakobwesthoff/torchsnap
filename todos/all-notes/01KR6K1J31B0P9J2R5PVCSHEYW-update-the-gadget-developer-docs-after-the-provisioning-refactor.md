@@ -15,15 +15,14 @@ What the code does: the manifest permissions struct (`gadgets/gadget-manifest/sr
 
 ## Remaining
 
-- **`docs/Gadget-Architecture/01-overview.md`, "Host capabilities"**: the table lists `path-resolver` as "always". It needs `path-resolver = true`; `settings` and `frecency` are open to every gadget and `sql-storage` follows the `[storage.sql]` table.
-- **`docs/api/gadget-development.md`, `[permissions]`**: the example lists only `website-metadata` among the flags. Add the others and say that host-side frecency (recording and score boosting) needs no permission and that a gadget reads its own usage history without one.
+- **`docs/api/gadget-development.md`, `[permissions]`**: the example lists only `website-metadata` among the flags. Add the others. Host-side frecency (recording and score boosting) needs no permission, and a gadget reads its own usage history without one; the guide still says `[permissions] frecency = true` at its line 1130, which must go.
 - **The host-side provisioning design**, documented nowhere in `docs/` (no file names `CapRequest`, `ProvisionedCaps` or `ProvisioningContext`), belongs in `docs/Gadget-Architecture/`:
   - `CapRequest` (`crates/torchsnap-core/src/caps/mod.rs`) and the `From` conversions from the manifest permission structs; native gadgets provide theirs through inherent `cap_requests()` (for example `crates/torchsnap-core/src/gadgets/app_launcher.rs`), WASM gadgets through `WasmGadgetBridge::cap_requests_from_manifest` (`crates/torchsnap-core/src/wasm/bridge.rs`).
   - Why `cap_requests` is not on the `Gadget` trait: a static method breaks object safety, and an instance method cannot work because caps are built before the gadget is constructed.
   - `GadgetHost` is the one authority that reads permission declarations and builds `ProvisionedCaps`; `ProvisioningContext` (`crates/torchsnap-core/src/gadget_host.rs`) stays host-internal, and gadgets receive `Arc<ProvisionedCaps>` at construction. `Gadget` is object-safe and `GadgetSlot` holds `Arc<dyn Gadget>`.
   - The two roles of `GadgetPaths`: construction-time expansion of `${variables}` in manifest patterns for `FilesystemCap` and `CommandCap` (host plumbing, not a requested cap), and the runtime `path-resolver` import behind `PathResolverCap` (needs `path-resolver = true`).
 
-The repository guide also describes gadget API 0.3.0 (the WIT is at 0.4.0 on `gpui-rewrite` and 0.5.0 after step R3). Bringing the whole guide to the new API is larger than this todo, which covers only the permission sections; the todo for the ADRs and repository docs after the rewrite lists the guide among its files.
+The WIT is at gadget API 0.11 since the U7 rewrite (merged 2026-11-24); the repository docs still cite older versions, for example docs/Gadget-Architecture/01-overview.md:77 pins path-resolver@0.10.0. Bringing the whole guide to the new API is larger than this todo, which covers only the permission sections; the todo for the ADRs and repository docs after the rewrite lists the guide among its files.
 
 ## Relations
 

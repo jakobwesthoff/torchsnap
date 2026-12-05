@@ -10,20 +10,14 @@ impact: low
 
 ## Problem
 
-`package-gadget` documents its blacklist as excluding "build inputs and developer-only artifacts" (the comment above `package-gadget` in `just/gadgets.just`) and excludes `Cargo.toml`, `Cargo.lock`, and `src/*`, but not `build.rs`, which is equally a Rust build input living at the gadget root. No gadget directory under `gadgets/` has a `build.rs` now (the former `gadgets/emoji-picker/build.rs` is gone; only `gadgets/gadget-sdk/build.rs` exists, and that crate is not packaged), so no archive contains one today.
+The recipe `package-gadget` in `just/gadgets.just` (line 59) runs `cargo run ... -p torchsnap-gadget-tool --bin cargo-torchsnap -- pack "gadgets/{{ name }}"`. There is no `zip -r` call any more. The exclusion list is the constant `BUILD_INPUTS` in `tools/gadget-tool/src/pack.rs` (lines 24-31): "target", "Cargo.toml", "Cargo.lock", "src", ".gitignore" and ".git", applied only at the gadget root.
+
+`build.rs` is not in `BUILD_INPUTS`, so a `build.rs` at a gadget root would be packed. No gadget under `gadgets/` has one today.
 
 ## Impact
 
-None today. If a gadget added a `build.rs`, it would ship in the archive. That is harmless at runtime (the loader ignores unknown files), but it would contradict the recipe's own contract ("only the compiled binary ships"), leak build-machine details (the script embeds local path conventions), and slightly bloat archives. Any future gadget adding `.cargo/` or `rust-toolchain.toml` at its root would ship those too.
+None today. If a gadget added a `build.rs`, it would ship in the archive. That is harmless at runtime, as the loader ignores unknown files, but it would leak build-machine details (the script can embed local path conventions) and slightly bloat archives. A gadget adding `.cargo/` or `rust-toolchain.toml` at its root would ship those too.
 
 ## Suggested fix
 
-Add to the `zip` exclusion list in `package-gadget` (the `zip -r` call in `just/gadgets.just`):
-
-```
--x 'build.rs' \
--x '.cargo/*' \
--x 'rust-toolchain.toml' \
-```
-
-Re-run `just build-gadgets` and spot-check a built archive with `unzip -l` afterwards.
+Add "build.rs" to `BUILD_INPUTS` in `tools/gadget-tool/src/pack.rs`, and if wanted ".cargo" and "rust-toolchain.toml" as well. Add a test next to `build_inputs_at_the_root_are_excluded` in the same file. Spot-check a packed archive with `unzip -l`.
