@@ -293,6 +293,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   error in the developer console. The launcher's placement and show now
   run outside the app update, so the window callbacks AppKit makes
   during them are no longer lost.
+- A start that fails writes the reason to the log file and shows an
+  alert, "Torchsnap could not start", instead of quitting without a trace.
 - The website metadata cache no longer deletes its favicon files when
   its database cannot be queried for the keys still in use. The cleanup
   waits for the next round.

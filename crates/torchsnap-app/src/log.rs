@@ -275,6 +275,17 @@ pub fn attach_file_in_app_logs(identifier: &str) {
     }
 }
 
+/// Where a release build writes its log file, for a message that sends
+/// the user there. `None` in a debug build, which logs to stderr only
+/// (see [`attach_file_in_app_logs`]).
+pub fn app_log_file(identifier: &str) -> Option<std::path::PathBuf> {
+    if cfg!(debug_assertions) {
+        return None;
+    }
+    let dirs = torchsnap_core::app_dirs::AppDirs::resolve(identifier).ok()?;
+    Some(dirs.log_dir.join(crate::file_log::FILE_NAME))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

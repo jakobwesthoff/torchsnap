@@ -37,8 +37,9 @@ fn main() {
     let application = bridge::on_reopen(application);
 
     application.run(|cx| {
-        if !start::run(&mut AppStart::default(), cx) {
-            std::process::exit(1);
-        }
+        // A start that cannot go on ends the process itself, after it has
+        // told the user (`start::AppStart::start_failed`): an alert opened
+        // from inside this closure would run while the `App` is borrowed.
+        start::run(&mut AppStart::default(), cx);
     });
 }
