@@ -2323,4 +2323,120 @@ mod tests {
             .expect("the host's own statements keep the default limit");
         assert_eq!(sizes, vec![2_000_000]);
     }
+
+    // =========================================================
+    // Directories, limits and handlers that cannot be set
+    // =========================================================
+
+    #[test]
+    fn a_database_in_a_directory_that_does_not_exist_yet_creates_it() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let db_path = dir
+            .path()
+            .join("gadgets")
+            .join("clock")
+            .join("storage.sqlite3");
+
+        SqlStorage::open(
+            db_path.clone(),
+            &["CREATE TABLE items (id INTEGER PRIMARY KEY);"],
+        )
+        .expect("open database");
+
+        assert!(db_path.is_file());
+    }
+
+    #[test]
+    fn a_database_below_a_file_fails_to_create_its_directory() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let blocker = dir.path().join("blocker");
+        std::fs::write(&blocker, "a file").expect("write the file");
+
+        let error = open_confined(&blocker.join("storage.sqlite3"))
+            .expect_err("a file has no directory below it");
+
+        assert!(
+            error_chain(&error).starts_with("create database directory"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn a_limit_that_fails_to_set_puts_back_the_ones_set_before_it() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let conn = open_confined(&dir.path().join("storage.sqlite3")).expect("open");
+        let length = conn.limit(Limit::SQLITE_LIMIT_LENGTH).expect("read");
+        let columns = conn.limit(Limit::SQLITE_LIMIT_COLUMN).expect("read");
+
+        let error = set_limits(
+            &conn,
+            &[
+                (Limit::SQLITE_LIMIT_LENGTH, 1000),
+                (Limit::SQLITE_LIMIT_COLUMN, 10),
+                (Limit::SQLITE_LIMIT_FUNCTION_ARG, -1),
+            ],
+        )
+        .expect_err("a negative limit is refused");
+
+        assert!(
+            error_chain(&error).starts_with("set SQLITE_LIMIT_FUNCTION_ARG"),
+            "{error:#}"
+        );
+        assert_eq!(
+            conn.limit(Limit::SQLITE_LIMIT_LENGTH).expect("read"),
+            length
+        );
+        assert_eq!(
+            conn.limit(Limit::SQLITE_LIMIT_COLUMN).expect("read"),
+            columns
+        );
+    }
+
+    /// SQLite refuses a handler on a connection that is not owned, which
+    /// is what a handle the caller only borrows is.
+    #[test]
+    fn a_deadline_that_cannot_be_installed_leaves_the_connection_as_it_was() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let owned = open_confined(&dir.path().join("storage.sqlite3")).expect("open");
+        // SAFETY: `owned` outlives the borrowed connection, which closes
+        // nothing.
+        let borrowed = unsafe { Connection::from_handle(owned.handle()) }.expect("borrow");
+        let length = owned.limit(Limit::SQLITE_LIMIT_LENGTH).expect("read");
+        let cut = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let clock = std::sync::Arc::new(ClockSlot::default());
+
+        let error = InstalledBounds::install(
+            &borrowed,
+            &bounds_in(10_000, 4096),
+            Some(GuestStatement {
+                cut: &cut,
+                clock: &clock,
+            }),
+        )
+        .err()
+        .expect("the handler cannot be installed");
+
+        assert!(
+            error_chain(&error).starts_with("install the statement deadline"),
+            "{error:#}"
+        );
+        assert_eq!(
+            owned.limit(Limit::SQLITE_LIMIT_LENGTH).expect("read"),
+            length
+        );
+        assert!(clock.current().is_none(), "the clock was cleared again");
+    }
+
+    /// An empty path has no parent to create. SQLite reads it as a private
+    /// temporary database, which the confinement then applies to like any.
+    #[test]
+    fn a_path_without_a_parent_opens_a_private_temporary_database() {
+        let conn = open_confined(std::path::Path::new("")).expect("open the temporary database");
+
+        let one: i64 = conn
+            .query_row("SELECT 1", [], |row| row.get(0))
+            .expect("read from it");
+
+        assert_eq!(one, 1);
+    }
 }
