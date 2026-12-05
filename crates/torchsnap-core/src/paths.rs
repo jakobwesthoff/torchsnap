@@ -175,6 +175,20 @@ impl PathResolver for GadgetPaths {
 }
 
 // =========================================================
+// Windows drive paths
+// =========================================================
+
+/// Whether `pattern` starts with a Windows drive letter (`C:\` or `C:/`).
+/// A manifest may list such a path next to Unix ones.
+pub fn is_windows_drive_path(pattern: &str) -> bool {
+    let bytes = pattern.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/')
+}
+
+// =========================================================
 // ParseTimeResolver
 // =========================================================
 
@@ -518,5 +532,15 @@ mod tests {
             tokenized.to_string(),
             "unterminated `${...}` reference at `${home`"
         );
+    }
+
+    #[test]
+    fn a_drive_letter_with_either_separator_is_a_windows_drive_path() {
+        for path in ["C:\\Users\\x", "d:/data", "Z:\\"] {
+            assert!(is_windows_drive_path(path), "{path}");
+        }
+        for path in ["C:", "C:x", "/C:/x", "1:/x", "${home}/x", "", "CC:/x"] {
+            assert!(!is_windows_drive_path(path), "{path}");
+        }
     }
 }

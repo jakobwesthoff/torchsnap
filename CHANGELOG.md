@@ -427,6 +427,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shortcuts. The manifest was parsed but the host never registered it.
   A press reaches the gadget as the `shortcut_pressed` message with the
   payload `{"id": "<shortcut id>"}`.
+- The install review lists every file read a gadget can use on this
+  Mac. A pattern such as `${home}/.ss\h/**` could reach `~/.ssh` while
+  the review set it aside under "+N for other systems", and so could
+  reads below `/etc`, `/var/lib` and `/usr/share`. A backslash in a
+  filesystem pattern now matches a backslash and escapes nothing, and
+  only Windows drive paths and the Linux-only `/proc`, `/sys` and `/run`
+  are set aside.
 
 ## [0.16.0] - 2026-11-06
 

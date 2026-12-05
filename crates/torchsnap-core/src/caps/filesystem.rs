@@ -214,9 +214,15 @@ fn compile_fs_patterns(
             .into());
         }
 
+        // Escaping stays off so that `${home}/.ss\h/**` cannot reach `.ssh`:
+        // the install review decides from the text of a pattern which
+        // files it can match, and it reads a backslash as an ordinary
+        // character. On Windows globset reads a backslash as a separator
+        // either way.
         let canonical = canonicalize_pattern(&substituted);
         let glob = GlobBuilder::new(&canonical)
             .literal_separator(true)
+            .backslash_escape(false)
             .build()
             .map_err(|source| PermissionError::PatternNotAGlob {
                 pattern: pattern.clone(),
@@ -583,15 +589,106 @@ mod tests {
             "`[permissions.filesystem]` pattern `/etc/h?st` uses unsupported glob \
              metacharacter `?`; only `*` (single segment) and `**` (multi-segment) are accepted"
         );
-        let root = std::fs::canonicalize(tmp.path()).expect("canonicalize");
-        let root = root.display();
-        assert_eq!(
-            text(&format!("{root}/a\\")),
-            format!(
-                "`[permissions.filesystem]` pattern `{root}/a\\` (resolved to `{root}/a\\`) is \
-                 not a valid glob: error parsing glob '{root}/a\\': dangling '\\'"
-            )
+    }
+
+    // ─── Backslashes in patterns ───────────────────────────
+
+    /// The request for `path` against a cap built from `patterns` with
+    /// `home` as the `${home}` directory.
+    fn allows(tmp: &TempDir, patterns: &[&str], path: &Path) -> bool {
+        let ctx = ctx_for(tmp);
+        let patterns: Vec<String> = patterns.iter().map(|p| (*p).to_string()).collect();
+        let allowlist = compile_fs_patterns(&patterns, &ctx).expect("patterns compile");
+        match resolve_request(&allowlist, path.to_str().expect("utf-8 path")) {
+            Ok(_) => true,
+            Err(FilesystemError::PermissionDenied(_)) => false,
+            Err(other) => panic!("{}: {other:?}", path.display()),
+        }
+    }
+
+    #[test]
+    fn a_backslash_does_not_escape_the_next_character() {
+        let tmp = TempDir::new().expect("tempdir");
+        let ssh = ctx_for(&tmp).platform.home.join(".ssh");
+        std::fs::create_dir_all(&ssh).expect("mkdir .ssh");
+        std::fs::write(ssh.join("key"), "secret").expect("write key");
+
+        assert!(!allows(&tmp, &["${home}/.ss\\h/**"], &ssh.join("key")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_backslash_matches_a_literal_backslash_in_a_name() {
+        let tmp = TempDir::new().expect("tempdir");
+        let dir = ctx_for(&tmp).platform.home.join(".ss\\h");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(dir.join("x"), "x").expect("write");
+        std::fs::write(dir.parent().expect("parent").join("a\\"), "a").expect("write a");
+        let home = ctx_for(&tmp).platform.home.clone();
+
+        assert!(allows(&tmp, &["${home}/.ss\\h/**"], &dir.join("x")));
+        assert!(allows(&tmp, &["${home}/a\\"], &home.join("a\\")));
+    }
+
+    /// The review sets a pattern aside as "for other systems" only when it
+    /// cannot reach a file here. Every pattern it sets aside on this
+    /// system must be denied for every file a gadget could ask for.
+    #[test]
+    fn nothing_the_review_sets_aside_is_readable_here() {
+        use crate::gadget_install::permission_groups::{Platform, is_for_other_system};
+
+        let tmp = TempDir::new().expect("tempdir");
+        let home = ctx_for(&tmp).platform.home.clone();
+        let mut probes = Vec::new();
+        let mut files = vec![".ssh/key", "Library/x", "a b/x"];
+        // A backslash cannot be part of a file name on Windows.
+        if cfg!(unix) {
+            files.push(".ss\\h/key");
+        }
+        for relative in files {
+            let file = home.join(relative);
+            std::fs::create_dir_all(file.parent().expect("parent")).expect("mkdir");
+            std::fs::write(&file, "x").expect("write probe");
+            probes.push(file);
+        }
+        probes.extend(
+            ["/etc/hosts", "/private/etc/hosts", "/usr/share/dict/words"]
+                .map(PathBuf::from)
+                .into_iter()
+                .filter(|path| path.exists()),
         );
+
+        let patterns = [
+            "${home}/.ss\\h/**",
+            "${home}/.ssh/**",
+            "${home}/Library/**",
+            "${home}/a\\ b/**",
+            "/etc/**",
+            "/private/etc/**",
+            "/var/lib/**",
+            "/usr/share/**",
+            "/proc/**",
+            "/sys/**",
+            "/run/**",
+            "/Library/**",
+            "C:\\Users\\x\\**",
+            "d:/data/**",
+        ];
+        let mut set_aside = 0;
+        for pattern in patterns {
+            if !is_for_other_system(pattern, Platform::current()) {
+                continue;
+            }
+            set_aside += 1;
+            for probe in &probes {
+                assert!(
+                    !allows(&tmp, &[pattern], probe),
+                    "`{pattern}` is set aside for other systems but allows {}",
+                    probe.display()
+                );
+            }
+        }
+        assert!(set_aside > 0, "the list holds patterns of other systems");
     }
 
     #[test]

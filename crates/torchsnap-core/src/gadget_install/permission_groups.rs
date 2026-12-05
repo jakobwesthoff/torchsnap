@@ -23,6 +23,7 @@
 //! person reads bounds what the rule allows.
 
 use super::review::{ArgvRule, Change, Permission, PermissionItem, Severity};
+use crate::paths::is_windows_drive_path;
 
 /// The operating system a review is shown on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -302,21 +303,22 @@ const MACOS_ONLY: [&str; 4] = [
     "/System/",
     "${home}/Library/",
 ];
-const LINUX_ONLY: [&str; 6] = [
-    "/var/lib/",
-    "/etc/",
-    "/proc/",
-    "/sys/",
-    "/run/",
-    "/usr/share/",
-];
+const LINUX_ONLY: [&str; 3] = ["/proc/", "/sys/", "/run/"];
+/// Directories that exist on macOS and Linux and not on Windows. A grant
+/// below them is live on macOS (`/etc` and `/var` are links into
+/// `/private`), so the review lists it with the rest.
+const UNIX_ONLY: [&str; 3] = ["/var/lib/", "/etc/", "/usr/share/"];
 
 /// Whether a path pattern can only exist on another operating system.
+///
+/// The decision rests on the text of the pattern alone. A prefix is
+/// foreign only where no such directory is expected: a Linux user who
+/// created `~/Library` can still read there while the review sets
+/// `${home}/Library/` grants aside.
 pub fn is_for_other_system(pattern: &str, platform: Platform) -> bool {
-    let bytes = pattern.as_bytes();
-    let drive_path =
-        bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
-    if drive_path || pattern.contains('\\') {
+    // A backslash is an ordinary character in a pattern on macOS and
+    // Linux, so only a drive letter marks a Windows pattern.
+    if is_windows_drive_path(pattern) {
         return platform != Platform::Windows;
     }
     if MACOS_ONLY.iter().any(|prefix| pattern.starts_with(prefix)) {
@@ -324,6 +326,9 @@ pub fn is_for_other_system(pattern: &str, platform: Platform) -> bool {
     }
     if LINUX_ONLY.iter().any(|prefix| pattern.starts_with(prefix)) {
         return platform != Platform::Linux;
+    }
+    if UNIX_ONLY.iter().any(|prefix| pattern.starts_with(prefix)) {
+        return platform == Platform::Windows;
     }
     false
 }
@@ -808,20 +813,18 @@ mod tests {
             vec![
                 "read config folder/ZeroTier/One/authtoken.secret",
                 "read /Library/Application Support/ZeroTier/One/authtoken.secret",
+                "read /var/lib/zerotier-one/authtoken.secret",
             ]
         );
         assert_eq!(
             texts(&files.other_systems),
-            vec![
-                "read /var/lib/zerotier-one/authtoken.secret",
-                "read C:\\ProgramData\\ZeroTier\\One\\authtoken.secret",
-            ]
+            vec!["read C:\\ProgramData\\ZeroTier\\One\\authtoken.secret"]
         );
     }
 
     #[test]
     fn a_group_with_only_paths_of_other_systems_is_still_listed() {
-        let groups = group_permissions(&[notice(read("/var/lib/app/token"))], &[], Platform::MacOs);
+        let groups = group_permissions(&[notice(read("/proc/app/token"))], &[], Platform::MacOs);
 
         assert_eq!(groups.len(), 1);
         assert!(groups[0].entries.is_empty());
@@ -896,9 +899,33 @@ mod tests {
             Platform::MacOs
         ));
         assert!(is_for_other_system("${home}/Library/x", Platform::Windows));
-        assert!(is_for_other_system("/var/lib/x", Platform::MacOs));
-        assert!(is_for_other_system("/etc/x", Platform::MacOs));
-        assert!(!is_for_other_system("/var/lib/x", Platform::Linux));
+        assert!(is_for_other_system("/proc/x", Platform::MacOs));
+        assert!(is_for_other_system("/sys/x", Platform::MacOs));
+        assert!(is_for_other_system("/run/x", Platform::MacOs));
+        assert!(!is_for_other_system("/proc/x", Platform::Linux));
+    }
+
+    // `/etc`, `/var` and `/usr/share` exist on macOS (`/etc` and `/var`
+    // are links into `/private`), so a read grant there is live and the
+    // review has to show it.
+    #[test]
+    fn locations_that_exist_on_macos_and_linux_are_not_set_aside_there() {
+        for pattern in ["/etc/hosts", "/etc/**", "/var/lib/x", "/usr/share/x"] {
+            assert!(!is_for_other_system(pattern, Platform::MacOs), "{pattern}");
+            assert!(!is_for_other_system(pattern, Platform::Linux), "{pattern}");
+            assert!(is_for_other_system(pattern, Platform::Windows), "{pattern}");
+        }
+    }
+
+    // A backslash is a literal character in a pattern on macOS and Linux,
+    // so only a drive path marks a Windows pattern.
+    #[test]
+    fn only_a_drive_path_sets_a_backslash_pattern_aside() {
+        assert!(is_for_other_system("C:\\Users\\x", Platform::MacOs));
+        assert!(is_for_other_system("d:/data", Platform::Linux));
+        assert!(!is_for_other_system("C:\\Users\\x", Platform::Windows));
+        assert!(!is_for_other_system("${home}/.ss\\h/**", Platform::Linux));
+        assert!(!is_for_other_system("${home}/.ss\\h/**", Platform::MacOs));
     }
 
     #[test]

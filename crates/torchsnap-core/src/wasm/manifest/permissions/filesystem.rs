@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::super::error::PermissionError;
-use crate::paths::{ParseTimeResolver, PathResolver};
+use crate::paths::{ParseTimeResolver, PathResolver, is_windows_drive_path};
 
 /// `[permissions.filesystem]` — declares read-only filesystem paths
 /// the gadget may access via the `fs` host import.
@@ -80,12 +80,7 @@ fn validate_fs_pattern(pattern: &str, index: usize) -> Result<(), PermissionErro
     // Every substitution variable resolves to an absolute directory, so a
     // pattern that starts with one is anchored. The drive-letter forms
     // cover Windows paths, which a manifest may list next to Unix ones.
-    let bytes = pattern.as_bytes();
-    let is_drive_path = bytes.len() >= 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && matches!(bytes[2], b'\\' | b'/');
-    if !(pattern.starts_with('/') || pattern.starts_with("${") || is_drive_path) {
+    if !(pattern.starts_with('/') || pattern.starts_with("${") || is_windows_drive_path(pattern)) {
         return Err(PermissionError::ReadPatternNotAbsolute {
             index,
             pattern: pattern.to_string(),
