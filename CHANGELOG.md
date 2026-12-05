@@ -54,7 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Command K to clear and Command F to filter. While a record is
   selected it adds `s`, `o` and `c`. The strip and the key bindings come
   from one table, and screen readers read each hint as "Command K,
-  Clear".
+  Clear". A hint that does not fit the window's width wraps whole onto a
+  second line, and the strip keeps its two-line height when the record
+  hints come and go.
 - The level filter pills of the GPUI developer console carry their
   level's colour: a dot, the border and the fill are red for Error,
   amber for Warn, blue for Info and grey for Debug and Trace, the same

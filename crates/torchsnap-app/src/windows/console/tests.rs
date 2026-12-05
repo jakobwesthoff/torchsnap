@@ -780,6 +780,71 @@ fn the_strip_keeps_its_height_when_the_record_hints_appear(cx: &mut TestAppConte
     assert_eq!(before.bottom(), after.bottom());
 }
 
+/// Every hint of the table with a record selected: the longest strip.
+fn hint_bounds(visual: &mut VisualTestContext) -> Vec<(usize, gpui::Bounds<gpui::Pixels>)> {
+    (0..keys::table().len())
+        .map(|index| {
+            let selector: &'static str =
+                Box::leak(format!("console-hint-{index}").into_boxed_str());
+            let bounds = visual
+                .debug_bounds(selector)
+                .unwrap_or_else(|| panic!("hint {index} was laid out"));
+            (index, bounds)
+        })
+        .collect()
+}
+
+#[gpui::test]
+fn every_hint_lies_inside_the_window_at_any_width_with_a_record_selected(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    feed(&fake, 1, 3, visual);
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down");
+    visual.run_until_parked();
+
+    for width in [700., 800., 900., 1400.] {
+        visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(500.)));
+        visual.run_until_parked();
+        let window = visual.update(|window, _| window.viewport_size());
+        for (index, bounds) in hint_bounds(visual) {
+            assert!(
+                bounds.left() >= gpui::px(0.) && bounds.right() <= window.width,
+                "hint {index} spans {:?} to {:?} in a window {:?} wide at {width} pt",
+                bounds.left(),
+                bounds.right(),
+                window.width
+            );
+            let strip = visual.debug_bounds("console-hints").expect("the strip");
+            assert!(
+                bounds.top() >= strip.top() && bounds.bottom() <= strip.bottom(),
+                "hint {index} spans {bounds:?} outside the strip {strip:?} at {width} pt"
+            );
+        }
+    }
+}
+
+#[gpui::test]
+fn the_strip_is_as_high_with_the_record_hints_as_without_at_the_narrowest_width(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    visual.simulate_resize(gpui::size(gpui::px(700.), gpui::px(500.)));
+    feed(&fake, 1, 3, visual);
+    let before = visual.debug_bounds("console-hints").expect("the strip");
+
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down");
+    visual.run_until_parked();
+
+    let after = visual.debug_bounds("console-hints").expect("the strip");
+    assert_eq!(before.size.height, after.size.height);
+    assert_eq!(before.bottom(), after.bottom());
+}
+
 #[gpui::test]
 fn each_level_pill_is_drawn_in_its_levels_colour(cx: &mut TestAppContext) {
     let fake = FakeConsole::new();

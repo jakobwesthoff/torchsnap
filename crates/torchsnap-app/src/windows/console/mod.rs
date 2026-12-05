@@ -87,8 +87,19 @@ const TOOLBAR_HEIGHT: f32 = 40.0;
 /// The row of column titles above the list.
 const HEADER_HEIGHT: f32 = 28.0;
 
-/// The key caps plus 8 px above and below, and the strip's top border.
-const HINT_STRIP_HEIGHT: f32 = 1.0 + 8.0 + KeyCap::HEIGHT + 8.0;
+/// The lines the hint strip reserves. All eight hints of a selected record
+/// fit on two lines at the window's minimum width, and a window wider than
+/// that leaves the second line empty, which keeps the list from moving
+/// when the record hints come and go.
+const HINT_LINES: f32 = 2.0;
+
+/// The space between two lines of hints.
+const HINT_LINE_GAP: f32 = 4.0;
+
+/// The lines of key caps plus 8 px above and below, and the strip's top
+/// border.
+const HINT_STRIP_HEIGHT: f32 =
+    1.0 + 8.0 + HINT_LINES * KeyCap::HEIGHT + (HINT_LINES - 1.0) * HINT_LINE_GAP + 8.0;
 
 /// The largest share of the window's width the source column may take.
 const SOURCE_MAX_SHARE: f32 = 0.4;
@@ -496,17 +507,23 @@ fn hints_accessible(hints: &[keys::Hint]) -> Accessible {
     Accessible::labelled(Role::Status, label)
 }
 
-/// The strip under the list. Its height does not depend on the hints, so
-/// the list does not move when the record hints come and go.
+/// The strip under the list. Whole hints wrap onto a second line when the
+/// window is narrow, so none is cut off at the edge. Its height does not
+/// depend on the hints, so the list does not move when the record hints
+/// come and go.
 fn hint_strip(hints: Vec<keys::Hint>, palette: &theme::Palette) -> impl IntoElement {
     hints_accessible(&hints)
         .apply(div().id("console-hints"))
         .debug_selector(|| "console-hints".into())
         .flex()
+        .flex_wrap()
         .flex_none()
         .items_center()
-        .gap(px(16.))
+        .content_center()
+        .gap_x(px(16.))
+        .gap_y(px(HINT_LINE_GAP))
         .h(px(HINT_STRIP_HEIGHT))
+        .overflow_hidden()
         .px(px(12.))
         .border_t_1()
         .border_color(palette.border)
