@@ -56,7 +56,7 @@ use std::sync::PoisonError;
 /// queued call after the slow one releases, wasting compute
 /// on results the launcher would discard by generation
 /// anyway and delaying the user's current query's call
-/// behind a chain of stale ones. Each `search()` call that
+/// behind a chain of stale ones. Each `query.answer` call that
 /// carries the host's order records it when it is the
 /// newest, and looks again after acquiring the mutex; a call
 /// that is older in host order than one already recorded
@@ -1148,7 +1148,7 @@ impl WasmGadgetInstance {
                     props: Vec::new(),
                 },
             )
-            .map_err(|trap| call.trapped(&op, "call the gadget's search()", trap));
+            .map_err(|trap| call.trapped(&op, "call the gadget's query.answer()", trap));
         drop(call);
         match response {
             Ok(response) => {
@@ -1561,12 +1561,12 @@ mod tests {
         let trap = wasmtime::Error::msg("wasm trap: out of bounds")
             .context("error while executing at wasm backtrace:\n    0: 0x1f2 - search");
 
-        let error = trapped(&op, "call the gadget's search()", trap);
+        let error = trapped(&op, "call the gadget's query.answer()", trap);
         op.finish("done");
 
         assert_eq!(
             format!("{error:#}"),
-            "call the gadget's search(): wasm trap: out of bounds"
+            "call the gadget's query.answer(): wasm trap: out of bounds"
         );
         let record = collector.records().pop().expect("the operation ends");
         let logged = record
@@ -1613,7 +1613,7 @@ mod tests {
         let collector = crate::console::Collector::new(true);
         let op = collector.log().op("gadget.search");
 
-        let error = trapped(&op, "call the gadget's search()", unreachable_trap());
+        let error = trapped(&op, "call the gadget's query.answer()", unreachable_trap());
         op.finish("done");
 
         let failed = error
@@ -1627,7 +1627,7 @@ mod tests {
         );
         assert_eq!(
             format!("{error:#}"),
-            "call the gadget's search(): wasm trap: wasm `unreachable` instruction executed",
+            "call the gadget's query.answer(): wasm trap: wasm `unreachable` instruction executed",
             "the footer line stays one line"
         );
     }
@@ -1639,7 +1639,7 @@ mod tests {
 
         let error = trapped(
             &op,
-            "call the gadget's search()",
+            "call the gadget's query.answer()",
             wasmtime::Error::msg("the sql handle is gone"),
         );
         op.finish("done");

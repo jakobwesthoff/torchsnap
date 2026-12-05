@@ -98,7 +98,7 @@ pub fn catalog_entries_from_tree(tree: &WireTree) -> Result<ConvertedCatalog, Re
                 id: item.key,
                 title: item.title,
                 subtitle: item.subtitle,
-                icon: item.icon.map(entry_icon),
+                icon: item.icon.and_then(entry_icon),
                 keywords: item.keywords,
                 actions: entry_actions(item.actions),
             }

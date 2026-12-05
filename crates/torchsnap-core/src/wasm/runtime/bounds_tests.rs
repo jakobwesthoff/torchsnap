@@ -435,7 +435,7 @@ fn a_loop_is_reported_as_exceeding_its_time_limit() {
 
     assert_eq!(
         failed_call(&error).to_string(),
-        "call the gadget's search(): ran longer than its time limit of 100 ms"
+        "call the gadget's query.answer(): ran longer than its time limit of 100 ms"
     );
 }
 
@@ -464,7 +464,7 @@ fn growing_past_the_memory_limit_is_reported_as_such() {
 
     assert_eq!(
         failed_call(&error).to_string(),
-        "call the gadget's search(): grew past its memory limit of 256 MiB"
+        "call the gadget's query.answer(): grew past its memory limit of 256 MiB"
     );
 }
 
@@ -552,7 +552,7 @@ fn a_loop_of_waits_in_the_host_is_stopped_at_the_ceiling() {
     );
     assert_eq!(
         failed_call(&error).to_string(),
-        "call the gadget's search(): ran longer than 1100 ms in all, time in calls to the host included"
+        "call the gadget's query.answer(): ran longer than 1100 ms in all, time in calls to the host included"
     );
 }
 
@@ -567,7 +567,7 @@ fn a_loop_of_host_calls_that_copy_but_do_not_wait_is_stopped_at_the_quick_limit(
     assert_eq!(failed_call(&error).trap(), Some(wasmtime::Trap::Interrupt));
     assert_eq!(
         failed_call(&error).to_string(),
-        "call the gadget's search(): ran longer than its time limit of 100 ms"
+        "call the gadget's query.answer(): ran longer than its time limit of 100 ms"
     );
     let elapsed = started.elapsed();
     assert!(
@@ -592,7 +592,7 @@ fn a_sleep_of_a_minute_is_cut_at_the_ceiling() {
     );
     assert_eq!(
         failed_call(&error).to_string(),
-        "call the gadget's search(): ran longer than 1100 ms in all, time in calls to the host included"
+        "call the gadget's query.answer(): ran longer than 1100 ms in all, time in calls to the host included"
     );
 }
 

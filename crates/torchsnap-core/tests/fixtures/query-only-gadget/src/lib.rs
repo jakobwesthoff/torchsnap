@@ -117,7 +117,53 @@ impl GadgetEventsGuest for QueryOnly {
         })
     }
 
-    fn stats(_request: StatsRequest) -> Result<Tree, String> {
-        Err("no stats".to_owned())
+    // Each item answers a tree the host has to judge: `facts` is a valid
+    // one, `many` holds more facts than the host keeps, `times` has a
+    // date-time and a date fact, and `stack` has a root that is no facts
+    // node.
+    fn stats(request: StatsRequest) -> Result<Tree, String> {
+        let node = |kind: &str, props: Vec<Prop>| Node {
+            kind: kind.to_owned(),
+            key: None,
+            props,
+            children: Vec::new(),
+        };
+        let texts = |name: &str, values: Vec<String>| Prop {
+            name: name.to_owned(),
+            value: Value::Texts(values),
+        };
+        let facts = |labels: Vec<String>, values: Vec<String>, kinds: Vec<String>| Tree {
+            nodes: vec![node(
+                "ts.facts",
+                vec![
+                    texts("labels", labels),
+                    texts("values", values),
+                    texts("kinds", kinds),
+                ],
+            )],
+            props: Vec::new(),
+        };
+        match request.item.as_str() {
+            "facts" => Ok(facts(
+                vec!["Count".to_owned()],
+                vec!["3".to_owned()],
+                Vec::new(),
+            )),
+            "many" => Ok(facts(
+                (0..70).map(|n| format!("row {n}")).collect(),
+                (0..70).map(|n| n.to_string()).collect(),
+                Vec::new(),
+            )),
+            "times" => Ok(facts(
+                vec!["Stamp".to_owned(), "Day".to_owned()],
+                vec!["1704164645".to_owned(), "1704164645".to_owned()],
+                vec!["date-time".to_owned(), "date".to_owned()],
+            )),
+            "stack" => Ok(Tree {
+                nodes: vec![node("ts.stack", Vec::new())],
+                props: Vec::new(),
+            }),
+            other => Err(format!("no stats for {other}")),
+        }
     }
 }

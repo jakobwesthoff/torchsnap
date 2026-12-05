@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use torchsnap_gadget_ui::model::{
     Caps, Checked, Diagnostic, validate_inline, validate_results, validate_stats, validate_view,
 };
-use torchsnap_gadget_ui::ui::FactValue;
+use torchsnap_gadget_ui::ui::{FactValue, TimeStyle};
 use torchsnap_gadget_ui::wire::WireTree;
 use torchsnap_gadget_ui::{Actions, Icon};
 
@@ -80,17 +80,18 @@ impl UiRecordLimiter {
     }
 }
 
-pub(crate) fn entry_icon(icon: Icon) -> EntryIcon {
-    match icon {
+/// The host's own form of `icon`. An icon this host does not know, which a
+/// model crate newer than the host's could add, has no form: the node or row
+/// it belonged to stays without one.
+pub(crate) fn entry_icon(icon: Icon) -> Option<EntryIcon> {
+    Some(match icon {
         Icon::HeroIcon(name) => EntryIcon::HeroIcon(name),
         Icon::DataUrl(data) => EntryIcon::DataUrl(data),
         Icon::AssetIcon(path) => EntryIcon::AssetIcon(path),
         Icon::Emoji(emoji) => EntryIcon::Emoji(emoji),
         Icon::AppIcon(identifier) => EntryIcon::AppIcon(identifier),
-        // `Icon` is open for the model crate to grow, and the host is built
-        // with the model crate it reads, so every icon is one of the above.
-        _ => unreachable!("the host knows every icon of the model crate it is built with"),
-    }
+        _ => return None,
+    })
 }
 
 /// Run an icon through the gate every icon of a gadget passes: relative
@@ -103,7 +104,7 @@ fn gate_icon(
     app_icons: Option<&dyn ResolveAppIcon>,
     warnings: &mut Vec<String>,
 ) -> Option<EntryIcon> {
-    let mut slot = Some(entry_icon(icon));
+    let mut slot = entry_icon(icon);
     resolve_entry_icon(&mut slot, gadget_id, app_icons, warnings);
     slot
 }
@@ -145,8 +146,21 @@ pub(crate) fn repair_record<T>(what: &str, checked: &Checked<T>) -> Option<Strin
     Some(line)
 }
 
+/// How a time fact reads as a row of text. A row is text with no clock to
+/// age it, so a relative time reads as the date and time it names, in UTC,
+/// like a date-time; a date reads as the day.
+fn time_text(unix_seconds: i64, style: TimeStyle) -> String {
+    let Some(time) = chrono::DateTime::from_timestamp(unix_seconds, 0) else {
+        return unix_seconds.to_string();
+    };
+    match style {
+        TimeStyle::Date => time.format("%Y-%m-%d").to_string(),
+        _ => time.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
+    }
+}
+
 /// The rows of a `stats` answer: the facts of its one `ts.facts` root, a
-/// time fact written as UTC. The second part is the record for what the
+/// time fact written as text by its style. The second part is the record for what the
 /// validator repaired, when it repaired something. A tree it refuses is
 /// the error the settings page shows.
 pub(crate) fn convert_stats(
@@ -163,15 +177,13 @@ pub(crate) fn convert_stats(
             label,
             value: match value {
                 FactValue::Text(text) => text,
-                FactValue::Time { unix_seconds, .. } => {
-                    chrono::DateTime::from_timestamp(unix_seconds, 0).map_or_else(
-                        || unix_seconds.to_string(),
-                        |time| time.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
-                    )
-                }
-                _ => unreachable!(
-                    "the host knows every fact value of the model crate it is built with"
-                ),
+                FactValue::Time {
+                    unix_seconds,
+                    style,
+                } => time_text(unix_seconds, style),
+                // A fact value a newer model crate adds: its debug text
+                // keeps the row, so the page shows that something is there.
+                other => format!("{other:?}"),
             },
         })
         .collect();

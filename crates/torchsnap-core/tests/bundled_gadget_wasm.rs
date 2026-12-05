@@ -475,7 +475,9 @@ fn the_bangs_stats_answer_in_rows_of_label_and_value() {
         // enable, so only the shape and the labels the gadget may use
         // are fixed.
         let known = ["Total bangs", "Unique services", "Source", "Imported"];
-        for (label, value) in stats_of(bridge) {
+        let rows = stats_of(bridge);
+        assert!(!rows.is_empty(), "the stats item answers rows");
+        for (label, value) in rows {
             assert!(known.contains(&label.as_str()), "unexpected row {label:?}");
             assert!(!value.is_empty(), "row {label:?} has a value");
         }

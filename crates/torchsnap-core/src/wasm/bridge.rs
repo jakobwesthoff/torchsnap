@@ -1479,8 +1479,8 @@ impl WasmGadgetBridge {
     /// for). Returns whether the gadget wants to be called again; the
     /// caller opens the lane for what queued meanwhile.
     ///
-    /// A component without `gadget-events` cannot describe itself, so it
-    /// claims no prefix.
+    /// A component without `query` cannot describe itself, so it claims no
+    /// prefix.
     fn finish_start(&self, instance: &Arc<WasmGadgetInstance>) -> anyhow::Result<bool> {
         let described = if instance.exports.query.is_some() {
             instance
@@ -4299,6 +4299,67 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_stats_item_answers_the_facts_of_the_tree() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("query-only-gadget", tmp.path());
+
+        let rows = Gadget::stats(&bridge, "facts").expect("a valid tree");
+
+        assert_eq!(
+            rows,
+            vec![crate::gadgets::StatLine {
+                label: "Count".to_owned(),
+                value: "3".to_owned()
+            }]
+        );
+    }
+
+    #[test]
+    fn a_stats_tree_with_another_root_is_the_items_error() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("query-only-gadget", tmp.path());
+
+        let error = Gadget::stats(&bridge, "stack").expect_err("the host refuses the tree");
+
+        let text = format!("{error:#}");
+        assert!(
+            text.contains("a tree the host refused") && text.contains("ts.facts"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_stats_tree_the_host_repairs_gives_its_rows_and_a_warn_record() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = test_bridge_collecting("query-only-gadget", tmp.path());
+        Gadget::enable(&bridge).expect("the fixture enables");
+
+        let rows = Gadget::stats(&bridge, "many").expect("a repaired tree");
+
+        assert_eq!(rows.len(), 64);
+        let warned: Vec<String> = collector
+            .records()
+            .into_iter()
+            .filter(|record| record.target == "gadget.stats")
+            .map(|record| record.message.clone())
+            .filter(|message| message.starts_with("repaired the stats tree"))
+            .collect();
+        assert_eq!(warned.len(), 1, "{warned:?}");
+        assert!(warned[0].contains("64 are kept"), "{warned:?}");
+    }
+
+    #[test]
+    fn a_time_fact_is_a_row_of_text_by_its_style() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("query-only-gadget", tmp.path());
+
+        let rows = Gadget::stats(&bridge, "times").expect("a valid tree");
+
+        let values: Vec<&str> = rows.iter().map(|row| row.value.as_str()).collect();
+        assert_eq!(values, ["2024-01-02 03:04:05 UTC", "2024-01-02"]);
+    }
+
     /// The query and the prefix of the host's request reach the guest's
     /// `query.answer` as one request record.
     #[test]
@@ -6516,7 +6577,7 @@ migrations = []
         assert_eq!(causes.len(), 1, "the host hears of the crash once");
         assert_eq!(
             causes[0],
-            "call the gadget's search(): ran longer than its time limit of 100 ms"
+            "call the gadget's query.answer(): ran longer than its time limit of 100 ms"
         );
     }
 
@@ -6744,7 +6805,7 @@ migrations = []
                 .unwrap_or_else(|| panic!("the record has the field {name}"))
         };
         assert!(
-            field("cause").contains("call the gadget's search(): wasm trap"),
+            field("cause").contains("call the gadget's query.answer(): wasm trap"),
             "{}",
             field("cause")
         );
