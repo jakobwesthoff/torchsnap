@@ -235,18 +235,16 @@ interface gadget-events {
   stats: func(item: string) -> result<list<stat-row>, string>;
 }
 
-/// Optional. Without it the gadget hears of no setting change. The host
-/// calls `gadget-events` instead.
+/// Optional. The host does not call this export: a setting change arrives
+/// as the `setting-changed` event of `gadget-events.update`.
 interface setting-events {
-  /// Called by the host whenever a setting in this gadget's
-  /// namespace changes. `key` is relative (matching the
-  /// `settings::get` argument); `value` is the new
+  /// Not called by the host since 0.5.0; see `gadget-events`. `key` is
+  /// relative (matching the `settings::get` argument); `value` is the new
   /// JSON-encoded value, same encoding as `settings::get`.
   ///
-  /// The host's existing CoalescingDispatcher (ADR 0026)
-  /// runs *before* the change reaches the gadget, so rapid
-  /// successive writes to the same key are deduplicated to
-  /// the most recent value before this callback fires.
+  /// The host's existing CoalescingDispatcher (ADR 0026) runs *before* the
+  /// change reaches the gadget, so rapid successive writes to the same key
+  /// are deduplicated to the most recent value.
   on-setting-changed: func(key: string, value: string);
 }
 
@@ -255,11 +253,11 @@ interface setting-events {
 interface shortcuts {
   use ui-types.{effect};
 
-  /// A global shortcut the gadget declared in `[shortcuts]` was
-  /// pressed. `id` is the shortcut's id from the manifest. No launcher
-  /// is open, so the host honours only the effects that make sense
-  /// without one and writes a warn record for each it drops.
-  /// `err(string)` is logged.
+  /// Not called by the host since 0.5.0; see `gadget-events`. A global
+  /// shortcut the gadget declared in `[shortcuts]` arrives there as the
+  /// `shortcut` event with the shortcut's id from the manifest. No launcher
+  /// is open, so the host honours only the effects that make sense without
+  /// one and writes a warn record for each it drops.
   shortcut-pressed: func(id: string) -> result<list<effect>, string>;
 }
 
@@ -355,9 +353,9 @@ interface messaging {
 /// WASM has no threads — gadgets can't spawn their own
 /// timers or background loops. The host runs a per-gadget
 /// tokio scheduler that walks every `[[tasks]]` entry from
-/// the manifest, sleeps until the earliest next fire, and
-/// invokes `run-task` with the manifest-declared `task-id`
-/// at the configured cadence.
+/// the manifest and sleeps until the earliest next fire. At each fire the
+/// scheduler queues a `scheduled` event, carrying the manifest-declared
+/// `task-id`, on the gadget's lane.
 ///
 /// Schedules are 5-field POSIX cron expressions
 /// (`minute hour day month weekday`) declared in
@@ -371,15 +369,10 @@ interface messaging {
 /// implementation; the host never spawns a scheduler loop
 /// when the manifest declares no tasks, so the cost is zero
 /// for gadgets that don't use the API.
-///
-/// Returning `err(string)` is logged by the host and does
-/// not disable the gadget — scheduled tasks are best-effort
-/// background work, not lifecycle-critical.
 interface tasks {
-  /// Invoked by the host at the cron-scheduled time for the
-  /// task with the given manifest-declared `task-id`. The
-  /// gadget dispatches by name and runs whatever work the
-  /// task is supposed to do.
+  /// Not called by the host since 0.5.0; see `gadget-events`. The
+  /// `scheduled` event names the task by its manifest-declared `task-id`,
+  /// and the gadget dispatches by name.
   run-task: func(task-id: string) -> result<_, string>;
 }
 
