@@ -83,8 +83,58 @@ pub(crate) fn open_regular_file(canonical: &Path) -> Result<(std::fs::File, u64)
         options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
     }
     let file = options.open(canonical)?;
+    refuse_if_moved(&file, canonical)?;
     let length = regular_length(&file)?;
     Ok((file, length))
+}
+
+/// `O_NOFOLLOW` covers the last component only. A directory on the way
+/// that was swapped for a symlink after `canonical` was resolved is
+/// followed by the open, so the handle's own path is compared with the one
+/// the caller checked. Platforms without a way to ask for it keep the
+/// last-component check alone.
+fn refuse_if_moved(file: &std::fs::File, canonical: &Path) -> std::io::Result<()> {
+    match handle_path(file)? {
+        Some(opened) if opened != canonical => Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "the path leads somewhere else than where it was resolved",
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The path the kernel has for the open `file`, `None` where it cannot say.
+#[cfg(target_os = "macos")]
+fn handle_path(file: &std::fs::File) -> std::io::Result<Option<std::path::PathBuf>> {
+    use std::os::fd::AsRawFd as _;
+    use std::os::unix::ffi::OsStringExt as _;
+
+    let mut buffer = [0u8; libc::PATH_MAX as usize];
+    // SAFETY: `F_GETPATH` writes a NUL-terminated path of at most
+    // `PATH_MAX` bytes into the buffer, which is that long.
+    let status = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, buffer.as_mut_ptr()) };
+    if status == -1 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let length = buffer
+        .iter()
+        .position(|&byte| byte == 0)
+        .unwrap_or(buffer.len());
+    Ok(Some(
+        std::ffi::OsString::from_vec(buffer[..length].to_vec()).into(),
+    ))
+}
+
+#[cfg(target_os = "linux")]
+fn handle_path(file: &std::fs::File) -> std::io::Result<Option<std::path::PathBuf>> {
+    use std::os::fd::AsRawFd as _;
+
+    std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).map(Some)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn handle_path(_file: &std::fs::File) -> std::io::Result<Option<std::path::PathBuf>> {
+    Ok(None)
 }
 
 /// The length of the file behind `file`, which must be a regular file.
@@ -124,6 +174,47 @@ mod tests {
         assert_eq!(initial_capacity(bound as u64 - 1, ASSET_CAP), bound - 1);
         // A cap of `u64::MAX` must not overflow the sentinel byte.
         assert_eq!(initial_capacity(7, u64::MAX), 7);
+    }
+
+    /// A directory the caller resolved is swapped for a symlink to another
+    /// directory before the open. `O_NOFOLLOW` guards only the last
+    /// component, so the open follows the link, and only the handle's own
+    /// path shows it.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_directory_swapped_for_a_symlink_after_resolution_is_refused() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        let allowed = root.join("allowed");
+        let elsewhere = root.join("elsewhere");
+        std::fs::create_dir(&allowed).expect("allowed dir");
+        std::fs::create_dir(&elsewhere).expect("other dir");
+        std::fs::write(allowed.join("note.txt"), "allowed").expect("allowed file");
+        std::fs::write(elsewhere.join("note.txt"), "elsewhere").expect("other file");
+        let resolved = allowed.join("note.txt").canonicalize().expect("resolves");
+
+        std::fs::rename(&allowed, root.join("moved")).expect("move the directory away");
+        std::os::unix::fs::symlink(&elsewhere, &allowed).expect("swap in the link");
+        let result = open_regular_file(&resolved);
+
+        let error = result.expect_err("the link leads to another directory");
+        assert!(
+            matches!(&error, FileReadError::Io(e) if e.kind() == std::io::ErrorKind::PermissionDenied),
+            "{error:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_at_its_resolved_path_opens() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let file = root.path().join("note.txt");
+        std::fs::write(&file, "fine").expect("file");
+        let resolved = file.canonicalize().expect("resolves");
+
+        let (_, length) = open_regular_file(&resolved).expect("nothing moved");
+
+        assert_eq!(length, 4);
     }
 
     #[test]
