@@ -1449,6 +1449,13 @@ mod tests {
         opened_links: Mutex<Vec<String>>,
         panic_on: Mutex<Option<Event>>,
         panic_in_settle_on: Mutex<Option<Event>>,
+        /// The event whose update the target answers with an error.
+        fail_on: Mutex<Option<Event>>,
+        /// Whether the next stats call panics.
+        panic_in_stats: AtomicBool,
+        /// Runs in each `settle`, as a target whose settling reaches the
+        /// lane would.
+        on_settle: Mutex<Option<Box<dyn Fn() + Send>>>,
         /// How many updates had run when each stats call ran.
         stats_after_updates: Mutex<Vec<usize>>,
         wakes_to_ask: AtomicUsize,
@@ -1601,6 +1608,12 @@ mod tests {
                 _ => "gadget".to_owned(),
             });
             let woken = std::mem::take(&mut *self.sessions_to_wake.lock().unwrap());
+            let failing = self.fail_on.lock().unwrap().clone();
+            if let Some(trigger) = failing
+                && events.contains(&trigger)
+            {
+                return Err(format!("the target fails on {trigger:?}"));
+            }
             Ok(Echo {
                 events,
                 wake,
@@ -1661,6 +1674,13 @@ mod tests {
         }
 
         fn stats(&self, item: &str) -> Result<String, String> {
+            if let Some(hold) = self.hold.lock().unwrap().take() {
+                hold.entered.send(()).unwrap();
+                hold.release.recv_timeout(WAIT).expect("the test lets go");
+            }
+            if self.panic_in_stats.swap(false, Ordering::SeqCst) {
+                panic!("the target panics in stats of {item}");
+            }
             let updates = self.calls.lock().unwrap().len();
             self.stats_after_updates.lock().unwrap().push(updates);
             Ok(format!("stats of {item}"))
@@ -1684,6 +1704,9 @@ mod tests {
         }
 
         fn settle(&self, events: &[Queued], _result: &Result<Echo, String>) {
+            if let Some(hook) = &*self.on_settle.lock().unwrap() {
+                hook();
+            }
             let trigger = self.panic_in_settle_on.lock().unwrap().clone();
             if let Some(trigger) = trigger
                 && events.iter().any(|queued| queued.event == trigger)
@@ -4290,5 +4313,381 @@ mod tests {
                 .any(|line| line == "a notify found no open session of the gadget"),
             "{debugs:?}"
         );
+    }
+
+    // ----- a lane after its close, and the paths that end quietly -----
+
+    /// A target that overrides only what the trait requires, to reach the
+    /// defaults of the others.
+    struct Bare;
+
+    impl LaneTarget for Bare {
+        type Update = ();
+        type Stats = ();
+
+        fn update(&self, _events: &[Queued]) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn stats(&self, _item: &str) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn wants_wake(_update: &()) -> bool {
+            false
+        }
+
+        fn settle(&self, _events: &[Queued], _result: &Result<(), String>) {}
+
+        fn settle_late(&self, _events: &[Queued], _result: Result<(), String>, _took: Duration) {}
+
+        fn deliver(&self, _id: RequestId) -> bool {
+            true
+        }
+
+        fn end_call(&self) {}
+
+        fn open_session(&self, _id: SessionId, _request: &OpenView) -> SessionOutcome {
+            same()
+        }
+
+        fn update_session(
+            &self,
+            _id: SessionId,
+            _events: &[UiQueued],
+            _host: &HostView,
+        ) -> SessionOutcome {
+            same()
+        }
+
+        fn close_session(&self, _id: SessionId) {}
+
+        fn open_link(&self, _link: &ValidLink) -> Result<(), LinkRefused> {
+            Ok(())
+        }
+
+        fn honour_view_effects(&self, _effects: Vec<torchsnap_gadget_ui::Effect>) {}
+
+        fn warn(&self, _message: &str) {}
+
+        fn debug(&self, _message: &str) {}
+    }
+
+    #[test]
+    fn a_target_that_names_no_woken_sessions_wakes_none_and_hears_no_dropped_completion() {
+        assert_eq!(Bare::woken(&()), Vec::<SessionId>::new());
+        // The default of `drop_completion` has no effect to observe; it
+        // must at least be callable.
+        Bare.drop_completion(7);
+        // The default of the session hooks must not need an override.
+        Bare.session_closed(SessionId(1));
+        Bare.session_forgotten(SessionId(1));
+        assert!(!Bare.after_close());
+    }
+
+    #[test]
+    fn a_stats_call_of_a_closed_lane_answers_closed() {
+        let rig = rig();
+        rig.lane.close();
+
+        assert_eq!(
+            rig.lane.run_stats("item", WAIT).unwrap_err(),
+            LaneError::Closed
+        );
+        assert!(rig.fake.stats_after_updates.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn close_answers_a_waiting_stats_caller_with_closed() {
+        let rig = rig();
+        let release = hold_lane(&rig);
+        let lane = Arc::clone(&rig.lane);
+        let waiter = thread::spawn(move || lane.run_stats("item", WAIT));
+        rig.lane.wait_pending(1);
+
+        rig.lane.close();
+        release.send(()).unwrap();
+
+        assert_eq!(waiter.join().unwrap().unwrap_err(), LaneError::Closed);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(
+            rig.fake.stats_after_updates.lock().unwrap().is_empty(),
+            "the stats call never ran"
+        );
+    }
+
+    #[test]
+    fn a_notify_of_a_closed_lane_is_not_even_recorded_as_unanswered() {
+        let rig = rig();
+        rig.lane.close();
+
+        rig.lane.notify(None, "changed");
+
+        assert!(rig.fake.debugs.lock().unwrap().is_empty());
+        assert!(rig.fake.warns.lock().unwrap().is_empty());
+        assert!(rig.timers.delays().is_empty());
+    }
+
+    #[test]
+    fn a_native_task_panic_after_the_lane_closed_ends_nothing_twice() {
+        let rig = rig();
+        let (id, received) = open_session(&rig);
+        rig.lane.close();
+        assert_eq!(received.wait(2)[1], "ended 1 Disabled");
+        assert!(rig.lane.wait_idle(WAIT));
+
+        rig.lane.native_task(id, TaskSignal::Panicked);
+
+        assert_eq!(received.so_far().len(), 2, "no second end");
+        assert!(marks(&rig).is_empty());
+    }
+
+    #[test]
+    fn an_activation_on_a_closed_lane_is_dropped_without_a_record() {
+        let rig = rig();
+        let (id, _received) = open_session(&rig);
+        rig.lane.close();
+
+        let activated = ViewSessions::activate(
+            &*rig.lane,
+            id,
+            1,
+            "/c/h1",
+            torchsnap_gadget_ui::Slot::Primary,
+            stamp(&rig.clock, 1),
+        );
+
+        assert!(activated.is_none());
+        assert!(rig.fake.debugs.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_stats_call_whose_caller_gave_up_before_it_started_never_runs() {
+        let rig = rig_with(LaneConfig {
+            start_wait: Duration::from_millis(50),
+            answer_margin: Duration::from_secs(5),
+            wake_floor: Duration::from_millis(50),
+        });
+        let release = hold_lane(&rig);
+
+        let result = rig.lane.run_stats("late", WAIT);
+        release.send(()).unwrap();
+        rig.lane.enqueue(queued(action("marker")));
+
+        assert_eq!(result.unwrap_err(), LaneError::NotStarted);
+        rig.fake.wait_for_calls(2);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(
+            rig.fake.stats_after_updates.lock().unwrap().is_empty(),
+            "the abandoned stats call ran"
+        );
+    }
+
+    #[test]
+    fn a_panic_in_a_stats_call_answers_the_caller_and_the_next_job_still_runs() {
+        let rig = rig();
+        rig.fake.panic_in_stats.store(true, Ordering::SeqCst);
+
+        let result = rig.lane.run_stats("item", WAIT);
+        rig.lane.enqueue(queued(action("fine")));
+
+        assert_eq!(result.unwrap_err(), LaneError::Panicked);
+        assert_eq!(rig.fake.wait_for_calls(1), vec![vec![action("fine")]]);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(rig.fake.ends.load(Ordering::SeqCst), 2, "end_call per call");
+    }
+
+    #[test]
+    fn a_stats_caller_that_gave_up_while_the_call_ran_is_written_down() {
+        let rig = rig_with(LaneConfig {
+            start_wait: Duration::from_secs(5),
+            answer_margin: Duration::from_millis(50),
+            wake_floor: Duration::from_millis(50),
+        });
+        let (entered, release) = rig.fake.hold_next_call();
+        let lane = Arc::clone(&rig.lane);
+        let waiter = thread::spawn(move || lane.run_stats("slow", Duration::from_millis(10)));
+        entered
+            .recv_timeout(WAIT)
+            .expect("the stats call is inside");
+        let result = waiter.join().unwrap();
+        release.send(()).unwrap();
+
+        assert_eq!(result.unwrap_err(), LaneError::NoAnswer);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(
+            *rig.fake.debugs.lock().unwrap(),
+            ["a stats caller gave up before the answer"]
+        );
+    }
+
+    #[test]
+    fn a_stats_caller_that_waits_gets_its_answer_and_no_record() {
+        let rig = rig();
+
+        assert_eq!(rig.lane.run_stats("item", WAIT).unwrap(), "stats of item");
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(rig.fake.debugs.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_failed_call_whose_caller_gave_up_reaches_the_target_as_a_late_error() {
+        let rig = rig_with(LaneConfig {
+            start_wait: Duration::from_secs(5),
+            answer_margin: Duration::from_millis(50),
+            wake_floor: Duration::from_millis(50),
+        });
+        *rig.fake.fail_on.lock().unwrap() = Some(action("slow"));
+        let (entered, release) = rig.fake.hold_next_call();
+        let lane = Arc::clone(&rig.lane);
+        let waiter = thread::spawn(move || {
+            lane.run_awaited(queued(action("slow")), Duration::from_millis(10))
+        });
+        entered.recv_timeout(WAIT).expect("the call is inside");
+        let result = waiter.join().unwrap();
+        release.send(()).unwrap();
+
+        assert_eq!(result.unwrap_err(), LaneError::NoAnswer);
+        assert!(rig.lane.wait_idle(WAIT));
+        let late = rig.fake.late.lock().unwrap();
+        assert_eq!(late.len(), 1);
+        assert_eq!(late[0].0, vec![action("slow")]);
+        assert!(
+            late[0]
+                .1
+                .as_ref()
+                .is_err_and(|message| message.contains("slow")),
+            "{:?}",
+            late[0].1
+        );
+    }
+
+    #[test]
+    fn a_failed_call_answers_a_waiting_caller_with_the_error_and_no_late_answer() {
+        let rig = rig();
+        *rig.fake.fail_on.lock().unwrap() = Some(action("bad"));
+
+        let result = rig.lane.run_awaited(queued(action("bad")), WAIT);
+
+        assert!(matches!(result, Err(LaneError::Failed(_))), "{result:?}");
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(rig.fake.late.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_close_during_settle_stops_the_wakes_and_the_settings_the_call_would_tell() {
+        let rig = rig();
+        let (id, received) = open_session(&rig);
+        rig.fake.sessions_to_wake.lock().unwrap().push(id);
+        let lane = Arc::downgrade(&rig.lane);
+        *rig.fake.on_settle.lock().unwrap() = Some(Box::new(move || {
+            if let Some(lane) = lane.upgrade() {
+                lane.close();
+            }
+        }));
+
+        rig.lane.enqueue(queued(setting("units", "1")));
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(received.wait(2)[1], "ended 1 Disabled");
+        assert_eq!(rig.fake.calls_so_far().len(), 1, "the gadget call ran");
+        assert_eq!(
+            rig.fake.order_so_far(),
+            ["open:1", "gadget"],
+            "the woken session got no call"
+        );
+        assert!(rig.timers.delays().is_empty());
+    }
+
+    #[test]
+    fn a_second_wake_while_the_floor_timer_waits_arms_no_second_timer() {
+        let rig = rig();
+        rig.fake.wakes_to_ask.store(2, Ordering::SeqCst);
+
+        rig.lane.run_awaited(queued(action("a")), WAIT).unwrap();
+        rig.lane.run_awaited(queued(action("b")), WAIT).unwrap();
+
+        assert_eq!(rig.timers.delays(), vec![Duration::from_millis(50)]);
+        rig.timers.fire_all();
+        let calls = rig.fake.wait_for_calls(3);
+        assert_eq!(calls[2], Vec::<Event>::new());
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(rig.fake.calls_so_far().len(), 3, "one wake call");
+    }
+
+    #[test]
+    fn a_session_that_names_itself_twice_before_the_floor_gets_one_call() {
+        let rig = rig();
+        let (id, _received) = open_session(&rig);
+        rig.fake.answer_sessions_with(waking(&[id.0]));
+        rig.fake.answer_sessions_with(waking(&[id.0]));
+
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+        assert!(rig.lane.wait_idle(WAIT));
+        ViewSessions::send(&*rig.lane, id, query("b"), None);
+        assert!(rig.lane.wait_idle(WAIT));
+
+        assert_eq!(rig.timers.delays(), [Duration::from_millis(50)]);
+        rig.timers.fire_all();
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(calls_of(&rig, "update:1"), 3, "two queries and one wake");
+    }
+
+    #[test]
+    fn a_floor_timer_of_a_session_does_nothing_once_the_lane_closed() {
+        let rig = rig();
+        let (id, _received) = open_session(&rig);
+        rig.fake.answer_sessions_with(waking(&[id.0]));
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(rig.timers.delays().len(), 1);
+
+        rig.lane.close();
+        rig.timers.fire_all();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(calls_of(&rig, "update:1"), 1);
+    }
+
+    #[test]
+    fn a_tick_timer_ends_when_the_lane_closed() {
+        let rig = rig();
+        rig.fake
+            .answer_sessions_with(subscribing(vec![every("t", 500)]));
+        open_session(&rig);
+        assert_eq!(rig.timers.delays().len(), 1);
+
+        rig.lane.close();
+        rig.timers.fire_all();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(rig.timers.delays().is_empty(), "no new timer");
+        assert!(updates_of(&rig).is_empty(), "no tick reached the view");
+        // A timer job that was already running when the lane closed asks
+        // the lane directly and is told to stop.
+        assert!(!rig.lane.shared.tick_session(SessionId(1), "t"));
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(updates_of(&rig).is_empty());
+    }
+
+    #[test]
+    fn a_release_of_held_notifies_does_nothing_once_the_lane_closed() {
+        let rig = rig();
+        open_session(&rig);
+        assert!(rig.lane.wait_idle(WAIT));
+        rig.lane.notify(None, "changed");
+        assert_eq!(rig.timers.delays(), [NOTIFY_HOLD]);
+
+        rig.lane.close();
+        rig.clock.advance(NOTIFY_HOLD);
+        rig.timers.fire_all();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(
+            rig.timers.delays().is_empty(),
+            "the hold is not armed again"
+        );
+        assert!(updates_of(&rig).is_empty());
     }
 }
