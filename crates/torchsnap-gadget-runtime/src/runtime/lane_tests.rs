@@ -685,43 +685,43 @@ fn an_awaiting_caller_gives_up_when_its_job_does_not_start_and_the_job_never_run
     assert_eq!(calls, vec![vec![action("marker")]], "the abandoned job ran");
 }
 
+/// The configuration of a caller that waits 10 ms for the answer of a job
+/// that already started.
+fn quick_config() -> LaneConfig {
+    LaneConfig {
+        start_wait: Duration::from_secs(5),
+        answer_margin: Duration::from_millis(10),
+        wake_floor: Duration::from_millis(50),
+    }
+}
+
 /// The answer that arrives between the caller's timeout and its giving
-/// up is either the caller's or the target's late answer, never lost.
+/// up is the caller's, and the lane is told nobody was left to hand it to.
 #[test]
 fn an_answer_that_races_the_callers_timeout_is_never_lost() {
-    let rig = rig_with(LaneConfig {
-        start_wait: Duration::from_secs(5),
-        answer_margin: Duration::from_millis(50),
-        wake_floor: Duration::from_millis(50),
-    });
-    let (entered, release) = rig.fake.hold_next_call();
-    let (timed_out, on_timeout) = mpsc::channel();
-    let (answered, on_answer) = mpsc::channel::<()>();
-    let lane = Arc::clone(&rig.lane);
-    let waiter = thread::spawn(move || {
-        BEFORE_ABANDON.with(|hook| {
-            *hook.borrow_mut() = Some(Box::new(move || {
-                timed_out.send(()).unwrap();
-                on_answer.recv_timeout(WAIT).expect("the lane answers");
-            }));
-        });
-        lane.run_awaited(queued(action("racing")), Duration::from_millis(10))
-    });
-    entered.recv_timeout(WAIT).expect("the call is inside");
-    on_timeout.recv_timeout(WAIT).expect("the caller timed out");
+    let (awaiter, waiting) = awaiter::<&str>();
+    assert!(awaiter.start(), "the job starts");
+    let mut handed_back = None;
 
-    release.send(()).unwrap();
-    assert!(rig.lane.wait_idle(WAIT), "the lane has answered");
-    answered.send(()).unwrap();
-    let result = waiter.join().unwrap();
+    let result = waiting.wait_with(&quick_config(), Duration::from_millis(10), || {
+        handed_back = Some(awaiter.answer(Ok("raced")));
+    });
 
-    let late = rig.fake.late.lock().unwrap().len();
-    let caller_got_it = result.is_ok();
-    assert!(
-        caller_got_it != (late == 1),
-        "exactly one of the caller and the late answer has it: \
-             caller {result:?}, late answers {late}"
-    );
+    assert_eq!(result, Ok("raced"));
+    assert_eq!(handed_back, Some(None), "the answer reached the caller");
+}
+
+/// An answer that comes after the caller gave up is the lane's: it is
+/// handed back to the target as a late answer.
+#[test]
+fn an_answer_that_comes_after_the_caller_gave_up_is_handed_back() {
+    let (awaiter, waiting) = awaiter::<&str>();
+    assert!(awaiter.start(), "the job starts");
+
+    let result = waiting.wait_with(&quick_config(), Duration::from_millis(10), || {});
+
+    assert_eq!(result, Err(LaneError::NoAnswer));
+    assert_eq!(awaiter.answer(Ok("late")), Some(Ok("late")));
 }
 
 #[test]

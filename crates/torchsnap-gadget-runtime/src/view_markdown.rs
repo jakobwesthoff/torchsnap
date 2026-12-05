@@ -44,8 +44,6 @@ struct Parsed {
 pub(crate) struct MarkdownIntake {
     /// Per session: the parsed nodes of its newest tree, by path.
     parsed: Mutex<HashMap<SessionId, HashMap<String, Parsed>>>,
-    #[cfg(test)]
-    parses: std::sync::atomic::AtomicUsize,
 }
 
 impl MarkdownIntake {
@@ -138,9 +136,6 @@ impl MarkdownIntake {
     }
 
     fn parse(&self, source: &str, hash: [u8; 32]) -> Parsed {
-        #[cfg(test)]
-        self.parses
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let mut document = torchsnap_markdown::parse(source);
         let mut links = Vec::new();
         for_each_inline(&mut document.blocks, &mut |inline| {

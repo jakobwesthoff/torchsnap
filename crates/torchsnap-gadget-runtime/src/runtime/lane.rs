@@ -875,6 +875,18 @@ struct Waiting<R> {
 
 impl<R> Waiting<R> {
     fn wait(self, config: &LaneConfig, answer_wait: Duration) -> Result<R, LaneError> {
+        self.wait_with(config, answer_wait, || {})
+    }
+
+    /// [`Waiting::wait`] with `before_abandon` run once the wait for the
+    /// answer timed out and before the caller gives the call up, which is
+    /// the moment the lane's answer can still race the caller's exit.
+    fn wait_with(
+        self,
+        config: &LaneConfig,
+        answer_wait: Duration,
+        before_abandon: impl FnOnce(),
+    ) -> Result<R, LaneError> {
         // A disconnected channel means the job was answered without
         // starting (`close`), and the answer is waiting.
         if self.started.recv_timeout(config.start_wait) == Err(RecvTimeoutError::Timeout)
@@ -892,12 +904,7 @@ impl<R> Waiting<R> {
             // host code panicked after the guest call, in settling.
             Err(RecvTimeoutError::Disconnected) => Err(LaneError::Panicked),
             Err(RecvTimeoutError::Timeout) => {
-                #[cfg(test)]
-                BEFORE_ABANDON.with(|hook| {
-                    if let Some(hook) = hook.borrow_mut().take() {
-                        hook();
-                    }
-                });
+                before_abandon();
                 if self
                     .state
                     .compare_exchange(STARTED, ABANDONED, Ordering::SeqCst, Ordering::SeqCst)
@@ -910,15 +917,6 @@ impl<R> Waiting<R> {
             }
         }
     }
-}
-
-#[cfg(test)]
-thread_local! {
-    /// Runs on the waiting caller's thread once its wait for the answer
-    /// timed out and before it gives the call up, so a test can put the
-    /// lane's answer exactly there.
-    static BEFORE_ABANDON: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
-        const { std::cell::RefCell::new(None) };
 }
 
 impl<T: LaneTarget> Shared<T> {

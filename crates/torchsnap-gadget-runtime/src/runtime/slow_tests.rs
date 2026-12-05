@@ -202,12 +202,9 @@ fn an_end_during_the_slow_report_is_reported_after_it() {
 
     let (ending_now, about_to_end) = mpsc::channel();
     let ending = std::thread::spawn(move || {
-        BEFORE_END_LOCK.with(|hook| {
-            *hook.borrow_mut() = Some(Box::new(move || {
-                ending_now.send(()).expect("the test listens");
-            }));
+        call.end_at_between(after(t0, 300), move || {
+            ending_now.send(()).expect("the test listens");
         });
-        call.end_at(after(t0, 300));
     });
     // The end is about to take the call's lock, which the slow report
     // holds: only now may the report finish.

@@ -165,19 +165,28 @@ impl Watching {
         self.finish(now);
     }
 
+    /// [`Watching::end_at`] that runs `before_lock` where the end is about to
+    /// wait for a slow report.
+    #[cfg(test)]
+    fn end_at_between(mut self, now: Instant, before_lock: impl FnOnce()) {
+        self.finish_with(now, before_lock);
+    }
+
     fn finish(&mut self, now: Instant) {
+        self.finish_with(now, || {});
+    }
+
+    /// [`Watching::finish`] with `before_lock` run once the call left the
+    /// list and before the end waits for the call's own lock, which a slow
+    /// report in flight holds.
+    fn finish_with(&mut self, now: Instant, before_lock: impl FnOnce()) {
         if self.done {
             return;
         }
         self.done = true;
         lock(&self.watch.calls).retain(|entry| !Arc::ptr_eq(entry, &self.entry));
         let entry = &self.entry;
-        #[cfg(test)]
-        BEFORE_END_LOCK.with(|hook| {
-            if let Some(hook) = hook.borrow_mut().take() {
-                hook();
-            }
-        });
+        before_lock();
         let mut state = lock(&entry.state);
         state.ended = true;
         if state.warned {
@@ -186,15 +195,6 @@ impl Watching {
             contained(|| entry.report.ended(entry.call, took, how));
         }
     }
-}
-
-#[cfg(test)]
-thread_local! {
-    /// Runs on the thread that ends a watch right before it takes the
-    /// call's lock, so a test can hold a slow report until the end waits
-    /// for it.
-    static BEFORE_END_LOCK: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
-        const { std::cell::RefCell::new(None) };
 }
 
 impl Drop for Watching {

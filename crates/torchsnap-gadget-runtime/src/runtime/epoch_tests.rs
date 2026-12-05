@@ -4,6 +4,7 @@
 
 use super::*;
 use std::sync::mpsc;
+use std::thread::JoinHandle;
 
 const TICK: Duration = Duration::from_millis(5);
 
@@ -14,6 +15,21 @@ fn ticker_with_channel() -> (EpochTicker, mpsc::Receiver<Instant>) {
     let ticker = EpochTicker::start(TICK, move || sender.send(Instant::now()).is_ok())
         .expect("the ticker thread starts");
     (ticker, receiver)
+}
+
+/// A ticker like [`ticker_with_channel`] whose thread the test holds, to
+/// wait for it to end.
+fn joinable_ticker_with_channel() -> (EpochTicker, JoinHandle<()>, mpsc::Receiver<Instant>) {
+    let (sender, receiver) = mpsc::channel();
+    let (ticker, thread) =
+        EpochTicker::start_joinable(TICK, move || sender.send(Instant::now()).is_ok())
+            .expect("the ticker thread starts");
+    (ticker, thread, receiver)
+}
+
+/// Waits for the ticker thread to end, for at most ten seconds.
+fn join(thread: JoinHandle<()>) {
+    within(move || thread.join().expect("the ticker thread does not panic"));
 }
 
 fn within<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
@@ -144,9 +160,20 @@ impl SlowCallReport for HeardRebuilds {
     fn ended(&self, _: &'static str, _: Duration, _: super::super::slow::Ended) {}
 }
 
-fn timing() -> CallTiming {
-    let ticker = EpochTicker::start(TICK, || true).expect("the ticker thread starts");
-    CallTiming::new(ticker, GuestLimits::default(), Arc::default())
+/// The timing of a ticker that always goes on, and the ticker's thread.
+fn timing() -> (CallTiming, JoinHandle<()>) {
+    let (ticker, thread) =
+        EpochTicker::start_joinable(TICK, || true).expect("the ticker thread starts");
+    (
+        CallTiming::new(ticker, GuestLimits::default(), Arc::default()),
+        thread,
+    )
+}
+
+/// Closes the ticker of `timing` and waits for its thread.
+fn close_and_join(timing: &CallTiming, thread: JoinHandle<()>) {
+    timing.ticker.close();
+    join(thread);
 }
 
 fn store() -> Store<GadgetState> {
@@ -158,7 +185,7 @@ fn store() -> Store<GadgetState> {
 
 #[test]
 fn a_call_begins_with_the_time_for_rebuilds_of_its_class() {
-    let timing = timing();
+    let (timing, thread) = timing();
     for (class, rebuilds) in [
         (CallClass::Long, Duration::from_secs(300)),
         (CallClass::Quick, Duration::ZERO),
@@ -177,12 +204,12 @@ fn a_call_begins_with_the_time_for_rebuilds_of_its_class() {
         assert_eq!(budget.rebuild_time_left(), rebuilds, "{class:?}");
         assert_eq!(budget.rebuild_total(), rebuilds, "{class:?}");
     }
-    timing.ticker.close_and_join();
+    close_and_join(&timing, thread);
 }
 
 #[test]
 fn the_instantiation_of_a_component_has_no_time_for_rebuilds() {
-    let timing = timing();
+    let (timing, thread) = timing();
     let mut store = store();
 
     let _running = timing.begin_instantiation(&mut store, Arc::new(HeardRebuilds::default()));
@@ -192,12 +219,12 @@ fn the_instantiation_of_a_component_has_no_time_for_rebuilds() {
         store.data().budget.ceiling(),
         GuestLimits::default().long + GuestLimits::default().host_allowance
     );
-    timing.ticker.close_and_join();
+    close_and_join(&timing, thread);
 }
 
 #[test]
 fn the_slow_report_of_a_call_hears_its_time_for_rebuilds() {
-    let timing = timing();
+    let (timing, thread) = timing();
     for (rebuilds, instantiation) in [(Duration::from_secs(300), false), (Duration::ZERO, true)] {
         let heard = Arc::new(HeardRebuilds::default());
         let mut store = store();
@@ -212,7 +239,7 @@ fn the_slow_report_of_a_call_hears_its_time_for_rebuilds() {
 
         assert_eq!(*heard.0.lock().expect("not poisoned"), [rebuilds]);
     }
-    timing.ticker.close_and_join();
+    close_and_join(&timing, thread);
 }
 
 #[test]
@@ -499,24 +526,55 @@ fn it_keeps_ticking_while_any_call_runs() {
 
 #[test]
 fn an_idle_ticker_thread_ends_when_its_owner_drops() {
-    let (ticker, _ticks) = ticker_with_channel();
+    let (ticker, thread, _ticks) = joinable_ticker_with_channel();
 
-    within(move || ticker.close_and_join());
+    drop(ticker);
+
+    join(thread);
+}
+
+/// An interval no test waits for. A thread that sleeps one interval before
+/// it looks again can only be cut short by being told.
+const LONG_TICK: Duration = Duration::from_secs(2);
+
+/// Runs a ticker of [`LONG_TICK`] through its first tick, so its thread now
+/// waits a whole interval for the next one. `end` then ends the ticker, and
+/// the thread must follow within half an interval.
+fn assert_the_thread_leaves_its_wait_when(end: impl FnOnce(EpochTicker)) {
+    let (sender, ticks) = mpsc::channel();
+    let (ticker, thread) = EpochTicker::start_joinable(LONG_TICK, move || sender.send(()).is_ok())
+        .expect("the ticker thread starts");
+    let _call = ticker.call_started();
+    ticks
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the first tick arrives");
+
+    let ended_at = Instant::now();
+    end(ticker);
+    join(thread);
+
+    assert!(
+        ended_at.elapsed() < LONG_TICK / 2,
+        "the thread waited for its next tick: {:?}",
+        ended_at.elapsed()
+    );
+}
+
+#[test]
+fn closing_the_ticker_ends_the_wait_for_the_next_tick() {
+    assert_the_thread_leaves_its_wait_when(|ticker| ticker.close());
+}
+
+#[test]
+fn dropping_the_ticker_ends_the_wait_for_the_next_tick() {
+    assert_the_thread_leaves_its_wait_when(drop);
 }
 
 #[test]
 fn the_thread_ends_when_the_tick_action_has_nothing_left_to_tick() {
-    let (ticker, ticks) = ticker_with_channel();
+    let (ticker, thread, ticks) = joinable_ticker_with_channel();
     let _call = ticker.call_started();
     drop(ticks);
 
-    within(move || {
-        let thread = ticker
-            .thread
-            .lock()
-            .expect("not poisoned")
-            .take()
-            .expect("the thread handle");
-        thread.join().expect("the ticker thread does not panic");
-    });
+    join(thread);
 }

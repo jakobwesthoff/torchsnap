@@ -15,7 +15,6 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-#[cfg(test)]
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -471,9 +470,6 @@ impl EpochClock {
 /// when its tick action reports that there is nothing left to tick.
 pub(crate) struct EpochTicker {
     clock: Arc<EpochClock>,
-    /// Kept so a test can wait for the thread to end; the program detaches it.
-    #[cfg(test)]
-    thread: Mutex<Option<JoinHandle<()>>>,
 }
 
 /// Keeps the ticker running for as long as it lives, and the call watched
@@ -497,8 +493,19 @@ impl EpochTicker {
     /// and answers whether to go on.
     pub(crate) fn start(
         tick: Duration,
-        mut on_tick: impl FnMut() -> bool + Send + 'static,
+        on_tick: impl FnMut() -> bool + Send + 'static,
     ) -> std::io::Result<Self> {
+        // The program detaches the thread: it ends by itself when the last
+        // owner drops or the tick action says it is done.
+        Self::start_joinable(tick, on_tick).map(|(ticker, _thread)| ticker)
+    }
+
+    /// [`EpochTicker::start`] that also hands out the ticker's thread, for
+    /// a caller that waits for it to end.
+    pub(crate) fn start_joinable(
+        tick: Duration,
+        mut on_tick: impl FnMut() -> bool + Send + 'static,
+    ) -> std::io::Result<(Self, JoinHandle<()>)> {
         let clock = Arc::new(EpochClock {
             state: Mutex::new(ClockState::default()),
             changed: Condvar::new(),
@@ -507,13 +514,7 @@ impl EpochTicker {
         let thread = std::thread::Builder::new()
             .name("torchsnap-epoch".into())
             .spawn(move || tick_while_calls_run(&thread_clock, tick, &mut on_tick))?;
-        #[cfg(not(test))]
-        drop(thread);
-        Ok(Self {
-            clock,
-            #[cfg(test)]
-            thread: Mutex::new(Some(thread)),
-        })
+        Ok((Self { clock }, thread))
     }
 
     /// Mark a guest call as running. The ticker ticks until the returned
@@ -524,20 +525,6 @@ impl EpochTicker {
         RunningCall {
             clock: Arc::clone(&self.clock),
             watching: None,
-        }
-    }
-
-    /// Close the ticker and wait for its thread to end.
-    #[cfg(test)]
-    pub(crate) fn close_and_join(&self) {
-        self.close();
-        let thread = self
-            .thread
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        if let Some(thread) = thread {
-            thread.join().expect("the ticker thread does not panic");
         }
     }
 

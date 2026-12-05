@@ -3,7 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use std::sync::atomic::Ordering;
 use torchsnap_gadget_ui_host::model;
 use torchsnap_gadget_ui_host::model::Icons;
 
@@ -149,23 +148,33 @@ fn links_past_200_keep_their_text_without_a_target() {
     assert_eq!(warnings.len(), 1);
 }
 
+/// The document of node `/md0` after one `take` of `source`.
+fn document_of(intake: &MarkdownIntake, source: &str, warnings: &mut Vec<String>) -> Arc<Document> {
+    let mut parsed = intake.take(ONE, &markdown_view(&[source]), warnings);
+    parsed
+        .documents
+        .remove("/md0")
+        .expect("the view holds one markdown node")
+}
+
+/// A node that parsed before comes back as the very document it was, so
+/// the same `Arc` shows that nothing parsed again.
 #[test]
 fn an_unchanged_node_is_not_parsed_again() {
     let intake = MarkdownIntake::default();
     let mut warnings = Vec::new();
-    for _ in 0..5 {
-        intake.take(ONE, &markdown_view(&["# Same"]), &mut warnings);
+    let first = document_of(&intake, "# Same", &mut warnings);
+
+    for _ in 0..4 {
+        let again = document_of(&intake, "# Same", &mut warnings);
+        assert!(Arc::ptr_eq(&first, &again), "the same text parsed again");
     }
-    assert_eq!(intake.parses.load(Ordering::SeqCst), 1);
-    intake.take(ONE, &markdown_view(&["# Other"]), &mut warnings);
-    assert_eq!(intake.parses.load(Ordering::SeqCst), 2);
+
+    let other = document_of(&intake, "# Other", &mut warnings);
+    assert!(!Arc::ptr_eq(&first, &other), "a changed text is parsed");
     intake.forget(ONE);
-    intake.take(ONE, &markdown_view(&["# Other"]), &mut warnings);
-    assert_eq!(
-        intake.parses.load(Ordering::SeqCst),
-        3,
-        "a closed session forgets"
-    );
+    let forgotten = document_of(&intake, "# Other", &mut warnings);
+    assert!(!Arc::ptr_eq(&other, &forgotten), "a closed session forgets");
 }
 
 #[test]
