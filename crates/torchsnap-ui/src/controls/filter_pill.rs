@@ -196,8 +196,9 @@ mod tests {
             .on_change(move |value, _, _| asked.borrow_mut().push(*value))
     }
 
+    /// A tint that no theme token equals.
     fn red() -> Hsla {
-        gpui::rgb(0xff0000).into()
+        Palette::light().log_error
     }
 
     #[test]
@@ -259,12 +260,11 @@ mod tests {
     fn over(top: Hsla, under: gpui::Rgba) -> gpui::Rgba {
         let top = gpui::Rgba::from(top);
         let mix = |t: f32, u: f32| t * top.a + u * (1.0 - top.a);
-        gpui::Rgba {
-            r: mix(top.r, under.r),
-            g: mix(top.g, under.g),
-            b: mix(top.b, under.b),
-            a: 1.0,
-        }
+        let mut over = under;
+        over.r = mix(top.r, under.r);
+        over.g = mix(top.g, under.g);
+        over.b = mix(top.b, under.b);
+        over
     }
 
     fn contrast(a: gpui::Rgba, b: gpui::Rgba) -> f32 {
