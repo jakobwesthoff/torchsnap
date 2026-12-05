@@ -744,21 +744,37 @@ impl GuestDatabase {
         GuestSqlError::Abandoned { turned_off }
     }
 
-    /// Sends `sql` to the worker without waiting for it, as a caller that
-    /// unwound would leave it.
+    /// Sends a held job to the worker without waiting for it, as a caller
+    /// that unwound would leave it. The job holds the worker like a
+    /// statement SQLite cannot interrupt, until `release` gets a message or
+    /// its sender is dropped.
     #[cfg(test)]
-    pub(crate) fn start_unwaited(&self, sql: String) {
-        let job: Job = Box::new(move |conn: &mut Connection, _clock: &Arc<ClockSlot>| {
-            torchsnap_base::best_effort::discard(
-                conn.query_row(&sql, [], |_| Ok(())),
-                "nobody waits for the answer",
-            );
+    pub(crate) fn start_unwaited_held(&self, release: mpsc::Receiver<()>) {
+        let job: Job = Box::new(move |_conn: &mut Connection, _clock: &Arc<ClockSlot>| {
+            torchsnap_base::best_effort::discard(release.recv(), "a dropped sender releases too");
         });
         self.jobs
             .as_ref()
             .expect("the queue is open")
             .send(job)
             .expect("the worker runs");
+    }
+
+    /// Runs a job that holds the worker like a statement SQLite cannot
+    /// interrupt, until `release` gets a message or its sender is dropped.
+    /// It goes through the same wait and give-up as a statement, so a test
+    /// sees what a given-up statement leaves while it runs, and decides
+    /// when it ends instead of waiting for a real statement to finish.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn run_held(
+        &self,
+        bounds: StatementBounds,
+        release: mpsc::Receiver<()>,
+    ) -> Result<(), GuestSqlError> {
+        self.run(bounds, move |_conn, _bounds, _guest| {
+            torchsnap_base::best_effort::discard(release.recv(), "a dropped sender releases too");
+            Ok(())
+        })
     }
 
     /// Runs a job that panics on the worker.

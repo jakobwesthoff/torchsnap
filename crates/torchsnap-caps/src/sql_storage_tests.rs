@@ -7,18 +7,6 @@ use tempfile::TempDir;
 
 const LIMIT: Duration = Duration::from_secs(10);
 
-/// One row of a statement without a loop, so SQLite never looks at its
-/// progress handler while it runs: 80 calls of about 10 ms each on an
-/// M4 Pro and about 20 ms on a four-core x86 machine. A deadline of
-/// 100 ms gives it up at about 350 ms, while it still runs, and the tests
-/// that wait for its end wait about 1.6 s on the slower machine.
-fn loop_free_statement() -> String {
-    format!(
-        "SELECT {}",
-        vec!["length(upper(hex(randomblob(4000000))))"; 80].join(" + ")
-    )
-}
-
 /// The bounds of a statement that has time enough.
 fn roomy() -> StatementBounds {
     StatementBounds {
@@ -232,17 +220,7 @@ fn a_gadget_whose_given_up_statement_still_runs_cannot_open_its_database() {
     let tmp = TempDir::new().expect("temp dir");
     let cap = items_cap(&tmp);
     let database = cap.open().expect("open");
-    let loop_free = loop_free_statement();
-    database
-        .query(
-            loop_free,
-            vec![],
-            StatementBounds {
-                deadline: Instant::now() + Duration::from_millis(100),
-                ..roomy()
-            },
-        )
-        .expect_err("the statement is given up");
+    let release = give_up_a_held_job(&database);
 
     let refused = cap
         .open()
@@ -252,7 +230,8 @@ fn a_gadget_whose_given_up_statement_still_runs_cannot_open_its_database() {
         format!("{refused:#}"),
         "the gadget's previous SQL statement is still ending"
     );
-    assert!(database.wait_exited(Duration::from_secs(60)));
+    drop(release);
+    assert!(database.wait_exited(Duration::from_secs(10)));
     cap.open().expect("the statement has ended");
 }
 
@@ -379,25 +358,15 @@ fn a_given_up_statement_is_a_host_note_until_it_ends() {
         collector.log().for_gadget("things"),
     ));
     let database = cap.open().expect("open");
-    let loop_free = loop_free_statement();
-
-    database
-        .query(
-            loop_free,
-            vec![],
-            StatementBounds {
-                deadline: Instant::now() + Duration::from_millis(100),
-                ..roomy()
-            },
-        )
-        .expect_err("the statement is given up");
+    let release = give_up_a_held_job(&database);
 
     let notes = problems.host_notes();
     let running = &notes["things"];
     assert_eq!(running.len(), 1);
     assert_eq!(running[0].kind, HostNoteKind::SqlWorker);
     assert_eq!(running[0].text, GIVEN_UP_RUNNING);
-    assert!(database.wait_exited(Duration::from_secs(60)));
+    drop(release);
+    assert!(database.wait_exited(Duration::from_secs(10)));
     assert!(problems.host_notes().is_empty());
     let records: Vec<(Level, String)> = collector
         .records()
@@ -420,20 +389,22 @@ fn a_given_up_statement_is_a_host_note_until_it_ends() {
     );
 }
 
-/// Gives the statement that runs past its deadline up, which leaves the
-/// database unusable until the statement ends.
-fn give_up_a_statement(database: &GuestDatabase) {
-    let loop_free = loop_free_statement();
+/// Gives up a job that holds the worker like a statement SQLite cannot
+/// interrupt, past a deadline of 100 ms, which leaves the database
+/// unusable until the job ends. It ends once the returned sender is
+/// dropped.
+fn give_up_a_held_job(database: &GuestDatabase) -> std::sync::mpsc::Sender<()> {
+    let (release, held) = std::sync::mpsc::channel();
     database
-        .query(
-            loop_free,
-            vec![],
+        .run_held(
             StatementBounds {
                 deadline: Instant::now() + Duration::from_millis(100),
                 ..roomy()
             },
+            held,
         )
-        .expect_err("the statement is given up");
+        .expect_err("the held job is given up");
+    release
 }
 
 /// The host gives each gadget one handle, so a second one is ignored
@@ -460,13 +431,14 @@ fn a_second_set_of_host_notes_is_ignored() {
     ));
     let database = cap.open().expect("open");
 
-    give_up_a_statement(&database);
+    let release = give_up_a_held_job(&database);
 
     let notes = first.host_notes();
     assert_eq!(notes["things"].len(), 1);
     assert_eq!(notes["things"][0].kind, HostNoteKind::SqlWorker);
     assert!(second.host_notes().is_empty());
-    assert!(database.wait_exited(Duration::from_secs(60)));
+    drop(release);
+    assert!(database.wait_exited(Duration::from_secs(10)));
 }
 
 /// A database that cannot tell its size says nothing about a bound.
@@ -484,7 +456,7 @@ fn a_database_that_cannot_tell_its_size_is_not_warned_about() {
         collector.log().for_gadget("things"),
     ));
     let database = cap.open().expect("open");
-    give_up_a_statement(&database);
+    let release = give_up_a_held_job(&database);
     database
         .database_bytes()
         .expect_err("a database with a statement still running is unusable");
@@ -500,7 +472,8 @@ fn a_database_that_cannot_tell_its_size_is_not_warned_about() {
         "{:?}",
         collector.records()
     );
-    assert!(database.wait_exited(Duration::from_secs(60)));
+    drop(release);
+    assert!(database.wait_exited(Duration::from_secs(10)));
 }
 
 /// The bound reads in the largest binary unit that divides it.

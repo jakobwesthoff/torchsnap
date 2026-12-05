@@ -148,13 +148,10 @@ fn a_loop_free_statement_ends_the_call_at_its_deadline_and_then_ends_itself() {
 fn an_abandoned_database_refuses_the_next_statement_at_once() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
+    let (_release, held) = mpsc::channel();
     database
-        .query(
-            loop_free_statement(GIVEN_UP_TERMS),
-            vec![],
-            bounds_in(Duration::from_millis(100)),
-        )
-        .expect_err("the statement is given up");
+        .run_held(bounds_in(Duration::from_millis(100)), held)
+        .expect_err("the held job is given up");
 
     let next = database.query(
         "SELECT 1".to_owned(),
@@ -171,13 +168,13 @@ fn an_abort_ends_the_call_while_a_statement_runs() {
     let database = open_in(&dir);
     let started = Instant::now();
 
-    let result = database.query(
-        loop_free_statement(GIVEN_UP_TERMS),
-        vec![],
+    let (_release, held) = mpsc::channel();
+    let result = database.run_held(
         StatementBounds {
             abort: Some(Arc::new(AtomicBool::new(true))),
             ..bounds_in(Duration::from_secs(10))
         },
+        held,
     );
 
     let elapsed = started.elapsed();
@@ -238,13 +235,10 @@ fn dropping_an_idle_database_closes_it_before_the_drop_returns() {
 fn dropping_an_abandoned_database_does_not_wait_for_it() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
+    let (_release, held) = mpsc::channel();
     database
-        .query(
-            loop_free_statement(300),
-            vec![],
-            bounds_in(Duration::from_millis(100)),
-        )
-        .expect_err("the statement is given up");
+        .run_held(bounds_in(Duration::from_millis(100)), held)
+        .expect_err("the held job is given up");
     let started = Instant::now();
 
     drop(database);
@@ -260,7 +254,8 @@ fn dropping_an_abandoned_database_does_not_wait_for_it() {
 fn dropping_a_busy_database_nobody_waited_for_returns_within_its_wait() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
-    database.start_unwaited(loop_free_statement(300));
+    let (_release, held) = mpsc::channel();
+    database.start_unwaited_held(held);
     let started = Instant::now();
 
     drop(database);
@@ -326,13 +321,10 @@ fn the_rollback_ends_a_transaction_the_gadget_left_open() {
 fn an_abandoned_database_has_nothing_to_roll_back() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
+    let (_release, held) = mpsc::channel();
     database
-        .query(
-            loop_free_statement(GIVEN_UP_TERMS),
-            vec![],
-            bounds_in(Duration::from_millis(100)),
-        )
-        .expect_err("the statement is given up");
+        .run_held(bounds_in(Duration::from_millis(100)), held)
+        .expect_err("the held job is given up");
 
     let rolled_back = database.rollback_open_transaction();
 
@@ -398,16 +390,14 @@ fn a_given_up_statement_reports_that_it_runs_and_when_it_ended() {
     )
     .expect("open the database");
 
+    let (release, held) = mpsc::channel();
     database
-        .query(
-            loop_free_statement(GIVEN_UP_TERMS),
-            vec![],
-            bounds_in(Duration::from_millis(100)),
-        )
-        .expect_err("the statement is given up");
+        .run_held(bounds_in(Duration::from_millis(100)), held)
+        .expect_err("the held job is given up");
 
     assert_eq!(changes.try_recv(), Ok(GivenUpChange::Running));
-    assert!(database.wait_exited(Duration::from_secs(60)));
+    drop(release);
+    assert!(database.wait_exited(Duration::from_secs(10)));
     match changes.try_recv() {
         Ok(GivenUpChange::Ended { ran_for }) => {
             assert!(ran_for > Duration::ZERO, "{ran_for:?}")
@@ -485,13 +475,10 @@ fn an_fts5_rebuild_of_the_database_is_known_for_one() {
 fn a_look_at_a_database_that_was_given_up_is_an_error_and_not_no() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_with_an_index(&dir);
+    let (release, held) = mpsc::channel();
     database
-        .query(
-            loop_free_statement(GIVEN_UP_TERMS),
-            vec![],
-            bounds_in(Duration::from_millis(100)),
-        )
-        .expect_err("the statement is given up");
+        .run_held(bounds_in(Duration::from_millis(100)), held)
+        .expect_err("the held job is given up");
 
     let look = database.is_an_fts5_rebuild(
         "INSERT INTO notes(notes) VALUES('rebuild')",
@@ -499,7 +486,8 @@ fn a_look_at_a_database_that_was_given_up_is_an_error_and_not_no() {
     );
 
     assert!(matches!(look, Err(GuestSqlError::Unusable)), "{look:?}");
-    assert!(database.wait_exited(Duration::from_secs(60)));
+    drop(release);
+    assert!(database.wait_exited(Duration::from_secs(10)));
 }
 
 // =========================================================
@@ -2054,7 +2042,8 @@ fn a_table_of_2000_columns_opens_and_a_statement_selects_them() {
 // that grows with the product of its arguments' lengths, and nothing
 // interrupts a call. They are SQLite's own on a gadget's connection: a
 // statement given up in one of them keeps its worker until the call
-// returns.
+// returns, as any statement SQLite cannot interrupt does
+// (`a_loop_free_statement_ends_the_call_at_its_deadline_and_then_ends_itself`).
 // =========================================================
 
 #[test]
@@ -2070,41 +2059,6 @@ fn instr_replace_and_trim_are_sqlites_own() {
             "{name}: {listed:?}"
         );
     }
-}
-
-/// An `instr` of 192 KiB in 384 KiB of `a`, which SQLite's own function
-/// computes in about 1.3 s on a four-core x86 machine. Its cost grows
-/// with the square of the size, and 256 KiB in 512 KiB took about a
-/// second on an M4 Pro, so this one takes about half that there: well
-/// past a deadline of 100 ms either way. The call is given up within the
-/// grace, and the worker ends once `instr` returns.
-#[test]
-fn a_given_up_instr_keeps_its_worker_until_the_call_returns() {
-    let dir = tempfile::tempdir().expect("create temp dir");
-    let database = open_in(&dir);
-    let started = Instant::now();
-
-    let result = database.query(
-        "WITH h(s) AS (SELECT printf('%.*c', 393216, 'a')) \
-         SELECT instr(s, substr(s, 1, 196607) || 'b') FROM h"
-            .to_owned(),
-        vec![],
-        bounds_in(Duration::from_millis(100)),
-    );
-
-    assert!(
-        matches!(result, Err(GuestSqlError::Abandoned { turned_off: false })),
-        "{result:?}"
-    );
-    assert!(
-        started.elapsed() < Duration::from_millis(600),
-        "{:?}",
-        started.elapsed()
-    );
-    assert!(
-        database.wait_exited(Duration::from_secs(60)),
-        "the worker did not end after the call"
-    );
 }
 
 /// Whether the plan of `query` on a table `named` with an index
