@@ -29,6 +29,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::error::PermissionError;
+
 pub(super) mod opener;
 pub use opener::OpenerPermissionsDef;
 
@@ -108,7 +110,9 @@ pub struct PermissionsDef {
 ///   contains a NUL byte, or whose argv constraints fail
 ///   shape validation (bad regex, empty enum/glob/path-under,
 ///   nested `rest`, unknown variable references).
-pub(super) fn validate_permissions(permissions: PermissionsDef) -> anyhow::Result<PermissionsDef> {
+pub(super) fn validate_permissions(
+    permissions: PermissionsDef,
+) -> Result<PermissionsDef, PermissionError> {
     let opener = permissions.opener.map(|o| o.validate()).transpose()?;
 
     let http = permissions.http.map(|h| h.validate()).transpose()?;
@@ -312,7 +316,7 @@ mod tests {
         .unwrap_err();
         // Confirm parsing fails on a type mismatch rather than
         // silently coercing the string to a bool.
-        let msg = err.to_string();
+        let msg = crate::error::Chain(&err).to_string();
         assert!(
             msg.contains("website-metadata") || msg.contains("bool") || msg.contains("type"),
             "expected type error for non-bool flag, got: {msg}"

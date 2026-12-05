@@ -155,6 +155,14 @@ pub struct HttpCap {
     origins: Vec<String>,
     client: Arc<Http>,
     insecure_client: Arc<OnceLock<Arc<Http>>>,
+    /// Builds the client for `insecure_tls` requests on first use. A
+    /// field so that a test can make the build fail.
+    insecure_builder: fn() -> anyhow::Result<Http>,
+}
+
+/// The client for requests that accept invalid certificates.
+fn build_insecure_client() -> anyhow::Result<Http> {
+    Http::builder().accept_invalid_certs(true).build()
 }
 
 impl HttpCap {
@@ -163,7 +171,20 @@ impl HttpCap {
             origins,
             client: Arc::new(Http::new()),
             insecure_client: Arc::new(OnceLock::new()),
+            insecure_builder: build_insecure_client,
         }
+    }
+
+    /// The client for `insecure_tls` requests, built on the first one.
+    /// A failed build is not cached, so the next request tries again.
+    fn insecure_client(&self) -> Result<Arc<Http>, HttpCapError> {
+        if let Some(client) = self.insecure_client.get() {
+            return Ok(Arc::clone(client));
+        }
+        let built = (self.insecure_builder)().map_err(|error| HttpCapError::Other(error.into()))?;
+        Ok(Arc::clone(
+            self.insecure_client.get_or_init(|| Arc::new(built)),
+        ))
     }
 
     /// Construct with a pre-built client. Used when the default
@@ -178,6 +199,7 @@ impl HttpCap {
             origins,
             client,
             insecure_client: Arc::new(OnceLock::new()),
+            insecure_builder: build_insecure_client,
         }
     }
 
@@ -187,16 +209,7 @@ impl HttpCap {
         let method = to_reqwest_method(request.method)?;
 
         let client = if request.insecure_tls {
-            self.insecure_client
-                .get_or_init(|| {
-                    Arc::new(
-                        Http::builder()
-                            .accept_invalid_certs(true)
-                            .build()
-                            .expect("insecure-tls reqwest client construction"),
-                    )
-                })
-                .clone()
+            self.insecure_client()?
         } else {
             Arc::clone(&self.client)
         };
@@ -424,6 +437,31 @@ mod tests {
     // ─── Insecure client lazy init ───────────────────────────
 
     #[test]
+    fn an_insecure_client_that_cannot_be_built_is_a_transport_error_not_a_panic() {
+        let mut cap = cap_with_origins(&["*"]);
+        cap.insecure_builder = || Err(anyhow::anyhow!("no TLS backend available"));
+
+        let error = cap
+            .fetch(HttpRequest {
+                url: "https://example.com/".into(),
+                method: HttpMethod::Get,
+                headers: vec![],
+                body: None,
+                timeout_ms: None,
+                max_body_size: None,
+                insecure_tls: true,
+            })
+            .expect_err("the client cannot be built");
+
+        assert!(matches!(error, HttpCapError::Other(_)), "{error:?}");
+        assert_eq!(error.guest_message(), "no TLS backend available");
+        assert!(
+            cap.insecure_client.get().is_none(),
+            "a failed build leaves the cell empty so the next request tries again"
+        );
+    }
+
+    #[test]
     fn insecure_client_not_initialized_until_needed() {
         let cap = cap_with_origins(&["*"]);
         assert!(
@@ -446,15 +484,18 @@ mod tests {
 
         assert!(cap.insecure_client.get().is_none());
 
-        let _ = cap.fetch(HttpRequest {
-            url: server.url("/test"),
-            method: HttpMethod::Get,
-            headers: vec![],
-            body: None,
-            timeout_ms: None,
-            max_body_size: None,
-            insecure_tls: true,
-        });
+        crate::best_effort::discard(
+            cap.fetch(HttpRequest {
+                url: server.url("/test"),
+                method: HttpMethod::Get,
+                headers: vec![],
+                body: None,
+                timeout_ms: None,
+                max_body_size: None,
+                insecure_tls: true,
+            }),
+            "the test looks at the side effect, not at the result",
+        );
 
         assert!(
             cap.insecure_client.get().is_some(),
@@ -474,15 +515,18 @@ mod tests {
         let client = Arc::new(Http::new());
         let cap = HttpCap::with_client(vec!["*".into()], client);
 
-        let _ = cap.fetch(HttpRequest {
-            url: server.url("/test"),
-            method: HttpMethod::Get,
-            headers: vec![],
-            body: None,
-            timeout_ms: None,
-            max_body_size: None,
-            insecure_tls: false,
-        });
+        crate::best_effort::discard(
+            cap.fetch(HttpRequest {
+                url: server.url("/test"),
+                method: HttpMethod::Get,
+                headers: vec![],
+                body: None,
+                timeout_ms: None,
+                max_body_size: None,
+                insecure_tls: false,
+            }),
+            "the test looks at the side effect, not at the result",
+        );
 
         assert!(
             cap.insecure_client.get().is_none(),

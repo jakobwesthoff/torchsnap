@@ -377,7 +377,10 @@ impl Launcher {
             query,
             Box::new(move |message| {
                 // A send error means the search was superseded.
-                sender.unbounded_send(message).ok();
+                torchsnap_core::best_effort::discard(
+                    sender.unbounded_send(message),
+                    "the receiver may be gone",
+                );
             }),
         );
         let pump = cx.spawn(async move |this, cx| {
@@ -466,11 +469,10 @@ impl Launcher {
                 }
                 Err(message) => format!("{} failed: {message}", entry.title),
             };
-            this.update(cx, |this, cx| {
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 this.action_error = Some(footer_line);
                 cx.notify();
-            })
-            .ok();
+            }));
         })
         .detach();
     }
@@ -862,12 +864,13 @@ impl Launcher {
             // stray result.
             cx.update(|cx| {
                 if let Some(handle) = session::launcher_window(cx) {
-                    handle
-                        .update(cx, |launcher, window, cx| {
+                    torchsnap_ui::released::ignore_released(handle.update(
+                        cx,
+                        |launcher, window, cx| {
                             launcher.icons.finish(key, image, window, cx);
                             cx.notify();
-                        })
-                        .ok();
+                        },
+                    ));
                 }
             });
         })
@@ -933,11 +936,11 @@ fn show_on_start(cx: &mut App) {
         cx.update(|cx| {
             session::show(cx);
             if let (Some(query), Some(handle)) = (query, session::launcher_window(cx)) {
-                handle
-                    .update(cx, |launcher, window, cx| {
+                torchsnap_ui::released::ignore_released(
+                    handle.update(cx, |launcher, window, cx| {
                         launcher.set_query(&query, window, cx)
-                    })
-                    .ok();
+                    }),
+                );
             }
         });
     })
@@ -993,13 +996,13 @@ mod tests {
             _source: &str,
             entry_id: &str,
             slot: ActionSlot,
-        ) -> Result<PostAction, String> {
+        ) -> Result<PostAction, torchsnap_core::error::SharedError> {
             self.executed
                 .lock()
                 .expect("no test thread panics while holding the lock")
                 .push((entry_id.to_owned(), slot));
             if entry_id.starts_with("failing") {
-                Err("boom".into())
+                Err(torchsnap_core::error::SharedError::msg("boom"))
             } else if entry_id.starts_with("view") {
                 Ok(PostAction::ViewUnavailable)
             } else if entry_id.starts_with("dismissing") {
@@ -1742,7 +1745,12 @@ mod tests {
             SearchHandle::new(|| {})
         }
 
-        fn execute(&self, _: &str, _: &str, _: ActionSlot) -> Result<PostAction, String> {
+        fn execute(
+            &self,
+            _: &str,
+            _: &str,
+            _: ActionSlot,
+        ) -> Result<PostAction, torchsnap_core::error::SharedError> {
             Ok(PostAction::KeepOpen)
         }
 
@@ -2336,7 +2344,12 @@ mod tests {
             SearchHandle::new(|| {})
         }
 
-        fn execute(&self, _: &str, _: &str, _: ActionSlot) -> Result<PostAction, String> {
+        fn execute(
+            &self,
+            _: &str,
+            _: &str,
+            _: ActionSlot,
+        ) -> Result<PostAction, torchsnap_core::error::SharedError> {
             Ok(PostAction::KeepOpen)
         }
 

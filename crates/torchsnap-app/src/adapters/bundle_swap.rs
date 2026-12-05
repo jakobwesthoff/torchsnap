@@ -19,6 +19,15 @@ use std::sync::Arc;
 use torchsnap_core::updates::backend::{BundleSwap, SignaturePolicy as CorePolicy, SwapError};
 use torchsnap_platform::{BundleInstaller, PlatformError, SignaturePolicy};
 
+/// The running executable, which `SwapError::NotInBundle` names. An
+/// empty path stands in when the OS cannot say, and the reason is logged.
+fn running_executable() -> PathBuf {
+    std::env::current_exe().unwrap_or_else(|error| {
+        log::warn!("the running executable is unknown: {error}");
+        PathBuf::new()
+    })
+}
+
 pub struct PlatformBundleSwap {
     installer: Arc<dyn BundleInstaller>,
     /// The running executable, named in [`SwapError::NotInBundle`].
@@ -27,7 +36,7 @@ pub struct PlatformBundleSwap {
 
 impl PlatformBundleSwap {
     pub fn new(installer: Arc<dyn BundleInstaller>) -> Self {
-        Self::with_executable(installer, || std::env::current_exe().unwrap_or_default())
+        Self::with_executable(installer, running_executable)
     }
 
     /// A swap that names `executable` instead of the running one, for

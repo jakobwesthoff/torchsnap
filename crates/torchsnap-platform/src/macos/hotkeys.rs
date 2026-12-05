@@ -65,8 +65,8 @@ impl Hotkeys for MacHotkeys {
         let result = self.with_manager("Hotkeys::replace", |manager| {
             let mut refused = BTreeMap::new();
             let mut registered = self.registered.borrow_mut();
-            if !paused {
-                manager.unregister_all(&registered).ok();
+            if !paused && let Err(error) = manager.unregister_all(&registered) {
+                log::warn!("cannot unregister the old global shortcuts: {error}");
             }
             registered.clear();
             for binding in &bindings {

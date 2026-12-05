@@ -11,6 +11,7 @@
 //! launcher's view through the traits this crate defines.
 
 pub mod app_dirs;
+pub mod best_effort;
 pub mod caps;
 pub mod commands;
 pub mod console;

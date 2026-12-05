@@ -83,12 +83,13 @@ impl FakeConsole {
     pub fn send(&self, records: Vec<Arc<Record>>, missed: u64) {
         let state = self.state();
         for sender in &state.senders {
-            sender
-                .unbounded_send(Batch {
+            torchsnap_core::best_effort::discard(
+                sender.unbounded_send(Batch {
                     records: records.clone(),
                     missed,
-                })
-                .ok();
+                }),
+                "the receiver may be gone",
+            );
         }
     }
 
@@ -133,12 +134,13 @@ impl ConsolePort for FakeConsole {
         }
         let (sender, receiver) = mpsc::unbounded();
         if !state.history.is_empty() {
-            sender
-                .unbounded_send(Batch {
+            torchsnap_core::best_effort::discard(
+                sender.unbounded_send(Batch {
                     records: state.history.clone(),
                     missed: 0,
-                })
-                .ok();
+                }),
+                "the receiver may be gone",
+            );
         }
         state.senders.push(sender);
         self.open_streams.fetch_add(1, Ordering::SeqCst);

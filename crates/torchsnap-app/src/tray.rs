@@ -279,7 +279,7 @@ fn run(action: TrayAction, cx: &mut App) {
         TrayAction::Quit => return app_state::quit(cx),
     };
     // `open` logs a failure itself.
-    registry::open(request, cx).ok();
+    torchsnap_core::best_effort::discard(registry::open(request, cx), "open logs its own failure");
 }
 
 #[cfg(test)]

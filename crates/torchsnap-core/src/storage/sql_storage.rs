@@ -413,7 +413,8 @@ impl SqlTransaction<'_> {
 // =========================================================
 
 fn execute_on(conn: &Connection, sql: &str, params: &[SqlValue]) -> Result<usize> {
-    let (expanded_sql, flat_params) = expand_params(sql, params);
+    let (expanded_sql, flat_params) =
+        expand_params(sql, params).context("expand the SQL parameters")?;
     let param_refs: Vec<&dyn rusqlite::types::ToSql> = flat_params
         .iter()
         .map(|v| v as &dyn rusqlite::types::ToSql)
@@ -428,7 +429,8 @@ fn query_map_on<T>(
     params: &[SqlValue],
     mut f: impl FnMut(&SqlRow) -> Result<T>,
 ) -> Result<Vec<T>> {
-    let (expanded_sql, flat_params) = expand_params(sql, params);
+    let (expanded_sql, flat_params) =
+        expand_params(sql, params).context("expand the SQL parameters")?;
     let param_refs: Vec<&dyn rusqlite::types::ToSql> = flat_params
         .iter()
         .map(|v| v as &dyn rusqlite::types::ToSql)
@@ -463,11 +465,11 @@ fn query_map_on<T>(
 ///
 /// Non-list params pass through unchanged. If no `List` params are
 /// present, the SQL string is returned as-is (no allocation).
-fn expand_params(sql: &str, params: &[SqlValue]) -> (String, Vec<SqlValue>) {
+fn expand_params(sql: &str, params: &[SqlValue]) -> Result<(String, Vec<SqlValue>), ParamError> {
     // Fast path: skip allocation when no List params exist.
     let has_list = params.iter().any(|p| matches!(p, SqlValue::List(_)));
     if !has_list {
-        return (sql.to_string(), params.to_vec());
+        return Ok((sql.to_string(), params.to_vec()));
     }
 
     let mut expanded_sql = String::with_capacity(sql.len() + 32);
@@ -492,7 +494,7 @@ fn expand_params(sql: &str, params: &[SqlValue]) -> (String, Vec<SqlValue>) {
         }
 
         if ch == '?' {
-            let param = param_iter.next().expect("more ? placeholders than params");
+            let param = param_iter.next().ok_or(ParamError::TooFewParams)?;
 
             match param {
                 SqlValue::List(items) if items.is_empty() => {
@@ -501,10 +503,9 @@ fn expand_params(sql: &str, params: &[SqlValue]) -> (String, Vec<SqlValue>) {
                 }
                 SqlValue::List(items) => {
                     for (i, item) in items.iter().enumerate() {
-                        assert!(
-                            !matches!(item, SqlValue::List(_)),
-                            "nested List values are not supported"
-                        );
+                        if matches!(item, SqlValue::List(_)) {
+                            return Err(ParamError::NestedList);
+                        }
                         if i > 0 {
                             expanded_sql.push_str(", ");
                         }
@@ -522,7 +523,16 @@ fn expand_params(sql: &str, params: &[SqlValue]) -> (String, Vec<SqlValue>) {
         }
     }
 
-    (expanded_sql, flat_params)
+    Ok((expanded_sql, flat_params))
+}
+
+/// Parameters that cannot be bound to the statement they came with.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+enum ParamError {
+    #[error("the SQL has more `?` placeholders than parameters")]
+    TooFewParams,
+    #[error("a List parameter cannot hold another List")]
+    NestedList,
 }
 
 // =========================================================
@@ -706,11 +716,58 @@ mod tests {
     }
 
     #[test]
+    fn more_placeholders_than_params_is_an_error_not_a_panic() {
+        let error = expand_params("SELECT ?, ?", &[SqlValue::List(vec![SqlValue::from(1i64)])])
+            .expect_err("one parameter for two placeholders");
+
+        assert_eq!(
+            error.to_string(),
+            "the SQL has more `?` placeholders than parameters"
+        );
+    }
+
+    #[test]
+    fn a_list_inside_a_list_is_an_error_not_a_panic() {
+        let error = expand_params(
+            "SELECT ?",
+            &[SqlValue::List(vec![SqlValue::List(vec![SqlValue::from(
+                1i64,
+            )])])],
+        )
+        .expect_err("nested list");
+
+        assert_eq!(
+            error.to_string(),
+            "a List parameter cannot hold another List"
+        );
+    }
+
+    #[test]
+    fn a_statement_with_too_few_params_fails_with_the_cause() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let storage =
+            SqlStorage::open(dir.path().join("t.sqlite3"), &["CREATE TABLE t (a);"]).expect("open");
+
+        let error = storage
+            .execute(
+                "INSERT INTO t VALUES (?), (?)",
+                &[SqlValue::List(vec![SqlValue::from(1i64)])],
+            )
+            .expect_err("too few parameters");
+
+        assert_eq!(
+            format!("{error:#}"),
+            "expand the SQL parameters: the SQL has more `?` placeholders than parameters"
+        );
+    }
+
+    #[test]
     fn expand_params_no_lists() {
         let (sql, params) = expand_params(
             "SELECT * FROM t WHERE a = ? AND b = ?",
             &[SqlValue::from(1i64), SqlValue::from("x")],
-        );
+        )
+        .expect("expands");
         assert_eq!(sql, "SELECT * FROM t WHERE a = ? AND b = ?");
         assert_eq!(params.len(), 2);
     }
@@ -727,7 +784,8 @@ mod tests {
                     SqlValue::from(3i64),
                 ]),
             ],
-        );
+        )
+        .expect("expands");
         assert_eq!(sql, "SELECT * FROM t WHERE a = ? AND b IN (?, ?, ?)");
         assert_eq!(params.len(), 4);
     }
@@ -735,7 +793,8 @@ mod tests {
     #[test]
     fn expand_params_empty_list() {
         let (sql, _params) =
-            expand_params("SELECT * FROM t WHERE a IN (?)", &[SqlValue::List(vec![])]);
+            expand_params("SELECT * FROM t WHERE a IN (?)", &[SqlValue::List(vec![])])
+                .expect("expands");
         assert_eq!(sql, "SELECT * FROM t WHERE a IN (NULL)");
     }
 

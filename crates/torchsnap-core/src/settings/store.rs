@@ -198,10 +198,13 @@ impl SettingsStore for FileSettingsStore {
     fn notify(&self, key: &str) {
         let value = self.get(key).unwrap_or(Value::Null);
         // No subscriber is not an error.
-        let _ = self.changes.send(SettingChange {
-            key: key.to_string(),
-            value,
-        });
+        crate::best_effort::discard(
+            self.changes.send(SettingChange {
+                key: key.to_string(),
+                value,
+            }),
+            "the receiver may be gone",
+        );
     }
 
     fn subscribe(&self) -> broadcast::Receiver<SettingChange> {

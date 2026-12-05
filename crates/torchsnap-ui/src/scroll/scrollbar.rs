@@ -217,8 +217,9 @@ impl RenderOnce for Scrollbar {
                     let state = state.clone();
                     window.spawn(cx, async move |cx| {
                         cx.background_executor().timer(remaining).await;
-                        cx.update(|_, cx| state.update(cx, |_, cx| cx.notify()))
-                            .ok();
+                        crate::released::ignore_released(
+                            cx.update(|_, cx| state.update(cx, |_, cx| cx.notify())),
+                        );
                     })
                 });
                 state.update(cx, |s, _| s.hide_timer = timer);

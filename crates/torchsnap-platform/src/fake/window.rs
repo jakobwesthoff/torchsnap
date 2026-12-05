@@ -25,10 +25,10 @@ impl NativeWindow for Fake {
         self.record("NativeWindow::set_close_enabled", enabled)
     }
     fn deactivate_app(&self) {
-        let _ = self.record("NativeWindow::deactivate_app", "");
+        self.record_infallible("NativeWindow::deactivate_app", "");
     }
     fn set_regular_activation(&self, regular: bool) {
-        let _ = self.record("NativeWindow::set_regular_activation", regular);
+        self.record_infallible("NativeWindow::set_regular_activation", regular);
     }
     fn screens(&self) -> Vec<Screen> {
         self.state().screens.clone()

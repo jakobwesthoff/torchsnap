@@ -124,7 +124,7 @@ fn extract_with_limits(
     });
     if result.is_err() {
         // Best effort: the error that matters is the one being returned.
-        let _ = fs::remove_dir_all(staging);
+        crate::best_effort::remove_dir_all(staging);
     }
     result
 }

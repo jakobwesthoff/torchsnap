@@ -60,7 +60,10 @@ impl FakeSettings {
     fn announce(&self, item: Broadcast<SettingChange>) {
         let subscribers = self.lock().subscribers.clone();
         for subscriber in subscribers {
-            subscriber.unbounded_send(item.clone()).ok();
+            torchsnap_core::best_effort::discard(
+                subscriber.unbounded_send(item.clone()),
+                "the receiver may be gone",
+            );
         }
     }
 

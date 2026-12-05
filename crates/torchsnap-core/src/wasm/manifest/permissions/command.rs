@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::super::error::{ConstraintSite, PermissionError, ValueSpot};
 use crate::paths::{ParseTimeResolver, PathResolver};
 
 /// `[[permissions.command]]` rule — a single binary +
@@ -104,12 +105,12 @@ impl From<Vec<CommandPermissionDef>> for crate::caps::CapRequest {
 impl CommandPermissionDef {
     /// Validate a single rule's argv shape and binary name.
     /// Errors include the rule index for actionable diagnostics.
-    pub(super) fn validate_rule(&self, index: usize) -> anyhow::Result<()> {
+    pub(super) fn validate_rule(&self, index: usize) -> Result<(), PermissionError> {
         if self.binary.is_empty() {
-            anyhow::bail!("`[[permissions.command]]` rule {index} has empty `binary`");
+            return Err(PermissionError::EmptyBinary { rule: index });
         }
         if self.binary.contains('\0') {
-            anyhow::bail!("`[[permissions.command]]` rule {index} `binary` contains a NUL byte");
+            return Err(PermissionError::BinaryContainsNul { rule: index });
         }
         // A relative path such as `bin/tool` would be resolved against
         // the working directory, which the guest may choose, so it could
@@ -119,25 +120,26 @@ impl CommandPermissionDef {
         let is_bare_name =
             !self.binary.contains(['/', '\\']) && self.binary != "." && self.binary != "..";
         if !(self.binary.starts_with('/') || is_bare_name) {
-            anyhow::bail!(
-                "Command rule {index}: the binary \"{}\" must be an absolute path or a \
-                 bare program name",
-                self.binary
-            );
+            return Err(PermissionError::BinaryNeitherAbsoluteNorBare {
+                rule: index,
+                binary: self.binary.clone(),
+            });
         }
 
         let mut saw_rest = false;
         for (argv_index, constraint) in self.argv.iter().enumerate() {
             if saw_rest {
-                anyhow::bail!(
-                    "`[[permissions.command]]` rule {index} declares an argv constraint at \
-                     position {argv_index} after a `rest` constraint — `rest` must be the \
-                     trailing position"
-                );
+                return Err(PermissionError::ArgvAfterRest {
+                    rule: index,
+                    position: argv_index,
+                });
             }
             validate_argv_constraint(
                 constraint,
-                &format!("rule {index} argv[{argv_index}]"),
+                &ConstraintSite::Argv {
+                    rule: index,
+                    index: argv_index,
+                },
                 false,
             )?;
             validate_argv_location(constraint, index, argv_index)?;
@@ -147,7 +149,12 @@ impl CommandPermissionDef {
         }
 
         if let Some(cwd) = &self.cwd {
-            validate_rule_root(cwd, index, "the working directory", ValueUse::Configuration)?;
+            validate_rule_root(
+                cwd,
+                index,
+                ValueSpot::WorkingDirectory,
+                ValueUse::Configuration,
+            )?;
         }
 
         for (key, constraint) in &self.env {
@@ -164,10 +171,7 @@ impl CommandPermissionDef {
         ];
         for (field, value) in ceilings {
             if value == Some(0) {
-                anyhow::bail!(
-                    "`[[permissions.command]]` rule {index} `{field}` is 0, which allows \
-                     no invocation to succeed; use a positive limit or remove the key"
-                );
+                return Err(PermissionError::ZeroCeiling { rule: index, field });
             }
         }
 
@@ -189,7 +193,7 @@ impl CommandPermissionDef {
 /// This is the safe direction — better to ask authors to
 /// be more specific than to silently merge two rules at
 /// runtime.
-pub(super) fn validate_rules(rules: &[CommandPermissionDef]) -> anyhow::Result<()> {
+pub(super) fn validate_rules(rules: &[CommandPermissionDef]) -> Result<(), PermissionError> {
     for (index, rule) in rules.iter().enumerate() {
         rule.validate_rule(index)?;
     }
@@ -266,18 +270,20 @@ enum ValueUse {
 fn reject_writable_variables(
     value: &str,
     rule_index: usize,
-    field: &str,
+    spot: &ValueSpot,
     use_: ValueUse,
-) -> anyhow::Result<()> {
-    let variables: &[&str] = match use_ {
+) -> Result<(), PermissionError> {
+    let variables: &[&'static str] = match use_ {
         ValueUse::Configuration => &["${gadget-data}", "${gadget-archive}"],
         ValueUse::Argument => &["${gadget-data}"],
     };
     if let Some(variable) = variables.iter().find(|variable| value.contains(**variable)) {
-        anyhow::bail!(
-            "Command rule {rule_index}: {field} \"{value}\" uses {variable}, an area the \
-             gadget can write"
-        );
+        return Err(PermissionError::WritableVariable {
+            rule: rule_index,
+            spot: spot.clone(),
+            value: value.to_string(),
+            variable,
+        });
     }
     Ok(())
 }
@@ -289,15 +295,17 @@ fn reject_writable_variables(
 fn validate_fixed_value_location(
     value: &str,
     rule_index: usize,
-    field: &str,
+    spot: &ValueSpot,
     use_: ValueUse,
-) -> anyhow::Result<()> {
-    reject_writable_variables(value, rule_index, field, use_)?;
+) -> Result<(), PermissionError> {
+    reject_writable_variables(value, rule_index, spot, use_)?;
     for token in path_tokens(value) {
         if token.split('/').any(|segment| segment == "..") {
-            anyhow::bail!(
-                "Command rule {rule_index}: {field} \"{value}\" contains a path with \"..\""
-            );
+            return Err(PermissionError::ParentSegmentInValue {
+                rule: rule_index,
+                spot: spot.clone(),
+                value: value.to_string(),
+            });
         }
     }
     Ok(())
@@ -308,8 +316,8 @@ fn validate_argv_location(
     constraint: &ArgvConstraint,
     rule_index: usize,
     argv_index: usize,
-) -> anyhow::Result<()> {
-    let field = format!("argument {argv_index}");
+) -> Result<(), PermissionError> {
+    let spot = ValueSpot::Argument(argv_index);
     match constraint {
         ArgvConstraint::Rest { constraint } => {
             validate_argv_location(constraint, rule_index, argv_index)
@@ -317,14 +325,14 @@ fn validate_argv_location(
         ArgvConstraint::PathUnder { root } => validate_rule_root(
             root,
             rule_index,
-            &format!("the path-under root of {field}"),
+            ValueSpot::ArgumentRoot(argv_index),
             ValueUse::Argument,
         ),
         ArgvConstraint::Literal { value } => {
-            validate_fixed_value_location(value, rule_index, &field, ValueUse::Argument)
+            validate_fixed_value_location(value, rule_index, &spot, ValueUse::Argument)
         }
         ArgvConstraint::Enum { values } => values.iter().try_for_each(|value| {
-            validate_fixed_value_location(value, rule_index, &field, ValueUse::Argument)
+            validate_fixed_value_location(value, rule_index, &spot, ValueUse::Argument)
         }),
         ArgvConstraint::Glob { .. } | ArgvConstraint::Regex { .. } | ArgvConstraint::AnyString => {
             Ok(())
@@ -343,42 +351,53 @@ fn validate_argv_location(
 fn validate_rule_root(
     root: &str,
     rule_index: usize,
-    field: &str,
+    spot: ValueSpot,
     use_: ValueUse,
-) -> anyhow::Result<()> {
-    reject_writable_variables(root, rule_index, field, use_)?;
+) -> Result<(), PermissionError> {
+    reject_writable_variables(root, rule_index, &spot, use_)?;
     if root.is_empty() {
-        anyhow::bail!("Command rule {rule_index}: {field} is empty");
+        return Err(PermissionError::EmptyRoot {
+            rule: rule_index,
+            spot,
+        });
     }
     if !(root.starts_with('/') || root.starts_with("${")) {
-        anyhow::bail!(
-            "Command rule {rule_index}: {field} \"{root}\" is not absolute; start it \
-             with / or a ${{...}} variable"
-        );
+        return Err(PermissionError::RootNotAbsolute {
+            rule: rule_index,
+            spot,
+            root: root.to_string(),
+        });
     }
     if root.split('/').any(|segment| segment == "..") {
-        anyhow::bail!("Command rule {rule_index}: {field} \"{root}\" contains \"..\"");
+        return Err(PermissionError::ParentSegmentInRoot {
+            rule: rule_index,
+            spot,
+            root: root.to_string(),
+        });
     }
     ParseTimeResolver
         .validate_variable_references(root)
-        .map_err(|e| anyhow::anyhow!("rule {rule_index} {field}: {e}"))
+        .map_err(|source| PermissionError::UnknownVariableInRoot {
+            rule: rule_index,
+            spot,
+            source,
+        })
 }
 
 /// Reject any pair of rules for the same binary whose argv
 /// shapes could both accept the same call.
-fn detect_command_rule_overlap(rules: &[CommandPermissionDef]) -> anyhow::Result<()> {
+fn detect_command_rule_overlap(rules: &[CommandPermissionDef]) -> Result<(), PermissionError> {
     for i in 0..rules.len() {
         for j in (i + 1)..rules.len() {
             if rules[i].binary != rules[j].binary {
                 continue;
             }
             if argv_shapes_can_overlap(&rules[i].argv, &rules[j].argv) {
-                anyhow::bail!(
-                    "`[[permissions.command]]` rules {i} and {j} both grant `{bin}` \
-                     and accept potentially-overlapping argv shapes — split or merge \
-                     them so each invocation matches exactly one rule",
-                    bin = rules[i].binary
-                );
+                return Err(PermissionError::OverlappingRules {
+                    first: i,
+                    second: j,
+                    binary: rules[i].binary.clone(),
+                });
             }
         }
     }
@@ -523,33 +542,39 @@ fn position_overlaps(a: &ArgvConstraint, b: &ArgvConstraint) -> bool {
 /// compiled rule set).
 fn validate_argv_constraint(
     constraint: &ArgvConstraint,
-    where_: &str,
+    site: &ConstraintSite,
     nested_in_rest: bool,
-) -> anyhow::Result<()> {
+) -> Result<(), PermissionError> {
+    let unknown_variable = |part: &'static str| {
+        let site = site.clone();
+        move |source| PermissionError::UnknownVariable { site, part, source }
+    };
     match constraint {
         ArgvConstraint::Literal { value } => {
             ParseTimeResolver
                 .validate_variable_references(value)
-                .map_err(|e| anyhow::anyhow!("{where_}.value: {e}"))?;
+                .map_err(unknown_variable("value"))?;
         }
         ArgvConstraint::Enum { values } => {
             if values.is_empty() {
-                anyhow::bail!("{where_} `enum` constraint has empty `values` list");
+                return Err(PermissionError::EmptyEnum { site: site.clone() });
             }
             for v in values {
                 ParseTimeResolver
                     .validate_variable_references(v)
-                    .map_err(|e| anyhow::anyhow!("{where_}.values: {e}"))?;
+                    .map_err(unknown_variable("values"))?;
             }
         }
         ArgvConstraint::Glob { pattern } => {
             if pattern.is_empty() {
-                anyhow::bail!("{where_} `glob` constraint has empty `pattern`");
+                return Err(PermissionError::EmptyGlob { site: site.clone() });
             }
             // Same builder the matcher uses, so a pattern that parses
             // here also compiles there.
-            globset::Glob::new(pattern).map_err(|e| {
-                anyhow::anyhow!("{where_} `glob` pattern `{pattern}` does not compile: {e}")
+            globset::Glob::new(pattern).map_err(|source| PermissionError::GlobDoesNotCompile {
+                site: site.clone(),
+                pattern: pattern.clone(),
+                source,
             })?;
         }
         ArgvConstraint::Regex { pattern } => {
@@ -557,27 +582,28 @@ fn validate_argv_constraint(
             // get the exact same syntax behaviour the matcher
             // will use at runtime.
             let anchored = format!("^(?:{pattern})$");
-            regex::Regex::new(&anchored).map_err(|e| {
-                anyhow::anyhow!("{where_} `regex` pattern `{pattern}` does not compile: {e}")
+            regex::Regex::new(&anchored).map_err(|source| {
+                PermissionError::RegexDoesNotCompile {
+                    site: site.clone(),
+                    pattern: pattern.clone(),
+                    source,
+                }
             })?;
         }
         ArgvConstraint::PathUnder { root } => {
             if root.is_empty() {
-                anyhow::bail!("{where_} `path-under` constraint has empty `root`");
+                return Err(PermissionError::EmptyPathUnderRoot { site: site.clone() });
             }
             ParseTimeResolver
                 .validate_variable_references(root)
-                .map_err(|e| anyhow::anyhow!("{where_}.root: {e}"))?;
+                .map_err(unknown_variable("root"))?;
         }
         ArgvConstraint::AnyString => {}
         ArgvConstraint::Rest { constraint } => {
             if nested_in_rest {
-                anyhow::bail!(
-                    "{where_} declares a `rest` constraint nested inside another `rest` — \
-                     `rest` may only appear at the top level"
-                );
+                return Err(PermissionError::NestedRest { site: site.clone() });
             }
-            validate_argv_constraint(constraint, where_, true)?;
+            validate_argv_constraint(constraint, site, true)?;
         }
     }
     Ok(())
@@ -652,20 +678,25 @@ fn validate_env_declaration(
     key: &str,
     constraint: &ArgvConstraint,
     rule_index: usize,
-) -> anyhow::Result<()> {
-    let where_ = format!("Command rule {rule_index}: environment variable {key}");
+) -> Result<(), PermissionError> {
+    let site = ConstraintSite::Env {
+        rule: rule_index,
+        key: key.to_string(),
+    };
     if key.is_empty() {
-        anyhow::bail!("Command rule {rule_index}: an environment variable has an empty name");
+        return Err(PermissionError::EmptyEnvName { rule: rule_index });
     }
     if key.contains('\0') {
-        anyhow::bail!(
-            "Command rule {rule_index}: the environment variable name \"{key}\" contains a NUL byte"
-        );
+        return Err(PermissionError::EnvNameContainsNul {
+            rule: rule_index,
+            key: key.to_string(),
+        });
     }
     if key.contains('=') {
-        anyhow::bail!(
-            "Command rule {rule_index}: the environment variable name \"{key}\" contains \"=\""
-        );
+        return Err(PermissionError::EnvNameContainsEquals {
+            rule: rule_index,
+            key: key.to_string(),
+        });
     }
     let upper = key.to_ascii_uppercase();
     if REJECTED_ENV_KEYS.contains(&upper.as_str())
@@ -673,49 +704,46 @@ fn validate_env_declaration(
             .iter()
             .any(|prefix| upper.starts_with(prefix))
     {
-        anyhow::bail!(
-            "Command rule {rule_index}: the environment variable {key} cannot be declared, \
-             since it makes the program load or run other code"
-        );
+        return Err(PermissionError::EnvKeyRejected {
+            rule: rule_index,
+            key: key.to_string(),
+        });
     }
 
+    let value_spot = ValueSpot::EnvValue(key.to_string());
     match constraint {
         ArgvConstraint::Rest { .. } => {
-            anyhow::bail!(
-                "Command rule {rule_index}: rest is not a value constraint, as used for {key}"
-            );
+            return Err(PermissionError::EnvValueIsRest {
+                rule: rule_index,
+                key: key.to_string(),
+            });
         }
         ArgvConstraint::PathUnder { root } => {
             validate_rule_root(
                 root,
                 rule_index,
-                &format!("the path-under root of {key}"),
+                ValueSpot::EnvRoot(key.to_string()),
                 ValueUse::Configuration,
             )?;
         }
         ArgvConstraint::Literal { value } => {
-            validate_fixed_env_value(value, &where_)?;
-            validate_fixed_value_location(
-                value,
-                rule_index,
-                &format!("the value of {key}"),
-                ValueUse::Configuration,
-            )?;
+            validate_fixed_env_value(value, rule_index, key)?;
+            validate_fixed_value_location(value, rule_index, &value_spot, ValueUse::Configuration)?;
         }
         ArgvConstraint::Enum { values } => {
             for value in values {
-                validate_fixed_env_value(value, &where_)?;
+                validate_fixed_env_value(value, rule_index, key)?;
                 validate_fixed_value_location(
                     value,
                     rule_index,
-                    &format!("the value of {key}"),
+                    &value_spot,
                     ValueUse::Configuration,
                 )?;
             }
         }
         ArgvConstraint::Glob { .. } | ArgvConstraint::Regex { .. } | ArgvConstraint::AnyString => {}
     }
-    validate_argv_constraint(constraint, &where_, false)
+    validate_argv_constraint(constraint, &site, false)
 }
 
 /// A fixed env value names a path only absolutely: a relative path
@@ -723,13 +751,19 @@ fn validate_env_declaration(
 /// The value is checked token by token, so a path inside a list or
 /// after `--option=` counts too. A URL with a scheme other than `file`
 /// names no file.
-fn validate_fixed_env_value(value: &str, where_: &str) -> anyhow::Result<()> {
+fn validate_fixed_env_value(
+    value: &str,
+    rule_index: usize,
+    key: &str,
+) -> Result<(), PermissionError> {
     for token in path_tokens(value) {
         if token.contains('/') && !token.starts_with('/') && !token.starts_with("${") {
-            anyhow::bail!(
-                "{where_}: the value \"{value}\" contains the relative path \"{token}\"; use an \
-                 absolute path or a ${{...}} variable"
-            );
+            return Err(PermissionError::EnvValueHasRelativePath {
+                rule: rule_index,
+                key: key.to_string(),
+                value: value.to_string(),
+                token: token.to_string(),
+            });
         }
     }
     Ok(())
@@ -952,9 +986,9 @@ mod tests {
     // ─── declared environment ───────────────────────────────
 
     fn parse_env(declaration: &str) -> anyhow::Result<Manifest> {
-        Manifest::parse(&minimal(&format!(
+        Ok(Manifest::parse(&minimal(&format!(
             "[[permissions.command]]\nbinary = \"git\"\n[permissions.command.env]\n{declaration}\n"
-        )))
+        )))?)
     }
 
     /// Every key of `keys` that the parser accepts as a declaration.
@@ -1115,9 +1149,9 @@ mod tests {
     // ─── nothing in the gadget's writable areas ─────────────
 
     fn parse_rule(body: &str) -> anyhow::Result<Manifest> {
-        Manifest::parse(&minimal(&format!(
+        Ok(Manifest::parse(&minimal(&format!(
             "[[permissions.command]]\nbinary = \"git\"\n{body}\n"
-        )))
+        )))?)
     }
 
     /// Every rule body of `bodies` that the parser accepts.
@@ -1302,7 +1336,11 @@ mod tests {
                argv = [{ kind = "literal", value = "${gadget-typo}" }]"#,
         ))
         .unwrap_err();
-        assert!(err.to_string().contains("unknown variable"));
+        assert!(
+            crate::error::Chain(&err)
+                .to_string()
+                .contains("unknown variable")
+        );
     }
 
     #[test]

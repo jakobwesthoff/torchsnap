@@ -54,7 +54,10 @@ impl log::Log for CapturingLogger {
             return;
         }
         let mut pairs = Pairs(Vec::new());
-        record.key_values().visit(&mut pairs).ok();
+        torchsnap_core::best_effort::discard(
+            record.key_values().visit(&mut pairs),
+            "a key-value source that fails to visit leaves the pairs it got",
+        );
         CAPTURED.with(|captured| {
             captured.borrow_mut().push(Captured {
                 level: record.level(),
@@ -74,8 +77,10 @@ pub fn logged_during(run: impl FnOnce()) -> Vec<Captured> {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         log::set_logger(&LOGGER).expect("no other logger in the app's test binary");
-        log::set_max_level(log::LevelFilter::Debug);
     });
+    // Tests of the app's own logger move the level, so it is set again
+    // for every capture.
+    log::set_max_level(log::LevelFilter::Debug);
     CAPTURED.with(|captured| captured.borrow_mut().clear());
     run();
     CAPTURED.with(|captured| captured.borrow_mut().drain(..).collect())

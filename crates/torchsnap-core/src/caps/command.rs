@@ -759,7 +759,7 @@ fn sweep_stale_spawn_dirs(base: &std::path::Path, max_age: std::time::Duration) 
             .is_some_and(|age| age > max_age);
         if meta.is_dir() && owned_by_us && stale {
             make_tree_removable(&path);
-            let _ = std::fs::remove_dir_all(&path);
+            crate::best_effort::remove_dir_all(&path);
         }
     }
 }
@@ -870,8 +870,10 @@ fn make_tree_removable(root: &std::path::Path) {
             }
             let mode = meta.permissions().mode();
             if mode & 0o700 != 0o700 {
-                let _ =
-                    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode | 0o700));
+                crate::best_effort::discard(
+                    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode | 0o700)),
+                    "a directory that cannot be made writable fails the removal that follows",
+                );
             }
             if let Ok(entries) = std::fs::read_dir(&dir) {
                 pending.extend(entries.flatten().map(|entry| entry.path()));
@@ -1062,7 +1064,10 @@ async fn run_child_with_caps(
         && let Some(mut child_stdin) = child.stdin.take()
         && let Err(e) = child_stdin.write_all(&bytes).await
     {
-        let _ = kill_child_with_grace(&mut child).await;
+        crate::best_effort::discard(
+            kill_child_with_grace(&mut child).await,
+            "the spawn error is the one reported; the kill is cleanup",
+        );
         return Err(CommandCapError::spawn_failed_by("writing stdin", e));
     }
 
@@ -1117,7 +1122,10 @@ async fn run_child_with_caps(
         }
         Ok(Err(e)) => Err(CommandCapError::spawn_failed_by("waiting for child", e)),
         Err(_elapsed) => {
-            let _ = kill_child_with_grace(&mut child).await;
+            crate::best_effort::discard(
+                kill_child_with_grace(&mut child).await,
+                "the spawn error is the one reported; the kill is cleanup",
+            );
 
             let stdout_bytes = stdout_task
                 .await
@@ -1189,7 +1197,10 @@ async fn kill_child_with_grace(child: &mut tokio::process::Child) -> std::io::Re
         let _ = child.start_kill();
     }
 
-    let _ = child.wait().await;
+    crate::best_effort::discard(
+        child.wait().await,
+        "the child is torn down, so its status no longer matters",
+    );
     Ok(())
 }
 

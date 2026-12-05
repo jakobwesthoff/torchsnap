@@ -41,7 +41,9 @@ pub fn decode_icon(icon: &IconBytes, pixel_size: u32) -> Option<RenderImage> {
         IconFormat::Gif => image::ImageFormat::Gif,
         IconFormat::Svg => unreachable!("an SVG is rasterised above"),
     };
-    let decoded = image::load_from_memory_with_format(&icon.bytes, format).ok()?;
+    let decoded = image::load_from_memory_with_format(&icon.bytes, format)
+        .inspect_err(|error| log::debug!("an icon did not decode: {error}"))
+        .ok()?;
     let rgba = if decoded.width() == pixel_size && decoded.height() == pixel_size {
         decoded.into_rgba8()
     } else {
@@ -199,6 +201,26 @@ mod tests {
             bytes: vec![1, 2, 3],
         };
         assert!(decode_icon(&broken, 72).is_none());
+    }
+
+    #[test]
+    fn a_picture_that_does_not_decode_is_logged_with_the_cause() {
+        let broken = IconBytes {
+            format: IconFormat::Png,
+            bytes: vec![1, 2, 3],
+        };
+
+        let records = crate::test_support::log_capture::logged_during(|| {
+            assert!(decode_icon(&broken, 72).is_none());
+        });
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].level, log::Level::Debug);
+        assert!(
+            records[0].message.starts_with("an icon did not decode: "),
+            "{}",
+            records[0].message
+        );
     }
 
     #[gpui::test]

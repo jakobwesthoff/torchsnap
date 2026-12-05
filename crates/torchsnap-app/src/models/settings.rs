@@ -92,7 +92,7 @@ impl SettingsModel {
         // written now instead of after the quiet period.
         let this = cx.weak_entity();
         let _window_closed = cx.on_window_closed(move |cx, _| {
-            this.update(cx, |this, cx| this.flush(cx)).ok();
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| this.flush(cx)));
         });
         Self {
             entries: port.entries().into_iter().collect(),
@@ -163,7 +163,9 @@ impl SettingsModel {
         // A new timer replaces the old one, which cancels it.
         self.quiet_timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(QUIET_PERIOD).await;
-            this.update(cx, |this, cx| this.start_drain(cx)).ok();
+            torchsnap_ui::released::ignore_released(
+                this.update(cx, |this, cx| this.start_drain(cx)),
+            );
         }));
     }
 
@@ -206,8 +208,9 @@ impl SettingsModel {
         let job = self.pool.run(cx, move || port.write(batch));
         self.drain = Some(cx.spawn(async move |this, cx| {
             let result = job.await;
-            this.update(cx, |this, cx| this.drain_finished(keys, result, cx))
-                .ok();
+            torchsnap_ui::released::ignore_released(
+                this.update(cx, |this, cx| this.drain_finished(keys, result, cx)),
+            );
         }));
     }
 

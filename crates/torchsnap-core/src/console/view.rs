@@ -300,15 +300,17 @@ impl View {
         if record.origin == Origin::Host && record.gadget.is_some() {
             line.push_str(" host");
         }
-        let _ = write!(line, " {} {}", record.target, record.message);
+        write!(line, " {} {}", record.target, record.message)
+            .expect("writing to a String cannot fail");
         if let Some(duration) = record.duration {
-            let _ = write!(line, " ({})", format_duration(duration));
+            write!(line, " ({})", format_duration(duration))
+                .expect("writing to a String cannot fail");
         }
         for (key, value) in &record.fields {
-            let _ = write!(line, " {key}={value}");
+            write!(line, " {key}={value}").expect("writing to a String cannot fail");
         }
         if let Some(op) = record.op {
-            let _ = write!(line, " op={op}");
+            write!(line, " op={op}").expect("writing to a String cannot fail");
         }
         line
     }
@@ -321,10 +323,11 @@ impl View {
             match row {
                 Row::Record(record) => text.push_str(&Self::copy_line(record)),
                 Row::Gap { missed } => {
-                    let _ = write!(
+                    write!(
                         text,
                         "... {missed} records were dropped before this point ..."
-                    );
+                    )
+                    .expect("writing to a String cannot fail");
                 }
             }
             text.push('\n');

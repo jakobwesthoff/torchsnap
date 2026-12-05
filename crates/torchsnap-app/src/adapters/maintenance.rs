@@ -24,16 +24,11 @@ impl CoreMaintenance {
     }
 }
 
-fn failure(message: &str, error: &anyhow::Error) -> PortError {
-    PortError::new(message).with_detail(format!("{error:#}"))
-}
-
 impl MaintenancePort for CoreMaintenance {
     fn frecency_usage(&self) -> Result<FrecencyUsage, PortError> {
-        let stats = self
-            .frecency
-            .stats()
-            .map_err(|error| failure("Could not read the frecency statistics", &error))?;
+        let stats = self.frecency.stats().map_err(|error| {
+            PortError::caused_by("Could not read the frecency statistics", error)
+        })?;
         let mut by_gadget: Vec<(String, u64)> = stats.events_by_gadget.into_iter().collect();
         by_gadget.sort_by(|(a_id, a), (b_id, b)| b.cmp(a).then_with(|| a_id.cmp(b_id)));
         Ok(FrecencyUsage {
@@ -47,7 +42,7 @@ impl MaintenancePort for CoreMaintenance {
     fn clear_frecency(&self) -> Result<(), PortError> {
         self.frecency
             .clear_all()
-            .map_err(|error| failure("Could not clear the frecency history", &error))
+            .map_err(|error| PortError::caused_by("Could not clear the frecency history", error))
     }
 
     fn metadata_usage(&self) -> Result<MetadataUsage, PortError> {
@@ -59,9 +54,9 @@ impl MaintenancePort for CoreMaintenance {
     }
 
     fn clear_metadata(&self) -> Result<(), PortError> {
-        self.metadata
-            .clear_cache()
-            .map_err(|error| failure("Could not clear the website metadata cache", &error))
+        self.metadata.clear_cache().map_err(|error| {
+            PortError::caused_by("Could not clear the website metadata cache", error)
+        })
     }
 }
 

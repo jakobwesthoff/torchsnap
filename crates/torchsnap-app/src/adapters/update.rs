@@ -55,7 +55,7 @@ impl CoreUpdate {
         // A send fails only while nobody listens, which loses nothing: a
         // model reads the phase when it subscribes.
         config.events = Box::new(move |event| {
-            sender.send(event).ok();
+            torchsnap_core::best_effort::discard(sender.send(event), "the receiver may be gone");
         });
         Self {
             machine: Arc::new(UpdateMachine::new(config)),

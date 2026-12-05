@@ -81,7 +81,7 @@ impl StagingArea {
                 manifest,
             }),
             Err(e) => {
-                let _ = std::fs::remove_file(&staged_path);
+                crate::best_effort::remove_file(&staged_path);
                 Err(e)
             }
         }
@@ -131,7 +131,7 @@ impl StagedArchive {
     }
 
     pub fn discard(self) {
-        let _ = std::fs::remove_file(&self.path);
+        crate::best_effort::remove_file(&self.path);
     }
 }
 

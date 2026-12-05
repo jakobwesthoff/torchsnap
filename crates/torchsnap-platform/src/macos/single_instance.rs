@@ -468,11 +468,15 @@ impl Drop for MacSingleInstance {
         if !self.primary.load(Ordering::Acquire) {
             return;
         }
-        fs::remove_file(&self.endpoint).ok();
+        if let Err(error) = fs::remove_file(&self.endpoint) {
+            log::debug!("cannot remove {}: {error}", self.endpoint.display());
+        }
         // The accept loop sleeps in `accept`; a connection wakes it to
         // see the flag.
         self.shared.stopped.store(true, Ordering::Release);
-        UnixStream::connect(&self.endpoint).ok();
+        if let Err(error) = UnixStream::connect(&self.endpoint) {
+            log::debug!("cannot wake the accept loop: {error}");
+        }
     }
 }
 
@@ -543,7 +547,9 @@ impl MacSingleInstance {
         // The accept loop sleeps in `accept`; a connection wakes it to see
         // the flag, so it connects before the endpoint goes.
         self.shared.stopped.store(true, Ordering::Release);
-        UnixStream::connect(&self.endpoint).ok();
+        if let Err(error) = UnixStream::connect(&self.endpoint) {
+            log::debug!("cannot wake the accept loop: {error}");
+        }
         match fs::remove_file(&self.endpoint) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),

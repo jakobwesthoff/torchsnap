@@ -200,8 +200,12 @@ impl General {
     }
 
     /// Why the last change of launch at login did not happen.
-    pub fn login_error<'a>(&self, cx: &'a App) -> Option<&'a str> {
-        self.services.login.read(cx).error()
+    pub fn login_error(&self, cx: &App) -> Option<String> {
+        self.services
+            .login
+            .read(cx)
+            .error()
+            .map(|error| format!("Launch at login could not be changed: {error}"))
     }
 
     /// The line under the emblem, such as `Build: v0.16.0 (abc1234)`.
@@ -288,7 +292,7 @@ impl Render for General {
             .title("Startup")
             .child(login_row)
             .children(self.login_error(cx).map(|error| {
-                login_error_line(error)
+                login_error_line(&error)
                     .debug_selector(|| "general-launch-error".to_owned())
                     .px(px(16.))
                     .pb(px(8.))
@@ -539,7 +543,7 @@ mod tests {
         }
 
         fn error(&self, cx: &mut VisualTestContext) -> Option<String> {
-            cx.update(|_, cx| self.page.read(cx).login_error(cx).map(str::to_owned))
+            cx.update(|_, cx| self.page.read(cx).login_error(cx))
         }
 
         /// Asks the page for `enabled` and reports what it shows before any

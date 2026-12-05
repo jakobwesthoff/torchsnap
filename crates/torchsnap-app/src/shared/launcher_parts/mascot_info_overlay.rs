@@ -71,7 +71,9 @@ impl MascotInfoOverlay {
         self.step += 1;
         self.timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(VISIBLE_FOR).await;
-            this.update(cx, |overlay, cx| overlay.hide(cx)).ok();
+            torchsnap_ui::released::ignore_released(
+                this.update(cx, |overlay, cx| overlay.hide(cx)),
+            );
         }));
         cx.notify();
     }
@@ -89,11 +91,10 @@ impl MascotInfoOverlay {
             self.phase = Phase::FadingOut;
             self.timer = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(FADE).await;
-                this.update(cx, |overlay, cx| {
+                torchsnap_ui::released::ignore_released(this.update(cx, |overlay, cx| {
                     overlay.phase = Phase::Hidden;
                     cx.notify();
-                })
-                .ok();
+                }));
             }));
         }
         cx.notify();

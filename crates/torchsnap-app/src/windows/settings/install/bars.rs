@@ -126,11 +126,9 @@ fn pick_files(installs: &Entity<InstallModel>, cx: &mut App) {
         let Ok(Ok(Some(paths))) = chosen.await else {
             return;
         };
-        installs
-            .update(cx, |model, cx| {
-                model.submit_picked(paths, InstallOrigin::SettingsPicker, cx);
-            })
-            .ok();
+        torchsnap_ui::released::ignore_released(installs.update(cx, |model, cx| {
+            model.submit_picked(paths, InstallOrigin::SettingsPicker, cx);
+        }));
     })
     .detach();
 }

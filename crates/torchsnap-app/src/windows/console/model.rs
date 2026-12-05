@@ -144,7 +144,7 @@ impl ConsoleModel {
                         return;
                     }
                 }
-                this.update(cx, |model, cx| model.end(cx)).ok();
+                torchsnap_ui::released::ignore_released(this.update(cx, |model, cx| model.end(cx)));
             }),
             None => Task::ready(()),
         };
@@ -155,11 +155,10 @@ impl ConsoleModel {
             let asked = port.take_crash_note();
             cx.spawn(async move |this, cx| {
                 if let Some(note) = asked.await {
-                    this.update(cx, |model, cx| {
+                    torchsnap_ui::released::ignore_released(this.update(cx, |model, cx| {
                         model.crash.note = Some(note);
                         model.mark_crash_if_shown(cx);
-                    })
-                    .ok();
+                    }));
                 }
             })
         } else {

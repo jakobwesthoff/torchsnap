@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use torchsnap_core::commands::types::{
     self as core_types, PostAction as CorePostAction, ResultSource, Slot,
 };
+use torchsnap_core::error::SharedError;
 use torchsnap_core::gadget_host::GadgetHost;
 use torchsnap_core::host::HostServices;
 use torchsnap_core::network::website_metadata::favicon_store::FaviconStore;
@@ -88,11 +89,11 @@ impl LauncherPort for CoreLauncher {
         source: &str,
         entry_id: &str,
         slot: ActionSlot,
-    ) -> Result<PostAction, String> {
+    ) -> Result<PostAction, SharedError> {
         let post_action = self
             .host
             .execute(source, entry_id, core_slot(slot), self.services.as_ref())
-            .map_err(|error| format!("{error:#}"))?;
+            .map_err(SharedError::from)?;
         Ok(convert_post_action(post_action))
     }
 
@@ -150,9 +151,11 @@ fn read_limited(path: &str) -> Option<Vec<u8>> {
 
     let mut bytes = Vec::new();
     std::fs::File::open(path)
+        .inspect_err(|error| log::debug!("cannot open the icon file {path}: {error}"))
         .ok()?
         .take(gadget_icon::MAX_FILE_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
+        .inspect_err(|error| log::debug!("cannot read the icon file {path}: {error}"))
         .ok()?;
     Some(bytes)
 }
@@ -303,6 +306,23 @@ fn utf16_to_char_indices(text: &str, utf16_offsets: &[u32]) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_icon_file_that_cannot_be_opened_is_logged_with_the_cause() {
+        let records = crate::test_support::log_capture::logged_during(|| {
+            assert!(read_limited("/this/file/does/not/exist.png").is_none());
+        });
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].level, log::Level::Debug);
+        assert!(
+            records[0]
+                .message
+                .starts_with("cannot open the icon file /this/file/does/not/exist.png: "),
+            "{}",
+            records[0].message
+        );
+    }
 
     #[test]
     fn utf16_offsets_become_char_indices() {

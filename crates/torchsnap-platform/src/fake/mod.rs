@@ -187,6 +187,17 @@ impl Fake {
             .insert(operation, ErrorFactory(Box::new(make)));
     }
 
+    /// Records a call of a method that has no way to report a failure
+    /// (`()` or a map of refusals). A failure set with `fail` still
+    /// shows in the call log; the call itself carries on.
+    fn record_infallible(&self, operation: &'static str, detail: impl Display) {
+        #[expect(
+            clippy::unused_result_ok,
+            reason = "the method cannot report an injected failure; the call log has it"
+        )]
+        self.record(operation, detail).ok();
+    }
+
     fn record(&self, operation: &'static str, detail: impl Display) -> PlatformResult<()> {
         let mut state = self.state();
         let detail = detail.to_string();

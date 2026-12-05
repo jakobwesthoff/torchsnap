@@ -120,7 +120,10 @@ pub fn show(cx: &mut App) {
         mascot_lifecycle::show_mascot(scale, cx);
     }
     // `open` logs a failure itself.
-    registry::open(OpenRequest::Launcher, cx).ok();
+    torchsnap_core::best_effort::discard(
+        registry::open(OpenRequest::Launcher, cx),
+        "open logs its own failure",
+    );
 }
 
 /// The query the session kept for the window that opens next.
@@ -192,11 +195,9 @@ pub fn status(cx: &mut App) -> StatusReport {
 pub fn set_query(text: String, cx: &mut App) {
     match launcher_window(cx) {
         Some(handle) => {
-            handle
-                .update(cx, |launcher, window, cx| {
-                    launcher.set_query(&text, window, cx)
-                })
-                .ok();
+            torchsnap_ui::released::ignore_released(handle.update(cx, |launcher, window, cx| {
+                launcher.set_query(&text, window, cx)
+            }));
         }
         None => {
             let session_model = session(cx).session.clone();
@@ -249,7 +250,12 @@ mod tests {
         fn search(&self, _query: String, _sink: SearchSink) -> SearchHandle {
             SearchHandle::new(|| {})
         }
-        fn execute(&self, _: &str, _: &str, _: ActionSlot) -> Result<PostAction, String> {
+        fn execute(
+            &self,
+            _: &str,
+            _: &str,
+            _: ActionSlot,
+        ) -> Result<PostAction, torchsnap_core::error::SharedError> {
             Ok(PostAction::KeepOpen)
         }
         fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {

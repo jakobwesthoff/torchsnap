@@ -10,7 +10,7 @@
 //! the system does not have. Both calls run on the blocking pool.
 
 use std::sync::Arc;
-use torchsnap_core::error::Chain;
+use torchsnap_core::error::SharedError;
 
 use gpui::{Context, Global, Task};
 use torchsnap_platform::{LoginItem, PlatformError};
@@ -47,7 +47,7 @@ pub struct LoginItemModel {
     port: Arc<dyn LoginItem>,
     pool: BlockingPool,
     state: State,
-    error: Option<String>,
+    error: Option<SharedError>,
     task: Option<Task<()>>,
 }
 
@@ -87,9 +87,9 @@ impl LoginItemModel {
         matches!(self.state, State::Settled(_))
     }
 
-    /// Why the last change did not happen.
-    pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
+    /// Why the last change did not happen. The page words it.
+    pub fn error(&self) -> Option<&SharedError> {
+        self.error.as_ref()
     }
 
     /// When the system cannot say, the state is off and stays changeable,
@@ -99,15 +99,14 @@ impl LoginItemModel {
         let job = self.pool.run(cx, move || port.is_enabled());
         self.task = Some(cx.spawn(async move |this, cx| {
             let result = job.await;
-            this.update(cx, |this, cx| {
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 let enabled = flatten(result).unwrap_or_else(|error| {
-                    log::error!("reading launch at login failed: {error}");
+                    log::error!("reading launch at login failed: {error:#}");
                     false
                 });
                 this.state = State::Settled(enabled);
                 cx.notify();
-            })
-            .ok();
+            }));
         }));
         cx.notify();
     }
@@ -124,28 +123,68 @@ impl LoginItemModel {
         let job = self.pool.run(cx, move || port.set_enabled(enabled));
         self.task = Some(cx.spawn(async move |this, cx| {
             let result = job.await;
-            this.update(cx, |this, cx| {
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 match flatten(result) {
                     Ok(()) => this.state = State::Settled(enabled),
                     Err(error) => {
-                        log::error!("changing launch at login failed: {error}");
+                        log::error!("changing launch at login failed: {error:#}");
                         this.state = State::Settled(before);
-                        this.error = Some(format!("Launch at login could not be changed: {error}"));
+                        this.error = Some(SharedError::from(error));
                     }
                 }
                 cx.notify();
-            })
-            .ok();
+            }));
         }));
         cx.notify();
     }
 }
 
 /// A job's result with the bridge's failure folded into the call's own.
-fn flatten<T>(result: Result<Result<T, PlatformError>, BridgeError>) -> Result<T, String> {
-    match result {
-        Ok(Ok(value)) => Ok(value),
-        Ok(Err(error)) => Err(Chain(&error).to_string()),
-        Err(error) => Err(format!("{error:?}")),
+/// Neither gets a context: the page shows the chain, and its sentence
+/// already says what was being changed.
+fn flatten<T>(result: Result<Result<T, PlatformError>, BridgeError>) -> Result<T, anyhow::Error> {
+    result
+        .map_err(anyhow::Error::from)?
+        .map_err(anyhow::Error::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+    use torchsnap_core::error::find_source;
+    use torchsnap_platform::fake::Fake;
+
+    use super::*;
+
+    fn model(fake: &Fake, cx: &mut TestAppContext) -> gpui::Entity<LoginItemModel> {
+        let login_item = fake.platform().login_item;
+        let model = cx.update(|cx| cx.new(|cx| LoginItemModel::on_test_executor(login_item, cx)));
+        cx.run_until_parked();
+        model
+    }
+
+    #[gpui::test]
+    fn a_refused_change_keeps_the_platform_error_as_the_cause(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        fake.fail("LoginItem::set_enabled");
+        let model = model(&fake, cx);
+
+        model.update(cx, |model, cx| model.set(true, cx));
+        cx.run_until_parked();
+
+        model.read_with(cx, |model, _| {
+            let error = model.error().expect("the refusal is kept");
+            assert!(find_source::<PlatformError>(&***error).is_some());
+            assert!(error.to_string().starts_with("LoginItem::set_enabled"));
+        });
+    }
+
+    #[test]
+    fn a_bridge_failure_is_worded_not_dumped_as_debug() {
+        let result: Result<Result<(), PlatformError>, BridgeError> = Err(BridgeError::Timeout);
+
+        let error = flatten(result).expect_err("the bridge failed");
+
+        assert_eq!(error.to_string(), "the app did not answer in time");
     }
 }

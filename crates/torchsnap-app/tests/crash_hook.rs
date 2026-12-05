@@ -29,7 +29,7 @@ fn panics_when_asked() {
         .name("crash-test-worker".into())
         .spawn(|| panic!("the first line\nthe second line"))
         .expect("the OS starts a thread");
-    thread.join().ok();
+    torchsnap_core::best_effort::discard(thread.join(), "test cleanup");
     if std::env::var(MODE_VAR).is_ok_and(|mode| mode == "worker") {
         return;
     }

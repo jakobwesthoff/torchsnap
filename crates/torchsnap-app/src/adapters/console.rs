@@ -54,7 +54,13 @@ impl CoreConsole {
         if seen_nanos(&self.dir).is_some_and(|seen| seen >= stamp) {
             return None;
         }
-        let report = std::fs::read_to_string(&crash_file).unwrap_or_default();
+        let report = std::fs::read_to_string(&crash_file).unwrap_or_else(|error| {
+            log::warn!(
+                "cannot read the crash report {}: {error}",
+                crash_file.display()
+            );
+            String::new()
+        });
         let (message, first_line) = note_text(&report, &crash_file);
         self.collector.log().write(
             Level::Error,
@@ -123,9 +129,11 @@ impl ConsolePort for CoreConsole {
     fn mark_crash_seen(&self, note: CrashNote) -> BoxFuture<'static, ()> {
         let this = self.clone();
         async move {
-            torchsnap_core::runtime::spawn_blocking(move || this.mark_crash_seen_now(&note))
-                .await
-                .ok();
+            torchsnap_core::best_effort::discard(
+                torchsnap_core::runtime::spawn_blocking(move || this.mark_crash_seen_now(&note))
+                    .await,
+                "a mark that did not run leaves the note unseen, and the next start shows it again",
+            );
         }
         .boxed()
     }
@@ -263,6 +271,28 @@ mod tests {
             .into_iter()
             .filter(|record| record.target == "app.crash")
             .collect()
+    }
+
+    #[test]
+    fn an_unreadable_crash_report_is_logged_with_the_cause_and_still_noted() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        // A directory has a modification time but cannot be read as text.
+        std::fs::create_dir(crate::crash::crash_file(dir.path())).expect("mkdir");
+        let console = console(&dir, true);
+
+        let records = crate::test_support::log_capture::logged_during(|| {
+            assert!(console.take_crash_note_now().is_some());
+        });
+
+        let warning = records
+            .iter()
+            .find(|record| record.level == log::Level::Warn)
+            .unwrap_or_else(|| panic!("a warning about the report: {records:?}"));
+        assert!(
+            warning.message.starts_with("cannot read the crash report "),
+            "{}",
+            warning.message
+        );
     }
 
     #[test]

@@ -149,7 +149,7 @@ impl SettingsNotifier {
             // send() only fails if all receivers are dropped,
             // which is fine — the channel will be recreated if
             // someone watches again.
-            let _ = tx.send(value);
+            crate::best_effort::discard(tx.send(value), "the receiver may be gone");
         }
     }
 }

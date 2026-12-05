@@ -138,6 +138,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The launcher fades in over about 80 ms and out over about 100 ms
   instead of appearing and vanishing at once. Typing works from the
   first moment, and nothing fades when macOS Reduce motion is on.
+- Errors keep their causes. The log lines, the copied details of failed
+  installs and updates, and the load failure of a gadget name each step
+  with the underlying reason, and errors the app used to drop (a login
+  item that cannot be read, an unreadable crash report, an icon that does
+  not decode, a failed cleanup of a leftover file) leave a warning or
+  debug record. The sentences the windows show are unchanged.
 - The launcher chooses its mascot when it opens, not after the previous
   dismiss, so a seasonal or full-moon costume matches the time of opening.
   Opening takes a few milliseconds more for decoding the image.
@@ -247,6 +253,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A gadget that opens SQL storage handles without end no longer crashes
+  Torchsnap. Its call fails with "too many open SQL handles" and only
+  that gadget is affected.
+- A system clock set before 1970 no longer crashes Torchsnap. The
+  frecency ranking reads it as time 0.
+- A gadget request that accepts invalid TLS certificates fails with a
+  transport error, instead of crashing Torchsnap, when the HTTP client
+  cannot be built.
 - The launcher's text cursor shows with the window instead of a while
   after it. Typing already worked at once.
 - The GPUI launcher leaves the screen at once when it hides. AppKit's

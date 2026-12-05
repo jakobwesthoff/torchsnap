@@ -4,6 +4,20 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::error::ManifestError;
+
+/// Why a `schedule` is not a 5-field POSIX cron expression.
+#[derive(Debug, thiserror::Error)]
+pub enum ScheduleError {
+    #[error(
+        "expected 5-field POSIX cron `minute hour day month weekday`, got {found} field(s) \u{2014} \
+         sub-minute scheduling and 6/7-field Quartz syntax are not supported"
+    )]
+    FieldCount { found: usize },
+    #[error(transparent)]
+    Syntax(#[from] cron::error::Error),
+}
+
 // =========================================================
 // Scheduled tasks
 // =========================================================
@@ -45,14 +59,18 @@ pub struct TaskDef {
 /// Both checks happen at manifest load time so that broken
 /// schedules surface as clean gadget-load errors instead of
 /// crashing the scheduler later.
-pub(crate) fn validate_task_definitions(tasks: &[TaskDef]) -> anyhow::Result<()> {
+pub(crate) fn validate_task_definitions(tasks: &[TaskDef]) -> Result<(), ManifestError> {
     let mut seen_ids: std::collections::HashSet<&str> = std::collections::HashSet::new();
     for task in tasks {
         if !seen_ids.insert(task.id.as_str()) {
-            anyhow::bail!("duplicate scheduled task id `{}`", task.id);
+            return Err(ManifestError::DuplicateTaskId {
+                id: task.id.clone(),
+            });
         }
-        parse_cron_schedule(&task.schedule)
-            .map_err(|e| anyhow::anyhow!("invalid schedule for task `{}`: {e}", task.id))?;
+        parse_cron_schedule(&task.schedule).map_err(|source| ManifestError::InvalidSchedule {
+            id: task.id.clone(),
+            source,
+        })?;
     }
     Ok(())
 }
@@ -68,7 +86,7 @@ pub(crate) fn validate_task_definitions(tasks: &[TaskDef]) -> anyhow::Result<()>
 /// authoring errors — wrong number of fields, Quartz macros
 /// like `@daily` — with a friendly message before delegating
 /// to `cron` for full validation.
-pub(crate) fn parse_cron_schedule(schedule: &str) -> anyhow::Result<cron::Schedule> {
+pub(crate) fn parse_cron_schedule(schedule: &str) -> Result<cron::Schedule, ScheduleError> {
     use std::str::FromStr;
 
     // Pre-check the field count so gadget authors who pass
@@ -80,9 +98,7 @@ pub(crate) fn parse_cron_schedule(schedule: &str) -> anyhow::Result<cron::Schedu
     // failure modes early with a friendlier explanation.
     let field_count = schedule.split_whitespace().count();
     if field_count != 5 {
-        anyhow::bail!(
-            "expected 5-field POSIX cron `minute hour day month weekday`, got {field_count} field(s) — sub-minute scheduling and 6/7-field Quartz syntax are not supported"
-        );
+        return Err(ScheduleError::FieldCount { found: field_count });
     }
 
     // The `cron` crate uses Quartz-style 6/7-field syntax
@@ -96,7 +112,7 @@ pub(crate) fn parse_cron_schedule(schedule: &str) -> anyhow::Result<cron::Schedu
     // 7-field Quartz expression that the parser rejects
     // with its own error.
     let normalized = format!("0 {schedule} *");
-    cron::Schedule::from_str(&normalized).map_err(|e| anyhow::anyhow!("{e}"))
+    Ok(cron::Schedule::from_str(&normalized)?)
 }
 
 #[cfg(test)]
@@ -128,13 +144,19 @@ mod tests {
         // second resolution. The cron crate's parser
         // rejects the resulting 8-field intermediate.
         let err = validate_task_definitions(&[task("bad", "0 */30 * * * *")]).unwrap_err();
-        assert!(err.to_string().contains("schedule"), "{err}");
+        assert!(
+            crate::error::Chain(&err).to_string().contains("schedule"),
+            "{err}"
+        );
     }
 
     #[test]
     fn malformed_cron_rejected() {
         let err = validate_task_definitions(&[task("bad", "not a cron")]).unwrap_err();
-        assert!(err.to_string().contains("schedule"), "{err}");
+        assert!(
+            crate::error::Chain(&err).to_string().contains("schedule"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -144,25 +166,37 @@ mod tests {
             task("cleanup", "0 0 * * *"),
         ])
         .unwrap_err();
-        assert!(err.to_string().contains("duplicate"), "{err}");
+        assert!(
+            crate::error::Chain(&err).to_string().contains("duplicate"),
+            "{err}"
+        );
     }
 
     #[test]
     fn empty_schedule_rejected() {
         let err = validate_task_definitions(&[task("bad", "")]).unwrap_err();
-        assert!(err.to_string().contains("5-field"), "{err}");
+        assert!(
+            crate::error::Chain(&err).to_string().contains("5-field"),
+            "{err}"
+        );
     }
 
     #[test]
     fn four_field_schedule_rejected() {
         let err = validate_task_definitions(&[task("bad", "* * * *")]).unwrap_err();
-        assert!(err.to_string().contains("5-field"), "{err}");
+        assert!(
+            crate::error::Chain(&err).to_string().contains("5-field"),
+            "{err}"
+        );
     }
 
     #[test]
     fn seven_field_schedule_rejected() {
         let err = validate_task_definitions(&[task("bad", "0 */30 * * * * *")]).unwrap_err();
-        assert!(err.to_string().contains("5-field"), "{err}");
+        assert!(
+            crate::error::Chain(&err).to_string().contains("5-field"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -180,6 +214,9 @@ mod tests {
         // crate rejects. The friendlier error wrapper catches
         // it as a 1-field input first.
         let err = validate_task_definitions(&[task("bad", "@daily")]).unwrap_err();
-        assert!(err.to_string().contains("5-field"), "{err}");
+        assert!(
+            crate::error::Chain(&err).to_string().contains("5-field"),
+            "{err}"
+        );
     }
 }

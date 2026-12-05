@@ -138,12 +138,11 @@ impl GadgetsModel {
         });
         cx.spawn(async move |this, cx| {
             let image = job.await.ok().flatten();
-            this.update(cx, |this, cx| {
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 let state = image.map_or(IconState::Failed, IconState::Ready);
                 this.icons.insert(key, state);
                 cx.notify();
-            })
-            .ok();
+            }));
         })
         .detach();
         None
@@ -209,8 +208,9 @@ impl GadgetsModel {
             let shown = cx.background_executor().timer(MIN_RETRY_DISPLAY);
             let result = job.await;
             shown.await;
-            this.update(cx, |this, cx| this.retry_finished(gadget, result, cx))
-                .ok();
+            torchsnap_ui::released::ignore_released(
+                this.update(cx, |this, cx| this.retry_finished(gadget, result, cx)),
+            );
         });
         self.retrying.insert(id.to_owned(), task);
         cx.notify();

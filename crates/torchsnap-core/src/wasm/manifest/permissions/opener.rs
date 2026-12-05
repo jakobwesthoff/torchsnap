@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::super::error::PermissionError;
+
 /// `[permissions.opener]` — declares the gadget's
 /// `opener` capabilities: which URL schemes it may pass to
 /// `open-url`, and whether it may invoke `open-path` /
@@ -65,22 +67,19 @@ impl OpenerPermissionsDef {
     /// reject schemes outside the RFC 3986 grammar. Schemes are
     /// case-insensitive, so they are stored lowercase and once
     /// each.
-    pub(super) fn validate(mut self) -> anyhow::Result<Self> {
+    pub(super) fn validate(mut self) -> Result<Self, PermissionError> {
         let any_capability = !self.schemes.is_empty() || self.open_path || self.reveal_path;
         if !any_capability {
-            anyhow::bail!(
-                "`[permissions.opener]` declared without granting any capability — \
-                 add at least one scheme or set `open-path` / `reveal-path` to `true`"
-            );
+            return Err(PermissionError::OpenerGrantsNothing);
         }
 
         let mut schemes: Vec<String> = Vec::with_capacity(self.schemes.len());
         for (index, scheme) in self.schemes.iter().enumerate() {
             if scheme != "*" && !is_url_scheme(scheme) {
-                anyhow::bail!(
-                    "`[permissions.opener]` schemes[{index}]: `{scheme}` is not a valid URL \
-                     scheme; write the bare name, such as `https`, or `*` for any scheme"
-                );
+                return Err(PermissionError::InvalidScheme {
+                    index,
+                    scheme: scheme.clone(),
+                });
             }
             let scheme = scheme.to_ascii_lowercase();
             if !schemes.contains(&scheme) {

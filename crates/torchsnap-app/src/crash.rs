@@ -86,8 +86,15 @@ fn write_report(dir: &Path, info: &PanicHookInfo<'_>) {
         // `RUST_BACKTRACE` is unset in a launched app.
         backtrace: &Backtrace::force_capture().to_string(),
     };
-    std::fs::create_dir_all(dir).ok();
-    std::fs::write(crash_file(dir), report.render()).ok();
+    // A panic hook has nowhere to report a failed write.
+    torchsnap_core::best_effort::discard(
+        std::fs::create_dir_all(dir),
+        "a panic hook has nowhere to report a failed write",
+    );
+    torchsnap_core::best_effort::discard(
+        std::fs::write(crash_file(dir), report.render()),
+        "a panic hook has nowhere to report a failed write",
+    );
 }
 
 /// Installs the panic hook that writes the crash report into `dir`. The

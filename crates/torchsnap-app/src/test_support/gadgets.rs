@@ -163,7 +163,10 @@ impl FakeGadgets {
     pub fn announce(&self, change: GadgetsChange) {
         let subscribers = self.lock().subscribers.clone();
         for subscriber in subscribers {
-            subscriber.unbounded_send(change).ok();
+            torchsnap_core::best_effort::discard(
+                subscriber.unbounded_send(change),
+                "the receiver may be gone",
+            );
         }
     }
 

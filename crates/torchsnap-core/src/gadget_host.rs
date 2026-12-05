@@ -39,7 +39,7 @@ use crate::commands::types::{
 };
 use crate::console::{Collector, Log};
 use crate::entry_store::{EntryStore, SearchGeneration};
-use crate::error::SharedError;
+use crate::error::{Chain, SharedError};
 use crate::frecency::FrecencyStore;
 use crate::gadget_status::{EnableFailures, apply_enabled_setting, enable_gadget, retry_with};
 use crate::gadgets::Gadget;
@@ -304,7 +304,10 @@ impl GadgetSlot {
 
                     // The reactor registers the shortcuts of active
                     // gadgets, so it runs once the switch is applied.
-                    let _ = self.shortcut_signal.try_send(());
+                    crate::best_effort::discard(
+                        self.shortcut_signal.try_send(()),
+                        "a full or closed channel means the signal is pending or moot",
+                    );
                 }
                 SlotChange::Setting(key) => self.gadget.setting_changed(key, value.clone()),
             }));
@@ -372,12 +375,18 @@ impl LoadFailure {
         }
     }
 
-    /// One line on what went wrong: the root cause's first line. The
-    /// context chain names loader steps the user cannot act on, and a
-    /// parser error can span several lines.
+    /// One line on what went wrong. A manifest validation error is
+    /// rendered whole, location and cause, from where it sits in the
+    /// chain; anything else gives its root cause. The context chain
+    /// names loader steps the user cannot act on, and a parser error can
+    /// span several lines, so only the first line counts.
     pub fn reason(&self) -> String {
-        let cause = self.error.root_cause().to_string();
-        cause.lines().next().unwrap_or_default().trim().to_owned()
+        let error: &(dyn std::error::Error + 'static) = &**self.error;
+        let text = match crate::wasm::manifest::located(error) {
+            Some(located) => Chain(located).to_string(),
+            None => self.error.root_cause().to_string(),
+        };
+        text.lines().next().unwrap_or_default().trim().to_owned()
     }
 }
 
@@ -739,7 +748,10 @@ impl GadgetHost {
             let shortcut_signal = self.shortcut_signal_tx.clone();
             runtime.spawn_blocking(move || {
                 if enable_gadget(&*gadget, &enabled, &failures) {
-                    let _ = shortcut_signal.try_send(());
+                    crate::best_effort::discard(
+                        shortcut_signal.try_send(()),
+                        "a full or closed channel means the signal is pending or moot",
+                    );
                 }
             });
         }
@@ -779,7 +791,10 @@ impl GadgetHost {
     /// Signal the reactor to re-register shortcuts. Non-blocking;
     /// drops the signal if the channel is full (coalescing).
     pub fn notify_shortcut_change(&self) {
-        let _ = self.shortcut_signal_tx.try_send(());
+        crate::best_effort::discard(
+            self.shortcut_signal_tx.try_send(()),
+            "a full or closed channel means the signal is pending or moot",
+        );
     }
 
     // =========================================================
@@ -929,7 +944,10 @@ impl GadgetHost {
         let generation = self.entry_store.begin_search();
 
         if query.is_empty() {
-            let _ = on_results.send(SearchMessage::Done);
+            crate::best_effort::discard(
+                on_results.send(SearchMessage::Done),
+                "the receiver may be gone",
+            );
             return;
         }
 
@@ -982,14 +1000,20 @@ impl GadgetHost {
 
             self.store_sourced_entries(generation, &entries);
 
-            let _ = on_results.send(SearchMessage::SearchResults {
-                source: ResultSource::Gadget { id: source.clone() },
-                entries,
-                custom_gadget_view,
-                inline_gadget_view,
-                matched_prefix: Some(prefix_owned),
-            });
-            let _ = on_results.send(SearchMessage::Done);
+            crate::best_effort::discard(
+                on_results.send(SearchMessage::SearchResults {
+                    source: ResultSource::Gadget { id: source.clone() },
+                    entries,
+                    custom_gadget_view,
+                    inline_gadget_view,
+                    matched_prefix: Some(prefix_owned),
+                }),
+                "the receiver may be gone",
+            );
+            crate::best_effort::discard(
+                on_results.send(SearchMessage::Done),
+                "the receiver may be gone",
+            );
             return;
         }
 
@@ -1020,13 +1044,16 @@ impl GadgetHost {
         // the canonical "new generation, recompute" signal, so
         // an empty catalog must still cross the wire.
         self.store_sourced_entries(generation, &catalog_results);
-        let _ = on_results.send(SearchMessage::SearchResults {
-            source: ResultSource::Catalog,
-            entries: catalog_results,
-            custom_gadget_view: None,
-            inline_gadget_view: None,
-            matched_prefix: None,
-        });
+        crate::best_effort::discard(
+            on_results.send(SearchMessage::SearchResults {
+                source: ResultSource::Catalog,
+                entries: catalog_results,
+                custom_gadget_view: None,
+                inline_gadget_view: None,
+                matched_prefix: None,
+            }),
+            "the receiver may be gone",
+        );
 
         // Phase 2: query gadgets — spawn concurrently, deliver
         // results to the frontend as each gadget completes.
@@ -1084,16 +1111,22 @@ impl GadgetHost {
 
             // Always emit; a gadget going from results to empty
             // relies on this message to evict its prior entries.
-            let _ = on_results.send(SearchMessage::SearchResults {
-                source: ResultSource::Gadget { id: source },
-                entries,
-                custom_gadget_view: None,
-                inline_gadget_view,
-                matched_prefix: None,
-            });
+            crate::best_effort::discard(
+                on_results.send(SearchMessage::SearchResults {
+                    source: ResultSource::Gadget { id: source },
+                    entries,
+                    custom_gadget_view: None,
+                    inline_gadget_view,
+                    matched_prefix: None,
+                }),
+                "the receiver may be gone",
+            );
         }
 
-        let _ = on_results.send(SearchMessage::Done);
+        crate::best_effort::discard(
+            on_results.send(SearchMessage::Done),
+            "the receiver may be gone",
+        );
     }
 
     /// Insert all entries from a `SourcedEntry` slice into the

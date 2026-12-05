@@ -303,7 +303,9 @@ impl Render for UpdateWindow {
         let buttons = choices(&phase).into_iter().map(|choice| {
             let this = this.clone();
             body::button(choice, primary(&phase) == Some(choice), move |_, cx| {
-                this.update(cx, |this, cx| this.choose(choice, cx)).ok();
+                torchsnap_ui::released::ignore_released(
+                    this.update(cx, |this, cx| this.choose(choice, cx)),
+                );
             })
         });
 

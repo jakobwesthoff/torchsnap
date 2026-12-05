@@ -92,7 +92,10 @@ impl FakeInstall {
     fn announce(&self, change: InstallChange) {
         let subscribers = self.lock().subscribers.clone();
         for subscriber in subscribers {
-            subscriber.unbounded_send(change.clone()).ok();
+            torchsnap_core::best_effort::discard(
+                subscriber.unbounded_send(change.clone()),
+                "the receiver may be gone",
+            );
         }
     }
 
@@ -158,12 +161,14 @@ impl InstallPort for FakeInstall {
         let (sender, receiver) = mpsc::unbounded();
         let mut state = self.lock();
         // Core's watch channels start with their current value.
-        sender
-            .unbounded_send(InstallChange::Queue(state.queue.clone()))
-            .ok();
-        sender
-            .unbounded_send(InstallChange::Pending(state.pending.clone()))
-            .ok();
+        torchsnap_core::best_effort::discard(
+            sender.unbounded_send(InstallChange::Queue(state.queue.clone())),
+            "the receiver may be gone",
+        );
+        torchsnap_core::best_effort::discard(
+            sender.unbounded_send(InstallChange::Pending(state.pending.clone())),
+            "the receiver may be gone",
+        );
         state.subscribers.push(sender);
         receiver.boxed()
     }

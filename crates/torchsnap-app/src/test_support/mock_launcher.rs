@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use torchsnap_core::error::SharedError;
 
 use torchsnap_platform::Platform;
 
@@ -66,10 +67,10 @@ impl MockLauncher {
     fn dismiss_after(
         &self,
         result: torchsnap_platform::PlatformResult<()>,
-    ) -> Result<PostAction, String> {
+    ) -> Result<PostAction, SharedError> {
         result
             .map(|()| PostAction::Dismiss)
-            .map_err(|error| error.to_string())
+            .map_err(SharedError::new)
     }
 
     fn find(&self, source: &str, entry_id: &str) -> Option<&CatalogItem> {
@@ -282,7 +283,7 @@ impl LauncherPort for MockLauncher {
         source: &str,
         entry_id: &str,
         slot: ActionSlot,
-    ) -> Result<PostAction, String> {
+    ) -> Result<PostAction, SharedError> {
         if let Some(query) = entry_id.strip_prefix("web:") {
             return match slot {
                 ActionSlot::Primary => {
@@ -290,12 +291,12 @@ impl LauncherPort for MockLauncher {
                     self.dismiss_after(self.platform.opener.open_url(&url))
                 }
                 ActionSlot::Copy => self.dismiss_after(self.platform.clipboard.write_text(query)),
-                _ => Err("this entry has no such action".into()),
+                _ => Err(SharedError::msg("this entry has no such action")),
             };
         }
         let item = self
             .find(source, entry_id)
-            .ok_or_else(|| "the entry is no longer available".to_owned())?;
+            .ok_or_else(|| SharedError::msg("the entry is no longer available"))?;
         match (item.source, item.id.as_str(), slot) {
             ("app-launcher", path, ActionSlot::Primary) => {
                 self.dismiss_after(self.platform.opener.open_path(Path::new(path)))
@@ -304,7 +305,9 @@ impl LauncherPort for MockLauncher {
                 self.dismiss_after(self.platform.opener.reveal_path(Path::new(path)))
             }
             ("torchsnap", "quit", ActionSlot::Primary) => Ok(PostAction::Quit),
-            ("torchsnap", "settings", _) => Err("the GPUI launcher has no settings window".into()),
+            ("torchsnap", "settings", _) => {
+                Err(SharedError::msg("the GPUI launcher has no settings window"))
+            }
             ("torchsnap", "downloads", ActionSlot::Primary) => self.dismiss_after(
                 self.platform
                     .opener
@@ -323,12 +326,14 @@ impl LauncherPort for MockLauncher {
             // Stands for a host action that leaves the launcher open.
             ("torchsnap", "downloads", ActionSlot::OpenSettings) => Ok(PostAction::KeepOpen),
             ("torchsnap", "downloads", ActionSlot::Delete) => {
-                Err("the mock backend does not delete folders".into())
+                Err(SharedError::msg("the mock backend does not delete folders"))
             }
             ("emoji-picker", _, ActionSlot::Primary) => {
                 self.dismiss_after(self.platform.clipboard.write_text("🔥"))
             }
-            _ => Err("the mock backend does not implement this action".into()),
+            _ => Err(SharedError::msg(
+                "the mock backend does not implement this action",
+            )),
         }
     }
 
@@ -440,7 +445,7 @@ mod tests {
         let error = backend
             .execute("torchsnap", "settings", ActionSlot::Primary)
             .expect_err("no settings window");
-        assert!(error.contains("settings window"));
+        assert!(error.to_string().contains("settings window"));
         assert_eq!(
             backend.execute("torchsnap", "quit", ActionSlot::Primary),
             Ok(PostAction::Quit)
@@ -449,6 +454,24 @@ mod tests {
             backend
                 .execute("nobody", "nothing", ActionSlot::Primary)
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn a_failed_action_keeps_the_platform_error_as_its_cause() {
+        let fake = Fake::new();
+        fake.fail("Opener::open_url");
+        let backend =
+            MockLauncher::new(PathBuf::from("/nonexistent/settings.json"), fake.platform());
+
+        let error = backend
+            .execute("web-search", "web:rust", ActionSlot::Primary)
+            .expect_err("the opener fails");
+
+        assert!(
+            torchsnap_core::error::find_source::<torchsnap_platform::PlatformError>(&**error)
+                .is_some(),
+            "{error}"
         );
     }
 

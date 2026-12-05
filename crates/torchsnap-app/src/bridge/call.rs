@@ -26,8 +26,11 @@ impl<T> Drop for AbortOnDrop<T> {
 
 fn await_join<T: Send + 'static>(cx: &App, join: JoinHandle<T>) -> Task<Result<T, BridgeError>> {
     let mut guard = AbortOnDrop(join);
-    cx.background_executor()
-        .spawn(async move { (&mut guard.0).await.map_err(|_| BridgeError::TaskFailed) })
+    cx.background_executor().spawn(async move {
+        (&mut guard.0)
+            .await
+            .map_err(|_join_error| BridgeError::TaskFailed)
+    })
 }
 
 /// Runs `fut` on core's tokio runtime. Dropping the task aborts it.
@@ -105,7 +108,10 @@ mod tests {
             call(cx, async move {
                 // Held until the future is dropped; never sent.
                 let _guard = guard;
-                started_tx.send(()).ok();
+                torchsnap_core::best_effort::discard(
+                    started_tx.send(()),
+                    "the receiver may be gone",
+                );
                 std::future::pending::<()>().await;
             })
         });

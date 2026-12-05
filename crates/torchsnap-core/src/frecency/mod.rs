@@ -457,10 +457,16 @@ fn compute_score(timestamps: &[i64], now: i64) -> u32 {
 
 /// Current time as milliseconds since Unix epoch.
 fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock before Unix epoch")
-        .as_millis() as i64
+    millis_since_epoch(SystemTime::now())
+}
+
+/// `time` in milliseconds since the Unix epoch. A clock set before 1970
+/// reads as time 0: every event then looks brand new, which is the
+/// harmless way to be wrong, and the ranking recovers once the clock is
+/// right.
+fn millis_since_epoch(time: SystemTime) -> i64 {
+    time.duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }
 
 // =========================================================
@@ -542,30 +548,51 @@ mod tests {
         // OR IGNORE collisions from same-millisecond record() calls.
         let now = now_ms();
         for i in 0..3 {
-            let _ = store.db.execute(
-                "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
+            crate::best_effort::discard(
+                store.db.execute(
+                    "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
                  VALUES (?, ?, ?)",
-                &[
-                    SqlValue::from("p"),
-                    SqlValue::from("a"),
-                    SqlValue::from(now - 100 + i as i64),
-                ],
+                    &[
+                        SqlValue::from("p"),
+                        SqlValue::from("a"),
+                        SqlValue::from(now - 100 + i as i64),
+                    ],
+                ),
+                "the test looks at the side effect, not at the result",
             );
         }
-        let _ = store.db.execute(
-            "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
+        crate::best_effort::discard(
+            store.db.execute(
+                "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
              VALUES (?, ?, ?)",
-            &[
-                SqlValue::from("p"),
-                SqlValue::from("b"),
-                SqlValue::from(now),
-            ],
+                &[
+                    SqlValue::from("p"),
+                    SqlValue::from("b"),
+                    SqlValue::from(now),
+                ],
+            ),
+            "the test looks at the side effect, not at the result",
         );
 
         let top = store.top_items("p", 10);
         assert!(!top.is_empty());
         // "a" should be first since it has more events (3 vs 1).
         assert_eq!(top[0].item_id, "a");
+    }
+
+    #[test]
+    fn a_clock_before_the_epoch_reads_as_time_zero() {
+        let before_epoch = UNIX_EPOCH - std::time::Duration::from_secs(5);
+
+        assert_eq!(millis_since_epoch(before_epoch), 0);
+    }
+
+    #[test]
+    fn a_clock_after_the_epoch_reads_in_milliseconds() {
+        assert_eq!(
+            millis_since_epoch(UNIX_EPOCH + std::time::Duration::from_millis(1_500)),
+            1_500
+        );
     }
 
     #[test]
@@ -638,14 +665,17 @@ mod tests {
         let count = MAX_EVENTS_PER_ITEM as usize + 5;
         let base_ts = now_ms() - 1000;
         for i in 0..count {
-            let _ = store.db.execute(
-                "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
+            crate::best_effort::discard(
+                store.db.execute(
+                    "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
                  VALUES (?, ?, ?)",
-                &[
-                    SqlValue::from("p"),
-                    SqlValue::from("item"),
-                    SqlValue::from(base_ts + i as i64),
-                ],
+                    &[
+                        SqlValue::from("p"),
+                        SqlValue::from("item"),
+                        SqlValue::from(base_ts + i as i64),
+                    ],
+                ),
+                "the test looks at the side effect, not at the result",
             );
         }
 
