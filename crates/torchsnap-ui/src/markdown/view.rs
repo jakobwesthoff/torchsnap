@@ -28,9 +28,11 @@ use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
 use crate::theme::{Colors, Metrics, TextSize, Theme};
 
-/// What a click on a link calls: the URL, which the parser has already
-/// restricted to `http` and `https`.
-pub type OpenLink = Rc<dyn Fn(&str, &mut Window, &mut App)>;
+/// What a click on a link calls: the link's place among the document's
+/// links, counted from 0 in reading order, and its URL, which the parser
+/// has already restricted to `http` and `https`. Two links to one URL
+/// keep apart by their place.
+pub type OpenLink = Rc<dyn Fn(usize, &str, &mut Window, &mut App)>;
 
 /// Width of the marker column of a list item. Nested lists indent by it.
 const MARKER_WIDTH: f32 = 20.0;
@@ -111,7 +113,7 @@ impl MarkdownView {
     pub fn new(
         id: impl Into<ElementId>,
         document: Arc<Document>,
-        on_open: impl Fn(&str, &mut Window, &mut App) + 'static,
+        on_open: impl Fn(usize, &str, &mut Window, &mut App) + 'static,
     ) -> Self {
         Self {
             id: id.into(),
@@ -194,6 +196,8 @@ struct Build {
     /// Numbers every element that needs an id of its own, so that ids stay
     /// unique within one view.
     next: Cell<usize>,
+    /// The place of the next link in the document, in reading order.
+    next_link: Cell<usize>,
 }
 
 impl Build {
@@ -327,6 +331,10 @@ impl Build {
         }
 
         let n = self.number();
+        // Blocks are built in reading order, so the links of this text
+        // follow every link built before it.
+        let first_link = self.next_link.get();
+        self.next_link.set(first_link + styled.links.len());
         let stops = window.use_keyed_state((self.id.clone(), format!("links-{n}")), cx, |_, _| {
             LinkStops::default()
         });
@@ -399,16 +407,16 @@ impl Build {
                     .track_focus(&handle.clone().tab_stop(true))
                     .focusable()
                     .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
-                        on_action(&action_url, window, cx);
+                        on_action(first_link + index, &action_url, window, cx);
                     })
-                    .on_click(move |_, window, cx| on_open(&url, window, cx))
+                    .on_click(move |_, window, cx| on_open(first_link + index, &url, window, cx))
             })
             .collect();
         let (ranges, urls): (Vec<_>, Vec<_>) = links.into_iter().unzip();
         let on_open = self.on_open.clone();
         let body = InteractiveText::new((self.id.clone(), format!("text-{n}")), styled_text)
             .on_click(ranges, move |index, window, cx| {
-                on_open(&urls[index], window, cx);
+                on_open(first_link + index, &urls[index], window, cx);
             });
         div()
             .id((self.id.clone(), format!("block-{n}")))
@@ -434,6 +442,7 @@ impl RenderOnce for MarkdownView {
             on_open: self.on_open,
             scroll: self.scroll,
             next: Cell::new(0),
+            next_link: Cell::new(0),
         };
         let blocks = build.blocks(&self.document.blocks, window, cx);
         let document = div()
@@ -577,7 +586,7 @@ mod tests {
         let document = Arc::new(parse(markdown));
         move || {
             let opened = opened.clone();
-            MarkdownView::new("notes", document.clone(), move |url, _, _| {
+            MarkdownView::new("notes", document.clone(), move |_, url, _, _| {
                 opened.borrow_mut().push(url.to_string());
             })
             .into_any_element()
@@ -676,6 +685,40 @@ mod tests {
     }
 
     #[gpui::test]
+    fn each_link_opens_with_its_place_in_the_whole_document(cx: &mut TestAppContext) {
+        // The host addresses a link by this place (`#link<n>`), so two links
+        // to one URL stay apart and a link in a list counts after the
+        // paragraph before it.
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let markdown = "# [Top](https://example.com/top)\n\n\
+                        [same](https://example.com/s) and [same](https://example.com/s)\n\n\
+                        - [item](https://example.com/i)";
+        let into = opened.clone();
+        let document = Arc::new(parse(markdown));
+        let (_, cx) = probe(cx, move || {
+            let into = into.clone();
+            MarkdownView::new("notes", document.clone(), move |index, url, _, _| {
+                into.borrow_mut().push((index, url.to_string()));
+            })
+            .into_any_element()
+        });
+        focus_first_tab_stop(cx);
+        for _ in 0..4 {
+            press(cx, "enter");
+            cx.update(|window, cx| window.focus_next(cx));
+        }
+        assert_eq!(
+            *opened.borrow(),
+            vec![
+                (0, "https://example.com/top".to_string()),
+                (1, "https://example.com/s".to_string()),
+                (2, "https://example.com/s".to_string()),
+                (3, "https://example.com/i".to_string()),
+            ]
+        );
+    }
+
+    #[gpui::test]
     fn text_without_a_link_has_no_tab_stop(cx: &mut TestAppContext) {
         let opened = Rc::new(RefCell::new(Vec::new()));
         let (_, cx) = probe(cx, view_of("plain\n\n- list", opened.clone()));
@@ -733,7 +776,7 @@ mod tests {
             gpui::div()
                 .h(px(100.))
                 .child(ScrollView::new("notes-scroll").track(&tracked).child(
-                    MarkdownView::new("notes", document.clone(), |_, _, _| {}).scroll(&tracked),
+                    MarkdownView::new("notes", document.clone(), |_, _, _, _| {}).scroll(&tracked),
                 ))
                 .into_any_element()
         });
@@ -764,7 +807,7 @@ mod tests {
             gpui::div()
                 .h(px(100.))
                 .child(ScrollView::new("notes-scroll").track(&tracked).child(
-                    MarkdownView::new("notes", document.clone(), |_, _, _| {}).scroll(&tracked),
+                    MarkdownView::new("notes", document.clone(), |_, _, _, _| {}).scroll(&tracked),
                 ))
                 .into_any_element()
         });

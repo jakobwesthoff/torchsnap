@@ -22,7 +22,7 @@ pub const STORIES: &[Story] = &[
 
 /// A view whose links go nowhere: the gallery has no opener.
 fn view(id: &'static str, markdown: &str) -> AnyElement {
-    MarkdownView::new(id, Arc::new(parse(markdown)), |_, _, _| {}).into_any_element()
+    MarkdownView::new(id, Arc::new(parse(markdown)), |_, _, _, _| {}).into_any_element()
 }
 
 fn release_notes(_: &mut Window, _: &mut App) -> AnyElement {

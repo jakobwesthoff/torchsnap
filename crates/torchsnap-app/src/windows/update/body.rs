@@ -178,7 +178,7 @@ fn available_view(
                 MarkdownView::new(
                     ("update-notes", index),
                     section.document.clone(),
-                    move |url, _, cx| open_url(&opener, url, cx),
+                    move |_, url, _, cx| open_url(&opener, url, cx),
                 )
                 .aria_label(section.heading.clone())
                 .scroll(&window.notes_scroll),

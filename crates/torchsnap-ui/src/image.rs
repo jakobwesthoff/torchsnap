@@ -433,19 +433,53 @@ pub enum ImageState {
 }
 
 /// Decoded images by [`ImageKey`], least recently used first in `recency`.
+/// The cache holds at most `capacity` entries and, with a budget, at most
+/// `budget` bytes of decoded pixels.
 pub struct ImageCache<K> {
     capacity: usize,
+    budget: Option<u64>,
     recency: Vec<ImageKey<K>>,
     images: HashMap<ImageKey<K>, ImageState>,
+}
+
+/// The bytes the decoded frames of `image` take.
+fn decoded_bytes(image: &RenderImage) -> u64 {
+    (0..image.frame_count())
+        .filter_map(|frame| image.as_bytes(frame))
+        .map(|bytes| bytes.len() as u64)
+        .sum()
 }
 
 impl<K: Hash + Eq + Clone> ImageCache<K> {
     pub fn new(capacity: usize) -> Self {
         Self {
             capacity,
+            budget: None,
             recency: Vec::new(),
             images: HashMap::new(),
         }
+    }
+
+    /// A cache bounded by the bytes of its decoded pixels instead of a
+    /// count, for pictures whose sizes differ widely. The newest picture
+    /// stays even when it alone is larger than `bytes`, so it can be drawn;
+    /// the next one to arrive evicts it.
+    pub fn with_budget(bytes: u64) -> Self {
+        Self {
+            budget: Some(bytes),
+            ..Self::new(usize::MAX)
+        }
+    }
+
+    /// The bytes the cache's decoded pictures take.
+    fn held_bytes(&self) -> u64 {
+        self.images
+            .values()
+            .map(|state| match state {
+                ImageState::Ready(image) => decoded_bytes(image),
+                ImageState::Loading | ImageState::Failed => 0,
+            })
+            .sum()
     }
 
     /// The image's state, marking it as used. `None` means nobody asked
@@ -482,9 +516,27 @@ impl<K: Hash + Eq + Clone> ImageCache<K> {
             return;
         }
         let state = image.map_or(ImageState::Failed, ImageState::Ready);
-        self.images.insert(key, state);
+        self.images.insert(key.clone(), state);
         while self.recency.len() > self.capacity {
             let evicted = self.recency.remove(0);
+            if let Some(ImageState::Ready(image)) = self.images.remove(&evicted) {
+                cx.drop_image(image, Some(window));
+            }
+        }
+        let Some(budget) = self.budget else {
+            return;
+        };
+        // Only decoded pictures cost bytes, so the budget evicts those,
+        // oldest first, and never a decode still on its way or the picture
+        // that just arrived.
+        while self.held_bytes() > budget {
+            let Some(position) = self.recency.iter().position(|candidate| {
+                *candidate != key
+                    && matches!(self.images.get(candidate), Some(ImageState::Ready(_)))
+            }) else {
+                break;
+            };
+            let evicted = self.recency.remove(position);
             if let Some(ImageState::Ready(image)) = self.images.remove(&evicted) {
                 cx.drop_image(image, Some(window));
             }
@@ -882,6 +934,81 @@ mod tests {
                 cache.peek(&key("b", 4)),
                 Some(ImageState::Ready(_))
             ));
+        });
+    }
+
+    /// A decoded square of `side` pixels: `side * side * 4` bytes.
+    fn decoded_of(side: u32) -> Option<Arc<RenderImage>> {
+        decode_square(ImageFormat::Png, &png(side, side), side).map(Arc::new)
+    }
+
+    #[gpui::test]
+    fn a_budgeted_cache_evicts_the_least_recently_used_images_past_its_bytes(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            // Two 4 x 4 pictures of 64 bytes each fill the budget.
+            let mut cache = ImageCache::with_budget(128);
+            for name in ["a", "b"] {
+                cache.mark_loading(key(name, 4));
+                cache.finish(key(name, 4), decoded_of(4), window, cx);
+            }
+            // Touching `a` makes `b` the oldest.
+            assert!(cache.get(&key("a", 4)).is_some());
+            cache.mark_loading(key("c", 4));
+            cache.finish(key("c", 4), decoded_of(4), window, cx);
+
+            assert!(cache.peek(&key("b", 4)).is_none());
+            for kept in ["a", "c"] {
+                assert!(
+                    matches!(cache.peek(&key(kept, 4)), Some(ImageState::Ready(_))),
+                    "{kept}"
+                );
+            }
+        });
+    }
+
+    #[gpui::test]
+    fn a_picture_larger_than_the_budget_stays_until_the_next_one_arrives(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            let mut cache = ImageCache::with_budget(32);
+            cache.mark_loading(key("large", 4));
+            cache.finish(key("large", 4), decoded_of(4), window, cx);
+            assert!(matches!(
+                cache.peek(&key("large", 4)),
+                Some(ImageState::Ready(_))
+            ));
+
+            cache.mark_loading(key("next", 4));
+            cache.finish(key("next", 4), decoded_of(4), window, cx);
+            assert!(cache.peek(&key("large", 4)).is_none());
+            assert!(matches!(
+                cache.peek(&key("next", 4)),
+                Some(ImageState::Ready(_))
+            ));
+        });
+    }
+
+    #[gpui::test]
+    fn the_budget_never_drops_a_decode_still_on_its_way(cx: &mut gpui::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            let mut cache = ImageCache::with_budget(64);
+            // Oldest of all, but it holds no pixels yet.
+            cache.mark_loading(key("waiting", 4));
+            for name in ["a", "b"] {
+                cache.mark_loading(key(name, 4));
+                cache.finish(key(name, 4), decoded_of(4), window, cx);
+            }
+            assert!(matches!(
+                cache.peek(&key("waiting", 4)),
+                Some(ImageState::Loading)
+            ));
+            assert!(cache.peek(&key("a", 4)).is_none());
         });
     }
 
