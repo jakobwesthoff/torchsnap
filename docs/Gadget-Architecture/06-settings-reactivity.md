@@ -50,6 +50,7 @@ are not in that table. The host reads and writes them as raw JSON.
 | `updates.skippedVersion` | string or unset | unset | The version the user chose to skip |
 | `devConsole.enabled` | bool | `false` | Whether the developer console collects logs and is offered in the tray and the launcher |
 | `logFile.level` | string | `"warn"` | The most verbose level the log file takes: `error`, `warn`, `info`, `debug` or `trace`. Any other value reads as `warn` |
+| `showInDock` | bool | `false` | Whether the app runs as a regular app with a Dock icon and a Cmd+Tab entry. Off keeps it an Accessory app |
 
 A key missing from `settings.json` reads as its default. So does a value
 of the wrong type, which `read` reports so the caller can log it. For the
@@ -57,7 +58,8 @@ keys that can be unset, `null` and a missing key mean the same, which is
 how `SettingsStore::notify` announces a removed key. At start-up the host
 writes the defaults of the first seven keys into the file when they are
 missing (`ensure_start_defaults`). The three update keys,
-`devConsole.enabled` and `logFile.level` stay unset until the user sets them.
+`devConsole.enabled`, `logFile.level` and `showInDock` stay unset until the
+user sets them.
 
 ## Writing settings (ADR 0006)
 

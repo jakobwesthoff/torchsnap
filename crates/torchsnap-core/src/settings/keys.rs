@@ -107,6 +107,14 @@ setting_key!(
     bool,
     false
 );
+setting_key!(
+    /// Whether the app runs as a regular app with a Dock icon and a Cmd+Tab
+    /// entry instead of an Accessory app.
+    ShowInDock,
+    "showInDock",
+    bool,
+    false
+);
 
 /// The most verbose level the log file records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -243,6 +251,32 @@ mod tests {
         assert_eq!(read::<FrecencyEnabled>(None), Ok(true));
         assert_eq!(read::<FrecencyEnabled>(Some(&Value::Null)), Ok(true));
         assert_eq!(read::<UpdatesAutomaticChecks>(None), Ok(None));
+    }
+
+    #[test]
+    fn the_app_stays_out_of_the_dock_until_the_user_asks() {
+        assert_eq!(read::<ShowInDock>(None), Ok(false));
+        assert_eq!(read::<ShowInDock>(Some(&Value::Null)), Ok(false));
+    }
+
+    #[test]
+    fn a_stored_show_in_dock_is_read_back() {
+        assert_eq!(read::<ShowInDock>(Some(&json!(true))), Ok(true));
+        assert_eq!(read::<ShowInDock>(Some(&json!(false))), Ok(false));
+        assert_eq!(to_stored::<ShowInDock>(&true), json!(true));
+    }
+
+    #[test]
+    fn a_show_in_dock_of_the_wrong_type_reads_as_off_and_is_reported() {
+        let (value, wrong) = read::<ShowInDock>(Some(&json!("yes"))).expect_err("a string");
+        assert!(!value);
+        assert_eq!(
+            wrong,
+            WrongType {
+                key: "showInDock",
+                found: json!("yes"),
+            }
+        );
     }
 
     #[test]
