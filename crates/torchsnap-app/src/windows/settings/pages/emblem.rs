@@ -21,8 +21,6 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Window, div, img, px,
 };
 use image::RgbaImage;
-use torchsnap_core::error::Chain;
-use torchsnap_platform::Opener;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::actions::focus_ring;
 use torchsnap_ui::image::{
@@ -32,6 +30,7 @@ use torchsnap_ui::motion::{Curve, Tween};
 use torchsnap_ui::released::ignore_released;
 use torchsnap_ui::theme::{self, Theme};
 
+use crate::models::opener_jobs::OpenerJobs;
 use crate::tokens::AppColors;
 
 /// What the emblem opens.
@@ -193,7 +192,7 @@ fn link_accessible() -> Accessible {
 }
 
 pub struct EmblemLink {
-    opener: Arc<dyn Opener>,
+    opener: OpenerJobs,
     rasterise: Rasteriser,
     focus: FocusHandle,
     hovered: bool,
@@ -211,15 +210,11 @@ pub struct EmblemLink {
 }
 
 impl EmblemLink {
-    pub fn new(opener: Arc<dyn Opener>, cx: &mut Context<Self>) -> Self {
+    pub fn new(opener: OpenerJobs, cx: &mut Context<Self>) -> Self {
         Self::with_rasteriser(opener, rasterise, cx)
     }
 
-    fn with_rasteriser(
-        opener: Arc<dyn Opener>,
-        rasterise: Rasteriser,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    fn with_rasteriser(opener: OpenerJobs, rasterise: Rasteriser, cx: &mut Context<Self>) -> Self {
         // The window's atlas drops a closed window's pictures itself; the
         // release only has to forget the one that is shown.
         cx.on_release(|this, cx| {
@@ -246,10 +241,8 @@ impl EmblemLink {
         &self.focus
     }
 
-    fn open_website(&self) {
-        if let Err(error) = self.opener.open_url(WEBSITE) {
-            log::warn!("cannot open {WEBSITE}: {}", Chain(&error));
-        }
+    fn open_website(&self, cx: &gpui::App) {
+        self.opener.open_url(WEBSITE, cx).detach();
     }
 
     /// Whether the owl is up: under the pointer, or focused from the
@@ -376,7 +369,7 @@ impl Render for EmblemLink {
                 this.hovered = *hovered;
                 cx.notify();
             }))
-            .on_click(cx.listener(|this, _, _, _| this.open_website()))
+            .on_click(cx.listener(|this, _, _, cx| this.open_website(cx)))
             .children(address)
             .child(emblem)
     }

@@ -45,6 +45,12 @@ impl OpenerJobs {
         Self { opener, pool }
     }
 
+    /// Jobs on GPUI's test executor.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn on_test_executor(opener: Arc<dyn Opener>) -> Self {
+        Self::with_pool(opener, BlockingPool::TestExecutor)
+    }
+
     /// Opens `url` in the handler the system names.
     pub fn open_url(&self, url: &str, cx: &App) -> Task<Result<(), SharedError>> {
         let url = url.to_owned();

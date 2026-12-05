@@ -9,6 +9,7 @@ use gpui::{
     VisualTestContext, WindowAppearance, accesskit::Node, point, px,
 };
 use image::{Rgba as Pixel, RgbaImage};
+use torchsnap_platform::Opener;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::a11y::Role;
 use torchsnap_ui::image::render_image_from_rgba;
@@ -60,6 +61,22 @@ fn rig_with(
     cx: &mut TestAppContext,
 ) -> (Rig, &mut VisualTestContext) {
     let opener = fake.platform().opener;
+    rig_with_opener(fake, opener, false, rasteriser, cx)
+}
+
+/// `rig_with` over `opener` in place of the fake's.
+fn rig_with_opener(
+    fake: Fake,
+    opener: Arc<dyn Opener>,
+    core_pool: bool,
+    rasteriser: Rasteriser,
+    cx: &mut TestAppContext,
+) -> (Rig, &mut VisualTestContext) {
+    let opener = if core_pool {
+        cx.update(|cx| OpenerJobs::new(opener, cx))
+    } else {
+        OpenerJobs::on_test_executor(opener)
+    };
     let (host, cx) = cx.add_window_view(|_, cx| Host {
         emblem: cx.new(|cx| EmblemLink::with_rasteriser(opener, rasteriser, cx)),
     });
@@ -67,6 +84,10 @@ fn rig_with(
     cx.run_until_parked();
     draw(cx);
     (Rig { fake, emblem }, cx)
+}
+
+fn rig_over(opener: Arc<dyn Opener>, cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
+    rig_with_opener(Fake::new(), opener, true, solid, cx)
 }
 
 fn rig(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
@@ -303,6 +324,36 @@ fn a_failing_opener_is_logged_and_the_link_stays(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui::test]
+async fn the_website_reaches_the_opener_off_the_test_thread(cx: &mut TestAppContext) {
+    use crate::test_support::probe_opener::ProbeOpener;
+    use futures::StreamExt as _;
+    cx.executor().allow_parking();
+    let (probe, mut seen) = ProbeOpener::new(false);
+    let (_rig, cx) = rig_over(probe, cx);
+
+    click_on(cx, "general-emblem-box");
+    let thread = seen.next().await.expect("the opener ran");
+    cx.run_until_parked();
+
+    assert_ne!(thread, std::thread::current().id());
+}
+
+#[gpui::test]
+async fn a_panicking_opener_leaves_the_link_in_place(cx: &mut TestAppContext) {
+    use crate::test_support::probe_opener::ProbeOpener;
+    use futures::StreamExt as _;
+    cx.executor().allow_parking();
+    let (probe, mut seen) = ProbeOpener::new(true);
+    let (_rig, cx) = rig_over(probe, cx);
+
+    click_on(cx, "general-emblem-box");
+    seen.next().await.expect("the opener ran");
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("general-emblem-box").is_some());
+}
+
 // =========================================================
 // The keyboard
 // =========================================================
@@ -535,7 +586,7 @@ fn the_focus_ring_shows_round_the_picture_and_not_under_it() {
             appearance: WindowAppearance::Light,
             setup: |_: &mut gpui::App| {},
             build: |_: &mut Window, cx: &mut gpui::App| {
-                let opener = Fake::new().platform().opener;
+                let opener = OpenerJobs::on_test_executor(Fake::new().platform().opener);
                 let emblem = cx.new(|cx| EmblemLink::with_rasteriser(opener, solid, cx));
                 cx.new(|_| Host { emblem })
             },

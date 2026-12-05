@@ -19,7 +19,6 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use torchsnap_core::error::Chain;
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Global,
@@ -31,7 +30,7 @@ use torchsnap_core::settings::keys::{
     ControlChannelEnabled, DevConsoleEnabled, GlobalShortcut, SettingKey as _,
     UpdatesAutomaticChecks,
 };
-use torchsnap_platform::{MainThreadPlatform, Opener, ResourceName, Resources};
+use torchsnap_platform::{MainThreadPlatform, ResourceName, Resources};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::{Button, ButtonVariant};
 use torchsnap_ui::controls::shortcut_recorder::KeySource;
@@ -43,6 +42,7 @@ use torchsnap_ui::theme;
 
 use crate::app_state::{self, AppState};
 use crate::models::login_item::LoginItemModel;
+use crate::models::opener_jobs::OpenerJobs;
 use crate::models::settings::SettingsModel;
 use crate::models::shortcuts::ShortcutsModel;
 use crate::shared::shortcut_section::{ShortcutSection, ShortcutSpec};
@@ -126,7 +126,7 @@ pub fn install_host(host: Rc<dyn GeneralHost>, cx: &mut App) {
 /// Everything the page reads or calls, so a test can replace each part.
 pub struct Services {
     pub login: Entity<LoginItemModel>,
-    pub opener: Arc<dyn Opener>,
+    pub opener: OpenerJobs,
     pub resources: Arc<dyn Resources>,
     pub keys: Rc<dyn KeySource>,
     pub host: Rc<dyn GeneralHost>,
@@ -142,9 +142,10 @@ impl Services {
         let main_thread =
             MainThreadPlatform::current().unwrap_or_else(MainThreadPlatform::unsupported);
         let login_item = platform.login_item;
+        let opener = OpenerJobs::new(platform.opener, cx);
         Self {
             login: cx.new(|cx| LoginItemModel::new(login_item, cx)),
-            opener: platform.opener,
+            opener,
             resources: platform.resources,
             keys: Rc::new(PlatformKeySource::new(
                 main_thread.key_capture,
@@ -247,13 +248,11 @@ impl General {
             .resolve(ResourceName::Acknowledgements)
     }
 
-    fn open_acknowledgements(&self) {
+    fn open_acknowledgements(&self, cx: &App) {
         let Some(path) = self.acknowledgements() else {
             return;
         };
-        if let Err(error) = self.services.opener.open_path(&path) {
-            log::warn!("cannot open {}: {}", path.display(), Chain(&error));
-        }
+        self.services.opener.open_path(&path, cx).detach();
     }
 
     /// A row with one switch that writes the boolean setting `write` sets.
@@ -427,7 +426,7 @@ impl Render for General {
             let open_acknowledgements = {
                 let page = page.clone();
                 move |_: &mut Window, cx: &mut App| {
-                    page.update(cx, |page, _| page.open_acknowledgements());
+                    page.update(cx, |page, cx| page.open_acknowledgements(cx));
                 }
             };
             let section = Section::new("general-about").title("About").child(
@@ -544,6 +543,20 @@ mod tests {
         stored: &[(&'static str, serde_json::Value)],
         cx: &'a mut TestAppContext,
     ) -> (Rig, &'a mut VisualTestContext) {
+        let platform = fake.platform();
+        rig_over(fake, platform, false, stored, cx)
+    }
+
+    /// `rig` over `platform`, which a test can give another opener, with
+    /// the opener's calls on core's pool when `core_pool` and on GPUI's test
+    /// executor otherwise.
+    fn rig_over<'a>(
+        fake: Fake,
+        platform: torchsnap_platform::Platform,
+        core_pool: bool,
+        stored: &[(&'static str, serde_json::Value)],
+        cx: &'a mut TestAppContext,
+    ) -> (Rig, &'a mut VisualTestContext) {
         let settings = FakeSettings::new(stored.iter().cloned());
         let shortcuts = FakeShortcuts::new([]);
         let host = Rc::new(FakeHost {
@@ -553,7 +566,6 @@ mod tests {
                 git_hash: "abc1234",
             })),
         });
-        let platform = fake.platform();
         let (settings_entity, shortcuts_entity) = cx.update(|cx| {
             (
                 settings_model(settings.clone(), cx),
@@ -564,7 +576,11 @@ mod tests {
         let login = cx.update(|cx| cx.new(|cx| LoginItemModel::on_test_executor(login_item, cx)));
         let services = Services {
             login,
-            opener: platform.opener,
+            opener: if core_pool {
+                cx.update(|cx| OpenerJobs::new(platform.opener, cx))
+            } else {
+                OpenerJobs::on_test_executor(platform.opener)
+            },
             resources: platform.resources,
             keys: Rc::new(NoKeys),
             host: host.clone(),
@@ -903,6 +919,53 @@ mod tests {
             dir.path().join("ACKNOWLEDGEMENTS.txt").display()
         );
         assert!(rig.fake.calls().contains(&opened), "{:?}", rig.fake.calls());
+    }
+
+    /// The page with `ACKNOWLEDGEMENTS.txt` present and `opener` in place
+    /// of the platform fake's.
+    fn acknowledgements_over<'a>(
+        dir: &std::path::Path,
+        opener: Arc<dyn torchsnap_platform::Opener>,
+        cx: &'a mut TestAppContext,
+    ) -> &'a mut VisualTestContext {
+        let fake = fake_with_acknowledgements(dir);
+        let mut platform = fake.platform();
+        platform.opener = opener;
+        let (_rig, cx) = rig_over(fake, platform, true, &[], cx);
+        cx.run_until_parked();
+        cx
+    }
+
+    #[gpui::test]
+    async fn the_acknowledgements_reach_the_opener_off_the_test_thread(cx: &mut TestAppContext) {
+        use crate::test_support::probe_opener::ProbeOpener;
+        use futures::StreamExt as _;
+        cx.executor().allow_parking();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (probe, mut seen) = ProbeOpener::new(false);
+        let cx = acknowledgements_over(dir.path(), probe, cx);
+
+        click(cx, "general-acknowledgements");
+        let thread = seen.next().await.expect("the opener ran");
+        cx.run_until_parked();
+
+        assert_ne!(thread, std::thread::current().id());
+    }
+
+    #[gpui::test]
+    async fn a_panicking_opener_leaves_the_page_usable(cx: &mut TestAppContext) {
+        use crate::test_support::probe_opener::ProbeOpener;
+        use futures::StreamExt as _;
+        cx.executor().allow_parking();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (probe, mut seen) = ProbeOpener::new(true);
+        let cx = acknowledgements_over(dir.path(), probe, cx);
+
+        click(cx, "general-acknowledgements");
+        seen.next().await.expect("the opener ran");
+        cx.run_until_parked();
+
+        assert!(cx.debug_bounds("general-acknowledgements").is_some());
     }
 
     #[gpui::test]
