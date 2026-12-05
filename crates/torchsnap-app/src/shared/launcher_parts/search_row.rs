@@ -5,11 +5,18 @@
 //! The search row at the top of the card (`Launcher.tsx`): magnifier, the
 //! input, and the Escape pill.
 
-use gpui::{AnyElement, App, Window, div, prelude::*, px, svg};
+use gpui::{AnyElement, App, Div, Stateful, Window, div, prelude::*, px, svg};
 
 use super::KeyBindingPill;
 use crate::shared::launcher_parts::slots::KeyCombo;
+use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::theme;
+
+/// The slot of the Escape pill. The pill's caps are drawn text no reader
+/// sees, so the group says what the key does, as the footer's hints do.
+fn escape_hint() -> Stateful<Div> {
+    Accessible::labelled(Role::Group, "Escape, Close").apply(div().id("search-row-escape"))
+}
 
 #[derive(IntoElement)]
 pub struct SearchRow {
@@ -72,7 +79,7 @@ impl RenderOnce for SearchRow {
                     .child(self.input),
             )
             .child(
-                div()
+                escape_hint()
                     .flex_none()
                     .when_some(pill_margin, |pill, margin| pill.mr(px(margin)))
                     .child(KeyBindingPill::new(&KeyCombo {
@@ -85,10 +92,19 @@ impl RenderOnce for SearchRow {
 
 #[cfg(test)]
 mod tests {
-    use gpui::TestAppContext;
+    use gpui::{Element, TestAppContext, accesskit::Node};
 
     use super::*;
     use torchsnap_ui::test_support::laid_out_height;
+
+    #[test]
+    fn the_escape_pill_is_a_group_that_says_what_the_key_does() {
+        let hint = escape_hint();
+        assert_eq!(Element::a11y_role(&hint), Some(Role::Group));
+        let mut node = Node::new(Role::Group);
+        Element::write_a11y_info(&hint, &mut node);
+        assert_eq!(node.label(), Some("Escape, Close"));
+    }
 
     #[gpui::test]
     fn the_row_is_as_high_as_its_padded_line(cx: &mut TestAppContext) {
