@@ -417,14 +417,22 @@ SVG outside the subset shows the default icon. The subset:
   other attributes that change nothing here are ignored. Any other
   attribute (`mask`, `clip-path`, `filter`, `marker-*`, a dash pattern other
   than `none`) refuses the icon.
-- References: `fill` and `stroke` may be `url(#id)`, written exactly so,
-  naming a gradient of the same file; a gradient may take its stops from
+- References: `fill` and `stroke` may be `url(#id)` (spaces around it are
+  allowed, a quote, a fallback colour or any other text is not), naming a
+  gradient of the same file; a gradient may take its stops from
   another through `href="#id"`, at most 8 links deep. Gradient ids must be
   unique.
 - Refused: a `<style>` element (so `class` rules, which Illustrator writes by
   default, show the default icon), `use`, `symbol`, `mask`, `clipPath`,
   `pattern`, `filter`, `marker`, `image`, `text`, `foreignObject`, `switch`,
   an entity declaration, and compressed (`.svgz`) files.
+- Numbers: a length or coordinate (after its unit is converted to user units)
+  is at most 100000, and at most as far as 500000 pixels reach at the rendered
+  scale of the root's `viewBox` (976 units for a `viewBox` of 1 by 1, 62500
+  for 64 by 64); the numbers of one `d` or `points` value are bounded
+  together, and so are scales and shifts that `transform` attributes stack up.
+  A `transform` may use `translate`, `scale`, `rotate` and `matrix`, not a
+  skew.
 - Limits: 5000 elements, 1 MiB of attribute values, 64 levels of elements,
   64 stops per gradient, 256 elements with an `opacity` other than 1 (8 on
   one chain of ancestors), 16384 tokens in `d` and `points` together, and

@@ -91,6 +91,21 @@ that a small document can trigger:
   ancestors, and 16384 tokens in all `d` and `points` values (counted
   generously; a character outside digits, signs, dots, `e`, separators and
   the path commands refuses the document).
+- Numbers: the lengths and coordinates of the numeric attributes (`width`,
+  `height`, `viewBox`, `x`, `y`, `x1`..`y2`, `cx`, `cy`, `r`, `rx`, `ry`,
+  `fx`, `fy`, `fr`, `offset`, `stroke-width`, `stroke-miterlimit`) and every
+  number of `d` and `points` are at most 500000 device pixels at the scale
+  the picture is rendered with (512 pixels over the smaller side of the root's
+  view, from its `viewBox`, else its `width` and `height`, else 100), and never
+  more than 100000 user units. Units are converted first (`em` as 12, `ex` as
+  6, `in` as 96, `cm` as 38, `mm` as 3.8, `pt` as 1.4, `pc` as 16, `%` of the
+  larger side of the view); an unknown unit refuses the document. The numbers
+  of one `d` or `points` value are also bounded together, because relative
+  commands add up. A `transform` or `gradientTransform` may use `translate`,
+  `scale`, `rotate` and `matrix` with their argument counts and no skew, each
+  number within the bound of the space above; the scale and the shift of
+  nested transforms are tracked as upper bounds and the bound of the values
+  below shrinks with them.
 - Before the rebuild a document is refused when it starts with the gzip
   magic, is no UTF-8 text, contains `<!ENTITY` or has more than 100000 XML
   nodes. A plain `<!DOCTYPE>` still parses.
@@ -98,10 +113,11 @@ that a small document can trigger:
   `<image>` names.
 - An SVG from outside is rendered at most 512 pixels square.
   `decode_trusted_square` is the entry for the emblem: it takes
-  `&'static [u8]`, so only data compiled into the app type-checks, parses it
-  with the same options and none of the checks above, and keeps the 8192
-  pixel clamp of GPUI's renderer. The emblem uses a clip path and could not
-  pass the allowlist.
+  `&'static [u8]`, which marks its input as data that lives for the whole
+  run (`include_bytes!`) but does not enforce it, since `Box::leak` also
+  type-checks. It parses the bytes with the same options and none of the
+  checks above, and keeps the 8192 pixel clamp of GPUI's renderer. The emblem
+  uses a clip path and could not pass the allowlist.
 - Size and colours follow GPUI's renderer for an exact square: the scale
   from the document size and its division of premultiplied alpha.
 
@@ -120,9 +136,18 @@ that a small document can trigger:
   - 256 opacity layers of up to 2560 x 2560 pixels are about 6.7 GB of
     writes one after another, and 8 nested ones are about 210 MB alive at
     once.
-  - 16384 path tokens can make about 3 edges each in the worst case (packed
-    arcs), and tiny-skia's edge sort is quadratic in the edge count, so
-    N^2/2 is of the order of 1e9.
+  - kurbo splits an arc into (1.1163 r / 0.1)^(1/6) cubics per turn, at
+    least four, so with a radius at the bound of 1e5 an arc is about 11
+    cubics. Circles, ellipses and rounded rectangles are four such arcs
+    without a path token, so 5000 of them are about 220000 cubics. A path of
+    16384 tokens is at most a few thousand segments, and tiny-skia keeps the
+    edges of a path in an insertion-sorted list whose cost grows with the
+    square of their number; no figure is known for that product.
+  - The number bound comes from a probe of tiny-skia's stroker, 2700 random
+    cubics stroked as wide as they are long, 512 pixels over a 24 unit view:
+    a reach of 2e6 pixels took 0.7 s, 4.3e6 took 5.6 s, 8.6e6 took more than
+    15 s and 2e7 more than 300 s. The bound of 500000 pixels keeps the reach
+    well below the first of these.
   - Decoding runs on the blocking pool that also runs gadget calls, so these
     figures multiply by the pool's width, and a decode that does not end
     holds a pool thread.
