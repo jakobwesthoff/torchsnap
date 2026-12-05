@@ -129,12 +129,14 @@ impl Launcher {
             }
         });
 
-        // The window's height follows the content. Every change of
-        // results, selection or footer ends in a notify, and GPUI hands a
-        // notify outside a draw to observers, so this one subscription keeps
-        // the window in step without a call at each mutation.
-        let content_changed = cx.observe_in(&cx.entity(), window, |this, _, window, _| {
+        // The window's height and the visible rows' icons follow the
+        // content. Every change of results, selection or footer ends in a
+        // notify, and GPUI hands a notify outside a draw to observers, so
+        // this one subscription keeps both in step without a call at each
+        // mutation, and render only reads.
+        let content_changed = cx.observe_in(&cx.entity(), window, |this, _, window, cx| {
             this.sync_window_height(window);
+            this.request_visible_icons(window, cx);
         });
 
         window.focus(&input.focus_handle(cx), cx);
@@ -399,7 +401,7 @@ impl Launcher {
 // =========================================================
 
 impl Render for Launcher {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = theme::palette(cx);
 
         let mascot = shell::shell(cx).mascot.clone();
@@ -409,7 +411,7 @@ impl Render for Launcher {
 
         let search_row =
             self.render_search_row(&palette, mascot_placement.and_then(|p| p.anchor_from_right));
-        let content = (!self.results.is_empty()).then(|| self.render_content(&palette, window, cx));
+        let content = (!self.results.is_empty()).then(|| self.render_content(&palette, cx));
 
         let card = div()
             .id("card")
@@ -499,21 +501,19 @@ impl Launcher {
 
     /// Divider, the visible rows, the footer.
     fn render_content(
-        &mut self,
+        &self,
         palette: &Palette,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let count = self.results.len();
         let visible: Range<usize> = self.list.visible(count);
         let selected = self.list.selected();
-        let scale = window.scale_factor();
 
         let rows: Vec<AnyElement> = visible
             .clone()
             .map(|index| {
                 let entry = self.results.entries()[index].clone();
-                let icon = self.render_icon(entry.icon.as_ref(), palette, scale, cx);
+                let icon = self.render_icon(entry.icon.as_ref(), palette, cx);
                 render_row(index, &entry, index == selected, icon, palette, cx)
             })
             .collect();
@@ -543,10 +543,9 @@ impl Launcher {
 
     /// The 36 px icon box of a row (`ResultRow.tsx` `EntryIconView`).
     fn render_icon(
-        &mut self,
+        &self,
         icon: Option<&EntryIcon>,
         palette: &Palette,
-        scale: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let hero = |name: &str, color| {
@@ -565,16 +564,14 @@ impl Launcher {
                 .line_height(px(24.))
                 .child(SharedString::from(emoji.clone()))
                 .into_any_element(),
-            Some(asset @ EntryIcon::AssetIcon(_)) => match self.icons.get(asset) {
+            // An icon nobody asked for yet is requested by the next
+            // `request_visible_icons`; until then it shows as loading.
+            Some(asset @ EntryIcon::AssetIcon(_)) => match self.icons.peek(asset) {
                 Some(IconState::Ready(image)) => img(ImageSource::Render(image.clone()))
                     .size(px(ICON_BOX))
                     .into_any_element(),
                 Some(IconState::Failed) => hero("command-line", palette.text_muted),
-                Some(IconState::Loading) => div().into_any_element(),
-                None => {
-                    self.load_icon(asset.clone(), (ICON_BOX * scale).round() as u32, cx);
-                    div().into_any_element()
-                }
+                Some(IconState::Loading) | None => div().into_any_element(),
             },
         };
         div()
@@ -585,6 +582,24 @@ impl Launcher {
             .justify_center()
             .child(inner)
             .into_any_element()
+    }
+
+    /// Marks the visible rows' asset icons as used, which keeps them in the
+    /// cache, and starts a decode for each one not asked for yet, at the
+    /// window's pixel size. Starts tasks only and never notifies.
+    fn request_visible_icons(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let pixel_size = (ICON_BOX * window.scale_factor()).round() as u32;
+        let visible = self.list.visible(self.results.len());
+        let assets: Vec<EntryIcon> = self.results.entries()[visible]
+            .iter()
+            .filter_map(|entry| entry.icon.clone())
+            .filter(|icon| matches!(icon, EntryIcon::AssetIcon(_)))
+            .collect();
+        for asset in assets {
+            if self.icons.get(&asset).is_none() {
+                self.load_icon(asset, pixel_size, cx);
+            }
+        }
     }
 
     fn load_icon(&mut self, icon: EntryIcon, pixel_size: u32, cx: &mut Context<Self>) {
@@ -1158,6 +1173,33 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(notifications.get(), 1);
         assert_height(window_height(cx), EMPTY_WINDOW + DIVIDER + ROW + FOOTER);
+    }
+
+    // ---- icons ----
+
+    #[gpui::test]
+    fn icons_are_requested_on_a_change_and_not_by_render(cx: &mut TestAppContext) {
+        let icon = EntryIcon::AssetIcon(PathBuf::from("app.png"));
+        let mut with_icon = entry(0, "app", &[]);
+        with_icon.icon = Some(icon.clone());
+        let (launcher, cx) = launcher(backend(Vec::new()), cx);
+
+        // A row that arrives without a notify, then a draw: render shows
+        // the icon as loading but does not ask for it.
+        launcher.update(cx, |launcher, _| {
+            launcher.results.apply_batch("test".into(), vec![with_icon]);
+        });
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        launcher.read_with(cx, |launcher, _| {
+            assert!(launcher.icons.peek(&icon).is_none())
+        });
+
+        launcher.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        launcher.read_with(cx, |launcher, _| {
+            assert!(launcher.icons.peek(&icon).is_some())
+        });
     }
 
     // ---- frame signal ----

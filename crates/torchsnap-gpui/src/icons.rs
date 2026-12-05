@@ -131,6 +131,11 @@ impl IconCache {
         self.icons.get(icon)
     }
 
+    /// The icon's state without marking it as used, for drawing.
+    pub fn peek(&self, icon: &EntryIcon) -> Option<&IconState> {
+        self.icons.get(icon)
+    }
+
     pub fn mark_loading(&mut self, icon: EntryIcon) {
         self.recency.push(icon.clone());
         self.icons.insert(icon, IconState::Loading);
@@ -240,6 +245,29 @@ mod tests {
             assert_eq!(cache.icons.len(), 2);
             assert!(cache.get(&icon("b")).is_none());
             assert!(matches!(cache.get(&icon("c")), Some(IconState::Failed)));
+        });
+    }
+
+    #[gpui::test]
+    fn peeking_does_not_count_as_use(cx: &mut gpui::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            let mut cache = IconCache::new(2);
+            let icon = |name: &str| EntryIcon::AssetIcon(PathBuf::from(name));
+            let image = || decode_icon(&png(4, 4), 4).map(Arc::new);
+
+            for name in ["a", "b"] {
+                cache.mark_loading(icon(name));
+                cache.finish(icon(name), image(), window, cx);
+            }
+            // Peeking at `a` leaves it the oldest, so `c` evicts it.
+            assert!(matches!(cache.peek(&icon("a")), Some(IconState::Ready(_))));
+            assert!(cache.peek(&icon("z")).is_none());
+            cache.mark_loading(icon("c"));
+            cache.finish(icon("c"), image(), window, cx);
+
+            assert!(cache.peek(&icon("a")).is_none());
+            assert!(matches!(cache.peek(&icon("b")), Some(IconState::Ready(_))));
         });
     }
 }
