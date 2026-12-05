@@ -620,6 +620,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   field `fields_left_out=<count>`. The caps on a key (64 bytes), a text
   value (512 bytes) and a message (4 KiB) stay.
 
+- The text of the mascot's info overlay has the full text colour instead
+  of the secondary grey (contrast against the card 15.9:1 in the light
+  theme, 15.2:1 in the dark one, from 5.8:1 and 8.5:1). It stays italic.
+
 - The off track of a switch and the track of a progress bar have the colour
   of a slider's unfilled track (contrast against the window 1.9:1 in the
   light theme, 2.8:1 in the dark one, from 1.2:1 and 1.4:1), so a switch

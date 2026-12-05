@@ -23,7 +23,7 @@ use gpui::{
 };
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
-use torchsnap_ui::theme::Theme;
+use torchsnap_ui::theme::{Colors, Theme};
 
 /// How long the text stays after the last double click.
 pub const VISIBLE_DURATION: Duration = Duration::from_secs(3);
@@ -35,6 +35,11 @@ pub const FADE_DURATION: Duration = Duration::from_millis(150);
 /// caret read through the first line.
 fn backdrop(surface: Hsla) -> Hsla {
     surface
+}
+
+/// The colour of the shown text.
+fn text_colour(colors: &Colors) -> Hsla {
+    colors.text
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,7 +159,7 @@ impl Render for MascotInfoOverlay {
             // `text-sm`.
             .text_scale(TextSize::Base, &torchsnap_ui::theme::metrics(cx))
             .italic()
-            .text_color(palette.text_secondary)
+            .text_color(text_colour(&palette))
             // The overlay swallows presses, so a click on it never
             // reaches the click-outside handler behind the card.
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_press))

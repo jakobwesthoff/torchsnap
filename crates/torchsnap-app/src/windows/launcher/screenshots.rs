@@ -2000,34 +2000,13 @@ fn launcher_save_retrying() {
     });
 }
 
+/// The overlay over a card full of result rows, in both themes with the
+/// same query so the pair compares.
 #[test]
-fn launcher_mascot_info_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-mascot-info-light",
-        &launcher_scene(
-            WindowAppearance::Light,
-            "",
-            Some(super::tests::LONG_ALT),
-            false,
-        ),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_mascot_info_over_results_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-mascot-info-dark",
-        &launcher_scene(
-            WindowAppearance::Dark,
-            "ca",
-            Some(super::tests::LONG_ALT),
-            false,
-        ),
-        Tolerance::EXACT,
-    );
+fn launcher_mascot_info() {
+    check_both("launcher-mascot-info", |appearance| {
+        launcher_scene(appearance, "ca", Some(super::tests::LONG_ALT), false)
+    });
 }
 
 #[test]
