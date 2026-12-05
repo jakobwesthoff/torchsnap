@@ -121,6 +121,10 @@ const ICON_CACHE_CAPACITY: usize = 4 * PAGE_SIZE;
 // State
 // =========================================================
 
+/// What the footer says when a key press meant for a row that a refresh
+/// changed was dropped.
+const ROW_CHANGED_NOTICE: &str = "Changed, press again";
+
 /// How long a row that a refresh changed under the selection is not run.
 /// A key press that was meant for the old row lands within this time.
 const ROW_CHANGE_DWELL: std::time::Duration = std::time::Duration::from_millis(400);
@@ -643,7 +647,7 @@ impl Launcher {
             // the key ran, so the line is set once that is over.
             cx.spawn(async move |this, cx| {
                 torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                    this.action_error = Some("Changed, press again".to_owned());
+                    this.action_error = Some(ROW_CHANGED_NOTICE.to_owned());
                     cx.notify();
                 }));
             })

@@ -263,6 +263,93 @@ fn settings_scene(
     })
 }
 
+/// The window with the fixture gadgets after `prepare` set what the host
+/// knows about them.
+fn settings_prepared(
+    appearance: WindowAppearance,
+    section: &'static str,
+    prepare: fn(&FakeGadgets),
+) -> RgbaImage {
+    let store = FakeSettings::new(Vec::new());
+    let resources = tempfile::tempdir().expect("tempdir");
+    std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
+        .expect("create the acknowledgements file");
+    let resources_path = resources.path().to_owned();
+    capture(Scene {
+        size: size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
+        appearance,
+        setup: move |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.bind_keys(bindings());
+            let gadgets = FakeGadgets::new(fixture_gadgets());
+            prepare(&gadgets);
+            install_fixture(&resources_path, store, gadgets, cx);
+        },
+        build: move |window: &mut Window, cx: &mut App| {
+            let gadgets = super::gadgets_model(cx);
+            cx.new(|cx| Settings::new(Some(section.to_owned()), gadgets, window, cx))
+        },
+        drive: move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
+            cx.run_until_parked();
+        },
+        view: std::marker::PhantomData,
+    })
+}
+
+fn check_prepared(name: &str, section: &'static str, prepare: fn(&FakeGadgets)) {
+    for (suffix, appearance) in [
+        ("light", WindowAppearance::Light),
+        ("dark", WindowAppearance::Dark),
+    ] {
+        assert_matches_reference(
+            &references(),
+            &format!("settings-{name}-{suffix}"),
+            &settings_prepared(appearance, section, prepare),
+            Tolerance::EXACT,
+        );
+    }
+}
+
+fn a_prefix_the_calculator_lost(gadgets: &FakeGadgets) {
+    gadgets.set_prefixes("calculator", &[("=", None), ("w:", Some("weather"))]);
+}
+
+fn a_problem_of_the_calculator(gadgets: &FakeGadgets) {
+    gadgets.set_problems([(
+        "calculator",
+        "The exchange rate service did not accept the access token",
+    )]);
+}
+
+/// The page of the calculator with the search prefixes it claims, one of
+/// them owned by another gadget.
+#[test]
+fn settings_gadget_page_prefixes() {
+    check_prepared(
+        "gadget-page-prefixes",
+        "calculator",
+        a_prefix_the_calculator_lost,
+    );
+}
+
+/// The page of the calculator with a problem it reported under the
+/// switch.
+#[test]
+fn settings_gadget_page_problem() {
+    check_prepared(
+        "gadget-page-problem",
+        "calculator",
+        a_problem_of_the_calculator,
+    );
+}
+
+/// The Gadgets page with the same problem as a card under the
+/// calculator's row.
+#[test]
+fn settings_gadgets_problem() {
+    check_prepared("gadgets-problem", "gadgets", a_problem_of_the_calculator);
+}
+
 fn check(section: &'static str) {
     check_named(section, section, WINDOW_SIZE.1);
 }

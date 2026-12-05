@@ -268,6 +268,46 @@ fn launcher_save_failed(appearance: WindowAppearance) -> RgbaImage {
     })
 }
 
+/// The launcher with results and `line` in the footer, as a gadget's
+/// `show-message` or the dropped key press of a changed row leaves it.
+fn launcher_footer_line(appearance: WindowAppearance, line: &'static str) -> RgbaImage {
+    capture(Scene {
+        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+        appearance,
+        setup: |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.bind_keys(crate::keymap::all_bindings());
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = super::tests::test_settings(cx);
+            cx.set_global(
+                LauncherWindow::new(
+                    Arc::new(FixtureBackend(fixture_entries())),
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor(),
+            );
+        },
+        build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+            handle
+                .update(cx, |launcher, window, cx| {
+                    launcher.set_query("ca", window, cx)
+                })
+                .expect("the window is open");
+            // A query change clears the footer, so the line comes after it.
+            cx.run_until_parked();
+            handle
+                .update(cx, |launcher, _, cx| {
+                    launcher.show_footer_line(line.to_owned(), cx)
+                })
+                .expect("the window is open");
+        },
+        view: std::marker::PhantomData,
+    })
+}
+
 /// The launcher with results and a mascot, held at `alpha` of its fade.
 fn launcher_faded(appearance: WindowAppearance, alpha: f32) -> RgbaImage {
     capture(Scene {
@@ -426,6 +466,48 @@ fn launcher_crash_notice_plural_dark() {
         &references(),
         "launcher-crash-notice-plural-dark",
         &launcher_crash_notice(WindowAppearance::Dark, TWO_CRASHES),
+        Tolerance::EXACT,
+    );
+}
+
+const GADGET_MESSAGE: &str = "Calculator: the lookup of the exchange rates failed";
+
+#[test]
+fn launcher_gadget_message_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-gadget-message-light",
+        &launcher_footer_line(WindowAppearance::Light, GADGET_MESSAGE),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_gadget_message_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-gadget-message-dark",
+        &launcher_footer_line(WindowAppearance::Dark, GADGET_MESSAGE),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_changed_row_notice_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-changed-row-notice-light",
+        &launcher_footer_line(WindowAppearance::Light, super::ROW_CHANGED_NOTICE),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_changed_row_notice_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-changed-row-notice-dark",
+        &launcher_footer_line(WindowAppearance::Dark, super::ROW_CHANGED_NOTICE),
         Tolerance::EXACT,
     );
 }
