@@ -76,6 +76,8 @@ impl Default for FakeState {
             screens: vec![Screen {
                 frame,
                 work_area: Rect::new(0.0, 0.0, 1440.0, 875.0),
+                scale: 2.0,
+                display_id: 1,
             }],
             cursor: (720.0, 450.0),
             scale: 2.0,
@@ -176,7 +178,7 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::HotKey;
+    use crate::{HotKey, RawWindowHandle};
 
     #[test]
     fn calls_are_recorded_in_order_with_their_arguments() {
@@ -213,6 +215,33 @@ mod tests {
         ));
         assert!(!fake.state().login_enabled);
         assert_eq!(fake.calls(), ["LoginItem::set_enabled true"]);
+    }
+
+    #[test]
+    fn the_new_window_calls_are_recorded_and_the_cursor_display_follows_the_cursor() {
+        let fake = Fake::new();
+        let window = fake.main_thread().window;
+        let handle = RawWindowHandle::AppKit(raw_window_handle::AppKitWindowHandle::new(
+            std::ptr::NonNull::dangling(),
+        ));
+        window
+            .set_collection_behavior(handle)
+            .expect("fake accepts");
+        window
+            .set_close_enabled(handle, false)
+            .expect("fake accepts");
+        window.deactivate_app();
+        assert_eq!(
+            fake.calls(),
+            [
+                "NativeWindow::set_collection_behavior",
+                "NativeWindow::set_close_enabled false",
+                "NativeWindow::deactivate_app"
+            ]
+        );
+        assert_eq!(window.cursor_display().map(|s| s.display_id), Some(1));
+        fake.state().cursor = (-10.0, -10.0);
+        assert_eq!(window.cursor_display(), None);
     }
 
     #[test]

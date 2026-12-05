@@ -7,10 +7,13 @@
 //! areas. All of them run on the main thread, which GPUI's foreground
 //! executor is.
 
-use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSEvent, NSScreen, NSView, NSWindow, NSWindowButton};
-use objc2_foundation::{NSPoint, NSRect, NSSize};
+use objc2::runtime::NSObjectProtocol;
+use objc2::{MainThreadMarker, sel};
+use objc2_app_kit::{
+    NSApplication, NSEvent, NSScreen, NSView, NSWindow, NSWindowButton, NSWindowCollectionBehavior,
+};
+use objc2_foundation::{NSNumber, NSPoint, NSRect, NSSize, ns_string};
 
 use crate::{NativeWindow, PlatformError, PlatformResult, RawWindowHandle, Rect, Screen};
 
@@ -52,6 +55,16 @@ fn to_rect(rect: NSRect) -> Rect {
     )
 }
 
+/// The CoreGraphics display id of `screen`, which AppKit keeps in the
+/// device description under `NSScreenNumber`. 0 when AppKit omits it.
+fn display_id(screen: &NSScreen) -> u32 {
+    screen
+        .deviceDescription()
+        .objectForKey(ns_string!("NSScreenNumber"))
+        .and_then(|value| value.downcast::<NSNumber>().ok())
+        .map_or(0, |number| number.unsignedIntValue())
+}
+
 impl NativeWindow for MacWindow {
     fn prepare_panel(&self, window: RawWindowHandle) -> PlatformResult<()> {
         let window = ns_window(window, "NativeWindow::prepare_panel")?;
@@ -87,12 +100,40 @@ impl NativeWindow for MacWindow {
         Ok(())
     }
 
+    fn set_collection_behavior(&self, window: RawWindowHandle) -> PlatformResult<()> {
+        let window = ns_window(window, "NativeWindow::set_collection_behavior")?;
+        window.setCollectionBehavior(
+            NSWindowCollectionBehavior::MoveToActiveSpace
+                | NSWindowCollectionBehavior::FullScreenPrimary,
+        );
+        Ok(())
+    }
+
+    fn set_close_enabled(&self, window: RawWindowHandle, enabled: bool) -> PlatformResult<()> {
+        let window = ns_window(window, "NativeWindow::set_close_enabled")?;
+        if let Some(button) = window.standardWindowButton(NSWindowButton::CloseButton) {
+            button.setEnabled(enabled);
+        }
+        Ok(())
+    }
+
+    fn deactivate_app(&self) {
+        let app = NSApplication::sharedApplication(self.mtm);
+        // `deactivate` exists from macOS 14; asking an older system for it
+        // raises an Objective-C exception.
+        if app.respondsToSelector(sel!(deactivate)) {
+            app.deactivate();
+        }
+    }
+
     fn screens(&self) -> Vec<Screen> {
         NSScreen::screens(self.mtm)
             .into_iter()
             .map(|screen| Screen {
                 frame: to_rect(screen.frame()),
                 work_area: to_rect(screen.visibleFrame()),
+                scale: screen.backingScaleFactor(),
+                display_id: display_id(&screen),
             })
             .collect()
     }
