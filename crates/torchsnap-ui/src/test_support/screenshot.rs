@@ -344,30 +344,44 @@ mod tests {
         );
     }
 
-    /// A scratch directory pair per test, named by the process too, so parallel tests never share a
-    /// reference or an actual image.
-    fn scratch(test: &str) -> (PathBuf, PathBuf) {
-        let root = std::env::temp_dir().join(format!(
-            "torchsnap-screenshot-tests-{}-{test}",
-            std::process::id()
-        ));
-        (root.join("references"), root.join("actual"))
+    /// A reference and an actual directory of one test, removed when the test ends. Each test
+    /// owns its own temporary directory, so parallel tests never share a reference or an actual
+    /// image.
+    struct Scratch(tempfile::TempDir);
+
+    impl Scratch {
+        fn new() -> Self {
+            Self(tempfile::tempdir().expect("the scratch directory can be created"))
+        }
+
+        fn references(&self) -> PathBuf {
+            self.0.path().join("references")
+        }
+
+        fn actual(&self) -> PathBuf {
+            self.0.path().join("actual")
+        }
     }
 
     fn compare(
-        test: &str,
+        scratch: &Scratch,
         actual: &RgbaImage,
         tolerance: Tolerance,
         update: bool,
     ) -> Result<(), String> {
-        let (references, actual_dir) = scratch(test);
-        compare_to_reference(&references, &actual_dir, "shot", actual, tolerance, update)
+        compare_to_reference(
+            &scratch.references(),
+            &scratch.actual(),
+            "shot",
+            actual,
+            tolerance,
+            update,
+        )
     }
 
-    /// Stores `reference` as the reference of `test`, as an accepted run
-    /// would.
-    fn accept(test: &str, reference: &RgbaImage) {
-        compare(test, reference, Tolerance::EXACT, true).expect("updating cannot fail");
+    /// Stores `reference` as the reference in `scratch`, as an accepted run would.
+    fn accept(scratch: &Scratch, reference: &RgbaImage) {
+        compare(scratch, reference, Tolerance::EXACT, true).expect("updating cannot fail");
     }
 
     /// A view with nothing in it.
@@ -426,15 +440,17 @@ mod tests {
 
     #[test]
     fn a_missing_reference_fails_and_names_the_update_variable() {
-        let error = compare("missing", &flat(4, 4, 9), Tolerance::EXACT, false)
+        let scratch = Scratch::new();
+        let error = compare(&scratch, &flat(4, 4, 9), Tolerance::EXACT, false)
             .expect_err("there is no reference");
         assert!(error.contains("TORCHSNAP_UPDATE_REFERENCES=1"), "{error}");
     }
 
     #[test]
     fn updating_writes_the_reference_and_the_next_comparison_passes() {
-        let (references, _) = scratch("update");
-        compare("update", &flat(4, 4, 9), Tolerance::EXACT, true).expect("updating cannot fail");
+        let scratch = Scratch::new();
+        let references = scratch.references();
+        compare(&scratch, &flat(4, 4, 9), Tolerance::EXACT, true).expect("updating cannot fail");
         assert!(references.join("shot.png").exists());
         let image = image::open(references.join("shot.png"))
             .expect("the reference is a PNG")
@@ -444,20 +460,22 @@ mod tests {
 
     #[test]
     fn an_equal_image_passes() {
-        accept("equal", &flat(4, 4, 9));
-        compare("equal", &flat(4, 4, 9), Tolerance::EXACT, false).expect("the images are equal");
+        let scratch = Scratch::new();
+        accept(&scratch, &flat(4, 4, 9));
+        compare(&scratch, &flat(4, 4, 9), Tolerance::EXACT, false).expect("the images are equal");
     }
 
     #[test]
     fn a_changed_colour_fails_and_leaves_a_difference_image() {
-        accept("changed", &flat(4, 4, 9));
+        let scratch = Scratch::new();
+        accept(&scratch, &flat(4, 4, 9));
         let mut other = flat(4, 4, 9);
         other.put_pixel(1, 2, image::Rgba([200, 9, 9, 9]));
-        let error = compare("changed", &other, Tolerance::EXACT, false)
+        let error = compare(&scratch, &other, Tolerance::EXACT, false)
             .expect_err("one pixel has another colour");
         assert!(error.contains("6.2500 % of the pixels differ"), "{error}");
 
-        let (_, actual_dir) = scratch("changed");
+        let actual_dir = scratch.actual();
         let diff = image::open(actual_dir.join("shot.diff.png"))
             .expect("a failed comparison writes the difference image")
             .into_rgba8();
@@ -467,25 +485,27 @@ mod tests {
 
     #[test]
     fn a_tolerated_change_passes() {
-        accept("tolerated", &flat(4, 4, 9));
+        let scratch = Scratch::new();
+        accept(&scratch, &flat(4, 4, 9));
         let mut other = flat(4, 4, 9);
         other.put_pixel(1, 2, image::Rgba([200, 9, 9, 9]));
         let tolerance = Tolerance {
             channel: 0,
             pixel_fraction: 0.07,
         };
-        compare("tolerated", &other, tolerance, false).expect("one of sixteen is within 7 %");
+        compare(&scratch, &other, tolerance, false).expect("one of sixteen is within 7 %");
     }
 
     #[test]
     fn a_different_size_fails_whatever_the_tolerance() {
-        accept("size", &flat(4, 4, 9));
+        let scratch = Scratch::new();
+        accept(&scratch, &flat(4, 4, 9));
         let tolerance = Tolerance {
             channel: 255,
             pixel_fraction: 1.0,
         };
         let error =
-            compare("size", &flat(4, 5, 9), tolerance, false).expect_err("the sizes differ");
+            compare(&scratch, &flat(4, 5, 9), tolerance, false).expect_err("the sizes differ");
         assert!(
             error.contains("(4, 5)") && error.contains("(4, 4)"),
             "{error}"

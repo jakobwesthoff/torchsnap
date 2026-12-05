@@ -5,7 +5,7 @@
 //! The mascot export read into memory, and the draw over it.
 //!
 //! The export is `mascots.json`, `mascot-groups.json` and
-//! `timezone-coordinates.json` in the derived directory, plus
+//! `timezone-coordinates.json` in the mascot store, plus
 //! `occasions.json`, which ships inside the binary because it is code-side
 //! configuration of the draw (it names the conditions of
 //! `torchsnap_core::mascot::conditions`). The draw itself is core's
@@ -13,7 +13,6 @@
 //! system's time zone.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use anyhow::{Context as _, Result};
 use chrono::{DateTime, FixedOffset};
@@ -23,6 +22,7 @@ use torchsnap_core::mascot::pools::{
     self, GroupInfo, MascotInfo as PoolInfo, ORIGINAL_MASCOT, build_mascot_pools, facts_of,
 };
 use torchsnap_core::mascot::selection::{DrawInput, MascotDraw, MascotFacts, MascotPools};
+use torchsnap_platform::MascotStore;
 
 use crate::shared::launcher_parts::mascot::MascotInfo;
 
@@ -46,10 +46,13 @@ pub struct MascotData {
 }
 
 impl MascotData {
-    pub fn load(derived_dir: &Path) -> Result<Self> {
+    pub fn load(store: &MascotStore) -> Result<Self> {
         let read = |file: &str| {
-            std::fs::read_to_string(derived_dir.join(file))
-                .with_context(|| format!("while attempting to read {file}"))
+            let bytes = store
+                .read(file)
+                .with_context(|| format!("while attempting to read {file}"))?;
+            String::from_utf8(bytes.into_owned())
+                .with_context(|| format!("while attempting to decode {file} as UTF-8"))
         };
         Self::from_json(
             &read("mascots.json")?,
@@ -178,16 +181,35 @@ fn log_draw(draw: &MascotDraw, recent: &[String]) {
 #[cfg(test)]
 mod tests {
     use chrono::TimeZone;
-    use torchsnap_platform::macos::resources::MacResources;
 
     use super::*;
-    use crate::shared::launcher_parts::mascot::{MascotDirs, MascotMode, place};
+    use crate::shared::launcher_parts::mascot::{MascotMode, place};
+    use crate::test_support::mascot_set::{dir_store, pack_store};
     use crate::windows::launcher::{CARD_TOP_OFFSET, CARD_WIDTH, SHADOW_PADDING};
 
     fn shipped() -> MascotData {
-        let dirs =
-            MascotDirs::from_resources(&MacResources::new()).expect("the checkout has the export");
-        MascotData::load(&dirs.derived).expect("the export parses")
+        MascotData::load(&dir_store()).expect("the export parses")
+    }
+
+    #[test]
+    fn the_data_of_the_pack_equals_the_data_of_the_directory() {
+        let from_pack = MascotData::load(&pack_store()).expect("the pack parses");
+        let from_dir = shipped();
+        let variants = |data: &MascotData| {
+            data.variants()
+                .map(|(variant, info)| (variant.clone(), info.character.clone(), info.nsfw))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(variants(&from_pack), variants(&from_dir));
+        assert!(variants(&from_pack).len() > 100);
+    }
+
+    #[test]
+    fn a_store_without_the_data_files_fails_to_load_and_names_the_file() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let store = MascotStore::open(tmp.path()).expect("an empty directory opens");
+        let error = MascotData::load(&store).err().expect("no data to read");
+        assert!(format!("{error:#}").contains("mascots.json"), "{error:#}");
     }
 
     fn at(month: u32, day: u32, hour: u32) -> DateTime<FixedOffset> {

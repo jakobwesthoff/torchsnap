@@ -5,8 +5,5 @@ icon.icns
 Assets.car
 gadget-document.icns
 gadgets/
-mascot/images/
-mascot/derived/mascots.json
-mascot/derived/mascot-groups.json
-mascot/derived/timezone-coordinates.json
+mascots.pack
 licenses/Inter-OFL.txt

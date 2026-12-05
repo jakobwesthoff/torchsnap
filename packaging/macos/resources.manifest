@@ -17,12 +17,10 @@ assets/document-icon/gadget-document.icns gadget-document.icns
 # Staged by `just stage-bundled-gadgets` from gadgets/bundled.toml.
 target/bundled-gadgets/*.torchsnap gadgets
 
-# The mascot images and their data share assets/mascot/. occasions.json
-# is compiled into the binary and stays out of the bundle.
-assets/mascot/*.webp mascot/images
-assets/mascot/mascots.json mascot/derived/mascots.json
-assets/mascot/mascot-groups.json mascot/derived/mascot-groups.json
-assets/mascot/timezone-coordinates.json mascot/derived/timezone-coordinates.json
+# The mascot set as one archive, built by `just stage-mascot-pack` from
+# assets/mascot/ (ADR 0092). occasions.json is compiled into the binary
+# and stays out of the pack.
+target/mascot/mascots.pack mascots.pack
 
 # The fonts embedded in the binary (crates/torchsnap-ui/assets/fonts)
 # are under the SIL Open Font License 1.1, which asks for its text to

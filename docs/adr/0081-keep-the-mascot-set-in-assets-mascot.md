@@ -12,6 +12,8 @@ Amends [58. Describe mascot groups and occasions in the mascot data](0058-descri
 
 Amends [59. Pick the mascot by character in two layers](0059-pick-the-mascot-by-character-in-two-layers.md)
 
+Amended by [92. Ship the mascots as one stored zip archive](0092-ship-the-mascots-as-one-stored-zip-archive.md)
+
 ## Context
 
 The mascot WebP files lived in `public/images/mascot/` and the data files

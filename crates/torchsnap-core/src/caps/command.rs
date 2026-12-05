@@ -1263,6 +1263,7 @@ mod tests {
         )
     }
 
+    #[cfg(unix)]
     fn stdout_line(result: &CommandResult) -> String {
         String::from_utf8_lossy(&result.stdout)
             .trim_end()
@@ -1547,6 +1548,7 @@ mod tests {
 
     /// The child's environment as `/usr/bin/env` prints it, which adds
     /// nothing of its own (a shell would add `PWD`, `SHLVL` and `_`).
+    #[cfg(unix)]
     fn child_env(cap: &CommandCap) -> Vec<(String, String)> {
         let result = cap.run("/usr/bin/env", options(&[])).expect("env runs");
         String::from_utf8_lossy(&result.stdout)
@@ -1556,6 +1558,7 @@ mod tests {
             .collect()
     }
 
+    #[cfg(unix)]
     fn child_var(env: &[(String, String)], key: &str) -> Option<String> {
         env.iter()
             .find(|(name, _)| name == key)

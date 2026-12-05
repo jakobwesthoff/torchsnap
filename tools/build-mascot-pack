@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Pack the mascot set into one archive, `mascots.pack` (ADR 0092).
+#
+# The pack is a zip whose entries are stored uncompressed: the WebP
+# files are compressed already, and a stored entry is a plain byte range
+# of the file, which the app reads through a memory map without copying
+# it. Entries carry the names of the files in assets/mascot/ (the
+# `snappy-*.webp` images and the three data files the app reads);
+# `occasions.json` is compiled into the binary and stays out.
+#
+# The pack is a function of the sources alone: entries are sorted by
+# name, every entry has the zip epoch as its date and the same
+# attributes, so equal sources give equal bytes whatever their mtimes
+# and whoever builds them. A failed build keeps the previous pack.
+#
+# Usage:
+#   tools/build-mascot-pack <assets/mascot> <out/mascots.pack>
+#
+
+import os
+import pathlib
+import sys
+import tempfile
+import zipfile
+
+DATA_FILES = ("mascots.json", "mascot-groups.json", "timezone-coordinates.json")
+
+# The earliest date a zip entry can carry.
+ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
+
+
+class PackError(Exception):
+    pass
+
+
+def collect(source):
+    """The file names to pack, sorted, each checked to exist."""
+    if not source.is_dir():
+        raise PackError(f"{source} is not a directory")
+    for name in DATA_FILES:
+        if not (source / name).is_file():
+            raise PackError(f"{source} has no {name}")
+    images = [p.name for p in source.glob("*.webp")]
+    if not images:
+        raise PackError(f"{source} holds no .webp image")
+    return sorted([*images, *DATA_FILES])
+
+
+def build(source, names, out):
+    """Writes the pack next to `out` and renames it into place."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    handle, partial = tempfile.mkstemp(dir=out.parent, prefix=out.name + ".")
+    os.close(handle)
+    try:
+        with zipfile.ZipFile(partial, "w", zipfile.ZIP_STORED) as pack:
+            for name in names:
+                info = zipfile.ZipInfo(name, ZIP_EPOCH)
+                info.compress_type = zipfile.ZIP_STORED
+                # Regular file, 0644, no matter the mode of the source.
+                info.external_attr = 0o100644 << 16
+                info.create_system = 3
+                pack.writestr(info, (source / name).read_bytes())
+        # mkstemp creates the file private to the builder; the pack ships.
+        os.chmod(partial, 0o644)
+        os.replace(partial, out)
+    except BaseException:
+        pathlib.Path(partial).unlink(missing_ok=True)
+        raise
+
+
+def main(argv):
+    if len(argv) != 2:
+        raise PackError("usage: build-mascot-pack <assets/mascot> <out/mascots.pack>")
+    source, out = pathlib.Path(argv[0]), pathlib.Path(argv[1])
+    names = collect(source)
+    build(source, names, out)
+    print(f"Packed {len(names)} files → {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except PackError as error:
+        print(f"build-mascot-pack: {error}", file=sys.stderr)
+        sys.exit(1)

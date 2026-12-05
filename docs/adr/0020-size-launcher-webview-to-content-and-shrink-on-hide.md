@@ -10,6 +10,8 @@ Amended by [71. Reserve no shadow pad above the launcher card](0071-reserve-no-s
 
 Amended by [72. Place the launcher card in the monitor's work area](0072-place-the-launcher-card-in-the-monitor-s-work-area.md)
 
+Amended by [74. Open windows through a registry that presents them by kind](0074-open-windows-through-a-registry-that-presents-them-by-kind.md)
+
 ## Context
 
 Torchsnap's launcher window is a Tauri webview backed by macOS WebKit

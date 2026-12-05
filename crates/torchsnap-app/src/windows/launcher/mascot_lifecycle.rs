@@ -27,13 +27,13 @@ use gpui::{App, AppContext as _, Global, Subscription, Task};
 use torchsnap_core::settings::keys::{
     MascotMode as MascotModeKey, RandomMascots, SettingKey as _, ShowNsfwMascots,
 };
-use torchsnap_platform::MainThreadPlatform;
+use torchsnap_platform::{MainThreadPlatform, MascotStore};
 
 use super::mascot_data::{MascotData, ORIGINAL};
 use crate::app_state::models;
 use crate::models::launcher_session::{LauncherSession, PreparedMascot};
 use crate::models::settings::{SettingChanged, SettingsModel};
-use crate::shared::launcher_parts::mascot::{self, MascotDirs, MascotMode};
+use crate::shared::launcher_parts::mascot::{self, MascotMode};
 
 /// The scale assumed when no screen answers, which is a Retina display.
 const FALLBACK_SCALE: f64 = 2.0;
@@ -103,7 +103,7 @@ pub fn plan(held: Option<&PreparedMascot>, wanted: MascotSettings, data: &Mascot
 
 pub struct MascotLifecycle {
     data: Arc<MascotData>,
-    dirs: MascotDirs,
+    store: Arc<MascotStore>,
     settings: gpui::Entity<SettingsModel>,
     session: gpui::Entity<LauncherSession>,
     random: Box<dyn FnMut() -> f64>,
@@ -117,14 +117,14 @@ impl Global for MascotLifecycle {}
 
 /// Starts the lifecycle over the process-wide models and draws the first
 /// mascot. Without a readable export the launcher shows none.
-pub fn init(dirs: Option<MascotDirs>, cx: &mut App) {
-    let Some(dirs) = dirs else {
+pub fn init(store: Option<Arc<MascotStore>>, cx: &mut App) {
+    let Some(store) = store else {
         log::warn!("no mascots: the export is not in the resources");
         return;
     };
     let models = models(cx);
     start(
-        dirs,
+        store,
         models.settings,
         models.launcher_session,
         Box::new(rand::random),
@@ -134,14 +134,14 @@ pub fn init(dirs: Option<MascotDirs>, cx: &mut App) {
 }
 
 fn start(
-    dirs: MascotDirs,
+    store: Arc<MascotStore>,
     settings: gpui::Entity<SettingsModel>,
     session: gpui::Entity<LauncherSession>,
     random: Box<dyn FnMut() -> f64>,
     now: fn() -> DateTime<FixedOffset>,
     cx: &mut App,
 ) {
-    let data = match MascotData::load(&dirs.derived) {
+    let data = match MascotData::load(&store) {
         Ok(data) => Arc::new(data),
         Err(error) => {
             log::warn!("no mascots: {error:#}");
@@ -156,7 +156,7 @@ fn start(
     });
     cx.set_global(MascotLifecycle {
         data,
-        dirs,
+        store,
         settings,
         session,
         random,
@@ -267,11 +267,14 @@ fn target_scale() -> f64 {
 fn request(variant: String, mode: MascotMode, random: bool, cx: &mut App) {
     let lifecycle = cx.global::<MascotLifecycle>();
     let file_size = mascot::file_size_for(mode.size(), target_scale() as f32);
-    let path = mascot::image_path(&lifecycle.dirs.images, &variant, file_size);
+    let name = mascot::image_name(&variant, file_size);
+    let store = lifecycle.store.clone();
     let info = lifecycle.data.info(&variant).cloned();
     let task = cx.spawn(async move |cx| {
         let decoded = cx
-            .background_spawn(async move { mascot::decode(&path, mode == MascotMode::Sidekick) })
+            .background_spawn(
+                async move { mascot::decode(&store, &name, mode == MascotMode::Sidekick) },
+            )
             .await;
         match decoded {
             Ok(image) => cx.update(|cx| {
@@ -299,9 +302,9 @@ fn decode_now(variant: &str, mode: MascotMode, random: bool, scale: f64, cx: &mu
     let lifecycle = cx.global_mut::<MascotLifecycle>();
     lifecycle.decoding = None;
     let file_size = mascot::file_size_for(mode.size(), scale as f32);
-    let path = mascot::image_path(&lifecycle.dirs.images, variant, file_size);
+    let name = mascot::image_name(variant, file_size);
     let info = lifecycle.data.info(variant).cloned();
-    match mascot::decode(&path, mode == MascotMode::Sidekick) {
+    match mascot::decode(&lifecycle.store, &name, mode == MascotMode::Sidekick) {
         Ok(image) => replace(
             Some(PreparedMascot {
                 mode,
@@ -332,9 +335,9 @@ fn replace(next: Option<PreparedMascot>, cx: &mut App) {
 mod tests {
     use gpui::{Entity, TestAppContext};
     use serde_json::{Value, json};
-    use torchsnap_platform::macos::resources::MacResources;
 
     use super::*;
+    use crate::test_support::mascot_set::{dir_store, pack_store};
     use crate::test_support::settings::{FakeSettings, settings_model};
 
     struct Rig {
@@ -342,8 +345,8 @@ mod tests {
         session: Entity<LauncherSession>,
     }
 
-    fn dirs() -> MascotDirs {
-        MascotDirs::from_resources(&MacResources::new()).expect("the checkout has the export")
+    fn store() -> Arc<MascotStore> {
+        dir_store()
     }
 
     fn noon() -> DateTime<FixedOffset> {
@@ -355,12 +358,20 @@ mod tests {
     /// The lifecycle over a settings model holding `initial` and a
     /// deterministic random source, with its first draw decoded.
     fn rig(initial: &[(&'static str, Value)], cx: &mut TestAppContext) -> Rig {
+        rig_over(store(), initial, cx)
+    }
+
+    fn rig_over(
+        store: Arc<MascotStore>,
+        initial: &[(&'static str, Value)],
+        cx: &mut TestAppContext,
+    ) -> Rig {
         let rig = cx.update(|cx| {
             let settings = settings_model(FakeSettings::new(initial.iter().cloned()), cx);
             let session = cx.new(|_| LauncherSession::default());
             let mut state = 0.0_f64;
             start(
-                dirs(),
+                store,
                 settings.clone(),
                 session.clone(),
                 Box::new(move || {
@@ -388,14 +399,15 @@ mod tests {
     }
 
     fn decoded(variant: &str, mode: MascotMode) -> PreparedMascot {
-        let data = MascotData::load(&dirs().derived).expect("the checkout has the export");
+        let data = MascotData::load(&store()).expect("the checkout has the export");
         let file_size = mascot::file_size_for(mode.size(), 2.0);
         PreparedMascot {
             mode,
             variant: variant.to_owned(),
             info: data.info(variant).cloned(),
             image: mascot::decode(
-                &mascot::image_path(&dirs().images, variant, file_size),
+                &store(),
+                &mascot::image_name(variant, file_size),
                 mode == MascotMode::Sidekick,
             )
             .expect("the export has the file"),
@@ -405,7 +417,7 @@ mod tests {
     }
 
     fn some_nsfw_variant() -> String {
-        let data = MascotData::load(&dirs().derived).expect("the checkout has the export");
+        let data = MascotData::load(&store()).expect("the checkout has the export");
         data.variants()
             .find(|(_, info)| info.nsfw && info.group != "Halloween")
             .map(|(variant, _)| variant.clone())
@@ -415,7 +427,7 @@ mod tests {
     // ---- plan ----
 
     fn plan_for(variant: &str, mode: MascotMode, random: bool, wanted: MascotSettings) -> Plan {
-        let data = MascotData::load(&dirs().derived).expect("the checkout has the export");
+        let data = MascotData::load(&store()).expect("the checkout has the export");
         let mut held = decoded(variant, mode);
         held.random = random;
         plan(Some(&held), wanted, &data)
@@ -492,6 +504,39 @@ mod tests {
     }
 
     // ---- lifecycle ----
+
+    #[gpui::test]
+    fn a_mascot_is_drawn_and_decoded_from_the_pack(cx: &mut TestAppContext) {
+        let rig = rig_over(pack_store(), &[], cx);
+        let held = held(&rig, cx).expect("a mascot is prepared from the pack");
+        let expected = decoded(&held.variant, held.mode);
+        assert_eq!(held.file_size, expected.file_size);
+        assert_eq!(held.image.size(0), expected.image.size(0));
+        assert_eq!(
+            held.image.as_bytes(0),
+            mascot::decode(
+                &dir_store(),
+                &mascot::image_name(&held.variant, held.file_size),
+                false
+            )
+            .expect("the directory has the file")
+            .as_bytes(0),
+            "the pack gives the pixels of the file"
+        );
+    }
+
+    #[gpui::test]
+    fn a_pack_that_lacks_the_data_files_leaves_the_launcher_without_a_mascot(
+        cx: &mut TestAppContext,
+    ) {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let rig = rig_over(
+            Arc::new(MascotStore::open(tmp.path()).expect("an empty directory opens")),
+            &[],
+            cx,
+        );
+        assert!(held(&rig, cx).is_none());
+    }
 
     #[gpui::test]
     fn the_first_mascot_is_drawn_and_decoded_at_start(cx: &mut TestAppContext) {

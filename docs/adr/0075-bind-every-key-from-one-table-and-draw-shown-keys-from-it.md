@@ -6,6 +6,10 @@ Date: 2026-11-15
 
 Accepted
 
+Amends [55. Dispatch entry actions through gadget commands in fixed slots](0055-dispatch-entry-actions-through-gadget-commands-in-fixed-slots.md)
+
+Amends [10. Use keyboard-first interaction model with frecency ranking](0010-use-keyboard-first-interaction-model-with-frecency-ranking.md)
+
 ## Context
 
 Keys appear in two places: the key map that binds them and the UI that
@@ -29,6 +33,11 @@ Tests of the table check that every binding parses, that no two
 bindings share a keystroke and a context, and that every binding has a
 handler. The launcher keeps its five readline keys (Ctrl+A, Ctrl+E,
 Ctrl+U, Ctrl+K, Ctrl+W) in the search input.
+
+The launcher's slot keys come from `slots::slot_key`, which binds them
+and draws the footer's key caps (ADR 55). The result list follows the
+pointer only when it moved to another row, and a key press that moved
+the selection stays in force until then (`HoverGate`, ADR 10).
 
 ## Consequences
 

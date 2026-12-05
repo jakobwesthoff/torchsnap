@@ -18,7 +18,7 @@ app = defines["app"]
 background = defines["background"]
 app_name = os.path.basename(app)
 
-# UDZO is the compressed read-only format of Torchsnap's DMGs so far.
+# UDZO (zlib) is set explicitly: dmgbuild's own default is ULFO (LZFSE).
 format = "UDZO"
 filesystem = "HFS+"
 

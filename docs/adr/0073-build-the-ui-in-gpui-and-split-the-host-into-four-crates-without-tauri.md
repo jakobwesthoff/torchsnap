@@ -16,6 +16,8 @@ Amends [11. Use Tauri channels for streaming search results from catalog and que
 
 Amends [69. Ask the launcher frontend for its state through the control channel](0069-ask-the-launcher-frontend-for-its-state-through-the-control-channel.md)
 
+Supersedes [5. Use Tailwind CSS v4 with CSS-based configuration](0005-use-tailwind-css-v4-with-css-based-configuration.md)
+
 ## Context
 
 Torchsnap's windows are React pages in Tauri WebViews, built by a
@@ -83,6 +85,9 @@ is Torchsnap's version.
 - ADR 70: the crate it constrains, the Tauri host library, ends with
   `src-tauri`. Every library of the root workspace is a plain Rust
   library; `tools/tests/test_host_crate_types.py` checks both.
+- ADR 5: Tailwind and its CSS tokens end with the React windows. The
+  theme is light or dark by the window's appearance, there is no theme
+  setting, and the colours live in `torchsnap-ui/src/theme/`.
 - ADR 6: the TypeScript settings layer and its cross-window events end
   with the React windows; the Rust settings store stays.
 - ADR 11: search results reach the GPUI launcher through the

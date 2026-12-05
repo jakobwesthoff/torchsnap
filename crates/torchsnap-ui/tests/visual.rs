@@ -33,11 +33,12 @@ fn a_planted_colour_change_fails() {
         .expect("the theme palette story is registered");
     let mut image = render_story(story, APPEARANCES[0].1);
     image.put_pixel(20, 20, image::Rgba([0, 0, 255, 255]));
-    let actual_dir = std::env::temp_dir().join(format!("torchsnap-planted-{}", std::process::id()));
+    let scratch = tempfile::tempdir().expect("the scratch directory can be created");
+    let actual_dir = scratch.path();
     let name = reference_name(&story, APPEARANCES[0].0);
     torchsnap_ui::test_support::screenshot::compare_to_reference(
         &references(),
-        &actual_dir,
+        actual_dir,
         &name,
         &image,
         Tolerance::EXACT,

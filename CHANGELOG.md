@@ -84,6 +84,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The GPUI app bundle ships the mascots as one file, `mascots.pack`,
+  instead of 1878 WebP files and three data files. The pack is a zip with
+  uncompressed entries, built from `assets/mascot/` by
+  `just stage-mascot-pack` and read through a memory map, so only the
+  images on screen are loaded. `tools/verify-bundle` checks that the pack
+  matches `mascots.json`. Debug builds outside a bundle read
+  `assets/mascot/` directly.
 - The GPUI build does not port the dev builds' mascot debug panel. Each
   mascot draw writes one debug record to the developer console instead,
   with the time, the chosen pool and its share, the character, the
