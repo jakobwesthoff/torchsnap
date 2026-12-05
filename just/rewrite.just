@@ -25,8 +25,8 @@ check-workspace:
     cargo check --workspace --all-targets
     cargo check --package torchsnap-app --package torchsnap-ui --all-targets --features torchsnap-app/visual-tests,torchsnap-ui/visual-tests
 
-# Lint the root workspace (clippy in debug and release, the colour-literal scan, then rustdoc)
-lint-workspace: lint-workspace-clippy lint-workspace-release lint-workspace-colours lint-workspace-docs
+# Lint the root workspace (clippy in debug and release, the colour-literal scan, the test-support check, then rustdoc)
+lint-workspace: lint-workspace-clippy lint-workspace-release lint-workspace-colours lint-workspace-test-features lint-workspace-docs
 
 # Lint the root workspace with clippy, including test targets
 lint-workspace-clippy:
@@ -63,6 +63,25 @@ lint-workspace-colours:
         0) echo "colour literals outside crates/torchsnap-ui/src/theme/ and crates/torchsnap-app/src/tokens.rs" >&2; exit 1 ;;
         1) exit 0 ;;
         *) exit 2 ;;
+    esac
+
+# Core's `test-support` feature builds test seams into capabilities that
+# guard the gadget sandbox (a filesystem cap that reads below a test root,
+# a command cap with a test's search path), so only dev-dependencies may
+# turn it on. `cargo tree` without dev edges resolves features the way a
+# build of the app does, here for every target, and core must not have
+# the feature there.
+
+# Fail when a build without dev-dependencies enables torchsnap-core's test-support feature
+lint-workspace-test-features:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tree="$(cargo tree --workspace --edges normal,build --target all --invert torchsnap-core --format '{p} [{f}]' --prefix none)"
+    core="$(sed -n 1p <<<"$tree")"
+    case "$core" in
+        *test-support*) echo "torchsnap-core is built with test-support outside dev-dependencies: $core" >&2; exit 1 ;;
+        "torchsnap-core "*) ;;
+        *) echo "cargo tree did not list torchsnap-core first: $core" >&2; exit 2 ;;
     esac
 
 # Rustdoc reports broken or redundant doc links and malformed doc markup
