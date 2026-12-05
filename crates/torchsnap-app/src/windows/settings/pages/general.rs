@@ -74,11 +74,10 @@ pub trait GeneralHost {
 struct AppHost;
 
 impl GeneralHost for AppHost {
-    // TODO: F9a replaces this with the build info `app/build.rs` embeds.
     fn build_info(&self) -> Option<BuildInfo> {
         Some(BuildInfo {
             version: env!("CARGO_PKG_VERSION"),
-            git_hash: "gpui",
+            git_hash: env!("TORCHSNAP_GIT_HASH"),
         })
     }
 
@@ -839,6 +838,14 @@ mod tests {
             cx.update(|_, cx| rig.page.read(cx).build_line()),
             Some("Build: v0.16.0 (abc1234)".to_owned())
         );
+    }
+
+    #[test]
+    fn the_app_host_reports_the_hash_of_the_build() {
+        let info = AppHost.build_info().expect("the app knows its build");
+        assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(info.git_hash, env!("TORCHSNAP_GIT_HASH"));
+        assert_ne!(info.git_hash, "gpui", "the placeholder is gone");
     }
 
     #[gpui::test]
