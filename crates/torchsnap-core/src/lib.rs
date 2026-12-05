@@ -40,7 +40,6 @@ pub mod panics;
 pub mod paths;
 pub mod platform;
 pub mod runtime;
-pub(crate) mod search_refresh;
 pub mod settings;
 pub mod shortcuts;
 pub mod sinks;

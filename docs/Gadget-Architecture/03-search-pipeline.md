@@ -223,7 +223,7 @@ which waits only while a call of the gadget still runs.
 
 ## Rerun (ADR 0119)
 
-`search_refresh.rs` holds `RefreshHub`, which remembers the search on
+`gadget_host/search_refresh.rs` holds `RefreshHub`, which remembers the search on
 screen. A gadget that answers a call with `rerun-query` asks the hub
 (`refresh.ask`) to run its query again with the arguments of its last
 keystroke batch. A gadget reruns at most once per 250 ms

@@ -22,8 +22,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
+use super::GadgetHost;
 use crate::entry_store::SearchGeneration;
-use crate::gadget_host::GadgetHost;
 use crate::sinks::ResultSink;
 use crate::wasm::guest_lane::RuntimeTimers;
 use crate::wasm::runtime::clock::{Clock, SystemClock};

@@ -48,7 +48,6 @@ use crate::host::{HostEvent, HostServices, ShortcutRegistration};
 use crate::icons::IconCache;
 use crate::inline_pool::InlinePool;
 use crate::network::website_metadata::WebsiteMetadataService;
-use crate::search_refresh::{RefreshHub, Searched};
 use crate::settings::coalescing_dispatcher::CoalescingDispatcher;
 use crate::settings::{SettingsInit, SettingsStore};
 use crate::shortcuts::{
@@ -61,8 +60,10 @@ use crate::user_stamp::UserStamp;
 use crate::wasm::gadget_notes::GadgetNotes;
 
 use lifecycle::{apply_enabled_setting, retry_with, start_gadget};
+use search_refresh::{RefreshHub, Searched};
 
 mod lifecycle;
+mod search_refresh;
 pub mod settings_dispatch;
 
 #[cfg(test)]
