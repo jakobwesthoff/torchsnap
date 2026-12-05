@@ -27,7 +27,7 @@ use gpui::{
 };
 use torchsnap_gadget_ui::ui::layout::HOST;
 use torchsnap_gadget_ui::ui::{
-    Align, Axis, FactValue, IconSize, ImageFit, ImageSource as ModelImageSource, TextStyle,
+    Align, Axis, FactValue, Gap, IconSize, ImageFit, ImageSource as ModelImageSource, TextStyle,
     TimeStyle, Tone, ValidKind, ValidNode,
 };
 use torchsnap_ui::image::Fit;
@@ -40,7 +40,7 @@ use torchsnap_ui::controls::badge::{Badge, Tone as BadgeTone};
 use torchsnap_ui::controls::time_label::{self, TimeLabel, TimeSource};
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::markdown::view::MarkdownView;
-use torchsnap_ui::scroll::ScrollView;
+use torchsnap_ui::scroll::{ScrollView, VirtualList};
 use torchsnap_ui::text::code_view::{CODE_LINE_HEIGHT, CodeView, code_list};
 use torchsnap_ui::text::highlight::highlight_ranges;
 use torchsnap_ui::theme::{Metrics, Palette, TextSize};
@@ -300,6 +300,10 @@ pub(super) struct Drawer<'a, I> {
     pub(super) images: &'a HashMap<ImageRequest, ShownImage>,
     /// Collects the pictures this frame draws, in tree order.
     pub(super) requests: &'a RefCell<Vec<ImageRequest>>,
+    /// Collects the scrolling lists of code nodes this drawer draws, for a
+    /// pane whose owner scrolls its detail from outside. `None` collects
+    /// nothing.
+    pub(super) code_lists: Option<&'a RefCell<Vec<gpui::Entity<VirtualList>>>>,
 }
 
 /// What a markdown link's click or key press runs, with the link's address.
@@ -324,7 +328,25 @@ impl<'a, I: Eq + Hash> Drawer<'a, I> {
             link_focus: self.link_focus.clone(),
             images: self.images,
             requests: self.requests,
+            code_lists: self.code_lists,
         }
+    }
+
+    /// The same drawer for a region that has `room` points of height.
+    pub(super) fn with_room(&self, room: f32) -> Drawer<'a, I> {
+        let mut drawer = self.keyed(self.state.clone());
+        drawer.room = room;
+        drawer
+    }
+
+    /// The same drawer handing the lists of the code it draws to `sink`.
+    pub(super) fn collecting_code(
+        &self,
+        sink: &'a RefCell<Vec<gpui::Entity<VirtualList>>>,
+    ) -> Drawer<'a, I> {
+        let mut drawer = self.keyed(self.state.clone());
+        drawer.code_lists = Some(sink);
+        drawer
     }
 }
 
@@ -402,28 +424,7 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                 align,
                 children,
                 ..
-            } => {
-                let children: Vec<AnyElement> = children
-                    .iter()
-                    .map(|child| self.node(child, *axis, window, cx))
-                    .collect();
-                let stack = div()
-                    .flex()
-                    .min_w_0()
-                    .gap(px(gap.points()))
-                    .children(children);
-                let stack = match axis {
-                    Axis::Vertical => stack.flex_col().w_full(),
-                    Axis::Horizontal => stack.flex_row(),
-                };
-                match align {
-                    Align::Start => stack.items_start(),
-                    Align::Center => stack.items_center(),
-                    Align::End => stack.items_end(),
-                    Align::Stretch => stack.items_stretch(),
-                }
-                .into_any_element()
-            }
+            } => self.stack(*axis, *gap, *align, children, window, cx),
             ValidKind::Group {
                 title, children, ..
             } => Section::new(child_id(node, "group"))
@@ -482,6 +483,66 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             // keeps out of display content, takes no room.
             _ => div().into_any_element(),
         }
+    }
+
+    /// A stack of `children` along `axis`.
+    fn stack(
+        &self,
+        axis: Axis,
+        gap: Gap,
+        align: Align,
+        children: &[ValidNode<I>],
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let children: Vec<AnyElement> = children
+            .iter()
+            .map(|child| self.node(child, axis, window, cx))
+            .collect();
+        let stack = div()
+            .flex()
+            .min_w_0()
+            .gap(px(gap.points()))
+            .children(children);
+        let stack = match axis {
+            Axis::Vertical => stack.flex_col().w_full(),
+            Axis::Horizontal => stack.flex_row(),
+        };
+        match align {
+            Align::Start => stack.items_start(),
+            Align::Center => stack.items_center(),
+            Align::End => stack.items_end(),
+            Align::Stretch => stack.items_stretch(),
+        }
+        .into_any_element()
+    }
+
+    /// The vertical stack `node` drawn as two stacks with its own gap and
+    /// alignment: its children before `split_at`, and the rest. `None` for
+    /// any other node. The stack itself has no node of its own in the
+    /// accessibility tree, so nothing is lost by drawing it in two parts.
+    pub(super) fn stack_parts(
+        &self,
+        node: &ValidNode<I>,
+        split_at: usize,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<(AnyElement, AnyElement)> {
+        let ValidKind::Stack {
+            axis: Axis::Vertical,
+            gap,
+            align,
+            children,
+            ..
+        } = node.kind()
+        else {
+            return None;
+        };
+        let (head, tail) = children.split_at(split_at.min(children.len()));
+        Some((
+            self.stack(Axis::Vertical, *gap, *align, head, window, cx),
+            self.stack(Axis::Vertical, *gap, *align, tail, window, cx),
+        ))
     }
 
     fn text(
@@ -600,6 +661,11 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         // With wrapping the line count is the least height; what wraps
         // further scrolls inside.
         let area = area.h(px((lines as f32 * CODE_LINE_HEIGHT).min(self.room)));
+        if self.stops
+            && let Some(sink) = self.code_lists
+        {
+            sink.borrow_mut().push(list.clone());
+        }
         let view = CodeView::new(list, cx);
         let view = if self.stops {
             let (focus, _) = self.focus_and_scroll("code", node, window, cx);
@@ -860,7 +926,9 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                 }
             })
             .collect();
+        let path = node.path().to_owned();
         div()
+            .debug_selector(move || format!("view-facts:{path}"))
             .w_full()
             .flex()
             .flex_col()

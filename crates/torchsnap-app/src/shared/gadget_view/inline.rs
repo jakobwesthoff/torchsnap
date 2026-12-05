@@ -197,6 +197,7 @@ impl<I: Eq + Hash + 'static> RenderOnce for InlineFrame<I> {
             link_focus: self.link_focus.clone(),
             images: &self.images,
             requests: &requests,
+            code_lists: None,
         };
         let content = drawer.node(&self.content, Axis::Vertical, window, cx);
         let drawn = requests.take();

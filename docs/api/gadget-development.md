@@ -1151,6 +1151,13 @@ content or the collection's detail.
   `TallAboveSplit` diagnostic, an author's check, when that content is
   estimated taller than half the room.
 - Both panes scroll on their own. The list has its own scrollbar.
+- A detail whose root is a vertical stack ending in `ui::facts`, with a
+  `ui::divider` before them or without, and at least one node before that,
+  keeps the facts at the bottom of the pane at their own height. The
+  nodes before them take the rest of the height, and a text, code or
+  picture among them takes the room it is given without scrolling the
+  pane. The stack's gap lies between the two parts. A detail of another
+  shape is drawn as one piece that scrolls.
 - Ctrl+D and Ctrl+U scroll a detail that holds more than it shows by
   half a pane, from the search field, and the footer shows "⌃D ⌃U
   Scroll". Tab reaches the detail, and with focus in it Up and Down

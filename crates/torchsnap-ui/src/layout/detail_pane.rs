@@ -50,10 +50,15 @@ pub struct DetailPane {
     focus: FocusHandle,
     scroll: ScrollHandle,
     loading: bool,
+    footer: Option<AnyElement>,
     children: Vec<AnyElement>,
 }
 
 impl DetailPane {
+    /// The width of the border the pane draws, in the focus ring's colour
+    /// while it has focus and transparent otherwise.
+    pub const BORDER: f32 = 1.0;
+
     /// `focus` makes the pane a tab stop and `scroll` lets its owner scroll
     /// it; both outlive the frame. `label` names the pane for assistive
     /// technology.
@@ -69,8 +74,17 @@ impl DetailPane {
             focus: focus.clone(),
             scroll: scroll.clone(),
             loading: false,
+            footer: None,
             children: Vec::new(),
         }
+    }
+
+    /// Content that stays at the pane's bottom at its natural height,
+    /// outside the scrolled area, which takes the height that is left.
+    #[must_use]
+    pub fn footer(mut self, footer: impl IntoElement) -> Self {
+        self.footer = Some(footer.into_any_element());
+        self
     }
 
     /// Shows that the selected item's detail is on its way in place of the
@@ -111,7 +125,9 @@ impl RenderOnce for DetailPane {
             .track_focus(&self.focus)
             .size_full()
             .min_h_0()
-            .border_1()
+            .flex()
+            .flex_col()
+            .border(px(Self::BORDER))
             .border_color(if focused {
                 palette.accent
             } else {
@@ -136,9 +152,13 @@ impl RenderOnce for DetailPane {
             .child(
                 ScrollView::new(("detail-scroll", 0usize))
                     .track(&self.scroll)
-                    .size_full()
+                    .w_full()
+                    .h_auto()
+                    .flex_1()
+                    .min_h_0()
                     .children(content),
-            );
+            )
+            .children(self.footer);
         Accessible::labelled(Role::Group, self.label).apply(pane)
     }
 }
@@ -157,15 +177,23 @@ mod tests {
         scroll: ScrollHandle,
         content_height: f32,
         loading: bool,
+        footer: Option<f32>,
     }
 
     impl Render for Pane {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().w(px(320.)).h(px(160.)).child(
-                DetailPane::new("detail", "Detail", &self.focus, &self.scroll)
-                    .loading(self.loading)
-                    .child(div().h(px(self.content_height))),
-            )
+            let pane = DetailPane::new("detail", "Detail", &self.focus, &self.scroll)
+                .loading(self.loading)
+                .child(div().h(px(self.content_height)));
+            let pane = match self.footer {
+                Some(height) => pane.footer(div().debug_selector(|| "footer".into()).h(px(height))),
+                None => pane,
+            };
+            div()
+                .debug_selector(|| "pane".into())
+                .w(px(320.))
+                .h(px(160.))
+                .child(pane)
         }
     }
 
@@ -178,6 +206,7 @@ mod tests {
             scroll: ScrollHandle::new(),
             content_height,
             loading: false,
+            footer: None,
         });
         cx.run_until_parked();
         (pane, cx)
@@ -230,5 +259,62 @@ mod tests {
         let (pane, cx) = mount(cx, 1000.);
         cx.simulate_keystrokes("down");
         assert_eq!(scrolled(&scroll_of(&pane, cx)), 0.0);
+    }
+
+    fn mount_with_footer(
+        cx: &mut TestAppContext,
+        content_height: f32,
+        footer: f32,
+    ) -> (Entity<Pane>, &mut VisualTestContext) {
+        let (pane, cx) = cx.add_window_view(move |_, cx| Pane {
+            focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            content_height,
+            loading: false,
+            footer: Some(footer),
+        });
+        cx.run_until_parked();
+        (pane, cx)
+    }
+
+    #[gpui::test]
+    fn a_footer_stays_at_the_bottom_at_its_own_height_and_the_content_gets_the_rest(
+        cx: &mut TestAppContext,
+    ) {
+        let (pane, cx) = mount_with_footer(cx, 40., 60.);
+        let outer = cx.debug_bounds("pane").expect("the pane");
+        let footer = cx.debug_bounds("footer").expect("the footer");
+        assert_eq!(f32::from(footer.size.height), 60.);
+        assert_eq!(
+            f32::from(footer.bottom()),
+            f32::from(outer.bottom()) - DetailPane::BORDER
+        );
+        // 160 high, a border above and below, the footer: what is left is
+        // the scrolled area's viewport.
+        let viewport = f32::from(scroll_of(&pane, cx).bounds().size.height);
+        assert_eq!(viewport, 160. - 2. * DetailPane::BORDER - 60.);
+        assert!(!overflows(&scroll_of(&pane, cx)));
+    }
+
+    #[gpui::test]
+    fn content_taller_than_what_the_footer_leaves_scrolls_and_the_footer_stays(
+        cx: &mut TestAppContext,
+    ) {
+        let (pane, cx) = mount_with_footer(cx, 400., 60.);
+        assert!(overflows(&scroll_of(&pane, cx)));
+        let outer = cx.debug_bounds("pane").expect("the pane");
+        let footer = cx.debug_bounds("footer").expect("the footer");
+        assert_eq!(
+            f32::from(footer.bottom()),
+            f32::from(outer.bottom()) - DetailPane::BORDER
+        );
+    }
+
+    #[gpui::test]
+    fn a_pane_without_a_footer_gives_its_content_the_whole_height(cx: &mut TestAppContext) {
+        let (pane, cx) = mount(cx, 40.);
+        assert!(cx.debug_bounds("footer").is_none());
+        let viewport = f32::from(scroll_of(&pane, cx).bounds().size.height);
+        assert_eq!(viewport, 160. - 2. * DetailPane::BORDER);
     }
 }

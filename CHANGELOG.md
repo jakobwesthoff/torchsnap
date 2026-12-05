@@ -486,6 +486,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The detail pane of a view with a split gives its content all the height
+  the facts do not need and keeps the facts at the bottom, at their own
+  height. A scrollbar shows only for content taller than its area; a
+  one-line text or an emoji no longer shows one.
+
 - The result of a gadget's request that a key press started may show its
   line in the launcher's footer, or dismiss the launcher, up to 30 minutes
   after the key press instead of 10 seconds, as long as the launcher is

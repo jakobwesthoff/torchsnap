@@ -208,7 +208,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         if let Some(open) = &self.view {
-            open.scroll_detail(action.0);
+            open.scroll_detail(action.0, cx);
             cx.notify();
         }
     }

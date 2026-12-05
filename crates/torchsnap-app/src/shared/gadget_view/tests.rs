@@ -16,6 +16,7 @@ use torchsnap_gadget_ui::ui::{self, Gap, RowSize, TextStyle, Tone, ValidKind, Va
 use torchsnap_gadget_ui::window::{self, WindowRequest};
 use torchsnap_ui::controls::badge::Tone as BadgeTone;
 use torchsnap_ui::controls::time_label::{Now, SystemClock};
+use torchsnap_ui::layout::detail_pane::DetailPane;
 use torchsnap_ui::list::{ListIcon, RowHeight, SectionHeader};
 use torchsnap_ui::theme::{Colors, Metrics};
 
@@ -1335,4 +1336,217 @@ fn the_detail_of_another_item_starts_at_its_top(cx: &mut TestAppContext) {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     assert_eq!(top_of(cx), at_top);
+}
+
+// ----- the room of the detail pane ---------------------------------------------
+
+/// The pane's height in these tests, tall enough for a few lines of content
+/// above three facts.
+const DETAIL_ROOM: f32 = 400.0;
+
+/// What the clipboard history sends for its details: a body, a divider and
+/// the facts, in a stack.
+fn detail_with_facts(body: ui::Node<String>) -> Arc<ValidView<String>> {
+    let notes = ["a"];
+    let detail = ui::detail(
+        "a",
+        ui::vstack()
+            .key("body")
+            .gap(Gap::Medium)
+            .child(body)
+            .child(ui::divider())
+            .child(
+                ui::facts([("Type", "Text"), ("Copied", "just now"), ("Size", "5 B")]).key("facts"),
+            ),
+    );
+    let list = ui::list("Notes").items(&notes, |note| *note, |note| ui::item(*note, *note));
+    Arc::new(view_of(ui::with_detail(list, Some(detail)).into(), 50))
+}
+
+/// The detail of `body` drawn selected, with the owner's scroll cell.
+fn detail_room(
+    cx: &mut TestAppContext,
+    body: ui::Node<String>,
+) -> (&mut gpui::VisualTestContext, DetailScroll) {
+    cx.update(torchsnap_ui::theme::init);
+    let view = detail_with_facts(body);
+    let scroll = DetailScroll::default();
+    let owner = scroll.clone();
+    let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
+        ViewSurface::new(
+            Arc::clone(&view),
+            HashMap::new(),
+            Arc::new(SystemClock),
+            DETAIL_ROOM,
+        )
+        .session(1)
+        .selected(Some(SurfaceStop::Item(0)))
+        .detail_scroll(owner.clone())
+        .into_any_element()
+    });
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    (cx, scroll)
+}
+
+fn code_of(text: &str) -> ui::Node<String> {
+    ui::code(text).wrap(true).into()
+}
+
+/// Bodies a detail may have: a line, an emoji, a picture and a long text.
+fn detail_bodies() -> Vec<(&'static str, ui::Node<String>)> {
+    vec![
+        ("one line", code_of("hello")),
+        ("emoji", code_of("\u{1F600}")),
+        (
+            "picture",
+            ui::image(ui::ImageRef::key("photo"), ui::Alt::text("A photo")).into(),
+        ),
+        (
+            "long text",
+            code_of(&(0..200).map(|n| format!("line {n}\n")).collect::<String>()),
+        ),
+    ]
+}
+
+#[gpui::test]
+fn the_facts_of_a_detail_sit_at_the_bottom_of_the_pane(cx: &mut TestAppContext) {
+    for (name, body) in detail_bodies() {
+        let (cx, _) = detail_room(cx, body);
+        let pane = cx.debug_bounds("view-split-second").expect("the pane");
+        let facts = cx
+            .debug_bounds("view-facts:/#1/body/facts")
+            .expect("the facts");
+        // The pane's own border (the focus ring's place) is 1 point wide.
+        assert_eq!(
+            f32::from(facts.bottom()),
+            f32::from(pane.bottom()) - DetailPane::BORDER - detail::PANE_PADDING,
+            "{name}: the facts end one padding above the pane's bottom"
+        );
+        assert_eq!(
+            f32::from(facts.size.height),
+            3.0 * HOST.fact_row,
+            "{name}: the facts take their natural height"
+        );
+    }
+}
+
+#[gpui::test]
+fn a_detail_that_fits_its_pane_shows_no_scrollbar(cx: &mut TestAppContext) {
+    for (name, body) in detail_bodies().into_iter().take(3) {
+        let (cx, scroll) = detail_room(cx, body);
+        let handle = scroll.borrow().handle.clone().expect("the pane's scroll");
+        assert!(
+            !torchsnap_ui::layout::detail_pane::overflows(&handle),
+            "{name}: the pane overflows"
+        );
+        assert!(
+            cx.debug_bounds(torchsnap_ui::scroll::scrollbar::THUMB_SELECTOR)
+                .is_none(),
+            "{name}: a scrollbar is drawn"
+        );
+    }
+}
+
+#[gpui::test]
+fn a_long_text_shows_a_scrollbar(cx: &mut TestAppContext) {
+    let (_, body) = detail_bodies().pop().expect("the long text");
+    let (cx, _) = detail_room(cx, body);
+    assert!(
+        cx.debug_bounds(torchsnap_ui::scroll::scrollbar::THUMB_SELECTOR)
+            .is_some(),
+        "no scrollbar for 200 lines"
+    );
+}
+
+#[gpui::test]
+fn the_body_and_the_facts_stand_one_stack_gap_apart(cx: &mut TestAppContext) {
+    // A long text fills the room, so nothing but the gaps stands between
+    // it and the facts: the space under the body, then the divider and
+    // the gap that separates it from the facts.
+    let (_, long_text) = detail_bodies().pop().expect("the long text");
+    let (cx, _) = detail_room(cx, long_text);
+    let body = cx
+        .debug_bounds("view-code:/#1/body/#0")
+        .expect("the body's code");
+    let facts = cx.debug_bounds("view-facts:/#1/body/facts").expect("facts");
+    let gap = Gap::Medium.points();
+    let divider = HOST.divider;
+    assert_eq!(
+        f32::from(facts.top() - body.bottom()),
+        gap + divider + gap,
+        "{body:?} {facts:?}"
+    );
+}
+
+#[gpui::test]
+fn a_picture_wider_than_the_pane_is_tall_fits_above_the_facts(cx: &mut TestAppContext) {
+    let (cx, scroll) = detail_room(
+        cx,
+        ui::image(ui::ImageRef::key("photo"), ui::Alt::text("A photo")).into(),
+    );
+    let handle = scroll.borrow().handle.clone().expect("the pane's scroll");
+    assert!(!torchsnap_ui::layout::detail_pane::overflows(&handle));
+    let image = cx
+        .debug_bounds("view-image:/#1/body/#0")
+        .expect("the image");
+    let facts = cx.debug_bounds("view-facts:/#1/body/facts").expect("facts");
+    assert!(image.bottom() <= facts.top(), "{image:?} above {facts:?}");
+}
+
+#[gpui::test]
+fn a_detail_without_facts_at_its_end_is_drawn_as_one(cx: &mut TestAppContext) {
+    let notes = ["a"];
+    let detail = ui::detail(
+        "a",
+        ui::vstack()
+            .key("body")
+            .child(ui::facts([("Type", "Text")]).key("facts"))
+            .child(ui::text("after the facts").key("after")),
+    );
+    let list = ui::list("Notes").items(&notes, |note| *note, |note| ui::item(*note, *note));
+    let view = Arc::new(view_of(ui::with_detail(list, Some(detail)).into(), 50));
+    let shown = shared((view, Some(SurfaceStop::Item(0))));
+    let cx = split_surface(cx, shown, DETAIL_ROOM);
+    let pane = cx.debug_bounds("view-split-second").expect("the pane");
+    let facts = cx.debug_bounds("view-facts:/#1/body/facts").expect("facts");
+    assert!(
+        f32::from(facts.top() - pane.top()) < 40.0,
+        "the facts stayed at the top: {facts:?} in {pane:?}"
+    );
+}
+
+#[gpui::test]
+fn facts_alone_in_a_detail_are_drawn_as_one(cx: &mut TestAppContext) {
+    let notes = ["a"];
+    let detail = ui::detail(
+        "a",
+        ui::vstack()
+            .key("body")
+            .child(ui::facts([("Type", "Text")]).key("facts")),
+    );
+    let list = ui::list("Notes").items(&notes, |note| *note, |note| ui::item(*note, *note));
+    let view = Arc::new(view_of(ui::with_detail(list, Some(detail)).into(), 50));
+    let shown = shared((view, Some(SurfaceStop::Item(0))));
+    let cx = split_surface(cx, shown, DETAIL_ROOM);
+    let pane = cx.debug_bounds("view-split-second").expect("the pane");
+    let facts = cx.debug_bounds("view-facts:/#1/body/facts").expect("facts");
+    assert!(
+        f32::from(facts.top() - pane.top()) < 40.0,
+        "{facts:?} in {pane:?}"
+    );
+}
+
+#[gpui::test]
+fn a_long_text_scrolls_inside_the_body_and_the_facts_stay_in_view(cx: &mut TestAppContext) {
+    let (_, body) = detail_bodies().pop().expect("the long text");
+    let (cx, scroll) = detail_room(cx, body);
+    let pane = cx.debug_bounds("view-split-second").expect("the pane");
+    let facts = cx.debug_bounds("view-facts:/#1/body/facts").expect("facts");
+    assert!(facts.bottom() <= pane.bottom(), "{facts:?} in {pane:?}");
+    // The pane has nothing to scroll: the code in it does, so the owner's
+    // keys reach the code.
+    assert!(scroll.borrow().overflows(), "the owner sees no overflow");
+    assert!(scroll.borrow().code.is_some(), "the code's list is unknown");
 }

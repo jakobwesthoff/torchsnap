@@ -40,6 +40,7 @@ use torchsnap_ui::list::placeholder::{PlaceholderCell, PlaceholderRow};
 use torchsnap_ui::list::{
     GridCaption, GridCell, GridRow, ItemGrid, ListIcon, ListRow, RowHeight, SectionHeader,
 };
+use torchsnap_ui::scroll::VirtualList;
 use torchsnap_ui::theme::Theme;
 use torchsnap_ui::traits::Selectable as _;
 
@@ -78,7 +79,33 @@ pub type LinkFocus = Rc<std::cell::RefCell<LinkFocusState>>;
 #[derive(Default)]
 pub struct DetailScrollState {
     pub handle: Option<gpui::ScrollHandle>,
+    /// The scrolling list of the detail's code, which scrolls itself while
+    /// the pane around it does not overflow.
+    pub code: Option<gpui::Entity<VirtualList>>,
     overflowed: bool,
+}
+
+impl DetailScrollState {
+    /// Whether the detail has more to show than its pane: the pane
+    /// overflows, or the code in it does. As of the last layout.
+    pub fn overflows(&self) -> bool {
+        self.overflowed
+    }
+
+    /// Scrolls the detail half a page, down for `down`: the pane when it
+    /// overflows, else the code in it.
+    pub fn scroll_half_page(&self, down: bool, cx: &mut App) {
+        let sign = if down { 1.0 } else { -1.0 };
+        if let Some(handle) = &self.handle
+            && torchsnap_ui::layout::detail_pane::overflows(handle)
+        {
+            let step = torchsnap_ui::layout::detail_pane::half_page(handle);
+            torchsnap_ui::layout::detail_pane::scroll_by(handle, sign * step);
+        } else if let Some(code) = &self.code {
+            let step = code.read(cx).metrics().viewport / 2.0;
+            code.update(cx, |list, cx| list.scroll_by(sign * step, cx));
+        }
+    }
 }
 
 pub type DetailScroll = Rc<std::cell::RefCell<DetailScrollState>>;
@@ -151,6 +178,9 @@ pub struct ViewSurface<I: Eq + Hash + Clone + 'static> {
     /// Where the list starts below the surface's top, as the last frame
     /// laid it out.
     list_top: f32,
+    /// How tall what stands above a split was laid out; the split's
+    /// panes have the room that is left.
+    above: f32,
     /// The list's own scroll and room, when it scrolls apart from the
     /// surface (in a split's pane); `None` scrolls it with the surface.
     list_viewport: Option<(f32, f32)>,
@@ -196,6 +226,7 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
             scroll: 0.0,
             room,
             list_top: 0.0,
+            above: 0.0,
             list_viewport: None,
             stand_ins: false,
             list_width: LIST_WIDTH,
@@ -241,6 +272,14 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
     #[must_use]
     pub fn list_top(mut self, list_top: f32) -> Self {
         self.list_top = list_top.max(0.0);
+        self
+    }
+
+    /// How tall what stands above a split is, as `on_measure` last
+    /// reported it, so a pane's content is drawn for the pane's height.
+    #[must_use]
+    pub fn above(mut self, above: f32) -> Self {
+        self.above = above.max(0.0);
         self
     }
 
@@ -511,7 +550,9 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
         let theme = Theme::of(cx);
         // A detail drawn below puts its scroll back.
         if let Some(detail_scroll) = &self.detail_scroll {
-            detail_scroll.borrow_mut().handle.take();
+            let mut state = detail_scroll.borrow_mut();
+            state.handle.take();
+            state.code.take();
         }
         // A focused link drawn below names its host again.
         if let Some(link_focus) = &self.link_focus {
@@ -536,6 +577,7 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             link_focus: self.link_focus.clone(),
             images: &self.images,
             requests: &requests,
+            code_lists: None,
         };
         // The display nodes stand inset from the window's edge, where the
         // inline frame's content and the status line start; the rows and
@@ -671,7 +713,11 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
                     let overflows = state
                         .handle
                         .as_ref()
-                        .is_some_and(torchsnap_ui::layout::detail_pane::overflows);
+                        .is_some_and(torchsnap_ui::layout::detail_pane::overflows)
+                        || state
+                            .code
+                            .as_ref()
+                            .is_some_and(|code| code.read(cx).metrics().is_scrollable());
                     if overflows != state.overflowed {
                         state.overflowed = overflows;
                         window.refresh();

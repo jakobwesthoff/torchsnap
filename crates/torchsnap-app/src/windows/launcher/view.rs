@@ -398,19 +398,12 @@ impl OpenedView {
 
     /// Whether the shown detail is taller than its pane.
     pub(super) fn detail_overflows(&self) -> bool {
-        self.detail_scroll
-            .borrow()
-            .handle
-            .as_ref()
-            .is_some_and(torchsnap_ui::layout::detail_pane::overflows)
+        self.detail_scroll.borrow().overflows()
     }
 
     /// Scrolls the shown detail half its height, down for `down`.
-    pub(super) fn scroll_detail(&self, down: bool) {
-        if let Some(handle) = self.detail_scroll.borrow().handle.as_ref() {
-            let step = torchsnap_ui::layout::detail_pane::half_page(handle);
-            torchsnap_ui::layout::detail_pane::scroll_by(handle, if down { step } else { -step });
-        }
+    pub(super) fn scroll_detail(&self, down: bool, cx: &mut gpui::App) {
+        self.detail_scroll.borrow().scroll_half_page(down, cx);
     }
 
     /// Whether the shown list is a grid, which has a caption under the room.

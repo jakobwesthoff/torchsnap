@@ -144,36 +144,46 @@ impl RenderOnce for CodeView {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let accessible = self.accessible();
         let id = ElementId::named_usize("code-view", self.list.entity_id().as_u64() as usize);
-        let view = div().id(id).size_full().min_h_0();
+        let view = div().id(id).relative().size_full().min_h_0();
+        let mut ring = None;
         let view = match &self.focus {
             None => view,
             Some(focus) => {
                 let list = self.list.clone();
-                view.track_focus(focus)
-                    .border_1()
-                    .border_color(if focus.is_focused(window) {
-                        theme::palette(cx).accent
-                    } else {
-                        gpui::transparent_black()
-                    })
-                    .on_key_down(move |event, _, cx| {
-                        if event.keystroke.modifiers.modified() {
-                            return;
-                        }
-                        let page = list.read(cx).metrics().viewport;
-                        let distance = match event.keystroke.key.as_str() {
-                            "up" => -CODE_LINE_HEIGHT,
-                            "down" => CODE_LINE_HEIGHT,
-                            "pageup" => -page,
-                            "pagedown" => page,
-                            _ => return,
-                        };
-                        list.update(cx, |list, cx| list.scroll_by(distance, cx));
-                        cx.stop_propagation();
-                    })
+                // The ring lies over the view, so the border does not take
+                // room from the lines: a view as tall as its lines would
+                // otherwise scroll by the border's width.
+                ring = Some(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .border_1()
+                        .border_color(if focus.is_focused(window) {
+                            theme::palette(cx).accent
+                        } else {
+                            gpui::transparent_black()
+                        }),
+                );
+                view.track_focus(focus).on_key_down(move |event, _, cx| {
+                    if event.keystroke.modifiers.modified() {
+                        return;
+                    }
+                    let page = list.read(cx).metrics().viewport;
+                    let distance = match event.keystroke.key.as_str() {
+                        "up" => -CODE_LINE_HEIGHT,
+                        "down" => CODE_LINE_HEIGHT,
+                        "pageup" => -page,
+                        "pagedown" => page,
+                        _ => return,
+                    };
+                    list.update(cx, |list, cx| list.scroll_by(distance, cx));
+                    cx.stop_propagation();
+                })
             }
         };
-        accessible.apply(view.child(self.list))
+        accessible.apply(view.child(self.list).children(ring))
     }
 }
 
@@ -369,5 +379,50 @@ mod tests {
         crate::controls::testing::focus_first_tab_stop(cx);
         let focus = cx.read_entity(&pane, |pane, _| pane.focus.clone());
         assert!(cx.update(|window, _| focus.is_focused(window)));
+    }
+
+    // ---------------------------------------------------------
+    // Room
+    // ---------------------------------------------------------
+
+    struct Exact {
+        list: Entity<VirtualList>,
+        focus: FocusHandle,
+        focusable: bool,
+    }
+
+    impl Render for Exact {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let view = CodeView::new(self.list.clone(), cx);
+            let view = if self.focusable {
+                view.focusable(&self.focus)
+            } else {
+                view
+            };
+            div()
+                .w(px(320.))
+                .h(px(CODE_LINE_HEIGHT * self.list.read(cx).row_count() as f32))
+                .child(view)
+        }
+    }
+
+    #[gpui::test]
+    fn a_view_exactly_as_tall_as_its_lines_does_not_scroll_focusable_or_not(
+        cx: &mut TestAppContext,
+    ) {
+        for (wrap, focusable) in [(false, false), (false, true), (true, false), (true, true)] {
+            let (pane, cx) = cx.add_window_view(move |_, cx| Exact {
+                list: cx.new(|_| code_list("code", "one\ntwo", wrap)),
+                focus: cx.focus_handle(),
+                focusable,
+            });
+            settle(cx);
+            let list = cx.read_entity(&pane, |pane, _| pane.list.clone());
+            let metrics = cx.read_entity(&list, |list, _| list.metrics());
+            assert!(
+                !metrics.is_scrollable(),
+                "wrap {wrap}, focusable {focusable}: {metrics:?}"
+            );
+        }
     }
 }

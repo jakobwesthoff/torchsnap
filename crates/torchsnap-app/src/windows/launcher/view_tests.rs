@@ -5164,14 +5164,20 @@ fn a_click_on_a_view_row_leaves_the_arrows_to_the_selection(cx: &mut TestAppCont
 /// text, as the host's validator passes it; a grid of small cells with
 /// `grid`.
 fn split_tree(grid: bool, lines: usize) -> Arc<ViewTree> {
-    let notes: Vec<String> = (0..30).map(|note| format!("note {note}")).collect();
     // A detail of `lines` lines; a long one scrolls with a scrollbar of
     // its own.
-    let detail = ui::detail(
-        "note 0",
+    split_tree_of(
+        grid,
         ui::vstack()
-            .children((0..lines).map(|line| ui::Node::from(ui::text(format!("line {line}"))))),
-    );
+            .children((0..lines).map(|line| ui::Node::from(ui::text(format!("line {line}")))))
+            .into(),
+    )
+}
+
+/// The split view with `body` as the detail of its first note.
+fn split_tree_of(grid: bool, body: ui::Node<String>) -> Arc<ViewTree> {
+    let notes: Vec<String> = (0..30).map(|note| format!("note {note}")).collect();
+    let detail = ui::detail("note 0", body);
     let item = |note: &String| ui::item(note.as_str(), note.as_str());
     let split = if grid {
         ui::with_detail(
@@ -5198,6 +5204,36 @@ fn split_tree(grid: bool, lines: usize) -> Arc<ViewTree> {
             .value
             .map_icons(&mut |_| None),
     )
+}
+
+/// The launcher on the split view whose detail is `lines` lines of code
+/// above a divider and facts, as the clipboard history sends them.
+fn on_split_code(
+    lines: usize,
+    cx: &mut TestAppContext,
+) -> (Arc<ViewPort>, Entity<Launcher>, &mut VisualTestContext) {
+    let text = (0..lines)
+        .map(|line| format!("line {line}\n"))
+        .collect::<String>();
+    let body: ui::Node<String> = ui::vstack()
+        .gap(ui::Gap::Medium)
+        .child(ui::code(text).wrap(true))
+        .child(ui::divider())
+        .child(ui::facts([("Type", "Text")]))
+        .into();
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        update(1, 1, Some(split_tree_of(false, body)), None, None, 0),
+    );
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+    }
+    cx.run_until_parked();
+    (port, launcher, cx)
 }
 
 /// The launcher on the split view after its first tree, laid out.
@@ -5517,6 +5553,50 @@ fn ctrl_d_and_ctrl_u_scroll_an_overflowing_detail_from_the_field(cx: &mut TestAp
         text,
         "Ctrl+U deleted in the field"
     );
+}
+
+/// Draws the frames a scroll of the code's list asks for.
+fn settle_frames(cx: &mut VisualTestContext) {
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+    }
+    cx.run_until_parked();
+}
+
+/// How far the code of the shown detail is scrolled.
+fn code_scrolled(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> f32 {
+    launcher.read_with(cx, |launcher, cx| {
+        launcher
+            .view
+            .as_ref()
+            .and_then(|open| open.detail_scroll.borrow().code.clone())
+            .map_or(0.0, |code| code.read(cx).metrics().offset)
+    })
+}
+
+#[gpui::test]
+fn ctrl_d_and_ctrl_u_scroll_the_code_of_a_long_detail_and_the_footer_names_them(
+    cx: &mut TestAppContext,
+) {
+    let (_port, launcher, cx) = on_split_code(200, cx);
+    assert!(has_scroll_hint(&launcher, cx), "no hint for a long code");
+    press(cx, "ctrl-d");
+    settle_frames(cx);
+    let down = code_scrolled(&launcher, cx);
+    assert!(down > 0.0, "Ctrl+D did not scroll the code");
+    press(cx, "ctrl-u");
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    assert!(
+        code_scrolled(&launcher, cx) < down,
+        "Ctrl+U did not scroll back"
+    );
+}
+
+#[gpui::test]
+fn the_footer_leaves_ctrl_d_out_for_a_code_detail_that_fits(cx: &mut TestAppContext) {
+    let (_port, launcher, cx) = on_split_code(1, cx);
+    assert!(!has_scroll_hint(&launcher, cx));
 }
 
 #[gpui::test]

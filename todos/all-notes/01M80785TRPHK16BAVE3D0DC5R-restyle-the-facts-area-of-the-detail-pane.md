@@ -24,5 +24,4 @@ The facts drawing in `crates/torchsnap-app/src/shared/gadget_view/detail.rs` (an
 
 ## Relations
 
-- Relates to: [Give the detail pane content the room and keep its facts at the bottom](01M80785S6FS5K0N0XYTBZ3X1A-give-the-detail-pane-content-the-room-and-keep-its-facts-at-the-bottom.md)
 - Relates to: [Build one generic loading component and use it for the detail pane and image placeholders](01M80785QD4ZK0B20FKB8HPE7S-build-one-generic-loading-component-and-use-it-for-the-detail-pane-and.md), the same detail pane

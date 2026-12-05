@@ -1949,6 +1949,7 @@ impl Launcher {
                 .selected(open.surface_selection())
                 .scroll(open.scroll)
                 .list_top(open.measure.list_top)
+                .above(open.measure.above)
                 .list_width(open.list_width())
                 .stand_ins(stand_ins)
                 .on_measure(move |measure, _, cx| {

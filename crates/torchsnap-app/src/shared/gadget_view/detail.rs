@@ -13,10 +13,14 @@
 //! the detail's nodes keep, such as a scroll area's offset, belongs to its
 //! item, so another item's detail starts at its top.
 
+use std::cell::RefCell;
 use std::hash::Hash;
 
 use gpui::{AnyElement, App, ElementId, ScrollHandle, SharedString, Window, div, prelude::*, px};
-use torchsnap_gadget_ui::ui::{Axis, Share, ValidCollection, ValidDetail, ValidPane, ValidSplit};
+use torchsnap_gadget_ui::ui::layout::{HOST, estimate_valid_height};
+use torchsnap_gadget_ui::ui::{
+    Axis, Share, ValidCollection, ValidDetail, ValidKind, ValidNode, ValidPane, ValidSplit,
+};
 use torchsnap_ui::layout::detail_pane::DetailPane;
 use torchsnap_ui::layout::split_pane::SplitShare;
 
@@ -25,7 +29,58 @@ use super::content::Drawer;
 use super::{SurfaceStop, ViewSurface};
 
 /// Room between a pane's edge and its content, as the display nodes have.
-const PANE_PADDING: f32 = 16.0;
+pub(super) const PANE_PADDING: f32 = 16.0;
+
+/// The facts at the end of a detail's root stack, which the pane keeps at
+/// its bottom at their natural height while the rest of the detail takes
+/// the room that is left.
+struct Tail {
+    /// Where in the stack's children the tail starts: the facts, or the
+    /// divider before them.
+    start: usize,
+    /// The root stack's gap, which also separates the body from the tail.
+    gap: f32,
+    /// What the tail takes: its children, the gaps between them and the
+    /// space below it.
+    height: f32,
+}
+
+/// The tail of `content`: the root is a vertical stack whose last child is
+/// facts, optionally after a divider, and something stands before them.
+/// Any other detail has none and is drawn as one.
+fn tail<I>(content: &ValidNode<I>) -> Option<Tail> {
+    let ValidKind::Stack {
+        axis: Axis::Vertical,
+        gap,
+        children,
+        ..
+    } = content.kind()
+    else {
+        return None;
+    };
+    let last = children.len().checked_sub(1)?;
+    if !matches!(children[last].kind(), ValidKind::Facts { .. }) {
+        return None;
+    }
+    let start = match last.checked_sub(1) {
+        Some(before) if matches!(children[before].kind(), ValidKind::Divider { .. }) => before,
+        _ => last,
+    };
+    if start == 0 {
+        return None;
+    }
+    let tail_children = &children[start..];
+    let heights: f32 = tail_children
+        .iter()
+        .map(|child| estimate_valid_height(child, &HOST))
+        .sum();
+    let gaps = tail_children.len().saturating_sub(1) as f32 * gap.points();
+    Some(Tail {
+        start,
+        gap: gap.points(),
+        height: heights + gaps + PANE_PADDING,
+    })
+}
 
 /// The ui crate's share of the first pane for the model's.
 pub(super) fn split_share(share: Share) -> SplitShare {
@@ -174,16 +229,55 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         }
         match content {
             Some(node) => {
-                let keyed =
-                    drawer.keyed(SharedString::from(format!("{}:detail:{item}", self.state)));
-                pane.child(
-                    div()
-                        .debug_selector(|| "view-detail-content".into())
-                        .w_full()
-                        .p(px(PANE_PADDING))
-                        .child(keyed.node(node, Axis::Vertical, window, cx)),
-                )
-                .into_any_element()
+                let code_lists = RefCell::new(Vec::new());
+                let keyed = drawer
+                    .keyed(SharedString::from(format!("{}:detail:{item}", self.state)))
+                    .collecting_code(&code_lists);
+                let pane = match tail(node) {
+                    Some(tail) => {
+                        // The body is drawn for the room the tail leaves,
+                        // so a picture or a text that takes the room it is
+                        // given fits above the facts.
+                        let room = (keyed.room
+                            - self.above
+                            - 2.0 * DetailPane::BORDER
+                            - PANE_PADDING
+                            - tail.gap
+                            - tail.height)
+                            .max(HOST.text_body);
+                        let keyed = keyed.with_room(room);
+                        let (body, facts) = keyed
+                            .stack_parts(node, tail.start, window, cx)
+                            .expect("a tail exists only in a vertical stack");
+                        pane.footer(
+                            div()
+                                .w_full()
+                                .px(px(PANE_PADDING))
+                                .pb(px(PANE_PADDING))
+                                .child(facts),
+                        )
+                        .child(
+                            div()
+                                .debug_selector(|| "view-detail-content".into())
+                                .w_full()
+                                .px(px(PANE_PADDING))
+                                .pt(px(PANE_PADDING))
+                                .pb(px(tail.gap))
+                                .child(body),
+                        )
+                    }
+                    None => pane.child(
+                        div()
+                            .debug_selector(|| "view-detail-content".into())
+                            .w_full()
+                            .p(px(PANE_PADDING))
+                            .child(keyed.node(node, Axis::Vertical, window, cx)),
+                    ),
+                };
+                if let Some(detail_scroll) = &self.detail_scroll {
+                    detail_scroll.borrow_mut().code = code_lists.take().into_iter().next();
+                }
+                pane.into_any_element()
             }
             None => div()
                 .debug_selector(|| "view-detail-loading".into())
