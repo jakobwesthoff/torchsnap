@@ -115,6 +115,44 @@ after refactor round 8; nothing is built before that talk.
   They are groundwork: defined cuts, splits and types in one place make
   this change faster later, even if the UI tree's types change again.
 
+## More points from Jakob (2026-11-24 23:03)
+
+- A gadget's view should be able to use less than the full height, as the
+  main result list does: in a list, a grid or any view. The area offers a
+  maximum height; content that reaches it is cut there; content that is
+  smaller makes the whole launcher smaller, as a flex layout in a web
+  page that does not fill the height available to it. Note: refactor
+  round 8 gives a view the card's fixed height with the view area as the
+  flexible rest (decided 2026-11-24 22:23); this point changes that in
+  the design.
+- Whether `inline` should exist as a primitive outside a query's answer,
+  where it is part of the normal launcher. Once a real view is active,
+  the gadget renders what it wants there; it can show the same as the
+  inline, perhaps through a small SDK wrapper, but not as a host
+  primitive.
+
+## Before anything is built
+
+Jakob, 2026-11-24 23:03: every point of this todo is discussed and has
+an agreed solution before implementation starts ("ansonsten machen wir
+wieder Dinge, die hinterher wieder doch nicht gut sind"). The points:
+
+1. The primitive set, its props and the rules that refuse what does not
+   work (a virtual list inside a scroll container that grows with its
+   content).
+2. Interaction: an actionable area primitive (list rows as such areas,
+   buttons as SDK components over it) or selection on specific
+   components; a dialog overlay with focus handling in the host.
+3. Tokens: the text styles (including monospace) and sizes; the
+   clipboard list titles as the first test.
+4. Row heights of virtual lists built from primitives (row height todo).
+5. A view smaller than the area: content-sized up to the maximum.
+6. The inline: primitive, or an SDK wrapper only.
+7. The wire: a fixed typed interface again, and how it is versioned.
+8. Which of today's kinds become SDK components.
+9. The code size: count before and after; no large growth.
+10. Migration of the bundled gadgets, the SDK and the released-API check.
+
 ## Open questions
 
 - The primitive set and its props, and which rules refuse what (for
