@@ -71,6 +71,34 @@ pub(crate) fn into_anyhow(error: wasmtime::Error) -> anyhow::Error {
     anyhow::Error::from_boxed(error.into_boxed_dyn_error())
 }
 
+/// A component that did not compile. `Display` names the step. The
+/// wasmtime error is the source, with its whole chain for the log.
+///
+/// The line Settings and the launcher notice show for a broken gadget
+/// reads the step and wasmtime's outer message from `reason`, as it did
+/// before the error kept its chain, and not wasmtime's innermost cause.
+#[derive(Debug, thiserror::Error)]
+#[error("compile WASM component")]
+pub(crate) struct CompileFailed {
+    outer_message: String,
+}
+
+impl CompileFailed {
+    /// `error` converted with this step as its context.
+    pub(crate) fn wrap(error: wasmtime::Error) -> anyhow::Error {
+        let step = Self {
+            outer_message: error.to_string(),
+        };
+        into_anyhow(error).context(step)
+    }
+
+    /// The step and wasmtime's outer message, `compile WASM component:
+    /// failed to parse WebAssembly module`.
+    pub(crate) fn reason(&self) -> String {
+        format!("{self}: {}", self.outer_message)
+    }
+}
+
 #[cfg(test)]
 use std::sync::{Arc, Mutex};
 

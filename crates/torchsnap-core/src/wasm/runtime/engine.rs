@@ -32,6 +32,7 @@ use wasmtime_wasi::WasiCtxBuilder;
 use crate::wasm::bindings;
 use crate::wasm::logging::channel::LogContext;
 
+use super::CompileFailed;
 use super::instance::WasmGadgetInstance;
 use super::into_anyhow;
 use super::state::GadgetState;
@@ -126,9 +127,7 @@ impl WasmRuntime {
     /// miss, serializes the result to disk, and deserializes
     /// back as a file-backed component.
     pub fn compile(&self, wasm_bytes: &[u8]) -> anyhow::Result<Component> {
-        Component::new(&self.engine, wasm_bytes)
-            .map_err(into_anyhow)
-            .context("compile WASM component")
+        Component::new(&self.engine, wasm_bytes).map_err(CompileFailed::wrap)
     }
 
     /// Instantiate a compiled component into a ready-to-call

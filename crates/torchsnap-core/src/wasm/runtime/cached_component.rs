@@ -193,7 +193,10 @@ impl CachedComponent {
     /// console record.
     fn acquire_or_explain(&mut self, op: &Operation) -> anyhow::Result<Outcome> {
         self.acquire_inner(op).map_err(|error| {
-            let reason = error.root_cause().to_string();
+            let reason = match error.downcast_ref::<super::CompileFailed>() {
+                Some(failed) => failed.reason(),
+                None => error.root_cause().to_string(),
+            };
             let reason = reason.lines().next().unwrap_or_default();
             let name = &self.source.manifest().gadget.name;
             error.context(GadgetMessage(format!(
@@ -991,6 +994,26 @@ mod tests {
         assert!(
             shown_message(&error).starts_with("Minimal Test Gadget could not be compiled: "),
             "{error:#}"
+        );
+    }
+
+    #[test]
+    fn the_line_for_an_invalid_component_names_the_compile_step_and_wasmtimes_outer_message() {
+        let tmp = tempfile::TempDir::new().expect("tempdir");
+        let source = invalid_component_source(tmp.path());
+        let mut cached = CachedComponent::new(
+            test_runtime(),
+            LogContext::test_context(),
+            source,
+            tmp.path().join("gadget-home/invalid"),
+        );
+
+        let error = cached.acquire().expect_err("the component is invalid");
+
+        assert_eq!(
+            shown_message(&error),
+            "Minimal Test Gadget could not be compiled: compile WASM component: \
+             failed to parse WebAssembly module"
         );
     }
 
