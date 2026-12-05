@@ -467,7 +467,7 @@ Build with `cargo build --features window-screenshot` (which `just
 test-control` does) when you need the command. The documentation's
 screenshots come from such a build.
 
-`crates/torchsnap-app/tests/architecture/` keeps the feature out of
+`crates/torchsnap-architecture/` keeps the feature out of
 shipped builds with two checks:
 
 - No crate's `default` feature and no normal dependency (not a

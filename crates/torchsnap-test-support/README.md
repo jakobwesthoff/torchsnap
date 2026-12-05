@@ -2,7 +2,7 @@
 
 Test helpers that more than one Torchsnap crate needs. Only tests use it:
 a crate lists it under `[dev-dependencies]`, never under `[dependencies]`,
-and `tests/architecture/dependencies.rs` of `torchsnap-app` fails the build
+and `tests/architecture/dependencies.rs` of `torchsnap-architecture` fails the build
 if a normal dependency names it.
 
 ## How it works

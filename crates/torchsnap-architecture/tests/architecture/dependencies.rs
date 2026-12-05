@@ -19,10 +19,6 @@ type Graph = BTreeMap<String, BTreeSet<String>>;
 const SHIPPED_TARGETS: &[&str] = &["aarch64-apple-darwin"];
 
 fn resolve_graph(target: &str) -> Graph {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the test reads cargo's resolve graph once"
-    )]
     let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
         .args([
             "metadata",
@@ -154,6 +150,7 @@ const CRATE_RULES: &[CrateRule] = &[
         transitive_bans: &[
             "tauri*",
             "torchsnap-test-support",
+            "torchsnap-architecture",
             "torchsnap-updates",
             "torchsnap-control",
             "torchsnap-install",
@@ -202,6 +199,7 @@ const CRATE_RULES: &[CrateRule] = &[
             "gpui*",
             "tauri*",
             "torchsnap-test-support",
+            "torchsnap-architecture",
             "torchsnap-updates",
             "torchsnap-control",
             "torchsnap-install",
@@ -239,6 +237,7 @@ const CRATE_RULES: &[CrateRule] = &[
             "gpui*",
             "tauri*",
             "torchsnap-test-support",
+            "torchsnap-architecture",
             "torchsnap-updates",
             "torchsnap-control",
             "torchsnap-install",
@@ -283,6 +282,7 @@ const CRATE_RULES: &[CrateRule] = &[
             "gpui*",
             "tauri*",
             "torchsnap-test-support",
+            "torchsnap-architecture",
             "torchsnap-updates",
             "torchsnap-control",
             "torchsnap-install",
@@ -319,6 +319,13 @@ const CRATE_RULES: &[CrateRule] = &[
     // any crate can take them as a dev-dependency.
     CrateRule {
         name: "torchsnap-test-support",
+        transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
+        direct_bans: &[],
+    },
+    // The architecture rules read the workspace as files and as `cargo
+    // metadata` output, so they need no other crate of it.
+    CrateRule {
+        name: "torchsnap-architecture",
         transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
         direct_bans: &[],
     },

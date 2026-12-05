@@ -21,6 +21,11 @@ On 2026-11-24 (`gpui-rewrite` at 83e1313d, merge base with `main`
 20fb412a): 59 ADRs added (73 to 131) and 49 older ones changed. List
 them with `git diff --name-status 20fb412a..gpui-rewrite -- docs/adr`.
 
+ADRs 0073, 0083, 0098, 0102, 0106, 0127, 0132 and 0133 cite the old place
+of the architecture test, `crates/torchsnap-app/tests/architecture/`. The
+test lives in `crates/torchsnap-architecture/tests/architecture/`; fix the
+paths in the consolidation.
+
 ## Done when
 
 - Every added ADR has been read against the others and the code; ADRs

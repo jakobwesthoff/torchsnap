@@ -5,8 +5,8 @@
 //! Helpers the tests of the Torchsnap crates share.
 //!
 //! Crates take this one as a dev-dependency only. The rule in
-//! `torchsnap-app`'s `tests/architecture/dependencies.rs` fails the build
-//! when a normal dependency names it.
+//! `torchsnap-architecture`'s `tests/architecture/dependencies.rs` fails
+//! the build when a normal dependency names it.
 
 pub mod log_capture;
 mod read_only_dir;

@@ -7416,13 +7416,11 @@ dependencies = [
  "log",
  "minisign",
  "percent-encoding",
- "proc-macro2",
  "rand 0.9.5",
  "raw-window-handle",
  "semver",
  "serde",
  "serde_json",
- "syn 2.0.119",
  "tar",
  "tempfile",
  "thiserror 2.0.21",
@@ -7439,6 +7437,15 @@ dependencies = [
  "torchsnap-platform",
  "torchsnap-ui",
  "torchsnap-updates",
+]
+
+[[package]]
+name = "torchsnap-architecture"
+version = "0.0.0"
+dependencies = [
+ "proc-macro2",
+ "serde_json",
+ "syn 2.0.119",
 ]
 
 [[package]]

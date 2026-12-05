@@ -28,6 +28,7 @@ members = [
     "crates/torchsnap-markdown",
     "crates/torchsnap-ui",
     "crates/torchsnap-app",
+    "crates/torchsnap-architecture",
     "tools/gadget-tool",
     "tools/sign-update",
 ]

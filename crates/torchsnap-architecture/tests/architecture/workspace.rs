@@ -70,6 +70,7 @@ pub(crate) const CRATES: &[&str] = &[
     "torchsnap-markdown",
     "torchsnap-ui",
     "torchsnap-app",
+    "torchsnap-architecture",
 ];
 
 /// The crates the app is built from that live in the gadgets workspace and

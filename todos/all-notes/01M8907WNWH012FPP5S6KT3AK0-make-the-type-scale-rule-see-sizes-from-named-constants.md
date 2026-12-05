@@ -7,7 +7,7 @@ tags: [gpui-rewrite, testing]
 ---
 # Make the type-scale rule see sizes from named constants
 
-The type-scale rule in `crates/torchsnap-app/tests/architecture/sizes.rs`
+The type-scale rule in `crates/torchsnap-architecture/tests/architecture/sizes.rs`
 (added with the ui middle layer, 2026-11-25) allows no raw
 `text_size(px(N))` in the app windows and the ui crate. A size that comes
 from a named constant passes unseen: `ROW_TEXT_SIZE`, `ADDRESS_TEXT_SIZE`

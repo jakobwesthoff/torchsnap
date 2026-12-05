@@ -52,7 +52,5 @@ core thread reaches the UI through `bridge::main_thread::MainThread`.
 - `src/start.rs`: the start order, step by step.
 - `src/bridge/`: the two crossings between core's threads and the GPUI
   foreground.
-- `tests/architecture/`: the rules that keep windows, ports and
-  adapters apart.
 - `docs/development.md`, "Threads, ports and adapters".
 - ADR 0073: the split of the host into crates.

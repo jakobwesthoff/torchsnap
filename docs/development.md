@@ -70,7 +70,7 @@ where to start. Gadget authors find one in each gadget directory too.
 - [`torchsnap-gadget-tool`](../tools/gadget-tool/README.md)
 - [`torchsnap-sign-update`](../tools/sign-update/README.md)
 
-`crates/torchsnap-app/tests/architecture/` fails when a rule below is
+`crates/torchsnap-architecture/` fails when a rule below is
 broken. Each rule is a function over a parsed file (`syn`) or plain data
 with a planted violation in the same module, so you can see what it
 matches. The calls that only named places may make are clippy lints
@@ -99,7 +99,7 @@ together, and calls into the operating system go through
 ban is on direct dependencies only.
 
 The crates of the core family depend directly only on the crates of their row
-in `CORE_FAMILY_LAYERS` (`tests/architecture/dependencies.rs`), which is the
+in `CORE_FAMILY_LAYERS` (`crates/torchsnap-architecture/tests/architecture/dependencies.rs`), which is the
 layering of ADR 0133: `base` at the bottom, `torchsnap-core` on top, and
 `updates`, `control` and `install` as leaves. A new dependency between them
 fails the test until its row names it.
@@ -316,7 +316,7 @@ recipes' variables are in the README, "Releasing".
    root `Cargo.toml`, where it is written by hand because `cargo add`
    cannot pick it out of Zed's repository.
 3. Commit the root `Cargo.lock` with the dependency.
-4. Run `cargo test -p torchsnap-app --test architecture`. A dependency
+4. Run `cargo test -p torchsnap-architecture`. A dependency
    against the table above fails there.
 
 ## Adding a runtime file
