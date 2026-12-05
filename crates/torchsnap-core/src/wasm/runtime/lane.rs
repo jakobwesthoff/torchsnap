@@ -1149,7 +1149,9 @@ mod tests {
         release.send(()).unwrap();
 
         assert_eq!(result.unwrap_err(), LaneError::NoAnswer);
-        rig.fake.wait_for_calls(1);
+        // The note is written after the call returned and its answer found
+        // nobody; the lane is idle only once that is done.
+        assert!(rig.lane.wait_idle(WAIT));
         assert!(
             rig.fake
                 .debugs
