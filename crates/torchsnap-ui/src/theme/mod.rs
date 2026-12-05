@@ -2,111 +2,253 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The launcher's colours, light and dark, from the gadget SDK's theme
+//! The look of every window: colours, metrics and fonts, light and dark.
+//!
+//! The colours come from the gadget SDK's theme
 //! (`packages/gadget-sdk/theme.css`; Tailwind's oklch values converted to
-//! sRGB). The palette lives in a GPUI global that follows the OS
-//! appearance; the WebView launcher's own theme preference sits in its
-//! `localStorage`, out of reach for a native build.
+//! sRGB). The theme lives in a GPUI global that follows the OS
+//! appearance. There is no theme setting. Each window root calls
+//! [`Theme::sync`] when its window's appearance changes, and components
+//! read [`Theme::of`] inside `render`.
 
 pub mod colors;
 pub mod metrics;
 
-use gpui::{App, Global, Hsla, WindowAppearance, rgb, rgba};
+use gpui::{App, Global, WindowAppearance};
+
+pub use colors::Colors;
+pub use metrics::{Metrics, TextSize};
+
+/// The launcher's original name for [`Colors`].
+pub type Palette = Colors;
+
+/// The two looks. GPUI's vibrant window appearances fold into them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Appearance {
+    Light,
+    Dark,
+}
+
+impl From<WindowAppearance> for Appearance {
+    fn from(appearance: WindowAppearance) -> Self {
+        match appearance {
+            WindowAppearance::Light | WindowAppearance::VibrantLight => Self::Light,
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => Self::Dark,
+        }
+    }
+}
+
+/// The font families. Inter is the text face of every window and no system
+/// font stands in (the faces are registered by [`crate::assets`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fonts {
+    pub sans: &'static str,
+    pub mono: &'static str,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Palette {
-    pub text_primary: Hsla,
-    pub text_secondary: Hsla,
-    pub text_muted: Hsla,
-    pub placeholder: Hsla,
-    /// The card's background.
-    pub surface: Hsla,
-    /// Key cap background.
-    pub surface_inset: Hsla,
-    pub border: Hsla,
-    pub accent: Hsla,
-    /// Background of the selected row.
-    pub selection: Hsla,
-    pub error: Hsla,
-    /// Background of selected text in the search field. The React
-    /// launcher leaves it to the browser; this is accent at 25 %.
-    pub text_selection: Hsla,
-    /// The card's inset top highlight.
-    pub card_highlight: Hsla,
-    /// The card's two drop shadows, near and far.
-    pub card_shadow_near: Hsla,
-    pub card_shadow_far: Hsla,
-    /// The ring around a control focused from the keyboard.
-    pub focus_ring: Hsla,
+pub struct Theme {
+    pub appearance: Appearance,
+    pub colors: Colors,
+    pub metrics: Metrics,
+    pub fonts: Fonts,
+    /// Whether the OS asks for reduced motion. Animated components skip
+    /// their animation when it is set. The app copies the platform's
+    /// answer in with [`Theme::set_reduce_motion`].
+    pub reduce_motion: bool,
 }
 
-impl Palette {
-    pub fn light() -> Self {
+impl Theme {
+    fn new(appearance: Appearance, reduce_motion: bool) -> Self {
         Self {
-            text_primary: rgb(0x1e2939).into(),
-            text_secondary: rgb(0x4a5565).into(),
-            text_muted: rgb(0x99a1af).into(),
-            placeholder: rgb(0x99a1af).into(),
-            surface: rgb(0xffffff).into(),
-            surface_inset: rgb(0xf9fafb).into(),
-            border: rgb(0xe5e7eb).into(),
-            accent: rgb(0xff6900).into(),
-            selection: rgba(0xff69001a).into(),
-            error: rgb(0xfb2c36).into(),
-            text_selection: rgba(0xff690040).into(),
-            card_highlight: rgba(0xffffff0f).into(),
-            card_shadow_near: rgba(0x0000001f).into(),
-            card_shadow_far: rgba(0x00000029).into(),
-            focus_ring: rgb(0xff6900).into(),
+            appearance,
+            colors: match appearance {
+                Appearance::Light => Colors::light(),
+                Appearance::Dark => Colors::dark(),
+            },
+            metrics: Metrics::standard(),
+            fonts: Fonts {
+                sans: crate::assets::FONT_FAMILY,
+                mono: crate::assets::MONO_FONT_FAMILY,
+            },
+            reduce_motion,
         }
     }
 
-    pub fn dark() -> Self {
-        Self {
-            text_primary: rgb(0xffffff).into(),
-            text_secondary: rgba(0xffffffb3).into(),
-            text_muted: rgba(0xffffff66).into(),
-            placeholder: rgb(0x6a6c75).into(),
-            surface: rgb(0x1c1c1e).into(),
-            surface_inset: rgb(0x2c2c2e).into(),
-            border: rgb(0x3a3a3c).into(),
-            accent: rgb(0xff6900).into(),
-            selection: rgb(0x2a2a2c).into(),
-            error: rgb(0xfb2c36).into(),
-            text_selection: rgba(0xff690059).into(),
-            card_highlight: rgba(0xffffff0f).into(),
-            card_shadow_near: rgba(0x0000001f).into(),
-            card_shadow_far: rgba(0x00000029).into(),
-            focus_ring: rgb(0xff6900).into(),
-        }
+    /// The active theme, light until one is installed so that a window
+    /// drawn before start-up (a test) still renders.
+    pub fn of(cx: &App) -> Self {
+        cx.try_global::<ThemeState>()
+            .map_or_else(|| Self::new(Appearance::Light, false), |state| state.theme)
     }
 
-    pub fn for_appearance(appearance: WindowAppearance) -> Self {
-        match appearance {
-            WindowAppearance::Light | WindowAppearance::VibrantLight => Self::light(),
-            WindowAppearance::Dark | WindowAppearance::VibrantDark => Self::dark(),
+    /// Installs the theme of `appearance` and redraws every window, since a
+    /// changed global notifies no view by itself. Returns whether the
+    /// theme changed: a repeated appearance redraws nothing, and while the
+    /// theme is forced nothing changes at all.
+    pub fn sync(appearance: WindowAppearance, cx: &mut App) -> bool {
+        let wanted = Appearance::from(appearance);
+        let (reduce_motion, installed) = match cx.try_global::<ThemeState>() {
+            Some(state) if state.forced => return false,
+            Some(state) => (state.theme.reduce_motion, state.theme.appearance == wanted),
+            None => (false, false),
+        };
+        if installed {
+            return false;
         }
+        cx.set_global(ThemeState {
+            theme: Self::new(wanted, reduce_motion),
+            forced: false,
+        });
+        cx.refresh_windows();
+        true
+    }
+
+    /// Records the OS's Reduce Motion setting and redraws when it changed.
+    pub fn set_reduce_motion(reduce_motion: bool, cx: &mut App) {
+        let mut state = cx
+            .try_global::<ThemeState>()
+            .copied()
+            .unwrap_or_else(|| ThemeState {
+                theme: Self::new(Appearance::Light, false),
+                forced: false,
+            });
+        if state.theme.reduce_motion == reduce_motion && cx.has_global::<ThemeState>() {
+            return;
+        }
+        state.theme.reduce_motion = reduce_motion;
+        cx.set_global(state);
+        cx.refresh_windows();
+    }
+
+    /// Pins the theme to `appearance` until the app ends. [`Theme::sync`]
+    /// does nothing afterwards: the headless test window always reports
+    /// Light and would undo the pin the moment its view syncs.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn force(appearance: WindowAppearance, cx: &mut App) {
+        let reduce_motion = Self::of(cx).reduce_motion;
+        cx.set_global(ThemeState {
+            theme: Self::new(Appearance::from(appearance), reduce_motion),
+            forced: true,
+        });
+        cx.refresh_windows();
     }
 }
 
-struct ActivePalette(Palette);
+#[derive(Clone, Copy)]
+struct ThemeState {
+    theme: Theme,
+    forced: bool,
+}
 
-impl Global for ActivePalette {}
+impl Global for ThemeState {}
 
-/// Installs the palette of the system's appearance, the start step of
-/// this module.
+/// Installs the theme of the system's appearance, the start step of this
+/// module.
 pub fn init(cx: &mut App) {
-    set_appearance(cx.window_appearance(), cx);
+    Theme::sync(cx.window_appearance(), cx);
 }
 
-/// Installs the palette for `appearance` and redraws every window, since a
-/// changed global notifies no view by itself.
+/// [`Theme::sync`] under the name the launcher windows call.
 pub fn set_appearance(appearance: WindowAppearance, cx: &mut App) {
-    cx.set_global(ActivePalette(Palette::for_appearance(appearance)));
-    cx.refresh_windows();
+    Theme::sync(appearance, cx);
 }
 
+/// The colours of the active theme.
 pub fn palette(cx: &App) -> Palette {
-    cx.try_global::<ActivePalette>()
-        .map_or_else(Palette::light, |active| active.0)
+    Theme::of(cx).colors
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::*;
+
+    #[gpui::test]
+    fn without_a_theme_installed_light_renders(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            assert_eq!(Theme::of(cx).appearance, Appearance::Light);
+            assert_eq!(Theme::of(cx).colors, Colors::light());
+            assert!(!Theme::of(cx).reduce_motion);
+        });
+    }
+
+    #[gpui::test]
+    fn sync_installs_the_appearance_and_reports_a_change(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            assert!(Theme::sync(WindowAppearance::Dark, cx));
+            assert_eq!(Theme::of(cx).colors, Colors::dark());
+            assert!(Theme::sync(WindowAppearance::Light, cx));
+            assert_eq!(Theme::of(cx).colors, Colors::light());
+        });
+    }
+
+    #[gpui::test]
+    fn sync_with_the_same_appearance_changes_nothing(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            assert!(Theme::sync(WindowAppearance::Dark, cx));
+            assert!(!Theme::sync(WindowAppearance::Dark, cx));
+            // Vibrant dark is the same look.
+            assert!(!Theme::sync(WindowAppearance::VibrantDark, cx));
+        });
+    }
+
+    #[gpui::test]
+    fn sync_keeps_reduce_motion(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            Theme::sync(WindowAppearance::Light, cx);
+            Theme::set_reduce_motion(true, cx);
+            Theme::sync(WindowAppearance::Dark, cx);
+            assert!(Theme::of(cx).reduce_motion);
+        });
+    }
+
+    #[gpui::test]
+    fn reduce_motion_can_be_set_before_any_appearance(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            Theme::set_reduce_motion(true, cx);
+            assert!(Theme::of(cx).reduce_motion);
+            assert_eq!(Theme::of(cx).appearance, Appearance::Light);
+            // The first sync still installs, and keeps the flag.
+            assert!(Theme::sync(WindowAppearance::Dark, cx));
+            assert!(Theme::of(cx).reduce_motion);
+        });
+    }
+
+    #[gpui::test]
+    fn force_pins_the_theme_against_sync(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            Theme::force(WindowAppearance::Dark, cx);
+            assert!(!Theme::sync(WindowAppearance::Light, cx));
+            assert_eq!(Theme::of(cx).colors, Colors::dark());
+            // A second force replaces the pin.
+            Theme::force(WindowAppearance::Light, cx);
+            assert_eq!(Theme::of(cx).colors, Colors::light());
+        });
+    }
+
+    #[gpui::test]
+    fn force_keeps_reduce_motion(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            Theme::set_reduce_motion(true, cx);
+            Theme::force(WindowAppearance::Dark, cx);
+            assert!(Theme::of(cx).reduce_motion);
+        });
+    }
+
+    #[gpui::test]
+    fn the_launcher_names_still_work(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            set_appearance(WindowAppearance::Dark, cx);
+            assert_eq!(palette(cx), Palette::dark());
+        });
+    }
+
+    #[test]
+    fn fonts_are_inter_and_the_mono_face_of_the_assets() {
+        let fonts = Theme::new(Appearance::Light, false).fonts;
+        assert_eq!(fonts.sans, "Inter");
+        assert_eq!(fonts.mono, crate::assets::MONO_FONT_FAMILY);
+    }
 }

@@ -79,7 +79,7 @@ pub fn parse_interval_override(value: Option<&str>) -> anyhow::Result<Option<Dur
 pub fn interval_from_env(value: Option<&str>) -> Duration {
     match parse_interval_override(value) {
         Ok(Some(interval)) => {
-            eprintln!(
+            log::warn!(
                 "update interval overridden by {INTERVAL_OVERRIDE_VAR}: {}s",
                 interval.as_secs()
             );
@@ -87,7 +87,7 @@ pub fn interval_from_env(value: Option<&str>) -> Duration {
         }
         Ok(None) => CHECK_INTERVAL,
         Err(e) => {
-            eprintln!("{e:#}; using the default update interval");
+            log::warn!("{e:#}; using the default update interval");
             CHECK_INTERVAL
         }
     }

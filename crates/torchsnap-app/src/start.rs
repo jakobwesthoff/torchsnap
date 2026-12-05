@@ -8,7 +8,6 @@
 //! (update verify mode, single-instance guard, the application builder)
 //! are in `main.rs`.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::App;
@@ -67,17 +66,6 @@ pub fn run(steps: &mut impl StartSteps, cx: &mut App) -> bool {
     true
 }
 
-/// The checkout the binary was built from, or `TORCHSNAP_REPO_ROOT`:
-/// where the mascot export and the Tauri bundle's gadgets are read from.
-///
-/// TODO: resolve resources through the platform's `Resources`, with the
-/// checkout only in debug builds (F2b).
-pub fn repo_root() -> PathBuf {
-    std::env::var_os("TORCHSNAP_REPO_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
-}
-
 /// The steps of the real app.
 #[derive(Default)]
 pub struct AppStart {
@@ -95,6 +83,7 @@ impl StartSteps for AppStart {
 
     fn log(&mut self, _cx: &mut App) {
         crate::log::init();
+        crate::crash::install_in_app_data(crate::adapters::core::APP_IDENTIFIER);
     }
 
     fn main_thread(&mut self, cx: &mut App) {
@@ -117,7 +106,7 @@ impl StartSteps for AppStart {
         let main_thread = cx.global::<MainThread>().clone();
         let platform = cx.global::<AppState>().platform.clone();
         let hotkeys = cx.global::<platform::Hotkeys>().0.clone();
-        match adapters::core::start(&repo_root(), main_thread, platform, hotkeys, cx) {
+        match adapters::core::start(main_thread, platform, hotkeys, cx) {
             Ok(core) => {
                 self.launcher = Some(core.launcher);
                 cx.global_mut::<AppState>().on_quit = Some(core.shutdown);

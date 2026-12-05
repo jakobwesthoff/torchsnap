@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A WASM gadget's `[shortcuts]` manifest section registers its global
+  shortcuts. The manifest was parsed but the host never registered it.
+  A press reaches the gadget as the `shortcut_pressed` message with the
+  payload `{"id": "<shortcut id>"}`.
+
 ### Changed
 
 - Gadget API 0.3.0 (WIT package, Rust SDK and TypeScript SDK): the

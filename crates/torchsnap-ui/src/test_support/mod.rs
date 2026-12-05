@@ -6,6 +6,7 @@
 //! layout probe that measures an element, and the screenshot harness.
 
 pub mod screenshot;
+pub mod visual;
 
 use gpui::{
     AnyElement, Bounds, Context, Pixels, TestAppContext, VisualTestContext, Window, div,

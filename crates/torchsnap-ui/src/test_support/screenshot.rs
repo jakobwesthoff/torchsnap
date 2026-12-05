@@ -91,9 +91,7 @@ where
     let text_system = std::sync::Arc::new(gpui_apple::AppleTextSystem::new());
     let mut cx = HeadlessAppContext::with_platform(
         text_system,
-        std::sync::Arc::new(crate::assets::HeroIconAssets::new(
-            crate::assets::assets_dir(),
-        )),
+        std::sync::Arc::new(crate::assets::HeroIconAssets::new()),
         gpui_platform::current_headless_renderer,
     );
 
@@ -146,10 +144,29 @@ fn reference_path(references: &Path, name: &str) -> PathBuf {
     references.join(format!("{name}.png"))
 }
 
-fn actual_path(name: &str) -> PathBuf {
-    manifest_dir()
-        .join("../../target/screenshots")
-        .join(format!("{name}.png"))
+/// The stems of the PNG files in `references`, sorted. A directory that
+/// does not exist yet has none.
+pub fn reference_names(references: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(references) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            if path.extension()? != "png" {
+                return None;
+            }
+            Some(path.file_stem()?.to_str()?.to_owned())
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+/// Where a run leaves the images it rendered, next to the build output so
+/// that `cargo clean` removes them and git never sees them.
+pub fn screenshots_dir() -> PathBuf {
+    manifest_dir().join("../../target/screenshots")
 }
 
 fn save(image: &RgbaImage, path: &Path) {
@@ -167,55 +184,113 @@ fn differing_fraction(actual: &RgbaImage, reference: &RgbaImage, channel: u8) ->
     let differing = actual
         .pixels()
         .zip(reference.pixels())
-        .filter(|(a, r)| {
-            a.0.iter()
-                .zip(r.0.iter())
-                .any(|(a, r)| a.abs_diff(*r) > channel)
-        })
+        .filter(|(a, r)| pixels_differ(a, r, channel))
         .count();
     Some(differing as f32 / (actual.width() * actual.height()) as f32)
 }
 
-/// Writes `actual` to `target/screenshots/<name>.png` and compares it with
-/// `<references>/<name>.png`. With `TORCHSNAP_UPDATE_REFERENCES` set the
-/// reference is overwritten instead.
+fn pixels_differ(a: &image::Rgba<u8>, r: &image::Rgba<u8>, channel: u8) -> bool {
+    a.0.iter()
+        .zip(r.0.iter())
+        .any(|(a, r)| a.abs_diff(*r) > channel)
+}
+
+/// The reference with every pixel that differs painted opaque red, so a
+/// failed run shows where the rendering changed without an image diff
+/// tool. Equal pixels keep the reference's colour at a third of its
+/// opacity, which leaves the surrounding shapes recognisable.
+fn difference_image(actual: &RgbaImage, reference: &RgbaImage, channel: u8) -> RgbaImage {
+    let mut out = reference.clone();
+    for (x, y, out_pixel) in out.enumerate_pixels_mut() {
+        if pixels_differ(actual.get_pixel(x, y), reference.get_pixel(x, y), channel) {
+            *out_pixel = image::Rgba([255, 0, 0, 255]);
+        } else {
+            out_pixel.0[3] /= 3;
+        }
+    }
+    out
+}
+
+/// Compares `actual` with `<references>/<name>.png`. Whatever the result,
+/// `actual` is saved as `<actual_dir>/<name>.png`, and a failed pixel
+/// comparison also leaves `<name>.diff.png` there. With `update` the
+/// reference is overwritten instead of compared.
+///
+/// Returns the failure as text, so a caller that checks many images can
+/// report all of them in one run.
+pub fn compare_to_reference(
+    references: &Path,
+    actual_dir: &Path,
+    name: &str,
+    actual: &RgbaImage,
+    tolerance: Tolerance,
+    update: bool,
+) -> Result<(), String> {
+    let actual_path = actual_dir.join(format!("{name}.png"));
+    save(actual, &actual_path);
+    let reference_path = reference_path(references, name);
+
+    if update {
+        save(actual, &reference_path);
+        return Ok(());
+    }
+
+    let reference = image::open(&reference_path)
+        .map_err(|error| {
+            format!(
+                "{name}: no reference {}: {error}. Run with TORCHSNAP_UPDATE_REFERENCES=1 \
+                 to create it. Actual image: {}",
+                reference_path.display(),
+                actual_path.display()
+            )
+        })?
+        .into_rgba8();
+    let fraction = differing_fraction(actual, &reference, tolerance.channel).ok_or_else(|| {
+        format!(
+            "{name}: image is {:?}, reference is {:?}. Actual image: {}",
+            actual.dimensions(),
+            reference.dimensions(),
+            actual_path.display()
+        )
+    })?;
+    if fraction <= tolerance.pixel_fraction {
+        return Ok(());
+    }
+    let diff_path = actual_dir.join(format!("{name}.diff.png"));
+    save(
+        &difference_image(actual, &reference, tolerance.channel),
+        &diff_path,
+    );
+    Err(format!(
+        "{name}: {:.4} % of the pixels differ by more than {} per channel, {:.4} % are \
+         allowed. Actual image: {}, differences in red: {}",
+        fraction * 100.0,
+        tolerance.channel,
+        tolerance.pixel_fraction * 100.0,
+        actual_path.display(),
+        diff_path.display()
+    ))
+}
+
+/// Compares `actual` with `<references>/<name>.png`, leaving the actual
+/// image in `target/screenshots/`. With `TORCHSNAP_UPDATE_REFERENCES` set
+/// the reference is overwritten instead.
 pub fn assert_matches_reference(
     references: &Path,
     name: &str,
     actual: &RgbaImage,
     tolerance: Tolerance,
 ) {
-    save(actual, &actual_path(name));
-    let reference_path = reference_path(references, name);
-
-    if std::env::var_os("TORCHSNAP_UPDATE_REFERENCES").is_some() {
-        save(actual, &reference_path);
-        return;
-    }
-
-    let reference = image::open(&reference_path)
-        .unwrap_or_else(|error| {
-            panic!(
-                "no reference {}: {error}. Run with TORCHSNAP_UPDATE_REFERENCES=1 to create it.",
-                reference_path.display()
-            )
-        })
-        .into_rgba8();
-    match differing_fraction(actual, &reference, tolerance.channel) {
-        None => panic!(
-            "{name}: image is {:?}, reference is {:?}",
-            actual.dimensions(),
-            reference.dimensions()
-        ),
-        Some(fraction) => assert!(
-            fraction <= tolerance.pixel_fraction,
-            "{name}: {:.4} % of the pixels differ by more than {} per channel, \
-             {:.4} % are allowed. Actual image: {}",
-            fraction * 100.0,
-            tolerance.channel,
-            tolerance.pixel_fraction * 100.0,
-            actual_path(name).display()
-        ),
+    let update = std::env::var_os("TORCHSNAP_UPDATE_REFERENCES").is_some();
+    if let Err(message) = compare_to_reference(
+        references,
+        &screenshots_dir(),
+        name,
+        actual,
+        tolerance,
+        update,
+    ) {
+        panic!("{message}");
     }
 }
 
@@ -251,6 +326,100 @@ mod tests {
         assert_eq!(
             differing_fraction(&flat(4, 4, 0), &flat(4, 5, 0), 255),
             None
+        );
+    }
+
+    /// A scratch directory pair per test, named by the process too, so parallel tests never share a
+    /// reference or an actual image.
+    fn scratch(test: &str) -> (PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!(
+            "torchsnap-screenshot-tests-{}-{test}",
+            std::process::id()
+        ));
+        (root.join("references"), root.join("actual"))
+    }
+
+    fn compare(
+        test: &str,
+        actual: &RgbaImage,
+        tolerance: Tolerance,
+        update: bool,
+    ) -> Result<(), String> {
+        let (references, actual_dir) = scratch(test);
+        compare_to_reference(&references, &actual_dir, "shot", actual, tolerance, update)
+    }
+
+    /// Stores `reference` as the reference of `test`, as an accepted run
+    /// would.
+    fn accept(test: &str, reference: &RgbaImage) {
+        compare(test, reference, Tolerance::EXACT, true).expect("updating cannot fail");
+    }
+
+    #[test]
+    fn a_missing_reference_fails_and_names_the_update_variable() {
+        let error = compare("missing", &flat(4, 4, 9), Tolerance::EXACT, false)
+            .expect_err("there is no reference");
+        assert!(error.contains("TORCHSNAP_UPDATE_REFERENCES=1"), "{error}");
+    }
+
+    #[test]
+    fn updating_writes_the_reference_and_the_next_comparison_passes() {
+        let (references, _) = scratch("update");
+        compare("update", &flat(4, 4, 9), Tolerance::EXACT, true).expect("updating cannot fail");
+        assert!(references.join("shot.png").exists());
+        let image = image::open(references.join("shot.png"))
+            .expect("the reference is a PNG")
+            .into_rgba8();
+        assert_eq!(image, flat(4, 4, 9));
+    }
+
+    #[test]
+    fn an_equal_image_passes() {
+        accept("equal", &flat(4, 4, 9));
+        compare("equal", &flat(4, 4, 9), Tolerance::EXACT, false).expect("the images are equal");
+    }
+
+    #[test]
+    fn a_changed_colour_fails_and_leaves_a_difference_image() {
+        accept("changed", &flat(4, 4, 9));
+        let mut other = flat(4, 4, 9);
+        other.put_pixel(1, 2, image::Rgba([200, 9, 9, 9]));
+        let error = compare("changed", &other, Tolerance::EXACT, false)
+            .expect_err("one pixel has another colour");
+        assert!(error.contains("6.2500 % of the pixels differ"), "{error}");
+
+        let (_, actual_dir) = scratch("changed");
+        let diff = image::open(actual_dir.join("shot.diff.png"))
+            .expect("a failed comparison writes the difference image")
+            .into_rgba8();
+        assert_eq!(*diff.get_pixel(1, 2), image::Rgba([255, 0, 0, 255]));
+        assert_eq!(diff.get_pixel(0, 0).0[3], 3, "equal pixels fade to a third");
+    }
+
+    #[test]
+    fn a_tolerated_change_passes() {
+        accept("tolerated", &flat(4, 4, 9));
+        let mut other = flat(4, 4, 9);
+        other.put_pixel(1, 2, image::Rgba([200, 9, 9, 9]));
+        let tolerance = Tolerance {
+            channel: 0,
+            pixel_fraction: 0.07,
+        };
+        compare("tolerated", &other, tolerance, false).expect("one of sixteen is within 7 %");
+    }
+
+    #[test]
+    fn a_different_size_fails_whatever_the_tolerance() {
+        accept("size", &flat(4, 4, 9));
+        let tolerance = Tolerance {
+            channel: 255,
+            pixel_fraction: 1.0,
+        };
+        let error =
+            compare("size", &flat(4, 5, 9), tolerance, false).expect_err("the sizes differ");
+        assert!(
+            error.contains("(4, 5)") && error.contains("(4, 4)"),
+            "{error}"
         );
     }
 }

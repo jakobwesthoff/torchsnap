@@ -36,7 +36,7 @@ use super::placement;
 use super::{CARD_TOP_OFFSET, Launcher, WINDOW_WIDTH};
 use crate::ports::launcher::LauncherPort;
 use crate::shared::launcher_parts::mascot::{
-    self, MascotCatalog, MascotInfo, MascotMode, RecentCharacters,
+    self, MascotCatalog, MascotDirs, MascotInfo, MascotMode, RecentCharacters,
 };
 use crate::shell::registry;
 
@@ -54,7 +54,7 @@ pub struct LauncherSession {
     pub hero_icons: Arc<HeroIconAssets>,
     window: Option<WindowHandle<Launcher>>,
     visible: bool,
-    repo_root: PathBuf,
+    mascot_images: Option<PathBuf>,
     mascots: Option<Arc<MascotCatalog>>,
     recent_mascots: RecentCharacters,
     pub mascot: Option<PreparedMascot>,
@@ -68,21 +68,23 @@ impl LauncherSession {
     pub fn new(
         port: Arc<dyn LauncherPort>,
         hero_icons: Arc<HeroIconAssets>,
-        repo_root: PathBuf,
+        mascot_dirs: Option<MascotDirs>,
     ) -> Self {
-        let mascots = match MascotCatalog::load(&repo_root) {
-            Ok(catalog) => Some(Arc::new(catalog)),
-            Err(error) => {
-                log::warn!("no mascots: {error}");
-                None
-            }
-        };
+        let mascots = mascot_dirs.as_ref().and_then(|dirs| {
+            MascotCatalog::load(&dirs.derived)
+                .map(Arc::new)
+                .map_err(|error| log::warn!("no mascots: {error}"))
+                .ok()
+        });
+        if mascot_dirs.is_none() {
+            log::warn!("no mascots: the export is not in the resources");
+        }
         Self {
             port,
             hero_icons,
             window: None,
             visible: false,
-            repo_root,
+            mascot_images: mascot_dirs.map(|dirs| dirs.images),
             mascots,
             recent_mascots: RecentCharacters::default(),
             mascot: None,
@@ -331,7 +333,9 @@ pub fn prepare_next_mascot(cx: &mut App) {
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
 
-    let Some(catalog) = session.mascots.clone() else {
+    let (Some(catalog), Some(images_dir)) =
+        (session.mascots.clone(), session.mascot_images.clone())
+    else {
         return;
     };
     if mode == MascotMode::Off {
@@ -348,7 +352,7 @@ pub fn prepare_next_mascot(cx: &mut App) {
     let scale =
         MainThreadPlatform::current().map_or(2.0, |platform| platform.window.main_screen_scale());
     let path = mascot::image_path(
-        &session.repo_root,
+        &images_dir,
         &variant,
         mascot::file_size_for(mode.size(), scale as f32),
     );

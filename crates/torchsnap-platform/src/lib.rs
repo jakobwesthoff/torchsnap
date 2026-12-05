@@ -25,6 +25,7 @@ pub mod fake;
 pub mod geometry;
 #[cfg(target_os = "macos")]
 pub mod macos;
+mod resource_name;
 pub mod unsupported;
 
 use std::cell::RefCell;
@@ -37,7 +38,8 @@ use std::sync::Arc;
 pub use global_hotkey::hotkey::HotKey;
 pub use raw_window_handle::RawWindowHandle;
 
-pub use geometry::{Rect, Screen};
+pub use geometry::{Rect, Screen, screen_at};
+pub use resource_name::{REQUIRED_RESOURCES, ResourceName};
 
 // =========================================================
 // Errors
@@ -160,9 +162,17 @@ pub trait SystemAppearance: Send + Sync {
 
 /// Files the app ships next to its binary.
 pub trait Resources: Send + Sync {
-    /// `Contents/Resources` of the bundle, an override, or in debug builds
-    /// the checkout. `None` when none of them exists.
+    /// `Contents/Resources` of the bundle, or the directory
+    /// `TORCHSNAP_RESOURCE_DIR` names. `None` when neither exists.
     fn resource_dir(&self) -> Option<PathBuf>;
+
+    /// Where `name` lives: below [`Resources::resource_dir`], and in debug
+    /// builds in the checkout as the last choice. `None` when it exists
+    /// nowhere.
+    fn resolve(&self, name: ResourceName) -> Option<PathBuf> {
+        let path = self.resource_dir()?.join(name.bundle_path());
+        path.exists().then_some(path)
+    }
 }
 
 /// A later launch of the app while one runs.
@@ -228,9 +238,15 @@ pub trait AppDiscovery: Send + Sync {
 /// A pane of the system settings app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsPane {
+    /// The pane's own identifier, the `CFBundleIdentifier` of its
+    /// extension on macOS.
+    pub id: String,
+    /// The display name in the user's language.
     pub name: String,
     /// What `Opener::open_url` opens to show the pane.
     pub url: String,
+    /// The bundle the pane's icon is drawn from, which `Icons` renders.
+    pub bundle: PathBuf,
 }
 
 pub trait SettingsDiscovery: Send + Sync {
@@ -247,8 +263,8 @@ pub trait Icons: Send + Sync {
 pub trait SystemInfo: Send + Sync {
     /// BCP 47 tag of the user's preferred locale.
     fn locale(&self) -> Option<String>;
-    /// The OS version as dotted numbers, such as `15.4.1`.
-    fn os_version(&self) -> PlatformResult<String>;
+    /// The OS version as (major, minor, patch), such as `(15, 4, 1)`.
+    fn os_version(&self) -> PlatformResult<(u32, u32, u32)>;
 }
 
 // =========================================================
@@ -267,10 +283,25 @@ pub trait NativeWindow {
     /// Orders the window front and makes it key without activating the
     /// app, as the launcher needs.
     fn show_without_activation(&self, window: RawWindowHandle) -> PlatformResult<()>;
+    /// Lets the window follow the user between Spaces and go full screen
+    /// with its own Space, as auxiliary windows do.
+    fn set_collection_behavior(&self, window: RawWindowHandle) -> PlatformResult<()>;
+    /// Enables or disables the title bar's close button, for a window
+    /// that is not allowed to close right now.
+    fn set_close_enabled(&self, window: RawWindowHandle, enabled: bool) -> PlatformResult<()>;
     /// Every screen, the primary one first.
     fn screens(&self) -> Vec<Screen>;
     /// The mouse position in global coordinates.
     fn cursor(&self) -> (f64, f64);
+    /// The screen the mouse is on. `None` when the position is outside
+    /// every screen.
+    fn cursor_display(&self) -> Option<Screen> {
+        let (x, y) = self.cursor();
+        screen_at(&self.screens(), x, y)
+    }
+    /// Gives up the app's active state, so keyboard input goes back to the
+    /// app that was active before. A no-op where the platform needs none.
+    fn deactivate_app(&self) {}
     /// The primary screen's backing scale factor.
     fn main_screen_scale(&self) -> f64;
 }
