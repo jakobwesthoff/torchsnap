@@ -2172,4 +2172,59 @@ mod tests {
         assert!(format!("{error:#}").contains("exceeds the 100-byte"));
         assert_eq!(served.load(std::sync::atomic::Ordering::Relaxed), 101);
     }
+
+    /// Fails every read like a disk that went away mid-file.
+    struct FailingReader;
+
+    impl std::io::Read for FailingReader {
+        fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "the disk went away",
+            ))
+        }
+    }
+
+    #[test]
+    fn a_failing_read_carries_the_callers_context_over_the_io_error() {
+        let error = read_capped(&mut FailingReader, "data.bin", 100, 0, "read data.bin")
+            .expect_err("the reader fails");
+
+        assert_eq!(error.to_string(), "read data.bin");
+        assert_eq!(
+            format!("{error:#}"),
+            "read data.bin: the disk went away",
+            "the I/O error stays the cause"
+        );
+        let io = error
+            .downcast_ref::<std::io::Error>()
+            .expect("the I/O error is kept as the cause");
+        assert_eq!(io.kind(), std::io::ErrorKind::TimedOut);
+    }
+
+    #[test]
+    fn a_dataless_file_is_named_as_not_downloaded() {
+        let error = gadget_file_error("movie.bin", FileReadError::Dataless);
+
+        assert_eq!(
+            error.to_string(),
+            "gadget file `movie.bin` is not downloaded"
+        );
+    }
+
+    #[test]
+    fn an_io_error_of_a_gadget_file_passes_through_unchanged() {
+        let io = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "no access");
+
+        let error = gadget_file_error("data.bin", FileReadError::Io(io));
+
+        assert_eq!(error.to_string(), "no access");
+        assert_eq!(
+            error
+                .downcast_ref::<std::io::Error>()
+                .expect("the I/O error is the error")
+                .kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
+    }
 }

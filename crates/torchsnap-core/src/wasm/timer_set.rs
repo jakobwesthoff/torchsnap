@@ -720,4 +720,72 @@ mod tests {
         assert_eq!(interest.warnings.len(), 1);
         assert!(interest.warnings[0].contains("clipboard"));
     }
+
+    /// Raises the stop flag while the timer is being armed, the way a stop on
+    /// another thread lands between the arming and the storing of its handle.
+    struct StopWhileArming {
+        stopped: Arc<AtomicBool>,
+        cancelled: Arc<AtomicBool>,
+    }
+
+    impl Timers for StopWhileArming {
+        fn after(&self, _delay: Duration, _job: Box<dyn FnOnce() + Send>) -> TimerCancel {
+            self.stopped.store(true, Ordering::SeqCst);
+            let cancelled = Arc::clone(&self.cancelled);
+            TimerCancel::new(move || cancelled.store(true, Ordering::SeqCst))
+        }
+    }
+
+    #[test]
+    fn a_stop_between_arming_and_storing_the_handle_cancels_the_late_fire() {
+        let stopped = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let armed = Arc::new(Mutex::new(None));
+        let timers = Arc::new(StopWhileArming {
+            stopped: Arc::clone(&stopped),
+            cancelled: Arc::clone(&cancelled),
+        });
+        let fire: Fire = Arc::new(|_| true);
+
+        arm(
+            timers,
+            "poll".to_owned(),
+            Duration::from_millis(500),
+            (Arc::clone(&stopped), Arc::clone(&armed)),
+            fire,
+        );
+
+        assert!(cancelled.load(Ordering::SeqCst), "the late fire is ended");
+        assert!(
+            armed
+                .lock()
+                .expect("the test lock is never poisoned")
+                .is_none(),
+            "no handle is left behind"
+        );
+    }
+
+    #[test]
+    fn an_armed_fire_of_a_running_timer_keeps_its_handle() {
+        let stopped = Arc::new(AtomicBool::new(false));
+        let armed = Arc::new(Mutex::new(None));
+        let timers = Arc::new(ManualTimers::default());
+        let fire: Fire = Arc::new(|_| true);
+
+        arm(
+            Arc::clone(&timers) as Arc<dyn Timers>,
+            "poll".to_owned(),
+            Duration::from_millis(500),
+            (stopped, Arc::clone(&armed)),
+            fire,
+        );
+
+        assert!(
+            armed
+                .lock()
+                .expect("the test lock is never poisoned")
+                .is_some()
+        );
+        assert_eq!(timers.cancelled(), vec![false]);
+    }
 }

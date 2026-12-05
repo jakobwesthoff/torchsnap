@@ -814,4 +814,27 @@ mod tests {
         assert!(limiter.allow(start + Duration::from_secs(1)));
         assert!(!limiter.allow(start + Duration::from_millis(1_500)));
     }
+
+    // ---- time facts -----------------------------------------
+
+    #[test]
+    fn a_time_fact_reads_by_its_style_and_a_time_out_of_range_as_its_seconds() {
+        // 2021-01-01 00:00:00 UTC.
+        let seconds = 1_609_459_200;
+        assert_eq!(time_text(seconds, TimeStyle::Date), "2021-01-01");
+        assert_eq!(
+            time_text(seconds, TimeStyle::DateTime),
+            "2021-01-01 00:00:00 UTC"
+        );
+        assert_eq!(
+            time_text(seconds, TimeStyle::Relative),
+            "2021-01-01 00:00:00 UTC"
+        );
+
+        // chrono cannot name a day this far out, so the row keeps the number.
+        for style in [TimeStyle::Date, TimeStyle::DateTime, TimeStyle::Relative] {
+            assert_eq!(time_text(i64::MAX, style), i64::MAX.to_string());
+            assert_eq!(time_text(i64::MIN, style), i64::MIN.to_string());
+        }
+    }
 }
