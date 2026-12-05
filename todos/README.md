@@ -151,8 +151,12 @@ again before acting on one.
 - `simplification`: less complexity: unify what is described twice,
   remove what serves an unlikely case, report an error instead of
   handling a case nobody needs.
-- `rendering`: the gadget UI primitives, the renderer and its
-  components, and how they use GPUI.
+- `rendering`: everything the app renders (the gadget UI primitives and
+  their renderer, the windows, the components) and how it uses GPUI,
+  its setup and its state management.
+- `review-2026-11-29`: filed by the six review agents of 2026-11-29
+  (simplification, tests, rendering), so the run's findings can be found
+  together.
 
 ## Related repositories
 
