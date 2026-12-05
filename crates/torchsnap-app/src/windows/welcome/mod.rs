@@ -51,6 +51,9 @@ mod window;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod screenshots;
+
 /// The key context of the window root.
 pub const CONTEXT: &str = "Welcome";
 

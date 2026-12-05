@@ -20,6 +20,9 @@ pub mod words;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod screenshots;
+
 use std::rc::Rc;
 use std::sync::Arc;
 use torchsnap_core::error::Chain;

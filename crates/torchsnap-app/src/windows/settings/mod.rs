@@ -44,6 +44,9 @@ pub mod sources;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod screenshots;
+
 pub use destination::Destination;
 
 /// The key context of the window root.
