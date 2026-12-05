@@ -64,9 +64,11 @@ Design rationale for individual subsystems lives in
    lists how to install the missing ones.
 2. Run `just install`. It generates the gitignored assets the build
    reads (the timezone data and the DuckDuckGo bang database, which it
-   downloads), makes the tray icon in `assets/tray-icon/`, which is
-   tracked, and fetches the crates of the root
-   workspace and of `gadgets/`. The time-zone table
+   downloads), regenerates the tray icon in `assets/tray-icon/` when its
+   source is newer, fetches the crates of the root workspace and of
+   `gadgets/` and installs the cargo-about version pinned in
+   `packaging/licences/cargo-about-version` with `cargo install`, which
+   `just fullcycle` needs for the licence texts. The time-zone table
    `assets/mascot/timezone-coordinates.json` comes from the system's
    `zone.tab` through `just asset-timezone-data`; the mascot export
    from torchsnap-mascot does not write it.

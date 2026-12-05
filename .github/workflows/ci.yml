@@ -42,7 +42,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      # `just install` makes the tray icon with ImageMagick, `just bundle-smoke`
+      # `just install` runs ImageMagick for the tray icon, `just bundle-smoke`
       # reads the app version with jq, and `just lint` runs shellcheck.
       - run: brew install imagemagick jq shellcheck
 
@@ -60,11 +60,10 @@ jobs:
             .
             gadgets
 
+      # Also installs the cargo-about version pinned in packaging/licences,
+      # which `just bundle-smoke` uses to collect the Rust crates' licence
+      # texts (ADR 0099).
       - run: just install
-
-      # `just bundle-smoke` collects the Rust crates' licence texts with the
-      # cargo-about version pinned in packaging/licences (ADR 0099).
-      - run: just install-cargo-about
 
       - run: just fullcycle
 

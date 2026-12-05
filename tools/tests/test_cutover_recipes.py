@@ -7,10 +7,12 @@
 # Mac, a toolchain and minutes to run, so the checks read their text and
 # ask `just` whether the Justfile still parses.
 
+import os
 import pathlib
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
@@ -136,7 +138,7 @@ class InstallTest(unittest.TestCase):
         self.source = text("just/install.just")
 
     def test_install_makes_the_assets_and_fetches_both_workspaces(self):
-        self.assertRegex(self.source, r"(?m)^install: assets install-crates$")
+        self.assertRegex(self.source, r"(?m)^install: assets install-crates install-cargo-about$")
         body = recipe_body(self.source, "install-crates")
         self.assertIn("cargo fetch --manifest-path Cargo.toml", body)
         self.assertIn("cargo fetch --manifest-path gadgets/Cargo.toml", body)
@@ -145,6 +147,36 @@ class InstallTest(unittest.TestCase):
 class DoctorTest(unittest.TestCase):
     def setUp(self):
         self.source = text("just/doctor.just")
+
+    def test_cargo_about_is_not_filed_under_release_only(self):
+        # `just fullcycle` ends in `bundle-smoke`, which needs the pinned cargo-about.
+        release = self.source.index('echo "Release')
+        self.assertNotIn("check cargo-about", self.source[release:])
+        self.assertRegex(self.source, r"check cargo-about\s")
+
+    def doctor_with_cargo_about(self, version_line):
+        """The output of `just doctor` with a stub `cargo-about` first on PATH."""
+        if shutil.which("just") is None:
+            self.skipTest("just is not installed")
+        with tempfile.TemporaryDirectory() as directory:
+            stub = pathlib.Path(directory) / "cargo-about"
+            stub.write_text(f"#!/bin/sh\necho '{version_line}'\n")
+            stub.chmod(0o755)
+            env = {**os.environ, "PATH": f"{directory}:{os.environ['PATH']}"}
+            return subprocess.run(["just", "doctor"], cwd=REPO, capture_output=True,
+                                  text=True, env=env)
+
+    def test_it_fails_on_a_cargo_about_other_than_the_pinned_one(self):
+        pin = text("packaging/licences/cargo-about-version").strip()
+        result = self.doctor_with_cargo_about("cargo-about 0.0.1")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn(f"need {pin}", result.stdout)
+        self.assertIn("just install-cargo-about", result.stdout)
+
+    def test_it_accepts_the_pinned_cargo_about(self):
+        pin = text("packaging/licences/cargo-about-version").strip()
+        result = self.doctor_with_cargo_about(f"cargo-about {pin}")
+        self.assertNotIn(f", need {pin}", result.stdout)
 
     def test_it_checks_what_the_release_needs(self):
         for tool in ("uv", "shellcheck", "python3"):
@@ -237,6 +269,11 @@ class CiWorkflowTest(unittest.TestCase):
     def test_the_cross_platform_check_compiles_core_and_platform_on_linux_and_windows(self):
         self.assertRegex(self.source, r"os: \[ubuntu-latest, windows-latest\]")
         self.assertIn("cargo check --locked --tests -p torchsnap-core -p torchsnap-platform", self.source)
+
+    def test_just_install_runs_before_fullcycle_and_installs_cargo_about(self):
+        # `just install` runs `install-cargo-about`, so no step of its own is left.
+        self.assertNotIn("install-cargo-about", self.source)
+        self.assertLess(self.source.index("- run: just install"), self.source.index("- run: just fullcycle"))
 
     def test_it_installs_what_the_recipes_call(self):
         self.assertRegex(self.source, r"brew install .*imagemagick")

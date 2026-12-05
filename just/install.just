@@ -4,10 +4,11 @@
 
 # This file fetches and installs all external dependencies needed to
 # build the project: the Rust crates of the root workspace and of
-# gadgets/, and the generated assets.
+# gadgets/, the generated assets and the pinned cargo-about that
+# `just bundle-smoke`, and so `just fullcycle`, needs.
 
 # Install all project dependencies
-install: assets install-crates
+install: assets install-crates install-cargo-about
 
 # The root workspace and the gadget workspace under `gadgets/` resolve
 # independently because the two trees target different triples.

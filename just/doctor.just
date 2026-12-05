@@ -58,6 +58,20 @@ doctor:
         missing=$((missing + 1))
     fi
 
+    # `just fullcycle` ends in `bundle-smoke`, which collects the licence
+    # texts of the Rust crates and demands the cargo-about version pinned
+    # in `packaging/licences` (`tools/generate-licences`).
+    check cargo-about "collect the Rust crates' licence texts in \`just bundle-smoke\`, so in \`just fullcycle\`" "just install-cargo-about"
+    if command -v cargo-about &>/dev/null; then
+        pinned=$(tr -d '[:space:]' < packaging/licences/cargo-about-version)
+        found=$(cargo-about --version 2>&1 | head -1 || true)
+        if [ "$found" != "cargo-about $pinned" ]; then
+            printf "  ${red}✗${reset}  %-14s found \`%s\`, need %s\n" "cargo-about" "$found" "$pinned"
+            printf "     %-14s install: %s\n" "" "just install-cargo-about"
+            missing=$((missing + 1))
+        fi
+    fi
+
     # GPUI compiles its Metal shaders with Xcode's `metal`, which on
     # macOS 26 is a separate download.
     echo ""
@@ -104,7 +118,6 @@ doctor:
 
     echo ""
     echo "Release (only \`just release-build\` and the DMG recipes need these):"
-    check cargo-about "collect the Rust crates' licence texts in \`just bundle\`" "just install-cargo-about"
     check uv          "run dmgbuild and the tool tests that need packages" "brew install uv"
 
     echo ""

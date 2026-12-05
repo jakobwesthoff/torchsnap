@@ -219,8 +219,8 @@ no pack build there.
 after their builds. It calls `tools/generate-licences`, which runs
 cargo-about for the app crate and the `gadgets/` workspace and writes
 `target/licences/rust-crates.txt`, shipped as
-`licenses/Rust-crates.txt` (ADR 99). Install the pinned cargo-about with
-`just install-cargo-about`; the version is in
+`licenses/Rust-crates.txt` (ADR 99). `just install` installs the pinned
+cargo-about, as does `just install-cargo-about` alone; the version is in
 `packaging/licences/cargo-about-version`. The allow-list is
 `packaging/licences/about.toml`. A crate whose licence is not on it fails
 the run. Adding a licence needs the maintainer's decision (CLAUDE.md,
