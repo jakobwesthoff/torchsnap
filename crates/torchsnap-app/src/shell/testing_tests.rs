@@ -48,6 +48,7 @@ impl WindowSpec for TwoStops {
 
 #[gpui::test]
 fn a_closed_window_releases_its_root(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     let mut checked = false;
     assert_released_after_close::<TwoStops>(OpenRequest::Console, cx, || checked = true);
     assert!(checked);

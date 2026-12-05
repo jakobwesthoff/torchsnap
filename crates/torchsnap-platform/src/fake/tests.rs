@@ -430,3 +430,30 @@ fn the_unsupported_services_refuse_the_new_calls() {
         })
     ));
 }
+
+/// A window the way GPUI's test windows are: it has no AppKit handle.
+struct WindowWithoutHandle;
+
+impl raw_window_handle::HasWindowHandle for WindowWithoutHandle {
+    fn window_handle(
+        &self,
+    ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+        Err(raw_window_handle::HandleError::Unavailable)
+    }
+}
+
+#[test]
+fn the_fake_hands_a_window_without_a_handle_a_stand_in_and_the_default_hands_it_none() {
+    let fake = Fake::new();
+    let main_thread = fake.main_thread();
+
+    assert!(matches!(
+        main_thread.window.handle_of(&WindowWithoutHandle),
+        Some(RawWindowHandle::AppKit(_))
+    ));
+    assert!(
+        crate::NativeWindow::handle_of(&crate::unsupported::Unsupported, &WindowWithoutHandle)
+            .is_none(),
+        "a platform that does not override the method asks the window"
+    );
+}

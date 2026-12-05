@@ -196,6 +196,7 @@ fn quit_runs_the_shutdown_once(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn close_window_closes_the_active_window(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     CLOSABLE.set(true);
     cx.update(|cx| {
         init(cx);
@@ -213,6 +214,7 @@ fn close_window_closes_the_active_window(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn close_window_leaves_a_window_that_refuses(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     CLOSABLE.set(false);
     cx.update(|cx| {
         registry::register::<Probe>(cx);
@@ -274,6 +276,7 @@ fn open_active_launcher(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn close_window_dismisses_the_launcher_instead_of_closing_it(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     LAUNCHER_DISMISSES.set(0);
     open_active_launcher(cx);
     cx.update(|cx| {
@@ -301,6 +304,7 @@ fn close_window_dismisses_the_launcher_instead_of_closing_it(cx: &mut TestAppCon
 
 #[gpui::test]
 fn close_window_on_a_launcher_without_a_control_does_nothing(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     open_active_launcher(cx);
     cx.update(|cx| {
         assert!(registry::launcher_control(cx).is_none());

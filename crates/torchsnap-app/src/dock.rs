@@ -22,6 +22,7 @@ use torchsnap_ui::text::text_field;
 use crate::actions;
 use crate::models::settings::SettingsModel;
 use crate::shell::present;
+use crate::shell::surface::Surface;
 use crate::tray::{self, TrayView};
 
 // =========================================================
@@ -342,10 +343,7 @@ fn reactivate(window: &dyn NativeWindow, cx: &mut App) {
     }
     cx.spawn(async move |cx| {
         cx.background_executor().timer(REACTIVATE_AFTER).await;
-        cx.update(|cx| {
-            note(cx, "activate");
-            present::activate_app(cx);
-        });
+        cx.update(|cx| present::activate_app(cx));
     })
     .detach();
 }
@@ -377,54 +375,14 @@ fn sync_menus(settings: &Entity<SettingsModel>, cx: &mut App) {
     let bar_changed = wanted_bar != state.menu_bar;
     let dock_changed = wanted_dock != state.dock_menu;
     if bar_changed {
-        cx.set_menus(menus(&wanted_bar));
-        note(cx, "set_menus");
+        Surface::of(cx).set_menus(cx, menus(&wanted_bar));
     }
     if dock_changed {
-        set_dock_menu(menu_items(&wanted_dock), cx);
+        Surface::of(cx).set_dock_menu(cx, menu_items(&wanted_dock));
     }
     let state = cx.global_mut::<DockState>();
     state.menu_bar = wanted_bar;
     state.dock_menu = wanted_dock;
-}
-
-/// The order in which a test saw the app's calls, as far as `dock.rs`
-/// makes them itself.
-#[cfg(test)]
-pub(crate) struct DockEvents(pub Rc<std::cell::RefCell<Vec<String>>>);
-
-#[cfg(test)]
-impl Global for DockEvents {}
-
-#[cfg(test)]
-fn note(cx: &App, event: &str) {
-    if let Some(events) = cx.try_global::<DockEvents>() {
-        events.0.borrow_mut().push(event.to_owned());
-    }
-}
-
-#[cfg(not(test))]
-fn note(_: &App, _: &str) {}
-
-#[cfg(not(test))]
-fn set_dock_menu(items: Vec<MenuItem>, cx: &App) {
-    cx.set_dock_menu(items);
-}
-
-/// GPUI's test platform drops the Dock menu, so a test reads it from the
-/// recorder it installs.
-#[cfg(test)]
-pub(crate) struct DockMenuRecorder(pub Rc<std::cell::RefCell<Vec<Vec<MenuItem>>>>);
-
-#[cfg(test)]
-impl Global for DockMenuRecorder {}
-
-#[cfg(test)]
-fn set_dock_menu(items: Vec<MenuItem>, cx: &App) {
-    match cx.try_global::<DockMenuRecorder>() {
-        Some(recorder) => recorder.0.borrow_mut().push(items),
-        None => cx.set_dock_menu(items),
-    }
 }
 
 #[cfg(test)]

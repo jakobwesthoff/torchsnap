@@ -69,9 +69,21 @@ pub fn init(cx: &mut App) {
     }
     announce_to_window_managers(main_thread.window.clone(), cx);
     main_thread.install();
+    install_app_services(platform, handlers, cx);
+}
+
+/// The globals the app's windows and models read, which no start step after
+/// this one installs: the hotkey handlers, the app state, the pool of the
+/// blocking calls and the surface of GPUI's application object.
+pub(crate) fn install_app_services(
+    platform: Platform,
+    handlers: Arc<HotkeyHandlers>,
+    cx: &mut App,
+) {
     cx.set_global(Hotkeys(handlers));
     cx.set_global(AppState::new(platform));
     cx.set_global(crate::models::app_pool::AppPool::core());
+    cx.set_global(crate::shell::surface::Surface::gpui());
 }
 
 /// How long the app stays Regular. yabai notices the switch to Regular

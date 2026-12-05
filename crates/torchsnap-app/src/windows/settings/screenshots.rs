@@ -208,7 +208,7 @@ fn install_fixture_on(
     developer::install_host(Rc::new(FixedLogFile), cx);
     crate::shortcuts::init(FakeShortcuts::new([]), cx);
     crate::test_support::maintenance::install_stores(cx);
-    cx.set_global(crate::models::app_pool::AppPool::test_executor());
+    crate::test_support::app::on_test_executor(cx);
 }
 
 /// The window at `height` pixels, in `appearance`, showing `section`.

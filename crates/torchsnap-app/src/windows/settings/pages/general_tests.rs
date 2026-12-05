@@ -372,14 +372,18 @@ fn the_pages_dock_switch_activates_the_app_when_it_turns_on(cx: &mut TestAppCont
     let (rig, cx) = rig(Fake::new(), &[], cx);
     cx.run_until_parked();
     let settings = cx.update(|_, cx| rig.page.read(cx).services.settings.clone());
-    cx.update(|_, cx| crate::dock::start(rig.fake.main_thread().window, settings, cx));
-    let before = crate::shell::present::activations();
+    let recorder = cx.update(|_, cx| {
+        let recorder = crate::test_support::surface::Recorder::install(cx);
+        crate::dock::start(rig.fake.main_thread().window, settings, cx);
+        recorder
+    });
+    let before = recorder.activations();
 
     click(cx, "general-show-in-dock");
     settle(cx);
 
     assert_eq!(
-        crate::shell::present::activations(),
+        recorder.activations(),
         before + 1,
         "the user turned the switch on in the window"
     );
@@ -605,7 +609,7 @@ fn acknowledgements_over<'a>(
     let fake = fake_with_acknowledgements(dir);
     let mut platform = fake.platform();
     platform.opener = opener;
-    cx.update(|cx| cx.set_global(crate::models::app_pool::AppPool::core()));
+    cx.update(crate::test_support::app::on_core);
     let (_rig, cx) = rig_over(fake, platform, true, &[], cx);
     cx.run_until_parked();
     cx

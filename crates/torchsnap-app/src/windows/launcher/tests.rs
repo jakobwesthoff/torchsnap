@@ -895,7 +895,7 @@ fn show_file_reveals_the_moved_file(cx: &mut TestAppContext) {
     let fake = torchsnap_platform::fake::Fake::new();
     cx.update(|_, cx| {
         cx.set_global(AppState::new(fake.platform()));
-        cx.set_global(crate::models::app_pool::AppPool::test_executor());
+        crate::test_support::app::on_test_executor(cx);
     });
 
     let open = cx
@@ -918,7 +918,7 @@ fn show_file_with(
     platform.opener = opener;
     cx.update(|_, cx| {
         cx.set_global(AppState::new(platform));
-        cx.set_global(crate::models::app_pool::AppPool::core());
+        crate::test_support::app::on_core(cx);
     });
     let open = cx
         .debug_bounds("settings-notice-open")
@@ -2331,9 +2331,9 @@ fn open_launcher(
 
 #[gpui::test]
 fn opening_the_launcher_never_activates_the_app(cx: &mut TestAppContext) {
-    let before = crate::shell::present::activations();
+    let recorder = cx.update(crate::test_support::surface::Recorder::install);
     let (_, fake) = open_launcher(backend(Vec::new()), cx);
-    assert_eq!(crate::shell::present::activations(), before);
+    assert_eq!(recorder.activations(), 0);
     let calls = fake.calls();
     assert!(calls.contains(&"NativeWindow::prepare_panel".to_owned()));
     assert!(calls.contains(&"NativeWindow::show_without_activation".to_owned()));

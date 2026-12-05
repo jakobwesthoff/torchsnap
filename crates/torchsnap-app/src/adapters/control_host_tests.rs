@@ -123,6 +123,7 @@ fn rig_at(cx: &mut TestAppContext, socket: SocketLocation) -> Rig {
     fake.main_thread().install();
     let (main_thread, recorder) = MainThread::recording();
     let (control, tray_id) = cx.update(|cx| {
+        cx.set_global(crate::shell::surface::Surface::gpui());
         let tray_id = tray_id(cx);
         let control = GpuiControl::new(
             main_thread,

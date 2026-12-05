@@ -12,9 +12,11 @@
 use gpui::{
     App, Bounds, DisplayId, Pixels, Point, Size, Window, WindowBounds, WindowOptions, point, px,
 };
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use raw_window_handle::RawWindowHandle;
 use torchsnap_core::error::Chain;
 use torchsnap_platform::{MainThreadPlatform, Rect, Screen};
+
+use super::surface::Surface;
 
 /// The size a window gets when its options name none.
 const FALLBACK_SIZE: Size<Pixels> = Size {
@@ -74,21 +76,6 @@ pub fn panel_screen(platform: &MainThreadPlatform) -> Option<Screen> {
 // AppKit calls
 // =========================================================
 
-/// The window's AppKit handle. GPUI's test windows have none, so a test
-/// gets a stand-in the recording fake ignores.
-pub fn window_handle(window: &Window) -> Option<RawWindowHandle> {
-    let handle = HasWindowHandle::window_handle(window)
-        .ok()
-        .map(|handle| handle.as_raw());
-    #[cfg(test)]
-    let handle = handle.or_else(|| {
-        Some(RawWindowHandle::AppKit(
-            raw_window_handle::AppKitWindowHandle::new(std::ptr::NonNull::dangling()),
-        ))
-    });
-    handle
-}
-
 /// Runs `call` with the window's handle, logging a refusal. Windows
 /// open without the call when no platform services are installed.
 fn native(
@@ -96,7 +83,10 @@ fn native(
     platform: Option<&MainThreadPlatform>,
     call: impl FnOnce(&MainThreadPlatform, RawWindowHandle) -> torchsnap_platform::PlatformResult<()>,
 ) -> bool {
-    let (Some(platform), Some(handle)) = (platform, window_handle(window)) else {
+    let Some(platform) = platform else {
+        return false;
+    };
+    let Some(handle) = platform.window.handle_of(window) else {
         return false;
     };
     call_native(platform, handle, call)
@@ -162,24 +152,10 @@ pub fn order_panel_front(platform: &MainThreadPlatform, handle: RawWindowHandle)
 // Activation
 // =========================================================
 
-#[cfg(test)]
-thread_local! {
-    static ACTIVATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// How often the app was asked to activate on this thread, for tests of
-/// windows that must never do so.
-#[cfg(test)]
-pub fn activations() -> usize {
-    ACTIVATIONS.with(std::cell::Cell::get)
-}
-
 /// Activates the app. An Accessory app's titled window becomes key only
 /// after this call (the windowing probe, section 1).
 pub fn activate_app(cx: &App) {
-    #[cfg(test)]
-    ACTIVATIONS.with(|count| count.set(count.get() + 1));
-    cx.activate(true);
+    Surface::of(cx).activate(cx);
 }
 
 #[cfg(test)]

@@ -12,8 +12,9 @@ use torchsnap_platform::fake::Fake;
 use torchsnap_platform::{MainThreadPlatform, NativeWindow, RawWindowHandle, Rect, Screen};
 
 use super::*;
-use crate::shell::present;
 use crate::shell::spec::Presentation;
+use crate::shell::surface::Surface;
+use crate::test_support::surface::Recorder;
 
 /// A settings-like window that counts its reopens and can refuse to
 /// close.
@@ -211,7 +212,7 @@ impl WindowSpec for FadePanel {
 
 /// Opens a fading panel.
 fn open_fading(cx: &mut TestAppContext) -> Fake {
-    let fake = fake_platform();
+    let fake = fake_platform(cx);
     REVIVES.with(|count| count.set(0));
     cx.update(|cx| {
         torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
@@ -326,7 +327,7 @@ fn a_show_that_revives_a_fading_panel_counts_as_a_show(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn an_open_close_open_inside_one_turn_is_one_show(cx: &mut TestAppContext) {
-    let fake = fake_platform();
+    let fake = fake_platform(cx);
     cx.update(|cx| {
         torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
         register::<FadePanel>(cx);
@@ -437,7 +438,7 @@ fn reduce_motion_closes_at_once(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_window_without_a_fade_closes_at_once(cx: &mut TestAppContext) {
-    fake_platform();
+    fake_platform(cx);
     cx.update(|cx| {
         register::<PanelProbe>(cx);
         open(OpenRequest::Launcher, cx).expect("opens");
@@ -523,6 +524,12 @@ impl NativeWindow for Reentrant {
     }
     fn main_screen_scale(&self) -> f64 {
         self.fake.main_screen_scale()
+    }
+    fn handle_of(
+        &self,
+        window: &dyn raw_window_handle::HasWindowHandle,
+    ) -> Option<RawWindowHandle> {
+        self.fake.handle_of(window)
     }
 }
 
@@ -624,7 +631,7 @@ fn a_revived_panel_is_shown_with_no_app_borrow(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_panel_shows_and_counts_only_after_the_next_turn(cx: &mut TestAppContext) {
-    let fake = fake_platform();
+    let fake = fake_platform(cx);
     cx.update(|cx| {
         register::<PanelProbe>(cx);
         open(OpenRequest::Launcher, cx).expect("opens");
@@ -642,7 +649,7 @@ fn a_panel_shows_and_counts_only_after_the_next_turn(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_panel_removed_before_its_show_task_runs_is_not_shown(cx: &mut TestAppContext) {
-    let fake = fake_platform();
+    let fake = fake_platform(cx);
     cx.update(|cx| {
         register::<PanelProbe>(cx);
         open(OpenRequest::Launcher, cx).expect("opens");
@@ -655,7 +662,7 @@ fn a_panel_removed_before_its_show_task_runs_is_not_shown(cx: &mut TestAppContex
 
 #[gpui::test]
 fn a_panel_that_starts_closing_before_its_show_task_runs_is_not_shown(cx: &mut TestAppContext) {
-    let fake = fake_platform();
+    let fake = fake_platform(cx);
     REVIVES.with(|count| count.set(0));
     cx.update(|cx| {
         torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
@@ -725,7 +732,7 @@ fn a_refused_show_leaves_a_window_that_a_newer_show_wants(cx: &mut TestAppContex
 
 #[gpui::test]
 fn a_panel_opened_again_before_its_show_task_runs_is_shown_once(cx: &mut TestAppContext) {
-    let fake = fake_platform();
+    let fake = fake_platform(cx);
     cx.update(|cx| {
         register::<PanelProbe>(cx);
         open(OpenRequest::Launcher, cx).expect("opens");
@@ -741,7 +748,7 @@ fn a_panel_opened_again_before_its_show_task_runs_is_shown_once(cx: &mut TestApp
 fn a_panel_revived_after_its_first_show_task_was_skipped_is_shown_and_counted(
     cx: &mut TestAppContext,
 ) {
-    let fake = fake_platform();
+    let fake = fake_platform(cx);
     cx.update(|cx| {
         torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
         register::<FadePanel>(cx);
@@ -755,10 +762,12 @@ fn a_panel_revived_after_its_first_show_task_was_skipped_is_shown_and_counted(
     cx.update(|cx| assert_eq!(created_count(WindowId::Launcher, cx), 1));
 }
 
-/// Installs a fresh recording fake as the main-thread platform.
-fn fake_platform() -> Fake {
+/// Installs a fresh recording fake as the main-thread platform, over
+/// GPUI's own surface.
+fn fake_platform(cx: &mut TestAppContext) -> Fake {
     let fake = Fake::new();
     fake.main_thread().install();
+    cx.update(|cx| cx.set_global(Surface::gpui()));
     fake
 }
 
@@ -766,8 +775,8 @@ fn fake_platform() -> Fake {
 fn an_auxiliary_window_gets_its_collection_behaviour_and_activates_the_app(
     cx: &mut TestAppContext,
 ) {
-    let fake = fake_platform();
-    let before = present::activations();
+    let fake = fake_platform(cx);
+    let recorder = cx.update(Recorder::install);
     cx.update(|cx| {
         register::<Probe>(cx);
         open(settings("general"), cx).expect("opens");
@@ -779,13 +788,13 @@ fn an_auxiliary_window_gets_its_collection_behaviour_and_activates_the_app(
             "NativeWindow::set_close_enabled true"
         ]
     );
-    assert_eq!(present::activations(), before + 1);
+    assert_eq!(recorder.activations(), 1);
 }
 
 #[gpui::test]
 fn the_panel_is_prepared_placed_and_shown_without_activating_the_app(cx: &mut TestAppContext) {
-    let fake = fake_platform();
-    let before = present::activations();
+    let fake = fake_platform(cx);
+    let recorder = cx.update(Recorder::install);
     cx.update(|cx| {
         register::<PanelProbe>(cx);
         open(OpenRequest::Launcher, cx).expect("opens");
@@ -800,12 +809,12 @@ fn the_panel_is_prepared_placed_and_shown_without_activating_the_app(cx: &mut Te
         "a hidden app swallows a window that is ordered front"
     );
     assert_eq!(calls[3], "NativeWindow::show_without_activation");
-    assert_eq!(present::activations(), before, "a panel never activates");
+    assert_eq!(recorder.activations(), 0, "a panel never activates");
 }
 
 #[gpui::test]
 fn a_panel_goes_to_the_work_area_of_the_cursor_screen(cx: &mut TestAppContext) {
-    let fake = fake_platform();
+    let fake = fake_platform(cx);
     {
         let mut state = fake.state();
         let frame = Rect::new(1440.0, 0.0, 1920.0, 1080.0);
@@ -832,7 +841,7 @@ fn a_panel_goes_to_the_work_area_of_the_cursor_screen(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_failed_show_removes_the_panel(cx: &mut TestAppContext) {
-    let fake = fake_platform();
+    let fake = fake_platform(cx);
     fake.fail("NativeWindow::show_without_activation");
     cx.update(|cx| {
         register::<PanelProbe>(cx);
@@ -849,7 +858,7 @@ fn a_failed_show_removes_the_panel(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_auxiliary_window_opens_centred_on_the_cursor_display(cx: &mut TestAppContext) {
-    let fake = fake_platform();
+    let fake = fake_platform(cx);
     let screen = fake.state().screens[0];
     cx.update(|cx| {
         let mut options = WindowOptions {
@@ -874,7 +883,7 @@ fn an_auxiliary_window_opens_centred_on_the_cursor_display(cx: &mut TestAppConte
 
 #[gpui::test]
 fn a_window_whose_may_close_is_false_opens_with_a_disabled_close_button(cx: &mut TestAppContext) {
-    let fake = fake_platform();
+    let fake = fake_platform(cx);
     CLOSABLE.with(|closable| closable.set(false));
     cx.update(|cx| {
         register::<Probe>(cx);
@@ -903,6 +912,7 @@ fn an_unregistered_window_does_not_open(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_second_open_reopens_the_same_window(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     cx.update(|cx| {
         register::<Probe>(cx);
         open(settings("general"), cx).expect("opens");
@@ -919,6 +929,7 @@ fn a_second_open_reopens_the_same_window(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_opened_window_installs_the_theme_of_its_own_appearance(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     use torchsnap_ui::theme::{Appearance, Theme};
 
     // The test window reports Light, so a theme left at Dark shows that
@@ -933,6 +944,7 @@ fn an_opened_window_installs_the_theme_of_its_own_appearance(cx: &mut TestAppCon
 
 #[gpui::test]
 fn close_respects_may_close_and_force_close_does_not(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     CLOSABLE.with(|closable| closable.set(false));
     cx.update(|cx| {
         register::<Probe>(cx);
@@ -949,6 +961,7 @@ fn close_respects_may_close_and_force_close_does_not(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_window_closed_by_gpui_leaves_the_registry(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     cx.update(|cx| {
         register::<Probe>(cx);
         open(settings("general"), cx).expect("opens");
@@ -971,6 +984,7 @@ fn a_window_closed_by_gpui_leaves_the_registry(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn close_removes_the_window_and_the_entry(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     cx.update(|cx| {
         register::<Probe>(cx);
         open(settings("general"), cx).expect("opens");
@@ -999,6 +1013,7 @@ fn a_request_for_another_window_is_refused_by_the_opener(cx: &mut TestAppContext
 
 #[gpui::test]
 fn a_snapshot_is_the_state_of_the_open_window(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     cx.update(|cx| {
         register::<Probe>(cx);
         open(settings("gadgets"), cx).expect("opens");
@@ -1011,6 +1026,7 @@ fn a_snapshot_is_the_state_of_the_open_window(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_snapshot_follows_a_reopen(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     cx.update(|cx| {
         register::<Probe>(cx);
         open(settings("general"), cx).expect("opens");
@@ -1039,6 +1055,7 @@ fn a_snapshot_of_a_closed_or_unknown_window_is_an_error(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn a_window_without_a_spec_has_no_snapshot(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     cx.update(|cx| {
         register::<Probe>(cx);
         open(settings("general"), cx).expect("opens");
@@ -1052,6 +1069,7 @@ fn a_window_without_a_spec_has_no_snapshot(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn creating_a_window_counts_and_reopening_it_does_not(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     cx.update(|cx| {
         register::<Probe>(cx);
         assert_eq!(created_count(WindowId::Settings, cx), 0);
@@ -1068,7 +1086,7 @@ fn creating_a_window_counts_and_reopening_it_does_not(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_panel_that_could_not_be_shown_is_not_counted(cx: &mut TestAppContext) {
-    let fake = fake_platform();
+    let fake = fake_platform(cx);
     fake.fail("NativeWindow::show_without_activation");
     cx.update(|cx| {
         register::<PanelProbe>(cx);
@@ -1092,6 +1110,7 @@ fn opening_a_shown_panel_again_is_not_another_show(cx: &mut TestAppContext) {
 #[cfg(not(feature = "window-screenshot"))]
 #[gpui::test]
 fn a_build_without_the_renderer_says_so(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     cx.update(|cx| {
         register::<Probe>(cx);
         open(settings("general"), cx).expect("opens");

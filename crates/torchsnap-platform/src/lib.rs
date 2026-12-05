@@ -420,6 +420,15 @@ pub trait NativeWindow {
     }
     /// The primary screen's backing scale factor.
     fn main_screen_scale(&self) -> f64;
+    /// The AppKit handle of `window`, which the calls above take. `None`
+    /// for a window that has none. The recording fake gives every window a
+    /// handle, as GPUI's test windows have none.
+    fn handle_of(
+        &self,
+        window: &dyn raw_window_handle::HasWindowHandle,
+    ) -> Option<RawWindowHandle> {
+        window.window_handle().ok().map(|handle| handle.as_raw())
+    }
 }
 
 /// Which registered hotkey was pressed: [`HotKey::id`] of its accelerator.

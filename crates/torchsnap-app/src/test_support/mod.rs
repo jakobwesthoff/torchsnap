@@ -5,6 +5,7 @@
 //! Fakes of the ports and the platform for tests of models and windows,
 //! behind the `test-support` feature.
 
+pub mod app;
 pub mod console;
 pub mod gadgets;
 pub mod gate;
@@ -20,4 +21,5 @@ pub mod probe_opener;
 pub mod screenshots;
 pub mod settings;
 pub mod shortcuts;
+pub mod surface;
 pub mod update;

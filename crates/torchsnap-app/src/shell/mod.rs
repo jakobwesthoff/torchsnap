@@ -10,5 +10,6 @@ pub mod key_source;
 pub mod present;
 pub mod registry;
 pub mod spec;
+pub mod surface;
 #[cfg(test)]
 pub mod testing;

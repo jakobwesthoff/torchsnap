@@ -398,7 +398,7 @@ fn present_panel<W: WindowSpec>(
         handle
             .update(cx, |_, window, cx| {
                 let current = is_current_show::<W>(handle, token, cx);
-                current.then(|| present::window_handle(window)).flatten()
+                current.then(|| platform.window.handle_of(window)).flatten()
             })
             .ok()
             .flatten()

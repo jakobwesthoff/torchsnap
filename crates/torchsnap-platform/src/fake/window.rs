@@ -45,4 +45,21 @@ impl NativeWindow for Fake {
     fn main_screen_scale(&self) -> f64 {
         self.state().scale
     }
+    // GPUI's test windows have no AppKit handle, and the calls above are
+    // skipped without one, so the fake hands every window a stand-in that it
+    // ignores.
+    fn handle_of(
+        &self,
+        window: &dyn raw_window_handle::HasWindowHandle,
+    ) -> Option<RawWindowHandle> {
+        window
+            .window_handle()
+            .ok()
+            .map(|handle| handle.as_raw())
+            .or_else(|| {
+                Some(RawWindowHandle::AppKit(
+                    raw_window_handle::AppKitWindowHandle::new(std::ptr::NonNull::dangling()),
+                ))
+            })
+    }
 }

@@ -279,6 +279,12 @@ fn settings_model_on(
     pool: BlockingPool,
     cx: &mut App,
 ) -> Entity<SettingsModel> {
+    // Every test that opens a window builds a settings model first, and
+    // the app's start installs a surface before any window opens, so the
+    // helper installs GPUI's where the test has not put a recorder.
+    if !cx.has_global::<crate::shell::surface::Surface>() {
+        cx.set_global(crate::shell::surface::Surface::gpui());
+    }
     let port: Arc<dyn SettingsPort> = fake;
     cx.new(|cx| SettingsModel::with_pool(port, pool, cx))
 }

@@ -184,3 +184,23 @@ fn a_normal_instance_registers_its_shortcut() {
     assert!(refused.is_empty());
     assert_eq!(fake.state().hotkeys.len(), 1);
 }
+
+#[gpui::test]
+fn the_start_installs_what_the_windows_and_models_read(cx: &mut TestAppContext) {
+    // A recorder stands where a test puts one; the install replaces it with
+    // the surface of the running app.
+    let recorder = cx.update(crate::test_support::surface::Recorder::install);
+
+    cx.update(|cx| install_app_services(Fake::new().platform(), Arc::default(), cx));
+
+    cx.update(|cx| {
+        assert!(cx.has_global::<AppState>());
+        assert!(cx.has_global::<Hotkeys>());
+        assert!(matches!(
+            crate::models::app_pool::AppPool::of(cx),
+            crate::bridge::call::BlockingPool::Core
+        ));
+        crate::shell::surface::Surface::of(cx).activate(cx);
+    });
+    assert_eq!(recorder.activations(), 0, "the recorder was replaced");
+}

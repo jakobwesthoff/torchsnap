@@ -18,6 +18,7 @@ use crate::models::launcher_session::LauncherSession;
 use crate::ports::update::UpdatePort;
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model};
 use crate::test_support::settings::{FakeSettings, settings_model};
+use crate::test_support::surface::Recorder;
 use crate::test_support::update::FakeUpdate;
 
 const REGULAR: &str = "NativeWindow::set_regular_activation true";
@@ -27,22 +28,31 @@ const ACCESSORY: &str = "NativeWindow::set_regular_activation false";
 /// system would show.
 type DockMenus = Rc<RefCell<Vec<Vec<MenuItem>>>>;
 
-/// The Dock follower started over a settings model that holds `stored`.
+/// The Dock follower started over a settings model that holds `stored`,
+/// with the record of what it asked of the app.
+fn started_recording(
+    stored: &[(&'static str, serde_json::Value)],
+    cx: &mut TestAppContext,
+) -> (Fake, Entity<SettingsModel>, Recorder) {
+    let fake = Fake::new();
+    let window = fake.main_thread().window;
+    let stored = stored.to_vec();
+    let (settings, recorder) = cx.update(|cx| {
+        let recorder = Recorder::install(cx);
+        let settings = settings_model(FakeSettings::new(stored), cx);
+        start(window, settings.clone(), cx);
+        (settings, recorder)
+    });
+    (fake, settings, recorder)
+}
+
+/// [`started_recording`] with the Dock menus the follower set.
 fn started(
     stored: &[(&'static str, serde_json::Value)],
     cx: &mut TestAppContext,
 ) -> (Fake, Entity<SettingsModel>, DockMenus) {
-    let fake = Fake::new();
-    let window = fake.main_thread().window;
-    let stored = stored.to_vec();
-    let recorded = DockMenus::default();
-    let settings = cx.update(|cx| {
-        cx.set_global(DockMenuRecorder(recorded.clone()));
-        let settings = settings_model(FakeSettings::new(stored), cx);
-        start(window, settings.clone(), cx);
-        settings
-    });
-    (fake, settings, recorded)
+    let (fake, settings, recorder) = started_recording(stored, cx);
+    (fake, settings, recorder.dock_menus())
 }
 
 fn set_show_in_dock(settings: &Entity<SettingsModel>, on: bool, cx: &mut TestAppContext) {
@@ -180,7 +190,7 @@ fn started_ordered(
     let stored = stored.to_vec();
     let log = events.clone();
     let settings = cx.update(|cx| {
-        cx.set_global(DockEvents(log));
+        Recorder::install_sharing(log, cx);
         let settings = settings_model(FakeSettings::new(stored), cx);
         start(window, settings.clone(), cx);
         settings
@@ -237,15 +247,14 @@ fn the_switch_off_at_start_leaves_the_policy_to_the_startup_phase(cx: &mut TestA
 
 #[gpui::test]
 fn starting_with_the_switch_on_does_not_take_the_focus(cx: &mut TestAppContext) {
-    let before = present::activations();
-    let _ = started(&[("showInDock", json!(true))], cx);
-    assert_eq!(present::activations(), before);
+    let (_, _, recorder) = started_recording(&[("showInDock", json!(true))], cx);
+    assert_eq!(recorder.activations(), 0);
 }
 
 #[gpui::test]
 fn turning_the_switch_on_applies_at_once_and_activates_the_app(cx: &mut TestAppContext) {
-    let (fake, settings, _) = started(&[], cx);
-    let before = present::activations();
+    let (fake, settings, recorder) = started_recording(&[], cx);
+    let before = recorder.activations();
 
     choose_in_dock(&settings, true, cx);
     cx.executor().advance_clock(REACTIVATE_AFTER);
@@ -253,7 +262,7 @@ fn turning_the_switch_on_applies_at_once_and_activates_the_app(cx: &mut TestAppC
     assert_eq!(fake.calls(), [REGULAR]);
     assert!(cx.update(|cx| shown(cx)));
     assert_eq!(
-        present::activations(),
+        recorder.activations(),
         before + 1,
         "a Regular app needs an activation for its menu bar to appear"
     );
@@ -331,14 +340,14 @@ fn turning_the_switch_off_drops_the_menu_bar_after_the_policy(cx: &mut TestAppCo
 
 #[gpui::test]
 fn a_reloaded_switch_changes_the_policy_without_activating(cx: &mut TestAppContext) {
-    let (fake, settings, _) = started(&[], cx);
-    let before = present::activations();
+    let (fake, settings, recorder) = started_recording(&[], cx);
+    let before = recorder.activations();
 
     reload_show_in_dock(&settings, true, cx);
 
     assert_eq!(fake.calls(), [REGULAR]);
     assert_eq!(
-        present::activations(),
+        recorder.activations(),
         before,
         "an edit of settings.json from outside must not take the focus"
     );
@@ -346,26 +355,26 @@ fn a_reloaded_switch_changes_the_policy_without_activating(cx: &mut TestAppConte
 
 #[gpui::test]
 fn a_reload_after_a_choice_does_not_activate(cx: &mut TestAppContext) {
-    let (_, settings, _) = started(&[], cx);
+    let (_, settings, recorder) = started_recording(&[], cx);
     choose_in_dock(&settings, true, cx);
     choose_in_dock(&settings, false, cx);
-    let before = present::activations();
+    let before = recorder.activations();
 
     reload_show_in_dock(&settings, true, cx);
 
-    assert_eq!(present::activations(), before);
+    assert_eq!(recorder.activations(), before);
 }
 
 #[gpui::test]
 fn turning_the_switch_off_applies_at_once_without_activating(cx: &mut TestAppContext) {
-    let (fake, settings, _) = started(&[("showInDock", json!(true))], cx);
-    let before = present::activations();
+    let (fake, settings, recorder) = started_recording(&[("showInDock", json!(true))], cx);
+    let before = recorder.activations();
 
     set_show_in_dock(&settings, false, cx);
 
     assert_eq!(fake.calls(), [REGULAR, ACCESSORY]);
     assert!(!cx.update(|cx| shown(cx)));
-    assert_eq!(present::activations(), before);
+    assert_eq!(recorder.activations(), before);
 }
 
 #[gpui::test]

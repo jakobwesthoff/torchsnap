@@ -102,6 +102,7 @@ fn app_on(
     let state_platform = platform.platform();
     cx.update(|cx| {
         cx.set_global(pool);
+        cx.set_global(crate::shell::surface::Surface::gpui());
         cx.set_global(AppState::new(state_platform));
         install_model(&fake, cx);
         init_with(opener, cx);

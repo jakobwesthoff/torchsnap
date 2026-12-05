@@ -627,6 +627,7 @@ impl WindowSpec for Blank {
 
 #[gpui::test]
 fn a_closing_window_writes_without_waiting_for_the_quiet_period(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     let fake = FakeSettings::new([]);
     let rig = rig(&fake, cx);
     cx.update(|cx| {
