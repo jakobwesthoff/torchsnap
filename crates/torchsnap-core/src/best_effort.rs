@@ -60,13 +60,14 @@ mod tests {
         let target = dir.path().join("is-a-directory");
         std::fs::create_dir(&target).expect("mkdir");
 
+        let os_error = std::fs::remove_file(&target).expect_err("a directory is not a file");
+
         let records = capture(|| remove_file(&target));
 
         assert_eq!(records.len(), 1, "{records:?}");
-        assert!(
-            records[0].message.starts_with("cannot remove "),
-            "{}",
-            records[0].message
+        assert_eq!(
+            records[0].message,
+            format!("cannot remove {}: {os_error}", target.display())
         );
     }
 

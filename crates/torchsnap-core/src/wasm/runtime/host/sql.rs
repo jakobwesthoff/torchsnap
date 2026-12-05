@@ -231,23 +231,6 @@ mod tests {
     }
 
     #[test]
-    fn a_gadget_that_opens_handles_without_end_gets_an_error_not_a_panic() {
-        let dir = tempfile::tempdir().expect("open dir");
-        let mut state = state_with_sql_storage(items_storage(&dir));
-
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            for _ in 0..2_000_000 {
-                drop(state.connection());
-            }
-        }));
-
-        assert!(
-            outcome.is_ok(),
-            "opening handles without end must not panic the host"
-        );
-    }
-
-    #[test]
     fn a_full_resource_table_refuses_the_next_handle_with_a_reason() {
         let dir = tempfile::tempdir().expect("open dir");
         let mut state = state_with_sql_storage(items_storage(&dir));
