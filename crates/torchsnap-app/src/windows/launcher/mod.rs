@@ -17,8 +17,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable, KeyContext, MouseButton, ScrollEvent,
-    Subscription, Task, Window, div, prelude::*, px, size,
+    App, Context, Entity, FocusHandle, Focusable, KeyContext, MouseButton, MouseMoveEvent,
+    ScrollEvent, Subscription, Task, Window, div, prelude::*, px, size,
 };
 
 use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
@@ -39,7 +39,7 @@ use crate::shared::launcher_parts::{
     Card, LauncherFooter, LauncherMascot, ResultIcon, ResultRow, SearchRow,
 };
 use crate::shell::registry::{self, LauncherControl};
-use results::{ListState, PAGE_SIZE, ResultSet};
+use results::{HoverGate, ListState, PAGE_SIZE, ResultSet};
 use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::theme::{self, Palette};
 
@@ -99,6 +99,7 @@ pub struct Launcher {
     query: String,
     results: ResultSet,
     list: ListState,
+    hover: HoverGate,
     /// A search was started and its `Done` has not arrived.
     searching: bool,
     search: Option<ActiveSearch>,
@@ -180,6 +181,7 @@ impl Launcher {
             query: String::new(),
             results: ResultSet::default(),
             list: ListState::default(),
+            hover: HoverGate::default(),
             searching: false,
             search: None,
             action_error: None,
@@ -331,6 +333,7 @@ impl Launcher {
                 }
                 let previous = self.selected_entry().cloned();
                 self.results.apply_batch(source, entries);
+                self.hover.rows_changed();
                 self.list
                     .keep_entry_after_merge(previous.as_ref(), self.results.entries());
             }
@@ -525,10 +528,11 @@ impl Launcher {
                     .subtitle_matches(entry.subtitle_positions.clone())
                     .icon(self.result_icon(entry.icon.as_ref(), icon_pixels, cx))
                     .selected(index == selected)
-                    // Hover selects only after the mouse moved (see
-                    // `ResultRow::on_mouse_move`).
-                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                        if this.list.selected() != index {
+                    // The pointer selects a row only on arriving at it by a
+                    // move (see `HoverGate`).
+                    .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                        let position = (f32::from(event.position.x), f32::from(event.position.y));
+                        if this.hover.follows(index, position) && this.list.selected() != index {
                             this.list.select(index, this.results.len());
                             cx.notify();
                         }
@@ -1084,6 +1088,37 @@ mod tests {
         });
         // The launcher stays open on its results.
         assert!(!launcher.read_with(cx, |launcher, _| launcher.results.is_empty()));
+    }
+
+    /// The centre of result row `index`, a little right of the card's left
+    /// edge.
+    fn row_point(index: usize) -> gpui::Point<gpui::Pixels> {
+        let top = CARD_TOP_OFFSET + SearchRow::HEIGHT + 1.0 + index as f32 * ResultRow::HEIGHT;
+        gpui::point(px(SHADOW_PADDING + 100.), px(top + ResultRow::HEIGHT / 2.0))
+    }
+
+    #[gpui::test]
+    fn the_pointer_selects_the_row_it_arrives_on_and_no_key_is_undone(cx: &mut TestAppContext) {
+        let titles = ["row a", "row b", "row c"];
+        let list: Vec<(&str, &[ActionSlot])> =
+            titles.iter().map(|title| (*title, &[][..])).collect();
+        let (launcher, cx) = launcher(backend(entries(&list)), cx);
+        type_query(&launcher, "row", cx);
+        let none = gpui::Modifiers::none();
+
+        cx.simulate_mouse_move(row_point(2), None, none);
+        assert_eq!(selected(&launcher, cx), 2);
+
+        // The arrow key moves the selection off the row under the pointer;
+        // a small move inside that row leaves it there.
+        cx.simulate_keystrokes("up");
+        assert_eq!(selected(&launcher, cx), 1);
+        cx.simulate_mouse_move(row_point(2) + gpui::point(px(3.), px(2.)), None, none);
+        assert_eq!(selected(&launcher, cx), 1);
+
+        // Reaching another row selects it again.
+        cx.simulate_mouse_move(row_point(0), None, none);
+        assert_eq!(selected(&launcher, cx), 0);
     }
 
     // ---- window height ----
