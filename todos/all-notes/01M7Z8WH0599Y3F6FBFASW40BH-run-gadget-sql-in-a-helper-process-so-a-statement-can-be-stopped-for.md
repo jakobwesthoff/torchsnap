@@ -2,7 +2,6 @@
 title: "Run gadget SQL in a helper process so a statement can be stopped for good"
 kind: improvement
 component: gadget-host
-status: blocked
 origin: discussion
 tags: [concurrency, capabilities, gpui-rewrite]
 ---
@@ -91,7 +90,3 @@ Not part of this work: `sqlite3_hard_heap_limit64` per helper instead of the per
 6. When: the next round, after everything on the current list (round 7 of the GPUI rewrite) is done. Jakob, verbatim: "horizon ist nicht someday, sondern wenn wir alles was wir aktuell noch in der liste der abzuarbeitenden dingen haben abgearbeitet haben. also quasi für die nächste runde, die wir dann planen".
 
 The full analysis with file and line references is in the logbook of the GPUI rewrite run, `plans/sqlproc-analysis.md` (2026-11-23).
-
-## Relations
-
-- Blocked by: the merge of branch `rw-sqlrules` onto `gpui-rewrite`
