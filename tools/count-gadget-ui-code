@@ -5,7 +5,7 @@
 
 """Counts the lines of the gadget UI code, the measure the conversion to
 layout primitives reports before and after (docs/spec/gadget-ui-plan.md,
-steps 1.1 and 3.4).
+steps 1.1 and 4.4).
 
 A counted line is a non-blank line of a Rust file outside the tests: files
 named `*_tests.rs`, `tests.rs` or `test_support.rs` and every file below a
@@ -24,21 +24,26 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# The places the plan names: the gadget UI crates, the launcher's gadget
-# view and the launcher files that handle gadget trees, and the parts of
-# torchsnap-ui the primitives and the shared components replace. The new
-# crate counts once it exists.
+# The places the plan names: the gadget UI crates, the launcher files that
+# handle gadget trees, and the parts of torchsnap-ui the primitives and the
+# shared components replace. The before count in the plan todo also has
+# the launcher's `gadget_view/` and `view_stops.rs`, which the switch to
+# primitives deleted; `view_owner.rs`, `view_keyboard.rs` and
+# `view_excerpts.rs` took over their work with gadget trees, and
+# torchsnap-ui's `primitive/` draws the trees `gadget_view/` drew.
 DEFAULT_PLACES = [
     "gadgets/gadget-ui/src",
     "gadgets/gadget-ui-host/src",
     "gadgets/ui-kit/src",
-    "crates/torchsnap-app/src/windows/launcher/gadget_view",
     "crates/torchsnap-app/src/windows/launcher/view.rs",
-    "crates/torchsnap-app/src/windows/launcher/view_stops.rs",
+    "crates/torchsnap-app/src/windows/launcher/view_owner.rs",
+    "crates/torchsnap-app/src/windows/launcher/view_keyboard.rs",
+    "crates/torchsnap-app/src/windows/launcher/view_excerpts.rs",
     "crates/torchsnap-app/src/windows/launcher/view_panel.rs",
     "crates/torchsnap-app/src/windows/launcher/view_stack.rs",
     "crates/torchsnap-app/src/windows/launcher/inline_view.rs",
     "crates/torchsnap-app/src/windows/launcher/confirm.rs",
+    "crates/torchsnap-ui/src/primitive",
     "crates/torchsnap-ui/src/controls/badge.rs",
     "crates/torchsnap-ui/src/overlay/modal.rs",
     "crates/torchsnap-ui/src/loading",

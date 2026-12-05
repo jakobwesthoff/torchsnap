@@ -53,6 +53,14 @@ class CountTest(unittest.TestCase):
             [[missing, "-", "-"], [str(self.scratch / "src"), "1", "1"], ["total", "1", "1"]],
         )
 
+    def test_every_default_place_exists(self):
+        # A deleted place would print `-` and quietly drop out of the
+        # total, so the default set names only places in the tree.
+        lines = run()
+        self.assertEqual(lines[-1][0], "total")
+        missing = [line[0] for line in lines[:-1] if line[1] == "-"]
+        self.assertEqual(missing, [])
+
 
 if __name__ == "__main__":
     unittest.main()

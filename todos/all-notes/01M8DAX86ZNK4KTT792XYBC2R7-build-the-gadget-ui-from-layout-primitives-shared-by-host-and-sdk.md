@@ -26,13 +26,13 @@ of phase 1 the count and the long-text measurement (the code component
 is a `virtual_list` of lines), `torchsnap-ui-kit` with the tree type
 `Primitive` and the props, the renderer in `torchsnap-ui` (its macOS
 references wait in the Mac todo), and the strict check of trees on the
-host. Then, in this order: keep the state of primitives by key path with
-the scroll component; collect tab stops and route the keys of the search
-field; write the shared components. Phase 2 switches the launcher to
-trees of primitives at once and ships gadget API 0.12. Phase 3 moves the
-host's own UI, the clipboard and the bundled gadgets over. Phase 4
-removes the API 0.11 node kinds and resets the released copy, updates
-the gadget docs and counts the code again.
+host. Landed in `8640c595`: the rest of phase 1 (the state of primitives
+by key path with the scroll component, the tab stops and the keys of the
+search field, the shared components), phase 2 (the launcher on trees of
+primitives, gadget API 0.12), phase 3 (the host's own UI, the clipboard
+and the bundled gadgets) and step 4.1 (the API 0.11 node kinds removed).
+Open: step 4.2, the reset of the released copy in the release commit;
+step 4.3, the gadget docs; step 4.4, the count of the code.
 
 ## Code size
 
