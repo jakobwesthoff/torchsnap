@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::collector::Collector;
-use super::record::{Level, OpId, Origin, Record, ToValue, Value};
+use super::record::{Level, OpId, Origin, Record, ToValue, Value, logged_field_cap};
 
 // =========================================================
 // Log
@@ -105,22 +105,33 @@ impl Log {
     pub fn op(&self, target: &'static str) -> Operation {
         if !self.enabled() {
             return Operation {
-                inner: None,
                 log: self.clone(),
+                target,
+                inner: None,
+                cold: Mutex::new(Cold::default()),
+                ended: false,
             };
         }
         let id = self.collector.next_op_id();
         self.collector.track_operation(id, target, self.gadget());
         Operation {
             log: self.with_op(Some(id)),
+            target,
             inner: Some(OperationState {
                 id,
-                target,
                 started: Instant::now(),
                 progress: Mutex::new(Progress::default()),
-                ended: false,
             }),
+            cold: Mutex::new(Cold::default()),
+            ended: false,
         }
+    }
+
+    /// Writes to the log file only, never to the console: the end of an
+    /// operation that began while the console was off.
+    fn write_to_file(&self, level: Level, target: &str, message: &str, fields: &[(String, Value)]) {
+        self.collector
+            .file_feed(Origin::Host, self.gadget(), target, level, message, fields);
     }
 }
 
@@ -163,19 +174,34 @@ struct Progress {
 
 struct OperationState {
     id: OpId,
-    target: &'static str,
     started: Instant,
     progress: Mutex<Progress>,
-    ended: bool,
+}
+
+/// What an operation keeps for the log file while the console was off at
+/// its start: the failed step and the fields the file takes. No clock is
+/// read and nothing is allocated until a step fails or such a field is set.
+#[derive(Default)]
+struct Cold {
+    failed_step: Option<String>,
+    fields: Vec<(String, Value)>,
 }
 
 /// Something that takes time. It collects fields while it runs and
 /// writes one record at its end: Info from `finish`, Error from `fail`,
 /// Warn when it is dropped without either, so an early `?` return or a
 /// panic unwinding through it still leaves a record.
+///
+/// While the console is off the operation is inert: no clock is read and
+/// no id is taken. If the log file takes the record (a warn or an error)
+/// the end still writes it, to the file only, whatever the console says at
+/// that moment (ADR 0101).
 pub struct Operation {
     log: Log,
+    target: &'static str,
     inner: Option<OperationState>,
+    cold: Mutex<Cold>,
+    ended: bool,
 }
 
 impl Operation {
@@ -203,9 +229,15 @@ impl Operation {
         })
     }
 
+    fn cold(&self) -> std::sync::MutexGuard<'_, Cold> {
+        self.cold.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub fn field(&self, key: &str, value: impl ToValue) {
         if let Some(mut progress) = self.progress() {
             progress.fields.push((key.to_owned(), value.to_value()));
+        } else if logged_field_cap(key).is_some() && self.log.wants(Level::Warn) {
+            self.cold().fields.push((key.to_owned(), value.to_value()));
         }
     }
 
@@ -225,10 +257,12 @@ impl Operation {
     /// `fail` names the step.
     pub fn try_time<T, E>(&self, name: &str, step: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
         let result = self.time(name, step);
-        if result.is_err()
-            && let Some(mut progress) = self.progress()
-        {
-            progress.failed_step = Some(name.to_owned());
+        if result.is_err() {
+            if let Some(mut progress) = self.progress() {
+                progress.failed_step = Some(name.to_owned());
+            } else if self.log.wants(Level::Warn) {
+                self.cold().failed_step = Some(name.to_owned());
+            }
         }
         result
     }
@@ -236,8 +270,8 @@ impl Operation {
     /// End without a record, for an operation that succeeded and has
     /// nothing to report. A failure still writes one through `fail`.
     pub fn discard(mut self) {
-        if let Some(state) = &mut self.inner {
-            state.ended = true;
+        self.ended = true;
+        if let Some(state) = &self.inner {
             self.log.collector.untrack_operation(state.id);
         }
     }
@@ -247,15 +281,24 @@ impl Operation {
     }
 
     pub fn finish_at(mut self, level: Level, message: impl Display) {
+        if self.inner.is_none() && !self.log.wants(level) {
+            self.ended = true;
+            return;
+        }
         self.write_end(level, message.to_string());
     }
 
     /// End with an Error record: `<message> (<failed step>): <error
     /// chain>`, the step only when a `try_time` step failed.
     pub fn fail(mut self, message: impl Display, error: &dyn Display) {
-        let step = self
-            .progress()
-            .and_then(|progress| progress.failed_step.clone());
+        if self.inner.is_none() && !self.log.wants(Level::Error) {
+            self.ended = true;
+            return;
+        }
+        let step = match self.progress() {
+            Some(progress) => progress.failed_step.clone(),
+            None => self.cold().failed_step.clone(),
+        };
         let text = match step {
             Some(step) => format!("{message} ({step}): {error:#}"),
             None => format!("{message}: {error:#}"),
@@ -263,35 +306,45 @@ impl Operation {
         self.write_end(Level::Error, text);
     }
 
+    /// Writes the end record. A live operation writes the whole record
+    /// through the handle, which feeds the console if it still collects
+    /// and the file. An inert one writes to the file only.
     fn write_end(&mut self, level: Level, message: String) {
-        let Some(state) = &mut self.inner else { return };
-        state.ended = true;
-        let fields = std::mem::take(
-            &mut state
-                .progress
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .fields,
-        );
-        self.log.collector.untrack_operation(state.id);
-        self.log.write(
-            level,
-            state.target,
-            message,
-            fields,
-            Some(state.started.elapsed()),
-        );
+        self.ended = true;
+        match &self.inner {
+            Some(state) => {
+                let fields = std::mem::take(
+                    &mut state
+                        .progress
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .fields,
+                );
+                self.log.collector.untrack_operation(state.id);
+                self.log.write(
+                    level,
+                    self.target,
+                    message,
+                    fields,
+                    Some(state.started.elapsed()),
+                );
+            }
+            None => {
+                let fields = std::mem::take(&mut self.cold().fields);
+                self.log
+                    .write_to_file(level, self.target, &message, &fields);
+            }
+        }
     }
 }
 
 impl Drop for Operation {
     fn drop(&mut self) {
-        let pending = self
-            .inner
-            .as_ref()
-            .filter(|state| !state.ended)
-            .map(|state| state.target);
-        if let Some(target) = pending {
+        if self.ended {
+            return;
+        }
+        if self.inner.is_some() || self.log.wants(Level::Warn) {
+            let target = self.target;
             self.write_end(Level::Warn, format!("{target} ended without a result"));
         }
     }
@@ -509,5 +562,136 @@ mod tests {
         let second = collector.log().op("b");
         assert!(second.id().expect("on") > first_id);
         second.finish("x");
+    }
+
+    // ---- operations and the log file -------------------------------
+
+    use super::super::collector::FileRecord;
+
+    fn file_mirrored(enabled: bool) -> (Collector, Arc<Mutex<Vec<FileRecord>>>) {
+        let seen: Arc<Mutex<Vec<FileRecord>>> = Arc::default();
+        let sink = Arc::clone(&seen);
+        let collector = Collector::new(enabled);
+        assert!(collector.set_file_mirror(move |record| {
+            sink.lock()
+                .expect("a test sink is never poisoned")
+                .push(record.clone());
+        }));
+        (collector, seen)
+    }
+
+    fn written(seen: &Arc<Mutex<Vec<FileRecord>>>) -> Vec<FileRecord> {
+        seen.lock().expect("a test sink is never poisoned").clone()
+    }
+
+    #[test]
+    fn a_failed_inert_operation_writes_its_step_chain_and_trap_to_the_file_only() {
+        let (collector, seen) = file_mirrored(false);
+        let op = collector.log().for_gadget("g").op("gadget.compile");
+        op.field("query", "secret-query");
+        op.field("trap", "wasm backtrace: frame 1");
+        op.try_time("compile", || Err::<(), _>("boom"))
+            .expect_err("the step fails");
+
+        op.fail("g could not be compiled", &"root cause");
+
+        let records = written(&seen);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].level, Level::Error);
+        assert_eq!(records[0].target, "gadget.compile");
+        assert_eq!(records[0].gadget.as_deref(), Some("g"));
+        assert_eq!(
+            records[0].message,
+            "g could not be compiled (compile): root cause"
+        );
+        assert_eq!(
+            records[0].fields,
+            [("trap", "wasm backtrace: frame 1".to_owned())]
+        );
+        assert!(!format!("{records:?}").contains("secret-query"));
+        assert!(!collector.holds_buffer());
+    }
+
+    #[test]
+    fn a_warn_end_of_an_inert_operation_reaches_the_file_but_info_and_discard_do_not() {
+        let (collector, seen) = file_mirrored(false);
+        let log = collector.log();
+
+        for _ in 0..1000 {
+            log.op("gadget.search").finish("x");
+            log.op("gadget.search").discard();
+            log.op("gadget.search").finish_at(Level::Debug, "x");
+        }
+        assert!(written(&seen).is_empty());
+
+        log.op("gadget.enable").finish_at(Level::Warn, "slow");
+        assert_eq!(written(&seen).len(), 1);
+    }
+
+    #[test]
+    fn an_inert_operation_dropped_without_an_end_warns_once_and_a_failed_one_does_not() {
+        let (collector, seen) = file_mirrored(false);
+        let log = collector.log();
+
+        drop(log.op("gadget.entries"));
+        assert_eq!(written(&seen).len(), 1);
+        assert_eq!(written(&seen)[0].level, Level::Warn);
+        assert_eq!(
+            written(&seen)[0].message,
+            "gadget.entries ended without a result"
+        );
+
+        log.op("gadget.entries").fail("failed", &"why");
+        assert_eq!(written(&seen).len(), 2, "no extra drop warn after a fail");
+    }
+
+    #[test]
+    fn an_operation_started_while_off_ends_in_the_file_only_when_the_console_comes_on() {
+        let (collector, seen) = file_mirrored(false);
+        let op = collector.log().op("gadget.enable");
+
+        collector.set_enabled(true);
+        op.fail("failed", &"why");
+
+        assert_eq!(written(&seen).len(), 1);
+        assert!(
+            collector
+                .records()
+                .iter()
+                .all(|r| r.target != "gadget.enable"),
+            "the ring gets no record of an operation it did not track"
+        );
+    }
+
+    #[test]
+    fn an_operation_started_while_on_still_reaches_the_file_when_the_console_goes_off() {
+        let (collector, seen) = file_mirrored(true);
+        let op = collector.log().op("gadget.execute");
+        op.field("query", "secret-query");
+        op.field("trap", "backtrace");
+
+        collector.set_enabled(false);
+        op.fail("failed", &"why");
+
+        let records = written(&seen);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].fields, [("trap", "backtrace".to_owned())]);
+        assert!(!format!("{records:?}").contains("secret-query"));
+    }
+
+    #[test]
+    fn an_operation_with_the_console_on_writes_one_ring_record_and_one_file_record() {
+        let (collector, seen) = file_mirrored(true);
+        let op = collector.log().op("gadget.execute");
+        op.field("query", "q");
+
+        op.fail("failed", &"why");
+
+        assert_eq!(written(&seen).len(), 1);
+        assert_eq!(
+            last(&collector).fields.len(),
+            1,
+            "the ring keeps every field"
+        );
     }
 }

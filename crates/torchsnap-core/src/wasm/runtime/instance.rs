@@ -446,7 +446,7 @@ impl WasmGadgetInstance {
             }
             Err(error) => {
                 op.fail(
-                    format!("{} failed to answer \"{query}\"", self.gadget_name()),
+                    format!("{} failed to answer a search", self.gadget_name()),
                     &error,
                 );
                 Err(error)
@@ -476,7 +476,7 @@ impl WasmGadgetInstance {
         match &outcome {
             Ok(_) => op.finish(format!("{} ran \"{command}\"", self.gadget_name())),
             Err(error) => op.fail(
-                format!("{} could not run \"{command}\"", self.gadget_name()),
+                format!("{} could not run a command", self.gadget_name()),
                 error,
             ),
         }

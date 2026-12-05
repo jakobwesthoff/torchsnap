@@ -1495,6 +1495,58 @@ migrations = ["migrations/001_init.sql"]
         );
     }
 
+    /// ADR 0101: with the console off, the trap's backtrace still reaches
+    /// the log file, and what the person typed does not.
+    #[test]
+    fn a_trap_with_the_console_off_reaches_the_file_with_its_backtrace_and_without_the_command() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("trapping-execute-gadget");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+        let manifest = source.manifest().clone();
+        let (context, collector) = LogContext::test_context_collecting();
+        collector.set_enabled(false);
+        let seen: Arc<Mutex<Vec<crate::console::FileRecord>>> = Arc::default();
+        let sink = Arc::clone(&seen);
+        assert!(collector.set_file_mirror(move |record| {
+            sink.lock().expect("never poisoned").push(record.clone());
+        }));
+        let bridge = WasmGadgetBridge::new(
+            manifest,
+            test_runtime(),
+            context,
+            source,
+            tmp.path(),
+            test_caps(),
+        )
+        .expect("bridge");
+
+        bridge
+            .ensure_instance()
+            .expect("instantiate")
+            .execute("secret-command")
+            .expect_err("the fixture's execute traps");
+
+        let records = seen.lock().expect("never poisoned").clone();
+        let record = records
+            .iter()
+            .find(|record| record.target == "gadget.execute")
+            .expect("the trap reaches the file mirror");
+        assert_eq!(record.level, Level::Error);
+        let backtrace = &record
+            .fields
+            .iter()
+            .find(|(key, _)| *key == "trap")
+            .expect("trap")
+            .1;
+        assert!(backtrace.contains("wasm backtrace"), "{backtrace}");
+        assert!(!backtrace.contains('\n'));
+        assert!(
+            !format!("{records:?}").contains("secret-command"),
+            "{records:?}"
+        );
+    }
+
     #[test]
     fn instance_drop_releases_memory() {
         // After `take_instance` and every local clone are

@@ -191,6 +191,12 @@ fn emit_command_audit(
     } else {
         Level::Warn
     };
+    // A failed call says why in its message, so the log file (which takes no
+    // field but the trap) names the reason without the arguments.
+    let message = match &error {
+        Some(error) => format!("{binary} {status_label}: {error}"),
+        None => format!("ran {binary}"),
+    };
     let mut fields = vec![
         ("binary".to_string(), Value::Text(binary.to_string())),
         ("argv".to_string(), Value::Text(format!("{argv:?}"))),
@@ -203,13 +209,7 @@ fn emit_command_audit(
     if let Some(error) = error {
         fields.push(("error".to_string(), Value::Text(error)));
     }
-    console.write(
-        level,
-        TARGET,
-        format!("ran {binary}"),
-        fields,
-        Some(duration),
-    );
+    console.write(level, TARGET, message, fields, Some(duration));
 }
 
 #[cfg(test)]
@@ -323,7 +323,10 @@ mod tests {
         let records = audit(&collector);
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].level, Level::Warn);
-        assert_eq!(records[0].message, "ran /bin/ls");
+        assert_eq!(
+            records[0].message,
+            "/bin/ls permission-denied: permission denied: no `[[permissions.command]]` rule accepts `/bin/ls` with the given argv"
+        );
         assert_eq!(field(&records[0], "status"), "permission-denied");
     }
 
@@ -369,5 +372,35 @@ mod tests {
             "run failed: no `[[permissions.command]]` rules declared"
         );
         assert_eq!(records[0].op, Some(OP));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_denied_command_with_the_console_off_reaches_the_file_with_its_reason_and_no_argv() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let collector = Collector::new(false);
+        let seen: Arc<std::sync::Mutex<Vec<crate::console::FileRecord>>> = Arc::default();
+        let sink = Arc::clone(&seen);
+        assert!(collector.set_file_mirror(move |record| {
+            sink.lock().expect("never poisoned").push(record.clone());
+        }));
+        let mut state = state_allowing_pwd(&collector, root.path());
+        let mut options = no_options();
+        options.args = vec!["--secret-argument".to_owned()];
+
+        state
+            .run("/bin/ls".into(), options)
+            .expect_err("no rule accepts ls");
+
+        let records = seen.lock().expect("never poisoned").clone();
+        assert_eq!(records.len(), 1);
+        assert!(
+            records[0].message.contains("permission-denied"),
+            "{records:?}"
+        );
+        assert!(records[0].fields.is_empty());
+        assert!(
+            !format!("{records:?}").contains("--secret-argument"),
+            "{records:?}"
+        );
     }
 }
