@@ -1,0 +1,62 @@
+# 91. Write warn and error records to a log file in release builds
+
+Date: 2026-11-16
+
+## Status
+
+Accepted
+
+Amends [84. Collect flat log records only while the dev console is enabled](0084-collect-flat-log-records-only-while-the-dev-console-is-enabled.md)
+
+## Context
+
+ADR 0084 makes the developer console opt-in and states that nothing is
+written to disk except `crash.log`. It leaves "saving the log to a
+file" open. With the console off, a release build logs nothing, and a
+packaged app has no stderr. A failure in the field (the launcher does
+not show, an update download fails) leaves no trace.
+
+## Decision
+
+A release build writes the `warn` and `error` records of the `log`
+crate, of every target, to `~/Library/Logs/Torchsnap/torchsnap.log`,
+the macOS location that Console.app lists. This holds whether the
+console is on or off. Records of `info` and below never reach the file.
+Debug builds write no file and keep logging to stderr.
+
+- The directory comes from `AppDirs::log_dir`. With `TORCHSNAP_PROFILE_DIR`
+  set it is `<profile>/logs`, so a test instance never writes into the
+  user's Logs folder.
+- The directory and the file are created when the first record arrives.
+- The file is rotated before a line would take it past 1 MiB: it
+  becomes `torchsnap.log.1`, replacing the older generation, and a new
+  file starts. A file left by the last run continues and counts toward
+  the cap.
+- A line is `<RFC 3339 time> <LEVEL> <target>: <message>`.
+- The logger formats the line and puts it on a queue of 256 lines. A
+  writer thread does the I/O. A full queue drops the new line, so no
+  thread, the main thread included, waits for the disk.
+- An I/O error never panics. The first one is reported to stderr in
+  debug builds and nowhere in release builds. Each later line tries
+  again.
+- With the file attached and the console off, the `log` macros format
+  from `warn` up.
+
+Amendment to ADR 0084: its consequence "Nothing is written to disk
+except `crash.log`" now reads "except `crash.log` and the log file in
+release builds". The console's collector, its opt-in and its bound are
+unchanged.
+
+## Consequences
+
+- A packaged app leaves its warnings and errors in a file a user can
+  attach to a bug report.
+- Records of gadgets (WIT `logging.log`) bypass the `log` crate and do
+  not reach the file. The todo
+  `01KWG2FTAE87ZZD75QGCPA6TTZ-gadget-warn-and-error-records-do-not-reach-the-log-file.md`
+  tracks it.
+- At most two files of about 1 MiB each stay on disk.
+- Records still queued when the process ends are lost. `crash.log`
+  covers panics.
+- Messages carry whatever the code logged, paths included. Code that
+  logs must not put secrets into `warn` or `error` messages.

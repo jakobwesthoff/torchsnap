@@ -6,6 +6,8 @@ Date: 2026-11-15
 
 Accepted
 
+Amended by [91. Write warn and error records to a log file in release builds](0091-write-warn-and-error-records-to-a-log-file-in-release-builds.md)
+
 ## Context
 
 Until now the log stream had three kinds of items: messages, span

@@ -5,12 +5,14 @@
 //! The app's logger: the one `log` implementation of the process, for the
 //! app, ui, platform and core crates and for GPUI.
 //!
-//! A record goes to two places, each with its own rule:
+//! A record goes to up to three places, each with its own rule:
 //! - stderr, in debug builds only. Torchsnap's own crates log from `info`
 //!   up, dependencies from `warn` up.
 //! - the console's collector, while the console setting is on: Torchsnap's
 //!   own crates at every level, dependencies from `warn` up (LG1 design
 //!   4.3), so GPUI's or wasmtime's debug output does not fill the ring.
+//! - the log file, in release builds: `warn` and `error` of every target,
+//!   whether the console is on or not (ADR 0091, [`crate::file_log`]).
 //!
 //! The collector lives in core and belongs to the console package. This
 //! module only knows [`RecordSink`], which the console adapter implements
@@ -20,14 +22,18 @@
 //! so the start can log from its first step on; a record written before
 //! [`attach_sink`] reaches stderr only.
 //!
-//! With the console off, a release build logs nothing: the maximum level
-//! is `Off`, so the `log` macros do not even format their arguments.
+//! With the console off and no log file, a release build logs nothing: the
+//! maximum level is `Off`, so the `log` macros do not even format their
+//! arguments. With the file attached it is `Warn`.
 
 use std::io::Write as _;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
+
+use crate::file_log::{FILE_NAME, FileSink, LogFile, MAX_BYTES, stderr_report};
 
 /// Where records go while the console collects them. Implemented by the
 /// console adapter over core's collector; the collector decides what to
@@ -54,13 +60,31 @@ fn sink_threshold(target: &str) -> Level {
     }
 }
 
+/// Whether the log file takes a record. Warnings and errors of
+/// dependencies count: a GPUI or wasmtime failure is as much part of a
+/// field report as Torchsnap's own.
+fn file_takes(level: Level) -> bool {
+    level <= Level::Warn
+}
+
 /// The level the `log` macros check before they format anything.
-fn max_level(stderr: bool, collecting: bool) -> LevelFilter {
-    match (collecting, stderr) {
-        (true, _) => LevelFilter::Trace,
-        (false, true) => LevelFilter::Info,
-        (false, false) => LevelFilter::Off,
+fn max_level(stderr: bool, collecting: bool, file: bool) -> LevelFilter {
+    match (collecting, stderr, file) {
+        (true, _, _) => LevelFilter::Trace,
+        (false, true, _) => LevelFilter::Info,
+        (false, false, true) => LevelFilter::Warn,
+        (false, false, false) => LevelFilter::Off,
     }
+}
+
+/// One line of the log file. The time is a parameter so a test can pin it.
+fn file_line(time: &str, record: &Record) -> String {
+    format!(
+        "{time} {} {}: {}",
+        record.level(),
+        record.target(),
+        record.args()
+    )
 }
 
 /// One stderr line.
@@ -78,6 +102,7 @@ struct Logger {
     stderr: bool,
     sink: OnceLock<Arc<dyn RecordSink>>,
     collecting: AtomicBool,
+    file: OnceLock<FileSink>,
 }
 
 impl Logger {
@@ -86,7 +111,21 @@ impl Logger {
             stderr,
             sink: OnceLock::new(),
             collecting: AtomicBool::new(false),
+            file: OnceLock::new(),
         }
+    }
+
+    /// Only the first file counts.
+    fn attach_file(&self, file: FileSink) -> bool {
+        self.file.set(file).is_ok()
+    }
+
+    fn has_file(&self) -> bool {
+        self.file.get().is_some()
+    }
+
+    fn feeds_file(&self, metadata: &Metadata) -> bool {
+        self.has_file() && file_takes(metadata.level())
     }
 
     fn collecting(&self) -> bool {
@@ -104,7 +143,7 @@ impl Logger {
 
 impl Log for Logger {
     fn enabled(&self, metadata: &Metadata) -> bool {
-        self.writes_stderr(metadata) || self.feeds_sink(metadata)
+        self.writes_stderr(metadata) || self.feeds_sink(metadata) || self.feeds_file(metadata)
     }
 
     fn log(&self, record: &Record) {
@@ -116,6 +155,12 @@ impl Log for Logger {
             && let Some(sink) = self.sink.get()
         {
             sink.record_log(record);
+        }
+        if self.feeds_file(record.metadata())
+            && let Some(file) = self.file.get()
+        {
+            let time = chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false);
+            file.write(file_line(&time, record));
         }
     }
 
@@ -129,7 +174,11 @@ static LOGGER: Logger = Logger::new(cfg!(debug_assertions));
 /// Installs the logger. A second call keeps the first logger.
 pub fn init() {
     if log::set_logger(&LOGGER).is_ok() {
-        log::set_max_level(max_level(LOGGER.stderr, LOGGER.collecting()));
+        log::set_max_level(max_level(
+            LOGGER.stderr,
+            LOGGER.collecting(),
+            LOGGER.has_file(),
+        ));
     }
 }
 
@@ -137,7 +186,11 @@ pub fn init() {
 /// counts. Records are forwarded once [`set_collecting`] is on.
 pub fn attach_sink(sink: Arc<dyn RecordSink>) {
     if LOGGER.sink.set(sink).is_ok() {
-        log::set_max_level(max_level(LOGGER.stderr, LOGGER.collecting()));
+        log::set_max_level(max_level(
+            LOGGER.stderr,
+            LOGGER.collecting(),
+            LOGGER.has_file(),
+        ));
     }
 }
 
@@ -145,12 +198,48 @@ pub fn attach_sink(sink: Arc<dyn RecordSink>) {
 /// records and the macros format at every level.
 pub fn set_collecting(on: bool) {
     LOGGER.collecting.store(on, Ordering::Relaxed);
-    log::set_max_level(max_level(LOGGER.stderr, LOGGER.collecting()));
+    log::set_max_level(max_level(
+        LOGGER.stderr,
+        LOGGER.collecting(),
+        LOGGER.has_file(),
+    ));
+}
+
+/// Starts the log file `<dir>/torchsnap.log`: nothing is created until
+/// the first `warn` or `error`. A writer thread that cannot start is
+/// logged and leaves the process without a file.
+pub fn attach_file(dir: &Path) {
+    let file = LogFile::new(dir.join(FILE_NAME), MAX_BYTES, stderr_report());
+    match FileSink::start(file) {
+        Ok(sink) => {
+            if LOGGER.attach_file(sink) {
+                log::set_max_level(max_level(
+                    LOGGER.stderr,
+                    LOGGER.collecting(),
+                    LOGGER.has_file(),
+                ));
+            }
+        }
+        Err(error) => log::warn!("the log file cannot be started: {error}"),
+    }
+}
+
+/// [`attach_file`] for the app's log directory, in release builds only:
+/// debug builds log to stderr and keep the user's Logs folder clean.
+pub fn attach_file_in_app_logs(identifier: &str) {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    match torchsnap_core::app_dirs::AppDirs::resolve(identifier) {
+        Ok(dirs) => attach_file(&dirs.log_dir),
+        Err(error) => log::warn!("the log file cannot be placed: {error:#}"),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::file_log::MAX_BYTES;
     use std::sync::Mutex;
 
     #[derive(Default)]
@@ -296,10 +385,105 @@ mod tests {
 
     #[test]
     fn the_macro_level_follows_build_and_collection() {
-        assert_eq!(max_level(false, false), LevelFilter::Off);
-        assert_eq!(max_level(true, false), LevelFilter::Info);
-        assert_eq!(max_level(false, true), LevelFilter::Trace);
-        assert_eq!(max_level(true, true), LevelFilter::Trace);
+        assert_eq!(max_level(false, false, false), LevelFilter::Off);
+        assert_eq!(max_level(true, false, false), LevelFilter::Info);
+        assert_eq!(max_level(false, true, false), LevelFilter::Trace);
+        assert_eq!(max_level(true, true, false), LevelFilter::Trace);
+    }
+
+    #[test]
+    fn a_log_file_keeps_the_macros_at_warn_when_nothing_else_asks_for_more() {
+        assert_eq!(max_level(false, false, true), LevelFilter::Warn);
+        assert_eq!(max_level(true, false, true), LevelFilter::Info);
+        assert_eq!(max_level(false, true, true), LevelFilter::Trace);
+    }
+
+    #[test]
+    fn the_file_takes_warn_and_error_of_every_target() {
+        assert!(file_takes(Level::Error));
+        assert!(file_takes(Level::Warn));
+        assert!(!file_takes(Level::Info));
+        assert!(!file_takes(Level::Debug));
+        assert!(!file_takes(Level::Trace));
+    }
+
+    #[test]
+    fn a_file_line_has_time_level_target_and_message() {
+        let record = Record::builder()
+            .level(Level::Error)
+            .target("torchsnap_app::update")
+            .args(format_args!("the download failed"))
+            .build();
+
+        let line = file_line("2026-11-16T01:02:03+01:00", &record);
+
+        assert_eq!(
+            line,
+            "2026-11-16T01:02:03+01:00 ERROR torchsnap_app::update: the download failed"
+        );
+    }
+
+    #[test]
+    fn a_logger_with_a_file_enables_warn_and_not_info() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let logger = Logger::new(false);
+        logger.attach_file(file_sink(&dir.path().join("torchsnap.log")));
+        let warn = Metadata::builder()
+            .level(Level::Warn)
+            .target("torchsnap")
+            .build();
+        let info = Metadata::builder()
+            .level(Level::Info)
+            .target("torchsnap")
+            .build();
+
+        assert!(logger.enabled(&warn));
+        assert!(!logger.enabled(&info));
+    }
+
+    #[test]
+    fn a_logger_writes_only_warn_and_error_records_into_the_file() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("logs/torchsnap.log");
+        let logger = Logger::new(false);
+        logger.attach_file(file_sink(&path));
+
+        write(&logger, Level::Info, "torchsnap_app", "not kept");
+        write(&logger, Level::Warn, "torchsnap_app", "kept warn");
+        write(&logger, Level::Error, "gpui", "kept error");
+
+        let text = wait_for_file(&path, 2);
+        assert!(text.contains("WARN torchsnap_app: kept warn"), "{text}");
+        assert!(text.contains("ERROR gpui: kept error"), "{text}");
+        assert!(!text.contains("not kept"), "{text}");
+    }
+
+    #[test]
+    fn a_logger_without_a_file_creates_none() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let logger = Logger::new(false);
+
+        write(&logger, Level::Error, "torchsnap_app", "nowhere to go");
+
+        assert_eq!(std::fs::read_dir(dir.path()).expect("the dir").count(), 0);
+    }
+
+    fn file_sink(path: &std::path::Path) -> FileSink {
+        let file = LogFile::new(path.to_owned(), MAX_BYTES, Box::new(|_| {}));
+        FileSink::start(file).expect("the writer thread starts")
+    }
+
+    /// The file's text once it holds `lines` lines; the writer thread is
+    /// asynchronous, so the test polls, bounded.
+    fn wait_for_file(path: &std::path::Path, lines: usize) -> String {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let text = std::fs::read_to_string(path).unwrap_or_default();
+            if text.lines().count() >= lines || std::time::Instant::now() > deadline {
+                return text;
+            }
+            std::thread::yield_now();
+        }
     }
 
     #[test]
