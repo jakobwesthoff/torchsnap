@@ -141,9 +141,9 @@ fn list_accessible(label: Option<&SharedString>) -> Accessible {
     }
 }
 
-/// A row of the open list, named by its text.
-fn option_accessible(label: &SharedString) -> Accessible {
-    Accessible::labelled(Role::ListBoxOption, label.clone())
+/// Option `index` (counted from 0) of `count`, named by its text.
+fn option_accessible(label: &SharedString, index: usize, count: usize) -> Accessible {
+    Accessible::labelled(Role::ListBoxOption, label.clone()).in_set(index + 1, count)
 }
 
 /// The row highlighted when the list opens: the first selected one, or
@@ -557,7 +557,7 @@ impl RenderOnce for Select {
                 .when(index == highlighted, |row| row.bg(palette.selection))
                 .on_mouse_move(move |_, _, cx| hover.highlight(index, cx))
                 .on_click(move |_, window, cx| click.commit(index, window, cx));
-            let row = option_accessible(&label).apply(row);
+            let row = option_accessible(&label, index, rows).apply(row);
             let marker = if multi {
                 check_box(is_selected, &palette).into_any_element()
             } else {
@@ -1109,10 +1109,10 @@ mod tests {
     }
 
     #[test]
-    fn an_option_is_a_list_box_option_named_by_its_label() {
+    fn an_option_is_a_list_box_option_named_by_its_label_that_knows_its_place() {
         assert_eq!(
-            option_accessible(&"Warnings".into()),
-            Accessible::labelled(Role::ListBoxOption, "Warnings")
+            option_accessible(&"Warnings".into(), 1, 4),
+            Accessible::labelled(Role::ListBoxOption, "Warnings").in_set(2, 4)
         );
     }
 

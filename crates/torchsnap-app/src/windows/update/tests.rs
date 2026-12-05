@@ -579,6 +579,34 @@ fn tab_walks_the_notes_copy_and_the_buttons_in_order_and_back(cx: &mut TestAppCo
     assert_eq!(forward, backward);
 }
 
+#[gpui::test]
+fn a_link_in_the_notes_is_the_first_tab_stop_and_enter_opens_it(cx: &mut TestAppContext) {
+    let phase = Phase::Available(Available {
+        installed: "0.16.0".into(),
+        version: "0.18.0".into(),
+        releases: vec![release(
+            "0.18.0",
+            None,
+            "See the [docs](https://torchsnap.app/docs).",
+        )],
+        pending_gadget_changes: 0,
+        location_problem: None,
+        download_url: DOWNLOAD_URL.into(),
+    });
+    let rig = app(phase, cx);
+    let (_, mut cx) = open(cx);
+    // The link, Copy release notes, Skip This Version, Later and Install.
+    assert_eq!(testing::tab_order(&mut cx, true).len(), 5);
+    // The walk ended where it began, on the link.
+    press_and_release(&mut cx, "enter");
+    cx.run_until_parked();
+    assert!(
+        rig.platform
+            .calls()
+            .contains(&"Opener::open_url https://torchsnap.app/docs".to_owned())
+    );
+}
+
 #[test]
 fn a_failure_is_an_alert_that_carries_its_reason() {
     assert_eq!(

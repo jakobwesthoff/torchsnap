@@ -5,10 +5,11 @@
 //! The `Badge`: a small filled label, such as the source of a gadget.
 
 use gpui::{
-    App, FontWeight, Hsla, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window,
-    div, px,
+    App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    SharedString, Styled, Window, div, px,
 };
 
+use crate::a11y::{Accessible, Role};
 use crate::theme::{self, Palette};
 
 /// The colour a badge or tag is drawn in.
@@ -36,6 +37,8 @@ impl Tone {
 pub struct Badge {
     text: SharedString,
     tone: Tone,
+    /// The id and the explanation of a badge that is a node of its own.
+    described: Option<(ElementId, SharedString)>,
 }
 
 impl Badge {
@@ -45,6 +48,7 @@ impl Badge {
         Self {
             text: text.into(),
             tone: Tone::default(),
+            described: None,
         }
     }
 
@@ -52,12 +56,31 @@ impl Badge {
         self.tone = tone;
         self
     }
+
+    /// Makes the badge a labelled node for assistive technology with
+    /// `description` as its explanation, the text a sighted person gets as
+    /// a tooltip. Without it the badge's text is drawn but not exposed.
+    pub fn described(
+        mut self,
+        id: impl Into<ElementId>,
+        description: impl Into<SharedString>,
+    ) -> Self {
+        self.described = Some((id.into(), description.into()));
+        self
+    }
+
+    /// What the badge tells assistive technology, if it is a node.
+    fn accessible(&self) -> Option<Accessible> {
+        let (_, description) = self.described.as_ref()?;
+        Some(Accessible::labelled(Role::Label, self.text.clone()).described(description.clone()))
+    }
 }
 
 impl RenderOnce for Badge {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let (text, tint) = self.tone.colours(&theme::palette(cx));
-        div()
+        let accessible = self.accessible();
+        let badge = div()
             .h(px(Self::HEIGHT))
             .px(px(6.))
             .flex()
@@ -70,7 +93,11 @@ impl RenderOnce for Badge {
             .line_height(px(16.))
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
-            .child(self.text)
+            .child(self.text);
+        match (accessible, self.described) {
+            (Some(accessible), Some((id, _))) => accessible.apply(badge.id(id)).into_any_element(),
+            _ => badge.into_any_element(),
+        }
     }
 }
 
@@ -89,6 +116,16 @@ mod tests {
         let short = laid_out_width(cx, || Badge::new("Local"));
         let long = laid_out_width(cx, || Badge::new("Installed from a file"));
         assert!(short < long && long < 680.0);
+    }
+
+    #[test]
+    fn a_described_badge_is_a_label_with_the_explanation_as_description() {
+        let badge = Badge::new("Bundled").described("badge", "Ships with the app.");
+        assert_eq!(
+            badge.accessible(),
+            Some(Accessible::labelled(Role::Label, "Bundled").described("Ships with the app."))
+        );
+        assert_eq!(Badge::new("Bundled").accessible(), None);
     }
 
     #[gpui::test]

@@ -34,7 +34,7 @@ use torchsnap_ui::controls::disclosure::Disclosure;
 use torchsnap_ui::controls::switch::Switch;
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
 use torchsnap_ui::layout::section::Section;
-use torchsnap_ui::overlay::tooltip::Tooltip;
+use torchsnap_ui::overlay::tooltip::{Tooltip, TooltipButton};
 use torchsnap_ui::theme;
 
 use crate::app_state;
@@ -495,13 +495,13 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
         Trailing::Undo => {
             let installs = installs.cloned();
             div()
-                .id(SharedString::from(format!("undo-tip-{id}")))
-                .tooltip(Tooltip::text("Undo this change before it takes effect"))
                 .debug_selector({
                     let id = id.clone();
                     move || format!("gadget-undo-{id}")
                 })
-                .child(
+                .child(TooltipButton::new(
+                    SharedString::from(format!("undo-tip-{id}")),
+                    "Undo this change before it takes effect",
                     Button::new(SharedString::from(format!("undo-{id}")), "Undo")
                         .aria_label(format!("Undo the change to {name}"))
                         .variant(ButtonVariant::Outline)
@@ -511,19 +511,19 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
                                 installs.update(cx, |model, cx| model.undo(&id, cx));
                             }
                         }),
-                )
+                ))
                 .into_any_element()
         }
         Trailing::Uninstall => {
             let installs = installs.cloned();
             div()
-                .id(SharedString::from(format!("uninstall-tip-{id}")))
-                .tooltip(Tooltip::text("Uninstall this user gadget"))
                 .debug_selector({
                     let id = id.clone();
                     move || format!("gadget-uninstall-{id}")
                 })
-                .child(
+                .child(TooltipButton::new(
+                    SharedString::from(format!("uninstall-tip-{id}")),
+                    "Uninstall this user gadget",
                     Button::new(SharedString::from(format!("uninstall-{id}")), "Uninstall")
                         .aria_label(format!("Uninstall {name}"))
                         .variant(ButtonVariant::Quiet)
@@ -533,7 +533,7 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
                                 installs.update(cx, |model, cx| model.uninstall(&id, cx));
                             }
                         }),
-                )
+                ))
                 .into_any_element()
         }
         Trailing::Badge(kind) => {
@@ -541,10 +541,14 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
             div()
                 .id(SharedString::from(format!("badge-{id}")))
                 .tooltip(Tooltip::text(tooltip))
-                .child(Badge::new(label).tone(match kind {
-                    GadgetSourceKind::User => Tone::Accent,
-                    _ => Tone::Neutral,
-                }))
+                .child(
+                    Badge::new(label)
+                        .tone(match kind {
+                            GadgetSourceKind::User => Tone::Accent,
+                            _ => Tone::Neutral,
+                        })
+                        .described(SharedString::from(format!("badge-label-{id}")), tooltip),
+                )
                 .into_any_element()
         }
     }
@@ -1373,10 +1377,9 @@ mod tests {
         let mut backward = crate::shell::testing::tab_order(&mut cx, false);
         backward.reverse();
 
-        // Five fixed sidebar items and the gadget's, the file picker
-        // of the drop zone, then the row's switch, its permission line
-        // and Uninstall.
-        assert_eq!(forward.len(), 5 + 1 + 3 + 1);
+        // The sidebar, the file picker of the drop zone, then the row's
+        // switch, its permission line and Uninstall.
+        assert_eq!(forward.len(), 1 + 1 + 3);
         assert_eq!(forward, backward);
     }
 }

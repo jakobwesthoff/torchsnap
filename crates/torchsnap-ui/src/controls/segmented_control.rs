@@ -7,11 +7,12 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    App, ElementId, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, RenderOnce,
+    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use crate::a11y::{Accessible, Role};
+use crate::roving::{self, Arrows};
 use crate::theme;
 
 use super::interaction::{Handler, interactive};
@@ -96,7 +97,7 @@ fn segment_accessible(label: &SharedString) -> Accessible {
 }
 
 impl RenderOnce for SegmentedControl {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let SegmentedControl {
             id,
@@ -107,13 +108,23 @@ impl RenderOnce for SegmentedControl {
             on_change,
         } = self;
 
+        // The group is one tab stop, on the shown segment (the first one
+        // if none is shown). The arrow keys move focus to a neighbour and
+        // choose it, as in a native radio group.
+        let shown = options
+            .iter()
+            .position(|option| option.value == selected)
+            .unwrap_or(0);
+        let handles = roving::handles((id.clone(), "focus"), options.len(), window, cx);
+        let values: Rc<Vec<SharedString>> =
+            Rc::new(options.iter().map(|option| option.value.clone()).collect());
+
         let segments: Vec<_> = options
             .into_iter()
             .enumerate()
             .map(|(index, option)| {
                 let is_selected = option.value == selected;
-                // Every segment is a tab stop. Choosing the shown one has
-                // nothing to report.
+                // Choosing the shown segment has nothing to report.
                 let handler: Option<Handler> = match (&on_change, is_selected) {
                     (Some(on_change), false) => {
                         let on_change = on_change.clone();
@@ -151,7 +162,30 @@ impl RenderOnce for SegmentedControl {
                         .text_color(palette.text_secondary)
                         .hover(move |style| style.text_color(hover))
                 };
-                interactive(segment, disabled, handler, cx)
+                if disabled {
+                    return interactive(segment, true, None, cx);
+                }
+                let segment = segment.track_focus(&handles[index].clone().tab_stop(index == shown));
+                let keys = (handles.clone(), values.clone(), on_change.clone());
+                interactive(segment, false, handler, cx).on_key_down(
+                    move |event: &KeyDownEvent, window, cx| {
+                        let (handles, values, on_change) = &keys;
+                        let Some(next) = roving::target(
+                            &event.keystroke.key,
+                            &event.keystroke.modifiers,
+                            index,
+                            handles.len(),
+                            Arrows::Any,
+                        ) else {
+                            return;
+                        };
+                        cx.stop_propagation();
+                        handles[next].focus(window, cx);
+                        if let (Some(on_change), true) = (on_change, next != shown) {
+                            on_change(&values[next], window, cx);
+                        }
+                    },
+                )
             })
             .collect();
 
@@ -226,19 +260,98 @@ mod tests {
         assert!(chosen.borrow().is_empty());
     }
 
+    /// A control that keeps the chosen value the way a window does: the
+    /// handler stores it and asks for a new frame.
+    fn keeping(current: &Rc<RefCell<String>>, log: &Rc<RefCell<Vec<String>>>) -> SegmentedControl {
+        let (current, log) = (current.clone(), log.clone());
+        let selected = current.borrow().clone();
+        SegmentedControl::new("view", "View", options(), selected).on_change(
+            move |value, window, _| {
+                *current.borrow_mut() = value.to_string();
+                log.borrow_mut().push(value.to_string());
+                window.refresh();
+            },
+        )
+    }
+
+    fn kept<'a>(
+        cx: &'a mut TestAppContext,
+        start: &str,
+    ) -> (Rc<RefCell<Vec<String>>>, &'a mut gpui::VisualTestContext) {
+        let current = Rc::new(RefCell::new(start.to_string()));
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let (_, cx) = probe(cx, {
+            let log = log.clone();
+            move || target(keeping(&current, &log))
+        });
+        (log, cx)
+    }
+
     #[gpui::test]
-    fn every_segment_is_a_tab_stop_and_enter_and_space_choose_it(cx: &mut TestAppContext) {
+    fn only_the_chosen_segment_is_a_tab_stop(cx: &mut TestAppContext) {
+        let (log, cx) = kept(cx, "raw");
+        focus_tab_stop(cx, 1);
+        // A second Tab stays on the chosen segment, which is the only
+        // stop, so Enter on it has nothing new to report. With every
+        // segment a stop it would land on the first one and choose it.
+        cx.update(|window, cx| window.focus_next(cx));
+        press(cx, "enter");
+        assert_eq!(*log.borrow(), Vec::<String>::new());
+    }
+
+    #[gpui::test]
+    fn right_and_left_choose_the_neighbour_and_wrap(cx: &mut TestAppContext) {
+        let (log, cx) = kept(cx, "list");
+        focus_tab_stop(cx, 1);
+        for key in ["right", "right", "right", "left"] {
+            press(cx, key);
+        }
+        assert_eq!(*log.borrow(), ["tree", "raw", "list", "raw"]);
+    }
+
+    #[gpui::test]
+    fn down_and_up_work_like_right_and_left(cx: &mut TestAppContext) {
+        let (log, cx) = kept(cx, "tree");
+        focus_tab_stop(cx, 1);
+        for key in ["down", "up", "up"] {
+            press(cx, key);
+        }
+        assert_eq!(*log.borrow(), ["raw", "tree", "list"]);
+    }
+
+    #[gpui::test]
+    fn home_and_end_choose_the_first_and_last_segment(cx: &mut TestAppContext) {
+        let (log, cx) = kept(cx, "tree");
+        focus_tab_stop(cx, 1);
+        press(cx, "end");
+        press(cx, "home");
+        assert_eq!(*log.borrow(), ["raw", "list"]);
+    }
+
+    #[gpui::test]
+    fn an_arrow_with_a_modifier_is_left_alone(cx: &mut TestAppContext) {
+        let (log, cx) = kept(cx, "tree");
+        focus_tab_stop(cx, 1);
+        press(cx, "cmd-right");
+        press(cx, "alt-left");
+        assert!(log.borrow().is_empty());
+    }
+
+    #[gpui::test]
+    fn focus_follows_an_arrow_even_when_the_caller_keeps_the_old_value(cx: &mut TestAppContext) {
         let chosen = Rc::new(RefCell::new(Vec::new()));
         let (_, cx) = probe(cx, {
             let chosen = chosen.clone();
-            move || target(recording("list", &chosen))
+            move || target(recording("tree", &chosen))
         });
-        focus_tab_stop(cx, 2);
-        press(cx, "enter");
-        assert_eq!(*chosen.borrow(), ["tree"]);
         focus_tab_stop(cx, 1);
+        press(cx, "right");
+        // The shown segment is still "tree", so Enter on the focused "raw"
+        // chooses it again.
+        press(cx, "enter");
+        assert_eq!(*chosen.borrow(), ["raw", "raw"]);
         press(cx, "space");
-        assert_eq!(*chosen.borrow(), ["tree", "raw"]);
+        assert_eq!(*chosen.borrow(), ["raw", "raw", "raw"]);
     }
 
     #[gpui::test]
@@ -257,8 +370,9 @@ mod tests {
         });
         click_selector(cx, "segment-1");
         focus_tab_stop(cx, 2);
-        press(cx, "enter");
-        press(cx, "space");
+        for key in ["enter", "space", "right", "end"] {
+            press(cx, key);
+        }
         assert_eq!(count.get(), 0);
         let (before, after) = ring_pixels(
             || {

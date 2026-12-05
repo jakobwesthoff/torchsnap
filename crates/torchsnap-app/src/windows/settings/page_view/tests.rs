@@ -965,10 +965,9 @@ fn one_of_every_control() -> Vec<Section> {
 fn tab_reaches_every_control_of_a_page_once_and_walks_back_the_same_way(cx: &mut TestAppContext) {
     let mut rig = rig(one_of_every_control(), &[], cx);
     let forward = crate::shell::testing::tab_order(&mut rig.cx, true);
-    // Toggle, slider, number, text, secret, both segments of the choice
-    // (each segment is a stop, there are no arrow keys inside the group),
-    // both actions and the note's link.
-    assert_eq!(forward.len(), 10);
+    // Toggle, slider, number, text, secret, the choice (one stop for the
+    // whole group), both actions and the note's link.
+    assert_eq!(forward.len(), 9);
     let mut backward = crate::shell::testing::tab_order(&mut rig.cx, false);
     backward.reverse();
     assert_eq!(forward, backward);

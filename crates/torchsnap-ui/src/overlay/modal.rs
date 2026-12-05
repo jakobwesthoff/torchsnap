@@ -11,6 +11,10 @@
 //! modal opens, so Enter confirms. Clicking the scrim does nothing: the
 //! install review and other confirmations end through a button.
 //!
+//! The card is a modal dialog for assistive technology. Wrap the content
+//! behind it in a [`BehindModal`] so that a screen reader cannot walk into
+//! it while the modal is open.
+//!
 //! The focus trap and the open flag live in keyed window state. They
 //! survive re-renders for as long as the same `id` is drawn, and a new
 //! `id` is a new modal that takes focus again.
@@ -19,7 +23,8 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
-    KeyBinding, ParentElement, RenderOnce, SharedString, Styled, Window, deferred, div, px,
+    KeyBinding, ParentElement, Refineable, RenderOnce, SharedString, StyleRefinement, Styled,
+    Window, deferred, div, px,
 };
 
 use super::focus_trap::FocusTrap;
@@ -99,9 +104,67 @@ impl ParentElement for Modal {
     }
 }
 
-/// The dialog is named by its title.
+/// The dialog is named by its title and marked modal.
 fn accessible(title: &SharedString) -> Accessible {
-    Accessible::labelled(Role::Dialog, title.clone())
+    Accessible::labelled(Role::Dialog, title.clone()).modal()
+}
+
+/// What assistive technology is told about the window behind a modal
+/// while the modal is open: nothing, the whole area is hidden. Keyboard
+/// focus is trapped by [`FocusTrap`], but a screen reader's cursor is not
+/// bound by it.
+fn behind_accessible(modal_open: bool) -> Option<Accessible> {
+    modal_open.then(|| Accessible::new(Role::Group).hidden())
+}
+
+/// Wraps the content a modal covers. While `open`, assistive technology
+/// cannot reach it, as a native dialog's parent window is out of reach.
+/// GPUI at the pinned revision has no `aria_modal`, so this is how the
+/// window behind is taken out of the tree. The wrapper has no look of its
+/// own: style it like the content it holds.
+#[derive(IntoElement)]
+pub struct BehindModal {
+    id: ElementId,
+    open: bool,
+    style: StyleRefinement,
+    content: Vec<AnyElement>,
+}
+
+impl BehindModal {
+    pub fn new(id: impl Into<ElementId>, modal_open: bool) -> Self {
+        Self {
+            id: id.into(),
+            open: modal_open,
+            style: StyleRefinement::default(),
+            content: Vec::new(),
+        }
+    }
+}
+
+impl Styled for BehindModal {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
+    }
+}
+
+impl ParentElement for BehindModal {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.content.extend(elements);
+    }
+}
+
+impl RenderOnce for BehindModal {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        // The id is there in both states, so the nodes inside keep their
+        // identity when the modal opens and closes.
+        let mut wrapper = div().id(self.id);
+        wrapper.style().refine(&self.style);
+        let wrapper = match behind_accessible(self.open) {
+            Some(accessible) => accessible.apply(wrapper),
+            None => wrapper,
+        };
+        wrapper.children(self.content)
+    }
 }
 
 impl RenderOnce for Modal {
@@ -430,11 +493,49 @@ mod tests {
     }
 
     #[test]
-    fn the_dialog_is_named_by_its_title() {
+    fn the_dialog_is_modal_and_named_by_its_title() {
         assert_eq!(
             accessible(&"Install gadget".into()),
-            Accessible::labelled(Role::Dialog, "Install gadget")
+            Accessible::labelled(Role::Dialog, "Install gadget").modal()
         );
+    }
+
+    #[test]
+    fn what_is_behind_is_hidden_from_assistive_technology_only_while_open() {
+        assert_eq!(
+            behind_accessible(true),
+            Some(Accessible::new(Role::Group).hidden())
+        );
+        assert_eq!(behind_accessible(false), None);
+    }
+
+    /// A window with a button behind a modal, as the settings window has.
+    struct Behind {
+        open: bool,
+    }
+
+    impl Render for Behind {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .child(
+                    BehindModal::new("behind", self.open)
+                        .size_full()
+                        .child(div().debug_selector(|| "content".into()).h(px(40.))),
+                )
+                .children(self.open.then(|| Modal::new("m", "Title")))
+        }
+    }
+
+    #[gpui::test]
+    fn hiding_what_is_behind_leaves_its_layout_alone(cx: &mut TestAppContext) {
+        let mut sizes = Vec::new();
+        for open in [false, true] {
+            let (_, cx) = cx.add_window_view(move |_, _| Behind { open });
+            cx.run_until_parked();
+            sizes.push(cx.debug_bounds("content").expect("the content"));
+        }
+        assert_eq!(sizes[0], sizes[1]);
     }
 
     #[test]

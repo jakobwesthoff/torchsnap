@@ -42,6 +42,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the bottom of the work area. It shows fewer than 8 result rows when
   they do not fit, scrolls the rest, and PageUp/PageDown move by the
   visible rows.
+- A choice with a few options (a segmented control) in the GPUI build is
+  one Tab stop on the shown option, and the arrow keys, Home and End
+  move to another option and choose it.
+- The settings sidebar in the GPUI build is one Tab stop on the shown page,
+  so Tab reaches the page in one press however many gadgets are listed.
+  The Up and Down arrow keys, Home and End move focus between the
+  entries, and Enter or Space opens the focused one.
+- An action with a confirmation question in the GPUI build moves focus to
+  the confirm button when the question appears and back to the first
+  button when it ends, so Enter or Space answers it without a Tab.
+  Escape takes the question back. Assistive technology reads the two
+  buttons as a group named by the question.
+- The Undo and Uninstall buttons of a gadget row in the GPUI build show
+  their tooltip while they have keyboard focus, Escape hides it, and
+  assistive technology reads its text as the button's description. The
+  source badge of a row (Bundled, User, ...) is a labelled item whose
+  description is its tooltip text.
+- In the GPUI build the settings page and the update window's release
+  notes are named scroll areas, and the options of an open select list
+  know their place ("2 of 4") for assistive technology.
+- Links in the release notes of the GPUI update window are keyboard
+  reachable: each is a Tab stop in reading order, Enter or Space opens it,
+  the focused link is tinted and the notes scroll to it. Assistive
+  technology reads each link by its text, and each version's notes as a
+  document named by the version.
+- While the gadget install review is open in the GPUI settings window,
+  assistive technology reads the review as a modal dialog and cannot
+  reach the sidebar and page behind it.
 
 ### Fixed
 

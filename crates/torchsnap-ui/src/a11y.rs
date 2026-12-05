@@ -19,6 +19,17 @@ pub struct Accessible {
     /// What the control currently holds, for a control whose value is text
     /// that assistive technology cannot read off a child element.
     pub value: Option<SharedString>,
+    /// Supporting text read after the name, such as the text of a
+    /// tooltip that sighted pointer users get on hover.
+    pub description: Option<SharedString>,
+    /// The 1-based position of an item in its set and the size of the set,
+    /// for a row of a list a reader announces as "3 of 120".
+    pub in_set: Option<(usize, usize)>,
+    /// A dialog that blocks the rest of the window while it is open.
+    pub modal: bool,
+    /// The element and everything in it is left out of the tree that
+    /// assistive technology walks.
+    pub hidden: bool,
 }
 
 impl Accessible {
@@ -28,6 +39,10 @@ impl Accessible {
             role,
             label: None,
             value: None,
+            description: None,
+            in_set: None,
+            modal: false,
+            hidden: false,
         }
     }
 
@@ -37,6 +52,10 @@ impl Accessible {
             role,
             label: Some(label.into()),
             value: None,
+            description: None,
+            in_set: None,
+            modal: false,
+            hidden: false,
         }
     }
 
@@ -47,17 +66,69 @@ impl Accessible {
         self
     }
 
-    /// Sets the role and, if there is one, the label on `element`.
+    /// Adds supporting text that is read after the name.
+    pub fn described(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Places the item at `position` (counted from 1) of `size` items.
+    pub fn in_set(mut self, position: usize, size: usize) -> Self {
+        self.in_set = Some((position, size));
+        self
+    }
+
+    /// Marks a dialog as modal. GPUI has no `aria_modal`, so the flag goes
+    /// onto the AccessKit node itself.
+    pub fn modal(mut self) -> Self {
+        self.modal = true;
+        self
+    }
+
+    /// Leaves the element and its children out of the tree for assistive
+    /// technology, as `aria-hidden` does. They stay on screen.
+    pub fn hidden(mut self) -> Self {
+        self.hidden = true;
+        self
+    }
+
+    /// Writes the flags GPUI has no setter for onto the element's node.
+    fn write_node(&self, node: &mut gpui::accesskit::Node) {
+        if self.modal {
+            node.set_modal();
+        }
+        if self.hidden {
+            node.set_hidden();
+        }
+    }
+
+    /// Sets the role and whichever of label, value and description are
+    /// there on `element`.
     pub fn apply<E: StatefulInteractiveElement>(&self, element: E) -> E {
         let element = element.role(self.role);
         let element = match &self.label {
             Some(label) => element.aria_label(label.clone()),
             None => element,
         };
-        match &self.value {
+        let element = match &self.value {
             Some(value) => element.aria_value(value.clone()),
             None => element,
+        };
+        let element = match &self.description {
+            Some(description) => element.aria_description(description.clone()),
+            None => element,
+        };
+        let element = match self.in_set {
+            Some((position, size)) => element
+                .aria_position_in_set(position)
+                .aria_size_of_set(size),
+            None => element,
+        };
+        if !(self.modal || self.hidden) {
+            return element;
         }
+        let flags = self.clone();
+        element.a11y_synthetic_children(move |builder| flags.write_node(builder.parent_node()))
     }
 }
 
@@ -85,6 +156,36 @@ mod tests {
         assert_eq!(level.label.as_deref(), Some("Level"));
         assert_eq!(level.value.as_deref(), Some("Warnings"));
         assert_eq!(Accessible::new(Role::Button).value, None);
+    }
+
+    #[test]
+    fn a_described_control_carries_its_description() {
+        let undo = Accessible::labelled(Role::Button, "Undo").described("Takes the change back");
+        assert_eq!(undo.label.as_deref(), Some("Undo"));
+        assert_eq!(undo.description.as_deref(), Some("Takes the change back"));
+        assert_eq!(Accessible::new(Role::Button).description, None);
+    }
+
+    #[test]
+    fn an_item_in_a_set_carries_its_position_and_the_size() {
+        let row = Accessible::new(Role::ListItem).in_set(3, 120);
+        assert_eq!(row.in_set, Some((3, 120)));
+        assert_eq!(Accessible::new(Role::ListItem).in_set, None);
+    }
+
+    #[test]
+    fn modal_and_hidden_are_written_onto_the_node() {
+        use gpui::accesskit::Node;
+        let mut node = Node::new(Role::Dialog);
+        Accessible::labelled(Role::Dialog, "Install").write_node(&mut node);
+        assert!(!node.is_modal() && !node.is_hidden());
+        Accessible::labelled(Role::Dialog, "Install")
+            .modal()
+            .write_node(&mut node);
+        assert!(node.is_modal() && !node.is_hidden());
+        let mut node = Node::new(Role::Group);
+        Accessible::new(Role::Group).hidden().write_node(&mut node);
+        assert!(node.is_hidden() && !node.is_modal());
     }
 
     #[gpui::test]

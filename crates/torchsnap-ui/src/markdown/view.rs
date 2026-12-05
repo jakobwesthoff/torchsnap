@@ -15,12 +15,14 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ElementId, FontStyle, FontWeight, InteractiveElement, InteractiveText,
-    IntoElement, ParentElement, RenderOnce, SharedString, Styled, StyledText, TextRun, TextStyle,
+    AnyElement, App, ElementId, FocusHandle, FontStyle, FontWeight, InteractiveElement,
+    InteractiveText, IntoElement, ParentElement, RenderOnce, ScrollAnchor, ScrollHandle,
+    SharedString, StatefulInteractiveElement, Styled, StyledText, TextRun, TextStyle,
     UnderlineStyle, Window, div, px,
 };
 
 use super::parse::{Block, Document, Inline};
+use crate::a11y::{Accessible, Role};
 use crate::theme::{Colors, Metrics, TextSize, Theme};
 
 /// What a click on a link calls: the URL, which the parser has already
@@ -37,6 +39,8 @@ pub(crate) struct StyledInlines {
     pub text: String,
     pub runs: Vec<TextRun>,
     pub links: Vec<(Range<usize>, String)>,
+    /// The index in `runs` of each link's run.
+    pub link_runs: Vec<usize>,
 }
 
 /// Joins `inlines` into one string and styles each part on top of `base`.
@@ -51,6 +55,7 @@ pub(crate) fn style_inlines(
         text: String::new(),
         runs: Vec::new(),
         links: Vec::new(),
+        link_runs: Vec::new(),
     };
     for inline in inlines {
         let mut run = base.to_run(inline.text.len());
@@ -74,6 +79,7 @@ pub(crate) fn style_inlines(
             let start = out.text.len();
             out.links
                 .push((start..start + inline.text.len(), url.clone()));
+            out.link_runs.push(out.runs.len());
         }
         out.text.push_str(&inline.text);
         out.runs.push(run);
@@ -94,6 +100,8 @@ pub struct MarkdownView {
     id: ElementId,
     document: Rc<Document>,
     on_open: OpenLink,
+    label: Option<SharedString>,
+    scroll: Option<ScrollHandle>,
 }
 
 impl MarkdownView {
@@ -106,8 +114,51 @@ impl MarkdownView {
             id: id.into(),
             document,
             on_open: Rc::new(on_open),
+            label: None,
+            scroll: None,
         }
     }
+
+    /// Makes the text a document named `label` for assistive technology,
+    /// such as the version the notes are for.
+    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// The scroll handle of the `ScrollView` the text sits in. A link that
+    /// takes keyboard focus scrolls itself into view through it.
+    pub fn scroll(mut self, handle: &ScrollHandle) -> Self {
+        self.scroll = Some(handle.clone());
+        self
+    }
+}
+
+/// A link is a link node named by its text.
+fn link_accessible(text: &str) -> Accessible {
+    Accessible::labelled(Role::Link, text.to_owned())
+}
+
+/// Marks link `index` of `styled` as the one that has keyboard focus,
+/// with a tint and a thicker underline. The focus ring of other controls
+/// is a box, which a link that wraps over two lines cannot have.
+fn highlight_link(styled: &mut StyledInlines, index: usize, colors: &Colors) {
+    let run = &mut styled.runs[styled.link_runs[index]];
+    run.background_color = Some(colors.accent.opacity(0.2));
+    run.underline = Some(UnderlineStyle {
+        thickness: px(2.),
+        color: Some(colors.accent),
+        wavy: false,
+    });
+}
+
+/// What the links of one text element keep between frames.
+#[derive(Default)]
+struct LinkStops {
+    /// One focus handle per link, in reading order.
+    handles: Vec<FocusHandle>,
+    /// The link that had keyboard focus in the last frame.
+    focused: Option<usize>,
 }
 
 /// What every block needs while it is built.
@@ -116,16 +167,20 @@ struct Build {
     theme: Theme,
     base: TextStyle,
     on_open: OpenLink,
+    scroll: Option<ScrollHandle>,
     /// Numbers the text elements, whose click state needs distinct ids.
     next: Cell<usize>,
 }
 
 impl Build {
-    fn blocks(&self, blocks: &[Block]) -> Vec<AnyElement> {
-        blocks.iter().map(|block| self.block(block)).collect()
+    fn blocks(&self, blocks: &[Block], window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
+        blocks
+            .iter()
+            .map(|block| self.block(block, window, cx))
+            .collect()
     }
 
-    fn block(&self, block: &Block) -> AnyElement {
+    fn block(&self, block: &Block, window: &mut Window, cx: &mut App) -> AnyElement {
         let metrics = &self.theme.metrics;
         match block {
             Block::Heading { level, inlines } => {
@@ -138,12 +193,12 @@ impl Build {
                 base.font_weight = FontWeight::SEMIBOLD;
                 div()
                     .debug_selector(|| "markdown-heading".into())
-                    .child(self.text(inlines, size, base))
+                    .child(self.text(inlines, size, base, window, cx))
                     .into_any_element()
             }
             Block::Paragraph(inlines) => div()
                 .debug_selector(|| "markdown-paragraph".into())
-                .child(self.text(inlines, metrics.text_sm, self.base.clone()))
+                .child(self.text(inlines, metrics.text_sm, self.base.clone(), window, cx))
                 .into_any_element(),
             Block::List { start, items } => div()
                 .flex()
@@ -170,7 +225,7 @@ impl Build {
                                 .flex_1()
                                 .min_w_0()
                                 .gap(Metrics::space(1.))
-                                .children(self.blocks(item)),
+                                .children(self.blocks(item, window, cx)),
                         )
                 }))
                 .into_any_element(),
@@ -189,29 +244,100 @@ impl Build {
 
     /// One wrapped text element. It becomes interactive only when the
     /// text holds a link, so plain paragraphs carry no click handling.
-    fn text(&self, inlines: &[Inline], size: TextSize, mut base: TextStyle) -> AnyElement {
+    ///
+    /// A link is clicked with the pointer through the text itself. For the
+    /// keyboard each link also gets a focusable node of no size, in reading
+    /// order, that opens it on Enter or Space. The text shows which link
+    /// has focus.
+    fn text(
+        &self,
+        inlines: &[Inline],
+        size: TextSize,
+        mut base: TextStyle,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
         base.font_size = size.size.into();
         base.line_height = size.line_height.into();
-        let styled = style_inlines(inlines, &base, self.theme.fonts.mono, &self.theme.colors);
-        let StyledInlines { text, runs, links } = styled;
-        let element = StyledText::new(SharedString::from(text)).with_runs(runs);
-        let body = if links.is_empty() {
-            element.into_any_element()
-        } else {
-            let n = self.next.get();
-            self.next.set(n + 1);
-            let (ranges, urls): (Vec<_>, Vec<_>) = links.into_iter().unzip();
-            let on_open = self.on_open.clone();
-            InteractiveText::new((self.id.clone(), format!("text-{n}")), element)
-                .on_click(ranges, move |index, window, cx| {
-                    on_open(&urls[index], window, cx);
-                })
-                .into_any_element()
-        };
+        let mut styled = style_inlines(inlines, &base, self.theme.fonts.mono, &self.theme.colors);
+        if styled.links.is_empty() {
+            let StyledInlines { text, runs, .. } = styled;
+            return div()
+                .text_size(size.size)
+                .line_height(size.line_height)
+                .child(StyledText::new(SharedString::from(text)).with_runs(runs))
+                .into_any_element();
+        }
+
+        let n = self.next.get();
+        self.next.set(n + 1);
+        let stops = window.use_keyed_state((self.id.clone(), format!("links-{n}")), cx, |_, _| {
+            LinkStops::default()
+        });
+        let handles = stops.update(cx, |stops, cx| {
+            while stops.handles.len() < styled.links.len() {
+                stops.handles.push(cx.focus_handle());
+            }
+            stops.handles[..styled.links.len()].to_vec()
+        });
+
+        // A click or a tap that focuses a link needs no mark: the pointer
+        // shows where it is. Only keyboard focus is shown.
+        let focused = handles
+            .iter()
+            .position(|handle| handle.is_focused(window))
+            .filter(|_| window.last_input_was_keyboard());
+        let arrived = stops.update(cx, |stops, _| {
+            focused.is_some() && std::mem::replace(&mut stops.focused, focused) != focused
+        });
+        if let Some(index) = focused {
+            highlight_link(&mut styled, index, &self.theme.colors);
+        }
+        let anchor = self.scroll.clone().map(ScrollAnchor::for_handle);
+        if let (true, Some(anchor)) = (arrived, &anchor) {
+            anchor.scroll_to(window, cx);
+        }
+        if focused.is_none() {
+            stops.update(cx, |stops, _| stops.focused = None);
+        }
+
+        let StyledInlines {
+            text, runs, links, ..
+        } = styled;
+        let nodes: Vec<_> = links
+            .iter()
+            .zip(&handles)
+            .enumerate()
+            .map(|(index, ((range, url), handle))| {
+                let (on_open, url) = (self.on_open.clone(), url.clone());
+                link_accessible(&text[range.clone()])
+                    .apply(div().id((self.id.clone(), format!("link-{n}-{index}"))))
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_0()
+                    .track_focus(&handle.clone().tab_stop(true))
+                    .focusable()
+                    .on_click(move |_, window, cx| on_open(&url, window, cx))
+            })
+            .collect();
+        let (ranges, urls): (Vec<_>, Vec<_>) = links.into_iter().unzip();
+        let on_open = self.on_open.clone();
+        let body = InteractiveText::new(
+            (self.id.clone(), format!("text-{n}")),
+            StyledText::new(SharedString::from(text)).with_runs(runs),
+        )
+        .on_click(ranges, move |index, window, cx| {
+            on_open(&urls[index], window, cx);
+        });
         div()
+            .id((self.id.clone(), format!("block-{n}")))
             .text_size(size.size)
             .line_height(size.line_height)
+            .relative()
+            .anchor_scroll(anchor)
             .child(body)
+            .children(nodes)
             .into_any_element()
     }
 }
@@ -223,19 +349,26 @@ impl RenderOnce for MarkdownView {
         base.font_family = theme.fonts.sans.into();
         base.color = theme.colors.text_primary;
         let build = Build {
-            id: self.id,
+            id: self.id.clone(),
             theme,
             base,
             on_open: self.on_open,
+            scroll: self.scroll,
             next: Cell::new(0),
         };
-        div()
+        let blocks = build.blocks(&self.document.blocks, window, cx);
+        let document = div()
+            .id(self.id)
             .flex()
             .flex_col()
             .gap(Metrics::space(2.))
             .text_color(theme.colors.text_primary)
-            .font_family(theme.fonts.sans)
-            .children(build.blocks(&self.document.blocks))
+            .font_family(theme.fonts.sans);
+        let document = match &self.label {
+            Some(label) => Accessible::labelled(Role::Document, label.clone()).apply(document),
+            None => document,
+        };
+        document.children(blocks)
     }
 }
 
@@ -396,5 +529,115 @@ mod tests {
         let (_, cx) = probe(cx, view_of(markdown, opened.clone()));
         click_start_of_paragraph(cx);
         assert!(opened.borrow().is_empty());
+    }
+
+    // ---- keyboard ----
+
+    use crate::controls::testing::{
+        focus_first_tab_stop, focus_tab_stop, paints_background, press,
+    };
+
+    #[gpui::test]
+    fn a_link_is_a_tab_stop_and_enter_opens_it(cx: &mut TestAppContext) {
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let markdown = "[go](https://example.com/x) after";
+        let (_, cx) = probe(cx, view_of(markdown, opened.clone()));
+        focus_first_tab_stop(cx);
+        press(cx, "enter");
+        assert_eq!(*opened.borrow(), vec!["https://example.com/x".to_string()]);
+    }
+
+    #[gpui::test]
+    fn links_are_tab_stops_in_reading_order_across_paragraphs(cx: &mut TestAppContext) {
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let markdown = "[one](https://example.com/1) and [two](https://example.com/2)\n\n\
+                        [three](https://example.com/3)";
+        let (_, cx) = probe(cx, view_of(markdown, opened.clone()));
+        focus_tab_stop(cx, 2);
+        press(cx, "enter");
+        cx.update(|window, cx| window.focus_next(cx));
+        press(cx, "space");
+        assert_eq!(
+            *opened.borrow(),
+            vec![
+                "https://example.com/2".to_string(),
+                "https://example.com/3".to_string()
+            ]
+        );
+    }
+
+    #[gpui::test]
+    fn text_without_a_link_has_no_tab_stop(cx: &mut TestAppContext) {
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let (_, cx) = probe(cx, view_of("plain\n\n- list", opened.clone()));
+        focus_first_tab_stop(cx);
+        press(cx, "enter");
+        assert!(opened.borrow().is_empty());
+    }
+
+    #[gpui::test]
+    fn the_focused_link_is_drawn_with_a_tinted_background(cx: &mut TestAppContext) {
+        let markdown = "[go](https://example.com/x) after";
+        let (_, cx) = probe(cx, view_of(markdown, Rc::default()));
+        let tint = Colors::light().accent.opacity(0.2);
+        assert!(!paints_background(cx, tint));
+        focus_first_tab_stop(cx);
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        assert!(paints_background(cx, tint), "no mark on the focused link");
+    }
+
+    #[test]
+    fn highlighting_tints_only_the_run_of_the_focused_link() {
+        let mut out = styled(&[
+            linked("a", "https://example.com/a"),
+            plain(" "),
+            linked("b", "https://example.com/b"),
+        ]);
+        highlight_link(&mut out, 1, &Colors::light());
+        assert_eq!(out.runs[0].background_color, None);
+        assert_eq!(out.runs[1].background_color, None);
+        assert_eq!(
+            out.runs[2].background_color,
+            Some(Colors::light().accent.opacity(0.2))
+        );
+    }
+
+    #[test]
+    fn a_link_node_is_named_by_its_text_and_a_document_by_its_label() {
+        assert_eq!(
+            link_accessible("release notes"),
+            Accessible::labelled(Role::Link, "release notes")
+        );
+    }
+
+    #[gpui::test]
+    fn a_link_that_takes_focus_scrolls_into_view_of_its_scroll_view(cx: &mut TestAppContext) {
+        use crate::scroll::ScrollView;
+        let handle = ScrollHandle::new();
+        let document = Rc::new(parse(&format!(
+            "{}[last](https://example.com/last)",
+            "filler line\n\n".repeat(30)
+        )));
+        let tracked = handle.clone();
+        let (_, cx) = probe(cx, move || {
+            gpui::div()
+                .h(px(100.))
+                .child(ScrollView::new("notes-scroll").track(&tracked).child(
+                    MarkdownView::new("notes", document.clone(), |_, _, _| {}).scroll(&tracked),
+                ))
+                .into_any_element()
+        });
+        assert_eq!(f32::from(handle.offset().y), 0.0);
+        focus_first_tab_stop(cx);
+        for _ in 0..3 {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+        }
+        assert!(
+            f32::from(handle.offset().y) < -100.0,
+            "the offset is {:?}",
+            handle.offset()
+        );
     }
 }

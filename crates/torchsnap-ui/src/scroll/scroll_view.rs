@@ -6,9 +6,11 @@
 
 use super::child_id;
 use super::scrollbar::Scrollbar;
+use crate::a11y::{Accessible, Role};
 use gpui::{
     AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, Refineable,
-    RenderOnce, ScrollHandle, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
+    RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement, StyleRefinement, Styled,
+    Window, div,
 };
 
 /// A vertically scrolling area with an overlay scrollbar. It fills its
@@ -19,8 +21,14 @@ use gpui::{
 pub struct ScrollView {
     id: ElementId,
     handle: Option<ScrollHandle>,
+    label: Option<SharedString>,
     style: StyleRefinement,
     children: Vec<AnyElement>,
+}
+
+/// The area is a scroll view named by its owner.
+fn accessible(label: &SharedString) -> Accessible {
+    Accessible::labelled(Role::ScrollView, label.clone())
 }
 
 impl ScrollView {
@@ -28,9 +36,18 @@ impl ScrollView {
         Self {
             id: id.into(),
             handle: None,
+            label: None,
             style: StyleRefinement::default(),
             children: Vec::new(),
         }
+    }
+
+    /// Makes the area a named scroll view for assistive technology, such
+    /// as "Settings page". Without a label the area is not exposed, which
+    /// suits a scroll area inside a control that is a node of its own.
+    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
     }
 
     /// Scrolls with `handle` instead of the keyed one.
@@ -61,7 +78,11 @@ impl RenderOnce for ScrollView {
                 .read(cx)
                 .clone(),
         };
-        let mut outer = div().id(self.id.clone()).relative().size_full();
+        let outer = div().id(self.id.clone()).relative().size_full();
+        let mut outer = match &self.label {
+            Some(label) => accessible(label).apply(outer),
+            None => outer,
+        };
         outer.style().refine(&self.style);
         outer
             .child(
@@ -84,6 +105,14 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn a_labelled_area_is_a_scroll_view_node() {
+        assert_eq!(
+            accessible(&"Settings page".into()),
+            Accessible::labelled(Role::ScrollView, "Settings page")
+        );
+    }
 
     const ROW: f32 = 20.0;
     const VIEWPORT: f32 = 100.0;

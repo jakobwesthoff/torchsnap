@@ -9,13 +9,15 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, StatefulInteractiveElement, Styled, Window, WindowControlArea, div, px,
+    App, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, WindowControlArea, div,
+    px,
 };
 
 use super::{Handler, tab_stop_button};
 use crate::a11y::{Accessible, Role};
 use crate::icon::Icon;
+use crate::roving::{self, Arrows};
 use crate::theme;
 
 /// A column of groups. `Sidebar::WIDTH` wide and as tall as its parent.
@@ -101,6 +103,19 @@ pub struct SidebarItem {
     icon: Option<Icon>,
     selected: bool,
     on_click: Option<Handler>,
+    /// Where the item sits among all items of the sidebar, set when the
+    /// sidebar draws it.
+    roving: Option<Roving>,
+}
+
+/// An item's place in the sidebar's one tab stop (see [`roving`]).
+#[derive(Clone)]
+struct Roving {
+    index: usize,
+    /// Whether this is the item Tab reaches: the selected one, or the
+    /// first if none is selected.
+    is_stop: bool,
+    handles: Rc<Vec<FocusHandle>>,
 }
 
 impl SidebarItem {
@@ -113,6 +128,7 @@ impl SidebarItem {
             icon: None,
             selected: false,
             on_click: None,
+            roving: None,
         }
     }
 
@@ -144,8 +160,39 @@ fn item_accessible(label: &SharedString) -> Accessible {
 }
 
 impl RenderOnce for Sidebar {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
+
+        // The sidebar is one tab stop on the selected item, and the up and
+        // down arrows move focus between all items, across the groups. An
+        // arrow only moves focus: choosing a gadget's page is a press of
+        // Enter or Space, as a click, so walking past a page does not
+        // build it.
+        let count: usize = self.groups.iter().map(|group| group.items.len()).sum();
+        let handles = Rc::new(roving::handles(
+            (self.id.clone(), "focus"),
+            count,
+            window,
+            cx,
+        ));
+        let stop = self
+            .groups
+            .iter()
+            .flat_map(|group| &group.items)
+            .position(|item| item.selected)
+            .unwrap_or(0);
+        for (index, item) in self
+            .groups
+            .iter_mut()
+            .flat_map(|group| &mut group.items)
+            .enumerate()
+        {
+            item.roving = Some(Roving {
+                index,
+                is_stop: index == stop,
+                handles: handles.clone(),
+            });
+        }
 
         // The inset is padding, so the groups keep the gap they have
         // between each other; the drag area lies over the padding.
@@ -218,8 +265,32 @@ impl RenderOnce for SidebarItem {
         // so a sidebar built before its pages exist keeps its tab order.
         let handler = self.on_click.unwrap_or_else(|| Rc::new(|_, _| {}));
 
+        let button = tab_stop_button(self.id, handler, cx);
+        let button = match self.roving {
+            Some(Roving {
+                index,
+                is_stop,
+                handles,
+            }) => button
+                .track_focus(&handles[index].clone().tab_stop(is_stop))
+                .on_key_down(move |event, window, cx| {
+                    let Some(next) = roving::target(
+                        &event.keystroke.key,
+                        &event.keystroke.modifiers,
+                        index,
+                        handles.len(),
+                        Arrows::Vertical,
+                    ) else {
+                        return;
+                    };
+                    cx.stop_propagation();
+                    handles[next].focus(window, cx);
+                }),
+            None => button,
+        };
+
         item_accessible(&self.label).apply(
-            tab_stop_button(self.id, handler, cx)
+            button
                 .debug_selector(move || selector)
                 .aria_selected(self.selected)
                 .flex()
@@ -252,6 +323,7 @@ mod tests {
     use gpui::{IntoElement, Modifiers, ParentElement, Styled, TestAppContext, div, px};
 
     use super::*;
+    use crate::controls::testing::focus_tab_stop;
     use crate::test_support::{laid_out_height, probe};
 
     fn group(items: usize) -> SidebarGroup {
@@ -356,15 +428,93 @@ mod tests {
     }
 
     #[gpui::test]
-    fn items_are_tab_stops_that_fire_on_enter_and_space(cx: &mut TestAppContext) {
+    fn the_selected_item_is_the_only_tab_stop_and_fires_on_enter_and_space(
+        cx: &mut TestAppContext,
+    ) {
         let log = Rc::new(RefCell::new(Vec::new()));
         let (_, cx) = probe(cx, navigation(&log));
-        cx.update(|window, cx| window.focus_next(cx));
+        focus_tab_stop(cx, 1);
         cx.simulate_keystrokes("enter");
+        // A second Tab has no other stop to go to.
         cx.update(|window, cx| window.focus_next(cx));
         cx.simulate_keystrokes("space");
-        cx.simulate_keystrokes("a");
-        assert_eq!(*log.borrow(), ["general", "advanced"]);
+        assert_eq!(*log.borrow(), ["general", "general"]);
+    }
+
+    #[gpui::test]
+    fn down_and_up_move_focus_without_activating_and_wrap(cx: &mut TestAppContext) {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let (_, cx) = probe(cx, navigation(&log));
+        focus_tab_stop(cx, 1);
+        cx.simulate_keystrokes("down");
+        assert!(log.borrow().is_empty(), "an arrow only moves focus");
+        cx.simulate_keystrokes("enter");
+        cx.simulate_keystrokes("down");
+        cx.simulate_keystrokes("enter");
+        cx.simulate_keystrokes("up");
+        cx.simulate_keystrokes("enter");
+        assert_eq!(*log.borrow(), ["advanced", "general", "advanced"]);
+    }
+
+    #[gpui::test]
+    fn left_right_and_modified_arrows_do_nothing(cx: &mut TestAppContext) {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let (_, cx) = probe(cx, navigation(&log));
+        focus_tab_stop(cx, 1);
+        for key in ["right", "left", "cmd-down", "alt-up"] {
+            cx.simulate_keystrokes(key);
+        }
+        cx.simulate_keystrokes("enter");
+        assert_eq!(*log.borrow(), ["general"]);
+    }
+
+    /// Two groups of two items, none selected.
+    fn two_groups(log: &Rc<RefCell<Vec<&'static str>>>) -> impl Fn() -> gpui::AnyElement + 'static {
+        let log = log.clone();
+        move || {
+            let item = |id: &'static str| {
+                let log = log.clone();
+                SidebarItem::new(id, id).on_click(move |_, _| log.borrow_mut().push(id))
+            };
+            div()
+                .h(px(400.))
+                .child(
+                    Sidebar::new("nav")
+                        .group(SidebarGroup::new().item(item("a")).item(item("b")))
+                        .group(
+                            SidebarGroup::new()
+                                .title("Gadgets")
+                                .item(item("c"))
+                                .item(item("d")),
+                        ),
+                )
+                .into_any_element()
+        }
+    }
+
+    #[gpui::test]
+    fn without_a_selection_the_first_item_is_the_stop(cx: &mut TestAppContext) {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let (_, cx) = probe(cx, two_groups(&log));
+        focus_tab_stop(cx, 1);
+        cx.simulate_keystrokes("enter");
+        assert_eq!(*log.borrow(), ["a"]);
+    }
+
+    #[gpui::test]
+    fn the_arrows_run_through_the_groups_and_home_and_end_jump(cx: &mut TestAppContext) {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let (_, cx) = probe(cx, two_groups(&log));
+        focus_tab_stop(cx, 1);
+        for _ in 0..2 {
+            cx.simulate_keystrokes("down");
+        }
+        cx.simulate_keystrokes("enter");
+        cx.simulate_keystrokes("end");
+        cx.simulate_keystrokes("enter");
+        cx.simulate_keystrokes("home");
+        cx.simulate_keystrokes("enter");
+        assert_eq!(*log.borrow(), ["c", "d", "a"]);
     }
 
     #[gpui::test]

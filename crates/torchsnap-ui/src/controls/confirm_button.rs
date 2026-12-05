@@ -8,17 +8,31 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
-    Styled, Window, div, px,
+    App, ElementId, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
+    RenderOnce, SharedString, Styled, Window, div, px,
 };
 
 use super::button::{Button, ButtonSize, ButtonVariant};
 use super::interaction::Handler;
+use crate::a11y::{Accessible, Role};
 
-/// Whether the button waits for its confirmation.
-#[derive(Default)]
+/// Which button of the other step takes focus when it appears.
+#[derive(Clone, Copy)]
+enum Handover {
+    /// The question was asked: focus the confirm button.
+    ToConfirm,
+    /// The question ended: focus the arming button again.
+    ToArm,
+}
+
+/// What the button keeps between frames.
 struct ConfirmState {
+    /// Whether the button waits for its confirmation.
     armed: bool,
+    /// A step changed and its first button has not taken focus yet.
+    handover: Option<Handover>,
+    arm: FocusHandle,
+    confirm: FocusHandle,
 }
 
 #[derive(IntoElement)]
@@ -71,19 +85,49 @@ impl ConfirmButton {
     }
 }
 
+/// The open question: the buttons answering it form a group named by it.
+fn question_accessible(question: &SharedString) -> Accessible {
+    Accessible::labelled(Role::Group, question.clone())
+}
+
 impl RenderOnce for ConfirmButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| ConfirmState::default());
-        let armed = state.read(cx).armed;
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| ConfirmState {
+            armed: false,
+            handover: None,
+            arm: cx.focus_handle(),
+            confirm: cx.focus_handle(),
+        });
+        let (armed, arm_handle, confirm_handle) = {
+            let state = state.read(cx);
+            (state.armed, state.arm.clone(), state.confirm.clone())
+        };
         let set_armed = {
             let state = state.clone();
             move |armed: bool, cx: &mut App| {
                 state.update(cx, |state, cx| {
                     state.armed = armed;
+                    state.handover = Some(if armed {
+                        Handover::ToConfirm
+                    } else {
+                        Handover::ToArm
+                    });
                     cx.notify();
                 });
             }
         };
+
+        // The button that was pressed is gone after a step change, and
+        // with it the focus, which would otherwise fall to the window. The
+        // deferred call runs once this frame is drawn, so the handle is
+        // attached to its button by then.
+        if let Some(handover) = state.update(cx, |state, _| state.handover.take()) {
+            let target = match handover {
+                Handover::ToConfirm => confirm_handle.clone(),
+                Handover::ToArm => arm_handle.clone(),
+            };
+            window.defer(cx, move |window, cx| target.focus(window, cx));
+        }
 
         let row = div().flex().items_center().gap(px(4.));
         if !armed {
@@ -91,15 +135,20 @@ impl RenderOnce for ConfirmButton {
                 .variant(ButtonVariant::Outline)
                 .size(self.size)
                 .disabled(self.disabled)
+                .track_focus(&arm_handle)
                 .on_click(move |_, cx| set_armed(true, cx));
-            return row.child(div().debug_selector(|| "confirm-arm".into()).child(arm));
+            return row
+                .child(div().debug_selector(|| "confirm-arm".into()).child(arm))
+                .into_any_element();
         }
 
         let on_confirm = self.on_confirm;
+        let question = self.confirm_label.clone();
         let confirm = Button::new((self.id.clone(), "confirm"), self.confirm_label)
             .variant(ButtonVariant::Destructive)
             .size(self.size)
             .disabled(self.disabled)
+            .track_focus(&confirm_handle)
             .on_click({
                 let set_armed = set_armed.clone();
                 move |window, cx| {
@@ -109,12 +158,33 @@ impl RenderOnce for ConfirmButton {
                     }
                 }
             });
-        let cancel = Button::new((self.id, "cancel"), self.cancel_label)
+        let cancel = Button::new((self.id.clone(), "cancel"), self.cancel_label)
             .variant(ButtonVariant::Quiet)
             .size(self.size)
-            .on_click(move |_, cx| set_armed(false, cx));
-        row.child(div().debug_selector(|| "confirm-yes".into()).child(confirm))
-            .child(div().debug_selector(|| "confirm-no".into()).child(cancel))
+            .on_click({
+                let set_armed = set_armed.clone();
+                move |_, cx| set_armed(false, cx)
+            });
+        // Escape takes back the question. With no question open it is not
+        // handled here, so it still reaches the window.
+        let escape = {
+            let set_armed = set_armed.clone();
+            move |event: &KeyDownEvent, _: &mut Window, cx: &mut App| {
+                let keystroke = &event.keystroke;
+                if keystroke.key == "escape" && !keystroke.modifiers.modified() {
+                    cx.stop_propagation();
+                    set_armed(false, cx);
+                }
+            }
+        };
+        question_accessible(&question)
+            .apply(
+                row.id((self.id.clone(), "question"))
+                    .on_key_down(escape)
+                    .child(div().debug_selector(|| "confirm-yes".into()).child(confirm))
+                    .child(div().debug_selector(|| "confirm-no".into()).child(cancel)),
+            )
+            .into_any_element()
     }
 }
 
@@ -201,12 +271,89 @@ mod tests {
         focus_first_tab_stop(cx);
         press(cx, "enter");
         assert!(is_armed(cx));
-        // The arming button is gone with its focus, so Tab starts again at
-        // the confirm button, the first tab stop of the second step.
+        // Focus moves to the confirm button as it appears, so the next
+        // key press answers the question without another Tab.
         redraw(cx);
-        focus_first_tab_stop(cx);
         press(cx, "space");
         assert_eq!(confirmed.get(), 1);
+    }
+
+    #[gpui::test]
+    fn escape_cancels_the_question_and_focus_returns_to_the_arming_button(cx: &mut TestAppContext) {
+        let confirmed = Count::default();
+        let (_, cx) = probe(cx, {
+            let confirmed = confirmed.clone();
+            move || target(button("clear", &confirmed))
+        });
+        focus_first_tab_stop(cx);
+        press(cx, "enter");
+        redraw(cx);
+        press(cx, "escape");
+        redraw(cx);
+        assert!(!is_armed(cx));
+        press(cx, "enter");
+        assert!(is_armed(cx), "the arming button has focus again");
+        assert_eq!(confirmed.get(), 0);
+    }
+
+    #[gpui::test]
+    fn cancel_and_confirm_by_keyboard_give_focus_back_to_the_arming_button(
+        cx: &mut TestAppContext,
+    ) {
+        let confirmed = Count::default();
+        let (_, cx) = probe(cx, {
+            let confirmed = confirmed.clone();
+            move || target(button("clear", &confirmed))
+        });
+        focus_first_tab_stop(cx);
+        press(cx, "enter");
+        redraw(cx);
+        cx.update(|window, cx| window.focus_next(cx));
+        press(cx, "enter");
+        redraw(cx);
+        assert!(!is_armed(cx), "Cancel is the next stop after Confirm");
+        press(cx, "enter");
+        redraw(cx);
+        press(cx, "space");
+        redraw(cx);
+        assert_eq!(confirmed.get(), 1);
+        press(cx, "enter");
+        assert!(is_armed(cx), "confirming also returns focus");
+    }
+
+    #[gpui::test]
+    fn escape_is_left_to_the_window_unless_a_question_is_open(cx: &mut TestAppContext) {
+        use gpui::{InteractiveElement, KeyDownEvent};
+        let escapes = Count::default();
+        let (_, cx) = probe(cx, {
+            let escapes = escapes.clone();
+            move || {
+                let escapes = escapes.clone();
+                gpui::div()
+                    .on_key_down(move |event: &KeyDownEvent, _, _| {
+                        if event.keystroke.key == "escape" {
+                            escapes.bump();
+                        }
+                    })
+                    .child(button("clear", &Count::default()))
+                    .into_any_element()
+            }
+        });
+        focus_first_tab_stop(cx);
+        press(cx, "escape");
+        assert_eq!(escapes.get(), 1, "nothing to cancel, so the window gets it");
+        press(cx, "enter");
+        redraw(cx);
+        press(cx, "escape");
+        assert_eq!(escapes.get(), 1, "the question took the key");
+    }
+
+    #[test]
+    fn the_open_question_is_a_group_named_by_the_question() {
+        assert_eq!(
+            question_accessible(&"Really delete?".into()),
+            Accessible::labelled(Role::Group, "Really delete?")
+        );
     }
 
     #[gpui::test]

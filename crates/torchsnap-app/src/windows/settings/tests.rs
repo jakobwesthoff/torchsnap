@@ -287,7 +287,8 @@ fn tab_walks_the_sidebar_in_order_and_shift_tab_walks_back(cx: &mut TestAppConte
     app(cx, &[("calculator", "Calculator"), ("bangs", "Bangs")]);
     let (_, mut cx) = open_at(cx, None);
     let forward = testing::tab_order(&mut cx, true);
-    assert_eq!(forward.len(), FIXED_ITEMS + 2 + GENERAL_STOPS);
+    // The sidebar is one stop, whatever the number of gadgets.
+    assert_eq!(forward.len(), 1 + GENERAL_STOPS);
     let mut backward = testing::tab_order(&mut cx, false);
     backward.reverse();
     assert_eq!(forward, backward);
@@ -301,7 +302,7 @@ fn tab_reaches_the_retry_button_after_the_sidebar(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let order = testing::tab_order(&mut cx, true);
     // The sidebar, the Retry button, then the gadget's enable switch.
-    assert_eq!(order.len(), FIXED_ITEMS + 1 + 1 + 1);
+    assert_eq!(order.len(), 1 + 1 + 1);
 }
 
 #[gpui::test]
