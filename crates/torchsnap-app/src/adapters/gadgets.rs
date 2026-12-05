@@ -481,4 +481,303 @@ mod tests {
             Some(GadgetsChange::Resync)
         );
     }
+
+    // =========================================================
+    // The port over a running host
+    // =========================================================
+
+    use std::sync::Mutex;
+
+    use torchsnap_core::app_dirs::AppDirs;
+    use torchsnap_core::commands::types::NativeOutcome;
+    use torchsnap_core::frecency::FrecencyStore;
+    use torchsnap_core::gadget_host::ProvisioningContext;
+    use torchsnap_core::gadget_status::{HostNoteKind, HostNotes};
+    use torchsnap_core::gadgets::{ErasedSearch, Gadget, GadgetEffectSink};
+    use torchsnap_core::icons::IconCache;
+    use torchsnap_core::network::website_metadata::WebsiteMetadataService;
+    use torchsnap_core::settings::notifier::SettingsNotifier;
+
+    /// A native gadget that claims the search prefix `pr`, keeps what the
+    /// host hands it for reporting problems and notes, and answers the
+    /// statistics and action item `fail` with an error and `panic` with a
+    /// panic.
+    #[derive(Default)]
+    struct ProbeGadget {
+        sink: Arc<Mutex<Option<Arc<dyn GadgetEffectSink>>>>,
+        notes: Arc<Mutex<Option<HostNotes>>>,
+    }
+
+    impl ErasedSearch for ProbeGadget {
+        fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+            Ok(NativeOutcome::none())
+        }
+    }
+
+    impl Gadget for ProbeGadget {
+        fn id(&self) -> &str {
+            "probe"
+        }
+
+        fn search_prefixes(&self) -> Arc<[String]> {
+            Arc::from(["pr".to_owned()])
+        }
+
+        fn set_effect_sink(&self, sink: Arc<dyn GadgetEffectSink>) {
+            *self.sink.lock().expect("no test thread panics holding it") = Some(sink);
+        }
+
+        fn set_host_notes(&self, notes: HostNotes) {
+            *self.notes.lock().expect("no test thread panics holding it") = Some(notes);
+        }
+
+        fn stats(&self, item: &str) -> anyhow::Result<Vec<StatLine>> {
+            match item {
+                "fail" => Err(anyhow::anyhow!("the disk is gone")),
+                "panic" => panic!("the gadget broke"),
+                _ => Ok(vec![StatLine {
+                    label: item.to_owned(),
+                    value: "3".to_owned(),
+                }]),
+            }
+        }
+
+        fn settings_action(&self, item: &str) -> anyhow::Result<SettingsActionReply> {
+            match item {
+                "fail" => Err(anyhow::anyhow!("the cache is locked")),
+                "panic" => panic!("the gadget broke"),
+                _ => Ok(SettingsActionReply {
+                    message: Some(format!("{item} done")),
+                }),
+            }
+        }
+    }
+
+    /// The port over a started host that holds a [`ProbeGadget`], with the
+    /// handles the gadget keeps. The directory and the event receiver live
+    /// as long as the fixture.
+    struct HostFixture {
+        port: CoreGadgets,
+        sink: Arc<Mutex<Option<Arc<dyn GadgetEffectSink>>>>,
+        notes: Arc<Mutex<Option<HostNotes>>>,
+        _dir: tempfile::TempDir,
+        _events: broadcast::Receiver<HostEvent>,
+    }
+
+    fn host_fixture() -> HostFixture {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = crate::adapters::core::open_settings(dir.path()).expect("settings open");
+        let notifier = Arc::new(SettingsNotifier::new());
+        let frecency = Arc::new(
+            FrecencyStore::open(dir.path(), &notifier, store.as_ref()).expect("frecency opens"),
+        );
+        let metadata = Arc::new(
+            WebsiteMetadataService::new(dir.path().join("website-metadata"), &notifier, 30)
+                .expect("metadata service starts"),
+        );
+        let fake = torchsnap_platform::fake::Fake::new();
+        let (main_thread, _recorder) = crate::bridge::main_thread::MainThread::recording();
+        let (events, received) = broadcast::channel(8);
+        let services: Arc<dyn torchsnap_core::host::HostServices> =
+            Arc::new(crate::adapters::host_services::GpuiHostServices::new(
+                AppDirs {
+                    home_dir: dir.path().into(),
+                    config_dir: dir.path().into(),
+                    data_dir: dir.path().into(),
+                    app_data_dir: dir.path().into(),
+                    app_cache_dir: dir.path().into(),
+                    log_dir: dir.path().into(),
+                },
+                None,
+                main_thread,
+                fake.platform(),
+                Arc::new(crate::adapters::host_services::HotkeyHandlers::default()),
+                events.clone(),
+                crate::interaction::InteractionCounter::default(),
+            ));
+        let context = ProvisioningContext {
+            services,
+            store: Arc::clone(&store),
+            frecency: Arc::clone(&frecency),
+            icon_cache: Arc::new(IconCache::new(dir.path().join("icons"))),
+            metadata_service: metadata,
+        };
+        let gadget = ProbeGadget::default();
+        let (sink, notes) = (Arc::clone(&gadget.sink), Arc::clone(&gadget.notes));
+        let mut host = GadgetHost::new(store, frecency);
+        host.register_with_caps::<ProbeGadget, _>(
+            "probe",
+            vec![],
+            &context,
+            None,
+            |_caps| Ok(gadget),
+            GadgetSourceKind::Builtin,
+        )
+        .expect("the gadget registers");
+        host.initialize_and_start(context);
+        let port = CoreGadgets::new(
+            Arc::new(host),
+            torchsnap_core::wasm::source_registry::new_registry(),
+            events,
+        );
+        HostFixture {
+            port,
+            sink,
+            notes,
+            _dir: dir,
+            _events: received,
+        }
+    }
+
+    #[test]
+    fn a_problem_a_gadget_reports_is_listed_under_its_id() {
+        let fixture = host_fixture();
+        assert!(fixture.port.problems().is_empty());
+        let sink = fixture
+            .sink
+            .lock()
+            .expect("no test thread panics holding it")
+            .clone()
+            .expect("the host handed the gadget its sink");
+
+        sink.apply(
+            "probe",
+            None,
+            vec![torchsnap_gadget_ui::Effect::ReportProblem(
+                "the token expired".to_owned(),
+            )],
+        );
+
+        assert_eq!(
+            fixture.port.problems(),
+            BTreeMap::from([("probe".to_owned(), "the token expired".to_owned())])
+        );
+    }
+
+    #[test]
+    fn the_host_notes_of_a_gadget_reach_the_port_as_their_texts_in_kind_order() {
+        let fixture = host_fixture();
+        assert!(fixture.port.host_notes().is_empty());
+        let notes = fixture
+            .notes
+            .lock()
+            .expect("no test thread panics holding it")
+            .clone()
+            .expect("the host handed the gadget its notes");
+
+        notes.set(HostNoteKind::SlowCall, "calls run long");
+        notes.set(HostNoteKind::Pictures, "pictures are held back");
+
+        assert_eq!(
+            fixture.port.host_notes(),
+            BTreeMap::from([(
+                "probe".to_owned(),
+                vec![
+                    "pictures are held back".to_owned(),
+                    "calls run long".to_owned()
+                ]
+            )])
+        );
+    }
+
+    #[test]
+    fn the_prefixes_of_a_gadget_come_from_the_host_and_an_unknown_gadget_has_none() {
+        let fixture = host_fixture();
+
+        let claims = fixture.port.prefixes("probe");
+
+        assert_eq!(claims.len(), 1);
+        assert_eq!(claims[0].prefix, "pr");
+        assert_eq!(claims[0].lost_to, None);
+        assert!(fixture.port.prefixes("absent").is_empty());
+    }
+
+    #[test]
+    fn a_statistics_item_gives_its_rows() {
+        let fixture = host_fixture();
+
+        let rows = futures::executor::block_on(fixture.port.stats("probe", "totals"))
+            .expect("the gadget answers");
+
+        assert_eq!(
+            rows,
+            [StatLine {
+                label: "totals".to_owned(),
+                value: "3".to_owned()
+            }]
+        );
+    }
+
+    #[test]
+    fn a_statistics_item_that_fails_shows_the_sentence_and_the_gadgets_error() {
+        let fixture = host_fixture();
+
+        let error = futures::executor::block_on(fixture.port.stats("probe", "fail"))
+            .expect_err("the gadget fails");
+
+        assert_eq!(
+            error.to_string(),
+            "The gadget did not answer: the disk is gone"
+        );
+    }
+
+    #[test]
+    fn a_statistics_item_of_a_gadget_the_host_lacks_is_a_failed_answer() {
+        let fixture = host_fixture();
+
+        let error = futures::executor::block_on(fixture.port.stats("absent", "totals"))
+            .expect_err("no gadget answers");
+
+        assert_eq!(
+            error.to_string(),
+            "The gadget did not answer: unknown gadget source: absent"
+        );
+    }
+
+    #[test]
+    fn a_statistics_item_whose_gadget_panics_is_a_lost_answer() {
+        let fixture = host_fixture();
+
+        let error = futures::executor::block_on(fixture.port.stats("probe", "panic"))
+            .expect_err("the job panicked");
+
+        let shown = error.to_string();
+        assert!(shown.starts_with("The gadget did not answer: "), "{shown}");
+        assert!(shown.contains("panic"), "{shown}");
+    }
+
+    #[test]
+    fn a_settings_action_gives_the_gadgets_reply() {
+        let fixture = host_fixture();
+
+        let reply = futures::executor::block_on(fixture.port.settings_action("probe", "clear"))
+            .expect("the gadget answers");
+
+        assert_eq!(reply.message.as_deref(), Some("clear done"));
+    }
+
+    #[test]
+    fn a_settings_action_that_fails_shows_the_sentence_and_the_gadgets_error() {
+        let fixture = host_fixture();
+
+        let error = futures::executor::block_on(fixture.port.settings_action("probe", "fail"))
+            .expect_err("the gadget fails");
+
+        assert_eq!(
+            error.to_string(),
+            "The gadget did not answer: the cache is locked"
+        );
+    }
+
+    #[test]
+    fn a_settings_action_whose_gadget_panics_is_a_lost_answer() {
+        let fixture = host_fixture();
+
+        let error = futures::executor::block_on(fixture.port.settings_action("probe", "panic"))
+            .expect_err("the job panicked");
+
+        let shown = error.to_string();
+        assert!(shown.starts_with("The gadget did not answer: "), "{shown}");
+        assert!(shown.contains("panic"), "{shown}");
+    }
 }
