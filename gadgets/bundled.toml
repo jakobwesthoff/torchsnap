@@ -3,7 +3,7 @@
 # The `stage-bundled-gadgets` recipe reads this list, rebuilds
 # each listed gadget via `just build-gadget <name>`, and copies
 # the resulting `.torchsnap` archive into
-# `target/bundled-gadgets/` where Tauri picks it up as a
+# `target/bundled-gadgets/` where `tools/bundle-app` picks it up as a
 # resource. Anything missing from this list never ships in the
 # bundle — even if it sits under `gadgets/` and builds cleanly.
 #

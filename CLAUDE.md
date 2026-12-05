@@ -106,7 +106,7 @@ config.
   are changed there and exported again.
 - `src/mascot/variants.ts` builds the pools from each mascot's `group`
   and `occasions`, the groups' `seasonal` flag and
-  `src/mascot/occasions.json` (order, condition name and share per
+  `assets/mascot/occasions.json` (order, condition name and share per
   occasion); `src/mascot/selection.ts` draws a character, then one of
   its variants, by each mascot's `character` (ADR 58, 59). A new
   seasonal group needs an entry in `occasions.json`, a new kind of

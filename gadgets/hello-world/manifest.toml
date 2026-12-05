@@ -9,10 +9,3 @@ prefixes = ["!"]
 
 [permissions]
 clipboard = true
-
-[frontend]
-launcher-bundle = "frontend/launcher.js"
-launcher-css = "frontend/launcher.css"
-
-[frontend.views]
-echo = "Echo"

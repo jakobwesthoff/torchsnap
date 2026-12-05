@@ -2,23 +2,25 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Frontend ↔ gadget messaging.
+//! Messages from the host to a gadget.
 //!
-//! The frontend calls `sendMessage(method, payload)`; the host
-//! hands both to the gadget's `messaging::handle-message` export as
-//! a method name and a JSON-encoded payload, and returns the
-//! gadget's JSON-encoded response to the frontend.
+//! The host calls the gadget's `messaging::handle-message` export with
+//! a method name and a JSON-encoded payload and reads back its
+//! JSON-encoded response. The settings page sends the messages its
+//! `stats` and `action` items name (ADR 77, names starting with
+//! `settings_`), and a pressed `[shortcuts]` entry arrives as
+//! `shortcut_pressed`.
 //!
-//! Implement [`Messaging`] with one enum that lists every method
-//! the frontend may call. The SDK decodes each call into that enum
-//! before gadget code runs:
+//! Implement [`Messaging`] with one enum that lists every method the
+//! gadget answers. The SDK decodes each call into that enum before
+//! gadget code runs:
 //!
 //! ```ignore
 //! #[derive(Deserialize)]
 //! #[serde(tag = "method", content = "payload", rename_all = "snake_case")]
 //! enum Request {
-//!     SaveHistory { expression: String, result: String },
-//!     ClearHistory,
+//!     SettingsStats,
+//!     SettingsClearHistory,
 //! }
 //!
 //! impl Messaging for Calculator {
@@ -26,8 +28,8 @@
 //!
 //!     fn handle(request: Request) -> Result<serde_json::Value, String> {
 //!         match request {
-//!             Request::SaveHistory { expression, result } => { /* ... */ }
-//!             Request::ClearHistory => { /* ... */ }
+//!             Request::SettingsStats => { /* {"rows": [...]} */ }
+//!             Request::SettingsClearHistory => { /* {} */ }
 //!         }
 //!     }
 //! }
@@ -48,13 +50,12 @@ use crate::MessagingGuest;
 /// an enum with `#[serde(tag = "method", content = "payload")]`
 /// maps each method name to a variant and its payload to the
 /// variant's fields. Methods without arguments are unit variants:
-/// the `{}` payload the frontend sends for them is accepted.
+/// the `{}` payload the host sends for them is accepted.
 pub trait Messaging {
     type Request: DeserializeOwned;
 
     /// Handle one decoded call. The returned value is serialized as
-    /// the response the frontend's `sendMessage` resolves with;
-    /// `Err` rejects it.
+    /// the response; `Err` fails the call.
     fn handle(request: Self::Request) -> Result<Value, String>;
 }
 
@@ -68,10 +69,10 @@ impl<T: Messaging> MessagingGuest for T {
 
 /// Decode a `handle-message` call into `R`, as the [`Messaging`]
 /// blanket impl does. Public so gadget tests can check their
-/// request enum against the payloads their frontend sends.
+/// request enum against the payloads the host sends.
 ///
 /// Unit variants reject any payload but a missing one or `null`,
-/// while the frontend sends `{}` for methods without arguments. An
+/// while the host sends `{}` for methods without arguments. An
 /// empty object is therefore decoded as given first, which keeps
 /// struct variants such as `ClearAll {}` working, and only when
 /// that fails decoded again without the payload.

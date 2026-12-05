@@ -21,9 +21,8 @@ use crate::models::update::UpdateModel;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 
-/// The template icon, tinted by the menu bar. It stays in the Tauri
-/// build's icon directory until the removal package moves it.
-const ICON_PNG: &[u8] = include_bytes!("../../../src-tauri/icons/tray-icon-template.png");
+/// The template icon, tinted by the menu bar (`just asset-tray-icon`).
+const ICON_PNG: &[u8] = include_bytes!("../../../assets/tray-icon/tray-icon-template.png");
 
 /// The label "Check for Updates..." has while no update waits.
 const CHECK_LABEL: &str = "Check for Updates...";

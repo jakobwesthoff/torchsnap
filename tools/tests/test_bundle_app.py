@@ -133,17 +133,6 @@ class PlistTest(fx.BundleCase):
 
 
 class TemplateTest(fx.BundleCase):
-    """The template against the Tauri plist it was copied from."""
-
-    def test_document_keys_equal_those_of_the_tauri_plist(self):
-        tauri = fx.REPO / "src-tauri/Info.plist"
-        if not tauri.exists():
-            self.skipTest("src-tauri/Info.plist is gone; the template is the only copy")
-        template = plistlib.loads((fx.REPO / "packaging/macos/Info.plist.in").read_bytes())
-        merged = plistlib.loads(tauri.read_bytes())
-        for key in ("UTExportedTypeDeclarations", "CFBundleDocumentTypes", "CFBundleIconName"):
-            self.assertEqual(template[key], merged[key], key)
-
     def test_tracked_document_icon_is_an_icns_file(self):
         icon = fx.REPO / "assets/document-icon/gadget-document.icns"
         self.assertEqual(icon.read_bytes()[:4], b"icns")

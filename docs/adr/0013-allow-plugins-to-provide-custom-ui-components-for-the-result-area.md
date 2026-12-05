@@ -4,7 +4,7 @@ Date: 2026-03-26
 
 ## Status
 
-In Progress
+Superseded by [78. Custom gadget views are out of scope until their UI is designed](0078-custom-gadget-views-are-out-of-scope-until-their-ui-is-designed.md)
 
 Amended by [21. Extend SearchResponse with inline UI and structured variants](0021-extend-search-response-with-inline-ui-and-structured-variants.md)
 

@@ -36,14 +36,25 @@ migrations = [
 id = "heartbeat"
 schedule = "*/5 * * * *"
 
-[frontend]
-launcher-bundle = "frontend/dist/launcher.js"
-launcher-css = "frontend/dist/launcher.css"
-settings-bundle = "frontend/dist/settings.js"
-settings-css = "frontend/dist/settings.css"
+# The settings page the host draws from these tables (ADR 77). Each
+# item that stores a value names a key of `[settings]` above; the
+# `stats` item names the message the gadget answers with the rows
+# to show (see `Messaging` in `src/lib.rs`).
+[[settings-page.section]]
+title = "Greeting"
+[[settings-page.section.item]]
+type = "text"
+key = "greeting"
+label = "Greeting"
+description = "Logged when the gadget is enabled"
+[[settings-page.section.item]]
+type = "toggle"
+key = "verbose"
+label = "Verbose logging"
 
-[frontend.views]
-demo = "DemoView"
-
-[frontend.settings]
-component = "DemoSettings"
+[[settings-page.section]]
+title = "Statistics"
+[[settings-page.section.item]]
+type = "stats"
+message = "settings_stats"
+refresh = true

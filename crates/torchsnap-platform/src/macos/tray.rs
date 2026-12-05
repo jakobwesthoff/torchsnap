@@ -218,7 +218,7 @@ impl Tray for MacTray {
 mod tests {
     use super::*;
 
-    const TEMPLATE: &[u8] = include_bytes!("../../../../src-tauri/icons/tray-icon-template.png");
+    const TEMPLATE: &[u8] = include_bytes!("../../../../assets/tray-icon/tray-icon-template.png");
 
     #[test]
     fn decodes_the_template_icon() {

@@ -5,8 +5,9 @@
 //! Fonts and Heroicons, embedded in the binary.
 //!
 //! The Inter faces ship as two static instances in `assets/fonts/`, made
-//! from the repository's `public/fonts/Inter-Variable.woff2` (Inter 4.001,
-//! SIL Open Font License 1.1, https://github.com/rsms/inter) with
+//! from `assets/fonts/Inter-Variable.woff2` next to them (Inter 4.001,
+//! SIL Open Font License 1.1, `assets/fonts/LICENSE.txt`,
+//! https://github.com/rsms/inter) with
 //! fontTools 4.68's instancer at `wght` 400 and 600, name IDs 16/17 set to
 //! `Inter` and the style. GPUI cannot load woff2. The windows use no other
 //! weight.

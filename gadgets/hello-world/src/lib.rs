@@ -90,9 +90,10 @@ impl Search for HelloWorld {
             return SearchResponse::Nothing;
         }
 
-        // When triggered via the "!" prefix, show a custom UI
-        // that echoes the query. This demonstrates the full
-        // frontend dynamic loading pipeline.
+        // When triggered via the "!" prefix, ask for the custom
+        // view `echo`. The launcher has no gadget views (ADR 78)
+        // and shows the response's rows, here none, so this path
+        // exercises the host's handling of a view request.
         if matched_prefix.is_some() {
             let data = serde_json::json!({ "query": query });
             return SearchResponse::CustomUi(ViewResponse {

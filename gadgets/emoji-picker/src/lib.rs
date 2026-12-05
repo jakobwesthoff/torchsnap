@@ -11,12 +11,11 @@
 // selected emoji character to the system clipboard via the
 // `clipboard::write-text` host import.
 //
-// Data is sourced from the `emojibase-data` npm package and
-// embedded at compile time via `include_str!`. `build.rs`
-// copies the JSON files from `frontend/node_modules/` (where
-// `bun install` places them before Cargo runs) into `OUT_DIR`.
-// Shortcodes are merged from both the GitHub and emojibase
-// preset files for broader coverage.
+// Data is a copy of the `emojibase-data` npm package in
+// `src/emojibase/` (its README names the version), embedded at
+// compile time via `include_str!`. Shortcodes are merged from
+// both the GitHub and emojibase preset files for broader
+// coverage.
 //
 // Frecency integration: the host records every selection
 // automatically before dispatching `execute()` and applies
@@ -60,15 +59,12 @@ const SHORTCODE_SCORE_BONUS: u32 = 100;
 // =========================================================
 // Embedded data
 //
-// `build.rs` copies three JSON blobs from emojibase into
-// OUT_DIR; `include_str!` then bakes them into the binary.
+// Three JSON files of emojibase, baked into the binary.
 // =========================================================
 
-const EMOJI_DATA: &str = include_str!(concat!(env!("OUT_DIR"), "/emoji-data.json"));
-const SHORTCODES_GITHUB: &str =
-    include_str!(concat!(env!("OUT_DIR"), "/emoji-shortcodes-github.json"));
-const SHORTCODES_EMOJIBASE: &str =
-    include_str!(concat!(env!("OUT_DIR"), "/emoji-shortcodes-emojibase.json"));
+const EMOJI_DATA: &str = include_str!("emojibase/data.json");
+const SHORTCODES_GITHUB: &str = include_str!("emojibase/shortcodes/github.json");
+const SHORTCODES_EMOJIBASE: &str = include_str!("emojibase/shortcodes/emojibase.json");
 
 // =========================================================
 // Emojibase JSON shapes

@@ -144,7 +144,7 @@ mod tests {
     ));
     const OCCASIONS_JSON: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../src/mascot/occasions.json"
+        "/../../assets/mascot/occasions.json"
     ));
 
     fn entry(group: &str, occasions: &[&str]) -> MascotInfo {

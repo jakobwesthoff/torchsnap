@@ -3,8 +3,9 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # This file generates all visual and binary assets from their source
-# files. It covers app icon generation via Tauri's icon generator, the
-# document icon, tray icon alpha-mask creation, and the timezone data.
+# files. It covers the document icon, tray icon alpha-mask creation,
+# the app icon candidates and the timezone data. The app bundle takes
+# the compiled app icon from `assets/app-icon/compiled/` as it is.
 # All recipes are incremental — they skip outputs that are already up
 # to date relative to their sources.
 #
@@ -12,90 +13,20 @@
 # src/derived/mascots.json come from the torchsnap-mascot repository
 # (`just export <torchsnap checkout>` there) and are tracked as they are.
 
-# Generate all assets (timezone data, app icons, tray icon, bang data)
-assets: asset-timezone-data asset-app-icons asset-tray-icon asset-bang-data
-
-# The app icon is the candidate `app_icon` of `assets/app-icon/` (see
-# its README). Xcode's tools compile it into tracked files in
-# `assets/app-icon/compiled/` (`app-icon-compile`); this recipe only
-# copies and converts those, so it runs without Xcode, as on CI.
-
-# Generate all app icon formats from the compiled app icon via `tauri icon` (incremental)
-asset-app-icons:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    compiled="assets/app-icon/compiled"
-    icons="src-tauri/icons"
-    source_icon="$icons/app-icon-source.png"
-
-    # The recipe runs in three stages: take the 1024 px Default render
-    # of the app icon as the source, invoke `tauri icon` to fan it out
-    # into every platform-specific format, then put the macOS files
-    # `actool` made in place of Tauri's. Each stage is checked
-    # independently so a partial failure re-runs only what is missing,
-    # rather than locking in a half-populated icons/ directory.
-
-    # Stage 1: (re)build the source icon when missing or older than the
-    # render. 8-bit RGBA is forced because Tauri rejects 16-bit PNGs.
-    if [ ! -f "$source_icon" ] || [ "$compiled/app-icon-1024.png" -nt "$source_icon" ]; then
-        echo "Converting app icon source..."
-        magick "$compiled/app-icon-1024.png" -depth 8 -define png:color-type=6 "$source_icon"
-    fi
-
-    # Stage 2: regenerate platform-specific icons when any output
-    # declared in tauri.conf.json is missing or older than the source.
-    # That file is the authoritative contract with the bundler — keep
-    # the list below in sync with its `bundle.icon` entry.
-    required_icons=(
-        "$icons/32x32.png"
-        "$icons/128x128.png"
-        "$icons/128x128@2x.png"
-        "$icons/icon.icns"
-        "$icons/icon.ico"
-    )
-    needs_regen=false
-    for icon in "${required_icons[@]}"; do
-        if [ ! -f "$icon" ] || [ "$source_icon" -nt "$icon" ]; then
-            needs_regen=true
-            break
-        fi
-    done
-
-    if [ "$needs_regen" = true ]; then
-        echo "Generating app icons..."
-        # `bun run` uses the project's `@tauri-apps/cli` through the
-        # `tauri` script in package.json. `bunx tauri` would fetch Tauri's
-        # legacy pre-1.0 `tauri` package from npm when node_modules
-        # is missing.
-        bun run tauri icon "$source_icon"
-    else
-        echo "App icons: up to date."
-    fi
-
-    # Stage 3: macOS takes the icon from `Assets.car`, named by
-    # `CFBundleIconName` in src-tauri/Info.plist, with all macOS 26
-    # appearances; `icon.icns`, `CFBundleIconFile`, is the one `actool`
-    # made alongside it instead of Tauri's. tauri.conf.json copies
-    # `Assets.car` into the bundle's Resources.
-    for file in Assets.car:Assets.car AppIcon.icns:icon.icns; do
-        from="$compiled/${file%%:*}"
-        to="$icons/${file##*:}"
-        if ! cmp -s "$from" "$to"; then
-            cp "$from" "$to"
-        fi
-    done
+# Generate all assets (timezone data, tray icon, bang data)
+assets: asset-timezone-data asset-tray-icon asset-bang-data
 
 # The document icon Finder shows for `.torchsnap` files: a white page
 # with a folded corner carrying the app icon. `iconutil` only exists on
 # macOS, which is also the only platform that uses the `.icns`.
 
-# Generate the `.torchsnap` document icon from the app icon source (macOS, incremental)
+# Generate the `.torchsnap` document icon from the compiled app icon (macOS, incremental)
 [macos]
-asset-document-icon: asset-app-icons
+asset-document-icon:
     #!/usr/bin/env bash
     set -euo pipefail
-    source_icon="src-tauri/icons/app-icon-source.png"
-    icns="src-tauri/icons/gadget-document.icns"
+    source_icon="assets/app-icon/compiled/app-icon-1024.png"
+    icns="assets/document-icon/gadget-document.icns"
     if [ -f "$icns" ] && [ "$icns" -nt "$source_icon" ]; then
         echo "Document icon: up to date."
         exit 0
@@ -130,7 +61,7 @@ asset-tray-icon:
     #!/usr/bin/env bash
     set -euo pipefail
     src="assets/snappy-tray-template-3-44px.png"
-    tray="src-tauri/icons/tray-icon-template.png"
+    tray="assets/tray-icon/tray-icon-template.png"
     if [ -f "$tray" ] && [ "$tray" -nt "$src" ]; then
         echo "Tray icon: up to date."
         exit 0

@@ -5,8 +5,7 @@
 # Quality gates of the root Cargo workspace: `torchsnap-core`,
 # `torchsnap-platform`, `torchsnap-ui` and `torchsnap-app`, the GPUI
 # build of Torchsnap (ADR 0073). `quality.just` hangs each recipe into
-# its aggregate, so `just fullcycle` runs them next to the Tauri,
-# gadget and frontend gates until the removal package deletes those.
+# its aggregate, so `just fullcycle` runs them next to the gadget gates.
 
 # Run the tests of the root workspace (core, platform, ui, app)
 test-workspace:
@@ -51,10 +50,6 @@ fmt-workspace:
 # Check the root workspace's formatting
 fmt-check-workspace:
     cargo fmt --all --check
-
-# Run the GPUI build of Torchsnap from the checkout
-start-gpui *args:
-    cargo run --package torchsnap-app --bin torchsnap -- {{ args }}
 
 # The screenshot tests of the stories and windows, light and dark, against
 # the tracked references (`tests/references/` of each crate). Needs a Mac

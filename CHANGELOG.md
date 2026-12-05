@@ -80,6 +80,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   assistive technology reads the review as a modal dialog and cannot
   reach the sidebar and page behind it.
 
+### Removed
+
+- The Tauri build and its React windows are gone; `just start` runs the
+  GPUI app, and building Torchsnap or a gadget needs no bun.
+- Gadgets have no views of their own (ADR 78). A gadget that asks for
+  one shows its result rows instead: the calculator lists its history
+  behind `=` without a result, and the emoji picker lists emoji as rows.
+  An entry that opens a view, such as Clipboard History, shows
+  "<entry title>: view not available yet" in the footer. Gadget
+  settings are the pages the host draws; ZeroTier has none.
+- For gadget authors: the TypeScript SDK `@torchsnap/gadget-sdk` and the
+  `frontend/` folders are removed. `[frontend]` tables in a manifest
+  are ignored. The messages `stats`, `clear_history` and `refresh` are
+  gone; settings pages send `settings_stats`, `settings_clear_history`
+  and `settings_refresh`.
+
 ### Fixed
 
 - In the GPUI build, Enter or Space on a focused settings sidebar item,

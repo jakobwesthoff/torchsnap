@@ -22,9 +22,6 @@ pub use permissions::{ArgvConstraint, CommandPermissionDef, PermissionsDef};
 pub(crate) mod tasks;
 pub use tasks::TaskDef;
 
-pub(crate) mod frontend;
-pub use frontend::FrontendDef;
-
 pub(crate) mod storage;
 pub use storage::StorageDef;
 
@@ -74,10 +71,6 @@ pub struct Manifest {
     /// values describe the shortcut.
     #[serde(default)]
     pub shortcuts: HashMap<String, ShortcutDef>,
-
-    /// Frontend component declarations. Omitted when the
-    /// gadget has no UI.
-    pub frontend: Option<FrontendDef>,
 
     /// Per-gadget storage configuration. Currently only the
     /// SQL sub-table is supported, but the wrapping
@@ -336,27 +329,6 @@ impl Manifest {
             );
         }
 
-        // Validate that views/inline-views reference a launcher bundle.
-        if let Some(ref frontend) = manifest.frontend {
-            let has_launcher_components =
-                !frontend.views.is_empty() || !frontend.inline_views.is_empty();
-            if has_launcher_components && frontend.launcher_bundle.is_none() {
-                anyhow::bail!("manifest declares views or inline-views but no launcher-bundle");
-            }
-
-            if frontend.launcher_css.is_some() && frontend.launcher_bundle.is_none() {
-                anyhow::bail!("manifest declares launcher-css but no launcher-bundle");
-            }
-
-            if frontend.settings.is_some() && frontend.settings_bundle.is_none() {
-                anyhow::bail!("manifest declares a settings component but no settings-bundle");
-            }
-
-            if frontend.settings_css.is_some() && frontend.settings_bundle.is_none() {
-                anyhow::bail!("manifest declares settings-css but no settings-bundle");
-            }
-        }
-
         let settings_page = settings_page::parse_settings_page(
             toml_source,
             &manifest.settings,
@@ -444,7 +416,6 @@ mod tests {
         assert!(m.gadget.prefixes.is_empty());
         assert!(m.settings.is_empty());
         assert!(m.shortcuts.is_empty());
-        assert!(m.frontend.is_none());
     }
 
     #[test]
@@ -465,19 +436,6 @@ mod tests {
 
             [shortcuts]
             open-clipboard = { label = "Open Clipboard History", default = "CmdOrCtrl+Shift+V" }
-
-            [frontend]
-            launcher-bundle = "frontend/launcher.js"
-            settings-bundle = "frontend/settings.js"
-
-            [frontend.views]
-            history = "ClipboardView"
-
-            [frontend.inline-views]
-            result = "ClipboardInline"
-
-            [frontend.settings]
-            component = "ClipboardSettings"
         "#;
 
         let m = Manifest::parse(toml).expect("should parse");
@@ -499,22 +457,6 @@ mod tests {
         let shortcut = m.shortcuts.get("open-clipboard").expect("shortcut exists");
         assert_eq!(shortcut.label, "Open Clipboard History");
         assert_eq!(shortcut.default, "CmdOrCtrl+Shift+V");
-
-        let fe = m.frontend.as_ref().expect("frontend exists");
-        assert_eq!(fe.launcher_bundle.as_deref(), Some("frontend/launcher.js"));
-        assert_eq!(fe.settings_bundle.as_deref(), Some("frontend/settings.js"));
-        assert_eq!(
-            fe.views.get("history").map(String::as_str),
-            Some("ClipboardView")
-        );
-        assert_eq!(
-            fe.inline_views.get("result").map(String::as_str),
-            Some("ClipboardInline")
-        );
-        assert_eq!(
-            fe.settings.as_ref().map(|s| s.component.as_str()),
-            Some("ClipboardSettings")
-        );
     }
 
     // =====================================================
@@ -901,6 +843,37 @@ mod tests {
         Manifest::parse(toml).expect("should parse despite unknown fields");
     }
 
+    /// Gadget views are out of scope (ADR 78), but a manifest written
+    /// for them still loads: the host reads none of the `frontend`
+    /// tables.
+    #[test]
+    fn frontend_tables_parse_and_are_ignored() {
+        let toml = r#"
+            [gadget]
+            id = "test"
+            name = "Test"
+            description = "Test"
+            version = "0.1.0"
+            wasm = "test.wasm"
+            icon = "heroicons:beaker"
+
+            [frontend]
+            launcher-bundle = "../outside/launcher.js"
+            settings-bundle = "frontend/dist/settings.js"
+
+            [frontend.views]
+            history = "HistoryView"
+
+            [frontend.inline-views]
+            result = "ResultInline"
+
+            [frontend.settings]
+            component = "Settings"
+        "#;
+        let manifest = Manifest::parse(toml).expect("a manifest with frontend tables parses");
+        assert_eq!(manifest.gadget.id.as_str(), "test");
+    }
+
     // =====================================================
     // Every gadget in the repository parses
     // =====================================================
@@ -953,6 +926,62 @@ mod tests {
                 panic!("manifest of `{name}` no longer parses: {e:#}");
             }
         }
+    }
+
+    /// Authors copy the template, so it shows a settings page with a
+    /// stored value of each kind and a block its gadget code answers.
+    #[test]
+    fn the_template_shows_a_settings_page() {
+        let manifest = Manifest::parse(include_str!(
+            "../../../../../gadgets/template/manifest.toml"
+        ))
+        .expect("the template's manifest parses");
+        let page = manifest
+            .settings_page
+            .expect("the template declares a settings page");
+        let items: Vec<(&str, Option<&str>)> = page
+            .sections
+            .iter()
+            .flat_map(|section| &section.items)
+            .map(|item| (item.type_name(), item.key()))
+            .collect();
+        assert_eq!(
+            items,
+            [
+                ("text", Some("greeting")),
+                ("toggle", Some("verbose")),
+                ("stats", None),
+            ]
+        );
+    }
+
+    /// The gadgets in the repository are what authors copy, so none of
+    /// them shows the `frontend` tables or folder of the React views
+    /// (ADR 78).
+    #[test]
+    fn no_gadget_in_the_repository_has_a_frontend() {
+        let gadgets_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gadgets");
+        let mut checked = 0;
+        for entry in std::fs::read_dir(&gadgets_dir).expect("gadgets dir is readable") {
+            let dir = entry.expect("dir entry is readable").path();
+            let manifest_path = dir.join("manifest.toml");
+            if !manifest_path.is_file() {
+                continue;
+            }
+            let id = dir.file_name().expect("dir has a name").to_string_lossy();
+            let source = std::fs::read_to_string(&manifest_path).expect("manifest is readable");
+            let table: toml::Table = toml::from_str(&source).expect("manifest is TOML");
+            assert!(
+                !table.contains_key("frontend"),
+                "gadget `{id}` has a `[frontend]` table"
+            );
+            assert!(
+                !dir.join("frontend").exists(),
+                "gadget `{id}` has a `frontend/` folder"
+            );
+            checked += 1;
+        }
+        assert!(checked >= 8, "found only {checked} gadget manifests");
     }
 
     // =====================================================

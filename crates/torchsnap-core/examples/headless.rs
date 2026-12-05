@@ -9,7 +9,7 @@
 //! control server) and answers one query on the command line.
 //!
 //! ```text
-//! cargo run -p torchsnap-core --example headless -- --data-dir /tmp/headless Safari
+//! cargo run -p torchsnap-core --example headless -- --data-dir /tmp/headless Settings
 //! cargo run -p torchsnap-core --example headless -- --data-dir /tmp/headless --serve
 //! ```
 //!
@@ -17,6 +17,10 @@
 //! directory, so `status`, `show`, `query` and `snapshot` can be tried
 //! with `nc -U`. Without `--data-dir` a temporary directory is used, so
 //! the profile of an installed Torchsnap is never touched by accident.
+//!
+//! Installed apps and system settings panes are found by the embedding
+//! application's discoveries. This one has none, so the app launcher
+//! and the system settings gadget list nothing.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -34,12 +38,41 @@ use torchsnap_core::gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_core::host::{HostEvent, HostServices, ShortcutRegistration};
 use torchsnap_core::icons::IconCache;
 use torchsnap_core::network::website_metadata::WebsiteMetadataService;
+use torchsnap_core::platform::app_discovery::{AppDiscovery, DiscoveredApp};
+use torchsnap_core::platform::settings_discovery::{SettingsDiscovery, SettingsPane};
 use torchsnap_core::settings::dispatch::spawn_settings_dispatch;
 use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_core::settings::{FileSettingsStore, SettingsInit, SettingsStore};
 use torchsnap_core::sinks::SinkClosed;
 use torchsnap_core::wasm::logging::channel::LoggingSystem;
 use torchsnap_core::{control, gadget_loader, runtime, wasm};
+
+/// The discoveries of a process without a desktop: they find nothing.
+struct NoDesktop;
+
+impl AppDiscovery for NoDesktop {
+    fn discover(&self) -> anyhow::Result<Vec<DiscoveredApp>> {
+        Ok(Vec::new())
+    }
+
+    fn icon(&self, _app: &DiscoveredApp) -> anyhow::Result<Option<image::DynamicImage>> {
+        Ok(None)
+    }
+}
+
+impl SettingsDiscovery for NoDesktop {
+    fn discover(&self) -> anyhow::Result<Vec<SettingsPane>> {
+        Ok(Vec::new())
+    }
+
+    fn icon(&self, _source: &std::path::Path) -> anyhow::Result<Option<image::DynamicImage>> {
+        Ok(None)
+    }
+
+    fn pane_url(&self, pane_id: &str) -> anyhow::Result<String> {
+        anyhow::bail!("no settings pane `{pane_id}` without a desktop")
+    }
+}
 
 /// The host services of a process without windows. Directories come
 /// from `data_dir`; everything that needs a desktop says so.
@@ -271,7 +304,7 @@ fn main() -> anyhow::Result<()> {
         icon_cache: Arc::new(IconCache::new(services.app_cache_dir()?.join("icons"))),
         metadata_service,
     };
-    gadget_loader::register_builtin_gadgets(&mut host, &context);
+    gadget_loader::register_builtin_gadgets(&mut host, &context, NoDesktop, NoDesktop);
     let source_registry = wasm::source_registry::new_registry();
     let loaded = gadget_loader::load_wasm_gadgets(
         &mut host,
