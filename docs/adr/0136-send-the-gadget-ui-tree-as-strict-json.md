@@ -8,6 +8,8 @@ Accepted
 
 Amends [115. Evolve the gadget interfaces additively in two packages](0115-evolve-the-gadget-interfaces-additively-in-two-packages.md) (the tree is no table of node kinds and property lists)
 
+Amended by [140. Build gadget UI from layout primitives shared by host and SDK](0140-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk.md)
+
 ## Context
 
 ADR 115 sends the gadget UI tree across WIT as a table of node kind names with

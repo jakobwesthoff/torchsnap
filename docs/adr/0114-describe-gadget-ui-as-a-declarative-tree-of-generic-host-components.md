@@ -10,6 +10,8 @@ Supersedes [13. Allow plugins to provide custom UI components for the result are
 
 Amends [78. Custom gadget views are out of scope until their UI is designed](0078-custom-gadget-views-are-out-of-scope-until-their-ui-is-designed.md) (the design ADR 78 waits for is this one; ADR 78's other decisions stand)
 
+Amended by [140. Build gadget UI from layout primitives shared by host and SDK](0140-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk.md)
+
 ## Context
 
 The GPUI build has no web view, so the React views of ADR 13 do not run

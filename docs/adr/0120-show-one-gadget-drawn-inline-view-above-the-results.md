@@ -18,6 +18,8 @@ results)
 Builds on [114. Describe gadget UI as a declarative tree of generic host
 components](0114-describe-gadget-ui-as-a-declarative-tree-of-generic-host-components.md).
 
+Amended by [140. Build gadget UI from layout primitives shared by host and SDK](0140-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk.md)
+
 ## Context
 
 ADR 114 lets a gadget return one inline view beside its rows: a block of

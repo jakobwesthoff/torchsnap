@@ -25,6 +25,8 @@ Amends [110. Rasterise untrusted SVG with host-owned options](0110-rasterise-unt
 Amended by [129. Show a detail's facts at the bottom of its pane and its
 loading state after a debounce](0129-show-a-detail-s-facts-at-the-bottom-of-its-pane-and-its-loading-state-after-a-debounce.md)
 
+Amended by [140. Build gadget UI from layout primitives shared by host and SDK](0140-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk.md)
+
 ## Context
 
 ADR 124 runs launcher views as gadget sessions and draws their trees.

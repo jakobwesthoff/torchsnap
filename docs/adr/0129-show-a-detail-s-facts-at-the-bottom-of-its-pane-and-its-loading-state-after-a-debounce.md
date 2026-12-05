@@ -11,6 +11,8 @@ views](0125-draw-large-collections-grids-details-and-images-in-launcher-views.md
 (a detail pane keeps its facts at the bottom and draws its loading state
 after a debounce; a pending image draws a loading box)
 
+Amended by [140. Build gadget UI from layout primitives shared by host and SDK](0140-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk.md)
+
 ## Context
 
 ADR 125 draws the detail of the selected item in the second pane of a
