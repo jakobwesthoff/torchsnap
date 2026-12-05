@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::log_capture::logged_during;
+use torchsnap_test_support::log_capture::capture;
 
 // =========================================================
 // Bundle fixtures
@@ -116,7 +116,7 @@ fn a_skipped_bundle_is_logged_with_its_path_and_cause() {
     let broken = root.path().join("Applications/Broken.app");
     std::fs::create_dir_all(&broken).expect("temporary directory is writable");
 
-    let records = logged_during(|| {
+    let records = capture(|| {
         apps_from_bundle_paths(std::slice::from_ref(&broken));
     });
 

@@ -7507,6 +7507,7 @@ dependencies = [
  "torchsnap-gadget-sql",
  "torchsnap-gadget-ui",
  "torchsnap-markdown",
+ "torchsnap-test-support",
  "ulid",
  "unicode-normalization",
  "unicode-security",
@@ -7599,6 +7600,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "torchsnap-test-support",
  "tray-icon",
  "zip",
 ]
@@ -7612,6 +7614,13 @@ dependencies = [
  "minisign",
  "minisign-verify",
  "tempfile",
+]
+
+[[package]]
+name = "torchsnap-test-support"
+version = "0.0.0"
+dependencies = [
+ "log",
 ]
 
 [[package]]

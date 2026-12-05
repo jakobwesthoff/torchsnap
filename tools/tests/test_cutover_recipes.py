@@ -121,10 +121,16 @@ class RustdocLintTest(unittest.TestCase):
     def test_only_the_app_crates_allow_links_to_private_items(self):
         # The gadget SDK's public docs are what gadget authors read, so a
         # link there to a private item stays an error.
+        # A crate that sets `workspace = true` takes the table of the root
+        # manifest, `[workspace.lints.rustdoc]`.
+        root = tomllib.loads(text("Cargo.toml"))
         for crate in ("core", "platform", "ui", "app"):
             with self.subTest(crate=crate):
                 manifest = tomllib.loads(text(f"crates/torchsnap-{crate}/Cargo.toml"))
-                self.assertEqual(manifest["lints"]["rustdoc"], {"private_intra_doc_links": "allow"})
+                lints = manifest["lints"]
+                if lints.get("workspace"):
+                    lints = root["workspace"]["lints"]
+                self.assertEqual(lints["rustdoc"], {"private_intra_doc_links": "allow"})
         sdk = tomllib.loads(text("gadgets/gadget-sdk/Cargo.toml"))
         self.assertNotIn("rustdoc", sdk.get("lints", {}))
 
@@ -462,7 +468,14 @@ class CiWorkflowTest(unittest.TestCase):
 
     def test_the_cross_platform_check_compiles_core_and_platform_on_linux_and_windows(self):
         self.assertRegex(self.source, r"os: \[ubuntu-latest, windows-latest\]")
-        self.assertIn("cargo check --locked --tests -p torchsnap-core -p torchsnap-platform", self.source)
+        match = re.search(r"cargo check --locked --tests ((?:-p [\w-]+ ?)+)", self.source)
+        self.assertIsNotNone(match, "the portable job has no cargo check")
+        packages = re.findall(r"-p ([\w-]+)", match.group(1))
+        self.assertIn("torchsnap-core", packages)
+        self.assertIn("torchsnap-platform", packages)
+        # `just check-portable` checks the same crates from one machine.
+        recipe = recipe_body(text("just/quality.just"), "check-portable")
+        self.assertIn(match.group(1).strip(), recipe)
 
     def test_just_install_runs_before_fullcycle_and_installs_cargo_about(self):
         # `just install` runs `install-cargo-about`, so no step of its own is left.

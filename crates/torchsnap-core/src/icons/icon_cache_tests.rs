@@ -16,7 +16,7 @@ fn an_unreadable_source_mtime_is_none_and_logs_the_cause_at_debug() {
     let missing = tmp.path().join("Gone.app");
 
     let mut mtime = Some(SystemTime::UNIX_EPOCH);
-    let records = crate::log_capture::capture(|| mtime = source_mtime(&missing));
+    let records = torchsnap_test_support::log_capture::capture(|| mtime = source_mtime(&missing));
 
     assert_eq!(mtime, None);
     let debug: Vec<_> = records
@@ -59,9 +59,10 @@ fn a_cleanup_that_cannot_delete_an_icon_logs_the_cause_at_debug() {
         .parent()
         .expect("shard directory")
         .to_owned();
-    let _locked = crate::test_support::ReadOnlyDir::new(shard);
+    let _locked = torchsnap_test_support::ReadOnlyDir::new(shard);
 
-    let records = crate::log_capture::capture(|| cache.cleanup("weather", &HashSet::new()));
+    let records =
+        torchsnap_test_support::log_capture::capture(|| cache.cleanup("weather", &HashSet::new()));
 
     let debug: Vec<_> = records
         .iter()

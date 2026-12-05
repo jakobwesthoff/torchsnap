@@ -111,18 +111,22 @@ struct CrateRule {
     direct_bans: &'static [&'static str],
 }
 
+/// What every crate split out of core bans, as core itself does: no UI
+/// toolkit and none of the crates that sit above core (ADR 73, ADR 133).
+const CORE_FAMILY_BANS: &[&str] = &[
+    "gpui*",
+    "tauri*",
+    "torchsnap-platform",
+    "torchsnap-ui",
+    "torchsnap-app",
+];
+
 /// Table 4.1 of the architecture and ADR 73. `gpui` itself depends on
 /// `objc2`, so `objc2` is banned only as a direct dependency.
 const CRATE_RULES: &[CrateRule] = &[
     CrateRule {
         name: "torchsnap-core",
-        transitive_bans: &[
-            "gpui*",
-            "tauri*",
-            "torchsnap-platform",
-            "torchsnap-ui",
-            "torchsnap-app",
-        ],
+        transitive_bans: CORE_FAMILY_BANS,
         direct_bans: &[],
     },
     CrateRule {
@@ -143,6 +147,7 @@ const CRATE_RULES: &[CrateRule] = &[
         name: "torchsnap-ui",
         transitive_bans: &[
             "tauri*",
+            "torchsnap-test-support",
             "torchsnap-core",
             "torchsnap-platform",
             "torchsnap-app",
@@ -173,6 +178,7 @@ const CRATE_RULES: &[CrateRule] = &[
         transitive_bans: &[
             "gpui*",
             "tauri*",
+            "torchsnap-test-support",
             "torchsnap-core",
             "torchsnap-platform",
             "torchsnap-ui",
@@ -200,6 +206,7 @@ const CRATE_RULES: &[CrateRule] = &[
         transitive_bans: &[
             "gpui*",
             "tauri*",
+            "torchsnap-test-support",
             "torchsnap-core",
             "torchsnap-platform",
             "torchsnap-ui",
@@ -213,6 +220,13 @@ const CRATE_RULES: &[CrateRule] = &[
     },
     CrateRule {
         name: "torchsnap-markdown",
+        transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
+        direct_bans: &[],
+    },
+    // The helpers of the tests depend on no other `torchsnap-*` crate, so
+    // any crate can take them as a dev-dependency.
+    CrateRule {
+        name: "torchsnap-test-support",
         transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
         direct_bans: &[],
     },
@@ -308,6 +322,26 @@ fn crate_rule_violations(graph: &Graph) -> Vec<String> {
         "GADGET_TOOL_MAY_USE",
     ));
     violations
+}
+
+/// The crates that depend on `torchsnap-test-support` outside their
+/// dev-dependencies. The graph holds normal dependencies only.
+fn test_support_users(graph: &Graph) -> Vec<String> {
+    graph
+        .iter()
+        .filter(|(_, deps)| deps.contains("torchsnap-test-support"))
+        .map(|(name, _)| {
+            format!("{name} depends on torchsnap-test-support outside dev-dependencies")
+        })
+        .collect()
+}
+
+#[test]
+fn test_support_is_a_dev_dependency_only() {
+    for target in SHIPPED_TARGETS {
+        let violations = test_support_users(&resolve_graph(target));
+        assert!(violations.is_empty(), "{target}: {violations:#?}");
+    }
 }
 
 #[test]
@@ -409,6 +443,12 @@ mod planted {
             violations,
             ["torchsnap-core depends on gpui_macos (banned: gpui*)"]
         );
+    }
+
+    #[test]
+    fn a_normal_dependency_on_test_support_is_caught() {
+        let graph = graph(&[("torchsnap-storage", "torchsnap-test-support")]);
+        assert_eq!(test_support_users(&graph).len(), 1);
     }
 
     #[test]

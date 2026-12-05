@@ -156,7 +156,7 @@ fn inputs_that_are_not_archives_are_ignored() {
 /// reaches the log file.
 #[test]
 fn an_ignored_install_input_is_not_logged_by_its_text() {
-    crate::log_capture::install();
+    torchsnap_test_support::log_capture::install();
     let fixture = Fixture::started(RegisteredGadgets::default());
 
     let submitted = fixture.queue.submit(
@@ -166,7 +166,7 @@ fn an_ignored_install_input_is_not_logged_by_its_text() {
     );
 
     assert!(matches!(submitted, Submitted::Ignored));
-    let records = crate::log_capture::records_of(std::thread::current().id());
+    let records = torchsnap_test_support::log_capture::records_of(std::thread::current().id());
     let ours: Vec<_> = records
         .iter()
         .filter(|record| record.target.ends_with("gadget_install::queue"))

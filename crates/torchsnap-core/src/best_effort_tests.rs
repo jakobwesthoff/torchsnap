@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::log_capture::capture;
+use torchsnap_test_support::log_capture::capture;
 
 #[test]
 fn a_missing_leftover_is_the_goal_and_logs_nothing() {

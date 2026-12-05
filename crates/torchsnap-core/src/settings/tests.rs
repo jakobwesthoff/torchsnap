@@ -87,7 +87,7 @@ fn a_seeding_that_cannot_be_saved_logs_a_warning_with_the_cause() {
     // A directory where the file belongs makes the save fail.
     std::fs::create_dir(&path).expect("mkdir");
 
-    let records = crate::log_capture::capture(|| {
+    let records = torchsnap_test_support::log_capture::capture(|| {
         SettingsInit::from_store(&store, "gadgets.demo.")
             .ensure("limit", 3)
             .apply(&store, "gadgets.demo.");

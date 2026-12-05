@@ -6,7 +6,7 @@ use std::sync::mpsc;
 
 use super::*;
 use crate::error_summary::{chain, find_source};
-use crate::log_capture::logged_during;
+use torchsnap_test_support::log_capture::capture;
 
 /// `prepare_dir` compares against the owner of the test
 /// directories, which is the user running the tests.
@@ -798,7 +798,7 @@ fn the_shared_tmp_fallback_is_logged_as_a_warning() {
         home: SocketHome::SharedTmp,
     };
 
-    let records = logged_during(|| warn_if_shared_tmp(&tmp));
+    let records = capture(|| warn_if_shared_tmp(&tmp));
 
     assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(records[0].level, log::Level::Warn);
@@ -813,7 +813,7 @@ fn a_user_temp_or_data_directory_logs_nothing() {
             home,
         };
 
-        let records = logged_during(|| warn_if_shared_tmp(&location));
+        let records = capture(|| warn_if_shared_tmp(&location));
 
         assert!(records.is_empty(), "{home:?} {records:?}");
     }

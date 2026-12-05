@@ -312,7 +312,7 @@ fn opening_the_state_removes_orphan_files() {
 }
 
 #[cfg(unix)]
-use crate::test_support::ReadOnlyDir;
+use torchsnap_test_support::ReadOnlyDir;
 
 #[cfg(unix)]
 #[test]
@@ -859,7 +859,7 @@ fn a_content_query_that_fails_logs_the_cause_and_loads_the_entry_without_formats
         .expect("drop the table");
 
     let mut entry = None;
-    let records = crate::log_capture::capture(|| {
+    let records = torchsnap_test_support::log_capture::capture(|| {
         entry = state.load_full_entry("e1").expect("the entry loads");
     });
 

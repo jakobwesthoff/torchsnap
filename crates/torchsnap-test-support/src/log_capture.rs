@@ -2,22 +2,22 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! A capturing logger for the tests of this crate.
+//! A capturing logger for tests.
 //!
 //! Tests run in parallel threads of one process and a process has one
 //! logger, so every test that reads records installs the same logger
 //! and then reads only the records of the thread that ran the code
-//! under test. The logger keeps the records of this crate and nothing
-//! else: wasmtime and cranelift emit trace records by the million while
-//! a wasm test compiles a component, and capturing those stalls the
-//! whole suite.
+//! under test. The logger keeps the records of the Torchsnap crates
+//! (targets that start with `torchsnap_`) and nothing else: wasmtime and
+//! cranelift emit trace records by the million while a wasm test
+//! compiles a component, and capturing those stalls the whole suite.
 
 use std::sync::{Mutex, Once};
 use std::thread::{self, ThreadId};
 
 /// One record the logger saw.
 #[derive(Debug, Clone)]
-pub(crate) struct Captured {
+pub struct Captured {
     pub level: log::Level,
     pub target: String,
     pub message: String,
@@ -30,7 +30,7 @@ struct CapturingLogger;
 
 impl log::Log for CapturingLogger {
     fn enabled(&self, metadata: &log::Metadata) -> bool {
-        metadata.target().starts_with("torchsnap_core")
+        metadata.target().starts_with("torchsnap_")
     }
 
     fn log(&self, record: &log::Record) {
@@ -53,17 +53,17 @@ impl log::Log for CapturingLogger {
 
 /// Installs the logger once per test binary. The level stops at `Debug`
 /// so the best-effort steps that log there are visible.
-pub(crate) fn install() {
+pub fn install() {
     static LOGGER: CapturingLogger = CapturingLogger;
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        log::set_logger(&LOGGER).expect("no other logger in the core test binary");
+        log::set_logger(&LOGGER).expect("no other logger in the test binary");
         log::set_max_level(log::LevelFilter::Debug);
     });
 }
 
 /// The records `thread` logged so far, in order.
-pub(crate) fn records_of(thread: ThreadId) -> Vec<Captured> {
+pub fn records_of(thread: ThreadId) -> Vec<Captured> {
     CAPTURED
         .lock()
         .expect("capture list not poisoned")
@@ -75,7 +75,7 @@ pub(crate) fn records_of(thread: ThreadId) -> Vec<Captured> {
 
 /// Runs `body` and returns the records the calling thread logged
 /// while it ran.
-pub(crate) fn capture(body: impl FnOnce()) -> Vec<Captured> {
+pub fn capture(body: impl FnOnce()) -> Vec<Captured> {
     install();
     let thread = thread::current().id();
     let before = records_of(thread).len();

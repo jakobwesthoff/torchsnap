@@ -32,8 +32,6 @@ pub mod host;
 pub mod icons;
 pub mod image_pool;
 pub(crate) mod inline_pool;
-#[cfg(test)]
-mod log_capture;
 pub mod mascot;
 pub mod network;
 pub mod panics;

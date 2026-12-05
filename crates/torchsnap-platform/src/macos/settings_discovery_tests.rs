@@ -8,7 +8,7 @@ use crate::fake::Fake;
 
 use super::*;
 use crate::error_summary::{chain, find_source};
-use crate::log_capture::logged_during;
+use torchsnap_test_support::log_capture::capture;
 
 // =========================================================
 // Fixtures
@@ -186,7 +186,7 @@ fn a_bundle_without_an_identifier_is_skipped_and_logged() {
     info.remove("CFBundleIdentifier");
     write_appex(root.path(), "NoId.appex", info);
 
-    let records = logged_during(|| {
+    let records = capture(|| {
         let panes = discovery(root.path(), None).panes().expect("readable");
         assert!(panes.is_empty());
     });
@@ -207,7 +207,7 @@ fn a_bundle_with_an_unreadable_info_plist_is_skipped_and_logged() {
     std::fs::create_dir_all(appex.join("Contents")).expect("writable");
     std::fs::write(appex.join("Contents/Info.plist"), "not a plist").expect("writable");
 
-    let records = logged_during(|| {
+    let records = capture(|| {
         discovery(root.path(), None).panes().expect("readable");
     });
 
@@ -229,7 +229,7 @@ fn an_unreadable_loctable_falls_back_and_is_logged_at_debug() {
     std::fs::create_dir_all(&resources).expect("writable");
     std::fs::write(resources.join("InfoPlist.loctable"), "garbage").expect("writable");
 
-    let records = logged_during(|| {
+    let records = capture(|| {
         let panes = discovery(root.path(), None).panes().expect("readable");
         assert_eq!(sorted_names(&panes), ["Plain"]);
     });
@@ -248,7 +248,7 @@ fn a_bundle_without_a_loctable_logs_nothing() {
     let root = tempfile::tempdir().expect("temporary directory can be created");
     write_appex(root.path(), "Net.appex", pane_info("a.net", true));
 
-    let records = logged_during(|| {
+    let records = capture(|| {
         discovery(root.path(), None).panes().expect("readable");
     });
 

@@ -81,6 +81,7 @@ libc = "0.2.186"
 httpmock = "0.9"
 minisign = "0.10.0"
 tokio = { version = "1.50.0", features = ["macros", "rt", "test-util"] }
+torchsnap-test-support = { path = "../torchsnap-test-support" }
 wit-parser = "=0.263.0"
 
 # Sets the signal mask of every thread in its process, which the libtest
@@ -89,13 +90,5 @@ wit-parser = "=0.263.0"
 name = "trap_handler_signals"
 harness = false
 
-[lints.clippy]
-let_underscore_must_use = "deny"
-map_err_ignore = "deny"
-unused_result_ok = "deny"
-return_self_not_must_use = "warn"
-
-# `just lint-workspace-docs` documents private items too, so a link from
-# a public item to a private one resolves in the docs it checks.
-[lints.rustdoc]
-private_intra_doc_links = "allow"
+[lints]
+workspace = true

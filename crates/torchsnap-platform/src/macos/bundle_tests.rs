@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 
 use super::*;
 use crate::error_summary::{ErrorSummary, chain, find_source, summary};
-use crate::log_capture::logged_during;
+use torchsnap_test_support::log_capture::capture;
 
 // ---------------------------------------------------------
 // Helpers
@@ -269,7 +269,7 @@ fn a_backup_that_cannot_be_put_back_is_logged_with_its_cause() {
     let bundle = dir.path().join("App.app");
     let backup = dir.path().join("missing-backup");
 
-    let records = logged_during(|| restore_backup(&backup, &bundle));
+    let records = capture(|| restore_backup(&backup, &bundle));
 
     assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(records[0].level, log::Level::Warn);
@@ -288,7 +288,7 @@ fn a_backup_that_goes_back_leaves_no_trace_in_the_log() {
     let backup = dir.path().join("backup");
     make_bundle(&backup, "old");
 
-    let records = logged_during(|| restore_backup(&backup, &bundle));
+    let records = capture(|| restore_backup(&backup, &bundle));
 
     assert!(records.is_empty(), "{records:?}");
     assert_eq!(version_of(&bundle), "old");

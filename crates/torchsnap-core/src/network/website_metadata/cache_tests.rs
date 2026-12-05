@@ -237,7 +237,7 @@ fn clearing_a_cache_without_its_table_names_the_deletion() {
 
 /// The warnings `body` logged, one string per record.
 fn warnings_of(body: impl FnOnce()) -> Vec<String> {
-    crate::log_capture::capture(body)
+    torchsnap_test_support::log_capture::capture(body)
         .into_iter()
         .filter(|record| record.level == log::Level::Warn)
         .map(|record| record.message)

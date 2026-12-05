@@ -29,8 +29,6 @@ pub mod fake;
 pub mod geometry;
 #[cfg(any(test, target_os = "macos"))]
 mod hotkey_ledger;
-#[cfg(all(test, target_os = "macos"))]
-mod log_capture;
 #[cfg(target_os = "macos")]
 pub mod macos;
 pub mod mascot_store;

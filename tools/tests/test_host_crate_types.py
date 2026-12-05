@@ -10,6 +10,7 @@ import json
 import pathlib
 import shutil
 import subprocess
+import tomllib
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
@@ -40,11 +41,15 @@ class RootWorkspaceCrateTypesTest(unittest.TestCase):
         # The release tool `torchsnap-sign-update` (ADR 0086) and the
         # gadget author tool `torchsnap-gadget-tool` build with the root
         # lockfile like the app crates.
+        # Every directory below `crates/` is a member, and the two tools
+        # are the only members outside it.
+        crates = [
+            tomllib.loads(manifest.read_text())["package"]["name"]
+            for manifest in sorted((REPO / "crates").glob("*/Cargo.toml"))
+        ]
         self.assertEqual(
             sorted(package["name"] for package in self.packages),
-            ["torchsnap-app", "torchsnap-core", "torchsnap-gadget-tool",
-             "torchsnap-markdown", "torchsnap-platform", "torchsnap-sign-update",
-             "torchsnap-ui"])
+            sorted(crates + ["torchsnap-gadget-tool", "torchsnap-sign-update"]))
 
     def test_every_root_library_is_a_plain_rust_library(self):
         # The GPUI app links its libraries statically into one binary;

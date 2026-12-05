@@ -640,7 +640,8 @@ fn a_read_only_volume_that_cannot_be_told_from_a_disk_image_gets_the_neutral_sen
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
 
     let mut problem = None;
-    let records = crate::log_capture::capture(|| problem = harness.offer().location_problem);
+    let records =
+        torchsnap_test_support::log_capture::capture(|| problem = harness.offer().location_problem);
     assert_eq!(problem, Some(LocationProblem::ReadOnlyVolume));
     let warnings: Vec<_> = records
         .iter()
@@ -663,7 +664,7 @@ fn the_disk_image_answer_is_asked_once_per_bundle_however_often_the_location_is_
     let harness = Harness::with_swap(swap);
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
 
-    let records = crate::log_capture::capture(|| {
+    let records = torchsnap_test_support::log_capture::capture(|| {
         let offer = harness.offer();
         harness.offer();
         let (result, _) = harness.install(&offer);
@@ -731,7 +732,8 @@ fn a_volume_that_cannot_be_read_counts_as_writable_and_the_check_logs_why() {
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
 
     let mut problem = Some(LocationProblem::DiskImage);
-    let records = crate::log_capture::capture(|| problem = harness.offer().location_problem);
+    let records =
+        torchsnap_test_support::log_capture::capture(|| problem = harness.offer().location_problem);
 
     assert_eq!(problem, None);
     let warnings: Vec<_> = records
@@ -868,7 +870,8 @@ fn install_goes_on_when_the_volume_cannot_be_read_and_logs_why() {
     let offer = harness.offer();
 
     let mut result = None;
-    let records = crate::log_capture::capture(|| result = Some(harness.install(&offer).0));
+    let records =
+        torchsnap_test_support::log_capture::capture(|| result = Some(harness.install(&offer).0));
 
     result
         .expect("the install ran")

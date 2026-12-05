@@ -370,7 +370,7 @@ fn store_without_events_table() -> (FrecencyStore, tempfile::TempDir) {
 
 /// The warnings `body` logged, as one string per record.
 fn warnings_of(body: impl FnOnce()) -> Vec<String> {
-    crate::log_capture::capture(body)
+    torchsnap_test_support::log_capture::capture(body)
         .into_iter()
         .filter(|record| record.level == log::Level::Warn)
         .map(|record| record.message)

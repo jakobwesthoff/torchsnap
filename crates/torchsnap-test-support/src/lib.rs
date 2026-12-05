@@ -1,0 +1,15 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Helpers the tests of the Torchsnap crates share.
+//!
+//! Crates take this one as a dev-dependency only. The rule in
+//! `torchsnap-app`'s `tests/architecture/dependencies.rs` fails the build
+//! when a normal dependency names it.
+
+pub mod log_capture;
+mod read_only_dir;
+
+#[cfg(unix)]
+pub use read_only_dir::ReadOnlyDir;

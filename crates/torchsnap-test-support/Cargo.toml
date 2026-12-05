@@ -1,0 +1,13 @@
+[package]
+name = "torchsnap-test-support"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "Helpers the tests of the Torchsnap crates share: a capturing logger and a read-only directory guard"
+
+[dependencies]
+log = "0.4.35"
+
+[lints]
+workspace = true

@@ -30,6 +30,7 @@ where to start. Gadget authors find one in each gadget directory too.
 - [`torchsnap-ui`](../crates/torchsnap-ui/README.md)
 - [`torchsnap-platform`](../crates/torchsnap-platform/README.md)
 - [`torchsnap-markdown`](../crates/torchsnap-markdown/README.md)
+- [`torchsnap-test-support`](../crates/torchsnap-test-support/README.md)
 - [`torchsnap-gadget-ui`](../gadgets/gadget-ui/README.md)
 - [`torchsnap-gadget-sdk`](../gadgets/gadget-sdk/README.md)
 - [`torchsnap-gadget-manifest`](../gadgets/gadget-manifest/README.md)

@@ -337,7 +337,7 @@ fn ext_from_content_type_unknown_falls_back_to_bin() {
 #[cfg(unix)]
 fn store_with_undeletable_favicon(
     tmp: &TempDir,
-) -> (FaviconStore, crate::test_support::ReadOnlyDir) {
+) -> (FaviconStore, torchsnap_test_support::ReadOnlyDir) {
     let s = store(tmp);
     let stored = s
         .store("https://example.test/icon.svg", SVG_BYTES, "image/svg+xml")
@@ -347,7 +347,7 @@ fn store_with_undeletable_favicon(
         .parent()
         .expect("shard directory")
         .to_owned();
-    (s, crate::test_support::ReadOnlyDir::new(shard))
+    (s, torchsnap_test_support::ReadOnlyDir::new(shard))
 }
 
 #[cfg(unix)]
@@ -356,7 +356,7 @@ fn a_cleanup_that_cannot_delete_a_file_logs_the_cause_at_debug() {
     let tmp = TempDir::new().expect("temp dir");
     let (s, _locked) = store_with_undeletable_favicon(&tmp);
 
-    let records = crate::log_capture::capture(|| s.cleanup(&[]));
+    let records = torchsnap_test_support::log_capture::capture(|| s.cleanup(&[]));
 
     let debug: Vec<_> = records
         .iter()
@@ -377,7 +377,7 @@ fn clearing_the_favicons_logs_a_file_that_cannot_be_deleted_at_debug() {
     let tmp = TempDir::new().expect("temp dir");
     let (s, _locked) = store_with_undeletable_favicon(&tmp);
 
-    let records = crate::log_capture::capture(|| s.clear());
+    let records = torchsnap_test_support::log_capture::capture(|| s.clear());
 
     let debug: Vec<_> = records
         .iter()

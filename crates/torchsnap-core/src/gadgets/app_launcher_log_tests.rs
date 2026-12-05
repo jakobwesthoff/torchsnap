@@ -8,13 +8,13 @@ use std::path::PathBuf;
 use std::thread::ThreadId;
 
 fn install_logger() {
-    crate::log_capture::install();
+    torchsnap_test_support::log_capture::install();
 }
 
 /// Level and message of every record `thread` logged for the app
 /// launcher, in order.
 fn records_of(thread: ThreadId) -> Vec<(log::Level, String)> {
-    crate::log_capture::records_of(thread)
+    torchsnap_test_support::log_capture::records_of(thread)
         .into_iter()
         .filter(|record| record.target.ends_with("app_launcher"))
         .map(|record| (record.level, record.message))

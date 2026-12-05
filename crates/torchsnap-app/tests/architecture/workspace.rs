@@ -51,6 +51,7 @@ pub(crate) fn crate_dir(name: &str) -> PathBuf {
 pub(crate) const CRATES: &[&str] = &[
     "torchsnap-core",
     "torchsnap-platform",
+    "torchsnap-test-support",
     "torchsnap-markdown",
     "torchsnap-ui",
     "torchsnap-app",
