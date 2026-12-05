@@ -199,6 +199,7 @@ mod tests {
     use crate::controls::testing::{
         Count, click, focus_first_tab_stop, laid_out_width, press, ring_pixels, target,
     };
+    use crate::test_support::contrast::{contrast, over};
     use crate::test_support::{laid_out_height, probe};
 
     fn recording(active: bool, asked: &Rc<RefCell<Vec<bool>>>) -> FilterPill {
@@ -253,37 +254,6 @@ mod tests {
                 text: palette.text_primary,
             }
         );
-    }
-
-    /// WCAG relative luminance of an opaque colour.
-    fn luminance(colour: gpui::Rgba) -> f32 {
-        let linear = |c: f32| {
-            if c <= 0.03928 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * linear(colour.r) + 0.7152 * linear(colour.g) + 0.0722 * linear(colour.b)
-    }
-
-    /// `top` painted over the opaque `under`.
-    fn over(top: Hsla, under: gpui::Rgba) -> gpui::Rgba {
-        let top = gpui::Rgba::from(top);
-        let mix = |t: f32, u: f32| t * top.a + u * (1.0 - top.a);
-        let mut over = under;
-        over.r = mix(top.r, under.r);
-        over.g = mix(top.g, under.g);
-        over.b = mix(top.b, under.b);
-        over
-    }
-
-    fn contrast(a: gpui::Rgba, b: gpui::Rgba) -> f32 {
-        let (light, dark) = (
-            luminance(a).max(luminance(b)),
-            luminance(a).min(luminance(b)),
-        );
-        (light + 0.05) / (dark + 0.05)
     }
 
     #[test]

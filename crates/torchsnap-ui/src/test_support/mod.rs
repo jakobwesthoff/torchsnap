@@ -5,6 +5,7 @@
 //! Helpers for tests of GPUI views, behind the `test-support` feature: a
 //! layout probe that measures an element, and the screenshot harness.
 
+pub mod contrast;
 pub mod screenshot;
 pub mod visual;
 
