@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
+use torchsnap_core::gadget_host::LoadFailure;
 use torchsnap_core::settings::page::SettingsPage;
 use torchsnap_core::wasm::manifest::{GadgetIcon, PermissionsDef};
 use torchsnap_core::wasm::source::GadgetSourceKind;
@@ -62,6 +63,10 @@ pub trait GadgetsPort: Send + Sync + 'static {
 
     /// Why gadgets that are turned on failed to start, by gadget id.
     fn enable_failures(&self) -> BTreeMap<String, String>;
+
+    /// The gadgets the loader skipped at start: their source could not be
+    /// opened or the host could not register them. Fixed for the process.
+    fn load_failures(&self) -> Vec<LoadFailure>;
 
     /// Starts a gadget that failed to start again. Blocks while the
     /// gadget's `enable()` runs.

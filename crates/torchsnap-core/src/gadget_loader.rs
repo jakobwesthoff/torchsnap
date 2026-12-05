@@ -138,6 +138,11 @@ pub fn load_wasm_gadgets(
                     Ok(s) => s,
                     Err(e) => {
                         log_loader_error(console, &path, source_kind, &e);
+                        let name = path.file_name().map_or_else(
+                            || path.display().to_string(),
+                            |n| n.to_string_lossy().into_owned(),
+                        );
+                        ctx.host.record_load_failure(load_failure(name, &path, &e));
                         continue;
                     }
                 };
@@ -163,6 +168,7 @@ pub fn load_wasm_gadgets(
             }
 
             let version = source.manifest().gadget.version.clone();
+            let name = source.manifest().gadget.name.clone();
             match load_single_wasm_gadget(&mut ctx, source, source_kind) {
                 Ok(gadget_id) => {
                     crate::record!(
@@ -185,6 +191,7 @@ pub fn load_wasm_gadgets(
                     // compile) returns before the slot is added.
                     loaded_ids.remove(&gadget_id);
                     log_loader_error(console, &path, source_kind, &e);
+                    ctx.host.record_load_failure(load_failure(name, &path, &e));
                 }
             }
         }
@@ -205,6 +212,22 @@ fn open_gadget_source(
         Ok(Arc::new(crate::wasm::source::DirectorySource::open(path)?))
     } else {
         Ok(Arc::new(crate::wasm::source::ArchiveSource::open(path)?))
+    }
+}
+
+/// What the host keeps about a skipped gadget. The reason is the root
+/// cause's first line: the context chain names loader steps the user
+/// cannot act on, and a parser error can span several lines.
+fn load_failure(
+    name: String,
+    path: &std::path::Path,
+    error: &anyhow::Error,
+) -> crate::gadget_host::LoadFailure {
+    let cause = error.root_cause().to_string();
+    crate::gadget_host::LoadFailure {
+        name,
+        path: path.to_path_buf(),
+        reason: cause.lines().next().unwrap_or_default().trim().to_owned(),
     }
 }
 
@@ -446,6 +469,104 @@ mod tests {
         let sources = fixture.host.gadget_sources();
         assert!(sources.contains_key("minimal-gadget"));
         assert!(!sources.contains_key("broken"));
+    }
+
+    // ---- load failures -------------------------------------
+
+    #[test]
+    fn a_source_that_cannot_be_opened_is_recorded_under_its_file_name_with_a_one_line_reason() {
+        let mut fixture = fixture();
+        let broken = fixture.dir.path().join("gadgets/broken");
+        std::fs::create_dir_all(&broken).expect("create broken dir");
+        std::fs::write(broken.join("manifest.toml"), "this is not a manifest")
+            .expect("write manifest");
+
+        load_wasm_gadgets(
+            &mut fixture.host,
+            &LogContext::test_context(),
+            &new_registry(),
+            fixture.dir.path(),
+            None,
+            &fixture.context,
+        )
+        .expect("scan succeeds");
+
+        let failures: Vec<_> = fixture
+            .host
+            .load_failures()
+            .iter()
+            .filter(|failure| failure.path.ends_with("gadgets/broken"))
+            .collect();
+        assert_eq!(failures.len(), 1, "{failures:#?}");
+        assert_eq!(failures[0].name, "broken");
+        assert!(!failures[0].reason.is_empty());
+        assert!(!failures[0].reason.contains('\n'), "{}", failures[0].reason);
+    }
+
+    #[test]
+    fn a_gadget_the_host_cannot_register_is_recorded_under_its_manifest_name() {
+        let mut fixture = fixture();
+        install_minimal(fixture.dir.path(), "minimal-gadget");
+        // The manifest asks for SQL storage but names a migration that
+        // the folder lacks, so the host cannot build the gadget's caps.
+        let manifest = fixture
+            .dir
+            .path()
+            .join("gadgets/minimal-gadget/manifest.toml");
+        let mut text = std::fs::read_to_string(&manifest).expect("read manifest");
+        text.push_str(
+            "\n[permissions]\nsql-storage = true\n\n[storage.sql]\nmigrations = [\"absent.sql\"]\n",
+        );
+        std::fs::write(&manifest, text).expect("write manifest");
+
+        load_wasm_gadgets(
+            &mut fixture.host,
+            &LogContext::test_context(),
+            &new_registry(),
+            fixture.dir.path(),
+            None,
+            &fixture.context,
+        )
+        .expect("scan succeeds");
+
+        let failures: Vec<_> = fixture
+            .host
+            .load_failures()
+            .iter()
+            .filter(|failure| failure.path.ends_with("gadgets/minimal-gadget"))
+            .collect();
+        assert_eq!(failures.len(), 1, "{failures:#?}");
+        assert_eq!(failures[0].name, "Minimal Test Gadget");
+        assert!(!failures[0].reason.contains('\n'));
+    }
+
+    #[test]
+    fn loaded_and_shadowed_gadgets_are_no_load_failures() {
+        let mut fixture = fixture();
+        let resources = fixture.dir.path().join("resources");
+        install_minimal(&resources, "minimal-gadget");
+        install_minimal(fixture.dir.path(), "minimal-gadget-copy");
+
+        load_wasm_gadgets(
+            &mut fixture.host,
+            &LogContext::test_context(),
+            &new_registry(),
+            fixture.dir.path(),
+            Some(&resources),
+            &fixture.context,
+        )
+        .expect("scan succeeds");
+
+        assert!(
+            fixture
+                .host
+                .load_failures()
+                .iter()
+                .all(|failure| !failure.path.ends_with("minimal-gadget")
+                    && !failure.path.ends_with("minimal-gadget-copy")),
+            "{:#?}",
+            fixture.host.load_failures()
+        );
     }
 
     // ---- console records -----------------------------------

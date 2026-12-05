@@ -11,6 +11,7 @@ use futures::channel::{mpsc, oneshot};
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
+use torchsnap_core::gadget_host::LoadFailure;
 use torchsnap_core::wasm::source::GadgetSourceKind;
 
 use gpui::{App, AppContext as _, Entity};
@@ -25,6 +26,7 @@ use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsChange, Gad
 struct State {
     gadgets: Vec<GadgetDescription>,
     failures: BTreeMap<String, String>,
+    load_failures: Vec<LoadFailure>,
     /// What `retry_enable` answers per gadget; `Ok` when not scripted.
     retry_results: BTreeMap<String, Result<(), PortError>>,
     /// Failures that `retry_enable` of a gadget clears or sets.
@@ -62,6 +64,15 @@ pub fn native(id: &str, name: &str) -> GadgetDescription {
     }
 }
 
+/// A skipped gadget as `FakeGadgets::set_load_failures` takes it.
+pub fn load_failure(name: &str, reason: &str) -> LoadFailure {
+    LoadFailure {
+        name: name.to_owned(),
+        path: std::path::PathBuf::from(format!("/gadgets/{name}")),
+        reason: reason.to_owned(),
+    }
+}
+
 impl FakeGadgets {
     pub fn new(gadgets: Vec<GadgetDescription>) -> Arc<Self> {
         let fake = Self::default();
@@ -94,6 +105,12 @@ impl FakeGadgets {
             .map(|(id, reason)| (id.to_owned(), reason.to_owned()))
             .collect();
         self.announce(GadgetsChange::EnableFailuresChanged);
+    }
+
+    /// The gadgets `load_failures` reports. Announce a `Resync` for a
+    /// model that is already running to read them.
+    pub fn set_load_failures(&self, failures: Vec<LoadFailure>) {
+        self.lock().load_failures = failures;
     }
 
     /// The icon file `icon_image` answers for `id`.
@@ -183,6 +200,12 @@ impl GadgetsPort for FakeGadgets {
         let mut state = self.lock();
         state.calls.push("enable_failures".to_owned());
         state.failures.clone()
+    }
+
+    fn load_failures(&self) -> Vec<LoadFailure> {
+        let mut state = self.lock();
+        state.calls.push("load_failures".to_owned());
+        state.load_failures.clone()
     }
 
     fn retry_enable(&self, id: &str) -> Result<(), PortError> {

@@ -39,7 +39,7 @@ use torchsnap_ui::theme;
 
 use crate::app_state;
 use crate::install;
-use crate::models::gadgets::GadgetsModel;
+use crate::models::gadgets::{GadgetsModel, load_failure_text};
 use crate::models::install::InstallModel;
 use crate::models::settings::SettingsModel;
 use crate::ports::gadgets::{GadgetDescription, GadgetIconRef};
@@ -286,6 +286,24 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
             )
         });
 
+    // A skipped gadget has no row: the host never registered it.
+    let not_loaded: Vec<AnyElement> = gadgets
+        .read(cx)
+        .load_failures()
+        .iter()
+        .enumerate()
+        .map(|(index, failure)| {
+            div()
+                .debug_selector(|| format!("gadget-load-failure-{index}"))
+                .child(Banner::new(
+                    SharedString::from(format!("load-failure-{index}")),
+                    BannerKind::Error,
+                    load_failure_text(failure),
+                ))
+                .into_any_element()
+        })
+        .collect();
+
     let restart = installs
         .as_ref()
         .and_then(|installs| install_ui::restart_bar(installs, cx));
@@ -323,6 +341,7 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
         )
         .children(restart)
         .children(error)
+        .children(not_loaded)
         .children(drop_zone)
         .child(list)
         .into_any_element()
@@ -1138,6 +1157,28 @@ mod tests {
         cx.executor().advance_clock(MIN_RETRY_DISPLAY);
         cx.run_until_parked();
         assert!(cx.debug_bounds("banner-action").is_some());
+    }
+
+    #[gpui::test]
+    fn each_gadget_the_loader_skipped_gets_a_card_and_a_clean_start_gets_none(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::test_support::gadgets::load_failure;
+        let rig = app(cx, Vec::new(), Vec::new(), Vec::new());
+        let mut cx_window = open_gadgets(cx);
+        assert!(cx_window.debug_bounds("gadget-load-failure-0").is_none());
+
+        rig.gadgets.set_load_failures(vec![
+            load_failure("Weather", "manifest.toml is not valid"),
+            load_failure("notes.tsgadget", "not a zip archive"),
+        ]);
+        rig.gadgets
+            .announce(crate::ports::gadgets::GadgetsChange::Resync);
+        cx_window.run_until_parked();
+
+        assert!(cx_window.debug_bounds("gadget-load-failure-0").is_some());
+        assert!(cx_window.debug_bounds("gadget-load-failure-1").is_some());
+        assert!(cx_window.debug_bounds("gadget-load-failure-2").is_none());
     }
 
     #[gpui::test]

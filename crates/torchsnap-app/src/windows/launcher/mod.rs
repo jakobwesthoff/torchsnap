@@ -28,7 +28,7 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::assets::HeroIconAssets;
 
 use crate::app_state::AppState;
-use crate::models::gadgets::GadgetsModel;
+use crate::models::gadgets::{GadgetsModel, load_failure_text};
 use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::SettingsModel;
 use crate::ports::launcher::{
@@ -96,6 +96,15 @@ const ICON_CACHE_CAPACITY: usize = 4 * PAGE_SIZE;
 struct ActiveSearch {
     _pump: Task<()>,
     _handle: SearchHandle,
+}
+
+/// A gadget the launcher notice reports.
+struct GadgetProblem {
+    /// What dismissing the notice remembers the problem by.
+    key: String,
+    line: String,
+    /// The loader skipped the gadget, as opposed to its start failing.
+    loading: bool,
 }
 
 pub struct Launcher {
@@ -464,25 +473,53 @@ impl Launcher {
 
     // ---- gadget notice ----
 
-    /// Reads the failed gadgets again and shows the notice while one of
+    /// The gadgets that failed to start and those the loader skipped. A
+    /// skipped gadget has no id, so its key is its path.
+    fn gadget_problems(&self, cx: &Context<Self>) -> Vec<GadgetProblem> {
+        let Some(model) = &self.gadgets else {
+            return Vec::new();
+        };
+        let model = model.read(cx);
+        let failed_to_start = model
+            .failed_gadgets()
+            .into_iter()
+            .map(|(id, name)| GadgetProblem {
+                key: id,
+                line: format!("{name} failed to start"),
+                loading: false,
+            });
+        let not_loaded = model.load_failures().iter().map(|failure| GadgetProblem {
+            key: format!("load:{}", failure.path.display()),
+            line: load_failure_text(failure),
+            loading: true,
+        });
+        failed_to_start.chain(not_loaded).collect()
+    }
+
+    /// Reads the problem gadgets again and shows the notice while one of
     /// them has not been dismissed. The window is only notified when the
     /// notice changed, as the gadgets model notifies on every switch.
     fn refresh_notice(&mut self, cx: &mut Context<Self>) {
-        let Some(model) = &self.gadgets else {
+        if self.gadgets.is_none() {
             return;
-        };
-        let failed = model.read(cx).failed_gadgets();
+        }
+        let problems = self.gadget_problems(cx);
         self.dismissed_gadgets
-            .retain(|id| failed.iter().any(|(failed_id, _)| failed_id == id));
-        let undismissed: Vec<&str> = failed
+            .retain(|key| problems.iter().any(|problem| &problem.key == key));
+        let undismissed: Vec<&GadgetProblem> = problems
             .iter()
-            .filter(|(id, _)| !self.dismissed_gadgets.contains(id))
-            .map(|(_, name)| name.as_str())
+            .filter(|problem| !self.dismissed_gadgets.contains(&problem.key))
             .collect();
         let notice = match undismissed.as_slice() {
             [] => None,
-            [name] => Some(format!("{name} failed to start")),
-            names => Some(format!("{} gadgets failed to start", names.len())),
+            [problem] => Some(problem.line.clone()),
+            many if many.iter().all(|problem| problem.loading) => {
+                Some(format!("{} gadgets could not be loaded", many.len()))
+            }
+            many if many.iter().all(|problem| !problem.loading) => {
+                Some(format!("{} gadgets failed to start", many.len()))
+            }
+            many => Some(format!("{} gadgets failed to start or load", many.len())),
         };
         if notice != self.notice {
             self.notice = notice;
@@ -491,14 +528,11 @@ impl Launcher {
     }
 
     fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
-        if let Some(model) = &self.gadgets {
-            self.dismissed_gadgets = model
-                .read(cx)
-                .failed_gadgets()
-                .into_iter()
-                .map(|(id, _)| id)
-                .collect();
-        }
+        self.dismissed_gadgets = self
+            .gadget_problems(cx)
+            .into_iter()
+            .map(|problem| problem.key)
+            .collect();
         self.refresh_notice(cx);
     }
 
@@ -1369,12 +1403,26 @@ mod tests {
         Arc<crate::test_support::gadgets::FakeGadgets>,
         &'a mut VisualTestContext,
     ) {
+        launcher_with_problems(failures, Vec::new(), cx)
+    }
+
+    /// Like `launcher_with_failures`, with gadgets the loader skipped.
+    fn launcher_with_problems<'a>(
+        failures: &[(&'static str, &'static str)],
+        load_failures: Vec<torchsnap_core::gadget_host::LoadFailure>,
+        cx: &'a mut TestAppContext,
+    ) -> (
+        Entity<Launcher>,
+        Arc<crate::test_support::gadgets::FakeGadgets>,
+        &'a mut VisualTestContext,
+    ) {
         use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
         let fake = FakeGadgets::new(vec![
             native("clipboard-manager", "Clipboard"),
             native("app-launcher", "App Launcher"),
         ]);
         fake.set_failures(failures.iter().copied());
+        fake.set_load_failures(load_failures);
         let backend = backend(entries(&[("one", &[])]));
         let handle = fake.clone();
         cx.update(|cx| {
@@ -1410,6 +1458,70 @@ mod tests {
         );
         assert!(cx.debug_bounds("gadget-notice").is_some());
         assert_height(window_height(cx), EMPTY_WINDOW + NOTICE);
+    }
+
+    #[gpui::test]
+    fn a_gadget_the_loader_skipped_is_named_with_its_reason(cx: &mut TestAppContext) {
+        use crate::test_support::gadgets::load_failure;
+        let (launcher, _, cx) = launcher_with_problems(
+            &[],
+            vec![load_failure("Weather", "manifest.toml is not valid")],
+            cx,
+        );
+        assert_eq!(
+            notice(&launcher, cx).as_deref(),
+            Some("Weather could not be loaded: manifest.toml is not valid")
+        );
+        assert_height(window_height(cx), EMPTY_WINDOW + NOTICE);
+    }
+
+    #[gpui::test]
+    fn skipped_gadgets_are_counted_alone_and_with_gadgets_that_failed_to_start(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::test_support::gadgets::load_failure;
+        let (launcher, _, cx) = launcher_with_problems(
+            &[],
+            vec![load_failure("Weather", "a"), load_failure("Notes", "b")],
+            cx,
+        );
+        assert_eq!(
+            notice(&launcher, cx).as_deref(),
+            Some("2 gadgets could not be loaded")
+        );
+
+        let (launcher, _, cx) = launcher_with_problems(
+            &[("clipboard-manager", "broken")],
+            vec![load_failure("Weather", "a")],
+            cx,
+        );
+        assert_eq!(
+            notice(&launcher, cx).as_deref(),
+            Some("2 gadgets failed to start or load")
+        );
+    }
+
+    #[gpui::test]
+    fn dismissing_hides_a_skipped_gadget_until_another_one_is_skipped(cx: &mut TestAppContext) {
+        use crate::test_support::gadgets::load_failure;
+        let (launcher, fake, cx) =
+            launcher_with_problems(&[], vec![load_failure("Weather", "a")], cx);
+        let dismiss = cx
+            .debug_bounds("gadget-notice-dismiss")
+            .expect("the button is drawn");
+        cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
+        assert_eq!(notice(&launcher, cx), None);
+
+        fake.set_load_failures(vec![
+            load_failure("Weather", "a"),
+            load_failure("Notes", "b"),
+        ]);
+        fake.announce(crate::ports::gadgets::GadgetsChange::Resync);
+        cx.run_until_parked();
+        assert_eq!(
+            notice(&launcher, cx).as_deref(),
+            Some("Notes could not be loaded: b")
+        );
     }
 
     #[gpui::test]
