@@ -53,7 +53,10 @@ Three ways were discussed then:
 - **(a) Timer poll.** A `Sub::every` timer of one minute whose message
   checks the lock's `is-held` and calls `notify` when a session it started
   has ended. Up to 60 s late; a tick due while the Mac sleeps is not made
-  up (the host does not catch up missed ticks).
+  up, the timer runs at the first slot after the wake. Since 2026-12-03
+  the default `Sub::every` ticks on a wall-clock slot of the gadget, so
+  the lateness is still up to one interval; `.exactly()` counts the
+  interval from the start of the timer instead.
 - **(b) Host-side notice.** The gadget passes the notice text when it
   acquires the wake lock, and the host's power service posts it when the
   deadline fires. On time, but it couples the power service to

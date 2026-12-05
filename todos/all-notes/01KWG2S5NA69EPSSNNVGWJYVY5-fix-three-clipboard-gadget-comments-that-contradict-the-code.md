@@ -41,15 +41,17 @@ Three places where comments describe behavior the code does not have:
    Either add the rationale there or state it inline.
 
 3. **`app_shutting_down` is set for plain disable too.** The field
-   doc says "Flipped to true during app teardown. The lifecycle
-   thread checks this to know when to exit entirely (vs. just
+   doc says "Flipped to true during app teardown. The watcher thread
+   checks this to know when to exit entirely (vs. just
    stopping the watcher because `enabled` was toggled off)"
    (`WatcherLifecycle` in `crates/torchsnap-builtin-gadgets/src/clipboard/mod.rs`). But `disable()`
    sets it unconditionally for both cases, and
    `enable()` has to reset it. No behavioral
-   difference today because every consumer checks `!running || app_shutting_down`
-   (the watcher loop in `crates/torchsnap-builtin-gadgets/src/clipboard/watcher.rs`, and
-   the lifecycle thread in `mod.rs`), which makes the flag redundant as implemented.
+   difference today because the only consumer checks `!running || app_shutting_down`
+   (`on_clipboard_change` in `crates/torchsnap-builtin-gadgets/src/clipboard/watcher.rs`), which makes the flag redundant as implemented.
+   Since 2026-12-03 the retention cleanup is a host job on `RecurringWork`
+   (`retention: Option<RecurringRun>` in `WatcherLifecycle`), so the lifecycle
+   thread that used to read the flag is gone.
    Either give the flag its documented meaning (set only from the app-exit
    path) or remove it and use `running` alone.
 
@@ -65,4 +67,5 @@ branch (`rw-r3async`) adds to the native `Gadget` trait in
 taking new work"); the clipboard gadget does not override it yet.
 
 All three were still as described at base `93d8336a` on 2026-11-20;
-R3 does not touch the clipboard gadget.
+R3 does not touch the clipboard gadget. Items 1 and 2 were rechecked at HEAD
+on 2026-12-03 (`f535d244` changed only item 3's surroundings).

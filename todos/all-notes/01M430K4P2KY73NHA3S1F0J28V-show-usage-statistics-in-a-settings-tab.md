@@ -24,7 +24,7 @@ nothing is decided yet.
   `crates/torchsnap-app/src/windows/settings/pages/host_pages.rs`) shows them
   as a statistics block with a "Clear history" action.
 - Frecency events are deleted after 90 days (`MAX_AGE_MS`,
-  `crates/torchsnap-host-api/src/frecency/mod.rs:46`) and only exist while frecency is
+  `crates/torchsnap-host-api/src/frecency/mod.rs:49`; the age sweep runs at the start and then every 30 minutes) and only exist while frecency is
   enabled. Statistics over a longer time, or with frecency switched off,
   need storage of their own.
 - Nothing records that the launcher window was opened. Calls per day
