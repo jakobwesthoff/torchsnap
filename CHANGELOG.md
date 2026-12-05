@@ -658,6 +658,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A gadget request with `origins = ["*"]` and a URL Torchsnap cannot
   parse fails at start with `invalid-url`, and one with a scheme other
   than `http` or `https` fails at start with `permission-denied`.
+- Gadget HTTP requests ignore the proxy environment variables
+  (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, their lowercase forms, and
+  `NO_PROXY`).
 
 ### Removed
 
@@ -1128,6 +1131,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A gadget's HTTP request that is redirected to an origin its manifest
   does not list fails with `permission-denied` naming that origin. Before,
   Torchsnap followed the redirect.
+- Gadget HTTP requests no longer reach loopback, private, link-local or
+  shared (CGNAT) addresses, whether named in the URL, reached by a
+  redirect or returned by DNS for a name. An origin that names
+  `localhost` or an IP address in the manifest, such as
+  `http://localhost:9993`, still reaches exactly that address and port,
+  but not through a redirect from a public address. A name whose DNS
+  answer is such an address (a Tailscale MagicDNS name, a name on a
+  company's internal DNS, `nas.local`) is refused. A refusal reaches the
+  gadget as `permission-denied`.
 
 ## [0.16.0] - 2026-11-06
 

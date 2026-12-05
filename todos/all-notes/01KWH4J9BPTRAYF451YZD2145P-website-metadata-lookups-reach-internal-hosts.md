@@ -6,7 +6,7 @@ tags: [security]
 ---
 # Website-metadata lookups reach internal hosts
 
-Installed gadgets with the `website-metadata` permission choose the domain that the host fetches. The host follows redirects and fetches favicon URLs taken from page HTML with no IP filtering, which makes the service a gadget-driven SSRF. It can probe internal HTTPS hosts, read their titles and descriptions, and blindly request internal http and https URLs. The SSRF fix is shared with the HTTP capability todo.
+Installed gadgets with the `website-metadata` permission choose the domain that the host fetches. The host follows redirects and fetches favicon URLs taken from page HTML with no IP filtering, which makes the service a gadget-driven SSRF. It can probe internal HTTPS hosts, read their titles and descriptions, and blindly request internal http and https URLs. The HTTP capability already has the guard this path needs (`network::destination`).
 
 ## Invocation surface: gadget-driven (decisive for severity)
 The website-metadata service is exposed to untrusted WASM gadgets as a
@@ -55,8 +55,8 @@ no IP filtering on either.
   `CacheEntry.title` and `CacheEntry.description` (`host/website_metadata.rs:65-69`). That is a narrow internal-content read.
 - **(b) Redirect amplification: an https-forced page fetch becomes arbitrary http SSRF.**
   No redirect policy is set, so reqwest's default applies
-  (`Policy::limited(10)`, which follows `https` to `http` downgrades; validated
-  in the HTTP capability todo against reqwest 0.13.2). A gadget passes `domain =
+  (`Policy::limited(10)`, which follows `https` to `http` downgrades, since
+  `https_only` defaults to false; reqwest 0.13.5). A gadget passes `domain =
   attacker.example`. The attacker's `https://attacker.example/` returns
   `302 Location: http://169.254.169.254/latest/meta-data/...` (or
   `http://127.0.0.1:<port>/...`, or `http://10.x.y.z/...`), and the host
@@ -96,30 +96,28 @@ install-consented capability. Severity: **medium (upper)**.
 
 ## Suggested fix
 
-1. **Apply the resolve-then-pin egress guard from the HTTP capability todo, in the shared `Http` and `HttpBuilder`,** so that both `HttpCap` and website-metadata are covered by one implementation. This is the concrete resolution of that todo's open question about where the guard lives. The answer is the shared `Http`, because an `HttpCap`-only guard leaves this
-   path as an independent unmitigated bypass, and duplicating the range table invites drift. The guard resolves the host and filters the returned
-   `SocketAddr`s against the blocked-range table (loopback, link-local
-   including `169.254.169.254`, RFC1918, ULA, CGNAT, and unspecified, for v4 and v6). It unwraps
-   IPv4-mapped v6 and returns only vetted addresses. Because
-   reqwest connects to exactly what the resolver returns, the checked
-   IP is pinned to the connected IP. This **automatically covers every
-   redirect hop**, since each hop reconnects through the resolver, which closes
-   both the redirect and DNS-rebind vectors for website-metadata
-   without a separate redirect policy. Website-metadata has no origin
-   allowlist to keep honest across hops, unlike `HttpCap`, so the
-   resolver guard is the primary and sufficient control here. Lowering
-   the default hop limit is optional hardening.
+1. **Install the guard the HTTP capability already uses** in the
+   service's `Http`: `HttpBuilder::guarded_resolver` with a
+   `GuardedResolver` (`crates/torchsnap-core/src/network/destination.rs`,
+   `localhost` not granted). It resolves the host and hands the connector
+   only the public addresses (the range table is `is_private` there:
+   loopback, private, link-local including `169.254.169.254`, CGNAT,
+   unique local, site-local, unspecified, and the IPv4-mapped and NAT64
+   forms), and it turns proxies off. reqwest connects to exactly what the
+   resolver returns, so the checked address is the connected address,
+   for every hop that has a name.
+   An IP literal never reaches the resolver (hyper-util connects to it
+   directly), and `validate_domain` lets a bare IPv4 literal through. So
+   the service must also refuse a private literal itself: for the
+   `domain` argument, for the favicon URL, and for every redirect hop,
+   through `HttpBuilder::redirect_check` with a check that calls
+   `is_private` on a literal host (as `Grant::check_hop` in
+   `crates/torchsnap-core/src/caps/http.rs` does).
 2. **Default-deny private ranges for website-metadata, with no escape
-   hatch.** Make the guard policy a per-instance `HttpBuilder`
-   parameter. The HTTP capability's `allow_private_network` grant is not relevant here.
-   The service fetches metadata for public registrable domains for
-   search results, so there is no legitimate reason for it to reach
+   hatch.** The service fetches metadata for public registrable domains
+   for search results, so there is no legitimate reason for it to reach
    internal or private IPs. It is also gadget-invokable, so the SSRF risk
-   dominates any local-dev-preview nicety. Construct the
-   website-metadata `Http` with private ranges blocked unconditionally.
-   Only `HttpCap` instances whose gadget holds `allow_private_network`
-   opt into relaxation. This is shared code, parameterized by policy, and the two
-   callers pass different policies.
+   dominates any local-dev-preview nicety.
 3. **Restrict fetch schemes to http and https explicitly** on both
    `fetch_page_metadata` and `fetch_favicon_image`. reqwest already
    rejects other schemes, but an explicit check makes the contract
@@ -130,7 +128,3 @@ install-consented capability. Severity: **medium (upper)**.
    `localhost`" case is weak justification. Default-deny private
    ranges. If a local-preview affordance is ever wanted, gate it behind
    an explicit, separate opt-in rather than leaving the range open.
-
-## Relations
-
-- Relates to: [Redirects and DNS rebinding let HTTP gadget requests bypass the origin allowlist](01KWH4J9BPTRAYF451YZD2145M-redirects-and-dns-rebinding-let-http-gadget-requests-bypass-the-origin.md), the shared root cause and the egress-guard design; the guard placement above resolves that todo's open question

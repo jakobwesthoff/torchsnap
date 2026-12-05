@@ -15,8 +15,12 @@
 // (title, description, favicon) for gadgets.
 // =========================================================
 
+mod destination;
 mod http;
 pub mod website_metadata;
 
+pub(crate) use destination::{
+    GuardedResolver, Lookup, PrivateAddressRefused, is_private, system_lookup,
+};
 pub use http::Http;
 pub(crate) use http::RequestBuilder;

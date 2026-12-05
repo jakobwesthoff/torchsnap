@@ -370,7 +370,7 @@ fn a_granted_http_request_completes_and_its_status_reaches_the_gadget() {
         then.status(204);
     });
     let rig = rig_with(|caps| {
-        caps.http = Some(Arc::new(HttpCap::new(vec!["*".into()])));
+        caps.http = Some(Arc::new(HttpCap::new(vec![server.base_url()])));
     });
 
     rig.act(&format!("http:{}", server.url("/page")));
@@ -434,7 +434,9 @@ fn a_granted_metadata_lookup_completes() {
 
 fn rig_with_open_http() -> Rig {
     rig_with(|caps| {
-        caps.http = Some(Arc::new(HttpCap::new(vec!["*".into()])));
+        caps.http = Some(Arc::new(HttpCap::open_to_private_addresses(vec![
+            "*".into(),
+        ])));
     })
 }
 

@@ -42,11 +42,8 @@ that granularity is needed, walk `std::error::Error::source()` and
 downcast to concrete types (`io::Error` kind, rustls error types)
 rather than the URL-contaminated `Display` string. Otherwise, fold
 the DNS and TLS ambiguity into a generic transport error. Stop matching over
-strings that embed the URL. Once the SSRF fix is in place, a hop rejected by the
-redirect policy or the resolver surfaces as `is_redirect` or a connect
-error. Map those to `PermissionDenied` (or a new redirect-blocked
-variant) so the guest gets an accurate signal.
-
-## Relations
-
-- Relates to: [Redirects and DNS rebinding let HTTP gadget requests bypass the origin allowlist](01KWH4J9BPTRAYF451YZD2145M-redirects-and-dns-rebinding-let-http-gadget-requests-bypass-the-origin.md), the SSRF fix adds the redirect and resolver rejections that need a mapped error
+strings that embed the URL. A redirect hop the grant refuses and a name
+the guarded resolver refuses are already found by type
+(`find_source::<Refusal>`, `find_source::<PrivateAddressRefused>`) before
+the string match, and reach the guest as `permission-denied`; keep them
+first when the rest changes.

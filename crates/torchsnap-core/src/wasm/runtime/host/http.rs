@@ -64,7 +64,9 @@ impl From<HttpCapError> for bindings::torchsnap::host::http_types::HttpError {
     fn from(e: HttpCapError) -> Self {
         let message = e.guest_message();
         match e {
-            HttpCapError::PermissionDenied(_) => Self::PermissionDenied(message),
+            HttpCapError::PermissionDenied(_) | HttpCapError::PrivateAddress(_) => {
+                Self::PermissionDenied(message)
+            }
             HttpCapError::ConnectionRefused(_) => Self::ConnectionRefused(message),
             HttpCapError::Timeout => Self::Timeout,
             HttpCapError::DnsFailed(_) => Self::DnsFailed(message),

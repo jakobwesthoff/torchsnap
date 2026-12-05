@@ -11,18 +11,30 @@
 // granted origin cannot send the request somewhere else. A
 // wildcard `"*"` entry permits any http or https origin.
 //
+// Private destinations (loopback, private, link-local and
+// the like, see `network::destination`) are refused, also
+// under `"*"`, unless an entry names the IP literal or
+// `localhost` for that scheme and port. A literal in a URL is
+// checked by `check_hop`; a name is resolved by the
+// `GuardedResolver`, which hands the connector only public
+// addresses, so the check holds for the address connected to.
+//
 // Two clients are maintained: a default one and a lazily
 // initialized insecure-TLS variant for `insecure_tls`
-// requests. Both carry the hop check.
+// requests. Both carry the hop check and the resolver.
 // =========================================================
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use url::Url;
+use std::net::IpAddr;
+
+use url::{Host, Url};
 
 use crate::error::Cause;
-use crate::network::Http;
+use crate::network::{
+    GuardedResolver, Http, Lookup, PrivateAddressRefused, is_private, system_lookup,
+};
 
 // =========================================================
 // Native types
@@ -78,6 +90,10 @@ pub enum HttpCapError {
         #[source]
         source: Cause,
     },
+    /// A private destination the grant does not name, or one a redirect
+    /// from a public server leads to. The payload says which.
+    #[error("private address not permitted")]
+    PrivateAddress(String),
     #[error("transport error")]
     Other(#[source] Cause),
 }
@@ -89,6 +105,7 @@ impl HttpCapError {
     pub fn guest_message(&self) -> String {
         match self {
             Self::PermissionDenied(origin) => origin.clone(),
+            Self::PrivateAddress(refusal) => refusal.clone(),
             Self::ConnectionRefused(source)
             | Self::DnsFailed(source)
             | Self::TlsFailed(source)
@@ -102,11 +119,16 @@ impl HttpCapError {
     }
 
     fn from_request_error(e: anyhow::Error) -> Self {
-        // A redirect the grant refused ends the request with the refusal
-        // as a source; it decides the kind before any text does.
+        // A redirect the grant refused, or a name the resolver refused,
+        // ends the request with the refusal as a source; it decides the
+        // kind before any text does. The resolver's refusal would match
+        // "dns" below.
         let root: &(dyn std::error::Error + 'static) = e.as_ref();
         if let Some(refusal) = crate::error::find_source::<Refusal>(root) {
             return refusal.clone().into();
+        }
+        if let Some(refused) = crate::error::find_source::<PrivateAddressRefused>(root) {
+            return Self::PrivateAddress(refused.to_string());
         }
 
         if let Some(re) = e.downcast_ref::<reqwest::Error>()
@@ -170,6 +192,41 @@ struct Grant {
     origins: Vec<String>,
     /// `"*"` is among the entries.
     any_origin: bool,
+    /// The private destinations entries other than `"*"` name literally.
+    private: Vec<PrivateGrant>,
+    /// Whether private destinations are checked at all; `false` only for
+    /// tests that serve on loopback under `"*"`.
+    check_addresses: bool,
+}
+
+/// A private destination a manifest entry names: an IP literal or
+/// `localhost`, for one scheme and port.
+#[derive(Debug, PartialEq)]
+struct PrivateGrant {
+    scheme: String,
+    host: PrivateHost,
+    port: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum PrivateHost {
+    /// An address as the socket sees it: an IPv4-mapped IPv6 address is
+    /// its IPv4 address.
+    Ip(IpAddr),
+    /// The loopback addresses, under the one name that means them.
+    Localhost,
+}
+
+/// The private destination `url` names by itself, if any: a private IP
+/// literal or `localhost`. Any other name says nothing until it is
+/// resolved.
+fn private_host(url: &Url) -> Option<PrivateHost> {
+    let ip = match url.host()? {
+        Host::Ipv4(ip) => IpAddr::V4(ip),
+        Host::Ipv6(ip) => IpAddr::V6(ip),
+        Host::Domain(name) => return (name == "localhost").then_some(PrivateHost::Localhost),
+    };
+    is_private(ip).then_some(PrivateHost::Ip(ip.to_canonical()))
 }
 
 /// Why the grant refuses a URL. A refused redirect ends the request with
@@ -179,37 +236,94 @@ struct Grant {
 enum Refusal {
     #[error("origin not permitted: {0}")]
     Origin(String),
+    #[error("{origin} is a private address")]
+    PrivateHost { origin: String },
 }
 
 impl From<Refusal> for HttpCapError {
     fn from(refusal: Refusal) -> Self {
         match refusal {
             Refusal::Origin(origin) => Self::PermissionDenied(origin),
+            Refusal::PrivateHost { .. } => Self::PrivateAddress(refusal.to_string()),
         }
     }
 }
 
 impl Grant {
-    fn new(origins: Vec<String>) -> Self {
+    fn new(origins: Vec<String>, check_addresses: bool) -> Self {
         let any_origin = origins.iter().any(|origin| origin == "*");
+        let private = origins
+            .iter()
+            .filter_map(|origin| Url::parse(origin).ok())
+            .filter_map(|url| {
+                Some(PrivateGrant {
+                    host: private_host(&url)?,
+                    port: url.port_or_known_default()?,
+                    scheme: url.scheme().to_owned(),
+                })
+            })
+            .collect();
         Self {
             origins,
             any_origin,
+            private,
+            check_addresses,
         }
     }
 
-    /// Checks one URL a request is about to go to.
-    fn check_hop(&self, url: &Url) -> Result<(), Refusal> {
+    /// Whether an entry names `localhost`, so the resolver may hand out
+    /// the loopback addresses for it.
+    fn lists_localhost(&self) -> bool {
+        self.private
+            .iter()
+            .any(|grant| grant.host == PrivateHost::Localhost)
+    }
+
+    /// Checks one URL a request is about to go to. `answered_by` is the
+    /// URL whose redirect leads there, `None` for the request's own URL.
+    fn check_hop(&self, url: &Url, answered_by: Option<&Url>) -> Result<(), Refusal> {
         let origin = url.origin().ascii_serialization();
         // Only an http or https URL with a host reaches a server through
         // this client; `"*"` stands for any such origin and nothing else,
         // so `data:`, `file:` or `ftp:` are refused under it too.
         let reaches_a_server = matches!(url.scheme(), "http" | "https") && url.host().is_some();
         let listed = self.any_origin || self.origins.contains(&origin);
-        if reaches_a_server && listed {
+        if !(reaches_a_server && listed) {
+            return Err(Refusal::Origin(origin));
+        }
+        self.check_private(url, answered_by, origin)
+    }
+
+    /// A private destination is reached only when an entry names it for
+    /// this scheme and port, and a redirect leads there only from another
+    /// private destination, so a server on the internet cannot steer a
+    /// request into a local service.
+    fn check_private(
+        &self,
+        url: &Url,
+        answered_by: Option<&Url>,
+        origin: String,
+    ) -> Result<(), Refusal> {
+        if !self.check_addresses {
+            return Ok(());
+        }
+        let Some(host) = private_host(url) else {
+            return Ok(());
+        };
+        let named = url.port_or_known_default().is_some_and(|port| {
+            self.private.contains(&PrivateGrant {
+                scheme: url.scheme().to_owned(),
+                host,
+                port,
+            })
+        });
+        // A hop from a name is a hop from a public destination: a name
+        // never resolves to a private address here.
+        let from_private = answered_by.is_none_or(|previous| private_host(previous).is_some());
+        if named && from_private {
             Ok(())
         } else {
-            Err(Refusal::Origin(origin))
+            Err(Refusal::PrivateHost { origin })
         }
     }
 }
@@ -242,44 +356,91 @@ fn awaited_timeout(guest_ms: Option<u32>, default: Duration) -> Duration {
 }
 
 pub struct HttpCap {
-    grant: Arc<Grant>,
+    settings: ClientSettings,
     client: Arc<Http>,
     /// The timeout of an awaited request without a guest value.
     awaited_default_timeout: Duration,
     insecure_client: Arc<OnceLock<Arc<Http>>>,
     /// Builds the client for `insecure_tls` requests on first use. A
     /// field so that a test can make the build fail.
-    insecure_builder: fn(&Arc<Grant>) -> anyhow::Result<Http>,
+    insecure_builder: fn(&ClientSettings) -> anyhow::Result<Http>,
 }
 
-/// A client that follows a redirect only to a URL `grant` permits.
-fn build_client(grant: &Arc<Grant>, accept_invalid_certs: bool) -> anyhow::Result<Http> {
+/// What both clients of a cap are built from.
+struct ClientSettings {
+    grant: Arc<Grant>,
+    /// How the resolver looks a name up; the system's resolver outside
+    /// tests.
+    lookup: Lookup,
+}
+
+/// The redirect check of a client: `grant` decides each hop.
+fn hop_check(
+    grant: &Arc<Grant>,
+) -> impl Fn(&Url, Option<&Url>) -> Result<(), Cause> + Send + Sync + 'static {
     let grant = Arc::clone(grant);
-    Http::builder()
+    move |next, answered_by| grant.check_hop(next, answered_by).map_err(Cause::from)
+}
+
+/// A client that follows a redirect only to a URL the grant permits and
+/// connects a name only to the public addresses it resolves to.
+fn build_client(settings: &ClientSettings, accept_invalid_certs: bool) -> anyhow::Result<Http> {
+    let mut builder = Http::builder()
         .accept_invalid_certs(accept_invalid_certs)
-        .redirect_check(Arc::new(move |next, _answered_by| {
-            grant.check_hop(next).map_err(Cause::from)
-        }))
-        .build()
+        .redirect_check(Arc::new(hop_check(&settings.grant)));
+    if settings.grant.check_addresses {
+        builder = builder.guarded_resolver(GuardedResolver::new(
+            settings.grant.lists_localhost(),
+            Arc::clone(&settings.lookup),
+        ));
+    }
+    builder.build()
 }
 
 /// The client for requests that accept invalid certificates.
-fn build_insecure_client(grant: &Arc<Grant>) -> anyhow::Result<Http> {
-    build_client(grant, true)
+fn build_insecure_client(settings: &ClientSettings) -> anyhow::Result<Http> {
+    build_client(settings, true)
 }
 
 impl HttpCap {
     pub fn new(origins: Vec<String>) -> Self {
-        let grant = Arc::new(Grant::new(origins));
+        Self::from_settings(ClientSettings {
+            grant: Arc::new(Grant::new(origins, true)),
+            lookup: system_lookup(),
+        })
+    }
+
+    fn from_settings(settings: ClientSettings) -> Self {
         let client =
-            build_client(&grant, false).expect("the gadget HTTP client configuration is valid");
+            build_client(&settings, false).expect("the gadget HTTP client configuration is valid");
         Self {
-            grant,
+            settings,
             client: Arc::new(client),
             awaited_default_timeout: AWAITED_DEFAULT_TIMEOUT,
             insecure_client: Arc::new(OnceLock::new()),
             insecure_builder: build_insecure_client,
         }
+    }
+
+    /// A cap that looks names up with `lookup`, so a test can make a name
+    /// resolve to any address.
+    #[cfg(test)]
+    fn with_lookup(origins: Vec<String>, lookup: Lookup) -> Self {
+        Self::from_settings(ClientSettings {
+            grant: Arc::new(Grant::new(origins, true)),
+            lookup,
+        })
+    }
+
+    /// A cap that does not check private destinations, for tests that
+    /// serve on loopback under `"*"` and are about something else. The
+    /// scheme, origin and redirect checks stay.
+    #[cfg(test)]
+    pub(crate) fn open_to_private_addresses(origins: Vec<String>) -> Self {
+        Self::from_settings(ClientSettings {
+            grant: Arc::new(Grant::new(origins, false)),
+            lookup: system_lookup(),
+        })
     }
 
     /// The client for `insecure_tls` requests, built on the first one.
@@ -288,7 +449,7 @@ impl HttpCap {
         if let Some(client) = self.insecure_client.get() {
             return Ok(Arc::clone(client));
         }
-        let built = (self.insecure_builder)(&self.grant)
+        let built = (self.insecure_builder)(&self.settings)
             .map_err(|error| HttpCapError::Other(error.into()))?;
         Ok(Arc::clone(
             self.insecure_client.get_or_init(|| Arc::new(built)),
@@ -344,7 +505,7 @@ impl HttpCap {
         timeout_of: impl FnOnce(Option<u32>) -> Option<Duration>,
     ) -> Result<crate::network::RequestBuilder, HttpCapError> {
         let url = Url::parse(&request.url).map_err(HttpCapError::InvalidUrl)?;
-        self.grant.check_hop(&url)?;
+        self.settings.grant.check_hop(&url, None)?;
 
         let method = to_reqwest_method(request.method)?;
 
@@ -411,7 +572,7 @@ mod tests {
     /// it, then check it against the grant.
     fn check_origin(allowed: &[String], url: &str) -> Result<(), HttpCapError> {
         let url = Url::parse(url).map_err(HttpCapError::InvalidUrl)?;
-        Ok(Grant::new(allowed.to_vec()).check_hop(&url)?)
+        Ok(Grant::new(allowed.to_vec(), true).check_hop(&url, None)?)
     }
 
     // ─── Origin checking ─────────────────────────────────────
@@ -557,7 +718,10 @@ mod tests {
     #[test]
     fn new_creates_with_origins() {
         let cap = cap_with_origins(&["https://example.com"]);
-        assert_eq!(cap.grant.origins, vec!["https://example.com".to_string()]);
+        assert_eq!(
+            cap.settings.grant.origins,
+            vec!["https://example.com".to_string()]
+        );
     }
 
     // ─── Insecure client lazy init ───────────────────────────
@@ -605,7 +769,7 @@ mod tests {
             then.status(200).body("ok");
         });
 
-        let cap = HttpCap::new(vec!["*".into()]);
+        let cap = HttpCap::new(vec![server.base_url()]);
 
         assert!(cap.insecure_client.get().is_none());
 
@@ -637,7 +801,7 @@ mod tests {
             then.status(200).body("ok");
         });
 
-        let cap = HttpCap::new(vec!["*".into()]);
+        let cap = HttpCap::new(vec![server.base_url()]);
 
         crate::best_effort::discard(
             cap.fetch(HttpRequest {
@@ -671,7 +835,7 @@ mod tests {
                 .delay(std::time::Duration::from_secs(5));
         });
 
-        let cap = HttpCap::new(vec!["*".into()]);
+        let cap = HttpCap::new(vec![server.base_url()]);
 
         let result = cap.fetch(HttpRequest {
             url: server.url("/slow"),
@@ -701,7 +865,7 @@ mod tests {
             then.status(200).body(&large_body);
         });
 
-        let cap = HttpCap::new(vec!["*".into()]);
+        let cap = HttpCap::new(vec![server.base_url()]);
 
         let result = cap.fetch(HttpRequest {
             url: server.url("/large"),
@@ -749,7 +913,7 @@ mod tests {
             when.method(GET).path("/body");
             then.status(200).body(vec![b'x'; len]);
         });
-        let cap = HttpCap::new(vec!["*".into()]);
+        let cap = HttpCap::new(vec![server.base_url()]);
         cap.fetch(HttpRequest {
             url: server.url("/body"),
             method: HttpMethod::Get,
@@ -788,7 +952,7 @@ mod tests {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a port");
             listener.local_addr().expect("local address").port()
         };
-        let cap = HttpCap::new(vec!["*".into()]);
+        let cap = HttpCap::new(vec![format!("http://127.0.0.1:{port}")]);
         let request = HttpRequest {
             url: format!("http://127.0.0.1:{port}/"),
             method: HttpMethod::Get,
@@ -865,7 +1029,7 @@ mod tests {
         raw.extend_from_slice(&[b'x'; 300]);
         raw.extend_from_slice(b"\r\n0\r\n\r\n");
         let url = serve_raw_once(raw);
-        let cap = HttpCap::new(vec!["*".into()]);
+        let cap = HttpCap::new(vec![url.trim_end_matches('/').to_owned()]);
 
         let error = cap
             .fetch(get(url, Some(100)))
@@ -888,7 +1052,7 @@ mod tests {
         let mut raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n12c\r\n".to_vec();
         raw.extend_from_slice(b"hello");
         let url = serve_raw_once(raw);
-        let cap = HttpCap::new(vec!["*".into()]);
+        let cap = HttpCap::new(vec![url.trim_end_matches('/').to_owned()]);
 
         let error = cap.fetch(get(url, None)).expect_err("the body is cut off");
 
@@ -955,7 +1119,7 @@ mod tests {
             then.status(201).header("x-answer", "42").body("hello");
         });
 
-        let response = awaiting_cap(&["*"])
+        let response = awaiting_cap(&[&server.base_url()])
             .start(get(server.url("/hello"), None))
             .expect("the request starts")
             .await
@@ -986,7 +1150,7 @@ mod tests {
         let mut request = get(server.url("/hello"), None);
         request.headers = vec![("x-torchsnap-test".into(), "yes".into())];
 
-        awaiting_cap(&["*"])
+        awaiting_cap(&[&server.base_url()])
             .start(request)
             .expect("the request starts")
             .await
@@ -1007,7 +1171,7 @@ mod tests {
         request.method = HttpMethod::Post;
         request.body = Some(b"payload".to_vec());
 
-        awaiting_cap(&["*"])
+        awaiting_cap(&[&server.base_url()])
             .start(request)
             .expect("the request starts")
             .await
@@ -1036,7 +1200,7 @@ mod tests {
 
     #[test]
     fn an_invalid_method_and_an_invalid_url_are_start_errors() {
-        let cap = awaiting_cap(&["*"]);
+        let cap = awaiting_cap(&["http://127.0.0.1:1"]);
         let mut request = get("http://127.0.0.1:1/".into(), None);
         request.method = HttpMethod::Other("BAD METHOD".into());
         assert!(matches!(
@@ -1063,7 +1227,7 @@ mod tests {
         });
         let mut request = get(server.url("/body"), max_body_size);
         request.timeout_ms = Some(20_000);
-        awaiting_cap(&["*"])
+        awaiting_cap(&[&server.base_url()])
             .start(request)
             .expect("the request starts")
             .await
@@ -1115,7 +1279,7 @@ mod tests {
             closed_tx.send(()).expect("the test is listening");
         });
 
-        let future = awaiting_cap(&["*"])
+        let future = awaiting_cap(&[&format!("http://127.0.0.1:{port}")])
             .start(get(format!("http://127.0.0.1:{port}/"), None))
             .expect("the request starts");
         let task = tokio::spawn(future);
@@ -1140,7 +1304,7 @@ mod tests {
         let mut request = get(server.url("/slow"), None);
         request.timeout_ms = None;
 
-        let result = awaiting_cap(&["*"])
+        let result = awaiting_cap(&[&server.base_url()])
             .with_default_timeout(Duration::from_millis(100))
             .start(request)
             .expect("the request starts")
@@ -1309,6 +1473,477 @@ mod tests {
                 Ok(_) => panic!("{url}: the start must fail"),
             }
         }
+    }
+
+    // ─── Private destinations ────────────────────────────────
+
+    fn origins(entries: &[&str]) -> Vec<String> {
+        entries.iter().map(|entry| entry.to_string()).collect()
+    }
+
+    fn url(text: &str) -> Url {
+        Url::parse(text).expect("a test URL")
+    }
+
+    #[test]
+    fn check_hop_private_grants() {
+        // `"*"` passes the origin step, so each case is decided by the
+        // private step alone.
+        let permitted: &[(&[&str], &str, Option<&str>)] = &[
+            (&["*", "http://127.0.0.1"], "http://127.0.0.1/", None),
+            (&["*", "http://127.0.0.1"], "http://127.0.0.1:80/", None),
+            (&["*", "https://[::1]:8443"], "https://[::1]:8443/", None),
+            (&["*", "https://[::1]"], "https://[::1]:443/", None),
+            (&["*", "http://localhost"], "http://localhost/", None),
+            (
+                &["*", "http://127.0.0.1:9"],
+                "http://[::ffff:127.0.0.1]:9/",
+                None,
+            ),
+            (
+                &["http://127.0.0.1:8", "http://127.0.0.1:9"],
+                "http://127.0.0.1:9/",
+                Some("http://127.0.0.1:8/"),
+            ),
+            (
+                &["http://localhost:8", "http://127.0.0.1:9"],
+                "http://127.0.0.1:9/",
+                Some("http://localhost:8/"),
+            ),
+        ];
+        for (entries, next, answered_by) in permitted {
+            let grant = Grant::new(origins(entries), true);
+            let previous = answered_by.map(url);
+            assert!(
+                grant.check_hop(&url(next), previous.as_ref()).is_ok(),
+                "{next} from {answered_by:?} under {entries:?} must pass"
+            );
+        }
+
+        let refused: &[(&[&str], &str, Option<&str>)] = &[
+            (&["*", "http://127.0.0.1"], "http://127.0.0.1:81/", None),
+            (&["*", "http://127.0.0.1"], "https://127.0.0.1/", None),
+            (&["*", "https://[::1]:8443"], "http://[::1]:8443/", None),
+            (&["*", "https://[::1]:8443"], "https://[::1]/", None),
+            (&["*", "http://localhost"], "http://localhost:8080/", None),
+            (
+                &["*", "http://127.0.0.1:9"],
+                "http://127.0.0.1:9/",
+                Some("https://public.example/"),
+            ),
+        ];
+        for (entries, next, answered_by) in refused {
+            let grant = Grant::new(origins(entries), true);
+            let previous = answered_by.map(url);
+            assert!(
+                matches!(
+                    grant.check_hop(&url(next), previous.as_ref()),
+                    Err(Refusal::PrivateHost { .. })
+                ),
+                "{next} from {answered_by:?} under {entries:?} must be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn the_redirect_check_of_a_cap_refuses_a_public_hop_into_a_listed_private_one() {
+        let grant = Arc::new(Grant::new(origins(&["*", "http://127.0.0.1:9"]), true));
+        let check = hop_check(&grant);
+
+        let refusal = check(
+            &url("http://127.0.0.1:9/"),
+            Some(&url("https://public.example/")),
+        )
+        .expect_err("a public server may not lead into the local service");
+        assert!(
+            matches!(
+                refusal.downcast_ref::<Refusal>(),
+                Some(Refusal::PrivateHost { .. })
+            ),
+            "{refusal}"
+        );
+
+        check(
+            &url("http://127.0.0.1:9/"),
+            Some(&url("http://127.0.0.1:9/a")),
+        )
+        .expect("a hop within the local service passes");
+    }
+
+    /// Starts a request under `cap` and returns its start error.
+    fn start_error(cap: &HttpCap, request_url: &str) -> HttpCapError {
+        match cap.start(get(request_url.into(), None)) {
+            Err(error) => error,
+            Ok(_) => panic!("{request_url}: the start must fail"),
+        }
+    }
+
+    #[test]
+    fn a_private_destination_under_the_wildcard_is_refused_at_start() {
+        let server = httpmock::MockServer::start();
+        let any = server.mock(|when, then| {
+            when.any_request();
+            then.status(200);
+        });
+        let port = server.port();
+        let cap = HttpCap::new(vec!["*".into()]);
+        let cases = [
+            (
+                format!("http://127.0.0.1:{port}/"),
+                format!("http://127.0.0.1:{port}"),
+            ),
+            (
+                format!("http://[::1]:{port}/"),
+                format!("http://[::1]:{port}"),
+            ),
+            (
+                format!("http://[::ffff:127.0.0.1]:{port}/"),
+                format!("http://[::ffff:7f00:1]:{port}"),
+            ),
+            (
+                format!("http://localhost:{port}/"),
+                format!("http://localhost:{port}"),
+            ),
+            ("http://10.0.0.1/".into(), "http://10.0.0.1".into()),
+            (
+                "http://169.254.169.254/".into(),
+                "http://169.254.169.254".into(),
+            ),
+            (
+                format!("http://2130706433:{port}/"),
+                format!("http://127.0.0.1:{port}"),
+            ),
+        ];
+        for (request_url, origin) in cases {
+            match start_error(&cap, &request_url) {
+                HttpCapError::PrivateAddress(message) => {
+                    assert_eq!(
+                        message,
+                        format!("{origin} is a private address"),
+                        "{request_url}"
+                    );
+                }
+                other => panic!("{request_url}: expected PrivateAddress, got {other:?}"),
+            }
+        }
+        assert_eq!(any.calls(), 0, "a refused request reached the server");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_listed_literal_is_reached_through_its_ipv4_mapped_spelling() {
+        let server = httpmock::MockServer::start();
+        let target = page(&server, "/x");
+        let cap = HttpCap::new(vec!["*".into(), server.base_url()]);
+
+        let response = cap
+            .fetch(get(
+                format!("http://[::ffff:127.0.0.1]:{}/x", server.port()),
+                None,
+            ))
+            .expect("the mapped spelling is the listed address");
+
+        assert_eq!(response.status, 200);
+        assert_eq!(target.calls(), 1);
+    }
+
+    #[test]
+    fn a_listed_literal_opens_no_other_port_or_scheme() {
+        let a = httpmock::MockServer::start();
+        let b = httpmock::MockServer::start();
+        let cap = HttpCap::new(vec!["*".into(), a.base_url()]);
+
+        for request_url in [
+            format!("http://127.0.0.1:{}/", b.port()),
+            format!("https://127.0.0.1:{}/", a.port()),
+        ] {
+            assert!(
+                matches!(
+                    start_error(&cap, &request_url),
+                    HttpCapError::PrivateAddress(_)
+                ),
+                "{request_url}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_listed_localhost_does_not_grant_its_addresses_by_literal() {
+        let cap = HttpCap::new(origins(&["*", "http://localhost:9993"]));
+
+        for request_url in ["http://127.0.0.1:9993/", "http://[::1]:9993/"] {
+            assert!(
+                matches!(
+                    start_error(&cap, request_url),
+                    HttpCapError::PrivateAddress(_)
+                ),
+                "{request_url}"
+            );
+        }
+    }
+
+    /// A lookup that answers every name with `answer` and counts its calls.
+    fn lookup_to(answer: &str) -> (Lookup, Arc<std::sync::atomic::AtomicUsize>) {
+        let answer: IpAddr = answer.parse().expect("a test address");
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = Arc::clone(&calls);
+        let lookup: Lookup = Arc::new(move |_host| {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async move { Ok(vec![answer]) })
+        });
+        (lookup, calls)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_listed_localhost_is_reached_without_the_lookup() {
+        let server = httpmock::MockServer::start();
+        let target = page(&server, "/x");
+        let (lookup, calls) = lookup_to("127.0.0.1");
+        let cap = HttpCap::with_lookup(vec![format!("http://localhost:{}", server.port())], lookup);
+
+        let response = cap
+            .fetch(get(format!("http://localhost:{}/x", server.port()), None))
+            .expect("the listed localhost is reached");
+
+        assert_eq!(response.status, 200);
+        assert_eq!(target.calls(), 1);
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "localhost went to DNS"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_listed_localhost_reaches_a_service_on_ipv6_loopback_only() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("[::1]:0").expect("bind ::1");
+        let port = listener.local_addr().expect("local address").port();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("a client connects");
+            let mut request = [0u8; 2048];
+            let _read = stream.read(&mut request).expect("read the request");
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                .expect("write the response");
+        });
+        let cap = HttpCap::new(vec![format!("http://localhost:{port}")]);
+
+        let response = cap
+            .fetch(get(format!("http://localhost:{port}/"), None))
+            .expect("localhost falls back to ::1");
+
+        assert_eq!(response.status, 200);
+    }
+
+    /// A gadget granted `origins`, whose names all resolve to `127.0.0.1`,
+    /// asks `path` on a server on loopback that answers it. Returns the
+    /// outcome and how often the server was asked.
+    fn fetch_through_rebinding(
+        origins: impl FnOnce(u16) -> Vec<String>,
+        request_url: impl FnOnce(u16) -> String,
+        insecure_tls: bool,
+    ) -> (Result<HttpResponse, HttpCapError>, usize) {
+        let server = httpmock::MockServer::start();
+        let any = server.mock(|when, then| {
+            when.any_request();
+            then.status(200);
+        });
+        let (lookup, _) = lookup_to("127.0.0.1");
+        let cap = HttpCap::with_lookup(origins(server.port()), lookup);
+        let mut request = get(request_url(server.port()), None);
+        request.insecure_tls = insecure_tls;
+
+        let result = cap.fetch(request);
+
+        (result, any.calls())
+    }
+
+    const REBIND_REFUSAL: &str = "rebind.test resolves to the private address 127.0.0.1";
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_listed_name_that_resolves_to_a_private_address_is_refused() {
+        let (result, calls) = fetch_through_rebinding(
+            |port| vec![format!("http://rebind.test:{port}")],
+            |port| format!("http://rebind.test:{port}/x"),
+            false,
+        );
+
+        match result {
+            Err(HttpCapError::PrivateAddress(message)) => assert_eq!(message, REBIND_REFUSAL),
+            other => panic!("expected PrivateAddress, got {other:?}"),
+        }
+        assert_eq!(calls, 0, "the refused address was reached");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_rebinding_refusal_holds_on_the_insecure_tls_client() {
+        let (result, calls) = fetch_through_rebinding(
+            |port| vec![format!("http://rebind.test:{port}")],
+            |port| format!("http://rebind.test:{port}/x"),
+            true,
+        );
+
+        match result {
+            Err(HttpCapError::PrivateAddress(message)) => assert_eq!(message, REBIND_REFUSAL),
+            other => panic!("expected PrivateAddress, got {other:?}"),
+        }
+        assert_eq!(calls, 0, "the refused address was reached");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_name_under_the_wildcard_that_resolves_private_is_refused() {
+        let (result, calls) = fetch_through_rebinding(
+            |_| vec!["*".into()],
+            |port| format!("http://rebind.test:{port}/x"),
+            false,
+        );
+
+        assert!(
+            matches!(result, Err(HttpCapError::PrivateAddress(_))),
+            "{result:?}"
+        );
+        assert_eq!(calls, 0, "the refused address was reached");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_redirect_to_a_name_that_resolves_private_is_refused() {
+        let a = httpmock::MockServer::start();
+        let b = httpmock::MockServer::start();
+        let rebound = format!("http://rebind.test:{}", b.port());
+        let _hop = redirect(&a, "/start", &format!("{rebound}/x"));
+        let target = page(&b, "/x");
+        let (lookup, _) = lookup_to("127.0.0.1");
+        let cap = HttpCap::with_lookup(vec![a.base_url(), rebound], lookup);
+
+        let result = cap.fetch(get(a.url("/start"), None));
+
+        match result {
+            Err(HttpCapError::PrivateAddress(message)) => assert_eq!(message, REBIND_REFUSAL),
+            other => panic!("expected PrivateAddress, got {other:?}"),
+        }
+        assert_eq!(target.calls(), 0, "the refused address was reached");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_redirect_under_the_wildcard_to_a_private_destination_is_refused() {
+        let a = httpmock::MockServer::start();
+        let b = httpmock::MockServer::start();
+        let any_b = b.mock(|when, then| {
+            when.any_request();
+            then.status(200);
+        });
+        let port = b.port();
+        let targets = [
+            format!("http://127.0.0.1:{port}/x"),
+            format!("http://localhost:{port}/x"),
+            format!("http://[::ffff:127.0.0.1]:{port}/x"),
+            format!("http://2130706433:{port}/x"),
+            format!("http://0x7f.1:{port}/x"),
+            format!("http://127.0.0.1.:{port}/x"),
+        ];
+        let _hops: Vec<_> = targets
+            .iter()
+            .enumerate()
+            .map(|(case, target)| redirect(&a, &format!("/r{case}"), target))
+            .collect();
+        let cap = HttpCap::new(vec![a.base_url(), "*".into()]);
+
+        for (case, target) in targets.iter().enumerate() {
+            let result = cap.fetch(get(a.url(format!("/r{case}")), None));
+            assert!(
+                matches!(result, Err(HttpCapError::PrivateAddress(_))),
+                "{target}: {result:?}"
+            );
+        }
+        assert_eq!(any_b.calls(), 0, "a refused hop reached its server");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_name_that_cannot_be_resolved_is_still_a_dns_failure() {
+        let lookup: Lookup = Arc::new(|_host| {
+            Box::pin(async {
+                Err(std::io::Error::other(
+                    "failed to lookup address information: nodename nor servname provided",
+                ))
+            })
+        });
+        let cap = HttpCap::with_lookup(vec!["http://nowhere.test".into()], lookup);
+
+        let result = cap.fetch(get("http://nowhere.test/".into(), None));
+
+        assert!(
+            matches!(result, Err(HttpCapError::DnsFailed(_))),
+            "{result:?}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_private_address_refusal_reaches_the_guest_as_permission_denied() {
+        use crate::wasm::bindings::torchsnap::host::http_types::HttpError as Wit;
+
+        let (result, _) = fetch_through_rebinding(
+            |port| vec![format!("http://rebind.test:{port}")],
+            |port| format!("http://rebind.test:{port}/x"),
+            false,
+        );
+        match result.map_err(Wit::from) {
+            Err(Wit::PermissionDenied(message)) => assert_eq!(message, REBIND_REFUSAL),
+            other => panic!("expected PermissionDenied, got {other:?}"),
+        }
+
+        let refused = start_error(&HttpCap::new(vec!["*".into()]), "http://10.0.0.1/");
+        match Wit::from(refused) {
+            Wit::PermissionDenied(message) => {
+                assert_eq!(message, "http://10.0.0.1 is a private address");
+            }
+            other => panic!("expected PermissionDenied, got {other:?}"),
+        }
+    }
+
+    /// Run by `gadget_requests_ignore_the_proxy_variables` in a child
+    /// process whose environment names a proxy.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "run by gadget_requests_ignore_the_proxy_variables with proxy variables set"]
+    async fn proxy_child_fetches_a_granted_server_directly() {
+        let url = serve_raw_once(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n".to_vec());
+        let cap = HttpCap::new(vec![url.trim_end_matches('/').to_owned()]);
+
+        let response = cap
+            .fetch(get(url, None))
+            .expect("the granted server answers");
+
+        assert_eq!(response.status, 200);
+    }
+
+    #[test]
+    fn gadget_requests_ignore_the_proxy_variables() {
+        let proxy = std::net::TcpListener::bind("127.0.0.1:0").expect("bind the proxy");
+        proxy
+            .set_nonblocking(true)
+            .expect("a non-blocking listener");
+        let proxy_url = format!("http://{}", proxy.local_addr().expect("local address"));
+
+        let status = std::process::Command::new(
+            std::env::current_exe().expect("a test binary knows its path"),
+        )
+        .args([
+            "--ignored",
+            "--exact",
+            "caps::http::tests::proxy_child_fetches_a_granted_server_directly",
+        ])
+        .env("HTTP_PROXY", &proxy_url)
+        .env("HTTPS_PROXY", &proxy_url)
+        .env("ALL_PROXY", &proxy_url)
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        // hyper-util ignores `HTTP_PROXY` when it runs as a CGI script.
+        .env_remove("REQUEST_METHOD")
+        .status()
+        .expect("run the child test");
+
+        let proxied = std::iter::from_fn(|| proxy.accept().ok()).count();
+        assert_eq!(proxied, 0, "the gadget request went through the proxy");
+        assert!(status.success(), "the child test failed: {status}");
     }
 
     #[test]

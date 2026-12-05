@@ -353,7 +353,7 @@ mod tests {
             ..GadgetState::default_for_test()
         };
         super::super::test_support::edit_caps(&mut state, |caps| {
-            caps.http = Some(Arc::new(HttpCap::new(vec!["*".into()])));
+            caps.http = Some(Arc::new(HttpCap::new(vec![server.base_url()])));
         });
 
         let id = state

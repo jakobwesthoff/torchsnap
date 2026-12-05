@@ -29,9 +29,9 @@ settings = true
 sql-storage = true
 
 [permissions.http]
-# `zerotier-one` listens on this loopback HTTP port. The host's
-# fetch import has no plain-HTTP or loopback restriction beyond
-# the origin allowlist.
+# `zerotier-one` listens on this loopback HTTP port. The host
+# lets a request reach loopback only through an origin that
+# names `localhost` or the address itself, for that port.
 origins = ["http://localhost:9993"]
 
 [permissions.filesystem]

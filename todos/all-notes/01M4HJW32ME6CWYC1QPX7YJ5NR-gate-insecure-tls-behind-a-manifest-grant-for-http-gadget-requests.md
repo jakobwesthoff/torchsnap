@@ -29,20 +29,18 @@ R3's branch `rw-r3async` (2026-11-20), where requests start through
 Medium. It silently removes a safety property the *user* assumes is on.
 The real exposure is a gadget fetching from a user-trusted host with
 validation off over a hostile network, exposing user data to interception
-with no signal. It compounds with the SSRF todo: a redirect or rebind to
-an internal `https` self-signed endpoint plus `insecure_tls` broadens
-reach.
+with no signal. Redirects and DNS answers can no longer lead such a
+request to an internal endpoint: every redirect hop is checked against
+`origins`, and a private destination is reached only through an origin
+that names `localhost` or the IP literal (the same checks hold on the
+insecure client).
 
 ## Suggested fix
-Gate `insecure_tls` behind a manifest grant: either the
-`allow_private_network` grant proposed in the SSRF todo, or a dedicated
-`allow_insecure_tls` field. As defense in depth, restrict its effect to
+Gate `insecure_tls` behind a dedicated manifest field such as
+`allow_insecure_tls`. As defense in depth, restrict its effect to
 non-public destinations, since disabling cert validation for public hosts
-is essentially always wrong. Mirror the origins pattern: thread the grant
-into `HttpPermissions` and `HttpCap`. If the grant is not present, reject
-`insecure_tls` (`PermissionDenied`) rather than silently honouring it.
-The dedicated field works without waiting for the SSRF decision.
-
-## Relations
-
-- Relates to: [Redirects and DNS rebinding let HTTP gadget requests bypass the origin allowlist](01KWH4J9BPTRAYF451YZD2145M-redirects-and-dns-rebinding-let-http-gadget-requests-bypass-the-origin.md), the `allow_private_network` grant is a candidate gate and the combination broadens reach
+is essentially always wrong; private destinations are those an origin
+names as `localhost` or an IP literal. Mirror the origins pattern: thread
+the grant into `HttpPermissions` and `HttpCap`. If the grant is not
+present, reject `insecure_tls` (`PermissionDenied`) rather than silently
+honouring it.

@@ -90,6 +90,7 @@ impl Http {
             user_agent: DEFAULT_USER_AGENT.to_string(),
             accept_invalid_certs: false,
             redirect_check: None,
+            resolver: None,
         }
     }
 
@@ -152,6 +153,7 @@ pub struct HttpBuilder {
     user_agent: String,
     accept_invalid_certs: bool,
     redirect_check: Option<HopCheck>,
+    resolver: Option<super::GuardedResolver>,
 }
 
 impl HttpBuilder {
@@ -197,6 +199,15 @@ impl HttpBuilder {
         self
     }
 
+    /// Resolve names through `resolver`, which hands out only the
+    /// addresses a request may connect to. Turns proxies off: through a
+    /// proxy the proxy resolves the target, and the check could not hold
+    /// for the address the request reaches.
+    pub(crate) fn guarded_resolver(mut self, resolver: super::GuardedResolver) -> Self {
+        self.resolver = Some(resolver);
+        self
+    }
+
     /// Build the `Http` client. Fails if the underlying reqwest
     /// client cannot be constructed (e.g. invalid TLS config).
     pub fn build(self) -> Result<Http> {
@@ -212,6 +223,10 @@ impl HttpBuilder {
                     Err(refusal) => attempt.error(refusal),
                 },
             ));
+        }
+
+        if let Some(resolver) = self.resolver {
+            builder = builder.dns_resolver(resolver).no_proxy();
         }
 
         let client = builder.build().context("build HTTP client")?;
