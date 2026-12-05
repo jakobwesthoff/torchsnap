@@ -14,9 +14,10 @@ use gpui::{
 use image::RgbaImage;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
+use torchsnap_ui::theme::Theme;
 
 use super::session::LauncherWindow;
-use super::{Launcher, WINDOW_WIDTH, bindings};
+use super::{Launcher, WINDOW_WIDTH, bindings, unplaced_window_height};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
     Action, ActionSlot, EntryIcon, IconBytes, LauncherPort, SearchHandle, SearchMessage,
@@ -83,10 +84,22 @@ fn references() -> PathBuf {
 }
 
 fn launcher_image(appearance: WindowAppearance) -> RgbaImage {
+    launcher_scene(appearance, "ca", None)
+}
+
+/// The launcher after typing `query`, with the mascot info overlay showing
+/// `mascot_info` when given. Reduced motion shows the overlay without its
+/// fade.
+fn launcher_scene(
+    appearance: WindowAppearance,
+    query: &'static str,
+    mascot_info: Option<&'static str>,
+) -> RgbaImage {
     capture(Scene {
-        size: size(px(WINDOW_WIDTH), px(900.)),
+        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
         appearance,
         setup: |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
             cx.bind_keys(bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
@@ -98,10 +111,15 @@ fn launcher_image(appearance: WindowAppearance) -> RgbaImage {
             ));
         },
         build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
-        drive: |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
             handle
                 .update(cx, |launcher, window, cx| {
-                    launcher.set_query("ca", window, cx)
+                    launcher.set_query(query, window, cx);
+                    if let Some(text) = mascot_info {
+                        launcher
+                            .mascot_info
+                            .update(cx, |overlay, cx| overlay.show(text, cx));
+                    }
                 })
                 .expect("the window is open");
         },
@@ -144,6 +162,26 @@ fn launcher_dark() {
         &references(),
         "launcher-dark",
         &launcher_image(WindowAppearance::Dark),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_mascot_info_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-mascot-info-light",
+        &launcher_scene(WindowAppearance::Light, "", Some(super::tests::LONG_ALT)),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_mascot_info_over_results_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-mascot-info-dark",
+        &launcher_scene(WindowAppearance::Dark, "ca", Some(super::tests::LONG_ALT)),
         Tolerance::EXACT,
     );
 }

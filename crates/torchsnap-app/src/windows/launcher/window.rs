@@ -12,7 +12,7 @@ use gpui::{
 use torchsnap_platform::Rect;
 use torchsnap_ui::theme;
 
-use super::{CARD_TOP_OFFSET, Launcher, WINDOW_WIDTH, placement, session};
+use super::{CARD_TOP_OFFSET, Launcher, WINDOW_WIDTH, placement, session, unplaced_window_height};
 use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
 
 impl WindowSpec for Launcher {
@@ -27,7 +27,7 @@ impl WindowSpec for Launcher {
     fn options((): &Self::Params, _: &App) -> WindowOptions {
         let bounds = Bounds::new(
             point(px(0.), px(0.)),
-            size(px(WINDOW_WIDTH), px(CARD_TOP_OFFSET + 60.)),
+            size(px(WINDOW_WIDTH), px(unplaced_window_height())),
         );
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -53,7 +53,7 @@ impl WindowSpec for Launcher {
             f64::from(WINDOW_WIDTH),
             f64::from(self.window_height()),
             f64::from(CARD_TOP_OFFSET),
-            f64::from(self.card_height()),
+            f64::from(self.frame_card_height()),
         ))
     }
 
