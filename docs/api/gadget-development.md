@@ -1579,8 +1579,13 @@ own compute (see [Limits](#limits)). Its bounds:
   and the gadget is turned off. The host's own databases are not counted.
 - Migrations run under the same bounds with 10 seconds as their
   deadline, so a table with more than 256 columns no longer opens.
-- One call of a built-in SQLite function (`instr`, `replace`, `like`,
-  `glob`) over a value up to 16 MiB cannot be interrupted.
+- `instr`, `replace`, the two-argument `trim`, `ltrim` and `rtrim`,
+  `like` and `glob` take time that grows with the product of their
+  arguments' lengths. On a gadget's connection they are versions that
+  answer as SQLite's own and stop at the statement's time limit or when
+  the gadget is turned off, so one call over long values ends with the
+  statement's "the statement ran past the call's time limit". `like` and
+  `glob` do not use an index on a gadget's connection.
 
 #### What gadget SQL can reach
 
@@ -1632,8 +1637,9 @@ keeps working.
   refused until the host lists it.
 - A function takes at most 127 arguments. A statement may be at most
   1 MiB of SQL and compile to at most 25 000 instructions; past that it
-  fails with "out of memory", as SQLite reports it. Migrations have no
-  such limit on their size.
+  fails with "the statement compiles to more than 25 000 instructions or
+  needs more memory than SQLite could get". Migrations have no such
+  limit on their size.
 
 The host's own stores (frecency, website metadata cache,
 clipboard history) open their databases through the same

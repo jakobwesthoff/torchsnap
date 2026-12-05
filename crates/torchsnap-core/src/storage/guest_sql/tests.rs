@@ -673,3 +673,126 @@ fn every_sqlite_function_is_allowed_or_denied_for_gadgets() {
         "allow or deny these in `policy.rs`: {undecided:?}"
     );
 }
+
+// =========================================================
+// Functions SQLite computes in quadratic time
+//
+// Each statement below is one call of such a function over values of a
+// megabyte or two, which SQLite's own function computes for hours. The
+// replacement stops at the statement's deadline, within the grace, so the
+// statement fails with its own error and the database goes on.
+// =========================================================
+
+/// A row `h` with `s`, 2 MB of `a`, for the statements below.
+const TWO_MB_OF_A: &str = "WITH h(s) AS (SELECT replace(hex(zeroblob(1000000)), '0', 'a'))";
+
+fn assert_stops_at_its_deadline(sql: &str) {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+
+    let result = database.query(
+        sql.to_owned(),
+        vec![],
+        bounds_in(Duration::from_millis(200)),
+    );
+
+    match result {
+        Err(GuestSqlError::Failed(error)) => assert!(
+            format!("{error:#}").contains("ran past the call's time limit"),
+            "{error:#}"
+        ),
+        other => panic!("not stopped by its deadline: {other:?}"),
+    }
+    assert_eq!(
+        run(&database, "SELECT 1").expect("the database goes on"),
+        [[SqlValue::Integer(1)]]
+    );
+}
+
+#[test]
+fn an_instr_over_large_values_stops_at_the_deadline() {
+    assert_stops_at_its_deadline(&format!(
+        "{TWO_MB_OF_A} SELECT instr(s, substr(s, 1, 1000000) || 'b') FROM h"
+    ));
+}
+
+#[test]
+fn a_replace_over_large_values_stops_at_the_deadline() {
+    assert_stops_at_its_deadline(&format!(
+        "{TWO_MB_OF_A} SELECT length(replace(s, substr(s, 1, 1000000) || 'b', 'x')) FROM h"
+    ));
+}
+
+#[test]
+fn a_trim_with_a_large_character_set_stops_at_the_deadline() {
+    assert_stops_at_its_deadline(&format!(
+        "{TWO_MB_OF_A} SELECT length(ltrim(substr(s, 1, 1000000), \
+         replace(substr(s, 1, 1000000), 'a', 'b') || 'a')) FROM h"
+    ));
+}
+
+/// The pattern stays under SQLite's 50 000 bytes for a pattern.
+#[test]
+fn a_like_over_a_long_pattern_stops_at_the_deadline() {
+    assert_stops_at_its_deadline(&format!(
+        "{TWO_MB_OF_A} SELECT s LIKE '%' || substr(s, 1, 49997) || 'b' FROM h"
+    ));
+}
+
+#[test]
+fn a_glob_over_a_long_pattern_stops_at_the_deadline() {
+    assert_stops_at_its_deadline(&format!(
+        "{TWO_MB_OF_A} SELECT s GLOB '*' || substr(s, 1, 49997) || 'b' FROM h"
+    ));
+}
+
+/// Nothing else looks at the abort while one `instr` runs.
+#[test]
+fn an_abort_stops_an_instr_that_runs() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+
+    let result = database.query(
+        format!("{TWO_MB_OF_A} SELECT instr(s, substr(s, 1, 1000000) || 'b') FROM h"),
+        vec![],
+        StatementBounds {
+            abort: Some(Arc::new(AtomicBool::new(true))),
+            ..bounds_in(Duration::from_secs(10))
+        },
+    );
+
+    match result {
+        Err(GuestSqlError::Failed(error)) => assert!(
+            format!("{error:#}").contains("stopped because the gadget was turned off"),
+            "{error:#}"
+        ),
+        other => panic!("not stopped by its abort: {other:?}"),
+    }
+}
+
+/// SQLite reports a program past the instruction limit as out of memory,
+/// which is not the gadget's memory.
+#[test]
+fn a_statement_past_the_instruction_limit_says_it_is_too_large() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let cases = (0..13_000)
+        .map(|i| format!("WHEN {i} THEN {i}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    let result = run(
+        &open_in(&dir),
+        &format!("SELECT CASE length('x') {cases} END"),
+    );
+
+    match result {
+        Err(GuestSqlError::Failed(error)) => assert!(
+            format!("{error:#}").starts_with(
+                "the statement compiles to more than 25 000 instructions \
+                 or needs more memory than SQLite could get"
+            ),
+            "{error:#}"
+        ),
+        other => panic!("{other:?}"),
+    }
+}

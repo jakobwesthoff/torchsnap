@@ -28,13 +28,20 @@ use rusqlite::Connection;
 
 use super::SqlValue;
 use super::sql_storage::{
-    BoundsGuard, StatementBounds, execute_on, open_confined, query_map_on, run_migrations,
+    BoundsGuard, ClockSlot, GuestStatement, StatementBounds, execute_on, open_confined,
+    query_map_on, run_migrations,
 };
 
 pub(crate) mod alloc;
+mod functions;
 mod policy;
 
 pub use alloc::GADGET_BUDGET;
+
+/// What a gadget reads when SQLite ran out of memory although the gadget's
+/// budget did not refuse anything.
+const TOO_LARGE: &str = "the statement compiles to more than 25 000 instructions \
+                         or needs more memory than SQLite could get";
 
 /// How long a caller waits past a statement's deadline, or past the abort,
 /// for the statement to answer: the progress handler stops a loop at its
@@ -163,7 +170,9 @@ impl Drop for ExitMark {
     }
 }
 
-type Job = Box<dyn FnOnce(&mut Connection) + Send>;
+/// Work for the worker, with the slot where the connection's functions find
+/// the bounds of the statement that runs.
+type Job = Box<dyn FnOnce(&mut Connection, &Arc<ClockSlot>) + Send>;
 
 // =========================================================
 // GuestDatabase
@@ -219,6 +228,7 @@ impl GuestDatabase {
                 let _exit_signal = exit_signal;
                 let _exit_mark = ExitMark(Arc::clone(&worker_shared));
                 let _charge = alloc::charge_thread_to(Arc::clone(&worker_owner));
+                let clock = Arc::new(ClockSlot::default());
                 let opened = charged(&worker_owner, || {
                     open_and_migrate(
                         &path,
@@ -226,6 +236,7 @@ impl GuestDatabase {
                         &worker_bounds,
                         &worker_cut,
                         &worker_shared,
+                        &clock,
                     )
                 });
                 let mut conn = match opened {
@@ -238,7 +249,7 @@ impl GuestDatabase {
                         return;
                     }
                 };
-                serve(&mut conn, &job_queue, &worker_shared);
+                serve(&mut conn, &job_queue, &worker_shared, &clock);
                 // The connection's memory goes back to its owner before the
                 // thread stops charging to it.
                 drop(conn);
@@ -266,8 +277,8 @@ impl GuestDatabase {
         params: Vec<SqlValue>,
         bounds: StatementBounds,
     ) -> Result<usize, GuestSqlError> {
-        self.run(bounds, move |conn, bounds, cut| {
-            let guard = BoundsGuard::install(conn, bounds, Some(cut))?;
+        self.run(bounds, move |conn, bounds, guest| {
+            let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
             let executed = execute_on(conn, &sql, &params);
             guard.report(executed)
         })
@@ -280,8 +291,8 @@ impl GuestDatabase {
         params: Vec<SqlValue>,
         bounds: StatementBounds,
     ) -> Result<Vec<Vec<SqlValue>>, GuestSqlError> {
-        self.run(bounds, move |conn, bounds, cut| {
-            let guard = BoundsGuard::install(conn, bounds, Some(cut))?;
+        self.run(bounds, move |conn, bounds, guest| {
+            let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
             let queried = query_map_on(conn, &sql, &params, Some(bounds), |row| {
                 Ok(row.columns().to_vec())
             });
@@ -302,7 +313,7 @@ impl GuestDatabase {
             max_result_bytes: 0,
             abort: None,
         };
-        self.run(bounds, |conn, _bounds, _cut| {
+        self.run(bounds, |conn, _bounds, _guest| {
             if conn.is_autocommit() {
                 return Ok(false);
             }
@@ -316,7 +327,7 @@ impl GuestDatabase {
     fn run<T: Send + 'static>(
         &self,
         bounds: StatementBounds,
-        work: impl FnOnce(&Connection, &StatementBounds, &Arc<AtomicBool>) -> anyhow::Result<T>
+        work: impl FnOnce(&Connection, &StatementBounds, GuestStatement<'_>) -> anyhow::Result<T>
         + Send
         + 'static,
     ) -> Result<T, GuestSqlError> {
@@ -329,8 +340,12 @@ impl GuestDatabase {
         let job_cut = Arc::clone(&cut);
         let job_bounds = bounds.clone();
         let owner = Arc::clone(&self.owner);
-        let job: Job = Box::new(move |conn: &mut Connection| {
-            let result = charged(&owner, || work(conn, &job_bounds, &job_cut));
+        let job: Job = Box::new(move |conn: &mut Connection, clock: &Arc<ClockSlot>| {
+            let guest = GuestStatement {
+                cut: &job_cut,
+                clock,
+            };
+            let result = charged(&owner, || work(conn, &job_bounds, guest));
             crate::best_effort::discard(reply.send(result), "the caller gave the statement up");
         });
         if jobs.send(job).is_err() {
@@ -382,12 +397,21 @@ impl GuestDatabase {
 
     fn failed(&self, error: anyhow::Error) -> GuestSqlError {
         if error.downcast_ref::<BudgetRefused>().is_some() {
-            GuestSqlError::OutOfMemory {
+            return GuestSqlError::OutOfMemory {
                 budget: self.owner.budget(),
-            }
-        } else {
-            GuestSqlError::Failed(error)
+            };
         }
+        // SQLite reports a statement past its instruction limit as out of
+        // memory too, and a refusal of the system's allocator looks the
+        // same; neither is the gadget's memory budget.
+        let out_of_memory = error
+            .chain()
+            .filter_map(|cause| cause.downcast_ref::<rusqlite::Error>())
+            .any(|cause| cause.sqlite_error_code() == Some(rusqlite::ErrorCode::OutOfMemory));
+        if out_of_memory {
+            return GuestSqlError::Failed(error.context(TOO_LARGE));
+        }
+        GuestSqlError::Failed(error)
     }
 
     /// Bytes of SQLite memory the connection holds.
@@ -435,7 +459,7 @@ impl GuestDatabase {
     /// unwound would leave it.
     #[cfg(test)]
     pub(crate) fn start_unwaited(&self, sql: String) {
-        let job: Job = Box::new(move |conn: &mut Connection| {
+        let job: Job = Box::new(move |conn: &mut Connection, _clock: &Arc<ClockSlot>| {
             crate::best_effort::discard(
                 conn.query_row(&sql, [], |_| Ok(())),
                 "nobody waits for the answer",
@@ -457,7 +481,7 @@ impl GuestDatabase {
                 max_result_bytes: 0,
                 abort: None,
             },
-            |_conn, _bounds, _cut| -> anyhow::Result<()> { panic!("a job fails in the host") },
+            |_conn, _bounds, _guest| -> anyhow::Result<()> { panic!("a job fails in the host") },
         )
     }
 
@@ -511,30 +535,45 @@ fn charged<T>(owner: &alloc::Owner, work: impl FnOnce() -> anyhow::Result<T>) ->
     }
 }
 
+/// Opens the connection with the guest's allowlists and functions, and
+/// runs the migrations. `clock` is where those functions find the bounds of
+/// the statement that runs.
 fn open_and_migrate(
     path: &Path,
     migrations: &[String],
     bounds: &StatementBounds,
     cut: &Arc<AtomicBool>,
     shared: &Shared,
+    clock: &Arc<ClockSlot>,
 ) -> anyhow::Result<Connection> {
     let mut conn = open_confined(path)?;
     conn.authorizer(Some(policy::authorize_guest))
         .context("install the gadget's SQL allowlists")?;
+    functions::register(&conn, clock).context("register the gadget's SQL functions")?;
     *shared
         .interrupt
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = Some(conn.get_interrupt_handle());
     let migrations: Vec<&str> = migrations.iter().map(String::as_str).collect();
-    run_migrations(&mut conn, &migrations, Some(bounds), Some(cut))?;
+    run_migrations(
+        &mut conn,
+        &migrations,
+        Some(bounds),
+        Some(GuestStatement { cut, clock }),
+    )?;
     Ok(conn)
 }
 
 /// Runs jobs until the queue closes or a job is given up. The connection
 /// closes when this returns, and an open transaction rolls back with it.
-fn serve(conn: &mut Connection, job_queue: &mpsc::Receiver<Job>, shared: &Shared) {
+fn serve(
+    conn: &mut Connection,
+    job_queue: &mpsc::Receiver<Job>,
+    shared: &Shared,
+    clock: &Arc<ClockSlot>,
+) {
     while let Ok(job) = job_queue.recv() {
-        job(conn);
+        job(conn, clock);
         if shared.given_up() {
             return;
         }

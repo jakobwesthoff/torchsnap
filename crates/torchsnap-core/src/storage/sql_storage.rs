@@ -500,6 +500,61 @@ pub struct StatementBounds {
     pub abort: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
+/// What a gadget's connection adds to a statement's bounds: `cut`, set
+/// when the statement's caller gave it up, and the slot where the
+/// connection's own functions find the bounds of the statement that runs.
+#[derive(Clone, Copy)]
+pub(super) struct GuestStatement<'a> {
+    pub(super) cut: &'a std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub(super) clock: &'a std::sync::Arc<ClockSlot>,
+}
+
+/// The bounds of the running statement, for code that runs inside it:
+/// the functions and the busy handler of a gadget's connection.
+#[derive(Default)]
+pub(super) struct ClockSlot(Mutex<Option<StatementClock>>);
+
+impl ClockSlot {
+    fn set(&self, clock: Option<StatementClock>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = clock;
+    }
+
+    /// The bounds of the statement that runs, `None` between statements.
+    pub(super) fn current(&self) -> Option<StatementClock> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct StatementClock {
+    deadline: std::time::Instant,
+    /// Flags that end the statement at once: the gadget's abort and the
+    /// cut of a statement its caller gave up.
+    stops: Vec<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    interrupted: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl StatementClock {
+    /// Whether the statement must end now.
+    pub(super) fn ran_out(&self) -> bool {
+        std::time::Instant::now() >= self.deadline
+            || self
+                .stops
+                .iter()
+                .any(|stop| stop.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    /// Records that the statement ended for its bounds, so its error names
+    /// them as the progress handler's does.
+    pub(super) fn mark_interrupted(&self) {
+        self.interrupted
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// The statements of one transaction, handed to the closure of
 /// [`SqlStorage::transaction`].
 pub struct SqlTransaction<'conn> {
@@ -560,20 +615,19 @@ pub(crate) fn raw_connection(db_path: &std::path::Path) -> Connection {
     Connection::open(db_path).expect("open the database")
 }
 
-/// Run the `migrations` that have not run yet, under `bounds` when given.
-/// `cut` ends them like the abort flag of `bounds` does; the worker of a
-/// gadget's database sets it when the start gave the migrations up.
+/// Run the `migrations` that have not run yet, under `bounds` when given,
+/// and with what a gadget's connection adds to them (`guest`).
 pub(super) fn run_migrations(
     conn: &mut Connection,
     migrations: &[&str],
     bounds: Option<&StatementBounds>,
-    cut: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    guest: Option<GuestStatement<'_>>,
 ) -> Result<()> {
     let migration_set: Vec<M<'_>> = migrations.iter().map(|sql| M::up(sql)).collect();
     let migrations = Migrations::new(migration_set);
 
     let installed = bounds
-        .map(|bounds| InstalledBounds::install(conn, bounds, cut))
+        .map(|bounds| InstalledBounds::install(conn, bounds, guest))
         .transpose()
         .context("bound the database migrations")?;
     let migrated: Result<()> = migrations
@@ -704,16 +758,18 @@ struct InstalledBounds {
     previous_limits: Vec<(Limit, i32)>,
     interrupted: std::sync::Arc<std::sync::atomic::AtomicBool>,
     abort: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    clock: Option<std::sync::Arc<ClockSlot>>,
 }
 
 impl InstalledBounds {
-    /// Put `bounds` on `conn`. `cut` stops the statement like the abort
-    /// flag of `bounds` but is not reported as a turn-off: the worker of a
-    /// gadget's database sets it for a statement its caller gave up.
+    /// Put `bounds` on `conn`. The cut of `guest` stops the statement like
+    /// the abort flag of `bounds` but is not reported as a turn-off: the
+    /// worker of a gadget's database sets it for a statement its caller
+    /// gave up.
     fn install(
         conn: &Connection,
         bounds: &StatementBounds,
-        cut: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+        guest: Option<GuestStatement<'_>>,
     ) -> Result<Self> {
         let max_length = i32::try_from(bounds.max_result_bytes).unwrap_or(i32::MAX);
         let previous_limits = set_limits(
@@ -729,7 +785,15 @@ impl InstalledBounds {
         let flag = std::sync::Arc::clone(&interrupted);
         let abort = bounds.abort.clone();
         let watched = abort.clone();
-        let cut = cut.cloned();
+        let cut = guest.map(|guest| std::sync::Arc::clone(guest.cut));
+        let clock = guest.map(|guest| std::sync::Arc::clone(guest.clock));
+        if let Some(slot) = &clock {
+            slot.set(Some(StatementClock {
+                deadline,
+                stops: abort.iter().chain(cut.iter()).cloned().collect(),
+                interrupted: std::sync::Arc::clone(&interrupted),
+            }));
+        }
         let installed = conn.progress_handler(
             PROGRESS_INTERVAL,
             Some(move || {
@@ -749,6 +813,7 @@ impl InstalledBounds {
             previous_limits,
             interrupted,
             abort,
+            clock,
         };
         if let Err(e) = installed {
             this.remove(conn);
@@ -759,6 +824,9 @@ impl InstalledBounds {
 
     /// Put the connection's limits back and take the deadline off.
     fn remove(&self, conn: &Connection) {
+        if let Some(slot) = &self.clock {
+            slot.set(None);
+        }
         crate::best_effort::discard(
             conn.progress_handler(PROGRESS_INTERVAL, None::<fn() -> bool>),
             "a connection that cannot clear its handler fails the next call anyway",
@@ -799,9 +867,9 @@ impl<'conn> BoundsGuard<'conn> {
     pub(super) fn install(
         conn: &'conn Connection,
         bounds: &StatementBounds,
-        cut: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+        guest: Option<GuestStatement<'_>>,
     ) -> Result<Self> {
-        let installed = InstalledBounds::install(conn, bounds, cut)?;
+        let installed = InstalledBounds::install(conn, bounds, guest)?;
         let previous_limits = match set_limits(
             conn,
             &[
