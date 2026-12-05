@@ -638,3 +638,51 @@ fn awake_enables_without_a_keep_awake_backend_and_says_so_when_asked_to_start() 
         );
     });
 }
+
+// ---------------------------------------------------------
+// Open URL
+// ---------------------------------------------------------
+
+/// Puts `domain` into the host's website metadata cache with no
+/// favicon, fetched now. A gadget asking about a cached domain gets the
+/// answer at once and starts no lookup, so no test fetches a website.
+fn seed_site(data: &Path, domain: &str, title: Option<&str>, reachable: bool) {
+    let db = rusqlite::Connection::open(data.join("metadata/metadata.sqlite3"))
+        .expect("the metadata cache opens");
+    db.execute(
+        "INSERT OR REPLACE INTO website_metadata (domain, title, reachable) VALUES (?1, ?2, ?3)",
+        (domain, title, reachable),
+    )
+    .expect("a cache row inserts");
+}
+
+#[test]
+fn open_url_answers_a_known_site_with_its_title() {
+    with_enabled_gadget_in("open-url", |bridge, data| {
+        seed_site(data, "example.com", Some("Example Domain"), true);
+
+        assert_eq!(
+            answered_rows(bridge, "example.com", None),
+            Some(vec![
+                r#"url | Example Domain | Some("Open https://example.com") | Some(HeroIcon("globe-alt")) | 500 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://example.com\"}" }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://example.com\"}" }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
+            ])
+        );
+    });
+}
+
+#[test]
+fn open_url_hides_an_unreachable_bare_domain_and_keeps_a_typed_one() {
+    with_enabled_gadget_in("open-url", |bridge, data| {
+        seed_site(data, "example.org", None, false);
+
+        assert_eq!(answered_rows(bridge, "example.org", None), None);
+        // A typed scheme keeps the row, titled by the domain. The URL the
+        // user typed comes back parsed, with the root path.
+        assert_eq!(
+            answered_rows(bridge, "https://example.org", None),
+            Some(vec![
+                r#"url | example.org | Some("Open https://example.org/") | Some(HeroIcon("globe-alt")) | 500 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://example.org/\"}" }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://example.org/\"}" }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
+            ])
+        );
+    });
+}
