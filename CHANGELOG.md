@@ -543,6 +543,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   first and the failure goes to the developer console and the log file.
   Without an auth client, ZeroTier still shows "ZeroTier auth not
   configured".
+- Gadgets run on wasmtime 50 and may still use the wide-arithmetic
+  proposal's 128-bit integer instructions. Installed gadgets are compiled
+  again once on the first start.
 
 ### Removed
 
@@ -950,6 +953,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or dark appearance and follow it when it changes. Opened from the menu
   bar after the system switched between light and dark, they could draw
   in the appearance Torchsnap had seen last.
+- On macOS, an interrupted wait in wasmtime's handler for gadget crashes
+  could abort Torchsnap. Gadgets run on wasmtime 50, which resumes the
+  wait instead.
+
+### Security
+
+- wasmtime 50.0.3 brings the fixes for the wasmtime advisories published
+  after 49.0.5: GHSA-2674-w29h-wqvj, GHSA-43j2-gcp4-m22g,
+  GHSA-5m8g-xhq4-4h93, GHSA-f8mm-ggr3-89wh, GHSA-hj27-mpw9-ff4c,
+  GHSA-rc4p-x33f-vpr2, GHSA-wvgq-g5hf-6gm6, GHSA-xrvr-8678-5wp8 (fixed in
+  49.0.6) and GHSA-f2pq-268w-886c (fixed in 49.0.7).
 
 ## [0.16.0] - 2026-11-06
 

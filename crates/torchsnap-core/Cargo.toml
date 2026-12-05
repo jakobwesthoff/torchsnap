@@ -55,9 +55,9 @@ ulid = "3.0"
 unicode-segmentation = "1.13"
 url = "2"
 urlencoding = "2.1.3"
-wasmtime = { version = "49.0", default-features = false, features = ["component-model", "winch"] }
-wasmtime-wasi = { version = "49.0", default-features = false, features = ["p2"] }
-wasmtime-wasi-io = "49"
+wasmtime = { version = "50.0", default-features = false, features = ["component-model", "winch"] }
+wasmtime-wasi = { version = "50.0", default-features = false, features = ["p2"] }
+wasmtime-wasi-io = "50"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -73,7 +73,13 @@ libc = "0.2.186"
 httpmock = "0.9"
 minisign = "0.10.0"
 tokio = { version = "1.50.0", features = ["macros", "rt"] }
-wit-parser = "=0.258.3"
+wit-parser = "=0.261.0"
+
+# Sets the signal mask of every thread in its process, which the libtest
+# harness's own threads would get in the way of, so it brings its own `main`.
+[[test]]
+name = "trap_handler_signals"
+harness = false
 
 [lints.clippy]
 let_underscore_must_use = "deny"
