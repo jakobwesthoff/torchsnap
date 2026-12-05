@@ -5,7 +5,7 @@ path of the host's view sessions:
 
 - `list` (prefix `v `): a list of the notes the gadget holds, filtered
   by the query. The action `"Panic"` panics in the view's update, which
-  traps the call.
+  traps the call; `"Spin"` loops in it until the host cuts the call.
 - `plain`: a view without a prefix, reachable by action only.
 
 The gadget answers the search prefix `vs ` with no rows, so a test can

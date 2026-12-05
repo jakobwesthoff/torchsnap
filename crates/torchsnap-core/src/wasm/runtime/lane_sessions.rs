@@ -775,7 +775,6 @@ impl Sessions {
     }
 
     /// The sessions owed a close, emptied.
-    #[cfg(test)]
     pub(super) fn take_owed_closes(&mut self) -> Vec<SessionId> {
         std::mem::take(&mut self.owed_close)
     }

@@ -471,7 +471,6 @@ impl<T: LaneTarget> GadgetLane<T> {
     /// The sessions whose view heard `open` and not `close` when the lane
     /// closed, including an open that returned `Ok` after it closed. Read
     /// once no call runs any more, so a running open or close has settled.
-    #[cfg(test)]
     pub(crate) fn take_owed_closes(&self) -> Vec<SessionId> {
         self.shared.lock().sessions.take_owed_closes()
     }

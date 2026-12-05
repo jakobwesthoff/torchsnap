@@ -1369,6 +1369,20 @@ impl Gadget for WasmGadgetBridge {
         }
 
         if stopped {
+            // The lane closed when the instance left the slot, so its views
+            // hear their `close` here, straight on the instance, before the
+            // gadget's own `disable`.
+            for session in lane
+                .as_ref()
+                .map(|lane| lane.take_owed_closes())
+                .unwrap_or_default()
+            {
+                // A close that fails left a record; one that trapped
+                // poisoned the store, and the next call says so.
+                if instance.ui_close(session).is_err() {
+                    break;
+                }
+            }
             crate::best_effort::discard(
                 instance.disable(),
                 "the instance records its own failures in the console",
@@ -2832,7 +2846,7 @@ mod tests {
     }
 
     #[test]
-    fn disable_ends_every_session_once_and_owes_its_view_a_close() {
+    fn disable_ends_every_session_once_and_pays_the_close_it_owes() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let bridge = enabled_views_bridge(tmp.path());
         let (id, mut received) = open_list(&bridge);
@@ -2852,7 +2866,10 @@ mod tests {
             "{ended:?}"
         );
         assert!(received.try_recv().is_err(), "one end only");
-        assert_eq!(lane.take_owed_closes(), [id]);
+        assert!(
+            lane.take_owed_closes().is_empty(),
+            "the disable called the close of {id:?}"
+        );
     }
 
     #[test]
@@ -2876,6 +2893,211 @@ mod tests {
             "{ended:?}"
         );
         assert!(received.try_recv().is_err(), "one end only");
+    }
+
+    /// The records of the guest's `ui.close` and `disable` calls, in order.
+    fn closes_and_disables(collector: &crate::console::Collector) -> Vec<&'static str> {
+        collector
+            .records()
+            .iter()
+            .filter_map(|record| {
+                if record.message.contains("closed a view") {
+                    Some("close")
+                } else if record.message.contains("isabled") {
+                    Some("disable")
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    fn open_view(bridge: &WasmGadgetBridge, view: &str) -> (crate::views::SessionId, Views) {
+        let (sink, received) = tokio::sync::mpsc::unbounded_channel();
+        let id = Gadget::view_sessions(bridge)
+            .expect("an enabled gadget has sessions")
+            .open(
+                crate::views::OpenView {
+                    view: view.into(),
+                    argument: None,
+                    query: String::new(),
+                    stamp: None,
+                    rebuild: false,
+                },
+                sink,
+            )
+            .expect("opens");
+        (id, received)
+    }
+
+    #[test]
+    fn a_crash_ends_every_session_as_crashed_without_close() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = test_bridge_collecting("views-gadget", tmp.path());
+        Gadget::enable(&bridge).expect("enables");
+        let (id, mut received) = open_list(&bridge);
+        let lane = bridge.lane().expect("lane");
+
+        Gadget::view_sessions(&bridge).expect("sessions").send(
+            id,
+            crate::views::UiEvent::Action("\"Panic\"".into()),
+            None,
+        );
+        let ended = next_view_message(&mut received);
+        assert!(
+            matches!(
+                ended,
+                crate::views::ViewMessage::Ended {
+                    reason: crate::views::EndReason::Crashed,
+                    ..
+                }
+            ),
+            "{ended:?}"
+        );
+        assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+        Gadget::disable(&bridge);
+
+        assert!(
+            !closes_and_disables(&collector).contains(&"close"),
+            "a crashed store takes no close"
+        );
+    }
+
+    #[test]
+    fn disable_calls_close_once_per_opened_session_when_the_instance_stopped() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = test_bridge_collecting("views-gadget", tmp.path());
+        Gadget::enable(&bridge).expect("enables");
+        let (_id, _received) = open_list(&bridge);
+        let lane = bridge.lane().expect("lane");
+        assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+
+        Gadget::disable(&bridge);
+
+        assert_eq!(closes_and_disables(&collector), ["close", "disable"]);
+        assert!(lane.take_owed_closes().is_empty(), "each close ran once");
+    }
+
+    #[test]
+    fn disable_calls_no_close_for_a_session_whose_open_never_ran() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = test_bridge_collecting("views-gadget", tmp.path());
+        Gadget::enable(&bridge).expect("enables");
+        let lane = bridge.lane().expect("lane");
+        // Held, so the open waits in its queue when the disable comes.
+        lane.hold();
+        let (_id, mut received) = open_view(&bridge, "list");
+
+        Gadget::disable(&bridge);
+
+        assert!(matches!(
+            next_view_message(&mut received),
+            crate::views::ViewMessage::Ended { .. }
+        ));
+        assert_eq!(closes_and_disables(&collector), ["disable"]);
+    }
+
+    /// A bridge whose disable cuts a running call after 200 ms.
+    fn cutting_views_bridge(
+        tmp: &std::path::Path,
+    ) -> (Arc<WasmGadgetBridge>, crate::console::Collector) {
+        let (bridge, collector) = test_bridge_collecting("views-gadget", tmp);
+        let bridge = bridge.with_teardown_times(
+            std::time::Duration::from_millis(200),
+            std::time::Duration::from_secs(1),
+        );
+        Gadget::enable(&bridge).expect("enables");
+        (Arc::new(bridge), collector)
+    }
+
+    /// Open the list and send it the looping message; returns once the
+    /// lane runs the loop.
+    fn spin_the_list(bridge: &WasmGadgetBridge) -> Views {
+        let (id, received) = open_list(bridge);
+        let lane = bridge.lane().expect("lane");
+        assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+        Gadget::view_sessions(bridge).expect("sessions").send(
+            id,
+            crate::views::UiEvent::Action("\"Spin\"".into()),
+            None,
+        );
+        let since = std::time::Instant::now();
+        while lane.busy_for().is_none() {
+            assert!(
+                since.elapsed() < std::time::Duration::from_secs(10),
+                "the loop never started"
+            );
+            std::thread::yield_now();
+        }
+        received
+    }
+
+    #[test]
+    fn a_gadget_looping_in_a_view_update_does_not_block_disable() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = cutting_views_bridge(tmp.path());
+        let _received = spin_the_list(&bridge);
+
+        let disabling = std::time::Instant::now();
+        let turning_off = Arc::clone(&bridge);
+        finishes_within_ten_seconds(move || turning_off.disable());
+
+        assert!(
+            disabling.elapsed() < std::time::Duration::from_secs(5),
+            "{:?}",
+            disabling.elapsed()
+        );
+        assert!(
+            closes_and_disables(&collector).is_empty(),
+            "the stuck path calls neither close nor disable: {:?}",
+            closes_and_disables(&collector)
+        );
+    }
+
+    #[test]
+    fn a_gadget_looping_in_a_view_update_does_not_block_quit() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = cutting_views_bridge(tmp.path());
+        let _received = spin_the_list(&bridge);
+
+        let quitting = std::time::Instant::now();
+        let turning_off = Arc::clone(&bridge);
+        finishes_within_ten_seconds(move || {
+            Gadget::begin_shutdown(&*turning_off);
+            Gadget::disable_by(
+                &*turning_off,
+                std::time::Instant::now() + std::time::Duration::from_secs(2),
+            );
+        });
+
+        assert!(
+            quitting.elapsed() < std::time::Duration::from_secs(5),
+            "{:?}",
+            quitting.elapsed()
+        );
+        assert!(closes_and_disables(&collector).is_empty());
+    }
+
+    #[test]
+    fn quit_calls_close_once_per_opened_session_before_disable() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = test_bridge_collecting("views-gadget", tmp.path());
+        Gadget::enable(&bridge).expect("enables");
+        let (_id, _received) = open_list(&bridge);
+        assert!(
+            bridge
+                .lane()
+                .expect("lane")
+                .wait_idle(std::time::Duration::from_secs(10))
+        );
+
+        Gadget::begin_shutdown(&bridge);
+        Gadget::disable_by(
+            &bridge,
+            std::time::Instant::now() + std::time::Duration::from_secs(2),
+        );
+
+        assert_eq!(closes_and_disables(&collector), ["close", "disable"]);
     }
 
     #[test]

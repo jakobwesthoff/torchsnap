@@ -62,6 +62,8 @@ enum ListMsg {
     Copy(String),
     /// Panics in the view's update, which traps the guest call.
     Panic,
+    /// Loops in the view's update until the host cuts the call.
+    Spin,
 }
 
 impl View for ListView {
@@ -89,6 +91,9 @@ impl View for ListView {
             }
             Event::Msg(ListMsg::Copy(_)) => Cmd::dismiss(),
             Event::Msg(ListMsg::Panic) => panic!("the list view panics on purpose"),
+            Event::Msg(ListMsg::Spin) => loop {
+                std::hint::black_box(());
+            },
             _ => Cmd::none(),
         }
     }
