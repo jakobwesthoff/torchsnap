@@ -1,0 +1,149 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The rule a link target must pass before the host shows it or opens
+//! it. The host shows [`ValidLink::host`] and nothing else of the target
+//! ("Opens example.com"), so the rule has to make that text the host the
+//! link goes to: userinfo is refused, the host is ASCII, and a name that
+//! is not ASCII has to arrive as punycode.
+//!
+//! Written by hand: the crate is compiled into every gadget and a URL
+//! or IDNA crate would come with it. The first caller is the markdown
+//! and image sources of a later step.
+
+/// The longest link accepted, in bytes.
+const MAX_LINK_BYTES: usize = 2048;
+const MAX_HOST_BYTES: usize = 253;
+const MAX_LABEL_BYTES: usize = 63;
+
+/// The rule a link broke.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkError {
+    TooLong,
+    /// Not `http` or `https` followed by `://`.
+    Scheme,
+    Backslash,
+    Whitespace,
+    Control,
+    /// Text before an `@` in the authority.
+    Userinfo,
+    /// A host that is empty, malformed or over its length limits.
+    Host,
+    /// A host name with a byte outside ASCII.
+    NonAscii,
+    Port,
+}
+
+/// A link that passed the rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidLink {
+    url: String,
+    host: String,
+}
+
+impl ValidLink {
+    /// The link as given.
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    /// The host in lowercase, with the brackets of an IPv6 address: the
+    /// only text of the target the host shows.
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+}
+
+fn strip_scheme(url: &str) -> Option<&str> {
+    ["https://", "http://"].iter().find_map(|scheme| {
+        let head = url.get(..scheme.len())?;
+        head.eq_ignore_ascii_case(scheme)
+            .then(|| &url[scheme.len()..])
+    })
+}
+
+fn is_host_label(label: &str) -> bool {
+    !label.is_empty()
+        && label.len() <= MAX_LABEL_BYTES
+        && label
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
+fn is_host_name(host: &str) -> bool {
+    if host.is_empty() || host.len() > MAX_HOST_BYTES {
+        return false;
+    }
+    // One trailing dot names the root and is accepted; an empty label
+    // anywhere else is not.
+    let name = host.strip_suffix('.').unwrap_or(host);
+    name.split('.').all(is_host_label)
+}
+
+fn is_ipv6_literal(inside: &str) -> bool {
+    inside.contains(':')
+        && inside
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() || byte == b':')
+}
+
+fn is_port(port: &str) -> bool {
+    !port.is_empty()
+        && port.bytes().all(|byte| byte.is_ascii_digit())
+        && port.parse::<u32>().is_ok_and(|port| port <= 65_535)
+}
+
+/// Check `url` and name its host.
+pub fn parse(url: &str) -> Result<ValidLink, LinkError> {
+    if url.len() > MAX_LINK_BYTES {
+        return Err(LinkError::TooLong);
+    }
+    let rest = strip_scheme(url).ok_or(LinkError::Scheme)?;
+    if url.contains('\\') {
+        return Err(LinkError::Backslash);
+    }
+    if url.chars().any(char::is_whitespace) {
+        return Err(LinkError::Whitespace);
+    }
+    if url.chars().any(char::is_control) {
+        return Err(LinkError::Control);
+    }
+
+    let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    if authority.contains('@') {
+        return Err(LinkError::Userinfo);
+    }
+
+    let (host, port) = if let Some(bracketed) = authority.strip_prefix('[') {
+        let (inside, after) = bracketed.split_once(']').ok_or(LinkError::Host)?;
+        if !is_ipv6_literal(inside) {
+            return Err(LinkError::Host);
+        }
+        let port = match after {
+            "" => None,
+            _ => Some(after.strip_prefix(':').ok_or(LinkError::Host)?),
+        };
+        (format!("[{}]", inside.to_ascii_lowercase()), port)
+    } else {
+        let (host, port) = match authority.split_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (authority, None),
+        };
+        if !host.is_ascii() {
+            return Err(LinkError::NonAscii);
+        }
+        if !is_host_name(host) {
+            return Err(LinkError::Host);
+        }
+        (host.to_ascii_lowercase(), port)
+    };
+    if port.is_some_and(|port| !is_port(port)) {
+        return Err(LinkError::Port);
+    }
+
+    Ok(ValidLink {
+        url: url.to_owned(),
+        host,
+    })
+}

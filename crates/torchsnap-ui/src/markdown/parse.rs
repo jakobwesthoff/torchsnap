@@ -72,21 +72,90 @@ pub fn parse(markdown: &str) -> Document {
     Document { blocks }
 }
 
-/// Whether `url` may become a link target: `http` or `https` with a
-/// host part, no whitespace and no control characters. The scheme is
-/// compared case-insensitively because browsers do.
+/// The longest link accepted, in bytes.
+const MAX_LINK_BYTES: usize = 2048;
+const MAX_HOST_BYTES: usize = 253;
+const MAX_LABEL_BYTES: usize = 63;
+
+/// Whether `url` may become a link target. The rule is the one of
+/// `ui::link::parse` in the model crate, which an app test runs the same
+/// links through: `http` or `https` (compared case-insensitively, as
+/// browsers do), at most 2 048 bytes, no whitespace, control character
+/// or backslash, no user-info part before the host, and a host that is
+/// an ASCII name (an IDN only as punycode) or a bracketed IPv6 address,
+/// with a port of at most 65535 when there is one.
+///
+/// The host is the part of a link people read before they click, so
+/// `https://apple.com@evil.example/` must not pass for `apple.com`.
 pub fn is_safe_link(url: &str) -> bool {
+    if url.len() > MAX_LINK_BYTES {
+        return false;
+    }
     let after_scheme = ["https://", "http://"].iter().find_map(|scheme| {
         let head = url.get(..scheme.len())?;
         head.eq_ignore_ascii_case(scheme)
             .then(|| &url[scheme.len()..])
     });
-    match after_scheme {
-        Some(host_and_path) => {
-            !host_and_path.is_empty() && !url.chars().any(|c| c.is_control() || c.is_whitespace())
-        }
-        None => false,
+    let Some(rest) = after_scheme else {
+        return false;
+    };
+    if url.contains('\\') || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
     }
+
+    let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    if authority.contains('@') {
+        return false;
+    }
+    let port = if let Some(bracketed) = authority.strip_prefix('[') {
+        let Some((inside, after)) = bracketed.split_once(']') else {
+            return false;
+        };
+        let address = inside.contains(':')
+            && inside
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit() || byte == b':');
+        if !address {
+            return false;
+        }
+        match after {
+            "" => None,
+            _ => match after.strip_prefix(':') {
+                Some(port) => Some(port),
+                None => return false,
+            },
+        }
+    } else {
+        let (host, port) = match authority.split_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (authority, None),
+        };
+        if !is_host_name(host) {
+            return false;
+        }
+        port
+    };
+    port.is_none_or(|port| {
+        !port.is_empty()
+            && port.bytes().all(|byte| byte.is_ascii_digit())
+            && port.parse::<u32>().is_ok_and(|port| port <= 65_535)
+    })
+}
+
+/// An ASCII host name of dot-separated labels of letters, digits and
+/// hyphens, with one trailing dot allowed.
+fn is_host_name(host: &str) -> bool {
+    if host.is_empty() || host.len() > MAX_HOST_BYTES || !host.is_ascii() {
+        return false;
+    }
+    let name = host.strip_suffix('.').unwrap_or(host);
+    name.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= MAX_LABEL_BYTES
+            && label
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    })
 }
 
 fn collect_blocks<'a>(parent: &'a AstNode<'a>, depth: usize, out: &mut Vec<Block>) {
@@ -473,6 +542,44 @@ mod tests {
             "[a][bad] [b][good]\n\n[bad]: javascript:alert(1)\n[good]: https://example.com\n",
         );
         assert_eq!(links(&doc.blocks), vec!["https://example.com".to_string()]);
+    }
+
+    #[test]
+    fn is_safe_link_rejects_a_user_info_part_and_a_bad_host_or_port() {
+        for url in [
+            "https://apple.com@evil.example/",
+            "https://@evil.example/",
+            "https://user:secret@evil.example/",
+            "https:///path",
+            "https://?q=1",
+            "https://exa\\mple.com",
+            "https://b\u{fc}cher.example/",
+            "https://a..b.example/",
+            "https://example.com:/",
+            "https://example.com:65536/",
+            "https://[zz::1]/",
+            "https://[2001:db8::1",
+        ] {
+            assert!(!is_safe_link(url), "{url}");
+        }
+        assert!(!is_safe_link(&format!(
+            "https://example.com/{}",
+            "a".repeat(2048)
+        )));
+    }
+
+    #[test]
+    fn is_safe_link_accepts_ports_ipv6_punycode_and_at_signs_after_the_host() {
+        for url in [
+            "http://example.com:8080/a?b#c",
+            "https://[2001:db8::1]:443/",
+            "https://xn--bcher-kva.example/",
+            "https://example.com/a@b",
+            "https://example.com?next=@evil.example",
+            "https://example.com.",
+        ] {
+            assert!(is_safe_link(url), "{url}");
+        }
     }
 
     #[test]

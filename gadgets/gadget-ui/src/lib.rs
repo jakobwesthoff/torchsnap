@@ -24,6 +24,9 @@ mod encode_tests;
 mod inline;
 mod item;
 pub mod layout;
+pub mod link;
+#[cfg(test)]
+mod link_tests;
 mod node;
 #[cfg(test)]
 mod placement_tests;
@@ -66,6 +69,7 @@ pub mod ui {
     pub use crate::item::{Item, item};
     pub use crate::layout;
     pub use crate::layout::{Fit, fit};
+    pub use crate::link;
     pub use crate::node::{
         Align, Axis, BadgeNode, Content, FactValue, FactsNode, Gap, IconNode, IconSize, Kind, Node,
         ProgressNode, StackNode, TextNode, TextStyle, TimeNode, TimeStyle, Tone,

@@ -635,6 +635,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no longer removes the newer one's single-instance socket when it quits
   at last. Before, the next launch started a third instance instead of
   reaching the running one.
+- A link in release notes is opened only when its target has no user-info
+  part (`https://apple.com@evil.example/`), a plain ASCII host name or
+  IPv6 address and a valid port. Before, only the scheme was checked.
 - A gadget icon whose path has a `..` segment is dropped with a warning
   instead of being passed on to the archive check.
 - A file read refuses a path with a symlink in any directory, such as one

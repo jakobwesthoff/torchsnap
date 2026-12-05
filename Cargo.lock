@@ -7417,6 +7417,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "torchsnap-core",
+ "torchsnap-gadget-ui",
  "torchsnap-platform",
  "torchsnap-ui",
 ]

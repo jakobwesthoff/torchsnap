@@ -64,6 +64,7 @@ tempfile = "3"
 minisign = "0.10.0"
 tar = { version = "0.4.46", default-features = false }
 torchsnap-core = { version = "0.16.0", path = "../torchsnap-core", features = ["test-support"] }
+torchsnap-gadget-ui = { path = "../../gadgets/gadget-ui" }
 
 [lints.clippy]
 unwrap_used = "deny"
