@@ -58,6 +58,8 @@ impl View for Shelf {
     type Msg = ShelfMsg;
 
     fn open(_: &Library, request: OpenRequest) -> Result<(Self, Cmd<ShelfMsg>), String> {
+        // An argument names the book to select as the view opens.
+        let cmd = request.argument.clone().map_or_else(Cmd::none, Cmd::select);
         Ok((
             Shelf {
                 books: (0..10_000).map(|n| format!("b{n}")).collect(),
@@ -65,7 +67,7 @@ impl View for Shelf {
                 covers: Vec::new(),
                 detail_nodes: 0,
             },
-            Cmd::none(),
+            cmd,
         ))
     }
 
@@ -118,11 +120,15 @@ impl View for Shelf {
 crate::wire_gadget!(LibraryWiring for Library, views: [Shelf]);
 
 fn opened(props: Vec<Prop>) -> ViewUpdate {
+    opened_with(None, props)
+}
+
+fn opened_with(argument: Option<&str>, props: Vec<Prop>) -> ViewUpdate {
     testing::fakes();
     crate::runtime::start::<Library>().expect("starts");
     let request = WitOpenRequest {
         view: "shelf".into(),
-        argument: None,
+        argument: argument.map(str::to_owned),
         query: String::new(),
         props: props.into_iter().map(crate::effects::encode_prop).collect(),
     };
@@ -383,4 +389,21 @@ fn visible_images_go_out_first() {
         assert!(keys.contains(&format!("b{index}").as_str()), "b{index}");
     }
     assert_eq!(keys.len(), 131);
+}
+
+#[test]
+fn a_select_effect_of_the_open_centres_the_first_window() {
+    let first = opened_with(
+        Some("b7000"),
+        vec![Prop::new("collection-selected", Value::Text("b10".into()))],
+    );
+    let view = valid(&first);
+    let collection = collection(&view);
+    assert_eq!(collection.select_index(), Some(7_000));
+    assert_eq!(
+        collection.offset(),
+        6_975,
+        "the effect wins over the remembered key"
+    );
+    assert_eq!(collection.selected_index(), Some(10));
 }

@@ -475,3 +475,215 @@ fn image_uses_lists_every_image_with_the_item_whose_cell_shows_it() {
         ]
     );
 }
+
+// --- layout estimates ------------------------------------------------------------
+
+#[test]
+fn the_layout_estimates_the_new_kinds() {
+    use crate::layout::{HOST, INLINE_MAX_HEIGHT, estimate_height};
+    let height = |node: ui::Node<Msg>| estimate_height(&node, &HOST);
+    let image_height = INLINE_MAX_HEIGHT - 2.0 * HOST.frame_padding_y;
+
+    assert_eq!(height(ui::code("a\nb\nc").into()), 3.0 * HOST.text_mono);
+    assert_eq!(
+        height(ui::code("").into()),
+        HOST.text_mono,
+        "at least a line"
+    );
+    assert_eq!(height(ui::markdown("# A\nb").into()), 2.0 * HOST.text_body);
+    assert_eq!(
+        height(ui::image(ImageRef::asset("a.png"), Alt::text("A")).into()),
+        image_height
+    );
+    assert_eq!(
+        height(ui::scroll("s", ui::code("a\nb")).into()),
+        2.0 * HOST.text_mono
+    );
+    assert_eq!(
+        height(ui::split(Share::Half, ui::code("a"), ui::code("a\nb\nc")).into()),
+        3.0 * HOST.text_mono,
+        "the taller pane"
+    );
+    assert_eq!(
+        height(ui::detail("k", ui::code("a\nb")).into()),
+        2.0 * HOST.text_mono
+    );
+    assert_eq!(
+        height(ui::with_detail(ui::list::<Msg>("L"), None).into()),
+        0.0
+    );
+
+    let grid = ui::grid::<Msg>("G", ui::CellSize::Medium, ui::Aspect::Landscape)
+        .item(ui::item("a", "A"))
+        .item(ui::item("b", "B"));
+    assert_eq!(
+        height(grid.into()),
+        2.0 * 90.0,
+        "one cell of the class's width a row"
+    );
+    let rows = ui::list::<Msg>("L")
+        .rows(ui::RowSize::Triple)
+        .item(ui::item("a", "A"));
+    assert_eq!(height(rows.into()), 96.0);
+}
+
+#[test]
+fn the_layout_estimates_the_new_valid_kinds() {
+    use crate::layout::{HOST, INLINE_MAX_HEIGHT, estimate_valid_height};
+    let view = ok(&encode(
+        ui::vstack()
+            .gap(ui::Gap::None)
+            .child(ui::scroll("s", ui::code("a\nb")))
+            .child(ui::markdown("x\ny\nz"))
+            .child(ui::image(ImageRef::key("k"), Alt::decorative())),
+    ))
+    .value;
+    let expected = 2.0 * HOST.text_mono
+        + 3.0 * HOST.text_body
+        + (INLINE_MAX_HEIGHT - 2.0 * HOST.frame_padding_y);
+    assert_eq!(estimate_valid_height(only(&view), &HOST), expected);
+}
+
+// --- placement paths -----------------------------------------------------------
+
+fn split_wire(props: Vec<Prop>, second: WireNode, extra: Vec<WireNode>) -> WireTree {
+    let mut nodes = vec![
+        WireNode {
+            kind: "ts.split".into(),
+            key: None,
+            props,
+            children: vec![1, 2],
+        },
+        WireNode {
+            kind: "ts.text".into(),
+            key: None,
+            props: vec![Prop::new("text", text("first"))],
+            children: Vec::new(),
+        },
+        second,
+    ];
+    nodes.extend(extra);
+    WireTree {
+        root: 0,
+        nodes,
+        props: Vec::new(),
+    }
+}
+
+fn text_node(content: &str) -> WireNode {
+    WireNode {
+        kind: "ts.text".into(),
+        key: None,
+        props: vec![Prop::new("text", text(content))],
+        children: Vec::new(),
+    }
+}
+
+fn header_texts(view: &ui::ValidView<Icon>) -> Vec<String> {
+    view.header()
+        .iter()
+        .filter_map(|node| match node.kind() {
+            ValidKind::Text { content, .. } => Some(content.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_split_of_a_newer_level_takes_its_fallback_refuses_or_leaves_nothing() {
+    let newer = || Prop::new("requires-ui", Value::Int(2));
+    let fallback = split_wire(
+        vec![newer(), Prop::new("fallback", Value::Nodes(vec![3]))],
+        text_node("second"),
+        vec![text_node("older")],
+    );
+    let checked = ok(&fallback);
+    assert!(checked.value.split().is_none());
+    assert_eq!(header_texts(&checked.value), ["older"]);
+    assert!(kinds(&checked).contains(&DiagnosticKind::UnusableKind));
+
+    let required = split_wire(
+        vec![newer(), Prop::new("required", Value::Flag(true))],
+        text_node("second"),
+        Vec::new(),
+    );
+    assert_eq!(refusal(&required), RefusalKind::RequiredNodeUnusable);
+
+    let dropped = split_wire(vec![newer()], text_node("second"), Vec::new());
+    assert_eq!(
+        refusal(&dropped),
+        RefusalKind::RootUnusable,
+        "nothing is left to show"
+    );
+}
+
+#[test]
+fn a_second_pane_that_cannot_be_used_leaves_the_first_alone() {
+    let wire = split_wire(
+        Vec::new(),
+        WireNode {
+            kind: "ts.unknown".into(),
+            key: None,
+            props: Vec::new(),
+            children: Vec::new(),
+        },
+        Vec::new(),
+    );
+    let checked = ok(&wire);
+    assert!(checked.value.split().is_none());
+    assert_eq!(header_texts(&checked.value), ["first"]);
+    assert_eq!(kinds(&checked), [DiagnosticKind::UnknownKind]);
+}
+
+#[test]
+fn a_detail_that_cannot_be_used_shows_the_placeholder() {
+    let detail_of = |key: Option<&str>, props: Vec<Prop>| {
+        let mut wire = encode(ui::with_detail(
+            list(),
+            Some(ui::detail("a", ui::text("About a"))),
+        ));
+        let at = wire.nodes[0].children[1] as usize;
+        wire.nodes[at].key = key.map(str::to_owned);
+        wire.nodes[at].props.extend(props);
+        wire
+    };
+    let placeholder = |checked: &ui::Checked<ui::ValidView<Icon>>| {
+        let ValidPane::Detail(detail) = checked.value.split().expect("a split").second() else {
+            panic!("a detail");
+        };
+        detail.for_key().is_none() && detail.content().is_none()
+    };
+
+    let bad_key = ok(&detail_of(Some("\u{200B}"), Vec::new()));
+    assert!(placeholder(&bad_key));
+    assert_eq!(kinds(&bad_key), [DiagnosticKind::KeyRejected]);
+
+    let newer = ok(&detail_of(
+        None,
+        vec![Prop::new("requires-ui", Value::Int(2))],
+    ));
+    assert!(placeholder(&newer));
+    assert_eq!(kinds(&newer), [DiagnosticKind::UnusableKind]);
+}
+
+// --- small helpers ---------------------------------------------------------------
+
+#[test]
+fn an_image_ref_prints_its_length_and_not_its_bytes() {
+    let printed = format!("{:?}", ImageRef::bytes("scan", vec![9u8; 3]));
+    assert_eq!(printed, "Bytes { key: \"scan\", len: 3 }");
+    assert_eq!(
+        format!("{:?}", ImageRef::asset("a.png")),
+        "Asset(\"a.png\")"
+    );
+    assert_eq!(format!("{:?}", ImageRef::key("k")), "Key(\"k\")");
+    assert_eq!(ImageRef::asset("a.png").key_ref(), None);
+    assert!(ImageRef::key("k").bytes_ref().is_none());
+}
+
+#[test]
+fn a_share_is_the_first_pane_s_part_of_the_width() {
+    assert_eq!(Share::Third.fraction(), 1.0 / 3.0);
+    assert_eq!(Share::TwoFifths.fraction(), 0.4);
+    assert_eq!(Share::Half.fraction(), 0.5);
+}

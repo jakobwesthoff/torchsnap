@@ -622,3 +622,20 @@ fn item_nodes_count_items_with_their_accessories() {
     assert_eq!(wire.item_nodes(), 12);
     assert_eq!(encode(ui::text("x").into()).item_nodes(), 0);
 }
+
+#[test]
+fn a_whole_list_also_keeps_at_most_4096_sections() {
+    let one = keys(1);
+    let mut sectioned = ui::list::<Msg>("Few");
+    for n in 0..4_100 {
+        sectioned = sectioned.section(
+            format!("s{n}"),
+            &[] as &[String],
+            |key| key.as_str(),
+            |key| item(key, 0),
+        );
+    }
+    let collection = alone(sectioned.items(&one, |key| key.as_str(), |key| item(key, 0)));
+    assert_eq!(collection.total, 1, "the list goes whole");
+    assert_eq!(collection.sections.len(), 4_096);
+}
