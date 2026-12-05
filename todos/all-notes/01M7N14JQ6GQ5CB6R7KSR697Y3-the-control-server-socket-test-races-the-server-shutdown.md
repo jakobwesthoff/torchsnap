@@ -22,6 +22,10 @@ Find out whether `stop()` is meant to remove the socket before it returns. If ye
 
 The test itself, plus a load variant: run it many times under parallel CPU load (for example `--test-threads` high with a busy-loop thread) and it must not fail.
 
+## Finding (2026-11-17, rw-sockettest, uncommitted on its branch)
+
+Neither suggested fix fits: `stop()` removes the socket synchronously. The race is in `start_control_server_reactor`: the first start bound the socket before it stored the server in the handle's mutex, so `wait_for(&socket, true)` could see the file while `handle.stop()` still found no server and did nothing; the server then kept running with its socket. That is a real quit-during-startup bug, and waiting in the test would only hide it. The fix holds the mutex across `start_server` for the first start, as the loop branch already does, pinned by a deterministic test (`the_handle_waits_for_a_starting_server_and_then_stops_it`, red before: `stop returned while the server was still starting`). Open gap: a `stop()` before the reactor task has started at all still finds no server, and the server starts afterwards.
+
 ## Relations
 
 - Part of: [Rewrite every UI in GPUI and remove Tauri](01M7G95CQ6PBYQ202RZGBAPNKK-rewrite-every-ui-in-gpui-and-remove-tauri.md)
