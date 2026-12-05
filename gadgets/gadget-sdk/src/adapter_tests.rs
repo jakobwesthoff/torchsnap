@@ -563,7 +563,66 @@ fn describe_reports_the_prefixes_of_the_gadget() {
 fn an_event_for_a_gadget_that_is_not_started_is_a_failed_call() {
     runtime::stop();
 
-    let result = gadget_events_update::<Probe>(vec![action(&Msg::Dismiss)]);
+    let error = gadget_events_update::<Probe>(vec![action(&Msg::Dismiss)])
+        .expect_err("a lone event nobody can run is the caller's failure");
 
-    assert!(result.is_err() || result.is_ok_and(|update| update.effects.is_empty()));
+    assert_eq!(error, "gadget is not started");
+}
+
+#[test]
+fn an_event_of_a_batch_for_a_gadget_that_is_not_started_costs_only_itself() {
+    runtime::stop();
+
+    let result = gadget_events_update::<Probe>(vec![action(&Msg::Dismiss), action(&Msg::Dismiss)])
+        .expect("a batch is not failed by its events");
+
+    assert!(result.effects.is_empty());
+}
+
+#[test]
+fn a_lone_event_that_cannot_be_decoded_leaves_the_held_effects_for_the_next_update() {
+    let _gadget = fresh();
+    runtime::hold(vec![torchsnap_gadget_ui::Effect::RefreshSearch]);
+
+    gadget_events_update::<Probe>(vec![Wit::Action("{not json".into())])
+        .expect_err("a lone undecodable action fails");
+
+    assert_eq!(effect_names(&update(Vec::new())), ["refresh-search"]);
+}
+
+#[test]
+fn a_lone_event_that_finds_no_gadget_leaves_the_held_effects_for_the_next_update() {
+    let _gadget = fresh();
+    runtime::stop();
+    runtime::hold(vec![torchsnap_gadget_ui::Effect::RefreshSearch]);
+    assert!(gadget_events_update::<Probe>(vec![action(&Msg::Dismiss)]).is_err());
+
+    assert_eq!(effect_names(&update(Vec::new())), ["refresh-search"]);
+}
+
+fn warnings() -> Vec<String> {
+    Fakes::current()
+        .take_logs()
+        .into_iter()
+        .filter(|record| matches!(record.level, crate::logging::Level::Warn))
+        .map(|record| record.message)
+        .collect()
+}
+
+#[test]
+fn a_task_of_a_legacy_export_is_dropped_with_a_warning_and_never_runs() {
+    let _gadget = fresh();
+    let fetch = data::encode(&Msg::Fetch("https://a.test/1".into())).expect("encodes");
+
+    let effects = super::execute::<Probe>(fetch).expect("the action runs");
+    assert!(effects.is_empty());
+    update(Vec::new());
+
+    let warnings = warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("fetch"), "{warnings:?}");
+    assert!(
+        Fakes::current().started_requests().is_empty(),
+        "the dropped task started no request"
+    );
 }
