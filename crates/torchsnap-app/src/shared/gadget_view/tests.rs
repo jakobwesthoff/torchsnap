@@ -1954,3 +1954,310 @@ fn the_picture_element_is_the_image_box_for_every_shape_of_picture(cx: &mut Test
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+// ----- an image beside other nodes in a row ---------------------------------------
+
+/// A text long enough to wrap in a row of any width these tests use.
+fn long_text() -> String {
+    "A caption that is long enough to run over several lines in a narrow share of a row. ".repeat(4)
+}
+
+fn image_node(key: &str, alt: Option<&str>) -> ui::Node<String> {
+    ui::image(
+        ui::ImageRef::key("photo"),
+        alt.map_or_else(ui::Alt::decorative, ui::Alt::text),
+    )
+    .key(key)
+    .into()
+}
+
+/// `row` as the only node of a view that stands in a parent `width` points
+/// wide, drawn after its first frames. Its content is `width - 32` wide.
+fn row_in(
+    cx: &mut TestAppContext,
+    row: ui::Node<String>,
+    width: f32,
+) -> &mut gpui::VisualTestContext {
+    cx.update(torchsnap_ui::theme::init);
+    let node: ui::Node<String> = ui::vstack().key("root").child(row).into();
+    let view = Arc::new(view_of(node, 50));
+    let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
+        gpui::div()
+            .w(px(width))
+            .child(
+                ViewSurface::new(
+                    Arc::clone(&view),
+                    HashMap::new(),
+                    Arc::new(SystemClock),
+                    600.0,
+                )
+                .session(1),
+            )
+            .into_any_element()
+    });
+    next_frame(cx);
+    cx.update(|window, _| window.refresh());
+    next_frame(cx);
+    cx
+}
+
+fn bounds_of(cx: &mut gpui::VisualTestContext, selector: &str) -> gpui::Bounds<gpui::Pixels> {
+    let selector: &'static str = selector.to_owned().leak();
+    cx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+}
+
+fn row_gap() -> f32 {
+    Gap::Medium.points()
+}
+
+#[gpui::test]
+fn an_image_in_a_row_takes_a_third_of_it_at_most_240_points_and_the_text_wraps_in_the_rest(
+    cx: &mut TestAppContext,
+) {
+    for (width, third) in [(480.0, 448.0 / 3.0), (720.0, 688.0 / 3.0), (1200.0, 240.0)] {
+        let row = ui::hstack()
+            .key("row")
+            .gap(Gap::Medium)
+            .child(image_node("img", Some("A photo")))
+            .child(ui::text(long_text()).key("txt"));
+        let cx = row_in(cx, row.into(), width);
+        let image = bounds_of(cx, "view-image:/root/row/img");
+        let text = bounds_of(cx, "view-text:/root/row/txt");
+        let row_width = width - 32.0;
+        let wrong = format!("width {width}: image {image:?} text {text:?}");
+        assert!((f32::from(image.size.width) - third).abs() < 0.6, "{wrong}");
+        assert!(
+            (f32::from(image.size.height) - f32::from(image.size.width) * 0.75).abs() < 0.6,
+            "{wrong}"
+        );
+        assert_eq!(text.left(), image.right() + px(row_gap()), "{wrong}");
+        let rest = row_width - f32::from(image.size.width) - row_gap();
+        assert!((f32::from(text.size.width) - rest).abs() < 1.0, "{wrong}");
+        assert!(
+            f32::from(text.size.height) >= 3.0 * HOST.text_body,
+            "the text does not wrap in its share: {wrong}"
+        );
+    }
+}
+
+#[gpui::test]
+fn an_image_in_a_row_keeps_the_top_and_its_shape_whatever_the_stack_aligns(
+    cx: &mut TestAppContext,
+) {
+    let mut tops = Vec::new();
+    for align in [
+        ui::Align::Start,
+        ui::Align::Center,
+        ui::Align::End,
+        ui::Align::Stretch,
+    ] {
+        let row = ui::hstack()
+            .key("row")
+            .gap(Gap::Medium)
+            .align(align)
+            .child(image_node("img", Some("A photo")))
+            .child(ui::text(long_text()).key("txt"));
+        let cx = row_in(cx, row.into(), 720.0);
+        let image = bounds_of(cx, "view-image:/root/row/img");
+        assert!(
+            (f32::from(image.size.height) - f32::from(image.size.width) * 0.75).abs() < 0.6,
+            "{align:?}: the box is {image:?}"
+        );
+        tops.push((align, image.top()));
+    }
+    for (align, top) in &tops {
+        assert_eq!(*top, tops[0].1, "{align:?} moved the image");
+    }
+}
+
+#[gpui::test]
+fn a_decorative_image_in_a_row_takes_a_third_too(cx: &mut TestAppContext) {
+    let row = ui::hstack()
+        .key("row")
+        .gap(Gap::Medium)
+        .child(image_node("img", None))
+        .child(ui::text(long_text()).key("txt"));
+    let cx = row_in(cx, row.into(), 720.0);
+    let image = bounds_of(cx, "view-image:/root/row/img");
+    assert!(
+        (f32::from(image.size.width) - 688.0 / 3.0).abs() < 0.6,
+        "{image:?}"
+    );
+}
+
+#[gpui::test]
+fn three_images_in_a_row_stay_inside_it_and_two_leave_a_text_its_share(cx: &mut TestAppContext) {
+    let three = ui::hstack()
+        .key("row")
+        .gap(Gap::Medium)
+        .child(image_node("a", Some("A")))
+        .child(image_node("b", Some("B")))
+        .child(image_node("c", Some("C")));
+    let cx = row_in(cx, three.into(), 480.0);
+    let (first, last) = (
+        bounds_of(cx, "view-image:/root/row/a"),
+        bounds_of(cx, "view-image:/root/row/c"),
+    );
+    assert!(
+        last.right() <= px(16.0 + 448.0) + px(0.5),
+        "{first:?} {last:?}"
+    );
+
+    let two = ui::hstack()
+        .key("row")
+        .gap(Gap::Medium)
+        .child(image_node("a", Some("A")))
+        .child(image_node("b", Some("B")))
+        .child(ui::text(long_text()).key("txt"));
+    let cx = row_in(cx, two.into(), 720.0);
+    let (b, text) = (
+        bounds_of(cx, "view-image:/root/row/b"),
+        bounds_of(cx, "view-text:/root/row/txt"),
+    );
+    assert!(f32::from(text.size.width) > 100.0, "{b:?} {text:?}");
+    assert!(text.right() <= px(16.0 + 688.0) + px(0.5), "{b:?} {text:?}");
+}
+
+#[gpui::test]
+fn the_row_item_on_an_images_path_takes_the_third_at_any_depth(cx: &mut TestAppContext) {
+    // hstack[vstack[image, caption], text]
+    let card = ui::hstack()
+        .key("row")
+        .gap(Gap::Medium)
+        .child(
+            ui::vstack()
+                .key("card")
+                .gap(Gap::Small)
+                .child(image_node("img", Some("A photo")))
+                .child(ui::text("A caption").key("cap")),
+        )
+        .child(ui::text(long_text()).key("txt"));
+    let cx = row_in(cx, card.into(), 720.0);
+    let image = bounds_of(cx, "view-image:/root/row/card/img");
+    let caption = bounds_of(cx, "view-text:/root/row/card/cap");
+    let text = bounds_of(cx, "view-text:/root/row/txt");
+    assert!(
+        (f32::from(image.size.width) - 688.0 / 3.0).abs() < 0.6,
+        "{image:?}"
+    );
+    assert!(
+        caption.top() >= image.bottom(),
+        "the caption stands under the image"
+    );
+    assert_eq!(caption.left(), image.left());
+    assert!(
+        text.left() >= image.right() + px(row_gap()) - px(0.5),
+        "{image:?} {text:?}"
+    );
+    assert!(
+        f32::from(text.size.height) >= 3.0 * HOST.text_body,
+        "{text:?}"
+    );
+
+    // hstack[vstack[vstack[image, caption]], text]
+    let deeper = ui::hstack()
+        .key("row")
+        .gap(Gap::Medium)
+        .child(
+            ui::vstack().key("outer").child(
+                ui::vstack()
+                    .key("card")
+                    .child(image_node("img", Some("A photo")))
+                    .child(ui::text("A caption").key("cap")),
+            ),
+        )
+        .child(ui::text(long_text()).key("txt"));
+    let cx = row_in(cx, deeper.into(), 720.0);
+    let image = bounds_of(cx, "view-image:/root/row/outer/card/img");
+    let text = bounds_of(cx, "view-text:/root/row/txt");
+    assert!(
+        (f32::from(image.size.width) - 688.0 / 3.0).abs() < 0.6,
+        "{image:?}"
+    );
+    assert!(
+        f32::from(text.size.height) >= 3.0 * HOST.text_body,
+        "{text:?}"
+    );
+
+    // hstack[hstack[image, text], text]: the inner row is the item, and its
+    // image is a third of it.
+    let inner = ui::hstack()
+        .key("row")
+        .gap(Gap::Medium)
+        .child(
+            ui::hstack()
+                .key("inner")
+                .gap(Gap::Medium)
+                .child(image_node("img", Some("A photo")))
+                .child(ui::text("Beside").key("beside")),
+        )
+        .child(ui::text(long_text()).key("txt"));
+    let cx = row_in(cx, inner.into(), 720.0);
+    let image = bounds_of(cx, "view-image:/root/row/inner/img");
+    assert!(
+        (f32::from(image.size.width) - 688.0 / 3.0 / 3.0).abs() < 1.5,
+        "{image:?}"
+    );
+}
+
+#[gpui::test]
+fn an_image_in_a_column_with_no_row_above_keeps_the_width_of_its_column(cx: &mut TestAppContext) {
+    let column = ui::vstack()
+        .key("col")
+        .child(image_node("img", Some("A photo")))
+        .child(ui::text("A caption").key("cap"));
+    let cx = row_in(cx, column.into(), 720.0);
+    let image = bounds_of(cx, "view-image:/root/col/img");
+    assert_eq!(f32::from(image.size.width), 688.0);
+}
+
+#[gpui::test]
+fn an_image_in_a_row_of_an_inline_frame_takes_a_third_of_it_too(cx: &mut TestAppContext) {
+    cx.update(torchsnap_ui::theme::init);
+    let row: ui::Content = ui::hstack()
+        .gap(Gap::Medium)
+        .child(ui::image(ui::ImageRef::asset("pic.png"), ui::Alt::text("A photo")).key("img"))
+        .child(ui::text(long_text()).key("txt"))
+        .into();
+    let content = Arc::new(content_of(row));
+    let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
+        gpui::div()
+            .w(px(480.0))
+            .child(InlineFrame::new(
+                torchsnap_ui::a11y::Accessible::labelled(
+                    torchsnap_ui::a11y::Role::ListBoxOption,
+                    "Photo",
+                ),
+                Arc::clone(&content),
+                HashMap::new(),
+                Arc::new(SystemClock),
+            ))
+            .into_any_element()
+    });
+    next_frame(cx);
+    next_frame(cx);
+    let image = bounds_of(cx, "view-image:/img");
+    let text = bounds_of(cx, "view-text:/txt");
+    let wrong = format!("image {image:?} text {text:?}");
+    // The text takes what the image and the gap leave, so the three parts
+    // add up to the row.
+    let row_width = f32::from(image.size.width) + row_gap() + f32::from(text.size.width);
+    assert!(
+        row_width < 480.0,
+        "the frame is as wide as its parent: {wrong}"
+    );
+    assert!(
+        (f32::from(image.size.width) - row_width / 3.0).abs() < 0.6,
+        "the image is not a third of the row: {wrong}"
+    );
+    assert!(
+        (f32::from(image.size.height) - f32::from(image.size.width) * 0.75).abs() < 0.6,
+        "{wrong}"
+    );
+    assert_eq!(text.left(), image.right() + px(row_gap()), "{wrong}");
+    assert!(
+        f32::from(text.size.height) >= 3.0 * HOST.text_body,
+        "the text does not wrap in its share: {wrong}"
+    );
+}

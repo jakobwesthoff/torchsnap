@@ -1218,10 +1218,17 @@ picture that adds nothing the text around it does not say. A tree with an
 image that has neither is refused. `.fit(ImageFit::Contain)` shows the
 whole picture inside the box (the default), `ImageFit::Cover` fills the
 box and crops around the middle. The box spans the view's width at
-4:3 and is at most as tall as the launcher's room. A picture that is not
-4:3 stands whole and centred in the box, with the box's tint in the
-margins. A tinted box stands in while the picture decodes and for one
-that does not decode.
+4:3 and is at most as tall as the launcher's room. A picture that is not 4:3 stands whole and centred in
+the box, with the box's tint in the margins. A tinted box stands in while
+the picture decodes and for one that does not decode.
+
+An image has no size of its own. In a horizontal stack it takes at most a
+third of the row and at most 240 points, and so does every child of that
+stack that holds an image, however deep in vertical stacks and groups
+(a card of an image over its caption is one). Such a child stays at the top
+whatever the stack's `align`, shrinks when several share the row, and the
+other children share the rest of the row: a text beside an image wraps in
+it. An image with no horizontal stack above it spans its column.
 
 | Limit | Value |
 |---|---|

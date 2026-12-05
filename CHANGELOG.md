@@ -986,6 +986,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A picture in a view that is not 4:3, such as a portrait photo, was cut
   off at the bottom of its box and stood off centre. It now stands whole
   and centred in its box, with the box's tint in the margins.
+- An image next to a text in a horizontal stack of a view took the whole
+  row, so the text ran down a sliver one letter per line. An image in a row,
+  and a stack or group with an image in it, now takes at most a third of the
+  row and at most 240 points, stays at the top, and the text beside it wraps
+  in the rest.
 
 - For gadget authors: an image a view shows that does not fit the 32 MiB
   of image bytes the host holds for a view writes a warning in the

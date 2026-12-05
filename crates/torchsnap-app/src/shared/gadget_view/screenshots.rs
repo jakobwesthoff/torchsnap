@@ -80,18 +80,18 @@ impl Render for Picture {
     }
 }
 
-/// A view of one image node drawn with a picture of `source` pixels, decoded
-/// as the host decodes it for the box the frame asked for.
-fn picture_scene(appearance: WindowAppearance, source: (u32, u32)) -> RgbaImage {
-    let node: ui::Node<String> = ui::vstack()
-        .child(
-            ui::image(
-                ui::ImageRef::key("picture"),
-                ui::Alt::text("A framed picture"),
-            )
-            .key("picture"),
-        )
-        .into();
+/// `node` drawn with the pictures `sources` names (by image key, with their
+/// pixel size and the PNG they decode from), decoded as the host decodes
+/// them for the boxes the frames ask for. Without `decoded` the pictures are
+/// pending and the clock passes 750 ms, so the loading shimmer is mid-sweep.
+fn view_scene(
+    appearance: WindowAppearance,
+    node: ui::Node<String>,
+    sources: &'static [(&'static str, (u32, u32))],
+    png: fn(u32, u32) -> Vec<u8>,
+    decoded: bool,
+    height: f32,
+) -> RgbaImage {
     let view = Arc::new(
         node.validate_view_with(|message| Ok(message.clone()))
             .expect("a valid view")
@@ -102,9 +102,9 @@ fn picture_scene(appearance: WindowAppearance, source: (u32, u32)) -> RgbaImage 
     let asked: Rc<RefCell<Vec<ImageRequest>>> = Rc::default();
     let (build_shown, build_asked) = (Rc::clone(&shown), Rc::clone(&asked));
     capture(Scene {
-        size: size(px(WIDTH), px(520.0)),
+        size: size(px(WIDTH), px(height)),
         appearance,
-        setup: |cx: &mut App| Theme::set_reduce_motion(true, cx),
+        setup: move |cx: &mut App| Theme::set_reduce_motion(decoded, cx),
         build: move |_: &mut Window, cx: &mut App| {
             cx.new(|_| Picture {
                 view,
@@ -124,18 +124,28 @@ fn picture_scene(appearance: WindowAppearance, source: (u32, u32)) -> RgbaImage 
                 }
             };
             frames(cx);
-            let bytes = framed_png(source.0, source.1);
-            for request in asked.borrow().iter() {
-                let picture = torchsnap_ui::image::decode_box(
-                    gpui::ImageFormat::Png,
-                    &bytes,
-                    request.box_px,
-                    request.fit,
-                )
-                .expect("the picture decodes");
-                shown
-                    .borrow_mut()
-                    .insert(request.clone(), ShownImage::Ready(Arc::new(picture)));
+            if decoded {
+                for request in asked.borrow().iter() {
+                    let ui::ImageSource::Key(key) = &request.source else {
+                        continue;
+                    };
+                    let Some((_, (width, height))) = sources.iter().find(|(name, _)| name == key)
+                    else {
+                        continue;
+                    };
+                    let picture = torchsnap_ui::image::decode_box(
+                        gpui::ImageFormat::Png,
+                        &png(*width, *height),
+                        request.box_px,
+                        request.fit,
+                    )
+                    .expect("the picture decodes");
+                    shown
+                        .borrow_mut()
+                        .insert(request.clone(), ShownImage::Ready(Arc::new(picture)));
+                }
+            } else {
+                cx.advance_clock(std::time::Duration::from_millis(750));
             }
             handle
                 .update(cx, |_, window, _| window.refresh())
@@ -144,6 +154,22 @@ fn picture_scene(appearance: WindowAppearance, source: (u32, u32)) -> RgbaImage 
         },
         view: std::marker::PhantomData,
     })
+}
+
+/// A view of one image node drawn with a framed picture of `source` pixels.
+fn picture_scene(appearance: WindowAppearance, source: (u32, u32)) -> RgbaImage {
+    let node: ui::Node<String> = ui::vstack()
+        .child(
+            ui::image(
+                ui::ImageRef::key("picture"),
+                ui::Alt::text("A framed picture"),
+            )
+            .key("picture"),
+        )
+        .into();
+    // The sources live as long as the test, which is the process.
+    let sources: &'static [(&'static str, (u32, u32))] = Box::leak(Box::new([("picture", source)]));
+    view_scene(appearance, node, sources, framed_png, true, 520.0)
 }
 
 /// The smallest rectangle (left, top, right, bottom) holding every pixel
@@ -272,4 +298,141 @@ fn a_landscape_picture_stands_whole_and_centred_in_its_box_dark() {
         WindowAppearance::Dark,
         (1280, 720),
     );
+}
+
+/// A gradient picture with a dark frame, so it reads as a photograph.
+fn gradient_png(width: u32, height: u32) -> Vec<u8> {
+    let picture = RgbaImage::from_fn(width, height, |x, y| {
+        if x < 6 || y < 6 || x >= width - 6 || y >= height - 6 {
+            Rgba([30, 30, 60, 255])
+        } else {
+            Rgba([
+                (40 + x * 200 / width) as u8,
+                (90 + y * 120 / height) as u8,
+                (200 - x * 120 / width) as u8,
+                255,
+            ])
+        }
+    });
+    let mut bytes = Vec::new();
+    image::DynamicImage::ImageRgba8(picture)
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .expect("encoding to memory cannot fail");
+    bytes
+}
+
+const CAPTION: &str = "Taken on the last day at the lake. The light was already going and the water was still, so the whole shore shows twice, once above and once below.";
+
+/// An image and a text in a row, or with the image in a captioned column.
+fn row_node(captioned: bool) -> ui::Node<String> {
+    let image = ui::image(
+        ui::ImageRef::key("lake"),
+        ui::Alt::text("A photo of the lake"),
+    )
+    .key("lake");
+    let first: ui::Node<String> = if captioned {
+        ui::vstack()
+            .gap(ui::Gap::Small)
+            .child(image)
+            .child(ui::text("Lake, last day").caption().muted())
+            .into()
+    } else {
+        image.into()
+    };
+    ui::vstack()
+        .child(ui::text("Holiday photo").title())
+        .child(
+            ui::hstack()
+                .gap(ui::Gap::Medium)
+                .child(first)
+                .child(ui::text(CAPTION)),
+        )
+        .into()
+}
+
+const LAKE: &[(&str, (u32, u32))] = &[("lake", (1280, 720))];
+
+fn check_row(name: &str, appearance: WindowAppearance, captioned: bool, decoded: bool) {
+    let image = view_scene(
+        appearance,
+        row_node(captioned),
+        LAKE,
+        gradient_png,
+        decoded,
+        300.0,
+    );
+    assert_matches_reference(&references(), name, &image, Tolerance::EXACT);
+}
+
+#[test]
+fn an_image_and_a_text_in_a_row_pending_light() {
+    check_row(
+        "view-row-pending-light",
+        WindowAppearance::Light,
+        false,
+        false,
+    );
+}
+
+#[test]
+fn an_image_and_a_text_in_a_row_pending_dark() {
+    check_row(
+        "view-row-pending-dark",
+        WindowAppearance::Dark,
+        false,
+        false,
+    );
+}
+
+#[test]
+fn an_image_and_a_text_in_a_row_decoded_light() {
+    check_row(
+        "view-row-decoded-light",
+        WindowAppearance::Light,
+        false,
+        true,
+    );
+}
+
+#[test]
+fn an_image_and_a_text_in_a_row_decoded_dark() {
+    check_row("view-row-decoded-dark", WindowAppearance::Dark, false, true);
+}
+
+#[test]
+fn a_captioned_image_and_a_text_in_a_row_pending_light() {
+    check_row(
+        "view-card-pending-light",
+        WindowAppearance::Light,
+        true,
+        false,
+    );
+}
+
+#[test]
+fn a_captioned_image_and_a_text_in_a_row_pending_dark() {
+    check_row(
+        "view-card-pending-dark",
+        WindowAppearance::Dark,
+        true,
+        false,
+    );
+}
+
+#[test]
+fn a_captioned_image_and_a_text_in_a_row_decoded_light() {
+    check_row(
+        "view-card-decoded-light",
+        WindowAppearance::Light,
+        true,
+        true,
+    );
+}
+
+#[test]
+fn a_captioned_image_and_a_text_in_a_row_decoded_dark() {
+    check_row("view-card-decoded-dark", WindowAppearance::Dark, true, true);
 }

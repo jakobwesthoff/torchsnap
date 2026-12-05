@@ -46,6 +46,34 @@ use torchsnap_ui::text::code_view::{CODE_LINE_HEIGHT, CodeView, code_list};
 use torchsnap_ui::text::highlight::highlight_ranges;
 use torchsnap_ui::theme::{Metrics, Palette, TextSize};
 
+/// The widest an image of a row is, however wide the row.
+const ROW_IMAGE_MAX_WIDTH: f32 = 240.0;
+
+/// Whether `node` is an image or has one somewhere below it, through stacks
+/// and groups.
+fn holds_image<I>(node: &ValidNode<I>) -> bool {
+    match node.kind() {
+        ValidKind::Image { .. } => true,
+        ValidKind::Stack { children, .. } | ValidKind::Group { children, .. } => {
+            children.iter().any(holds_image)
+        }
+        _ => false,
+    }
+}
+
+/// Whether a child of a row that holds an image shares the width the images
+/// leave, instead of keeping the size of its own content.
+fn takes_the_rest<I>(node: &ValidNode<I>) -> bool {
+    !matches!(
+        node.kind(),
+        ValidKind::Icon { .. }
+            | ValidKind::Badge { .. }
+            | ValidKind::Divider { .. }
+            | ValidKind::Spacer { .. }
+            | ValidKind::Time { .. }
+    )
+}
+
 /// The gap between a fact's label and its value.
 const FACT_GAP: f32 = 8.0;
 
@@ -538,9 +566,34 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
+        // A row that holds an image somewhere below it shares its width
+        // among its children: the ones on an image's path take a third each
+        // and the others the rest, so the text beside a picture wraps in
+        // what is left instead of running down a sliver.
+        let row_with_image = axis == Axis::Horizontal && children.iter().any(holds_image);
         let children: Vec<AnyElement> = children
             .iter()
-            .map(|child| self.node(child, axis, window, cx))
+            .map(|child| {
+                let drawn = self.node(child, axis, window, cx);
+                if !row_with_image {
+                    drawn
+                } else if holds_image(child) {
+                    // At most a third of the row and 240 points, shrinking
+                    // when several share a row, and at the top whatever the
+                    // stack aligns: the image's box keeps its 4:3 shape.
+                    div()
+                        .w(relative(1.0 / 3.0))
+                        .max_w(px(ROW_IMAGE_MAX_WIDTH))
+                        .min_w_0()
+                        .self_start()
+                        .child(drawn)
+                        .into_any_element()
+                } else if takes_the_rest(child) {
+                    div().flex_1().min_w_0().child(drawn).into_any_element()
+                } else {
+                    drawn
+                }
+            })
             .collect();
         let stack = div()
             .flex()
@@ -549,6 +602,8 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             .children(children);
         let stack = match axis {
             Axis::Vertical => stack.flex_col().w_full(),
+            // The third of a row needs the row's width to be definite.
+            Axis::Horizontal if row_with_image => stack.flex_row().w_full(),
             Axis::Horizontal => stack.flex_row(),
         };
         match align {

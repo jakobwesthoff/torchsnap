@@ -42,6 +42,14 @@ Image box:
   as its column at 4:3 and at most as tall as the room. The box's tint
   shows in the margins of a picture that is not 4:3. A picture with the
   fit `Cover` fills the box and crops around its middle.
+- In a horizontal stack, every child with an image somewhere below it,
+  through vertical stacks and groups at any depth, takes at most a third of
+  the row and at most 240 points. The item shrinks when several share the
+  row, stays at the top whatever the stack's align, and the image in it
+  takes the item's width as in a column. The siblings share the rest of the
+  row and a text among them wraps in its share. A row with an image below
+  it is as wide as its column. An image with no horizontal stack above it
+  keeps the column rule.
 
 Loading state:
 
