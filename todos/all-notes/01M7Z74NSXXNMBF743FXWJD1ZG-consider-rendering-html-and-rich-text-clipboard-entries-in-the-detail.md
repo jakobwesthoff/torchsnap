@@ -1,6 +1,6 @@
 ---
 title: "Consider rendering HTML and rich-text clipboard entries in the detail"
-kind: idea
+kind: feature
 component: gadgets
 horizon: someday
 origin: request

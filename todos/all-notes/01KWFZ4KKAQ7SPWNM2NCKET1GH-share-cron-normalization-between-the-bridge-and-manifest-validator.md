@@ -9,19 +9,18 @@ impact: low
 `WasmGadgetBridge::new` repeats the cron wrapping that the manifest validator already does. The two copies have to stay in sync, and a fix that lands in only one of them makes a schedule validate one way and fire another way.
 
 ## Problem
-`WasmGadgetBridge::new` re-parses each task schedule with its own
-inline normalization (`WasmGadgetBridge::new` in
-`crates/torchsnap-core/src/wasm/bridge.rs`; still so on R3's branch
-`rw-r3async`, 2026-11-20):
+`WasmGadgetBridge::new` re-parses each schedule with its own inline
+normalization (`crates/torchsnap-core/src/wasm/bridge.rs:905`, checked
+at b55ef0de on 2026-11-24). The bridge stores the parsed values in
+`parsed_tasks` (`bridge.rs:117`):
 
 ```rust
-let normalized = format!("0 {} *", task.schedule);
-let schedule = Schedule::from_str(&normalized)...
+let normalized = format!("0 {} *", definition.cron);
 ```
 
-This duplicates `manifest::tasks::parse_cron_schedule`
-(`gadgets/gadget-manifest/src/tasks.rs`), which performs the identical
-wrapping plus the friendly field-count pre-check
+This duplicates `parse_cron_schedule`
+(`gadgets/gadget-manifest/src/schedules.rs:77`), which performs the
+identical wrapping plus the friendly field-count pre-check
 (`ScheduleError::FieldCount`). The two copies
 must stay in sync. Any fix to the normalization, such as the
 POSIX/Quartz weekday remap (see the Relations section), has to
@@ -33,11 +32,12 @@ Pure drift risk today; becomes a live bug the first time the
 normalization logic changes.
 
 ## Proposal
-Make `parse_cron_schedule` `pub(crate)` (it already is) and call
-it from `WasmGadgetBridge::new` instead of re-implementing the
-wrap. Alternatively, parse once at manifest load and carry the
-`cron::Schedule` values to the bridge, eliminating the second
-parse entirely.
+`parse_cron_schedule` is `pub(crate)` inside the `gadget-manifest`
+crate, so `torchsnap-core` cannot call it as it stands. To make it
+callable from the bridge, either change its visibility to `pub` and
+call it from `WasmGadgetBridge::new` instead of re-implementing the
+wrap, or parse once at manifest load and carry the `cron::Schedule`
+values to the bridge, which removes the second parse entirely.
 
 ## Relations
 

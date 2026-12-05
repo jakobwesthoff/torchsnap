@@ -6,11 +6,11 @@ impact: low
 ---
 # Task schedules read the weekday field with Quartz numbering instead of POSIX
 
-Scheduled task cron expressions are documented as 5-field POSIX cron, but the parser hands the weekday field to the `cron` crate unchanged, and that crate numbers weekdays the Quartz way. A gadget author's `0 9 * * 1` ("every Monday 09:00") fires on Sunday, `0` (POSIX Sunday) is refused, and `7` (Sunday in many crons) means Saturday. Established on 2026-11-20 by reading the crate's source; no test runs it yet. No gadget in the repository uses a numeric weekday (calculator `*/30 * * * *`, template `*/5 * * * *`), so nothing fires wrong today.
+Scheduled task cron expressions are documented as 5-field POSIX cron, but the parser hands the weekday field to the `cron` crate unchanged, and that crate numbers weekdays the Quartz way. A gadget author's `0 9 * * 1` ("every Monday 09:00") fires on Sunday, `0` (POSIX Sunday) is refused, and `7` (Sunday in many crons) means Saturday. Read in the code at b55ef0de (2026-11-24), not reproduced. No gadget in the repository uses a numeric weekday (calculator `*/30 * * * *`, template `*/5 * * * *`), so nothing fires wrong today.
 
 ## Problem
 
-`parse_cron_schedule` (`gadgets/gadget-manifest/src/tasks.rs`) documents the gadget-facing syntax as "5-field POSIX cron" and converts it by wrapping:
+`parse_cron_schedule` (`gadgets/gadget-manifest/src/schedules.rs`, around line 77) documents the gadget-facing syntax as "5-field POSIX cron" and converts it by wrapping. A gadget declares the expression in its manifest as the `cron` key of a `[schedules.<id>]` table. The wrap at `schedules.rs:102`:
 
 ```rust
 let normalized = format!("0 {schedule} *");
@@ -23,7 +23,7 @@ The wrapping fixes the field count but not the field meaning. `cron` 0.17.0 (the
 
 ## Impact
 
-A task with a numeric weekday fires one day early, or fails to load with `0`. The manifest docs promise POSIX (torchsnap-docs `src/content/docs/development/manifest.mdx`, the `[schedules.<id>]` table; `docs/api/gadget-development.md`), so the code is what is wrong.
+A scheduled task with a numeric weekday fires one day early, or fails to load with `0`. The manifest docs promise POSIX (torchsnap-docs `src/content/docs/development/manifest.mdx`, the `[schedules.<id>]` table; `docs/api/gadget-development.md`), so the code is what is wrong.
 
 ## Suggested fix
 

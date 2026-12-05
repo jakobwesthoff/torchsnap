@@ -15,7 +15,8 @@ Read in the code, not reproduced; still so on R3's branch `rw-r3async`
 
 `FilesystemCap::metadata` starts with a `symlink_metadata` call
 on the raw, still-unvalidated request path
-(`FilesystemCap::metadata` in `crates/torchsnap-core/src/caps/filesystem.rs`):
+(`FilesystemCap::metadata` in `crates/torchsnap-core/src/caps/filesystem.rs`,
+around lines 225-231):
 
 ```rust
 pub fn metadata(&self, path: &str) -> Result<FileMetadata, FilesystemError> {
@@ -34,8 +35,9 @@ Three issues in that ordering:
    `resolve_request`) is the designated gate for malformed input
    (empty, NUL, relative, traversal), yet a syscall on the
    gadget-supplied string happens first. The result is discarded
-   when validation fails, so nothing leaks. The read-file
-   and exists paths validate *before* touching the filesystem,
+   when validation fails, so nothing leaks. The host's `read`
+   (`gadgets/gadget-sdk/wit/deps/host/host.wit:438`) and `exists`
+   (`host.wit:447`, a plain bool) paths validate *before* touching the filesystem,
    and this one silently deviates from that pattern.
 2. **Swallowed error.** `unwrap_or(false)` maps any
    `symlink_metadata` failure (EACCES on a parent dir, I/O
