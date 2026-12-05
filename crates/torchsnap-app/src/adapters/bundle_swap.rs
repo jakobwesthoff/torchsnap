@@ -16,6 +16,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use torchsnap_core::error::Chain;
 use torchsnap_core::updates::backend::{BundleSwap, SignaturePolicy as CorePolicy, SwapError};
 use torchsnap_platform::{BundleInstaller, PlatformError, SignaturePolicy};
 
@@ -67,7 +68,7 @@ impl BundleSwap for PlatformBundleSwap {
         // executable) is for the log; the window only needs to know the
         // copy is not an installed app.
         self.installer.locate().map_err(|error| {
-            log::debug!("the running copy is not in a bundle: {error}");
+            log::debug!("the running copy is not in a bundle: {}", Chain(&error));
             SwapError::NotInBundle((self.executable)())
         })
     }
@@ -158,6 +159,26 @@ mod tests {
                 .locate()
                 .expect("the platform's answer passes through"),
             PathBuf::from(BUNDLE)
+        );
+    }
+
+    #[test]
+    fn a_failed_locate_logs_why_the_copy_is_not_in_a_bundle() {
+        let fake = Fake::new();
+        let swap = swap_over(&fake);
+        fail(&fake, "BundleInstaller::locate", || {
+            PlatformError::failed("BundleInstaller::locate", "not inside an app bundle")
+        });
+
+        let records = crate::test_support::log_capture::logged_during(|| {
+            swap.locate().expect_err("fails");
+        });
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(
+            records[0].message,
+            "the running copy is not in a bundle: \
+             BundleInstaller::locate failed: not inside an app bundle"
         );
     }
 

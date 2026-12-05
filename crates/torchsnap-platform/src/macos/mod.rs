@@ -64,7 +64,7 @@ fn attached_single_instance(
             instance
         }
         Err(error) => {
-            log::error!("{error}");
+            log::error!("{:#}", anyhow::Error::new(error));
             unsupported.clone()
         }
     }

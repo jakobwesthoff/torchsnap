@@ -81,7 +81,7 @@ pub fn socket_path(data_dir: &Path) -> PathBuf {
         match torchsnap_platform::macos::single_instance::process_control_socket(data_dir) {
             Ok(socket) => socket,
             Err(error) => {
-                log::error!("control: {error}");
+                log::error!("control: {}", Chain(&error));
                 data_dir.join("control.sock")
             }
         }

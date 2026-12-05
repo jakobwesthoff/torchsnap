@@ -17,6 +17,7 @@ use std::time::Duration;
 use gpui::{AnyWindowHandle, App, AppContext as _, Global, Task, Window, WindowHandle};
 use torchsnap_core::control::host::{StatusReport, WindowInfo};
 use torchsnap_core::control::snapshot::LauncherSnapshot;
+use torchsnap_core::error::Chain;
 
 use torchsnap_platform::MainThreadPlatform;
 
@@ -198,7 +199,7 @@ pub fn open(request: OpenRequest, cx: &mut App) -> Result<(), ShellError> {
         .ok_or(ShellError::NotRegistered(id))?;
     let result = open(request, cx);
     if let Err(error) = &result {
-        log::warn!("{error}");
+        log::warn!("{}", Chain(error));
     }
     result
 }
@@ -694,6 +695,33 @@ mod tests {
         fn snapshot(&self, _: &App) -> serde_json::Value {
             serde_json::json!({ "section": self.section })
         }
+    }
+
+    #[gpui::test]
+    fn a_window_that_fails_to_open_logs_the_cause_of_the_failure(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            register_opener(
+                WindowId::Settings,
+                |_, _| {
+                    Err(ShellError::OpenFailed {
+                        window: WindowId::Settings,
+                        source: "the display is asleep".into(),
+                    })
+                },
+                cx,
+            );
+        });
+
+        let records = crate::test_support::log_capture::logged_during(|| {
+            cx.update(|cx| open(OpenRequest::Settings { section: None }, cx))
+                .expect_err("the opener refuses");
+        });
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(
+            records[0].message,
+            "the Settings window did not open: the display is asleep"
+        );
     }
 
     fn settings(section: &str) -> OpenRequest {

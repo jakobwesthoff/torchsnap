@@ -14,6 +14,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui::App;
+use torchsnap_core::error::Chain;
 use torchsnap_platform::{ForwardedLaunch, InstanceRole, SingleInstance};
 
 use crate::bridge::open_intake::{self, OpenIntake};
@@ -74,18 +75,33 @@ fn report(message: &str) {
 /// endpoint cannot be claimed: a second instance that went on regardless
 /// would start gadgets and rebind the control socket of the first.
 pub fn guard_with(service: &dyn SingleInstance, args: Vec<String>, cwd: PathBuf) -> Option<i32> {
+    guard_reporting(service, args, cwd, &mut report)
+}
+
+/// `guard_with` that hands each line it would print to `report`, so a test
+/// can read what a refused start tells the user.
+fn guard_reporting(
+    service: &dyn SingleInstance,
+    args: Vec<String>,
+    cwd: PathBuf,
+    report: &mut dyn FnMut(&str),
+) -> Option<i32> {
     match service.acquire() {
         Ok(InstanceRole::Primary) => None,
         Ok(InstanceRole::Secondary) => match service.forward(&ForwardedLaunch { args, cwd }) {
             Ok(()) => Some(0),
             Err(error) => {
-                report(&format!("cannot reach the running instance: {error}"));
+                report(&format!(
+                    "cannot reach the running instance: {}",
+                    Chain(&error)
+                ));
                 Some(1)
             }
         },
         Err(error) => {
             report(&format!(
-                "cannot claim the single-instance endpoint: {error}"
+                "cannot claim the single-instance endpoint: {}",
+                Chain(&error)
             ));
             Some(1)
         }
@@ -99,7 +115,8 @@ pub fn guard() -> Option<i32> {
         Ok(service) => service,
         Err(error) => {
             report(&format!(
-                "cannot claim the single-instance endpoint: {error}"
+                "cannot claim the single-instance endpoint: {}",
+                Chain(&error)
             ));
             return Some(1);
         }
@@ -206,6 +223,44 @@ mod tests {
         fake.fail("SingleInstance::forward");
         let code = guard_with(&*fake.platform().single_instance, vec![], "/".into());
         assert_eq!(code, Some(1));
+    }
+
+    /// What the guard prints for `service`, which fails as the fake is set
+    /// to.
+    fn reported_by(fake: &Fake) -> Vec<String> {
+        let mut lines = Vec::new();
+        guard_reporting(
+            &*fake.platform().single_instance,
+            vec![],
+            "/".into(),
+            &mut |line| lines.push(line.to_owned()),
+        );
+        lines
+    }
+
+    #[test]
+    fn a_refused_start_tells_the_user_why() {
+        let fake = Fake::new();
+        fake.fail("SingleInstance::acquire");
+
+        assert_eq!(
+            reported_by(&fake),
+            ["cannot claim the single-instance endpoint: \
+                 SingleInstance::acquire failed: set to fail by the test"]
+        );
+    }
+
+    #[test]
+    fn a_launch_that_cannot_reach_the_running_instance_says_why() {
+        let fake = Fake::new();
+        fake.state().instance_role = InstanceRole::Secondary;
+        fake.fail("SingleInstance::forward");
+
+        assert_eq!(
+            reported_by(&fake),
+            ["cannot reach the running instance: \
+                 SingleInstance::forward failed: set to fail by the test"]
+        );
     }
 
     #[test]

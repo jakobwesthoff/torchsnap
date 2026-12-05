@@ -13,6 +13,7 @@ use gpui::{
     App, Bounds, DisplayId, Pixels, Point, Size, Window, WindowBounds, WindowOptions, point, px,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use torchsnap_core::error::Chain;
 use torchsnap_platform::{MainThreadPlatform, Rect, Screen};
 
 /// The size a window gets when its options name none.
@@ -101,7 +102,7 @@ fn native(
     match call(platform, handle) {
         Ok(()) => true,
         Err(error) => {
-            log::warn!("{error}");
+            log::warn!("{}", Chain(&error));
             false
         }
     }
