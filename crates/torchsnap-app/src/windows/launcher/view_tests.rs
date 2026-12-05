@@ -647,6 +647,42 @@ fn every_update_brings_the_images_and_markdown_the_view_draws_now(cx: &mut TestA
 }
 
 #[gpui::test]
+fn a_picture_the_session_sent_is_decoded_and_drawn_in_the_view(cx: &mut TestAppContext) {
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::image(ui::ImageRef::key("photo"), ui::Alt::text("A cat")).key("photo"))
+        .into();
+    let tree = Arc::new(
+        node.validate_view_with(|message| Ok(message.clone()))
+            .expect("a valid view")
+            .value
+            .map_icons(&mut |_| None),
+    );
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(image::RgbaImage::new(8, 8))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .expect("encoding to memory cannot fail");
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        with_content(
+            update(1, 1, Some(tree), None, None, 0),
+            &[("photo", &png)],
+            &[],
+        ),
+    );
+    // The first frame measures the picture's box, the next asks for its
+    // decode, and the decode's end draws it.
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+    }
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("view-image-picture:/photo").is_some());
+}
+
+#[gpui::test]
 fn a_refused_tree_for_a_new_query_shows_the_error_alone(cx: &mut TestAppContext) {
     let port = calc();
     let (launcher, cx) = launcher(&port, cx);

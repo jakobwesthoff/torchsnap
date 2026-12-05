@@ -2240,6 +2240,17 @@ mod tests {
     }
 
     #[test]
+    fn every_update_hands_on_the_same_bytes_of_a_picture_it_keeps() {
+        // The launcher knows a decoded picture by its bytes' allocation, so
+        // an unchanged picture must not arrive as new bytes.
+        let mut sessions = one_open();
+        let first = images_after(&mut sessions, pictures(Some(&["a"]), vec![("a", mib(1))]));
+        let later = images_after(&mut sessions, pictures(None, Vec::new()));
+        let key = StoreKey::Bytes("a".into());
+        assert!(Arc::ptr_eq(&first[&key], &later[&key]));
+    }
+
+    #[test]
     fn bytes_of_a_key_no_tree_names_are_dropped() {
         let mut sessions = one_open();
         let shown = images_after(&mut sessions, pictures(Some(&["a"]), vec![("x", mib(1))]));

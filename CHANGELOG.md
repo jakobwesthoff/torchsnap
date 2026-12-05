@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A scroll area keeps its position while the view's other nodes come and
   go, as long as its key stays.
 - Gadget views draw markdown (`ui::markdown`) as Torchsnap parsed it.
+- Gadget views draw pictures (`ui::image`) the gadget sent or ships in its
+  package, in a box across the view's width at 4:3, no taller than the
+  launcher's room, whole (`contain`) or filling the box (`cover`). A
+  tinted box stands in while a picture decodes, and for one that does not
+  decode. The decoded pictures of one gadget take at most 64 MiB, and its
+  decodes at most 32 million pixels a second.
 - Clipboard History opens in the launcher again, from its entry and with
   Cmd+Shift+V: the history, newest first, beside a preview of the
   selected entry with its type and when it was copied. Enter copies an

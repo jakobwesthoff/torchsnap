@@ -1423,6 +1423,11 @@ impl Launcher {
                 self.tell_view_selection(None, cx);
                 self.ask_view_window(cx);
                 self.speak_view(cx);
+                if tree_arrived {
+                    // A new tree asks the pictures the pool refused again.
+                    self.content_images
+                        .update(cx, |images, cx| images.ask_refused_again(cx));
+                }
                 self.apply_view_effects(id, effects, stamp, answers_input, window, cx);
             }
             ViewMessage::Failed { reason, .. } => {

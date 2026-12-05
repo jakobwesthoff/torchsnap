@@ -67,6 +67,7 @@ use torchsnap_ui::theme::{self, Palette};
 mod actions;
 mod announce;
 mod confirm;
+mod content_images;
 mod escape;
 mod gadget_effects;
 #[cfg(test)]
@@ -383,6 +384,8 @@ pub struct Launcher {
     /// The icon loads in flight. A launcher that closes drops them, and a
     /// load that has not started its job by then never starts it.
     icon_tasks: HashMap<IconKey, Task<()>>,
+    /// The decoded pictures of the open view's image nodes.
+    content_images: Entity<content_images::ContentImages>,
     /// Icons marked loading in `icons` that no task is loading: the image
     /// pool had no room or kept the job waiting, or the row left the view
     /// before the load ended. The next `request_visible_icons` starts them
@@ -498,6 +501,10 @@ impl Launcher {
             .try_global::<session::LauncherWindow>()
             .map(|window| window.settings.clone())
             .map(|model| cx.observe(&model, |this, _, cx| this.refresh_save_failure(cx)));
+        let jobs = session::session(cx).jobs.clone();
+        let content_images = cx.new(|_| content_images::ContentImages::new(jobs));
+        // A picture that finished decoding draws with the next frame.
+        let picture_decoded = cx.observe(&content_images, |_, _, cx| cx.notify());
 
         // The character on screen counts as shown once the window is gone,
         // whichever way it went: GPUI runs this as the view is released.
@@ -576,6 +583,7 @@ impl Launcher {
             gadgets,
             icons: IconCache::new(ICON_CACHE_CAPACITY),
             icon_tasks: HashMap::new(),
+            content_images,
             icons_to_ask_again: HashSet::new(),
             rendered_since_show: false,
             mascot: None,
@@ -588,6 +596,7 @@ impl Launcher {
                 focus_lost,
                 focus_in,
                 focus_out,
+                picture_decoded,
             ]
             .into_iter()
             .chain(gadgets_changed)
@@ -1751,6 +1760,20 @@ impl Launcher {
             ViewSurface::new(Arc::clone(tree), icons, self.time_source.clone(), room)
                 .session(open.session.id)
                 .markdown(Arc::clone(&open.markdown))
+                .images(
+                    self.content_images
+                        .read(cx)
+                        .shown(&open.session.gadget, &open.images),
+                )
+                .on_images({
+                    let content = self.content_images.clone();
+                    let (owner, held) = (open.session.gadget.clone(), Arc::clone(&open.images));
+                    move |requests, window, cx| {
+                        content.update(cx, |images, cx| {
+                            images.want(&owner, &held, requests, window, cx);
+                        });
+                    }
+                })
                 .filtered(filtered.clone())
                 .selected(open.surface_selection())
                 .scroll(open.scroll)

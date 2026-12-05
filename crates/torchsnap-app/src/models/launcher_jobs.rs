@@ -18,12 +18,15 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{App, RenderImage, Task};
+use gpui::{App, ImageFormat, RenderImage, Task};
 use torchsnap_core::error::{Chain, SharedError};
+use torchsnap_core::runtime::DecodeSource;
+use torchsnap_ui::image::{DecodeRefusal, Fit, decode_box};
 
 use crate::bridge::call::BlockingPool;
 use crate::models::decode_job::{DECODE_DEADLINE, Decoded, within};
 use crate::ports::launcher::{ActionSlot, EntryIcon, LauncherPort, PostAction};
+use crate::shared::gadget_icon;
 use crate::shared::launcher_parts::icons;
 
 /// What loading an icon came to.
@@ -34,6 +37,17 @@ pub enum IconLoad {
     Failed,
     /// The image pool had no room, or the job waited in its queue until
     /// the deadline. Asking again later may work.
+    Unavailable,
+}
+
+/// What decoding a picture of a gadget's view came to.
+pub enum ContentLoad {
+    Ready(Arc<RenderImage>),
+    /// The bytes are no picture the launcher draws, a picture too large to
+    /// decode, or they hang the decoder. Asking again gives the same answer.
+    Failed,
+    /// The image pool had no place for the decode, or it waited in the
+    /// queue until the deadline. Asking again once a place frees may work.
     Unavailable,
 }
 
@@ -137,6 +151,59 @@ impl LauncherJobs {
         })
     }
 
+    /// The picture `bytes` of a view of the gadget `owner`, decoded to fit
+    /// a box of `box_px` pixels, on the image pool in the gadget's share,
+    /// with the deadline icons have. A picture that cannot be decoded is
+    /// logged with its gadget.
+    pub fn content_image(
+        &self,
+        owner: &str,
+        bytes: Arc<[u8]>,
+        box_px: (u32, u32),
+        fit: Fit,
+        cx: &App,
+    ) -> Task<ContentLoad> {
+        let pool = self.decode_pool;
+        let job = pool.run_decode(cx, DecodeSource::Gadget(owner.to_owned()), move || {
+            decode_content(&bytes, box_px, fit)
+        });
+        let deadline = cx.background_executor().timer(self.icon_deadline);
+        let owner = owner.to_owned();
+        cx.background_executor().spawn(async move {
+            let outcome = within(job, deadline).await;
+            if matches!(outcome, Decoded::Overran | Decoded::Unavailable) {
+                pool.check_overdue();
+            }
+            match outcome {
+                Decoded::Done(Ok(picture)) => ContentLoad::Ready(Arc::new(picture)),
+                Decoded::Done(Err(why)) => {
+                    log::warn!("a picture of the gadget {owner} is not drawn: {why}");
+                    ContentLoad::Failed
+                }
+                Decoded::Failed(failure) => {
+                    log::warn!(
+                        "decoding a picture of the gadget {owner} failed: {}",
+                        Chain(&failure)
+                    );
+                    ContentLoad::Failed
+                }
+                Decoded::Overran => {
+                    log::warn!(
+                        "decoding a picture of the gadget {owner} did not end; it is not decoded again"
+                    );
+                    ContentLoad::Failed
+                }
+                Decoded::Unavailable => ContentLoad::Unavailable,
+            }
+        })
+    }
+
+    /// The image pool's count of freed places, for a picture it refused;
+    /// `None` when the decodes run elsewhere.
+    pub fn places_freed(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
+        self.decode_pool.places_freed()
+    }
+
     /// The icon behind `request`, read and decoded to `pixel_size` square
     /// in one job. An icon the host made itself (see
     /// `LauncherPort::is_host_icon`) runs on core's pool, any other on the
@@ -187,6 +254,25 @@ impl LauncherJobs {
             }
         })
     }
+}
+
+/// Decodes a picture a gadget sent, whose format its first bytes tell, to
+/// fit `box_px`.
+fn decode_content(bytes: &[u8], box_px: (u32, u32), fit: Fit) -> Result<RenderImage, String> {
+    let format = match image::guess_format(bytes) {
+        Ok(image::ImageFormat::Png) => ImageFormat::Png,
+        Ok(image::ImageFormat::WebP) => ImageFormat::Webp,
+        Ok(image::ImageFormat::Ico) => ImageFormat::Ico,
+        Ok(image::ImageFormat::Jpeg) => ImageFormat::Jpeg,
+        Ok(image::ImageFormat::Gif) => ImageFormat::Gif,
+        _ if gadget_icon::looks_like_svg(bytes) => ImageFormat::Svg,
+        _ => return Err("the bytes are no PNG, WebP, ICO, JPEG, GIF or SVG picture".to_owned()),
+    };
+    decode_box(format, bytes, box_px, fit).map_err(|refusal| match refusal {
+        DecodeRefusal::TooLarge => "the picture is larger than the launcher decodes".to_owned(),
+        DecodeRefusal::Unsupported => "the picture's format is not decoded".to_owned(),
+        DecodeRefusal::Undecodable => "the picture does not decode".to_owned(),
+    })
 }
 
 #[cfg(test)]

@@ -90,7 +90,7 @@ pub const MAX_EDGE: u32 = 1024;
 /// Whether `bytes` read as an SVG document: an `<svg` element in the
 /// first 4 KiB, which leaves room for an XML declaration, a doctype and
 /// comments before it. Image magic numbers do not cover SVG.
-fn looks_like_svg(bytes: &[u8]) -> bool {
+pub(crate) fn looks_like_svg(bytes: &[u8]) -> bool {
     bytes[..bytes.len().min(4096)]
         .windows(4)
         .any(|window| window == b"<svg")
