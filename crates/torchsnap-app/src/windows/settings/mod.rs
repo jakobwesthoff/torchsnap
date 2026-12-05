@@ -21,6 +21,7 @@ use gpui::{
 };
 use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
+use torchsnap_ui::overlay::modal::BehindModal;
 use torchsnap_ui::scroll::scroll_view::ScrollView;
 use torchsnap_ui::text::text_field;
 use torchsnap_ui::theme;
@@ -229,14 +230,14 @@ impl Render for Settings {
         let page = routes::page(&destination, window, cx);
         let (top, right, bottom, left) = PAGE_PADDING;
 
-        let root = div()
-            .key_context(CONTEXT)
-            .track_focus(&self.focus)
+        // A review that waits for the person takes the window over. The
+        // sidebar and the page are then out of reach of a screen reader,
+        // not just of the keyboard.
+        let review = install::review_modal(cx);
+        let content = BehindModal::new("settings-behind-review", review.is_some())
             .size_full()
             .flex()
             .flex_row()
-            .bg(palette.surface)
-            .text_color(palette.text_primary)
             .child(sidebar)
             .child(
                 div()
@@ -261,9 +262,16 @@ impl Render for Settings {
                                     .child(page),
                             ),
                     ),
-            )
+            );
+        let root = div()
+            .key_context(CONTEXT)
+            .track_focus(&self.focus)
+            .size_full()
+            .bg(palette.surface)
+            .text_color(palette.text_primary)
+            .child(content)
             // A direct child of the root, as the modal's scrim needs.
-            .children(install::review_modal(cx));
+            .children(review);
         Self::on_actions(root, cx)
     }
 }

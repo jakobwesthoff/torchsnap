@@ -57,6 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the focused link is tinted and the notes scroll to it. Assistive
   technology reads each link by its text, and each version's notes as a
   document named by the version.
+- While the gadget install review is open in the GPUI settings window,
+  assistive technology reads the review as a modal dialog and cannot
+  reach the sidebar and page behind it.
 
 ### Fixed
 
