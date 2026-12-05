@@ -364,6 +364,12 @@ pub(crate) fn resolve_entry_icon(
     }
 }
 
+/// Whether `path` names a file inside the gadget's own package, by the
+/// rule an asset icon's path follows.
+pub(crate) fn is_package_asset_path(path: &str) -> bool {
+    matches!(classify_gadget_asset_path(path), AssetPathClass::Relative)
+}
+
 enum AssetPathClass {
     Relative,
     AbsolutePath,

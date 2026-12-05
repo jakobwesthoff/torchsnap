@@ -156,6 +156,10 @@ pub enum ViewMessage {
         /// asked for. A tree that does not answer the user is held to the
         /// dwell before its actions run.
         answers_input: bool,
+        /// Every image the session holds now. Bytes can arrive in a call
+        /// that sends no tree, so the launcher resolves the images of the
+        /// tree it shows on every update.
+        images: ViewImages,
     },
     /// The view's open returned an error: nothing opened.
     Failed { session: SessionId, reason: String },
@@ -236,9 +240,10 @@ pub struct Activated {
 }
 
 /// The tree a view call answered with, as the host took it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub(crate) enum TreeReply {
     /// The view sent no tree: it did not change.
+    #[default]
     Same,
     Valid(Arc<ValidView<EntryIcon>>),
     /// The host refused the tree for this reason.
@@ -246,13 +251,32 @@ pub(crate) enum TreeReply {
 }
 
 /// One view call's answer, converted and validated by the lane's target.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct SessionReply {
     pub(crate) tree: TreeReply,
     pub(crate) effects: Vec<Effect>,
     /// The complete list of what the view listens to.
     pub(crate) subscriptions: Vec<ViewSubscription>,
+    /// Image bytes the call brought, checked and shared by content: the
+    /// bytes it sent and the package files its tree names.
+    pub(crate) images: Vec<(StoreKey, Arc<[u8]>)>,
+    /// What a valid tree names, so the session keeps only those bytes.
+    /// `None` when the call sent no valid tree.
+    pub(crate) named_images: Option<std::collections::HashSet<StoreKey>>,
 }
+
+/// Where an image's bytes are kept for a session: bytes a view sent under
+/// a key, or a file of the gadget's package by its path. The two never
+/// meet, so a key that spells a path names other bytes than the file.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum StoreKey {
+    Bytes(String),
+    Asset(String),
+}
+
+/// The image bytes a session holds when an update is published, for the
+/// launcher to draw the tree's images from.
+pub type ViewImages = Arc<std::collections::HashMap<StoreKey, Arc<[u8]>>>;
 
 /// One entry of a view's subscription list.
 #[derive(Debug, Clone, PartialEq, Eq)]

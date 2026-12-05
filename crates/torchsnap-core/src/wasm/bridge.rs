@@ -193,6 +193,8 @@ struct InstanceSlot {
     view_icons: Option<crate::icons::AppIconResolver>,
     /// The bridge's limit on repair records, shared with the views.
     ui_repairs: Arc<Mutex<super::ui_tree::UiRecordLimiter>>,
+    /// The gadget's package, which the views' trees name image files of.
+    view_files: Arc<dyn GadgetSource + Send + Sync>,
     gadget_name: String,
     /// Disk-cached compiled component with lazy acquire/release.
     /// Owns the `Arc<WasmRuntime>` reference internally.
@@ -332,6 +334,12 @@ impl InstanceSlot {
             gadget_id: self.gadget_id.clone(),
             app_icons: self.view_icons.clone(),
             repairs: Arc::clone(&self.ui_repairs),
+            // A new instance brings a new intake, so a reload or an update
+            // reads the package's files afresh.
+            images: super::view_images::ImageIntake::new(Some({
+                let source = Arc::clone(&self.view_files);
+                Arc::new(move |path: &str, cap: u64| source.read_file_capped(path, cap))
+            })),
         });
         let lane = Arc::new(GadgetLane::new_held(
             Arc::new(target),
@@ -740,6 +748,7 @@ impl WasmGadgetBridge {
                 .as_ref()
                 .map(|cache| crate::icons::AppIconResolver::new(Arc::clone(cache))),
             ui_repairs: Arc::clone(&ui_repairs),
+            view_files: Arc::clone(&source),
             gadget_name: manifest.gadget.name.clone(),
             cached: Mutex::new(cached),
             instance: Mutex::new(None),

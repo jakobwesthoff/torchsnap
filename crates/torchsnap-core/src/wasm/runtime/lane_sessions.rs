@@ -15,11 +15,12 @@
 // never sees its result published.
 // =========================================================
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use torchsnap_gadget_ui::Effect;
 use torchsnap_gadget_ui::Slot as ActionSlot;
+use torchsnap_gadget_ui::limits::LIVE_IMAGE_BYTES;
 use torchsnap_gadget_ui::ui::ValidView;
 
 use crate::commands::types::EntryIcon;
@@ -29,8 +30,8 @@ use super::Timers;
 use crate::gadgets::UserStamp;
 use crate::views::{
     Activated, CallKind, CollectionWindow, EndReason, HostView, MAX_SESSIONS, OpenRefused,
-    OpenView, SessionId, SessionOutcome, TreeReply, UiEvent, UiQueued, UpdateEntry, ViewMessage,
-    ViewSink, judge_view_effects,
+    OpenView, SessionId, SessionOutcome, StoreKey, TreeReply, UiEvent, UiQueued, UpdateEntry,
+    ViewImages, ViewMessage, ViewSink, judge_view_effects,
 };
 use crate::wasm::timer_set::{Fire, TimerSet};
 
@@ -180,6 +181,112 @@ struct Slot {
     /// The host refused the last tree, so the next call asks for it again.
     resend: bool,
     window: WindowState,
+    images: ImageStore,
+}
+
+/// The image bytes a session holds for the trees the launcher may still
+/// show: the one it painted last and the ones after it. Every entry counts
+/// against the live budget, and an entry leaves only once the launcher
+/// painted a tree newer than the last one that named it, so the bytes in
+/// all published snapshots together stay within the budget.
+#[derive(Debug, Default)]
+struct ImageStore {
+    entries: HashMap<StoreKey, StoredImage>,
+    /// What the newest valid tree names.
+    named: HashSet<StoreKey>,
+    /// Bytes keys the newest tree names whose bytes reached the host and
+    /// did not fit, with their length.
+    missing: BTreeMap<String, usize>,
+    /// The newest version the launcher painted.
+    painted: u64,
+}
+
+#[derive(Debug)]
+struct StoredImage {
+    bytes: Arc<[u8]>,
+    /// The newest version whose tree names the key.
+    last_named: u64,
+}
+
+impl ImageStore {
+    fn live(&self) -> usize {
+        self.entries.values().map(|entry| entry.bytes.len()).sum()
+    }
+
+    /// Tree `version` names `named`: its keys stay, and a missing key it no
+    /// longer names is forgotten.
+    fn name(&mut self, named: HashSet<StoreKey>, version: u64) {
+        for (key, entry) in &mut self.entries {
+            if named.contains(key) {
+                entry.last_named = version;
+            }
+        }
+        self.missing
+            .retain(|key, _| named.contains(&StoreKey::Bytes(key.clone())));
+        self.named = named;
+    }
+
+    /// Keep the bytes the newest tree names while they fit the budget. A
+    /// key held already keeps its bytes. A bytes key that does not fit
+    /// becomes missing; a package file that does not fit shows the
+    /// placeholder until a later call has room.
+    fn admit(&mut self, images: Vec<(StoreKey, Arc<[u8]>)>, version: u64) {
+        let budget = LIVE_IMAGE_BYTES as usize;
+        for (key, bytes) in images {
+            if !self.named.contains(&key) {
+                continue;
+            }
+            if let Some(entry) = self.entries.get_mut(&key) {
+                entry.last_named = entry.last_named.max(version);
+                continue;
+            }
+            if self.live() + bytes.len() > budget {
+                if let StoreKey::Bytes(key) = key {
+                    self.missing.insert(key, bytes.len());
+                }
+                continue;
+            }
+            if let StoreKey::Bytes(key) = &key {
+                self.missing.remove(key);
+            }
+            self.entries.insert(
+                key,
+                StoredImage {
+                    bytes,
+                    last_named: version,
+                },
+            );
+        }
+    }
+
+    /// The launcher painted `version`: bytes only older trees named go.
+    fn painted(&mut self, version: u64) {
+        self.painted = version;
+        self.entries.retain(|_, entry| entry.last_named >= version);
+    }
+
+    /// The missing keys to list to the view: once the launcher painted the
+    /// newest tree, each key that fits the room left now.
+    fn ready(&self, newest: u64) -> Vec<String> {
+        if self.painted < newest {
+            return Vec::new();
+        }
+        let room = (LIVE_IMAGE_BYTES as usize).saturating_sub(self.live());
+        self.missing
+            .iter()
+            .filter(|(_, len)| **len <= room)
+            .map(|(key, _)| key.clone())
+            .collect()
+    }
+
+    fn snapshot(&self) -> ViewImages {
+        Arc::new(
+            self.entries
+                .iter()
+                .map(|(key, entry)| (key.clone(), Arc::clone(&entry.bytes)))
+                .collect(),
+        )
+    }
 }
 
 /// What a session knows of the window its collection shows.
@@ -375,6 +482,7 @@ impl Sessions {
                 version: 0,
                 resend: false,
                 window: WindowState::default(),
+                images: ImageStore::default(),
             },
         );
         Ok(())
@@ -475,11 +583,15 @@ impl Sessions {
         true
     }
 
-    /// The launcher painted tree `version` of session `id`.
-    pub(super) fn report_painted(&mut self, id: SessionId, version: u64) {
-        if let Some(slot) = self.slots.get_mut(&id) {
-            slot.tables.painted(version);
-        }
+    /// The launcher painted tree `version` of session `id`. `true` when
+    /// that makes work: the view hears which of its images to send again.
+    pub(super) fn report_painted(&mut self, id: SessionId, version: u64) -> bool {
+        let Some(slot) = self.slots.get_mut(&id) else {
+            return false;
+        };
+        slot.tables.painted(version);
+        slot.images.painted(version);
+        matches!(slot.phase, Phase::Open) && !slot.images.ready(slot.version).is_empty()
     }
 
     /// End session `id` as the launcher asks.
@@ -583,7 +695,11 @@ impl Sessions {
     fn has_work(slot: &Slot) -> bool {
         match slot.phase {
             Phase::Opening(_) | Phase::Closing => true,
-            Phase::Open => !slot.pending.is_empty() || slot.window.asked,
+            Phase::Open => {
+                !slot.pending.is_empty()
+                    || slot.window.asked
+                    || !slot.images.ready(slot.version).is_empty()
+            }
             Phase::Running { .. }
             | Phase::ClosedWhileRunning
             | Phase::CloseRunning
@@ -626,7 +742,7 @@ impl Sessions {
             }
             // `resend` stays set until a reply other than an error answers
             // it, so a call that fails asks again next time.
-            Phase::Open if !slot.pending.is_empty() || slot.window.asked => {
+            Phase::Open if Self::has_work(slot) => {
                 let events = std::mem::take(&mut slot.pending);
                 // The view starts a new query at the top, so an ask from
                 // before the query's tree arrived points into the old list.
@@ -641,7 +757,7 @@ impl Sessions {
                     host: HostView {
                         resend: slot.resend,
                         window: slot.window.current.clone(),
-                        images_missing: Vec::new(),
+                        images_missing: slot.images.ready(slot.version),
                     },
                     ask: slot.window.asked.then_some(slot.window.asks),
                 })
@@ -783,6 +899,11 @@ impl Sessions {
                 if *ask == Some(slot.window.asks) {
                     slot.window.asked = false;
                 }
+                // The view heard which keys to send again; it answers in
+                // this call or later, so the list goes either way.
+                for key in &host.images_missing {
+                    slot.images.missing.remove(key);
+                }
                 let (message, judged) = match outcome.reply {
                     Ok(reply) => {
                         warnings = subscribe(&self.timers, id, slot, &reply);
@@ -820,6 +941,7 @@ impl Sessions {
                             stamp,
                             entry: UpdateEntry::Update,
                             answers_input,
+                            images: slot.images.snapshot(),
                         },
                         Judged {
                             gadget: Vec::new(),
@@ -904,6 +1026,7 @@ impl Sessions {
                 version: 0,
                 resend: false,
                 window: WindowState::default(),
+                images: ImageStore::default(),
             },
         );
     }
@@ -1015,6 +1138,8 @@ fn publish(
         refused: refused_tree,
     };
     let judged = judge_view_effects(kind, reply.effects);
+    let images = reply.images;
+    let named = reply.named_images;
     let (tree, refused) = match reply.tree {
         TreeReply::Same => {
             slot.resend = false;
@@ -1031,6 +1156,14 @@ fn publish(
             (None, Some(reason))
         }
     };
+    // A valid tree decides which bytes the session keeps; the bytes of the
+    // call are then taken against it, also when the call sent no tree.
+    if let Some(named) = named
+        && tree.is_some()
+    {
+        slot.images.name(named, slot.version);
+    }
+    slot.images.admit(images, slot.version);
     let message = ViewMessage::Update {
         session: id,
         version: slot.version,
@@ -1043,6 +1176,7 @@ fn publish(
         stamp,
         entry,
         answers_input,
+        images: slot.images.snapshot(),
     };
     let dropped = judged
         .dropped
@@ -1095,6 +1229,7 @@ mod tests {
                 tree: TreeReply::Same,
                 effects: Vec::new(),
                 subscriptions: Vec::new(),
+                ..SessionReply::default()
             }),
             wake_gadget: false,
         }
@@ -1326,6 +1461,7 @@ mod tests {
                 tree: TreeReply::Valid(tree(tag)),
                 effects: Vec::new(),
                 subscriptions: Vec::new(),
+                ..SessionReply::default()
             }),
             wake_gadget: false,
         }
@@ -1622,6 +1758,7 @@ mod tests {
             stamp: None,
             entry: UpdateEntry::Update,
             answers_input: false,
+            images: ViewImages::default(),
         }
     }
 
@@ -1733,6 +1870,7 @@ mod tests {
                 tree: TreeReply::Valid(tree),
                 effects: Vec::new(),
                 subscriptions: Vec::new(),
+                ..SessionReply::default()
             }),
             wake_gadget: false,
         }
@@ -1975,5 +2113,218 @@ mod tests {
             panic!("the open");
         };
         assert_eq!(request.remembered.as_deref(), Some("l7000"));
+    }
+
+    // ----- the image store -------------------------------------------------
+
+    use crate::views::StoreKey;
+
+    /// A valid view showing one image per key.
+    fn picture_tree(keys: &[&str]) -> Arc<ValidView<EntryIcon>> {
+        use torchsnap_gadget_ui::ui;
+        let mut stack = ui::vstack::<String>();
+        for key in keys {
+            stack = stack.child(ui::image(ui::ImageRef::key(*key), ui::Alt::decorative()));
+        }
+        let node: ui::Node<String> = stack.into();
+        Arc::new(
+            node.validate_view_with(|message| Ok(message.clone()))
+                .expect("a valid view")
+                .value
+                .map_icons(&mut |_| None),
+        )
+    }
+
+    fn named(keys: &[&str]) -> HashSet<StoreKey> {
+        keys.iter()
+            .map(|key| StoreKey::Bytes((*key).into()))
+            .collect()
+    }
+
+    /// A reply with a tree naming `keys` (or no tree), bringing `images`.
+    fn pictures(tree_keys: Option<&[&str]>, images: Vec<(&str, Arc<[u8]>)>) -> SessionOutcome {
+        SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: match tree_keys {
+                    Some(keys) => TreeReply::Valid(picture_tree(keys)),
+                    None => TreeReply::Same,
+                },
+                images: images
+                    .into_iter()
+                    .map(|(key, bytes)| (StoreKey::Bytes(key.into()), bytes))
+                    .collect(),
+                named_images: tree_keys.map(named),
+                ..SessionReply::default()
+            }),
+            wake_gadget: false,
+        }
+    }
+
+    fn mib(count: usize) -> Arc<[u8]> {
+        Arc::from(vec![1u8; count * 1024 * 1024])
+    }
+
+    /// Run one update of session 1 with `outcome`; its message's images.
+    fn images_after(sessions: &mut Sessions, outcome: SessionOutcome) -> crate::views::ViewImages {
+        sessions.send(SessionId(1), tick("t"), None);
+        let work = sessions.take_work(SessionId(1)).expect("an update");
+        match sessions
+            .finish(SessionId(1), &work, Ok(Some(outcome)), false)
+            .message
+        {
+            Some((_, ViewMessage::Update { images, .. })) => images,
+            other => panic!("an update, got {other:?}"),
+        }
+    }
+
+    fn keys_of(images: &crate::views::ViewImages) -> Vec<String> {
+        let mut keys: Vec<String> = images
+            .keys()
+            .map(|key| match key {
+                StoreKey::Bytes(key) | StoreKey::Asset(key) => key.clone(),
+            })
+            .collect();
+        keys.sort();
+        keys
+    }
+
+    #[test]
+    fn the_bytes_a_tree_names_are_kept_and_published_with_every_update() {
+        let mut sessions = one_open();
+        let shown = images_after(
+            &mut sessions,
+            pictures(Some(&["a", "b"]), vec![("a", mib(1)), ("b", mib(1))]),
+        );
+        assert_eq!(keys_of(&shown), ["a", "b"]);
+        let later = images_after(&mut sessions, pictures(None, Vec::new()));
+        assert_eq!(keys_of(&later), ["a", "b"], "held across calls");
+    }
+
+    #[test]
+    fn bytes_of_a_key_no_tree_names_are_dropped() {
+        let mut sessions = one_open();
+        let shown = images_after(&mut sessions, pictures(Some(&["a"]), vec![("x", mib(1))]));
+        assert!(shown.is_empty());
+    }
+
+    #[test]
+    fn bytes_that_arrive_without_a_new_tree_are_kept_for_the_tree_shown() {
+        let mut sessions = one_open();
+        images_after(&mut sessions, pictures(Some(&["a"]), Vec::new()));
+        let later = images_after(&mut sessions, pictures(None, vec![("a", mib(1))]));
+        assert_eq!(keys_of(&later), ["a"]);
+    }
+
+    #[test]
+    fn the_store_stays_within_the_live_budget_until_a_paint_frees_it() {
+        let mut sessions = one_open();
+        let four = mib(4);
+        let mut last = None;
+        for n in 0..20 {
+            let key = format!("k{n}");
+            last = Some(images_after(
+                &mut sessions,
+                pictures(Some(&[key.as_str()]), vec![(key.as_str(), four.clone())]),
+            ));
+        }
+        let held = last.expect("twenty updates");
+        let bytes: usize = held.values().map(|bytes| bytes.len()).sum();
+        assert!(bytes as u64 <= LIVE_IMAGE_BYTES, "{bytes} bytes held");
+        assert_eq!(held.len(), 8, "eight keys of 4 MiB fill 32 MiB");
+        assert!(
+            !held.contains_key(&StoreKey::Bytes("k19".into())),
+            "refused"
+        );
+
+        // The launcher painted the newest tree: the older keys go, and the
+        // refused key becomes missing for the view to send again.
+        sessions.report_painted(SessionId(1), 20);
+        let (_, host, _) = take_host(&mut sessions);
+        assert_eq!(host.images_missing, ["k19"]);
+    }
+
+    #[test]
+    fn a_paint_drops_bytes_only_older_trees_named() {
+        let mut sessions = one_open();
+        images_after(&mut sessions, pictures(Some(&["a"]), vec![("a", mib(1))]));
+        images_after(&mut sessions, pictures(Some(&["b"]), vec![("b", mib(1))]));
+        assert!(!sessions.report_painted(SessionId(1), 1));
+        let shown = images_after(&mut sessions, pictures(None, Vec::new()));
+        assert_eq!(keys_of(&shown), ["a", "b"], "version 1 is still held");
+        sessions.report_painted(SessionId(1), 2);
+        let shown = images_after(&mut sessions, pictures(None, Vec::new()));
+        assert_eq!(keys_of(&shown), ["b"]);
+    }
+
+    #[test]
+    fn a_missing_key_waits_for_the_paint_and_is_listed_once() {
+        let mut sessions = one_open();
+        images_after(
+            &mut sessions,
+            pictures(Some(&["big"]), vec![("big", mib(4))]),
+        );
+        // The next tree names eight 4 MiB keys of its own. The old key
+        // still counts until the launcher paints the new tree, so the last
+        // new key does not fit.
+        let keys: Vec<String> = (0..8).map(|n| format!("k{n}")).collect();
+        let names: Vec<&str> = keys.iter().map(String::as_str).collect();
+        let images = keys.iter().map(|key| (key.as_str(), mib(4))).collect();
+        images_after(&mut sessions, pictures(Some(&names), images));
+        assert!(
+            sessions.take_work(SessionId(1)).is_none(),
+            "nothing is listed before the launcher painted the newest tree"
+        );
+        assert!(
+            sessions.report_painted(SessionId(1), 2),
+            "the paint makes work"
+        );
+        let (_, host, work) = take_host(&mut sessions);
+        assert_eq!(host.images_missing, ["k7"]);
+        sessions.finish(
+            SessionId(1),
+            &work,
+            Ok(Some(pictures(None, Vec::new()))),
+            false,
+        );
+        assert!(sessions.take_work(SessionId(1)).is_none(), "listed once");
+    }
+
+    #[test]
+    fn a_missing_key_that_cannot_fit_now_makes_no_work() {
+        let mut sessions = one_open();
+        let keys: Vec<String> = (0..9).map(|n| format!("k{n}")).collect();
+        let names: Vec<&str> = keys.iter().map(String::as_str).collect();
+        let images = keys.iter().map(|key| (key.as_str(), mib(4))).collect();
+        images_after(&mut sessions, pictures(Some(&names), images));
+        assert!(
+            !sessions.report_painted(SessionId(1), 1),
+            "eight keys of the shown tree still fill the budget"
+        );
+    }
+
+    #[test]
+    fn a_bytes_key_and_an_asset_of_the_same_name_are_two_images() {
+        let mut sessions = one_open();
+        let mut both = HashSet::new();
+        both.insert(StoreKey::Bytes("asset:a.png".into()));
+        both.insert(StoreKey::Asset("a.png".into()));
+        let outcome = SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: TreeReply::Valid(picture_tree(&["asset:a.png"])),
+                images: vec![
+                    (
+                        StoreKey::Bytes("asset:a.png".into()),
+                        Arc::from(&b"bytes"[..]),
+                    ),
+                    (StoreKey::Asset("a.png".into()), Arc::from(&b"file"[..])),
+                ],
+                named_images: Some(both),
+                ..SessionReply::default()
+            }),
+            wake_gadget: false,
+        };
+        let shown = images_after(&mut sessions, outcome);
+        assert_eq!(&*shown[&StoreKey::Bytes("asset:a.png".into())], b"bytes");
+        assert_eq!(&*shown[&StoreKey::Asset("a.png".into())], b"file");
     }
 }

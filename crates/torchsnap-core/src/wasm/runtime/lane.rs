@@ -607,7 +607,11 @@ impl<T: LaneTarget> ViewSessions for GadgetLane<T> {
     }
 
     fn report_painted(&self, session: SessionId, version: u64) {
-        self.shared.lock().sessions.report_painted(session, version);
+        let mut state = self.shared.lock();
+        if state.sessions.report_painted(session, version) && !state.closed {
+            self.shared.changed.notify_all();
+            self.shared.start_drain(&mut state);
+        }
     }
 }
 
@@ -1208,6 +1212,7 @@ mod tests {
                 tree: TreeReply::Same,
                 effects: Vec::new(),
                 subscriptions: Vec::new(),
+                ..SessionReply::default()
             }),
             wake_gadget: false,
         }
@@ -2089,6 +2094,63 @@ mod tests {
         assert_eq!(host.window.as_ref(), Some(&window));
     }
 
+    /// A reply whose valid tree shows one image per key, with `bytes`
+    /// for each key in `sent`.
+    fn picture_reply(keys: &[&str], sent: &[&str], bytes: &Arc<[u8]>) -> SessionOutcome {
+        use crate::views::StoreKey;
+        use torchsnap_gadget_ui::ui;
+        let mut stack = ui::vstack::<String>();
+        for key in keys {
+            stack = stack.child(ui::image(ui::ImageRef::key(*key), ui::Alt::decorative()));
+        }
+        let node: ui::Node<String> = stack.into();
+        let tree = node
+            .validate_view_with(|message| Ok(message.clone()))
+            .expect("a valid view")
+            .value
+            .map_icons(&mut |_| None);
+        SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: TreeReply::Valid(Arc::new(tree)),
+                images: sent
+                    .iter()
+                    .map(|key| (StoreKey::Bytes((*key).into()), Arc::clone(bytes)))
+                    .collect(),
+                named_images: Some(
+                    keys.iter()
+                        .map(|key| StoreKey::Bytes((*key).into()))
+                        .collect(),
+                ),
+                ..SessionReply::default()
+            }),
+            wake_gadget: false,
+        }
+    }
+
+    #[test]
+    fn a_paint_that_makes_room_starts_a_call_that_lists_the_missing_image() {
+        let rig = rig();
+        let four: Arc<[u8]> = Arc::from(vec![1u8; 4 * 1024 * 1024]);
+        rig.fake
+            .answer_sessions_with(picture_reply(&["old"], &["old"], &four));
+        let (id, received) = open_session(&rig);
+        let keys: Vec<String> = (0..8).map(|n| format!("k{n}")).collect();
+        let names: Vec<&str> = keys.iter().map(String::as_str).collect();
+        rig.fake
+            .answer_sessions_with(picture_reply(&names, &names, &four));
+        ViewSessions::send(&*rig.lane, id, query("x"), None);
+        received.wait(2);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(rig.fake.session_updates.lock().unwrap().len(), 1);
+
+        ViewSessions::report_painted(&*rig.lane, id, 2);
+        received.wait(3);
+        let updates = rig.fake.session_updates.lock().unwrap().clone();
+        let (_, events, host) = updates.last().expect("the call the paint started");
+        assert!(events.is_empty());
+        assert_eq!(host.images_missing, ["k7"]);
+    }
+
     #[test]
     fn a_window_ask_on_a_closed_lane_does_nothing() {
         let rig = rig();
@@ -2216,6 +2278,7 @@ mod tests {
                 tree: TreeReply::Refused("two status lines".into()),
                 effects: Vec::new(),
                 subscriptions: Vec::new(),
+                ..SessionReply::default()
             }),
             wake_gadget: false,
         });
@@ -2265,6 +2328,7 @@ mod tests {
                 tree: TreeReply::Same,
                 effects: vec![torchsnap_gadget_ui::Effect::Dismiss],
                 subscriptions: Vec::new(),
+                ..SessionReply::default()
             }),
             wake_gadget: true,
         });
@@ -2472,6 +2536,7 @@ mod tests {
                 tree: TreeReply::Valid(Arc::new(view)),
                 effects: Vec::new(),
                 subscriptions: Vec::new(),
+                ..SessionReply::default()
             }),
             wake_gadget: false,
         });
@@ -2623,6 +2688,7 @@ mod tests {
                     Effect::ShowMessage("hi".into()),
                 ],
                 subscriptions: Vec::new(),
+                ..SessionReply::default()
             }),
             wake_gadget: false,
         });
@@ -2654,7 +2720,7 @@ mod tests {
             reply: Ok(SessionReply {
                 tree: TreeReply::Same,
                 effects: vec![Effect::Dismiss, Effect::ShowMessage("hi".into())],
-                subscriptions: Vec::new(),
+                ..SessionReply::default()
             }),
             wake_gadget: false,
         });
@@ -2691,6 +2757,7 @@ mod tests {
                 tree: TreeReply::Same,
                 effects: Vec::new(),
                 subscriptions: Vec::new(),
+                ..SessionReply::default()
             }),
             wake_gadget: true,
         });
@@ -2711,6 +2778,7 @@ mod tests {
                 tree: TreeReply::Same,
                 effects: Vec::new(),
                 subscriptions,
+                ..SessionReply::default()
             }),
             wake_gadget: false,
         }
@@ -2822,6 +2890,7 @@ mod tests {
                 tree: TreeReply::Refused("too deep".into()),
                 effects: Vec::new(),
                 subscriptions: vec![every("t", 500)],
+                ..SessionReply::default()
             }),
             wake_gadget: false,
         });

@@ -544,3 +544,39 @@ fn a_native_view_opens_around_the_remembered_key() {
     assert_eq!(offset(&tree), 6_975);
     assert!(keys(&tree).contains(&"l7000".to_owned()));
 }
+
+#[test]
+fn a_native_view_names_the_bytes_of_its_images() {
+    struct Shot;
+    impl View for Shot {
+        const NAME: &'static str = "shot";
+        type Context = Notes;
+        type Msg = NotesMsg;
+        fn open(_notes: &Notes, _request: OpenRequest) -> Result<(Self, Cmd<NotesMsg>), String> {
+            Ok((Shot, Cmd::none()))
+        }
+        fn update(&mut self, _notes: &Notes, _event: Event<NotesMsg>) -> Cmd<NotesMsg> {
+            Cmd::none()
+        }
+        fn view(&self) -> ui::Node<NotesMsg> {
+            ui::vstack()
+                .child(ui::image(
+                    ui::ImageRef::bytes("shot", vec![1u8, 2, 3]),
+                    ui::Alt::text("A shot"),
+                ))
+                .child(ui::image(
+                    ui::ImageRef::asset("a.png"),
+                    ui::Alt::decorative(),
+                ))
+                .into()
+        }
+    }
+    let host: ViewHost<Shot> = ViewHost::new(Notes::with(&[]));
+    let opened = host.open(ONE, &request("shot", "")).expect("opens");
+    let images: Vec<(&str, &[u8])> = opened
+        .images
+        .iter()
+        .map(|(key, bytes)| (key.as_str(), &**bytes))
+        .collect();
+    assert_eq!(images, [("shot", &[1u8, 2, 3][..])]);
+}

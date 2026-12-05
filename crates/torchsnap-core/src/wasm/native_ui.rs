@@ -18,7 +18,7 @@ use std::time::Instant;
 
 use torchsnap_gadget_ui::{Effect, ViewInfo};
 
-use super::guest_lane::{RuntimeTimers, ViewTrees, view_tree};
+use super::guest_lane::{RuntimeTimers, ViewTrees, take_images, view_tree};
 use super::runtime::clock::{Clock, SystemClock};
 use super::runtime::lane::{GadgetLane, LaneConfig, LaneTarget, Queued};
 use super::runtime::requests::RequestId;
@@ -44,18 +44,23 @@ pub(crate) struct NativeUiTarget {
 }
 
 impl NativeUiTarget {
-    fn outcome(&self, reply: Result<NativeReply, String>) -> SessionOutcome {
+    fn outcome(&self, id: SessionId, reply: Result<NativeReply, String>) -> SessionOutcome {
         let reply = reply.map(|native| {
             for warning in &native.warnings {
                 self.warn(warning);
             }
+            let tree = match &native.tree {
+                None => TreeReply::Same,
+                Some(tree) => self.view_tree(tree),
+            };
+            let (images, named_images) =
+                take_images(&self.views, &self.console, id, native.images, &tree);
             SessionReply {
-                tree: match &native.tree {
-                    None => TreeReply::Same,
-                    Some(tree) => self.view_tree(tree),
-                },
+                tree,
                 effects: native.effects,
                 subscriptions: native.subscriptions,
+                images,
+                named_images,
             }
         });
         SessionOutcome {
@@ -96,7 +101,7 @@ impl LaneTarget for NativeUiTarget {
     fn end_call(&self) {}
 
     fn open_session(&self, id: SessionId, request: &OpenView) -> SessionOutcome {
-        self.outcome(self.ui.open(id, request))
+        self.outcome(id, self.ui.open(id, request))
     }
 
     fn update_session(
@@ -106,10 +111,11 @@ impl LaneTarget for NativeUiTarget {
         host: &HostView,
     ) -> SessionOutcome {
         let events: Vec<_> = events.iter().map(|queued| queued.event.clone()).collect();
-        self.outcome(self.ui.update(id, &events, host))
+        self.outcome(id, self.ui.update(id, &events, host))
     }
 
     fn close_session(&self, id: SessionId) {
+        self.views.images.forget(id);
         self.ui.close(id);
     }
 

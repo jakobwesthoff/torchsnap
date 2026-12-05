@@ -19,6 +19,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use torchsnap_gadget_ui::limits::TREE_NODES;
+use torchsnap_gadget_ui::ui::{self, ImageRef};
 use torchsnap_gadget_ui::window::{self, WindowRequest};
 use torchsnap_gadget_ui::wire::WireTree;
 use torchsnap_gadget_ui::{Cmd, Effect, Event, OpenRequest, SubEntry, View, ViewInfo};
@@ -58,6 +59,10 @@ pub struct NativeReply {
     pub tree: Option<WireTree>,
     pub effects: Vec<Effect>,
     pub subscriptions: Vec<ViewSubscription>,
+    /// The bytes of every `ImageRef::bytes` the view's tree names. They
+    /// stay in memory, so the host takes each call's list and keeps the
+    /// bytes of keys it does not hold yet.
+    pub images: Vec<(String, Arc<[u8]>)>,
     /// What the call dropped, for the gadget's console.
     pub warnings: Vec<String>,
 }
@@ -349,15 +354,16 @@ fn render<V: View>(
         })
         .collect();
     let build = |window: WindowRequest| {
-        window::scope(window, || model.view())
-            .encode_with(|message| serde_json::to_string(message).map_err(|e| e.to_string()))
+        let node = window::scope(window, || model.view());
+        node.encode_with(|message| serde_json::to_string(message).map_err(|e| e.to_string()))
+            .map(|tree| (node, tree))
     };
-    let encoded = build(window.clone()).and_then(|tree| {
+    let encoded = build(window.clone()).and_then(|(node, tree)| {
         // The window keeps its items under its own budget, but the rest of
         // the tree can take the whole past the host's cap; the view then
         // runs once more with a window that fits beside the rest.
         if tree.nodes.len() <= TREE_NODES {
-            return Ok(tree);
+            return Ok((node, tree));
         }
         let other = tree.nodes.len() - tree.item_nodes();
         let budget = TREE_NODES
@@ -368,8 +374,8 @@ fn render<V: View>(
             ..window
         })
     });
-    let tree = match encoded {
-        Ok(tree) => tree,
+    let (node, tree) = match encoded {
+        Ok(built) => built,
         // A message that does not encode is a bug of the view's message
         // type; the host keeps the tree it shows.
         Err(error) => {
@@ -380,6 +386,15 @@ fn render<V: View>(
             return;
         }
     };
+    // The bytes live in the gadget's memory, so naming them all costs only
+    // the reference counts; the host keeps the keys it does not hold yet.
+    reply.images = ui::image_uses(&node)
+        .into_iter()
+        .filter_map(|used| match used.source {
+            ImageRef::Bytes { key, bytes } => Some((key.clone(), Arc::clone(bytes))),
+            _ => None,
+        })
+        .collect();
     let hash = tree.fingerprint();
     if resend || *last_hash != Some(hash) {
         *last_hash = Some(hash);

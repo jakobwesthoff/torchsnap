@@ -57,13 +57,14 @@ pub(crate) struct ViewTrees {
     pub(crate) gadget_id: String,
     pub(crate) app_icons: Option<crate::icons::AppIconResolver>,
     pub(crate) repairs: Arc<std::sync::Mutex<UiRecordLimiter>>,
+    /// Checks the image bytes of the views' calls and reads the package
+    /// files their trees name.
+    pub(crate) images: super::view_images::ImageIntake,
 }
 
 pub(crate) struct GuestTarget {
     instance: Arc<WasmGadgetInstance>,
     views: ViewTrees,
-    /// The sessions whose ignored images were reported once already.
-    images_reported: std::sync::Mutex<std::collections::HashSet<SessionId>>,
     table: Arc<RequestTable>,
     links: Weak<dyn SlotLinks>,
     clock: Arc<dyn Clock>,
@@ -87,7 +88,6 @@ impl GuestTarget {
         Self {
             instance,
             views: ViewTrees::default(),
-            images_reported: std::sync::Mutex::default(),
             table,
             links,
             clock,
@@ -192,22 +192,20 @@ impl GuestTarget {
                 };
             }
         };
-        for (level, line) in ignored_parts(
-            &mut self
-                .images_reported
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-            id,
-            update.images.len(),
-            update.wake.len(),
-        ) {
+        if let Some(line) = ignored_wake(update.wake.len()) {
             self.console
-                .write(level, "gadget.ui", line, Vec::new(), None);
+                .write(Level::Debug, "gadget.ui", line, Vec::new(), None);
         }
         let tree = match &update.render {
             None => TreeReply::Same,
             Some(tree) => self.view_tree(&WireTree::from(tree.clone())),
         };
+        let sent = update
+            .images
+            .into_iter()
+            .map(|image| (image.key, Arc::<[u8]>::from(image.bytes)))
+            .collect();
+        let (images, named_images) = take_images(&self.views, &self.console, id, sent, &tree);
         SessionOutcome {
             reply: Ok(SessionReply {
                 tree,
@@ -217,6 +215,8 @@ impl GuestTarget {
                     .iter()
                     .map(crate::views::ViewSubscription::from)
                     .collect(),
+                images,
+                named_images,
             }),
             wake_gadget: update.wake_gadget,
         }
@@ -263,34 +263,34 @@ pub(crate) fn view_tree(
     converted.tree
 }
 
-/// What a view update carries that this host does not take yet: images,
-/// which arrive with a later step, reported once per session, and the
-/// sessions whose tasks woke, which no session has yet.
-/// The session `id` closed: the image warning forgets it.
-fn session_closed(reported: &mut std::collections::HashSet<SessionId>, id: SessionId) {
-    reported.remove(&id);
+/// The images of a view call of session `id`, taken by `views`' intake,
+/// with what the call's valid tree names. What the intake refused goes to
+/// `console`. Native views take the same path.
+pub(crate) fn take_images(
+    views: &ViewTrees,
+    console: &Log,
+    id: SessionId,
+    sent: Vec<(String, Arc<[u8]>)>,
+    tree: &TreeReply,
+) -> (
+    super::view_images::TakenImages,
+    Option<super::view_images::NamedImages>,
+) {
+    let valid = match tree {
+        TreeReply::Valid(view) => Some(&**view),
+        TreeReply::Same | TreeReply::Refused(_) => None,
+    };
+    let mut warnings = Vec::new();
+    let taken = views.images.take(id, sent, valid, &mut warnings);
+    for warning in warnings {
+        console.write(Level::Warn, "gadget.ui", warning, Vec::new(), None);
+    }
+    taken
 }
 
-fn ignored_parts(
-    reported: &mut std::collections::HashSet<SessionId>,
-    id: SessionId,
-    images: usize,
-    wake: usize,
-) -> Vec<(Level, String)> {
-    let mut lines = Vec::new();
-    if images > 0 && reported.insert(id) {
-        lines.push((
-            Level::Warn,
-            format!("ignored {images} images of a view: images arrive with a later step"),
-        ));
-    }
-    if wake > 0 {
-        lines.push((
-            Level::Debug,
-            format!("ignored the wake of {wake} sessions: sessions run no tasks yet"),
-        ));
-    }
-    lines
+/// The sessions whose tasks woke, which no session has yet.
+fn ignored_wake(wake: usize) -> Option<String> {
+    (wake > 0).then(|| format!("ignored the wake of {wake} sessions: sessions run no tasks yet"))
 }
 
 /// How a warning names an event nobody waits for, `None` for the events
@@ -429,13 +429,7 @@ impl LaneTarget for GuestTarget {
     }
 
     fn close_session(&self, id: SessionId) {
-        session_closed(
-            &mut self
-                .images_reported
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-            id,
-        );
+        self.views.images.forget(id);
         if let Err(error) = self.instance.ui_close(id) {
             // A close has no caller to tell; a trap crashed the gadget.
             let _ = self.failure(error);
@@ -563,30 +557,9 @@ mod tests {
     }
 
     #[test]
-    fn images_of_a_view_are_ignored_with_one_warning_per_session() {
-        let mut reported = std::collections::HashSet::new();
-        let first = ignored_parts(&mut reported, SessionId(1), 2, 0);
-        assert_eq!(first.len(), 1);
-        assert_eq!(first[0].0, Level::Warn);
-        assert!(first[0].1.contains("ignored 2 images"), "{}", first[0].1);
-        assert!(ignored_parts(&mut reported, SessionId(1), 1, 0).is_empty());
-        assert_eq!(ignored_parts(&mut reported, SessionId(2), 1, 0).len(), 1);
-        assert!(ignored_parts(&mut reported, SessionId(3), 0, 0).is_empty());
-    }
-
-    #[test]
-    fn a_closed_session_is_forgotten_by_the_image_warning() {
-        let mut reported = std::collections::HashSet::new();
-        ignored_parts(&mut reported, SessionId(1), 2, 0);
-        session_closed(&mut reported, SessionId(1));
-        assert!(reported.is_empty());
-    }
-
-    #[test]
     fn woken_sessions_are_ignored_with_a_debug_record() {
-        let mut reported = std::collections::HashSet::new();
-        let lines = ignored_parts(&mut reported, SessionId(1), 0, 3);
-        assert_eq!(lines.len(), 1);
-        assert_eq!(lines[0].0, Level::Debug);
+        let line = ignored_wake(3).expect("a record");
+        assert!(line.contains("3 sessions"), "{line}");
+        assert_eq!(ignored_wake(0), None);
     }
 }
