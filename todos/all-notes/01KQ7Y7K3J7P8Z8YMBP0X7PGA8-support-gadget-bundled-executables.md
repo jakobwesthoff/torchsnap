@@ -2,7 +2,6 @@
 title: "Support gadget-bundled executables"
 kind: feature
 component: gadget-host
-status: needs-discussion
 tags: [security, macos, capabilities]
 ---
 # Support gadget-bundled executables
@@ -35,7 +34,6 @@ Bundled executables let gadgets ship narrow, purpose-built tools (a Rust binary 
 
 - Enables gadgets that ship purpose-built tools rather than relying on system-installed binaries.
 
-## Open questions for Jakob
+## Decisions
 
-- Item 3: platform tables in the manifest, or path templating with platform tokens? It shapes the manifest's `binary` field and `[[permissions.command]]`.
-- Item 5: ad-hoc signing by the gadget author at build time, or signing by the host on extraction?
+Jakob, 2026-11-21: item 3 uses manifest-level platform tables, and item 5 has the gadget author sign at build time. Both are a first choice: revisit them before the gadget API is declared 1.0, once a real gadget ships its own binary, since it is not yet clear the scheme works well in practice.

@@ -29,9 +29,21 @@ The API review of 2026-11-21 (reviewers OA and FA, logbook `plans/api-review-led
 - (FA13) The placement rules and the refuse-or-repair split move into vocabulary.json (per kind: contexts, max per tree, needs-key, children arity; per rule its outcome), checked against the validator's constants by a conformance test; U7's released copy and check include them (within 1.x a rule may only loosen); U7's ADR states that a tree a 1.0 host shows, every 1.x host shows; the levels table gains the placement columns.
 - (FA15) The SDK event names agree before 1.0: GadgetEvent::SettingChanged and Event::Selected { stop } (done on the U4 branch).
 
+## Jakob's decisions (2026-11-21)
+
+- Not 1.0 yet. U7 makes every change this list and the questions below need for a stable 1.0, but the packages stay 0.x; Jakob declares 1.0 later in a release of its own. Until then breaks are allowed. (His exact reading of the version and the release guard is asked in the follow-up asqr session; the U7 plan follows the answer.)
+- J1: the WIT `search` becomes `query` in U7, together with OA5's input record. Whether the SDK's `Gadget::search` follows is asked.
+- J4: `version` must be semver, unknown top-level keys warn, unknown `[permissions]` keys refuse the manifest.
+- J5: a manifest addition raises the package line (OA15), with the 0.x caveat above.
+- J7: a gadget built for a newer API than the host is refused at install and load with a "needs a newer Torchsnap" message.
+- J8: changes stay possible until the first release ships the version.
+- J12 (SA6b): U7 brings an author tool (or cargo subcommand) that builds, copies the wasm, stamps the API version and packs; `just build-gadget` calls it.
+- J13: redirect hops and resolved private addresses are checked, refused as `http-error.permission-denied` (item netredir, before C4).
+- J2: a Unix-socket transport does not go into the HTTP request; if a gadget needs it, it gets its own capability and its own API.
+
 ## Open with Jakob
 
-OA8 (opener and clipboard calls without a user stamp or a rate limit), OA9 (the SQL rules in the 1.x promise, gadget-sql's versioning), FA8 (view-scoped actions) and SA6b (an author tool outside the monorepo) are questions in `plans/questions-for-jakob-2026-11-21.md`; their answers join this list.
+OA8/J10 (opener and clipboard calls without a user stamp; Jakob asks to weigh the solution's complexity against the real threat), FA8/J11 (view-scoped actions) and J3's ID normalisation are in the follow-up asqr session of 2026-11-21. OA9/J9 (SQL rules in the promise) and J6 (limits only raised) are deferred by Jakob.
 
 ## Relations
 
