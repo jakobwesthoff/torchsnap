@@ -2,7 +2,6 @@
 title: "Give the note under a settings row space above it instead of a divider"
 kind: bug
 component: ui
-status: needs-discussion
 horizon: next
 origin: request
 tags: [ux, rendering, gpui-rewrite]
@@ -36,3 +35,4 @@ Jakob, 2026-12-01, on the Mac: on the App Launcher settings page, the rescan res
 ## Decisions
 
 - Jakob, 2026-12-01 (chat): file it, then discuss it in asqr as with the statistics.
+- Jakob, 2026-12-01 (asqr round 105): option 2, without pictures first. The hairline stays; every note under a settings row (`RowNote` and the action and view-item messages in `page_view.rs`) gets the vertical padding of a row, `Row::PADDING_Y` (10 pt) above and below, so it reads as a small row of its own. Update the references that show a note (`settings-gadget-page-view-item-message-*`, `settings-save-failed-*` and any other), Linux only while no Mac is available.
