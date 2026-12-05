@@ -350,7 +350,7 @@ pub struct MacSingleInstance {
     owner: u32,
 }
 
-static PROCESS_INSTANCE: OnceLock<PlatformResult<Arc<MacSingleInstance>>> = OnceLock::new();
+static PROCESS_INSTANCE: OnceLock<Option<Arc<MacSingleInstance>>> = OnceLock::new();
 
 /// The instance of this process, shared by the guard that runs before
 /// GPUI and the `Platform` that `main_thread` builds later. Its endpoint
@@ -358,25 +358,21 @@ static PROCESS_INSTANCE: OnceLock<PlatformResult<Arc<MacSingleInstance>>> = Once
 pub fn process_instance() -> PlatformResult<Arc<MacSingleInstance>> {
     PROCESS_INSTANCE
         .get_or_init(|| {
-            let data_dir = dirs::data_dir()
-                .ok_or_else(|| {
-                    PlatformError::failed(
-                        "SingleInstance::acquire",
-                        "the data directory is unknown",
-                    )
-                })?
-                .join(IDENTIFIER);
+            let data_dir = dirs::data_dir()?.join(IDENTIFIER);
             let profile = std::env::var_os(PROFILE_DIR_ENV).map(PathBuf::from);
             // SAFETY: `getuid` has no preconditions and cannot fail.
             let uid = unsafe { libc::getuid() };
             let endpoint = endpoint_path(profile.as_deref(), &data_dir, uid);
-            Ok(Arc::new(MacSingleInstance::new(
+            Some(Arc::new(MacSingleInstance::new(
                 endpoint,
                 uid,
                 Timing::default(),
             )))
         })
         .clone()
+        .ok_or_else(|| {
+            PlatformError::failed("SingleInstance::acquire", "the data directory is unknown")
+        })
 }
 
 impl MacSingleInstance {
@@ -594,6 +590,7 @@ mod tests {
     use std::sync::mpsc;
 
     use super::*;
+    use crate::error_summary::chain;
 
     /// `prepare_endpoint_dir` compares against the owner of the test
     /// directories, which is the user running the tests.
@@ -970,8 +967,9 @@ mod tests {
         // The tempdir lives under /tmp, so the check applies.
         let error = prepare_endpoint_dir(&shared.join("si.sock"), uid()).expect_err("refused");
         assert!(
-            error.to_string().contains("not a private directory"),
-            "{error}"
+            chain(&error).contains("not a private directory"),
+            "{}",
+            chain(&error)
         );
     }
 

@@ -2,41 +2,39 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Which mascot the launcher holds ready, and when it changes.
+//! Which mascot the launcher shows, and when it changes.
 //!
-//! The launcher shows the mascot of `LauncherSession`. This module keeps
-//! that one current:
+//! The launcher shows the mascot of `LauncherSession`. This module fills
+//! that model when the launcher opens and empties it when it hides:
 //!
-//! - After every dismiss it draws the next one, and once at start.
+//! - `show_mascot` draws at the time of opening, so an occasion decides
+//!   by the moment the user sees the mascot, and decodes the WebP file on
+//!   the calling thread before the window opens. The file is the smallest
+//!   that covers the mascot at the scale of the screen the launcher opens
+//!   on. A decode takes a few milliseconds.
+//! - `release_mascot` records the shown character and drops the image, so
+//!   a hidden launcher holds no pixels.
 //! - A change of `mascotMode`, `randomMascots` or `showNsfwMascots`
-//!   applies at once, also while the launcher is on screen. Turning NSFW
-//!   off replaces an NSFW variant in the same step, so it never stays
-//!   visible until the next dismiss.
-//! - The WebP file is the smallest that covers the mascot at the scale of
-//!   the screen the launcher opens on. The prepared image is decoded for
-//!   the screen under the cursor and checked again when the window is
-//!   placed.
-//!
-//! Decoding runs in the background. A newer request cancels an older one
-//! that has not finished, so the model never receives a stale image.
+//!   applies at once while the launcher is open. Turning NSFW off
+//!   replaces an NSFW variant in the same step. While the launcher is
+//!   hidden a change does nothing: the next show draws with the new
+//!   settings. A change while open decodes at the scale of the show.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use chrono::{DateTime, FixedOffset, Local};
-use gpui::{App, AppContext as _, Global, Subscription, Task};
+use gpui::{App, Global, Subscription};
 use torchsnap_core::settings::keys::{
     MascotMode as MascotModeKey, RandomMascots, SettingKey as _, ShowNsfwMascots,
 };
-use torchsnap_platform::{MainThreadPlatform, MascotStore};
+use torchsnap_platform::MascotStore;
 
-use super::mascot_data::{MascotData, ORIGINAL};
+use super::mascot_data::{self, MascotData, ORIGINAL};
 use crate::app_state::models;
 use crate::models::launcher_session::{LauncherSession, PreparedMascot};
 use crate::models::settings::{SettingChanged, SettingsModel};
 use crate::shared::launcher_parts::mascot::{self, MascotMode};
-
-/// The scale assumed when no screen answers, which is a Retina display.
-const FALLBACK_SCALE: f64 = 2.0;
 
 // =========================================================
 // What the settings ask for
@@ -108,15 +106,19 @@ pub struct MascotLifecycle {
     session: gpui::Entity<LauncherSession>,
     random: Box<dyn FnMut() -> f64>,
     now: fn() -> DateTime<FixedOffset>,
-    /// The decode in flight. Replacing it cancels the older one.
-    decoding: Option<Task<()>>,
+    /// Whether the launcher is open. Only then does a settings change
+    /// touch the image.
+    shown: bool,
+    /// The scale of the screen the launcher opened on, for decodes that
+    /// a settings change causes while it is open.
+    scale: f64,
     _settings_changed: Subscription,
 }
 
 impl Global for MascotLifecycle {}
 
-/// Starts the lifecycle over the process-wide models and draws the first
-/// mascot. Without a readable export the launcher shows none.
+/// Starts the lifecycle over the process-wide models. Without a readable
+/// export the launcher shows no mascot.
 pub fn init(store: Option<Arc<MascotStore>>, cx: &mut App) {
     let Some(store) = store else {
         log::warn!("no mascots: the export is not in the resources");
@@ -133,7 +135,7 @@ pub fn init(store: Option<Arc<MascotStore>>, cx: &mut App) {
     );
 }
 
-fn start(
+pub(super) fn start(
     store: Arc<MascotStore>,
     settings: gpui::Entity<SettingsModel>,
     session: gpui::Entity<LauncherSession>,
@@ -161,18 +163,52 @@ fn start(
         session,
         random,
         now,
-        decoding: None,
+        shown: false,
+        scale: 1.0,
         _settings_changed: subscription,
     });
-    apply_settings(cx);
 }
 
-/// The launcher was dismissed: the mascot that was on screen counts as
-/// shown and the next one is drawn.
-pub fn prepare_next_mascot(cx: &mut App) {
-    let Some(lifecycle) = cx.try_global::<MascotLifecycle>() else {
+/// The launcher is about to open on a screen of `scale`: draws the mascot
+/// for this moment and decodes it before the window shows it.
+pub fn show_mascot(scale: f64, cx: &mut App) {
+    if !cx.has_global::<MascotLifecycle>() {
         return;
-    };
+    }
+    let lifecycle = cx.global_mut::<MascotLifecycle>();
+    lifecycle.shown = true;
+    lifecycle.scale = scale;
+    let settings = lifecycle.settings.clone();
+    let wanted = MascotSettings::read(settings.read(cx));
+    if wanted.mode == MascotMode::Off {
+        replace(None, cx);
+        return;
+    }
+    let lifecycle = cx.global::<MascotLifecycle>();
+    let data = lifecycle.data.clone();
+    let now = (lifecycle.now)();
+    let recent = lifecycle.session.read(cx).recent_characters().to_vec();
+    let draw = wanted.random.then(|| {
+        let lifecycle = cx.global_mut::<MascotLifecycle>();
+        data.draw(now, wanted.allow_nsfw, &recent, &mut lifecycle.random)
+    });
+    let variant = draw
+        .as_ref()
+        .map_or_else(|| ORIGINAL.to_owned(), |draw| draw.variant.clone());
+    let decode_ms = decode(&variant, wanted.mode, wanted.random, cx);
+    if let (Some(draw), Some(decode_ms)) = (draw, decode_ms) {
+        mascot_data::log_draw(&draw, &recent, decode_ms);
+    }
+}
+
+/// The launcher hid: the mascot on screen counts as shown and its image
+/// is dropped.
+pub fn release_mascot(cx: &mut App) {
+    if !cx.has_global::<MascotLifecycle>() {
+        return;
+    }
+    let lifecycle = cx.global_mut::<MascotLifecycle>();
+    lifecycle.shown = false;
     let session = lifecycle.session.clone();
     let data = lifecycle.data.clone();
     session.update(cx, |session, _| {
@@ -183,55 +219,32 @@ pub fn prepare_next_mascot(cx: &mut App) {
             session.remember_character(&character);
         }
     });
-    draw(cx);
-}
-
-/// The launcher is about to open on a screen of `scale`. A mascot decoded
-/// for another scale is decoded again before the window shows it.
-pub fn fit_to_screen(scale: f64, cx: &mut App) {
-    let Some(lifecycle) = cx.try_global::<MascotLifecycle>() else {
-        return;
-    };
-    let held = lifecycle.session.read(cx).mascot().cloned();
-    let Some(held) = held else {
-        return;
-    };
-    if held.file_size == mascot::file_size_for(held.mode.size(), scale as f32) {
-        return;
-    }
-    decode_now(&held.variant, held.mode, held.random, scale, cx);
+    replace(None, cx);
 }
 
 fn apply_settings(cx: &mut App) {
-    let Some(lifecycle) = cx.try_global::<MascotLifecycle>() else {
+    let lifecycle = cx.global::<MascotLifecycle>();
+    if !lifecycle.shown {
         return;
-    };
+    }
     let wanted = MascotSettings::read(lifecycle.settings.read(cx));
     let held = lifecycle.session.read(cx).mascot().cloned();
     match plan(held.as_ref(), wanted, &lifecycle.data) {
         Plan::Keep => {}
-        Plan::Clear => {
-            cx.global_mut::<MascotLifecycle>().decoding = None;
-            replace(None, cx);
-        }
-        Plan::Draw => draw(cx),
+        Plan::Clear => replace(None, cx),
+        Plan::Draw => redraw(wanted, cx),
         Plan::Redecode => {
             if let Some(held) = held {
-                request(held.variant, wanted.mode, held.random, cx);
+                decode(&held.variant, wanted.mode, held.random, cx);
             }
         }
     }
 }
 
-/// Draws a variant for the current settings and decodes it.
-fn draw(cx: &mut App) {
+/// Draws a variant for the settings of a change while the launcher is
+/// open and decodes it.
+fn redraw(wanted: MascotSettings, cx: &mut App) {
     let lifecycle = cx.global::<MascotLifecycle>();
-    let wanted = MascotSettings::read(lifecycle.settings.read(cx));
-    if wanted.mode == MascotMode::Off {
-        cx.global_mut::<MascotLifecycle>().decoding = None;
-        replace(None, cx);
-        return;
-    }
     let data = lifecycle.data.clone();
     let now = (lifecycle.now)();
     let recent = lifecycle.session.read(cx).recent_characters().to_vec();
@@ -242,81 +255,43 @@ fn draw(cx: &mut App) {
     } else {
         ORIGINAL.to_owned()
     };
-    request(variant, wanted.mode, wanted.random, cx);
+    decode(&variant, wanted.mode, wanted.random, cx);
 }
 
 // =========================================================
 // Pixels
 // =========================================================
 
-/// The scale of the screen the launcher will open on: the one under the
-/// cursor.
-fn target_scale() -> f64 {
-    MainThreadPlatform::current()
-        .map(|platform| {
-            platform.window.cursor_display().map_or_else(
-                || platform.window.main_screen_scale(),
-                |screen| screen.scale,
-            )
-        })
-        .unwrap_or(FALLBACK_SCALE)
-}
-
-/// Decodes `variant` in the background and hands the result to the
-/// session when it is ready.
-fn request(variant: String, mode: MascotMode, random: bool, cx: &mut App) {
+/// Decodes `variant` on the calling thread at the scale of the show and
+/// puts it into the session. Returns the time the decode took in
+/// milliseconds, or `None` when the file did not decode.
+fn decode(variant: &str, mode: MascotMode, random: bool, cx: &mut App) -> Option<f64> {
     let lifecycle = cx.global::<MascotLifecycle>();
-    let file_size = mascot::file_size_for(mode.size(), target_scale() as f32);
-    let name = mascot::image_name(&variant, file_size);
-    let store = lifecycle.store.clone();
-    let info = lifecycle.data.info(&variant).cloned();
-    let task = cx.spawn(async move |cx| {
-        let decoded = cx
-            .background_spawn(
-                async move { mascot::decode(&store, &name, mode == MascotMode::Sidekick) },
-            )
-            .await;
-        match decoded {
-            Ok(image) => cx.update(|cx| {
-                replace(
-                    Some(PreparedMascot {
-                        mode,
-                        variant,
-                        info,
-                        image,
-                        file_size,
-                        random,
-                    }),
-                    cx,
-                );
-            }),
-            Err(error) => log::warn!("mascot {variant}: {error}"),
-        }
-    });
-    cx.global_mut::<MascotLifecycle>().decoding = Some(task);
-}
-
-/// Decodes on the calling thread, for the moment a window is about to
-/// show the mascot and cannot wait for a background task.
-fn decode_now(variant: &str, mode: MascotMode, random: bool, scale: f64, cx: &mut App) {
-    let lifecycle = cx.global_mut::<MascotLifecycle>();
-    lifecycle.decoding = None;
-    let file_size = mascot::file_size_for(mode.size(), scale as f32);
+    let file_size = mascot::file_size_for(mode.size(), lifecycle.scale as f32);
     let name = mascot::image_name(variant, file_size);
     let info = lifecycle.data.info(variant).cloned();
-    match mascot::decode(&lifecycle.store, &name, mode == MascotMode::Sidekick) {
-        Ok(image) => replace(
-            Some(PreparedMascot {
-                mode,
-                variant: variant.to_owned(),
-                info,
-                image,
-                file_size,
-                random,
-            }),
-            cx,
-        ),
-        Err(error) => log::warn!("mascot {variant}: {error}"),
+    let started = Instant::now();
+    let decoded = mascot::decode(&lifecycle.store, &name, mode == MascotMode::Sidekick);
+    let decode_ms = started.elapsed().as_secs_f64() * 1000.0;
+    match decoded {
+        Ok(image) => {
+            replace(
+                Some(PreparedMascot {
+                    mode,
+                    variant: variant.to_owned(),
+                    info,
+                    image,
+                    file_size,
+                    random,
+                }),
+                cx,
+            );
+            Some(decode_ms)
+        }
+        Err(error) => {
+            log::warn!("mascot {variant}: {error}");
+            None
+        }
     }
 }
 
@@ -333,10 +308,11 @@ fn replace(next: Option<PreparedMascot>, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Entity, TestAppContext};
+    use gpui::{AppContext as _, Entity, TestAppContext};
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::test_support::log_capture::logged_during;
     use crate::test_support::mascot_set::{dir_store, pack_store};
     use crate::test_support::settings::{FakeSettings, settings_model};
 
@@ -355,8 +331,29 @@ mod tests {
             .expect("a valid timestamp")
     }
 
+    fn christmas_eve() -> DateTime<FixedOffset> {
+        "2026-12-24T12:00:00+00:00"
+            .parse()
+            .expect("a valid timestamp")
+    }
+
+    thread_local! {
+        static CLOCK: std::cell::Cell<Option<DateTime<FixedOffset>>> =
+            const { std::cell::Cell::new(None) };
+    }
+
+    /// The time the lifecycle sees: `noon` unless a test moved it.
+    fn clock() -> DateTime<FixedOffset> {
+        CLOCK.with(|clock| clock.get()).unwrap_or_else(noon)
+    }
+
+    fn set_clock(now: DateTime<FixedOffset>) {
+        CLOCK.with(|clock| clock.set(Some(now)));
+    }
+
     /// The lifecycle over a settings model holding `initial` and a
-    /// deterministic random source, with its first draw decoded.
+    /// deterministic random source. The launcher is hidden: nothing is
+    /// drawn until `show`.
     fn rig(initial: &[(&'static str, Value)], cx: &mut TestAppContext) -> Rig {
         rig_over(store(), initial, cx)
     }
@@ -366,24 +363,39 @@ mod tests {
         initial: &[(&'static str, Value)],
         cx: &mut TestAppContext,
     ) -> Rig {
+        let mut state = 0.0_f64;
+        rig_with_random(
+            store,
+            initial,
+            Box::new(move || {
+                state = (state + 0.618_033_988_75) % 1.0;
+                state
+            }),
+            cx,
+        )
+    }
+
+    fn rig_with_random(
+        store: Arc<MascotStore>,
+        initial: &[(&'static str, Value)],
+        random: Box<dyn FnMut() -> f64>,
+        cx: &mut TestAppContext,
+    ) -> Rig {
+        CLOCK.with(|clock| clock.set(None));
         let rig = cx.update(|cx| {
             let settings = settings_model(FakeSettings::new(initial.iter().cloned()), cx);
             let session = cx.new(|_| LauncherSession::default());
-            let mut state = 0.0_f64;
-            start(
-                store,
-                settings.clone(),
-                session.clone(),
-                Box::new(move || {
-                    state = (state + 0.618_033_988_75) % 1.0;
-                    state
-                }),
-                noon,
-                cx,
-            );
+            start(store, settings.clone(), session.clone(), random, clock, cx);
             Rig { settings, session }
         });
         cx.run_until_parked();
+        rig
+    }
+
+    /// The lifecycle with the launcher open on a screen of scale 2.
+    fn shown_rig(initial: &[(&'static str, Value)], cx: &mut TestAppContext) -> Rig {
+        let rig = rig(initial, cx);
+        cx.update(|cx| show_mascot(2.0, cx));
         rig
     }
 
@@ -506,8 +518,18 @@ mod tests {
     // ---- lifecycle ----
 
     #[gpui::test]
+    fn nothing_is_drawn_at_start(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        assert!(
+            held(&rig, cx).is_none(),
+            "a hidden launcher holds no mascot"
+        );
+    }
+
+    #[gpui::test]
     fn a_mascot_is_drawn_and_decoded_from_the_pack(cx: &mut TestAppContext) {
         let rig = rig_over(pack_store(), &[], cx);
+        cx.update(|cx| show_mascot(2.0, cx));
         let held = held(&rig, cx).expect("a mascot is prepared from the pack");
         let expected = decoded(&held.variant, held.mode);
         assert_eq!(held.file_size, expected.file_size);
@@ -535,32 +557,136 @@ mod tests {
             &[],
             cx,
         );
+        cx.update(|cx| show_mascot(2.0, cx));
         assert!(held(&rig, cx).is_none());
     }
 
     #[gpui::test]
-    fn the_first_mascot_is_drawn_and_decoded_at_start(cx: &mut TestAppContext) {
-        let rig = rig(&[], cx);
+    fn showing_draws_and_decodes_the_mascot(cx: &mut TestAppContext) {
+        let rig = shown_rig(&[], cx);
         let held = held(&rig, cx).expect("a mascot is prepared");
         assert_eq!(held.mode, MascotMode::Center);
-        assert_eq!(held.file_size, 384, "192 points at the fallback scale of 2");
+        assert_eq!(held.file_size, 384, "192 points at a scale of 2");
         assert!(held.random);
     }
 
     #[gpui::test]
-    fn mascot_mode_off_removes_the_mascot_and_turning_it_on_draws_one(cx: &mut TestAppContext) {
+    fn the_file_size_follows_the_scale_passed_at_show(cx: &mut TestAppContext) {
         let rig = rig(&[], cx);
+        cx.update(|cx| show_mascot(1.0, cx));
+        assert_eq!(held(&rig, cx).expect("held").file_size, 192);
+        cx.update(|cx| show_mascot(2.0, cx));
+        assert_eq!(held(&rig, cx).expect("held").file_size, 384);
+    }
+
+    #[gpui::test]
+    fn every_show_draws_again(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        let mut variants = Vec::new();
+        for _ in 0..4 {
+            cx.update(|cx| show_mascot(2.0, cx));
+            variants.push(held(&rig, cx).expect("held").variant);
+        }
+        variants.dedup();
+        assert!(variants.len() > 1, "the draws differ: {variants:?}");
+    }
+
+    #[gpui::test]
+    fn an_occasion_that_held_before_the_show_is_not_drawn_at_the_show(cx: &mut TestAppContext) {
+        let rig = rig_with_random(store(), &[], Box::new(|| 0.0), cx);
+        set_clock(christmas_eve());
+        cx.update(|cx| show_mascot(2.0, cx));
+        assert_eq!(
+            held(&rig, cx)
+                .and_then(|held| held.info)
+                .map(|info| info.group),
+            Some("Christmas".to_owned()),
+            "at Christmas the first number takes the occasion"
+        );
+        cx.update(release_mascot);
+
+        set_clock(noon());
+        cx.update(|cx| show_mascot(2.0, cx));
+        let group = held(&rig, cx)
+            .and_then(|held| held.info)
+            .map(|info| info.group);
+        assert_ne!(
+            group,
+            Some("Christmas".to_owned()),
+            "the occasion is over when the launcher opens"
+        );
+    }
+
+    #[gpui::test]
+    fn releasing_leaves_no_mascot_and_remembers_the_shown_character(cx: &mut TestAppContext) {
+        let rig = shown_rig(&[], cx);
+        let shown = held(&rig, cx).expect("a mascot is prepared");
+        cx.update(release_mascot);
+        let recent = rig
+            .session
+            .read_with(cx, |session, _| session.recent_characters().to_vec());
+        let expected = shown.info.map_or(shown.variant, |info| info.character);
+        assert_eq!(recent, [expected]);
+        assert!(
+            held(&rig, cx).is_none(),
+            "a hidden launcher holds no mascot"
+        );
+    }
+
+    #[gpui::test]
+    fn releasing_with_random_off_remembers_nothing(cx: &mut TestAppContext) {
+        let rig = shown_rig(&[("randomMascots", json!(false))], cx);
+        cx.update(release_mascot);
+        let recent = rig
+            .session
+            .read_with(cx, |session, _| session.recent_characters().len());
+        assert_eq!(recent, 0);
+        assert!(held(&rig, cx).is_none());
+    }
+
+    #[gpui::test]
+    fn the_draw_is_logged_once_with_the_decode_time(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        let records = logged_during(|| cx.update(|cx| show_mascot(2.0, cx)));
+        let shown = held(&rig, cx).expect("a mascot is prepared");
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].target, "torchsnap_app::mascot");
+        assert_eq!(records[0].field("variant"), shown.variant);
+        let decode_ms: f64 = records[0]
+            .field("decode_ms")
+            .parse()
+            .expect("the decode time is a number");
+        assert!(decode_ms > 0.0, "{decode_ms}");
+    }
+
+    // ---- settings changes ----
+
+    #[gpui::test]
+    fn settings_changes_while_hidden_leave_the_launcher_without_a_mascot(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        set(&rig, "mascotMode", json!("sidekick"), cx);
+        set(&rig, "randomMascots", json!(false), cx);
+        assert!(held(&rig, cx).is_none(), "the next show draws");
+        cx.update(|cx| show_mascot(2.0, cx));
+        let held = held(&rig, cx).expect("a mascot is prepared");
+        assert_eq!(held.mode, MascotMode::Sidekick);
+        assert_eq!(held.variant, ORIGINAL);
+    }
+
+    #[gpui::test]
+    fn mascot_mode_off_removes_the_mascot_and_turning_it_on_draws_one(cx: &mut TestAppContext) {
+        let rig = shown_rig(&[], cx);
         set(&rig, "mascotMode", json!("off"), cx);
         assert!(held(&rig, cx).is_none());
         set(&rig, "mascotMode", json!("sidekick"), cx);
         let held = held(&rig, cx).expect("a mascot is drawn again");
         assert_eq!(held.mode, MascotMode::Sidekick);
-        assert_eq!(held.file_size, 192, "96 points at the fallback scale of 2");
+        assert_eq!(held.file_size, 192, "96 points at a scale of 2");
     }
 
     #[gpui::test]
     fn changing_the_mode_keeps_the_variant(cx: &mut TestAppContext) {
-        let rig = rig(&[], cx);
+        let rig = shown_rig(&[], cx);
         let before = held(&rig, cx).expect("a mascot is prepared");
         set(&rig, "mascotMode", json!("sidekick"), cx);
         let after = held(&rig, cx).expect("a mascot is prepared");
@@ -569,8 +695,19 @@ mod tests {
     }
 
     #[gpui::test]
-    fn turning_nsfw_off_replaces_an_nsfw_variant_at_once(cx: &mut TestAppContext) {
+    fn a_change_while_shown_decodes_at_the_scale_of_the_show(cx: &mut TestAppContext) {
         let rig = rig(&[], cx);
+        cx.update(|cx| show_mascot(1.0, cx));
+        set(&rig, "mascotMode", json!("sidekick"), cx);
+        assert_eq!(
+            held(&rig, cx).expect("held").file_size,
+            mascot::file_size_for(MascotMode::Sidekick.size(), 1.0)
+        );
+    }
+
+    #[gpui::test]
+    fn turning_nsfw_off_replaces_an_nsfw_variant_at_once(cx: &mut TestAppContext) {
+        let rig = shown_rig(&[], cx);
         let nsfw = some_nsfw_variant();
         rig.session.update(cx, |session, cx| {
             session.replace_mascot(Some(decoded(&nsfw, MascotMode::Center)), cx);
@@ -583,7 +720,7 @@ mod tests {
 
     #[gpui::test]
     fn random_off_shows_the_original_and_random_on_draws_again(cx: &mut TestAppContext) {
-        let rig = rig(&[], cx);
+        let rig = shown_rig(&[], cx);
         set(&rig, "randomMascots", json!(false), cx);
         let fixed = held(&rig, cx).expect("a mascot is prepared");
         assert_eq!(fixed.variant, ORIGINAL);
@@ -593,42 +730,8 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_dismiss_remembers_the_shown_character_and_draws_the_next(cx: &mut TestAppContext) {
-        let rig = rig(&[], cx);
-        let shown = held(&rig, cx).expect("a mascot is prepared");
-        cx.update(prepare_next_mascot);
-        cx.run_until_parked();
-        let character = rig
-            .session
-            .read_with(cx, |session, _| session.recent_characters().to_vec());
-        let expected = shown.info.map_or(shown.variant, |info| info.character);
-        assert_eq!(character, [expected]);
-        assert!(held(&rig, cx).is_some());
-    }
-
-    #[gpui::test]
-    fn a_dismiss_with_random_off_remembers_nothing(cx: &mut TestAppContext) {
-        let rig = rig(&[("randomMascots", json!(false))], cx);
-        cx.update(prepare_next_mascot);
-        cx.run_until_parked();
-        let recent = rig
-            .session
-            .read_with(cx, |session, _| session.recent_characters().len());
-        assert_eq!(recent, 0);
-    }
-
-    #[gpui::test]
-    fn the_file_size_follows_the_screen_the_window_opens_on(cx: &mut TestAppContext) {
-        let rig = rig(&[], cx);
-        cx.update(|cx| fit_to_screen(1.0, cx));
-        assert_eq!(held(&rig, cx).expect("held").file_size, 192);
-        cx.update(|cx| fit_to_screen(2.0, cx));
-        assert_eq!(held(&rig, cx).expect("held").file_size, 384);
-    }
-
-    #[gpui::test]
-    fn a_newer_request_wins_over_an_unfinished_one(cx: &mut TestAppContext) {
-        let rig = rig(&[], cx);
+    fn two_changes_in_a_row_end_on_the_last_one(cx: &mut TestAppContext) {
+        let rig = shown_rig(&[], cx);
         rig.settings.update(cx, |settings, cx| {
             settings.set_raw("mascotMode", json!("sidekick"), cx);
             settings.set_raw("mascotMode", json!("center"), cx);

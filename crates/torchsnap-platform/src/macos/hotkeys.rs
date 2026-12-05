@@ -47,7 +47,7 @@ impl MacHotkeys {
         let mut manager = self.manager.borrow_mut();
         if manager.is_none() {
             let created = GlobalHotKeyManager::new()
-                .map_err(|error| PlatformError::failed(operation, error.to_string()))?;
+                .map_err(|error| PlatformError::failed(operation, error))?;
             *manager = Some(created);
         }
         let manager = manager
@@ -60,7 +60,7 @@ impl MacHotkeys {
 impl Hotkeys for MacHotkeys {
     /// Replaces every registration, as the Tauri host does. While paused
     /// the new set is only stored and registers on `resume`.
-    fn replace(&self, bindings: Vec<HotkeyBinding>) -> BTreeMap<String, String> {
+    fn replace(&self, bindings: Vec<HotkeyBinding>) -> BTreeMap<String, PlatformError> {
         let paused = self.paused.get();
         let result = self.with_manager("Hotkeys::replace", |manager| {
             let mut refused = BTreeMap::new();
@@ -77,16 +77,27 @@ impl Hotkeys for MacHotkeys {
                 match manager.register(binding.accelerator) {
                     Ok(()) => registered.push(binding.accelerator),
                     Err(error) => {
-                        refused.insert(binding.key.clone(), error.to_string());
+                        refused.insert(
+                            binding.key.clone(),
+                            PlatformError::failed("Hotkeys::replace", error),
+                        );
                     }
                 }
             }
             refused
         });
+        // One failure to start the manager is the reason for every key, and
+        // an error holds its cause once, so the keys share it.
         result.unwrap_or_else(|error| {
+            let shared = std::sync::Arc::new(error);
             bindings
                 .into_iter()
-                .map(|binding| (binding.key, error.to_string()))
+                .map(|binding| {
+                    (
+                        binding.key,
+                        PlatformError::failed("Hotkeys::replace", shared.clone()),
+                    )
+                })
                 .collect()
         })
     }
@@ -98,7 +109,7 @@ impl Hotkeys for MacHotkeys {
         self.with_manager("Hotkeys::pause", |manager| {
             manager.unregister_all(&self.registered.borrow())
         })?
-        .map_err(|error| PlatformError::failed("Hotkeys::pause", error.to_string()))
+        .map_err(|error| PlatformError::failed("Hotkeys::pause", error))
     }
 
     fn resume(&self) -> PlatformResult<()> {
@@ -108,7 +119,7 @@ impl Hotkeys for MacHotkeys {
         self.with_manager("Hotkeys::resume", |manager| {
             manager.register_all(&self.registered.borrow())
         })?
-        .map_err(|error| PlatformError::failed("Hotkeys::resume", error.to_string()))
+        .map_err(|error| PlatformError::failed("Hotkeys::resume", error))
     }
 }
 

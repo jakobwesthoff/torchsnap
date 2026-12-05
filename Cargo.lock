@@ -7539,6 +7539,7 @@ dependencies = [
 name = "torchsnap-platform"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
  "dirs 7.0.0",
  "global-hotkey",
  "image",
@@ -7554,6 +7555,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror 2.0.21",
  "tray-icon",
  "zip",
 ]

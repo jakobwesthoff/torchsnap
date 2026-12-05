@@ -8,30 +8,31 @@
 use std::path::Path;
 use std::process::Command;
 
+use anyhow::Context as _;
+
 use crate::{Opener, PlatformError, PlatformResult};
 
 pub struct MacOpener;
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "open(1) reports a failure only through its exit status; callers run off the main thread"
-)]
 fn run_open(operation: &'static str, args: &[&str]) -> PlatformResult<()> {
     debug_assert!(
         !crate::is_main_thread(),
         "{operation} blocks on open(1); call it off the main thread"
     );
-    let status = Command::new("open").args(args).status().map_err(|error| {
-        PlatformError::failed(operation, format!("could not start open: {error}"))
-    })?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(PlatformError::failed(
-            operation,
-            format!("open exited with {status}"),
-        ))
-    }
+    open(args).map_err(|source| PlatformError::failed(operation, source))
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "open(1) reports a failure only through its exit status; callers run off the main thread"
+)]
+fn open(args: &[&str]) -> anyhow::Result<()> {
+    let status = Command::new("open")
+        .args(args)
+        .status()
+        .context("start open")?;
+    anyhow::ensure!(status.success(), "open exited with {status}");
+    Ok(())
 }
 
 impl Opener for MacOpener {

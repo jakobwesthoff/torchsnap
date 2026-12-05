@@ -39,7 +39,9 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::{BundleInstaller, PlatformError, PlatformResult, SignaturePolicy, is_main_thread};
+use crate::{
+    BundleInstaller, Cause, PlatformError, PlatformResult, SignaturePolicy, is_main_thread,
+};
 
 const LOCATE: &str = "BundleInstaller::locate";
 const STAGING_ROOT: &str = "BundleInstaller::staging_root";
@@ -669,7 +671,7 @@ impl MacBundleInstaller {
                     None => Err(PlatformError::Cancelled { operation: INSTALL }),
                     kept_backup => Err(PlatformError::NotReplaced {
                         operation: INSTALL,
-                        message: "the administrator prompt was cancelled".into(),
+                        source: "the administrator prompt was cancelled".into(),
                         kept_backup,
                     }),
                 }
@@ -683,11 +685,11 @@ impl MacBundleInstaller {
                 Err(match error {
                     PlatformError::NotReplaced {
                         operation,
-                        message,
+                        source,
                         kept_backup: None,
                     } if kept_by_root => PlatformError::NotReplaced {
                         operation,
-                        message,
+                        source,
                         kept_backup: Some(kept),
                     },
                     other => other,
@@ -698,10 +700,15 @@ impl MacBundleInstaller {
 
     /// The error of a failed install, after moving a stranded backup to
     /// where the user can find it.
-    fn not_replaced(&self, bundle: &Path, backup: &Path, message: String) -> PlatformError {
+    fn not_replaced(
+        &self,
+        bundle: &Path,
+        backup: &Path,
+        source: impl Into<Cause>,
+    ) -> PlatformError {
         PlatformError::NotReplaced {
             operation: INSTALL,
-            message,
+            source: source.into(),
             kept_backup: keep_backup_if_not_restored(bundle, backup, self.fallback_dir.as_deref()),
         }
     }
@@ -760,7 +767,7 @@ impl BundleInstaller for MacBundleInstaller {
         debug_assert!(!is_main_thread(), "{INSTALL} belongs off the main thread");
         let refuse = |message: String| PlatformError::NotReplaced {
             operation: INSTALL,
-            message,
+            source: message.into(),
             kept_backup: None,
         };
 
@@ -853,6 +860,7 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use super::*;
+    use crate::error_summary::{ErrorSummary, summary};
 
     // ---------------------------------------------------------
     // Helpers
@@ -1846,7 +1854,7 @@ mod tests {
             &[PathBuf::from("/tmp"), PathBuf::from("/app")],
             fake_device,
         );
-        assert_eq!(root, Ok(PathBuf::from("/tmp")));
+        assert_eq!(summary(root), Ok(PathBuf::from("/tmp")));
     }
 
     #[test]
@@ -1860,7 +1868,7 @@ mod tests {
             ],
             fake_device,
         );
-        assert_eq!(root, Ok(PathBuf::from("/app")));
+        assert_eq!(summary(root), Ok(PathBuf::from("/app")));
     }
 
     #[test]
@@ -2116,7 +2124,10 @@ mod tests {
             )
         };
 
-        assert_eq!(result, Err(PlatformError::Cancelled { operation: INSTALL }));
+        assert!(
+            matches!(result, Err(PlatformError::Cancelled { operation: INSTALL })),
+            "{result:?}"
+        );
         let scripts = scripts.lock().expect("not poisoned");
         let expected = privileged_install_command(
             &paths.bundle,
@@ -2148,12 +2159,8 @@ mod tests {
         };
 
         assert_eq!(
-            result,
-            Err(PlatformError::NotReplaced {
-                operation: INSTALL,
-                message: "exit 1".into(),
-                kept_backup: None,
-            })
+            summary(result),
+            Err(ErrorSummary::not_replaced(INSTALL, "exit 1", None))
         );
         assert_eq!(version_of(&paths.bundle), "old");
     }
@@ -2177,7 +2184,10 @@ mod tests {
             )
         };
 
-        assert_eq!(result, Err(PlatformError::Cancelled { operation: INSTALL }));
+        assert!(
+            matches!(result, Err(PlatformError::Cancelled { operation: INSTALL })),
+            "{result:?}"
+        );
         let expected = privileged_install_command(
             &paths.bundle,
             &paths.staged,
@@ -2211,12 +2221,8 @@ mod tests {
         };
 
         assert_eq!(
-            result,
-            Err(PlatformError::NotReplaced {
-                operation: INSTALL,
-                message: "not signed".into(),
-                kept_backup: None,
-            })
+            summary(result),
+            Err(ErrorSummary::not_replaced(INSTALL, "not signed", None))
         );
         assert_eq!(version_of(&paths.bundle), "old");
     }
@@ -2263,7 +2269,7 @@ mod tests {
             )
         };
 
-        assert_eq!(result, Ok(()));
+        assert_eq!(summary(result), Ok(()));
         assert_eq!(version_of(&paths.bundle), "new");
         assert_eq!(
             version_of(&paths.staged),
@@ -2304,12 +2310,12 @@ mod tests {
 
         let kept = privileged_kept_path(&paths.bundle);
         assert_eq!(
-            result,
-            Err(PlatformError::NotReplaced {
-                operation: INSTALL,
-                message: "mv failed".into(),
-                kept_backup: Some(kept.clone()),
-            })
+            summary(result),
+            Err(ErrorSummary::not_replaced(
+                INSTALL,
+                "mv failed",
+                Some(kept.clone())
+            ))
         );
         assert_eq!(version_of(&kept), "old");
     }
@@ -2344,12 +2350,8 @@ mod tests {
         };
 
         assert_eq!(
-            result,
-            Err(PlatformError::NotReplaced {
-                operation: INSTALL,
-                message: "mv failed".into(),
-                kept_backup: None,
-            })
+            summary(result),
+            Err(ErrorSummary::not_replaced(INSTALL, "mv failed", None))
         );
     }
 
@@ -2383,12 +2385,12 @@ mod tests {
 
         let kept = paths.apps.join("Torchsnap (previous version).app");
         assert_eq!(
-            result,
-            Err(PlatformError::NotReplaced {
-                operation: INSTALL,
-                message: "mv failed".into(),
-                kept_backup: Some(kept.clone()),
-            })
+            summary(result),
+            Err(ErrorSummary::not_replaced(
+                INSTALL,
+                "mv failed",
+                Some(kept.clone())
+            ))
         );
         assert_eq!(version_of(&kept), "old");
     }
@@ -2437,8 +2439,10 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let bundle = signed_bundle(dir.path());
         assert_eq!(
-            installer_requiring(test_requirement)
-                .verify_staged(&bundle, SignaturePolicy::MatchRunningApp),
+            summary(
+                installer_requiring(test_requirement)
+                    .verify_staged(&bundle, SignaturePolicy::MatchRunningApp)
+            ),
             Ok(())
         );
     }
@@ -2472,8 +2476,8 @@ mod tests {
         let result = installer_requiring(|| Err("not signed".into()))
             .verify_staged(&bundle, SignaturePolicy::MatchRunningApp);
         assert_eq!(
-            result,
-            Err(PlatformError::failed(VERIFY_STAGED, "not signed"))
+            summary(result),
+            Err(ErrorSummary::failed(VERIFY_STAGED, "not signed"))
         );
     }
 
@@ -2484,7 +2488,7 @@ mod tests {
         let installer =
             installer_requiring(|| panic!("no requirement is read for any valid signature"));
         assert_eq!(
-            installer.verify_staged(&bundle, SignaturePolicy::AnyValid),
+            summary(installer.verify_staged(&bundle, SignaturePolicy::AnyValid)),
             Ok(())
         );
     }

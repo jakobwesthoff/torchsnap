@@ -24,7 +24,7 @@ impl Fake {
     ) -> PlatformResult<()> {
         self.record(operation, detail)?;
         match self.state().bundle_errors.get(operation) {
-            Some(error) => Err(error.clone()),
+            Some(make) => Err((make.0)()),
             None => Ok(()),
         }
     }
@@ -122,25 +122,25 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn returns_the_error_a_test_chose_and_still_records_the_call() {
-        let fake = Fake::new();
-        let kept = PlatformError::NotReplaced {
+    fn kept_by_a_refused_swap() -> PlatformError {
+        PlatformError::NotReplaced {
             operation: "BundleInstaller::install",
-            message: "Operation not permitted".into(),
+            source: "Operation not permitted".into(),
             kept_backup: Some(PathBuf::from(
                 "/Applications/Torchsnap (previous version).app",
             )),
-        };
-        fake.state()
-            .bundle_errors
-            .insert("BundleInstaller::install", kept.clone());
-        fake.state().bundle_errors.insert(
-            "BundleInstaller::verify_staged",
+        }
+    }
+
+    #[test]
+    fn returns_the_error_a_test_chose_and_still_records_the_call() {
+        let fake = Fake::new();
+        fake.fail_bundle("BundleInstaller::install", kept_by_a_refused_swap);
+        fake.fail_bundle("BundleInstaller::verify_staged", || {
             PlatformError::Cancelled {
                 operation: "BundleInstaller::verify_staged",
-            },
-        );
+            }
+        });
         let bundle = fake.platform().bundle;
 
         let installed = bundle.install(
@@ -153,38 +153,39 @@ mod tests {
             bundle.verify_staged(Path::new("/s/T.app"), SignaturePolicy::MatchRunningApp);
         let relaunched = bundle.relaunch(Path::new("/a/T.app"));
 
-        assert_eq!(installed, Err(kept));
+        assert!(matches!(
+            installed,
+            Err(PlatformError::NotReplaced {
+                kept_backup: Some(_),
+                ..
+            })
+        ));
         assert!(matches!(verified, Err(PlatformError::Cancelled { .. })));
-        assert_eq!(relaunched, Ok(()));
+        assert!(relaunched.is_ok());
         assert_eq!(fake.calls().len(), 3);
     }
 
     #[test]
-    fn install_errors_read_as_log_lines() {
-        let cancelled = PlatformError::Cancelled {
-            operation: "BundleInstaller::install",
+    fn a_failing_operation_builds_a_new_error_for_each_call() {
+        let fake = Fake::new();
+        fake.fail_bundle("BundleInstaller::install", kept_by_a_refused_swap);
+        let bundle = fake.platform().bundle;
+        let call = || {
+            bundle
+                .install(
+                    Path::new("/s/T.app"),
+                    Path::new("/a/T.app"),
+                    "0.17.0",
+                    SignaturePolicy::MatchRunningApp,
+                )
+                .expect_err("the test chose to fail it")
         };
-        let not_replaced = |kept_backup| PlatformError::NotReplaced {
-            operation: "BundleInstaller::install",
-            message: "Permission denied".into(),
-            kept_backup,
-        };
-        assert_eq!(
-            cancelled.to_string(),
-            "BundleInstaller::install was cancelled"
-        );
-        assert_eq!(
-            not_replaced(None).to_string(),
-            "BundleInstaller::install failed: Permission denied"
-        );
-        assert_eq!(
-            not_replaced(Some(PathBuf::from(
-                "/Applications/T (previous version).app"
-            )))
-            .to_string(),
-            "BundleInstaller::install failed: Permission denied; \
-             the previous version is kept at /Applications/T (previous version).app"
-        );
+
+        let (first, second) = (call(), call());
+
+        assert_eq!(first.to_string(), second.to_string());
+        assert!(matches!(first, PlatformError::NotReplaced { .. }));
+        assert!(matches!(second, PlatformError::NotReplaced { .. }));
     }
 
     #[test]

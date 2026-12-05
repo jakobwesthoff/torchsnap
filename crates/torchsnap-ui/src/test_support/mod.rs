@@ -19,12 +19,16 @@ struct Probe {
 }
 
 impl Render for Probe {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().flex().flex_col().w(px(680.)).child(
-            div()
-                .debug_selector(|| "probe".into())
-                .child((self.build)()),
-        )
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::theme::window_root(cx)
+            .flex()
+            .flex_col()
+            .w(px(680.))
+            .child(
+                div()
+                    .debug_selector(|| "probe".into())
+                    .child((self.build)()),
+            )
     }
 }
 

@@ -10,6 +10,7 @@
 //! which stores nothing: the answer is written when the welcome finishes.
 
 use std::sync::Arc;
+use torchsnap_core::error::Chain;
 
 use gpui::{AppContext as _, Context, Task};
 use torchsnap_platform::LoginItem;
@@ -140,7 +141,7 @@ impl WelcomeModel {
             let outcome = cx
                 .background_spawn(async move {
                     login_item.set_enabled(enabled).map_err(|error| {
-                        log::warn!("launch at login did not change: {error}");
+                        log::warn!("launch at login did not change: {}", Chain(&error));
                         login_item.is_enabled().unwrap_or(false)
                     })
                 })

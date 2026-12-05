@@ -12,78 +12,113 @@ use std::sync::Arc;
 /// `Builtin`, which the Gadgets settings panel uses to suppress the
 /// uninstall action. The app launcher and the system settings gadget
 /// list what the embedding application's discoveries find.
+///
+/// A registration that fails is logged and recorded as a load failure,
+/// like a WASM gadget that does not load, so the other gadgets still
+/// start. It fails when the host cannot name a directory the gadget asks
+/// for.
 pub fn register_builtin_gadgets(
     host: &mut crate::gadget_host::GadgetHost,
     prov_ctx: &crate::gadget_host::ProvisioningContext,
     app_discovery: impl crate::platform::app_discovery::AppDiscovery + 'static,
     settings_discovery: impl crate::platform::settings_discovery::SettingsDiscovery + 'static,
 ) {
-    host.register_with_caps::<crate::gadgets::commands::BuiltInCommandsGadget, _>(
+    // The name Settings lists, where the gadget has one.
+    let mut outcomes = Vec::new();
+    outcomes.push((
         "builtin-commands",
-        vec![],
-        prov_ctx,
-        None,
-        |_caps| Ok(crate::gadgets::commands::BuiltInCommandsGadget),
-        crate::wasm::source::GadgetSourceKind::Builtin,
-    )
-    .expect("register builtin-commands gadget");
-    host.register_with_caps::<crate::gadgets::system_commands::SystemCommandsGadget, _>(
+        "builtin-commands",
+        host.register_with_caps::<crate::gadgets::commands::BuiltInCommandsGadget, _>(
+            "builtin-commands",
+            vec![],
+            prov_ctx,
+            None,
+            |_caps| Ok(crate::gadgets::commands::BuiltInCommandsGadget),
+            crate::wasm::source::GadgetSourceKind::Builtin,
+        ),
+    ));
+    outcomes.push((
         "system-commands",
-        crate::gadgets::system_commands::SystemCommandsGadget::cap_requests(),
-        prov_ctx,
-        None,
-        |caps| {
-            Ok(crate::gadgets::system_commands::SystemCommandsGadget::new(
-                caps,
-            ))
-        },
-        crate::wasm::source::GadgetSourceKind::Builtin,
-    )
-    .expect("register system-commands gadget");
-    host.register_with_caps::<crate::gadgets::app_launcher::AppLauncherGadget, _>(
-        "app-launcher",
-        crate::gadgets::app_launcher::AppLauncherGadget::cap_requests(),
-        prov_ctx,
-        None,
-        |caps| {
-            Ok(crate::gadgets::app_launcher::AppLauncherGadget::new(
-                caps,
-                app_discovery,
-            ))
-        },
-        crate::wasm::source::GadgetSourceKind::Builtin,
-    )
-    .expect("register app-launcher gadget");
-    host.register_with_caps::<crate::gadgets::system_preferences::SystemPreferencesGadget, _>(
-        "system-preferences",
-        crate::gadgets::system_preferences::SystemPreferencesGadget::cap_requests(),
-        prov_ctx,
-        None,
-        |caps| {
-            Ok(
-                crate::gadgets::system_preferences::SystemPreferencesGadget::new(
+        "system-commands",
+        host.register_with_caps::<crate::gadgets::system_commands::SystemCommandsGadget, _>(
+            "system-commands",
+            crate::gadgets::system_commands::SystemCommandsGadget::cap_requests(),
+            prov_ctx,
+            None,
+            |caps| {
+                Ok(crate::gadgets::system_commands::SystemCommandsGadget::new(
                     caps,
-                    settings_discovery,
-                ),
-            )
-        },
-        crate::wasm::source::GadgetSourceKind::Builtin,
-    )
-    .expect("register system-preferences gadget");
-    host.register_with_caps::<crate::gadgets::clipboard::ClipboardGadget, _>(
+                ))
+            },
+            crate::wasm::source::GadgetSourceKind::Builtin,
+        ),
+    ));
+    outcomes.push((
+        "app-launcher",
+        crate::gadgets::app_launcher::metadata().label,
+        host.register_with_caps::<crate::gadgets::app_launcher::AppLauncherGadget, _>(
+            "app-launcher",
+            crate::gadgets::app_launcher::AppLauncherGadget::cap_requests(),
+            prov_ctx,
+            None,
+            |caps| {
+                Ok(crate::gadgets::app_launcher::AppLauncherGadget::new(
+                    caps,
+                    app_discovery,
+                ))
+            },
+            crate::wasm::source::GadgetSourceKind::Builtin,
+        ),
+    ));
+    outcomes.push((
+        "system-preferences",
+        crate::gadgets::system_preferences::metadata().label,
+        host.register_with_caps::<crate::gadgets::system_preferences::SystemPreferencesGadget, _>(
+            "system-preferences",
+            crate::gadgets::system_preferences::SystemPreferencesGadget::cap_requests(),
+            prov_ctx,
+            None,
+            |caps| {
+                Ok(
+                    crate::gadgets::system_preferences::SystemPreferencesGadget::new(
+                        caps,
+                        settings_discovery,
+                    ),
+                )
+            },
+            crate::wasm::source::GadgetSourceKind::Builtin,
+        ),
+    ));
+    outcomes.push((
         "clipboard-manager",
-        crate::gadgets::clipboard::ClipboardGadget::cap_requests(),
-        prov_ctx,
-        None,
-        |caps| {
-            Ok(crate::gadgets::clipboard::ClipboardGadget::new(
-                caps,
-                crate::platform::PlatformClipboard,
-            ))
-        },
-        crate::wasm::source::GadgetSourceKind::Builtin,
-    )
-    .expect("register clipboard-manager gadget");
+        crate::gadgets::clipboard::metadata().label,
+        host.register_with_caps::<crate::gadgets::clipboard::ClipboardGadget, _>(
+            "clipboard-manager",
+            crate::gadgets::clipboard::ClipboardGadget::cap_requests(),
+            prov_ctx,
+            None,
+            |caps| {
+                Ok(crate::gadgets::clipboard::ClipboardGadget::new(
+                    caps,
+                    crate::platform::PlatformClipboard,
+                ))
+            },
+            crate::wasm::source::GadgetSourceKind::Builtin,
+        ),
+    ));
+
+    for (id, name, outcome) in outcomes {
+        if let Err(error) = outcome {
+            crate::record!(
+                host.console(),
+                Error,
+                "gadget.load",
+                source = format!("{:?}", crate::wasm::source::GadgetSourceKind::Builtin);
+                "Could not register the built-in gadget {id}: {error:#}"
+            );
+            host.record_load_failure(load_failure(name.to_owned(), None, &error));
+        }
+    }
 }
 
 // =========================================================
@@ -145,7 +180,8 @@ pub fn load_wasm_gadgets(
                             || path.display().to_string(),
                             |n| n.to_string_lossy().into_owned(),
                         );
-                        ctx.host.record_load_failure(load_failure(name, &path, &e));
+                        ctx.host
+                            .record_load_failure(load_failure(name, Some(&path), &e));
                         continue;
                     }
                 };
@@ -194,7 +230,8 @@ pub fn load_wasm_gadgets(
                     // compile) returns before the slot is added.
                     loaded_ids.remove(&gadget_id);
                     log_loader_error(console, &path, source_kind, &e);
-                    ctx.host.record_load_failure(load_failure(name, &path, &e));
+                    ctx.host
+                        .record_load_failure(load_failure(name, Some(&path), &e));
                 }
             }
         }
@@ -223,13 +260,13 @@ fn open_gadget_source(
 /// cannot act on, and a parser error can span several lines.
 fn load_failure(
     name: String,
-    path: &std::path::Path,
+    path: Option<&std::path::Path>,
     error: &anyhow::Error,
 ) -> crate::gadget_host::LoadFailure {
     let cause = error.root_cause().to_string();
     crate::gadget_host::LoadFailure {
         name,
-        path: path.to_path_buf(),
+        path: path.map(std::path::Path::to_path_buf),
         reason: cause.lines().next().unwrap_or_default().trim().to_owned(),
     }
 }
@@ -433,6 +470,44 @@ mod tests {
         );
     }
 
+    /// The clipboard gadget asks for the app's directories while it is
+    /// registered, so a host that cannot name them fails that one
+    /// registration. The start goes on without it and reports why.
+    #[test]
+    fn a_native_gadget_that_fails_to_register_is_reported_not_a_panic() {
+        let mut fixture = fixture();
+        let services = Arc::new(RecordingHost::rooted_at(fixture.dir.path()));
+        *services.directory_error.lock().expect("not poisoned") =
+            Some("the profile directory is unknown".into());
+        let context = ProvisioningContext {
+            services,
+            ..fixture.context
+        };
+
+        register_builtin_gadgets(&mut fixture.host, &context, NoApps, NoPanes);
+
+        let sources = fixture.host.gadget_sources();
+        assert!(
+            !sources.contains_key("clipboard-manager"),
+            "the failing registration left no gadget behind"
+        );
+        assert!(
+            sources.contains_key("builtin-commands"),
+            "the gadgets that need no directory still register"
+        );
+        let failures = fixture.host.load_failures();
+        let failure = failures
+            .iter()
+            .find(|failure| failure.name == "Clipboard")
+            .expect("the clipboard failure is recorded under the name Settings lists");
+        assert_eq!(failure.path, None);
+        assert!(
+            failure.reason.contains("the profile directory is unknown"),
+            "{}",
+            failure.reason
+        );
+    }
+
     #[test]
     fn a_gadget_in_the_user_root_is_registered_and_its_source_kept() {
         let mut fixture = fixture();
@@ -532,7 +607,12 @@ mod tests {
             .host
             .load_failures()
             .iter()
-            .filter(|failure| failure.path.ends_with("gadgets/broken"))
+            .filter(|failure| {
+                failure
+                    .path
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("gadgets/broken"))
+            })
             .collect();
         assert_eq!(failures.len(), 1, "{failures:#?}");
         assert_eq!(failures[0].name, "broken");
@@ -570,7 +650,12 @@ mod tests {
             .host
             .load_failures()
             .iter()
-            .filter(|failure| failure.path.ends_with("gadgets/minimal-gadget"))
+            .filter(|failure| {
+                failure
+                    .path
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("gadgets/minimal-gadget"))
+            })
             .collect();
         assert_eq!(failures.len(), 1, "{failures:#?}");
         assert_eq!(failures[0].name, "Minimal Test Gadget");
@@ -595,12 +680,14 @@ mod tests {
         .expect("scan succeeds");
 
         assert!(
-            fixture
-                .host
-                .load_failures()
-                .iter()
-                .all(|failure| !failure.path.ends_with("minimal-gadget")
-                    && !failure.path.ends_with("minimal-gadget-copy")),
+            fixture.host.load_failures().iter().all(|failure| !failure
+                .path
+                .as_deref()
+                .is_some_and(|path| path.ends_with("minimal-gadget"))
+                && !failure
+                    .path
+                    .as_deref()
+                    .is_some_and(|path| path.ends_with("minimal-gadget-copy"))),
             "{:#?}",
             fixture.host.load_failures()
         );

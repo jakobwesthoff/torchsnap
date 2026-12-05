@@ -675,7 +675,7 @@ impl Render for ConsoleWindow {
                 )
         });
 
-        div()
+        theme::window_root(cx)
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &Clear, _, cx| this.clear(cx)))
@@ -684,11 +684,9 @@ impl Render for ConsoleWindow {
             }))
             .on_action(cx.listener(|_, _: &FocusNext, window, cx| move_focus(true, window, cx)))
             .on_action(cx.listener(|_, _: &FocusPrev, window, cx| move_focus(false, window, cx)))
-            .size_full()
             .flex()
             .flex_col()
             .bg(palette.surface)
-            .text_color(palette.text_primary)
             .child(first_row)
             .child(second_row)
             .child(

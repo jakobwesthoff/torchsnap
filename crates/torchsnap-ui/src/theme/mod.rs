@@ -13,7 +13,7 @@
 pub mod colors;
 pub mod metrics;
 
-use gpui::{App, Global, WindowAppearance};
+use gpui::{App, Div, Global, Styled, WindowAppearance, div};
 
 pub use colors::Colors;
 pub use metrics::{Metrics, TextSize};
@@ -158,6 +158,19 @@ pub fn palette(cx: &App) -> Palette {
     Theme::of(cx).colors
 }
 
+/// The root element of a window: full size, the theme's text colour and
+/// Inter as the text family every descendant inherits. A window sets its
+/// background on the result when it has one. A root built from a bare
+/// `div()` would draw its text in the system font, so every window root
+/// starts here.
+pub fn window_root(cx: &App) -> Div {
+    let theme = Theme::of(cx);
+    div()
+        .size_full()
+        .font_family(theme.fonts.sans)
+        .text_color(theme.colors.text_primary)
+}
+
 #[cfg(test)]
 mod tests {
     use gpui::TestAppContext;
@@ -249,5 +262,18 @@ mod tests {
         let fonts = Theme::new(Appearance::Light, false).fonts;
         assert_eq!(fonts.sans, "Inter");
         assert_eq!(fonts.mono, crate::assets::MONO_FONT_FAMILY);
+    }
+
+    #[gpui::test]
+    fn a_window_root_sets_inter_and_the_text_colour(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let mut root = window_root(cx);
+            let text = &root.style().text;
+            assert_eq!(
+                text.font_family.as_ref().map(|family| family.as_ref()),
+                Some("Inter")
+            );
+            assert_eq!(text.color, Some(Theme::of(cx).colors.text_primary));
+        });
     }
 }

@@ -10,6 +10,7 @@
 //! the system does not have. Both calls run on the blocking pool.
 
 use std::sync::Arc;
+use torchsnap_core::error::Chain;
 
 use gpui::{Context, Global, Task};
 use torchsnap_platform::{LoginItem, PlatformError};
@@ -144,7 +145,7 @@ impl LoginItemModel {
 fn flatten<T>(result: Result<Result<T, PlatformError>, BridgeError>) -> Result<T, String> {
     match result {
         Ok(Ok(value)) => Ok(value),
-        Ok(Err(error)) => Err(error.to_string()),
+        Ok(Err(error)) => Err(Chain(&error).to_string()),
         Err(error) => Err(format!("{error:?}")),
     }
 }

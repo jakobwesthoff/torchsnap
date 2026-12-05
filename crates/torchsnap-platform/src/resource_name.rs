@@ -47,6 +47,7 @@ pub const REQUIRED_RESOURCES: &[&str] = &[
     "gadgets/",
     "mascots.pack",
     "licenses/Inter-OFL.txt",
+    "licenses/Heroicons-MIT.txt",
 ];
 
 #[cfg(test)]

@@ -26,3 +26,7 @@ target/mascot/mascots.pack mascots.pack
 # are under the SIL Open Font License 1.1, which asks for its text to
 # travel with them.
 crates/torchsnap-ui/assets/fonts/LICENSE.txt licenses/Inter-OFL.txt
+
+# The Heroicons embedded in the binary (crates/torchsnap-ui/assets/heroicons)
+# are MIT-licensed, which asks for the notice to travel with them.
+crates/torchsnap-ui/assets/heroicons/LICENSE licenses/Heroicons-MIT.txt

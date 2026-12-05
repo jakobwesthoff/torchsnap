@@ -17,6 +17,7 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
+use torchsnap_core::error::Chain;
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, Entity, Global, InteractiveElement as _,
@@ -213,7 +214,7 @@ impl General {
 
     fn open_website(&self) {
         if let Err(error) = self.services.opener.open_url(WEBSITE) {
-            log::warn!("cannot open {WEBSITE}: {error}");
+            log::warn!("cannot open {WEBSITE}: {}", Chain(&error));
         }
     }
 

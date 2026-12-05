@@ -21,6 +21,8 @@
 //! construction. A sink must be cheap and must not block: the app's sinks
 //! post to its main-thread queue.
 
+#[cfg(test)]
+mod error_summary;
 pub mod fake;
 pub mod geometry;
 #[cfg(target_os = "macos")]
@@ -31,7 +33,6 @@ pub mod unsupported;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::fmt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -47,71 +48,63 @@ pub use resource_name::{REQUIRED_RESOURCES, ResourceName};
 // Errors
 // =========================================================
 
+/// The cause of a failed platform call: an `io::Error`, a library
+/// error, an `anyhow::Error` with the context an implementation added,
+/// or a message where the OS gave no error.
+///
+/// A `Cause` made from an `anyhow::Error` cannot be downcast, because
+/// anyhow boxes its own wrapper.
+pub type Cause = Box<dyn std::error::Error + Send + Sync + 'static>;
+
 /// Why a platform call did not happen. `operation` names the trait method,
-/// so a log line says what failed without a backtrace.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// so a log line says what failed without a backtrace. The cause is the
+/// error's source, so a log line that renders the chain carries it.
+#[derive(Debug, thiserror::Error)]
 pub enum PlatformError {
     /// This platform has no implementation of the call.
+    #[error("{operation} is not supported on this platform")]
     Unsupported { operation: &'static str },
     /// A main-thread service was called from another thread.
+    #[error("{operation} must run on the main thread")]
     NotMainThread { operation: &'static str },
-    /// The OS refused or the call failed; `message` is for the log.
+    /// The OS refused or the call failed.
+    #[error("{operation} failed")]
     Failed {
         operation: &'static str,
-        message: String,
+        #[source]
+        source: Cause,
     },
     /// The user cancelled a prompt the call needed, such as the
     /// administrator password prompt of an install.
+    #[error("{operation} was cancelled")]
     Cancelled { operation: &'static str },
     /// The installed bundle was not replaced. `kept_backup` is set when
     /// the previous version did not return to its place and says where
     /// it is instead.
+    #[error("{operation} failed{}", kept_note(.kept_backup.as_deref()))]
     NotReplaced {
         operation: &'static str,
-        message: String,
+        #[source]
+        source: Cause,
         kept_backup: Option<PathBuf>,
     },
 }
 
+/// Where the previous version went, so a log line says where to find it.
+fn kept_note(kept_backup: Option<&Path>) -> String {
+    kept_backup
+        .map(|backup| format!(", the previous version is kept at {}", backup.display()))
+        .unwrap_or_default()
+}
+
 impl PlatformError {
-    pub fn failed(operation: &'static str, message: impl Into<String>) -> Self {
+    pub fn failed(operation: &'static str, source: impl Into<Cause>) -> Self {
         Self::Failed {
             operation,
-            message: message.into(),
+            source: source.into(),
         }
     }
 }
-
-impl fmt::Display for PlatformError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unsupported { operation } => {
-                write!(f, "{operation} is not supported on this platform")
-            }
-            Self::NotMainThread { operation } => {
-                write!(f, "{operation} must run on the main thread")
-            }
-            Self::Failed { operation, message } => write!(f, "{operation} failed: {message}"),
-            Self::Cancelled { operation } => write!(f, "{operation} was cancelled"),
-            Self::NotReplaced {
-                operation,
-                message,
-                kept_backup: None,
-            } => write!(f, "{operation} failed: {message}"),
-            Self::NotReplaced {
-                operation,
-                message,
-                kept_backup: Some(backup),
-            } => write!(
-                f,
-                "{operation} failed: {message}; the previous version is kept at {}",
-                backup.display()
-            ),
-        }
-    }
-}
-
-impl std::error::Error for PlatformError {}
 
 pub type PlatformResult<T> = Result<T, PlatformError>;
 
@@ -348,7 +341,7 @@ pub struct HotkeyBinding {
 pub trait Hotkeys {
     /// Replaces every registration. Returns the keys the OS refused, with
     /// the reason.
-    fn replace(&self, bindings: Vec<HotkeyBinding>) -> BTreeMap<String, String>;
+    fn replace(&self, bindings: Vec<HotkeyBinding>) -> BTreeMap<String, PlatformError>;
     /// Unregisters everything until [`Hotkeys::resume`], so the shortcut
     /// recorder can capture a combination that is registered.
     fn pause(&self) -> PlatformResult<()>;
@@ -497,5 +490,86 @@ impl MainThreadPlatform {
             tray: unsupported.clone(),
             key_capture: unsupported,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error as _;
+    use std::io;
+
+    use super::*;
+
+    use crate::error_summary::chain;
+
+    #[test]
+    fn a_failure_keeps_the_os_error_as_its_source() {
+        let denied = io::Error::from(io::ErrorKind::PermissionDenied);
+        let error = PlatformError::failed("Opener::open_url", denied);
+        assert_eq!(error.to_string(), "Opener::open_url failed");
+        let source = error.source().expect("the failure has a source");
+        let io = source
+            .downcast_ref::<io::Error>()
+            .expect("the source is the io error itself");
+        assert_eq!(io.kind(), io::ErrorKind::PermissionDenied);
+    }
+
+    #[test]
+    fn a_failure_from_a_message_has_that_message_as_its_source() {
+        let error = PlatformError::failed("Tray::show", "no menu bar");
+        assert_eq!(chain(&error), "Tray::show failed: no menu bar");
+    }
+
+    #[test]
+    fn a_failed_swap_names_where_the_previous_version_is_kept() {
+        let kept = PlatformError::NotReplaced {
+            operation: "BundleInstaller::install",
+            source: "Permission denied".into(),
+            kept_backup: Some(PathBuf::from("/Applications/T (previous version).app")),
+        };
+        assert_eq!(
+            kept.to_string(),
+            "BundleInstaller::install failed, the previous version is kept at \
+             /Applications/T (previous version).app"
+        );
+        assert_eq!(
+            chain(&kept).rsplit_once(": ").map(|(_, root)| root),
+            Some("Permission denied")
+        );
+    }
+
+    #[test]
+    fn a_failed_swap_without_a_backup_names_only_the_operation() {
+        let not_replaced = PlatformError::NotReplaced {
+            operation: "BundleInstaller::install",
+            source: "Permission denied".into(),
+            kept_backup: None,
+        };
+        assert_eq!(not_replaced.to_string(), "BundleInstaller::install failed");
+    }
+
+    #[test]
+    fn the_other_variants_read_as_before() {
+        assert_eq!(
+            PlatformError::Unsupported {
+                operation: "Tray::show"
+            }
+            .to_string(),
+            "Tray::show is not supported on this platform"
+        );
+        assert_eq!(
+            PlatformError::NotMainThread {
+                operation: "Tray::show"
+            }
+            .to_string(),
+            "Tray::show must run on the main thread"
+        );
+        assert_eq!(
+            PlatformError::Cancelled {
+                operation: "BundleInstaller::install"
+            }
+            .to_string(),
+            "BundleInstaller::install was cancelled"
+        );
     }
 }

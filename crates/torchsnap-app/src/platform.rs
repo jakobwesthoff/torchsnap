@@ -6,6 +6,7 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
+use torchsnap_core::error::Chain;
 
 use gpui::{App, Global};
 use torchsnap_core::app_dirs::test_instance_from_env;
@@ -71,7 +72,7 @@ fn isolate_from_the_desktop(main_thread: &mut MainThreadPlatform) {
 fn build(sinks: &PlatformSinks) -> (Platform, MainThreadPlatform) {
     let platform = torchsnap_platform::macos::platform(sinks);
     let main_thread = torchsnap_platform::macos::main_thread(sinks).unwrap_or_else(|error| {
-        log::error!("{error}");
+        log::error!("{}", Chain(&error));
         MainThreadPlatform::unsupported()
     });
     (platform, main_thread)

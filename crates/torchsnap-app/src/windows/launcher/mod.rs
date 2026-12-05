@@ -502,7 +502,10 @@ impl Launcher {
                 loading: false,
             });
         let not_loaded = model.load_failures().iter().map(|failure| GadgetProblem {
-            key: format!("load:{}", failure.path.display()),
+            key: match &failure.path {
+                Some(path) => format!("load:{}", path.display()),
+                None => format!("load:{}", failure.name),
+            },
             line: load_failure_text(failure),
             loading: true,
         });
@@ -695,16 +698,13 @@ impl Render for Launcher {
             })
         });
 
-        div()
+        theme::window_root(cx)
             .id("launcher-window")
             .key_context(self.key_context())
             .track_focus(&self.focus_handle)
             .map(|root| Self::on_actions(root, cx))
             // A click on the transparent area around the card dismisses.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.defer(session::dismiss))
-            .size_full()
-            .font_family(torchsnap_ui::assets::FONT_FAMILY)
-            .text_color(palette.text_primary)
             .child(
                 div()
                     .absolute()

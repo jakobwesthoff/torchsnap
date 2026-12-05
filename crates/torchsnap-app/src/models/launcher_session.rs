@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! `LauncherSession`: what outlives the launcher window, which exists only
-//! while shown. It keeps the query of a hidden launcher, the mascot
-//! prepared for the next show and the characters shown recently.
+//! while shown. It keeps the query of a hidden launcher, the mascot of the
+//! open launcher and the characters shown recently.
 //!
 //! The rules (section 5.2 of the architecture):
 //! - Hiding the launcher keeps its query for the next show.
@@ -24,7 +24,7 @@ use torchsnap_core::mascot::selection::remember_shown;
 
 use crate::shared::launcher_parts::mascot::{MascotInfo, MascotMode};
 
-/// The mascot drawn for the next show, already decoded.
+/// The mascot the open launcher shows, already decoded.
 #[derive(Clone)]
 pub struct PreparedMascot {
     pub mode: MascotMode,
@@ -75,7 +75,7 @@ impl LauncherSession {
         self.mascot.as_ref()
     }
 
-    /// Replaces the prepared mascot and returns the previous one, whose
+    /// Replaces the held mascot and returns the previous one, whose
     /// image the caller drops from the atlas.
     pub fn replace_mascot(
         &mut self,

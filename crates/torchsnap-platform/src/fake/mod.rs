@@ -33,6 +33,15 @@ use crate::{
     PlatformError, PlatformResult, Rect, Screen, SettingsPane, TrayMenuItem,
 };
 
+/// Builds the error a failing fake method returns.
+pub struct ErrorFactory(pub Box<dyn Fn() -> PlatformError + Send>);
+
+impl std::fmt::Debug for ErrorFactory {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ErrorFactory")
+    }
+}
+
 /// What the fake answers, and what the app left in it.
 #[derive(Debug)]
 pub struct FakeState {
@@ -49,9 +58,10 @@ pub struct FakeState {
     pub resource_dir: Option<PathBuf>,
     pub instance_role: InstanceRole,
     pub bundle_path: Option<PathBuf>,
-    /// Errors the `BundleInstaller` methods return instead of succeeding,
-    /// by operation (`BundleInstaller::install`).
-    pub bundle_errors: BTreeMap<&'static str, PlatformError>,
+    /// How to make the error the `BundleInstaller` methods return instead
+    /// of succeeding, by operation (`BundleInstaller::install`). A
+    /// factory, because an error holds its cause and cannot be cloned.
+    pub bundle_errors: BTreeMap<&'static str, ErrorFactory>,
     pub apps: Vec<DiscoveredApp>,
     pub settings_panes: Vec<SettingsPane>,
     pub file_icons: HashMap<PathBuf, Vec<u8>>,
@@ -165,6 +175,18 @@ impl Fake {
         self.state().failing.insert(operation);
     }
 
+    /// Makes a `BundleInstaller` method return the error `make` builds,
+    /// a new one for each call.
+    pub fn fail_bundle(
+        &self,
+        operation: &'static str,
+        make: impl Fn() -> PlatformError + Send + 'static,
+    ) {
+        self.state()
+            .bundle_errors
+            .insert(operation, ErrorFactory(Box::new(make)));
+    }
+
     fn record(&self, operation: &'static str, detail: impl Display) -> PlatformResult<()> {
         let mut state = self.state();
         let detail = detail.to_string();
@@ -265,9 +287,18 @@ mod tests {
             .main_thread()
             .hotkeys
             .replace(vec![binding("gadget.a"), binding("gadget.b")]);
+        assert_eq!(refused.keys().collect::<Vec<_>>(), ["gadget.b"]);
+        let reason = &refused["gadget.b"];
+        assert!(matches!(
+            reason,
+            PlatformError::Failed {
+                operation: "Hotkeys::replace",
+                ..
+            }
+        ));
         assert_eq!(
-            refused,
-            BTreeMap::from([("gadget.b".into(), "taken".into())])
+            std::error::Error::source(reason).map(ToString::to_string),
+            Some("taken".to_owned())
         );
         assert_eq!(fake.state().hotkeys, vec![binding("gadget.a")]);
     }

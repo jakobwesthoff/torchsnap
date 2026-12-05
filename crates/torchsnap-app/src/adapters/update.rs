@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use torchsnap_core::error::Chain;
 
 use futures::stream::BoxStream;
 use futures::{Stream, StreamExt as _};
@@ -83,7 +84,10 @@ pub fn check_context(platform: &Platform) -> CheckContext {
     // A Mac whose version cannot be read must not be told that no
     // release fits it, so it counts as newer than any `min_macos`.
     let os_version = platform.system.os_version().unwrap_or_else(|error| {
-        log::warn!("the macOS version is unknown, updates are not held back: {error}");
+        log::warn!(
+            "the macOS version is unknown, updates are not held back: {}",
+            Chain(&error)
+        );
         (u32::MAX, 0, 0)
     });
     CheckContext {

@@ -126,7 +126,8 @@ impl MascotData {
         allow_nsfw || !self.infos.get(variant).is_some_and(|info| info.nsfw)
     }
 
-    /// Draws the next variant at `now` in the system's time zone.
+    /// Draws the next variant at `now` in the system's time zone. The
+    /// caller logs the draw with `log_draw` once the image is decoded.
     /// `recent` holds the characters shown lately, newest first, and
     /// `random` returns numbers in `[0, 1)`.
     pub fn draw(
@@ -140,7 +141,7 @@ impl MascotData {
             now,
             location: system_location(&self.time_zones),
         };
-        let draw = torchsnap_core::mascot::selection::draw_mascot(DrawInput {
+        torchsnap_core::mascot::selection::draw_mascot(DrawInput {
             pools: &self.pools,
             mascots: &self.facts,
             holds: &|name| holds(name, &context),
@@ -148,16 +149,14 @@ impl MascotData {
             allow_nsfw,
             recent,
             random,
-        });
-        log_draw(&draw, recent);
-        draw
+        })
     }
 }
 
 /// Writes the draw as one debug record, so the developer console shows
 /// why the launcher wears this costume: the pool and its share, the
 /// conditions that held and the characters left out as recently shown.
-fn log_draw(draw: &MascotDraw, recent: &[String]) {
+pub(super) fn log_draw(draw: &MascotDraw, recent: &[String], decode_ms: f64) {
     let share = draw
         .shares
         .iter()
@@ -172,7 +171,8 @@ fn log_draw(draw: &MascotDraw, recent: &[String]) {
         variant = draw.variant.as_str(),
         occasions = draw.conditions_held.join(", ").as_str(),
         recent = recent.join(", ").as_str(),
-        excluded = draw.excluded;
+        excluded = draw.excluded,
+        decode_ms = decode_ms;
         "drew mascot {}",
         draw.variant
     );
@@ -184,6 +184,7 @@ mod tests {
 
     use super::*;
     use crate::shared::launcher_parts::mascot::{MascotMode, place};
+    use crate::test_support::log_capture::logged_during;
     use crate::test_support::mascot_set::{dir_store, pack_store};
     use crate::windows::launcher::{CARD_TOP_OFFSET, CARD_WIDTH, SHADOW_PADDING};
 
@@ -240,83 +241,6 @@ mod tests {
     // The draw's log record
     // =========================================================
 
-    /// A record of the `log` crate as the console would receive it.
-    #[derive(Debug, Clone)]
-    struct Captured {
-        level: log::Level,
-        target: String,
-        message: String,
-        fields: Vec<(String, String)>,
-    }
-
-    impl Captured {
-        fn field(&self, key: &str) -> &str {
-            self.fields
-                .iter()
-                .find(|(name, _)| name == key)
-                .map(|(_, value)| value.as_str())
-                .unwrap_or_else(|| panic!("no field {key} in {:?}", self.fields))
-        }
-    }
-
-    thread_local! {
-        static CAPTURED: std::cell::RefCell<Vec<Captured>> = const { std::cell::RefCell::new(Vec::new()) };
-    }
-
-    struct Pairs(Vec<(String, String)>);
-
-    impl<'kvs> log::kv::VisitSource<'kvs> for Pairs {
-        fn visit_pair(
-            &mut self,
-            key: log::kv::Key<'kvs>,
-            value: log::kv::Value<'kvs>,
-        ) -> Result<(), log::kv::Error> {
-            self.0.push((key.to_string(), value.to_string()));
-            Ok(())
-        }
-    }
-
-    /// Keeps the app's own records per thread, so parallel tests read
-    /// only what their own thread logged.
-    struct CapturingLogger;
-
-    impl log::Log for CapturingLogger {
-        fn enabled(&self, metadata: &log::Metadata) -> bool {
-            metadata.target().starts_with("torchsnap_app")
-        }
-
-        fn log(&self, record: &log::Record) {
-            if !self.enabled(record.metadata()) {
-                return;
-            }
-            let mut pairs = Pairs(Vec::new());
-            record.key_values().visit(&mut pairs).ok();
-            CAPTURED.with(|captured| {
-                captured.borrow_mut().push(Captured {
-                    level: record.level(),
-                    target: record.target().to_owned(),
-                    message: record.args().to_string(),
-                    fields: pairs.0,
-                });
-            });
-        }
-
-        fn flush(&self) {}
-    }
-
-    /// The records this thread logged while `run` ran.
-    fn logged_during(run: impl FnOnce()) -> Vec<Captured> {
-        static LOGGER: CapturingLogger = CapturingLogger;
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| {
-            log::set_logger(&LOGGER).expect("no other logger in the app's test binary");
-            log::set_max_level(log::LevelFilter::Debug);
-        });
-        CAPTURED.with(|captured| captured.borrow_mut().clear());
-        run();
-        CAPTURED.with(|captured| captured.borrow_mut().drain(..).collect())
-    }
-
     #[test]
     fn a_draw_logs_exactly_one_debug_record_with_what_led_to_it() {
         let data = shipped();
@@ -325,9 +249,11 @@ mod tests {
         let records = logged_during(|| {
             // The first number takes Christmas, then character and variant.
             let mut randoms = [0.0, 0.0, 0.0].into_iter();
-            draw = Some(data.draw(at(12, 24, 12), true, &recent, &mut || {
+            let drawn = data.draw(at(12, 24, 12), true, &recent, &mut || {
                 randoms.next().unwrap_or(0.0)
-            }));
+            });
+            log_draw(&drawn, &recent, 3.5);
+            draw = Some(drawn);
         });
         let draw = draw.expect("the closure ran");
 
@@ -344,13 +270,24 @@ mod tests {
         assert!(record.field("occasions").contains("christmas"));
         assert_eq!(record.field("recent"), "snappy, other");
         assert_eq!(record.field("excluded"), draw.excluded.to_string());
+        assert_eq!(record.field("decode_ms"), "3.5");
+    }
+
+    #[test]
+    fn drawing_alone_logs_nothing_as_the_record_waits_for_the_decode() {
+        let data = shipped();
+        let records = logged_during(|| {
+            data.draw(at(7, 10, 13), true, &[], &mut || 0.0);
+        });
+        assert!(records.is_empty(), "{records:?}");
     }
 
     #[test]
     fn an_all_year_draw_logs_the_all_year_pool_with_its_remaining_share() {
         let data = shipped();
         let records = logged_during(|| {
-            data.draw(at(7, 10, 13), true, &[], &mut || 0.0);
+            let draw = data.draw(at(7, 10, 13), true, &[], &mut || 0.0);
+            log_draw(&draw, &[], 2.0);
         });
 
         assert_eq!(records.len(), 1, "{records:?}");

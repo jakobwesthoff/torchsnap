@@ -11,7 +11,7 @@ The Tauri launcher cached one new decoded mascot image per show in WebKit, which
 
 ## Remaining
 
-A footprint figure counts only for a launcher seen painted on screen, with a different mascot at consecutive cycles. The QA3 run did not verify that. The mascot is drawn after every dismiss and decoded in the background (`crates/torchsnap-app/src/windows/launcher/mascot_lifecycle.rs`), so a run in which the draw or the decode silently fails would look flat for the wrong reason.
+A footprint figure counts only for a launcher seen painted on screen, with a different mascot at consecutive cycles. The QA3 run did not verify that. The mascot is drawn and decoded on every show (`crates/torchsnap-app/src/windows/launcher/mascot_lifecycle.rs`), so a run in which the draw or the decode silently fails would look flat for the wrong reason.
 
 - Take a `window.screenshot` of the launcher at several cycles of the benchmark (the control method exists, ADR 0083; `tools/bench-memory-windows --check-pixels` already uses it for window scenarios) and check that the card is painted with its mascot and that consecutive cycles show different mascots (compare the mascot region, or the draw record of the cycle).
 - Repeat the 100-cycle run with the check in place and compare the footprint with the numbers above.

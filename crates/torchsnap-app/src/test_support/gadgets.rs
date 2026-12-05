@@ -68,7 +68,7 @@ pub fn native(id: &str, name: &str) -> GadgetDescription {
 pub fn load_failure(name: &str, reason: &str) -> LoadFailure {
     LoadFailure {
         name: name.to_owned(),
-        path: std::path::PathBuf::from(format!("/gadgets/{name}")),
+        path: Some(std::path::PathBuf::from(format!("/gadgets/{name}"))),
         reason: reason.to_owned(),
     }
 }
