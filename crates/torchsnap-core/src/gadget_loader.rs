@@ -769,6 +769,60 @@ mod tests {
         );
     }
 
+    /// A gadget that is off opens no database, so a migration that would
+    /// never end costs the start nothing and does not fail the load.
+    #[test]
+    fn a_gadget_whose_migration_never_ends_loads_without_opening_its_database() {
+        crate::gadget_host::MIGRATION_LIMIT
+            .with(|limit| limit.set(Some(std::time::Duration::from_millis(200))));
+        let mut fixture = fixture();
+        let gadget = fixture.dir.path().join("gadgets").join("endless");
+        std::fs::create_dir_all(gadget.join("migrations")).expect("create gadget dir");
+        std::fs::copy(
+            Path::new(MINIMAL_FIXTURE).join("minimal_gadget.wasm"),
+            gadget.join("minimal_gadget.wasm"),
+        )
+        .expect("copy the component");
+        std::fs::write(
+            gadget.join("migrations/001_endless.sql"),
+            "CREATE TABLE endless AS WITH RECURSIVE c(x) AS \
+             (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) AS n FROM c;",
+        )
+        .expect("write the migration");
+        std::fs::write(
+            gadget.join("manifest.toml"),
+            "[gadget]\nid = \"endless\"\nname = \"Endless\"\ndescription = \"d\"\n\
+             version = \"0.0.0\"\nwasm = \"minimal_gadget.wasm\"\nicon = \"heroicons:beaker\"\n\
+             [permissions]\nsql-storage = true\n\
+             [storage.sql]\nmigrations = [\"migrations/001_endless.sql\"]\n",
+        )
+        .expect("write the manifest");
+
+        load_wasm_gadgets(
+            &mut fixture.host,
+            &LogContext::test_context(),
+            &new_registry(),
+            fixture.dir.path(),
+            None,
+            &fixture.context,
+        )
+        .expect("scan succeeds");
+
+        assert_eq!(
+            fixture.host.gadget_sources().get("endless"),
+            Some(&GadgetSourceKind::User),
+            "{:?}",
+            fixture.host.load_failures()
+        );
+        let database = fixture
+            .context
+            .services
+            .app_data_dir()
+            .expect("app data dir")
+            .join("gadget-home/endless/sql/storage.sqlite3");
+        assert!(!database.exists(), "{}", database.display());
+    }
+
     #[test]
     fn a_gadget_in_the_user_root_is_registered_and_its_source_kept() {
         let mut fixture = fixture();

@@ -73,9 +73,14 @@ a gadget's statements, so a gadget can neither write nor read a single value
 over 16 MiB: a value the host stored above that cannot be read back by the
 gadget. A gadget's migrations run under the same limits with the time of the
 longest call, 10 seconds, as their deadline, so a database with a table of
-more than 256 columns no longer opens for the gadget. Time a statement spends
-waiting for a lock or in `busy_timeout` counts as guest time. The host's own
-stores are not under these limits.
+more than 256 columns no longer opens for the gadget. The database opens, and
+the migrations run, when the gadget starts: on the thread that runs its
+start, before the guest's `enable`, and not while the app loads its gadgets.
+A gadget that is off opens no database, and a migration that reaches its
+deadline fails the gadget's start. Each instance opens a connection of its
+own and closes it when the instance ends. Time a statement spends waiting
+for a lock or in `busy_timeout` counts as guest time. The host's own stores
+are not under these limits.
 
 **Memory.** All linear memories and tables of one store share 256 MiB. A
 store may declare at most 128 instances, 16 memories and 16 tables.

@@ -34,7 +34,6 @@ use torchsnap_core::network::website_metadata::WebsiteMetadataService;
 use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_core::settings::page::SettingsPage;
 use torchsnap_core::settings::{FileSettingsStore, GadgetSettings, SettingsInit, SettingsStore};
-use torchsnap_core::storage::SqlStorage;
 use torchsnap_core::wasm::bridge::WasmGadgetBridge;
 use torchsnap_core::wasm::logging::channel::LoggingSystem;
 use torchsnap_core::wasm::manifest::Manifest;
@@ -145,14 +144,16 @@ fn provision(
     for request in requests {
         match request {
             CapRequest::SqlStorage { config } => {
-                let migrations: Vec<&str> = config.migrations.iter().map(String::as_str).collect();
                 let db = data
                     .join("gadget-home")
                     .join(id)
                     .join("sql")
                     .join("storage.sqlite3");
-                let storage = SqlStorage::open(db, &migrations).expect("the database opens");
-                caps.sql_storage = Some(Arc::new(SqlStorageCap::new(Arc::new(storage))));
+                caps.sql_storage = Some(Arc::new(SqlStorageCap::new(
+                    db,
+                    config.migrations,
+                    std::time::Duration::from_secs(10),
+                )));
             }
             CapRequest::Clipboard => {
                 caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(|_| Ok(())))));

@@ -508,6 +508,18 @@ impl SqlStorage {
         handle.tx.commit().context("commit transaction")?;
         Ok(value)
     }
+
+    /// Rolls back a transaction that a caller began with its own `BEGIN`
+    /// and left open. Returns whether one was open.
+    pub fn rollback_open_transaction(&self) -> Result<bool> {
+        let conn = self.connection();
+        if conn.is_autocommit() {
+            return Ok(false);
+        }
+        conn.execute_batch("ROLLBACK")
+            .context("roll back the open transaction")?;
+        Ok(true)
+    }
 }
 
 /// The limits a statement of a guest runs under.
@@ -1280,6 +1292,52 @@ mod tests {
         other.join().expect("the other thread finishes");
 
         assert_eq!(item_names(&storage), vec!["other thread"]);
+    }
+
+    // =========================================================
+    // A transaction a caller left open
+    // =========================================================
+
+    #[test]
+    fn a_transaction_left_open_is_rolled_back_and_the_next_begin_works() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let storage = items_storage(&dir);
+        storage.execute("BEGIN", &[]).expect("begin");
+        storage
+            .execute(
+                "INSERT INTO items (name) VALUES (?)",
+                &[SqlValue::from("left open")],
+            )
+            .expect("insert inside the transaction");
+
+        let rolled_back = storage
+            .rollback_open_transaction()
+            .expect("the rollback runs");
+
+        assert!(rolled_back, "a transaction was open");
+        assert_eq!(item_names(&storage), Vec::<String>::new());
+        storage
+            .execute("BEGIN", &[])
+            .expect("the connection is outside any transaction");
+    }
+
+    #[test]
+    fn without_an_open_transaction_the_rollback_changes_nothing() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let storage = items_storage(&dir);
+        storage
+            .execute(
+                "INSERT INTO items (name) VALUES (?)",
+                &[SqlValue::from("committed")],
+            )
+            .expect("insert");
+
+        let rolled_back = storage
+            .rollback_open_transaction()
+            .expect("nothing to roll back is no error");
+
+        assert!(!rolled_back, "no transaction was open");
+        assert_eq!(item_names(&storage), vec!["committed"]);
     }
 
     // =========================================================

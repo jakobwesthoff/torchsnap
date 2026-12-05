@@ -5,15 +5,23 @@
 // =========================================================
 // SqlStorageCap
 //
-// Thin capability wrapping a per-gadget SqlStorage instance.
-// The binary gate is encoded by the Option on ProvisionedCaps.
-// Resource handle lifecycle (handle_reps, ResourceTable) is
-// managed by the WASM bridge, not by this cap.
+// What a gadget's SQL storage is: the database file and the
+// migrations that bring it to the gadget's schema. The cap
+// opens nothing itself. Each instance of the gadget opens its
+// own connection through `open` when the gadget starts, so a
+// gadget that is off holds no database and its migrations
+// never run while the app starts. The binary gate is encoded
+// by the Option on ProvisionedCaps. Resource handle lifecycle
+// (handle_reps, ResourceTable) is managed by the WASM bridge,
+// not by this cap.
 // =========================================================
 
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-use crate::storage::SqlStorage;
+use anyhow::Result;
+
+use crate::storage::{SqlStorage, StatementBounds};
 
 // =========================================================
 // SqlStorageConfig
@@ -32,16 +40,38 @@ pub struct SqlStorageConfig {
 // =========================================================
 
 pub struct SqlStorageCap {
-    storage: Arc<SqlStorage>,
+    db_path: PathBuf,
+    migrations: Vec<String>,
+    /// How long the migrations of one `open` may run.
+    migration_limit: Duration,
 }
 
 impl SqlStorageCap {
-    pub fn new(storage: Arc<SqlStorage>) -> Self {
-        Self { storage }
+    pub fn new(db_path: PathBuf, migrations: Vec<String>, migration_limit: Duration) -> Self {
+        Self {
+            db_path,
+            migrations,
+            migration_limit,
+        }
     }
 
-    pub fn storage(&self) -> &Arc<SqlStorage> {
-        &self.storage
+    /// Where the gadget's database lives.
+    pub fn db_path(&self) -> &Path {
+        &self.db_path
+    }
+
+    /// Opens a connection to the gadget's database, creating the file if
+    /// needed, and runs the migrations it has not run yet. The migrations
+    /// are gadget SQL, so they run under a guest statement's limits, with
+    /// the migration limit as their deadline.
+    pub fn open(&self) -> Result<SqlStorage> {
+        let migrations: Vec<&str> = self.migrations.iter().map(String::as_str).collect();
+        let bounds = StatementBounds {
+            deadline: Instant::now() + self.migration_limit,
+            max_result_bytes: crate::wasm::runtime::host::sql::MAX_RESULT_BYTES,
+            abort: None,
+        };
+        SqlStorage::open_bounded(self.db_path.clone(), &migrations, &bounds)
     }
 }
 
@@ -49,6 +79,16 @@ impl SqlStorageCap {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    const LIMIT: Duration = Duration::from_secs(10);
+
+    fn items_cap(dir: &TempDir) -> SqlStorageCap {
+        SqlStorageCap::new(
+            dir.path().join("sql").join("storage.sqlite3"),
+            vec!["CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT);".into()],
+            LIMIT,
+        )
+    }
 
     // ─── SqlStorageConfig ─────────────────────────────────
 
@@ -70,62 +110,66 @@ mod tests {
     // ─── SqlStorageCap ──────────────────────────────────
 
     #[test]
-    fn storage_accessor_returns_inner() {
+    fn the_cap_creates_nothing_until_it_is_opened() {
         let tmp = TempDir::new().expect("temp dir");
-        let db_path = tmp.path().join("test.sqlite3");
-        let storage = Arc::new(
-            SqlStorage::open(db_path, &["CREATE TABLE _init (id INTEGER);"]).expect("open test db"),
-        );
-        let cap = SqlStorageCap::new(Arc::clone(&storage));
-        assert!(Arc::ptr_eq(cap.storage(), &storage));
-    }
+        let cap = items_cap(&tmp);
 
-    #[test]
-    fn execute_through_cap() {
-        let tmp = TempDir::new().expect("temp dir");
-        let db_path = tmp.path().join("test.sqlite3");
-        let storage = Arc::new(
-            SqlStorage::open(db_path, &["CREATE TABLE t (id INTEGER PRIMARY KEY);"]).expect("open"),
-        );
-        let cap = SqlStorageCap::new(storage);
-        let affected = cap
-            .storage()
-            .execute(
-                "INSERT INTO t (id) VALUES (?1)",
-                &[crate::storage::SqlValue::Integer(42)],
-            )
-            .expect("insert");
-        assert_eq!(affected, 1);
-    }
+        assert!(!cap.db_path().exists());
+        let storage = cap.open().expect("open");
 
-    #[test]
-    fn query_through_cap() {
-        let tmp = TempDir::new().expect("temp dir");
-        let db_path = tmp.path().join("test.sqlite3");
-        let storage = Arc::new(
-            SqlStorage::open(
-                db_path,
-                &["CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT);"],
-            )
-            .expect("open"),
-        );
-        let cap = SqlStorageCap::new(storage);
-        cap.storage()
+        assert!(cap.db_path().exists());
+        let affected = storage
             .execute(
-                "INSERT INTO t (id, name) VALUES (?1, ?2)",
+                "INSERT INTO items (id, name) VALUES (?1, ?2)",
                 &[
                     crate::storage::SqlValue::Integer(1),
                     crate::storage::SqlValue::Text("hello".into()),
                 ],
             )
+            .expect("the migration created the table");
+        assert_eq!(affected, 1);
+    }
+
+    #[test]
+    fn a_second_open_keeps_the_data_and_runs_no_migration_again() {
+        let tmp = TempDir::new().expect("temp dir");
+        let cap = items_cap(&tmp);
+        cap.open()
+            .expect("first open")
+            .execute("INSERT INTO items (id, name) VALUES (1, 'kept')", &[])
             .expect("insert");
 
-        let rows = cap
-            .storage()
-            .query_map("SELECT id, name FROM t", &[], |row| {
-                Ok(row.columns().to_vec())
-            })
+        // A `CREATE TABLE` that ran again would fail this open.
+        let names: Vec<String> = cap
+            .open()
+            .expect("second open")
+            .query_map("SELECT name FROM items", &[], |row| row.get(0))
             .expect("query");
-        assert_eq!(rows.len(), 1);
+
+        assert_eq!(names, ["kept"]);
+    }
+
+    #[test]
+    fn a_migration_past_the_limit_fails_the_open() {
+        let tmp = TempDir::new().expect("temp dir");
+        let cap = SqlStorageCap::new(
+            tmp.path().join("storage.sqlite3"),
+            vec![
+                "CREATE TABLE endless AS WITH RECURSIVE c(x) AS \
+                 (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) AS n FROM c;"
+                    .into(),
+            ],
+            Duration::from_millis(200),
+        );
+
+        let error = cap
+            .open()
+            .map(|_| ())
+            .expect_err("the migration never ends");
+
+        assert!(
+            format!("{error:#}").contains("ran past the call's time limit"),
+            "{error:#}"
+        );
     }
 }

@@ -62,8 +62,8 @@ pub struct WasmGadgetBridge {
     gadget_id: String,
     /// Materialized from the manifest's `[storage.sql]` section at
     /// construction, mirroring the `SqlStorageConfig` cap request built
-    /// in `cap_requests_from_manifest`. The running gadget's SQL storage
-    /// flows through `caps.sql_storage` (`SqlStorageCap`); this field is
+    /// in `cap_requests_from_manifest`. Each instance opens its own
+    /// connection from `caps.sql_storage` (`SqlStorageCap`); this field is
     /// exposed via `sql_config_for_tests()` so tests can assert on it
     /// without reaching into `caps`.
     #[allow(dead_code)]
@@ -1043,6 +1043,20 @@ impl WasmGadgetBridge {
             hook(self);
         }
 
+        // The database opens here, on the thread that starts the gadget,
+        // rather than when the app loads its gadgets: a gadget that is off
+        // opens nothing, and its migrations never hold up the app's start.
+        // Each instance gets a connection of its own, which `clear_caps`
+        // closes when the instance ends.
+        let database = match &self.slot.caps.sql_storage {
+            Some(cap) => Some(cap.open().map_err(|error| {
+                let error = error.context("open the gadget's database");
+                self.log(Level::Error, "gadget.enable", format!("{error:#}"));
+                error
+            })?),
+            None => None,
+        };
+
         // `gadget.compile` writes the error when preparing fails.
         let instance = self.ensure_instance().map_err(|error| {
             // A component without `api` that was built for another WIT
@@ -1070,6 +1084,9 @@ impl WasmGadgetBridge {
         }
 
         instance.set_gadget_source(Arc::clone(&self.gadget_source));
+        if let Some(database) = database {
+            instance.set_sql_storage(database);
+        }
 
         // The instance wrote the `gadget.enable` record, an Error
         // when the guest failed.
@@ -4746,11 +4763,11 @@ migrations = ["migrations/001_init.sql"]
             .join(gadget_id)
             .join("sql")
             .join("storage.sqlite3");
-        let migration_strs: Vec<&str> = migration_contents.iter().map(String::as_str).collect();
-        let storage = crate::storage::SqlStorage::open(db_path, &migration_strs).expect("open db");
-        let caps = test_caps_with_sql(Some(Arc::new(crate::caps::SqlStorageCap::new(Arc::new(
-            storage,
-        )))));
+        let caps = test_caps_with_sql(Some(Arc::new(crate::caps::SqlStorageCap::new(
+            db_path,
+            migration_contents,
+            std::time::Duration::from_secs(10),
+        ))));
 
         let bridge = WasmGadgetBridge::new(
             manifest,
@@ -4794,6 +4811,269 @@ migrations = ["migrations/001_init.sql"]
         let tmp = tempfile::tempdir().expect("tempdir");
         let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
         assert!(bridge.parsed_tasks.is_empty());
+    }
+
+    // ---- a transaction an instance left open -----------
+
+    /// The SQL transaction fixture over a database of its own in
+    /// `app_data`, and the collector of its records.
+    fn sql_transaction_bridge(
+        app_data: &std::path::Path,
+    ) -> (WasmGadgetBridge, crate::console::Collector) {
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("sql-transaction-gadget");
+        let migration = std::fs::read_to_string(fixture_path.join("migrations/001_init.sql"))
+            .expect("read the migration");
+        sql_transaction_bridge_migrating(app_data, migration, std::time::Duration::from_secs(10))
+    }
+
+    /// The SQL transaction fixture whose database at
+    /// `app_data/storage.sqlite3` is brought up by `migration`, which may
+    /// run for `limit`.
+    fn sql_transaction_bridge_migrating(
+        app_data: &std::path::Path,
+        migration: String,
+        limit: std::time::Duration,
+    ) -> (WasmGadgetBridge, crate::console::Collector) {
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("sql-transaction-gadget");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+        let caps = test_caps_with_sql(Some(Arc::new(crate::caps::SqlStorageCap::new(
+            app_data.join("storage.sqlite3"),
+            vec![migration],
+            limit,
+        ))));
+        let (context, collector) = LogContext::test_context_collecting();
+        let bridge = WasmGadgetBridge::new(
+            source.manifest().clone(),
+            test_runtime(),
+            context,
+            source,
+            app_data,
+            caps,
+        )
+        .expect("bridge construction");
+        (bridge, collector)
+    }
+
+    /// What the running fixture answers when it begins a transaction of
+    /// its own, and how many rows of `items` it sees.
+    fn begin_and_count(bridge: &WasmGadgetBridge) -> (Result<String, String>, String) {
+        let instance = bridge.current_instance().expect("the gadget runs");
+        let began = instance
+            .handle_message("begin", "{}")
+            .expect("the call does not trap");
+        let count = instance
+            .handle_message("count", "{}")
+            .expect("the call does not trap")
+            .expect("the gadget counts");
+        (began, count)
+    }
+
+    #[test]
+    fn a_crash_rolls_back_the_transaction_its_call_left_open() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = sql_transaction_bridge(tmp.path());
+        bridge.enable().expect("the fixture enables");
+
+        bridge
+            .execute("open-and-trap")
+            .expect_err("the call traps with its transaction open");
+        assert!(!bridge.instance_is_some(), "the crash ended the instance");
+        bridge.enable().expect("the gadget is turned on again");
+
+        assert_eq!(
+            begin_and_count(&bridge),
+            (Ok("began".to_owned()), "0".to_owned())
+        );
+        bridge.disable();
+    }
+
+    #[test]
+    fn a_disable_rolls_back_the_transaction_a_call_left_open() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = sql_transaction_bridge(tmp.path());
+        bridge.enable().expect("the fixture enables");
+
+        bridge
+            .execute("open")
+            .expect("the call returns with its transaction open");
+        bridge.disable();
+        bridge.enable().expect("the gadget is turned on again");
+
+        assert_eq!(
+            begin_and_count(&bridge),
+            (Ok("began".to_owned()), "0".to_owned())
+        );
+        bridge.disable();
+    }
+
+    #[test]
+    fn a_failed_enable_rolls_back_the_transaction_it_left_open() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = sql_transaction_bridge(tmp.path());
+        // A first start creates the database. The flag goes in through a
+        // connection of the test's own, as the gadget's connections are
+        // its instances'.
+        bridge.enable().expect("the fixture enables");
+        bridge.disable();
+        rusqlite::Connection::open(tmp.path().join("storage.sqlite3"))
+            .expect("open the database")
+            .execute("INSERT INTO control (flag) VALUES ('fail-enable')", [])
+            .expect("ask the next enable to fail");
+
+        let error = bridge
+            .enable()
+            .expect_err("the enable fails with its transaction open");
+        assert!(
+            format!("{error:#}").contains("asked to fail with a transaction open"),
+            "{error:#}"
+        );
+        bridge
+            .enable()
+            .expect("the flag was taken, so this enable runs");
+
+        assert_eq!(
+            begin_and_count(&bridge),
+            (Ok("began".to_owned()), "0".to_owned())
+        );
+        bridge.disable();
+    }
+
+    #[test]
+    fn a_rolled_back_transaction_leaves_a_warning_about_the_gadget() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = sql_transaction_bridge(tmp.path());
+        bridge.enable().expect("the fixture enables");
+
+        bridge
+            .execute("open")
+            .expect("the call returns with its transaction open");
+        bridge.disable();
+
+        let warnings: Vec<_> = collector
+            .records()
+            .into_iter()
+            .filter(|record| record.level == Level::Warn && record.target == "gadget.cap.sql")
+            .map(|record| (record.gadget.clone(), record.message.clone()))
+            .collect();
+        assert_eq!(
+            warnings,
+            [(
+                Some("sql-transaction-gadget".to_owned()),
+                "Rolled back the SQL transaction the gadget left open".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn an_instance_that_closed_its_transactions_ends_without_a_warning() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = sql_transaction_bridge(tmp.path());
+        bridge.enable().expect("the fixture enables");
+
+        assert_eq!(
+            begin_and_count(&bridge),
+            (Ok("began".to_owned()), "0".to_owned())
+        );
+        bridge.disable();
+
+        assert!(
+            !collector
+                .records()
+                .iter()
+                .any(|record| record.target == "gadget.cap.sql"),
+            "{:#?}",
+            collector.records()
+        );
+    }
+
+    // ---- the database opens with the instance -----------
+
+    #[test]
+    fn the_database_opens_when_the_gadget_starts_and_closes_when_it_stops() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = sql_transaction_bridge(tmp.path());
+        let database = tmp.path().join("storage.sqlite3");
+        assert!(!database.exists(), "a gadget that is off opens nothing");
+
+        bridge.enable().expect("the fixture enables");
+        assert!(database.exists(), "the start opened {}", database.display());
+        let instance = bridge.current_instance().expect("the gadget runs");
+        assert_eq!(begin_and_count(&bridge).1, "0", "the migration ran");
+        let connection = instance.with_state_mut(|state| {
+            Arc::downgrade(
+                state
+                    .sql_storage
+                    .as_ref()
+                    .expect("the instance's connection"),
+            )
+        });
+        bridge.disable();
+
+        assert!(
+            connection.upgrade().is_none(),
+            "the connection outlived its instance"
+        );
+    }
+
+    #[test]
+    fn each_start_opens_a_connection_of_its_own() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = sql_transaction_bridge(tmp.path());
+        let connection_of = |bridge: &WasmGadgetBridge| {
+            bridge
+                .current_instance()
+                .expect("the gadget runs")
+                .with_state_mut(|state| {
+                    Arc::clone(
+                        state
+                            .sql_storage
+                            .as_ref()
+                            .expect("the instance's connection"),
+                    )
+                })
+        };
+
+        bridge.enable().expect("the fixture enables");
+        let first = connection_of(&bridge);
+        bridge.disable();
+        bridge.enable().expect("the fixture enables again");
+        let second = connection_of(&bridge);
+        bridge.disable();
+
+        assert!(!Arc::ptr_eq(&first, &second));
+    }
+
+    #[test]
+    fn a_start_whose_migration_never_ends_fails_with_the_time_limit() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = sql_transaction_bridge_migrating(
+            tmp.path(),
+            "CREATE TABLE endless AS WITH RECURSIVE c(x) AS \
+             (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) AS n FROM c;"
+                .to_owned(),
+            std::time::Duration::from_millis(200),
+        );
+
+        let error = bridge.enable().expect_err("the migration never ends");
+
+        let message = format!("{error:#}");
+        assert!(
+            message.starts_with("open the gadget's database: "),
+            "{message}"
+        );
+        assert!(
+            message.contains("ran past the call's time limit"),
+            "{message}"
+        );
+        assert!(!bridge.instance_is_some(), "no instance was built");
+        let records: Vec<_> = collector
+            .records()
+            .into_iter()
+            .filter(|record| record.target == "gadget.enable")
+            .map(|record| (record.level, record.message.clone()))
+            .collect();
+        assert_eq!(records, [(Level::Error, message)]);
     }
 
     /// Construct a WASM bridge with a `[storage.sql]` block

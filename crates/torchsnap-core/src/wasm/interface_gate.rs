@@ -282,13 +282,11 @@ mod tests {
                 std::path::PathBuf::from("/tmp/test"),
             ))),
             clipboard: Some(Arc::new(ClipboardCap::new(Box::new(|_| Ok(()))))),
-            sql_storage: Some(Arc::new(SqlStorageCap::new(Arc::new(
-                crate::storage::SqlStorage::open(
-                    dir.path().join("gate.sqlite3"),
-                    &["CREATE TABLE _gate_probe (id INTEGER PRIMARY KEY);"],
-                )
-                .expect("test db"),
-            )))),
+            sql_storage: Some(Arc::new(SqlStorageCap::new(
+                dir.path().join("gate.sqlite3"),
+                vec!["CREATE TABLE _gate_probe (id INTEGER PRIMARY KEY);".to_owned()],
+                std::time::Duration::from_secs(10),
+            ))),
             website_metadata: None,
             icon_cache: None,
             settings: None,

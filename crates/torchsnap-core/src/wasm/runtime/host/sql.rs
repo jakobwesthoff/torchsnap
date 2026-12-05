@@ -5,12 +5,12 @@
 // =========================================================
 // SQL host import
 //
-// The bridge materializes the per-gadget database during
-// caps construction in `enable()` before the guest runs.
+// The bridge opens the instance's connection to the gadget's
+// database from the SQL cap in `enable()`, before the guest
+// runs, and the migrations from the manifest's
+// `[storage.sql] migrations = [...]` list run then.
 // `sql::connection()` hands out lightweight handles backed
-// by the same `Arc<SqlStorage>`. Migration strings are
-// pre-loaded by the bridge at construction time from the
-// manifest's `[storage.sql] migrations = [...]` list.
+// by that instance's `Arc<SqlStorage>`.
 // =========================================================
 
 use std::path::PathBuf;
@@ -31,8 +31,8 @@ pub enum SqlConfig {
     None,
     Configured {
         // Read back only by `WasmGadgetBridge` tests via
-        // `sql_config_for_tests()`; the live `SqlStorage` handle lives on
-        // `SqlStorageCap` instead.
+        // `sql_config_for_tests()`; the live connection is opened from
+        // `SqlStorageCap` by each instance.
         #[allow(dead_code)]
         db_path: PathBuf,
         #[allow(dead_code)]
@@ -47,13 +47,17 @@ pub struct SqlHandleEntry {
 
 impl bindings::torchsnap::host::sql_storage::Host for GadgetState {
     fn connection(&mut self) -> wasmtime::Result<Resource<SqlHandleEntry>> {
-        let sql_cap = self.caps.sql_storage.as_ref().expect(
-            "the interface gate admits the sql-storage import only for a gadget \
-             that was provisioned with the SQL capability",
-        );
+        // The interface gate admits the import only for a gadget with the
+        // SQL cap, and the bridge opens the database before any guest
+        // code runs, so only an instance built outside `enable()` lands
+        // here without one.
+        let storage = self
+            .sql_storage
+            .as_ref()
+            .ok_or_else(|| wasmtime::Error::msg("the gadget's database is not open"))?;
 
         let entry = SqlHandleEntry {
-            storage: Arc::clone(sql_cap.storage()),
+            storage: Arc::clone(storage),
         };
         let handle = self.wasi_table.push(entry).context("open a SQL handle")?;
 
@@ -193,27 +197,26 @@ mod tests {
     use super::*;
     use bindings::torchsnap::host::sql_storage::{Host, HostSqlHandle, SqlValue as Wit};
 
-    use crate::caps::{ProvisionedCaps, SqlStorageCap};
-
     /// A gadget state whose only capability is SQL storage, the
     /// one capability these host imports read.
     fn state_with_sql_storage(storage: Arc<SqlStorage>) -> GadgetState {
         GadgetState {
-            caps: Arc::new(ProvisionedCaps {
-                opener: None,
-                http: None,
-                filesystem: None,
-                command: None,
-                clipboard: None,
-                sql_storage: Some(Arc::new(SqlStorageCap::new(storage))),
-                website_metadata: None,
-                icon_cache: None,
-                settings: None,
-                frecency: None,
-                path_resolver: None,
-            }),
+            sql_storage: Some(storage),
             ..GadgetState::default_for_test()
         }
+    }
+
+    #[test]
+    fn a_connection_without_an_open_database_is_an_error_not_a_panic() {
+        let mut state = GadgetState::default_for_test();
+
+        let error = state
+            .connection()
+            .map(|_| ())
+            .expect_err("no database was opened");
+
+        assert_eq!(error.to_string(), "the gadget's database is not open");
+        assert!(state.sql_handle_reps.is_empty());
     }
 
     fn items_storage(dir: &tempfile::TempDir) -> Arc<SqlStorage> {

@@ -45,6 +45,12 @@ the guest's `disable()` is not called. One `gadget.crash` record carries the
 cause and the backtrace. The bridge tells the host through a hook the host
 installs with `Gadget::set_crash_hook`.
 
+Every end of an instance, a crash, a disable or a failed start, rolls back an
+SQL transaction the gadget began with its own `BEGIN` and left open, and
+writes a warning record. A call that traps or is stopped between the
+gadget's `BEGIN` and `COMMIT` would otherwise leave its writes pending on
+the connection.
+
 The host turns the gadget off in the stored settings: it writes
 `enabled.<id> = false`, saves, announces the key, and removes the gadget's
 shortcuts. The cause is kept in memory per gadget. The launcher notice says

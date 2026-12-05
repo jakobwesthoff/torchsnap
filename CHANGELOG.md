@@ -274,6 +274,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A gadget's database is opened, and its migrations run, when the gadget
+  is turned on, no longer while Torchsnap starts. A gadget that is off
+  opens no database and no longer holds up the start, and a migration
+  that runs into its 10-second limit fails the gadget's start, with the
+  reason under its switch in Settings, instead of failing to load it. The
+  database is closed while the gadget is off.
 - Gadgets are built against gadget API 0.4, which splits the WIT into
   the packages `torchsnap:host` (the services a gadget calls) and
   `torchsnap:gadget` (what it exports). A gadget needs only the
@@ -576,6 +582,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with a message beside a dismiss or a view request, writes one warning
   with the count to the gadget's console. Before, each such message
   wrote a line to the log file that did not name the gadget.
+- A gadget that crashes, is stopped at its time limit, fails to start or is
+  turned off between its own `BEGIN` and `COMMIT` no longer leaves its
+  database inside that transaction. Torchsnap rolls the transaction back
+  and writes a warning to the console. Before, the gadget's next start
+  found the half-done writes, could not begin a transaction of its own,
+  and lost every later write when Torchsnap quit.
 - A gadget icon whose path has a `..` segment is dropped with a warning
   instead of being passed on to the archive check.
 - A file read refuses a path with a symlink in any directory, such as one

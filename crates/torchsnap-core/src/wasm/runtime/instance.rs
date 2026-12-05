@@ -173,9 +173,17 @@ impl WasmGadgetInstance {
         self.with_state_mut(|state| state.gadget_source = Some(source));
     }
 
-    /// Clean up WASM-specific lifecycle state at disable time.
-    /// Drains SQL handle reps from the resource table, clears
-    /// the gadget source.
+    /// Install this instance's connection to the gadget's database. Called
+    /// by the bridge at `enable()`, before the guest's own `enable()`.
+    pub(crate) fn set_sql_storage(&self, storage: crate::storage::SqlStorage) {
+        self.with_state_mut(|state| state.sql_storage = Some(std::sync::Arc::new(storage)));
+    }
+
+    /// Clean up WASM-specific lifecycle state when the instance ends:
+    /// a disable, a crash or a failed start. Drains SQL handle reps from
+    /// the resource table, clears the gadget source, rolls back an SQL
+    /// transaction the guest left open and closes the instance's
+    /// connection to its database.
     pub fn clear_caps(&self) {
         self.with_state_mut(|state| {
             state.gadget_source = None;
@@ -187,6 +195,30 @@ impl WasmGadgetInstance {
                     state.wasi_table.delete(resource),
                     "a handle the guest already dropped is not in the table",
                 );
+            }
+
+            // The store lock is held, so no call of this instance runs, and
+            // the guest reaches its database only from inside a call. A
+            // transaction still open here was begun by a call that trapped
+            // or was stopped before its `COMMIT`, and no later call of this
+            // instance will end it. The handles above held the only other
+            // references to the connection, so taking it out closes it.
+            if let Some(storage) = state.sql_storage.take() {
+                match storage.rollback_open_transaction() {
+                    Ok(false) => {}
+                    Ok(true) => crate::record!(
+                        state.console,
+                        Warn,
+                        "gadget.cap.sql";
+                        "Rolled back the SQL transaction the gadget left open"
+                    ),
+                    Err(error) => crate::record!(
+                        state.console,
+                        Warn,
+                        "gadget.cap.sql";
+                        "Could not roll back the SQL transaction the gadget left open: {error:#}"
+                    ),
+                }
             }
         });
     }
