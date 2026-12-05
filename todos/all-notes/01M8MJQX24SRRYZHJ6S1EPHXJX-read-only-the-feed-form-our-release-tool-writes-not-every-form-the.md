@@ -1,0 +1,49 @@
+---
+title: "Read only the feed form our release tool writes, not every form the Tauri updater accepted"
+kind: refactor
+component: backend
+status: needs-discussion
+origin: review
+tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, security]
+---
+# Read only the feed form our release tool writes, not every form the Tauri updater accepted
+
+The update feed parser of `torchsnap-updates` was ported from `tauri-plugin-updater` and accepts every spelling that plugin accepted. Torchsnap's feed is written by one tool of this repository, `tools/release-feed`, in one form. The other forms are dead input: nothing produces them, and a feed that used them would be a mistake worth an error.
+
+## Finding
+
+`crates/torchsnap-updates/src/feed.rs` (module doc lines 7-16, code lines 79-258):
+
+- `RawFeed.version` has `#[serde(alias = "name")]` (line 103), and a leading `v` is trimmed (line 141).
+- `Targets` (lines 79-83) has two variants. `Static` is `platforms.<key>`. `Dynamic` is the "dynamic server" form of the plugin with top-level `url` and `signature` (lines 169-180), which "serves every platform".
+- `Feed::target` tries `darwin-<arch>-app` and then `darwin-<arch>` (lines 239-250).
+
+`tools/release-feed` writes `version` as plain semver and `platforms` with the single key `darwin-aarch64` (`PLATFORM`, line 43; lines 158-162). `crates/torchsnap-updates/src/verify.rs:90-99` has the same kind of tolerance: the signed version and the announced one are compared as semver with a `v` trimmed, and "anything that is not semver on both sides is compared literally, as the plugin does", although `feed::parse` has already refused a version that is not semver.
+
+The module docs give the reason for the port: installed 0.16.x apps read the same feed with the plugin. That binds what `tools/release-feed` must write so the old apps can update. It does not bind what the new app must accept.
+
+## Why it is worth less than it costs
+
+Cases served: a feed with `name` instead of `version`, a `v1.2.3` version, a feed without `platforms`, a key with `-app`. None can occur unless someone changes `tools/release-feed`, and that change would be made together with the parser. Cost: one enum, one alias, a two-key lookup, a second comparison branch, and their tests (`feed_tests.rs` pins each form: `trims_a_leading_v_from_the_version`, `dynamic_form_needs_url_and_signature`, `dynamic_form_serves_every_platform`, the `-app` precedence tests). More important than the lines: the parser is part of the update trust path, and every accepted spelling there is one more thing to reason about.
+
+## Proposal
+
+Accept exactly what `tools/release-feed` writes: `version` (semver, no `v`), `notes`, `pub_date`, `min_macos`, `releases`, and `platforms["darwin-<arch>"]` with `url` and `signature`. A feed without `platforms` or without this Mac's key is a `FeedError` as today. In `verify.rs`, compare the signed version with the parsed feed version as semver only; a trusted comment whose version is not semver is `SignedVersionMismatch`.
+
+What would be lost: the freedom to switch the feed to another form the plugin knows without touching the parser. The feed must keep serving 0.16.x apps in the static form anyway.
+
+## Effort and risk
+
+Small. `feed.rs`, `verify.rs`, their tests, the README of the crate. Check the real fixture `tests/fixtures/updater/release-0.16.0.json` and the rehearsal feed of `tools/serve-feed` and `tools/update-rehearsal` still parse. The `--verify-update` mode uses the same code.
+
+## To assess
+
+- The 0.16.0 fixture and `tools/update-rehearsal` use `darwin-aarch64` and a plain version (read 2026-11-29). Is there any other feed in use?
+- Is "accept what the plugin accepts" a recorded decision (ADR 0053 or 0079)? If so the ADR needs an amendment.
+
+Found by Fable in the review of 2026-11-29 (simplification).
+
+## Lead's pre-assessment (2026-11-30)
+
+- Verdict: do. Effort: small.
+- Holds. The 0.16.0 fixture and the rehearsal feed must still parse. No ADR records "accept what the plugin accepts" as far as the todo found; check ADR 0079 when amending docs.

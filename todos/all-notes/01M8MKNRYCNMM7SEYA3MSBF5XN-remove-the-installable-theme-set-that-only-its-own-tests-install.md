@@ -1,0 +1,40 @@
+---
+title: "Remove the installable theme set that only its own tests install"
+kind: refactor
+component: ui
+status: needs-discussion
+origin: review
+tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification]
+---
+# Remove the installable theme set that only its own tests install
+
+The theme of `torchsnap-ui` is built for an exchangeable set of colours: `ThemeSet { light, dark }`, `Theme::install(set, cx)`, a stored set in the global theme state and `installed_set`, which every change of appearance or of Reduce Motion reads back so a custom set survives it. The app never installs a set. The only caller of `Theme::install` and the only `ThemeSet` other than `ThemeSet::standard()` are in the theme's own tests.
+
+## Finding
+
+`crates/torchsnap-ui/src/theme/mod.rs`: `ThemeSet` and `ThemeSet::standard` (lines 54 to 75), `Theme::install` (139 to 154), `installed_set` (156 to 159), `ThemeState::set` (200), and the three places that rebuild the theme from the installed set (`sync` at 125, `set_reduce_motion` at 164, `force` at 185). The module doc (line 12) says an app "installs its own `ThemeSet` with `Theme::install`". `rg 'Theme::install|ThemeSet' crates` outside this file finds `theme/tests.rs` only (10 lines).
+
+## Why it is worth less than it costs
+
+The case is a second colour set: a user theme or a high-contrast set. Neither exists or is planned in the todos; ADR 108 fixes the colours to the Radix scales. The cost is small in lines (about 50 with tests) but it shapes the state: the theme is stored twice (the resolved `Theme` and the `set` it came from), and each mutation has to carry the set along.
+
+## Proposal
+
+`Theme::new(appearance, reduce_motion)` reads `Colors::light()` or `Colors::dark()` directly. `ThemeSet`, `Theme::install`, `installed_set` and `ThemeState::set` go, with their tests. The naming refactor already drops the `Palette` alias in the same file.
+
+What it loses: the hook for a second set. If a high-contrast theme comes, it is a third arm in `Theme::new` keyed by a setting, which needs no install API either.
+
+## Effort and risk
+
+Small. No pixels change.
+
+## To assess
+
+- Is a user-selectable theme or a high-contrast set wanted before 1.0?
+
+Found by Fable in the review of 2026-11-29 (rendering).
+
+## Lead's pre-assessment (2026-11-30)
+
+- Verdict: do. Effort: small.
+- Holds; two places rebuild from the installed set (`sync`, `force`), not three. Do with naming step N2a, which edits the same file.

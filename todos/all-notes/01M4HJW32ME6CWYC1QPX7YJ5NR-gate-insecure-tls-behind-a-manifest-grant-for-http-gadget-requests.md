@@ -53,3 +53,13 @@ honouring it.
 ## Relations
 
 - Relates to: [Make both gadget packages 1.0.0 with the additive-only promise](01M7V7V4PMH270VXMTR8972F2S-make-both-gadget-packages-1-0-0-with-the-additive-only-promise.md)
+
+## Also found by Fable
+
+Added in the simplification review of 2026-11-29. The fix proposed above adds a manifest grant, a review line and a check. The simpler fix is to remove the flag.
+
+No gadget in the repository sets it: `rg -i insecure gadgets/<each gadget>/src gadgets/*/manifest.toml` finds nothing outside the SDK (2026-11-29). The cases named for it (Docker over TLS, k3s, a local daemon with a self-signed certificate) are gadgets nobody has written. What exists for them today: the `insecure-tls` field of `http-request` in the WIT, `insecure_tls` on the SDK's request builder (`gadgets/gadget-sdk/src/http.rs:158-254`), and in `crates/torchsnap-caps/src/http.rs` a second, lazily built client with certificate checks off, which has to carry the same redirect check and the same guarded resolver as the first (15 lines name it; the module doc: "two clients are maintained").
+
+Proposal: delete the field from the WIT (a hard cut before 1.0, ADR 96), from the SDK and from `HttpCap`, with the second client. A request to a server with a certificate the system does not trust then fails with the TLS error. When a real gadget needs a self-signed local daemon, the grant of this todo can be designed for that gadget, probably limited to `local-network` origins.
+
+What would be lost: a gadget cannot talk to a TLS server with an untrusted certificate. That closes the bug of this todo by removal.

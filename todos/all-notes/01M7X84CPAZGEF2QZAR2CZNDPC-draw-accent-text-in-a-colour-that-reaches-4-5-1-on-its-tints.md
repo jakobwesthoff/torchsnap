@@ -7,7 +7,7 @@ tags: [gpui-rewrite, rewrite-review, accessibility]
 ---
 # Draw accent text in a colour that reaches 4.5:1 on its tints
 
-Found in the second adversarial review of the GPUI rewrite, 2026-11-20 (findings S1 and S2, range `542da996..93d8336a`); rewritten on 2026-11-29. The brand orange is drawn as text, often on a faint tint of itself, below the WCAG 4.5:1 floor for text. The error half of the finding is done: `error_text` is red step 11 (ADR 0116, round 45b of the rewrite), and the error banner, the danger badge and the error label use it. A naming plan will rename `error_text` to `danger_text`; nothing to do here for that.
+Found in the second adversarial review of the GPUI rewrite, 2026-11-20 (findings S1 and S2, range `542da996..93d8336a`); rewritten on 2026-11-29. The brand orange is drawn as text, often on a faint tint of itself, below the WCAG 4.5:1 floor for text. The error half of the finding is done: `error_text` is red step 11 (ADR 0108, round 45b of the rewrite), and the error banner, the danger badge and the error label use it. A naming plan will rename `error_text` to `danger_text`; nothing to do here for that.
 
 ## Problem
 
@@ -22,7 +22,7 @@ No accent-text token exists in `crates/torchsnap-ui/src/theme/colors.rs`: `palet
 
 The pending-change line of `crates/torchsnap-app/src/windows/settings/pages/gadgets.rs` ("will be installed...") named in the review no longer draws accent text at the place it had; check whether it moved before listing it again. `select.rs` and `search_row.rs` were to be checked for text against icon use.
 
-Ratios computed by the reviewer for the old `#ff6900` (light theme): accent on white 2.89:1, on accent at 10 % over white 2.59, at 15 % 2.45. The accent has since moved to the Radix scale (ADR 0116), so the ratios have to be measured again for the current step 9, and `required_pairs` in `colors_tests.rs` pins the pairs that fall short today (white on accent 9 is one of them). Read in the code, 2026-11-29.
+Ratios computed by the reviewer for the old `#ff6900` (light theme): accent on white 2.89:1, on accent at 10 % over white 2.59, at 15 % 2.45. The accent has since moved to the Radix scale (ADR 0108), so the ratios have to be measured again for the current step 9, and `required_pairs` in `colors_tests.rs` pins the pairs that fall short today (white on accent 9 is one of them). Read in the code, 2026-11-29.
 
 ## Impact
 

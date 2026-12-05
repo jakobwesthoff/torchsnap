@@ -5,7 +5,7 @@ component: gadget-host
 ---
 # Manifest parse leniency silently hides author mistakes
 
-Three kinds of author mistake in a gadget manifest still pass the parse and surface later, far from the typo. The rest of the original list is done (ADR 0107): unknown `[permissions]` keys refuse the manifest, unknown keys at the top and in `[gadget]` warn in the gadget's console, and `version` must be a semantic version.
+Three kinds of author mistake in a gadget manifest still pass the parse and surface later, far from the typo. The rest of the original list is done (ADR 0103): unknown `[permissions]` keys refuse the manifest, unknown keys at the top and in `[gadget]` warn in the gadget's console, and `version` must be a semantic version.
 
 ## Problem
 
@@ -24,3 +24,26 @@ Gadget authors lose time debugging sections the parse silently ignored. The SDK'
 - Extend the unknown-key warning to the tables of item 1, with the same text (`Manifest::unknown_key_warnings`), if that is wanted.
 - Validate icon asset paths end in a known image extension at parse time, so prefix typos are caught with a pointed error.
 - Refuse a migration path that does not end in `.sql`, or decide that the name is free.
+
+## Also found by Fable
+
+Added in the simplification review of 2026-11-29. The proposal above extends the warning to more tables. I would go the other way and remove the warning.
+
+A manifest key the host does not know is treated in three ways today, depending on its table: refused (`[permissions]`, `[schedules.<id>]`, `[settings-page]`, a `[gadget] prefixes` key), warned about (the root and `[gadget]`, through `Manifest::unknown_keys`, `gadgets/gadget-manifest/src/lib.rs:136, 345-352, 516`), or ignored (`[storage]`, `[storage.sql]`, `[shortcuts.<id>]`). A second warning of the same kind holds a `[storage.sql] max-size` past the host's cap to the cap instead of refusing it (`storage.rs:73-90`, `Manifest::max_size_warning`, `lib.rs:354-369`), "so a gadget keeps working when the cap moves".
+
+The warnings have their own channel with three consumers that each have to remember to print them: the host's loader (`crates/torchsnap-core/src/gadget_loader.rs:236-238`), the author tool (`tools/gadget-tool/src/lib.rs:86-87, 139-140`) and the SDK's test harness (`gadgets/gadget-sdk/src/testing/driver.rs:93-95`).
+
+The reason for tolerating an unknown key was a manifest written for a newer host. That case is gone: a manifest that declares another `api` is judged by its header alone ("nothing past the header is read for it", `Manifest::parse`), and before 1.0 every minor is a hard cut (ADR 96). So a manifest that reaches the full parse is for this host's API, and a key this host does not know in it is a typo.
+
+Proposal: one rule for every table, refuse (`deny_unknown_fields`), with the key and the table named. Refuse a `max-size` past the cap with the cap named. Delete `unknown_keys`, `unknown_key_warnings`, `max_size_warning`, `max_size_past_the_cap` and the three consumers' printing. Item 1 of this todo is then solved by the same rule. ADR 0103 needs an amendment.
+
+What would be lost: a gadget with a harmless extra key stops loading until its author removes the key, and a gadget that asks for more database than a later, lower cap allows stops loading instead of running with less. Both are author errors with a clear message.
+
+To assess: does any bundled gadget or fixture carry a key that only warns today? Is there a planned use of manifest keys the host ignores on purpose (tooling metadata)?
+
+## Also found by Opus
+
+Found independently in the simplification review of 2026-11-29; I agree with Fable's proposal (refuse everywhere, refuse a `max-size` past the cap). Two things to add:
+
+- The warning depends on two hand-kept lists, `ROOT_KEYS` and `GADGET_KEYS` (`gadgets/gadget-manifest/src/lib.rs:492-510`), that must follow the field names of `Manifest` and `GadgetMeta` by hand. A field added without its list entry warns about a key the host does read. `deny_unknown_fields` removes the lists along with the warning.
+- `docs/api/gadget-development.md` (around 2371-2377) explains the three policies to authors ("does not stop the gadget from loading ... Keys inside the other tables are not checked this way; `[permissions]` and `[settings-page]` refuse an unknown key"). With one rule it becomes one sentence. A table from the 0.11 model such as `[frontend]` (ADR 0078, build gadget UI from layout primitives) is then refused too, which the hard cut of ADR 0119 at HEAD (make a new minor of the gadget API before 1.0 a hard cut) allows; check the bundled manifests and the fixtures under `crates/torchsnap-gadget-runtime/tests/fixtures/` and `gadgets/released-api/manifests/fixtures/` (one of them, `minimal-gadget.toml`, mentions Tauri) before switching.

@@ -1,0 +1,44 @@
+---
+title: "Build the Developer settings page from page data as the other host pages are"
+kind: refactor
+component: ui
+status: needs-discussion
+origin: review
+tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification]
+---
+# Build the Developer settings page from page data as the other host pages are
+
+The settings window builds a page in one of two ways. Appearance, Frecency and Website metadata are data: a `SettingsPage` of sections and items that `PageView` draws, the same way a gadget's page is drawn (ADR 77 at HEAD, "Settings pages are data"). General, Gadgets and Developer are hand-written views. For Developer the hand-written form holds nothing the data form lacks: a choice, a button, a line of text and two switches, in 285 lines with a host trait, a global to swap it in tests and a view entity of its own.
+
+## Finding
+
+- `crates/torchsnap-app/src/windows/settings/pages/developer.rs` (285 lines, tests 312): `DeveloperHost` with one method (`log_file`), `AppHost`, `Wiring` as a global and `install_host` (lines 40 to 70), `Services`, the `Developer` entity with a settings observer, `flag_row`, and a `render` that builds a `Select` for the log level, a "Show in Finder" button, the path as text and two `SwitchRow`s by hand.
+- The data form: `pages/host_pages.rs` (`appearance`, `frecency`, `website_metadata`, lines 212 to 340) with `Item::Choice`, `Item::Toggle`, notes, stats and actions from `gadgets/gadget-manifest/src/page.rs`, drawn by `page_view.rs` through a `PageSource` (`sources/host.rs`), whose `HostCalls` already serves stats and actions for the host's own pages (`MaintenanceCalls`).
+- What Developer needs, item by item: log level is a `Choice` on `LogFileLevel`; Control API and Developer console are `Toggle`s; "Show in Finder" is an action; the path line is a note or a one-line stats item.
+
+## Why it is worth less than it costs
+
+The hand-written page exists because it was built before, or beside, the data form. It gives the page nothing a user sees. It costs a second way to write a settings row (the labels, selectors and accessibility of a switch row are spelled out again), a test seam of its own (`DeveloperHost` and `Wiring`, used by `screenshots.rs` and the page's tests), and 312 lines of tests that repeat what `page_view/tests.rs` already proves for toggles and choices.
+
+## Proposal
+
+`HostPage::Developer` in `host_pages.rs`: two sections of items, with "Show in Finder" as an action of `HostCalls::run` and the log file's path as a note built when the page is made. `developer.rs` and its tests shrink to the page's data and one test of the action. The route in `routes.rs` calls `host_pages::page_view`.
+
+The General page is the same question at a larger size: four of its rows are plain toggles and a choice, while the shortcut recorder, launch at login (a platform model, not a setting), Show in Dock (a setting with a side effect) and the emblem are not. `PageView` already takes a shortcut renderer and a link opener. Whether General becomes data with two custom items, or stays hand-written as the one page that is special, is the second decision; I would do Developer first and judge by how it reads.
+
+What it loses: the Developer page's exact layout (the select's fixed width of 160 points, the path under the button) becomes whatever `PageView` gives a choice and a note. Reference pictures of the page change.
+
+## Effort and risk
+
+Small for Developer. Check that a `Choice` can store the `FileLevel` values as the setting expects them (the hand-written page maps labels to levels), and that an action can be disabled when a debug build has no log file, or shows its failure as a note.
+
+## To assess
+
+- Is the rule "every settings page that only edits settings is data" wanted? Then Gadgets stays hand-written (it is a list with installs), General is a judgement call, Developer moves.
+
+Found by Fable in the review of 2026-11-29 (rendering).
+
+## Lead's pre-assessment (2026-11-30)
+
+- Verdict: do. Effort: small.
+- Holds. `HostCalls::run` takes only an action name, so the log file's path and the disabled state need a new input. Order after the decision on 01M8MM648T, which may remove the log level row from this page.

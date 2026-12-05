@@ -190,3 +190,11 @@ two); every symbol was checked on R3's branch `rw-r3async` (2026-11-20).
   database file by ADR 0065.
 - `Cargo.toml`: blake3 already present (keyed mode is a MAC, no new
   dependency).
+
+## Also found by Opus
+
+Seen again in the simplification review of 2026-11-29, from the cost side. Of the two fixes above, dropping the cache is also the simpler code: `crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs` (428 lines) and its tests (880 lines), `WasmRuntime::deserialize_component`, `serialize_component` and `precompile_compatibility_hex` (`runtime/engine.rs` around 130-170), the stale-entry pruning, and the `compile-cache` directory in each gadget's home go, and with them the only `unsafe` deserialization of a file a gadget can reach (the gadget's home is one of the "writable areas" the command cap guards, `crates/torchsnap-caps/src/command.rs` around 529-667). A MAC keeps all of that and adds a key to store and protect.
+
+What it costs: each start compiles every enabled gadget again. The engine's own test helper puts that at "up to a quarter of a second" per fixture (`compile_shared`, `runtime/engine.rs`), so roughly a second or two of background CPU for the bundled set, spread over the gadgets' starts. The compiled code then lives in anonymous memory instead of clean file-backed pages, which matters for the memory goals (todo `01KQZJDCAK7WZ8CPZSDSZN6C68-tune-wasmtime-config-for-lower-per-instance-memory.md`): measure RSS with and without the cache before deciding. `release()`/re-acquire on a switch-off and back on would recompile instead of mapping the file.
+
+To assess: the RSS difference for the bundled gadgets (the `tools/bench-memory` and `memsnap` tools measure it), and the start time on the slowest supported Mac.

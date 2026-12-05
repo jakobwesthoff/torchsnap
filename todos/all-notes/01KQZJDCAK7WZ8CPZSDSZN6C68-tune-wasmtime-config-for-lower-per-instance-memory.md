@@ -133,7 +133,7 @@ change without profile data.
 ### `epoch_interruption` / `consume_fuel`
 
 `epoch_interruption` is on and relied on: the call deadline of U2 and
-the cut of a call when a gadget is turned off (R3, ADR 0101) both work
+the cut of a call when a gadget is turned off (R3, ADR 0097) both work
 through the epoch. `consume_fuel` is off (the store's hostcall fuel,
 `set_hostcall_fuel`, is a different setting that bounds what one lift
 copies). Nothing to change here; keep `consume_fuel` off explicitly if

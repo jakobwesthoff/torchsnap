@@ -10,7 +10,7 @@ tags: [gpui-rewrite, api-design, security, migration, testing]
 
 Both packages `torchsnap:host` and `torchsnap:gadget` are at 0.11.0, and each 0.x minor refuses the gadgets of the previous minor. This item declares 1.0.0, the first compatibility promise: within a major only additions are made, so a gadget built for 1.0 runs on every 1.x host without a translation layer.
 
-The compatibility check, the released copy in `gadgets/released-api/`, the release guard, the version rule with the "needs a newer Torchsnap" refusal, the `other(string)` case of every error variant, the hostile-gadget fixture and the levels table are in place (ADR 100, ADR 109). What remains is the declaration.
+The compatibility check, the released copy in `gadgets/released-api/`, the release guard, the version rule with the "needs a newer Torchsnap" refusal, the `other(string)` case of every error variant, the hostile-gadget fixture and the levels table are in place (ADR 96, ADR 104). What remains is the declaration.
 
 ## Scope
 

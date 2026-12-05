@@ -1,0 +1,44 @@
+---
+title: "Remove the launcher show the registry remembers for before the launcher registered"
+kind: refactor
+component: ui
+status: needs-discussion
+origin: review
+tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification]
+---
+# Remove the launcher show the registry remembers for before the launcher registered
+
+The window registry keeps a flag, `show_when_registered`, for a show of the launcher that arrives before the launcher's controls are registered, and runs that show at registration. In the running app no show can arrive in that gap: the whole start runs in one synchronous call on the main thread, and the one caller of the remembering function reaches the main thread through a queue that is drained only after that call returns.
+
+## Finding
+
+- `crates/torchsnap-app/src/shell/registry.rs`: `Registry::show_when_registered` (lines 69 to 71), `register_launcher_control` running the remembered show (174 to 180), `show_launcher_when_ready` (182 to 190) with the comment "The hotkey and the control channel can fire during start, before the launcher window is registered, and neither should lose the show."
+- The one caller: `ControlHost::show` (`crates/torchsnap-app/src/adapters/control_host.rs:250-252`), through `self.ask(..)`, which posts a job to `MainThread`'s queue (`bridge/main_thread.rs`). The queue is drained by a foreground task spawned in `MainThread::start` (lines 85 to 95), and a foreground task runs only when the main thread is back in its run loop.
+- `start::run` (`start.rs:72-96`) is one synchronous function called from GPUI's run closure (`main.rs:39-43`). The control server starts in the `core` step and the launcher registers in the `windows` step of the same call, so no queued job runs between them.
+- The hotkey does not use the flag at all: `actions::show_launcher` (`actions.rs:102-106`) and the tray (`tray.rs:270-273`) read `launcher_control` and do nothing without it. The other control commands answer "the launcher is not ready yet" (`control_host.rs:143-151`).
+- If the core does not start, the launcher never registers and the process ends.
+
+## Why it is worth less than it costs
+
+The flag serves an ordering that the start cannot produce. It costs little code (about 15 lines and its tests in `control_host_tests.rs`, lines 279 to 318), but it states a race in a comment that a reader then has to disprove, and it makes `show` the one control command that behaves differently from `hide`, `toggle` and `dismiss` before the launcher exists.
+
+## Proposal
+
+`ControlHost::show` uses `with_launcher` like its siblings. `show_when_registered` and `show_launcher_when_ready` go.
+
+What it loses: if the start ever becomes asynchronous between the control server and the launcher's registration, an early `show` answers "the launcher is not ready yet" and the test driver retries, as it already must for `status`.
+
+## Effort and risk
+
+Small. Check the app tests that start the binary and call `show` at once (`crates/torchsnap-app/tests/`): they wait for `ready` in `status` first, or need to.
+
+## To assess
+
+- Does any test rely on a `show` sent before `ready`? If the isolated test instance of ADR 83 does, keep the behaviour there by waiting in the driver.
+
+Found by Fable in the review of 2026-11-29 (rendering).
+
+## Lead's pre-assessment (2026-11-30)
+
+- Verdict: do. Effort: small.
+- Holds; the one product test that shows first (`tests/control.rs:307`) waits for `ready`, so it does not depend on the flag.

@@ -113,7 +113,7 @@ asset. In short:
   modal), estimated net 2 000 to 2 500 lines; nothing in the windows.
   Costs: Kit's exact weekly gpui-pre pins (416 Zed commits past our
   pin), a `Root` view per window, memory not measured for 0.11.
-  Closed: no Kit dependency, patterns only (ADR 110); the report is kept
+  Closed: no Kit dependency, patterns only (ADR 73); the report is kept
   here: [GPUI Kit review 2026-11-24](_assets/01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors/kit-review-2026-11-24.md).
 - Split torchsnap-core into crates: the 19-module cycle rests on 9
   upward edges, each cut by moving code inside the crate; 14 crates (or
@@ -175,7 +175,7 @@ Findings that answer Jakob's questions:
   how components are cut.
 - The gadget SDK's size is not its public API: author wrappers about
   1 040 lines, plumbing about 2 600, test fakes 2 310. The string-kind
-  wire table of ADR 0100 drives about 4 500 lines of the platform and
+  wire table of ADR 0096 drives about 4 500 lines of the platform and
   keeps the format additive.
 
 Both waves together: about 8 700 to 9 800 production lines, 8 to 9 %
@@ -186,7 +186,7 @@ removals are the old log system and a few duplicates.
 
 - 2026-11-24, Jakob: layout and the core cuts are to be done for sure. Order as suggested above; how agents, tests and review run for mechanical refactors is open (asqr 01M8797GMDR7XCYRGBMVE8P741, lead proposes sonnet or haiku, no plan review, `cargo check` per commit, full gates per batch).
 - 2026-11-24, Jakob: a second analysis wave on the large blocks (wasm, the gadget platform crates, the launcher with its gadget view, component structure of torchsnap-ui and the windows) runs.
-- 2026-11-24, Jakob: no GPUI Kit (ADR 110); the Kit step todo is closed.
+- 2026-11-24, Jakob: no GPUI Kit (ADR 73); the Kit step todo is closed.
 - 2026-11-24, Jakob: mechanical refactors (the core cuts, crate moves, gallery, helpers, bridge round, welcome and update) run lean: sonnet for steps with decisions, haiku for pure moves with an exact recipe, no plan review, a short what-goes-where list the lead approves, `cargo check` and clippy per commit, the touched crates' tests per step, full gates once per batch, review of the non-moved hunks only (`git diff --color-moved`), no coverage or mutants for moved code (new code gets tests).
 - 2026-11-24, Jakob: layout fixes get no initial multi-model plan review, but after the implementation at least an opus review against written criteria: the layout engine sizes everything, nothing got more complicated than before, and where a surrounding component or structure had to be refactored for things to fall into place cleanly and compactly, that refactoring was done. The implementation brief carries the same criteria.
 - 2026-11-24, Jakob: prefers smaller files over very large ones, as a preference and not a fixed rule: split a file where that makes semantic or architectural sense; a long file is often a sign that the architecture wants a refactor, which is then done when it makes the code better; never split only to make files smaller; components get a sensible file structure (not one file per component); the gadget view is split into separate files.

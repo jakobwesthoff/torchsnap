@@ -29,5 +29,5 @@ Jakob, asqr round 94 (2026-11-29):
 - First only actionables inside a `view` item. Inputs (`input`, `slider`,
   the select component) inside it are a follow-up todo, "and then we see".
 - The actions of a `view` item reach the gadget as the commands of a
-  view; the settings actions (ADR 118) stay for the fixed action items.
+  view; the settings actions (ADR 77) stay for the fixed action items.
 - Build it now ("jetzt umsetzen"), the actionables variant only.

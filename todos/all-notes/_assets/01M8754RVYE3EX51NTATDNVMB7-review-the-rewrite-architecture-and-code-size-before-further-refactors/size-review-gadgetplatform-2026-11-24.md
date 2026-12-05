@@ -7,7 +7,7 @@ Code at 98dfbb0e. Read-only. Savings are estimates. Fact pack: archreview2-gadge
 - Mostly yes. About 80 % of the block (15 700 lines) is the job: a hostile-input validator, an Elm-style view runtime in a single-threaded component, fakes for every host service, a manifest checker and an SQL policy.
 - Clearly oversized or duplicate: about 4 000 lines. Realistic saving about 1 500 (8 %), mostly by macros and one shared table, not by deleting features.
 - The SDK size is not driven by its public surface. Author-facing wrappers are about 1 040 lines (17 %), the plumbing about 2 600 (44 %), the test fakes 2 310 (39 %).
-- The shape is set by decision, not by waste: ADR 0100 fixes a string-kind wire table with `props` lists, which costs vocabulary, validator, encoder and valid tree (about 4 500 lines). Typed WIT variants would shrink it, but lose additive evolution. Jakob's call, not mine.
+- The shape is set by decision, not by waste: ADR 0096 fixes a string-kind wire table with `props` lists, which costs vocabulary, validator, encoder and valid tree (about 4 500 lines). Typed WIT variants would shrink it, but lose additive evolution. Jakob's call, not mine.
 - Biggest single saving per effort: one macro for the SDK's WIT mirrors (about 300) and one shared effect table (about 100, also removes drift).
 
 ## 2. Inventory
@@ -53,7 +53,7 @@ Together about 1 500 lines. Items 1, 2, 5 and 9 are independent of every other s
 
 ## 4. Open questions for Jakob
 
-- Keep the string-kind wire table of ADR 0100? Recommendation: keep. Typed WIT variants could cut perhaps 1 500 lines of vocabulary and decode code, but each new prop would change the WIT, and the released-API check (ADR 0100) would break more often. I did not measure the saving.
+- Keep the string-kind wire table of ADR 0096? Recommendation: keep. Typed WIT variants could cut perhaps 1 500 lines of vocabulary and decode code, but each new prop would change the WIT, and the released-API check (ADR 0096) would break more often. I did not measure the saving.
 - Do height estimates in `layout.rs` fall under the layout rule? Recommendation: yes, they feed the inline frame height; replace them when the inline frame is laid out by the engine (up to 231 lines).
 - Split `gadget-ui` into an author model and a host crate (validate, valid, vocabulary, geometry, about 5 400 lines, 62 %)? Recommendation: yes, with the core crate split. Today every gadget links the host-only code; whether the linker strips it: unknown, not measured. The SDK testing feature needs both.
 

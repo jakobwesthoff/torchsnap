@@ -31,3 +31,11 @@ The first case turns a recoverable cache miss into a persistent gadget load fail
 
 ## Suggested fix
 On a re-acquire deserialize failure, fall back to the `first_acquire` path instead of propagating the error. For dev (`DirectorySource`) gadgets, skip the `resolved` fast path, or re-hash the wasm bytes when the file mtime changed. Tests in `cached_component.rs`: delete the cache file between release and re-acquire and expect a recompile; rewrite a directory source's `.wasm` between release and re-acquire and expect the new component.
+
+## Also found by Fable
+
+Added in the simplification review of 2026-11-29. The stale-file risk of this todo exists because of a shortcut that saves very little: after a `release()` the next acquire skips reading the WASM bytes and hashing them, and deserializes the remembered cache path directly (`ResolvedCache`, `Outcome::ReAcquire`, `acquire_inner` in `crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs`, lines 64-78 and 214-228 on 2026-11-29). A release happens when a gadget is turned off or crashes (`bridge.rs`, `release_component`), so the shortcut is taken when a user turns a gadget on again, at most a few times per session. What it saves is one read of the component file and one blake3 hash over a few megabytes.
+
+Proposal: delete `ResolvedCache` and the `ReAcquire` outcome. Every acquire of a component that is not in memory takes the first-acquire path: read, hash, look for the cache file, compile on a miss. A cache file that vanished or went stale is then a cache miss like any other, and this todo's bug is gone without a check of its own. The `acquire()` entry point that only tests call can go with it (it is on the dead-code list of `01M8MJT4T2TVB1QS3KVK4AC97Q-remove-the-code-that-only-allow-dead-code-keeps-alive.md`).
+
+What would be lost: a few milliseconds when a gadget is turned on again.

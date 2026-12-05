@@ -52,7 +52,7 @@ pool.table_elements(10_000);
 The exact numbers need empirical tuning against the current gadget set.
 They also have to agree with the per-store memory budget step U2 added
 (`GuestLimiter` and `memory_bytes`, 256 MiB by default, in
-`crates/torchsnap-core/src/wasm/runtime/limits.rs`, ADR 0102): a pool
+`crates/torchsnap-core/src/wasm/runtime/limits.rs`, ADR 0098): a pool
 whose `max_memory_size` is below the budget refuses growth the limiter
 would allow, and the bounds tests (`wasm/runtime/bounds_tests.rs`) pin
 the limiter's numbers.
@@ -64,7 +64,7 @@ the limiter's numbers.
   when configured on the `Engine`.
 - `WasmGadgetBridge::disable_by()`: dropping the `Store` returns the instance
   slot to the pool instead of freeing to the OS. Re-enabling reuses a slot.
-  A store left behind by a call that ignored the cut (R3, ADR 0101) keeps its
+  A store left behind by a call that ignored the cut (R3, ADR 0097) keeps its
   slot until that call ends.
 - The pooling allocator uses `mmap` + `mprotect` to reserve virtual address
   space up front. On macOS this is cheap (virtual != physical).

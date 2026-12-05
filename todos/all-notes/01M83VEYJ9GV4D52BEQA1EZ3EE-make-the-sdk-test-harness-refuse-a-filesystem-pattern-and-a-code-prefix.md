@@ -8,7 +8,7 @@ tags: [gpui-rewrite, testing]
 ---
 # Make the SDK test harness refuse a filesystem pattern and a code prefix the host refuses
 
-Side finding of the manifest plan (2026-11-21, shared rules of ADR 0107). The SDK test harness (`start` in `gadgets/gadget-sdk/src/testing/driver.rs`) loads the manifest through the shared `torchsnap-gadget-manifest` parse and compares a bundled gadget's prefixes with `gadgets/bundled.toml`. Two checks that the host runs at load are missing there, so a gadget's tests pass and the host refuses the gadget.
+Side finding of the manifest plan (2026-11-21, shared rules of ADR 0103). The SDK test harness (`start` in `gadgets/gadget-sdk/src/testing/driver.rs`) loads the manifest through the shared `torchsnap-gadget-manifest` parse and compares a bundled gadget's prefixes with `gadgets/bundled.toml`. Two checks that the host runs at load are missing there, so a gadget's tests pass and the host refuses the gadget.
 
 ## Problem
 

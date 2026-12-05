@@ -186,3 +186,13 @@ model.
 - `docs/api/gadget-development.md` (the `[permissions.opener]` examples
   with `open-path = true` and the opener-class binary paragraph; doc
   framing to correct)
+
+## Also found by Fable
+
+Added in the simplification review of 2026-11-29, as a simpler way to close the first half of this todo.
+
+No WASM gadget of the repository calls `open-path` or `reveal-path`, and no manifest grants them (`rg 'open_path|reveal_path' gadgets/<each gadget>/src` and `rg 'open-path|reveal' gadgets/*/manifest.toml` find nothing, 2026-11-29). The only caller is the native app launcher (`crates/torchsnap-builtin-gadgets/src/app_launcher.rs:509-514`), which opens the applications it discovered itself and is trusted code.
+
+So the missing root constraint is a hole in a door nobody walks through. Instead of designing roots for it, take `open-path` and `reveal-path` out of the WIT `opener` interface, the SDK and the manifest's `[permissions.opener]` (a hard cut before 1.0, ADR 96). `OpenerCap` keeps both functions for native gadgets. When a WASM gadget needs to open or reveal a file, the constraint can be designed for that gadget's real paths.
+
+What would be lost: a third-party gadget cannot open or reveal a path until then. The `open-url` half of this todo is untouched by this.

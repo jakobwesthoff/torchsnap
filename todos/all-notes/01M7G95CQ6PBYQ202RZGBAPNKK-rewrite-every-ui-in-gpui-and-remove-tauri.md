@@ -62,7 +62,7 @@ Changes the review ledger made to the package plan, which a step todo repeats wh
 
 ## State (2026-11-16, open list updated 2026-11-20)
 
-Merged on the integration branch: the four-crate skeleton and gates, the platform services, the bridge, models, window shell and control API, the component library, the update engine, installer and window, logging and the dev console, the settings window with every page, the gadget install flow, the welcome window, the launcher at parity with seasonal mascots, bundle, signing, DMG and archive tools, the removal of Tauri and the React frontend (ADR 0078), the release log file (ADR 0089) and the accessibility passes. The step todos of those parts are closed; their person-only checks moved into the verification todo.
+Merged on the integration branch: the four-crate skeleton and gates, the platform services, the bridge, models, window shell and control API, the component library, the update engine, installer and window, logging and the dev console, the settings window with every page, the gadget install flow, the welcome window, the launcher at parity with seasonal mascots, bundle, signing, DMG and archive tools, the removal of Tauri and the React frontend (ADR 0078), the release log file (ADR 0087) and the accessibility passes. The step todos of those parts are closed; their person-only checks moved into the verification todo.
 
 Open, as todos that point here with `Part of` (updated 2026-11-20):
 
