@@ -457,3 +457,31 @@ fn the_fake_hands_a_window_without_a_handle_a_stand_in_and_the_default_hands_it_
         "a platform that does not override the method asks the window"
     );
 }
+
+/// A window with an AppKit handle, as GPUI's own windows have.
+struct WindowWithHandle(RawWindowHandle);
+
+impl raw_window_handle::HasWindowHandle for WindowWithHandle {
+    fn window_handle(
+        &self,
+    ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+        // SAFETY: the handle points at nothing that is ever read, and the
+        // window outlives the borrow.
+        Ok(unsafe { raw_window_handle::WindowHandle::borrow_raw(self.0) })
+    }
+}
+
+#[test]
+fn a_window_with_a_handle_keeps_it_on_the_fake_and_on_the_default() {
+    static NS_VIEW: u8 = 0;
+    let view = std::ptr::NonNull::from(&NS_VIEW).cast();
+    let handle = RawWindowHandle::AppKit(raw_window_handle::AppKitWindowHandle::new(view));
+    let window = WindowWithHandle(handle);
+
+    let fake = Fake::new();
+    assert_eq!(fake.main_thread().window.handle_of(&window), Some(handle));
+    assert_eq!(
+        crate::NativeWindow::handle_of(&crate::unsupported::Unsupported, &window),
+        Some(handle)
+    );
+}
