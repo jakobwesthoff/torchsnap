@@ -108,10 +108,12 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
         let native_params: Vec<HostSqlValue> = params.into_iter().map(Into::into).collect();
         let storage = Arc::clone(&entry.storage);
         let bounds = self.statement_bounds();
-        storage
+        let wait = self.budget.host_wait();
+        let executed = storage
             .execute_bounded(&sql, &native_params, &bounds)
-            .map(|n| n as u64)
-            .map_err(|e| self.refused("execute", format!("execute: {e:#}")))
+            .map(|n| n as u64);
+        drop(wait);
+        executed.map_err(|e| self.refused("execute", format!("execute: {e:#}")))
     }
 
     fn query(
@@ -128,11 +130,12 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
 
         let storage = Arc::clone(&entry.storage);
         let bounds = self.statement_bounds();
-        let rows = storage
-            .query_map_bounded(&sql, &native_params, &bounds, |row| {
-                Ok(row.columns().to_vec())
-            })
-            .map_err(|e| self.refused("query", format!("query: {e:#}")))?;
+        let wait = self.budget.host_wait();
+        let queried = storage.query_map_bounded(&sql, &native_params, &bounds, |row| {
+            Ok(row.columns().to_vec())
+        });
+        drop(wait);
+        let rows = queried.map_err(|e| self.refused("query", format!("query: {e:#}")))?;
 
         Ok(rows
             .into_iter()

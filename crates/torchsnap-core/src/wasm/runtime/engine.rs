@@ -26,7 +26,7 @@ use std::sync::Arc;
 use anyhow::Context as _;
 
 use wasmtime::component::{Component, HasSelf, Linker};
-use wasmtime::{CallHook, Config, Engine, Store, Strategy, UpdateDeadline};
+use wasmtime::{Config, Engine, Store, Strategy, UpdateDeadline};
 use wasmtime_wasi::WasiCtxBuilder;
 
 use crate::wasm::bindings;
@@ -39,21 +39,6 @@ use super::instance::WasmGadgetInstance;
 use super::into_anyhow;
 use super::limits::{CallClass, GuestLimits};
 use super::state::GadgetState;
-
-/// Notes when the guest enters and leaves the host, so the call's budget
-/// can leave the time spent there out of the guest's compute.
-fn note_time_in_host(
-    mut context: wasmtime::StoreContextMut<'_, GadgetState>,
-    hook: CallHook,
-) -> wasmtime::Result<()> {
-    let now = std::time::Instant::now();
-    match hook {
-        CallHook::CallingHost => context.data_mut().budget.entering_host(now),
-        CallHook::ReturningFromHost => context.data_mut().budget.returned_from_host(now),
-        CallHook::CallingWasm | CallHook::ReturningFromWasm => {}
-    }
-    Ok(())
-}
 
 /// The call reached its epoch deadline: stop it when it used its time,
 /// otherwise look again when the time it has left is up.
@@ -239,10 +224,9 @@ impl WasmRuntime {
         let mut store = Store::new(&self.engine, state);
         store.limiter(|state| &mut state.limiter);
         store.set_hostcall_fuel(self.limits.hostcall_fuel);
-        // The time limit counts the guest's own compute: time in a host call
-        // is noted when the guest enters and leaves one, and the deadline
+        // The time limit counts the guest's own compute: an import that
+        // waits credits the wait to the call's budget, and the deadline
         // looks again instead of trapping while the guest has time left.
-        store.call_hook(note_time_in_host);
         store.epoch_deadline_callback(decide_at_deadline);
 
         // Instantiating runs guest code, which the deadline bounds too.

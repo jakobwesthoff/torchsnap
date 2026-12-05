@@ -105,7 +105,9 @@ impl bindings::torchsnap::host::command::Host for GadgetState {
         let console = self.console.with_op(self.current_op);
         let started = std::time::Instant::now();
 
+        let wait = self.budget.host_wait();
         let outcome = command_cap.run(&binary, native_options);
+        drop(wait);
 
         // Convert to WIT types for audit logging, which
         // operates on WIT-level result types.

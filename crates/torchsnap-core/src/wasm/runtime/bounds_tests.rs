@@ -429,6 +429,26 @@ fn a_loop_of_waits_in_the_host_is_stopped_at_the_ceiling() {
 }
 
 #[test]
+fn a_loop_of_host_calls_that_copy_but_do_not_wait_is_stopped_at_the_quick_limit() {
+    let (_runtime, instance) = instance_under(host_wait_limits());
+    let started = Instant::now();
+
+    let error = answers_within_ten_seconds(move || search(&instance, "clip-loop"))
+        .expect_err("a loop of clipboard writes never answers");
+
+    assert_eq!(failed_call(&error).trap(), Some(wasmtime::Trap::Interrupt));
+    assert_eq!(
+        failed_call(&error).to_string(),
+        "call the gadget's search(): ran longer than its time limit of 100 ms"
+    );
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_millis(900),
+        "stopped after {elapsed:?}, at the ceiling and not at the limit"
+    );
+}
+
+#[test]
 fn a_sleep_of_a_minute_is_cut_at_the_ceiling() {
     let (_runtime, instance) = instance_under(host_wait_limits());
     let started = Instant::now();

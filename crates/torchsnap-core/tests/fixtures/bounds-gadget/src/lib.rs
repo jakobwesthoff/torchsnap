@@ -126,6 +126,14 @@ impl SearchGuest for BoundsGadget {
                 // Each wait is a host call; the guest computes almost nothing.
                 std::thread::sleep(std::time::Duration::from_millis(10));
             },
+            "clip-loop" => {
+                // Each write is a host call that returns at once, but the
+                // host copies the text out of the guest first.
+                let text = "c".repeat(8 * MIB);
+                loop {
+                    let _ = black_box(clipboard::write_text(&text));
+                }
+            }
             "grow" => {
                 grow(512 * MIB);
                 SearchResponse::Nothing

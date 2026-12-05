@@ -95,7 +95,9 @@ impl bindings::torchsnap::host::http::Host for GadgetState {
         let mut native_request: HttpRequest = request.into();
         native_request.timeout_ms =
             self.timeout_within_ceiling(native_request.timeout_ms, DEFAULT_REQUEST_TIMEOUT_MS);
+        let wait = self.budget.host_wait();
         let fetched = self.caps().http().fetch(native_request);
+        drop(wait);
         let response = self
             .logged("gadget.cap.http", "fetch", fetched)
             .map_err(bindings::torchsnap::host::http_types::HttpError::from)?;

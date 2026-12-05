@@ -65,6 +65,7 @@ fn wait_within_ceiling<T>(
     state: &mut GadgetState,
     wait: impl for<'a> FnOnce(&'a mut ResourceTable) -> Wait<'a, T>,
 ) -> wasmtime::Result<T> {
+    let _wait = state.budget.host_wait();
     let left = state
         .budget
         .remaining_ceiling(Instant::now())

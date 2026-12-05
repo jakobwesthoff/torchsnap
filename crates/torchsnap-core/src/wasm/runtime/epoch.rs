@@ -27,10 +27,13 @@ use super::state::GadgetState;
 // The budget of one call
 //
 // The time limit counts guest compute. A call that waits in a
-// host import (a request, a command) is not computing, so that
-// time is not charged against the limit, but it is charged
-// against a ceiling of limit plus a fixed allowance, or a guest
-// that calls the host in a loop would never be stopped.
+// host import (a request, a command, a WASI poll, a SQL
+// statement) is not computing, so the import credits that wait
+// with a `HostWait` guard. The time is not charged against the
+// limit, but it is charged against a ceiling of limit plus a
+// fixed allowance, or a guest that calls the host in a loop
+// would never be stopped. Every other host call, a copy of a
+// large argument included, counts as guest time.
 // =========================================================
 
 /// What the epoch callback does when a call reaches its deadline.
@@ -42,6 +45,14 @@ pub(crate) enum Verdict {
     Continue(u64),
 }
 
+/// The time the running call spent waiting in host imports.
+#[derive(Default)]
+struct HostWaits {
+    time: Duration,
+    depth: u32,
+    entered: Option<Instant>,
+}
+
 /// How much of its time the running call has used. Every method takes the
 /// time as an argument, so tests drive it with made-up instants.
 pub(crate) struct CallBudget {
@@ -49,24 +60,28 @@ pub(crate) struct CallBudget {
     started: Option<Instant>,
     limit: Duration,
     ceiling: Duration,
-    host_time: Duration,
-    host_depth: u32,
-    host_entered: Instant,
+    /// Shared with the `HostWait` guards, which outlive the borrow of the
+    /// budget that an import holds.
+    waits: Arc<Mutex<HostWaits>>,
     stopped_at_ceiling: bool,
 }
 
 impl CallBudget {
-    pub(crate) fn new(tick: Duration, now: Instant) -> Self {
+    pub(crate) fn new(tick: Duration) -> Self {
         Self {
             tick,
             started: None,
             limit: Duration::ZERO,
             ceiling: Duration::ZERO,
-            host_time: Duration::ZERO,
-            host_depth: 0,
-            host_entered: now,
+            waits: Arc::default(),
             stopped_at_ceiling: false,
         }
+    }
+
+    fn waits(&self) -> MutexGuard<'_, HostWaits> {
+        self.waits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// A call starts with `limit` of guest time and `allowance` more for
@@ -75,25 +90,34 @@ impl CallBudget {
         self.started = Some(now);
         self.limit = limit;
         self.ceiling = limit + allowance;
-        self.host_time = Duration::ZERO;
-        self.host_depth = 0;
+        *self.waits() = HostWaits::default();
         self.stopped_at_ceiling = false;
     }
 
-    /// The guest calls into the host.
-    pub(crate) fn entering_host(&mut self, now: Instant) {
-        if self.host_depth == 0 {
-            self.host_entered = now;
-        }
-        self.host_depth += 1;
+    /// The import that calls this waits for something outside the guest
+    /// until the returned guard drops. The wait does not count against the
+    /// guest's time limit.
+    pub(crate) fn host_wait(&self) -> HostWait {
+        let waits = Arc::clone(&self.waits);
+        enter_wait(
+            &mut waits
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            Instant::now(),
+        );
+        HostWait { waits }
     }
 
-    /// The host call returns to the guest.
+    /// A wait in the host begins.
+    #[cfg(test)]
+    pub(crate) fn entering_host(&mut self, now: Instant) {
+        enter_wait(&mut self.waits(), now);
+    }
+
+    /// The wait in the host ends.
+    #[cfg(test)]
     pub(crate) fn returned_from_host(&mut self, now: Instant) {
-        self.host_depth = self.host_depth.saturating_sub(1);
-        if self.host_depth == 0 {
-            self.host_time += now.saturating_duration_since(self.host_entered);
-        }
+        leave_wait(&mut self.waits(), now);
     }
 
     /// The call reached its epoch deadline at `now`: stop it, or say when
@@ -107,7 +131,7 @@ impl CallBudget {
             self.stopped_at_ceiling = true;
             return Verdict::Stop;
         }
-        let guest = elapsed.saturating_sub(self.host_time);
+        let guest = elapsed.saturating_sub(self.waits().time);
         if guest >= self.limit {
             return Verdict::Stop;
         }
@@ -142,6 +166,38 @@ impl CallBudget {
             self.ceiling
                 .saturating_sub(now.saturating_duration_since(started)),
         )
+    }
+}
+
+fn enter_wait(waits: &mut HostWaits, now: Instant) {
+    if waits.depth == 0 {
+        waits.entered = Some(now);
+    }
+    waits.depth += 1;
+}
+
+fn leave_wait(waits: &mut HostWaits, now: Instant) {
+    waits.depth = waits.depth.saturating_sub(1);
+    if waits.depth == 0
+        && let Some(entered) = waits.entered.take()
+    {
+        waits.time += now.saturating_duration_since(entered);
+    }
+}
+
+/// A wait in a host import, credited to the call when the guard drops.
+#[must_use = "the wait is credited when the guard drops, so hold it for the wait"]
+pub(crate) struct HostWait {
+    waits: Arc<Mutex<HostWaits>>,
+}
+
+impl Drop for HostWait {
+    fn drop(&mut self) {
+        let mut waits = self
+            .waits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        leave_wait(&mut waits, Instant::now());
     }
 }
 
@@ -368,7 +424,7 @@ mod tests {
     /// A budget for a call that starts at the returned instant.
     fn budget() -> (CallBudget, Instant) {
         let t0 = Instant::now();
-        let mut budget = CallBudget::new(Duration::from_millis(5), t0);
+        let mut budget = CallBudget::new(Duration::from_millis(5));
         budget.start(t0, LIMIT, ALLOWANCE);
         (budget, t0)
     }
@@ -403,6 +459,36 @@ mod tests {
         assert_eq!(budget.verdict(after(t0, 410)), Verdict::Continue(19));
         // 90 ms of compute later the guest has used its 100 ms.
         assert_eq!(budget.verdict(after(t0, 500)), Verdict::Stop);
+    }
+
+    #[test]
+    fn a_wait_guard_is_open_until_it_drops() {
+        let (budget, _t0) = budget();
+
+        let outer = budget.host_wait();
+        let inner = budget.host_wait();
+        assert_eq!(budget.waits().depth, 2);
+        drop(inner);
+        assert_eq!(budget.waits().depth, 1);
+        drop(outer);
+
+        assert_eq!(budget.waits().depth, 0);
+        assert!(budget.waits().entered.is_none());
+    }
+
+    #[test]
+    fn a_wait_that_began_before_a_new_call_does_not_carry_over() {
+        let (mut budget, t0) = budget();
+        budget.entering_host(after(t0, 0));
+        budget.returned_from_host(after(t0, 300));
+
+        budget.start(
+            after(t0, 400),
+            Duration::from_millis(100),
+            Duration::from_secs(1),
+        );
+
+        assert_eq!(budget.waits().time, Duration::ZERO);
     }
 
     #[test]
@@ -472,7 +558,7 @@ mod tests {
             Some(Duration::ZERO)
         );
         assert_eq!(
-            CallBudget::new(Duration::from_millis(5), t0).remaining_ceiling(t0),
+            CallBudget::new(Duration::from_millis(5)).remaining_ceiling(t0),
             None
         );
     }

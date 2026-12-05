@@ -9,6 +9,7 @@ keyword, so the host tests can check each bound the host puts on a guest.
 | `sleep-300ms` | sleeps 300 ms through WASI poll, then returns |
 | `sleep` | sleeps 60 s through WASI poll |
 | `sleep-loop` | sleeps 10 ms through WASI poll in an endless loop |
+| `clip-loop` | writes 8 MiB to the clipboard in an endless loop, host calls that copy a lot and never wait |
 | `grow` | allocates and touches 512 MiB |
 | `grow-ok` | allocates and touches 8 MiB |
 | `reserve-then-loop` | asks for 1 GiB with `try_reserve` (a refusal is survived), then computes forever |

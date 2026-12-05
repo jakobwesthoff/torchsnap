@@ -77,7 +77,7 @@ impl GadgetState {
             gadget_source: None,
             sql_handle_reps: Vec::new(),
             limiter: GuestLimiter::new(limits),
-            budget: CallBudget::new(limits.tick, std::time::Instant::now()),
+            budget: CallBudget::new(limits.tick),
         }
     }
 

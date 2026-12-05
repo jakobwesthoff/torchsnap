@@ -42,7 +42,9 @@ impl bindings::torchsnap::host::website_metadata::Host for GadgetState {
             return Err(WitError::PermissionDenied(NOT_DECLARED.into()));
         };
 
+        let wait = self.budget.host_wait();
         let looked_up = cap.lookup(&domain, LookupMode::from(mode));
+        drop(wait);
         self.logged(TARGET, "lookup", looked_up)
             .map(bindings::torchsnap::host::website_metadata::LookupResult::from)
             .map_err(WitError::from)
