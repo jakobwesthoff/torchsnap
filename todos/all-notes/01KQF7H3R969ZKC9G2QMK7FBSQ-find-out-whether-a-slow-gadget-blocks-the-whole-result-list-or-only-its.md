@@ -48,37 +48,41 @@ which symptom is actually happening:
 
 ## Concrete questions to answer
 
-1. **Result streaming reality.** In `src-tauri/src/gadget_host.rs`
-   (`GadgetHost::search`), trace the path
-   from per-gadget `spawn_blocking` task to the IPC channel
-   send. Is each gadget's `SearchResponse` forwarded to the
-   frontend independently as it arrives, or is there an
-   aggregation step that waits for completion of all (or
-   some subset of) gadgets?
+1. **Result streaming reality.** In `crates/torchsnap-core/src/gadget_host.rs`
+   (`GadgetHost::search`), the catalog batch goes out first and every query
+   gadget runs as one task of a `JoinSet` (`spawn_blocking`); each response
+   is forwarded to the `ResultSink` as its task finishes. Confirm with a
+   trace that nothing waits for the slowest task before the earlier
+   results are sent.
 
-2. **Catalog vs. query path.** Catalog gadgets likely populate
-   the result list via a different code path than query
-   gadgets. Is the catalog batch sent before, after, or
-   interleaved with query-gadget results? Could a slow query
-   gadget delay catalog rendering?
+2. **Catalog vs. query path.** The catalog batch is sent before the query
+   gadgets are started. Check that a slow query gadget cannot delay it, and
+   that `search_catalogs_static` (all catalogs in one `spawn_blocking`) is
+   not itself slowed by a gadget that holds a mutex.
 
-3. **Frontend reception.** In `src/launcher/hooks/useSearch.ts`, how does the frontend incorporate
-   incremental results? Are gadget results merged into the
-   visible list one at a time, or is there a buffer that
-   waits for some completion signal?
+3. **Frontend reception (answered by the rewrite).** The GPUI launcher
+   (`crates/torchsnap-app/src/windows/launcher/mod.rs`, `apply_message`)
+   merges each `SearchMessage::Results` into the list per source as it
+   arrives (`apply_batch`), with no completion gate. The React `useSearch`
+   buffer this question was about is gone. What remains is to check that
+   the launcher does not wait for `Done` before painting.
 
-4. **Empirical reproduction.** Reproduce the empty-list
-   symptom in the running app with logs or instrumentation.
-   Type `google.de` cold, and observe what other gadgets return.
-   Tail backend logs for gadget completion timestamps. Does
-   calculator (for `=2+2`) or app-launcher (for any partial
-   app name) produce visible results during the open-url
-   slow window? Or do they too stay invisible?
+4. **Empirical reproduction.** Reproduce the empty-list symptom in the
+   running GPUI app with logs or instrumentation. Type `google.de` cold,
+   and observe what other gadgets return. Tail the log (dev console) for
+   gadget completion timestamps. Does calculator (for `=2+2`) or
+   app-launcher (for any partial app name) produce visible results during
+   the open-url slow window?
 
-5. **Search-result-message ordering on the IPC channel.**
-   Look for any `SearchMessage::*` variants that are sent
-   only on completion of all gadgets. The channel emit
+5. **Search-result-message ordering.** Look for any `SearchMessage`
+   variants that are sent only on completion of all gadgets. The sink
    pattern matters.
+
+6. **The per-instance mutex.** `WasmGadgetInstance` holds `Mutex<Store>`
+   (`crates/torchsnap-core/src/wasm/runtime/instance.rs`) during a blocking
+   host import, and `search_generation` makes a search that is not the
+   latest return early once it gets the lock. Check what a second keystroke
+   does while the first still holds the lock.
 
 ## Why this matters for the architectural fix
 
@@ -96,9 +100,8 @@ patch.
 
 ## References
 
-- `src-tauri/src/gadget_host.rs`, `GadgetHost::search`, the search orchestrator
-- `src-tauri/src/gadget_host.rs`, the per-gadget `spawn_blocking` calls inside `GadgetHost::search`
-- `src-tauri/src/wasm/runtime/instance.rs`, `store: Mutex<Store<GadgetState>>` and `search`, the WASM mutex
-- `src-tauri/src/wasm/runtime/host/website_metadata.rs`, `lookup_sync`, the `block_in_place`
-- `src/launcher/hooks/useSearch.ts`, `generationRef`, the frontend generation
+- `crates/torchsnap-core/src/gadget_host.rs`, `GadgetHost::search`: the orchestrator's search dispatch and its per-gadget `spawn_blocking` calls.
+- `crates/torchsnap-core/src/wasm/runtime/instance.rs`: the per-instance mutex and `search_generation`.
+- `crates/torchsnap-core/src/wasm/runtime/host/website_metadata.rs`, `lookup_sync`: the `block_in_place` call.
+- `crates/torchsnap-app/src/windows/launcher/mod.rs`, `apply_message`: how the GPUI launcher takes results.
 - Conversation: open-url WASM port commits `72615b6`, `286f724`

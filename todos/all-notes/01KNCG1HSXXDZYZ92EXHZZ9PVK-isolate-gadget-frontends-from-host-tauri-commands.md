@@ -2,6 +2,7 @@
 title: "Isolate gadget frontends from host Tauri commands"
 kind: bug
 component: gadget-host
+status: blocked
 horizon: someday
 tags: [security]
 ---
@@ -110,3 +111,11 @@ The gadget ecosystem opens to third parties.
   practice.
 - `gadget_message` already takes a `source` parameter that could be faked.
 - Tauri capability files live in `src-tauri/capabilities/`.
+
+## State (2026-11-16)
+
+The code this todo describes is gone: the Tauri host, its custom protocols and every gadget frontend were removed with ADR 0078. The file and line references above name that deleted code. The todo stays as a requirement of the gadget UI design: whatever replaces gadget views has to meet it.
+
+## Relations
+
+- Blocked by: the gadget UI design (how gadgets provide UI without a WebView)

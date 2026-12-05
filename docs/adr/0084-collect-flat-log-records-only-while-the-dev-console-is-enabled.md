@@ -203,12 +203,14 @@ producer of records.
   a record of its own for a search only when it failed or warned.
 - `Record::target` holds dotted names for records written through the
   handle and module paths for records from the `log` macros.
-- The span registry and its todo
-  `01KWFZ4KKAQ7SPWNM2NCKET1GN-bound-and-own-the-span-registrys-open-spans.md`
-  go away with the span functions.
-- The four console todos `01KWG3KFADNZPRPK0BQ0XA8055` to `…8058`
-  become tests of the collector, the console state and the window, and
-  are deleted with the React console.
+- The span functions go away. The host-side span registry stays as unused
+  code until its todo
+  `01KWFZ4KKAQ7SPWNM2NCKET1GN-remove-the-unused-span-registry-from-the-gadget-logging-module.md`
+  removes it.
+- The four todos about the React console's log stream (an item lost
+  between history and subscription, a leaked subscription, an inverted
+  source filter, a banner over the last rows) become tests of the
+  collector, the console state and the window.
 - The package LG2 builds the record, the collector, the handle, the
   operations, the console state in core, the WIT and SDK change and the
   gadget runtime's records. F11 builds the app's logger and the panic

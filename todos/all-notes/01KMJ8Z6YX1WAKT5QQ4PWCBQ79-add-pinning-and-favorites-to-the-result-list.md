@@ -1,7 +1,7 @@
 ---
 title: "Add pinning and favorites to the result list"
 kind: feature
-component: frontend
+component: ui
 horizon: someday
 ---
 # Add pinning and favorites to the result list

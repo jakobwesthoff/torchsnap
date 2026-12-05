@@ -2246,9 +2246,8 @@ mod tests {
 
     #[gpui::test]
     fn dismissing_twice_removes_the_window_once(cx: &mut TestAppContext) {
-        // 01KMPJRSRETM2SDVM71YKND2K3: a dismiss that runs for a window
-        // that is already gone finds nothing to remove and does not draw a
-        // second mascot.
+        // A dismiss that runs for a window that is already gone finds
+        // nothing to remove and does not draw a second mascot.
         let (_, _fake) = open_launcher(backend(Vec::new()), cx);
         cx.update(|cx| {
             session::dismiss(cx);

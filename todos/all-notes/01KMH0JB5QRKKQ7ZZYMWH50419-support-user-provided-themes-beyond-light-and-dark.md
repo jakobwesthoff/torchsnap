@@ -1,19 +1,21 @@
 ---
 title: "Support user-provided themes beyond light and dark"
 kind: feature
-component: frontend
+component: ui
 tags: [ux]
 ---
 # Support user-provided themes beyond light and dark
 
-The theme system uses hardcoded CSS custom properties for light and dark
-mode. Users should be able to install and switch between alternative
-visual themes beyond the built-in light and dark.
+The GPUI build has two fixed palettes, `Palette::light()` and
+`Palette::dark()` in `crates/torchsnap-ui/src/theme/colors.rs`, and follows
+the OS appearance (ADR 0076; the Theme setting is gone). Users should be
+able to install and switch between alternative visual themes beyond the
+built-in light and dark.
 
 ## What needs to be designed
 
 - **Theme format**: What does a user-provided theme consist of?
-  - A CSS file overriding the semantic token custom properties?
+  - A file of values for the `Palette` fields?
   - A JSON/TOML manifest with color values?
   - Support for custom fonts, border radii, spacing?
   - Can themes override component-level styles or only tokens?
@@ -32,7 +34,7 @@ visual themes beyond the built-in light and dark.
   - Colors only (safest, easiest)?
   - Colors + typography + spacing (more expressive, harder to
     guarantee readability)?
-  - Full CSS override (maximum power, risk of breaking layout)?
+  - Full style override (maximum power, risk of breaking layout)? GPUI has no CSS, so this would need an own format.
 - **Compatibility**: How do themes interact with gadgets?
   - Gadgets should use the same semantic tokens
   - A theme that changes tokens automatically affects gadgets
@@ -47,8 +49,10 @@ visual themes beyond the built-in light and dark.
 
 ## Relationship to current system
 
-The existing `[data-theme]` attribute and CSS custom properties are
-already a good foundation. User themes would be additional
-`[data-theme="<name>"]` blocks loaded from external CSS files. The
-`ThemeProvider` in `src/contexts/ThemeProvider.tsx` would need to support
-theme names beyond "light", "dark" and "system".
+Every window takes its colours from one `Palette` value
+(`crates/torchsnap-ui/src/theme/mod.rs`, `palette(cx)`), chosen from the
+OS appearance. User themes would be additional palettes read from files at
+start and a way to choose one; that choice reintroduces the Theme setting
+that the rewrite removed, so the settings design has to say how a theme
+and the OS light/dark switch combine (a theme per appearance, or a theme
+that replaces both).

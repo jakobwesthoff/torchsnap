@@ -7,11 +7,14 @@ origin: implementation
 ---
 # Support in-app updates on Linux and Windows
 
-Torchsnap 0.12.0 updates itself on macOS through `tauri-plugin-updater`
-and a feed at `https://torchsnap.app/updates/latest.json` (ADR 0053).
-The feed carries one platform entry, `darwin-aarch64`. Linux and
-Windows releases do not exist yet. This todo holds what was found about
-them while building the macOS updater, and it waits for those releases.
+Torchsnap updates itself on macOS through an own client of the feed at
+`https://torchsnap.app/updates/latest.json` (ADR 0079; the feed and its
+format are those of ADR 0053). The feed carries one platform entry,
+`darwin-aarch64`, and the engine is macOS only: it tries darwin keys in
+`crates/torchsnap-core/src/updates/feed.rs`, and `crates/torchsnap-platform/src/unsupported/bundle.rs`
+refuses the install. Linux and Windows releases do not exist yet. This todo
+holds what was found about them while building the macOS updater, and it
+waits for those releases.
 
 ## Revisit when
 
@@ -19,7 +22,9 @@ Linux and Windows releases exist.
 
 ## Linux
 
-- The plugin only installs updates for AppImages.
+- The old Tauri updater only installed updates for AppImages, and the own
+  client has no Linux installer at all (`BundleInstaller` of
+  `torchsnap-platform` has no Linux implementation).
 - Packages from `.deb`, `.rpm` or Flatpak are updated by their package
   manager, so an in-app install would be wrong there. One option: the
   update window only notifies and links to the download page for those
@@ -30,14 +35,15 @@ Linux and Windows releases exist.
 
 ## Windows
 
-- The plugin installs MSI or NSIS packages, with
-  `plugins.updater.windows.installMode` (`passive`, `basicUi`, `quiet`).
+- The old Tauri updater installed MSI or NSIS packages, with an install
+  mode setting (`passive`, `basicUi`, `quiet`). The own client needs a
+  Windows `BundleInstaller` and a package format first.
 
 ## What the macOS updater already has
 
 - `release.json` (written by `tools/release-feed`) takes more
-  `platforms` entries; the plugin looks up `<os>-<arch>-<bundle>` first,
-  then `<os>-<arch>`.
+  `platforms` entries; the lookup keys live in `feed.rs` and need
+  extending for other platforms.
 - `updates::location` knows only macOS places that cannot be updated
   (a mounted DMG, App Translocation).
 - `just release-build` builds and checks the macOS archive only.

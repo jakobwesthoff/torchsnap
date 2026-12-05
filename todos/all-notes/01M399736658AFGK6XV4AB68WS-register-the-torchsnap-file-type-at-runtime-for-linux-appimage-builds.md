@@ -31,8 +31,7 @@ variable holds the image path):
 
 ## Open questions
 
-- The AppImage moves. The deep-link plugin docs name this problem for URL
-  schemes: the registration points at the old path. Compare the stored
+- The AppImage moves, and the registration points at the old path. Compare the stored
   `Exec` path with `$APPIMAGE` on every start, and rewrite it if it changed.
 - Consent and leftovers, decided 2026-09-24: registration is on by default.
   A settings toggle turns it off, and a "Remove desktop integration" action
@@ -40,10 +39,9 @@ variable holds the image path):
 - Helpers. appimaged and AppImageLauncher write their own desktop files. Two
   entries for the same app show up twice in "Open With". Detect them, or at
   least document it.
-- Overlap with deep-link. The deep-link plugin's `register_all()` already does
-  runtime registration for URL schemes on Linux. Check whether it writes its
-  own desktop file, so there are not two competing ones once the URL scheme
-  lands.
+- Overlap with the URL scheme. Once `torchsnap://` links exist (see the todo
+  for them), their `x-scheme-handler/torchsnap` registration needs the same
+  desktop file, so there must not be two competing ones.
 
 ## Done when
 

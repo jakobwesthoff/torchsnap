@@ -5,12 +5,11 @@ component: backend
 ---
 # Unify the two reactive settings-change systems
 
-Settings changes reach subscribers through two separate reactive systems with different semantics, and the routing between them lives in `lib.rs`. A single settings-change bus would remove the duplicated mechanism and the routing branch that grows with each new consumer.
+Settings changes reach subscribers through two separate reactive systems with different semantics, and one dispatch thread routes between them. A single settings-change bus would remove the duplicated mechanism and the routing branch that grows with each new consumer.
 
 ## Problem
 
-Settings changes flow through two separate reactive pathways, both
-fed by the same `settings-changed` Tauri event listener in `lib.rs`:
+Settings changes flow through two separate reactive pathways, both fed by one dispatch thread (`spawn_settings_dispatch` in `crates/torchsnap-core/src/settings/dispatch.rs`, which replaced the Tauri `settings-changed` listener of `lib.rs`):
 
 1. **`SettingsNotifier` + `SettingsWatch<T>`**: tokio `watch`
    channels for non-gadget subsystems (FrecencyStore,
@@ -24,18 +23,18 @@ fed by the same `settings-changed` Tauri event listener in `lib.rs`:
    logic (same key = latest value; different keys = preserve
    chronological ordering).
 
-The event listener in `lib.rs` manually routes to both, and also to the shortcut reactor (`notify_shortcut_change`):
+The dispatch thread routes to both, and also to the shortcut reactor (`notify_shortcut_change`), each stage guarded on its own against panics:
 
 ```rust
-notifier.notify(&payload.key, value.clone());   // path 1
-host.handle_setting_changed(...);               // path 2
+notifier.notify(key, value.clone());      // path 1
+host.handle_setting_changed(key, value);  // path 2
 ```
 
 ## Why this is bad
 
 - Two systems solving the same problem (reactive propagation of
   settings changes with coalescing) using incompatible abstractions.
-- The routing logic lives outside both systems in `lib.rs`, growing
+- The routing logic lives outside both systems in `dispatch.rs`, growing
   a new branch for each new consumer type.
 - A new subsystem author must choose between two systems with
   different trade-offs and no clear guidance.
@@ -50,12 +49,12 @@ Unify on a single settings-change bus. One approach: extend
 `SettingsNotifier` with a synchronous subscriber variant that handles
 the coalescing semantics `CoalescingDispatcher` provides. Gadgets
 subscribe the same way as FrecencyStore. The routing logic in
-`lib.rs` reduces to `notifier.notify()`. `CoalescingDispatcher`
+`dispatch.rs` reduces to `notifier.notify()`. `CoalescingDispatcher`
 becomes unnecessary.
 
 ## Affected files
 
-- `src-tauri/src/settings/notifier.rs`
-- `src-tauri/src/settings/coalescing_dispatcher.rs`
-- `src-tauri/src/gadget_host.rs` (`GadgetHost::handle_setting_changed`, the settings dispatch path)
-- `src-tauri/src/lib.rs` (event listener routing)
+- `crates/torchsnap-core/src/settings/notifier.rs`
+- `crates/torchsnap-core/src/settings/coalescing_dispatcher.rs`
+- `crates/torchsnap-core/src/settings/dispatch.rs` (the routing)
+- `crates/torchsnap-core/src/gadget_host.rs` (`GadgetHost::handle_setting_changed`, the settings dispatch path)

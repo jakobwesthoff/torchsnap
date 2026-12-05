@@ -2,6 +2,7 @@
 title: "Replace Origin reflection on the gadget asset protocol with an allowlist"
 kind: improvement
 component: gadget-host
+status: blocked
 impact: low
 tags: [security]
 ---
@@ -89,3 +90,11 @@ requests do not preflight, so no `OPTIONS` handling is required.
 Adjacent hardening that determines whether this class of issue is
 reachable at all: the null CSP and the absent `on_navigation` guard
 (tracked in the CSP and asset protocol todo).
+
+## State (2026-11-16)
+
+The code this todo describes is gone: the Tauri host, its custom protocols and every gadget frontend were removed with ADR 0078. The file and line references above name that deleted code. The todo stays as a requirement of the gadget UI design: whatever replaces gadget views has to meet it.
+
+## Relations
+
+- Blocked by: the gadget UI design (how gadgets provide UI without a WebView)

@@ -217,6 +217,11 @@ gadget-chosen paths must be reviewed against this.
 `src/gadgets/wasmPluginLoader.ts`, `capabilities/default.json`,
 `tauri.conf.json`.
 
+## State (2026-11-16)
+
+The code this todo describes is gone: the Tauri host, its custom protocols and every gadget frontend were removed with ADR 0078. The file and line references above name that deleted code. The todo stays as a requirement of the gadget UI design: whatever replaces gadget views has to meet it.
+
 ## Relations
 
 - Relates to: [open_path and reveal_path lack a root constraint, and the open_url wildcard skips URL parsing](01KWH4J9BPTRAYF451YZD2145N-open-path-and-reveal-path-lack-a-root-constraint-and-the-open-url.md), the app-launcher proxy reaches `open_path` without an opener grant, gated only by the entry store
+- Blocked by: the gadget UI design (how gadgets provide UI without a WebView)
