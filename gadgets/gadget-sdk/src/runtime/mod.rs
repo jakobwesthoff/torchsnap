@@ -37,6 +37,8 @@ pub enum Entry {
     Result,
     /// The user pressed a global shortcut.
     Shortcut,
+    /// The user ran an `action` item on the gadget's settings page.
+    SettingsAction,
     /// A setting of the gadget changed.
     Setting,
     /// A scheduled task is due.
@@ -50,6 +52,7 @@ impl Entry {
             Entry::Search => "search",
             Entry::Result => "result action",
             Entry::Shortcut => "shortcut",
+            Entry::SettingsAction => "settings action",
             Entry::Setting => "setting change",
             Entry::Scheduled => "scheduled task",
         }
@@ -68,6 +71,9 @@ pub fn honoured(entry: Entry, effect: &Effect) -> bool {
             Effect::Dismiss | Effect::OpenView(_) | Effect::OpenSettings | Effect::ShowMessage(_)
         ),
         Entry::Shortcut => matches!(effect, Effect::OpenView(_) | Effect::OpenSettings),
+        // The settings page shows the message under the item. It is the
+        // window the user is in, so opening it does nothing.
+        Entry::SettingsAction => matches!(effect, Effect::OpenSettings | Effect::ShowMessage(_)),
         Entry::Start | Entry::Search | Entry::Setting | Entry::Scheduled => false,
     }
 }
@@ -198,9 +204,15 @@ fn gate<M>(entry: Entry, cmd: Cmd<M>) -> Done<Cmd<M>> {
             dropped: Vec::new(),
         };
     }
+    // Nothing leaves the SDK as an effect from a settings action: only the
+    // text of a message crosses, so what the page cannot use is dropped
+    // here and not by the host.
+    let kept_by_settings_action =
+        |effect: &Effect| entry == Entry::SettingsAction && honoured(Entry::SettingsAction, effect);
     let dropped: Vec<Dropped> = cmd
         .effects()
         .iter()
+        .filter(|effect| !kept_by_settings_action(effect))
         .map(|effect| Dropped {
             effect: effect.name(),
             entry,
@@ -213,8 +225,16 @@ fn gate<M>(entry: Entry, cmd: Cmd<M>) -> Done<Cmd<M>> {
             "Dropped the {effect} effect at the {entry} entry point: nothing there can act on it"
         );
     }
+    let kept = cmd
+        .into_effects()
+        .into_iter()
+        .filter(kept_by_settings_action)
+        .map(|effect| match effect {
+            Effect::ShowMessage(text) => Cmd::show_message(text),
+            _ => Cmd::open_settings(),
+        });
     Done {
-        value: Cmd::none(),
+        value: Cmd::batch(kept),
         dropped,
     }
 }

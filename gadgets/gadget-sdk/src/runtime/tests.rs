@@ -136,7 +136,35 @@ impl Gadget for Counter {
             }
             GadgetEvent::SettingsAction(id) => {
                 self.seen.push(format!("settings-action:{id}"));
-                Cmd::none()
+                match id.as_str() {
+                    "settings_fail" => Cmd::show_message("clear failed"),
+                    "settings_blank" => Cmd::show_message("  "),
+                    "settings_twice" => {
+                        Cmd::batch([Cmd::show_message("first"), Cmd::show_message("second")])
+                    }
+                    "settings_dismiss" => Cmd::dismiss(),
+                    "settings_close" => Cmd::close(),
+                    "settings_open_view" => {
+                        Cmd::open_view(torchsnap_gadget_ui::ViewRequest::named("v"))
+                    }
+                    "settings_open_settings" => Cmd::open_settings(),
+                    "settings_set_query" => Cmd::set_query("q"),
+                    "settings_select" => Cmd::select("k"),
+                    "settings_extension" => Cmd::extension("x", Vec::new()),
+                    "settings_both" => Cmd::batch([Cmd::dismiss(), Cmd::show_message("both")]),
+                    "settings_message_and_settings" => {
+                        Cmd::batch([Cmd::show_message("both"), Cmd::open_settings()])
+                    }
+                    "settings_reenter" => {
+                        let inner = adapter::handle_message::<Counter>(
+                            "settings_counts".into(),
+                            r#"{"kind":"stats"}"#.into(),
+                        );
+                        self.seen.push(format!("reenter:{inner:?}"));
+                        Cmd::none()
+                    }
+                    _ => Cmd::none(),
+                }
             }
         }
     }
@@ -174,7 +202,9 @@ impl Gadget for Counter {
 
     fn stats(&self, item: &str) -> Result<StatsReply, String> {
         match item {
-            "counts" => Ok(StatsReply::new().row("Count", self.count.to_string())),
+            "counts" | "settings_counts" => {
+                Ok(StatsReply::new().row("Count", self.count.to_string()))
+            }
             other => Err(format!("no statistics: {other}")),
         }
     }
@@ -756,6 +786,233 @@ fn the_wiring_forwards_every_guest_trait_to_the_gadget() {
 }
 
 // =========================================================
+// Settings page calls
+// =========================================================
+
+const STATS_CALL: &str = r#"{"kind":"stats"}"#;
+const ACTION_CALL: &str = r#"{"kind":"action"}"#;
+
+fn settings_call(method: &str, payload: &str) -> Result<String, String> {
+    adapter::handle_message::<Counter>(method.into(), payload.into())
+}
+
+#[test]
+fn a_stats_call_answers_the_rows_of_the_gadget() {
+    start_counter();
+    assert_eq!(
+        settings_call("settings_counts", STATS_CALL),
+        Ok(r#"{"rows":[{"label":"Count","value":"0"}]}"#.to_string())
+    );
+    assert!(seen().is_empty(), "the hook is not asked: {:?}", seen());
+}
+
+#[test]
+fn a_stats_call_for_an_item_the_gadget_does_not_know_is_its_error() {
+    start_counter();
+    assert_eq!(
+        settings_call("settings_other", STATS_CALL),
+        Err("no statistics: settings_other".to_string())
+    );
+    fakes_fresh();
+    start::<Quiet>().expect("starts");
+    assert_eq!(
+        adapter::handle_message::<Quiet>("settings_nope".into(), STATS_CALL.into()),
+        Err("gadget has no statistics: settings_nope".to_string())
+    );
+}
+
+#[test]
+fn an_action_call_reaches_the_gadget_as_a_settings_action_and_answers_empty() {
+    start_counter();
+    assert_eq!(
+        settings_call("settings_clear", ACTION_CALL),
+        Ok("{}".to_string())
+    );
+    assert_eq!(seen(), ["settings-action:settings_clear"]);
+}
+
+#[test]
+fn a_message_of_a_failed_settings_action_is_the_error_the_page_shows() {
+    start_counter();
+    assert_eq!(
+        settings_call("settings_fail", ACTION_CALL),
+        Err("clear failed".to_string())
+    );
+}
+
+#[test]
+fn a_blank_message_still_gives_the_page_an_error_text() {
+    start_counter();
+    assert_eq!(
+        settings_call("settings_blank", ACTION_CALL),
+        Err("The settings action failed".to_string())
+    );
+}
+
+#[test]
+fn the_first_of_several_messages_is_the_error_and_the_rest_warn() {
+    start_counter();
+    assert_eq!(
+        settings_call("settings_twice", ACTION_CALL),
+        Err("first".to_string())
+    );
+    let warned = warnings();
+    assert!(
+        warned.iter().any(|w| w.contains("show-message")),
+        "the dropped message is named: {warned:?}"
+    );
+}
+
+#[test]
+fn a_settings_action_drops_the_effects_the_settings_page_cannot_use() {
+    for effect in [
+        "dismiss",
+        "close",
+        "open-view",
+        "set-query",
+        "select",
+        "extension",
+    ] {
+        start_counter();
+        let item = format!("settings_{}", effect.replace('-', "_"));
+        assert_eq!(settings_call(&item, ACTION_CALL), Ok("{}".to_string()));
+        let warned = warnings();
+        assert!(
+            warned
+                .iter()
+                .any(|w| w.contains(effect) && w.contains("settings action")),
+            "{effect} is dropped with a warn naming effect and entry: {warned:?}"
+        );
+    }
+}
+
+#[test]
+fn a_settings_action_may_open_settings_which_is_where_the_user_already_is() {
+    start_counter();
+    assert_eq!(
+        settings_call("settings_open_settings", ACTION_CALL),
+        Ok("{}".to_string())
+    );
+    assert!(warnings().is_empty());
+}
+
+#[test]
+fn a_message_beside_another_effect_is_the_error_and_the_effect_is_dropped_with_a_warn() {
+    start_counter();
+    assert_eq!(
+        settings_call("settings_both", ACTION_CALL),
+        Err("both".to_string())
+    );
+    let warned = warnings();
+    assert!(
+        warned.iter().any(|w| w.contains("dismiss")),
+        "the dropped effect is named: {warned:?}"
+    );
+}
+
+#[test]
+fn the_host_honours_a_message_and_open_settings_from_a_settings_action() {
+    let effects = [
+        Effect::Dismiss,
+        Effect::Close,
+        Effect::OpenView(torchsnap_gadget_ui::ViewRequest::named("v")),
+        Effect::OpenSettings,
+        Effect::ShowMessage("m".into()),
+        Effect::SetQuery("q".into()),
+        Effect::Select("k".into()),
+        Effect::Extension {
+            kind: "x".into(),
+            args: Vec::new(),
+        },
+    ];
+    let expected = [false, false, false, true, true, false, false, false];
+    for (effect, expected) in effects.iter().zip(expected) {
+        assert_eq!(
+            honoured(Entry::SettingsAction, effect),
+            expected,
+            "{effect:?}"
+        );
+    }
+}
+
+#[test]
+fn a_settings_call_that_is_not_valid_never_reaches_the_gadget() {
+    start_counter();
+    for payload in [
+        "{broken",
+        "[]",
+        r#""stats""#,
+        r#"{"kind":"sideways"}"#,
+        r#"{"kind":"Stats"}"#,
+        r#"{"kind":4}"#,
+    ] {
+        let error = settings_call("settings_counts", payload).expect_err(payload);
+        assert!(
+            error.contains("invalid settings call `settings_counts`"),
+            "{payload}: {error}"
+        );
+    }
+    assert!(seen().is_empty(), "{:?}", seen());
+}
+
+#[test]
+fn a_call_with_a_kind_skips_the_hook_and_one_without_is_still_the_hooks() {
+    start_counter();
+    settings_call("settings_counts", STATS_CALL).expect("stats");
+    settings_call("settings_x", ACTION_CALL).expect("action");
+    assert_eq!(seen(), ["settings-action:settings_x"]);
+    assert_eq!(
+        settings_call("echo", ACTION_CALL),
+        Ok(format!("echo:{ACTION_CALL}"))
+    );
+    assert_eq!(
+        settings_call("settings_legacy", "{}"),
+        Ok("settings_legacy:{}".to_string())
+    );
+    assert_eq!(
+        seen(),
+        [
+            "settings-action:settings_x",
+            "message:echo",
+            "message:settings_legacy"
+        ]
+    );
+}
+
+#[test]
+fn a_settings_call_from_inside_a_call_finds_the_gadget_busy() {
+    start_counter();
+    settings_call("settings_reenter", ACTION_CALL).expect("the outer action answers");
+    let inner = seen()
+        .into_iter()
+        .find(|entry| entry.starts_with("reenter:"))
+        .expect("the action recorded the inner answer");
+    assert!(inner.contains("busy"), "{inner}");
+    assert!(settings_call("settings_counts", STATS_CALL).is_ok());
+}
+
+#[test]
+fn a_settings_call_before_start_says_the_gadget_is_not_started() {
+    fakes_fresh();
+    for payload in [STATS_CALL, ACTION_CALL] {
+        let error = settings_call("settings_counts", payload).expect_err("not started");
+        assert!(error.contains("not started"), "{error}");
+    }
+}
+
+#[test]
+fn the_wiring_forwards_a_settings_call() {
+    start_counter();
+    assert_eq!(
+        <CounterWiring as MessagingGuest>::handle_message(
+            "settings_counts".into(),
+            STATS_CALL.into()
+        ),
+        Ok(r#"{"rows":[{"label":"Count","value":"0"}]}"#.to_string())
+    );
+}
+
+// =========================================================
 // The harness
 // =========================================================
 
@@ -790,6 +1047,51 @@ fn the_harness_hands_back_the_effects_of_an_action() {
     let mut counter = testing::start::<Counter>().expect("starts");
     let cmd = testing::update(&mut counter, GadgetEvent::Msg(Msg::Dismiss));
     assert_eq!(cmd.effects(), [Effect::Dismiss]);
+}
+
+#[test]
+fn the_harness_delivers_a_settings_action_and_hands_back_its_message() {
+    fakes_fresh();
+    let mut counter = testing::start::<Counter>().expect("starts");
+    let cmd = testing::update(
+        &mut counter,
+        GadgetEvent::SettingsAction("settings_fail".into()),
+    );
+    assert_eq!(cmd.effects(), [Effect::ShowMessage("clear failed".into())]);
+    let cmd = testing::update(
+        &mut counter,
+        GadgetEvent::SettingsAction("settings_plain".into()),
+    );
+    assert!(cmd.effects().is_empty());
+    assert_eq!(
+        with_gadget::<Counter, _>(|counter| counter.seen.clone()).expect("started"),
+        [
+            "settings-action:settings_fail",
+            "settings-action:settings_plain"
+        ]
+    );
+}
+
+#[test]
+#[should_panic(expected = "dismiss")]
+fn the_harness_fails_a_test_when_a_settings_action_asks_for_dismiss() {
+    fakes_fresh();
+    let mut counter = testing::start::<Counter>().expect("starts");
+    let _ = testing::update(
+        &mut counter,
+        GadgetEvent::SettingsAction("settings_dismiss".into()),
+    );
+}
+
+#[test]
+#[should_panic(expected = "next to the open-settings effect")]
+fn the_harness_fails_a_test_when_a_settings_action_returns_a_message_beside_an_effect() {
+    fakes_fresh();
+    let mut counter = testing::start::<Counter>().expect("starts");
+    let _ = testing::update(
+        &mut counter,
+        GadgetEvent::SettingsAction("settings_message_and_settings".into()),
+    );
 }
 
 #[test]
@@ -835,14 +1137,6 @@ fn the_harness_lets_a_shortcut_ask_for_what_the_host_honours() {
     let mut counter = testing::start::<Counter>().expect("starts");
     let cmd = testing::update(&mut counter, GadgetEvent::Shortcut("open-settings".into()));
     assert_eq!(cmd.effects(), [Effect::OpenSettings]);
-}
-
-#[test]
-#[should_panic(expected = "SettingsAction is delivered from")]
-fn the_harness_has_no_settings_action_before_the_step_that_wires_it() {
-    fakes_fresh();
-    let mut counter = testing::start::<Counter>().expect("starts");
-    let _ = testing::update(&mut counter, GadgetEvent::SettingsAction("clear".into()));
 }
 
 #[test]

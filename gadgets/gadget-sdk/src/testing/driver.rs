@@ -149,15 +149,12 @@ pub fn update<G: Gadget>(_gadget: &mut TestGadget<G>, event: GadgetEvent<G::Msg>
         GadgetEvent::Shortcut(_) => Entry::Shortcut,
         GadgetEvent::Setting { .. } => Entry::Setting,
         GadgetEvent::Scheduled(_) => Entry::Scheduled,
-        GadgetEvent::SettingsAction(_) => panic!(
-            "SettingsAction is delivered from the step that wires settings actions; until \
-             then a settings message reaches the gadget through `testing::message`"
-        ),
+        GadgetEvent::SettingsAction(_) => Entry::SettingsAction,
     };
     let done = runtime::dispatch::<G>(entry, event)
         .unwrap_or_else(|why| panic!("the event did not reach the gadget: {why}"));
     fail_on_drops(&done.dropped);
-    if entry == Entry::Result {
+    if matches!(entry, Entry::Result | Entry::SettingsAction) {
         fail_on_a_message_beside_effects(done.value.effects());
     }
     for effect in done.value.effects() {
@@ -221,8 +218,9 @@ fn fail_on_drops(dropped: &[Dropped]) {
     }
 }
 
-/// The host shows the `show_message` of a result action as the action's
-/// failure, and a failed action carries no other effect. A message next
+/// The host shows the `show_message` of a result action, and the settings
+/// page that of a settings action, as the action's failure, and a failed
+/// action carries no other effect. A message next
 /// to another effect loses that effect on the host, so the test fails
 /// instead of passing on an effect the user never gets.
 fn fail_on_a_message_beside_effects(effects: &[torchsnap_gadget_ui::Effect]) {

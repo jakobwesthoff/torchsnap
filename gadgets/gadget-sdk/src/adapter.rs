@@ -12,6 +12,7 @@ use torchsnap_gadget_ui::Effect;
 
 use crate::exports::torchsnap::gadget::search as wit_search;
 use crate::runtime::{self, Entry};
+use crate::settings_page::ActionReply;
 use crate::wit_ui_types::Effect as WitEffect;
 use crate::{Gadget, GadgetEvent, data, effects, search};
 
@@ -103,6 +104,92 @@ pub fn run_task<G: Gadget>(task_id: String) -> Result<(), String> {
         .map_err(|why| why.to_string())
 }
 
+// =========================================================
+// Settings page calls
+//
+// The settings page asks a gadget for its `stats` items and runs its
+// `action` items through `messaging.handle-message`, with the item's
+// `message` value as the method, which starts with `settings_`. The
+// payload names the kind of item, since both kinds share the method
+// namespace: `{"kind":"stats"}` or `{"kind":"action"}`. The call becomes
+// `Gadget::stats` or `GadgetEvent::SettingsAction`.
+// =========================================================
+
+/// The answer an action gives the page when its message is blank, so the
+/// page never shows an error without a text.
+const BLANK_FAILURE: &str = "The settings action failed";
+
+enum SettingsKind {
+    Stats,
+    Action,
+}
+
+/// What the payload of a `settings_` call says about its item. `None`
+/// when it names no kind at all.
+fn settings_kind(method: &str, payload: &str) -> Result<Option<SettingsKind>, String> {
+    let invalid = |why: &str| format!("invalid settings call `{method}`: {why}");
+    let payload: serde_json::Value =
+        serde_json::from_str(payload).map_err(|error| invalid(&error.to_string()))?;
+    let object = payload
+        .as_object()
+        .ok_or_else(|| invalid("the payload is not an object"))?;
+    match object.get("kind").map(|kind| kind.as_str()) {
+        None => Ok(None),
+        Some(Some("stats")) => Ok(Some(SettingsKind::Stats)),
+        Some(Some("action")) => Ok(Some(SettingsKind::Action)),
+        Some(_) => Err(invalid("`kind` is neither \"stats\" nor \"action\"")),
+    }
+}
+
 pub fn handle_message<G: Gadget>(method: String, payload: String) -> Result<String, String> {
-    runtime::message::<G>(&method, &payload)
+    if !method.starts_with("settings_") {
+        return runtime::message::<G>(&method, &payload);
+    }
+    match settings_kind(&method, &payload)? {
+        Some(SettingsKind::Stats) => settings_stats::<G>(&method),
+        Some(SettingsKind::Action) => settings_action::<G>(&method),
+        None => runtime::message::<G>(&method, &payload),
+    }
+}
+
+fn settings_stats<G: Gadget>(item: &str) -> Result<String, String> {
+    let rows = runtime::stats::<G>(item)?;
+    Ok(serde_json::Value::from(rows).to_string())
+}
+
+/// Run an `action` item. The page has no line for a message of its own, so
+/// until the host reads effects from `gadget-events` a `show_message` is
+/// the action's failure, the way `execute` treats it: the page shows what
+/// the call fails with, red and kept until the next run. The first message
+/// is the failure. The effects the settings window cannot use are already
+/// dropped by the runtime's gate; an effect beside a message is dropped
+/// here, since a failed call carries none.
+fn settings_action<G: Gadget>(item: &str) -> Result<String, String> {
+    let done = runtime::dispatch::<G>(
+        Entry::SettingsAction,
+        GadgetEvent::SettingsAction(item.to_owned()),
+    )
+    .map_err(|why| why.to_string())?;
+    let mut messages = done
+        .value
+        .into_effects()
+        .into_iter()
+        .filter_map(|effect| match effect {
+            Effect::ShowMessage(text) => Some(text),
+            _ => None,
+        });
+    let Some(failure) = messages.next() else {
+        return Ok(serde_json::Value::from(ActionReply::done()).to_string());
+    };
+    for _ in messages {
+        crate::warn!(
+            effect = "show-message";
+            "Dropped the show-message effect: a settings action shows one message, and the first one counts"
+        );
+    }
+    Err(if failure.trim().is_empty() {
+        BLANK_FAILURE.to_owned()
+    } else {
+        failure
+    })
 }

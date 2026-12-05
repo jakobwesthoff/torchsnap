@@ -76,6 +76,15 @@ pub trait Gadget: Sized + 'static {
     /// The effects of the answer are honoured for an action on a result
     /// (`GadgetEvent::Msg`) and for a shortcut. A setting change and a
     /// scheduled task cannot ask the host for anything.
+    ///
+    /// A settings page `action` item (`GadgetEvent::SettingsAction`) takes
+    /// two effects. `Cmd::show_message(text)` is the action's failure: the
+    /// page shows the text as the item's error. A blank text gives the
+    /// error "The settings action failed", and when the answer holds
+    /// several messages the first counts. `Cmd::open_settings()` does
+    /// nothing, since the user is in Settings already. Every other effect
+    /// is dropped with a warn record. An action that succeeds returns
+    /// `Cmd::none()`.
     fn update(&mut self, _event: GadgetEvent<Self::Msg>) -> Cmd<Self::Msg> {
         Cmd::none()
     }
@@ -92,7 +101,9 @@ pub trait Gadget: Sized + 'static {
     }
 
     /// Rows for a settings page `stats` item, by the item's `message`
-    /// value in the manifest.
+    /// value in the manifest. `Err` shows as the item's error. The
+    /// default answers every item with an error; a gadget answers the
+    /// items it declares and returns an error for the rest.
     fn stats(&self, item: &str) -> Result<StatsReply, String> {
         Err(format!("gadget has no statistics: {item}"))
     }
