@@ -6,6 +6,7 @@
 //! take and return plain data and core data types, never a GPUI type, so
 //! adapters and fakes need no `App`.
 
+pub mod console;
 pub mod gadgets;
 pub mod launcher;
 pub mod settings;
