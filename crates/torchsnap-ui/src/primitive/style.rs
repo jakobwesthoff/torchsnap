@@ -9,8 +9,8 @@
 use gpui::{AbsoluteLength, DefiniteLength, Div, FontWeight, Hsla, Length, Styled, px, relative};
 use torchsnap_ui_kit::primitives::{Layout, Sizing};
 use torchsnap_ui_kit::tokens::{
-    Align, Axis, Border, Display, Family, Fill, IconSize, Justify, Radius, Style, TextSize, Tone,
-    TrackMin, Tracks, Weight,
+    Align, Axis, Border, BorderWidth, Display, Family, Fill, IconSize, Justify, Radius, Style,
+    TextSize, Tone, TrackMin, Tracks, Weight,
 };
 use torchsnap_ui_kit::{Size, Space};
 
@@ -47,8 +47,16 @@ pub fn fill_colour(fill: Fill, palette: &Palette) -> Hsla {
     match fill {
         Fill::Subtle => palette.surface_inset,
         Fill::Raised => palette.surface_group,
+        Fill::Surface => palette.surface,
+        Fill::Line => palette.border,
+        Fill::Hover => palette.surface_hover,
+        Fill::Active => palette.surface_active,
         Fill::Accent => palette.accent,
+        Fill::AccentHover => palette.accent_hover,
+        Fill::Danger => palette.error,
         Fill::Selection => palette.selection,
+        // The skeleton tint of the host's own placeholders.
+        Fill::Placeholder => palette.text_muted.opacity(crate::loading::SKELETON_OPACITY),
         // The faint tint a badge has: its tone at 15 %. A muted or normal
         // tint is the secondary text's, as on a neutral badge.
         Fill::Tint(tone) => {
@@ -66,6 +74,7 @@ pub fn border_colour(border: Border, palette: &Palette) -> Hsla {
         Border::Subtle => palette.border_divider,
         Border::Strong => palette.border,
         Border::Accent => palette.accent,
+        Border::Clear => gpui::transparent_black(),
     }
 }
 
@@ -121,6 +130,7 @@ pub fn icon_side(size: IconSize) -> f32 {
     match size {
         IconSize::Small => 16.0,
         IconSize::Regular => crate::icon::Icon::DEFAULT_SIZE,
+        IconSize::Large => 28.0,
     }
 }
 
@@ -203,6 +213,9 @@ pub fn apply_sizing<E: Styled>(element: E, sizing: &Sizing) -> E {
     if sizing.span != 1 {
         element = element.col_span(sizing.span).row_span(sizing.span);
     }
+    if let Some(aspect) = sizing.aspect {
+        element = element.aspect_ratio(aspect);
+    }
     if let Some(start) = sizing.start {
         // `check` keeps the line within 1 to 25.
         let start = i16::try_from(start).unwrap_or(i16::MAX);
@@ -225,17 +238,21 @@ pub fn apply_style<E: Styled>(
         element = element.bg(fill_colour(fill, palette));
     }
     let border = style.border;
+    let width = match style.border_width.unwrap_or_default() {
+        BorderWidth::Thin => px(1.0),
+        BorderWidth::Thick => px(2.0),
+    };
     if border.top.is_some() {
-        element = element.border_t_1();
+        element = element.border_t(width);
     }
     if border.right.is_some() {
-        element = element.border_r_1();
+        element = element.border_r(width);
     }
     if border.bottom.is_some() {
-        element = element.border_b_1();
+        element = element.border_b(width);
     }
     if border.left.is_some() {
-        element = element.border_l_1();
+        element = element.border_l(width);
     }
     if let Some(token) = [border.top, border.right, border.bottom, border.left]
         .into_iter()
@@ -248,6 +265,8 @@ pub fn apply_style<E: Styled>(
         None => element,
         Some(Radius::Small) => element.rounded(metrics.radius_sm),
         Some(Radius::Medium) => element.rounded(metrics.radius_md),
+        Some(Radius::Large) => element.rounded(metrics.radius_lg),
+        Some(Radius::XLarge) => element.rounded(metrics.radius_xl),
         Some(Radius::Full) => element.rounded_full(),
     }
 }

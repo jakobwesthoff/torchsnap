@@ -98,6 +98,9 @@ rules of the host's own.
   grow, shrink, basis, minimum and maximum sizes, overflow, alignment.
   Behaviour such as "the list keeps at least one row" is a minimum size a
   component sets.
+- An `aspect` (width over height) keeps a `div`'s proportion when one
+  side comes from the layout, such as 4:3 for an image box that fills its
+  row.
 - Sizes (basis, min, max, width, height) are points, a fraction of the
   parent, or auto:
 
@@ -142,9 +145,14 @@ The steps are all the text sizes of the theme. The text steps of
 
 | Token | Values |
 |---|---|
-| Fill | `none`, `subtle`, `raised`, `accent`, `selection`, a muted fill per tone |
-| Border, per side | `none`, `subtle`, `strong`, `accent` |
-| Radius | `none`, `small`, `medium`, `full` |
+| Fill | `none`, `subtle`, `raised`, `surface`, `line`, `hover`, `active`, `accent`, `accent_hover`, `danger`, `selection`, a muted fill per tone, `placeholder` |
+| Border, per side | `none`, `subtle`, `strong`, `accent`, `clear` (no colour, but the border's room) |
+| Border width | `thin` 1 px (default), `thick` 2 px, for every side that has a border |
+| Radius | `none`, `small` 4 px, `medium` 6 px, `large` 8 px, `xlarge` 12 px, `full` |
+
+The radii are all the radii of the theme. A `clear` border keeps an
+edge's room in the states where it has no colour, so a selection edge
+moves nothing.
 
 GPUI draws one border colour per element, so sides with different border
 tokens all take the colour of the first side that has one, in the order
@@ -172,6 +180,7 @@ pub struct Look {
 pub struct Style {
     pub fill: Option<Fill>,
     pub border: Edges<Option<Border>>,
+    pub border_width: Option<BorderWidth>,
     pub radius: Option<Radius>,
 }
 ```
@@ -183,7 +192,7 @@ pub struct Style {
 | `div` | Flex or grid container with layout, look, state variants and overflow per axis |
 | `text` | Text with size, weight, family, tone, a line limit and highlights |
 | `time` | A point in time with a style (relative, date, date and time), which the host formats and keeps current with its clock; it takes the text props size, weight, family and tone |
-| `icon` | An icon |
+| `icon` | An icon, `small` 16 px, `regular` 20 px or `large` 28 px (an emoji at 80 % of that) |
 | `image` | An image |
 | `markdown` | Markdown with links; each link is a tab stop |
 | `virtual_list` | A virtual list, `VirtualList` (see below) |
@@ -191,7 +200,7 @@ pub struct Style {
 | `actionable` | Makes its subtree one entry that can be selected and clicked, with a key, actions and an accessibility label |
 | `tabgroup` | Groups the actionables inside it into one tab stop |
 | `overlay` | A modal dialog over the view |
-| `animate` | Animates its one child: `pulse` (opacity), `slide` (moves the child within its parent), `spin` (rotation, only around an `icon`, since GPUI rotates only SVG) |
+| `animate` | Animates its one child: `pulse` (opacity, shown only after the host's loading wait of 150 ms), `slide` (moves the child within its parent), `spin` (rotation, only around an `icon`, since GPUI rotates only SVG) |
 
 ### Virtual collections
 
@@ -308,11 +317,11 @@ placeholders, dialog frame.
 - **Split with detail** keeps its facts as a footer at the bottom of the
   detail pane. An image in a row of the detail takes at most a third of
   the row and at most 240 points.
-- **Placeholders** are `div`s with a muted fill in an `animate` `pulse`.
-  Before a view's first tree arrives, the host draws the placeholder
-  component with the renderer. Every placeholder shows after the
-  same wait of 150 ms. Under the system's Reduce Motion setting `animate`
-  stands still.
+- **Placeholders** are `div`s with the `placeholder` fill in an `animate`
+  `pulse`. Before a view's first tree arrives, the host draws the
+  placeholder component with the renderer. Every placeholder shows after
+  the same wait of 150 ms, the wait of a `pulse`. Under the system's Reduce
+  Motion setting `animate` stands still, and the wait holds.
 - The SDK exposes the heights of its components as constants, such as
   the row height of the list entry.
 

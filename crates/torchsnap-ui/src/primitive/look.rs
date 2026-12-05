@@ -43,6 +43,7 @@ fn merged(base: Style, deviation: Style) -> Style {
             bottom: border.bottom.or(base_border.bottom),
             left: border.left.or(base_border.left),
         },
+        border_width: deviation.border_width.or(base.border_width),
         radius: deviation.radius.or(base.radius),
     }
 }

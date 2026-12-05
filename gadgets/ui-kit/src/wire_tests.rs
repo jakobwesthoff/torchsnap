@@ -553,3 +553,44 @@ fn check_reports_text_lines_highlights_and_blank_labels() {
     }));
     assert_eq!(fields(&entry), ["key", "label"]);
 }
+
+#[test]
+fn the_look_tokens_have_their_wire_names() {
+    let style = Style {
+        fill: Some(Fill::AccentHover),
+        border: Edges {
+            left: Some(Border::Clear),
+            ..Edges::default()
+        },
+        border_width: Some(BorderWidth::Thick),
+        radius: Some(Radius::XLarge),
+    };
+    assert_eq!(
+        serde_json::to_value(style).expect("a style writes"),
+        json!({
+            "fill": "accent_hover",
+            "border": { "left": "clear" },
+            "border_width": "thick",
+            "radius": "xlarge"
+        })
+    );
+    let placeholder: Fill = serde_json::from_value(json!("placeholder")).expect("a fill reads");
+    assert_eq!(placeholder, Fill::Placeholder);
+    let large: IconSize = serde_json::from_value(json!("large")).expect("an icon size reads");
+    assert_eq!(large, IconSize::Large);
+}
+
+#[test]
+fn check_reports_an_aspect_outside_its_range() {
+    let aspect = |aspect| -> Wire {
+        Primitive::Div(DivProps {
+            sizing: Sizing {
+                aspect: Some(aspect),
+                ..Sizing::default()
+            },
+            ..DivProps::default()
+        })
+    };
+    assert!(fields(&aspect(4.0 / 3.0)).is_empty());
+    assert_eq!(fields(&aspect(10.0)), ["sizing.aspect"]);
+}

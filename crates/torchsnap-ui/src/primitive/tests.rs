@@ -544,6 +544,82 @@ fn a_slide_stands_still_under_reduce_motion(cx: &mut TestAppContext) {
     assert_eq!(moving.origin.x, track.origin.x);
 }
 
+#[gpui::test]
+fn a_pulse_shows_its_child_only_after_the_loading_wait(cx: &mut TestAppContext) {
+    // Reduce Motion stops the pulse itself, so the child paints at its full
+    // colour once the wait is over; the wait holds all the same.
+    cx.update(|cx| Theme::set_reduce_motion(true, cx));
+    let accent = cx.update(|cx| Theme::of(cx).colors.accent);
+    let filled = Primitive::from(DivProps {
+        key: Some("filled".into()),
+        sizing: width(20.0),
+        look: Look {
+            base: Style {
+                fill: Some(Fill::Accent),
+                ..Style::default()
+            },
+            ..Look::default()
+        },
+        ..DivProps::default()
+    });
+    let pulse = Primitive::from(AnimateProps {
+        animation: torchsnap_ui_kit::tokens::Animation::Pulse,
+        child: filled,
+    });
+    let cx = draw(cx, Rc::default(), pulse);
+    assert!(!paints_background(cx, accent), "hidden during the wait");
+    // The wait reads the executor's clock, which a test advances.
+    cx.executor()
+        .advance_clock(crate::loading::LOADING_AFTER + std::time::Duration::from_millis(50));
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.run_until_parked();
+    assert!(paints_background(cx, accent), "shown after the wait");
+}
+
+#[gpui::test]
+fn a_clear_thick_border_keeps_its_room(cx: &mut TestAppContext) {
+    let content = keyed("content", width(20.0), Overflow::default(), Vec::new());
+    let edged = Primitive::from(DivProps {
+        key: Some("edged".into()),
+        look: Look {
+            base: Style {
+                border: torchsnap_ui_kit::Edges {
+                    left: Some(torchsnap_ui_kit::tokens::Border::Clear),
+                    ..torchsnap_ui_kit::Edges::default()
+                },
+                border_width: Some(torchsnap_ui_kit::tokens::BorderWidth::Thick),
+                ..Style::default()
+            },
+            ..Look::default()
+        },
+        children: vec![content],
+        ..DivProps::default()
+    });
+    let cx = draw(cx, Rc::default(), edged);
+    let edged = cx.debug_bounds("edged").expect("laid out");
+    let content = cx.debug_bounds("content").expect("laid out");
+    assert_eq!(content.origin.x - edged.origin.x, px(2.0));
+}
+
+#[gpui::test]
+fn an_aspect_takes_the_height_from_the_width(cx: &mut TestAppContext) {
+    let boxed = Primitive::from(DivProps {
+        key: Some("boxed".into()),
+        sizing: Sizing {
+            size: Dimensions {
+                width: Size::Points(120.0),
+                height: Size::Auto,
+            },
+            aspect: Some(4.0 / 3.0),
+            ..Sizing::default()
+        },
+        ..DivProps::default()
+    });
+    let cx = draw(cx, Rc::default(), boxed);
+    let bounds = cx.debug_bounds("boxed").expect("laid out");
+    assert_eq!(f32::from(bounds.size.height), 90.0);
+}
+
 /// A list of 1 000 rows of 20 points in a 100 point high pane, with the
 /// first three rows sent: each sent row is a `div` keyed "row-<n>", every
 /// other row the placeholder keyed "placeholder".

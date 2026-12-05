@@ -4,11 +4,18 @@
 
 //! An `animate`: a pulse, a slide, or a spin of the icon below. Under the
 //! system's Reduce Motion setting the child draws still.
+//!
+//! A pulse is what a placeholder does, so it shows its child only once the
+//! host's loading wait has passed, as every placeholder of the host does:
+//! content that arrives within the wait never flashes a placeholder.
 
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui::{AnimationExt, AnyElement, App, IntoElement, ParentElement, Styled, Window, div};
+use gpui::{
+    AnimationExt, AnyElement, App, IntoElement, ParentElement, Styled, Window, div,
+    prelude::FluentBuilder,
+};
 use torchsnap_ui_kit::Primitive;
 use torchsnap_ui_kit::primitives::AnimateProps;
 use torchsnap_ui_kit::tokens::Animation;
@@ -41,20 +48,35 @@ pub(super) fn render<A: Clone + 'static>(
             };
             only_child(&props.child, &inner, owner, window, cx)
         }
-        _ if still => only_child(&props.child, context, owner, window, cx),
         Animation::Pulse => {
             let child = only_child(&props.child, context, owner, window, cx);
+            // The wait is no motion, so it holds under Reduce Motion too.
+            let pulse = if still {
+                child
+            } else {
+                div()
+                    .child(child)
+                    .with_animation(
+                        id,
+                        gpui::Animation::new(PULSE_PERIOD)
+                            .repeat()
+                            .with_easing(gpui::pulsating_between(0.4, 1.0)),
+                        |element, opacity| element.opacity(opacity),
+                    )
+                    .into_any_element()
+            };
+            let wait = window.use_keyed_state(context.part("wait"), cx, |_, _| {
+                crate::loading::Debounce::default()
+            });
+            // The child keeps its room while it waits, so nothing moves when
+            // it appears.
+            let shown = crate::loading::Debounce::passed(&wait, cx);
             div()
-                .child(child)
-                .with_animation(
-                    id,
-                    gpui::Animation::new(PULSE_PERIOD)
-                        .repeat()
-                        .with_easing(gpui::pulsating_between(0.4, 1.0)),
-                    |element, opacity| element.opacity(opacity),
-                )
+                .when(!shown, |waiting| waiting.opacity(0.0))
+                .child(pulse)
                 .into_any_element()
         }
+        _ if still => only_child(&props.child, context, owner, window, cx),
         Animation::Slide => {
             let child = only_child(&props.child, context, owner, window, cx);
             let mover = div()

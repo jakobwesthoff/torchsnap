@@ -14,7 +14,7 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::check::{CELL_ASPECT, CELL_WIDTH, GRID_TRACKS, ROW_HEIGHT, Report};
+use crate::check::{ASPECT, CELL_WIDTH, GRID_TRACKS, ROW_HEIGHT, Report};
 use crate::text::{Block, Line};
 use crate::tokens::{
     Align, Animation, Axis, Display, Family, IconSize, ImageFit, Justify, Look, Overflow, States,
@@ -145,6 +145,10 @@ pub struct Sizing {
     /// the grid places the `div` after its previous sibling.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<u16>,
+    /// Width over height, kept when one of them comes from the layout,
+    /// such as 4:3 for an image box that fills its row's width.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aspect: Option<f32>,
 }
 
 impl Default for Sizing {
@@ -158,6 +162,7 @@ impl Default for Sizing {
             max: Dimensions::default(),
             span: 1,
             start: None,
+            aspect: None,
         }
     }
 }
@@ -212,6 +217,9 @@ impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for DivProps<N> {
             // A line lies between two tracks, so there is one more line
             // than there can be tracks.
             report.within_count("sizing.start", start, &(1..=GRID_TRACKS.end() + 1));
+        }
+        if let Some(aspect) = sizing.aspect {
+            report.within("sizing.aspect", aspect, &ASPECT);
         }
 
         if self.overflow.scrolls() && self.key.is_none() {
@@ -521,7 +529,7 @@ impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for VirtualGridProp
 
     fn check(&self, report: &mut Report) {
         report.within("min_cell_width", self.min_cell_width, &CELL_WIDTH);
-        report.within("aspect", self.aspect, &CELL_ASPECT);
+        report.within("aspect", self.aspect, &ASPECT);
         if let Some(height) = self.section_height {
             report.within("section_height", height, &ROW_HEIGHT);
         }

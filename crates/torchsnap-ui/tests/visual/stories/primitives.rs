@@ -279,6 +279,7 @@ fn tones(_: &mut Window, _: &mut App) -> AnyElement {
                         fill: Some(fill),
                         border: Edges::all(Some(Border::Subtle)),
                         radius: Some(Radius::Small),
+                        ..Style::default()
                     },
                     ..Look::default()
                 },

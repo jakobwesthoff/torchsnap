@@ -20,8 +20,8 @@ pub const ROW_HEIGHT: RangeInclusive<f32> = 16.0..=400.0;
 /// The minimum width of a virtual grid's cells, in points.
 pub const CELL_WIDTH: RangeInclusive<f32> = 16.0..=400.0;
 
-/// A virtual grid cell's width over its height.
-pub const CELL_ASPECT: RangeInclusive<f32> = 0.25..=4.0;
+/// A width over a height: a virtual grid's cells and a `div`'s aspect.
+pub const ASPECT: RangeInclusive<f32> = 0.25..=4.0;
 
 /// The tracks of a grid `div`, and how many of them a child spans.
 pub const GRID_TRACKS: RangeInclusive<u16> = 1..=24;

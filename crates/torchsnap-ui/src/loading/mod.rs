@@ -32,6 +32,62 @@ pub const LOADING_AFTER: Duration = Duration::from_millis(150);
 /// How strongly a skeleton's shapes show against the surface.
 pub const SKELETON_OPACITY: f32 = 0.15;
 
+// =========================================================
+// The wait
+// =========================================================
+
+/// The loading wait of one element: when it began, and the timer that
+/// redraws the element once it is over. Every loading state of the host
+/// counts its wait through this, so all of them show after the same
+/// [`LOADING_AFTER`]. It reads the executor's clock, which a test advances.
+#[derive(Default)]
+pub(crate) struct Debounce {
+    /// When the wait began, set by the first frame that draws it.
+    since: Option<std::time::Instant>,
+    /// Redraws the element when the wait ends. Dropped with the state.
+    timer: Option<Task<()>>,
+}
+
+impl Debounce {
+    /// How long the wait has lasted, `elapsed` counted in, once it reached
+    /// `after`. Before that it is `None`, and `redraw_in` is asked once for
+    /// a task that redraws the element when the rest of the wait is over.
+    pub(crate) fn waited(
+        &mut self,
+        now: std::time::Instant,
+        after: Duration,
+        elapsed: Duration,
+        redraw_in: impl FnOnce(Duration) -> Task<()>,
+    ) -> Option<Duration> {
+        let since = *self.since.get_or_insert(now);
+        let waited = now.saturating_duration_since(since) + elapsed;
+        if waited < after {
+            if self.timer.is_none() {
+                self.timer = Some(redraw_in(after - waited));
+            }
+            return None;
+        }
+        self.timer = None;
+        Some(waited)
+    }
+
+    /// Whether the loading wait of the element whose state this is has
+    /// passed, for a renderer that holds the state in keyed state.
+    pub(crate) fn passed(state: &gpui::Entity<Debounce>, cx: &mut App) -> bool {
+        let now = cx.background_executor().now();
+        state.update(cx, |debounce, cx| {
+            debounce
+                .waited(now, LOADING_AFTER, Duration::ZERO, |rest| {
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(rest).await;
+                        ignore_released(this.update(cx, |_, cx| cx.notify()));
+                    })
+                })
+                .is_some()
+        })
+    }
+}
+
 /// The width of one fact of the ghost, and the space between two.
 const CELL_WIDTH: f32 = 96.0;
 const CELL_GAP: f32 = 24.0;
@@ -115,10 +171,7 @@ struct Wait {
     shape: Shape,
     after: Duration,
     elapsed: Duration,
-    /// When the wait began, set by the first frame that draws it.
-    since: Option<std::time::Instant>,
-    /// Redraws the view when the debounce ends. Dropped with the view.
-    timer: Option<Task<()>>,
+    debounce: Debounce,
     /// The width the last frame laid the box out at, which the shimmer's
     /// band is placed by.
     width: Rc<Cell<f32>>,
@@ -130,8 +183,7 @@ impl Wait {
             shape: Shape::Block,
             after: LOADING_AFTER,
             elapsed: Duration::ZERO,
-            since: None,
-            timer: None,
+            debounce: Debounce::default(),
             width: Rc::default(),
         }
     }
@@ -140,8 +192,12 @@ impl Wait {
 impl Render for Wait {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = cx.background_executor().now();
-        let since = *self.since.get_or_insert(now);
-        let waited = now.saturating_duration_since(since) + self.elapsed;
+        let waited = self.debounce.waited(now, self.after, self.elapsed, |rest| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(rest).await;
+                ignore_released(this.update(cx, |_, cx| cx.notify()));
+            })
+        });
         let measured = Rc::clone(&self.width);
         let root = div()
             .id("loading")
@@ -159,17 +215,9 @@ impl Render for Wait {
 
         // The box keeps its room while nothing shows, so the layout does
         // not move when the state appears.
-        if waited < self.after {
-            if self.timer.is_none() {
-                let wait = self.after - waited;
-                self.timer = Some(cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(wait).await;
-                    ignore_released(this.update(cx, |_, cx| cx.notify()));
-                }));
-            }
+        let Some(waited) = waited else {
             return Accessible::new(Role::Group).hidden().apply(root);
-        }
-        self.timer = None;
+        };
 
         let palette = theme::palette(cx);
         let tint = palette.text_muted.opacity(SKELETON_OPACITY);

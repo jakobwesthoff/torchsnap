@@ -203,13 +203,29 @@ pub enum Tone {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Fill {
+    /// A surface set into the one around it, such as an image's margins.
     Subtle,
+    /// A surface raised above the one around it.
     Raised,
+    /// The plain surface, such as the body of a group.
+    Surface,
+    /// The colour of a line, such as a divider or a progress track.
+    Line,
+    /// A quiet control under the pointer.
+    Hover,
+    /// A quiet control while it is pressed.
+    Active,
     Accent,
+    /// The accent of a control under the pointer or pressed.
+    AccentHover,
+    /// The solid colour of a destructive control.
+    Danger,
     /// The fill of a selected row.
     Selection,
     /// The muted fill of a tone, such as a badge's.
     Tint(Tone),
+    /// The faint fill of a placeholder that stands for content on its way.
+    Placeholder,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -218,13 +234,35 @@ pub enum Border {
     Subtle,
     Strong,
     Accent,
+    /// No colour, but the border's room: an edge that takes a colour in
+    /// one state keeps its width in the others, so nothing moves.
+    Clear,
 }
 
+/// How wide the borders of a `div` are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BorderWidth {
+    /// 1 px.
+    #[default]
+    Thin,
+    /// 2 px, such as the selection edge of a row.
+    Thick,
+}
+
+/// The corner radii, which are all the radii of the host's theme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Radius {
+    /// 4 px.
     Small,
+    /// 6 px.
     Medium,
+    /// 8 px.
+    Large,
+    /// 12 px.
+    #[serde(rename = "xlarge")]
+    XLarge,
     /// Half the shorter side: a pill or a circle.
     Full,
 }
@@ -238,6 +276,10 @@ pub struct Style {
     pub fill: Option<Fill>,
     #[serde(default, skip_serializing_if = "crate::is_default")]
     pub border: crate::Edges<Option<Border>>,
+    /// The width of every side that has a border. Left out, a state keeps
+    /// the width of the base look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_width: Option<BorderWidth>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radius: Option<Radius>,
 }
@@ -298,9 +340,13 @@ pub enum TimeStyle {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IconSize {
+    /// 16 px.
     Small,
+    /// 20 px.
     #[default]
     Regular,
+    /// 28 px, an emoji 24 px: the icon of a list entry or an empty state.
+    Large,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
