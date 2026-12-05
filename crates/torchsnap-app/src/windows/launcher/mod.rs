@@ -1513,15 +1513,19 @@ impl Launcher {
         shown: &ShownInline,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> InlineFrame {
+    ) -> InlineFrame<EntryIcon> {
         let icons = inline_view::icons(&shown.view.content)
             .into_iter()
             .map(|(icon, size)| (icon.clone(), self.inline_icon(icon, size, window, cx)))
             .collect();
         let selected = !shown.stale && self.stop == Stop::Inline;
-        let frame = InlineFrame::new(shown.view.clone(), icons, self.time_source.clone())
-            .selected(selected)
-            .stale(shown.stale);
+        let frame = InlineFrame::new(
+            inline_view::accessible(&shown.view, selected, shown.stale),
+            Arc::new(shown.view.content.clone()),
+            icons,
+            self.time_source.clone(),
+        )
+        .selected(selected);
         let launcher = cx.weak_entity();
         let frame = frame.on_measure(move |height, _, cx| {
             torchsnap_ui::released::ignore_released(

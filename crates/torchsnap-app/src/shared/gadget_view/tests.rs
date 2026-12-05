@@ -1,0 +1,392 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Tests of the shared view renderer: what each node says, how the list
+//! is cut for a frame, and a view drawn in a test window.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use gpui::{IntoElement, TestAppContext};
+use torchsnap_gadget_ui::Icon;
+use torchsnap_gadget_ui::ui::layout::{HOST, ROW_HEIGHT, SECTION_HEADER_HEIGHT};
+use torchsnap_gadget_ui::ui::{self, Gap, RowSize, TextStyle, Tone, ValidView};
+use torchsnap_gadget_ui::window::{self, WindowRequest};
+use torchsnap_ui::controls::badge::Tone as BadgeTone;
+use torchsnap_ui::controls::time_label::{Now, SystemClock};
+use torchsnap_ui::list::{ListIcon, RowHeight, SectionHeader};
+use torchsnap_ui::theme::{Colors, Metrics};
+
+use super::collection::{ShownRow, ShownSection, built, geometry, shown};
+use super::content::{Speech, badge_tone, speech, text_size, tone_colour};
+use super::*;
+
+/// `node` as the host's validator passes a view, every message its own
+/// command, built with a window that holds `count` items.
+fn view_of(node: ui::Node<String>, count: u32) -> ValidView<String> {
+    window::scope(
+        WindowRequest {
+            count,
+            ..WindowRequest::default()
+        },
+        || {
+            node.validate_view_with(|message| Ok(message.clone()))
+                .expect("a valid view")
+                .value
+                .map_icons(&mut |icon| match icon {
+                    Icon::HeroIcon(name) => Some(name),
+                    _ => None,
+                })
+        },
+    )
+}
+
+fn content_of(node: ui::Content) -> ValidNode<String> {
+    node.validate()
+        .expect("valid content")
+        .value
+        .map_icons(&mut |icon| match icon {
+            Icon::HeroIcon(name) => Some(name),
+            _ => None,
+        })
+}
+
+const NOW: Now = Now {
+    unix_seconds: 1_800_000_000,
+    utc_offset_seconds: 0,
+};
+
+// ----- sizes, colours, roles ---------------------------------------------
+
+#[test]
+fn tones_map_to_the_palette() {
+    let palette = Colors::light();
+    assert_eq!(tone_colour(Tone::Normal, &palette), palette.text_primary);
+    assert_eq!(tone_colour(Tone::Muted, &palette), palette.text_secondary);
+    assert_eq!(tone_colour(Tone::Accent, &palette), palette.accent);
+    assert_eq!(tone_colour(Tone::Success, &palette), palette.success);
+    assert_eq!(tone_colour(Tone::Warning, &palette), palette.warning);
+    assert_eq!(tone_colour(Tone::Danger, &palette), palette.error);
+    assert_eq!(badge_tone(Tone::Danger), BadgeTone::Error);
+    assert_eq!(badge_tone(Tone::Muted), BadgeTone::Neutral);
+}
+
+#[test]
+fn each_text_style_has_the_line_height_of_the_layout_table() {
+    let metrics = Metrics::standard();
+    for style in [
+        TextStyle::Display,
+        TextStyle::Title,
+        TextStyle::Body,
+        TextStyle::Mono,
+        TextStyle::Caption,
+    ] {
+        assert_eq!(
+            f32::from(text_size(style, &metrics).line_height),
+            HOST.line_height(style),
+            "{style:?}"
+        );
+    }
+}
+
+#[test]
+fn each_display_node_says_what_it_is_outside_an_inline() {
+    let say = |node: ui::Content| speech(&content_of(node), NOW);
+    assert_eq!(
+        say(ui::text("Today").style(TextStyle::Title).into()),
+        Speech::Heading("Today".into())
+    );
+    assert_eq!(say(ui::text("2+2").into()), Speech::Text("2+2".into()));
+    assert_eq!(
+        say(ui::badge("New").tone(Tone::Accent).into()),
+        Speech::Text("New".into())
+    );
+    assert_eq!(
+        say(ui::time(1_800_000_000).into()),
+        Speech::Text(time_label::format_time(
+            time_label::TimeStyle::Relative,
+            1_800_000_000,
+            NOW
+        ))
+    );
+    assert_eq!(
+        say(ui::facts([("Size", "4 KB")]).into()),
+        Speech::Facts(vec!["Size, 4 KB".into()])
+    );
+    assert_eq!(
+        say(ui::progress("Syncing").fraction(0.5).into()),
+        Speech::Progress {
+            label: "Syncing".into(),
+            fraction: Some(0.5)
+        }
+    );
+    assert_eq!(say(ui::vstack().into()), Speech::Children);
+    assert_eq!(say(ui::divider().into()), Speech::Hidden);
+    assert_eq!(say(ui::spacer().into()), Speech::Hidden);
+    assert_eq!(
+        say(ui::icon(Icon::HeroIcon("star".into())).into()),
+        Speech::Hidden
+    );
+}
+
+#[test]
+fn an_inline_is_named_by_its_title_and_caption() {
+    let content = content_of(
+        ui::vstack()
+            .gap(Gap::Medium)
+            .child(ui::text("4").tone(Tone::Accent))
+            .child(ui::text("2+2").tone(Tone::Muted))
+            .into(),
+    );
+    assert_eq!(inline_label("4", &content), "4, 2+2");
+    assert_eq!(caption(&content), Some("2+2"));
+    let bare = content_of(ui::text("4").into());
+    assert_eq!(inline_label("4", &bare), "4");
+}
+
+#[test]
+fn an_inert_slot_is_an_option_a_reader_hears_as_unavailable() {
+    assert_eq!(
+        inert_accessible(true),
+        Accessible::labelled(Role::ListBoxOption, "Unavailable").selected(true)
+    );
+}
+
+#[test]
+fn the_row_heights_of_the_model_and_the_ui_crate_agree() {
+    for size in [RowSize::Single, RowSize::Double, RowSize::Triple] {
+        assert_eq!(row_height(size).points(), size.points(), "{size:?}");
+    }
+    assert_eq!(SectionHeader::HEIGHT, SECTION_HEADER_HEIGHT);
+    assert_eq!(ROW_HEIGHT, RowHeight::Single.points());
+}
+
+#[test]
+fn every_icon_of_a_view_is_listed_with_its_box() {
+    let star = || Icon::HeroIcon("star".into());
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::icon(Icon::HeroIcon("head".into())).small())
+        .child(
+            ui::list("Notes")
+                .item(
+                    ui::item("a", "A")
+                        .icon(star())
+                        .accessory(ui::Accessory::icon(Icon::HeroIcon("tag".into()))),
+                )
+                .empty(ui::empty("Nothing").icon(Icon::HeroIcon("box".into()))),
+        )
+        .into();
+    let view = view_of(node, 50);
+    let icons: Vec<(String, f32)> = view_icons(&view)
+        .into_iter()
+        .map(|(icon, points)| (icon.clone(), points))
+        .collect();
+    assert_eq!(
+        icons,
+        [
+            ("head".to_owned(), HOST.icon_small),
+            ("star".to_owned(), ListIcon::SIZE),
+            ("tag".to_owned(), HOST.icon_small),
+            ("box".to_owned(), ListIcon::SIZE),
+        ]
+    );
+}
+
+// ----- the list -----------------------------------------------------------
+
+fn notes(count: usize) -> Vec<String> {
+    (0..count).map(|index| format!("note {index}")).collect()
+}
+
+#[test]
+fn a_list_shows_its_sections_with_their_titles_and_rows() {
+    let today = notes(2);
+    let older = vec!["old".to_owned()];
+    let node: ui::Node<String> = ui::list("Notes")
+        .section(
+            "Today",
+            &today,
+            |note| note.as_str(),
+            |note| ui::item(note.as_str(), note.as_str()),
+        )
+        .section(
+            "Older",
+            &older,
+            |note| note.as_str(),
+            |note| ui::item(note.as_str(), note.as_str()),
+        )
+        .into();
+    let view = view_of(node, 50);
+    let shown = shown(view.collection().expect("a list"), None);
+    let titles: Vec<(Option<&str>, Vec<usize>)> = shown
+        .iter()
+        .map(|section| {
+            (
+                section.title.as_deref(),
+                section.rows.iter().map(|row| row.index).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        titles,
+        [(Some("Today"), vec![0, 1]), (Some("Older"), vec![2])]
+    );
+}
+
+#[test]
+fn a_filtered_list_drops_a_section_without_matches_and_keeps_the_highlights() {
+    let fruit = vec!["apple".to_owned(), "banana".to_owned()];
+    let tools = vec!["hammer".to_owned()];
+    let node: ui::Node<String> = ui::list("Things")
+        .section(
+            "Fruit",
+            &fruit,
+            |name| name.as_str(),
+            |name| ui::item(name.as_str(), name.as_str()),
+        )
+        .section(
+            "Tools",
+            &tools,
+            |name| name.as_str(),
+            |name| ui::item(name.as_str(), name.as_str()),
+        )
+        .filter_matcher()
+        .into();
+    let view = view_of(node, 50);
+    let collection = view.collection().expect("a list");
+    let plain = view_plain(&fruit, &tools);
+    let filtered = plain
+        .collection()
+        .expect("a list")
+        .filter_by("ban")
+        .expect("a matcher list");
+    let shown = shown(collection, Some(&filtered));
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert_eq!(shown[0].title.as_deref(), Some("Fruit"));
+    assert_eq!(shown[0].rows[0].index, 1);
+    assert_eq!(shown[0].rows[0].title_highlights, [0, 1, 2]);
+}
+
+/// The fruit and tool list with the model's own icons, which the
+/// matcher reads.
+fn view_plain(fruit: &[String], tools: &[String]) -> ValidView<Icon> {
+    let node: ui::Node<String> = ui::list("Things")
+        .section(
+            "Fruit",
+            fruit,
+            |name| name.as_str(),
+            |name| ui::item(name.as_str(), name.as_str()),
+        )
+        .section(
+            "Tools",
+            tools,
+            |name| name.as_str(),
+            |name| ui::item(name.as_str(), name.as_str()),
+        )
+        .filter_matcher()
+        .into();
+    node.validate_view_with(|message| Ok(message.clone()))
+        .expect("a valid view")
+        .value
+}
+
+fn flat(count: usize) -> Vec<ShownSection> {
+    vec![ShownSection {
+        title: None,
+        rows: (0..count)
+            .map(|index| ShownRow {
+                index,
+                title_highlights: Vec::new(),
+                subtitle_highlights: Vec::new(),
+            })
+            .collect(),
+    }]
+}
+
+#[test]
+fn a_frame_of_512_rows_builds_a_page_and_a_margin_only() {
+    let geometry = geometry(&flat(512), RowSize::Single);
+    let viewport = 10.0 * ROW_HEIGHT;
+
+    let top = built(&geometry, 0.0, viewport);
+    assert_eq!(top.rows, 0..20, "the page and one page below");
+    assert_eq!(top.above, 0.0);
+    assert_eq!(top.below, (512 - 20) as f32 * ROW_HEIGHT);
+
+    let middle = built(&geometry, 200.0 * ROW_HEIGHT, viewport);
+    assert_eq!(middle.rows, 190..220);
+    assert_eq!(middle.above, 190.0 * ROW_HEIGHT);
+    assert_eq!(
+        middle.above + (middle.rows.len() as f32) * ROW_HEIGHT + middle.below,
+        geometry.total_height(),
+        "the spacers keep the list's height"
+    );
+}
+
+#[test]
+fn a_built_section_start_takes_its_header_into_the_built_part() {
+    let sections = vec![
+        ShownSection {
+            title: Some("A".into()),
+            rows: flat(30).remove(0).rows,
+        },
+        ShownSection {
+            title: Some("B".into()),
+            rows: flat(30).remove(0).rows,
+        },
+    ];
+    let geometry = geometry(&sections, RowSize::Single);
+    let first = built(&geometry, 0.0, 5.0 * ROW_HEIGHT);
+    assert_eq!(first.above, 0.0, "the first header is built");
+
+    // Scrolled to section B's first row: its header is built with it.
+    let b_top = geometry.item_top(30);
+    let at_b = built(&geometry, b_top + 20.0 * ROW_HEIGHT, 5.0 * ROW_HEIGHT);
+    assert!(at_b.rows.start > 30);
+    let down = built(&geometry, b_top - SECTION_HEADER_HEIGHT, 1.0);
+    assert!(down.rows.contains(&30));
+}
+
+#[test]
+fn an_empty_shown_list_builds_nothing_and_keeps_no_room() {
+    let geometry = geometry(&flat(0), RowSize::Single);
+    let empty = built(&geometry, 0.0, 300.0);
+    assert!(empty.rows.is_empty());
+    assert_eq!(empty.above + empty.below, 0.0);
+}
+
+// ----- drawn ----------------------------------------------------------------
+
+#[gpui::test]
+fn a_view_draws_its_list_at_the_viewports_height(cx: &mut TestAppContext) {
+    cx.update(torchsnap_ui::theme::init);
+    let all = notes(512);
+    let view = {
+        let node: ui::Node<String> = ui::vstack()
+            .child(ui::text("Notes").style(TextStyle::Title))
+            .child(ui::list("Notes").items(
+                &all,
+                |note| note.as_str(),
+                |note| ui::item(note.as_str(), note.as_str()).subtitle("today"),
+            ))
+            .into();
+        Arc::new(view_of(node, 512))
+    };
+    let viewport = 6.0 * ROW_HEIGHT;
+    let height = torchsnap_ui::test_support::laid_out_height(cx, move || {
+        ViewSurface::new(
+            Arc::clone(&view),
+            HashMap::new(),
+            Arc::new(SystemClock),
+            viewport,
+        )
+        .selected(Some(SurfaceStop::Item(3)))
+        .scroll(2.0 * ROW_HEIGHT)
+        .into_any_element()
+    });
+    assert!(
+        height >= viewport && height < viewport + 3.0 * ROW_HEIGHT,
+        "the heading and the clipped list: {height}"
+    );
+}

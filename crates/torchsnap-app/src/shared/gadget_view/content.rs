@@ -1,0 +1,571 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The display nodes of a gadget's tree as elements: stacks, texts,
+//! icons, badges, facts, progress and times.
+//!
+//! Every fixed size comes from the model crate's layout table
+//! (`ui::layout::HOST`), which a test pins to the theme's metrics, and
+//! every text size from the theme's metrics.
+//!
+//! Inside an inline frame the frame speaks for its content, so the nodes
+//! stay out of the accessibility tree. Elsewhere in a view each node says
+//! what it is: a title text is a heading, other texts, badges and times
+//! are static text, a fact is its label and value, a progress its label
+//! and fraction; icons, dividers and spacers are left out.
+
+use std::collections::HashMap;
+use std::hash::Hash;
+use std::sync::Arc;
+
+use gpui::{
+    AnyElement, App, ElementId, FontWeight, HighlightStyle, Hsla, ImageSource, RenderImage,
+    SharedString, StyledText, Window, div, img, prelude::*, px, relative, svg,
+};
+use torchsnap_gadget_ui::ui::layout::HOST;
+use torchsnap_gadget_ui::ui::{
+    Align, Axis, FactValue, IconSize, TextStyle, TimeStyle, Tone, ValidKind, ValidNode,
+};
+use torchsnap_ui::a11y::{Accessible, Role};
+use torchsnap_ui::a11y_text;
+use torchsnap_ui::controls::badge::{Badge, Tone as BadgeTone};
+use torchsnap_ui::controls::time_label::{self, TimeLabel, TimeSource};
+use torchsnap_ui::text::highlight::highlight_ranges;
+use torchsnap_ui::theme::{Metrics, Palette, TextSize};
+
+/// The gap between a fact's label and its value.
+const FACT_GAP: f32 = 8.0;
+
+// =========================================================
+// Sizes and colours
+// =========================================================
+
+/// The side of an icon node's box in points.
+pub fn icon_points(size: IconSize) -> f32 {
+    match size {
+        IconSize::Small => HOST.icon_small,
+        IconSize::Regular => HOST.icon_regular,
+    }
+}
+
+/// The theme's text size for a text style. The line heights are the
+/// model's (`HOST`), which a test keeps equal to these.
+pub(super) fn text_size(style: TextStyle, metrics: &Metrics) -> TextSize {
+    match style {
+        TextStyle::Display => metrics.text_display,
+        TextStyle::Title => metrics.text_base,
+        TextStyle::Body | TextStyle::Mono => metrics.text_sm,
+        TextStyle::Caption => metrics.text_xs,
+    }
+}
+
+pub(super) fn tone_colour(tone: Tone, palette: &Palette) -> Hsla {
+    match tone {
+        Tone::Normal => palette.text_primary,
+        Tone::Muted => palette.text_secondary,
+        Tone::Accent => palette.accent,
+        Tone::Success => palette.success,
+        Tone::Warning => palette.warning,
+        Tone::Danger => palette.error,
+    }
+}
+
+pub(super) fn badge_tone(tone: Tone) -> BadgeTone {
+    match tone {
+        Tone::Normal | Tone::Muted => BadgeTone::Neutral,
+        Tone::Accent => BadgeTone::Accent,
+        Tone::Success => BadgeTone::Success,
+        Tone::Warning => BadgeTone::Warning,
+        Tone::Danger => BadgeTone::Error,
+    }
+}
+
+pub(super) fn time_style(style: TimeStyle) -> time_label::TimeStyle {
+    match style {
+        TimeStyle::Relative => time_label::TimeStyle::Relative,
+        TimeStyle::Date => time_label::TimeStyle::Date,
+        TimeStyle::DateTime => time_label::TimeStyle::DateTime,
+    }
+}
+
+// =========================================================
+// Icons
+// =========================================================
+
+/// An icon of a view, as the window's icon cache has it.
+#[derive(Clone)]
+pub enum InlineIcon {
+    /// The path of a Heroicon's SVG.
+    Hero(SharedString),
+    Emoji(SharedString),
+    Image(Arc<RenderImage>),
+    /// Decoding, or failed: the box stays empty.
+    Empty,
+}
+
+/// Every icon of `node` with the size it is drawn at, depth first.
+pub fn node_icons<I>(node: &ValidNode<I>) -> Vec<(&I, IconSize)> {
+    let mut found = Vec::new();
+    collect_icons(node, &mut found);
+    found
+}
+
+pub(super) fn collect_icons<'a, I>(node: &'a ValidNode<I>, found: &mut Vec<(&'a I, IconSize)>) {
+    match node.kind() {
+        ValidKind::Stack { children, .. } => {
+            for child in children {
+                collect_icons(child, found);
+            }
+        }
+        ValidKind::Icon {
+            icon: Some(icon),
+            size,
+            ..
+        } => found.push((icon, *size)),
+        _ => {}
+    }
+}
+
+/// The first muted text of `node`: the caption that names an inline
+/// after its title, as "4, 2+2" names a calculator's answer.
+pub fn caption<I>(node: &ValidNode<I>) -> Option<&str> {
+    match node.kind() {
+        ValidKind::Stack { children, .. } => children.iter().find_map(caption),
+        ValidKind::Text {
+            content,
+            tone: Tone::Muted,
+            ..
+        } => Some(content),
+        _ => None,
+    }
+}
+
+// =========================================================
+// What a node says
+// =========================================================
+
+/// What a display node outside an inline tells assistive technology.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Speech {
+    /// A title: a heading of level 2.
+    Heading(String),
+    /// Static text.
+    Text(String),
+    /// One fact's label and value, each fact a node of its own.
+    Facts(Vec<String>),
+    /// A progress bar: its label, and its fraction while known.
+    Progress {
+        label: String,
+        fraction: Option<f64>,
+    },
+    /// A stack: its children speak.
+    Children,
+    /// Icons, dividers and spacers repeat or decorate.
+    Hidden,
+}
+
+/// The speech of `node`. A time says the text it shows, as of `now`.
+pub(super) fn speech<I>(node: &ValidNode<I>, now: time_label::Now) -> Speech {
+    match node.kind() {
+        ValidKind::Stack { .. } => Speech::Children,
+        ValidKind::Text {
+            content,
+            style: TextStyle::Title,
+            ..
+        } => Speech::Heading(content.clone()),
+        ValidKind::Text { content, .. } => Speech::Text(content.clone()),
+        ValidKind::Badge { label, .. } => Speech::Text(label.clone()),
+        ValidKind::Time {
+            unix_seconds,
+            style,
+            ..
+        } => Speech::Text(time_label::format_time(
+            time_style(*style),
+            *unix_seconds,
+            now,
+        )),
+        ValidKind::Facts { facts, .. } => Speech::Facts(
+            facts
+                .iter()
+                .map(|(label, value)| {
+                    let value = match value {
+                        FactValue::Text(text) => text.clone(),
+                        FactValue::Time {
+                            unix_seconds,
+                            style,
+                        } => time_label::format_time(time_style(*style), *unix_seconds, now),
+                    };
+                    format!("{label}, {value}")
+                })
+                .collect(),
+        ),
+        ValidKind::Progress {
+            label, fraction, ..
+        } => Speech::Progress {
+            label: label.clone(),
+            fraction: *fraction,
+        },
+        _ => Speech::Hidden,
+    }
+}
+
+// =========================================================
+// The drawer
+// =========================================================
+
+/// Draws display nodes. `spoken` gives each node its own place in the
+/// accessibility tree; without it the caller speaks for the nodes.
+pub(super) struct Drawer<'a, I> {
+    pub(super) palette: Palette,
+    pub(super) metrics: Metrics,
+    pub(super) mono: &'static str,
+    pub(super) icons: &'a HashMap<I, InlineIcon>,
+    pub(super) time_source: &'a Arc<dyn TimeSource>,
+    pub(super) spoken: bool,
+}
+
+impl<I: Eq + Hash> Drawer<'_, I> {
+    /// `node` as an element, inside a stack laid out along `parent_axis`.
+    pub(super) fn node(
+        &self,
+        node: &ValidNode<I>,
+        parent_axis: Axis,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let drawn = self.draw(node, parent_axis, window, cx);
+        if !self.spoken {
+            return drawn;
+        }
+        let id = child_id(node, "speech");
+        match speech(node, self.time_source.now()) {
+            Speech::Children => drawn,
+            Speech::Heading(title) => a11y_text::heading_node(id, 2, title)
+                .min_w_0()
+                .child(drawn)
+                .into_any_element(),
+            Speech::Text(text) => Accessible::labelled(Role::Label, text)
+                .apply(div().id(id))
+                .min_w_0()
+                .child(drawn)
+                .into_any_element(),
+            Speech::Facts(_) => drawn,
+            Speech::Progress { label, fraction } => {
+                let accessible = Accessible::labelled(Role::ProgressIndicator, label);
+                let accessible = match fraction {
+                    Some(fraction) => {
+                        accessible.valued(format!("{:.0}%", fraction.clamp(0.0, 1.0) * 100.0))
+                    }
+                    None => accessible,
+                };
+                accessible
+                    .apply(div().id(id))
+                    .w_full()
+                    .child(drawn)
+                    .into_any_element()
+            }
+            Speech::Hidden => Accessible::new(Role::Group)
+                .hidden()
+                .apply(div().id(id))
+                .flex_none()
+                .child(drawn)
+                .into_any_element(),
+        }
+    }
+
+    fn draw(
+        &self,
+        node: &ValidNode<I>,
+        parent_axis: Axis,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        match node.kind() {
+            ValidKind::Stack {
+                axis,
+                gap,
+                align,
+                children,
+                ..
+            } => {
+                let children: Vec<AnyElement> = children
+                    .iter()
+                    .map(|child| self.node(child, *axis, window, cx))
+                    .collect();
+                let stack = div()
+                    .flex()
+                    .min_w_0()
+                    .gap(px(gap.points()))
+                    .children(children);
+                let stack = match axis {
+                    Axis::Vertical => stack.flex_col().w_full(),
+                    Axis::Horizontal => stack.flex_row(),
+                };
+                match align {
+                    Align::Start => stack.items_start(),
+                    Align::Center => stack.items_center(),
+                    Align::End => stack.items_end(),
+                }
+                .into_any_element()
+            }
+            ValidKind::Divider { .. } => match parent_axis {
+                Axis::Vertical => div().w_full().h(px(HOST.divider)),
+                Axis::Horizontal => div().w(px(HOST.divider)).h(px(HOST.text_body)),
+            }
+            .flex_none()
+            .bg(self.palette.border)
+            .into_any_element(),
+            ValidKind::Spacer { .. } => div().flex_1().into_any_element(),
+            ValidKind::Text {
+                content,
+                style,
+                tone,
+                highlights,
+                max_lines,
+                ..
+            } => self.text(content, *style, *tone, highlights, *max_lines),
+            ValidKind::Icon {
+                icon, size, tone, ..
+            } => self.icon(icon.as_ref(), *size, *tone),
+            ValidKind::Badge { label, tone, .. } => {
+                Badge::new(child_id(node, "badge"), label.clone())
+                    .tone(badge_tone(*tone))
+                    .into_any_element()
+            }
+            ValidKind::Facts { facts, .. } => self.facts(node, facts, window, cx),
+            ValidKind::Progress {
+                label, fraction, ..
+            } => self.progress(label, *fraction),
+            ValidKind::Time {
+                unix_seconds,
+                style,
+                ..
+            } => self.time(node, "time", *unix_seconds, *style, window, cx),
+            // TODO: draw the scroll, code, markdown and image nodes of a
+            // view (01M7V7S7GEAMJ0HYW73H71H8DN-add-large-collections-the-grid-and-the-detail-pane-to-launcher-views.md).
+            // A kind of a later vocabulary level, or one the validator
+            // keeps out of display content, takes no room.
+            _ => div().into_any_element(),
+        }
+    }
+
+    fn text(
+        &self,
+        content: &str,
+        style: TextStyle,
+        tone: Tone,
+        highlights: &[u32],
+        max_lines: Option<u32>,
+    ) -> AnyElement {
+        let size = text_size(style, &self.metrics);
+        let positions: Vec<usize> = highlights.iter().map(|index| *index as usize).collect();
+        let highlight = HighlightStyle {
+            font_weight: Some(FontWeight::SEMIBOLD),
+            ..Default::default()
+        };
+        let text = StyledText::new(SharedString::from(content.to_owned()))
+            .with_highlights(highlight_ranges(content, &positions, highlight));
+        div()
+            .min_w_0()
+            .text_size(size.size)
+            .line_height(size.line_height)
+            .text_color(tone_colour(tone, &self.palette))
+            .when(style == TextStyle::Mono, |text| text.font_family(self.mono))
+            .when(style == TextStyle::Display, |text| {
+                text.font_weight(FontWeight::SEMIBOLD)
+            })
+            .when_some(max_lines, |text, lines| {
+                text.line_clamp(usize::try_from(lines).unwrap_or(usize::MAX))
+            })
+            .child(text)
+            .into_any_element()
+    }
+
+    pub(super) fn icon(&self, icon: Option<&I>, size: IconSize, tone: Tone) -> AnyElement {
+        let side = px(icon_points(size));
+        let inner = match icon.and_then(|icon| self.icons.get(icon)) {
+            Some(InlineIcon::Hero(path)) => svg()
+                .path(path.clone())
+                .size(side)
+                .text_color(tone_colour(tone, &self.palette))
+                .into_any_element(),
+            Some(InlineIcon::Emoji(emoji)) => div()
+                .text_size(side)
+                .line_height(side)
+                .child(emoji.clone())
+                .into_any_element(),
+            Some(InlineIcon::Image(image)) => img(ImageSource::Render(image.clone()))
+                .size(side)
+                .into_any_element(),
+            Some(InlineIcon::Empty) | None => div().into_any_element(),
+        };
+        div()
+            .size(side)
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(inner)
+            .into_any_element()
+    }
+
+    fn facts(
+        &self,
+        node: &ValidNode<I>,
+        facts: &[(String, FactValue)],
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let body = text_size(TextStyle::Body, &self.metrics);
+        let spoken = match speech(node, self.time_source.now()) {
+            Speech::Facts(spoken) if self.spoken => spoken,
+            _ => Vec::new(),
+        };
+        let rows: Vec<AnyElement> = facts
+            .iter()
+            .enumerate()
+            .map(|(index, (label, value))| {
+                let value = match value {
+                    FactValue::Text(text) => div()
+                        .min_w_0()
+                        .truncate()
+                        .child(SharedString::from(text.clone()))
+                        .into_any_element(),
+                    FactValue::Time {
+                        unix_seconds,
+                        style,
+                    } => self.time(
+                        node,
+                        &format!("fact-{index}"),
+                        *unix_seconds,
+                        *style,
+                        window,
+                        cx,
+                    ),
+                };
+                let row = div()
+                    .id(child_id(node, &format!("fact-row-{index}")))
+                    .h(px(HOST.fact_row))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(FACT_GAP))
+                    .text_size(body.size)
+                    .line_height(body.line_height)
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(self.palette.text_secondary)
+                            .child(SharedString::from(label.clone())),
+                    )
+                    .child(value.into_any_element())
+                    .text_color(self.palette.text_primary);
+                // A spoken fact is one node with its label and value; the
+                // texts inside are not read again.
+                match spoken.get(index) {
+                    Some(said) => Accessible::labelled(Role::Label, said.clone())
+                        .apply(row)
+                        .into_any_element(),
+                    None => row.into_any_element(),
+                }
+            })
+            .collect();
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .children(rows)
+            .into_any_element()
+    }
+
+    fn progress(&self, label: &str, fraction: Option<f64>) -> AnyElement {
+        let caption = text_size(TextStyle::Caption, &self.metrics);
+        // An indeterminate bar shows its track alone.
+        let fill = fraction.map(|fraction| {
+            div()
+                .h_full()
+                .w(relative(fraction.clamp(0.0, 1.0) as f32))
+                .rounded_full()
+                .bg(self.palette.accent)
+        });
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(HOST.progress_gap))
+            .child(
+                div()
+                    .h(px(HOST.progress_label))
+                    .text_size(caption.size)
+                    .line_height(caption.line_height)
+                    .text_color(self.palette.text_secondary)
+                    .truncate()
+                    .child(SharedString::from(label.to_owned())),
+            )
+            .child(
+                div()
+                    .h(px(HOST.progress_bar))
+                    .w_full()
+                    .rounded_full()
+                    .bg(self.palette.border)
+                    .children(fill),
+            )
+            .into_any_element()
+    }
+
+    /// A time as a label that redraws while it is relative. The label is
+    /// kept across frames by the node's path and its value, so a new time
+    /// at the same place is a new label.
+    pub(super) fn time(
+        &self,
+        node: &ValidNode<I>,
+        part: &str,
+        unix_seconds: i64,
+        style: TimeStyle,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let id: ElementId = SharedString::from(format!(
+            "inline-time:{}:{part}:{unix_seconds}:{style:?}",
+            node.path()
+        ))
+        .into();
+        let body = text_size(TextStyle::Body, &self.metrics);
+        div()
+            .min_w_0()
+            .text_size(body.size)
+            .line_height(body.line_height)
+            .text_color(self.palette.text_primary)
+            .child(time_label_entity(
+                id,
+                unix_seconds,
+                style,
+                self.time_source,
+                window,
+                cx,
+            ))
+            .into_any_element()
+    }
+}
+
+/// The time label at `id`, kept across frames.
+pub(super) fn time_label_entity(
+    id: ElementId,
+    unix_seconds: i64,
+    style: TimeStyle,
+    time_source: &Arc<dyn TimeSource>,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui::Entity<TimeLabel> {
+    let source = Arc::clone(time_source);
+    let label_id = id.clone();
+    window.use_keyed_state(id, cx, move |_, cx| {
+        TimeLabel::new(label_id, unix_seconds, time_style(style), source, cx)
+    })
+}
+
+/// An id for a part of `node` that needs one, unique within the view.
+pub(super) fn child_id<I>(node: &ValidNode<I>, part: &str) -> ElementId {
+    SharedString::from(format!("inline:{}:{part}", node.path())).into()
+}

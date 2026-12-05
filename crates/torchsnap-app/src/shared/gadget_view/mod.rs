@@ -1,0 +1,586 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! A gadget's view drawn from plain data: the validated tree, what the
+//! host's matcher kept of its list, the selected stop and the scroll
+//! position, the icons as the window's cache has them, and callbacks for
+//! hover and click. It names no port and no model, so any window can draw
+//! a view.
+//!
+//! The view stands top to bottom as the model crate lays it out: the
+//! display nodes above, the inline, the nodes between, the list, the nodes
+//! below and the status line.
+
+mod collection;
+mod content;
+mod inline;
+mod status;
+
+use std::collections::HashMap;
+use std::hash::Hash;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::{AnyElement, App, ElementId, SharedString, Window, div, prelude::*, px};
+use torchsnap_gadget_ui::filter::Filtered;
+use torchsnap_gadget_ui::ui::layout::HOST;
+use torchsnap_gadget_ui::ui::{
+    Axis, IconSize, ValidAccessory, ValidCollection, ValidItem, ValidNode, ValidView,
+};
+use torchsnap_ui::a11y::{Accessible, Role};
+use torchsnap_ui::controls::badge::Badge;
+use torchsnap_ui::controls::time_label::{self, TimeSource};
+use torchsnap_ui::layout::empty_state::EmptyState;
+use torchsnap_ui::list::{
+    ListIcon, ListRow, PlaceholderLook, PlaceholderRow, RowHeight, SectionHeader,
+};
+use torchsnap_ui::theme::Theme;
+use torchsnap_ui::traits::Selectable as _;
+
+pub use content::{InlineIcon, caption, icon_points, node_icons};
+pub use inline::{CONTENT_ID, FRAME_ID, InlineFrame};
+
+use collection::{Built, ShownSection, built, geometry, row_size, shown};
+use content::{Drawer, badge_tone, time_label_entity};
+
+/// The host's words for a filtered list that kept nothing.
+const NO_MATCHES: &str = "No matches";
+/// What a reader hears for an inert slot.
+const UNAVAILABLE: &str = "Unavailable";
+
+/// A place of a view the selection can rest on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SurfaceStop {
+    Inline,
+    /// A place of the list by its index in the list the gadget sent; an
+    /// inert slot too.
+    Item(usize),
+    /// The empty state, the gadget's or the host's "No matches".
+    Empty,
+}
+
+type StopHandler = Rc<dyn Fn(SurfaceStop, &mut Window, &mut App)>;
+
+/// A gadget's view as an element.
+#[derive(IntoElement)]
+pub struct ViewSurface<I: Eq + Hash + Clone + 'static> {
+    view: Arc<ValidView<I>>,
+    filtered: Option<Arc<Filtered>>,
+    selected: Option<SurfaceStop>,
+    scroll: f32,
+    viewport: f32,
+    icons: HashMap<I, InlineIcon>,
+    time_source: Arc<dyn TimeSource>,
+    on_hover: Option<StopHandler>,
+    on_click: Option<StopHandler>,
+}
+
+impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
+    /// `viewport` is the list's visible height in points; the rows outside
+    /// it and a page around it are not built.
+    pub fn new(
+        view: Arc<ValidView<I>>,
+        icons: HashMap<I, InlineIcon>,
+        time_source: Arc<dyn TimeSource>,
+        viewport: f32,
+    ) -> Self {
+        Self {
+            view,
+            filtered: None,
+            selected: None,
+            scroll: 0.0,
+            viewport,
+            icons,
+            time_source,
+            on_hover: None,
+            on_click: None,
+        }
+    }
+
+    /// What the host's matcher kept of the list for the query.
+    #[must_use]
+    pub fn filtered(mut self, filtered: Option<Arc<Filtered>>) -> Self {
+        self.filtered = filtered;
+        self
+    }
+
+    #[must_use]
+    pub fn selected(mut self, stop: Option<SurfaceStop>) -> Self {
+        self.selected = stop;
+        self
+    }
+
+    /// How far the list is scrolled, in points.
+    #[must_use]
+    pub fn scroll(mut self, scroll: f32) -> Self {
+        self.scroll = scroll.max(0.0);
+        self
+    }
+
+    /// Runs for every mouse move over a stop.
+    #[must_use]
+    pub fn on_hover(
+        mut self,
+        handler: impl Fn(SurfaceStop, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_hover = Some(Rc::new(handler));
+        self
+    }
+
+    #[must_use]
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(SurfaceStop, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_click = Some(Rc::new(handler));
+        self
+    }
+}
+
+/// Every icon a view draws with the box it is drawn at, in points: the
+/// display nodes' and the inline's at their size, the rows' at a list
+/// icon's, the accessories' small.
+pub fn view_icons<I>(view: &ValidView<I>) -> Vec<(&I, f32)> {
+    let display = view
+        .header()
+        .iter()
+        .chain(view.inline().map(|inline| inline.content()))
+        .chain(view.between())
+        .chain(view.footer())
+        .flat_map(node_icons)
+        .map(|(icon, size)| (icon, icon_points(size)));
+    let rows = view.collection().into_iter().flat_map(|collection| {
+        let items = collection.items().iter().filter_map(|slot| slot.item());
+        let empty = collection.empty().and_then(|empty| empty.icon());
+        items
+            .flat_map(|item| {
+                let accessories =
+                    item.accessories()
+                        .iter()
+                        .filter_map(|accessory| match accessory {
+                            ValidAccessory::Icon(Some(icon)) => {
+                                Some((icon, icon_points(IconSize::Small)))
+                            }
+                            _ => None,
+                        });
+                item.icon()
+                    .map(|icon| (icon, ListIcon::SIZE))
+                    .into_iter()
+                    .chain(accessories)
+            })
+            .chain(empty.map(|icon| (icon, ListIcon::SIZE)))
+    });
+    display.chain(rows).collect()
+}
+
+/// A row's icon as the list draws it: the cache's picture, a box that
+/// waits while the cache has none yet, and the list's fallback for an item
+/// without an icon.
+fn list_icon(icon: Option<Option<&InlineIcon>>) -> ListIcon {
+    match icon {
+        None => ListIcon::fallback(),
+        Some(Some(InlineIcon::Hero(path))) => ListIcon::hero(path.clone()),
+        Some(Some(InlineIcon::Emoji(emoji))) => ListIcon::emoji(emoji.clone()),
+        Some(Some(InlineIcon::Image(image))) => ListIcon::image(image.clone()),
+        Some(Some(InlineIcon::Empty) | None) => ListIcon::pending(),
+    }
+}
+
+/// The ui crate's height class for the model's.
+fn row_height(size: torchsnap_gadget_ui::ui::RowSize) -> RowHeight {
+    match size {
+        torchsnap_gadget_ui::ui::RowSize::Single => RowHeight::Single,
+        torchsnap_gadget_ui::ui::RowSize::Double => RowHeight::Double,
+        torchsnap_gadget_ui::ui::RowSize::Triple => RowHeight::Triple,
+    }
+}
+
+/// An inert slot is an option of the list a reader hears as unavailable.
+fn inert_accessible(selected: bool) -> Accessible {
+    Accessible::labelled(Role::ListBoxOption, UNAVAILABLE).selected(selected)
+}
+
+/// The inline's name for assistive technology: its title and caption.
+pub fn inline_label<I>(title: &str, content: &ValidNode<I>) -> String {
+    match caption(content) {
+        Some(caption) => format!("{title}, {caption}"),
+        None => title.to_owned(),
+    }
+}
+
+impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = Theme::of(cx);
+        let drawer = Drawer {
+            palette: theme.colors,
+            metrics: theme.metrics,
+            mono: theme.fonts.mono,
+            icons: &self.icons,
+            time_source: &self.time_source,
+            spoken: true,
+        };
+        let nodes =
+            |nodes: &[ValidNode<I>], window: &mut Window, cx: &mut App| -> Vec<AnyElement> {
+                nodes
+                    .iter()
+                    .map(|node| drawer.node(node, Axis::Vertical, window, cx))
+                    .collect()
+            };
+        // TODO: draw the split's second pane, the detail of the selected
+        // item or content of its own (01M7V7S7GEAMJ0HYW73H71H8DN-add-large-collections-the-grid-and-the-detail-pane-to-launcher-views.md);
+        // until then the first pane takes the whole width.
+        let header = nodes(self.view.header(), window, cx);
+        let between = nodes(self.view.between(), window, cx);
+        let footer = nodes(self.view.footer(), window, cx);
+        let inline = self.view.inline().map(|inline| {
+            let selected = self.selected == Some(SurfaceStop::Inline);
+            let accessible = Accessible::labelled(
+                Role::ListBoxOption,
+                inline_label(inline.title(), inline.content()),
+            )
+            .selected(selected);
+            let frame = InlineFrame::new(
+                accessible,
+                Arc::new(inline.content().clone()),
+                self.icons.clone(),
+                self.time_source.clone(),
+            )
+            .selected(selected);
+            let frame = match &self.on_hover {
+                Some(hover) => {
+                    let hover = Rc::clone(hover);
+                    frame.on_mouse_move(move |_, window, cx| hover(SurfaceStop::Inline, window, cx))
+                }
+                None => frame,
+            };
+            match &self.on_click {
+                Some(click) => {
+                    let click = Rc::clone(click);
+                    frame.on_click(move |_, window, cx| click(SurfaceStop::Inline, window, cx))
+                }
+                None => frame,
+            }
+        });
+        let list = self
+            .view
+            .collection()
+            .map(|collection| self.list(collection, &drawer, window, cx));
+        let status = self.view.status().map(status::line);
+
+        div()
+            .id("gadget-view")
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(HOST.frame_padding_y))
+            .children(header)
+            .children(inline)
+            .children(between)
+            .children(list)
+            .children(footer)
+            .children(status)
+    }
+}
+
+impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
+    /// The list: its built rows between two spacers, clipped to the
+    /// viewport, or its empty state.
+    fn list(
+        &self,
+        collection: &ValidCollection<I>,
+        drawer: &Drawer<'_, I>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        // TODO: draw a window of a long list with spacers for the items
+        // the host does not hold (01M7V7S7GEAMJ0HYW73H71H8DN-add-large-collections-the-grid-and-the-detail-pane-to-launcher-views.md);
+        // until then the list is the items held.
+        let sections = shown(collection, self.filtered.as_deref());
+        if sections.iter().all(|section| section.rows.is_empty()) {
+            return self.empty(collection);
+        }
+        let size = row_size(collection);
+        let geometry = geometry(&sections, size);
+        let Built { rows, above, below } = built(&geometry, self.scroll, self.viewport);
+        let mut children: Vec<AnyElement> = vec![div().h(px(above)).flex_none().into_any_element()];
+        let mut first = 0u32;
+        for (position, section) in sections.iter().enumerate() {
+            let count = u32::try_from(section.rows.len()).unwrap_or(u32::MAX);
+            let range = first..first + count;
+            first += count;
+            let start = rows.start.max(range.start);
+            let end = rows.end.min(range.end);
+            if start >= end {
+                continue;
+            }
+            let part = SectionPart {
+                collection,
+                position,
+                section,
+                rows: (start - range.start) as usize..(end - range.start) as usize,
+                with_header: start == range.start,
+                size,
+            };
+            children.push(self.section(&part, drawer, window, cx));
+        }
+        children.push(div().h(px(below)).flex_none().into_any_element());
+
+        div()
+            .id(SharedString::from(format!(
+                "view-list:{}",
+                collection.path()
+            )))
+            .w_full()
+            .h(px(self.viewport))
+            .flex_none()
+            .overflow_hidden()
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .mt(px(-self.scroll))
+                    .children(children),
+            )
+            .into_any_element()
+    }
+
+    /// The built rows of one section, with its header when its first row
+    /// is built, inside the group its title names.
+    fn section(
+        &self,
+        part: &SectionPart<'_, I>,
+        drawer: &Drawer<'_, I>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let SectionPart {
+            collection,
+            position,
+            section,
+            rows,
+            with_header,
+            size,
+        } = part;
+        let (collection, position, with_header, size) =
+            (*collection, *position, *with_header, *size);
+        let id = SharedString::from(format!("view-section:{}:{position}", collection.path()));
+        let header = section.title.as_ref().filter(|_| with_header).map(|title| {
+            SectionHeader::new(SharedString::from(format!("{id}:header")), title.clone())
+        });
+        let built: Vec<AnyElement> = section.rows[rows.clone()]
+            .iter()
+            .map(|row| self.row(collection, row, size, drawer, window, cx))
+            .collect();
+        let group = match &section.title {
+            Some(title) => SectionHeader::group(title.clone()),
+            None => Accessible::new(Role::Group),
+        };
+        group
+            .apply(div().id(id))
+            .w_full()
+            .flex()
+            .flex_col()
+            .children(header)
+            .children(built)
+            .into_any_element()
+    }
+
+    fn row(
+        &self,
+        collection: &ValidCollection<I>,
+        shown: &collection::ShownRow,
+        size: torchsnap_gadget_ui::ui::RowSize,
+        drawer: &Drawer<'_, I>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let stop = SurfaceStop::Item(shown.index);
+        let selected = self.selected == Some(stop);
+        let id = SharedString::from(format!("view-row:{}:{}", collection.path(), shown.index));
+        let Some(item) = collection
+            .items()
+            .get(shown.index)
+            .and_then(|slot| slot.item())
+        else {
+            return self.inert(id, stop, selected, size, cx);
+        };
+        let mut row = ListRow::new(id, item.title().to_owned())
+            .title_matches(positions(&shown.title_highlights))
+            .icon(list_icon(item.icon().map(|icon| self.icons.get(icon))))
+            .height(row_height(size))
+            .selected(selected);
+        if let Some(subtitle) = item.subtitle() {
+            row = row
+                .subtitle(subtitle.to_owned())
+                .subtitle_matches(positions(&shown.subtitle_highlights));
+        }
+        row = self.accessories(row, item, drawer, window, cx);
+        if let Some(hover) = &self.on_hover {
+            let hover = Rc::clone(hover);
+            row = row.on_mouse_move(move |_, window, cx| hover(stop, window, cx));
+        }
+        if let Some(click) = &self.on_click {
+            let click = Rc::clone(click);
+            row = row.on_click(move |_, window, cx| click(stop, window, cx));
+        }
+        row.into_any_element()
+    }
+
+    fn accessories(
+        &self,
+        mut row: ListRow,
+        item: &ValidItem<I>,
+        drawer: &Drawer<'_, I>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> ListRow {
+        let theme = Theme::of(cx);
+        let caption =
+            content::text_size(torchsnap_gadget_ui::ui::TextStyle::Caption, &theme.metrics);
+        for (index, accessory) in item.accessories().iter().enumerate() {
+            row = match accessory {
+                ValidAccessory::Text(text) => row.spoken_accessory(
+                    text.clone(),
+                    div()
+                        .text_size(caption.size)
+                        .line_height(caption.line_height)
+                        .text_color(theme.colors.text_secondary)
+                        .child(SharedString::from(text.clone())),
+                ),
+                ValidAccessory::Time { unix_seconds } => {
+                    let spoken = time_label::format_time(
+                        time_label::TimeStyle::Relative,
+                        *unix_seconds,
+                        self.time_source.now(),
+                    );
+                    let id: ElementId = SharedString::from(format!(
+                        "view-accessory-time:{}:{index}:{unix_seconds}",
+                        item.path()
+                    ))
+                    .into();
+                    let label = time_label_entity(
+                        id,
+                        *unix_seconds,
+                        torchsnap_gadget_ui::ui::TimeStyle::Relative,
+                        &self.time_source,
+                        window,
+                        cx,
+                    );
+                    row.spoken_accessory(
+                        spoken,
+                        div()
+                            .text_size(caption.size)
+                            .line_height(caption.line_height)
+                            .text_color(theme.colors.text_secondary)
+                            .child(label),
+                    )
+                }
+                ValidAccessory::Badge { label, tone } => row.spoken_accessory(
+                    label.clone(),
+                    Badge::new(
+                        SharedString::from(format!("view-accessory-badge:{}:{index}", item.path())),
+                        label.clone(),
+                    )
+                    .tone(badge_tone(*tone)),
+                ),
+                ValidAccessory::Icon(icon) => row.accessory(drawer.icon(
+                    icon.as_ref(),
+                    IconSize::Small,
+                    torchsnap_gadget_ui::ui::Tone::Muted,
+                )),
+                // A kind of a later vocabulary level takes no room.
+                _ => row,
+            };
+        }
+        row
+    }
+
+    /// An inert slot: the row's room, a placeholder look, and the
+    /// selection like a row's.
+    fn inert(
+        &self,
+        id: SharedString,
+        stop: SurfaceStop,
+        selected: bool,
+        size: torchsnap_gadget_ui::ui::RowSize,
+        cx: &mut App,
+    ) -> AnyElement {
+        let theme = Theme::of(cx);
+        let placeholder = PlaceholderRow::new(
+            SharedString::from(format!("{id}:placeholder")),
+            PlaceholderLook::Tint,
+            size.points(),
+        );
+        let slot = inert_accessible(selected)
+            .apply(div().id(ElementId::from(id)))
+            .w_full()
+            .when(selected, |slot| slot.bg(theme.colors.selection))
+            .child(placeholder);
+        let slot = match &self.on_hover {
+            Some(hover) => {
+                let hover = Rc::clone(hover);
+                slot.on_mouse_move(move |_, window, cx| hover(stop, window, cx))
+            }
+            None => slot,
+        };
+        slot.into_any_element()
+    }
+
+    /// The empty state: the host's "No matches" when the query left
+    /// nothing, else the gadget's, else nothing.
+    fn empty(&self, collection: &ValidCollection<I>) -> AnyElement {
+        let no_matches =
+            collection.no_matches() || self.filtered.as_deref().is_some_and(Filtered::no_matches);
+        let id = SharedString::from(format!("view-empty:{}", collection.path()));
+        let selected = self.selected == Some(SurfaceStop::Empty);
+        let state = if no_matches {
+            EmptyState::new(id, NO_MATCHES)
+        } else {
+            let Some(empty) = collection.empty() else {
+                return div().into_any_element();
+            };
+            let state = EmptyState::new(id, empty.title().to_owned());
+            let state = match empty.description() {
+                Some(description) => state.description(description.to_owned()),
+                None => state,
+            };
+            match empty.icon() {
+                Some(icon) => state.icon(list_icon(Some(self.icons.get(icon)))),
+                None => state,
+            }
+        };
+        let state = state.selected(selected);
+        let state = match &self.on_click {
+            Some(click) => {
+                let click = Rc::clone(click);
+                state.on_click(move |_, window, cx| click(SurfaceStop::Empty, window, cx))
+            }
+            None => state,
+        };
+        state.into_any_element()
+    }
+}
+
+/// The part of one section a frame builds.
+struct SectionPart<'a, I> {
+    collection: &'a ValidCollection<I>,
+    /// The section's place among the shown sections.
+    position: usize,
+    section: &'a ShownSection,
+    /// The built rows, by their place in the section.
+    rows: std::ops::Range<usize>,
+    /// The section's first row is built, so its header is too.
+    with_header: bool,
+    size: torchsnap_gadget_ui::ui::RowSize,
+}
+
+/// Char indices as the ui crate takes them.
+fn positions(highlights: &[u32]) -> Vec<usize> {
+    highlights.iter().map(|index| *index as usize).collect()
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;

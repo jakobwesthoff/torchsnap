@@ -6,5 +6,6 @@
 //! window.
 
 pub mod gadget_icon;
+pub mod gadget_view;
 pub mod launcher_parts;
 pub mod shortcut_section;
