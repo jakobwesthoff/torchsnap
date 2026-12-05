@@ -246,6 +246,13 @@ fn gap_row(index: usize, missed: u64, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many record rows this thread built, for the tests that bound the
+    /// work a column drag causes.
+    pub(super) static ROWS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn record_row(
     model: &Entity<ConsoleModel>,
     columns: &Entity<ColumnLayout>,
@@ -255,6 +262,8 @@ fn record_row(
     selected: bool,
     cx: &App,
 ) -> AnyElement {
+    #[cfg(test)]
+    ROWS_BUILT.with(|built| built.set(built.get() + 1));
     let theme = theme::Theme::of(cx);
     let palette = theme.colors;
     let seq = record.seq;

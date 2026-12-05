@@ -27,7 +27,9 @@ use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_ring, move_focus};
 use torchsnap_ui::controls::select::{Select, SelectOption};
 use torchsnap_ui::controls::{Button, ButtonSize, ButtonVariant, FilterPill, KeyCap, ShortcutKeys};
 use torchsnap_ui::scroll::columns::widest;
-use torchsnap_ui::scroll::{ColumnLayout, ColumnSpec, Resize, VirtualList, VirtualListEvent};
+use torchsnap_ui::scroll::{
+    ColumnHeader, ColumnLayout, ColumnSpec, Resize, VirtualList, VirtualListEvent,
+};
 use torchsnap_ui::text::text_field::{self, TextField, TextFieldEvent};
 use torchsnap_ui::theme;
 
@@ -81,6 +83,9 @@ actions!(
 const ESTIMATED_ROW_HEIGHT: f32 = 40.0;
 
 const TOOLBAR_HEIGHT: f32 = 40.0;
+
+/// The row of column titles above the list.
+const HEADER_HEIGHT: f32 = 28.0;
 
 /// The key caps plus 8 px above and below, and the strip's top border.
 const HINT_STRIP_HEIGHT: f32 = 1.0 + 8.0 + KeyCap::HEIGHT + 8.0;
@@ -664,6 +669,18 @@ impl Render for ConsoleWindow {
             .text_color(palette.text_primary)
             .child(first_row)
             .child(second_row)
+            .child(
+                div()
+                    .flex_none()
+                    .h(px(HEADER_HEIGHT))
+                    .flex()
+                    .items_center()
+                    .border_t_1()
+                    .border_color(palette.border)
+                    .font_family(theme::Theme::of(cx).fonts.mono)
+                    .text_size(px(rows::ROW_TEXT_SIZE))
+                    .child(ColumnHeader::new(self.columns.clone(), rows::INSETS)),
+            )
             .child(
                 div()
                     .debug_selector(|| "console-list".into())

@@ -67,6 +67,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is an item of its own that wraps in turn and breaks a long value, such
   as a path, inside the word. The fields are always shown. The operation
   number (`#5`) sits on the record's first line next to the duration.
+- A header above the GPUI developer console's list names its columns
+  (Time, Level, Source, Message). Dragging the right edge of Source
+  changes its width for every record, up to 40 % of the window, and a
+  double click on that edge fits it to the longest source name again. The
+  width lasts while the window is open.
 - Debug builds of the GPUI app write gadget log records of level info
   and above to stderr as `torchsnap WARN gadget:<id>: <message>`, also
   while the developer console is off. Nothing is collected for the

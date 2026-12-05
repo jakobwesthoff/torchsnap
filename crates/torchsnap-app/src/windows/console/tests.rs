@@ -1129,3 +1129,170 @@ fn the_copy_button_is_still_named_copy_and_copies_the_line(cx: &mut TestAppConte
         "the confirmation shows"
     );
 }
+
+// =========================================================
+// The column header
+// =========================================================
+
+fn drag_source_handle_by(visual: &mut VisualTestContext, dx: f32) {
+    let start = visual
+        .debug_bounds("column-handle-source")
+        .expect("the source handle of the header")
+        .center();
+    let mods = gpui::Modifiers::default();
+    visual.simulate_mouse_down(start, gpui::MouseButton::Left, mods);
+    // GPUI starts a drag once the pointer left the press by a few points.
+    for step in [dx / 2.0, dx] {
+        visual.simulate_mouse_move(
+            gpui::point(start.x + gpui::px(step), start.y),
+            gpui::MouseButton::Left,
+            mods,
+        );
+    }
+    visual.simulate_mouse_up(
+        gpui::point(start.x + gpui::px(dx), start.y),
+        gpui::MouseButton::Left,
+        mods,
+    );
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+}
+
+fn source_width(visual: &mut VisualTestContext) -> f32 {
+    f32::from(cell(visual, "console-source", 1).size.width)
+}
+
+#[gpui::test]
+fn the_header_handle_sits_in_the_gap_after_the_source_cells_of_the_rows(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_rich_rows(cx, 700.0);
+    let source = cell(visual, "console-source", 1);
+    let handle = visual
+        .debug_bounds("column-handle-source")
+        .expect("the header has a handle on the source column");
+    let gap = f32::from(rows::INSETS.gap);
+    assert!(
+        (f32::from(handle.center().x) - (f32::from(source.right()) + gap / 2.0)).abs() < 0.6,
+        "the handle at {:?} and the source cells ending at {:?} line up",
+        handle.center().x,
+        source.right()
+    );
+}
+
+#[gpui::test]
+fn dragging_the_source_handle_resizes_the_source_cell_of_every_row(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_rich_rows(cx, 900.0);
+    let before = source_width(visual);
+    drag_source_handle_by(visual, 40.0);
+    assert_eq!(source_width(visual), before + 40.0);
+    assert_eq!(
+        f32::from(cell(visual, "console-source", 2).size.width),
+        before + 40.0,
+        "every row follows"
+    );
+}
+
+#[gpui::test]
+fn a_wider_source_column_leaves_the_message_less_room_and_the_rows_lay_out_again(
+    cx: &mut TestAppContext,
+) {
+    let (_, visual) = console_with_rich_rows(cx, 900.0);
+    let before = f32::from(cell(visual, "console-message", 1).size.width);
+    drag_source_handle_by(visual, 60.0);
+    assert_eq!(
+        f32::from(cell(visual, "console-message", 1).size.width),
+        before - 60.0
+    );
+}
+
+#[gpui::test]
+fn a_double_click_on_the_handle_returns_the_column_to_its_content_width(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_rich_rows(cx, 900.0);
+    let measured = source_width(visual);
+    drag_source_handle_by(visual, 40.0);
+    let at = visual
+        .debug_bounds("column-handle-source")
+        .expect("the handle")
+        .center();
+    for clicks in [1, 2] {
+        visual.simulate_event(gpui::MouseDownEvent {
+            position: at,
+            modifiers: gpui::Modifiers::default(),
+            button: gpui::MouseButton::Left,
+            click_count: clicks,
+            first_mouse: false,
+        });
+    }
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    assert_eq!(source_width(visual), measured);
+}
+
+#[gpui::test]
+fn narrowing_the_window_keeps_a_dragged_width_inside_the_limit(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_rich_rows(cx, 900.0);
+    drag_source_handle_by(visual, 400.0);
+    visual.simulate_resize(gpui::size(gpui::px(700.), gpui::px(500.)));
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    // The list follows the tail, so the second row is the one in view.
+    let width = f32::from(cell(visual, "console-source", 2).size.width);
+    assert!(
+        width <= 700.0 * 0.4 + 0.01,
+        "{width} is wider than the source column may be in 700"
+    );
+}
+
+#[gpui::test]
+fn frames_without_input_do_not_lay_the_rows_out_again(cx: &mut TestAppContext) {
+    let (handle, visual) = console_with_rich_rows(cx, 900.0);
+    let revisions = |visual: &mut VisualTestContext| {
+        handle
+            .read_with(visual, |window, cx| {
+                (window.applied_revision, window.columns.read(cx).revision())
+            })
+            .expect("alive")
+    };
+    let settled = revisions(visual);
+    for _ in 0..3 {
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+    }
+    assert_eq!(revisions(visual), settled);
+    assert_eq!(settled.0, settled.1, "the list saw the latest widths");
+}
+
+#[gpui::test]
+fn dragging_the_handle_over_a_long_buffer_builds_only_rows_near_the_viewport(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    let records = (1..=10_000).map(rich).collect();
+    fake.send(records, 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    let before = rows::ROWS_BUILT.with(std::cell::Cell::get);
+    let start = visual
+        .debug_bounds("column-handle-source")
+        .expect("the handle")
+        .center();
+    let mods = gpui::Modifiers::default();
+    visual.simulate_mouse_down(start, gpui::MouseButton::Left, mods);
+    for step in 1..=20 {
+        visual.simulate_mouse_move(
+            gpui::point(start.x + gpui::px(step as f32 * 3.0), start.y),
+            gpui::MouseButton::Left,
+            mods,
+        );
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+    }
+    let built = rows::ROWS_BUILT.with(std::cell::Cell::get) - before;
+    assert!(
+        built < 20 * 200,
+        "{built} rows were built for 20 drag steps over 10,000 records"
+    );
+}

@@ -374,6 +374,7 @@ impl RenderOnce for ColumnHeader {
             .flex()
             .flex_none()
             .items_center()
+            .w_full()
             .gap(insets.gap)
             .pl(insets.leading)
             .text_color(palette.text_tertiary);
