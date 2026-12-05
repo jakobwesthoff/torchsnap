@@ -143,6 +143,7 @@ impl StartSteps for AppStart {
             let models = app_state::models(cx);
             windows::launcher::init(launcher, models.launcher_session, models.settings, cx);
         }
+        windows::settings::init(cx);
     }
 
     fn feature_models(&mut self, cx: &mut App) {

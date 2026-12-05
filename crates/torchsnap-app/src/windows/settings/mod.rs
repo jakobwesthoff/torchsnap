@@ -2,11 +2,240 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The settings window: sidebar and pages.
+//! The settings window: a sidebar of pages and the page of the selected
+//! one.
 //!
-//! TODO: S1 fills this module.
+//! This module is the shell. It owns the window's size and chrome, the
+//! sidebar, which page is shown, and what every gadget page shares (the
+//! failed-start card). What a page shows is decided in [`routes`]: one
+//! function with one arm per [`Destination`], so the package that builds a
+//! page replaces its arm and touches nothing else here.
+//!
+//! The selected page lives in the window. A reopened window keeps it when
+//! the request names none, and a closed window forgets it: the next one
+//! starts on [`Destination::START`].
+
+use gpui::{
+    App, Context, Entity, FocusHandle, Focusable, IntoElement, KeyBinding, ParentElement, Render,
+    ScrollHandle, Styled, Subscription, Window, div, point, prelude::*, px,
+};
+use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
+use torchsnap_ui::layout::banner::{Banner, BannerKind};
+use torchsnap_ui::scroll::scroll_view::ScrollView;
+use torchsnap_ui::theme;
+
+use crate::app_state;
+use crate::models::gadgets::GadgetsModel;
+use crate::shell::registry;
+
+mod destination;
+mod navigation;
+mod routes;
+mod window;
 
 pub mod install;
 pub mod page_view;
 pub mod pages;
 pub mod sources;
+
+#[cfg(test)]
+mod tests;
+
+pub use destination::Destination;
+
+/// The key context of the window root.
+pub const CONTEXT: &str = "Settings";
+
+/// The window's size and the smallest it can be resized to.
+pub const WINDOW_SIZE: (f32, f32) = (720.0, 520.0);
+pub const MINIMUM_SIZE: (f32, f32) = (600.0, 400.0);
+
+/// The space around the page, which keeps its first line below the
+/// traffic lights' row. The top is larger than the sides so the page
+/// starts where the sidebar's first item does.
+const PAGE_PADDING: (f32, f32, f32, f32) = (48.0, 32.0, 24.0, 24.0);
+
+/// The page column's spacing between the failure card and the page.
+const PAGE_GAP: f32 = 16.0;
+
+/// Tab and Shift+Tab. The pages' own keys come with their components.
+pub fn bindings() -> Vec<KeyBinding> {
+    focus_bindings(CONTEXT)
+}
+
+/// Makes the window known to the registry.
+pub fn init(cx: &mut App) {
+    registry::register::<Settings>(cx);
+}
+
+pub struct Settings {
+    destination: Destination,
+    gadgets: Entity<GadgetsModel>,
+    focus: FocusHandle,
+    scroll: ScrollHandle,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl Settings {
+    pub(crate) fn new(
+        start: Option<String>,
+        gadgets: Entity<GadgetsModel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        theme::set_appearance(window.appearance(), cx);
+        let destination = match start {
+            Some(id) => Destination::resolve(&id, gadgets.read(cx).gadgets()),
+            None => Destination::START,
+        };
+
+        // Gadgets appear and fail while the window is open.
+        let on_gadgets = cx.observe(&gadgets, |_, _, cx| cx.notify());
+        let on_appearance = cx.observe_window_appearance(window, |_, window, cx| {
+            theme::set_appearance(window.appearance(), cx);
+        });
+
+        // Without a focused element Tab and the keymap have no window
+        // to reach.
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+
+        Self {
+            destination,
+            gadgets,
+            focus,
+            scroll: ScrollHandle::new(),
+            _subscriptions: vec![on_gadgets, on_appearance],
+        }
+    }
+
+    /// The page shown. A gadget page whose gadget left the host's list
+    /// shows [`Destination::FALLBACK`] instead.
+    pub fn destination(&self, cx: &App) -> Destination {
+        match &self.destination {
+            Destination::Gadget(id) => Destination::resolve(id, self.gadgets.read(cx).gadgets()),
+            fixed => fixed.clone(),
+        }
+    }
+
+    pub fn select(&mut self, destination: Destination, cx: &mut Context<Self>) {
+        if self.destination != destination {
+            self.destination = destination;
+            // A new page starts at its top.
+            self.scroll.set_offset(point(px(0.), px(0.)));
+        }
+        cx.notify();
+    }
+
+    /// An install request arrived while none was waiting: the Gadgets page
+    /// shows it. The install queue's model calls this when its queue goes
+    /// from empty to non-empty.
+    pub fn show_install_queue(&mut self, cx: &mut Context<Self>) {
+        self.select(Destination::Gadgets, cx);
+    }
+
+    /// The failed-start card of the gadget whose page is shown, if it
+    /// failed to start.
+    fn start_failure(&self, destination: &Destination, cx: &mut Context<Self>) -> Option<Banner> {
+        let Destination::Gadget(id) = destination else {
+            return None;
+        };
+        let model = self.gadgets.read(cx);
+        let reason = model.enable_failure(id)?.to_owned();
+        let name = model
+            .gadgets()
+            .iter()
+            .find(|gadget| gadget.id == *id)
+            .map_or_else(|| id.clone(), |gadget| gadget.name.clone());
+        if model.is_retrying(id) {
+            return Some(Banner::new(
+                "start-failure",
+                BannerKind::Notice,
+                format!("Retrying {name}..."),
+            ));
+        }
+        let gadgets = self.gadgets.clone();
+        let id = id.clone();
+        Some(
+            Banner::new(
+                "start-failure",
+                BannerKind::Error,
+                format!("{name} failed to start: {reason}"),
+            )
+            .action("Retry", move |_, cx| {
+                gadgets.update(cx, |model, cx| model.retry_enable(&id, cx));
+            }),
+        )
+    }
+
+    fn move_focus_action(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        move_focus(forward, window, cx);
+    }
+
+    /// The handler of every action of the window, on its root.
+    pub(crate) fn on_actions<E: InteractiveElement>(element: E, cx: &mut Context<Self>) -> E {
+        element
+            .on_action(cx.listener(|this, _: &FocusNext, window, cx| {
+                this.move_focus_action(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &FocusPrev, window, cx| {
+                this.move_focus_action(false, window, cx);
+            }))
+    }
+}
+
+impl Focusable for Settings {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for Settings {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = theme::palette(cx);
+        let destination = self.destination(cx);
+        let listed = self.gadgets.read(cx).gadgets().to_vec();
+        let sidebar = navigation::sidebar(&destination, &listed, cx);
+        let failure = self.start_failure(&destination, cx);
+        let page = routes::page(&destination, window, cx);
+        let (top, right, bottom, left) = PAGE_PADDING;
+
+        let root = div()
+            .key_context(CONTEXT)
+            .track_focus(&self.focus)
+            .size_full()
+            .flex()
+            .flex_row()
+            .bg(palette.surface)
+            .text_color(palette.text_primary)
+            .child(sidebar)
+            .child(
+                div()
+                    .debug_selector(|| "settings-content".into())
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(
+                        ScrollView::new("settings-page").track(&self.scroll).child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(PAGE_GAP))
+                                .pt(px(top))
+                                .pr(px(right))
+                                .pb(px(bottom))
+                                .pl(px(left))
+                                .children(failure)
+                                .child(page),
+                        ),
+                    ),
+            );
+        Self::on_actions(root, cx)
+    }
+}
+
+/// The models the window reads, from the app's state. Panics before the
+/// models exist, when no window can be open.
+fn gadgets_model(cx: &App) -> Entity<GadgetsModel> {
+    app_state::models(cx).gadgets
+}

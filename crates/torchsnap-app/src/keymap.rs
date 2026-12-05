@@ -37,6 +37,7 @@ pub fn app_bindings() -> Vec<KeyBinding> {
 pub fn all_bindings() -> Vec<KeyBinding> {
     let mut bindings = app_bindings();
     bindings.extend(windows::launcher::bindings());
+    bindings.extend(windows::settings::bindings());
     bindings
 }
 

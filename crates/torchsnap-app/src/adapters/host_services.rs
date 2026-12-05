@@ -31,6 +31,7 @@ use torchsnap_platform::{HotkeyBinding, HotkeyId, MainThreadPlatform, Platform};
 
 use crate::bridge::main_thread::MainThread;
 use crate::shell::registry;
+use crate::shell::spec::OpenRequest;
 
 /// What each registered hotkey does when pressed.
 #[derive(Default)]
@@ -168,11 +169,15 @@ impl HostServices for GpuiHostServices {
         self.main_thread.post(crate::app_state::quit);
     }
 
-    // TODO: open the settings, console and gadget-view windows through
-    // `registry::open` once they exist (F6, S1, WC).
     fn show_settings(&self, gadget_id: Option<&str>) {
-        log::warn!("settings window requested ({gadget_id:?}), not available");
+        let section = gadget_id.map(str::to_owned);
+        self.main_thread.post(move |cx| {
+            // `open` logs a failure itself.
+            registry::open(OpenRequest::Settings { section }, cx).ok();
+        });
     }
+    // TODO: open the console and gadget-view windows through
+    // `registry::open` once they exist (WC).
     fn show_devtools(&self) {
         log::warn!("developer tools requested, not available");
     }
@@ -446,6 +451,45 @@ mod tests {
 
         assert_eq!(refused.keys().collect::<Vec<_>>(), ["globalShortcut"]);
         assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 0);
+    }
+
+    #[gpui::test]
+    fn show_settings_opens_the_settings_window_on_the_main_thread(cx: &mut TestAppContext) {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        use crate::shell::spec::{OpenRequest, WindowId};
+
+        let opened: Rc<RefCell<Vec<OpenRequest>>> = Rc::default();
+        let record = opened.clone();
+        cx.update(|cx| {
+            registry::register_opener(
+                WindowId::Settings,
+                move |request, _| {
+                    record.borrow_mut().push(request);
+                    Ok(())
+                },
+                cx,
+            );
+        });
+        let fake = Fake::new();
+        let (main_thread, mut recorder) = MainThread::recording();
+        let (services, _events) = services(&fake, main_thread);
+
+        services.show_settings(None);
+        services.show_settings(Some("calculator"));
+        assert!(opened.borrow().is_empty(), "the call only posts");
+        assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 2);
+
+        assert_eq!(
+            *opened.borrow(),
+            [
+                OpenRequest::Settings { section: None },
+                OpenRequest::Settings {
+                    section: Some("calculator".into())
+                },
+            ]
+        );
     }
 
     #[test]
