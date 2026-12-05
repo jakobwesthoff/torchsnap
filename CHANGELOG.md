@@ -116,8 +116,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   also inside one call over long values, and so does a statement that
   waits for a lock on the gadget's database. `like` and `glob` are
   SQLite's own, so a LIKE or GLOB of a prefix uses an index; one call of
-  them over a long value runs on after the time limit, while the gadget
-  is turned off and its database does not open until the call ends.
+  them over a long value runs on after the time limit, up to about 14
+  minutes, and a statement of many such calls for weeks, while the
+  gadget is turned off and its database does not open until the
+  statement ends.
   A gadget's database migrations stop after 10 seconds, and the 16 MiB and
   256-column limits apply to them too. A statement of a migration may
   compile to at most 32 768 instructions; past that the start fails with

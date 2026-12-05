@@ -272,15 +272,24 @@ with the 10 second limit. A write to a full stdout or stderr pipe is not
 shortened to the ceiling.
 
 A given-up SQL statement keeps its thread, a core, up to the 128 MiB of its
-connection, and possibly the database's write lock until it ends. A
-statement without a loop ends at the latest after its 16 384
-instructions, which at 2 to 15 milliseconds an instruction over values of
-16 MiB takes 33 to 245 seconds, and the gadget's database does not open
-meanwhile. Migrations that were given up run at most the one statement
-they are in, since the host looks at the deadline and the turn-off
-before each next statement and then rolls back. That statement ends at
-the latest after its 32 768 instructions, 65 to 490 seconds over such
-values, and a start that tries the migrations again meets it again. A statement that fires triggers runs at
+connection, and possibly the database's write lock until it ends, and the
+gadget's database does not open meanwhile. A statement without a loop
+ends at the latest after its 16 384 instructions. The bound on its time is
+that count times the longest instruction. Most instructions over values
+of 16 MiB take 2 to 15 milliseconds, 33 to 245 seconds for the whole
+statement. A call of `like` or `glob` takes up to about 14 minutes (see
+below), and costs about three instructions: `EXPLAIN` of a `max()` over
+127 calls of `like` shows 393 instructions, of 30 such `max()` 11 529. So a
+statement of 16 384 instructions can hold about 5 000 calls of `like`
+over a row of a stored 50 000-byte pattern and a 16 MiB value, and if it
+is given up it keeps its worker thread for about 5 000 times 14 minutes,
+some seven weeks, an estimate from the one call measured. Migrations
+that were given up run at most the one statement they are in, since the
+host looks at the deadline and the turn-off before each next statement
+and then rolls back. That statement ends at the latest after its 32 768
+instructions, 65 to 490 seconds over such values without `like` or
+`glob` and twice the time above with them, and a start that tries the
+migrations again meets it again. A statement that fires triggers runs at
 most to the end of the trigger program it is in, since SQLite looks at the
 interrupt each time it enters one, and each program has 16 384
 instructions of its own. `count(*)`, `DROP TABLE`, FTS3's `optimize` and
@@ -335,5 +344,6 @@ bytes for a pattern, took 25.5 seconds against 512 KiB of `a` and half of
 that against 256 KiB (debug build, Apple M4 Pro), so against a value of
 16 MiB about 14 minutes. The call is given up at its deadline and the
 gadget turned off; the statement keeps its worker thread, a core, until it
-ends, and the gadget's database does not open again meanwhile. The rest of
-the app goes on.
+ends, and the gadget's database does not open again meanwhile. A statement
+of many such calls keeps it for weeks (above). The rest of the app goes
+on.

@@ -1750,9 +1750,10 @@ own compute (see [Limits](#limits)). Its bounds:
   = ON`, and `name GLOB 'abc*'` with an index in the default collation.
   Their time grows with the pattern's length times the value's, and no
   time limit stops one call: a pattern of 50 000 bytes against a value of
-  16 MiB runs for about 14 minutes. The call ends at its time limit and
-  the gadget is turned off, but its database does not open again until
-  that call has ended.
+  16 MiB runs for about 14 minutes. One statement fits about 5 000 such
+  calls in its 16 384 instructions, so it can run for weeks. The call
+  ends at its time limit and the gadget is turned off, but its database
+  does not open again until that statement has ended.
 
 #### What gadget SQL can reach
 
