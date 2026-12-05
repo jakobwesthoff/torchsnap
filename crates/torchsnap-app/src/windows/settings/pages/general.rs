@@ -3,8 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The General page: launch at login, the launcher shortcut, updates,
-//! the Control API and the developer console, and below them the link to
-//! torchsnap.app and the acknowledgements with the build line.
+//! the Control API and the developer console, the About section with the
+//! acknowledgements, and below them the emblem, which links to
+//! torchsnap.app, with the build line.
 //!
 //! Launch at login lives in the operating system, not in `settings.json`,
 //! so the page reads it from the platform and shows what it read. A change
@@ -21,9 +22,9 @@ use std::sync::Arc;
 use torchsnap_core::error::Chain;
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, Global, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Stateful, Styled as _, Subscription,
-    Window, div, px,
+    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Global,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
+    Styled as _, Subscription, Window, div, px,
 };
 use torchsnap_core::control::host::BuildInfo;
 use torchsnap_core::settings::keys::{
@@ -32,7 +33,7 @@ use torchsnap_core::settings::keys::{
 };
 use torchsnap_platform::{MainThreadPlatform, Opener, ResourceName, Resources};
 use torchsnap_ui::a11y_text;
-use torchsnap_ui::controls::button::Button;
+use torchsnap_ui::controls::button::{Button, ButtonVariant};
 use torchsnap_ui::controls::shortcut_recorder::KeySource;
 use torchsnap_ui::controls::switch::Switch;
 use torchsnap_ui::layout::row::Row;
@@ -52,9 +53,14 @@ use crate::shortcuts;
 use crate::windows::settings::routes::heading;
 
 use super::super::Settings;
+use super::emblem::EmblemLink;
 
-/// What the emblem opens.
-const WEBSITE: &str = "https://torchsnap.app/";
+/// The About section's description of the acknowledgements.
+const ACKNOWLEDGEMENTS_DESCRIPTION: &str = "The licences of the software Torchsnap is built from.";
+
+/// The name of the Open button for assistive technology: the row's label
+/// and description are not part of the button.
+const ACKNOWLEDGEMENTS_OPEN: &str = "Open acknowledgements";
 
 /// Under the automatic-checks switch.
 const PRIVACY: &str = "Once a day, Torchsnap asks torchsnap.app for the newest version. \
@@ -164,6 +170,10 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
 pub struct General {
     services: Services,
     shortcut: Entity<ShortcutSection>,
+    emblem: Entity<EmblemLink>,
+    /// The focus handle of the About section's Open button, which the
+    /// page owns so a test finds it in the tab order.
+    open_focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -184,11 +194,18 @@ impl General {
                 cx,
             )
         });
+        let emblem = {
+            let opener = services.opener.clone();
+            cx.new(|cx| EmblemLink::new(opener, cx))
+        };
+        let open_focus = cx.focus_handle();
         let settings = cx.observe(&services.settings, |_, _, cx| cx.notify());
         let login = cx.observe(&services.login, |_, _, cx| cx.notify());
         Self {
             services,
             shortcut,
+            emblem,
+            open_focus,
             _subscriptions: vec![settings, login],
         }
     }
@@ -236,12 +253,6 @@ impl General {
         };
         if let Err(error) = self.services.opener.open_path(&path) {
             log::warn!("cannot open {}: {}", path.display(), Chain(&error));
-        }
-    }
-
-    fn open_website(&self) {
-        if let Err(error) = self.services.opener.open_url(WEBSITE) {
-            log::warn!("cannot open {WEBSITE}: {}", Chain(&error));
         }
     }
 
@@ -407,43 +418,45 @@ impl Render for General {
             ));
 
         // =====================================================
+        // About
+        // =====================================================
+
+        // The row is left out without a file to open, as a button that does
+        // nothing is worse than none.
+        let about = self.acknowledgements().map(|_| {
+            let open_acknowledgements = {
+                let page = page.clone();
+                move |_: &mut Window, cx: &mut App| {
+                    page.update(cx, |page, _| page.open_acknowledgements());
+                }
+            };
+            let section = Section::new("general-about").title("About").child(
+                Row::new("general-acknowledgements-row", "Acknowledgements")
+                    .description(ACKNOWLEDGEMENTS_DESCRIPTION)
+                    .control(selectable(
+                        "general-acknowledgements",
+                        Button::new("general-acknowledgements-open", "Open")
+                            .aria_label(ACKNOWLEDGEMENTS_OPEN)
+                            .variant(ButtonVariant::Outline)
+                            .small()
+                            .track_focus(&self.open_focus)
+                            .on_click(open_acknowledgements),
+                    )),
+            );
+            selectable("general-about", section)
+        });
+
+        // =====================================================
         // Footer
         // =====================================================
 
-        let open_acknowledgements = {
-            let page = page.clone();
-            move |_: &mut Window, cx: &mut App| {
-                page.update(cx, |page, _| page.open_acknowledgements());
-            }
-        };
-        let open_website =
-            move |_: &mut Window, cx: &mut App| page.update(cx, |page, _| page.open_website());
-        // TODO: the emblem needs a full-colour image asset in
-        // `torchsnap-ui`, since GPUI's `svg()` draws a single tone. Until
-        // it exists the link is a text button.
         let footer = div()
             .flex()
             .flex_col()
             .items_end()
             .gap(px(4.))
             .pt(px(8.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .children(self.acknowledgements().map(|_| {
-                        selectable(
-                            "general-acknowledgements",
-                            Button::new("general-acknowledgements-link", "Acknowledgements")
-                                .on_click(open_acknowledgements),
-                        )
-                    }))
-                    .child(selectable(
-                        "general-emblem",
-                        Button::new("general-emblem-link", "torchsnap.app").on_click(open_website),
-                    )),
-            )
+            .child(self.emblem.clone())
             .children(self.build_line().map(|line| {
                 div()
                     .id("general-build-line")
@@ -461,6 +474,7 @@ impl Render for General {
             .child(shortcut)
             .child(updates)
             .child(advanced)
+            .children(about)
             .child(footer)
     }
 }
@@ -892,10 +906,11 @@ mod tests {
     }
 
     #[gpui::test]
-    fn without_a_file_to_open_the_acknowledgements_link_is_hidden(cx: &mut TestAppContext) {
+    fn without_a_file_to_open_the_about_section_is_left_out(cx: &mut TestAppContext) {
         let (rig, cx) = rig(Fake::new(), &[], cx);
         cx.run_until_parked();
 
+        assert!(cx.debug_bounds("general-about").is_none());
         assert!(cx.debug_bounds("general-acknowledgements").is_none());
         assert!(
             cx.debug_bounds("general-emblem").is_some(),
@@ -1028,20 +1043,48 @@ mod tests {
 
         // Launch at login, the shortcut recorder, automatic checks, Show
         // Welcome, Check for Updates, Control API, Developer console, the
-        // website link.
+        // emblem link.
         assert_eq!(forward.len(), 8);
         assert_eq!(forward, backward);
     }
 
     #[gpui::test]
-    fn the_acknowledgements_link_joins_the_tab_order_before_the_website_link(
-        cx: &mut TestAppContext,
-    ) {
+    fn the_open_button_and_then_the_emblem_close_the_tab_order(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (rig, cx) = rig(fake_with_acknowledgements(dir.path()), &[], cx);
+        cx.run_until_parked();
+
+        let order = tab_order(cx, true);
+        let (open, emblem) = cx.update(|_, cx| {
+            let page = rig.page.read(cx);
+            (
+                page.open_focus.clone(),
+                page.emblem.read(cx).focus_handle().clone(),
+            )
+        });
+        assert_eq!(order.len(), 9);
+        assert_eq!(order[7], open, "Open follows the Developer console switch");
+        assert_eq!(order[8], emblem, "the emblem comes last");
+    }
+
+    #[gpui::test]
+    fn the_about_section_sits_between_advanced_and_the_footer(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().expect("tempdir");
         let (_rig, cx) = rig(fake_with_acknowledgements(dir.path()), &[], cx);
         cx.run_until_parked();
 
-        assert_eq!(tab_order(cx, true).len(), 9);
+        let advanced = cx
+            .debug_bounds("general-dev-console")
+            .expect("advanced row");
+        let about = cx.debug_bounds("general-about").expect("about section");
+        let emblem = cx.debug_bounds("general-emblem").expect("emblem");
+        assert!(advanced.bottom() <= about.top());
+        assert!(about.bottom() <= emblem.top());
+    }
+
+    #[test]
+    fn the_open_button_is_named_for_what_it_opens() {
+        assert_eq!(ACKNOWLEDGEMENTS_OPEN, "Open acknowledgements");
     }
 
     #[gpui::test]
