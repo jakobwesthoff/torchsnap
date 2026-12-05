@@ -102,8 +102,14 @@ so the 1 second waits for the cut overlap. A gadget with no call running is
 not cut. Quit with several stuck gadgets therefore takes about 3 seconds plus
 one abort window. A gadget whose call ignores the cut still holds the quit
 for its abort window and the bounded release of its capabilities, about 2
-seconds, one gadget after another.
-`01M7X6VQ9QWJ0ZW5BGDRJWEY5V-overlap-the-quit-waits-of-gadgets-whose-calls-ignore-the-cut.md`
+seconds, one gadget after another. The rest of each gadget's shutdown also
+runs one gadget after another, after the deadline too. A gadget that was
+idle at the deadline is not cut, so its own `disable()`, when its turn
+comes after the deadline, may run its 2 second limit. Then the host rolls back an SQL
+transaction the gadget left open, which may take 2.25 seconds, and waits
+at most 500 ms for its database to close, which took tens of milliseconds
+when measured.
+`01M7X6VQ9QWJ0ZW5BGDRJWEY5V-overlap-the-quit-steps-that-run-one-gadget-after-another.md`
 covers that remainder.
 
 A call that ends after the lane closed settles nothing and arms no timer.
