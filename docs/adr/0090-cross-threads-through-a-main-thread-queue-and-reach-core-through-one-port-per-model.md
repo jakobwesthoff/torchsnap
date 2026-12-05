@@ -38,8 +38,9 @@ Two crossings, each in one place of `torchsnap-app/src/bridge/`:
   thread it fails at once. From quit on, `ask` fails and `post` drops
   its closure. `MainThread::recording()` gives tests a queue they drain
   themselves.
-- `pump` and `pump_batched` feed a stream into a model on the
-  foreground; `call` and `call_blocking` run work on core's runtime.
+- `pump` feeds a stream into a model on the foreground, and a source
+  that produces bursts batches them itself, as the console's collector
+  does; `call` and `call_blocking` run work on core's runtime.
   The model keeps each returned task, so dropping the model ends its
   streams and aborts its calls.
 

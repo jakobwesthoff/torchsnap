@@ -8,7 +8,7 @@
 //! task, which drops the stream and with it the receiver, so core sees
 //! the subscriber go away.
 
-use futures::{FutureExt as _, Stream, StreamExt as _};
+use futures::{Stream, StreamExt as _};
 use gpui::{App, Context, Task, WeakEntity};
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::watch;
@@ -27,40 +27,6 @@ pub fn pump<M: 'static, T: 'static>(
                 .update(cx, |model, cx| apply(model, item, cx))
                 .is_err()
             {
-                break;
-            }
-        }
-    })
-}
-
-/// Like [`pump`], but hands over every item that is ready at once as one
-/// batch, so a burst (log records, a reload of all settings) costs one
-/// update and one notify instead of one per item.
-pub fn pump_batched<M: 'static, T: 'static>(
-    rx: impl Stream<Item = T> + 'static,
-    model: WeakEntity<M>,
-    cx: &mut App,
-    mut apply: impl FnMut(&mut M, Vec<T>, &mut Context<M>) + 'static,
-) -> Task<()> {
-    cx.spawn(async move |cx| {
-        let mut rx = std::pin::pin!(rx);
-        while let Some(first) = rx.next().await {
-            let mut batch = vec![first];
-            let mut ended = false;
-            loop {
-                match rx.next().now_or_never() {
-                    Some(Some(item)) => batch.push(item),
-                    Some(None) => {
-                        ended = true;
-                        break;
-                    }
-                    None => break,
-                }
-            }
-            let gone = model
-                .update(cx, |model, cx| apply(model, batch, cx))
-                .is_err();
-            if gone || ended {
                 break;
             }
         }
@@ -117,30 +83,19 @@ mod tests {
     /// A model that keeps what its pump applied.
     struct Collector {
         items: Vec<i32>,
-        batches: Vec<Vec<i32>>,
         _pump: Task<()>,
     }
 
-    fn collector(
-        cx: &mut TestAppContext,
-        batched: bool,
-    ) -> (Entity<Collector>, mpsc::UnboundedSender<i32>) {
+    fn collector(cx: &mut TestAppContext) -> (Entity<Collector>, mpsc::UnboundedSender<i32>) {
         let (tx, rx) = mpsc::unbounded::<i32>();
         let entity = cx.update(|cx| {
             cx.new(|cx: &mut Context<Collector>| {
                 let weak = cx.weak_entity();
-                let task = if batched {
-                    pump_batched(rx, weak, cx, |model: &mut Collector, batch, _| {
-                        model.batches.push(batch);
-                    })
-                } else {
-                    pump(rx, weak, cx, |model: &mut Collector, item, _| {
-                        model.items.push(item);
-                    })
-                };
+                let task = pump(rx, weak, cx, |model: &mut Collector, item, _| {
+                    model.items.push(item);
+                });
                 Collector {
                     items: Vec::new(),
-                    batches: Vec::new(),
                     _pump: task,
                 }
             })
@@ -150,7 +105,7 @@ mod tests {
 
     #[gpui::test]
     fn pump_applies_each_item_in_order(cx: &mut TestAppContext) {
-        let (model, tx) = collector(cx, false);
+        let (model, tx) = collector(cx);
         for item in [1, 2, 3] {
             tx.unbounded_send(item).expect("the pump listens");
         }
@@ -163,7 +118,7 @@ mod tests {
 
     #[gpui::test]
     fn pump_ends_when_the_model_drops(cx: &mut TestAppContext) {
-        let (model, tx) = collector(cx, false);
+        let (model, tx) = collector(cx);
         cx.run_until_parked();
         assert!(!tx.is_closed());
         drop(model);
@@ -171,21 +126,6 @@ mod tests {
         cx.update(|_| {});
         cx.run_until_parked();
         assert!(tx.is_closed(), "the receiver went with the model");
-    }
-
-    #[gpui::test]
-    fn pump_batched_hands_over_a_burst_as_one_batch(cx: &mut TestAppContext) {
-        let (model, tx) = collector(cx, true);
-        for item in [1, 2, 3] {
-            tx.unbounded_send(item).expect("the pump listens");
-        }
-        cx.run_until_parked();
-        tx.unbounded_send(4).expect("the pump listens");
-        cx.run_until_parked();
-        assert_eq!(
-            model.read_with(cx, |model, _| model.batches.clone()),
-            [vec![1, 2, 3], vec![4]]
-        );
     }
 
     #[gpui::test]

@@ -343,7 +343,7 @@ connect them, both in `torchsnap-app/src/bridge/`:
 - Models reach core through `bridge::call` (`call`, `call_blocking`),
   which runs a future or a blocking job on core's runtime and returns a
   GPUI `Task`. Dropping the task aborts a future. Core's streams come
-  back through `bridge::pump` (`pump`, `pump_batched`, `broadcast_stream`,
+  back through `bridge::pump` (`pump`, `broadcast_stream`,
   `watch_stream`). A broadcast that lagged arrives as
   `Broadcast::Lagged(n)`.
 
