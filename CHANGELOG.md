@@ -211,8 +211,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The keyboard focus ring stands 2 px outside the control with the control's
   corners grown by that distance, so the surface shows between control and
   ring. It is #9c3900 in the light theme (7.0:1 on white) and #ffb86a in
-  the dark theme. The ring round a text field follows the field's frame;
-  the developer console's filter has a frame for it.
+  the dark theme. The ring round a text field follows the field's frame.
+  The developer console's filter has room round its text for the ring. The
+  console's record list fills its panel, so its ring runs along the list's
+  own edge, inside the panel.
 - Muted text and placeholders in the light theme are #6e7787 (4.51:1 on
   white), the dark theme's placeholder is #818490 (4.57:1) and the light
   theme's error red is #e7000b (4.77:1 under white text). The white label
