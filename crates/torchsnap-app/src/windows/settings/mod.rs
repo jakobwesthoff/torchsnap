@@ -19,7 +19,7 @@ use gpui::{
     App, Context, Entity, FocusHandle, Focusable, IntoElement, KeyBinding, ParentElement, Render,
     ScrollHandle, Styled, Subscription, Window, div, point, prelude::*, px,
 };
-use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
+use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, keep_focus, move_focus};
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
 use torchsnap_ui::overlay::modal::BehindModal;
 use torchsnap_ui::scroll::scroll_view::ScrollView;
@@ -110,7 +110,12 @@ impl Settings {
         let on_appearance = cx.observe_window_appearance(window, |_, window, cx| {
             theme::set_appearance(window.appearance(), cx);
         });
-        let mut subscriptions = vec![on_gadgets, on_appearance];
+        // Focus goes back to the window when the element that held it
+        // leaves: Retry turning into a notice, the restart bar going, the
+        // install review closing.
+        let focus = cx.focus_handle();
+        let on_focus_lost = keep_focus(&focus, window, cx);
+        let mut subscriptions = vec![on_gadgets, on_appearance, on_focus_lost];
         if let Some(installs) = &installs {
             // The Gadgets page lists what installs left pending and the
             // errors of uninstalling.
@@ -124,7 +129,6 @@ impl Settings {
 
         // Without a focused element Tab and the keymap have no window
         // to reach.
-        let focus = cx.focus_handle();
         window.focus(&focus, cx);
 
         Self {

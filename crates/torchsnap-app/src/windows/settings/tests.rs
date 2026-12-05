@@ -239,6 +239,48 @@ fn a_failed_gadget_shows_its_reason_and_retry_starts_it_again(cx: &mut TestAppCo
     assert!(cx.debug_bounds("banner-action").is_some());
 }
 
+/// A key down and its release: a focused button runs its handler on the
+/// release, which `simulate_keystrokes` does not send.
+fn press_and_release(cx: &mut VisualTestContext, key: &str) {
+    let keystroke = gpui::Keystroke::parse(key).expect("a valid key");
+    cx.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(gpui::KeyUpEvent { keystroke });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn tab_still_works_after_the_pressed_retry_button_turns_into_a_notice(cx: &mut TestAppContext) {
+    let fake = app(cx, &[("calculator", "Calculator")]);
+    fake.set_failures([("calculator", "no memory")]);
+    cx.update(|cx| cx.bind_keys(bindings()));
+    let (handle, mut cx) = open_at(cx, Some("calculator"));
+    cx.run_until_parked();
+    // The tab stops are the sidebar, then Retry.
+    cx.simulate_keystrokes("tab tab");
+    cx.run_until_parked();
+    press_and_release(&mut cx, "enter");
+    assert!(fake.calls().contains(&"retry_enable calculator".to_owned()));
+    assert!(
+        cx.debug_bounds("banner-action").is_none(),
+        "the button the focus was on is gone"
+    );
+
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    let root = handle
+        .read_with(&cx, |settings, cx| settings.focus_handle(cx))
+        .expect("the window is open");
+    let focused = cx.update(|window, cx| window.focused(cx));
+    assert!(
+        focused.is_some_and(|focused| focused != root),
+        "Tab moved focus on to a control of the window"
+    );
+}
+
 #[gpui::test]
 fn no_card_shows_for_a_gadget_that_runs_or_on_other_pages(cx: &mut TestAppContext) {
     let fake = app(cx, &[("calculator", "Calculator"), ("bangs", "Bangs")]);

@@ -480,6 +480,71 @@ fn escape_closes_in_every_phase_even_while_work_runs(cx: &mut TestAppContext) {
     assert_eq!(rig.fake.calls(), ["window_closed"]);
 }
 
+/// Whether the window root, not a button in it, holds keyboard focus.
+fn root_has_focus(handle: WindowHandle<UpdateWindow>, cx: &mut VisualTestContext) -> bool {
+    let root = handle
+        .read_with(cx, |window, cx| window.focus_handle(cx))
+        .expect("the window is open");
+    cx.update(|window, _| root.is_focused(window))
+}
+
+#[gpui::test]
+fn escape_closes_after_the_focused_check_button_leaves_with_the_phase(cx: &mut TestAppContext) {
+    let rig = app(Phase::Idle, cx);
+    let (handle, mut cx) = open(cx);
+    // The tab stops in Idle are Close and Check Now.
+    press(&mut cx, "tab");
+    press(&mut cx, "tab");
+    assert!(!root_has_focus(handle, &mut cx), "Check Now has focus");
+
+    rig.fake.announce_phase(Phase::Checking);
+    cx.run_until_parked();
+    assert!(
+        root_has_focus(handle, &mut cx),
+        "the window takes focus back when the button is gone"
+    );
+    press(&mut cx, "escape");
+    assert!(!is_open(&mut cx), "Escape closes while the check runs");
+}
+
+#[gpui::test]
+fn escape_closes_after_the_focused_install_button_leaves_with_the_phase(cx: &mut TestAppContext) {
+    let rig = app(offer(None, 0), cx);
+    let (handle, mut cx) = open(cx);
+    // The tab stops are the notes copy button, Skip, Later and Install.
+    for _ in 0..4 {
+        press(&mut cx, "tab");
+    }
+    assert!(!root_has_focus(handle, &mut cx), "Install has focus");
+
+    rig.fake.announce_phase(Phase::Downloading {
+        version: "0.18.0".into(),
+        downloaded: 0,
+        total: None,
+    });
+    cx.run_until_parked();
+    press(&mut cx, "escape");
+    assert!(!is_open(&mut cx), "Escape closes while the download runs");
+}
+
+#[gpui::test]
+fn return_presses_the_primary_of_the_next_phase_after_a_button_left(cx: &mut TestAppContext) {
+    let rig = app(Phase::Idle, cx);
+    let (_, mut cx) = open(cx);
+    press(&mut cx, "tab");
+    press(&mut cx, "tab");
+
+    rig.fake
+        .announce_phase(failed(FailedStep::Check, "no network"));
+    cx.run_until_parked();
+    press(&mut cx, "enter");
+    assert_eq!(
+        rig.fake.calls(),
+        ["check Manual"],
+        "Return ran Retry of the failure view"
+    );
+}
+
 #[gpui::test]
 fn return_presses_the_primary_button_while_the_window_has_focus(cx: &mut TestAppContext) {
     let rig = app(offer(None, 0), cx);

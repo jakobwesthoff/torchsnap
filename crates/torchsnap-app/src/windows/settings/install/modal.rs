@@ -87,6 +87,7 @@ pub fn review_modal(cx: &App) -> Option<Modal> {
         SharedString::from(format!("install-review-{}-{state}", request.id)),
         view.title.clone(),
     )
+    .focus_return("install-review")
     .on_cancel(cancel.clone());
 
     modal = modal.child(body(&view, &request.id, &Nodes::new(&request.id), cx));

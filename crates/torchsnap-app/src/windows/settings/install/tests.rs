@@ -162,6 +162,73 @@ fn a_request_still_staging_offers_no_install(cx: &mut TestAppContext) {
     assert!(calls(&fake, "confirm").is_empty());
 }
 
+/// The handle with keyboard focus, which the review must hand back.
+fn focused(cx: &mut VisualTestContext) -> Option<gpui::FocusHandle> {
+    cx.update(|window, cx| window.focused(cx))
+}
+
+#[gpui::test]
+fn closing_the_review_returns_focus_to_the_control_that_had_it(cx: &mut TestAppContext) {
+    let (fake, mut cx) = open_with(cx, Vec::new(), Vec::new());
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    let opener = focused(&mut cx).expect("Tab focused a control of the page");
+
+    // A request is staged first and becomes ready later: the review is
+    // one dialog under two ids on its way.
+    fake.set_queue(vec![request("r1")]);
+    cx.run_until_parked();
+    assert_ne!(
+        focused(&mut cx),
+        Some(opener.clone()),
+        "the dialog took focus"
+    );
+    fake.set_queue(vec![ready_request("r1")]);
+    cx.run_until_parked();
+    fake.set_queue(Vec::new());
+    cx.run_until_parked();
+
+    assert!(
+        cx.debug_bounds("modal-card").is_none(),
+        "the dialog is gone"
+    );
+    assert_eq!(focused(&mut cx), Some(opener), "focus came back");
+}
+
+#[gpui::test]
+fn the_next_queued_request_keeps_the_control_the_first_review_came_from(cx: &mut TestAppContext) {
+    let (fake, mut cx) = open_with(cx, Vec::new(), Vec::new());
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    let opener = focused(&mut cx).expect("Tab focused a control of the page");
+
+    fake.set_queue(vec![ready_request("r1")]);
+    cx.run_until_parked();
+    fake.set_queue(vec![ready_request("r2")]);
+    cx.run_until_parked();
+    fake.set_queue(Vec::new());
+    cx.run_until_parked();
+
+    assert_eq!(focused(&mut cx), Some(opener));
+}
+
+#[gpui::test]
+fn tab_moves_on_from_the_control_the_review_gave_focus_back_to(cx: &mut TestAppContext) {
+    let (fake, mut cx) = open_with(cx, Vec::new(), Vec::new());
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    let opener = focused(&mut cx).expect("Tab focused a control of the page");
+    fake.set_queue(vec![ready_request("r1")]);
+    cx.run_until_parked();
+    fake.set_queue(Vec::new());
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    let after = focused(&mut cx).expect("Tab found the next control");
+    assert_ne!(after, opener);
+}
+
 #[gpui::test]
 fn the_restart_bar_counts_the_pending_changes_and_restarts(cx: &mut TestAppContext) {
     let (fake, mut cx) = open_with(

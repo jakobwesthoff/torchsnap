@@ -35,7 +35,7 @@ use gpui::{
 use serde_json::json;
 use torchsnap_core::updates::state::Phase;
 use torchsnap_platform::Opener;
-use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
+use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, keep_focus, move_focus};
 use torchsnap_ui::markdown::parse::{Document, parse};
 use torchsnap_ui::theme;
 
@@ -126,10 +126,16 @@ impl UpdateWindow {
         let closing = model.clone();
         cx.on_release(move |_, cx| closing.update(cx, |model, _| model.window_closed()))
             .detach();
-        let subscriptions = vec![cx.observe(&model, |this, _, cx| {
-            this.refresh_notes(cx);
-            cx.notify();
-        })];
+        // The footer buttons change with the phase. When the one that has
+        // focus goes, focus returns to the window so that Escape and Return
+        // still reach it.
+        let subscriptions = vec![
+            cx.observe(&model, |this, _, cx| {
+                this.refresh_notes(cx);
+                cx.notify();
+            }),
+            keep_focus(&focus, window, cx),
+        ];
         let mut this = Self {
             model,
             opener,

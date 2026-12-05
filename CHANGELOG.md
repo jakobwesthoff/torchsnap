@@ -308,6 +308,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not open again.
 - A start that fails writes the reason to the log file and shows an
   alert, "Torchsnap could not start", instead of quitting without a trace.
+- Keyboard focus no longer gets lost when the focused button or dialog
+  disappears. In the update window, Escape, Return and Tab keep working
+  after the phase changes. In the settings window, Tab keeps working
+  after Retry turns into a notice, and closing the install review
+  returns focus to the control that had it.
 - The website metadata cache no longer deletes its favicon files when
   its database cannot be queried for the keys still in use. The cleanup
   waits for the next round.

@@ -326,6 +326,55 @@ mod tests {
         assert!(is_armed(cx), "confirming also returns focus");
     }
 
+    /// A window root that keeps focus, as the app's windows do.
+    struct Kept {
+        root: FocusHandle,
+        _keep: gpui::Subscription,
+    }
+
+    impl gpui::Render for Kept {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            div()
+                .track_focus(&self.root)
+                .child(ConfirmButton::new("clear", "Clear", "Confirm", "Cancel"))
+        }
+    }
+
+    #[gpui::test]
+    fn the_hand_over_wins_over_keep_focus_in_both_directions(cx: &mut TestAppContext) {
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let root = cx.focus_handle();
+            let keep = crate::actions::keep_focus(&root, window, cx);
+            Kept { root, _keep: keep }
+        });
+        // GPUI reports focus changes only for the active window.
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        let root = view.read_with(cx, |kept, _| kept.root.clone());
+        focus_first_tab_stop(cx);
+        let arm = cx
+            .update(|window, cx| window.focused(cx))
+            .expect("arm has focus");
+
+        press(cx, "enter");
+        redraw(cx);
+        let confirm = cx
+            .update(|window, cx| window.focused(cx))
+            .expect("the question has focus");
+        assert!(is_armed(cx));
+        assert!(confirm != root && confirm != arm, "focus is on Confirm");
+
+        press(cx, "escape");
+        redraw(cx);
+        assert!(!is_armed(cx));
+        let back = cx.update(|window, cx| window.focused(cx));
+        assert_eq!(
+            back,
+            Some(arm),
+            "focus is on the arming button, not the window"
+        );
+    }
+
     #[gpui::test]
     fn escape_is_left_to_the_window_unless_a_question_is_open(cx: &mut TestAppContext) {
         use gpui::{InteractiveElement, KeyDownEvent};

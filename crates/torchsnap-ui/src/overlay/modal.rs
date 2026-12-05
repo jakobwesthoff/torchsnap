@@ -18,6 +18,16 @@
 //! The focus trap and the open flag live in keyed window state. They
 //! survive re-renders for as long as the same `id` is drawn, and a new
 //! `id` is a new modal that takes focus again.
+//!
+//! When the modal is no longer drawn, focus returns to the element that
+//! had it before the modal opened, unless something else took it on
+//! purpose. The window root must call [`keep_focus`] for focus to be
+//! anywhere when the modal's button leaves. A dialog that is replaced by
+//! another one in the same frame (a request that finishes staging, the
+//! next one in a queue) remembers the first opener when both pass the
+//! same [`Modal::focus_return`] key.
+//!
+//! [`keep_focus`]: crate::actions::keep_focus
 
 use std::rc::Rc;
 
@@ -44,6 +54,30 @@ pub fn bindings() -> Vec<KeyBinding> {
     vec![KeyBinding::new("escape", Cancel, Some(MODAL_CONTEXT))]
 }
 
+/// Where focus goes back to once no modal under the same return key is
+/// drawn. Released with the last modal that used the key.
+struct FocusReturn {
+    opener: Option<FocusHandle>,
+}
+
+impl FocusReturn {
+    /// Refocuses the opener, but only if focus sits on it or on an
+    /// ancestor of it. That is where `keep_focus` leaves focus when the
+    /// modal's button disappears. Focus anywhere else was put there by
+    /// whoever closed the modal and stays.
+    fn restore(&mut self, window: &mut Window, cx: &mut App) {
+        let Some(opener) = self.opener.take() else {
+            return;
+        };
+        let on_the_way = window
+            .focused(cx)
+            .is_some_and(|focused| focused.contains(&opener, window));
+        if on_the_way {
+            opener.focus(window, cx);
+        }
+    }
+}
+
 /// What a modal keeps between frames.
 struct ModalState {
     trap: FocusTrap,
@@ -61,6 +95,7 @@ pub struct Modal {
     secondary: Vec<Button>,
     primary: Option<Button>,
     on_cancel: Option<Handler>,
+    focus_return: Option<ElementId>,
 }
 
 impl Modal {
@@ -75,7 +110,17 @@ impl Modal {
             secondary: Vec::new(),
             primary: None,
             on_cancel: None,
+            focus_return: None,
         }
+    }
+
+    /// Names the place focus returns to when the modal closes. Modals
+    /// that follow each other without a frame in between and use the same
+    /// key return to the element that had focus before the first one.
+    /// Without a key, the modal's own `id` is the key.
+    pub fn focus_return(mut self, key: impl Into<ElementId>) -> Self {
+        self.focus_return = Some(key.into());
+        self
     }
 
     /// The main button of the modal. It has focus on open and sits last
@@ -180,6 +225,18 @@ impl RenderOnce for Modal {
             let state = state.read(cx);
             (state.trap.clone(), state.primary.clone())
         };
+        // The slot is read on the first frame, before the deferred call
+        // below moves focus into the modal, so it holds the opener.
+        let return_key = self.focus_return.clone().unwrap_or_else(|| self.id.clone());
+        window.use_keyed_state((return_key, "focus-return"), cx, |window, cx| {
+            cx.on_release_in(window, |slot: &mut FocusReturn, window, cx| {
+                slot.restore(window, cx);
+            })
+            .detach();
+            FocusReturn {
+                opener: window.focused(cx),
+            }
+        });
 
         // The first frame moves focus in: onto the primary button, or onto
         // the first control if there is none or it is disabled. The
@@ -265,7 +322,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
+    use crate::actions::{FocusNext, FocusPrev, focus_bindings, keep_focus, move_focus};
     use crate::controls::testing::{Count, click_selector, press};
     use crate::traits::Disableable;
 
@@ -491,6 +548,171 @@ mod tests {
         press(cx, "enter");
         let confirmed = view.read_with(cx, |host, _| host.confirmed.get());
         assert_eq!(confirmed, 1, "the new modal focused its primary button");
+    }
+
+    // =========================================================
+    // Focus returns to the opener
+    // =========================================================
+
+    /// A window root that keeps focus, with a button behind a modal and
+    /// a second control to move on to.
+    struct Returning {
+        root: FocusHandle,
+        other: FocusHandle,
+        id: &'static str,
+        key: Option<&'static str>,
+        open: bool,
+        behind_shown: bool,
+        _keep: gpui::Subscription,
+    }
+
+    impl Returning {
+        fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+            let root = cx.focus_handle();
+            let keep = keep_focus(&root, window, cx);
+            Self {
+                root,
+                other: cx.focus_handle().tab_stop(true),
+                id: "first",
+                key: None,
+                open: false,
+                behind_shown: true,
+                _keep: keep,
+            }
+        }
+    }
+
+    impl Render for Returning {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let mut root = div()
+                .key_context("Host")
+                .track_focus(&self.root)
+                .relative()
+                .size_full()
+                .on_action(|_: &FocusNext, window, cx| move_focus(true, window, cx))
+                .on_action(|_: &FocusPrev, window, cx| move_focus(false, window, cx));
+            if self.behind_shown {
+                root = root.child(Button::new("behind", "Behind"));
+            }
+            root = root.child(div().id("other").track_focus(&self.other));
+            if self.open {
+                let mut modal = Modal::new(self.id, "Install gadget")
+                    .primary(Button::new("confirm", "Install"));
+                if let Some(key) = self.key {
+                    modal = modal.focus_return(key);
+                }
+                root = root.child(modal);
+            }
+            root
+        }
+    }
+
+    /// An activated window over [`Returning`] with focus on the button
+    /// behind the modal.
+    fn returning(
+        cx: &mut TestAppContext,
+    ) -> (Entity<Returning>, FocusHandle, &mut VisualTestContext) {
+        cx.update(|cx| {
+            cx.bind_keys(focus_bindings("Host"));
+            cx.bind_keys(bindings());
+        });
+        let (view, cx) = cx.add_window_view(Returning::new);
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.run_until_parked();
+        let behind = cx
+            .update(|window, cx| window.focused(cx))
+            .expect("the button behind has focus");
+        (view, behind, cx)
+    }
+
+    fn set(
+        view: &Entity<Returning>,
+        cx: &mut VisualTestContext,
+        change: impl FnOnce(&mut Returning),
+    ) {
+        view.update(cx, |host, cx| {
+            change(host);
+            cx.notify();
+        });
+        cx.run_until_parked();
+    }
+
+    fn focused_is(handle: &FocusHandle, cx: &mut VisualTestContext) -> bool {
+        cx.update(|window, _| handle.is_focused(window))
+    }
+
+    #[gpui::test]
+    fn closing_the_modal_returns_focus_to_the_control_that_had_it(cx: &mut TestAppContext) {
+        let (view, behind, cx) = returning(cx);
+        set(&view, cx, |host| host.open = true);
+        assert!(!focused_is(&behind, cx), "the modal took focus");
+
+        set(&view, cx, |host| host.open = false);
+
+        assert!(focused_is(&behind, cx), "focus is back on the button");
+        cx.simulate_keystrokes("tab");
+        let other = view.read_with(cx, |host, _| host.other.clone());
+        assert!(focused_is(&other, cx), "Tab moves on from the button");
+    }
+
+    #[gpui::test]
+    fn a_modal_replaced_under_the_same_return_key_remembers_the_first_opener(
+        cx: &mut TestAppContext,
+    ) {
+        let (view, behind, cx) = returning(cx);
+        set(&view, cx, |host| {
+            host.open = true;
+            host.key = Some("review");
+        });
+        set(&view, cx, |host| host.id = "second");
+
+        set(&view, cx, |host| host.open = false);
+
+        assert!(focused_is(&behind, cx));
+    }
+
+    #[gpui::test]
+    fn a_modal_replaced_without_a_shared_key_forgets_the_opener(cx: &mut TestAppContext) {
+        let (view, behind, cx) = returning(cx);
+        set(&view, cx, |host| host.open = true);
+        set(&view, cx, |host| host.id = "second");
+
+        set(&view, cx, |host| host.open = false);
+
+        assert!(!focused_is(&behind, cx));
+        let root = view.read_with(cx, |host, _| host.root.clone());
+        assert!(focused_is(&root, cx), "keep_focus left it on the window");
+    }
+
+    #[gpui::test]
+    fn focus_that_the_closer_moved_on_purpose_stays(cx: &mut TestAppContext) {
+        let (view, _, cx) = returning(cx);
+        set(&view, cx, |host| host.open = true);
+        let other = view.read_with(cx, |host, _| host.other.clone());
+
+        view.update_in(cx, |host, window, cx| {
+            host.open = false;
+            host.other.focus(window, cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+
+        assert!(focused_is(&other, cx));
+    }
+
+    #[gpui::test]
+    fn an_opener_that_left_the_window_is_not_refocused(cx: &mut TestAppContext) {
+        let (view, behind, cx) = returning(cx);
+        set(&view, cx, |host| host.open = true);
+        set(&view, cx, |host| host.behind_shown = false);
+
+        set(&view, cx, |host| host.open = false);
+
+        assert!(!focused_is(&behind, cx));
+        let root = view.read_with(cx, |host, _| host.root.clone());
+        assert!(focused_is(&root, cx));
     }
 
     #[test]
