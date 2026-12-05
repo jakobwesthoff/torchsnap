@@ -263,6 +263,9 @@ struct Awaiter<R> {
 const PENDING: u8 = 0;
 const STARTED: u8 = 1;
 const ABANDONED: u8 = 2;
+/// The lane took the answer to the caller. A caller that times out after
+/// this waits for the answer, which is on its way.
+const ANSWERED: u8 = 3;
 
 enum Job<T: LaneTarget> {
     Batch(Vec<Queued>),
@@ -737,9 +740,27 @@ impl<R> Awaiter<R> {
     }
 
     /// Hands the answer over. Gives it back when nobody waits for it any
-    /// more.
+    /// more. For a started job the state decides between the lane and a
+    /// caller that times out at the same moment: whoever moves it off
+    /// `STARTED` first has the answer, so it is never lost between them.
     fn answer(self, result: Result<R, LaneError>) -> Option<Result<R, LaneError>> {
-        self.reply.send(result).err().map(|unsent| unsent.0)
+        match self
+            .state
+            .compare_exchange(STARTED, ANSWERED, Ordering::SeqCst, Ordering::SeqCst)
+        {
+            // The caller now waits for this answer until it arrives.
+            Ok(_) => {
+                crate::best_effort::discard(
+                    self.reply.send(result),
+                    "only a caller whose thread ended drops the receiver",
+                );
+                None
+            }
+            Err(ABANDONED) => Some(result),
+            // A job `close` turned away before it started: its caller may
+            // still be waiting for the start.
+            Err(_) => self.reply.send(result).err().map(|unsent| unsent.0),
+        }
     }
 }
 
@@ -768,11 +789,33 @@ impl<R> Waiting<R> {
             // host code panicked after the guest call, in settling.
             Err(RecvTimeoutError::Disconnected) => Err(LaneError::Panicked),
             Err(RecvTimeoutError::Timeout) => {
-                self.state.store(ABANDONED, Ordering::SeqCst);
-                Err(LaneError::NoAnswer)
+                #[cfg(test)]
+                BEFORE_ABANDON.with(|hook| {
+                    if let Some(hook) = hook.borrow_mut().take() {
+                        hook();
+                    }
+                });
+                if self
+                    .state
+                    .compare_exchange(STARTED, ABANDONED, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok()
+                {
+                    return Err(LaneError::NoAnswer);
+                }
+                // The lane took the answer to this caller just now.
+                self.reply.recv().unwrap_or(Err(LaneError::Panicked))
             }
         }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Runs on the waiting caller's thread once its wait for the answer
+    /// timed out and before it gives the call up, so a test can put the
+    /// lane's answer exactly there.
+    static BEFORE_ABANDON: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 impl<T: LaneTarget> Shared<T> {
@@ -1718,6 +1761,45 @@ mod tests {
         assert_eq!(result.unwrap_err(), LaneError::NotStarted);
         let calls = after_hold(rig.fake.wait_for_calls(2));
         assert_eq!(calls, vec![vec![action("marker")]], "the abandoned job ran");
+    }
+
+    /// The answer that arrives between the caller's timeout and its giving
+    /// up is either the caller's or the target's late answer, never lost.
+    #[test]
+    fn an_answer_that_races_the_callers_timeout_is_never_lost() {
+        let rig = rig_with(LaneConfig {
+            start_wait: Duration::from_secs(5),
+            answer_margin: Duration::from_millis(50),
+            wake_floor: Duration::from_millis(50),
+        });
+        let (entered, release) = rig.fake.hold_next_call();
+        let (timed_out, on_timeout) = mpsc::channel();
+        let (answered, on_answer) = mpsc::channel::<()>();
+        let lane = Arc::clone(&rig.lane);
+        let waiter = thread::spawn(move || {
+            BEFORE_ABANDON.with(|hook| {
+                *hook.borrow_mut() = Some(Box::new(move || {
+                    timed_out.send(()).unwrap();
+                    on_answer.recv_timeout(WAIT).expect("the lane answers");
+                }));
+            });
+            lane.run_awaited(queued(action("racing")), Duration::from_millis(10))
+        });
+        entered.recv_timeout(WAIT).expect("the call is inside");
+        on_timeout.recv_timeout(WAIT).expect("the caller timed out");
+
+        release.send(()).unwrap();
+        assert!(rig.lane.wait_idle(WAIT), "the lane has answered");
+        answered.send(()).unwrap();
+        let result = waiter.join().unwrap();
+
+        let late = rig.fake.late.lock().unwrap().len();
+        let caller_got_it = result.is_ok();
+        assert!(
+            caller_got_it != (late == 1),
+            "exactly one of the caller and the late answer has it: \
+             caller {result:?}, late answers {late}"
+        );
     }
 
     #[test]
