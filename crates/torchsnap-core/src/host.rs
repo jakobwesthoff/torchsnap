@@ -311,6 +311,10 @@ pub(crate) mod testing {
     pub(crate) struct RecordingHost {
         root: PathBuf,
         pub calls: Mutex<Vec<String>>,
+        /// Wakes `wait_for_call` on each recorded call.
+        calls_changed: std::sync::Condvar,
+        /// Makes every `open_url` fail with this message.
+        pub open_url_error: Mutex<Option<String>>,
         pub clipboard: Mutex<Vec<String>>,
         pub registrations: Mutex<Vec<Registered>>,
         /// Settings keys `register_shortcuts` refuses, with the reason.
@@ -348,6 +352,8 @@ pub(crate) mod testing {
             Self {
                 root: root.into(),
                 calls: Mutex::default(),
+                calls_changed: std::sync::Condvar::new(),
+                open_url_error: Mutex::default(),
                 clipboard: Mutex::default(),
                 registrations: Mutex::default(),
                 refuse: Mutex::default(),
@@ -371,6 +377,20 @@ pub(crate) mod testing {
 
         pub(crate) fn record(&self, call: impl Into<String>) {
             self.calls.lock().expect("not poisoned").push(call.into());
+            self.calls_changed.notify_all();
+        }
+
+        /// Wait until `call` is recorded, for a call made on another
+        /// thread. `false` when it was not within `timeout`.
+        pub(crate) fn wait_for_call(&self, call: &str, timeout: std::time::Duration) -> bool {
+            let calls = self.calls.lock().expect("not poisoned");
+            let (_calls, waited) = self
+                .calls_changed
+                .wait_timeout_while(calls, timeout, |calls| {
+                    !calls.iter().any(|made| made == call)
+                })
+                .expect("not poisoned");
+            !waited.timed_out()
         }
 
         pub(crate) fn calls(&self) -> Vec<String> {
@@ -399,7 +419,10 @@ pub(crate) mod testing {
         }
         fn open_url(&self, url: &str, _limit: &OpenLimit) -> Result<(), HostError> {
             self.record(format!("open_url {url}"));
-            Ok(())
+            match self.open_url_error.lock().expect("not poisoned").clone() {
+                Some(error) => Err(HostError::OpenUrl(error.into())),
+                None => Ok(()),
+            }
         }
         fn open_path(&self, path: &str, _limit: &OpenLimit) -> Result<(), HostError> {
             self.record(format!("open_path {path}"));

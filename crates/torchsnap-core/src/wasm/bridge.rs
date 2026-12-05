@@ -3072,6 +3072,132 @@ mod tests {
         assert!(refused, "the refusal is written to the console");
     }
 
+    /// The first console record of `collector` from now on that
+    /// `matches`, waited for at most ten seconds.
+    fn next_record_matching(
+        collector: &crate::console::Collector,
+        matches: impl Fn(&crate::console::Record) -> bool,
+    ) -> Option<Arc<crate::console::Record>> {
+        let mut subscription = collector.subscribe().expect("collecting");
+        crate::runtime::block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                loop {
+                    let batch = subscription.next(64).await.ok()?;
+                    if let Some(record) = batch.records.into_iter().find(|record| matches(record)) {
+                        return Some(record);
+                    }
+                }
+            })
+            .await
+            .ok()
+            .flatten()
+        })
+    }
+
+    #[test]
+    fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow() {
+        use crate::views::LinkRefused;
+        const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let host = Arc::new(crate::host::testing::RecordingHost::rooted_at(tmp.path()));
+        let caps = Arc::new(crate::caps::ProvisionedCaps {
+            opener: Some(Arc::new(crate::caps::OpenerCap::from_services(
+                Arc::clone(&host) as Arc<dyn crate::host::HostServices>,
+                crate::caps::OpenerPermissions {
+                    schemes: vec!["https".into()],
+                    open_path: false,
+                    reveal_path: false,
+                },
+            ))),
+            ..test_caps_inner()
+        });
+        let (bridge, collector) = collecting_bridge_with("images-gadget", tmp.path(), caps);
+        let sessions = Gadget::view_sessions(&bridge).expect("an enabled gadget has sessions");
+        let (sink, mut received) = tokio::sync::mpsc::unbounded_channel();
+        let id = sessions
+            .open(
+                crate::views::OpenView {
+                    view: "notes".into(),
+                    argument: None,
+                    query: String::new(),
+                    stamp: None,
+                    rebuild: false,
+                    remembered: None,
+                },
+                sink,
+            )
+            .expect("opens");
+        let crate::views::ViewMessage::Update {
+            version, markdown, ..
+        } = next_view_message(&mut received)
+        else {
+            panic!("the first tree");
+        };
+
+        // The parsed document keeps all three texts; the target the link
+        // rule refuses is gone.
+        let document = markdown.get("/md").expect("the markdown node is parsed");
+        let torchsnap_markdown::Block::Paragraph(inlines) = &document.blocks[0] else {
+            panic!("one paragraph");
+        };
+        let target_of = |text: &str| {
+            inlines
+                .iter()
+                .find(|inline| inline.text.contains(text))
+                .unwrap_or_else(|| panic!("the text {text} stays"))
+                .link
+                .clone()
+        };
+        assert_eq!(
+            target_of("docs").as_deref(),
+            Some("https://example.com/docs")
+        );
+        assert_eq!(target_of("apple"), None);
+        assert_eq!(
+            target_of("plain").as_deref(),
+            Some("http://example.com/plain")
+        );
+
+        let user = || crate::gadgets::UserStamp {
+            value: 1,
+            user_event_at: std::time::Instant::now(),
+        };
+        let opened = sessions
+            .open_link(id, version, "/md#link0", user())
+            .expect("the https link opens");
+        assert_eq!(opened.host(), "example.com");
+        assert!(host.wait_for_call("open_url https://example.com/docs", WAIT));
+        assert_eq!(
+            sessions.open_link(id, version, "/md#link1", user()),
+            Err(LinkRefused::NotPermitted),
+            "the opener grants https only"
+        );
+        assert_eq!(
+            sessions.open_link(id, version, "/md#link2", user()),
+            Err(LinkRefused::NoSuchLink),
+            "the refused target is no link"
+        );
+
+        *host.open_url_error.lock().expect("not poisoned") = Some("no browser".into());
+        let failed = std::thread::scope(|scope| {
+            let waiter = scope.spawn(|| {
+                next_record_matching(&collector, |record| record.message.contains("did not open"))
+            });
+            sessions
+                .open_link(id, version, "/md#link0", user())
+                .expect("the check passes; the open fails later");
+            waiter.join().expect("the waiter ends")
+        })
+        .expect("a failed open is written to the console");
+        assert!(
+            failed.message.contains("https://example.com/docs")
+                && failed.message.contains("no browser"),
+            "the record names the link and the host's cause: {}",
+            failed.message
+        );
+    }
+
     #[test]
     fn a_view_opens_around_the_key_the_launcher_remembered() {
         let tmp = tempfile::tempdir().expect("tempdir");
@@ -3722,14 +3848,22 @@ mod tests {
         fixture: &str,
         dir: &std::path::Path,
     ) -> (WasmGadgetBridge, crate::console::Collector) {
+        collecting_bridge_with(fixture, dir, test_caps())
+    }
+
+    /// `collecting_bridge` with the capabilities `caps`.
+    fn collecting_bridge_with(
+        fixture: &str,
+        dir: &std::path::Path,
+        caps: Arc<crate::caps::ProvisionedCaps>,
+    ) -> (WasmGadgetBridge, crate::console::Collector) {
         let fixture_path = std::path::Path::new(FIXTURE_ROOT).join(fixture);
         let source: Arc<dyn GadgetSource + Send + Sync> =
             Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
         let manifest = source.manifest().clone();
         let (context, collector) = LogContext::test_context_collecting();
-        let bridge =
-            WasmGadgetBridge::new(manifest, test_runtime(), context, source, dir, test_caps())
-                .expect("bridge construction");
+        let bridge = WasmGadgetBridge::new(manifest, test_runtime(), context, source, dir, caps)
+            .expect("bridge construction");
         Gadget::enable(&bridge).expect("the fixture enables");
         (bridge, collector)
     }

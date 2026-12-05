@@ -6,3 +6,9 @@ tree: `small` (3 bytes) and `large` (one byte over the 8 MiB one image
 may have). The SDK would never send `large`, so the fixture stands for a
 gadget that does not use it: the host must keep `small` and refuse
 `large`.
+
+Its view `notes` shows one markdown node, key `md`, with three links:
+`https://example.com/docs` opens, the target of
+`https://apple.com@evil.example/` is refused by the host's link rule
+and keeps its text, and `http://example.com/plain` passes the link rule
+but not an opener that grants only `https`.

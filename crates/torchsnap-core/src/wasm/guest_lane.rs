@@ -345,7 +345,10 @@ pub(crate) fn open_view_link(
             console.write(
                 Level::Warn,
                 "gadget.ui",
-                format!("A view's link {url} did not open: {error}"),
+                format!(
+                    "A view's link {url} did not open: {}",
+                    crate::error::Chain(&error)
+                ),
                 Vec::new(),
                 None,
             );

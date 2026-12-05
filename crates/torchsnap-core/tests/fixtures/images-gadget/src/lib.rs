@@ -2,8 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// A view that sends image bytes through the WIT, one of them over the
-// host's limit for one image. The README says why there is no SDK here.
+// Views that send image bytes and markdown through the WIT: one image
+// is over the host's limit for one image, and the markdown holds links
+// the host must refuse. The README says why there is no SDK here.
 
 wit_bindgen::generate!({
     path: ["../../../../../gadgets/gadget-sdk/wit", "wit/world.wit"],
@@ -99,6 +100,34 @@ fn pictures() -> Tree {
     }
 }
 
+/// Three links: one the host opens, one whose target the link rule
+/// refuses (a user part that hides the real host), and one of a scheme
+/// the gadget's opener does not grant.
+const NOTES: &str = "[docs](https://example.com/docs) \
+[apple](https://apple.com@evil.example/) [plain](http://example.com/plain)";
+
+/// A stack holding the markdown under the key `md`.
+fn notes() -> Tree {
+    Tree {
+        root: 0,
+        nodes: vec![
+            Node {
+                kind: "ts.stack".to_owned(),
+                key: None,
+                props: Vec::new(),
+                children: vec![1],
+            },
+            Node {
+                kind: "ts.markdown".to_owned(),
+                key: Some("md".to_owned()),
+                props: vec![text("source", NOTES)],
+                children: Vec::new(),
+            },
+        ],
+        props: Vec::new(),
+    }
+}
+
 fn answer(render: Option<Tree>, images: Vec<ImageBytes>) -> ViewUpdate {
     ViewUpdate {
         render,
@@ -113,15 +142,21 @@ fn answer(render: Option<Tree>, images: Vec<ImageBytes>) -> ViewUpdate {
 
 impl UiGuest for Images {
     fn describe() -> Vec<ViewInfo> {
-        vec![ViewInfo {
-            name: "pictures".to_owned(),
-            prefix: None,
-            record_frecency: false,
-            props: Vec::new(),
-        }]
+        ["pictures", "notes"]
+            .into_iter()
+            .map(|name| ViewInfo {
+                name: name.to_owned(),
+                prefix: None,
+                record_frecency: false,
+                props: Vec::new(),
+            })
+            .collect()
     }
 
-    fn open(_session: u64, _request: OpenRequest) -> Result<ViewUpdate, String> {
+    fn open(_session: u64, request: OpenRequest) -> Result<ViewUpdate, String> {
+        if request.view == "notes" {
+            return Ok(answer(Some(notes()), Vec::new()));
+        }
         Ok(answer(
             Some(pictures()),
             vec![
