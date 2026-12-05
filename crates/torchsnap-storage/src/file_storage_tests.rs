@@ -52,8 +52,10 @@ fn entries_skips_files_whose_name_is_no_storage_key() {
 
 /// Makes `dir` read-only so no file can be created in it, and restores
 /// it when dropped so the temp dir can be removed.
+#[cfg(unix)]
 struct Locked<'a>(&'a std::path::Path);
 
+#[cfg(unix)]
 impl<'a> Locked<'a> {
     fn new(dir: &'a std::path::Path) -> Self {
         use std::os::unix::fs::PermissionsExt;
@@ -62,6 +64,7 @@ impl<'a> Locked<'a> {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Locked<'_> {
     fn drop(&mut self) {
         use std::os::unix::fs::PermissionsExt;
@@ -69,6 +72,7 @@ impl Drop for Locked<'_> {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_store_that_cannot_write_its_temporary_file_keeps_the_old_blob() {
     // Creating the temporary file fails in a read-only shard directory.
@@ -95,6 +99,7 @@ fn a_store_that_cannot_write_its_temporary_file_keeps_the_old_blob() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_failed_store_of_a_new_key_leaves_nothing_to_load() {
     let tmp = tempfile::tempdir().expect("temp dir");
