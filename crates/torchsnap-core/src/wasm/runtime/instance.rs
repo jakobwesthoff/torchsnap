@@ -250,7 +250,7 @@ impl Drop for GuestCall<'_> {
 }
 
 impl WasmGadgetInstance {
-    fn gadget_name(&self) -> &str {
+    pub(crate) fn gadget_name(&self) -> &str {
         self.console.gadget().unwrap_or("gadget")
     }
 
@@ -463,41 +463,6 @@ impl WasmGadgetInstance {
                 format!("{} could not be disabled", self.gadget_name()),
                 error,
             ),
-        }
-        result
-    }
-
-    /// Call the guest's `tasks::run-task` export.
-    ///
-    /// Used by the per-gadget scheduler loop to fire a
-    /// scheduled task. The `task_id` matches a `[[tasks]]`
-    /// entry from the manifest. The gadget dispatches by
-    /// name and runs whatever work the task is supposed to
-    /// do.
-    ///
-    /// The outer `Result` is for wasmtime trap /
-    /// serialization errors; the inner
-    /// `Result<(), String>` is the gadget's own
-    /// success/error arm. Returning `Err(string)` is
-    /// recorded as an Error and does not auto-disable the
-    /// gadget.
-    #[allow(clippy::type_complexity)]
-    pub fn run_task(&self, task_id: &str) -> anyhow::Result<Result<(), String>> {
-        let Some(guest) = &self.exports.tasks else {
-            return Err(missing_export("tasks"));
-        };
-        let op = self.console.op("gadget.task");
-        op.field("task", task_id);
-        let mut call = self.begin_call(&op, GuestExport::RunTask);
-        let result = guest
-            .call_run_task(&mut *call, task_id)
-            .map_err(|trap| call.trapped(&op, "call the gadget's run_task()", trap));
-        drop(call);
-        let subject = format!("{} task \"{task_id}\"", self.gadget_name());
-        match &result {
-            Ok(Ok(())) => op.finish(format!("{} ran task \"{task_id}\"", self.gadget_name())),
-            Ok(Err(message)) => op.fail(format!("{subject} failed"), message),
-            Err(error) => op.fail(format!("{subject} failed"), error),
         }
         result
     }

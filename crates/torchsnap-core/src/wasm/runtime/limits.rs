@@ -173,7 +173,6 @@ pub enum CallClass {
 pub enum GuestExport {
     Enable,
     Disable,
-    RunTask,
     HandleMessage,
     Entries,
     Search,
@@ -185,10 +184,9 @@ pub enum GuestExport {
 impl GuestExport {
     /// Every export, so a test can check that each has a class.
     #[cfg(test)]
-    const ALL: [GuestExport; 9] = [
+    const ALL: [GuestExport; 8] = [
         GuestExport::Enable,
         GuestExport::Disable,
-        GuestExport::RunTask,
         GuestExport::HandleMessage,
         GuestExport::Entries,
         GuestExport::Search,
@@ -203,7 +201,6 @@ impl GuestExport {
         match self {
             GuestExport::Search | GuestExport::Entries | GuestExport::Disable => CallClass::Quick,
             GuestExport::Enable
-            | GuestExport::RunTask
             | GuestExport::HandleMessage
             | GuestExport::GadgetEventsDescribe
             | GuestExport::GadgetEventsUpdate
@@ -260,7 +257,6 @@ mod tests {
         let expected = [
             (GuestExport::Enable, Long),
             (GuestExport::Disable, Quick),
-            (GuestExport::RunTask, Long),
             (GuestExport::HandleMessage, Long),
             (GuestExport::Entries, Quick),
             (GuestExport::Search, Quick),

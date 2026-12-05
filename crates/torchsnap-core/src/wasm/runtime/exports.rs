@@ -36,7 +36,6 @@ pub(crate) struct GadgetExports {
     pub(crate) gadget_events: Option<gadget_events::Guest>,
     pub(crate) search: Option<search::Guest>,
     pub(crate) messaging: Option<messaging::Guest>,
-    pub(crate) tasks: Option<tasks::Guest>,
 }
 
 /// The full name of an export interface of the gadget package.
@@ -120,13 +119,13 @@ impl GadgetExports {
         // of it is refused with its name.
         optional!(shortcuts, "shortcuts");
         optional!(setting_events, "setting-events");
+        optional!(tasks, "tasks");
 
         Ok(Self {
             lifecycle,
             gadget_events: optional!(gadget_events, "gadget-events"),
             search: optional!(search, "search"),
             messaging: optional!(messaging, "messaging"),
-            tasks: optional!(tasks, "tasks"),
         })
     }
 }
@@ -134,13 +133,13 @@ impl GadgetExports {
 impl GadgetExports {
     /// Check that the component exports what its manifest declares.
     ///
-    /// A `[[tasks]]` entry fires `run-task`, a `[shortcuts]` entry sends
-    /// a `shortcut` event to `gadget-events` and a prefix routes queries to `search`. Without
-    /// the export each of them fails on every use, quietly, so the enable
+    /// A `[[tasks]]` entry sends a `scheduled` event and a `[shortcuts]` entry
+    /// a `shortcut` event to `gadget-events`, and a prefix routes queries to
+    /// `search`. Without the export each of them fails on every use, quietly, so the enable
     /// refuses and Settings shows which interface is missing.
     pub(crate) fn check_manifest(&self, manifest: &Manifest) -> anyhow::Result<()> {
-        if !manifest.tasks.is_empty() && self.tasks.is_none() {
-            return Err(missing_export("tasks")).context("the manifest declares [[tasks]]");
+        if !manifest.tasks.is_empty() && self.gadget_events.is_none() {
+            return Err(missing_export("gadget-events")).context("the manifest declares [[tasks]]");
         }
         if !manifest.shortcuts.is_empty() && self.gadget_events.is_none() {
             return Err(missing_export("gadget-events"))

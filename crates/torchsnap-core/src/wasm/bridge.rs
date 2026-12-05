@@ -620,8 +620,7 @@ impl WasmGadgetBridge {
         // Snapshot what the scheduler loop needs into Send
         // clones — the parsed schedules, the log sender,
         // the shutdown flag, and a gadget id for log
-        // tagging. The `instance` clone is already held by
-        // the caller and handed to us by value.
+        // tagging.
         let shutdown = Arc::clone(&self.slot.scheduler_shutdown);
         let schedules: Vec<(String, Schedule)> = self
             .parsed_tasks
@@ -631,7 +630,7 @@ impl WasmGadgetBridge {
 
         let slot_for_task = Arc::clone(&self.slot);
         let handle = crate::runtime::spawn(async move {
-            scheduler_loop(slot_for_task, instance, schedules, shutdown).await;
+            scheduler_loop(slot_for_task, schedules, shutdown).await;
         });
 
         let mut slot = self.slot.scheduler_handle.lock().expect("not poisoned");
@@ -681,7 +680,6 @@ impl WasmGadgetBridge {
 
 async fn scheduler_loop(
     slot: Arc<InstanceSlot>,
-    instance: Arc<WasmGadgetInstance>,
     schedules: Vec<(String, Schedule)>,
     shutdown: Arc<AtomicBool>,
 ) {
@@ -741,45 +739,26 @@ async fn scheduler_loop(
 
             let (id, _) = &schedules[*i];
 
-            // The guest call is synchronous from the tokio task's
-            // perspective — wasmtime stores are blocking. We call it
-            // inline here rather than wrapping in `spawn_blocking`
-            // because v1 task workloads are tiny (the calculator's
-            // retention cleanup is a single SQL DELETE that takes
-            // sub-millisecond time). If a gadget author writes a
-            // pathological task — e.g. a multi-second web scrape or a
-            // large file scan — it will block one tokio worker
-            // thread for the duration. The runtime has a fixed
-            // number of worker threads, so that many such gadgets
-            // scheduling simultaneously would saturate it.
-            // The fix when this happens is to wrap `instance.run_task`
-            // in `tokio::task::spawn_blocking(...).await?`; nothing
-            // about the guest interface needs to change.
-            if fire_task(&slot, &instance, id).is_break() {
+            if fire_task(&slot, id).is_break() {
                 return;
             }
         }
     }
 }
 
-/// Run one scheduled task. A task that crashed the instance ends the
-/// scheduler: the instance is torn down and no later fire could enter
-/// it.
-fn fire_task(
-    slot: &InstanceSlot,
-    instance: &Arc<WasmGadgetInstance>,
-    task_id: &str,
-) -> ControlFlow<()> {
-    // The instance wrote the record: Info for a task that ran, Error for
-    // one that failed. A task that returns an error does not disable the
-    // gadget; a crash does.
-    match instance.run_task(task_id) {
-        Err(error) if is_guest_call_failure(&error) => {
-            slot.quarantine(instance, &error);
-            ControlFlow::Break(())
-        }
-        _ => ControlFlow::Continue(()),
-    }
+/// Queue one due task on the gadget's lane. The scheduler does not wait for
+/// the guest, so a slow task delays nothing but itself. A gadget that has no
+/// lane any more (turned off, crashed) ends the scheduler: no later fire
+/// could enter it.
+fn fire_task(slot: &InstanceSlot, task_id: &str) -> ControlFlow<()> {
+    let Some(lane) = slot.lane() else {
+        return ControlFlow::Break(());
+    };
+    lane.enqueue(Queued {
+        event: Event::Scheduled(task_id.to_owned()),
+        stamp: None,
+    });
+    ControlFlow::Continue(())
 }
 
 impl WasmGadgetBridge {
@@ -1539,6 +1518,13 @@ mod tests {
     fn async_bridge(
         dir: &std::path::Path,
     ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
+        async_bridge_in(dir, LogContext::test_context())
+    }
+
+    fn async_bridge_in(
+        dir: &std::path::Path,
+        context: LogContext,
+    ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
         // The fixture imports every interface the SDK links, so the gate
         // wants each of them provisioned.
         let notifier = crate::settings::notifier::SettingsNotifier::new();
@@ -1554,7 +1540,13 @@ mod tests {
             )))),
             ..test_caps_inner()
         });
-        let bridge = test_bridge_with_caps("async-gadget", dir, caps).expect("bridge construction");
+        let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
+            DirectorySource::open(std::path::Path::new(FIXTURE_ROOT).join("async-gadget"))
+                .expect("open the fixture"),
+        );
+        let manifest = source.manifest().clone();
+        let bridge = WasmGadgetBridge::new(manifest, test_runtime(), context, source, dir, caps)
+            .expect("bridge construction");
         let (sender, receiver) = std::sync::mpsc::channel();
         Gadget::set_effect_sink(&bridge, Arc::new(RecordingSink(Mutex::new(sender))));
         Gadget::enable(&bridge).expect("the fixture enables");
@@ -1681,9 +1673,9 @@ mod tests {
                 schedule: "0 * * * *".to_owned(),
             });
         });
-        let error = Gadget::enable(&bridge).expect_err("no tasks export");
+        let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
         assert!(
-            format!("{error:#}").contains("torchsnap:gadget/tasks@0.5.0"),
+            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.5.0"),
             "{error:#}"
         );
         assert!(
@@ -2841,26 +2833,60 @@ migrations = ["migrations/001_init.sql"]
     fn a_scheduled_task_that_traps_turns_the_gadget_off_and_ends_the_scheduler() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let (bridge, causes) = crashing_bridge(tmp.path());
-        let instance = bridge.current_instance().expect("enabled");
+        let lane = bridge.lane().expect("enabled");
 
-        let flow = fire_task(&bridge.slot, &instance, "trap");
+        // The fire is queued: the scheduler does not wait for the guest.
+        let flow = fire_task(&bridge.slot, "trap");
+        assert!(flow.is_continue());
+        assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
 
-        assert!(flow.is_break(), "the scheduler ends");
         assert!(!bridge.instance_is_some());
         assert_eq!(causes.lock().expect("not poisoned").len(), 1);
+        assert!(
+            bridge.slot.scheduler_shutdown.load(Ordering::Relaxed),
+            "the crash stops the scheduler"
+        );
     }
 
     #[test]
     fn a_scheduled_task_that_runs_keeps_the_scheduler_going() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let (bridge, causes) = crashing_bridge(tmp.path());
-        let instance = bridge.current_instance().expect("enabled");
+        let lane = bridge.lane().expect("enabled");
 
-        let flow = fire_task(&bridge.slot, &instance, "some-other-task");
+        let flow = fire_task(&bridge.slot, "some-other-task");
+        assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
 
         assert!(flow.is_continue());
         assert!(bridge.instance_is_some());
         assert!(causes.lock().expect("not poisoned").is_empty());
+    }
+
+    #[test]
+    fn a_fire_on_a_gadget_without_a_lane_ends_the_scheduler() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _causes) = crashing_bridge(tmp.path());
+        Gadget::disable(&bridge);
+
+        assert!(fire_task(&bridge.slot, "some-other-task").is_break());
+    }
+
+    #[test]
+    fn a_due_task_reaches_the_gadget_as_an_event_and_writes_its_record() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (context, collector) = LogContext::test_context_collecting();
+        let bridge = async_bridge_in(tmp.path(), context).0;
+
+        assert!(fire_task(&bridge.slot, "cleanup").is_continue());
+
+        assert_eq!(log_after_idle(&bridge), vec!["scheduled cleanup"]);
+        let record = collector
+            .records()
+            .into_iter()
+            .find(|record| record.target == "gadget.task")
+            .expect("the task writes its record");
+        assert_eq!(record.level, Level::Info);
+        assert_eq!(record.message, "async-gadget ran task \"cleanup\"");
     }
 
     #[test]

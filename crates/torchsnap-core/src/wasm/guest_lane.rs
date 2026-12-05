@@ -104,6 +104,35 @@ impl LaneTarget for GuestTarget {
     }
 
     fn settle(&self, events: &[Queued], result: &Result<GadgetUpdate, String>) {
+        // A task has no caller to tell, so the console is where its outcome
+        // shows. A task that returns an error does not turn the gadget off;
+        // a crash does, and the slot has written that record.
+        if let [
+            Queued {
+                event: Event::Scheduled(task),
+                ..
+            },
+        ] = events
+        {
+            let name = self.instance.gadget_name();
+            match result {
+                Ok(_) => crate::record!(
+                    self.console,
+                    Info,
+                    "gadget.task",
+                    task = task.as_str();
+                    "{name} ran task \"{task}\""
+                ),
+                Err(message) => crate::record!(
+                    self.console,
+                    Error,
+                    "gadget.task",
+                    task = task.as_str(),
+                    error = message.as_str();
+                    "{name} task \"{task}\" failed"
+                ),
+            }
+        }
         let Ok(update) = result else {
             return;
         };

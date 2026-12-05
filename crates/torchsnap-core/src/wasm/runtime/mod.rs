@@ -351,26 +351,13 @@ mod tests {
     }
 
     #[test]
-    fn a_successful_search_writes_no_record_and_a_task_writes_one_with_its_name() {
+    fn a_successful_search_writes_no_record() {
         let (instance, collector) = collecting_instance();
         instance.search("foo", None).expect("search");
-        instance
-            .run_task("refresh")
-            .expect("run_task")
-            .expect("task ok");
         let written: Vec<_> = collector.records().into_iter().skip(1).collect();
         assert!(
             written.iter().all(|r| r.target != "gadget.search"),
             "{written:#?}"
-        );
-        let task = written
-            .iter()
-            .find(|r| r.target == "gadget.task")
-            .expect("task record");
-        assert_eq!(task.message, "minimal ran task \"refresh\"");
-        assert_eq!(
-            task.fields[0],
-            ("task".into(), Value::Text("refresh".into()))
         );
     }
 
