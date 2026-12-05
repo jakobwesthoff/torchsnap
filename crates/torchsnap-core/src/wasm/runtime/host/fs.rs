@@ -46,17 +46,22 @@ impl From<FileMetadata> for bindings::torchsnap::gadget::filesystem::FileMetadat
 // Host trait impl
 // =========================================================
 
+/// What the record says when the gadget was provisioned without a
+/// filesystem capability.
+const NO_PERMISSION: &str = "the gadget has no filesystem permission";
+
 impl bindings::torchsnap::gadget::filesystem::Host for GadgetState {
     fn read_file(
         &mut self,
         path: String,
     ) -> Result<Vec<u8>, bindings::torchsnap::gadget::filesystem::FsError> {
-        let filesystem = self.caps().filesystem.as_ref().ok_or_else(|| {
-            bindings::torchsnap::gadget::filesystem::FsError::PermissionDenied(path.clone())
-        })?;
+        let Some(filesystem) = self.caps().filesystem.as_ref() else {
+            self.log_cap_error("gadget.cap.filesystem", "read_file", &NO_PERMISSION);
+            return Err(bindings::torchsnap::gadget::filesystem::FsError::PermissionDenied(path));
+        };
 
-        filesystem
-            .read_file(&path)
+        let read = filesystem.read_file(&path);
+        self.logged("gadget.cap.filesystem", "read_file", read)
             .map_err(bindings::torchsnap::gadget::filesystem::FsError::from)
     }
 
@@ -75,13 +80,118 @@ impl bindings::torchsnap::gadget::filesystem::Host for GadgetState {
         bindings::torchsnap::gadget::filesystem::FileMetadata,
         bindings::torchsnap::gadget::filesystem::FsError,
     > {
-        let filesystem = self.caps().filesystem.as_ref().ok_or_else(|| {
-            bindings::torchsnap::gadget::filesystem::FsError::PermissionDenied(path.clone())
-        })?;
+        let Some(filesystem) = self.caps().filesystem.as_ref() else {
+            self.log_cap_error("gadget.cap.filesystem", "metadata", &NO_PERMISSION);
+            return Err(bindings::torchsnap::gadget::filesystem::FsError::PermissionDenied(path));
+        };
 
-        filesystem
-            .metadata(&path)
+        let metadata = filesystem.metadata(&path);
+        self.logged("gadget.cap.filesystem", "metadata", metadata)
             .map(bindings::torchsnap::gadget::filesystem::FileMetadata::from)
             .map_err(bindings::torchsnap::gadget::filesystem::FsError::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bindings::torchsnap::gadget::filesystem::{FsError as Wit, Host};
+
+    use super::super::test_support::{OP, edit_caps, failures, state_with_console};
+    use super::*;
+    use crate::caps::FilesystemCap;
+    use crate::console::Collector;
+    use crate::paths::ParseTimeResolver;
+
+    fn state_with_an_empty_allowlist(collector: &Collector) -> GadgetState {
+        let mut state = state_with_console(collector);
+        edit_caps(&mut state, |caps| {
+            caps.filesystem = Some(std::sync::Arc::new(
+                FilesystemCap::new(&[], &ParseTimeResolver).expect("no patterns compile"),
+            ));
+        });
+        state
+    }
+
+    #[test]
+    fn a_gadget_without_the_capability_is_denied_as_before_and_it_is_recorded() {
+        let collector = Collector::new(true);
+        let mut state = state_with_console(&collector);
+
+        let error = state.read_file("/x".into()).expect_err("no capability");
+
+        assert!(
+            matches!(&error, Wit::PermissionDenied(path) if path == "/x"),
+            "{error:?}"
+        );
+        let records = failures(&collector, "gadget.cap.filesystem");
+        assert_eq!(records.len(), 1);
+        assert_eq!(
+            records[0].message,
+            "read_file failed: the gadget has no filesystem permission"
+        );
+        assert_eq!(records[0].gadget.as_deref(), Some("test-gadget"));
+        assert_eq!(records[0].op, Some(OP));
+    }
+
+    #[test]
+    fn a_metadata_call_without_the_capability_is_recorded() {
+        let collector = Collector::new(true);
+        let mut state = state_with_console(&collector);
+
+        state.metadata("/x".into()).expect_err("no capability");
+
+        let records = failures(&collector, "gadget.cap.filesystem");
+        assert_eq!(
+            records[0].message,
+            "metadata failed: the gadget has no filesystem permission"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_path_that_is_not_absolute_is_refused_as_before_and_recorded() {
+        let collector = Collector::new(true);
+        let mut state = state_with_an_empty_allowlist(&collector);
+
+        let error = state
+            .read_file("relative.txt".into())
+            .expect_err("not absolute");
+
+        assert!(
+            matches!(&error, Wit::InvalidPath(why) if why == "must be absolute: relative.txt"),
+            "{error:?}"
+        );
+        let records = failures(&collector, "gadget.cap.filesystem");
+        assert_eq!(
+            records[0].message,
+            "read_file failed: invalid path: must be absolute: relative.txt"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_missing_file_is_not_found_as_before_and_recorded() {
+        let collector = Collector::new(true);
+        let mut state = state_with_an_empty_allowlist(&collector);
+
+        let error = state
+            .read_file("/no-such-dir-for-torchsnap-tests/file".into())
+            .expect_err("nothing there");
+
+        assert!(matches!(error, Wit::NotFound), "{error:?}");
+        let records = failures(&collector, "gadget.cap.filesystem");
+        assert_eq!(records[0].message, "read_file failed: not found");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_metadata_call_for_a_missing_file_is_recorded() {
+        let collector = Collector::new(true);
+        let mut state = state_with_an_empty_allowlist(&collector);
+
+        let error = state
+            .metadata("/no-such-dir-for-torchsnap-tests/file".into())
+            .expect_err("nothing there");
+
+        assert!(matches!(error, Wit::NotFound), "{error:?}");
+        let records = failures(&collector, "gadget.cap.filesystem");
+        assert_eq!(records[0].message, "metadata failed: not found");
     }
 }

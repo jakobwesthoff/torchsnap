@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use crate::caps::{CommandCapError, CommandOptions, CommandResult};
 use crate::console::{Level, Log, Value};
+use crate::error::Chain;
 use crate::wasm::bindings;
 
 use super::super::GadgetState;
@@ -70,6 +71,11 @@ impl From<CommandCapError> for bindings::torchsnap::gadget::command::CommandErro
 // Host trait impl
 // =========================================================
 
+const TARGET: &str = "gadget.cap.command";
+
+/// What the gadget and the record say when the gadget has no command rules.
+const NO_RULES: &str = "no `[[permissions.command]]` rules declared";
+
 impl bindings::torchsnap::gadget::command::Host for GadgetState {
     fn run(
         &mut self,
@@ -84,14 +90,15 @@ impl bindings::torchsnap::gadget::command::Host for GadgetState {
         // Clone the command cap Arc before accessing other self fields.
         // `self.caps()` borrows self, so we clone the Arc first to release
         // the borrow before accessing `self.gadget_id` and `self.console`.
-        let command_cap = Arc::clone(self.caps.command.as_ref().ok_or_else(|| {
-            WitErr::PermissionDenied("no `[[permissions.command]]` rules declared".into())
-        })?);
+        let Some(command_cap) = self.caps.command.as_ref().map(Arc::clone) else {
+            self.log_cap_error(TARGET, "run", &NO_RULES);
+            return Err(WitErr::PermissionDenied(NO_RULES.into()));
+        };
 
         let argv_clone = options.args.clone();
         let native_options: CommandOptions = options.into();
 
-        let console = self.console.clone();
+        let console = self.console.with_op(self.current_op);
         let started = std::time::Instant::now();
 
         let outcome = command_cap.run(&binary, native_options);
@@ -118,7 +125,8 @@ impl bindings::torchsnap::gadget::command::Host for GadgetState {
             }),
         };
 
-        emit_command_audit(&console, &binary, &argv_clone, &wit_outcome, started);
+        let chain = outcome.as_ref().err().map(|error| Chain(error).to_string());
+        emit_command_audit(&console, &binary, &argv_clone, &wit_outcome, chain, started);
 
         outcome.map(|r| r.into()).map_err(|e| e.into())
     }
@@ -136,6 +144,7 @@ fn emit_command_audit(
         bindings::torchsnap::gadget::command::CommandResult,
         bindings::torchsnap::gadget::command::CommandError,
     >,
+    error: Option<String>,
     started: std::time::Instant,
 ) {
     use bindings::torchsnap::gadget::command::CommandError as WitErr;
@@ -182,18 +191,183 @@ fn emit_command_audit(
     } else {
         Level::Warn
     };
-    let fields = vec![
+    let mut fields = vec![
         ("binary".to_string(), Value::Text(binary.to_string())),
         ("argv".to_string(), Value::Text(format!("{argv:?}"))),
         ("status".to_string(), Value::Text(status_label)),
         ("exit".to_string(), Value::Text(exit_label)),
         ("output".to_string(), Value::Text(output_label)),
     ];
+    // The WIT variant carries the outer message only; the chain is the
+    // host's record of why the call failed.
+    if let Some(error) = error {
+        fields.push(("error".to_string(), Value::Text(error)));
+    }
     console.write(
         level,
-        "gadget.cap.command",
+        TARGET,
         format!("ran {binary}"),
         fields,
         Some(duration),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use bindings::torchsnap::gadget::command::{
+        CommandError as Wit, CommandOptions as WitOptions, Host,
+    };
+
+    use super::super::test_support::{OP, edit_caps, failures, state_with_console};
+    use super::*;
+    use crate::caps::CommandCap;
+    use crate::console::{Collector, Record};
+    use crate::wasm::argv_matcher::CompiledCommandRule;
+
+    const TARGET: &str = "gadget.cap.command";
+
+    fn no_options() -> WitOptions {
+        WitOptions {
+            args: Vec::new(),
+            cwd: None,
+            env: Vec::new(),
+            stdin: None,
+            timeout_ms: None,
+            max_output_bytes: None,
+        }
+    }
+
+    /// A state that may run `/bin/pwd` with no arguments and nothing else.
+    fn state_allowing_pwd(collector: &Collector, root: &Path) -> GadgetState {
+        let spawn_base = root.join("spawn");
+        std::fs::create_dir_all(&spawn_base).expect("spawn base");
+        let cap = CommandCap::from_compiled_rules(
+            vec![CompiledCommandRule {
+                binary: "/bin/pwd".into(),
+                argv: vec![],
+                cwd: None,
+                env: vec![],
+            }],
+            root.join("data"),
+        )
+        .with_spawn_base(spawn_base);
+        let mut state = state_with_console(collector);
+        edit_caps(&mut state, |caps| caps.command = Some(Arc::new(cap)));
+        state
+    }
+
+    fn audit(collector: &Collector) -> Vec<Arc<Record>> {
+        collector
+            .records()
+            .into_iter()
+            .filter(|record| record.target == TARGET)
+            .collect()
+    }
+
+    fn field(record: &Record, key: &str) -> String {
+        record
+            .fields
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| match value {
+                Value::Text(text) => text.clone(),
+                other => other.to_string(),
+            })
+            .unwrap_or_else(|| panic!("no field {key} in {:?}", record.fields))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_call_that_works_writes_a_trace_audit_record() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let collector = Collector::new(true);
+        let mut state = state_allowing_pwd(&collector, root.path());
+
+        state
+            .run("/bin/pwd".into(), no_options())
+            .expect("pwd runs");
+
+        let records = audit(&collector);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].level, Level::Trace);
+        assert_eq!(records[0].message, "ran /bin/pwd");
+        assert_eq!(records[0].gadget.as_deref(), Some("test-gadget"));
+        assert!(records[0].duration.is_some());
+        assert_eq!(field(&records[0], "binary"), "/bin/pwd");
+        assert_eq!(field(&records[0], "argv"), "[]");
+        assert_eq!(field(&records[0], "status"), "ok");
+        assert_eq!(field(&records[0], "exit"), "0");
+        assert!(field(&records[0], "output").starts_with("stdout="));
+        assert!(!records[0].fields.iter().any(|(name, _)| name == "error"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_denied_call_writes_a_warn_audit_record_and_the_gadget_gets_the_old_text() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let collector = Collector::new(true);
+        let mut state = state_allowing_pwd(&collector, root.path());
+
+        let error = state
+            .run("/bin/ls".into(), no_options())
+            .expect_err("no rule accepts ls");
+
+        let Wit::PermissionDenied(message) = error else {
+            panic!("expected PermissionDenied, got {error:?}");
+        };
+        assert_eq!(
+            message,
+            "no `[[permissions.command]]` rule accepts `/bin/ls` with the given argv"
+        );
+        let records = audit(&collector);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].level, Level::Warn);
+        assert_eq!(records[0].message, "ran /bin/ls");
+        assert_eq!(field(&records[0], "status"), "permission-denied");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_call_has_its_chain_and_the_running_operation_in_its_audit_record() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let collector = Collector::new(true);
+        let mut state = state_allowing_pwd(&collector, root.path());
+
+        state
+            .run("/bin/ls".into(), no_options())
+            .expect_err("no rule accepts ls");
+
+        let records = audit(&collector);
+        assert_eq!(
+            field(&records[0], "error"),
+            "permission denied: no `[[permissions.command]]` rule accepts `/bin/ls` with the given argv"
+        );
+        assert_eq!(records[0].op, Some(OP));
+    }
+
+    #[test]
+    fn a_gadget_without_command_rules_is_denied_as_before_and_it_is_recorded() {
+        let collector = Collector::new(true);
+        let mut state = state_with_console(&collector);
+
+        let error = state
+            .run("/bin/pwd".into(), no_options())
+            .expect_err("no rules at all");
+
+        assert!(
+            matches!(
+                &error,
+                Wit::PermissionDenied(message)
+                    if message == "no `[[permissions.command]]` rules declared"
+            ),
+            "{error:?}"
+        );
+        let records = failures(&collector, TARGET);
+        assert_eq!(records.len(), 1);
+        assert_eq!(
+            records[0].message,
+            "run failed: no `[[permissions.command]]` rules declared"
+        );
+        assert_eq!(records[0].op, Some(OP));
+    }
 }

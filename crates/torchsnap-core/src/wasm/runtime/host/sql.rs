@@ -63,6 +63,15 @@ impl bindings::torchsnap::gadget::sql_storage::Host for GadgetState {
     }
 }
 
+impl GadgetState {
+    /// The error text of a failed SQL call. The gadget gets it as it is and
+    /// the host records the same text.
+    fn refused(&self, call: &str, message: String) -> String {
+        self.log_cap_error("gadget.cap.sql", call, &message);
+        message
+    }
+}
+
 impl bindings::torchsnap::gadget::sql_storage::HostSqlHandle for GadgetState {
     fn execute(
         &mut self,
@@ -73,13 +82,13 @@ impl bindings::torchsnap::gadget::sql_storage::HostSqlHandle for GadgetState {
         let entry = self
             .wasi_table
             .get(&handle)
-            .map_err(|e| format!("resolve SQL handle: {e}"))?;
+            .map_err(|e| self.refused("execute", format!("resolve SQL handle: {e}")))?;
         let native_params: Vec<HostSqlValue> = params.into_iter().map(Into::into).collect();
         entry
             .storage
             .execute(&sql, &native_params)
             .map(|n| n as u64)
-            .map_err(|e| format!("execute: {e:#}"))
+            .map_err(|e| self.refused("execute", format!("execute: {e:#}")))
     }
 
     fn query(
@@ -91,13 +100,13 @@ impl bindings::torchsnap::gadget::sql_storage::HostSqlHandle for GadgetState {
         let entry = self
             .wasi_table
             .get(&handle)
-            .map_err(|e| format!("resolve SQL handle: {e}"))?;
+            .map_err(|e| self.refused("query", format!("resolve SQL handle: {e}")))?;
         let native_params: Vec<HostSqlValue> = params.into_iter().map(Into::into).collect();
 
         let rows = entry
             .storage
             .query_map(&sql, &native_params, |row| Ok(row.columns().to_vec()))
-            .map_err(|e| format!("query: {e:#}"))?;
+            .map_err(|e| self.refused("query", format!("query: {e:#}")))?;
 
         Ok(rows
             .into_iter()
@@ -290,5 +299,52 @@ mod tests {
             .expect("commit");
 
         assert_eq!(names(&mut state, rep), vec!["after", "before"]);
+    }
+    #[test]
+    fn a_denied_statement_is_recorded_with_the_text_the_gadget_gets() {
+        use super::super::test_support::{OP, failures};
+
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let collector = crate::console::Collector::new(true);
+        let mut state = state_with_sql_storage(items_storage(&dir));
+        state.console = collector.log().for_gadget("test-gadget");
+        state.current_op = Some(OP);
+        let rep = state.connection().expect("a handle").rep();
+
+        let executed = state
+            .execute(handle(rep), attach_sql(&dir), vec![])
+            .expect_err("SQLite runs the ATTACH");
+        let queried = state
+            .query(handle(rep), attach_sql(&dir), vec![])
+            .expect_err("SQLite runs the ATTACH");
+
+        let records = failures(&collector, "gadget.cap.sql");
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].message, format!("execute failed: {executed}"));
+        assert_eq!(records[1].message, format!("query failed: {queried}"));
+        assert_eq!(records[0].gadget.as_deref(), Some("test-gadget"));
+        assert_eq!(records[0].op, Some(OP));
+    }
+
+    #[test]
+    fn a_handle_the_table_does_not_know_is_recorded_for_both_calls() {
+        use super::super::test_support::failures;
+
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let collector = crate::console::Collector::new(true);
+        let mut state = state_with_sql_storage(items_storage(&dir));
+        state.console = collector.log().for_gadget("test-gadget");
+
+        let executed = state
+            .execute(handle(9), "SELECT 1".to_string(), vec![])
+            .expect_err("no such handle");
+        let queried = state
+            .query(handle(9), "SELECT 1".to_string(), vec![])
+            .expect_err("no such handle");
+
+        assert!(executed.starts_with("resolve SQL handle: "), "{executed}");
+        let records = failures(&collector, "gadget.cap.sql");
+        assert_eq!(records[0].message, format!("execute failed: {executed}"));
+        assert_eq!(records[1].message, format!("query failed: {queried}"));
     }
 }

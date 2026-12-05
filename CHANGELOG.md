@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The developer console shows a warning for every capability call that
+  fails for a gadget (clipboard, command, filesystem, assets, http,
+  opener, path resolver, SQL and website metadata), written as the gadget
+  with the cause chain below the message the gadget receives. The
+  texts the gadget receives do not change. The records exist only while
+  the console is on.
 - Settings, General has an "Acknowledgements" link next to the website
   link. It opens `ACKNOWLEDGEMENTS.txt` in the default text viewer, one
   file in `Contents/Resources` that joins the third-party notices, the

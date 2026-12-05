@@ -90,11 +90,93 @@ impl bindings::torchsnap::gadget::http::Host for GadgetState {
         bindings::torchsnap::gadget::http::HttpError,
     > {
         let native_request: HttpRequest = request.into();
+        let fetched = self.caps().http().fetch(native_request);
         let response = self
-            .caps()
-            .http()
-            .fetch(native_request)
+            .logged("gadget.cap.http", "fetch", fetched)
             .map_err(bindings::torchsnap::gadget::http::HttpError::from)?;
         Ok(response.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bindings::torchsnap::gadget::http::{
+        Host, HttpError as Wit, HttpMethod as WitMethod, HttpRequest as WitRequest,
+    };
+
+    use super::super::test_support::{OP, edit_caps, failures, state_with_console};
+    use super::*;
+    use crate::caps::HttpCap;
+    use crate::console::Collector;
+
+    fn get(url: &str) -> WitRequest {
+        WitRequest {
+            url: url.to_owned(),
+            method: WitMethod::Get,
+            headers: Vec::new(),
+            body: None,
+            timeout_ms: None,
+            max_body_size: None,
+            insecure_tls: false,
+        }
+    }
+
+    /// A state that may reach `https://a.test` only. The wildcard origin
+    /// would let a request through to the network.
+    fn state_allowing_one_origin(collector: &Collector) -> GadgetState {
+        let mut state = state_with_console(collector);
+        edit_caps(&mut state, |caps| {
+            caps.http = Some(std::sync::Arc::new(HttpCap::new(vec![
+                "https://a.test".to_owned(),
+            ])));
+        });
+        state
+    }
+
+    #[test]
+    fn an_origin_off_the_list_reaches_the_gadget_as_before_and_is_recorded() {
+        let collector = Collector::new(true);
+        let mut state = state_allowing_one_origin(&collector);
+
+        let error = state
+            .fetch(get("https://b.test/x"))
+            .expect_err("the origin is not allowed");
+
+        assert!(
+            matches!(&error, Wit::PermissionDenied(origin) if origin == "https://b.test"),
+            "{error:?}"
+        );
+        let records = failures(&collector, "gadget.cap.http");
+        assert_eq!(records.len(), 1);
+        assert_eq!(
+            records[0].message,
+            "fetch failed: origin not permitted: https://b.test"
+        );
+        assert_eq!(records[0].gadget.as_deref(), Some("test-gadget"));
+        assert_eq!(records[0].op, Some(OP));
+    }
+
+    #[test]
+    fn a_url_that_does_not_parse_records_the_parse_error_the_gadget_gets_in_its_own_words() {
+        let collector = Collector::new(true);
+        let mut state = state_allowing_one_origin(&collector);
+
+        let error = state
+            .fetch(get("not a url"))
+            .expect_err("the URL does not parse");
+
+        assert!(
+            matches!(
+                &error,
+                Wit::InvalidUrl(message)
+                    if message == "could not parse URL: relative URL without a base"
+            ),
+            "{error:?}"
+        );
+        let records = failures(&collector, "gadget.cap.http");
+        assert_eq!(
+            records[0].message,
+            "fetch failed: invalid url: relative URL without a base"
+        );
     }
 }

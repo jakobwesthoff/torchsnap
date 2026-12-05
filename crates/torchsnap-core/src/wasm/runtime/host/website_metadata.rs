@@ -19,6 +19,12 @@ use crate::wasm::bindings;
 
 use super::super::GadgetState;
 
+const TARGET: &str = "gadget.cap.website-metadata";
+
+/// What the gadget and the record say when the manifest declares no
+/// website-metadata permission.
+const NOT_DECLARED: &str = "gadget manifest does not declare permissions.website-metadata = true";
+
 impl bindings::torchsnap::gadget::website_metadata::Host for GadgetState {
     fn lookup(
         &mut self,
@@ -30,13 +36,13 @@ impl bindings::torchsnap::gadget::website_metadata::Host for GadgetState {
     > {
         use bindings::torchsnap::gadget::website_metadata::WebsiteMetadataError as WitError;
 
-        let cap = self.caps.website_metadata.as_ref().ok_or_else(|| {
-            WitError::PermissionDenied(
-                "gadget manifest does not declare permissions.website-metadata = true".into(),
-            )
-        })?;
+        let Some(cap) = self.caps.website_metadata.as_ref() else {
+            self.log_cap_error(TARGET, "lookup", &NOT_DECLARED);
+            return Err(WitError::PermissionDenied(NOT_DECLARED.into()));
+        };
 
-        cap.lookup(&domain, LookupMode::from(mode))
+        let looked_up = cap.lookup(&domain, LookupMode::from(mode));
+        self.logged(TARGET, "lookup", looked_up)
             .map(bindings::torchsnap::gadget::website_metadata::LookupResult::from)
             .map_err(WitError::from)
     }
@@ -358,5 +364,47 @@ mod tests {
             }
             other => panic!("expected Hit, got {other:?}"),
         }
+    }
+    /// The records of one failed lookup, written as "test-gadget" under
+    /// the operation `OP`.
+    fn failure_records(
+        env: &mut ShimEnv,
+        domain: &str,
+    ) -> Vec<std::sync::Arc<crate::console::Record>> {
+        use super::super::test_support::{OP, failures};
+
+        let collector = crate::console::Collector::new(true);
+        env.state.console = collector.log().for_gadget("test-gadget");
+        env.state.current_op = Some(OP);
+        lookup_sync(&mut env.state, domain, wit::LookupMode::Blocking).unwrap_err();
+        failures(&collector, "gadget.cap.website-metadata")
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_gadget_without_the_permission_is_denied_as_before_and_it_is_recorded() {
+        let mut env = make_env(false);
+
+        let records = failure_records(&mut env, "x.test");
+
+        assert_eq!(records.len(), 1);
+        assert_eq!(
+            records[0].message,
+            "lookup failed: gadget manifest does not declare permissions.website-metadata = true"
+        );
+        assert_eq!(records[0].gadget.as_deref(), Some("test-gadget"));
+        assert_eq!(records[0].op, Some(super::super::test_support::OP));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_invalid_domain_is_recorded_with_the_domain() {
+        let mut env = make_env(true);
+
+        let records = failure_records(&mut env, "https://example.com");
+
+        assert_eq!(records.len(), 1);
+        assert_eq!(
+            records[0].message,
+            "lookup failed: invalid domain: https://example.com"
+        );
     }
 }
