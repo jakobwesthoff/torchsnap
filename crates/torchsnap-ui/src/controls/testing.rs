@@ -178,16 +178,15 @@ pub(crate) fn ring_pixels_of_view(
     let count = |tab_stops: usize| {
         let drive_colour = colour.clone();
         let make = make.clone();
-        let image = capture(Scene {
-            size: gpui::size(px(320.), px(120.)),
-            appearance: gpui::WindowAppearance::Light,
-            setup: |_: &mut gpui::App| {},
-            build: move |window: &mut Window, cx: &mut gpui::App| {
+        let image = capture(Scene::new(
+            gpui::size(px(320.), px(120.)),
+            gpui::WindowAppearance::Light,
+            |_: &mut gpui::App| {},
+            move |window: &mut Window, cx: &mut gpui::App| {
                 let view = make(window, cx);
                 cx.new(|_| RingWindow { view })
             },
-            drive: move |cx: &mut gpui::HeadlessAppContext,
-                         handle: &gpui::WindowHandle<RingWindow>| {
+            move |cx: &mut gpui::HeadlessAppContext, handle: &gpui::WindowHandle<RingWindow>| {
                 drive_colour.set(cx.update(|cx| crate::theme::palette(cx).focus_ring.into()));
                 cx.update_window((*handle).into(), |_, window, cx| {
                     if tab_stops > 0 {
@@ -202,8 +201,7 @@ pub(crate) fn ring_pixels_of_view(
                 })
                 .expect("the window is open");
             },
-            view: std::marker::PhantomData,
-        });
+        ));
         let ring = colour.get();
         let near = |channel: u8, expected: f32| (f32::from(channel) - expected * 255.).abs() <= 3.;
         image

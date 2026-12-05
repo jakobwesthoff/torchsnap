@@ -10,10 +10,10 @@
 //! icon, and the clock in a fixed zone, so the pictures do not depend on
 //! the machine.
 
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
+use crate::test_support::screenshots::{check_both, references};
 use gpui::{
     App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, px, size,
 };
@@ -27,10 +27,6 @@ use super::{ClockZone, ConsoleWindow};
 use crate::ports::console::ConsolePort;
 use crate::test_support::console::FakeConsole;
 use crate::test_support::gadgets::install_models;
-
-fn references() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/references")
-}
 
 /// One record at `seconds` after the epoch, with the fields and the
 /// operation the fixture gives it.
@@ -136,23 +132,23 @@ fn console_image(appearance: WindowAppearance) -> RgbaImage {
     fake.hold(fixture());
     let port: Arc<dyn ConsolePort> = fake;
     let build_port = port.clone();
-    capture(Scene {
-        size: size(px(900.), px(600.)),
+    capture(Scene::new(
+        size(px(900.), px(600.)),
         appearance,
-        setup: |cx: &mut App| {
+        |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.set_global(ClockZone::Fixed(
                 chrono::FixedOffset::east_opt(0).expect("zero is an offset"),
             ));
             cx.bind_keys(crate::keymap::all_bindings());
         },
-        build: move |window: &mut Window, cx: &mut App| {
+        move |window: &mut Window, cx: &mut App| {
             let gadgets = install_models(&["calculator", "clipboard", "emoji-picker"], cx);
             let loaded = crate::app_state::models(cx).gadgets;
             drop(gadgets);
             cx.new(|cx| ConsoleWindow::with_port(build_port, loaded, window, cx))
         },
-        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<ConsoleWindow>| {
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<ConsoleWindow>| {
             cx.run_until_parked();
             handle
                 .update(cx, |console, _, cx| {
@@ -169,28 +165,12 @@ fn console_image(appearance: WindowAppearance) -> RgbaImage {
             cx.run_until_parked();
             drop(port);
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 #[test]
-fn console_light() {
-    assert_matches_reference(
-        &references(),
-        "console-light",
-        &console_image(WindowAppearance::Light),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn console_dark() {
-    assert_matches_reference(
-        &references(),
-        "console-dark",
-        &console_image(WindowAppearance::Dark),
-        Tolerance::EXACT,
-    );
+fn console() {
+    check_both("console", console_image);
 }
 
 /// The rows that carry details: an error with a stack chip under the
@@ -238,23 +218,23 @@ fn details_image(appearance: WindowAppearance) -> RgbaImage {
     fake.hold(details_fixture());
     let port: Arc<dyn ConsolePort> = fake;
     let build_port = port.clone();
-    capture(Scene {
-        size: size(px(900.), px(330.)),
+    capture(Scene::new(
+        size(px(900.), px(330.)),
         appearance,
-        setup: |cx: &mut App| {
+        |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.set_global(ClockZone::Fixed(
                 chrono::FixedOffset::east_opt(0).expect("zero is an offset"),
             ));
             cx.bind_keys(crate::keymap::all_bindings());
         },
-        build: move |window: &mut Window, cx: &mut App| {
+        move |window: &mut Window, cx: &mut App| {
             let gadgets = install_models(&["clipboard"], cx);
             let loaded = crate::app_state::models(cx).gadgets;
             drop(gadgets);
             cx.new(|cx| ConsoleWindow::with_port(build_port, loaded, window, cx))
         },
-        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<ConsoleWindow>| {
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<ConsoleWindow>| {
             cx.run_until_parked();
             handle
                 .update(cx, |console, _, cx| {
@@ -269,28 +249,12 @@ fn details_image(appearance: WindowAppearance) -> RgbaImage {
             cx.run_until_parked();
             drop(port);
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 #[test]
-fn console_details_light() {
-    assert_matches_reference(
-        &references(),
-        "console-details-light",
-        &details_image(WindowAppearance::Light),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn console_details_dark() {
-    assert_matches_reference(
-        &references(),
-        "console-details-dark",
-        &details_image(WindowAppearance::Dark),
-        Tolerance::EXACT,
-    );
+fn console_details() {
+    check_both("console-details", details_image);
 }
 
 /// Records on both sides of midnight, the first one after it selected, so
@@ -316,23 +280,23 @@ fn midnight_image(appearance: WindowAppearance) -> RgbaImage {
     fake.hold(midnight_fixture());
     let port: Arc<dyn ConsolePort> = fake;
     let build_port = port.clone();
-    capture(Scene {
-        size: size(px(900.), px(330.)),
+    capture(Scene::new(
+        size(px(900.), px(330.)),
         appearance,
-        setup: |cx: &mut App| {
+        |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.set_global(ClockZone::Fixed(
                 chrono::FixedOffset::east_opt(0).expect("zero is an offset"),
             ));
             cx.bind_keys(crate::keymap::all_bindings());
         },
-        build: move |window: &mut Window, cx: &mut App| {
+        move |window: &mut Window, cx: &mut App| {
             let gadgets = install_models(&["clipboard"], cx);
             let loaded = crate::app_state::models(cx).gadgets;
             drop(gadgets);
             cx.new(|cx| ConsoleWindow::with_port(build_port, loaded, window, cx))
         },
-        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<ConsoleWindow>| {
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<ConsoleWindow>| {
             cx.run_until_parked();
             handle
                 .update(cx, |console, _, cx| {
@@ -346,28 +310,12 @@ fn midnight_image(appearance: WindowAppearance) -> RgbaImage {
             cx.run_until_parked();
             drop(port);
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 #[test]
-fn console_midnight_light() {
-    assert_matches_reference(
-        &references(),
-        "console-midnight-light",
-        &midnight_image(WindowAppearance::Light),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn console_midnight_dark() {
-    assert_matches_reference(
-        &references(),
-        "console-midnight-dark",
-        &midnight_image(WindowAppearance::Dark),
-        Tolerance::EXACT,
-    );
+fn console_midnight() {
+    check_both("console-midnight", midnight_image);
 }
 
 /// The window at its minimum width with an operation filter and a selected
@@ -378,23 +326,23 @@ fn narrowed_image(appearance: WindowAppearance) -> RgbaImage {
     fake.hold(fixture());
     let port: Arc<dyn ConsolePort> = fake;
     let build_port = port.clone();
-    capture(Scene {
-        size: size(px(700.), px(500.)),
+    capture(Scene::new(
+        size(px(700.), px(500.)),
         appearance,
-        setup: |cx: &mut App| {
+        |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.set_global(ClockZone::Fixed(
                 chrono::FixedOffset::east_opt(0).expect("zero is an offset"),
             ));
             cx.bind_keys(crate::keymap::all_bindings());
         },
-        build: move |window: &mut Window, cx: &mut App| {
+        move |window: &mut Window, cx: &mut App| {
             let gadgets = install_models(&["calculator", "clipboard", "emoji-picker"], cx);
             let loaded = crate::app_state::models(cx).gadgets;
             drop(gadgets);
             cx.new(|cx| ConsoleWindow::with_port(build_port, loaded, window, cx))
         },
-        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<ConsoleWindow>| {
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<ConsoleWindow>| {
             cx.run_until_parked();
             handle
                 .update(cx, |console, _, cx| {
@@ -409,8 +357,7 @@ fn narrowed_image(appearance: WindowAppearance) -> RgbaImage {
             cx.run_until_parked();
             drop(port);
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 #[test]

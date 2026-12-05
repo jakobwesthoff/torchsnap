@@ -498,6 +498,13 @@ gives a `Tolerance`, and a different image size always fails. A failed run
 lists each changed image and writes `<name>.diff.png` next to the
 rendered image in `target/screenshots/`, with the differing pixels in red.
 
+A window's screenshot test builds its scene with `Scene::new(size,
+appearance, setup, build, drive)` and `capture`, and compares both
+appearances with `check_both(name, |appearance| image)` from
+`crate::test_support::screenshots`, which reads `<name>-light.png` and
+`<name>-dark.png` from `tests/references/`. It renders and compares both
+appearances before it fails and names every image that differs.
+
 The renderer is GPUI's Metal one, drawing into an off-screen texture, so
 the recipe needs a Mac with Metal. No window opens and a locked screen
 does not matter.

@@ -5,9 +5,10 @@
 //! Screenshots of the launcher in both appearances, compared with the
 //! references in `tests/references/`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::test_support::screenshots::{check_both, references};
 use gpui::{
     App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, px, size,
 };
@@ -234,10 +235,10 @@ fn launcher_inline(
     view: fn() -> InlineView,
     rows: usize,
 ) -> RgbaImage {
-    capture(Scene {
-        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+    capture(Scene::new(
+        size(px(WINDOW_WIDTH), px(unplaced_window_height())),
         appearance,
-        setup: move |cx: &mut App| {
+        move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
@@ -257,8 +258,8 @@ fn launcher_inline(
                 .on_test_executor(),
             );
         },
-        build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
-        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+        |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
             handle
                 .update(cx, |launcher, window, cx| {
                     launcher.set_query("ca", window, cx)
@@ -274,8 +275,7 @@ fn launcher_inline(
                     .expect("the window is open");
             }
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 // =========================================================
@@ -749,10 +749,10 @@ fn scene_update(
 fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
     let backend = Arc::new(ViewFixtureBackend::default());
     let in_setup = Arc::clone(&backend);
-    capture(Scene {
-        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+    capture(Scene::new(
+        size(px(WINDOW_WIDTH), px(unplaced_window_height())),
         appearance,
-        setup: move |cx: &mut App| {
+        move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
@@ -771,8 +771,8 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                 .on_test_executor(),
             );
         },
-        build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
-        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+        |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
             handle
                 .update(cx, |launcher, window, cx| {
                     launcher.set_query(scene_query(scene), window, cx);
@@ -934,8 +934,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
             }
             cx.run_until_parked();
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 fn fixture_entries() -> Vec<SourcedEntry> {
@@ -961,10 +960,6 @@ fn fixture_entries() -> Vec<SourcedEntry> {
     .collect()
 }
 
-fn references() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/references")
-}
-
 fn launcher_image(appearance: WindowAppearance) -> RgbaImage {
     launcher_scene(appearance, "ca", None)
 }
@@ -977,10 +972,10 @@ fn launcher_scene(
     query: &'static str,
     mascot_info: Option<&'static str>,
 ) -> RgbaImage {
-    capture(Scene {
-        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+    capture(Scene::new(
+        size(px(WINDOW_WIDTH), px(unplaced_window_height())),
         appearance,
-        setup: |cx: &mut App| {
+        |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
@@ -995,8 +990,8 @@ fn launcher_scene(
                 .on_test_executor(),
             );
         },
-        build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
-        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+        |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
             handle
                 .update(cx, |launcher, window, cx| {
                     launcher.set_query(query, window, cx);
@@ -1008,17 +1003,16 @@ fn launcher_scene(
                 })
                 .expect("the window is open");
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 /// The launcher asking before it empties the trash: a one-row list, the
 /// shortest card a question opens over.
 fn launcher_row_confirm(appearance: WindowAppearance) -> RgbaImage {
-    capture(Scene {
-        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+    capture(Scene::new(
+        size(px(WINDOW_WIDTH), px(unplaced_window_height())),
         appearance,
-        setup: |cx: &mut App| {
+        |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
@@ -1047,8 +1041,8 @@ fn launcher_row_confirm(appearance: WindowAppearance) -> RgbaImage {
                 .on_test_executor(),
             );
         },
-        build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
-        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+        |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
             handle
                 .update(cx, |launcher, window, cx| {
                     launcher.set_query("Empty", window, cx);
@@ -1070,37 +1064,21 @@ fn launcher_row_confirm(appearance: WindowAppearance) -> RgbaImage {
                 .expect("the window is open");
             cx.run_until_parked();
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 #[test]
-fn launcher_row_confirm_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-row-confirm-light",
-        &launcher_row_confirm(WindowAppearance::Light),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_row_confirm_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-row-confirm-dark",
-        &launcher_row_confirm(WindowAppearance::Dark),
-        Tolerance::EXACT,
-    );
+fn launcher_row_confirm_screenshot() {
+    check_both("launcher-row-confirm", launcher_row_confirm);
 }
 
 /// The launcher with results under the notice about a damaged
 /// `settings.json`.
 fn launcher_startup_notice(appearance: WindowAppearance) -> RgbaImage {
-    capture(Scene {
-        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+    capture(Scene::new(
+        size(px(WINDOW_WIDTH), px(unplaced_window_height())),
         appearance,
-        setup: |cx: &mut App| {
+        |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
@@ -1121,16 +1099,15 @@ fn launcher_startup_notice(appearance: WindowAppearance) -> RgbaImage {
                 .on_test_executor(),
             );
         },
-        build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
-        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+        |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
             handle
                 .update(cx, |launcher, window, cx| {
                     launcher.set_query("ca", window, cx)
                 })
                 .expect("the window is open");
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 /// The launcher with results under the notice about gadgets that crashed
@@ -1139,10 +1116,10 @@ fn launcher_crash_notice(
     appearance: WindowAppearance,
     crashed: &'static [(&'static str, &'static str)],
 ) -> RgbaImage {
-    capture(Scene {
-        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+    capture(Scene::new(
+        size(px(WINDOW_WIDTH), px(unplaced_window_height())),
         appearance,
-        setup: move |cx: &mut App| {
+        move |cx: &mut App| {
             use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(crate::keymap::all_bindings());
@@ -1165,16 +1142,15 @@ fn launcher_crash_notice(
                 .with_gadgets(gadgets),
             );
         },
-        build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
-        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+        |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
             handle
                 .update(cx, |launcher, window, cx| {
                     launcher.set_query("ca", window, cx)
                 })
                 .expect("the window is open");
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 const ONE_CRASH: &[(&str, &str)] = &[(
@@ -1208,10 +1184,10 @@ fn launcher_save_scene(appearance: WindowAppearance, retrying: bool) -> RgbaImag
     } else {
         settings_model
     };
-    capture(Scene {
-        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+    capture(Scene::new(
+        size(px(WINDOW_WIDTH), px(unplaced_window_height())),
         appearance,
-        setup: move |cx: &mut App| {
+        move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
@@ -1228,8 +1204,8 @@ fn launcher_save_scene(appearance: WindowAppearance, retrying: bool) -> RgbaImag
                 .on_test_executor(),
             );
         },
-        build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
-        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+        |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
             handle
                 .update(cx, |launcher, window, cx| {
                     launcher.set_query("ca", window, cx)
@@ -1248,8 +1224,7 @@ fn launcher_save_scene(appearance: WindowAppearance, retrying: bool) -> RgbaImag
                 cx.update(|cx| settings.update(cx, |settings, cx| settings.retry_save(cx)));
             }
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 /// The launcher with results and `line` in the footer, as a gadget's
@@ -1258,10 +1233,10 @@ fn launcher_footer_line(
     appearance: WindowAppearance,
     line: fn() -> super::FooterLine,
 ) -> RgbaImage {
-    capture(Scene {
-        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+    capture(Scene::new(
+        size(px(WINDOW_WIDTH), px(unplaced_window_height())),
         appearance,
-        setup: |cx: &mut App| {
+        |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
@@ -1276,8 +1251,8 @@ fn launcher_footer_line(
                 .on_test_executor(),
             );
         },
-        build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
-        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+        |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
             handle
                 .update(cx, |launcher, window, cx| {
                     launcher.set_query("ca", window, cx)
@@ -1292,16 +1267,15 @@ fn launcher_footer_line(
                 })
                 .expect("the window is open");
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 /// The launcher with results and a mascot, held at `alpha` of its fade.
 fn launcher_faded(appearance: WindowAppearance, alpha: f32) -> RgbaImage {
-    capture(Scene {
-        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+    capture(Scene::new(
+        size(px(WINDOW_WIDTH), px(unplaced_window_height())),
         appearance,
-        setup: |cx: &mut App| {
+        |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
@@ -1316,14 +1290,14 @@ fn launcher_faded(appearance: WindowAppearance, alpha: f32) -> RgbaImage {
                 .on_test_executor(),
             );
         },
-        build: |window: &mut Window, cx: &mut App| {
+        |window: &mut Window, cx: &mut App| {
             cx.new(|cx| {
                 let mut launcher = Launcher::new(window, cx);
                 launcher.mascot = Some(fixture_mascot());
                 launcher
             })
         },
-        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
             handle
                 .update(cx, |launcher, window, cx| {
                     launcher.set_query("ca", window, cx);
@@ -1331,8 +1305,7 @@ fn launcher_faded(appearance: WindowAppearance, alpha: f32) -> RgbaImage {
                 })
                 .expect("the window is open");
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 /// A flat disc standing in for a mascot, drawn in a colour that tells it
@@ -1379,83 +1352,27 @@ fn the_tolerance_admits_a_changed_pixel() {
 }
 
 #[test]
-fn launcher_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-light",
-        &launcher_image(WindowAppearance::Light),
-        Tolerance::EXACT,
-    );
+fn launcher() {
+    check_both("launcher", launcher_image);
 }
 
 #[test]
-fn launcher_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-dark",
-        &launcher_image(WindowAppearance::Dark),
-        Tolerance::EXACT,
-    );
+fn launcher_startup_notice_screenshot() {
+    check_both("launcher-startup-notice", launcher_startup_notice);
 }
 
 #[test]
-fn launcher_startup_notice_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-startup-notice-light",
-        &launcher_startup_notice(WindowAppearance::Light),
-        Tolerance::EXACT,
-    );
+fn launcher_crash_notice_screenshot() {
+    check_both("launcher-crash-notice", |appearance| {
+        launcher_crash_notice(appearance, ONE_CRASH)
+    });
 }
 
 #[test]
-fn launcher_startup_notice_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-startup-notice-dark",
-        &launcher_startup_notice(WindowAppearance::Dark),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_crash_notice_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-crash-notice-light",
-        &launcher_crash_notice(WindowAppearance::Light, ONE_CRASH),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_crash_notice_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-crash-notice-dark",
-        &launcher_crash_notice(WindowAppearance::Dark, ONE_CRASH),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_crash_notice_plural_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-crash-notice-plural-light",
-        &launcher_crash_notice(WindowAppearance::Light, TWO_CRASHES),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_crash_notice_plural_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-crash-notice-plural-dark",
-        &launcher_crash_notice(WindowAppearance::Dark, TWO_CRASHES),
-        Tolerance::EXACT,
-    );
+fn launcher_crash_notice_plural() {
+    check_both("launcher-crash-notice-plural", |appearance| {
+        launcher_crash_notice(appearance, TWO_CRASHES)
+    });
 }
 
 fn gadget_message() -> super::FooterLine {
@@ -1467,83 +1384,29 @@ fn changed_row_notice() -> super::FooterLine {
 }
 
 #[test]
-fn launcher_gadget_message_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-gadget-message-light",
-        &launcher_footer_line(WindowAppearance::Light, gadget_message),
-        Tolerance::EXACT,
-    );
+fn launcher_gadget_message() {
+    check_both("launcher-gadget-message", |appearance| {
+        launcher_footer_line(appearance, gadget_message)
+    });
 }
 
 #[test]
-fn launcher_gadget_message_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-gadget-message-dark",
-        &launcher_footer_line(WindowAppearance::Dark, gadget_message),
-        Tolerance::EXACT,
-    );
+fn launcher_changed_row_notice() {
+    check_both("launcher-changed-row-notice", |appearance| {
+        launcher_footer_line(appearance, changed_row_notice)
+    });
 }
 
 #[test]
-fn launcher_changed_row_notice_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-changed-row-notice-light",
-        &launcher_footer_line(WindowAppearance::Light, changed_row_notice),
-        Tolerance::EXACT,
-    );
+fn launcher_save_failed_screenshot() {
+    check_both("launcher-save-failed", launcher_save_failed);
 }
 
 #[test]
-fn launcher_changed_row_notice_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-changed-row-notice-dark",
-        &launcher_footer_line(WindowAppearance::Dark, changed_row_notice),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_save_failed_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-save-failed-light",
-        &launcher_save_failed(WindowAppearance::Light),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_save_failed_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-save-failed-dark",
-        &launcher_save_failed(WindowAppearance::Dark),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_save_retrying_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-save-retrying-light",
-        &launcher_save_scene(WindowAppearance::Light, true),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_save_retrying_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-save-retrying-dark",
-        &launcher_save_scene(WindowAppearance::Dark, true),
-        Tolerance::EXACT,
-    );
+fn launcher_save_retrying() {
+    check_both("launcher-save-retrying", |appearance| {
+        launcher_save_scene(appearance, true)
+    });
 }
 
 #[test]
@@ -1567,361 +1430,127 @@ fn launcher_mascot_info_over_results_dark() {
 }
 
 #[test]
-fn launcher_half_faded_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-fade-half-light",
-        &launcher_faded(WindowAppearance::Light, 0.5),
-        Tolerance::EXACT,
-    );
+fn launcher_half_faded() {
+    check_both("launcher-fade-half", |appearance| {
+        launcher_faded(appearance, 0.5)
+    });
 }
 
 #[test]
-fn launcher_half_faded_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-fade-half-dark",
-        &launcher_faded(WindowAppearance::Dark, 0.5),
-        Tolerance::EXACT,
-    );
+fn launcher_inline_screenshot() {
+    check_both("launcher-inline", |appearance| {
+        launcher_inline(appearance, fixture_answer, 0)
+    });
 }
 
 #[test]
-fn launcher_inline_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-inline-light",
-        &launcher_inline(WindowAppearance::Light, fixture_answer, 0),
-        Tolerance::EXACT,
-    );
+fn launcher_inline_row_selected() {
+    check_both("launcher-inline-row-selected", |appearance| {
+        launcher_inline(appearance, fixture_answer, 1)
+    });
 }
 
 #[test]
-fn launcher_inline_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-inline-dark",
-        &launcher_inline(WindowAppearance::Dark, fixture_answer, 0),
-        Tolerance::EXACT,
-    );
+fn launcher_inline_long() {
+    check_both("launcher-inline-long", |appearance| {
+        launcher_inline(appearance, fixture_long_view, 0)
+    });
 }
 
 #[test]
-fn launcher_inline_row_selected_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-inline-row-selected-light",
-        &launcher_inline(WindowAppearance::Light, fixture_answer, 1),
-        Tolerance::EXACT,
-    );
+fn launcher_view_placeholders() {
+    check_both("launcher-view-placeholders", |appearance| {
+        launcher_view(appearance, ViewScene::Placeholders)
+    });
 }
 
 #[test]
-fn launcher_inline_row_selected_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-inline-row-selected-dark",
-        &launcher_inline(WindowAppearance::Dark, fixture_answer, 1),
-        Tolerance::EXACT,
-    );
+fn launcher_view_grid() {
+    check_both("launcher-view-grid", |appearance| {
+        launcher_view(appearance, ViewScene::Grid)
+    });
 }
 
 #[test]
-fn launcher_inline_long_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-inline-long-light",
-        &launcher_inline(WindowAppearance::Light, fixture_long_view, 0),
-        Tolerance::EXACT,
-    );
+fn launcher_view_rows_double() {
+    check_both("launcher-view-rows-double", |appearance| {
+        launcher_view(appearance, ViewScene::RowsDouble)
+    });
 }
 
 #[test]
-fn launcher_inline_long_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-inline-long-dark",
-        &launcher_inline(WindowAppearance::Dark, fixture_long_view, 0),
-        Tolerance::EXACT,
-    );
+fn launcher_view_calc() {
+    check_both("launcher-view-calc", |appearance| {
+        launcher_view(appearance, ViewScene::Calc)
+    });
 }
 
 #[test]
-fn launcher_view_placeholders_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-placeholders-light",
-        &launcher_view(WindowAppearance::Light, ViewScene::Placeholders),
-        Tolerance::EXACT,
-    );
+fn launcher_view_sections() {
+    check_both("launcher-view-sections", |appearance| {
+        launcher_view(appearance, ViewScene::Sections)
+    });
 }
 
 #[test]
-fn launcher_view_placeholders_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-placeholders-dark",
-        &launcher_view(WindowAppearance::Dark, ViewScene::Placeholders),
-        Tolerance::EXACT,
-    );
+fn launcher_view_empty() {
+    check_both("launcher-view-empty", |appearance| {
+        launcher_view(appearance, ViewScene::Empty)
+    });
 }
 
 #[test]
-fn launcher_view_grid_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-grid-light",
-        &launcher_view(WindowAppearance::Light, ViewScene::Grid),
-        Tolerance::EXACT,
-    );
+fn launcher_view_busy() {
+    check_both("launcher-view-busy", |appearance| {
+        launcher_view(appearance, ViewScene::Busy)
+    });
 }
 
 #[test]
-fn launcher_view_grid_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-grid-dark",
-        &launcher_view(WindowAppearance::Dark, ViewScene::Grid),
-        Tolerance::EXACT,
-    );
+fn launcher_view_confirm() {
+    check_both("launcher-view-confirm", |appearance| {
+        launcher_view(appearance, ViewScene::Confirm)
+    });
 }
 
 #[test]
-fn launcher_view_rows_double_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-rows-double-light",
-        &launcher_view(WindowAppearance::Light, ViewScene::RowsDouble),
-        Tolerance::EXACT,
-    );
+fn launcher_view_error() {
+    check_both("launcher-view-error", |appearance| {
+        launcher_view(appearance, ViewScene::Error)
+    });
 }
 
 #[test]
-fn launcher_view_rows_double_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-rows-double-dark",
-        &launcher_view(WindowAppearance::Dark, ViewScene::RowsDouble),
-        Tolerance::EXACT,
-    );
+fn launcher_view_calc_hint() {
+    check_both("launcher-view-calc-hint", |appearance| {
+        launcher_view(appearance, ViewScene::CalcHint)
+    });
 }
 
 #[test]
-fn launcher_view_calc_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-calc-light",
-        &launcher_view(WindowAppearance::Light, ViewScene::Calc),
-        Tolerance::EXACT,
-    );
+fn launcher_view_calc_error() {
+    check_both("launcher-view-calc-error", |appearance| {
+        launcher_view(appearance, ViewScene::CalcError)
+    });
 }
 
 #[test]
-fn launcher_view_calc_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-calc-dark",
-        &launcher_view(WindowAppearance::Dark, ViewScene::Calc),
-        Tolerance::EXACT,
-    );
+fn launcher_view_split_text() {
+    check_both("launcher-view-split-text", |appearance| {
+        launcher_view(appearance, ViewScene::SplitText)
+    });
 }
 
 #[test]
-fn launcher_view_sections_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-sections-light",
-        &launcher_view(WindowAppearance::Light, ViewScene::Sections),
-        Tolerance::EXACT,
-    );
+fn launcher_view_split_wrapped() {
+    check_both("launcher-view-split-wrapped", |appearance| {
+        launcher_view(appearance, ViewScene::SplitWrapped)
+    });
 }
 
 #[test]
-fn launcher_view_sections_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-sections-dark",
-        &launcher_view(WindowAppearance::Dark, ViewScene::Sections),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_view_empty_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-empty-light",
-        &launcher_view(WindowAppearance::Light, ViewScene::Empty),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_view_empty_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-empty-dark",
-        &launcher_view(WindowAppearance::Dark, ViewScene::Empty),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_view_busy_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-busy-light",
-        &launcher_view(WindowAppearance::Light, ViewScene::Busy),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_view_busy_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-busy-dark",
-        &launcher_view(WindowAppearance::Dark, ViewScene::Busy),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_view_confirm_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-confirm-light",
-        &launcher_view(WindowAppearance::Light, ViewScene::Confirm),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_view_confirm_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-confirm-dark",
-        &launcher_view(WindowAppearance::Dark, ViewScene::Confirm),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_view_error_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-error-light",
-        &launcher_view(WindowAppearance::Light, ViewScene::Error),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_view_error_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-error-dark",
-        &launcher_view(WindowAppearance::Dark, ViewScene::Error),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_view_calc_hint_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-calc-hint-light",
-        &launcher_view(WindowAppearance::Light, ViewScene::CalcHint),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_view_calc_hint_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-calc-hint-dark",
-        &launcher_view(WindowAppearance::Dark, ViewScene::CalcHint),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_view_calc_error_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-calc-error-light",
-        &launcher_view(WindowAppearance::Light, ViewScene::CalcError),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_view_calc_error_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-calc-error-dark",
-        &launcher_view(WindowAppearance::Dark, ViewScene::CalcError),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_view_split_text_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-split-text-light",
-        &launcher_view(WindowAppearance::Light, ViewScene::SplitText),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_view_split_text_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-split-text-dark",
-        &launcher_view(WindowAppearance::Dark, ViewScene::SplitText),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_view_split_wrapped_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-split-wrapped-light",
-        &launcher_view(WindowAppearance::Light, ViewScene::SplitWrapped),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_view_split_wrapped_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-split-wrapped-dark",
-        &launcher_view(WindowAppearance::Dark, ViewScene::SplitWrapped),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_view_split_image_light() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-split-image-light",
-        &launcher_view(WindowAppearance::Light, ViewScene::SplitImage),
-        Tolerance::EXACT,
-    );
-}
-
-#[test]
-fn launcher_view_split_image_dark() {
-    assert_matches_reference(
-        &references(),
-        "launcher-view-split-image-dark",
-        &launcher_view(WindowAppearance::Dark, ViewScene::SplitImage),
-        Tolerance::EXACT,
-    );
+fn launcher_view_split_image() {
+    check_both("launcher-view-split-image", |appearance| {
+        launcher_view(appearance, ViewScene::SplitImage)
+    });
 }

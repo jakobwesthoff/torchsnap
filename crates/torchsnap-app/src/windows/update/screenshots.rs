@@ -7,26 +7,21 @@
 //! "Ready" is the installing phase: the update is downloaded and checked,
 //! and the app restarts into it.
 
-use std::path::{Path, PathBuf};
-
 use gpui::{
     App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, px, size,
 };
 use image::RgbaImage;
 use torchsnap_core::error::SharedError;
 use torchsnap_platform::fake::Fake;
-use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
+use torchsnap_ui::test_support::screenshot::{Scene, capture};
 use torchsnap_ui::theme::Theme;
 use torchsnap_updates::release_notes::ReleaseNotes;
 use torchsnap_updates::state::{Available, FailedStep, Phase};
 
 use super::{UpdateWindow, WINDOW_SIZE, bindings, init_with};
 use crate::app_state::AppState;
+use crate::test_support::screenshots::check_both;
 use crate::test_support::update::{FakeUpdate, install_model};
-
-fn references() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/references")
-}
 
 fn release(version: &str, date: Option<&str>, notes: &str) -> ReleaseNotes {
     ReleaseNotes {
@@ -68,10 +63,10 @@ fn failed() -> Phase {
 }
 
 fn update_image(appearance: WindowAppearance, phase: Phase) -> RgbaImage {
-    capture(Scene {
-        size: size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
+    capture(Scene::new(
+        size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
         appearance,
-        setup: move |cx: &mut App| {
+        move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(bindings());
             let platform = Fake::new();
@@ -80,26 +75,17 @@ fn update_image(appearance: WindowAppearance, phase: Phase) -> RgbaImage {
             install_model(&FakeUpdate::new(phase), cx);
             init_with(opener, cx);
         },
-        build: |window: &mut Window, cx: &mut App| cx.new(|cx| UpdateWindow::new(window, cx)),
-        drive: |cx: &mut HeadlessAppContext, _: &WindowHandle<UpdateWindow>| {
+        |window: &mut Window, cx: &mut App| cx.new(|cx| UpdateWindow::new(window, cx)),
+        |cx: &mut HeadlessAppContext, _: &WindowHandle<UpdateWindow>| {
             cx.run_until_parked();
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 fn check(name: &str, phase: fn() -> Phase) {
-    for (suffix, appearance) in [
-        ("light", WindowAppearance::Light),
-        ("dark", WindowAppearance::Dark),
-    ] {
-        assert_matches_reference(
-            &references(),
-            &format!("update-{name}-{suffix}"),
-            &update_image(appearance, phase()),
-            Tolerance::EXACT,
-        );
-    }
+    check_both(&format!("update-{name}"), |appearance| {
+        update_image(appearance, phase())
+    });
 }
 
 #[test]

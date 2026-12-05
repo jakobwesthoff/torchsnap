@@ -71,6 +71,27 @@ pub struct Scene<V, Setup, Build, Drive> {
     pub view: std::marker::PhantomData<V>,
 }
 
+impl<V, Setup, Build, Drive> Scene<V, Setup, Build, Drive> {
+    /// A scene with the given hooks. Takes the place of the struct literal,
+    /// whose `view` field only carries the root view's type.
+    pub fn new(
+        size: Size<Pixels>,
+        appearance: WindowAppearance,
+        setup: Setup,
+        build: Build,
+        drive: Drive,
+    ) -> Self {
+        Self {
+            size,
+            appearance,
+            setup,
+            build,
+            drive,
+            view: std::marker::PhantomData,
+        }
+    }
+}
+
 /// Registers the embedded fonts, like `main` does.
 fn load_embedded_fonts(cx: &App) {
     crate::assets::load_fonts(cx).expect("the crate ships its fonts");
@@ -303,6 +324,70 @@ pub fn assert_matches_reference(
         actual,
         tolerance,
         update,
+    ) {
+        panic!("{message}");
+    }
+}
+
+/// The appearances every window is shot in, with the suffix of the
+/// reference each one is compared with.
+const APPEARANCES: [(&str, WindowAppearance); 2] = [
+    ("light", WindowAppearance::Light),
+    ("dark", WindowAppearance::Dark),
+];
+
+/// Renders `image` in both appearances and compares them with
+/// `<references>/<name>-light.png` and `<name>-dark.png`. Both are
+/// rendered and compared before the result is returned, so that a failure
+/// in one appearance does not hide the other. The failure names every
+/// mismatching image.
+pub fn compare_both_appearances(
+    references: &Path,
+    actual_dir: &Path,
+    name: &str,
+    tolerance: Tolerance,
+    update: bool,
+    image: impl Fn(WindowAppearance) -> RgbaImage,
+) -> Result<(), String> {
+    let failures: Vec<String> = APPEARANCES
+        .iter()
+        .filter_map(|(suffix, appearance)| {
+            compare_to_reference(
+                references,
+                actual_dir,
+                &format!("{name}-{suffix}"),
+                &image(*appearance),
+                tolerance,
+                update,
+            )
+            .err()
+        })
+        .collect();
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("\n"))
+    }
+}
+
+/// Compares the window `image` draws in each appearance with the
+/// references `<name>-light` and `<name>-dark`, with
+/// [`assert_matches_reference`]'s rules for the actual images and for
+/// `TORCHSNAP_UPDATE_REFERENCES`.
+pub fn assert_both_appearances(
+    references: &Path,
+    name: &str,
+    tolerance: Tolerance,
+    image: impl Fn(WindowAppearance) -> RgbaImage,
+) {
+    let update = std::env::var_os("TORCHSNAP_UPDATE_REFERENCES").is_some();
+    if let Err(message) = compare_both_appearances(
+        references,
+        &screenshots_dir(),
+        name,
+        tolerance,
+        update,
+        image,
     ) {
         panic!("{message}");
     }

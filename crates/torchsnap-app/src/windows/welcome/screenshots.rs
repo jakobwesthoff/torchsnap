@@ -7,7 +7,6 @@
 //! shortcut is stored, so the shortcut and last pages show key caps, and
 //! the fake platform has no mascot export, so the last page shows none.
 
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{
@@ -18,19 +17,16 @@ use serde_json::json;
 use torchsnap_core::error::SharedError;
 use torchsnap_core::shortcuts::ShortcutProblem;
 use torchsnap_platform::fake::Fake;
-use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
+use torchsnap_ui::test_support::screenshot::{Scene, capture};
 use torchsnap_ui::theme::Theme;
 
 use super::{WINDOW_SIZE, Welcome, bindings};
 use crate::app_state::{AppState, Models};
 use crate::models::launcher_session::LauncherSession;
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model};
+use crate::test_support::screenshots::check_both;
 use crate::test_support::settings::{FakeSettings, settings_model};
 use crate::test_support::shortcuts::FakeShortcuts;
-
-fn references() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/references")
-}
 
 /// What differs between the scenes of one page.
 #[derive(Clone, Copy, PartialEq)]
@@ -76,16 +72,16 @@ fn install_fixture(variant: Variant, cx: &mut App) {
 
 /// The window after `forward` presses of the forward button.
 fn welcome_image(appearance: WindowAppearance, forward: usize, variant: Variant) -> RgbaImage {
-    capture(Scene {
-        size: size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
+    capture(Scene::new(
+        size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
         appearance,
-        setup: |cx: &mut App| {
+        |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(bindings());
             install_fixture(variant, cx);
         },
-        build: |window: &mut Window, cx: &mut App| cx.new(|cx| Welcome::new(window, cx)),
-        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Welcome>| {
+        |window: &mut Window, cx: &mut App| cx.new(|cx| Welcome::new(window, cx)),
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Welcome>| {
             cx.run_until_parked();
             handle
                 .update(cx, |welcome, _, cx| {
@@ -101,22 +97,13 @@ fn welcome_image(appearance: WindowAppearance, forward: usize, variant: Variant)
                 .expect("the window is open");
             cx.run_until_parked();
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 fn check(page: &str, forward: usize, variant: Variant) {
-    for (suffix, appearance) in [
-        ("light", WindowAppearance::Light),
-        ("dark", WindowAppearance::Dark),
-    ] {
-        assert_matches_reference(
-            &references(),
-            &format!("welcome-{page}-{suffix}"),
-            &welcome_image(appearance, forward, variant),
-            Tolerance::EXACT,
-        );
-    }
+    check_both(&format!("welcome-{page}"), |appearance| {
+        welcome_image(appearance, forward, variant)
+    });
 }
 
 #[test]

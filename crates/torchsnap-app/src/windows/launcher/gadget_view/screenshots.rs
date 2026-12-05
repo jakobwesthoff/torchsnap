@@ -8,11 +8,11 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use torchsnap_gadget_ui_host::model;
 
+use crate::test_support::screenshots::check_both;
 use gpui::{
     App, AppContext as _, Context, HeadlessAppContext, ParentElement as _, Render, Styled as _,
     Window, WindowAppearance, WindowHandle, px, size,
@@ -21,7 +21,7 @@ use image::{Rgba, RgbaImage};
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui_host::model::ValidView;
 use torchsnap_ui::controls::time_label::SystemClock;
-use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
+use torchsnap_ui::test_support::screenshot::{Scene, capture};
 use torchsnap_ui::theme::{self, Theme};
 
 use super::{ImageRequest, ShownImage, ViewSurface};
@@ -35,10 +35,6 @@ const BOX_HEIGHT: f32 = BOX_WIDTH * 3.0 / 4.0;
 /// The test picture's frame, in the picture's own pixels.
 const FRAME: u32 = 12;
 const RED: Rgba<u8> = Rgba([255, 0, 0, 255]);
-
-fn references() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/references")
-}
 
 /// A PNG of `width` by `height` pixels: a red frame around blue.
 fn framed_png(width: u32, height: u32) -> Vec<u8> {
@@ -109,11 +105,11 @@ fn view_scene(
     let shown: Rc<RefCell<HashMap<ImageRequest, ShownImage>>> = Rc::default();
     let asked: Rc<RefCell<Vec<ImageRequest>>> = Rc::default();
     let (build_shown, build_asked) = (Rc::clone(&shown), Rc::clone(&asked));
-    capture(Scene {
-        size: size(px(WIDTH), px(height)),
+    capture(Scene::new(
+        size(px(WIDTH), px(height)),
         appearance,
-        setup: move |cx: &mut App| Theme::set_reduce_motion(decoded, cx),
-        build: move |_: &mut Window, cx: &mut App| {
+        move |cx: &mut App| Theme::set_reduce_motion(decoded, cx),
+        move |_: &mut Window, cx: &mut App| {
             cx.new(|_| Picture {
                 view,
                 viewport,
@@ -121,7 +117,7 @@ fn view_scene(
                 asked: build_asked,
             })
         },
-        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Picture>| {
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Picture>| {
             let frames = |cx: &mut HeadlessAppContext| {
                 for _ in 0..3 {
                     cx.run_until_parked();
@@ -161,8 +157,7 @@ fn view_scene(
                 .expect("the window is open");
             frames(cx);
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 /// A view of one image node drawn with a framed picture of `source` pixels.
@@ -268,46 +263,22 @@ fn assert_whole_and_centred(image: &RgbaImage, appearance: WindowAppearance, sou
     }
 }
 
-fn check(name: &str, appearance: WindowAppearance, source: (u32, u32)) {
-    let image = picture_scene(appearance, source);
-    assert_whole_and_centred(&image, appearance, source);
-    assert_matches_reference(&references(), name, &image, Tolerance::EXACT);
+fn check(name: &str, source: (u32, u32)) {
+    check_both(name, |appearance| {
+        let image = picture_scene(appearance, source);
+        assert_whole_and_centred(&image, appearance, source);
+        image
+    });
 }
 
 #[test]
-fn a_portrait_picture_stands_whole_and_centred_in_its_box_light() {
-    check(
-        "view-picture-portrait-light",
-        WindowAppearance::Light,
-        (300, 400),
-    );
+fn a_portrait_picture_stands_whole_and_centred_in_its_box() {
+    check("view-picture-portrait", (300, 400));
 }
 
 #[test]
-fn a_portrait_picture_stands_whole_and_centred_in_its_box_dark() {
-    check(
-        "view-picture-portrait-dark",
-        WindowAppearance::Dark,
-        (300, 400),
-    );
-}
-
-#[test]
-fn a_landscape_picture_stands_whole_and_centred_in_its_box_light() {
-    check(
-        "view-picture-landscape-light",
-        WindowAppearance::Light,
-        (1280, 720),
-    );
-}
-
-#[test]
-fn a_landscape_picture_stands_whole_and_centred_in_its_box_dark() {
-    check(
-        "view-picture-landscape-dark",
-        WindowAppearance::Dark,
-        (1280, 720),
-    );
+fn a_landscape_picture_stands_whole_and_centred_in_its_box() {
+    check("view-picture-landscape", (1280, 720));
 }
 
 /// A gradient picture with a dark frame, so it reads as a photograph.
@@ -365,87 +336,38 @@ fn row_node(captioned: bool) -> ui::Node<String> {
 
 const LAKE: &[(&str, (u32, u32))] = &[("lake", (1280, 720))];
 
-fn check_row(name: &str, appearance: WindowAppearance, captioned: bool, decoded: bool) {
-    let image = view_scene(
-        appearance,
-        row_node(captioned),
-        LAKE,
-        gradient_png,
-        decoded,
-        300.0,
-        WIDTH,
-    );
-    assert_matches_reference(&references(), name, &image, Tolerance::EXACT);
+fn check_row(name: &str, captioned: bool, decoded: bool) {
+    check_both(name, |appearance| {
+        view_scene(
+            appearance,
+            row_node(captioned),
+            LAKE,
+            gradient_png,
+            decoded,
+            300.0,
+            WIDTH,
+        )
+    });
 }
 
 #[test]
-fn an_image_and_a_text_in_a_row_pending_light() {
-    check_row(
-        "view-row-pending-light",
-        WindowAppearance::Light,
-        false,
-        false,
-    );
+fn an_image_and_a_text_in_a_row_pending() {
+    check_row("view-row-pending", false, false);
 }
 
 #[test]
-fn an_image_and_a_text_in_a_row_pending_dark() {
-    check_row(
-        "view-row-pending-dark",
-        WindowAppearance::Dark,
-        false,
-        false,
-    );
+fn an_image_and_a_text_in_a_row_decoded() {
+    check_row("view-row-decoded", false, true);
 }
 
 #[test]
-fn an_image_and_a_text_in_a_row_decoded_light() {
-    check_row(
-        "view-row-decoded-light",
-        WindowAppearance::Light,
-        false,
-        true,
-    );
+fn a_captioned_image_and_a_text_in_a_row_pending() {
+    check_row("view-card-pending", true, false);
 }
 
 #[test]
-fn an_image_and_a_text_in_a_row_decoded_dark() {
-    check_row("view-row-decoded-dark", WindowAppearance::Dark, false, true);
-}
-
-#[test]
-fn a_captioned_image_and_a_text_in_a_row_pending_light() {
-    check_row(
-        "view-card-pending-light",
-        WindowAppearance::Light,
-        true,
-        false,
-    );
-}
-
-#[test]
-fn a_captioned_image_and_a_text_in_a_row_pending_dark() {
-    check_row(
-        "view-card-pending-dark",
-        WindowAppearance::Dark,
-        true,
-        false,
-    );
-}
-
-#[test]
-fn a_captioned_image_and_a_text_in_a_row_decoded_light() {
-    check_row(
-        "view-card-decoded-light",
-        WindowAppearance::Light,
-        true,
-        true,
-    );
-}
-
-#[test]
-fn a_captioned_image_and_a_text_in_a_row_decoded_dark() {
-    check_row("view-card-decoded-dark", WindowAppearance::Dark, true, true);
+fn a_captioned_image_and_a_text_in_a_row_decoded() {
+    check_row("view-card-decoded", true, true);
 }
 
 /// The height that caps the box of a 16:9 picture below the column's width.
@@ -453,7 +375,7 @@ const CAPPING_ROOM: f32 = 260.0;
 
 /// A view of a title over one image that this height caps, in a column
 /// aligned `align`.
-fn capped_box(name: &str, appearance: WindowAppearance, align: ui::Align) {
+fn capped_box(name: &str, align: ui::Align) {
     let node: ui::Node<String> = ui::vstack()
         .align(align)
         .child(ui::text("Holiday photo").title())
@@ -465,50 +387,25 @@ fn capped_box(name: &str, appearance: WindowAppearance, align: ui::Align) {
             .key("lake"),
         )
         .into();
-    let image = view_scene(
-        appearance,
-        node,
-        LAKE,
-        gradient_png,
-        true,
-        340.0,
-        CAPPING_ROOM,
-    );
-    assert_matches_reference(&references(), name, &image, Tolerance::EXACT);
+    check_both(name, |appearance| {
+        view_scene(
+            appearance,
+            node.clone(),
+            LAKE,
+            gradient_png,
+            true,
+            340.0,
+            CAPPING_ROOM,
+        )
+    });
 }
 
 #[test]
-fn a_box_the_room_caps_stands_at_the_start_of_its_column_light() {
-    capped_box(
-        "view-capped-start-light",
-        WindowAppearance::Light,
-        ui::Align::Start,
-    );
+fn a_box_the_room_caps_stands_at_the_start_of_its_column() {
+    capped_box("view-capped-start", ui::Align::Start);
 }
 
 #[test]
-fn a_box_the_room_caps_stands_at_the_start_of_its_column_dark() {
-    capped_box(
-        "view-capped-start-dark",
-        WindowAppearance::Dark,
-        ui::Align::Start,
-    );
-}
-
-#[test]
-fn a_box_the_room_caps_stands_in_the_middle_of_a_centred_column_light() {
-    capped_box(
-        "view-capped-center-light",
-        WindowAppearance::Light,
-        ui::Align::Center,
-    );
-}
-
-#[test]
-fn a_box_the_room_caps_stands_in_the_middle_of_a_centred_column_dark() {
-    capped_box(
-        "view-capped-center-dark",
-        WindowAppearance::Dark,
-        ui::Align::Center,
-    );
+fn a_box_the_room_caps_stands_in_the_middle_of_a_centred_column() {
+    capped_box("view-capped-center", ui::Align::Center);
 }

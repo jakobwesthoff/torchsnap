@@ -99,11 +99,11 @@ fn scenes_are_never_captured_at_the_same_time() {
         .map(|_| {
             let (active, overlapped) = (active.clone(), overlapped.clone());
             std::thread::spawn(move || {
-                capture(Scene {
-                    size: gpui::size(gpui::px(16.0), gpui::px(16.0)),
-                    appearance: WindowAppearance::Light,
-                    setup: |_: &mut App| {},
-                    build: move |_: &mut Window, cx: &mut App| {
+                capture(Scene::new(
+                    gpui::size(gpui::px(16.0), gpui::px(16.0)),
+                    WindowAppearance::Light,
+                    |_: &mut App| {},
+                    move |_: &mut Window, cx: &mut App| {
                         use std::sync::atomic::Ordering::SeqCst;
                         if active.fetch_add(1, SeqCst) > 0 {
                             overlapped.store(true, SeqCst);
@@ -116,9 +116,8 @@ fn scenes_are_never_captured_at_the_same_time() {
                         active.fetch_sub(1, SeqCst);
                         cx.new(|_| Blank)
                     },
-                    drive: |_: &mut HeadlessAppContext, _: &WindowHandle<Blank>| {},
-                    view: std::marker::PhantomData,
-                })
+                    |_: &mut HeadlessAppContext, _: &WindowHandle<Blank>| {},
+                ))
             })
         })
         .collect();
@@ -201,5 +200,74 @@ fn a_different_size_fails_whatever_the_tolerance() {
     assert!(
         error.contains("(4, 5)") && error.contains("(4, 4)"),
         "{error}"
+    );
+}
+
+/// The picture a window draws: a flat grey in the light appearance and
+/// another in the dark one, so that a reference can be right for one and
+/// wrong for the other.
+fn window(light: u8, dark: u8) -> impl Fn(WindowAppearance) -> RgbaImage {
+    move |appearance| match appearance {
+        WindowAppearance::Light | WindowAppearance::VibrantLight => flat(4, 4, light),
+        WindowAppearance::Dark | WindowAppearance::VibrantDark => flat(4, 4, dark),
+    }
+}
+
+fn compare_both(
+    scratch: &Scratch,
+    image: impl Fn(WindowAppearance) -> RgbaImage,
+    update: bool,
+) -> Result<(), String> {
+    compare_both_appearances(
+        &scratch.references(),
+        &scratch.actual(),
+        "shot",
+        Tolerance::EXACT,
+        update,
+        image,
+    )
+}
+
+#[test]
+fn both_appearances_are_compared_with_their_own_reference() {
+    let scratch = Scratch::new();
+    compare_both(&scratch, window(9, 200), true).expect("updating cannot fail");
+    assert!(scratch.references().join("shot-light.png").exists());
+    assert!(scratch.references().join("shot-dark.png").exists());
+    compare_both(&scratch, window(9, 200), false).expect("both match");
+}
+
+/// Planted: the dark picture is wrong, the light one is right.
+#[test]
+fn a_wrong_dark_picture_fails_and_names_only_the_dark_image() {
+    let scratch = Scratch::new();
+    compare_both(&scratch, window(9, 200), true).expect("updating cannot fail");
+    let error = compare_both(&scratch, window(9, 100), false).expect_err("dark differs");
+    assert!(error.contains("shot-dark"), "{error}");
+    assert!(!error.contains("shot-light"), "{error}");
+}
+
+/// Planted: the light picture is wrong, so the dark one, which is also
+/// wrong, must still be rendered and reported.
+#[test]
+fn both_wrong_pictures_are_named_in_one_failure() {
+    let scratch = Scratch::new();
+    compare_both(&scratch, window(9, 200), true).expect("updating cannot fail");
+    let error = compare_both(&scratch, window(50, 100), false).expect_err("both differ");
+    assert!(error.contains("shot-light"), "{error}");
+    assert!(error.contains("shot-dark"), "{error}");
+    assert!(scratch.actual().join("shot-dark.diff.png").exists());
+}
+
+#[test]
+fn a_wrong_light_picture_does_not_hide_the_dark_one() {
+    let scratch = Scratch::new();
+    compare_both(&scratch, window(9, 200), true).expect("updating cannot fail");
+    let error = compare_both(&scratch, window(50, 200), false).expect_err("light differs");
+    assert!(error.contains("shot-light"), "{error}");
+    assert!(!error.contains("shot-dark"), "{error}");
+    assert!(
+        scratch.actual().join("shot-dark.png").exists(),
+        "the dark image was rendered although the light one failed"
     );
 }

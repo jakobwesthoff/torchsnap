@@ -15,6 +15,8 @@ pub mod maintenance;
 pub mod mascot_set;
 pub mod mock_launcher;
 pub mod probe_opener;
+#[cfg(all(test, feature = "visual-tests"))]
+pub mod screenshots;
 pub mod settings;
 pub mod shortcuts;
 pub mod update;

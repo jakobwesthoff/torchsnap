@@ -620,16 +620,16 @@ fn the_focus_ring_shows_round_the_picture_and_not_under_it() {
     let ring_pixels = |tab_stops: usize| {
         let colour = std::rc::Rc::new(std::cell::Cell::new(gpui::Rgba::default()));
         let drive_colour = colour.clone();
-        let image = capture(Scene {
-            size: gpui::size(px(320.), px(160.)),
-            appearance: WindowAppearance::Light,
-            setup: |_: &mut gpui::App| {},
-            build: |_: &mut Window, cx: &mut gpui::App| {
+        let image = capture(Scene::new(
+            gpui::size(px(320.), px(160.)),
+            WindowAppearance::Light,
+            |_: &mut gpui::App| {},
+            |_: &mut Window, cx: &mut gpui::App| {
                 let opener = OpenerJobs::on_test_executor(Fake::new().platform().opener);
                 let emblem = cx.new(|cx| EmblemLink::with_rasteriser(opener, solid, cx));
                 cx.new(|_| Host { emblem })
             },
-            drive: move |cx: &mut gpui::HeadlessAppContext, handle: &gpui::WindowHandle<Host>| {
+            move |cx: &mut gpui::HeadlessAppContext, handle: &gpui::WindowHandle<Host>| {
                 drive_colour.set(cx.update(|cx| theme::palette(cx).focus_ring.into()));
                 cx.run_until_parked();
                 cx.update_window((*handle).into(), |_, window, cx| {
@@ -644,8 +644,7 @@ fn the_focus_ring_shows_round_the_picture_and_not_under_it() {
                 .expect("the window is open");
                 cx.run_until_parked();
             },
-            view: std::marker::PhantomData,
-        });
+        ));
         let ring = colour.get();
         let near = |channel: u8, expected: f32| (f32::from(channel) - expected * 255.).abs() <= 3.;
         image

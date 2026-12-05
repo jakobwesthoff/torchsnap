@@ -9,7 +9,7 @@
 //! whose name is longer than its sidebar entry. Every item is stored at its
 //! default, so the pictures do not depend on the machine.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use gpui::{App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle};
 use gpui::{px, size};
@@ -17,11 +17,12 @@ use image::RgbaImage;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crate::test_support::screenshots::check_both;
 use torchsnap_control::host::BuildInfo;
 use torchsnap_core::gadget_source::source::GadgetSourceKind;
 use torchsnap_core::settings::page::{ChoiceOption, Item, Section, SettingsPage};
 use torchsnap_platform::fake::Fake;
-use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
+use torchsnap_ui::test_support::screenshot::{Scene, capture};
 use torchsnap_ui::theme::Theme;
 
 use super::pages::developer;
@@ -51,10 +52,6 @@ impl GeneralHost for FixedBuild {
     fn check_for_updates(&self, _: &mut App) {}
 
     fn show_welcome(&self, _: &mut App) {}
-}
-
-fn references() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/references")
 }
 
 fn toggle(key: &str, label: &str, description: Option<&str>) -> Item {
@@ -238,10 +235,10 @@ fn settings_scene(
     std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
         .expect("create the acknowledgements file");
     let resources_path = resources.path().to_owned();
-    capture(Scene {
-        size: size(px(WINDOW_SIZE.0), px(height)),
+    capture(Scene::new(
+        size(px(WINDOW_SIZE.0), px(height)),
         appearance,
-        setup: |cx: &mut App| {
+        |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(bindings());
             if save_fails {
@@ -256,11 +253,11 @@ fn settings_scene(
             }
             install_fixture(&resources_path, store, gadgets, cx);
         },
-        build: move |window: &mut Window, cx: &mut App| {
+        move |window: &mut Window, cx: &mut App| {
             let gadgets = super::gadgets_model(cx);
             cx.new(|cx| Settings::new(Some(section.to_owned()), gadgets, window, cx))
         },
-        drive: move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
+        move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
             if save_fails {
                 cx.update(|cx| {
                     let settings = crate::app_state::models(cx).settings;
@@ -272,8 +269,7 @@ fn settings_scene(
             }
             cx.run_until_parked();
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 /// The General page while a Retry of a failed save runs. The held
@@ -286,21 +282,21 @@ fn settings_retrying(appearance: WindowAppearance) -> RgbaImage {
     std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
         .expect("create the acknowledgements file");
     let resources_path = resources.path().to_owned();
-    capture(Scene {
-        size: size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
+    capture(Scene::new(
+        size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
         appearance,
-        setup: |cx: &mut App| {
+        |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(bindings());
             setup_store.fail_saves();
             let gadgets = FakeGadgets::new(fixture_gadgets());
             install_fixture_on(&resources_path, store, settings_model_held, gadgets, cx);
         },
-        build: move |window: &mut Window, cx: &mut App| {
+        move |window: &mut Window, cx: &mut App| {
             let gadgets = super::gadgets_model(cx);
             cx.new(|cx| Settings::new(Some("general".to_owned()), gadgets, window, cx))
         },
-        drive: move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
+        move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
             let settings = cx.update(|cx| crate::app_state::models(cx).settings);
             cx.update(|cx| {
                 settings.update(cx, |settings, cx| {
@@ -313,8 +309,7 @@ fn settings_retrying(appearance: WindowAppearance) -> RgbaImage {
             cx.update(|cx| settings.update(cx, |settings, cx| settings.retry_save(cx)));
             cx.run_until_parked();
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 /// The window with the fixture gadgets after `prepare` set what the host
@@ -329,39 +324,30 @@ fn settings_prepared(
     std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
         .expect("create the acknowledgements file");
     let resources_path = resources.path().to_owned();
-    capture(Scene {
-        size: size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
+    capture(Scene::new(
+        size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
         appearance,
-        setup: move |cx: &mut App| {
+        move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(bindings());
             let gadgets = FakeGadgets::new(fixture_gadgets());
             prepare(&gadgets);
             install_fixture(&resources_path, store, gadgets, cx);
         },
-        build: move |window: &mut Window, cx: &mut App| {
+        move |window: &mut Window, cx: &mut App| {
             let gadgets = super::gadgets_model(cx);
             cx.new(|cx| Settings::new(Some(section.to_owned()), gadgets, window, cx))
         },
-        drive: move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
+        move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
             cx.run_until_parked();
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 fn check_prepared(name: &str, section: &'static str, prepare: fn(&FakeGadgets)) {
-    for (suffix, appearance) in [
-        ("light", WindowAppearance::Light),
-        ("dark", WindowAppearance::Dark),
-    ] {
-        assert_matches_reference(
-            &references(),
-            &format!("settings-{name}-{suffix}"),
-            &settings_prepared(appearance, section, prepare),
-            Tolerance::EXACT,
-        );
-    }
+    check_both(&format!("settings-{name}"), |appearance| {
+        settings_prepared(appearance, section, prepare)
+    });
 }
 
 /// Tall enough for the row that waits below the four fixture gadgets.
@@ -376,10 +362,10 @@ fn settings_unloaded(appearance: WindowAppearance, removed: bool) -> RgbaImage {
     std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
         .expect("create the acknowledgements file");
     let resources_path = resources.path().to_owned();
-    capture(Scene {
-        size: size(px(WINDOW_SIZE.0), px(UNLOADED_HEIGHT)),
+    capture(Scene::new(
+        size(px(WINDOW_SIZE.0), px(UNLOADED_HEIGHT)),
         appearance,
-        setup: move |cx: &mut App| {
+        move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(bindings());
             let gadgets = FakeGadgets::new(fixture_gadgets());
@@ -404,48 +390,31 @@ fn settings_unloaded(appearance: WindowAppearance, removed: bool) -> RgbaImage {
             let install = crate::test_support::install::FakeInstall::new(Vec::new(), pending);
             crate::install::provide(crate::test_support::install::install_model(install, cx), cx);
         },
-        build: move |window: &mut Window, cx: &mut App| {
+        move |window: &mut Window, cx: &mut App| {
             let gadgets = super::gadgets_model(cx);
             cx.new(|cx| Settings::new(Some("gadgets".to_owned()), gadgets, window, cx))
         },
-        drive: move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
+        move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
             cx.run_until_parked();
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 /// The banner of a gadget that did not load, with its Uninstall button.
 #[test]
 fn settings_gadgets_unloaded() {
-    for (suffix, appearance) in [
-        ("light", WindowAppearance::Light),
-        ("dark", WindowAppearance::Dark),
-    ] {
-        assert_matches_reference(
-            &references(),
-            &format!("settings-gadgets-unloaded-{suffix}"),
-            &settings_unloaded(appearance, false),
-            Tolerance::EXACT,
-        );
-    }
+    check_both("settings-gadgets-unloaded", |appearance| {
+        settings_unloaded(appearance, false)
+    });
 }
 
 /// The same gadget after Uninstall: its row waits for the restart and
 /// offers Undo, and the banner is gone.
 #[test]
 fn settings_gadgets_unloaded_removed() {
-    for (suffix, appearance) in [
-        ("light", WindowAppearance::Light),
-        ("dark", WindowAppearance::Dark),
-    ] {
-        assert_matches_reference(
-            &references(),
-            &format!("settings-gadgets-unloaded-removed-{suffix}"),
-            &settings_unloaded(appearance, true),
-            Tolerance::EXACT,
-        );
-    }
+    check_both("settings-gadgets-unloaded-removed", |appearance| {
+        settings_unloaded(appearance, true)
+    });
 }
 
 fn a_prefix_the_calculator_lost(gadgets: &FakeGadgets) {
@@ -495,17 +464,9 @@ fn check(section: &'static str) {
 /// Compares the pictures of `section` at `height` with the references
 /// `settings-<name>-<appearance>`.
 fn check_named(name: &str, section: &'static str, height: f32) {
-    for (suffix, appearance) in [
-        ("light", WindowAppearance::Light),
-        ("dark", WindowAppearance::Dark),
-    ] {
-        assert_matches_reference(
-            &references(),
-            &format!("settings-{name}-{suffix}"),
-            &settings_image(appearance, section, height),
-            Tolerance::EXACT,
-        );
-    }
+    check_both(&format!("settings-{name}"), |appearance| {
+        settings_image(appearance, section, height)
+    });
 }
 
 #[test]
@@ -523,33 +484,15 @@ fn settings_general_footer() {
 /// The banner above the page after a change that could not be saved.
 #[test]
 fn settings_save_failed() {
-    for (suffix, appearance) in [
-        ("light", WindowAppearance::Light),
-        ("dark", WindowAppearance::Dark),
-    ] {
-        assert_matches_reference(
-            &references(),
-            &format!("settings-save-failed-{suffix}"),
-            &settings_scene(appearance, "general", WINDOW_SIZE.1, true, false),
-            Tolerance::EXACT,
-        );
-    }
+    check_both("settings-save-failed", |appearance| {
+        settings_scene(appearance, "general", WINDOW_SIZE.1, true, false)
+    });
 }
 
 /// The bar while a Retry of the failed save runs.
 #[test]
 fn settings_save_retrying() {
-    for (suffix, appearance) in [
-        ("light", WindowAppearance::Light),
-        ("dark", WindowAppearance::Dark),
-    ] {
-        assert_matches_reference(
-            &references(),
-            &format!("settings-save-retrying-{suffix}"),
-            &settings_retrying(appearance),
-            Tolerance::EXACT,
-        );
-    }
+    check_both("settings-save-retrying", settings_retrying);
 }
 
 /// The Developer page: the level select, the log file's path with its
@@ -568,34 +511,18 @@ fn settings_gadgets() {
 /// card under it says why.
 #[test]
 fn settings_gadgets_crash() {
-    for (suffix, appearance) in [
-        ("light", WindowAppearance::Light),
-        ("dark", WindowAppearance::Dark),
-    ] {
-        assert_matches_reference(
-            &references(),
-            &format!("settings-gadgets-crash-{suffix}"),
-            &settings_scene(appearance, "gadgets", WINDOW_SIZE.1, false, true),
-            Tolerance::EXACT,
-        );
-    }
+    check_both("settings-gadgets-crash", |appearance| {
+        settings_scene(appearance, "gadgets", WINDOW_SIZE.1, false, true)
+    });
 }
 
 /// The page of the crashed calculator, with the banner above its
 /// settings.
 #[test]
 fn settings_gadget_page_crash() {
-    for (suffix, appearance) in [
-        ("light", WindowAppearance::Light),
-        ("dark", WindowAppearance::Dark),
-    ] {
-        assert_matches_reference(
-            &references(),
-            &format!("settings-gadget-page-crash-{suffix}"),
-            &settings_scene(appearance, "calculator", WINDOW_SIZE.1, false, true),
-            Tolerance::EXACT,
-        );
-    }
+    check_both("settings-gadget-page-crash", |appearance| {
+        settings_scene(appearance, "calculator", WINDOW_SIZE.1, false, true)
+    });
 }
 
 #[test]
@@ -621,10 +548,10 @@ fn settings_install_review(appearance: WindowAppearance) -> RgbaImage {
     std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
         .expect("create the acknowledgements file");
     let resources_path = resources.path().to_owned();
-    capture(Scene {
-        size: size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
+    capture(Scene::new(
+        size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
         appearance,
-        setup: move |cx: &mut App| {
+        move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(bindings());
             let gadgets = FakeGadgets::new(fixture_gadgets());
@@ -666,30 +593,22 @@ fn settings_install_review(appearance: WindowAppearance) -> RgbaImage {
             let install = crate::test_support::install::FakeInstall::new(vec![view], None);
             crate::install::provide(crate::test_support::install::install_model(install, cx), cx);
         },
-        build: move |window: &mut Window, cx: &mut App| {
+        move |window: &mut Window, cx: &mut App| {
             let gadgets = super::gadgets_model(cx);
             cx.new(|cx| Settings::new(Some("gadgets".to_owned()), gadgets, window, cx))
         },
-        drive: move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
+        move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
             cx.run_until_parked();
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 /// The review names a command rule's limits in one line below its folder
 /// and variables, and a rule without bounds gets no such line.
 #[test]
 fn settings_install_review_command_limits() {
-    for (suffix, appearance) in [
-        ("light", WindowAppearance::Light),
-        ("dark", WindowAppearance::Dark),
-    ] {
-        assert_matches_reference(
-            &references(),
-            &format!("settings-install-review-command-limits-{suffix}"),
-            &settings_install_review(appearance),
-            Tolerance::EXACT,
-        );
-    }
+    check_both(
+        "settings-install-review-command-limits",
+        settings_install_review,
+    );
 }

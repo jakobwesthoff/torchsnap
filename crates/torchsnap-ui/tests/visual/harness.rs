@@ -88,13 +88,12 @@ fn story_size(story: &Story) -> gpui::Size<Pixels> {
 /// Renders `story` under `appearance` and returns its pixels.
 pub fn render_story(story: Story, appearance: WindowAppearance) -> image::RgbaImage {
     let tab_stops = story.tab_stops;
-    capture(Scene {
-        size: story_size(&story),
+    capture(Scene::new(
+        story_size(&story),
         appearance,
-        setup: |_: &mut App| {},
-        build: move |_: &mut Window, cx: &mut App| cx.new(|_| StoryWindow { story }),
-        drive: move |cx: &mut gpui::HeadlessAppContext,
-                     handle: &gpui::WindowHandle<StoryWindow>| {
+        |_: &mut App| {},
+        move |_: &mut Window, cx: &mut App| cx.new(|_| StoryWindow { story }),
+        move |cx: &mut gpui::HeadlessAppContext, handle: &gpui::WindowHandle<StoryWindow>| {
             if tab_stops == 0 {
                 return;
             }
@@ -113,8 +112,7 @@ pub fn render_story(story: Story, appearance: WindowAppearance) -> image::RgbaIm
             })
             .expect("the window is open");
         },
-        view: std::marker::PhantomData,
-    })
+    ))
 }
 
 /// `text` as a file name part: lowercase, with every run of other
