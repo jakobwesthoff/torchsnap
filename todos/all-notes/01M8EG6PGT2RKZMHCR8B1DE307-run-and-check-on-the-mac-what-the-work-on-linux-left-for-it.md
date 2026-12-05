@@ -118,6 +118,12 @@ What remains:
   states the 103-byte rule with it. Removing it moves the point where the
   sockets go to the short directory; do it with the Mac tests (todo
   01M8MKBRXJ touches the same helper).
+- Tray after muda 0.22 and tray-icon 0.28 (2026-12-04, commit `9d716132`;
+  compiled and linted on the Mac, never run): `macos/tray.rs` wraps the menu
+  event handler in an `Arc` and builds the icon with `with_icon_templated`.
+  In a bundle, check that a left click on the menu bar icon toggles the
+  launcher, a right click opens the menu, a menu item reaches the app, and
+  the icon is tinted in a light and a dark menu bar.
 
 ## Done when
 
