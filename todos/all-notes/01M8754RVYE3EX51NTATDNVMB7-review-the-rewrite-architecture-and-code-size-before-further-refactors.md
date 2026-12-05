@@ -29,6 +29,10 @@ understandability or cleanliness. Concretely:
   parts fall into place cleanly, change it; do not work around it.
 - A step's result is judged by structure, understandability and
   cleanliness first, then by size.
+- A very large file is a reason to check whether the design around it
+  is right or has grown tangled. Split or refactor it where that makes
+  semantic or architectural sense, never only to make files smaller;
+  where no better structure exists, the file stays as it is.
 
 ## Numbers (2026-11-24, corrected the same day)
 
