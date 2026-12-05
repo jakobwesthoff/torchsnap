@@ -35,10 +35,12 @@ use super::manifest::prefix_rules::{self, PrefixContext};
 use super::manifest::{Manifest, api};
 use crate::console::{Level, Log};
 
+use super::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
+use super::bindings::outcome_of;
 use super::guest_lane::{GuestLane, GuestTarget, LaneLink, RuntimeTimers, SlotLinks};
 use super::runtime::clock::SystemClock;
 use super::runtime::instance::{GuestCallFailed, is_guest_call_failure};
-use super::runtime::lane::{GadgetLane, LaneConfig};
+use super::runtime::lane::{Event, GadgetLane, LaneConfig, LaneError, Queued};
 use super::runtime::requests::RequestTable;
 use super::runtime::{CachedComponent, SqlConfig, WasmGadgetInstance, WasmRuntime};
 use super::source::GadgetSource;
@@ -238,6 +240,10 @@ impl InstanceSlot {
             .expect("instance slot not poisoned")
             .as_ref()
             .map(Arc::clone)
+    }
+
+    fn lane(&self) -> Option<Arc<GuestLane>> {
+        self.lane.lock().expect("lane slot not poisoned").clone()
     }
 
     fn release_component(&self) {
@@ -821,6 +827,34 @@ impl WasmGadgetBridge {
         );
     }
 
+    /// Runs `event` alone in a `gadget-events` call on the gadget's lane and
+    /// waits for its answer. `call` names the entry point in the errors.
+    ///
+    /// The lane answers a failed call with its text only. A call that
+    /// crashed the instance has set `crashed` by then, and its text is the
+    /// one line the footer shows. Anything else is the gadget's own error.
+    fn run_alone(&self, call: &str, event: Event) -> anyhow::Result<GadgetUpdate> {
+        let (Some(instance), Some(lane)) = (self.current_instance(), self.slot.lane()) else {
+            self.log_dispatched_while_disabled(&format!("{call}()"));
+            anyhow::bail!("{call}() called on disabled gadget");
+        };
+        let queued = Queued { event, stamp: None };
+        lane.run_awaited(queued, instance.call_limit())
+            .map_err(|error| match error {
+                LaneError::Failed(message) if self.slot.crashed.load(Ordering::Relaxed) => {
+                    anyhow::anyhow!(message)
+                }
+                LaneError::Failed(message) => {
+                    anyhow::anyhow!("gadget {call}() returned error: {message}")
+                }
+                LaneError::Closed => anyhow::anyhow!("the gadget was turned off"),
+                LaneError::NotStarted | LaneError::NoAnswer => {
+                    anyhow::anyhow!("the gadget did not answer in time")
+                }
+                LaneError::Panicked => anyhow::anyhow!("the gadget's call failed in the host"),
+            })
+    }
+
     /// Tear the gadget down when `result` is the failure of a guest call.
     /// Wasmtime poisons the store on such a failure, so the instance
     /// could not be entered again. `InstanceSlot::quarantine` tears down
@@ -1077,11 +1111,8 @@ impl ErasedSearch for WasmGadgetBridge {
     }
 
     fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
-        let Some(instance) = self.current_instance() else {
-            self.log_dispatched_while_disabled("execute()");
-            anyhow::bail!("execute() called on disabled gadget");
-        };
-        self.guest_result(&instance, instance.execute(command))
+        let update = self.run_alone("execute", Event::Action(command.to_owned()))?;
+        Ok(outcome_of(update.effects, &self.console))
     }
 
     fn search(&self, query: &str, matched_prefix: Option<&str>) -> Option<GadgetResponse> {
@@ -1530,6 +1561,14 @@ mod tests {
         (bridge, receiver)
     }
 
+    /// An action event for a direct call into an instance.
+    fn act(command: &str) -> Queued {
+        Queued {
+            event: Event::Action(command.to_owned()),
+            stamp: None,
+        }
+    }
+
     fn sleep_refresh(stamp: Option<Stamp>) -> Queued {
         Queued {
             event: Event::Action(serde_json::json!({ "Do": "sleep-refresh" }).to_string()),
@@ -1668,10 +1707,11 @@ mod tests {
         let tmp = tempfile::tempdir().expect("tempdir");
         let bridge = enabled_bridge("lifecycle-only-gadget", tmp.path());
 
-        let execute = ErasedSearch::execute(&bridge, "command").expect_err("no search export");
+        let execute =
+            ErasedSearch::execute(&bridge, "command").expect_err("no gadget-events export");
         assert!(
             format!("{execute:#}")
-                .contains("the gadget does not export torchsnap:gadget/search@0.5.0"),
+                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.5.0"),
             "{execute:#}"
         );
         let press = Gadget::handle_shortcut(&bridge, "id").expect_err("no shortcuts export");
@@ -2207,13 +2247,13 @@ migrations = ["migrations/001_init.sql"]
         let error = bridge
             .ensure_instance()
             .expect("instantiate")
-            .execute("anything")
+            .update(&[act("anything")])
             .expect_err("the fixture's execute traps");
 
         let footer = format!("{error:#}");
         assert_eq!(
             footer,
-            "call the gadget's execute(): wasm trap: wasm `unreachable` instruction executed"
+            "call the gadget's update(): wasm trap: wasm `unreachable` instruction executed"
         );
         let failed = error
             .chain()
@@ -2223,7 +2263,7 @@ migrations = ["migrations/001_init.sql"]
         let record = collector
             .records()
             .into_iter()
-            .find(|record| record.target == "gadget.execute")
+            .find(|record| record.target == "gadget.update")
             .expect("the call writes its record");
         assert_eq!(record.level, Level::Error);
         let backtrace = record
@@ -2241,7 +2281,7 @@ migrations = ["migrations/001_init.sql"]
     /// The finish of a successful execute is an info record. At the level of
     /// info the file takes it, and it must not say what the person typed.
     #[test]
-    fn an_execute_that_works_names_no_command_in_the_file_at_level_info() {
+    fn an_action_that_works_names_no_command_in_the_file_at_level_debug() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget");
         let source: Arc<dyn GadgetSource + Send + Sync> =
@@ -2249,7 +2289,7 @@ migrations = ["migrations/001_init.sql"]
         let manifest = source.manifest().clone();
         let (context, collector) = LogContext::test_context_collecting();
         collector.set_enabled(false);
-        collector.set_file_level(Level::Info);
+        collector.set_file_level(Level::Debug);
         let seen: Arc<Mutex<Vec<crate::console::FileRecord>>> = Arc::default();
         let sink = Arc::clone(&seen);
         assert!(collector.set_file_mirror(move |record| {
@@ -2268,15 +2308,16 @@ migrations = ["migrations/001_init.sql"]
         bridge
             .ensure_instance()
             .expect("instantiate")
-            .execute("secret-command")
-            .expect("the minimal gadget executes");
+            .update(&[act("secret-command")])
+            .expect("the minimal gadget takes the action")
+            .expect("the minimal gadget answers");
 
         let records = seen.lock().expect("never poisoned").clone();
         let record = records
             .iter()
-            .find(|record| record.target == "gadget.execute")
-            .expect("the finish reaches the file at level info");
-        assert_eq!(record.level, Level::Info);
+            .find(|record| record.target == "gadget.update")
+            .expect("the finish reaches the file at level debug");
+        assert_eq!(record.level, Level::Debug);
         assert!(
             !format!("{records:?}").contains("secret-command"),
             "{records:?}"
@@ -2312,13 +2353,13 @@ migrations = ["migrations/001_init.sql"]
         bridge
             .ensure_instance()
             .expect("instantiate")
-            .execute("secret-command")
+            .update(&[act("secret-command")])
             .expect_err("the fixture's execute traps");
 
         let records = seen.lock().expect("never poisoned").clone();
         let record = records
             .iter()
-            .find(|record| record.target == "gadget.execute")
+            .find(|record| record.target == "gadget.update")
             .expect("the trap reaches the file mirror");
         assert_eq!(record.level, Level::Error);
         let backtrace = &record
@@ -2635,7 +2676,9 @@ migrations = ["migrations/001_init.sql"]
         // The guest traps there, which poisons the store, and a search that
         // waited for the store then enters the poisoned instance.
         let instance = bridge.ensure_instance().expect("instantiate");
-        instance.execute("trap").expect_err("the guest traps");
+        instance
+            .update(&[act("trap")])
+            .expect_err("the guest traps");
 
         assert!(bridge.search("anything", None).is_none());
 
@@ -2809,7 +2852,9 @@ migrations = ["migrations/001_init.sql"]
         assert!(bridge.search("trap", None).is_none());
         bridge.enable().expect("the gadget enables again");
         let fresh = bridge.current_instance().expect("a new instance");
-        let error = old.execute("again").expect_err("the old store is poisoned");
+        let error = old
+            .update(&[act("again")])
+            .expect_err("the old store is poisoned");
 
         assert!(!bridge.slot.quarantine(&old, &error));
         let reported: anyhow::Result<()> = bridge.guest_result(&old, Err(error));

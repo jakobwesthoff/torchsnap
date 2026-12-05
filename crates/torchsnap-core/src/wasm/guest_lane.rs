@@ -67,12 +67,15 @@ impl GuestTarget {
     }
 
     /// Reports a failed call to the slot when it poisoned the store, and
-    /// turns it into the text a waiting caller gets.
+    /// turns it into the text a waiting caller gets. A failure of the guest
+    /// keeps its one line: the chain below it holds the backtrace, which
+    /// belongs in the log.
     fn failure(&self, error: anyhow::Error) -> String {
-        if crate::wasm::runtime::instance::is_guest_call_failure(&error)
-            && let Some(links) = self.links.upgrade()
-        {
-            links.guest_failed(&self.instance, &error);
+        if crate::wasm::runtime::instance::is_guest_call_failure(&error) {
+            if let Some(links) = self.links.upgrade() {
+                links.guest_failed(&self.instance, &error);
+            }
+            return error.to_string();
         }
         format!("{error:#}")
     }

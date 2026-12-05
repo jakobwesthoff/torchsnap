@@ -15,6 +15,9 @@ use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::search::{
     CatalogEntry, EntryActions, Guest as SearchGuest, ScoredEntry, SearchResponse,
 };
+use exports::torchsnap::gadget::gadget_events::{
+    GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
+};
 use torchsnap::gadget::ui_types::Effect;
 
 struct SearchOnly;
@@ -62,5 +65,35 @@ impl SearchGuest for SearchOnly {
             "dismiss" => Ok(vec![Effect::Dismiss]),
             other => Err(format!("unknown command {other}")),
         }
+    }
+}
+
+impl GadgetEventsGuest for SearchOnly {
+    fn describe() -> GadgetInfo {
+        GadgetInfo {
+            prefixes: Vec::new(),
+            props: Vec::new(),
+        }
+    }
+
+    // The case runs the code of the interface it belongs to.
+    fn update(events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
+        let mut effects = Vec::new();
+        for event in events {
+            if let GadgetEvent::Action(argument) = event {
+                effects.extend(<SearchOnly as SearchGuest>::execute(argument)?);
+            }
+        }
+        Ok(GadgetUpdate {
+            effects,
+            subscriptions: Vec::new(),
+            wake: Vec::new(),
+            wake_gadget: false,
+            props: Vec::new(),
+        })
+    }
+
+    fn stats(_item: String) -> Result<Vec<StatRow>, String> {
+        Err("no stats".to_owned())
     }
 }

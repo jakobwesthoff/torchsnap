@@ -305,6 +305,11 @@ impl WasmGadgetInstance {
         self.with_state_mut(|state| state.requests = Some(table));
     }
 
+    /// The longest a `gadget-events` call may run.
+    pub(crate) fn call_limit(&self) -> std::time::Duration {
+        self.timing.limits().limit(super::limits::CallClass::Long)
+    }
+
     /// Call the guest's `gadget-events.describe` export.
     pub(crate) fn describe(&self) -> anyhow::Result<wit_events::GadgetInfo> {
         let guest = self.gadget_events()?;
@@ -698,36 +703,6 @@ impl WasmGadgetInstance {
                 Err(error)
             }
         }
-    }
-
-    /// Call the guest's `execute` export with the command of the
-    /// triggered action, exactly as the guest returned it.
-    pub fn execute(&self, command: &str) -> anyhow::Result<crate::commands::types::NativeOutcome> {
-        let Some(guest) = &self.exports.search else {
-            return Err(missing_export("search"));
-        };
-        let op = self.console.op("gadget.execute");
-        op.field("command", command);
-        let mut call = self.begin_call(&op, GuestExport::Execute);
-
-        let result = guest
-            .call_execute(&mut *call, command)
-            .map_err(|trap| call.trapped(&op, "call the gadget's execute()", trap));
-        drop(call);
-
-        let outcome = match result {
-            Ok(Ok(effects)) => Ok(crate::wasm::bindings::outcome_of(effects, &self.console)),
-            Ok(Err(msg)) => Err(anyhow::anyhow!("gadget execute() returned error: {msg}")),
-            Err(error) => Err(error),
-        };
-        match &outcome {
-            Ok(_) => op.finish(format!("{} ran a command", self.gadget_name())),
-            Err(error) => op.fail(
-                format!("{} could not run a command", self.gadget_name()),
-                error,
-            ),
-        }
-        outcome
     }
 }
 

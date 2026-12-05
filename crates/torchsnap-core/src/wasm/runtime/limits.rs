@@ -179,7 +179,6 @@ pub enum GuestExport {
     HandleMessage,
     Entries,
     Search,
-    Execute,
     GadgetEventsDescribe,
     GadgetEventsUpdate,
     GadgetEventsStats,
@@ -188,7 +187,7 @@ pub enum GuestExport {
 impl GuestExport {
     /// Every export, so a test can check that each has a class.
     #[cfg(test)]
-    const ALL: [GuestExport; 12] = [
+    const ALL: [GuestExport; 11] = [
         GuestExport::Enable,
         GuestExport::Disable,
         GuestExport::OnSettingChanged,
@@ -197,7 +196,6 @@ impl GuestExport {
         GuestExport::HandleMessage,
         GuestExport::Entries,
         GuestExport::Search,
-        GuestExport::Execute,
         GuestExport::GadgetEventsDescribe,
         GuestExport::GadgetEventsUpdate,
         GuestExport::GadgetEventsStats,
@@ -208,7 +206,6 @@ impl GuestExport {
     pub fn class(self) -> CallClass {
         match self {
             GuestExport::Search
-            | GuestExport::Execute
             | GuestExport::ShortcutPressed
             | GuestExport::OnSettingChanged
             | GuestExport::Entries
@@ -277,7 +274,6 @@ mod tests {
             (GuestExport::HandleMessage, Long),
             (GuestExport::Entries, Quick),
             (GuestExport::Search, Quick),
-            (GuestExport::Execute, Quick),
             (GuestExport::GadgetEventsDescribe, Long),
             (GuestExport::GadgetEventsUpdate, Long),
             (GuestExport::GadgetEventsStats, Long),

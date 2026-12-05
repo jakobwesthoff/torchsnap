@@ -151,8 +151,7 @@ impl RequestAccess {
             | GuestExport::ShortcutPressed
             | GuestExport::RunTask
             | GuestExport::HandleMessage
-            | GuestExport::Entries
-            | GuestExport::Execute => Self::NONE,
+            | GuestExport::Entries => Self::NONE,
         }
     }
 }
@@ -1178,7 +1177,6 @@ mod tests {
             GuestExport::HandleMessage,
             GuestExport::Entries,
             GuestExport::Search,
-            GuestExport::Execute,
             GuestExport::GadgetEventsDescribe,
             GuestExport::GadgetEventsUpdate,
             GuestExport::GadgetEventsStats,
@@ -1228,7 +1226,6 @@ mod tests {
             GuestExport::RunTask,
             GuestExport::HandleMessage,
             GuestExport::Entries,
-            GuestExport::Execute,
         ] {
             assert_eq!(RequestAccess::of(export), RequestAccess::NONE, "{export:?}");
         }
