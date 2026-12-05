@@ -50,6 +50,15 @@ own list in the related todo.
   `launcher-view-list-end`, `launcher-view-list-with-detail-image-failed`,
   `launcher-view-placeholder-selected`,
   `primitives-pictures-that-do-not-come`, `primitives-text-in-a-row`).
+- Later colour and component changes made on Linux changed more macOS
+  references, each listed in its commit's report in the logbook: round 86
+  (`524fbdd6`: badge fill step 4 in a selected row; launcher-view-sections,
+  launcher-view-confirm, components-group, -list-entries,
+  -list-with-detail), the long text story (`2fa45ff5`: components-long-text,
+  new) and accent text orange 11 (`39d840c5`: 82 references, among them
+  every launcher scene with a search highlight, badges, banners, markdown
+  views and the welcome page). Re-record every reference whose Linux copy
+  changed since the move, as the item above says, and look at them.
 - The docs site's developer console page (`../torchsnap-docs`, branch
   `gpui-rewrite`, `development/devtools.mdx`, docs commit `3612152`) has
   no screenshots: take light and dark ones of the rewrite's console
