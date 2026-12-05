@@ -2895,6 +2895,29 @@ mod tests {
         assert!(received.try_recv().is_err(), "one end only");
     }
 
+    #[test]
+    fn quit_after_shutdown_began_closes_an_open_session_once() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = test_bridge_collecting("views-gadget", tmp.path());
+        Gadget::enable(&bridge).expect("enables");
+        let (_id, mut received) = open_list(&bridge);
+        let lane = bridge.lane().expect("lane");
+        assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+
+        Gadget::begin_shutdown(&bridge);
+        Gadget::disable_by(
+            &bridge,
+            std::time::Instant::now() + std::time::Duration::from_secs(10),
+        );
+
+        assert!(matches!(
+            next_view_message(&mut received),
+            crate::views::ViewMessage::Ended { .. }
+        ));
+        assert!(received.try_recv().is_err(), "one end only");
+        assert_eq!(closes_and_disables(&collector), ["close", "disable"]);
+    }
+
     /// The records of the guest's `ui.close` and `disable` calls, in order.
     fn closes_and_disables(collector: &crate::console::Collector) -> Vec<&'static str> {
         collector

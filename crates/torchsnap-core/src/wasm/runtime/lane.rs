@@ -2439,6 +2439,23 @@ mod tests {
     }
 
     #[test]
+    fn a_second_close_of_the_lane_keeps_the_close_an_open_still_running_is_owed() {
+        let rig = rig();
+        let (entered, release) = rig.fake.hold_next_call();
+        let (sink, received) = view_sink();
+        let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
+        entered.recv_timeout(WAIT).expect("the open runs");
+        // The quit ends the sessions, then the gadget's stop ends them again.
+        rig.lane.close_with(EndReason::Disabled);
+        rig.lane.close_with(EndReason::Disabled);
+        release.send(()).unwrap();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(rig.lane.take_owed_closes(), [id]);
+        assert_eq!(received.so_far(), ["ended 1 Disabled"], "one end");
+    }
+
+    #[test]
     fn an_open_that_fails_after_the_lane_closed_is_owed_nothing() {
         let rig = rig();
         rig.fake.answer_sessions_with(SessionOutcome {

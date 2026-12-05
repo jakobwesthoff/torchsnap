@@ -754,9 +754,15 @@ impl Sessions {
     /// launcher hears `Ended`. A session whose view heard `open` and not
     /// `close` becomes owed a close; one whose open still runs becomes
     /// owed when that open returns `Ok`. Safe to call again on a closed
-    /// lane: it finds nothing left.
+    /// lane, as the quit ends the sessions and the gadget's stop ends them
+    /// again: an open the first call left running has heard its end and
+    /// stays to be owed its close.
     pub(super) fn close_all(&mut self, reason: EndReason) {
         for (id, mut slot) in std::mem::take(&mut self.slots) {
+            if matches!(slot.phase, Phase::Orphaned) {
+                self.slots.insert(id, slot);
+                continue;
+            }
             crate::best_effort::discard(
                 slot.sink.send(ViewMessage::Ended {
                     session: id,
