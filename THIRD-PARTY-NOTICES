@@ -6,3 +6,9 @@ crates/torchsnap-ui/src/text/text_field.rs
   Copyright 2022 - 2025 Zed Industries, Inc.
   Licensed under the Apache License, Version 2.0
   (https://www.apache.org/licenses/LICENSE-2.0).
+
+gadgets/emoji-picker/src/emojibase/
+  The emoji data and shortcodes are copies of the npm package
+  emojibase-data 18.0.0 (https://github.com/milesj/emojibase).
+  Copyright (c) 2017-2019 Miles Johnson
+  Licensed under the MIT License (gadgets/emoji-picker/src/emojibase/LICENSE).

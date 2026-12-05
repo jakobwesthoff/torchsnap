@@ -14,10 +14,6 @@
 install: install-packages assets install-crates
 
 # Each gadget frontend is its own bun project with its own lockfile.
-# The gadget crates' Cargo builds read from these trees as well
-# (`gadgets/emoji-picker/build.rs` embeds `emojibase-data` from
-# `frontend/node_modules/`), so `check-gadgets`, `lint-gadgets` and
-# `test-gadgets` need them installed, not only `build-gadget`.
 
 # Install JS dependencies for the host and every gadget frontend
 install-packages:
