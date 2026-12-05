@@ -8,6 +8,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::text::label::ScaleStyled;
+use torchsnap_ui_kit::components::ButtonKind;
 use torchsnap_ui_kit::tokens::{Scale, TextSize};
 
 use gpui::{
@@ -18,7 +19,7 @@ use torchsnap_install::InstallRequestId;
 use torchsnap_install::permission_groups::{EntryTag, GroupEntry, PermissionGroup};
 use torchsnap_install::review::Change;
 use torchsnap_ui::a11y::{Accessible, Role};
-use torchsnap_ui::controls::button::{Button, ButtonVariant};
+use torchsnap_ui::controls::button::Button;
 use torchsnap_ui::controls::copy_button::CopyButton;
 use torchsnap_ui::focus_ring::REACH;
 use torchsnap_ui::layout::permission_list::{
@@ -106,14 +107,14 @@ pub fn review_modal(cx: &App) -> Option<Modal> {
     modal = modal.child(body(&view, &request.id, &Nodes::new(&request.id), cx));
     modal = modal.secondary(
         Button::new("install-cancel", view.cancel)
-            .variant(ButtonVariant::Quiet)
+            .kind(ButtonKind::Quiet)
             .on_click(cancel),
     );
     if let Some(label) = view.primary {
         let (installs, id) = (installs.clone(), request.id.clone());
         modal = modal.primary(
             Button::new("install-confirm", label)
-                .variant(ButtonVariant::Primary)
+                .kind(ButtonKind::Filled(Scale::Accent))
                 .on_click(move |_, cx| {
                     installs.update(cx, |model, cx| model.confirm(&id, cx));
                 }),

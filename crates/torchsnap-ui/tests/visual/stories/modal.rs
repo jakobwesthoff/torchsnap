@@ -6,9 +6,11 @@
 //! of the product.
 
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
+use torchsnap_ui_kit::components::ButtonKind;
+use torchsnap_ui_kit::tokens::Scale;
 
 use super::Story;
-use torchsnap_ui::controls::button::{Button, ButtonVariant};
+use torchsnap_ui::controls::button::Button;
 use torchsnap_ui::overlay::modal::Modal;
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme;
@@ -37,7 +39,8 @@ fn confirm(_: &mut Window, cx: &mut App) -> AnyElement {
         .child(div().text_sm().child("The gadget asks for no permissions."))
         .secondary(Button::new("story-modal-confirm-cancel", "Cancel"))
         .primary(
-            Button::new("story-modal-confirm-install", "Install").variant(ButtonVariant::Primary),
+            Button::new("story-modal-confirm-install", "Install")
+                .kind(ButtonKind::Filled(Scale::Accent)),
         );
     window_behind(modal, cx)
 }
@@ -52,7 +55,7 @@ fn destructive(_: &mut Window, cx: &mut App) -> AnyElement {
         .secondary(Button::new("story-modal-destructive-cancel", "Keep"))
         .primary(
             Button::new("story-modal-destructive-delete", "Delete")
-                .variant(ButtonVariant::Destructive),
+                .kind(ButtonKind::Filled(Scale::Danger)),
         );
     window_behind(modal, cx)
 }
@@ -63,7 +66,7 @@ fn primary_disabled(_: &mut Window, cx: &mut App) -> AnyElement {
         .secondary(Button::new("story-modal-disabled-cancel", "Cancel"))
         .primary(
             Button::new("story-modal-disabled-install", "Install")
-                .variant(ButtonVariant::Primary)
+                .kind(ButtonKind::Filled(Scale::Accent))
                 .disabled(true),
         );
     window_behind(modal, cx)

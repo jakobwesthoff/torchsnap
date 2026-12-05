@@ -16,6 +16,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::text::label::{Label, ScaleStyled};
+use torchsnap_ui_kit::components::ButtonKind;
+use torchsnap_ui_kit::tokens::Scale;
 use torchsnap_ui_kit::tokens::{Color, TextSize};
 
 use gpui::{
@@ -30,7 +32,7 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::actions::{FocusCycling as _, focus_bindings, keep_focus};
 use torchsnap_ui::assets::HeroIconAssets;
-use torchsnap_ui::controls::{Button, ButtonVariant, ShortcutKeys};
+use torchsnap_ui::controls::{Button, ShortcutKeys};
 use torchsnap_ui::icon::Icon;
 use torchsnap_ui::keys::caps_of_accelerator;
 use torchsnap_ui::layout::SwitchRow;
@@ -324,7 +326,7 @@ impl Welcome {
                 .child(
                     Button::new("welcome-forward-button", label)
                         .track_focus(&focus)
-                        .variant(ButtonVariant::Primary)
+                        .kind(ButtonKind::Filled(Scale::Accent))
                         .on_click(move |_, cx| {
                             model.update(cx, |model, cx| model.forward(cx));
                         }),
@@ -564,7 +566,7 @@ impl Welcome {
                     .mt(px(16.))
                     .child(
                         Button::new("welcome-go-back-button", pages::GO_BACK_TO_SHORTCUT)
-                            .variant(ButtonVariant::Primary)
+                            .kind(ButtonKind::Filled(Scale::Accent))
                             .on_click(move |_, cx| {
                                 model.update(cx, |model, cx| model.back_to_shortcut(cx));
                             }),

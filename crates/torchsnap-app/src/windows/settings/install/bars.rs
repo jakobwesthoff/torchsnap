@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 use torchsnap_ui::flex::h_flex;
 use torchsnap_ui::text::label::ScaleStyled;
+use torchsnap_ui_kit::components::ButtonKind;
 use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
@@ -16,7 +17,7 @@ use gpui::{
 };
 use torchsnap_install::InstallOrigin;
 use torchsnap_ui::a11y_text;
-use torchsnap_ui::controls::button::{Button, ButtonVariant};
+use torchsnap_ui::controls::button::Button;
 use torchsnap_ui::controls::drop_zone::DropZone;
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
 use torchsnap_ui::prelude::*;
@@ -77,7 +78,7 @@ pub fn drop_area(installs: &Entity<InstallModel>, cx: &App) -> impl IntoElement 
             .debug_selector(|| "install-pick".into())
             .child(
                 Button::new("install-pick", "Choose file...")
-                    .variant(ButtonVariant::Outline)
+                    .kind(ButtonKind::Outline)
                     .small()
                     .on_click(move |_, cx| pick_files(&installs, cx)),
             )

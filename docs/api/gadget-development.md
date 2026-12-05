@@ -1523,8 +1523,9 @@ actionable inside an actionable is refused, as a click would run both.
 
 `ui::button(ui::Button { .. })` is an actionable around a label:
 `ui::Button::new(key, label, actions)` is an outline button of the
-regular size, and `kind` (`Primary`, `Destructive`, `Quiet`, `Outline`,
-`Filled(scale)`), `size`, `icon` and `disabled` change it. A disabled
+regular size, and `kind` (`Quiet`, `Outline` or `Filled(scale)`, where
+`Filled(Accent)` is the one action a view suggests and `Filled(Danger)` one
+that cannot be undone), `size`, `icon` and `disabled` change it. A disabled
 actionable runs none of its actions, by click, Return or slot key, and
 the footer names none; Tab and the arrows pass a disabled button, and a
 tabgroup whose buttons are all disabled is no stop until one is enabled
@@ -1546,7 +1547,7 @@ another tabgroup, list or grid, the keys, the footer and
 ```rust
 fn toolbar() -> ui::Primitive<Msg> {
     let new = ui::button(ui::Button {
-        kind: ui::ButtonKind::Primary,
+        kind: ui::ButtonKind::Filled(ui::tokens::Scale::Accent),
         ..ui::Button::new("new", "New Note", Actions::new().primary("New Note", Msg::New))
     });
     let retry = ui::button(ui::Button::new(

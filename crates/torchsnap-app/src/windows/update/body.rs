@@ -11,13 +11,15 @@ use gpui::{
 };
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
-use torchsnap_ui::controls::{Button, ButtonVariant, CopyButton, ErrorDetails, ProgressBar};
+use torchsnap_ui::controls::{Button, CopyButton, ErrorDetails, ProgressBar};
 use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::layout::selectable;
 use torchsnap_ui::markdown::view::MarkdownView;
 use torchsnap_ui::scroll::scroll_view::ScrollView;
 use torchsnap_ui::text::label::{Label, ScaleStyled};
 use torchsnap_ui::theme::{self, Metrics};
+use torchsnap_ui_kit::components::ButtonKind;
+use torchsnap_ui_kit::tokens::Scale;
 use torchsnap_ui_kit::tokens::{Color, TextSize};
 use torchsnap_updates::state::{Available, Phase};
 use torchsnap_updates::{failure_detail, failure_sentence};
@@ -65,9 +67,9 @@ pub fn button(
     on_click: impl Fn(&mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let variant = if primary {
-        ButtonVariant::Primary
+        ButtonKind::Filled(Scale::Accent)
     } else {
-        ButtonVariant::Outline
+        ButtonKind::Outline
     };
     let selector = format!("update-choice-{}", choice.slug());
     div()
@@ -78,7 +80,7 @@ pub fn button(
         })
         .child(
             Button::new(SharedString::from(selector), choice.label())
-                .variant(variant)
+                .kind(variant)
                 .on_click(on_click),
         )
 }

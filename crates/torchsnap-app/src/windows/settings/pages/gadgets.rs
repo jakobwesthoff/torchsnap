@@ -20,6 +20,7 @@ use torchsnap_ui::layout::permission_list::{
     PermissionList,
 };
 use torchsnap_ui::text::label::{Label, ScaleStyled};
+use torchsnap_ui_kit::components::ButtonKind;
 use torchsnap_ui_kit::tokens::{Color, Scale, Step, TextSize};
 
 use gpui::{
@@ -36,7 +37,7 @@ use torchsnap_install::review::{PermissionItem, declared_permission_items};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::controls::badge::Badge;
-use torchsnap_ui::controls::button::{Button, ButtonVariant};
+use torchsnap_ui::controls::button::Button;
 use torchsnap_ui::controls::disclosure::Disclosure;
 use torchsnap_ui::controls::switch::Switch;
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
@@ -582,7 +583,7 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
                     "Uninstall this user gadget",
                     Button::new(SharedString::from(format!("uninstall-{id}")), "Uninstall")
                         .aria_label(format!("Uninstall {name}"))
-                        .variant(ButtonVariant::Quiet)
+                        .kind(ButtonKind::Quiet)
                         .small()
                         .on_click(move |_, cx| {
                             if let Some(installs) = &installs {

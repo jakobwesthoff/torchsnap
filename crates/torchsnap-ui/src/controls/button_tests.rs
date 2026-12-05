@@ -10,6 +10,7 @@ use crate::controls::testing::{
     Count, bounds_around_focus, click, focus_first_tab_stop, press, ring_pixels, ring_quad, target,
 };
 use crate::test_support::{both_themes, laid_out_height, probe};
+use torchsnap_ui_kit::tokens::Color;
 
 fn counted(count: &Count) -> Button {
     let count = count.clone();
@@ -119,7 +120,7 @@ fn a_click_shows_no_ring_and_a_click_elsewhere_removes_it(cx: &mut TestAppContex
 #[gpui::test]
 fn the_ring_of_an_outline_button_stands_off_its_border(cx: &mut TestAppContext) {
     let (_, cx) = probe(cx, || {
-        target(Button::new("b", "Save").variant(ButtonVariant::Outline))
+        target(Button::new("b", "Save").kind(ButtonKind::Outline))
     });
     let button = cx.debug_bounds("target").expect("laid out");
     focus_first_tab_stop(cx);
@@ -203,13 +204,13 @@ fn a_text_button_is_named_by_its_text_and_an_icon_button_by_its_label() {
     );
 }
 
-/// The strengths of the error button's washes, which no picture reaches
+/// The strengths of the danger fill's washes, which no picture reaches
 /// (the hover and the pressed state).
 #[test]
-fn an_error_button_darkens_by_washes_of_its_fill() {
+fn a_danger_button_darkens_by_washes_of_its_fill() {
     for theme in both_themes() {
         let p = theme.colors;
-        let (text, rest, hover, pressed) = variant_colours(ButtonVariant::Destructive, &p);
+        let (text, rest, hover, pressed) = kind_colours(ButtonKind::Filled(Scale::Danger), &theme);
         assert_eq!(text, p.on_accent);
         assert_eq!(rest, Some(p.danger));
         assert_eq!(hover, p.danger.opacity(0.9));
@@ -218,20 +219,55 @@ fn an_error_button_darkens_by_washes_of_its_fill() {
 }
 
 #[test]
-fn the_other_variants_take_theme_colours_without_washes() {
+fn an_accent_button_takes_step_10_under_the_pointer_and_pressed() {
     for theme in both_themes() {
         let p = theme.colors;
         assert_eq!(
-            variant_colours(ButtonVariant::Primary, &p),
+            kind_colours(ButtonKind::Filled(Scale::Accent), &theme),
             (p.on_accent, Some(p.accent), p.accent_hover, p.accent_hover)
         );
+    }
+}
+
+/// Every scale but the danger one follows the kit's spec: step 9 at rest
+/// with the scale's contrast colour as text, step 10 under the pointer and
+/// pressed.
+#[test]
+fn a_filled_button_of_any_scale_sits_on_step_9_and_turns_to_step_10() {
+    use torchsnap_ui_kit::tokens::Step;
+    for theme in both_themes() {
+        for scale in [Scale::Neutral, Scale::Warning, Scale::Success, Scale::Info] {
+            let at = |step| style::colour(scale.step(Step::of(step)), &theme);
+            let ink = style::colour(Color::Contrast(scale), &theme);
+            assert_eq!(
+                kind_colours(ButtonKind::Filled(scale), &theme),
+                (ink, Some(at(9)), at(10), at(10)),
+                "{scale:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_unfilled_kinds_take_theme_colours_without_washes() {
+    for theme in both_themes() {
+        let p = theme.colors;
         assert_eq!(
-            variant_colours(ButtonVariant::Quiet, &p),
+            kind_colours(ButtonKind::Quiet, &theme),
             (p.text_secondary, None, p.hover, p.active)
         );
         assert_eq!(
-            variant_colours(ButtonVariant::Outline, &p),
+            kind_colours(ButtonKind::Outline, &theme),
             (p.text, None, p.hover, p.active)
         );
     }
+}
+
+/// The host's buttons are quiet unless a call site asks for more, where
+/// the kit's own default is the outline.
+#[test]
+fn a_host_button_is_quiet_by_default() {
+    let button = Button::new("b", "Save");
+    assert_eq!(button.kind, ButtonKind::Quiet);
+    assert_ne!(button.kind, ButtonKind::default());
 }

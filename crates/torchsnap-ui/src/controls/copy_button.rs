@@ -10,13 +10,14 @@
 //! heavy.
 
 use std::time::Duration;
+use torchsnap_ui_kit::components::ButtonKind;
 
 use gpui::{
     App, ClipboardItem, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
     SharedString, StatefulInteractiveElement, Task, Window, div,
 };
 
-use super::button::{Button, ButtonVariant};
+use super::button::Button;
 use crate::assets::HeroIconAssets;
 use crate::focus_ring::RingGroup;
 use crate::icon::Icon;
@@ -133,7 +134,7 @@ impl RenderOnce for CopyButton {
         } else {
             Button::new(button_id, label.clone())
         }
-        .variant(ButtonVariant::Quiet)
+        .kind(ButtonKind::Quiet)
         .with_size(self.size)
         .disabled(self.disabled)
         .on_click(on_click);

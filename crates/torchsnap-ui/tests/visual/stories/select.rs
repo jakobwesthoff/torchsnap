@@ -7,9 +7,10 @@
 //! sample texts are demo content, not strings of the product.
 
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
+use torchsnap_ui_kit::components::ButtonKind;
 
 use super::Story;
-use torchsnap_ui::controls::{Button, ButtonVariant, Select, SelectOption};
+use torchsnap_ui::controls::{Button, Select, SelectOption};
 use torchsnap_ui::overlay::popover::Popover;
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme;
@@ -110,9 +111,7 @@ fn popover_open(_: &mut Window, cx: &mut App) -> AnyElement {
         .child(
             Popover::new("story-popover")
                 .open(true)
-                .trigger(
-                    Button::new("story-popover-trigger", "Options").variant(ButtonVariant::Outline),
-                )
+                .trigger(Button::new("story-popover-trigger", "Options").kind(ButtonKind::Outline))
                 .child(
                     div()
                         .p(px(12.))

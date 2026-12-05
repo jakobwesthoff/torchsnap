@@ -10,6 +10,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 use torchsnap_ui::text::label::ScaleStyled;
+use torchsnap_ui_kit::components::ButtonKind;
 use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
@@ -20,7 +21,7 @@ use torchsnap_core::settings::keys::{
     ControlChannelEnabled, DevConsoleEnabled, FileLevel, LogFileLevel,
 };
 use torchsnap_ui::a11y_text;
-use torchsnap_ui::controls::button::{Button, ButtonVariant};
+use torchsnap_ui::controls::button::Button;
 use torchsnap_ui::controls::select::{Select, SelectOption};
 use torchsnap_ui::layout::SwitchRow;
 use torchsnap_ui::layout::row::Row;
@@ -232,7 +233,7 @@ impl Render for Developer {
         let show_row = Row::new("developer-file-row", "Log file").control(selectable(
             "developer-show-in-finder",
             Button::new("developer-show-button", "Show in Finder")
-                .variant(ButtonVariant::Outline)
+                .kind(ButtonKind::Outline)
                 .small()
                 .disabled(log_file.is_none())
                 .on_click(move |_, cx| show_in_finder(file.clone(), &opener, cx)),

@@ -23,7 +23,7 @@ sliding bar.
 |---|---|---|
 | `badge` (`badge.rs`, 45 lines): step 3 of a `Scale`, label colour per scale | `controls/badge.rs` (197 lines, tests, 16 reference pictures per platform): `Tone` with `palette.x.opacity(0.15)` tints, an `Outlined` look and a `Compact` look | other fill rule; `outlined()` has no product caller (only `badge_tests.rs` and the stories) |
 | `progress` (`feedback.rs` lines 46 to 95): 4 pt track in `Border`, accent step 9, indeterminate = `animate` `slide` | `controls/progress_bar.rs` (121 lines): 6 pt track in `active`, indeterminate = opacity pulse with its own `PULSE_PERIOD` | height, track colour and indeterminate motion all differ |
-| `button` (`controls.rs` lines 20 to 176): `ButtonKind`, `ButtonSize`, focus ring from `look.focus_ring` | `controls/button.rs` (268 lines): `ButtonVariant`, `ControlSize` (now the kit's `ButtonSize`), own hover and pressed fills (`palette.danger.opacity(0.9)`) | same four kinds, other colour sources |
+| `button` (`controls.rs` lines 20 to 176): `ButtonKind`, `ButtonSize`, focus ring from `look.focus_ring` | `controls/button.rs`: takes the kit's `ButtonKind` and `ButtonSize`, own hover and pressed fills (`style::tint` of the danger fill at 0.9 and 0.8) | same kinds, other colour sources |
 | `dialog` (`controls.rs` lines 253 to 398) drawn by `primitive/overlay.rs` | `overlay/modal.rs` (317 lines) with `FocusTrap` | two dialog frames and two button rows; the overlay already borrows `modal::frame` and `modal::scrim` |
 
 Host users of the twins: `Badge` in `windows/settings/pages/gadgets.rs`
@@ -34,8 +34,8 @@ line 610 and `layout/permission_list.rs` line 188; `ProgressBar` in
 `windows/settings/install/modal.rs` line 98.
 
 The naming survey (finding 3, `design/naming-refactor/plan.md`) already
-merges the twin enums (`ButtonVariant`/`ButtonKind`,
-`ControlSize`/`ButtonSize`, the two `PULSE_PERIOD`s) and the colour roles.
+merged the twin enums (`ButtonVariant` into `ButtonKind`, `ControlSize`
+into `ButtonSize`, the two `PULSE_PERIOD`s) and the colour roles.
 This todo is about the components themselves: after that rename there
 are still two implementations of each look.
 

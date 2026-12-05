@@ -7,13 +7,15 @@
 
 use crate::flex::h_flex;
 use std::rc::Rc;
+use torchsnap_ui_kit::components::ButtonKind;
+use torchsnap_ui_kit::tokens::Scale;
 
 use gpui::{
     App, ElementId, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
     RenderOnce, SharedString, Styled, Window, div, px,
 };
 
-use super::button::{Button, ButtonVariant};
+use super::button::Button;
 use super::interaction::Handler;
 use crate::a11y::{Accessible, Role};
 use crate::traits::{Disableable, Sizable};
@@ -125,7 +127,7 @@ impl RenderOnce for ConfirmButton {
         let row = h_flex().items_center().gap(px(4.));
         if !armed {
             let arm = Button::new((self.id.clone(), "arm"), self.label)
-                .variant(ButtonVariant::Outline)
+                .kind(ButtonKind::Outline)
                 .with_size(self.size)
                 .disabled(self.disabled)
                 .track_focus(&arm_handle)
@@ -138,7 +140,7 @@ impl RenderOnce for ConfirmButton {
         let on_confirm = self.on_confirm;
         let question = self.confirm_label.clone();
         let confirm = Button::new((self.id.clone(), "confirm"), self.confirm_label)
-            .variant(ButtonVariant::Destructive)
+            .kind(ButtonKind::Filled(Scale::Danger))
             .with_size(self.size)
             .disabled(self.disabled)
             .track_focus(&confirm_handle)
@@ -152,7 +154,7 @@ impl RenderOnce for ConfirmButton {
                 }
             });
         let cancel = Button::new((self.id.clone(), "cancel"), self.cancel_label)
-            .variant(ButtonVariant::Quiet)
+            .kind(ButtonKind::Quiet)
             .with_size(self.size)
             .on_click({
                 let set_armed = set_armed.clone();

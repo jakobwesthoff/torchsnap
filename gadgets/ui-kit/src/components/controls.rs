@@ -23,18 +23,14 @@ pub const SMALL_BUTTON_HEIGHT: f32 = 24.0;
 /// What a button looks like.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ButtonKind {
-    /// The one action a view suggests: on the accent.
-    Primary,
-    /// An action that cannot be undone: on the danger colour.
-    Destructive,
     /// A quiet action without a fill until the pointer is on it.
     Quiet,
     /// An action with a border, the plain button.
     #[default]
     Outline,
-    /// An action on step 9 of a scale, for a dialog's confirm button in
-    /// its tone. `Filled(Accent)` looks as `Primary`, `Filled(Danger)` as
-    /// `Destructive`.
+    /// An action on step 9 of a scale: `Filled(Accent)` for the one action
+    /// a view suggests, `Filled(Danger)` for one that cannot be undone, and
+    /// a dialog's confirm button in its tone.
     Filled(Scale),
 }
 
@@ -97,8 +93,6 @@ pub fn button<A>(button: Button<A>) -> Primitive<A> {
         )
     };
     let (fill, hover, pressed, border, color) = match button.kind {
-        ButtonKind::Primary => filled(Scale::Accent),
-        ButtonKind::Destructive => filled(Scale::Danger),
         ButtonKind::Filled(scale) => filled(scale),
         ButtonKind::Quiet => (
             None,

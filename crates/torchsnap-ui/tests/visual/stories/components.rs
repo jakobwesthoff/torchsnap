@@ -177,8 +177,8 @@ fn facts_story(_: &mut Window, _: &mut App) -> AnyElement {
 
 fn buttons(_: &mut Window, _: &mut App) -> AnyElement {
     let kinds = [
-        ("primary", "Save", ButtonKind::Primary),
-        ("destructive", "Delete", ButtonKind::Destructive),
+        ("primary", "Save", ButtonKind::Filled(Scale::Accent)),
+        ("destructive", "Delete", ButtonKind::Filled(Scale::Danger)),
         ("quiet", "Skip", ButtonKind::Quiet),
         ("outline", "Cancel", ButtonKind::Outline),
     ];

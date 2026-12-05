@@ -591,6 +591,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- For gadget authors: `ui::ButtonKind` has the variants `Quiet`, `Outline`
+  and `Filled(Scale)`. `Primary` and `Destructive` are gone, since they
+  drew as `Filled(Accent)` and `Filled(Danger)`.
+
 - The developer console draws its error, warning and information levels
   in steps of the theme's red, amber and blue scales instead of fixed
   colours, so they are slightly darker in light and a little different in

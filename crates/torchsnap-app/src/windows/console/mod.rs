@@ -16,6 +16,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use torchsnap_ui::flex::h_flex;
 use torchsnap_ui::text::label::ScaleStyled;
+use torchsnap_ui_kit::components::ButtonKind;
+use torchsnap_ui_kit::tokens::Scale;
 use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
@@ -27,7 +29,7 @@ use torchsnap_core::console::{Level, Record, Source, View};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::actions::{FocusCycling as _, keep_focus};
 use torchsnap_ui::controls::select::{Select, SelectOption};
-use torchsnap_ui::controls::{Button, ButtonVariant, FilterPill};
+use torchsnap_ui::controls::{Button, FilterPill};
 use torchsnap_ui::focus_ring::{Placement, RingGroup, focus_ring};
 use torchsnap_ui::layout::{HintBar, HintItem};
 use torchsnap_ui::prelude::*;
@@ -617,7 +619,7 @@ impl Render for ConsoleWindow {
         let copy_all = {
             let this = this.clone();
             Button::new("console-copy-all", copy_label)
-                .variant(ButtonVariant::Quiet)
+                .kind(ButtonKind::Quiet)
                 .small()
                 .on_click(move |_, cx| {
                     torchsnap_ui::released::ignore_released(
@@ -628,7 +630,7 @@ impl Render for ConsoleWindow {
         let clear = {
             let this = this.clone();
             Button::new("console-clear", "Clear")
-                .variant(ButtonVariant::Quiet)
+                .kind(ButtonKind::Quiet)
                 .small()
                 .on_click(move |_, cx| {
                     torchsnap_ui::released::ignore_released(
@@ -652,7 +654,7 @@ impl Render for ConsoleWindow {
             let model = model.clone();
             let list_focus = self.list_focus.clone();
             Button::new("console-operation", format!("operation #{op}  \u{d7}"))
-                .variant(ButtonVariant::Outline)
+                .kind(ButtonKind::Outline)
                 .small()
                 .on_click(move |window, cx| {
                     model.update(cx, |model, cx| model.set_operation(None, cx));
@@ -719,7 +721,7 @@ impl Render for ConsoleWindow {
                 .child(
                     Button::new("console-new-rows", format!("{} new", grouped(self.pending)))
                         .aria_label(new_rows_label(self.pending))
-                        .variant(ButtonVariant::Primary)
+                        .kind(ButtonKind::Filled(Scale::Accent))
                         .small()
                         .on_click(move |window, cx| {
                             list.update(cx, |list, cx| list.jump_to_tail(cx));

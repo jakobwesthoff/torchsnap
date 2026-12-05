@@ -669,7 +669,7 @@ fn a_status_line_is_one_muted_line() {
 
 fn delete_button() -> Button<String> {
     Button {
-        kind: ButtonKind::Destructive,
+        kind: ButtonKind::Filled(Scale::Danger),
         ..Button::new(
             "delete",
             line("Delete"),
@@ -691,7 +691,7 @@ fn frame_of(tree: &Tree) -> &crate::primitives::DivProps<Tree> {
 #[test]
 fn a_button_is_an_actionable_whose_frame_follows_its_kind() {
     let primary: Tree = button(Button {
-        kind: ButtonKind::Primary,
+        kind: ButtonKind::Filled(Scale::Accent),
         ..Button::new("save", line("Save"), crate::Actions::new())
     });
     let frame = frame_of(&primary);
@@ -717,8 +717,8 @@ fn a_button_is_an_actionable_whose_frame_follows_its_kind() {
 #[test]
 fn a_focused_button_of_every_kind_takes_the_hosts_ring_and_keeps_its_own_look() {
     let kinds = [
-        ButtonKind::Primary,
-        ButtonKind::Destructive,
+        ButtonKind::Filled(Scale::Accent),
+        ButtonKind::Filled(Scale::Danger),
         ButtonKind::Quiet,
         ButtonKind::Outline,
         ButtonKind::Filled(Scale::Success),

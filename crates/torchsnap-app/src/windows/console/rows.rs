@@ -15,7 +15,7 @@ use gpui::{
 use torchsnap_core::console::{Level, Origin, Record, Row, Source, Value, View, format_duration};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::assets::HeroIconAssets;
-use torchsnap_ui::controls::{Button, ButtonVariant, CopyButton};
+use torchsnap_ui::controls::{Button, CopyButton};
 use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::focus_ring::RingGroup;
 use torchsnap_ui::icon::Icon;
@@ -23,6 +23,7 @@ use torchsnap_ui::prelude::*;
 use torchsnap_ui::scroll::{ColumnInsets, ColumnLayout};
 use torchsnap_ui::text::label::ScaleStyled;
 use torchsnap_ui::theme::{self, Colors};
+use torchsnap_ui_kit::components::ButtonKind;
 use torchsnap_ui_kit::tokens::{Color, TextSize};
 
 use crate::tokens::AppColors;
@@ -637,7 +638,7 @@ fn record_row(
                             .color(Color::TextMuted),
                         "Copy with details",
                     )
-                    .variant(ButtonVariant::Quiet)
+                    .kind(ButtonKind::Quiet)
                     .small()
                     .ring_group(ring_group, copy_member)
                     .on_click(move |_, cx| {

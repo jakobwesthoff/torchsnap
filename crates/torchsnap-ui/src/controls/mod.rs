@@ -29,7 +29,7 @@ pub(crate) mod testing;
 pub mod time_label;
 
 pub use badge::Badge;
-pub use button::{Button, ButtonVariant};
+pub use button::Button;
 pub use confirm_button::ConfirmButton;
 pub use copy_button::CopyButton;
 pub use error_details::ErrorDetails;

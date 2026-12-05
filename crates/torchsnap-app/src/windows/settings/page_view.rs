@@ -18,6 +18,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::text::label::ScaleStyled;
+use torchsnap_ui_kit::components::ButtonKind;
+use torchsnap_ui_kit::tokens::Scale;
 use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
@@ -30,8 +32,7 @@ use torchsnap_core::settings::page::{ActionStyle, ChoiceOption, Item, SettingsPa
 use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::{
-    Button, ButtonVariant, ConfirmButton, SegmentOption, SegmentedControl, Select, SelectOption,
-    Slider,
+    Button, ConfirmButton, SegmentOption, SegmentedControl, Select, SelectOption, Slider,
 };
 use torchsnap_ui::focus_ring::{Placement, focus_ring};
 use torchsnap_ui::layout::SwitchRow;
@@ -962,7 +963,7 @@ impl PageView {
                     let url = link.url.clone();
                     let open = self.open_link.clone();
                     let button = Button::new(self.element_id(pos, "link"), link.label.clone())
-                        .variant(ButtonVariant::Quiet)
+                        .kind(ButtonKind::Quiet)
                         .small()
                         .on_click(move |_, cx| open(&url, cx));
                     note = note.child(selected_as(
@@ -1058,7 +1059,7 @@ impl PageView {
             );
             if refresh {
                 let button = Button::new(self.element_id(pos, "refresh"), "Refresh")
-                    .variant(ButtonVariant::Outline)
+                    .kind(ButtonKind::Outline)
                     .small()
                     .disabled(block.loading || !enabled)
                     .on_click(move |_, cx| {
@@ -1121,9 +1122,9 @@ impl PageView {
                 .on_confirm(run)
                 .into_any_element(),
             None => Button::new(id, caption)
-                .variant(match style {
-                    ActionStyle::Normal => ButtonVariant::Outline,
-                    ActionStyle::Destructive => ButtonVariant::Destructive,
+                .kind(match style {
+                    ActionStyle::Normal => ButtonKind::Outline,
+                    ActionStyle::Destructive => ButtonKind::Filled(Scale::Danger),
                 })
                 .small()
                 .disabled(off)

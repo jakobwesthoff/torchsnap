@@ -6,13 +6,14 @@
 //! texts are demo content, not strings of the product.
 
 use std::sync::Arc;
+use torchsnap_ui_kit::components::ButtonKind;
 
 use gpui::{AnyElement, App, IntoElement, Window};
 
 use super::Story;
 
 use torchsnap_ui::controls::badge::Badge;
-use torchsnap_ui::controls::button::{Button, ButtonVariant};
+use torchsnap_ui::controls::button::Button;
 use torchsnap_ui::controls::confirm_button::ConfirmButton;
 use torchsnap_ui::controls::copy_button::CopyButton;
 use torchsnap_ui::controls::error_details::ErrorDetails;
@@ -29,7 +30,7 @@ use torchsnap_ui_kit::tokens::{Scale, TimeStyle};
 
 fn button_primary(_: &mut Window, _: &mut App) -> AnyElement {
     Button::new("story-button-primary", "Install")
-        .variant(ButtonVariant::Primary)
+        .kind(ButtonKind::Filled(Scale::Accent))
         .into_any_element()
 }
 
@@ -39,32 +40,32 @@ fn button_quiet(_: &mut Window, _: &mut App) -> AnyElement {
 
 fn button_destructive(_: &mut Window, _: &mut App) -> AnyElement {
     Button::new("story-button-destructive", "Delete")
-        .variant(ButtonVariant::Destructive)
+        .kind(ButtonKind::Filled(Scale::Danger))
         .into_any_element()
 }
 
 fn button_outline(_: &mut Window, _: &mut App) -> AnyElement {
     Button::new("story-button-outline", "Choose file")
-        .variant(ButtonVariant::Outline)
+        .kind(ButtonKind::Outline)
         .into_any_element()
 }
 
 fn button_small(_: &mut Window, _: &mut App) -> AnyElement {
     Button::new("story-button-small", "Retry")
-        .variant(ButtonVariant::Primary)
+        .kind(ButtonKind::Filled(Scale::Accent))
         .small()
         .into_any_element()
 }
 
 fn button_icon(_: &mut Window, _: &mut App) -> AnyElement {
     Button::icon("story-button-icon", Icon::fallback().size(16.), "Settings")
-        .variant(ButtonVariant::Outline)
+        .kind(ButtonKind::Outline)
         .into_any_element()
 }
 
 fn button_disabled(_: &mut Window, _: &mut App) -> AnyElement {
     Button::new("story-button-disabled", "Install")
-        .variant(ButtonVariant::Primary)
+        .kind(ButtonKind::Filled(Scale::Accent))
         .disabled(true)
         .into_any_element()
 }
@@ -90,7 +91,7 @@ fn switch_off(_: &mut Window, _: &mut App) -> AnyElement {
 fn button_focused(_: &mut Window, _: &mut App) -> AnyElement {
     // The ring is the accent colour, so a primary button's own fill would hide it.
     Button::new("story-button-focused", "Choose file")
-        .variant(ButtonVariant::Outline)
+        .kind(ButtonKind::Outline)
         .into_any_element()
 }
 

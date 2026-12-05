@@ -15,28 +15,15 @@ use crate::a11y::{Accessible, Role};
 use crate::focus_ring::RingGroup;
 use crate::icon::Icon;
 use crate::primitive::style;
-use crate::theme;
+use crate::theme::Theme;
 use crate::traits::{Disableable, Sizable};
-use torchsnap_ui_kit::components::ButtonSize;
+use torchsnap_ui_kit::components::{ButtonKind, ButtonSize};
+use torchsnap_ui_kit::tokens::{Color, Scale, Step};
 
 use super::interaction::{Handler, Ring, interactive};
 
 /// The corner radius of every button, which the focus ring follows.
 const CORNER_RADIUS: f32 = 6.;
-
-/// How loudly a button asks to be pressed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ButtonVariant {
-    /// The one main action of a view, on the accent colour.
-    Primary,
-    /// Text only until hovered.
-    #[default]
-    Quiet,
-    /// An action that deletes or discards something.
-    Destructive,
-    /// A hairline border and no fill.
-    Outline,
-}
 
 enum Content {
     Label(SharedString),
@@ -48,7 +35,7 @@ pub struct Button {
     id: ElementId,
     content: Content,
     accessible: Accessible,
-    variant: ButtonVariant,
+    kind: ButtonKind,
     size: ButtonSize,
     focus_handle: Option<FocusHandle>,
     on_click: Option<Handler>,
@@ -115,7 +102,9 @@ impl Button {
             id,
             content,
             accessible,
-            variant: ButtonVariant::default(),
+            // The kit's own default is `Outline`. A host button is quiet
+            // unless a call site asks for more.
+            kind: ButtonKind::Quiet,
             size: ButtonSize::default(),
             focus_handle: None,
             on_click: None,
@@ -124,8 +113,8 @@ impl Button {
     }
 
     #[must_use]
-    pub fn variant(mut self, variant: ButtonVariant) -> Self {
-        self.variant = variant;
+    pub fn kind(mut self, kind: ButtonKind) -> Self {
+        self.kind = kind;
         self
     }
 
@@ -159,42 +148,47 @@ impl Button {
     }
 }
 
-/// The text, the fill at rest (none for a quiet variant), the fill under
-/// the pointer and the fill while pressed. An accent fill darkens to its
-/// hover colour and an error fill to a wash of itself at 90 % and then
-/// 80 %; the other variants gain a quiet background.
-fn variant_colours(
-    variant: ButtonVariant,
-    palette: &theme::Colors,
-) -> (Hsla, Option<Hsla>, Hsla, Hsla) {
-    match variant {
-        ButtonVariant::Primary => (
-            palette.on_accent,
-            Some(palette.accent),
-            palette.accent_hover,
-            palette.accent_hover,
-        ),
-        ButtonVariant::Destructive => (
-            palette.on_accent,
-            Some(palette.danger),
-            style::tint(palette.danger, 0.9),
-            style::tint(palette.danger, 0.8),
-        ),
-        ButtonVariant::Quiet => (palette.text_secondary, None, palette.hover, palette.active),
-        ButtonVariant::Outline => (palette.text, None, palette.hover, palette.active),
+/// The text, the fill at rest (none for a quiet kind), the fill under
+/// the pointer and the fill while pressed. A filled button sits on step 9
+/// of its scale with the scale's contrast colour as text, and takes step
+/// 10 under the pointer and while pressed. A danger fill instead darkens
+/// to a wash of itself at 90 % and then 80 %; the other kinds gain a quiet
+/// background.
+fn kind_colours(kind: ButtonKind, theme: &Theme) -> (Hsla, Option<Hsla>, Hsla, Hsla) {
+    let palette = &theme.colors;
+    match kind {
+        ButtonKind::Filled(scale) => {
+            let fill = style::colour(scale.step(Step::of(9)), theme);
+            let (hover, pressed) = match scale {
+                Scale::Danger => (style::tint(fill, 0.9), style::tint(fill, 0.8)),
+                _ => {
+                    let step_10 = style::colour(scale.step(Step::of(10)), theme);
+                    (step_10, step_10)
+                }
+            };
+            (
+                style::colour(Color::Contrast(scale), theme),
+                Some(fill),
+                hover,
+                pressed,
+            )
+        }
+        ButtonKind::Quiet => (palette.text_secondary, None, palette.hover, palette.active),
+        ButtonKind::Outline => (palette.text, None, palette.hover, palette.active),
     }
 }
 
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let palette = theme::palette(cx);
+        let theme = Theme::of(cx);
+        let palette = &theme.colors;
         let height = Button::height(self.size);
         let (text_size, line_height, padding) = match self.size {
             ButtonSize::Regular => (14., 20., 12.),
             ButtonSize::Small => (12., 16., 10.),
         };
 
-        let (text, rest, hover, pressed) = variant_colours(self.variant, &palette);
+        let (text, rest, hover, pressed) = kind_colours(self.kind, &theme);
 
         let mut button = div()
             .id(self.id.clone())
@@ -212,7 +206,7 @@ impl RenderOnce for Button {
         if let Some(fill) = rest {
             button = button.bg(fill);
         }
-        if self.variant == ButtonVariant::Outline {
+        if self.kind == ButtonKind::Outline {
             button = button.border_1().border_color(palette.border);
         }
         match self.content {
@@ -236,9 +230,9 @@ impl RenderOnce for Button {
                 .read(cx)
                 .clone(),
         };
-        let ring = match self.variant {
+        let ring = match self.kind {
             // The outline is the button's own border.
-            ButtonVariant::Outline => Ring::new(handle, CORNER_RADIUS).bordered(1.),
+            ButtonKind::Outline => Ring::new(handle, CORNER_RADIUS).bordered(1.),
             _ => Ring::new(handle, CORNER_RADIUS),
         };
         let ring = match &self.ring_group {

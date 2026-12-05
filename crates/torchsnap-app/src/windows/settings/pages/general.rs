@@ -20,6 +20,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::text::label::ScaleStyled;
+use torchsnap_ui_kit::components::ButtonKind;
 use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
@@ -34,7 +35,7 @@ use torchsnap_core::settings::keys::{
 };
 use torchsnap_platform::{MainThreadPlatform, ResourceName, Resources};
 use torchsnap_ui::a11y_text;
-use torchsnap_ui::controls::button::{Button, ButtonVariant};
+use torchsnap_ui::controls::button::Button;
 use torchsnap_ui::controls::segmented_control::{SegmentOption, SegmentedControl};
 use torchsnap_ui::controls::shortcut_recorder::KeySource;
 use torchsnap_ui::layout::SwitchRow;
@@ -532,7 +533,7 @@ impl Render for General {
                         "general-acknowledgements",
                         Button::new("general-acknowledgements-open", "Open")
                             .aria_label(ACKNOWLEDGEMENTS_OPEN)
-                            .variant(ButtonVariant::Outline)
+                            .kind(ButtonKind::Outline)
                             .small()
                             .track_focus(&self.open_focus)
                             .on_click(open_acknowledgements),
