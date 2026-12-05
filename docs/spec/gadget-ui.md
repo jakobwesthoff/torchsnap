@@ -240,10 +240,17 @@ gadget decides how each state looks, the focus look included. A `text`,
 `time` or `icon` names its colour per state in `color_in`, the same five
 states. Of `selected`, `focused` and `disabled`, the last that applies
 wins, in that order; `hover` goes on top while the pointer is over the
-actionable and `pressed` on top of that while it is pressed, except under
-a disabled actionable, which runs nothing and keeps its leaves in the
-colour of its state. A spinning icon takes no `pressed` colour: GPUI
-cannot rotate an icon that tracks the pressed state.
+actionable and `pressed` on top of that while it is pressed, a `pressed`
+look or colour with or without a `hover` one. A disabled actionable runs
+nothing: the host ignores the `hover` and `pressed` looks and colours of
+everything inside it, which keeps the look or colour of its state. A
+spinning icon takes no `pressed` colour: GPUI cannot rotate an icon that
+tracks the pressed state.
+
+Only an actionable is pressed, so the host refuses a `div` with a
+`pressed` look outside every actionable, such as in a row without an
+actionable at its root or in an inline view's content. A `hover` look
+stands on any `div`; outside an actionable nothing shows it.
 
 With `focus_ring` the host draws its focus ring round the `div` while the
 actionable above is focused and not disabled: 2 points wide, 2 points

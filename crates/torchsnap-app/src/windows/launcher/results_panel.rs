@@ -292,7 +292,7 @@ impl Launcher {
                 images.holds(&view.owner, &view.images, request)
             })
         };
-        let late = self.inline_late_redraws.redraw(late);
+        let late = !late.is_empty();
         self.inline_drawn_images = drawn;
         self.content_images.update(cx, |images, cx| {
             images.want(

@@ -1754,12 +1754,12 @@ fn a_search_inline_draws_its_package_picture_and_the_hosts_markdown(cx: &mut Tes
     assert!(cx.debug_bounds("markdown-paragraph").is_some());
 }
 
-/// An 8 by 6 picture of one `colour`, as PNG bytes: as wide for its
-/// height as the cells that show it, which a decoded picture would grow
-/// otherwise.
+/// An 8 by 8 picture of one `colour`, as PNG bytes: square, unlike the
+/// 80 by 60 point cells that show it, so a decoded picture that grew its
+/// cell would change the box it is decoded for in every frame.
 fn png_of(colour: [u8; 4]) -> Vec<u8> {
     let mut png = Vec::new();
-    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(8, 6, image::Rgba(colour)))
+    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(8, 8, image::Rgba(colour)))
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .expect("encoding to memory cannot fail");
     png
@@ -1823,7 +1823,9 @@ fn an_inline_cell_swapped_to_another_decoded_picture_draws_it_in_the_frame_of_th
     }
     cx.run_until_parked();
 
-    let mut swapped = pictures_inline(&["b.png"], &images);
+    // The new view brings its bytes in new buffers, as a native gadget's
+    // answer does.
+    let swapped = pictures_inline(&["b.png"], &images);
     let drawn = launcher.update_in(cx, |launcher, window, cx| {
         let shown = launcher.inline.as_ref().expect("the view shows");
         let requests =
@@ -1839,9 +1841,6 @@ fn an_inline_cell_swapped_to_another_decoded_picture_draws_it_in_the_frame_of_th
             Some(super::content_images::ShownImage::Ready(picture)) => Arc::clone(picture),
             _ => panic!("b is decoded"),
         };
-        // The launcher keys a decode by the bytes it was made of, so the
-        // new view holds the same bytes.
-        swapped.images = Arc::clone(&shown.view.images);
         let swapped = ShownInline {
             tree: Arc::new(super::inline_view::tree(&swapped)),
             icons: Arc::default(),
@@ -1856,5 +1855,68 @@ fn an_inline_cell_swapped_to_another_decoded_picture_draws_it_in_the_frame_of_th
     assert!(
         matches!(&drawn, Picture::Ready(picture) if Arc::ptr_eq(picture, &decoded)),
         "the first cell draws b's decode, not a's: {drawn:?}, drawn before: {requests}"
+    );
+}
+
+/// A gadget that answers the next search with the same pictures sends a
+/// new inline view; a native gadget's bytes come in new buffers. Its first
+/// frame draws the pictures the launcher decoded for the view before.
+#[gpui::test]
+fn an_unchanged_picture_of_a_new_inline_view_draws_in_its_first_frame(cx: &mut TestAppContext) {
+    use torchsnap_ui::primitive::{Picture, TreeOwner as _};
+
+    let red = png_of([255, 0, 0, 255]);
+    let images: [(&str, &[u8]); 1] = [("a.png", &red)];
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(
+        &port,
+        rows(3),
+        Some(pictures_inline(&["a.png"], &images)),
+        cx,
+    );
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+    }
+    cx.run_until_parked();
+
+    let again = pictures_inline(&["a.png"], &images);
+    let (drawn, decoded) = launcher.update_in(cx, |launcher, window, cx| {
+        let shown = launcher.inline.as_ref().expect("the view shows");
+        assert!(
+            !Arc::ptr_eq(
+                &shown.view.images[&ImageSource::Asset("a.png".into())],
+                &again.images[&ImageSource::Asset("a.png".into())]
+            ),
+            "the new view's bytes are in a new buffer"
+        );
+        let requests =
+            super::view_owner::image_requests(&launcher.inline_report, window.scale_factor());
+        let held = launcher
+            .content_images
+            .read(cx)
+            .shown(&shown.view.owner, &shown.view.images);
+        let [(path, a)] = &requests[..] else {
+            panic!("one picture drawn: {requests:?}");
+        };
+        let decoded = match held.get(a) {
+            Some(super::content_images::ShownImage::Ready(picture)) => Arc::clone(picture),
+            _ => panic!("a is decoded"),
+        };
+        let again = ShownInline {
+            tree: Arc::new(super::inline_view::tree(&again)),
+            icons: Arc::default(),
+            view: Arc::new(again),
+            stale: false,
+        };
+        let owner = launcher.inline_owner(&again, false, window, cx);
+        (
+            owner.image(path, &ImageSource::Asset("a.png".into())),
+            decoded,
+        )
+    });
+    assert!(
+        matches!(&drawn, Picture::Ready(picture) if Arc::ptr_eq(picture, &decoded)),
+        "the first frame draws the picture decoded before: {drawn:?}"
     );
 }

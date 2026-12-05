@@ -20,9 +20,10 @@
 //! A picture the pool refused is asked for again once a place of the pool
 //! frees, or when the view sends its next tree; nothing waits on a timer.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use gpui::{Context, Task, Window};
@@ -53,16 +54,24 @@ pub(super) const GADGET_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 /// The most pixels the decodes of one gadget yield in a second.
 pub(super) const GADGET_PIXELS_PER_SECOND: u64 = 32_000_000;
 
-/// A picture's bytes, the same picture for as long as the session holds
-/// them: the host hands the same bytes on with every update, so the
-/// pointer names them, and the key holds them, so no other picture can
-/// take their place in memory while the key lives.
+/// A blake3 digest of a picture's bytes.
+type Digest = [u8; 32];
+
+/// A picture's bytes, known by their content: the same picture in any
+/// buffer. An unchanged picture of an inline view can come in a new
+/// buffer with each answer: a native gadget's as the gadget made them, a
+/// package file once the host's file cache dropped it. The buffer's
+/// address does not name the picture. The key holds the bytes it was
+/// made of, for the decode.
 #[derive(Clone)]
-struct Bytes(Arc<[u8]>);
+struct Bytes {
+    digest: Digest,
+    bytes: Arc<[u8]>,
+}
 
 impl PartialEq for Bytes {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        self.digest == other.digest
     }
 }
 
@@ -70,8 +79,40 @@ impl Eq for Bytes {}
 
 impl Hash for Bytes {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        (Arc::as_ptr(&self.0) as *const u8 as usize).hash(state);
-        self.0.len().hash(state);
+        self.digest.hash(state);
+    }
+}
+
+/// The digest of each buffer of picture bytes met, by the buffer's
+/// address, so a buffer is hashed once however many updates hand it on.
+/// The weak handle keeps the allocation, so no other buffer can take the
+/// address while its entry lives; an entry whose buffer is gone leaves at
+/// the next prune.
+#[derive(Default)]
+struct Digests(RefCell<HashMap<usize, DigestOf>>);
+
+/// A buffer met, and the digest of its bytes.
+type DigestOf = (Weak<[u8]>, Digest);
+
+impl Digests {
+    fn of(&self, bytes: &Arc<[u8]>) -> Bytes {
+        let address = Arc::as_ptr(bytes) as *const u8 as usize;
+        let digest = self
+            .0
+            .borrow_mut()
+            .entry(address)
+            .or_insert_with(|| (Arc::downgrade(bytes), *blake3::hash(bytes).as_bytes()))
+            .1;
+        Bytes {
+            digest,
+            bytes: Arc::clone(bytes),
+        }
+    }
+
+    fn prune(&self) {
+        self.0
+            .borrow_mut()
+            .retain(|_, (bytes, _)| bytes.strong_count() > 0);
     }
 }
 
@@ -84,10 +125,10 @@ struct ContentKey {
 }
 
 impl ContentKey {
-    fn of(request: &ImageRequest, images: &ViewImages) -> Option<Self> {
+    fn of(request: &ImageRequest, images: &ViewImages, digests: &Digests) -> Option<Self> {
         let bytes = images.get(&request.source)?;
         Some(Self {
-            bytes: Bytes(Arc::clone(bytes)),
+            bytes: digests.of(bytes),
             box_px: request.box_px,
             fit: request.fit,
         })
@@ -127,6 +168,7 @@ pub(super) struct ContentImages {
     drawn: (String, Vec<ImageRequest>),
     /// The pictures the session held when the caches were last pruned.
     pruned_for: Option<ViewImages>,
+    digests: Digests,
 }
 
 impl ContentImages {
@@ -149,6 +191,7 @@ impl ContentImages {
             next_second: None,
             drawn: (String::new(), Vec::new()),
             pruned_for: None,
+            digests: Digests::default(),
         }
     }
 
@@ -186,7 +229,7 @@ impl ContentImages {
         requests
             .into_iter()
             .filter_map(|request| {
-                let Some(key) = ContentKey::of(request, images) else {
+                let Some(key) = ContentKey::of(request, images, &self.digests) else {
                     return Some((request.clone(), ShownImage::Failed));
                 };
                 let shown = match cache?.peek(&key.cached())? {
@@ -212,13 +255,13 @@ impl ContentImages {
         let now = cx.background_executor().now();
         self.prune(owner, images, window, cx);
         for request in &requests {
-            let Some(key) = ContentKey::of(request, images) else {
+            let Some(key) = ContentKey::of(request, images, &self.digests) else {
                 continue;
             };
             let cache = self.caches.entry(owner.to_owned()).or_insert_with(|| {
                 // A key holds its source bytes, so they count too.
                 ImageCache::with_budget_and_key_cost(self.cache_bytes, |key: &ContentKey| {
-                    key.bytes.0.len() as u64
+                    key.bytes.bytes.len() as u64
                 })
             });
             let waiting = (owner.to_owned(), key.clone());
@@ -243,8 +286,8 @@ impl ContentImages {
     }
 
     /// Drops `owner`'s pictures whose bytes `images`, what the session
-    /// holds now, no longer names, once per new set of images: their keys
-    /// would keep the bytes alive.
+    /// holds now, no longer holds in any buffer, once per new set of
+    /// images: their keys would keep the bytes alive.
     fn prune(
         &mut self,
         owner: &str,
@@ -260,11 +303,12 @@ impl ContentImages {
             return;
         }
         self.pruned_for = Some(Arc::clone(images));
-        let held: HashSet<*const u8> = images
+        self.digests.prune();
+        let held: HashSet<Digest> = images
             .values()
-            .map(|bytes| Arc::as_ptr(bytes) as *const u8)
+            .map(|bytes| self.digests.of(bytes).digest)
             .collect();
-        let holds = |key: &ContentKey| held.contains(&(Arc::as_ptr(&key.bytes.0) as *const u8));
+        let holds = |key: &ContentKey| held.contains(&key.bytes.digest);
         if let Some(cache) = self.caches.get_mut(owner) {
             cache.retain(holds, window, cx);
         }
@@ -331,9 +375,9 @@ impl ContentImages {
         if let Some(freed) = &mut self.freed {
             freed.borrow_and_update();
         }
-        let job = self
-            .jobs
-            .content_image(owner, Arc::clone(&key.bytes.0), key.box_px, key.fit, cx);
+        let job =
+            self.jobs
+                .content_image(owner, Arc::clone(&key.bytes.bytes), key.box_px, key.fit, cx);
         let waiting = (owner.to_owned(), key.clone());
         let task = cx.spawn_in(window, {
             let waiting = waiting.clone();

@@ -600,6 +600,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For gadget authors: the test session's `run_slot` runs nothing for a
   disabled actionable, and `stop_keys` leaves disabled actionables out
   but keeps disabled rows and cells, as the launcher does.
+- For gadget authors: the host refuses a `div` with a `pressed` look
+  outside every actionable, such as in a row without an actionable at its
+  root or in an inline view's content: only an actionable is pressed, so
+  the look never showed. A `hover` look stays allowed on any `div`.
 - The emoji picker draws its emoji larger, at 36 points in their cells
   instead of 24, and the line under the grid that names the selected
   emoji in larger, 14 point text.
@@ -1233,6 +1237,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   frame instead of the old one until something else redrew the view, and
   a picture the launcher already holds no longer waits for an unrelated
   redraw. The same holds for a search's inline view.
+- A gadget's picture whose shape differs from its box, such as a square
+  photo in a wider cell, keeps the box its placeholder had once it is
+  decoded. Before, it laid out as large as its shape asked for, such as
+  80 by 80 points in an 80 by 60 cell, and drew past its box.
+- For gadget authors: a `div`'s `pressed` look inside an actionable shows
+  while the actionable is pressed also when the `div` has no `hover`
+  look, and a `div` inside a disabled actionable no longer takes its
+  `hover` or `pressed` look under the pointer, as its texts and icons
+  keep their colour.
+- An unchanged picture of a search's inline view draws in the first frame
+  of the gadget's next answer, also when its bytes come in a new buffer,
+  instead of showing the placeholder while it is decoded once more. The
+  launcher knows a decoded picture by its bytes' content, so equal
+  pictures under two keys are decoded once.
 - In a gadget's view, an unkeyed node that appears above a scrolling
   `div`, a list, a grid or a tabgroup, such as a banner, no longer resets
   its scroll offset or takes its focus away.

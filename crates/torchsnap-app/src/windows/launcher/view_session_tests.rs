@@ -7453,12 +7453,12 @@ fn return_and_a_slot_key_on_a_disabled_row_run_nothing(cx: &mut TestAppContext) 
 // Pictures across trees (O12)
 // =========================================================
 
-/// An 8 by 6 picture of one `colour`, as PNG bytes: as wide for its
-/// height as the cells that show it, which a decoded picture would grow
-/// otherwise.
+/// An 8 by 8 picture of one `colour`, as PNG bytes: square, unlike the
+/// 80 by 60 point cells that show it, so a decoded picture that grew its
+/// cell would change the box it is decoded for in every frame.
 fn png_of(colour: [u8; 4]) -> Vec<u8> {
     let mut png = Vec::new();
-    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(8, 6, image::Rgba(colour)))
+    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(8, 8, image::Rgba(colour)))
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .expect("encoding to memory cannot fail");
     png

@@ -407,6 +407,89 @@ fn the_placeholder_is_a_leaf_as_the_rows_are() {
 }
 
 // =========================================================
+// A div's pressed look
+// =========================================================
+
+/// A `div` keyed `key` whose look has a `pressed` fill, and a `hover`
+/// fill when `hover` is set.
+fn pressed_div(key: &str, hover: bool) -> Value {
+    let mut look = json!({ "pressed": { "fill": "active" } });
+    if hover {
+        look["hover"] = json!({ "fill": "hover" });
+    }
+    json!({ "div": { "key": key, "look": look } })
+}
+
+fn actionable_around(key: &str, child: Value, disabled: bool) -> Value {
+    json!({ "actionable": { "key": key, "label": key, "disabled": disabled, "child": child } })
+}
+
+#[test]
+fn a_pressed_look_outside_every_actionable_is_refused() {
+    let alone =
+        first_refusal(json!({ "div": { "key": "root", "children": [pressed_div("face", true)] } }));
+    assert_eq!(alone.path, "/root/face");
+    assert_eq!(alone.placement, Placement::PressedOutsideActionable);
+    let reason = alone.placement.to_string();
+    assert!(
+        reason.contains("pressed") && reason.contains("actionable"),
+        "{reason}"
+    );
+
+    // A tabgroup's own element and a row without an actionable at its
+    // root are pressed nowhere either.
+    let in_group = first_refusal(json!({ "tabgroup": {
+        "key": "g",
+        "child": { "div": { "key": "bar", "look": { "pressed": { "fill": "active" } }, "children": [entry("a")] } }
+    } }));
+    assert_eq!(in_group.path, "/g/bar");
+    assert_eq!(in_group.placement, Placement::PressedOutsideActionable);
+    let in_row = first_refusal(list("rows", vec![pressed_div("line", false)]));
+    assert_eq!(in_row.path, "/rows/line");
+    assert_eq!(in_row.placement, Placement::PressedOutsideActionable);
+    let mut placeholder = list("rows", vec![]);
+    placeholder["virtual_list"]["placeholder"] = pressed_div("wait", false);
+    assert_eq!(
+        first_refusal(placeholder).placement,
+        Placement::PressedOutsideActionable
+    );
+}
+
+#[test]
+fn a_pressed_look_inside_an_actionable_is_no_refusal_disabled_or_not() {
+    let deep = json!({ "div": { "children": [pressed_div("face", false)] } });
+    let trees = [
+        actionable_around("button", pressed_div("face", false), false),
+        actionable_around("button", pressed_div("face", true), true),
+        actionable_around("button", deep, false),
+        // The actionable at a row's root is the row.
+        list(
+            "rows",
+            vec![actionable_around("row", pressed_div("face", true), false)],
+        ),
+        tabgroup(
+            "g",
+            vec![actionable_around("a", pressed_div("face", false), false)],
+        ),
+    ];
+    for value in trees {
+        let tree = tree(value.clone());
+        assert_eq!(Stops::of(&tree, "").refusals, [], "{value}");
+    }
+}
+
+#[test]
+fn a_hover_look_stands_anywhere() {
+    let hover = json!({ "div": { "key": "face", "look": { "hover": { "fill": "hover" } } } });
+    let mut placeholder = list("rows", vec![hover.clone()]);
+    placeholder["virtual_list"]["placeholder"] = hover.clone();
+    for value in [hover, placeholder] {
+        let tree = tree(value.clone());
+        assert_eq!(Stops::of(&tree, "").refusals, [], "{value}");
+    }
+}
+
+// =========================================================
 // One key path for each stop with state (F6)
 // =========================================================
 

@@ -5,7 +5,9 @@
 //! The keyboard's structure of a tree, decided in one place: which nodes
 //! are tab stops and in what order, which actionables a tabgroup holds,
 //! which `div` the search field scrolls, and which placements the keyboard
-//! cannot serve. The host's check refuses a tree with what this walk
+//! cannot serve. As it knows where the actionables stand, it also refuses
+//! a `div` with a `pressed` look outside every actionable, which nothing
+//! presses. The host's check refuses a tree with what this walk
 //! refuses, and the renderer builds its stops and hands out focus handles
 //! by what it yields, so the two cannot disagree about a tree
 //! (`docs/spec/gadget-ui.md`, "Tab stops").
@@ -207,6 +209,9 @@ pub enum Placement {
     /// A tabgroup, scrolling `div`, list or grid under the key path, the
     /// one named, of an earlier one: the two would share their state.
     SharedKeyPath(String),
+    /// A `div` with a `pressed` look outside every actionable: only an
+    /// actionable is pressed, and the `div`'s look follows its press.
+    PressedOutsideActionable,
 }
 
 /// A kind of node a placement rule names.
@@ -285,6 +290,9 @@ impl fmt::Display for Placement {
             Placement::SecondScrollFromField => {
                 f.write_str("a second div with scroll_from_field: the search field scrolls one")
             }
+            Placement::PressedOutsideActionable => f.write_str(
+                "a div with a pressed look outside an actionable: only an actionable is pressed, so the look would never show",
+            ),
             Placement::SharedKeyPath(key_path) => write!(
                 f,
                 "the key path {key_path:?} names an earlier tabgroup, scrolling div, list or grid: the two would share their selection, scroll offset and focus"
@@ -443,6 +451,13 @@ impl<'t, A> Walk<'t, A> {
                 Within::Leaf(_) => self.only_child(&props.child, &path, within, false),
             },
             Primitive::Div(props) => {
+                // Only an actionable is pressed, so the walk, which knows
+                // where actionables stand, tells a pressed look that never
+                // shows.
+                if props.look.pressed.is_some() && !matches!(within, Within::Leaf(Leaf::Actionable))
+                {
+                    self.refuse(&path, Placement::PressedOutsideActionable);
+                }
                 let scrolls = props.overflow.scrolls();
                 if !matches!(within, Within::Leaf(_)) {
                     if scrolls {

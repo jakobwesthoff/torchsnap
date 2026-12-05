@@ -58,7 +58,7 @@ pub(super) fn render<A: Clone + 'static>(
     );
     children
         .extend(look::focus_ring(&props.look, context, &theme).map(IntoElement::into_any_element));
-    if context.group.is_some() && props.look.pressed.is_some() {
+    if props.look.pressed.is_some() && look::pointer_group(context).is_some() {
         let element = look::apply_pressed(element.id(context.id()), &props.look, context, &theme);
         return element.children(children).into_any_element();
     }

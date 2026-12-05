@@ -364,8 +364,6 @@ pub struct Launcher {
     /// which the next frame tells a picture it drew on its way although
     /// the launcher held it.
     inline_drawn_images: HashMap<gpui::SharedString, content_images::ImageRequest>,
-    /// The pictures of the inline view its frames redrew for once.
-    inline_late_redraws: view_owner::LateRedraws,
     /// Where the inline view's times read the present.
     time_source: Arc<dyn TimeSource>,
     /// The tallest card the window holds, fixed when the window is
@@ -609,7 +607,6 @@ impl Launcher {
             inline_measure: None,
             inline_report: Default::default(),
             inline_drawn_images: HashMap::new(),
-            inline_late_redraws: view_owner::LateRedraws::default(),
             time_source: Arc::new(SystemClock),
             card_height: None,
             hover: HoverGate::default(),
@@ -981,7 +978,6 @@ impl Launcher {
         if !self.inline_measure.as_ref().is_some_and(measured_this) {
             self.inline_measure = None;
         }
-        self.inline_late_redraws.forget();
         self.inline = view.map(|view| ShownInline {
             tree: Arc::new(inline_view::tree(&view)),
             icons: view_owner::tree_icons(&view.content).into(),

@@ -35,10 +35,22 @@ pub(super) fn render<A: Clone + 'static>(
         ImageFit::Cover => gpui::ObjectFit::Cover,
     };
     let picture = match owner.image(&context.path, &props.source) {
-        Picture::Ready(image) => img(image).size_full().object_fit(fit).into_any_element(),
+        // GPUI gives a decoded `img` the picture's aspect, which sizes it
+        // wherever its box's height is not known yet, such as while a
+        // column measures its items: an 8 by 8 picture in an 80 by 60
+        // box would lay out 80 by 80. Placed absolutely over the frame,
+        // the picture takes the frame's box once it is laid out and adds
+        // nothing to it, as the placeholder does.
+        Picture::Ready(image) => img(image)
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .object_fit(fit)
+            .into_any_element(),
         waiting => placeholder(&waiting, context, window, cx),
     };
-    let mut frame = div().size_full();
+    let mut frame = div().relative().size_full();
     if let Some(report) = context.report.clone() {
         let (path, source, fit) = (context.path.clone(), props.source.clone(), props.fit);
         frame = frame.on_children_prepainted(move |bounds, _, _| {

@@ -169,8 +169,6 @@ pub(super) struct OpenedView {
     /// frame tells a picture it drew on its way although the launcher held
     /// it.
     drawn_images: HashMap<SharedString, ImageRequest>,
-    /// The pictures of `tree` its frames redrew for once.
-    late_redraws: view_owner::LateRedraws,
     /// The image bytes the session holds, as of its last update.
     pub(super) images: ViewImages,
     /// The query the last good tree answered.
@@ -245,7 +243,6 @@ impl OpenedView {
         let answered = self.outstanding.covered(covered);
         if let Some(tree) = tree {
             self.tree_icons = view_owner::tree_icons(&tree.tree).into();
-            self.late_redraws.forget();
             self.tree = Some((version, tree));
             // A tree that answers none of the queries sent still answers
             // the one before them while one of them is on its way.
@@ -712,7 +709,6 @@ impl Launcher {
             tree: None,
             tree_icons: Arc::default(),
             drawn_images: HashMap::new(),
-            late_redraws: view_owner::LateRedraws::default(),
             images: ViewImages::default(),
             tree_query: None,
             trouble: None,
@@ -1026,7 +1022,7 @@ impl Launcher {
                 images.holds(&open.session.gadget, &open.images, request)
             })
         };
-        let pictures_late = open.late_redraws.redraw(late);
+        let pictures_late = !late.is_empty();
         open.drawn_images = drawn;
         let (owner, held) = (open.session.gadget.clone(), Arc::clone(&open.images));
         let overflows = open.keyboard.detail_overflows();

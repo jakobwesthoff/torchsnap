@@ -90,9 +90,9 @@ pub(super) fn with_hover_colour<E: InteractiveElement>(
     }
 }
 
-/// The group whose pointer states a leaf's colour follows: the nearest
-/// actionable's, unless it is disabled.
-fn pointer_group(context: &Context) -> Option<SharedString> {
+/// The group whose pointer states a leaf's colour and a `div`'s look
+/// follow: the nearest actionable's, unless it is disabled.
+pub(super) fn pointer_group(context: &Context) -> Option<SharedString> {
     context.group.clone().filter(|_| !context.state.disabled)
 }
 
@@ -142,8 +142,9 @@ fn refinement(
 }
 
 /// A `div`'s look in the context's state, with the hover look keyed to the
-/// group of the actionable above. The pressed look needs a stateful
-/// element, see [`apply_pressed`].
+/// group of the actionable above. A disabled actionable runs nothing, so
+/// the `div` keeps the look of its state under the pointer. The pressed
+/// look needs a stateful element, see [`apply_pressed`].
 pub(super) fn apply_look<E: Styled + InteractiveElement>(
     element: E,
     look: &Look,
@@ -152,8 +153,8 @@ pub(super) fn apply_look<E: Styled + InteractiveElement>(
 ) -> E {
     let style = look_in(look, context.state);
     let element = style::apply_style(element, &style, theme);
-    match (&context.group, look.hover) {
-        (Some(group), Some(hover)) => element.group_hover(group.clone(), refinement(hover, theme)),
+    match (pointer_group(context), look.hover) {
+        (Some(group), Some(hover)) => element.group_hover(group, refinement(hover, theme)),
         _ => element,
     }
 }
@@ -186,17 +187,20 @@ pub(super) fn focus_ring(look: &Look, context: &Context, theme: &Theme) -> Optio
     ))
 }
 
-/// The pressed look of a `div`, keyed to the group of the actionable above.
+/// The pressed look of a `div`, keyed to the group of the actionable above
+/// unless it is disabled, as [`apply_look`] keys the hover look.
 pub(super) fn apply_pressed(
     element: Stateful<Div>,
     look: &Look,
     context: &Context,
     theme: &Theme,
 ) -> Stateful<Div> {
-    match (&context.group, look.pressed) {
-        (Some(group), Some(pressed)) => {
-            element.group_active(group.clone(), refinement(pressed, theme))
-        }
+    match (pointer_group(context), look.pressed) {
+        // GPUI watches the button only of an element with a hitbox, which a
+        // `div` without a hover look gets from a listener.
+        (Some(group), Some(pressed)) => element
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, _| {})
+            .group_active(group, refinement(pressed, theme)),
         _ => element,
     }
 }

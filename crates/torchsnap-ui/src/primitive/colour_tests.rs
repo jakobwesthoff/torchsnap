@@ -231,3 +231,97 @@ fn disabled_wins_over_hover_and_pressed() {
         assert_eq!(shown, 0, "a disabled text keeps its disabled colour");
     }
 }
+
+// =========================================================
+// A div's hover and pressed looks
+// =========================================================
+
+/// A fill in a look's state.
+fn filled(colour: Color) -> Option<Style> {
+    Some(Style {
+        fill: Some(colour),
+        ..Style::default()
+    })
+}
+
+/// A 120 by 40 point `div` with `look`, which the pointer in the middle of
+/// the actionable stands over.
+fn div_with(look: Look) -> Primitive<String> {
+    Primitive::from(DivProps {
+        sizing: Sizing {
+            size: Dimensions {
+                width: Size::Points(120.0),
+                height: Size::Points(40.0),
+            },
+            ..Sizing::default()
+        },
+        look,
+        ..DivProps::default()
+    })
+}
+
+/// A `div` with `look` under an actionable shows the state's colour only
+/// while the pointer does `pointer`.
+fn assert_div_in_state(look: Look, pointer: Pointer) {
+    let tree = || under_an_actionable(div_with(look), false);
+    assert_eq!(state_pixels(tree(), Pointer::Away), 0, "at rest");
+    let shown = state_pixels(tree(), pointer);
+    assert!(shown > DRAWN, "{shown} pixels in the state's colour");
+}
+
+#[test]
+fn a_div_takes_its_hover_look_under_the_pointer() {
+    let look = Look {
+        hover: filled(STATE_COLOUR),
+        ..Look::default()
+    };
+    assert_div_in_state(look, Pointer::Over);
+}
+
+#[test]
+fn a_div_takes_its_pressed_look_while_pressed_without_a_hover_look() {
+    let look = Look {
+        pressed: filled(STATE_COLOUR),
+        ..Look::default()
+    };
+    assert_div_in_state(look, Pointer::Pressing);
+    assert_eq!(
+        state_pixels(under_an_actionable(div_with(look), false), Pointer::Over),
+        0,
+        "the pressed look waits for the press"
+    );
+}
+
+#[test]
+fn a_div_takes_its_pressed_look_over_its_hover_look_while_pressed() {
+    let look = Look {
+        hover: filled(Color::Hover),
+        pressed: filled(STATE_COLOUR),
+        ..Look::default()
+    };
+    assert_div_in_state(look, Pointer::Pressing);
+}
+
+#[test]
+fn a_disabled_actionable_ignores_the_hover_and_pressed_looks_of_its_divs() {
+    for look in [
+        Look {
+            hover: filled(STATE_COLOUR),
+            ..Look::default()
+        },
+        Look {
+            pressed: filled(STATE_COLOUR),
+            ..Look::default()
+        },
+        Look {
+            hover: filled(STATE_COLOUR),
+            pressed: filled(STATE_COLOUR),
+            ..Look::default()
+        },
+    ] {
+        for pointer in [Pointer::Over, Pointer::Pressing] {
+            let shown = state_pixels(under_an_actionable(div_with(look), true), pointer);
+            assert_eq!(shown, 0, "{look:?} shows its state's colour disabled");
+        }
+    }
+}

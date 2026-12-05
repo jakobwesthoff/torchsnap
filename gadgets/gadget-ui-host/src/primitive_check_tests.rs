@@ -70,6 +70,21 @@ fn nested_tabgroups_and_nested_actionables_are_refused() {
 }
 
 #[test]
+fn a_pressed_look_stands_only_inside_an_actionable() {
+    let face = json!({ "div": { "key": "face", "look": { "pressed": { "fill": "active" } } } });
+    let (kind, detail) = refused(json!({ "div": { "key": "root", "children": [face.clone()] } }));
+    assert_eq!(kind, RefusalKind::MisplacedKind);
+    assert!(
+        detail.starts_with("/root/face: ") && detail.contains("pressed"),
+        "{detail}"
+    );
+    let button = json!({ "actionable": { "key": "ok", "label": "OK", "child": face } });
+    check(button).expect("a pressed look inside an actionable is accepted");
+    let hover = json!({ "div": { "key": "face", "look": { "hover": { "fill": "hover" } } } });
+    check(hover).expect("a hover look stands anywhere");
+}
+
+#[test]
 fn a_tabgroup_without_an_actionable_is_refused() {
     let (kind, detail) =
         refused(json!({ "tabgroup": { "key": "empty", "child": { "text": { "text": "none" } } } }));
@@ -692,6 +707,16 @@ fn an_inline_tree_with_a_key_a_title_and_display_content_passes() {
         "content": { "text": { "text": "4" } } });
     let read = inline(tree).expect("a clean inline tree passes");
     assert_eq!(read.score, 900);
+}
+
+#[test]
+fn an_inline_tree_holds_no_pressed_look() {
+    // Its content holds no actionable, so nothing in it is pressed.
+    let tree = json!({ "key": "sum", "title": "2 + 2 = 4",
+        "content": { "div": { "look": { "pressed": { "fill": "active" } } } } });
+    let refusal = inline(tree).expect_err("a pressed look is refused");
+    assert_eq!(refusal.kind, RefusalKind::MisplacedKind);
+    assert!(refusal.detail.contains("pressed"), "{}", refusal.detail);
 }
 
 #[test]

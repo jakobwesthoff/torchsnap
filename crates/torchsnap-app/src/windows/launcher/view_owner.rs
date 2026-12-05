@@ -141,31 +141,6 @@ pub(super) fn drawn_late(
         .collect()
 }
 
-/// The pictures a tree's frames drew late ([`drawn_late`]) and redrew for.
-/// Each redraws once for as long as the tree shows: a box that changes
-/// with what it shows, such as a picture whose decode lays out taller than
-/// its placeholder, would otherwise redraw for ever.
-#[derive(Default)]
-pub(super) struct LateRedraws(HashSet<(SharedString, ImageRequest)>);
-
-impl LateRedraws {
-    /// Whether a frame that drew `late` redraws: one of them has not been
-    /// redrawn for yet.
-    pub(super) fn redraw(&mut self, late: Vec<(SharedString, ImageRequest)>) -> bool {
-        // Every picture is noted, so none of them redraws again later.
-        let mut redraw = false;
-        for picture in late {
-            redraw |= self.0.insert(picture);
-        }
-        redraw
-    }
-
-    /// A new tree shows: its pictures may redraw again.
-    pub(super) fn forget(&mut self) {
-        self.0.clear();
-    }
-}
-
 /// Every picture icon of `tree` with the side it is drawn at, in points,
 /// for the launcher to look up and load. A tree's walk, so the launcher
 /// keeps the result for as long as it shows the tree.

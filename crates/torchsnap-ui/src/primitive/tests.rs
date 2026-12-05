@@ -53,6 +53,9 @@ struct TestHost {
     modal_area: Option<ModalArea>,
     /// Every picture it is asked for failed; otherwise each is loading.
     pictures_fail: bool,
+    /// Every picture it is asked for is decoded to this one, which wins
+    /// over `pictures_fail`.
+    decoded: Option<Arc<gpui::RenderImage>>,
 }
 
 impl TestHost {
@@ -63,7 +66,9 @@ impl TestHost {
     }
 
     fn picture(&self) -> Picture {
-        if self.pictures_fail {
+        if let Some(decoded) = &self.decoded {
+            Picture::Ready(Arc::clone(decoded))
+        } else if self.pictures_fail {
             Picture::Failed
         } else {
             Picture::Loading
@@ -2301,6 +2306,74 @@ fn failing_host() -> Rc<TestHost> {
         pictures_fail: true,
         ..TestHost::default()
     })
+}
+
+/// The box of an 80 by 60 point cell keyed "cell" in a `div` laid out
+/// along `axis`, and the box its image reported, once the image shows a
+/// decoded `width` by `height` pixel picture as `fit` says. The cell is a
+/// flex item, which does not shrink below its content along the axis.
+fn decoded_cell(
+    cx: &mut TestAppContext,
+    axis: Axis,
+    fit: torchsnap_ui_kit::tokens::ImageFit,
+    (width, height): (u32, u32),
+) -> (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
+    let image = Primitive::from(ImageProps {
+        source: ImageSource::Key("shot".into()),
+        alt: Alt::Decorative,
+        fit,
+    });
+    let sizing = Sizing {
+        size: Dimensions {
+            width: Size::Points(80.0),
+            height: Size::Points(60.0),
+        },
+        ..Sizing::default()
+    };
+    let cell = keyed("cell", sizing, Overflow::default(), vec![image]);
+    let tree = Primitive::from(DivProps {
+        layout: Layout {
+            axis,
+            ..Layout::default()
+        },
+        children: vec![cell],
+        ..DivProps::default()
+    });
+    let pixels = ::image::RgbaImage::from_pixel(width, height, ::image::Rgba([200, 30, 30, 255]));
+    let host = Rc::new(TestHost {
+        decoded: Some(Arc::new(gpui::RenderImage::new(vec![::image::Frame::new(
+            pixels,
+        )]))),
+        ..TestHost::default()
+    });
+    let (report, cx) = draw_reporting(cx, host, tree);
+    let cell = cx.debug_bounds("cell").expect("laid out");
+    let images = report.images();
+    assert_eq!(images.len(), 1, "{images:?}");
+    (cell, images[0].bounds)
+}
+
+#[gpui::test]
+fn a_decoded_picture_keeps_the_box_its_placeholder_had(cx: &mut TestAppContext) {
+    use torchsnap_ui_kit::tokens::ImageFit;
+
+    // A square picture in a column would make the cell as tall as it is
+    // wide, a wide one in a row as wide as twice its height: each the
+    // axis the cell grows along to fit its content.
+    let cases = [(Axis::Vertical, (8, 8)), (Axis::Horizontal, (16, 8))];
+    let mut wrong = Vec::new();
+    for (axis, picture) in cases {
+        for fit in [ImageFit::Contain, ImageFit::Cover] {
+            let (cell, drawn) = decoded_cell(cx, axis, fit, picture);
+            if cell.size != gpui::size(px(80.0), px(60.0)) || drawn != cell {
+                wrong.push(format!(
+                    "{axis:?} {fit:?} {picture:?}: cell {:?}, image {:?}",
+                    cell.size, drawn.size
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// The bounds of the glyph of a failed picture in the last frame, if one

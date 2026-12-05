@@ -12,10 +12,17 @@ use crate::test_support::gate::FullImagePool;
 use crate::test_support::mock_launcher::MockLauncher;
 use crate::test_support::pools::{Counting, counted_executor_jobs};
 
-/// A PNG of `side` by `side` pixels.
+/// A PNG of `side` by `side` clear pixels.
 fn png(side: u32) -> Arc<[u8]> {
+    shaded_png(side, 0)
+}
+
+/// A PNG of `side` by `side` pixels of the red `shade`: pictures of one
+/// size whose bytes differ by their shade.
+fn shaded_png(side: u32, shade: u8) -> Arc<[u8]> {
     let mut bytes = Vec::new();
-    image::DynamicImage::ImageRgba8(image::RgbaImage::new(side, side))
+    let pixel = image::Rgba([shade, 0, 0, if shade == 0 { 0 } else { 255 }]);
+    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(side, side, pixel))
         .write_to(
             &mut std::io::Cursor::new(&mut bytes),
             image::ImageFormat::Png,
@@ -173,6 +180,59 @@ fn the_same_bytes_in_a_later_update_decode_once(cx: &mut TestAppContext) {
     );
 }
 
+/// A native gadget hands the host the bytes it made for each answer, and
+/// the host hands them on, so an unchanged picture can come in a new
+/// buffer.
+#[gpui::test]
+fn the_same_bytes_in_another_buffer_show_at_once_and_decode_once(cx: &mut TestAppContext) {
+    let (jobs, decodes) = counted_jobs();
+    let (entity, cx) = mount(cx, ContentImages::new(jobs));
+    let photo = png(8);
+    frame(
+        &entity,
+        "notes",
+        &images(&[("photo", &photo)]),
+        &[request("photo")],
+        cx,
+    );
+    settle_decodes(&entity, cx);
+    let copy: Arc<[u8]> = Arc::from(&photo[..]);
+    assert!(!Arc::ptr_eq(&photo, &copy));
+    let later = images(&[("photo", &copy)]);
+    let held = cx.read_entity(&entity, |images, _| {
+        images.holds("notes", &later, &request("photo"))
+    });
+    assert!(held, "the first frame of the update finds the picture");
+
+    frame(&entity, "notes", &later, &[request("photo")], cx);
+    assert_eq!(decodes.dispatched(), 1);
+    assert_eq!(
+        shown(&entity, "notes", &later, &request("photo"), cx),
+        Some("ready")
+    );
+}
+
+#[gpui::test]
+fn equal_bytes_under_two_keys_decode_once(cx: &mut TestAppContext) {
+    let (jobs, decodes) = counted_jobs();
+    let (entity, cx) = mount(cx, ContentImages::new(jobs));
+    let (photo, copy) = (png(8), png(8));
+    let held = images(&[("photo", &photo), ("copy", &copy)]);
+    frame(
+        &entity,
+        "notes",
+        &held,
+        &[request("photo"), request("copy")],
+        cx,
+    );
+    settle_decodes(&entity, cx);
+    assert_eq!(decodes.dispatched(), 1);
+    assert_eq!(
+        shown(&entity, "notes", &held, &request("copy"), cx),
+        Some("ready")
+    );
+}
+
 #[gpui::test]
 fn bytes_that_are_no_picture_fail_once_with_a_warning(cx: &mut TestAppContext) {
     let (jobs, decodes) = counted_jobs();
@@ -208,7 +268,7 @@ fn one_gadget_filling_its_pictures_bytes_keeps_another_gadgets(cx: &mut TestAppC
     // per gadget fits 200 bytes.
     let content = ContentImages::with_limits(jobs, 200, GADGET_PIXELS_PER_SECOND);
     let (entity, cx) = mount(cx, content);
-    let (first, second, other) = (png(8), png(8), png(8));
+    let (first, second, other) = (shaded_png(8, 1), shaded_png(8, 2), shaded_png(8, 3));
     let notes = images(&[("first", &first), ("second", &second)]);
     let photos = images(&[("other", &other)]);
     frame(&entity, "photos", &photos, &[request("other")], cx);
@@ -231,7 +291,7 @@ fn a_decode_past_the_seconds_pixels_waits_for_the_next_second(cx: &mut TestAppCo
     // Each box is 48 pixels; a second holds one decode.
     let content = ContentImages::with_limits(jobs, GADGET_CACHE_BYTES, 48);
     let (entity, cx) = mount(cx, content);
-    let (first, second) = (png(8), png(8));
+    let (first, second) = (shaded_png(8, 1), shaded_png(8, 2));
     let held = images(&[("first", &first), ("second", &second)]);
     let both = [request("first"), request("second")];
     frame(&entity, "notes", &held, &both, cx);
@@ -330,7 +390,7 @@ async fn two_refused_pictures_wait_for_one_place_and_both_ask_again(cx: &mut Tes
     cx.executor().allow_parking();
     let full = FullImagePool::new();
     let (entity, cx) = mount(cx, ContentImages::new(full.jobs(port())));
-    let (first, second) = (png(8), png(8));
+    let (first, second) = (shaded_png(8, 1), shaded_png(8, 2));
     let held = images(&[("first", &first), ("second", &second)]);
     let both = [request("first"), request("second")];
 

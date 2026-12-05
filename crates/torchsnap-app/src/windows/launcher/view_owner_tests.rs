@@ -74,14 +74,3 @@ fn a_picture_drawn_from_the_box_before_was_not_late_though_its_box_changed() {
     let late = drawn_late(&before, &now, |request| request == &held[1]);
     assert_eq!(late, [("cell".into(), request("b", (160, 160)))]);
 }
-
-#[test]
-fn a_late_picture_redraws_once_until_a_new_tree() {
-    let late = || vec![(SharedString::from("cell"), request("a", (160, 120)))];
-    let mut redraws = LateRedraws::default();
-    assert!(redraws.redraw(late()));
-    assert!(!redraws.redraw(late()), "once");
-    assert!(!redraws.redraw(Vec::new()));
-    redraws.forget();
-    assert!(redraws.redraw(late()), "again for a new tree");
-}

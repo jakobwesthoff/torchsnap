@@ -23,7 +23,8 @@
 //! (`torchsnap_ui_kit::stops`), which the renderer builds its stops from:
 //! the check refuses the first placement the walk refuses, such as a list
 //! inside a tabgroup, an overlay inside a row, an actionable below the root
-//! of a row, a tabgroup without an actionable or a second overlay. A
+//! of a row, a tabgroup without an actionable, a second overlay or a `div`
+//! with a `pressed` look outside every actionable. A
 //! tabgroup's `initial` that names none of its members is a bad value. Two
 //! tabgroups, scrolling `div`s, lists or grids under one key path are a
 //! duplicate key: the renderer keeps their state by it, and the host asks
