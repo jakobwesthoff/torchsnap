@@ -165,6 +165,66 @@ fn launcher_startup_notice(appearance: WindowAppearance) -> RgbaImage {
     })
 }
 
+/// The launcher with results under the notice about gadgets that crashed
+/// and were turned off, one `(id, cause)` per gadget.
+fn launcher_crash_notice(
+    appearance: WindowAppearance,
+    crashed: &'static [(&'static str, &'static str)],
+) -> RgbaImage {
+    capture(Scene {
+        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+        appearance,
+        setup: move |cx: &mut App| {
+            use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
+            Theme::set_reduce_motion(true, cx);
+            cx.bind_keys(crate::keymap::all_bindings());
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = super::tests::test_settings(cx);
+            let fake = FakeGadgets::new(vec![
+                native("clipboard-manager", "Clipboard"),
+                native("app-launcher", "App Launcher"),
+            ]);
+            fake.set_crashes(crashed.iter().copied());
+            let gadgets = gadgets_model(fake, settings.clone(), cx);
+            cx.set_global(
+                LauncherWindow::new(
+                    Arc::new(FixtureBackend(fixture_entries())),
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor()
+                .with_gadgets(gadgets),
+            );
+        },
+        build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+            handle
+                .update(cx, |launcher, window, cx| {
+                    launcher.set_query("ca", window, cx)
+                })
+                .expect("the window is open");
+        },
+        view: std::marker::PhantomData,
+    })
+}
+
+const ONE_CRASH: &[(&str, &str)] = &[(
+    "app-launcher",
+    "call the gadget's search(): wasm trap: wasm `unreachable` instruction executed",
+)];
+
+const TWO_CRASHES: &[(&str, &str)] = &[
+    (
+        "app-launcher",
+        "call the gadget's search(): wasm trap: wasm `unreachable` instruction executed",
+    ),
+    (
+        "clipboard-manager",
+        "call the gadget's execute(): wasm trap: wasm `unreachable` instruction executed",
+    ),
+];
+
 /// The launcher with results under the notice about settings that could
 /// not be saved.
 fn launcher_save_failed(appearance: WindowAppearance) -> RgbaImage {
@@ -325,6 +385,46 @@ fn launcher_startup_notice_dark() {
         &references(),
         "launcher-startup-notice-dark",
         &launcher_startup_notice(WindowAppearance::Dark),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_crash_notice_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-crash-notice-light",
+        &launcher_crash_notice(WindowAppearance::Light, ONE_CRASH),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_crash_notice_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-crash-notice-dark",
+        &launcher_crash_notice(WindowAppearance::Dark, ONE_CRASH),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_crash_notice_plural_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-crash-notice-plural-light",
+        &launcher_crash_notice(WindowAppearance::Light, TWO_CRASHES),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_crash_notice_plural_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-crash-notice-plural-dark",
+        &launcher_crash_notice(WindowAppearance::Dark, TWO_CRASHES),
         Tolerance::EXACT,
     );
 }

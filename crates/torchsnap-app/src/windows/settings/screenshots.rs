@@ -176,9 +176,14 @@ impl developer::DeveloperHost for FixedLogFile {
 /// The app state over fakes holding the fixture, with the models the
 /// window reads. The fake platform's resource directory holds the
 /// acknowledgements file, so the General page shows its link.
-fn install_fixture(resources: &Path, store: Arc<FakeSettings>, cx: &mut App) {
+fn install_fixture(
+    resources: &Path,
+    store: Arc<FakeSettings>,
+    fake_gadgets: Arc<FakeGadgets>,
+    cx: &mut App,
+) {
     let settings = settings_model(store, cx);
-    let gadgets = gadgets_model(FakeGadgets::new(fixture_gadgets()), settings.clone(), cx);
+    let gadgets = gadgets_model(fake_gadgets, settings.clone(), cx);
     let launcher_session = cx.new(|_| LauncherSession::default());
     let fake = Fake::new();
     fake.state().resource_dir = Some(resources.to_owned());
@@ -198,18 +203,23 @@ fn install_fixture(resources: &Path, store: Arc<FakeSettings>, cx: &mut App) {
 
 /// The window at `height` pixels, in `appearance`, showing `section`.
 fn settings_image(appearance: WindowAppearance, section: &'static str, height: f32) -> RgbaImage {
-    settings_scene(appearance, section, height, false)
+    settings_scene(appearance, section, height, false, false)
 }
 
 /// The window as [`settings_image`], optionally after a change that could
-/// not be saved.
+/// not be saved, or with the calculator crashed and switched off.
 fn settings_scene(
     appearance: WindowAppearance,
     section: &'static str,
     height: f32,
     save_fails: bool,
+    calculator_crashed: bool,
 ) -> RgbaImage {
-    let store = FakeSettings::new([]);
+    let store = FakeSettings::new(if calculator_crashed {
+        vec![("enabled.calculator", serde_json::json!(false))]
+    } else {
+        Vec::new()
+    });
     let setup_store = store.clone();
     let resources = tempfile::tempdir().expect("tempdir");
     std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
@@ -224,7 +234,14 @@ fn settings_scene(
             if save_fails {
                 setup_store.fail_saves();
             }
-            install_fixture(&resources_path, store, cx);
+            let gadgets = FakeGadgets::new(fixture_gadgets());
+            if calculator_crashed {
+                gadgets.set_crashes([(
+                    "calculator",
+                    "call the gadget's search(): wasm trap: wasm `unreachable` instruction executed",
+                )]);
+            }
+            install_fixture(&resources_path, store, gadgets, cx);
         },
         build: move |window: &mut Window, cx: &mut App| {
             let gadgets = super::gadgets_model(cx);
@@ -288,7 +305,7 @@ fn settings_save_failed() {
         assert_matches_reference(
             &references(),
             &format!("settings-save-failed-{suffix}"),
-            &settings_scene(appearance, "general", WINDOW_SIZE.1, true),
+            &settings_scene(appearance, "general", WINDOW_SIZE.1, true, false),
             Tolerance::EXACT,
         );
     }
@@ -304,6 +321,40 @@ fn settings_developer() {
 #[test]
 fn settings_gadgets() {
     check("gadgets");
+}
+
+/// The Gadgets page after the calculator crashed: its switch is off and a
+/// card under it says why.
+#[test]
+fn settings_gadgets_crash() {
+    for (suffix, appearance) in [
+        ("light", WindowAppearance::Light),
+        ("dark", WindowAppearance::Dark),
+    ] {
+        assert_matches_reference(
+            &references(),
+            &format!("settings-gadgets-crash-{suffix}"),
+            &settings_scene(appearance, "gadgets", WINDOW_SIZE.1, false, true),
+            Tolerance::EXACT,
+        );
+    }
+}
+
+/// The page of the crashed calculator, with the banner above its
+/// settings.
+#[test]
+fn settings_gadget_page_crash() {
+    for (suffix, appearance) in [
+        ("light", WindowAppearance::Light),
+        ("dark", WindowAppearance::Dark),
+    ] {
+        assert_matches_reference(
+            &references(),
+            &format!("settings-gadget-page-crash-{suffix}"),
+            &settings_scene(appearance, "calculator", WINDOW_SIZE.1, false, true),
+            Tolerance::EXACT,
+        );
+    }
 }
 
 #[test]
