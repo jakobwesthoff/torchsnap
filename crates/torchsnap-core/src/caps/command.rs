@@ -3918,6 +3918,31 @@ end if";
         );
     }
 
+    /// The write fails while the child still runs, so the call ends on the
+    /// failed write and not on the child's exit or the timeout.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_child_that_closes_stdin_and_keeps_running_reports_the_write_error() {
+        let stdin = vec![b'x'; 1 << 20];
+
+        let result = run_raw(
+            "/bin/sh",
+            &["-c", "exec 0<&-; exec sleep 20"],
+            Some(stdin),
+            10_000,
+            1024,
+        )
+        .await;
+
+        match result {
+            Err(CommandCapError::SpawnFailed { message, source }) => {
+                assert_eq!(message, "writing stdin");
+                assert!(source.is_some(), "the write error is kept as the cause");
+            }
+            other => panic!("expected SpawnFailed, got {other:?}"),
+        }
+    }
+
     // ─── waiting for the child, not for the clock ─────────
     //
     // A test that must hold on a loaded machine waits for what the child

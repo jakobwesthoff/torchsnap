@@ -2130,6 +2130,26 @@ mod tests {
         );
     }
 
+    /// Only a domain name other than `localhost` is a name the resolver may
+    /// resolve into a private address. An address, `localhost` (which has
+    /// its own grant) and an entry that is no URL name none.
+    #[test]
+    fn the_local_network_grant_names_only_its_domain_hosts() {
+        let grant = Grant::new(
+            Vec::new(),
+            origins(&[
+                "http://nas.test:8123",
+                "http://192.168.1.5:8123",
+                "http://[::1]:8123",
+                "http://localhost:8123",
+                "not a url",
+            ]),
+            true,
+        );
+
+        assert_eq!(grant.local_names, ["nas.test"]);
+    }
+
     #[test]
     fn check_hop_with_the_local_network_grant() {
         let grant = Grant::new(

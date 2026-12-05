@@ -478,16 +478,9 @@ mod tests {
         cap.open().expect("the statement has ended");
     }
 
-    /// A database an older host let the gadget write with one of SQLite's
-    /// internal `ALTER TABLE` functions in its schema does not open, and the
-    /// gadget's console says why.
-    #[test]
-    fn a_schema_that_names_an_alter_function_is_refused_with_a_console_record() {
-        use crate::console::{Collector, Level};
-        use crate::gadget_status::{HostNotes, ProblemNotes};
-
-        let tmp = TempDir::new().expect("temp dir");
-        let cap = items_cap(&tmp);
+    /// Writes the schema of a database an older host let a gadget leave
+    /// behind: one table whose check names SQLite's internal `sqlite_fail`.
+    fn plant_alter_function_schema(cap: &SqlStorageCap) {
         std::fs::create_dir_all(cap.db_path().parent().expect("a directory")).expect("mkdir");
         let older = crate::storage::raw_connection(cap.db_path());
         older
@@ -499,7 +492,36 @@ mod tests {
                  PRAGMA writable_schema = OFF;",
             )
             .expect("plant the schema");
-        drop(older);
+    }
+
+    /// A gadget without host notes still fails to open the refused
+    /// database, with the refusal as the error and no record to write.
+    #[test]
+    fn a_refused_schema_of_a_cap_without_host_notes_still_fails_the_open() {
+        let tmp = TempDir::new().expect("temp dir");
+        let cap = items_cap(&tmp);
+        plant_alter_function_schema(&cap);
+
+        let refused = cap.open().map(|_| ()).expect_err("the schema is refused");
+
+        assert_eq!(
+            format!("{refused:#}"),
+            "the gadget's database names SQLite's internal function sqlite_fail in its \
+             schema, which a gadget's SQL may not name"
+        );
+    }
+
+    /// A database an older host let the gadget write with one of SQLite's
+    /// internal `ALTER TABLE` functions in its schema does not open, and the
+    /// gadget's console says why.
+    #[test]
+    fn a_schema_that_names_an_alter_function_is_refused_with_a_console_record() {
+        use crate::console::{Collector, Level};
+        use crate::gadget_status::{HostNotes, ProblemNotes};
+
+        let tmp = TempDir::new().expect("temp dir");
+        let cap = items_cap(&tmp);
+        plant_alter_function_schema(&cap);
         let collector = Collector::new(true);
         cap.set_host_notes(HostNotes::new(
             "things",
@@ -622,6 +644,104 @@ mod tests {
             "{}",
             records[1].1
         );
+    }
+
+    /// Gives the statement that runs past its deadline up, which leaves the
+    /// database unusable until the statement ends.
+    fn give_up_a_statement(database: &GuestDatabase) {
+        let loop_free = format!(
+            "SELECT {}",
+            vec!["length(upper(hex(randomblob(4000000))))"; 150].join(" + ")
+        );
+        database
+            .query(
+                loop_free,
+                vec![],
+                StatementBounds {
+                    deadline: Instant::now() + Duration::from_millis(100),
+                    ..roomy()
+                },
+            )
+            .expect_err("the statement is given up");
+    }
+
+    /// The host gives each gadget one handle, so a second one is ignored
+    /// and the notes of the first keep showing the running statement.
+    #[test]
+    fn a_second_set_of_host_notes_is_ignored() {
+        use crate::console::Collector;
+        use crate::gadget_status::{HostNoteKind, HostNotes, ProblemNotes};
+
+        let tmp = TempDir::new().expect("temp dir");
+        let cap = items_cap(&tmp);
+        let collector = Collector::new(true);
+        let first = Arc::new(ProblemNotes::default());
+        let second = Arc::new(ProblemNotes::default());
+        cap.set_host_notes(HostNotes::new(
+            "things",
+            Arc::clone(&first),
+            collector.log().for_gadget("things"),
+        ));
+        cap.set_host_notes(HostNotes::new(
+            "things",
+            Arc::clone(&second),
+            collector.log().for_gadget("things"),
+        ));
+        let database = cap.open().expect("open");
+
+        give_up_a_statement(&database);
+
+        let notes = first.host_notes();
+        assert_eq!(notes["things"].len(), 1);
+        assert_eq!(notes["things"][0].kind, HostNoteKind::SqlWorker);
+        assert!(second.host_notes().is_empty());
+        assert!(database.wait_exited(Duration::from_secs(60)));
+    }
+
+    /// A database that cannot tell its size says nothing about a bound.
+    #[test]
+    fn a_database_that_cannot_tell_its_size_is_not_warned_about() {
+        use crate::console::{Collector, Level};
+        use crate::gadget_status::{HostNotes, ProblemNotes};
+
+        let tmp = TempDir::new().expect("temp dir");
+        let collector = Collector::new(true);
+        let cap = items_cap(&tmp);
+        cap.set_host_notes(HostNotes::new(
+            "things",
+            Arc::new(ProblemNotes::default()),
+            collector.log().for_gadget("things"),
+        ));
+        let database = cap.open().expect("open");
+        give_up_a_statement(&database);
+        database
+            .database_bytes()
+            .expect_err("a database with a statement still running is unusable");
+
+        cap.with_database_bound(1)
+            .warn_when_past_the_bound(&database);
+
+        assert!(
+            collector
+                .records()
+                .iter()
+                .all(|record| record.level != Level::Warn || record.target != "gadget.cap.sql"),
+            "{:?}",
+            collector.records()
+        );
+        assert!(database.wait_exited(Duration::from_secs(60)));
+    }
+
+    /// The bound reads in the largest binary unit that divides it.
+    #[test]
+    fn a_size_reads_in_the_largest_unit_that_divides_it() {
+        const KIB: u64 = 1024;
+        assert_eq!(size_text(512 * KIB), "512 KiB");
+        assert_eq!(size_text(1500 * KIB), "1500 KiB");
+        assert_eq!(size_text(KIB * KIB), "1 MiB");
+        assert_eq!(size_text(3 * KIB * KIB), "3 MiB");
+        assert_eq!(size_text(2 * KIB * KIB * KIB), "2 GiB");
+        assert_eq!(size_text(1024 * KIB * KIB), "1 GiB");
     }
 
     /// Only the migration's own progress handler and the wait for it read

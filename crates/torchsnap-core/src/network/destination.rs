@@ -213,6 +213,31 @@ mod tests {
         text.parse().expect("a test address")
     }
 
+    /// `localhost` is answered from the hosts file, so no network is
+    /// asked, and every address it names is a loopback one.
+    #[tokio::test]
+    async fn the_system_lookup_resolves_localhost_to_loopback_addresses() {
+        let addresses = system_lookup()("localhost".to_owned())
+            .await
+            .expect("the system resolves localhost");
+
+        assert!(!addresses.is_empty());
+        assert!(
+            addresses.iter().all(|address| address.is_loopback()),
+            "{addresses:?}"
+        );
+    }
+
+    /// A literal address needs no lookup and comes back as it is.
+    #[tokio::test]
+    async fn the_system_lookup_returns_a_literal_address_unchanged() {
+        let addresses = system_lookup()("192.0.2.7".to_owned())
+            .await
+            .expect("a literal address resolves");
+
+        assert_eq!(addresses, [ip("192.0.2.7")]);
+    }
+
     #[test]
     fn the_private_ranges_and_their_edges() {
         let cases = [

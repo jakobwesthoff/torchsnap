@@ -181,6 +181,27 @@ mod tests {
         assert_eq!(page.calls(), calls, "the cache answers without a request");
     }
 
+    /// A lookup whose work panics has no answer. The gadget gets the same
+    /// reply as for a domain that does not answer, not an error the WIT
+    /// interface cannot carry.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_fetch_whose_work_panics_answers_unreachable() {
+        let tmp = TempDir::new().expect("temp dir");
+        let notifier = SettingsNotifier::new();
+        let service = WebsiteMetadataService::new(tmp.path().to_path_buf(), &notifier, 30)
+            .expect("construct service")
+            .with_url_builder(|_, _| panic!("the page address cannot be built"));
+        let cap = WebsiteMetadataCap::new(Arc::new(service));
+
+        let result = cap
+            .fetch_async("example.test")
+            .expect("the domain is valid")
+            .await
+            .expect("a panicked fetch is not an error");
+
+        assert!(matches!(result, LookupResult::Unreachable), "{result:?}");
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_cold_cache_lookup_is_pending_and_starts_no_fetch() {
         let (cap, server, _tmp, _notifier) = cap_over_mock();
