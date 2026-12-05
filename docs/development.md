@@ -779,7 +779,12 @@ out of `just test` and `just test-visual`; the recipe runs them with
 `crates/torchsnap-app/src/windows/launcher/screenshots/docs_gallery.rs`
 and the scenes of each group in the folder of the same name. They build
 their trees with the kit's public builders, as a gadget author would, so a
-scene's code can stand as the example on the page. The small helpers at
+scene's code can stand as the example on the page. Every scene also passes
+the host's check of a gadget view: the tree is encoded to the JSON a gadget
+sends and checked with `from_wire(.., Root::View, &Caps::HOST)`, as the
+gadget runtime does, and only the checked tree is rendered. A refusal
+fails the scene's test with the refusal text, so each picture shows what a
+gadget can send. The small helpers at
 the top of `docs_gallery.rs` (`glyph`, `row`, `cell`, `stacked`) only
 shorten the primitives' struct literals and are not kit API. To add a
 picture, add a `GalleryScene`, a line in `gallery_tests!` and nothing

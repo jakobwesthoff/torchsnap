@@ -47,7 +47,7 @@ fn morning_summary() -> Tree {
                 4.0,
                 vec![
                     text(
-                        "Tuesday, 3 December",
+                        "Thursday, 3 December",
                         TextSize::Base,
                         Weight::Medium,
                         Color::TextSecondary,

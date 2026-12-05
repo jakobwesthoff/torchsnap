@@ -33,6 +33,9 @@ use crate::test_support::mascot_set::dir_store;
 use crate::test_support::screenshots::{docs_gallery_dir, write_both};
 use std::cell::Cell;
 use std::rc::Rc;
+use torchsnap_gadget_ui::encode_tree;
+use torchsnap_gadget_ui_host::model::Caps;
+use torchsnap_gadget_ui_host::{FromWire, Root};
 use torchsnap_ui::layout::Card;
 
 // =========================================================
@@ -176,12 +179,19 @@ fn minutes_ago(minutes: i64) -> i64 {
     now - minutes * 60 - 30
 }
 
-/// `tree` as the host passes a tree its check took, with its markdown
-/// parsed. The scenes' icons are bundled ones and emoji, which the
-/// renderer draws without a picture.
-fn checked_with_markdown(tree: Tree) -> Arc<ViewTree> {
-    Arc::new(ViewTree::from_checked(
-        tree,
+/// `tree` as the host holds a gadget's view: encoded to the JSON a gadget
+/// sends, checked as a launcher view with the host's caps, then made a
+/// [`ViewTree`] with its markdown parsed. A tree the check refuses is an
+/// error carrying the refusal, so no picture shows what a gadget could not
+/// send. The scenes' icons are bundled ones and emoji, which the renderer
+/// draws without a picture, so no icon gate runs.
+fn checked_with_markdown(tree: &Tree) -> Result<Arc<ViewTree>, String> {
+    let wire = encode_tree(tree, |message| Ok(message.clone()))
+        .map_err(|error| format!("the scene's tree does not encode: {error}"))?;
+    let primitive = Primitive::<String>::from_wire(&wire, Root::View, &Caps::HOST)
+        .map_err(|refusal| format!("the host refuses the scene's tree: {refusal}"))?;
+    Ok(Arc::new(ViewTree::from_checked(
+        primitive,
         |sources| ParsedMarkdown {
             documents: sources
                 .iter()
@@ -190,7 +200,7 @@ fn checked_with_markdown(tree: Tree) -> Arc<ViewTree> {
             links: HashMap::new(),
         },
         |_| HashMap::new(),
-    ))
+    )))
 }
 
 // =========================================================
@@ -205,7 +215,9 @@ fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
         ..ViewFixtureBackend::default()
     });
     let in_setup = Arc::clone(&backend);
-    let (query, tree, moves, loading) = (scene.query, scene.tree, scene.moves, scene.loading);
+    let (query, moves, loading) = (scene.query, scene.moves, scene.loading);
+    let view = checked_with_markdown(&(scene.tree)())
+        .unwrap_or_else(|refusal| panic!("scene {}: {refusal}", scene.name));
     let radius = Rc::new(Cell::new(0.0));
     let radius_in_drive = Rc::clone(&radius);
     let snappy = DefaultSnappy::load();
@@ -243,12 +255,7 @@ fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
                 })
                 .expect("the window is open");
             cx.run_until_parked();
-            backend.deliver(scene_update(
-                1,
-                Some(checked_with_markdown(tree())),
-                None,
-                0,
-            ));
+            backend.deliver(scene_update(1, Some(view), None, 0));
             // The keys take a grid's columns from a drawn frame.
             draw_frames(cx, handle, 3);
             for &(step, times) in moves {
@@ -419,6 +426,10 @@ macro_rules! gallery_tests {
         )+
     };
 }
+
+#[cfg(test)]
+#[path = "docs_gallery_tests.rs"]
+mod tests;
 
 gallery_tests! {
     docs_gallery_layout_column => layout::COLUMN,
