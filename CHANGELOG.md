@@ -277,8 +277,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GadgetEvent::SettingsAction`. `define_gadget!` wires the type, so no
   `thread_local!` is needed and nothing needs a stub for what the gadget
   does not use. A failed action returns `Cmd::show_message`: the launcher
-  shows it as the action's error, and the settings page as the item's. The old `Lifecycle`, `Search` and `Messaging` traits still work
-  behind `define_legacy_gadget!` for now, and every gadget in the
+  shows it as the action's error, and the settings page as the item's.
+  The old `Lifecycle`, `Search` and `Messaging` traits still work behind
+  `define_legacy_gadget!` for now, and every gadget in the
   repository uses `Gadget`.
 - The SDK has a `testing` feature that answers every host service from a
   fake on the host target. `testing::start` starts a gadget on fresh fakes
