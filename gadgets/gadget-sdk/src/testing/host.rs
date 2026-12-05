@@ -725,11 +725,12 @@ pub mod sql_storage {
     }
 
     /// The database of this thread, opened on first use with foreign keys
-    /// enforced and a gadget statement's limits on the length of a value
-    /// and the number of columns, as on the host.
+    /// enforced, a gadget statement's limits on the length of a value and
+    /// the number of columns, and the size bound of a gadget's database
+    /// and of its temporary tables, as on the host.
     pub(in crate::testing) fn shared_connection() -> Rc<rusqlite::Connection> {
         use rusqlite::limits::Limit;
-        use torchsnap_gadget_ui::limits::{SQL_COLUMNS, SQL_RESULT_BYTES};
+        use torchsnap_gadget_ui::limits::{SQL_COLUMNS, SQL_DATABASE_BYTES, SQL_RESULT_BYTES};
         state::with(|s| {
             s.sql
                 .get_or_insert_with(|| {
@@ -750,6 +751,18 @@ pub mod sql_storage {
                             i32::try_from(SQL_COLUMNS).expect("256 fits an i32"),
                         )
                         .expect("an open connection takes a limit");
+                    for schema in ["main", "temp"] {
+                        let page_size: i64 = connection
+                            .pragma_query_value(Some(schema), "page_size", |row| row.get(0))
+                            .expect("every schema has a page size");
+                        let pages = i64::try_from(SQL_DATABASE_BYTES).expect("256 MiB fits an i64")
+                            / page_size;
+                        connection
+                            .pragma_update_and_check(Some(schema), "max_page_count", pages, |_| {
+                                Ok(())
+                            })
+                            .expect("an open connection takes a page count");
+                    }
                     Rc::new(connection)
                 })
                 .clone()

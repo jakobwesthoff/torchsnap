@@ -46,7 +46,7 @@ fn open_in(dir: &tempfile::TempDir) -> GuestDatabase {
         vec![ITEMS.to_owned()],
         bounds_in(Duration::from_secs(10)),
         Arc::default(),
-        GADGET_BUDGET,
+        DatabaseLimits::GADGET,
     )
     .expect("open the database")
 }
@@ -310,7 +310,7 @@ fn a_migration_sqlite_stops_fails_the_open_with_the_time_limit() {
         vec![format!("CREATE TABLE endless AS {ENDLESS_COUNT};")],
         bounds_in(Duration::from_millis(100)),
         Arc::default(),
-        GADGET_BUDGET,
+        DatabaseLimits::GADGET,
     );
 
     match opened {
@@ -336,7 +336,7 @@ fn a_loop_free_migration_is_given_up_and_counted_until_it_ends() {
         )],
         bounds_in(Duration::from_millis(100)),
         Arc::clone(&alive),
-        GADGET_BUDGET,
+        DatabaseLimits::GADGET,
     );
 
     assert!(
@@ -366,7 +366,10 @@ fn a_statement_past_the_memory_budget_fails_as_out_of_memory_and_the_database_go
         vec![ITEMS.to_owned()],
         bounds_in(Duration::from_secs(10)),
         Arc::default(),
-        32 * 1024 * 1024,
+        DatabaseLimits {
+            memory_budget: 32 * 1024 * 1024,
+            ..DatabaseLimits::GADGET
+        },
     )
     .expect("open the database");
     let held_before = database.memory_used();
@@ -391,8 +394,8 @@ fn a_statement_past_the_memory_budget_fails_as_out_of_memory_and_the_database_go
 }
 
 /// A new page cache first asks for room for 20 pages at once and makes do
-/// with one page at a time when it does not get it. The statement's first
-/// look at the temporary schema opens the temporary database with such a
+/// with one page at a time when it does not get it. A materialized common
+/// table expression keeps its rows in a table of its own with such a
 /// cache, and the statement then fails on the key, which is the error the
 /// gadget gets.
 #[test]
@@ -403,7 +406,7 @@ fn a_statement_that_fails_on_its_own_after_a_refusal_sqlite_made_do_without_keep
         vec!["CREATE TABLE ids (id INTEGER PRIMARY KEY);".to_owned()],
         bounds_in(Duration::from_secs(10)),
         Arc::default(),
-        GADGET_BUDGET,
+        DatabaseLimits::GADGET,
     )
     .expect("open the database");
     run(&database, "INSERT INTO ids (id) VALUES (1)").expect("insert");
@@ -412,7 +415,7 @@ fn a_statement_that_fails_on_its_own_after_a_refusal_sqlite_made_do_without_keep
 
     let inserted = run(
         &database,
-        "INSERT INTO ids (id) SELECT 1 FROM temp.sqlite_schema UNION ALL SELECT 1",
+        "INSERT INTO ids (id) WITH c (x) AS MATERIALIZED (SELECT 1) SELECT x FROM c",
     );
 
     database.give_back(held);
@@ -473,7 +476,7 @@ fn a_gadget_is_not_charged_for_pages_a_host_connection_took_over() {
         vec!["CREATE TABLE pages (body BLOB);".to_owned()],
         bounds_in(Duration::from_secs(10)),
         Arc::default(),
-        GADGET_BUDGET,
+        DatabaseLimits::GADGET,
     )
     .expect("open the gadget's database");
     run(&gadget, FOUR_MB_OF_ROWS).expect("fill the gadget's table");
@@ -652,7 +655,7 @@ fn a_migration_that_asks_for_wal_and_foreign_keys_runs() {
         )],
         bounds_in(Duration::from_secs(10)),
         Arc::default(),
-        GADGET_BUDGET,
+        DatabaseLimits::GADGET,
     )
     .expect("the migration runs");
 
@@ -893,7 +896,7 @@ fn a_migration_that_renames_and_drops_columns_and_tables_runs() {
         ],
         bounds_in(Duration::from_secs(10)),
         Arc::default(),
-        GADGET_BUDGET,
+        DatabaseLimits::GADGET,
     )
     .expect("the migrations run");
 
@@ -925,7 +928,7 @@ fn a_migration_with_a_strftime_default_and_many_rows_runs() {
         )],
         bounds_in(Duration::from_secs(10)),
         Arc::default(),
-        GADGET_BUDGET,
+        DatabaseLimits::GADGET,
     )
     .expect("the migration runs");
 

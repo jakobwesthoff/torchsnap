@@ -37,8 +37,36 @@ mod busy;
 mod functions;
 mod overrides;
 mod policy;
+mod size;
 
 pub use alloc::GADGET_BUDGET;
+
+/// What one gadget's database may hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DatabaseLimits {
+    /// Bytes of SQLite's memory its connection may hold.
+    pub memory_budget: usize,
+    /// The largest size its database file may grow to, and its temporary
+    /// tables as well.
+    pub max_bytes: u64,
+    /// The size the WAL is cut back to at the first commit after SQLite
+    /// started it over.
+    pub wal_limit: u64,
+    /// How far past `max_bytes` the migrations of one open may grow the
+    /// file, so a gadget whose database is full can still start after an
+    /// update that adds a table.
+    pub migration_headroom: u64,
+}
+
+impl DatabaseLimits {
+    /// The limits of every gadget's database.
+    pub const GADGET: Self = Self {
+        memory_budget: GADGET_BUDGET,
+        max_bytes: torchsnap_gadget_ui::limits::SQL_DATABASE_BYTES,
+        wal_limit: 16 * 1024 * 1024,
+        migration_headroom: 16 * 1024 * 1024,
+    };
+}
 
 /// What a gadget reads when SQLite ran out of memory although the gadget's
 /// budget did not refuse anything.
@@ -203,18 +231,18 @@ impl GuestDatabase {
     /// Opens the database at `db_path` on a new worker and runs the
     /// `migrations` it has not run yet under `bounds`. A worker that is
     /// given up counts in `abandoned_alive` until it ends. The connection
-    /// may hold `memory_budget` bytes of SQLite's memory.
+    /// and the file keep to `limits`.
     pub fn open(
         db_path: &Path,
         migrations: Vec<String>,
         bounds: StatementBounds,
         abandoned_alive: Arc<AtomicUsize>,
-        memory_budget: usize,
+        limits: DatabaseLimits,
     ) -> Result<Self, GuestSqlError> {
         // On the caller's thread, which names no owner: what SQLite
         // allocates once per process when it initializes is nobody's.
         alloc::ensure_installed().map_err(GuestSqlError::Failed)?;
-        let owner = alloc::Owner::new(memory_budget);
+        let owner = alloc::Owner::new(limits.memory_budget);
         let shared = Arc::new(Shared {
             worker: Mutex::new(Worker::Working),
             unusable: AtomicBool::new(false),
@@ -250,6 +278,7 @@ impl GuestDatabase {
                         &worker_cut,
                         &worker_shared,
                         &clock,
+                        &limits,
                     )
                 });
                 let mut conn = match opened {
@@ -462,6 +491,18 @@ impl GuestDatabase {
         *calls > 0
     }
 
+    /// The size bounds that sit on the worker's connection.
+    #[cfg(test)]
+    pub(crate) fn size_bounds(&self) -> size::SizeBounds {
+        let bounds = StatementBounds {
+            deadline: Instant::now() + HOST_STATEMENT,
+            max_result_bytes: 0,
+            abort: None,
+        };
+        self.run(bounds, |conn, _bounds, _guest| size::read(conn))
+            .expect("the worker reads its own pragmas")
+    }
+
     /// How many allocations the connection's budget refused so far.
     #[cfg(test)]
     pub(crate) fn memory_refusals(&self) -> usize {
@@ -605,8 +646,18 @@ fn open_and_migrate(
     cut: &Arc<AtomicBool>,
     shared: &Shared,
     clock: &Arc<ClockSlot>,
+    limits: &DatabaseLimits,
 ) -> anyhow::Result<Connection> {
     let mut conn = open_confined(path)?;
+    // Set while no authorizer refuses the pragmas. The migrations get room
+    // past the bound, so an update that adds a table still starts on a full
+    // database.
+    size::limit_wal(&conn, limits.wal_limit).context("limit the size of the WAL")?;
+    size::bound(
+        &conn,
+        limits.max_bytes.saturating_add(limits.migration_headroom),
+    )
+    .context("bound the database's size for its migrations")?;
     // Before the allowlists, which refuse `pragma_function_list`, and after
     // the open, when FTS and R*Tree have registered their functions.
     overrides::install(&conn).context("replace the functions a gadget may not call")?;
@@ -632,6 +683,10 @@ fn open_and_migrate(
         Some(bounds),
         Some(GuestStatement { cut, clock }),
     )?;
+    // SQLite never lowers the bound below the pages the file has, so what
+    // the migrations added stays and nothing more can be added.
+    size::bound_as_host(&conn, limits.max_bytes)
+        .context("bound the database's size for the gadget")?;
     Ok(conn)
 }
 

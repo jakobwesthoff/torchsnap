@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::storage::{
-    GADGET_BUDGET, GuestDatabase, GuestSqlError, SqlStorage, SqlValue, StatementBounds,
+    DatabaseLimits, GuestDatabase, GuestSqlError, SqlStorage, SqlValue, StatementBounds,
 };
 
 type Answer = Result<Vec<Vec<SqlValue>>, String>;
@@ -31,7 +31,7 @@ impl Both {
             vec![migration.to_owned()],
             bounds(),
             Arc::default(),
-            GADGET_BUDGET,
+            DatabaseLimits::GADGET,
         )
         .expect("open the gadget's database");
         let host = SqlStorage::open(dir.path().join("host.sqlite3"), &[migration])

@@ -109,7 +109,7 @@ impl SqlStorageCap {
             self.migrations.clone(),
             bounds,
             Arc::clone(&self.abandoned_alive),
-            crate::storage::GADGET_BUDGET,
+            crate::storage::DatabaseLimits::GADGET,
         )
         .map_err(crate::storage::GuestSqlError::into_anyhow)
     }
@@ -178,6 +178,17 @@ mod tests {
             )
             .expect("the migration created the table");
         assert_eq!(affected, 1);
+    }
+
+    #[test]
+    fn the_cap_bounds_the_database_at_the_gadget_size() {
+        let tmp = TempDir::new().expect("temp dir");
+
+        let bounds = items_cap(&tmp).open().expect("open").size_bounds();
+
+        let pages = torchsnap_gadget_ui::limits::SQL_DATABASE_BYTES / 4096;
+        assert_eq!((bounds.main_pages, bounds.main_page_size), (pages, 4096));
+        assert_eq!((bounds.temp_pages, bounds.temp_page_size), (pages, 4096));
     }
 
     #[test]

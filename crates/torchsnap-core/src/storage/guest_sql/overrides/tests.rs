@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::{Denial, Listed, denials};
-use crate::storage::{GADGET_BUDGET, GuestDatabase, GuestSqlError, StatementBounds};
+use crate::storage::{DatabaseLimits, GuestDatabase, GuestSqlError, StatementBounds};
 
 fn bounds() -> StatementBounds {
     StatementBounds {
@@ -30,7 +30,7 @@ fn open_in(dir: &tempfile::TempDir) -> GuestDatabase {
         vec!["CREATE TABLE unused (a);".to_owned()],
         bounds(),
         Arc::default(),
-        GADGET_BUDGET,
+        DatabaseLimits::GADGET,
     )
     .expect("open the database")
 }
@@ -465,7 +465,7 @@ fn a_migration_that_drops_constraints_runs() {
         ],
         bounds(),
         Arc::default(),
-        GADGET_BUDGET,
+        DatabaseLimits::GADGET,
     )
     .expect("the migrations run");
 

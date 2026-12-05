@@ -18,3 +18,8 @@ pub const SQL_RESULT_BYTES: usize = 16 * 1024 * 1024;
 
 /// The most columns one SQL statement of a gadget may have.
 pub const SQL_COLUMNS: usize = 256;
+
+/// The largest file a gadget's SQL database may grow to; its temporary
+/// tables may take as much again. A write past it fails with "database or
+/// disk is full".
+pub const SQL_DATABASE_BYTES: u64 = 256 * 1024 * 1024;

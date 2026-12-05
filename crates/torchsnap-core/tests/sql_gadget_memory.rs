@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use torchsnap_core::storage::{GADGET_BUDGET, GuestDatabase, SqlStorage, StatementBounds};
+use torchsnap_core::storage::{DatabaseLimits, GuestDatabase, SqlStorage, StatementBounds};
 
 fn bounds() -> StatementBounds {
     StatementBounds {
@@ -26,7 +26,7 @@ fn open_gadget_database(dir: &tempfile::TempDir) -> Result<GuestDatabase, String
         vec!["CREATE TABLE items (name TEXT);".to_owned()],
         bounds(),
         Arc::default(),
-        GADGET_BUDGET,
+        DatabaseLimits::GADGET,
     )
     .map_err(|error| error.to_string())
 }

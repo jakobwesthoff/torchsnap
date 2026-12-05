@@ -399,6 +399,24 @@ fn the_sql_fake_runs_statements_and_hands_back_typed_rows() {
     assert!(row.is_null(4));
 }
 
+/// Filling 256 MiB would make a slow test, so the bound is read instead.
+#[test]
+fn the_database_and_its_temporary_tables_have_the_host_s_size_bound() {
+    fakes();
+    let db = sql_storage::connection();
+    let pages = |schema: &str| {
+        sql_storage::query_one(&db, &format!("PRAGMA {schema}.max_page_count"), &[])
+            .expect("reads the bound")
+            .expect("one row")
+            .integer(0)
+    };
+    let expected =
+        i64::try_from(torchsnap_gadget_ui::limits::SQL_DATABASE_BYTES / 4096).expect("fits an i64");
+
+    assert_eq!(pages("main"), Some(expected));
+    assert_eq!(pages("temp"), Some(expected));
+}
+
 #[test]
 fn a_bad_statement_is_an_error_text_not_a_panic() {
     fakes();

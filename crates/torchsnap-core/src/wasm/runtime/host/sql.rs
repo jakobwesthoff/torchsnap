@@ -275,7 +275,7 @@ mod tests {
                     abort: None,
                 },
                 Arc::default(),
-                crate::storage::GADGET_BUDGET,
+                crate::storage::DatabaseLimits::GADGET,
             )
             .expect("open database"),
         )

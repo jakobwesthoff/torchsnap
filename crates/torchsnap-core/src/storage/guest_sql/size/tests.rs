@@ -1,0 +1,561 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use crate::storage::sql_storage::raw_connection;
+use crate::storage::{
+    DatabaseLimits, GuestDatabase, GuestSqlError, SqlStorage, SqlValue, StatementBounds,
+};
+
+const MIB: u64 = 1024 * 1024;
+
+/// A plain table and an FTS5 index, both of which the tests fill.
+const SCHEMA: &str = "CREATE TABLE blobs (id INTEGER PRIMARY KEY, v BLOB NOT NULL);
+                      CREATE VIRTUAL TABLE notes USING fts5(body);";
+
+/// Limits whose file bound a test fills in a fraction of a second.
+fn small(max_bytes: u64) -> DatabaseLimits {
+    DatabaseLimits {
+        max_bytes,
+        ..DatabaseLimits::GADGET
+    }
+}
+
+fn roomy() -> StatementBounds {
+    StatementBounds {
+        deadline: Instant::now() + Duration::from_secs(10),
+        max_result_bytes: crate::wasm::runtime::host::sql::MAX_RESULT_BYTES,
+        abort: None,
+    }
+}
+
+fn db_path(dir: &tempfile::TempDir) -> PathBuf {
+    dir.path().join("storage.sqlite3")
+}
+
+fn open_with(path: &Path, migrations: &[&str], limits: DatabaseLimits) -> GuestDatabase {
+    GuestDatabase::open(
+        path,
+        migrations.iter().map(|sql| (*sql).to_owned()).collect(),
+        roomy(),
+        Arc::default(),
+        limits,
+    )
+    .expect("open the database")
+}
+
+fn execute(database: &GuestDatabase, sql: &str) -> Result<usize, GuestSqlError> {
+    database.execute(sql.to_owned(), vec![], roomy())
+}
+
+fn count(database: &GuestDatabase, table: &str) -> i64 {
+    let rows = database
+        .query(format!("SELECT count(*) FROM {table}"), vec![], roomy())
+        .expect("count the rows");
+    match rows[0][0] {
+        SqlValue::Integer(count) => count,
+        ref other => panic!("a count is an integer, not {other:?}"),
+    }
+}
+
+/// Whether `result` failed with SQLite's text for a write past the bound.
+fn is_full<T>(result: &Result<T, GuestSqlError>) -> bool {
+    matches!(result, Err(GuestSqlError::Failed(error))
+        if format!("{error:#}").contains("database or disk is full"))
+}
+
+/// Inserts 64 KiB rows into `blobs` until the bound refuses one, then
+/// 256-byte rows into the pages left, and returns how many rows went in.
+/// More rows than `max_bytes` can hold fail the test: the bound did not
+/// refuse.
+fn fill(database: &GuestDatabase, max_bytes: u64) -> usize {
+    let mut inserted_rows = 0;
+    for (size, room) in [(65536, 64 * 1024), (256, 256)] {
+        let rows = usize::try_from(2 * max_bytes / room).expect("a small count");
+        let refused = (0..rows).find(|_| {
+            let result = execute(
+                database,
+                &format!("INSERT INTO blobs (v) VALUES (randomblob({size}))"),
+            );
+            if is_full(&result) {
+                return true;
+            }
+            result.expect("an insert below the bound works");
+            false
+        });
+        let Some(inserted) = refused else {
+            panic!("{rows} rows of {size} bytes went into a database bounded at {max_bytes} bytes");
+        };
+        inserted_rows += inserted;
+    }
+    inserted_rows
+}
+
+// =========================================================
+// The bound
+// =========================================================
+
+#[test]
+fn a_write_past_the_bound_fails_as_full_and_the_database_stays_usable() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_with(&db_path(&dir), &[SCHEMA], small(MIB));
+
+    let inserted = fill(&database, MIB);
+
+    assert!(inserted > 0, "the first row already failed");
+    assert_eq!(
+        count(&database, "blobs"),
+        i64::try_from(inserted).expect("small")
+    );
+    execute(
+        &database,
+        "UPDATE blobs SET v = zeroblob(65536) WHERE id = 1",
+    )
+    .expect("an update in place needs no new page");
+}
+
+#[test]
+fn a_database_that_reached_its_bound_refuses_the_first_growing_write_after_a_reopen() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    fill(&open_with(&db_path(&dir), &[SCHEMA], small(MIB)), MIB);
+
+    let reopened = open_with(&db_path(&dir), &[SCHEMA], small(MIB));
+    let grown = execute(
+        &reopened,
+        "INSERT INTO blobs (v) VALUES (randomblob(65536))",
+    );
+
+    assert!(is_full(&grown), "{grown:?}");
+}
+
+#[test]
+fn the_gadget_cannot_raise_or_change_the_bounds() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_with(&db_path(&dir), &[SCHEMA], small(MIB));
+
+    for pragma in [
+        "PRAGMA max_page_count = 4294967294",
+        "PRAGMA main.max_page_count = 4294967294",
+        "PRAGMA temp.max_page_count = 4294967294",
+        "PRAGMA journal_size_limit = -1",
+    ] {
+        let refused = execute(&database, pragma);
+        assert!(
+            matches!(&refused, Err(GuestSqlError::Failed(error))
+                if format!("{error:#}").contains("not authorized")),
+            "{pragma}: {refused:?}"
+        );
+    }
+}
+
+#[test]
+fn a_temporary_table_stops_at_the_bound_of_its_own() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_with(&db_path(&dir), &[SCHEMA], small(MIB));
+    execute(&database, "CREATE TEMP TABLE scratch (v BLOB)").expect("create a temp table");
+
+    let refused = (0..32).find_map(|_| {
+        let result = execute(&database, "INSERT INTO scratch VALUES (randomblob(65536))");
+        is_full(&result).then_some(())
+    });
+
+    assert!(
+        refused.is_some(),
+        "2 MiB went into a temporary table bounded at 1 MiB"
+    );
+}
+
+/// The temporary schema takes the connection's default page size whatever
+/// the file's is, so each schema's bound is computed from its own.
+#[test]
+fn each_schema_is_bounded_in_bytes_by_its_own_page_size() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    raw_connection(&db_path(&dir))
+        .execute_batch("PRAGMA page_size = 8192; CREATE TABLE early (x);")
+        .expect("write a file with 8 KiB pages");
+
+    let bounds = open_with(&db_path(&dir), &[SCHEMA], small(MIB)).size_bounds();
+
+    assert_eq!(bounds.main_page_size, 8192);
+    assert_eq!(bounds.main_pages * bounds.main_page_size, MIB);
+    assert_eq!(bounds.temp_page_size, 4096);
+    assert_eq!(bounds.temp_pages * bounds.temp_page_size, MIB);
+}
+
+#[test]
+fn a_gadget_database_opens_with_the_gadget_limits() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+
+    let bounds = open_with(&db_path(&dir), &[SCHEMA], DatabaseLimits::GADGET).size_bounds();
+
+    assert_eq!(
+        bounds,
+        super::SizeBounds {
+            main_pages: 65536,
+            main_page_size: 4096,
+            temp_pages: 65536,
+            temp_page_size: 4096,
+            wal_limit: 16 * 1024 * 1024,
+        }
+    );
+}
+
+#[test]
+fn a_host_store_has_no_size_bound() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let store = SqlStorage::open(
+        dir.path().join("host.sqlite3"),
+        &["CREATE TABLE t (v BLOB);"],
+    )
+    .expect("open a host store");
+
+    store
+        .execute(
+            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 32) \
+             INSERT INTO t SELECT randomblob(65536) FROM c",
+            &[],
+        )
+        .expect("a host store takes 2 MiB");
+}
+
+// =========================================================
+// A database that is already larger
+// =========================================================
+
+#[test]
+fn a_database_larger_than_the_bound_keeps_its_rows_and_takes_no_new_page() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    raw_connection(&db_path(&dir))
+        .execute_batch(
+            "CREATE TABLE blobs (id INTEGER PRIMARY KEY, v BLOB NOT NULL);
+             WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 32)
+             INSERT INTO blobs (v) SELECT randomblob(65536) FROM c;
+             PRAGMA user_version = 1;",
+        )
+        .expect("write 2 MiB without a bound, its one migration run");
+
+    let database = open_with(
+        &db_path(&dir),
+        &["CREATE TABLE blobs (id INTEGER PRIMARY KEY, v BLOB NOT NULL);"],
+        small(MIB),
+    );
+    let grown = execute(
+        &database,
+        "INSERT INTO blobs (v) VALUES (randomblob(65536))",
+    );
+
+    assert_eq!(count(&database, "blobs"), 32);
+    assert!(is_full(&grown), "{grown:?}");
+}
+
+#[test]
+fn rows_deleted_from_a_plain_table_at_the_bound_make_room_for_new_ones() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_with(&db_path(&dir), &[SCHEMA], small(MIB));
+    fill(&database, MIB);
+
+    execute(&database, "DELETE FROM blobs WHERE id % 2 = 0").expect("a delete frees pages");
+
+    execute(
+        &database,
+        "INSERT INTO blobs (v) VALUES (randomblob(65536))",
+    )
+    .expect("the freed pages take a new row");
+}
+
+/// FTS5 writes the deletion of a row as an entry of its own, which needs
+/// new pages.
+#[test]
+fn deleting_many_rows_of_an_fts5_index_at_the_bound_fails_as_full() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_with(&db_path(&dir), &[SCHEMA], small(4 * MIB));
+    execute(
+        &database,
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 2000) \
+         INSERT INTO notes (body) SELECT replace(hex(randomblob(300)), 'A', ' ') FROM c",
+    )
+    .expect("index 2000 notes");
+    fill(&database, 4 * MIB);
+
+    let deleted = execute(&database, "DELETE FROM notes WHERE rowid % 10 = 0");
+
+    assert!(is_full(&deleted), "{deleted:?}");
+    assert_eq!(count(&database, "notes"), 2000);
+}
+
+// =========================================================
+// What a refused write does to the gadget's transaction
+// =========================================================
+
+/// A single-row insert has no statement journal, so SQLite rolls back the
+/// whole transaction and the gadget's own `COMMIT` finds none.
+#[test]
+fn a_single_row_write_past_the_bound_ends_the_gadget_s_transaction() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_with(&db_path(&dir), &[SCHEMA], small(MIB));
+    execute(&database, "BEGIN").expect("begin");
+    execute(&database, "INSERT INTO blobs (v) VALUES (x'01')").expect("an early row");
+
+    let refused = (0..32).find_map(|_| {
+        let result = execute(
+            &database,
+            "INSERT INTO blobs (v) VALUES (randomblob(65536))",
+        );
+        is_full(&result).then_some(())
+    });
+    let commit = execute(&database, "COMMIT");
+
+    assert!(
+        refused.is_some(),
+        "2 MiB went into a database bounded at 1 MiB"
+    );
+    assert!(
+        matches!(&commit, Err(GuestSqlError::Failed(error))
+            if format!("{error:#}").contains("cannot commit - no transaction is active")),
+        "{commit:?}"
+    );
+    assert_eq!(count(&database, "blobs"), 0);
+}
+
+/// A statement that writes many rows into a table with a constraint keeps
+/// a statement journal, so SQLite rolls back that statement alone.
+#[test]
+fn a_many_row_write_past_the_bound_fails_alone_and_the_transaction_goes_on() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_with(&db_path(&dir), &[SCHEMA], small(MIB));
+    execute(&database, "BEGIN").expect("begin");
+    execute(&database, "INSERT INTO blobs (v) VALUES (x'01')").expect("an early row");
+
+    let refused = execute(
+        &database,
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 32) \
+         INSERT INTO blobs (v) SELECT randomblob(65536) FROM c",
+    );
+    execute(&database, "COMMIT").expect("the transaction is still open");
+
+    assert!(is_full(&refused), "{refused:?}");
+    assert_eq!(count(&database, "blobs"), 1);
+}
+
+/// FTS5 keeps its index writes in memory until the commit, so the inserts
+/// work and the commit is refused. The index keeps neither the text nor
+/// the sizes, which it would write at once; such an index takes its rowids
+/// from the gadget and is read only through `MATCH`.
+#[test]
+fn fts5_writes_past_the_bound_fail_at_the_commit_and_are_gone() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_with(
+        &db_path(&dir),
+        &[
+            SCHEMA,
+            "CREATE VIRTUAL TABLE terms USING fts5(body, content='', columnsize=0);",
+        ],
+        small(MIB),
+    );
+    fill(&database, MIB);
+    execute(&database, "BEGIN").expect("begin");
+
+    for rowid in 1..=20 {
+        database
+            .execute(
+                "INSERT INTO terms (rowid, body) \
+                 VALUES (?, 'marker ' || replace(hex(randomblob(300)), 'A', ' '))"
+                    .to_owned(),
+                vec![SqlValue::Integer(rowid)],
+                roomy(),
+            )
+            .expect("an FTS5 insert waits for the commit");
+    }
+    let commit = execute(&database, "COMMIT");
+
+    assert!(is_full(&commit), "{commit:?}");
+    let found = database
+        .query(
+            "SELECT count(*) FROM terms WHERE terms MATCH 'marker'".to_owned(),
+            vec![],
+            roomy(),
+        )
+        .expect("search the index");
+    assert_eq!(found, [[SqlValue::Integer(0)]]);
+}
+
+// =========================================================
+// Migrations
+// =========================================================
+
+#[test]
+fn a_migration_past_the_room_it_gets_fails_the_open() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let limits = DatabaseLimits {
+        migration_headroom: MIB,
+        ..small(MIB)
+    };
+
+    let opened = GuestDatabase::open(
+        &db_path(&dir),
+        vec![
+            "CREATE TABLE seed (v BLOB);
+             WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 64)
+             INSERT INTO seed SELECT randomblob(65536) FROM c;"
+                .to_owned(),
+        ],
+        roomy(),
+        Arc::default(),
+        limits,
+    );
+
+    assert!(is_full(&opened), "{:?}", opened.map(|_| ()));
+}
+
+/// An update that adds a table to a gadget whose database is full still
+/// starts: its migration gets room past the bound.
+#[test]
+fn a_full_database_still_takes_a_new_migration() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let limits = DatabaseLimits {
+        migration_headroom: MIB,
+        ..small(MIB)
+    };
+    fill(&open_with(&db_path(&dir), &[SCHEMA], limits), MIB);
+
+    let updated = open_with(
+        &db_path(&dir),
+        &[
+            SCHEMA,
+            "CREATE TABLE tags (name TEXT); CREATE INDEX tags_name ON tags (name);",
+        ],
+        limits,
+    );
+
+    assert_eq!(count(&updated, "tags"), 0);
+    let grown = execute(&updated, "INSERT INTO blobs (v) VALUES (randomblob(65536))");
+    assert!(
+        is_full(&grown),
+        "the gadget kept the migration's room: {grown:?}"
+    );
+}
+
+// =========================================================
+// The WAL
+// =========================================================
+
+/// SQLite cuts the WAL back at the first commit after a checkpoint let it
+/// start over. The transaction stays below the 1000 pages after which
+/// SQLite checkpoints on its own.
+#[test]
+fn the_first_commit_after_a_checkpoint_cuts_the_wal_back_to_its_limit() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let limits = DatabaseLimits {
+        wal_limit: 64 * 1024,
+        ..small(4 * MIB)
+    };
+    let database = open_with(&db_path(&dir), &[SCHEMA], limits);
+    execute(
+        &database,
+        "INSERT INTO blobs (v) VALUES (randomblob(3000000))",
+    )
+    .expect("write 3 MB in one transaction");
+    let wal = dir.path().join("storage.sqlite3-wal");
+    let grown = std::fs::metadata(&wal).expect("the WAL exists").len();
+
+    raw_connection(&db_path(&dir))
+        .query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()))
+        .expect("checkpoint while the gadget is idle");
+    execute(&database, "INSERT INTO blobs (v) VALUES (x'01')").expect("a small commit");
+
+    let after = std::fs::metadata(&wal).expect("the WAL exists").len();
+    assert!(grown > 3_000_000, "the WAL took {grown} bytes");
+    assert!(after <= 64 * 1024, "the WAL kept {after} bytes");
+}
+
+// =========================================================
+// Measured once: the statements whose time grows with the database
+// =========================================================
+
+/// Fills a gadget database to the real bound and runs the statements whose
+/// time grows with its size. Run alone and by hand:
+/// `cargo test -p torchsnap-core --lib -- --ignored --nocapture size::tests::measure`.
+#[test]
+#[ignore = "fills 256 MiB; a measurement, not a check"]
+fn measure_the_statements_at_the_gadget_bound() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let wal = dir.path().join("storage.sqlite3-wal");
+    let wal_size = || std::fs::metadata(&wal).map(|meta| meta.len()).unwrap_or(0);
+
+    let started = Instant::now();
+    let database = open_with(&db_path(&dir), &[SCHEMA], DatabaseLimits::GADGET);
+    println!("open: {:?}", started.elapsed());
+    let other = raw_connection(&dir.path().join("other.sqlite3"));
+    let started = Instant::now();
+    other
+        .query_row("PRAGMA temp.page_size", [], |_| Ok(()))
+        .expect("open the temporary schema");
+    println!("opening a temporary schema: {:?}", started.elapsed());
+
+    let started = Instant::now();
+    let batch = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 1000) \
+                 INSERT INTO notes (body) SELECT replace(hex(randomblob(600)), 'A', ' ') FROM c";
+    let blobs = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 1000) \
+                 INSERT INTO blobs (v) SELECT randomblob(1000) FROM c";
+    let mut batches = 0;
+    let stopped = loop {
+        let notes = execute(&database, batch);
+        if notes.is_err() {
+            break notes;
+        }
+        let plain = execute(&database, blobs);
+        if plain.is_err() {
+            break plain;
+        }
+        batches += 1;
+    };
+    let file = std::fs::metadata(db_path(&dir)).expect("the file").len();
+    println!(
+        "fill: {batches} batches in {:?}, stopped: {stopped:?}, file {file} bytes, WAL {} bytes, \
+         memory {} bytes",
+        started.elapsed(),
+        wal_size(),
+        database.memory_used()
+    );
+
+    for (label, sql) in [
+        ("count(*) of the plain table", "SELECT count(*) FROM blobs"),
+        ("count(*) of the FTS5 table", "SELECT count(*) FROM notes"),
+        (
+            "'integrity-check'",
+            "INSERT INTO notes (notes) VALUES ('integrity-check')",
+        ),
+        (
+            "'optimize'",
+            "INSERT INTO notes (notes) VALUES ('optimize')",
+        ),
+        ("'rebuild'", "INSERT INTO notes (notes) VALUES ('rebuild')"),
+        (
+            "delete 10% of the FTS5 rows",
+            "DELETE FROM notes WHERE rowid % 10 = 0",
+        ),
+        ("DROP TABLE of the plain table", "DROP TABLE blobs"),
+        (
+            "'rebuild' after the drop",
+            "INSERT INTO notes (notes) VALUES ('rebuild')",
+        ),
+        ("DROP TABLE of the FTS5 table", "DROP TABLE notes"),
+    ] {
+        let started = Instant::now();
+        let result = if sql.starts_with("SELECT") {
+            database.query(sql.to_owned(), vec![], roomy()).map(|_| 0)
+        } else {
+            execute(&database, sql)
+        };
+        println!(
+            "{label}: {:?}, {result:?}, WAL {} bytes, memory {} bytes",
+            started.elapsed(),
+            wal_size(),
+            database.memory_used()
+        );
+    }
+}
