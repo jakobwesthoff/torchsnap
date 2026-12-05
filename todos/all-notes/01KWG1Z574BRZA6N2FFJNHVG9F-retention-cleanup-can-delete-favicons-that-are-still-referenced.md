@@ -15,7 +15,7 @@ The retention job that `start_retention` registers with `RecurringWork` in `crat
 
 `fetch_and_cache_inner` stores the favicon file first (`fetch_and_store_favicon`) and writes the row after (`settle`, which calls `cache::store`). A retention pass between the two steps sees an unreferenced file and deletes it, and the row written next points at a file that no longer exists. `settle_fallback` has the same order for the well-known favicon paths.
 
-The other path this todo first described, a failed SELECT read as "no favicon is valid", is fixed: `evict_expired` returns `None` when it cannot list the keys and `retention_pass` then skips the cleanup (`7c868bd9`).
+The other path this todo first described, a failed SELECT read as "no favicon is valid", is fixed: `evict_expired` returns `None` when it cannot list the keys and `retention_pass` then skips the cleanup (`36e57004`).
 
 ## Impact
 

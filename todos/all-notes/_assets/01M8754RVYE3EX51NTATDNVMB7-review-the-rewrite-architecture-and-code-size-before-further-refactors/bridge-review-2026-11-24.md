@@ -1,6 +1,6 @@
 # Bridge review: app to core (2026-11-24)
 
-Code: commit 758b2672, `crates/torchsnap-app/src`. Paths are relative to that. "Fact pack" is `archreview-bridge-facts.md`.
+Code: commit 9657fa5d, `crates/torchsnap-app/src`. Paths are relative to that. "Fact pack" is `archreview-bridge-facts.md`.
 
 ## 1. Summary
 

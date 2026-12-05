@@ -8,7 +8,7 @@
 //! while it shows; only the card inside changes.
 //!
 //! Behaviour follows the React launcher (`src/launcher/Launcher.tsx` and
-//! its hooks, at `548d921b`); the measurements follow its Tailwind classes, noted next to
+//! its hooks, at `7181e771`); the measurements follow its Tailwind classes, noted next to
 //! each block here and in the components (`crate::shared::launcher_parts`) the view
 //! is built from. The view's `render` only reads: the list's page and
 //! icon decodes follow the content from an observer, and the frame signal
@@ -99,7 +99,7 @@ pub use gadget_effects::apply as apply_gadget_effects;
 pub use view_stack::show_with_view;
 
 // =========================================================
-// Geometry (analysis section 4.3, `src/launcher/layout.ts` at `548d921b`)
+// Geometry (analysis section 4.3, `src/launcher/layout.ts` at `7181e771`)
 // =========================================================
 
 /// `w-[680px]`.
@@ -776,7 +776,7 @@ impl Launcher {
     }
 
     /// The control channel's view of the launcher, in the terms of the
-    /// 0.16 frontend (`src/launcher/snapshot.ts` at `548d921b`). The inline
+    /// 0.16 frontend (`src/launcher/snapshot.ts` at `7181e771`). The inline
     /// view is reported by its gadget, key and title, a gadget's view in the
     /// result list's place by its gadget and name.
     pub fn snapshot(&self, visible: bool, window: &Window, cx: &App) -> LauncherSnapshot {

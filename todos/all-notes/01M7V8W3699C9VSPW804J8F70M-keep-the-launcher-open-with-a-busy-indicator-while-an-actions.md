@@ -19,7 +19,7 @@ for this todo to do it "better" later.
 
 ## Today, after R3
 
-Read in R3's worktree on 2026-11-20 (`f10564b5`):
+Read in R3's worktree on 2026-11-20 (`6a1320a5`):
 
 - awake: `Cmd::batch([Cmd::dismiss(), Cmd::cancel(PROBE_TASK), work])`
   where `work` is a `Cmd::run` (`gadgets/awake/src/lib.rs`, test

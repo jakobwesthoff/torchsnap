@@ -27,7 +27,7 @@ names.
   a parameter. The module doc (lines 8 to 12) gives the reason: "The wire
   tree holds wire nodes there, the GPUI backend elements ... `map_nodes`
   turns one into the other."
-- That second backend no longer exists. Commit `df0b9f308` ("Draw one tree
+- That second backend no longer exists. Commit `1e175781e` ("Draw one tree
   of primitives with a renderer instead of two Ui backends") removed it.
   Every use in the workspace names `Primitive<A>` or the alias `Tree` for
   `N`: the list in `gadgets/ui-kit/src/primitive.rs` lines 30 to 41, the

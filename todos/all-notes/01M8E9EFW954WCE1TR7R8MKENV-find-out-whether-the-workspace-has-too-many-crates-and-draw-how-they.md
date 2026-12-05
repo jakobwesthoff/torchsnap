@@ -27,7 +27,7 @@ that test runs write less to disk and finish sooner.
   the eight bundled gadgets.
 - On 2026-12-01 the root workspace still has the same 24; the `gadgets/`
   workspace has 15, with `torchsnap-link` (one link validator, naming step
-  N5a, `13a07160`).
+  N5a, `42e13861`).
 
 ## Measurements already made
 

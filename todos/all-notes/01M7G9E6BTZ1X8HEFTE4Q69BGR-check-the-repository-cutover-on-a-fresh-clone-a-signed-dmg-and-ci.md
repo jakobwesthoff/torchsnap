@@ -8,11 +8,11 @@ tags: [gpui-rewrite, migration]
 ---
 # Check the repository cutover on a fresh clone, a signed DMG and CI
 
-The removal of Tauri and the React frontend (T1), the recipe cutover (R9) and the mascot move into `assets/mascot/` (X4) are on the integration branch. R9 is `174e830a`, `76d62dac`, `f96bfa56`, `246ac753` and `9c6e317a`, X4 is `bbf79ea0`. `just fullcycle` ends in `just bundle-smoke`, and the README sections on setup, building, signing and releasing describe the new recipes. What is left needs a person or a runner, and Jakob's timing. The logbook with the state is `/Users/jakob/playground/2026_11_15_torchsnap-gpui-launcher-experiment/`.
+The removal of Tauri and the React frontend (T1), the recipe cutover (R9) and the mascot move into `assets/mascot/` (X4) are on the integration branch. R9 is `2793aabb`, `39c8b936`, `34c3015d`, `121cfcce` and `482445fc`, X4 is `3f7f09a8`. `just fullcycle` ends in `just bundle-smoke`, and the README sections on setup, building, signing and releasing describe the new recipes. What is left needs a person or a runner, and Jakob's timing. The logbook with the state is `/Users/jakob/playground/2026_11_15_torchsnap-gpui-launcher-experiment/`.
 
 ## Remaining
 
-- A fresh clone starts: `just start` (the build part passed on 2026-11-17: a cold clone of 2299f1bb ran `just doctor`, `just install` and `just fullcycle` with exit 0, 17 min 50 s with 4 jobs; log in the rewrite logbook, `plans/fresh-clone-check-2026-11-17.md`).
+- A fresh clone starts: `just start` (the build part passed on 2026-11-17: a cold clone of ebcd4e2e ran `just doctor`, `just install` and `just fullcycle` with exit 0, 17 min 50 s with 4 jobs; log in the rewrite logbook, `plans/fresh-clone-check-2026-11-17.md`).
 - A release builds a signed and notarized DMG with the new recipes (`just release-build <version>`).
 - CI runs for the first time on a runner (`.github/workflows/ci.yml`), including its Metal toolchain step, which downloads the component only when `xcrun metal` fails. Nothing of the workflow has run on a runner yet.
 

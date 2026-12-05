@@ -5,7 +5,7 @@
 //! Permission grants grouped by what they touch, in the words the
 //! install review and the gadget cards show.
 //!
-//! Ported from `src/settings/install/permissionModel.ts` at 08644bdb.
+//! Ported from `src/settings/install/permissionModel.ts` at 5ed501e9.
 //!
 //! The review lists every grant separately. For people the question is
 //! what a gadget touches, so grants are grouped: programs it runs,

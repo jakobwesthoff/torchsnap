@@ -24,9 +24,9 @@ rule already has its own small test in `wit.rs`.
   list of 57 `R1`/`R2`/`R3`/`R5` ids.
 - `git log main..gpui-rewrite -- .../api_compatibility/main.rs` shows 15
   commits on the file; 11 of them only grow or shrink that list because
-  the WIT changed (for example `75393cb25` adds
+  the WIT changed (for example `e4f026c6d` adds
   `R3 torchsnap:gadget/tree/value` and `R3 torchsnap:gadget/ui-types/event`,
-  `28c2c90df` adds 25 lines, `0afb1deba` 20, `a129589a1` 19).
+  `e6de968fb` adds 25 lines, `6e278b2c7` 20, `108a8db51` 19).
 - `wit.rs` holds about 35 rule tests on small inline contracts
   (`a_removed_function_is_r2`, `a_record_field_added_removed_retyped_or_reordered_is_r3`,
   `a_removed_world_export_is_r5_and_no_r4`, the `R6` tests and more), and

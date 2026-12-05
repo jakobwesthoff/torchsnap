@@ -6,7 +6,7 @@
 // Minimal Test Gadget
 //
 // Test-only WASM gadget used by the Rust test suite in
-// `548d921b:src-tauri/src/wasm/{runtime,bridge}.rs`. Implements every
+// `7181e771:src-tauri/src/wasm/{runtime,bridge}.rs`. Implements every
 // guest export of the shared WIT world with a no-op body so
 // the bridge / runtime can instantiate it and exercise its
 // lifecycle without running any meaningful guest logic.

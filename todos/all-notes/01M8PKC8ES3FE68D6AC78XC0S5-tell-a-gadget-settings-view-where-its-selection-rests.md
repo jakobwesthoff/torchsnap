@@ -8,7 +8,7 @@ tags: [gpui-rewrite, api-design]
 ---
 # Tell a gadget settings view where its selection rests
 
-A launcher view learns where the selection rests (the selected row or item) and can react to it. The `view` item on a gadget settings page (built in `e84b17ab`, ADR 0015) does not tell the view: the page draws the selection, moves it with the arrows and runs the primary action of the selected actionable on Return or Space, but no event reaches the gadget (`crates/torchsnap-app/src/windows/settings/page_view/view_item.rs`, "A view is not told where its selection rests"). ADR 0015 and the guide say so. Jakob decided in asqr round 99 (2026-11-30) to record the gap and not build it until a gadget needs it.
+A launcher view learns where the selection rests (the selected row or item) and can react to it. The `view` item on a gadget settings page (built in `f273b128`, ADR 0015) does not tell the view: the page draws the selection, moves it with the arrows and runs the primary action of the selected actionable on Return or Space, but no event reaches the gadget (`crates/torchsnap-app/src/windows/settings/page_view/view_item.rs`, "A view is not told where its selection rests"). ADR 0015 and the guide say so. Jakob decided in asqr round 99 (2026-11-30) to record the gap and not build it until a gadget needs it.
 
 ## Proposal
 

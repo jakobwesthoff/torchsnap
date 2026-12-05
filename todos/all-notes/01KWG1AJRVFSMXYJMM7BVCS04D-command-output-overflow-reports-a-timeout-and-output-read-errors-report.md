@@ -6,10 +6,10 @@ tags: [capabilities]
 ---
 # Command output overflow reports a timeout, and output read errors report success
 
-The output path of `run_child_with_caps` and `read_capped` sends the wrong signal in two ways. Overflow does not stop the child, so it surfaces as a timeout. Read errors surface as a successful run with empty output. (A third finding, partial output collected on timeout and thrown away, is gone: since `8aa2b75e` the reader tasks are aborted on timeout, not awaited.)
+The output path of `run_child_with_caps` and `read_capped` sends the wrong signal in two ways. Overflow does not stop the child, so it surfaces as a timeout. Read errors surface as a successful run with empty output. (A third finding, partial output collected on timeout and thrown away, is gone: since `92273751` the reader tasks are aborted on timeout, not awaited.)
 
 ## Problem
-Read in the code, not reproduced. Checked at `b55ef0de` on 2026-11-24.
+Read in the code, not reproduced. Checked at `6206bf4c` on 2026-11-24.
 The run is an awaited request (`CommandCap::start`, at
 `crates/torchsnap-caps/src/command.rs:383`) and the output path is
 as below.

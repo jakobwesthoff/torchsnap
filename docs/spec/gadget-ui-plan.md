@@ -21,7 +21,7 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
 
 ### 1.1 Count and measure
 
-Done. The counting script came in `38574ddf8` and went away after phase 4,
+Done. The counting script came in `a0fef8199` and went away after phase 4,
 whose step 4 holds the numbers it reported.
 
 - Count the code with one method: non-blank lines, without `*_tests.rs`,
@@ -33,7 +33,7 @@ whose step 4 holds the numbers it reported.
   `view_panel.rs`, `view_stack.rs`, `inline_view.rs`, `confirm.rs`), and
   the `torchsnap-ui` parts the primitives and shared components replace
   (`controls/badge.rs`, `overlay/modal.rs`, `loading/`,
-  `scroll/scroll_view.rs`, `text/code_view.rs`). `8640c595` deleted
+  `scroll/scroll_view.rs`, `text/code_view.rs`). `ce3e15d2` deleted
   `gadget_view/` and `view_stops.rs`; the places counted in
   step 4 of phase 4 add
   `gadgets/ui-kit/src` and the launcher's `view_owner.rs`,
@@ -46,7 +46,7 @@ whose step 4 holds the numbers it reported.
 
 ### 1.2 The crate `torchsnap-ui-kit`
 
-Done, from `b2d0510b1` on.
+Done, from `7d9ffdd67` on.
 
 - The props types of every primitive, each implementing `PrimitiveProps`:
   serde, `deny_unknown_fields`, the wire name, the key and `check`.
@@ -57,7 +57,7 @@ Done, from `b2d0510b1` on.
 
 ### 1.3 The renderer in `torchsnap-ui`
 
-Done, from `bf832cd96` on.
+Done, from `aab7f6588` on.
 
 - One module with a `render` function per primitive, the dispatch
   generated from the kit's list, and a `Context` passed from the root
@@ -73,7 +73,7 @@ Done, from `bf832cd96` on.
 
 ### 1.4 Decoding, checking and the bridge
 
-Done, from `de5c43c9f` on.
+Done, from `a44e97b0e` on.
 
 - `gadgets/gadget-ui-host` decodes and checks trees of primitives:
   strict decode, the limits of `Caps::HOST`, `check` of each type, the
@@ -84,7 +84,7 @@ Done, from `de5c43c9f` on.
 
 ### 1.5 Element state and scrolling
 
-Done in `7f4decdce`.
+Done in `2e86784b6`.
 
 - Scroll and focus handles through `use_keyed_state`, keyed by the view
   session and the node's key path.
@@ -101,7 +101,7 @@ Done in `7f4decdce`.
 
 ### 1.6 Tab stops and keys
 
-Done in `8cbe59d96`.
+Done in `d829b2512`.
 
 - The walk that collects the `TabStop` list with its one rule, by the
   renderer's paths; an open overlay keeps the stops to itself. The
@@ -120,7 +120,7 @@ primitives.
 
 ### 1.7 The shared components
 
-Done in `e3180c15c` and `0f0fe3f7a`.
+Done in `da27984b9` and `eefdb2132`.
 
 - List entry, `card`, facts, badge, group, empty state, status line,
   list with detail, button, divider, spacer, column, scroll area, code,
@@ -130,7 +130,7 @@ Done in `e3180c15c` and `0f0fe3f7a`.
 
 ## Phase 2: the switch
 
-Done in `8640c595`, which also deleted the launcher's `gadget_view/`.
+Done in `ce3e15d2`, which also deleted the launcher's `gadget_view/`.
 
 - The launcher reads only trees of primitives: the host decodes and
   checks a gadget's tree and the renderer draws it, with the launcher as
@@ -151,7 +151,7 @@ Done in `8640c595`, which also deleted the launcher's `gadget_view/`.
 
 ## Phase 3: moving over, one after the other
 
-Done in `8640c595`.
+Done in `ce3e15d2`.
 
 ### 3.1 The host's own UI
 
@@ -179,7 +179,7 @@ Done in `8640c595`.
 ## Phase 4: the old kinds go
 
 1. Remove the API 0.11 node kinds, their builders, their validator rules
-   and the launcher code that drew them. Done in `8640c595`.
+   and the launcher code that drew them. Done in `ce3e15d2`.
 2. The released copy in `gadgets/released-api/` reset to the live 0.12
    contract. Dropped: the release commit's `just api-snapshot` refreshes
    the copy, and before 1.0 a new minor is a hard cut that needs no
@@ -187,7 +187,7 @@ Done in `8640c595`.
 3. The docs: `docs/Gadget-Architecture/`, `docs/api/gadget-development.md`
    and the gadget pages of `../torchsnap-docs`. Done on 2026-11-29.
 4. Count the code again by the method of step 1.1 and report the
-   difference per place. Done on 2026-11-29 at `9aa61435`: 18 193 lines
+   difference per place. Done on 2026-11-29 at `549306e0`: 18 193 lines
    (14 215 without comments) against 19 417 (15 977); the table per place
    follows.
 

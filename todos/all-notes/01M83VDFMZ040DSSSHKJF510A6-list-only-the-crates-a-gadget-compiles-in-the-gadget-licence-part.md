@@ -8,7 +8,7 @@ tags: [gpui-rewrite, dependencies, tooling]
 ---
 # List only the crates a gadget compiles in the gadget licence part
 
-Found by the sqlfake review (finding 5, 2026-11-21), pre-existing at `20abb8a1` and also on main as long as the tool is the same. Part 2 of the notices from `tools/generate-licences` (the gadgets) lists `rusqlite`, `libsqlite3-sys`, `toml` and `url`, which no gadget compiles into its wasm. The notices are wrong about what ships.
+Found by the sqlfake review (finding 5, 2026-11-21), pre-existing at `d0a643f4` and also on main as long as the tool is the same. Part 2 of the notices from `tools/generate-licences` (the gadgets) lists `rusqlite`, `libsqlite3-sys`, `toml` and `url`, which no gadget compiles into its wasm. The notices are wrong about what ships.
 
 ## Problem
 

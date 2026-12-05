@@ -16,7 +16,7 @@ Users should be able to pin clipboard history entries so they stay at the top of
 
 ## Where
 
-All in `crates/torchsnap-builtin-gadgets/src/clipboard/` (base `93d8336a`, 2026-11-20):
+All in `crates/torchsnap-builtin-gadgets/src/clipboard/` (base `58eff3b4`, 2026-11-20):
 
 - Schema: a migration after `MIGRATION_001` in `schema.rs` adding a pinned flag (or pin time, for an order among pins) to `clipboard_entries`.
 - `storage.rs`: `delete_expired_entries` skips pinned rows; `search_history` orders pinned rows first, or returns them apart for the section; `stats` may count them.

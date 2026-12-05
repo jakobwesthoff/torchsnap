@@ -49,7 +49,7 @@ The Tauri build showed a heroicon per content type in the history list
 (text, image, files, rich text, URL). In the GPUI rewrite the clipboard
 history view does not exist until step U5 of the gadget API plan
 migrates it; its rows then choose the icons, and this todo extends that
-choice. Checked at base `93d8336a` on 2026-11-20.
+choice. Checked at base `58eff3b4` on 2026-11-20.
 
 ## Revisit when
 

@@ -18,7 +18,7 @@ fn info(character: &str, group: &str, nsfw: bool) -> MascotInfo {
 }
 
 // Expected values worked out as `src/launcher/placement.test.ts` did
-// (at `548d921b`):
+// (at `7181e771`):
 // centre `left = 340 - 192 x`, `top = 10.1 - 192 y`.
 #[test]
 fn centre_placement_puts_the_anchor_on_the_card_centre() {

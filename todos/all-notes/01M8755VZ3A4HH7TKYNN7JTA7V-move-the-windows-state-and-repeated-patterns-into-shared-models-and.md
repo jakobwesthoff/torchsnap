@@ -32,7 +32,7 @@ done yet.
 - Later (checked 2026-12-01): the gadget view code is split into separate files and lives under
   `crates/torchsnap-app/src/windows/launcher/` (`view.rs`, `view_stack.rs`
   and others) and `crates/torchsnap-app/src/views/`; `shared/gadget_view`
-  is gone (`4e025c4b8`).
+  is gone (`402b0aae2`).
 
 ## Remaining (sizes are the review's estimates)
 

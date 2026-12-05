@@ -22,7 +22,7 @@ recent user action. It must land before the gadget API is declared 1.0.
 - Window, Jakob, 2026-11-23: 30 seconds from the key press, also for
   requests that the action started. This window is the activation check's
   own, not the 30-minute lifetime of a key press's stamp (`UserStamp::LIFETIME`,
-  commit 0eb37a2c) that show-message and dismiss use.
+  commit 3291289c) that show-message and dismiss use.
 - Lead, U7 plan T6 (2026-11-23): enforcement is its own item, not part of
   the U7 lockstep. U7 (gadget API 0.11) already ships the WIT shape:
   `clipboard-error` has `permission-denied(string)`, reserved for this rule,

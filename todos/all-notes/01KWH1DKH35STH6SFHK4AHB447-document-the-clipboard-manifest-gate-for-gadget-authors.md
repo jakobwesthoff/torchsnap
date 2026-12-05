@@ -5,7 +5,7 @@ component: gadget-sdk
 ---
 # Document the clipboard manifest gate for gadget authors
 
-A gadget that imports the `clipboard` interface needs `clipboard = true` under `[permissions]` in its manifest, or it fails to load. The published author docs, the repository's gadget guide and the WIT's package comment say so (`9043cf8b2`, `f8820f847`). The `interface clipboard` doc comment itself still names no gate. The `frecency` interface needs no permission: every gadget reads its own usage history (gadget API 0.11).
+A gadget that imports the `clipboard` interface needs `clipboard = true` under `[permissions]` in its manifest, or it fails to load. The published author docs, the repository's gadget guide and the WIT's package comment say so (`84dc800e6`, `cbf885986`). The `interface clipboard` doc comment itself still names no gate. The `frecency` interface needs no permission: every gadget reads its own usage history (gadget API 0.11).
 
 ## State (checked 2026-12-01)
 

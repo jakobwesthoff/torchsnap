@@ -10,8 +10,8 @@ tags: [gpui-rewrite, testing]
 The type-scale rule in `crates/torchsnap-architecture/tests/architecture/sizes.rs`
 (added with the ui middle layer, 2026-11-25) allows no raw
 `text_size(px(N))` in the app windows and the ui crate. The constants half
-is done: `90d5a98ec` moved the host's raw text sizes (`ROW_TEXT_SIZE`,
-`ADDRESS_TEXT_SIZE` and the like) onto the type scale, and `2afb92c61`
+is done: `6142bf190` moved the host's raw text sizes (`ROW_TEXT_SIZE`,
+`ADDRESS_TEXT_SIZE` and the like) onto the type scale, and `1a61aa5f7`
 makes the rule refuse constants named `*RADIUS`, `*HEIGHT` or `*SIZE` that
 hold a number, with planted tests (`sizes.rs`, around line 521). A size
 that arrives through a parameter or a variable still passes unseen:

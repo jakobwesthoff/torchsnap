@@ -4,7 +4,7 @@
 
 //! Installing, replacing and uninstalling user gadgets.
 //!
-//! Ported from `src-tauri/src/gadget_install` at 08644bdb with the
+//! Ported from `src-tauri/src/gadget_install` at 5ed501e9 with the
 //! Tauri state, commands and events replaced by plain structs and
 //! `watch` channels. Every install arrives through the install queue
 //! (`queue.rs`), which stages the archive, offers a review and installs

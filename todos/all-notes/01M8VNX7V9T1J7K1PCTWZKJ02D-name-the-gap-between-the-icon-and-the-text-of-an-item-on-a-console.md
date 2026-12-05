@@ -11,7 +11,7 @@ tags: [rendering, gpui-rewrite]
 
 Two items on a console record's field line put a 12 px icon (`IconStep::Xs`) before their text, 4 px apart, and nothing ties the two gaps together:
 
-- the thread item, `thread_item` in `crates/torchsnap-app/src/windows/console/rows.rs` (`.gap(Metrics::space(1.))`, since `da6ff4be`);
+- the thread item, `thread_item` in `crates/torchsnap-app/src/windows/console/rows.rs` (`.gap(Metrics::space(1.))`, since `21057993`);
 - the detail chip, `detail_chip` in the same file (`.gap(px(4.))`).
 
 Change one and the other keeps its old value. The gap needs one name that both use.

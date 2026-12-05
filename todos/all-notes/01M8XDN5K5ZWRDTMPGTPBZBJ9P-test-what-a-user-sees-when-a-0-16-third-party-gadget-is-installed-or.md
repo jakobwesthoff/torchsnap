@@ -7,7 +7,7 @@ tags: [gpui-rewrite, error-handling, testing, ux]
 ---
 # Test what a user sees when a 0.16 third-party gadget is installed or found
 
-Found in the beta-gaps audit of 2026-12-02. Every third-party gadget built for Torchsnap 0.16 stops working in the rewrite, and nobody has checked what the user is told. 0.16 shipped the gadget API `torchsnap:gadget@0.2.0`. The rewrite is at 0.12.0 and refuses older minors. 0.16 manifests have no `api` key, and since commit `8268a2a9` (ADR 56) a manifest without `api` fails to load with a message that names the key, so the "made for an older version" message may never appear. A manifest that does not parse shows only its first line on the Gadgets page, which todo `01M83VEYMEB5Y1FQD4KW0V9XY4-show-the-cause-of-a-refused-manifest-on-the-gadgets-page-not-only-its.md` covers separately.
+Found in the beta-gaps audit of 2026-12-02. Every third-party gadget built for Torchsnap 0.16 stops working in the rewrite, and nobody has checked what the user is told. 0.16 shipped the gadget API `torchsnap:gadget@0.2.0`. The rewrite is at 0.12.0 and refuses older minors. 0.16 manifests have no `api` key, and since commit `4a09a62a` (ADR 56) a manifest without `api` fails to load with a message that names the key, so the "made for an older version" message may never appear. A manifest that does not parse shows only its first line on the Gadgets page, which todo `01M83VEYMEB5Y1FQD4KW0V9XY4-show-the-cause-of-a-refused-manifest-on-the-gadgets-page-not-only-its.md` covers separately.
 
 ## Scope
 

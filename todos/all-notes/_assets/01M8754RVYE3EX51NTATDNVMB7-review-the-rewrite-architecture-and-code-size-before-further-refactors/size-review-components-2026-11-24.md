@@ -1,6 +1,6 @@
 # Components review: torchsnap-ui and the non-launcher windows
 
-Worktree torchsnap-rw-archreview2 at 98dfbb0e, read only. Paths are repo-relative. "Fact pack" is plans/archreview2-components-facts.md. Nothing was built or run. All line savings are my estimates.
+Worktree torchsnap-rw-archreview2 at b1edf2a3, read only. Paths are repo-relative. "Fact pack" is plans/archreview2-components-facts.md. Nothing was built or run. All line savings are my estimates.
 
 ## 1. Summary
 

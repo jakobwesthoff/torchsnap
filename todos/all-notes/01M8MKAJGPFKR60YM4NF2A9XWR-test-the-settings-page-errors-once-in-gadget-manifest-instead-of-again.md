@@ -12,7 +12,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, simplification]
 
 ## Finding
 
-`crates/torchsnap-gadget-host/src/page_error_texts.rs` (727 lines, 65 tests, one commit: `1cecd3202`, when the host moved into its crate):
+`crates/torchsnap-gadget-host/src/page_error_texts.rs` (727 lines, 65 tests, one commit: `1d7174f26`, when the host moved into its crate):
 
 - `rejected(manifest)` (line 28) is `Manifest::parse(&minimal(manifest)).expect_err(..)` turned into `anyhow::Error` and printed with `{error:#}`. `rejects_item` and `page` only build TOML around it. Sections "The document and its sections", "Reading an item", "Keys and defaults", "Numbers", "Choices", "Shortcuts, ids and links" (lines 50 to 630) are all of this kind, one test per message, for example `a_page_without_sections` asserts `"invalid settings page: the page has no sections"`.
 - `reason()` (line 40) goes through the host's `LoadFailure::reason`, used by one test: `the_gadgets_page_shows_the_located_problem`.

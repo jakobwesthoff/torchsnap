@@ -7,11 +7,11 @@ tags: [gpui-rewrite, rewrite-review, testing, ci]
 ---
 # Compare the screenshot references with a one-step channel tolerance
 
-Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding S4-2 at `542da996`). The pixel-exact references were meant to depend only on embedded fonts (Inter, Geist Mono, ADR 0014) and GPUI's rasteriser, but the doc comment of `Tolerance` in `crates/torchsnap-ui/src/test_support/screenshot.rs` says glyph antialiasing differs between macOS versions and GPUs. A measurement on a second Mac confirmed a small difference, and Jakob decided the rule. It is not built yet: every comparison still passes `Tolerance::EXACT` (read 2026-11-20).
+Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding S4-2 at `629b4af7`). The pixel-exact references were meant to depend only on embedded fonts (Inter, Geist Mono, ADR 0014) and GPUI's rasteriser, but the doc comment of `Tolerance` in `crates/torchsnap-ui/src/test_support/screenshot.rs` says glyph antialiasing differs between macOS versions and GPUs. A measurement on a second Mac confirmed a small difference, and Jakob decided the rule. It is not built yet: every comparison still passes `Tolerance::EXACT` (read 2026-11-20).
 
 ## Measured and decided
 
-Run on a second Mac on 2026-11-17 (Apple M1, macOS 27.0 26A428, Xcode 27.0, at `d85d3414`; the reference machine is an M4 Pro on macOS 27.0.1). The torchsnap-ui suite matched all 214 references exactly. The torchsnap-app suite matched 24 of 25; `welcome-welcome-light` differed in 2 of 1 331 200 pixels by one channel step each (248 against 247, x 352 and 927, y 719), antialiasing. Raw result in the rewrite logbook, `plans/second-mac-result-2026-11-17/`.
+Run on a second Mac on 2026-11-17 (Apple M1, macOS 27.0 26A428, Xcode 27.0, at `663c8ff6`; the reference machine is an M4 Pro on macOS 27.0.1). The torchsnap-ui suite matched all 214 references exactly. The torchsnap-app suite matched 24 of 25; `welcome-welcome-light` differed in 2 of 1 331 200 pixels by one channel step each (248 against 247, x 352 and 927, y 719), antialiasing. Raw result in the rewrite logbook, `plans/second-mac-result-2026-11-17/`.
 
 Jakob decided on 2026-11-17 (asqr 01M7NMTG72R6BRHDB2FFERJPEF): every reference compares with a channel tolerance of 1 and a pixel fraction of 0, so a pixel counts as equal when no channel differs by more than one step.
 

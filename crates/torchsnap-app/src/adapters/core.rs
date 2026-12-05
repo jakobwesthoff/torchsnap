@@ -468,7 +468,7 @@ pub fn start(
 }
 
 /// What core leaves behind at quit, in the order of the 0.16 shutdown
-/// (`RunEvent::Exit` in `548d921b:src-tauri/src/lib.rs`).
+/// (`RunEvent::Exit` in `7181e771:src-tauri/src/lib.rs`).
 struct CoreShutdown {
     host: Arc<GadgetHost>,
     metadata: Arc<WebsiteMetadataService>,

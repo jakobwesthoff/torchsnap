@@ -12,7 +12,7 @@ A click beside the launcher card dismisses the launcher but does not reach the w
 
 ## What was tried
 
-Measured on 2026-11-16 with a release build of e1efbe3a on a throw-away profile (raw data, probe and scripts: logbook `/Users/jakob/playground/2026_11_15_torchsnap-gpui-launcher-experiment/benchmarks/timing-2026-11-16/`). With `setOpaque(false)` and `NSColor::clearColor()` set in `prepare_panel` the card draws identically, but a click beside the card and one far below it still do not reach a window below: a probe window under the launcher got 0 clicks (the same harness delivers the click to it when the launcher is hidden), and the launcher dismissed itself through its own mouse-down handler on the transparent area. WindowServer hit-tests the whole window, so a transparent background is not enough.
+Measured on 2026-11-16 with a release build of 43ba1cc8 on a throw-away profile (raw data, probe and scripts: logbook `/Users/jakob/playground/2026_11_15_torchsnap-gpui-launcher-experiment/benchmarks/timing-2026-11-16/`). With `setOpaque(false)` and `NSColor::clearColor()` set in `prepare_panel` the card draws identically, but a click beside the card and one far below it still do not reach a window below: a probe window under the launcher got 0 clicks (the same harness delivers the click to it when the launcher is hidden), and the launcher dismissed itself through its own mouse-down handler on the transparent area. WindowServer hit-tests the whole window, so a transparent background is not enough.
 
 ## Options
 

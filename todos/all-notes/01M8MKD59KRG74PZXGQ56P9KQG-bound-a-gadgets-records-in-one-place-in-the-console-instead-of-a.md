@@ -8,7 +8,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, logging]
 ---
 # Bound a gadget's records in one place in the console instead of a limiter at every producer
 
-Found in the simplification review of 2026-11-29. A gadget that misbehaves on every keystroke must not flood the console or the log file. Done since the review: commit `5fde695cc` ("Refuse a search answer or catalog with a broken row whole") removed the repair records, so `UiRecordLimiter`, `REPAIR_RECORD_PREFIX` and the catalog's two limiters are gone (checked 2026-12-01). What is left is the rule built three times, each with its own window, counting and "N more" text: at the console's file sink, for held-back footer lines of views, and for dropped effects. The console collector already sees every record with its gadget; one per-gadget, per-target bound there would serve all producers, which could then just record.
+Found in the simplification review of 2026-11-29. A gadget that misbehaves on every keystroke must not flood the console or the log file. Done since the review: commit `66bec1d6f` ("Refuse a search answer or catalog with a broken row whole") removed the repair records, so `UiRecordLimiter`, `REPAIR_RECORD_PREFIX` and the catalog's two limiters are gone (checked 2026-12-01). What is left is the rule built three times, each with its own window, counting and "N more" text: at the console's file sink, for held-back footer lines of views, and for dropped effects. The console collector already sees every record with its gadget; one per-gadget, per-target bound there would serve all producers, which could then just record.
 
 ## Finding
 
@@ -31,7 +31,7 @@ What is lost: per-producer windows tuned to the case (2 s for footer lines vs 60
 
 ## Effort and risk
 
-Medium. Since `2ecd9c9b` (ADR 37) the console keeps one ring of 50,000 records and 64 MiB for every level (`collector.rs`), so the in-memory console already has an overall bound; a bound per gadget would sit in front of it. Check the tests that pin "one record per window" in `lane_sessions` and `file_limit`, and ADR 0037 (collect flat log records only while the dev console is enabled) and ADR 0040 (write records at the chosen level to a log file) where they describe the bounds.
+Medium. Since `99f639df` (ADR 37) the console keeps one ring of 50,000 records and 64 MiB for every level (`collector.rs`), so the in-memory console already has an overall bound; a bound per gadget would sit in front of it. Check the tests that pin "one record per window" in `lane_sessions` and `file_limit`, and ADR 0037 (collect flat log records only while the dev console is enabled) and ADR 0040 (write records at the chosen level to a log file) where they describe the bounds.
 
 ## To assess
 
@@ -40,8 +40,8 @@ Medium. Since `2ecd9c9b` (ADR 37) the console keeps one ring of 50,000 records a
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: refine. Effort: medium.
-- Held when written: five limiters with their own windows; two of them are gone since `5fde695cc`.
-- What needs settling first: its own question (bound the in-memory console per gadget, or only the file). Then shrink it by the todos that remove producers: 01M8MKXBPV (`HeldLines`), 01M8MJXTG6 (dropped-effect records). What is left after those may be just the file limiter, which exists. The repair records and their limiters are gone (round 95, `5fde695cc`).
+- Held when written: five limiters with their own windows; two of them are gone since `66bec1d6f`.
+- What needs settling first: its own question (bound the in-memory console per gadget, or only the file). Then shrink it by the todos that remove producers: 01M8MKXBPV (`HeldLines`), 01M8MJXTG6 (dropped-effect records). What is left after those may be just the file limiter, which exists. The repair records and their limiters are gone (round 95, `66bec1d6f`).
 - Order: after those two.
 
 ## Relations

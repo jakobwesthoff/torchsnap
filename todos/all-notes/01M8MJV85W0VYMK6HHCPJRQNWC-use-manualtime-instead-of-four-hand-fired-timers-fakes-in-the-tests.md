@@ -8,11 +8,11 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, simplification]
 ---
 # Use ManualTime instead of four hand-fired timers fakes in the tests
 
-Four test files define their own fake of the `Timers` trait that queues jobs for the test to fire by hand (two named `ManualTimers`, two `HandTimers`). None records a cancellation. The shared fake the first version of this todo asked for now exists: `ManualTime` in `torchsnap-base` (`crates/torchsnap-base/src/recurring/manual_time.rs`, behind `test-support`). It records the delay of each armed job, hands out a `TimerCancel` that sets a flag, offers `fire_all`, `delays`, `armed`, `armed_live` and `cancelled`, and moves a wall clock with the jobs. The fifth copy, in `timer_set_tests.rs`, already uses it (commit `f535d244`, which moved the `Timers` trait and `TimerCancel` into `crates/torchsnap-base/src/recurring.rs`).
+Four test files define their own fake of the `Timers` trait that queues jobs for the test to fire by hand (two named `ManualTimers`, two `HandTimers`). None records a cancellation. The shared fake the first version of this todo asked for now exists: `ManualTime` in `torchsnap-base` (`crates/torchsnap-base/src/recurring/manual_time.rs`, behind `test-support`). It records the delay of each armed job, hands out a `TimerCancel` that sets a flag, offers `fire_all`, `delays`, `armed`, `armed_live` and `cancelled`, and moves a wall clock with the jobs. The fifth copy, in `timer_set_tests.rs`, already uses it (commit `6f7705cd`, which moved the `Timers` trait and `TimerCancel` into `crates/torchsnap-base/src/recurring.rs`).
 
 ## Finding
 
-The remaining fakes (checked against HEAD `48eb41ca`, 2026-12-03):
+The remaining fakes (checked against HEAD `bb1ea8eb`, 2026-12-03):
 
 - `crates/torchsnap-gadget-runtime/src/runtime/lane_tests.rs` (line 370): `jobs: Mutex<Vec<(Duration, TimerJob)>>`, `after` returns `TimerCancel::none()`, helpers `delays` and `fire_all`. About 25 lines.
 - `crates/torchsnap-gadget-host/src/search_refresh_tests.rs` (line 16): the same struct and helpers, with `expect("not poisoned")` instead of `unwrap()`. About 30 lines. The crate already depends on `torchsnap-base`, but only as a normal dependency without `test-support`.

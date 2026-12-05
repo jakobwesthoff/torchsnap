@@ -8,7 +8,7 @@
 //! Which variant to show is decided elsewhere: the draw lives in
 //! `torchsnap_core::mascot` and the launcher's lifecycle in
 //! `windows/launcher/mascot_lifecycle.rs`. Placement follows
-//! `src/launcher/placement.ts` at `548d921b`.
+//! `src/launcher/placement.ts` at `7181e771`.
 
 use std::sync::Arc;
 

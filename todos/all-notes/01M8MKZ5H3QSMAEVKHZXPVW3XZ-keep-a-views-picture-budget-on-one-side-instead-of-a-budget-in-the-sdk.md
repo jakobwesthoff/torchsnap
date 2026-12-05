@@ -37,7 +37,7 @@ Medium. The risk is the loss named above: it has to be tried with the emoji pick
 
 ## To assess
 
-- Does any bundled view come near the budget today? If none does, the overrun is a third-party case and the refusal with a record is in line with how a tree over the node cap is treated (commit `75393cb2`: refused, not run again with a smaller excerpt).
+- Does any bundled view come near the budget today? If none does, the overrun is a third-party case and the refusal with a record is in line with how a tree over the node cap is treated (commit `e4f026c6`: refused, not run again with a smaller excerpt).
 - Is a placeholder that stays until the next tree acceptable? If not, this todo is dropped and the re-ask stays.
 
 ## Lead's pre-assessment (2026-11-30)

@@ -8,7 +8,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, simplification]
 ---
 # Merge the HTTP cap tests of the removed blocking path into the tests of the one request path
 
-`HttpCap` has one way to run a request, `start`, which returns a future. Its tests still come in two sets from the time it had two: the older tests run through a test-only trait `FetchForTests::fetch` that blocks on `start`, and a section headed "The awaited twin" (added with commit `8e5dc35ea`, "Add an awaiting twin of the HTTP request path") tests the same `start` by awaiting it. Since the blocking path left the product, the two sets check one path twice: the response cap, the guest's limit, invalid URLs and methods, and the timeouts.
+`HttpCap` has one way to run a request, `start`, which returns a future. Its tests still come in two sets from the time it had two: the older tests run through a test-only trait `FetchForTests::fetch` that blocks on `start`, and a section headed "The awaited twin" (added with commit `a32ddd1aa`, "Add an awaiting twin of the HTTP request path") tests the same `start` by awaiting it. Since the blocking path left the product, the two sets check one path twice: the response cap, the guest's limit, invalid URLs and methods, and the timeouts.
 
 ## Finding
 

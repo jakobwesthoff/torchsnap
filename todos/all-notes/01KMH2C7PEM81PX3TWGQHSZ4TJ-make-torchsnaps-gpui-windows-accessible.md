@@ -20,7 +20,7 @@ State of 2026-11-16, from the QA1 pass over the code (no VoiceOver was used for 
 ## Areas without a todo of their own
 
 - High contrast: test with the macOS "Increase contrast" setting. Borders with low opacity may vanish.
-- Contrast ratios: the tests in `crates/torchsnap-ui/src/theme/colors_tests.rs` pin the text, error and focus ring colours of both palettes against WCAG AA (4.5:1 for normal text, 3:1 for the ring). Since round 45b (`fb66452e6`) the muted text, error and focus colours take fixed Radix steps. `KNOWN_MISSES` there lists the pairs that stay below their floor: the placeholder on the surface in both themes, the white label on the accent and danger fills, the amber warning colour, the light success text on the selection and the subtle card, and the light accent text (3.553 to 4.395).
+- Contrast ratios: the tests in `crates/torchsnap-ui/src/theme/colors_tests.rs` pin the text, error and focus ring colours of both palettes against WCAG AA (4.5:1 for normal text, 3:1 for the ring). Since round 45b (`eb44662a6`) the muted text, error and focus colours take fixed Radix steps. `KNOWN_MISSES` there lists the pairs that stay below their floor: the placeholder on the surface in both themes, the white label on the accent and danger fills, the amber warning colour, the light success text on the selection and the subtle card, and the light accent text (3.553 to 4.395).
 - Colour independence: no information carried by colour alone (an error state needs text or an icon next to the red).
 
 ## Rules for the work

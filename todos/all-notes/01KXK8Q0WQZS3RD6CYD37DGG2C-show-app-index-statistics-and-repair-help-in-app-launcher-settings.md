@@ -12,7 +12,7 @@ get a settings surface that makes the state of the application index
 visible and repairable by the user. The request came after the incident
 described in the directory-scan fallback todo.
 
-Done since 2026-11-29: the force refresh. Commit `11c21f968` added a
+Done since 2026-11-29: the force refresh. Commit `d039b7a30` added a
 "Rescan applications" action item with the button "Rescan now" to the page
 (`settings_page` in `crates/torchsnap-builtin-gadgets/src/app_launcher.rs`).
 It runs a discovery at once and replies "Found N applications". It waits

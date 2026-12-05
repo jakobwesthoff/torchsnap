@@ -13,7 +13,7 @@ Torchsnap builds on macOS only. Linux comes later (decided 2026-11-15, when the 
 
 - Build `torchsnap-core`, `torchsnap-ui` and `torchsnap-app` on Linux, on X11 and Wayland, with the system packages GPUI's Linux backends need.
 - A development recipe that starts the app on Linux, next to the macOS one.
-- A written build guide for Linux. The Fedora howto of the Tauri build is deleted (`d360355d`), so no Linux guide exists today.
+- A written build guide for Linux. The Fedora howto of the Tauri build is deleted (`66b80565`), so no Linux guide exists today.
 - The tray crates (`tray-icon`, `muda`) sit in the macOS-only dependency table of `crates/torchsnap-platform/Cargo.toml`, whose comment says they need GTK on Linux; a Linux tray moves them into a Linux table with the GTK packages.
 - The tray needs its own icon asset on Linux. `assets/tray-icon/tray-icon-template.png` is a macOS template mask, and GTK AppIndicator draws raw pixels, so the mask shows as a flat shape. Candidates are `assets/snappy-tray-template-3.svg` (scales to any top-bar height) or a coloured version of it. Jakob wants the macOS look (2026-10-23), to be judged on light and dark top bars. GNOME shows no tray icon without the AppIndicator extension and `libayatana-appindicator3` at run time, and the GNOME HIG discourages persistent status icons, so whether the tray is part of the product on GNOME stays open for the tray todo.
 

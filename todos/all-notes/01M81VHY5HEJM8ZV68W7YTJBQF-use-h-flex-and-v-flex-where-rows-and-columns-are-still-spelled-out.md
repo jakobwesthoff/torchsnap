@@ -14,7 +14,7 @@ a column once, and its UI code reads as what an element is rather than how
 it is laid out. `h_flex()` (`div().flex()`) and `v_flex()`
 (`div().flex().flex_col()`) now exist in `crates/torchsnap-ui/src/flex.rs`,
 exported for the windows and components, and about 60 sites use them
-(`e4f0607fd`). What is left is converting the sites that still spell the
+(`61f589a6a`). What is left is converting the sites that still spell the
 layout out.
 
 ## What is left

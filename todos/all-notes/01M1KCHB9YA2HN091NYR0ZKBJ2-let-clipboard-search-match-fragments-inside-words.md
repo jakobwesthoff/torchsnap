@@ -18,7 +18,7 @@ and a full reindex of `clipboard_fts`.
 The search runs in the storage layer (the FTS queries in `storage.rs`), so the
 work and its tests need no UI. The clipboard history view
 exists (`crates/torchsnap-builtin-gadgets/src/clipboard/view.rs`), so the
-result is visible in the app. Code checked at base `93d8336a` on
+result is visible in the app. Code checked at base `58eff3b4` on
 2026-11-20; `clipboard_fts` still has no `tokenize=` argument (2026-12-01).
 
 ## Problem

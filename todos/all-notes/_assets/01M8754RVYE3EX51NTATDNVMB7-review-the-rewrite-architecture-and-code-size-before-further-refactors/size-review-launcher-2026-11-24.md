@@ -1,6 +1,6 @@
 # Launcher: where the lines go, and are there enough components
 
-Worktree `torchsnap-rw-archreview2` at 98dfbb0e. Paths are relative to `crates/torchsnap-app/src`. Counts are production lines (no tests, blanks, comments). The block is 5 947 (launcher) plus 3 938 (shared) = 9 885 lines. The brief's 8 900 is a rounding slip.
+Worktree `torchsnap-rw-archreview2` at b1edf2a3. Paths are relative to `crates/torchsnap-app/src`. Counts are production lines (no tests, blanks, comments). The block is 5 947 (launcher) plus 3 938 (shared) = 9 885 lines. The brief's 8 900 is a rounding slip.
 
 ## 1. Summary
 

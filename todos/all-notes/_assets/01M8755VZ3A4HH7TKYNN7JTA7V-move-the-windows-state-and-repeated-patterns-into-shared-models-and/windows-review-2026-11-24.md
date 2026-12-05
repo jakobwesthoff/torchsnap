@@ -1,6 +1,6 @@
 # Windows review: state and repeated patterns
 
-Step todo 01M8755VZ3A4HH7TKYNN7JTA7V. Code at 758b2672. Read-only. Line numbers are repo-relative paths in that commit. Savings are estimates, not measurements.
+Step todo 01M8755VZ3A4HH7TKYNN7JTA7V. Code at 9657fa5d. Read-only. Line numbers are repo-relative paths in that commit. Savings are estimates, not measurements.
 
 ## 1. Summary
 

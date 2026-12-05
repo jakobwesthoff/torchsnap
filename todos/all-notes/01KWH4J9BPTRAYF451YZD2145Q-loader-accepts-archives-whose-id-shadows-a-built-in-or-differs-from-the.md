@@ -9,7 +9,7 @@ tags: [security]
 
 The install pipeline checks gadget ids, but the startup loader does not repeat that check against the native built-in gadgets. A hand-placed archive can therefore register under a built-in's id, and uninstalling it can wipe that built-in's storage. An archive whose manifest id differs from its file name also breaks the file-name-to-id mapping that uninstall relies on. Every precondition needs same-user write access to the app data directory, so the impact is low, and it is a correctness and robustness gap.
 
-The ids of the bundled gadgets (`gadgets/bundled.toml`) are already reserved: the loader refuses a gadget of the User root under such an id, whether or not the bundled copy loads (`3c26282c5`, `f78593118`; `bundled_gadget_ids` and the collision rule in `crates/torchsnap-core/src/gadget_loader.rs`), and `decide_install` refuses it too. This todo covers the two gaps that remain.
+The ids of the bundled gadgets (`gadgets/bundled.toml`) are already reserved: the loader refuses a gadget of the User root under such an id, whether or not the bundled copy loads (`38badd0f7`, `5306bb92a`; `bundled_gadget_ids` and the collision rule in `crates/torchsnap-core/src/gadget_loader.rs`), and `decide_install` refuses it too. This todo covers the two gaps that remain.
 
 ## Problem
 Read in the code, not reproduced. Rechecked on 2026-12-01: the reserved list holds the bundled ids only, `register_with_caps` still pushes the slot without a duplicate check, and `gadget_sources()` is still a `HashMap` built from the slots.

@@ -4,7 +4,7 @@
 
 //! The launcher's actions, their key bindings and their handlers
 //! (`useKeyboardNavigation.ts` and `actionSlots.ts` under `src/launcher/`
-//! at `548d921b`).
+//! at `7181e771`).
 //!
 //! The slot keys come from the same table as the footer's key caps
 //! (`slots::slot_key`), so a key shown in the footer is the key that runs.

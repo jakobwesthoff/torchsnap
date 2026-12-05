@@ -8,7 +8,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, tooling]
 ---
 # Drop the Tauri name of the updater key password and the comments that still describe the Tauri build
 
-The release recipe and the signing tool read the updater key's password from two environment variables, the current `TORCHSNAP_UPDATER_KEY_PASSWORD` and the Tauri-era `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. The only reader of that fallback is one `release.env` file on the maintainer's Mac. A handful of comments also still explain code by Tauri mechanisms that no longer exist. The comment on `GadgetSourceKind` and its serde derive were the first part to go (`15d242757`); the rest remains.
+The release recipe and the signing tool read the updater key's password from two environment variables, the current `TORCHSNAP_UPDATER_KEY_PASSWORD` and the Tauri-era `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. The only reader of that fallback is one `release.env` file on the maintainer's Mac. A handful of comments also still explain code by Tauri mechanisms that no longer exist. The comment on `GadgetSourceKind` and its serde derive were the first part to go (`de4721bf7`); the rest remains.
 
 ## Finding
 

@@ -12,7 +12,7 @@ Jakob asked for it on 2026-11-17 (asqr 01M7NHWN9264HZ5MH9YQH4N1F9, answered 21:1
 
 ## Starting point
 
-The diagnostics work (merged as e39aa3f0, ADR 0040) gives console records a generic list of attached details (a name and multi-line text each). The stack trace of error and warning records is the first kind. The console row shows only a chip with each detail's name and icon at the end of its field line (`detail_chip` in `crates/torchsnap-app/src/windows/console/rows.rs`); Copy and the `c` key copy the record line followed by its details, and "Copy all" stays one line per record. Jakob chose this on 2026-11-17 and asked for the data shape to stay generic "damit ... später eine gute grundlage haben, wenn wir ein generelles anzeigen irgendwie implementieren wollen".
+The diagnostics work (merged as a643884f, ADR 0040) gives console records a generic list of attached details (a name and multi-line text each). The stack trace of error and warning records is the first kind. The console row shows only a chip with each detail's name and icon at the end of its field line (`detail_chip` in `crates/torchsnap-app/src/windows/console/rows.rs`); Copy and the `c` key copy the record line followed by its details, and "Copy all" stays one line per record. Jakob chose this on 2026-11-17 and asked for the data shape to stay generic "damit ... später eine gute grundlage haben, wenn wir ein generelles anzeigen irgendwie implementieren wollen".
 
 ## Goal
 

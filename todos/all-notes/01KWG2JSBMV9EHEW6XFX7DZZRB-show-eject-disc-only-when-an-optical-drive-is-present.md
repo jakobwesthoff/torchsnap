@@ -17,7 +17,7 @@ and running it calls `drutil eject` against nothing.
 
 `EjectDisc::is_available` returns `true` unconditionally
 (`crates/torchsnap-builtin-gadgets/src/system_commands/macos_commands/utilities.rs`;
-still so at base `93d8336a` on 2026-11-20). Modern Macs have not shipped an optical
+still so at base `58eff3b4` on 2026-11-20). Modern Macs have not shipped an optical
 drive since about 2012; for virtually all users this entry is
 permanent noise in the result list ("eject", "disk" are common
 search fragments) and executing it runs `drutil eject` against

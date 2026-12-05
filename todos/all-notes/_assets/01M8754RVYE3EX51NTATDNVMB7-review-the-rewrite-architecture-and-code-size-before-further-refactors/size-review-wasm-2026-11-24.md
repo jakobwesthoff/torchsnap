@@ -1,6 +1,6 @@
 # archreview2 wasm: where the lines of `crates/torchsnap-core/src/wasm` go
 
-Code: worktree torchsnap-rw-archreview2 at 98dfbb0e. Fact pack: archreview2-wasm-facts.md. Paths are relative to `crates/torchsnap-core/src/` unless they start with `gadgets/`. Estimates are marked "est.".
+Code: worktree torchsnap-rw-archreview2 at b1edf2a3. Fact pack: archreview2-wasm-facts.md. Paths are relative to `crates/torchsnap-core/src/` unless they start with `gadgets/`. Estimates are marked "est.".
 
 ## 1. Summary
 

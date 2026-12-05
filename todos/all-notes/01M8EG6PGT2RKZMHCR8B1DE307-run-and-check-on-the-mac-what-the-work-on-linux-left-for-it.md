@@ -18,13 +18,13 @@ own list in the related todo.
 ## On the Mac
 
 Done on the Mac on 2026-12-01 (asqr rounds 101 and 102): the macOS
-reference pictures re-recorded and committed (`dbaffb94`); the update
+reference pictures re-recorded and committed (`4ed0a8e5`); the update
 rehearsal (`just rehearse-update`: offer, swap, restart into the same
 profile, 9.0.1 installed, `codesign` clean); `just fullcycle` green at
-`a1784a3d` (8599 tests, `bundle_tests.rs` among them, so the macOS code of
+`15c6a996` (8599 tests, `bundle_tests.rs` among them, so the macOS code of
 steps N8 and N1d and the update install compile and pass; `just
 test-tools` 750 tests). Its first run found colour literals that the
-Linux gates did not scan for (fixed `7b299ee9`). The filled-border
+Linux gates did not scan for (fixed `d6aa9b49`). The filled-border
 corners show the same fringe in the macOS reference, so the cause is
 shared drawing code: own todo
 [Keep the fill of a rounded div with a border inside the border at the corners](01M8RM6Y6VDWATEB92MB87QGAR-keep-the-fill-of-a-rounded-div-with-a-border-inside-the-border-at-the.md).
@@ -42,14 +42,14 @@ Jakob's hand checks on 2026-12-01 (asqr round 104):
   in the tests that cover it.
 
 The docs site's pictures of the developer console and the Gadgets page are
-rendered by the docs gallery (`9801808f1`, `0770e9ed5`, torchsnap-docs
-`52240cd`), no longer taken on the Mac; the old `devtools-flat-*` pictures
+rendered by the docs gallery (`d3beac649`, `4d14235b2`, torchsnap-docs
+`042a7ef`), no longer taken on the Mac; the old `devtools-flat-*` pictures
 went, as the rewrite's console has no flat view.
 
 What remains:
 
 - Look at the macOS references. They were recorded again on the Mac for
-  every story and window scene (`a92a752c6` on 2026-12-03, and `29c0d9204`
+  every story and window scene (`5bcb1332e` on 2026-12-03, and `4cc445f10`
   on 2026-12-04 after the GPUI update to Zed `2ef6b6b4`), so the Linux
   and macOS sets have the same files, including the console thread scenes
   (`console-threads-*`), the full grids (`launcher-view-grid-full-*`) and
@@ -85,7 +85,7 @@ What remains:
   states the 103-byte rule with it. Removing it moves the point where the
   sockets go to the short directory; do it with the Mac tests (todo
   01M8MKBRXJ touches the same helper).
-- Tray after muda 0.22 and tray-icon 0.28 (2026-12-04, commit `9d716132`;
+- Tray after muda 0.22 and tray-icon 0.28 (2026-12-04, commit `5ac8fab3`;
   compiled and linted on the Mac, never run): `macos/tray.rs` wraps the menu
   event handler in an `Arc` and builds the icon with `with_icon_templated`.
   In a bundle, check that a left click on the menu bar icon toggles the

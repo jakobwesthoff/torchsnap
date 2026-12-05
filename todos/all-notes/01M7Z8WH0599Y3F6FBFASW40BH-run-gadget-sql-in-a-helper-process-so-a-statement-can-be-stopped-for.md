@@ -62,7 +62,7 @@ Numbers from a std-only stand-in, release build, Apple M4 Pro, 2026-11-23, unsig
 
 ## Plan and size
 
-Builds on the merged SQL rules (commit 461ca321; commit 2 moves code out of `guest_sql`). About 8 commits, an estimated +2 500 / -900 lines with tests:
+Builds on the merged SQL rules (commit bdb6e291; commit 2 moves code out of `guest_sql`). About 8 commits, an estimated +2 500 / -900 lines with tests:
 
 1. Protocol, framing with caps, codec, tests; licence check of the encoding crate (S).
 2. Crate `torchsnap-sql-helper` with the worker code behind `serve(stream)`, in-process tests, architecture rule (L).

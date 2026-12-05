@@ -7,7 +7,7 @@ component: project
 
 The provisioning refactor made every capability a manifest opt-in and moved capability construction into the host. The author docs describe the manifest side. The host-side provisioning design is written down nowhere in `docs/`.
 
-Done since 2026-11-23 (checked 2026-12-01): `docs/api/gadget-development.md`, section `[permissions]`, lists every flag (`clipboard`, `path-resolver`, `website-metadata`, `opener`, `filesystem`, `http`, `command`, `app-icons`, `inline-view`) and says that `settings` and `frecency` need no permission; the `frecency = true` line is gone. `docs/Gadget-Architecture/01-overview.md` names the 0.12.0 interfaces (commits `efe942c82`, `7702776ab`).
+Done since 2026-11-23 (checked 2026-12-01): `docs/api/gadget-development.md`, section `[permissions]`, lists every flag (`clipboard`, `path-resolver`, `website-metadata`, `opener`, `filesystem`, `http`, `command`, `app-icons`, `inline-view`) and says that `settings` and `frecency` need no permission; the `frecency = true` line is gone. `docs/Gadget-Architecture/01-overview.md` names the 0.12.0 interfaces (commits `b91e09650`, `2057cc105`).
 
 ## State
 

@@ -8,7 +8,7 @@ tags: [gpui-rewrite, rewrite-review, testing, ci]
 ---
 # Run the control and visual tests in a CI job
 
-Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding S4-1, at `542da996`). The only tests of the real binary, the 15 control-channel tests, are `#[ignore]`d and run only through `just test-control`. No recipe and no CI step calls it, so a change that breaks launcher show and hide, the control socket or opening the settings window passes `just fullcycle` and CI. This todo is the later CI job that runs them. Nothing is built for it now.
+Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding S4-1, at `629b4af7`). The only tests of the real binary, the 15 control-channel tests, are `#[ignore]`d and run only through `just test-control`. No recipe and no CI step calls it, so a change that breaks launcher show and hide, the control socket or opening the settings window passes `just fullcycle` and CI. This todo is the later CI job that runs them. Nothing is built for it now.
 
 ## Scope
 

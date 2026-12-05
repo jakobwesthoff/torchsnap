@@ -9,7 +9,7 @@ tags: [memory]
 
 A gadget can call the `sql-storage` import `connection()` without limit and keep every handle. Each call adds an entry to the instance's resource table and to `sql_handle_reps`, so a gadget that leaks handles grows host memory until it is disabled, and dropping a handle gets slower the more are open. Read in the code on R3's branch `rw-r3async` (2026-11-20), not reproduced.
 
-The original todo was about two `expect`s in `connection()` that could panic inside the host. Both are dealt with: `0e637b68` made a failed `wasi_table.push` a trap (`.context("open a SQL handle")?`, the import returns `wasmtime::Result`), and `41eb0863` reworded the remaining `expect` on `caps.sql_storage` as the invariant it is: the interface gate admits the `sql-storage` import only for a gadget provisioned with the SQL capability.
+The original todo was about two `expect`s in `connection()` that could panic inside the host. Both are dealt with: `bc65bbd0` made a failed `wasi_table.push` a trap (`.context("open a SQL handle")?`, the import returns `wasmtime::Result`), and `9b605179` reworded the remaining `expect` on `caps.sql_storage` as the invariant it is: the interface gate admits the `sql-storage` import only for a gadget provisioned with the SQL capability.
 
 ## Problem
 

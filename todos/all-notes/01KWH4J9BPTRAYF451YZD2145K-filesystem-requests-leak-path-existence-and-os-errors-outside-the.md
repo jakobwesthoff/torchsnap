@@ -7,7 +7,7 @@ tags: [security, capabilities]
 ---
 # Filesystem requests leak path existence and OS errors outside the allowlist
 
-`resolve_request` canonicalizes the path before it checks the allowlist, and it returns a different error depending on what canonicalization hit. A gadget can therefore tell absent paths from present but denied ones and read OS error text. (Reading back real home and symlink paths from the denial message, the third leak of the original review, is gone: since `4dce650c` the denial carries a fixed text.) The same order also leaks existence inside an allowed symlink's target. The gadget must already hold a read grant, so this is reconnaissance only, and it is low in impact.
+`resolve_request` canonicalizes the path before it checks the allowlist, and it returns a different error depending on what canonicalization hit. A gadget can therefore tell absent paths from present but denied ones and read OS error text. (Reading back real home and symlink paths from the denial message, the third leak of the original review, is gone: since `39af93dd` the denial carries a fixed text.) The same order also leaks existence inside an allowed symlink's target. The gadget must already hold a read grant, so this is reconnaissance only, and it is low in impact.
 
 ## Problem
 Read in the code, not reproduced; rechecked on R3's branch `rw-r3async`
@@ -47,7 +47,7 @@ The WIT doc (`fs-error` in the `filesystem` interface of
 `gadgets/gadget-sdk/wit/deps/host/host.wit`, the `torchsnap:host` package)
 itself spells out three distinguishable outcomes. Its text for
 `permission-denied` still says the message is the post-canonicalization
-path, which has not been true since `4dce650c`. Invalid syntactic paths (`..`, `.`, `//`, NUL) are rejected
+path, which has not been true since `39af93dd`. Invalid syntactic paths (`..`, `.`, `//`, NUL) are rejected
 uniformly as `invalid-path` before any I/O, and they leak nothing. For a
 syntactically clean absolute path:
 
@@ -56,7 +56,7 @@ syntactically clean absolute path:
 2. **`permission-denied(msg)`**: the *fully resolved* path exists
    (canonicalize succeeded) but is not allowlisted: the existence bit,
    since every component exists and is searchable. The message no longer
-   leaks the canonical path; it is a fixed text since `4dce650c`.
+   leaks the canonical path; it is a fixed text since `39af93dd`.
 3. **`io(msg)`**: canonicalize failed with something other than
    `NotFound`, and **`msg` is the raw OS error string** (WIT `io` case). This is the most overlooked leak. `EACCES` on a directory
    component means the path exists but an ancestor is not world-searchable.
@@ -176,7 +176,7 @@ Why each piece matters:
   component and appending it lexically would risk treating an
   unresolved symlink as a plain name (an escape).
 - The message payload stays neutral. `deny()` keeps the fixed text
-  `4dce650c` introduced (it names no path, since a requested path can come
+  `39af93dd` introduced (it names no path, since a requested path can come
   from what a person typed and the text reaches the log file), never the
   resolved canonical path, which would disclose home and symlink layout.
 - **Do NOT use `Path::exists()` for the ancestor walk.** `exists()`

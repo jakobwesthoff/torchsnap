@@ -48,7 +48,7 @@ count.
 
 - Before the rewrite (merge-base 20fb412a, 2026-11-15): about 35 400
   lines (Rust 21 549, of it `src-tauri` 17 670; TypeScript/JS 12 575).
-- `gpui-rewrite` 758b2672: about 107 200 lines (Rust 105 288), about
+- `gpui-rewrite` 9657fa5d: about 107 200 lines (Rust 105 288), about
   3.0 times.
 - torchsnap-core 35 814, torchsnap-app 27 041, torchsnap-ui 14 158,
   gadget-ui 8 743, gadget-sdk 5 987 (was 641), torchsnap-platform 4 050,

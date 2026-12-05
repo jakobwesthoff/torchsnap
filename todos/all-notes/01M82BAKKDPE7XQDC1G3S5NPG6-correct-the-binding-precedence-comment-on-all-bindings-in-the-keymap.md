@@ -10,7 +10,7 @@ tags: [gpui-rewrite]
 
 Found on 2026-11-22 while comparing the rewrite with GPUI in a GPUI
 learning session. The doc comment on `all_bindings`
-(`crates/torchsnap-app/src/keymap.rs`, lines 99-102 at `29c0d920`) says: "A binding installed
+(`crates/torchsnap-app/src/keymap.rs`, lines 99-102 at `4cc445f1`) says: "A binding installed
 later wins over an earlier one with the same keystroke, so window keys
 come after the global ones." That holds only between bindings at the
 same context depth. Nothing misbehaves today, but the comment invites a

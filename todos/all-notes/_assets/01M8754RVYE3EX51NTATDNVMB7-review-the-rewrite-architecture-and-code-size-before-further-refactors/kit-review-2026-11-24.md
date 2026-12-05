@@ -1,6 +1,6 @@
 # Kit review: GPUI Kit on gpui-pre against torchsnap-ui
 
-Step todo 01M8755BN0R3VYJ618CV5EC59G. Kit clone c9174d9 (2026-11-25, workspace 0.11.0), our worktree 758b2672. Kit paths are relative to `crates/` of the clone, our paths to the repository. Read only; nothing was built.
+Step todo 01M8755BN0R3VYJ618CV5EC59G. Kit clone c9174d9 (2026-11-25, workspace 0.11.0), our worktree 9657fa5d. Kit paths are relative to `crates/` of the clone, our paths to the repository. Read only; nothing was built.
 
 ## 1. Summary
 

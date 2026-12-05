@@ -22,7 +22,7 @@ The diagnostics the comment describes were never built: a denied
 request produces `FilesystemError::PermissionDenied` with the fixed
 text "the path is outside the paths the gadget may use"
 (`resolve_request`) and no mention of the patterns consulted, and no
-log entry is emitted anywhere in the deny path. Since `4dce650c` the
+log entry is emitted anywhere in the deny path. Since `39af93dd` the
 message names no path on purpose, because a requested path can come from
 what a person typed and the text reaches the log file.
 

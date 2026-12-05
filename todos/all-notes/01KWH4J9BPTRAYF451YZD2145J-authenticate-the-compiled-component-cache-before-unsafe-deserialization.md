@@ -200,7 +200,7 @@ To assess: the RSS difference for the bundled gadgets (the `tools/bench-memory` 
 
 ## Discussion of 2026-12-03
 
-Facts checked against the code at HEAD `53e4d216` on 2026-12-03.
+Facts checked against the code at HEAD `7f392227` on 2026-12-03.
 
 ### Facts
 

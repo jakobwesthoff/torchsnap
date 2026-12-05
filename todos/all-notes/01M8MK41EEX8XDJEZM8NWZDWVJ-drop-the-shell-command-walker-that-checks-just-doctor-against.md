@@ -12,7 +12,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, tooling, simpli
 
 ## Finding
 
-`tools/tests/test_doctor_coverage.py` (4 commits, first `3a1df0f86` on 2026-11-18):
+`tools/tests/test_doctor_coverage.py` (4 commits, first `9a4f92875` on 2026-11-18):
 
 - Helpers from line 107 to 530: `render`, `shebang_interpreter`, `recipe_text`, `without_heredocs`, `matching_paren`, `scan`, `commands`, `command_list` (about 100 lines on its own), `just_target`, `reachable`, `script_tools`, `called_tools`, `doctor_tools`, `uncovered`. They read `just --dump --dump-format json`, split pipelines, `&&`, `$(...)`, backticks, `if`/`for`/`case` bodies, `env`/`exec`/`xargs` wrappers and `subprocess.<call>([...])` in Python tools.
 - A `NOT_CHECKED` table of shell builtins, POSIX utilities and other exempt programs, each with a reason.

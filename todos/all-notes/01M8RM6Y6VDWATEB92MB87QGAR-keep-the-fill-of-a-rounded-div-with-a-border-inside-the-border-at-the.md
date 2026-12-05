@@ -8,7 +8,7 @@ tags: [rendering, gpui-rewrite]
 ---
 # Keep the fill of a rounded div with a border inside the border at the corners
 
-A `div` with a background fill, a light border and a corner radius shows a thin fringe of its fill outside the border at each rounded corner. Clearest in the renderer story `primitives-scales-and-fills-light` (`crates/torchsnap-ui`), the accent box: orange pixels outside the light grey border at all four corners. Seen first on Linux (2026-11-29); the macOS reference recorded on 2026-12-01 (`dbaffb94`) shows the same fringe, checked enlarged side by side on 2026-12-01. So the cause is not the Linux renderer but the quad drawing both platforms share in GPUI, or how the kit hands the fill and the border to it.
+A `div` with a background fill, a light border and a corner radius shows a thin fringe of its fill outside the border at each rounded corner. Clearest in the renderer story `primitives-scales-and-fills-light` (`crates/torchsnap-ui`), the accent box: orange pixels outside the light grey border at all four corners. Seen first on Linux (2026-11-29); the macOS reference recorded on 2026-12-01 (`4ed0a8e5`) shows the same fringe, checked enlarged side by side on 2026-12-01. So the cause is not the Linux renderer but the quad drawing both platforms share in GPUI, or how the kit hands the fill and the border to it.
 
 ## To find out
 

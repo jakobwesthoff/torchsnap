@@ -8,7 +8,7 @@ tags: [gpui-rewrite, rewrite-review, tooling]
 ---
 # Revisit stripping the release binary before v1.0.0
 
-Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding S3-2, at `542da996`). main's `src-tauri/Cargo.toml` had `[profile.release] strip = true`; the rewrite has no release profile, so `just bundle` builds a binary that keeps its symbol names (Rust strips only debuginfo when `debug = 0`). Jakob decided on 2026-11-17 (asqr 01M7MQ56X70H2BPZ45TT9ZN1ED) to keep the symbol names for now and to look at it again for v1.0.0.
+Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding S3-2, at `629b4af7`). main's `src-tauri/Cargo.toml` had `[profile.release] strip = true`; the rewrite has no release profile, so `just bundle` builds a binary that keeps its symbol names (Rust strips only debuginfo when `debug = 0`). Jakob decided on 2026-11-17 (asqr 01M7MQ56X70H2BPZ45TT9ZN1ED) to keep the symbol names for now and to look at it again for v1.0.0.
 
 ## Trade-off
 

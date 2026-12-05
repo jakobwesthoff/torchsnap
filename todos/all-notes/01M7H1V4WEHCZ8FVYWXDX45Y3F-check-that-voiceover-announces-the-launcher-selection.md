@@ -11,11 +11,11 @@ The launcher keeps focus in its query field while the arrow keys move the result
 
 ## Problem
 
-The workaround is in place and unverified. The query field mirrors the selected result as one synthetic `ListBoxOption` child, keyed by `source/id` so that each change is a new node, and names it as its active descendant (`crates/torchsnap-app/src/windows/launcher/`, commit c11b7e3f). AccessKit resolves `active_descendant` on the focused node, and a real row's node id is a private hash, so the field cannot name the row itself. A zero-size `Role::Status` node says "No results" once a search for a non-empty query finished (`windows/launcher/announce.rs`).
+The workaround is in place and unverified. The query field mirrors the selected result as one synthetic `ListBoxOption` child, keyed by `source/id` so that each change is a new node, and names it as its active descendant (`crates/torchsnap-app/src/windows/launcher/`, commit 6d1a4e92). AccessKit resolves `active_descendant` on the focused node, and a real row's node id is a private hash, so the field cannot name the row itself. A zero-size `Role::Status` node says "No results" once a search for a non-empty query finished (`windows/launcher/announce.rs`).
 
 ## Suggested fix
 
-Test with VoiceOver whether a change of the selection is read. If it is not, put the selection sentence back into the status node ("Safari, Web browser, 1 of 12"), which is a small change; that was the first version (commit 09fe7d5a). The cleaner fix is a `torchsnap-ui` change that puts the results inside the text field's node so that the real rows can be the active descendant.
+Test with VoiceOver whether a change of the selection is read. If it is not, put the selection sentence back into the status node ("Safari, Web browser, 1 of 12"), which is a small change; that was the first version (commit cfb7a701). The cleaner fix is a `torchsnap-ui` change that puts the results inside the text field's node so that the real rows can be the active descendant.
 
 ## Facts as rows read labels before values
 

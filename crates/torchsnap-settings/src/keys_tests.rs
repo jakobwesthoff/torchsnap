@@ -170,7 +170,7 @@ fn an_unset_option_is_stored_as_null() {
     );
 }
 
-/// The values `548d921b:src-tauri/src/lib.rs` ensures at start-up, so a profile
+/// The values `7181e771:src-tauri/src/lib.rs` ensures at start-up, so a profile
 /// both builds share stays the same.
 #[test]
 fn the_start_defaults_are_those_of_the_tauri_build() {

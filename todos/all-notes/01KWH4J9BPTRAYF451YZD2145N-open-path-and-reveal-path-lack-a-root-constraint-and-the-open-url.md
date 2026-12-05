@@ -199,7 +199,7 @@ What would be lost: a third-party gadget cannot open or reveal a path until then
 
 ## Discussion of 2026-12-03
 
-Facts checked against the code at HEAD `53e4d216` on 2026-12-03.
+Facts checked against the code at HEAD `7f392227` on 2026-12-03.
 
 ### Facts
 

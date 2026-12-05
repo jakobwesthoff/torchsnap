@@ -1,6 +1,6 @@
 # Archreview 2, step gadgetplatform: do gadget-ui, gadget-sdk, gadget-manifest and gadget-sql need 19 776 lines?
 
-Code at 98dfbb0e. Read-only. Savings are estimates. Fact pack: archreview2-gadgetplatform-facts.md (FP).
+Code at b1edf2a3. Read-only. Savings are estimates. Fact pack: archreview2-gadgetplatform-facts.md (FP).
 
 ## 1. Summary
 

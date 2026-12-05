@@ -66,6 +66,6 @@ branch (`rw-r3async`) adds to the native `Gadget` trait in
 `crates/torchsnap-builtin-gadgets/src/lib.rs` ("The app is quitting: stop
 taking new work"); the clipboard gadget does not override it yet.
 
-All three were still as described at base `93d8336a` on 2026-11-20;
+All three were still as described at base `58eff3b4` on 2026-11-20;
 R3 does not touch the clipboard gadget. Items 1 and 2 were rechecked at HEAD
-on 2026-12-03 (`f535d244` changed only item 3's surroundings).
+on 2026-12-03 (`6f7705cd` changed only item 3's surroundings).
