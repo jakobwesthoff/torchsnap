@@ -46,8 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `c` copies its line with a "Copied" confirmation. The selected row is
   marked and shows its Copy button.
 - A strip under the GPUI developer console list shows its keys as key
-  caps with a label each: Up and Down, Page Up and Page Down, Home and
-  End, Command K to clear and Command F to filter. While a record is
+  caps with a label each: Up and Down, PgUp and PgDn, Home and End,
+  Command K to clear and Command F to filter. While a record is
   selected it adds `s`, `o` and `c`. The strip and the key bindings come
   from one table, and screen readers read each hint as "Command K,
   Clear".
