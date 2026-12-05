@@ -47,6 +47,10 @@ six hints. Candidates to draw:
 Separately: whether an unlabelled secondary action should fall back to the
 entry title at all, since it then repeats the primary hint's label.
 
+## A third line is cut off (found 2026-12-01)
+
+The review of the new macOS references (`design/mac-refs-18f8930f/review.md` in the logbook, sheet `review/sheet-025.png`) found that the story `hint-bar-wrapped` (`crates/torchsnap-ui`) differs between the platforms: on the Mac the hints fit on two lines (Return Open Safari; then Copy, Reveal in Finder, Open settings, left-aligned), on Linux the second line holds Copy and Reveal in Finder pushed to the right and "Open settings" falls onto a third line that the bar's `MAX_HEIGHT` (two lines, `crates/torchsnap-ui/src/layout/hint_bar.rs`) cuts off. The key caps with Command and Option symbols are about 3 px wider on Linux (another fallback font for U+2318 and U+2325), which is enough to need the third line. So whenever the hints need a third line, the bar drops hints without saying so, on either platform; the Linux reference has recorded that broken state. The fix of this todo should cover it: never cut a hint in half, and decide what happens to hints that do not fit.
+
 ## Relations
 
 - Relates to: [Give gadget views actions of their own in the footer](01M85WCRF6QN5KDEGX6H0GDN4V-give-gadget-views-actions-of-their-own-in-the-footer.md)
