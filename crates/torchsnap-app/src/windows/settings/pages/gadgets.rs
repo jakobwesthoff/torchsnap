@@ -253,7 +253,7 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
             .px(px(4.))
             .text_size(px(14.))
             .text_color(palette.text_muted)
-            .child("No gadgets registered.")
+            .child(empty_text())
             .into_any_element()
     } else {
         let assets = HeroIconAssets::new();
@@ -342,6 +342,15 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
         .children(drop_zone)
         .child(list)
         .into_any_element()
+}
+
+/// The line shown while no gadget is registered.
+fn empty_text() -> Text {
+    a11y_text::text(
+        &ElementId::from("gadgets-page"),
+        "empty",
+        "No gadgets registered.",
+    )
 }
 
 /// A string of the gadget row `row_id`, as a text node. The gadget id keeps
@@ -1027,6 +1036,16 @@ mod tests {
     fn stored(rig: &Rig, cx: &mut VisualTestContext, key: &str) -> Option<Value> {
         rig.settings
             .read_with(cx, |settings, _| settings.get_raw(key).cloned())
+    }
+
+    #[test]
+    fn the_empty_line_is_a_text_node_below_the_page() {
+        let line = empty_text();
+        assert_eq!(line.text().as_ref(), "No gadgets registered.");
+        assert_eq!(
+            line.id(),
+            Some(&ElementId::from((ElementId::from("gadgets-page"), "empty")))
+        );
     }
 
     #[gpui::test]

@@ -10,12 +10,13 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     App, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, WindowControlArea, div,
-    px,
+    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Text, Window, WindowControlArea,
+    div, px,
 };
 
 use super::{Handler, tab_stop_button};
 use crate::a11y::{Accessible, Role};
+use crate::a11y_text;
 use crate::icon::Icon;
 use crate::roving::{self, Arrows};
 use crate::theme;
@@ -62,6 +63,9 @@ impl Sidebar {
 pub struct SidebarGroup {
     title: Option<SharedString>,
     items: Vec<SidebarItem>,
+    /// The sidebar's id and the group's position in it, set when the
+    /// sidebar draws the group. Keys the title's text node.
+    place: Option<(ElementId, usize)>,
 }
 
 impl SidebarGroup {
@@ -75,6 +79,7 @@ impl SidebarGroup {
         Self {
             title: None,
             items: Vec::new(),
+            place: None,
         }
     }
 
@@ -86,6 +91,21 @@ impl SidebarGroup {
     pub fn item(mut self, item: SidebarItem) -> Self {
         self.items.push(item);
         self
+    }
+
+    /// The title as a text node, so a reader says it. Two groups of one
+    /// sidebar get distinct ids even when they share a title.
+    fn title_text(&self) -> Option<Text> {
+        let title = self.title.clone()?;
+        let (sidebar, position) = self
+            .place
+            .clone()
+            .unwrap_or_else(|| (ElementId::from("sidebar"), 0));
+        Some(a11y_text::text(
+            &sidebar,
+            format!("group-{position}-title"),
+            title,
+        ))
     }
 }
 
@@ -181,6 +201,9 @@ impl RenderOnce for Sidebar {
             .flat_map(|group| &group.items)
             .position(|item| item.selected)
             .unwrap_or(0);
+        for (position, group) in self.groups.iter_mut().enumerate() {
+            group.place = Some((self.id.clone(), position));
+        }
         for (index, item) in self
             .groups
             .iter_mut()
@@ -241,7 +264,7 @@ impl RenderOnce for SidebarGroup {
             .flex_col()
             .flex_none()
             .gap(px(Self::ITEM_GAP))
-            .children(self.title.map(|title| {
+            .children(self.title_text().map(|title| {
                 div()
                     .h(px(Self::TITLE_HEIGHT))
                     .px(px(10.))
@@ -382,6 +405,27 @@ mod tests {
             item.top() - sidebar.top(),
             px(Sidebar::PADDING + Sidebar::TRAFFIC_LIGHT_INSET)
         );
+    }
+
+    #[test]
+    fn a_group_title_is_a_text_node_keyed_by_sidebar_and_position() {
+        let mut first = SidebarGroup::new().title("Gadgets");
+        let mut second = SidebarGroup::new().title("Gadgets");
+        first.place = Some((ElementId::from("nav"), 0));
+        second.place = Some((ElementId::from("nav"), 1));
+        let (first, second) = (
+            first.title_text().expect("a titled group has a text node"),
+            second.title_text().expect("a titled group has a text node"),
+        );
+        assert_eq!(first.text().as_ref(), "Gadgets");
+        assert_ne!(first.id(), second.id());
+    }
+
+    #[test]
+    fn a_group_without_a_title_has_no_text_node() {
+        let mut group = SidebarGroup::new();
+        group.place = Some((ElementId::from("nav"), 0));
+        assert!(group.title_text().is_none());
     }
 
     #[test]

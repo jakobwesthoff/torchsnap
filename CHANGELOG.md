@@ -21,7 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   launcher mascot's info overlay. Page titles, welcome page titles,
   section titles and the release titles of the update notes are
   headings, and the shortcut shown on the last welcome page and while one
-  is recorded is read as words ("Command Space").
+  is recorded is read as words ("Command Space"). The sidebar's group
+  titles, the hint line while a shortcut is recorded, the shortcut and
+  launch at login error lines, the empty gadget list, the line beside
+  the install file picker and the launcher's Escape key are read too.
 - The GPUI developer console list is one tab stop with a keyboard
   selection. Up, Down, Page Up, Page Down, Home and End move it, `s`
   shows only the selected record's source, `o` only its operation and
