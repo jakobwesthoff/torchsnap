@@ -1,12 +1,12 @@
 ---
-title: "Check gadget display names, link hosts and parent segments in asset paths"
+title: "Check gadget display names, link hosts and the rest of the asset path rule"
 kind: bug
 component: gadget-host
 impact: low
 origin: review
 tags: [security, gpui-rewrite]
 ---
-# Check gadget display names, link hosts and parent segments in asset paths
+# Check gadget display names, link hosts and the rest of the asset path rule
 
 Three checks on gadget-provided text are weaker than their surroundings
 suggest. Found by the trust part of the gadget UI design round 2
@@ -23,10 +23,12 @@ suggest. Found by the trust part of the gadget UI design round 2
   `https` with a host part" (`crates/torchsnap-ui/src/markdown/parse.rs:75-78`),
   but it only requires that something follows the scheme, so
   `https://@evil.example/` or `https:///path` pass.
-- **`..` in a gadget asset path counts as relative.**
-  `classify_gadget_asset_path` (`crates/torchsnap-core/src/wasm/bindings.rs:369-394`)
-  returns `Relative` for `../x`; only the containment check at read time
-  stops it from leaving the gadget's root.
+- **Backslashes and a colon in a gadget asset path count as relative.**
+  `classify_gadget_asset_path` (`crates/torchsnap-core/src/wasm/bindings.rs`)
+  refuses a `..` segment, a leading slash, a drive letter and `://`, but
+  `assets\icon.svg` and a `:` before the first `/` (other than a drive
+  letter) are returned as `Relative`; only the containment check at read
+  time stops them from leaving the gadget's root.
 
 ## Impact
 
@@ -39,7 +41,8 @@ instead of two. It matters once third-party gadgets get their own UI.
 A manifest name rule (length, no control or bidi characters, trimmed);
 `is_safe_link` parses the authority and requires a host without
 userinfo, with the doc comment matching; `classify_gadget_asset_path`
-refuses any `..` segment itself. Each with a test that fails first.
+also refuses a backslash and a `:` before the first `/`. Each with a test
+that fails first.
 
 ## Relations
 
