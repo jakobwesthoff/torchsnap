@@ -1,0 +1,317 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! A launcher without a window: the smallest embedding of the core.
+//!
+//! It wires the same pieces a native launcher needs (settings store,
+//! frecency, gadget host with the built-in and WASM gadgets, the
+//! control server) and answers one query on the command line.
+//!
+//! ```text
+//! cargo run -p torchsnap-core --example headless -- --data-dir /tmp/headless Safari
+//! cargo run -p torchsnap-core --example headless -- --data-dir /tmp/headless --serve
+//! ```
+//!
+//! `--serve` keeps running and opens `control.sock` in the data
+//! directory, so `status`, `show`, `query` and `snapshot` can be tried
+//! with `nc -U`. Without `--data-dir` a temporary directory is used, so
+//! the profile of an installed Torchsnap is never touched by accident.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use anyhow::Context;
+use serde_json::json;
+use torchsnap_core::commands::types::{ResultSource, SearchMessage};
+use torchsnap_core::control::handler::ControlError;
+use torchsnap_core::control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
+use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
+use torchsnap_core::frecency::FrecencyStore;
+use torchsnap_core::gadget_host::{GadgetHost, ProvisioningContext};
+use torchsnap_core::host::{HostEvent, HostServices, ShortcutRegistration};
+use torchsnap_core::icons::IconCache;
+use torchsnap_core::network::website_metadata::WebsiteMetadataService;
+use torchsnap_core::settings::dispatch::spawn_settings_dispatch;
+use torchsnap_core::settings::notifier::SettingsNotifier;
+use torchsnap_core::settings::{FileSettingsStore, SettingsInit, SettingsStore};
+use torchsnap_core::sinks::SinkClosed;
+use torchsnap_core::wasm::logging::channel::LoggingSystem;
+use torchsnap_core::{control, gadget_loader, runtime, wasm};
+
+/// The host services of a process without windows. Directories come
+/// from `data_dir`; everything that needs a desktop says so.
+struct HeadlessServices {
+    data_dir: PathBuf,
+}
+
+impl HostServices for HeadlessServices {
+    fn home_dir(&self) -> anyhow::Result<PathBuf> {
+        Ok(self.data_dir.join("home"))
+    }
+    fn config_dir(&self) -> anyhow::Result<PathBuf> {
+        Ok(self.data_dir.join("config"))
+    }
+    fn data_dir(&self) -> anyhow::Result<PathBuf> {
+        Ok(self.data_dir.join("data"))
+    }
+    fn app_data_dir(&self) -> anyhow::Result<PathBuf> {
+        Ok(self.data_dir.clone())
+    }
+    fn app_cache_dir(&self) -> anyhow::Result<PathBuf> {
+        Ok(self.data_dir.join("cache"))
+    }
+    fn resource_dir(&self) -> Option<PathBuf> {
+        None
+    }
+    fn open_url(&self, _url: &str) -> Result<(), String> {
+        Err("a headless launcher opens nothing".to_string())
+    }
+    fn open_path(&self, _path: &str) -> Result<(), String> {
+        Err("a headless launcher opens nothing".to_string())
+    }
+    fn reveal_path(&self, _path: &str) -> Result<(), String> {
+        Err("a headless launcher reveals nothing".to_string())
+    }
+    fn write_clipboard(&self, _text: &str) -> Result<(), String> {
+        Err("a headless launcher has no clipboard".to_string())
+    }
+    fn quit(&self) {
+        std::process::exit(0);
+    }
+    fn show_settings(&self, gadget_id: Option<&str>) {
+        eprintln!("settings requested: {gadget_id:?}");
+    }
+    fn show_devtools(&self) {
+        eprintln!("developer tools requested");
+    }
+    fn on_launcher_shortcut(&self) {}
+    fn show_launcher_with_gadget_view(
+        &self,
+        _gadget_id: &str,
+        _view: &str,
+        _data: Option<serde_json::Value>,
+    ) {
+    }
+    fn register_shortcuts(
+        &self,
+        _registrations: Vec<ShortcutRegistration>,
+    ) -> BTreeMap<String, String> {
+        BTreeMap::new()
+    }
+    fn emit(&self, _event: HostEvent) {}
+}
+
+/// What the control server drives: a launcher that is "visible" when
+/// `show` was called and whose results are the last query's.
+struct HeadlessControl {
+    host: Arc<GadgetHost>,
+    socket: PathBuf,
+    visible: AtomicBool,
+    last: Mutex<LauncherSnapshot>,
+}
+
+impl HeadlessControl {
+    fn run_query(&self, text: &str) -> Vec<SnapshotEntry> {
+        let entries = Mutex::new(Vec::new());
+        let sink = |message: SearchMessage| -> Result<(), SinkClosed> {
+            if let SearchMessage::SearchResults {
+                source,
+                entries: batch,
+                ..
+            } = message
+            {
+                let source = match source {
+                    ResultSource::Gadget { id } => id,
+                    ResultSource::Catalog => "catalog".to_string(),
+                };
+                let mut entries = entries.lock().expect("not poisoned");
+                entries.extend(batch.into_iter().map(|entry| SnapshotEntry {
+                    source: source.clone(),
+                    id: entry.inner.id,
+                    title: entry.inner.title,
+                    subtitle: entry.inner.subtitle,
+                }));
+            }
+            Ok(())
+        };
+        runtime::block_on(self.host.search(text, &sink));
+        entries.into_inner().expect("not poisoned")
+    }
+}
+
+impl ControlHost for HeadlessControl {
+    fn socket_path(&self) -> PathBuf {
+        self.socket.clone()
+    }
+    fn status(&self) -> Result<StatusReport, ControlError> {
+        Ok(StatusReport {
+            visible: self.visible.load(Ordering::SeqCst),
+            focused: self.visible.load(Ordering::SeqCst),
+            ready: true,
+            target_monitor: None,
+        })
+    }
+    fn show(&self) -> Result<(), ControlError> {
+        self.visible.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+    fn hide(&self) -> Result<(), ControlError> {
+        self.visible.store(false, Ordering::SeqCst);
+        Ok(())
+    }
+    fn toggle(&self) -> Result<(), ControlError> {
+        self.visible.fetch_xor(true, Ordering::SeqCst);
+        Ok(())
+    }
+    fn dismiss(&self) -> Result<(), ControlError> {
+        *self.last.lock().expect("not poisoned") = empty_snapshot("");
+        self.hide()
+    }
+    fn set_query(&self, text: &str) -> Result<(), ControlError> {
+        let results = self.run_query(text);
+        *self.last.lock().expect("not poisoned") = LauncherSnapshot {
+            results,
+            ..empty_snapshot(text)
+        };
+        Ok(())
+    }
+    fn snapshot(&self) -> Result<LauncherSnapshot, ControlError> {
+        Ok(self.last.lock().expect("not poisoned").clone())
+    }
+    fn windows(&self) -> Vec<WindowInfo> {
+        Vec::new()
+    }
+    fn info(&self) -> Result<HostInfo, ControlError> {
+        Ok(HostInfo {
+            build: BuildInfo {
+                version: env!("CARGO_PKG_VERSION"),
+                git_hash: "headless",
+            },
+            data_dir: self.socket.parent().map(PathBuf::from).unwrap_or_default(),
+            tray_id: None,
+            display: None,
+        })
+    }
+}
+
+fn empty_snapshot(query: &str) -> LauncherSnapshot {
+    LauncherSnapshot {
+        query: query.to_string(),
+        searching: false,
+        results: Vec::new(),
+        selected_index: None,
+        inline_view: None,
+        inline_view_selected: false,
+        gadget_view: None,
+        content_visible: true,
+        input_focused: true,
+    }
+}
+
+fn main() -> anyhow::Result<()> {
+    let mut args = std::env::args().skip(1);
+    let (mut data_dir, mut serve, mut query) = (None, false, None);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--data-dir" => data_dir = args.next().map(PathBuf::from),
+            "--serve" => serve = true,
+            _ => query = Some(arg),
+        }
+    }
+    let data_dir = match data_dir {
+        Some(dir) => dir,
+        None => std::env::temp_dir().join(format!("torchsnap-headless-{}", std::process::id())),
+    };
+    std::fs::create_dir_all(&data_dir).context("create the data directory")?;
+
+    // The runtime outlives everything below; core code reaches it
+    // through `runtime::handle()`.
+    let tokio_runtime = tokio::runtime::Runtime::new().context("start the tokio runtime")?;
+    runtime::init(tokio_runtime.handle().clone());
+
+    let services: Arc<dyn HostServices> = Arc::new(HeadlessServices {
+        data_dir: data_dir.clone(),
+    });
+
+    // Settings: the same `settings.json` the Tauri build uses, with the
+    // defaults the app writes at start-up.
+    let settings: Arc<dyn SettingsStore> =
+        Arc::new(FileSettingsStore::open(data_dir.join("settings.json"))?);
+    SettingsInit::from_store(&settings, "")
+        .ensure("globalShortcut", "CmdOrCtrl+Shift+Space")
+        .ensure("controlChannel.enabled", serve)
+        .ensure("frecency.enabled", true)
+        .ensure("websiteMetadata.cacheTtlDays", 30)
+        .apply(&settings, "");
+    let notifier = Arc::new(SettingsNotifier::new());
+
+    let frecency = Arc::new(FrecencyStore::open(
+        &data_dir,
+        &notifier,
+        settings.as_ref(),
+    )?);
+    let metadata_service = Arc::new(WebsiteMetadataService::new(
+        services.app_cache_dir()?.join("website-metadata"),
+        &notifier,
+        30,
+    )?);
+    metadata_service.start_retention();
+    let logging = Arc::new(LoggingSystem::start());
+
+    let mut host = GadgetHost::new(Arc::clone(&settings), Arc::clone(&frecency));
+    let context = ProvisioningContext {
+        services: Arc::clone(&services),
+        store: Arc::clone(&settings),
+        frecency,
+        icon_cache: Arc::new(IconCache::new(services.app_cache_dir()?.join("icons"))),
+        metadata_service,
+    };
+    gadget_loader::register_builtin_gadgets(&mut host, &context);
+    let source_registry = wasm::source_registry::new_registry();
+    let loaded = gadget_loader::load_wasm_gadgets(
+        &mut host,
+        &logging.context(),
+        &source_registry,
+        &data_dir,
+        None,
+        &context,
+    )?;
+    host.initialize_and_start(context);
+    let host = Arc::new(host);
+    host.start_shortcut_reactor(Arc::clone(&services));
+    spawn_settings_dispatch(&settings, Arc::clone(&notifier), Arc::clone(&host));
+    eprintln!(
+        "{loaded} WASM gadgets loaded, data directory {}",
+        data_dir.display()
+    );
+
+    let launcher = Arc::new(HeadlessControl {
+        host: Arc::clone(&host),
+        socket: data_dir.join("control.sock"),
+        visible: AtomicBool::new(false),
+        last: Mutex::new(empty_snapshot("")),
+    });
+    control::start_control_server_reactor(launcher.clone(), &notifier, &settings);
+
+    if let Some(text) = query {
+        // `enable()` of the gadgets runs in the background; the app
+        // launcher has no catalog until its first scan finishes.
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let results = launcher.run_query(&text);
+        println!("{}", json!({ "query": text, "results": results.len() }));
+        for entry in results.iter().take(10) {
+            println!("{:>20}  {}", entry.source, entry.title);
+        }
+    }
+    if serve {
+        eprintln!("serving {}", launcher.socket.display());
+        loop {
+            std::thread::park();
+        }
+    }
+    host.disable_all();
+    Ok(())
+}

@@ -1,0 +1,3260 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// =========================================================
+// Gadget Host
+//
+// Central authority for the gadget lifecycle. Owns all gadget
+// references and is the single entry point for:
+//
+// - Registration (register)
+// - Settings initialization (Phase 1: synchronous defaults)
+// - Parallel gadget enable (Phase 2: tokio spawn_blocking)
+// - Host-managed enable/disable via `enabled.<id>` keys
+// - Settings change dispatch via CoalescingDispatcher
+// - Global shortcut registration and reactive re-registration
+// - Search routing (nucleo + prefix matching)
+// - Action execution and message routing
+// - Shutdown (disable all gadgets)
+//
+// Managed as `Arc<GadgetHost>` in Tauri state — no Mutex needed
+// since all fields are either immutable after init or use
+// interior mutability (AtomicBool, watch channels).
+// =========================================================
+
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
+use nucleo_matcher::{Config, Matcher, Utf32Str};
+use tokio::sync::mpsc;
+use tokio::task::JoinSet;
+
+use crate::commands::types::{
+    GadgetResponse, GadgetViewRef, PostAction, ResultSource, ScoredEntry, SearchMessage, Slot,
+    SourcedEntry,
+};
+use crate::entry_store::{EntryStore, SearchGeneration};
+use crate::frecency::FrecencyStore;
+use crate::gadget_status::{EnableFailures, apply_enabled_setting, enable_gadget, retry_with};
+use crate::gadgets::Gadget;
+use crate::host::{HostEvent, HostServices, ShortcutRegistration};
+use crate::icons::IconCache;
+use crate::network::website_metadata::WebsiteMetadataService;
+use crate::settings::coalescing_dispatcher::CoalescingDispatcher;
+use crate::settings::{SettingsInit, SettingsStore};
+use crate::shortcuts::{
+    LAUNCHER_SETTINGS_KEY, ShortcutPlan, ShortcutProblem, ShortcutProblems, ShortcutRequest,
+    plan_shortcuts,
+};
+use crate::sinks::{MessageSink, ResultSink};
+use crate::unicode::Utf16Positions;
+use crate::wasm::source::GadgetSourceKind;
+
+// =========================================================
+// ProvisioningContext — host-internal
+// =========================================================
+
+/// Bundled runtime context for building gadget capabilities.
+///
+/// Host-internal — gadgets never see this struct. Constructed
+/// once in `lib.rs::setup` and passed to `register_with_caps`
+/// and `initialize_and_start`.
+pub struct ProvisioningContext {
+    pub services: Arc<dyn HostServices>,
+    pub store: Arc<dyn SettingsStore>,
+    pub frecency: Arc<FrecencyStore>,
+    pub icon_cache: Arc<IconCache>,
+    pub metadata_service: Arc<WebsiteMetadataService>,
+}
+
+impl Clone for ProvisioningContext {
+    fn clone(&self) -> Self {
+        Self {
+            services: Arc::clone(&self.services),
+            store: Arc::clone(&self.store),
+            frecency: Arc::clone(&self.frecency),
+            icon_cache: Arc::clone(&self.icon_cache),
+            metadata_service: Arc::clone(&self.metadata_service),
+        }
+    }
+}
+
+// =========================================================
+// Internal Helpers
+// =========================================================
+
+/// Distinguishes CustomUI from InlineUI in `process_gadget_response`.
+enum ViewKind {
+    Custom,
+    Inline,
+}
+
+// =========================================================
+// Gadget construction
+// =========================================================
+
+/// Construct a gadget from its provisioned caps and wrap it in a slot
+/// that reports to the host's `failures` and `shortcut_signal`.
+fn build_slot<G, F>(
+    caps: Arc<crate::caps::ProvisionedCaps>,
+    factory: F,
+    source_kind: GadgetSourceKind,
+    failures: Arc<EnableFailures>,
+    shortcut_signal: mpsc::Sender<()>,
+) -> anyhow::Result<GadgetSlot>
+where
+    G: Gadget + 'static,
+    F: FnOnce(Arc<crate::caps::ProvisionedCaps>) -> anyhow::Result<G>,
+{
+    let gadget = factory(caps)?;
+    Ok(GadgetSlot::new(
+        Arc::new(gadget) as Arc<dyn Gadget>,
+        source_kind,
+        failures,
+        shortcut_signal,
+    ))
+}
+
+// =========================================================
+// Shortcut dispatch
+// =========================================================
+
+fn dispatch_shortcut(services: &dyn HostServices, target: &ShortcutTarget) {
+    match target {
+        ShortcutTarget::Launcher => services.on_launcher_shortcut(),
+        ShortcutTarget::Gadget {
+            gadget_id,
+            shortcut_id,
+            owner,
+        } => match owner.handle_shortcut(shortcut_id) {
+            Ok(PostAction::ShowCustomUI { view, data }) => {
+                services.show_launcher_with_gadget_view(gadget_id, &view, data);
+            }
+            Ok(_) => {}
+            Err(e) => {
+                eprintln!("shortcut: {gadget_id}.{shortcut_id} handler failed: {e:#}");
+            }
+        },
+    }
+}
+
+// =========================================================
+// Host-level PostActions
+// =========================================================
+
+/// Work a gadget's `PostAction` asks the host to do outside the
+/// launcher.
+#[derive(Debug, PartialEq, Eq)]
+enum HostEffect {
+    Quit,
+    ShowSettings,
+    OpenGadgetSettings,
+    ShowDevtools,
+}
+
+/// Split a gadget's `PostAction` into the host's share and what the
+/// launcher frontend receives. The frontend has no use for host-level
+/// actions, so it gets `Dismiss` in their place.
+fn split_post_action(post_action: PostAction) -> (Option<HostEffect>, PostAction) {
+    let effect = match post_action {
+        PostAction::Quit => HostEffect::Quit,
+        PostAction::ShowSettings => HostEffect::ShowSettings,
+        PostAction::OpenSettings => HostEffect::OpenGadgetSettings,
+        PostAction::ShowDevtools => HostEffect::ShowDevtools,
+        launcher_action => return (None, launcher_action),
+    };
+    (Some(effect), PostAction::Dismiss)
+}
+
+// =========================================================
+// Shortcut Types
+// =========================================================
+
+/// What pressing a registered shortcut does.
+enum ShortcutTarget {
+    /// Toggle the launcher window.
+    Launcher,
+    /// Route the press back to the gadget that declared the shortcut.
+    Gadget {
+        gadget_id: String,
+        shortcut_id: String,
+        owner: Arc<dyn Gadget>,
+    },
+}
+
+/// Name Settings gives the launcher shortcut; shown when a gadget
+/// shortcut collides with it.
+const LAUNCHER_SHORTCUT_LABEL: &str = "Global Shortcut";
+
+// =========================================================
+// GadgetSlot — per-gadget state managed by the host
+// =========================================================
+
+/// Wraps a gadget with host-managed lifecycle state. The host
+/// owns the enabled flag and the settings dispatcher — gadgets
+/// never manage their own enabled state.
+struct GadgetSlot {
+    gadget: Arc<dyn Gadget>,
+
+    /// Where this gadget was loaded from. Surfaced to the
+    /// frontend so the Gadgets settings panel can badge each
+    /// entry and gate uninstall to `User` only.
+    source_kind: GadgetSourceKind,
+
+    /// Host-owned enabled flag. Checked before including the
+    /// gadget in search results, shortcut registration, etc.
+    /// Updated by the host when `enabled.<id>` changes in the
+    /// settings store. Shared via Arc so `enable()` tasks can
+    /// self-disable on failure without blocking the host.
+    enabled: Arc<AtomicBool>,
+
+    /// Serializes and deduplicates settings change dispatch for
+    /// this gadget. Both `enabled.<id>` changes and
+    /// `gadgets.<id>.*` changes queue here, keyed by their kind, and
+    /// `submit` drains them all with one handler.
+    dispatcher: CoalescingDispatcher<SlotChange>,
+
+    /// The host's record of enable failures. The slot holds it so the
+    /// handler does not depend on which caller drains the dispatcher.
+    failures: Arc<EnableFailures>,
+
+    /// Wakes the host's shortcut reactor after a switch change.
+    shortcut_signal: mpsc::Sender<()>,
+}
+
+impl GadgetSlot {
+    fn new(
+        gadget: Arc<dyn Gadget>,
+        source_kind: GadgetSourceKind,
+        failures: Arc<EnableFailures>,
+        shortcut_signal: mpsc::Sender<()>,
+    ) -> Self {
+        Self {
+            gadget,
+            source_kind,
+            enabled: Arc::new(AtomicBool::new(true)),
+            dispatcher: CoalescingDispatcher::new(),
+            failures,
+            shortcut_signal,
+        }
+    }
+
+    /// Whether this gadget is currently active. The host owns
+    /// this flag — gadgets never manage their own enabled state.
+    fn is_active(&self) -> bool {
+        self.enabled.load(Ordering::Relaxed)
+    }
+
+    /// Deliver a settings change to this gadget. When another caller
+    /// is draining this slot's dispatcher, this returns at once and
+    /// that caller applies the change after the ones before it.
+    fn submit(&self, change: SlotChange, value: serde_json::Value) {
+        self.dispatcher.enqueue(change, value);
+
+        self.dispatcher.dispatch(|change, value| match change {
+            SlotChange::Enabled => {
+                let new_enabled = value.as_bool().unwrap_or(true);
+                apply_enabled_setting(&*self.gadget, &self.enabled, &self.failures, new_enabled);
+
+                // The reactor registers the shortcuts of active
+                // gadgets, so it runs once the switch is applied.
+                let _ = self.shortcut_signal.try_send(());
+            }
+            SlotChange::Setting(key) => self.gadget.setting_changed(key, value.clone()),
+        });
+    }
+}
+
+/// What a settings key changes for the gadget it belongs to.
+#[derive(Debug, PartialEq, Eq)]
+enum SlotChange {
+    /// The host-managed `enabled.<id>` switch.
+    Enabled,
+    /// One of the gadget's own settings, by its key relative to
+    /// `gadgets.<id>.`.
+    Setting(String),
+}
+
+/// The gadget id a settings key belongs to and what it changes there;
+/// `None` for keys outside the gadget namespaces. A gadget settings key
+/// splits at the first dot after `gadgets.`, so the relative key may
+/// itself contain dots.
+fn route_setting_key(key: &str) -> Option<(&str, SlotChange)> {
+    if let Some(gadget_id) = key.strip_prefix("enabled.") {
+        return Some((gadget_id, SlotChange::Enabled));
+    }
+    let (gadget_id, setting_key) = key.strip_prefix("gadgets.")?.split_once('.')?;
+    Some((gadget_id, SlotChange::Setting(setting_key.to_string())))
+}
+
+// =========================================================
+// GadgetHost
+// =========================================================
+
+pub struct GadgetHost {
+    slots: Vec<GadgetSlot>,
+    store: Arc<dyn SettingsStore>,
+    frecency: Arc<FrecencyStore>,
+    entry_store: EntryStore,
+
+    watched_keys: HashSet<String>,
+    shortcut_signal_tx: mpsc::Sender<()>,
+    shortcut_signal_rx: std::sync::Mutex<Option<mpsc::Receiver<()>>>,
+    shortcut_problems: ShortcutProblems,
+    enable_failures: Arc<EnableFailures>,
+}
+
+impl GadgetHost {
+    pub fn new(store: Arc<dyn SettingsStore>, frecency: Arc<FrecencyStore>) -> Self {
+        let (tx, rx) = mpsc::channel(1);
+        Self {
+            slots: Vec::new(),
+            store,
+            frecency,
+            entry_store: EntryStore::new(),
+            watched_keys: HashSet::new(),
+            shortcut_signal_tx: tx,
+            shortcut_signal_rx: std::sync::Mutex::new(Some(rx)),
+            shortcut_problems: ShortcutProblems::default(),
+            enable_failures: Arc::new(EnableFailures::default()),
+        }
+    }
+
+    // =========================================================
+    // Capability provisioning
+    // =========================================================
+
+    /// Build `ProvisionedCaps` from a list of capability requests.
+    ///
+    /// The host is the single authority: it reads the requests,
+    /// constructs each cap from the provisioning context, and
+    /// returns the bundle. Gadgets never build their own caps.
+    ///
+    /// `source_path` is the gadget's archive/source root —
+    /// provided for WASM gadgets, `None` for native gadgets
+    /// (native gadgets that request `PathResolver` get a
+    /// `gadget_archive` pointing to an empty path).
+    pub(crate) fn build_provisioned_caps(
+        gadget_id: &str,
+        requests: &[crate::caps::CapRequest],
+        ctx: &ProvisioningContext,
+        source_path: Option<&std::path::Path>,
+    ) -> anyhow::Result<Arc<crate::caps::ProvisionedCaps>> {
+        use crate::caps::*;
+        use crate::frecency::GadgetFrecency;
+        use crate::paths::{GadgetPaths, PlatformPaths};
+        use crate::settings::GadgetSettings;
+        use anyhow::Context;
+        use std::path::PathBuf;
+
+        let mut caps = ProvisionedCaps {
+            opener: None,
+            http: None,
+            filesystem: None,
+            command: None,
+            clipboard: None,
+            sql_storage: None,
+            website_metadata: None,
+            icon_cache: None,
+            settings: None,
+            frecency: None,
+            path_resolver: None,
+        };
+
+        // Build GadgetPaths if any request needs path resolution
+        // (PathResolver, Filesystem, or Command all require it).
+        let needs_paths = requests.iter().any(|r| {
+            matches!(
+                r,
+                CapRequest::PathResolver
+                    | CapRequest::Filesystem { .. }
+                    | CapRequest::Command { .. }
+            )
+        });
+
+        let gadget_paths = if needs_paths {
+            let home = ctx.services.home_dir().context("resolve home directory")?;
+            let xdg_config = ctx
+                .services
+                .config_dir()
+                .context("resolve config directory")?;
+            let xdg_data = ctx.services.data_dir().context("resolve data directory")?;
+
+            let app_data_dir = ctx
+                .services
+                .app_data_dir()
+                .context("resolve app data directory")?;
+
+            let gadget_data = app_data_dir.join("gadget-home").join(gadget_id);
+            let gadget_archive = source_path.map(PathBuf::from).unwrap_or_default();
+
+            Some(GadgetPaths {
+                platform: Arc::new(PlatformPaths {
+                    home,
+                    xdg_config,
+                    xdg_data,
+                }),
+                gadget_data,
+                gadget_archive,
+            })
+        } else {
+            None
+        };
+
+        for request in requests {
+            match request {
+                CapRequest::Opener { permissions } => {
+                    caps.opener = Some(Arc::new(OpenerCap::from_services(
+                        Arc::clone(&ctx.services),
+                        OpenerPermissions {
+                            schemes: permissions.schemes.clone(),
+                            open_path: permissions.open_path,
+                            reveal_path: permissions.reveal_path,
+                        },
+                    )));
+                }
+                CapRequest::Http { permissions } => {
+                    caps.http = Some(Arc::new(HttpCap::new(permissions.origins.clone())));
+                }
+                CapRequest::Filesystem { permissions } => {
+                    let paths = gadget_paths
+                        .as_ref()
+                        .expect("GadgetPaths built when Filesystem requested");
+                    let fs_cap = FilesystemCap::new(&permissions.read_patterns, paths)
+                        .context("compile filesystem patterns")?;
+                    caps.filesystem = Some(Arc::new(fs_cap));
+                }
+                CapRequest::Command { permissions } => {
+                    let paths = gadget_paths
+                        .as_ref()
+                        .expect("GadgetPaths built when Command requested");
+                    let cmd_cap =
+                        CommandCap::new(&permissions.rules, paths, paths.gadget_data.clone())
+                            .context("compile command rules")?;
+                    caps.command = Some(Arc::new(cmd_cap));
+                }
+                CapRequest::SqlStorage { config } => {
+                    let app_data_dir = ctx
+                        .services
+                        .app_data_dir()
+                        .context("resolve app data directory for sql")?;
+                    let db_path = app_data_dir
+                        .join("gadget-home")
+                        .join(gadget_id)
+                        .join("sql")
+                        .join("storage.sqlite3");
+                    let migration_strs: Vec<&str> =
+                        config.migrations.iter().map(String::as_str).collect();
+                    let storage = crate::storage::SqlStorage::open(db_path, &migration_strs)
+                        .context("open SQL storage")?;
+                    caps.sql_storage = Some(Arc::new(SqlStorageCap::new(Arc::new(storage))));
+                }
+                CapRequest::Clipboard => {
+                    let services = Arc::clone(&ctx.services);
+                    let clipboard_writer = Box::new(move |text: &str| {
+                        services
+                            .write_clipboard(text)
+                            .map_err(|e| format!("write to clipboard: {e}"))
+                    });
+                    caps.clipboard = Some(Arc::new(ClipboardCap::new(clipboard_writer)));
+                }
+                CapRequest::WebsiteMetadata => {
+                    caps.website_metadata = Some(Arc::new(WebsiteMetadataCap::new(Arc::clone(
+                        &ctx.metadata_service,
+                    ))));
+                }
+                CapRequest::IconCache => {
+                    caps.icon_cache = Some(Arc::clone(&ctx.icon_cache));
+                }
+                CapRequest::Settings => {
+                    caps.settings = Some(Arc::new(GadgetSettings::new(
+                        Arc::clone(&ctx.store),
+                        gadget_id,
+                    )));
+                }
+                CapRequest::Frecency => {
+                    caps.frecency = Some(Arc::new(GadgetFrecency::new(
+                        Arc::clone(&ctx.frecency),
+                        gadget_id,
+                    )));
+                }
+                CapRequest::PathResolver => {
+                    let paths = gadget_paths
+                        .clone()
+                        .expect("GadgetPaths built when PathResolver requested");
+                    caps.path_resolver = Some(Arc::new(PathResolverCap::new(Arc::new(paths))));
+                }
+            }
+        }
+
+        Ok(Arc::new(caps))
+    }
+
+    /// Register a gadget via the factory pattern. The host builds
+    /// `ProvisionedCaps` from the declared `requests`, then calls
+    /// the `factory` closure with the caps to construct the gadget.
+    /// The gadget receives caps as a plain field at construction.
+    /// A failing factory registers nothing and returns its error.
+    ///
+    /// `source_path` is the gadget's archive/source root (for WASM
+    /// gadgets); `None` for native gadgets.
+    pub fn register_with_caps<G, F>(
+        &mut self,
+        gadget_id: &str,
+        requests: Vec<crate::caps::CapRequest>,
+        ctx: &ProvisioningContext,
+        source_path: Option<&std::path::Path>,
+        factory: F,
+        source_kind: GadgetSourceKind,
+    ) -> anyhow::Result<()>
+    where
+        G: Gadget + 'static,
+        F: FnOnce(Arc<crate::caps::ProvisionedCaps>) -> anyhow::Result<G>,
+    {
+        let caps = Self::build_provisioned_caps(gadget_id, &requests, ctx, source_path)?;
+        self.slots.push(build_slot(
+            caps,
+            factory,
+            source_kind,
+            Arc::clone(&self.enable_failures),
+            self.shortcut_signal_tx.clone(),
+        )?);
+        Ok(())
+    }
+
+    /// Snapshot of the gadget-id → source-kind mapping. Exposed
+    /// via the `gadget_sources` Tauri command. The host's slot
+    /// list is append-only after setup, so this snapshot is
+    /// stable over the process lifetime.
+    pub fn gadget_sources(&self) -> std::collections::HashMap<String, GadgetSourceKind> {
+        self.slots
+            .iter()
+            .map(|slot| (slot.gadget.id().to_string(), slot.source_kind))
+            .collect()
+    }
+
+    // =========================================================
+    // Initialization
+    // =========================================================
+
+    /// Initialize settings, register shortcuts, enable gadgets,
+    /// and spawn the shortcut reactor.
+    ///
+    /// Must be called exactly once after all gadgets are registered
+    /// and before `app.manage()` stores the host.
+    pub fn initialize_and_start(&mut self, ctx: ProvisioningContext) {
+        // -------------------------------------------------------
+        // Phase 1: Initialize gadget settings defaults (synchronous)
+        // -------------------------------------------------------
+        for slot in &self.slots {
+            let id = slot.gadget.id();
+            let prefix = format!("gadgets.{id}.");
+            let current = SettingsInit::from_store(&self.store, &prefix);
+            let initialized = slot.gadget.initialize_settings(current);
+            initialized.apply(&self.store, &prefix);
+
+            // Host-managed enabled key: `enabled.<id>`.
+            // Defaults to true if no value exists.
+            let enabled_key = format!("enabled.{id}");
+            if self.store.get(&enabled_key).is_none() {
+                self.store.set(&enabled_key, serde_json::Value::Bool(true));
+            }
+
+            // Read the current enabled state and apply to the slot.
+            let enabled = self
+                .store
+                .get(&enabled_key)
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            slot.enabled.store(enabled, Ordering::Relaxed);
+        }
+
+        // -------------------------------------------------------
+        // Collect watched keys for reactive re-registration
+        // -------------------------------------------------------
+        self.watched_keys.insert(LAUNCHER_SETTINGS_KEY.to_string());
+
+        let mut keys_to_watch = Vec::new();
+        for slot in &self.slots {
+            let id = slot.gadget.id();
+
+            // Watch the host-managed enabled key for shortcut reactor.
+            keys_to_watch.push(format!("enabled.{id}"));
+
+            // Watch shortcut keys so the reactor re-registers when
+            // a user changes a shortcut binding.
+            for s in slot.gadget.shortcuts() {
+                keys_to_watch.push(format!("gadgets.{id}.{}", s.settings_key));
+            }
+        }
+        self.watched_keys.extend(keys_to_watch);
+
+        // -------------------------------------------------------
+        // Register initial shortcuts
+        // -------------------------------------------------------
+        self.register_all_shortcuts(&ctx.services);
+
+        // -------------------------------------------------------
+        // Phase 2: Parallel gadget startup (background)
+        //
+        // Each gadget's `enable()` runs on a blocking thread.
+        // On failure the shared `enabled` flag is set to false
+        // so the host stops dispatching to the gadget, and the
+        // error is kept for Settings. The shortcuts registered
+        // above still include a gadget that failed, so a failure
+        // asks the reactor to register them again without it.
+        // -------------------------------------------------------
+        let services = Arc::clone(&ctx.services);
+        self.enable_failures
+            .set_on_change(move || services.emit(HostEvent::GadgetEnableFailuresChanged));
+
+        let runtime = crate::runtime::handle();
+        for slot in &self.slots {
+            if !slot.enabled.load(Ordering::Relaxed) {
+                continue;
+            }
+
+            let gadget = Arc::clone(&slot.gadget);
+            let enabled = Arc::clone(&slot.enabled);
+            let failures = Arc::clone(&self.enable_failures);
+            let shortcut_signal = self.shortcut_signal_tx.clone();
+            runtime.spawn_blocking(move || {
+                if enable_gadget(&*gadget, &enabled, &failures) {
+                    let _ = shortcut_signal.try_send(());
+                }
+            });
+        }
+    }
+
+    /// Spawn the shortcut reactor task. Called once after the host
+    /// is wrapped in `Arc` and managed as Tauri state, so we can
+    /// pass `Arc<GadgetHost>` into the async task.
+    pub fn start_shortcut_reactor(self: &Arc<Self>, services: Arc<dyn HostServices>) {
+        let rx = self
+            .shortcut_signal_rx
+            .lock()
+            .expect("shortcut_signal_rx not poisoned")
+            .take()
+            .expect("start_shortcut_reactor called exactly once");
+
+        let host = Arc::clone(self);
+
+        crate::runtime::spawn(async move {
+            let mut rx = rx;
+            while rx.recv().await.is_some() {
+                // Drain any additional queued signals to coalesce
+                // rapid changes into a single re-registration.
+                while rx.try_recv().is_ok() {}
+
+                host.register_all_shortcuts(&services);
+            }
+        });
+    }
+
+    /// Check whether a settings key change should trigger shortcut
+    /// re-registration.
+    pub fn is_key_watched(&self, key: &str) -> bool {
+        self.watched_keys.contains(key)
+    }
+
+    /// Signal the reactor to re-register shortcuts. Non-blocking;
+    /// drops the signal if the channel is full (coalescing).
+    pub fn notify_shortcut_change(&self) {
+        let _ = self.shortcut_signal_tx.try_send(());
+    }
+
+    // =========================================================
+    // Shortcut Registration
+    // =========================================================
+
+    /// Why shortcuts from the latest registration are not active,
+    /// keyed by settings key. Read by the Settings shortcut rows.
+    pub fn shortcut_problems(&self) -> std::collections::BTreeMap<String, ShortcutProblem> {
+        self.shortcut_problems.snapshot()
+    }
+
+    /// Why gadgets that are turned on failed to start, keyed by gadget
+    /// id. Read by the Settings gadget switches.
+    pub fn enable_failures(&self) -> std::collections::BTreeMap<String, String> {
+        self.enable_failures.snapshot()
+    }
+
+    /// Start a gadget that failed to start again, the way switching it
+    /// on does (`retry_with`). Blocks while `enable()` runs, unless
+    /// another change to the gadget is being delivered: then it returns
+    /// at once, and that delivery starts the gadget once it is done.
+    pub fn retry_enable(&self, gadget_id: &str) -> anyhow::Result<()> {
+        if !self.slots.iter().any(|s| s.gadget.id() == gadget_id) {
+            anyhow::bail!("unknown gadget source: {gadget_id}");
+        }
+        let key = format!("enabled.{gadget_id}");
+        retry_with(
+            || self.store.get(&key),
+            |on| self.handle_setting_changed(&key, serde_json::Value::Bool(on)),
+        )
+    }
+
+    fn register_all_shortcuts(&self, services: &Arc<dyn HostServices>) {
+        // Plan before unregistering: a missing, invalid or duplicate
+        // combo is found here and costs only its own shortcut.
+        let ShortcutPlan {
+            accepted,
+            mut problems,
+        } = plan_shortcuts(self.shortcut_requests());
+
+        let registrations = accepted
+            .into_iter()
+            .map(|(shortcut, request)| {
+                let ShortcutRequest {
+                    settings_key,
+                    target,
+                    ..
+                } = request;
+                let press_services = Arc::clone(services);
+                ShortcutRegistration {
+                    settings_key,
+                    shortcut,
+                    on_press: Arc::new(move || dispatch_shortcut(&*press_services, &target)),
+                }
+            })
+            .collect();
+
+        for (settings_key, reason) in services.register_shortcuts(registrations) {
+            problems.insert(settings_key, ShortcutProblem::Rejected { reason });
+        }
+
+        for (settings_key, problem) in &problems {
+            eprintln!("shortcut: {settings_key} is not registered: {problem:?}");
+        }
+        self.shortcut_problems.replace(problems);
+        services.emit(HostEvent::ShortcutProblemsChanged);
+    }
+
+    /// Every shortcut to register, in the order that decides
+    /// collisions: the launcher first, then active gadgets in their
+    /// registration order. A gadget shortcut without a stored combo
+    /// uses its declared default; the launcher has none, since the
+    /// settings defaults always store one.
+    fn shortcut_requests(&self) -> Vec<ShortcutRequest<ShortcutTarget>> {
+        let mut requests = vec![ShortcutRequest {
+            settings_key: LAUNCHER_SETTINGS_KEY.to_string(),
+            label: LAUNCHER_SHORTCUT_LABEL.to_string(),
+            combo: self.stored_combo(LAUNCHER_SETTINGS_KEY),
+            target: ShortcutTarget::Launcher,
+        }];
+
+        for slot in self.slots.iter().filter(|slot| slot.is_active()) {
+            let gadget_id = slot.gadget.id().to_string();
+            for decl in slot.gadget.shortcuts() {
+                let settings_key = format!("gadgets.{gadget_id}.{}", decl.settings_key);
+                let combo = self
+                    .stored_combo(&settings_key)
+                    .unwrap_or_else(|| decl.default_shortcut.to_string());
+                requests.push(ShortcutRequest {
+                    settings_key,
+                    label: decl.label.to_string(),
+                    combo: Some(combo),
+                    target: ShortcutTarget::Gadget {
+                        gadget_id: gadget_id.clone(),
+                        shortcut_id: decl.id.to_string(),
+                        owner: Arc::clone(&slot.gadget),
+                    },
+                });
+            }
+        }
+
+        requests
+    }
+
+    /// The combo stored under `settings_key`, if it holds a string.
+    fn stored_combo(&self, settings_key: &str) -> Option<String> {
+        self.store
+            .get(settings_key)
+            .and_then(|v| v.as_str().map(String::from))
+    }
+
+    // =========================================================
+    // Search
+    // =========================================================
+
+    /// Search all gadgets against the given query, streaming
+    /// results to the frontend as they become available.
+    ///
+    /// Catalog results are sent first (sync, fast). Query gadgets
+    /// are dispatched concurrently on the blocking thread pool and
+    /// their results stream to the frontend as each gadget
+    /// completes.
+    pub async fn search(&self, query: &str, on_results: &dyn ResultSink) {
+        // Entries of an older, still-running search arrive tagged
+        // with its generation and are dropped by the store.
+        let generation = self.entry_store.begin_search();
+
+        if query.is_empty() {
+            let _ = on_results.send(SearchMessage::Done);
+            return;
+        }
+
+        // =======================================================
+        // Prefix routing: longest match wins. Exclusive — only
+        // the matched gadget runs, no catalogs, no fan-out.
+        // =======================================================
+
+        if let Some((gadget, prefix)) = self.find_prefix_match(query) {
+            // Note: prefix match already checked is_active() internally
+            let stripped = query[prefix.len()..].to_string();
+            let source = gadget.id().to_string();
+            let prefix_owned = prefix.to_string();
+            let gadget = Arc::clone(gadget);
+
+            let prefix_for_search = prefix_owned.clone();
+            let response = tokio::task::spawn_blocking(move || {
+                gadget.search(&stripped, Some(&prefix_for_search))
+            })
+            .await
+            .expect("prefix search task not panicked");
+
+            let mut custom_gadget_view = None;
+            let mut inline_gadget_view = None;
+            let mut entries = Vec::new();
+
+            if let Some(response) = response {
+                let (view_ref, results) = self.process_gadget_response(
+                    response, &source, true, // prefix mode — CustomUI allowed
+                );
+
+                if let Some((kind, vr)) = view_ref {
+                    match kind {
+                        ViewKind::Custom => custom_gadget_view = Some(vr),
+                        ViewKind::Inline => inline_gadget_view = Some(vr),
+                    }
+                }
+
+                entries.extend(results);
+
+                // Exactly one gadget responds in prefix mode,
+                // so a stable score-descending sort preserves
+                // the gadget's intended ordering for equal-
+                // score items. The `cmp_sort_key` tiebreaker
+                // used on the merging path (`entry.id ASC`)
+                // would overwrite that intent.
+                self.frecency.apply_scores(&source, &mut entries);
+                entries.sort_by_key(|entry| std::cmp::Reverse(entry.inner.score));
+            }
+
+            self.store_sourced_entries(generation, &entries);
+
+            let _ = on_results.send(SearchMessage::SearchResults {
+                source: ResultSource::Gadget { id: source.clone() },
+                entries,
+                custom_gadget_view,
+                inline_gadget_view,
+                matched_prefix: Some(prefix_owned),
+            });
+            let _ = on_results.send(SearchMessage::Done);
+            return;
+        }
+
+        // =======================================================
+        // No prefix: catalog search + concurrent query gadgets.
+        // =======================================================
+
+        // Phase 1: catalog search (sync, CPU-bound). Send results
+        // to the frontend immediately.
+        let gadgets: Vec<Arc<dyn Gadget>> = self
+            .slots
+            .iter()
+            .filter(|s| s.is_active())
+            .map(|s| Arc::clone(&s.gadget))
+            .collect();
+        let frecency = self.frecency.clone();
+        let query_owned = query.to_string();
+
+        let catalog_results = tokio::task::spawn_blocking({
+            let query = query_owned.clone();
+            let frecency = frecency.clone();
+            move || Self::search_catalogs_static(&gadgets, &frecency, &query)
+        })
+        .await
+        .expect("catalog search task not panicked");
+
+        // Always emit — the frontend uses the catalog batch as
+        // the canonical "new generation, recompute" signal, so
+        // an empty catalog must still cross the wire.
+        self.store_sourced_entries(generation, &catalog_results);
+        let _ = on_results.send(SearchMessage::SearchResults {
+            source: ResultSource::Catalog,
+            entries: catalog_results,
+            custom_gadget_view: None,
+            inline_gadget_view: None,
+            matched_prefix: None,
+        });
+
+        // Phase 2: query gadgets — spawn concurrently, deliver
+        // results to the frontend as each gadget completes.
+        let mut join_set = JoinSet::new();
+
+        for slot in &self.slots {
+            if !slot.is_active() {
+                continue;
+            }
+
+            let source = slot.gadget.id().to_string();
+            let gadget = Arc::clone(&slot.gadget);
+            let query = query_owned.clone();
+
+            join_set.spawn_blocking(move || (source, gadget.search(&query, None)));
+        }
+
+        // Drain the JoinSet — each completed task yields one
+        // gadget's results, preserving incremental delivery.
+        let mut inline_claimed = false;
+
+        while let Some(result) = join_set.join_next().await {
+            let (source, response) = result.expect("query search task not panicked");
+
+            let response = match response {
+                Some(r) => r,
+                None => continue,
+            };
+
+            let (view_ref, mut entries) = self.process_gadget_response(
+                response, &source, false, // non-prefix — CustomUI downgraded
+            );
+
+            self.frecency.apply_scores(&source, &mut entries);
+            entries.sort_by(|a, b| a.cmp_sort_key(b));
+
+            let inline_gadget_view = match view_ref {
+                Some((ViewKind::Inline, vr)) if !inline_claimed => {
+                    inline_claimed = true;
+                    Some(vr)
+                }
+                Some((ViewKind::Inline, _)) => {
+                    eprintln!(
+                        "search: dropping InlineUI from gadget '{}' — \
+                         another gadget already claimed the inline slot",
+                        source
+                    );
+                    None
+                }
+                _ => None,
+            };
+
+            self.store_sourced_entries(generation, &entries);
+
+            // Always emit; a gadget going from results to empty
+            // relies on this message to evict its prior entries.
+            let _ = on_results.send(SearchMessage::SearchResults {
+                source: ResultSource::Gadget { id: source },
+                entries,
+                custom_gadget_view: None,
+                inline_gadget_view,
+                matched_prefix: None,
+            });
+        }
+
+        let _ = on_results.send(SearchMessage::Done);
+    }
+
+    /// Insert all entries from a `SourcedEntry` slice into the
+    /// entry store, grouped by their `source` field. `generation`
+    /// is the search that produced them.
+    fn store_sourced_entries(&self, generation: SearchGeneration, entries: &[SourcedEntry]) {
+        for entry in entries {
+            self.entry_store.insert(
+                generation,
+                &entry.source,
+                std::slice::from_ref(&entry.inner),
+            );
+        }
+    }
+
+    /// Delegate to the standalone function for testability.
+    fn process_gadget_response(
+        &self,
+        response: GadgetResponse,
+        source: &str,
+        allow_custom_ui: bool,
+    ) -> (Option<(ViewKind, GadgetViewRef)>, Vec<SourcedEntry>) {
+        process_gadget_response(response, source, allow_custom_ui)
+    }
+
+    /// Delegate to the standalone function for testability.
+    fn find_prefix_match<'a>(&'a self, query: &str) -> Option<(&'a Arc<dyn Gadget>, &'a str)> {
+        find_prefix_match(&self.slots, query)
+    }
+
+    /// Catalog search as a static method so it can run on
+    /// `spawn_blocking` without borrowing `&self`.
+    ///
+    /// Calls `entries()` on every gadget — catalog-only gadgets
+    /// return their entry list, query-only gadgets return the
+    /// default empty vec (zero cost).
+    fn search_catalogs_static(
+        gadgets: &[Arc<dyn Gadget>],
+        frecency: &FrecencyStore,
+        query: &str,
+    ) -> Vec<SourcedEntry> {
+        // `prefer_prefix` biases scoring toward matches that
+        // start near the beginning of the haystack — the
+        // autocompletion feel we want everywhere the user is
+        // typing to narrow down a known title.
+        let mut config = Config::DEFAULT;
+        config.prefer_prefix = true;
+        let mut matcher = Matcher::new(config);
+        let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
+
+        let mut results = Vec::new();
+        let mut char_buf = Vec::new();
+        let mut title_indices = Vec::new();
+
+        for gadget in gadgets {
+            // Disabled gadgets are already filtered out by the caller.
+            let source = gadget.id().to_string();
+
+            // Track where this gadget's results start so we can
+            // apply frecency scores to just this slice afterwards.
+            let gadget_start = results.len();
+
+            for entry in gadget.entries() {
+                title_indices.clear();
+                let title_haystack = Utf32Str::new(&entry.title, &mut char_buf);
+                let title_score = pattern.indices(title_haystack, &mut matcher, &mut title_indices);
+
+                let score = match title_score {
+                    Some(s) => Some(s),
+                    None if !entry.keywords.is_empty() => {
+                        let combined = format!("{} {}", entry.title, entry.keywords.join(" "));
+                        let combined_haystack = Utf32Str::new(&combined, &mut char_buf);
+                        pattern.score(combined_haystack, &mut matcher)
+                    }
+                    None => None,
+                };
+
+                if let Some(score) = score {
+                    title_indices.sort_unstable();
+                    title_indices.dedup();
+
+                    let title_positions =
+                        Utf16Positions::from_graphemes(title_indices.clone(), &entry.title);
+
+                    results.push(SourcedEntry::new(
+                        source.clone(),
+                        ScoredEntry {
+                            id: entry.id,
+                            title: entry.title,
+                            subtitle: entry.subtitle,
+                            icon: entry.icon,
+                            score,
+                            title_positions,
+                            subtitle_positions: Utf16Positions::empty(),
+                            actions: entry.actions,
+                        },
+                    ));
+                }
+            }
+
+            // Apply frecency bonuses to this gadget's results.
+            frecency.apply_scores(&source, &mut results[gadget_start..]);
+        }
+
+        // Sort catalog results by the deterministic composite key
+        // before sending to the frontend.
+        results.sort_by(|a, b| a.cmp_sort_key(b));
+
+        results
+    }
+
+    // =========================================================
+    // Execute / Message Routing
+    // =========================================================
+
+    /// Run the action in `slot` of the entry `entry_id`: hand its
+    /// command to the gadget that owns the entry.
+    ///
+    /// Tokio runtime precondition: callers must invoke this from a
+    /// thread that has a current Tokio runtime (a worker or a
+    /// `spawn_blocking` task on a multi-thread runtime). Gadget
+    /// `execute()` implementations can reach the `http::fetch` host
+    /// import, which calls `Handle::current()` inside reqwest's
+    /// internal machinery. Tauri's synchronous `#[tauri::command]`
+    /// dispatches on the IPC blocking thread, which does **not**
+    /// satisfy this precondition — Tauri commands routing to this
+    /// function must be `async fn` and wrap the call in
+    /// `tokio::task::spawn_blocking` (see `search_execute`).
+    pub fn execute(
+        &self,
+        source: &str,
+        entry_id: &str,
+        slot: Slot,
+        services: &dyn HostServices,
+    ) -> anyhow::Result<PostAction> {
+        let command = match resolve_and_record_use(
+            &self.entry_store,
+            &self.frecency,
+            source,
+            entry_id,
+            slot,
+        ) {
+            Ok(command) => command,
+            Err(Unresolved::UnknownEntry) => {
+                eprintln!(
+                    "execute: entry '{entry_id}' from gadget '{source}' not found in entry store \
+                     (bug — the UI should only execute entries from the current search)"
+                );
+                return Ok(PostAction::Nothing);
+            }
+            Err(Unresolved::EmptySlot) => {
+                eprintln!(
+                    "execute: entry '{entry_id}' from gadget '{source}' has no action in slot \
+                     {slot:?} (bug: the UI should only offer filled slots)"
+                );
+                return Ok(PostAction::Nothing);
+            }
+        };
+
+        let gadget_slot = find_dispatch_target(&self.slots, source)?;
+        let (effect, forwarded) = split_post_action(gadget_slot.gadget.execute(&command)?);
+        match effect {
+            Some(HostEffect::Quit) => services.quit(),
+            Some(HostEffect::ShowSettings) => services.show_settings(None),
+            // Settings sections are keyed by gadget id.
+            Some(HostEffect::OpenGadgetSettings) => services.show_settings(Some(source)),
+            Some(HostEffect::ShowDevtools) => services.show_devtools(),
+            None => {}
+        }
+        Ok(forwarded)
+    }
+
+    pub fn handle_message(
+        &self,
+        source: &str,
+        method: &str,
+        payload: serde_json::Value,
+        sink: Arc<dyn MessageSink>,
+    ) -> anyhow::Result<serde_json::Value> {
+        find_dispatch_target(&self.slots, source)?
+            .gadget
+            .handle_message(method, payload, sink)
+    }
+
+    // =========================================================
+    // Shutdown
+    // =========================================================
+
+    /// Disable all gadgets during app exit.
+    pub fn disable_all(&self) {
+        for slot in &self.slots {
+            slot.gadget.disable();
+        }
+    }
+
+    // =========================================================
+    // Settings Change Dispatch
+    // =========================================================
+
+    /// Handle a settings change event from the store. Routes
+    /// `enabled.<id>` changes to the host-managed lifecycle and
+    /// `gadgets.<id>.*` changes to the gadget's `setting_changed`.
+    ///
+    /// Called from the `settings-changed` Tauri event listener.
+    /// Both paths go through the gadget's `CoalescingDispatcher`
+    /// for serialization and dedup.
+    pub fn handle_setting_changed(&self, key: &str, value: serde_json::Value) {
+        deliver_setting_change(&self.slots, key, value);
+    }
+}
+
+/// Hand a settings change to the slot of the gadget its key belongs
+/// to; keys of no registered gadget are ignored.
+fn deliver_setting_change(slots: &[GadgetSlot], key: &str, value: serde_json::Value) {
+    let Some((gadget_id, change)) = route_setting_key(key) else {
+        return;
+    };
+    let Some(slot) = slots.iter().find(|s| s.gadget.id() == gadget_id) else {
+        return;
+    };
+    slot.submit(change, value);
+}
+
+// =========================================================
+// Execute Helpers (standalone for testability)
+// =========================================================
+
+/// Why an execute request found no command to run.
+#[derive(Debug, PartialEq, Eq)]
+enum Unresolved {
+    /// The entry is not in the current search's entry store.
+    UnknownEntry,
+    /// The entry has no action in the requested slot.
+    EmptySlot,
+}
+
+/// Resolve the command in `slot` of the stored entry and record the
+/// selection for frecency. Recording happens before the gadget runs
+/// the command, so a use counts even when the action fails. An
+/// unresolved action ran nothing, and opening an entry's settings
+/// inspects it rather than using it, so neither is recorded.
+fn resolve_and_record_use(
+    store: &EntryStore,
+    frecency: &FrecencyStore,
+    source: &str,
+    entry_id: &str,
+    slot: Slot,
+) -> Result<String, Unresolved> {
+    let command = resolve_command(store, source, entry_id, slot)?;
+    if slot != Slot::OpenSettings {
+        frecency.record(source, entry_id);
+    }
+    Ok(command)
+}
+
+/// The command of the action in `slot` of the stored entry.
+fn resolve_command(
+    store: &EntryStore,
+    source: &str,
+    entry_id: &str,
+    slot: Slot,
+) -> Result<String, Unresolved> {
+    let entry = store
+        .get(source, entry_id)
+        .ok_or(Unresolved::UnknownEntry)?;
+    entry
+        .actions
+        .get(slot)
+        .map(|action| action.command.clone())
+        .ok_or(Unresolved::EmptySlot)
+}
+
+// =========================================================
+// Search Helpers (standalone for testability)
+// =========================================================
+
+/// Process a `GadgetResponse` into scored entries and an
+/// optional view reference.
+///
+/// `allow_custom_ui` controls whether `CustomUI` responses
+/// produce a view reference. In non-prefix (always-on) mode,
+/// `CustomUI` is downgraded to plain results — entries are
+/// still extracted but the custom view is dropped.
+fn process_gadget_response(
+    response: GadgetResponse,
+    source: &str,
+    allow_custom_ui: bool,
+) -> (Option<(ViewKind, GadgetViewRef)>, Vec<SourcedEntry>) {
+    let mut view_ref = None;
+
+    match &response {
+        GadgetResponse::CustomUI { view, data, .. } if allow_custom_ui => {
+            view_ref = Some((
+                ViewKind::Custom,
+                GadgetViewRef {
+                    gadget_id: source.to_string(),
+                    view: view.clone(),
+                    data: data.clone(),
+                },
+            ));
+        }
+        GadgetResponse::CustomUI { .. } => {
+            // CustomUI is only honoured in prefix mode. In non-prefix
+            // (always-on) mode we downgrade to plain results so the
+            // gadget's entries still appear but without the custom view.
+            eprintln!(
+                "search: dropping CustomUI from gadget '{}' — \
+                 CustomUI is only supported in prefix mode",
+                source
+            );
+        }
+        GadgetResponse::InlineUI { view, data, .. } => {
+            view_ref = Some((
+                ViewKind::Inline,
+                GadgetViewRef {
+                    gadget_id: source.to_string(),
+                    view: view.clone(),
+                    data: data.clone(),
+                },
+            ));
+        }
+        GadgetResponse::Results(_) => {}
+    }
+
+    let entries: Vec<SourcedEntry> = match response {
+        GadgetResponse::Results(results) => results,
+        GadgetResponse::CustomUI { results, .. } | GadgetResponse::InlineUI { results, .. } => {
+            results
+        }
+    }
+    .into_iter()
+    .map(|r| SourcedEntry::new(source.to_string(), r))
+    .collect();
+
+    (view_ref, entries)
+}
+
+/// Find the gadget whose registered prefix is the longest
+/// match for `query`. Returns `None` when no prefix matches.
+/// Disabled gadgets are skipped.
+fn find_prefix_match<'a>(
+    slots: &'a [GadgetSlot],
+    query: &str,
+) -> Option<(&'a Arc<dyn Gadget>, &'a str)> {
+    let mut best: Option<(&Arc<dyn Gadget>, &str)> = None;
+    let mut best_len = 0;
+
+    for slot in slots {
+        if !slot.is_active() {
+            continue;
+        }
+        for prefix in slot.gadget.search_prefixes() {
+            if prefix.len() > best_len && query.starts_with(prefix.as_str()) {
+                best = Some((&slot.gadget, prefix.as_str()));
+                best_len = prefix.len();
+            }
+        }
+    }
+
+    best
+}
+
+/// Find the slot that `execute` and `handle_message` dispatch to.
+/// A disabled gadget is refused here, so a call that races a disable
+/// never reaches a gadget whose runtime state is torn down.
+fn find_dispatch_target<'a>(
+    slots: &'a [GadgetSlot],
+    source: &str,
+) -> anyhow::Result<&'a GadgetSlot> {
+    let slot = slots
+        .iter()
+        .find(|s| s.gadget.id() == source)
+        .ok_or_else(|| anyhow::anyhow!("unknown gadget source: {source}"))?;
+    if !slot.is_active() {
+        anyhow::bail!("gadget `{source}` is disabled");
+    }
+    Ok(slot)
+}
+
+// =========================================================
+// Tests
+// =========================================================
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+    use crate::commands::types::{Action, CatalogEntry, EntryActions};
+    use crate::gadgets::ErasedSearch;
+    use global_hotkey::hotkey::HotKey as Shortcut;
+
+    // -------------------------------------------------------
+    // Mock Gadget
+    //
+    // Configurable stub implementing `Gadget` for unit tests.
+    // Each field controls a specific trait method's return
+    // value. Defaults produce an empty, enabled, prefix-free
+    // gadget.
+    // -------------------------------------------------------
+
+    pub(super) struct MockGadget {
+        id: String,
+        enabled: bool,
+        prefixes: Vec<String>,
+        catalog_entries: Vec<CatalogEntry>,
+        search_response: Option<GadgetResponse>,
+        execute_response: PostAction,
+    }
+
+    impl MockGadget {
+        pub(super) fn new(id: &str) -> Self {
+            Self {
+                id: id.to_string(),
+                enabled: true,
+                prefixes: vec![],
+                catalog_entries: vec![],
+                search_response: None,
+                execute_response: PostAction::Nothing,
+            }
+        }
+
+        fn with_prefixes(mut self, prefixes: &[&str]) -> Self {
+            self.prefixes = prefixes.iter().map(|s| s.to_string()).collect();
+            self
+        }
+
+        fn with_enabled(mut self, enabled: bool) -> Self {
+            self.enabled = enabled;
+            self
+        }
+
+        fn with_search_response(mut self, response: GadgetResponse) -> Self {
+            self.search_response = Some(response);
+            self
+        }
+
+        pub(super) fn with_execute_response(mut self, response: PostAction) -> Self {
+            self.execute_response = response;
+            self
+        }
+    }
+
+    impl Gadget for MockGadget {
+        fn id(&self) -> &str {
+            &self.id
+        }
+
+        fn search_prefixes(&self) -> &[String] {
+            &self.prefixes
+        }
+    }
+
+    impl ErasedSearch for MockGadget {
+        fn entries(&self) -> Vec<CatalogEntry> {
+            self.catalog_entries.clone()
+        }
+
+        fn search(&self, _query: &str, _matched_prefix: Option<&str>) -> Option<GadgetResponse> {
+            self.search_response.clone()
+        }
+
+        fn execute(&self, _command: &str) -> anyhow::Result<PostAction> {
+            Ok(self.execute_response.clone())
+        }
+    }
+
+    /// Helper to build a `ScoredEntry` with minimal boilerplate.
+    pub(super) fn scored_entry(id: &str, score: u32) -> ScoredEntry {
+        ScoredEntry {
+            id: id.to_string(),
+            title: id.to_string(),
+            subtitle: None,
+            icon: None,
+            score,
+            title_positions: Utf16Positions::empty(),
+            subtitle_positions: Utf16Positions::empty(),
+            actions: EntryActions::new(),
+        }
+    }
+
+    // ---- resolve_command -------------------------------------
+
+    fn store_with_entry(actions: EntryActions) -> EntryStore {
+        let store = EntryStore::new();
+        let generation = store.begin_search();
+        let mut entry = scored_entry("e1", 1);
+        entry.actions = actions;
+        store.insert(generation, "gadget-a", &[entry]);
+        store
+    }
+
+    #[test]
+    fn resolve_command_returns_the_command_in_the_slot() {
+        let store = store_with_entry(EntryActions {
+            copy: Some(Action {
+                label: None,
+                command: "copy".to_string(),
+            }),
+            ..EntryActions::new().primary("Join", "join".to_string())
+        });
+        assert_eq!(
+            resolve_command(&store, "gadget-a", "e1", Slot::Copy),
+            Ok("copy".to_string())
+        );
+        assert_eq!(
+            resolve_command(&store, "gadget-a", "e1", Slot::Primary),
+            Ok("join".to_string())
+        );
+    }
+
+    // ---- resolve_and_record_use -------------------------------
+
+    fn store_with_settings_entry() -> EntryStore {
+        store_with_entry(EntryActions {
+            open_settings: Some(Action {
+                label: None,
+                command: "settings".to_string(),
+            }),
+            ..EntryActions::new().primary("Join", "join".to_string())
+        })
+    }
+
+    #[test]
+    fn running_an_action_records_a_use() {
+        let (frecency, _dir) = FrecencyStore::for_tests();
+        let store = store_with_settings_entry();
+
+        let command = resolve_and_record_use(&store, &frecency, "gadget-a", "e1", Slot::Primary);
+
+        assert_eq!(command, Ok("join".to_string()));
+        assert!(frecency.score("gadget-a", "e1") > 0);
+    }
+
+    // Frecency ranks what the user runs. An id the current search did
+    // not return, or a slot the entry leaves empty, ran nothing.
+    #[test]
+    fn an_unresolved_action_records_nothing() {
+        let (frecency, _dir) = FrecencyStore::for_tests();
+        let store = store_with_settings_entry();
+
+        let unknown = resolve_and_record_use(&store, &frecency, "gadget-a", "ghost", Slot::Primary);
+        let empty = resolve_and_record_use(&store, &frecency, "gadget-a", "e1", Slot::Delete);
+
+        assert_eq!(unknown, Err(Unresolved::UnknownEntry));
+        assert_eq!(empty, Err(Unresolved::EmptySlot));
+        assert_eq!(frecency.score("gadget-a", "ghost"), 0);
+        assert_eq!(frecency.score("gadget-a", "e1"), 0);
+    }
+
+    // Opening an entry's settings inspects it rather than using it.
+    #[test]
+    fn opening_settings_records_nothing() {
+        let (frecency, _dir) = FrecencyStore::for_tests();
+        let store = store_with_settings_entry();
+
+        let command =
+            resolve_and_record_use(&store, &frecency, "gadget-a", "e1", Slot::OpenSettings);
+
+        assert_eq!(command, Ok("settings".to_string()));
+        assert_eq!(frecency.score("gadget-a", "e1"), 0);
+    }
+
+    #[test]
+    fn resolve_command_reports_an_empty_slot() {
+        let store = store_with_entry(EntryActions::new().primary("Join", "join".to_string()));
+        assert_eq!(
+            resolve_command(&store, "gadget-a", "e1", Slot::Delete),
+            Err(Unresolved::EmptySlot)
+        );
+    }
+
+    #[test]
+    fn resolve_command_reports_an_unknown_entry() {
+        let store = store_with_entry(EntryActions::new().primary("Join", "join".to_string()));
+        assert_eq!(
+            resolve_command(&store, "gadget-a", "missing", Slot::Primary),
+            Err(Unresolved::UnknownEntry)
+        );
+        assert_eq!(
+            resolve_command(&store, "gadget-b", "e1", Slot::Primary),
+            Err(Unresolved::UnknownEntry)
+        );
+    }
+
+    /// A slot with its own enable failures and a shortcut signal
+    /// nobody reads, for tests that do not look at either.
+    fn test_slot(gadget: Arc<dyn Gadget>, source_kind: GadgetSourceKind) -> GadgetSlot {
+        let (shortcut_signal, _unread) = mpsc::channel(1);
+        GadgetSlot::new(
+            gadget,
+            source_kind,
+            Arc::new(EnableFailures::default()),
+            shortcut_signal,
+        )
+    }
+
+    /// Helper to wrap mock gadgets in `GadgetSlot`. Tests
+    /// default slots to `GadgetSourceKind::Builtin` since
+    /// they exercise host routing logic, not source-kind
+    /// plumbing — dedicated tests below cover the source-kind
+    /// path.
+    fn gadget_slots(gadgets: Vec<MockGadget>) -> Vec<GadgetSlot> {
+        gadgets
+            .into_iter()
+            .map(|p| {
+                let enabled = p.enabled;
+                let slot = test_slot(Arc::new(p), GadgetSourceKind::Builtin);
+                slot.enabled.store(enabled, Ordering::Relaxed);
+                slot
+            })
+            .collect()
+    }
+
+    // =======================================================
+    // Gadget::search() contract tests
+    // =======================================================
+
+    #[test]
+    fn default_search_returns_none() {
+        let gadget = MockGadget::new("empty");
+        assert!(ErasedSearch::search(&gadget, "anything", None).is_none());
+    }
+
+    #[test]
+    fn search_returns_configured_response() {
+        let gadget = MockGadget::new("test")
+            .with_search_response(GadgetResponse::Results(vec![scored_entry("r1", 100)]));
+
+        let result = ErasedSearch::search(&gadget, "query", None);
+        assert!(result.is_some());
+
+        match result.unwrap() {
+            GadgetResponse::Results(entries) => {
+                assert_eq!(entries.len(), 1);
+                assert_eq!(entries[0].id, "r1");
+            }
+            _ => panic!("expected Results variant"),
+        }
+    }
+
+    #[test]
+    fn search_returns_custom_ui() {
+        let gadget = MockGadget::new("test").with_search_response(GadgetResponse::CustomUI {
+            view: "history".into(),
+            data: Some(serde_json::json!({"key": "value"})),
+            results: vec![scored_entry("h1", 50)],
+        });
+
+        let result = ErasedSearch::search(&gadget, "=2+2", Some("="));
+        match result.unwrap() {
+            GadgetResponse::CustomUI {
+                view,
+                data,
+                results,
+            } => {
+                assert_eq!(view, "history");
+                assert!(data.is_some());
+                assert_eq!(results.len(), 1);
+            }
+            _ => panic!("expected CustomUI variant"),
+        }
+    }
+
+    #[test]
+    fn search_returns_inline_ui() {
+        let gadget = MockGadget::new("test").with_search_response(GadgetResponse::InlineUI {
+            view: "result".into(),
+            data: None,
+            results: vec![],
+        });
+
+        let result = ErasedSearch::search(&gadget, "42", None);
+        match result.unwrap() {
+            GadgetResponse::InlineUI { view, .. } => {
+                assert_eq!(view, "result");
+            }
+            _ => panic!("expected InlineUI variant"),
+        }
+    }
+
+    // =======================================================
+    // Gadget::search_prefixes() contract tests
+    // =======================================================
+
+    #[test]
+    fn default_prefixes_are_empty() {
+        let gadget = MockGadget::new("no-prefix");
+        assert!(Gadget::search_prefixes(&gadget).is_empty());
+    }
+
+    #[test]
+    fn configured_prefixes_returned() {
+        let gadget = MockGadget::new("calc").with_prefixes(&["=", "calc "]);
+        let prefixes = Gadget::search_prefixes(&gadget);
+        assert_eq!(prefixes.len(), 2);
+        assert_eq!(prefixes[0], "=");
+        assert_eq!(prefixes[1], "calc ");
+    }
+
+    // =======================================================
+    // find_prefix_match() tests
+    // =======================================================
+
+    #[test]
+    fn no_gadgets_no_match() {
+        let gadgets = gadget_slots(vec![]);
+        assert!(find_prefix_match(&gadgets, "=2+2").is_none());
+    }
+
+    #[test]
+    fn no_prefix_gadgets_no_match() {
+        let gadgets = gadget_slots(vec![MockGadget::new("a"), MockGadget::new("b")]);
+        assert!(find_prefix_match(&gadgets, "hello").is_none());
+    }
+
+    #[test]
+    fn single_prefix_match() {
+        let gadgets = gadget_slots(vec![MockGadget::new("calc").with_prefixes(&["="])]);
+        let (gadget, prefix) = find_prefix_match(&gadgets, "=2+2").unwrap();
+        assert_eq!(gadget.id(), "calc");
+        assert_eq!(prefix, "=");
+    }
+
+    #[test]
+    fn longest_prefix_wins() {
+        let gadgets = gadget_slots(vec![
+            MockGadget::new("short").with_prefixes(&["!"]),
+            MockGadget::new("long").with_prefixes(&["!g"]),
+        ]);
+
+        // "!google" matches both "!" and "!g" — longest wins.
+        let (gadget, prefix) = find_prefix_match(&gadgets, "!google").unwrap();
+        assert_eq!(gadget.id(), "long");
+        assert_eq!(prefix, "!g");
+    }
+
+    #[test]
+    fn prefix_must_be_at_start() {
+        let gadgets = gadget_slots(vec![MockGadget::new("calc").with_prefixes(&["="])]);
+        // "hello =" doesn't start with "=".
+        assert!(find_prefix_match(&gadgets, "hello =").is_none());
+    }
+
+    #[test]
+    fn disabled_gadget_prefix_skipped() {
+        let gadgets = gadget_slots(vec![
+            MockGadget::new("calc")
+                .with_prefixes(&["="])
+                .with_enabled(false),
+        ]);
+        assert!(find_prefix_match(&gadgets, "=2+2").is_none());
+    }
+
+    #[test]
+    fn disabled_gadget_skipped_fallback_to_shorter() {
+        let gadgets = gadget_slots(vec![
+            MockGadget::new("disabled-long")
+                .with_prefixes(&["!g"])
+                .with_enabled(false),
+            MockGadget::new("enabled-short").with_prefixes(&["!"]),
+        ]);
+
+        let (gadget, prefix) = find_prefix_match(&gadgets, "!google").unwrap();
+        assert_eq!(gadget.id(), "enabled-short");
+        assert_eq!(prefix, "!");
+    }
+
+    // =======================================================
+    // Dispatch target (execute / handle_message)
+    // =======================================================
+
+    #[test]
+    fn dispatch_target_is_the_enabled_gadget_with_that_id() {
+        let slots = gadget_slots(vec![MockGadget::new("calc"), MockGadget::new("emoji")]);
+        let slot = find_dispatch_target(&slots, "emoji").expect("emoji is enabled");
+        assert_eq!(slot.gadget.id(), "emoji");
+    }
+
+    #[test]
+    fn dispatch_target_rejects_an_unknown_gadget() {
+        let slots = gadget_slots(vec![MockGadget::new("calc")]);
+        let err = find_dispatch_target(&slots, "emoji")
+            .err()
+            .expect("no such gadget");
+        assert!(err.to_string().contains("unknown gadget source: emoji"));
+    }
+
+    // A gadget can be disabled between the search that listed its entry
+    // and the user pressing Enter, or while its custom view is mounted.
+    // Disabling tears down a WASM gadget's runtime state, so the host
+    // refuses the call instead of reaching into it.
+    #[test]
+    fn dispatch_target_rejects_a_disabled_gadget() {
+        let slots = gadget_slots(vec![MockGadget::new("calc").with_enabled(false)]);
+        let err = find_dispatch_target(&slots, "calc")
+            .err()
+            .expect("calc is disabled");
+        assert!(err.to_string().contains("gadget `calc` is disabled"));
+    }
+
+    #[test]
+    fn multi_char_prefix() {
+        let gadgets = gadget_slots(vec![
+            MockGadget::new("emoji").with_prefixes(&[":"]),
+            MockGadget::new("http").with_prefixes(&["http://", "https://"]),
+        ]);
+
+        let (gadget, prefix) = find_prefix_match(&gadgets, "https://example.com").unwrap();
+        assert_eq!(gadget.id(), "http");
+        assert_eq!(prefix, "https://");
+    }
+
+    #[test]
+    fn exact_prefix_query() {
+        // Query is exactly the prefix with nothing after it.
+        let gadgets = gadget_slots(vec![MockGadget::new("emoji").with_prefixes(&[":"])]);
+        let (gadget, prefix) = find_prefix_match(&gadgets, ":").unwrap();
+        assert_eq!(gadget.id(), "emoji");
+        assert_eq!(prefix, ":");
+    }
+
+    #[test]
+    fn multiple_prefixes_same_gadget() {
+        let gadgets = gadget_slots(vec![
+            MockGadget::new("multi").with_prefixes(&["http://", "https://"]),
+        ]);
+
+        let (_, prefix) = find_prefix_match(&gadgets, "http://foo.com").unwrap();
+        assert_eq!(prefix, "http://");
+
+        let (_, prefix) = find_prefix_match(&gadgets, "https://foo.com").unwrap();
+        assert_eq!(prefix, "https://");
+    }
+
+    // =======================================================
+    // process_gadget_response() tests
+    // =======================================================
+
+    #[test]
+    fn results_response_extracts_entries() {
+        let response = GadgetResponse::Results(vec![scored_entry("a", 100), scored_entry("b", 50)]);
+        let (view, entries) = process_gadget_response(response, "test-gadget", false);
+        assert!(view.is_none());
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].inner.id, "a");
+        assert_eq!(entries[1].inner.id, "b");
+        assert_eq!(entries[0].source, "test-gadget");
+    }
+
+    #[test]
+    fn empty_results_yields_empty_entries() {
+        let response = GadgetResponse::Results(vec![]);
+        let (view, entries) = process_gadget_response(response, "p", false);
+        assert!(view.is_none());
+        assert!(entries.is_empty());
+    }
+
+    #[test]
+    fn custom_ui_allowed_in_prefix_mode() {
+        let response = GadgetResponse::CustomUI {
+            view: "history".into(),
+            data: Some(serde_json::json!({"x": 1})),
+            results: vec![scored_entry("h1", 10)],
+        };
+        let (view, entries) = process_gadget_response(response, "calc", true);
+        let (kind, vr) = view.unwrap();
+        assert!(matches!(kind, ViewKind::Custom));
+        assert_eq!(vr.gadget_id, "calc");
+        assert_eq!(vr.view, "history");
+        assert!(vr.data.is_some());
+        // Entries are still extracted alongside the view.
+        assert_eq!(entries.len(), 1);
+    }
+
+    #[test]
+    fn custom_ui_downgraded_outside_prefix_mode() {
+        let response = GadgetResponse::CustomUI {
+            view: "picker".into(),
+            data: None,
+            results: vec![scored_entry("e1", 20), scored_entry("e2", 10)],
+        };
+        let (view, entries) = process_gadget_response(response, "emoji", false);
+        // View is dropped (not allowed outside prefix mode).
+        assert!(view.is_none());
+        // Entries are still extracted from the CustomUI response.
+        assert_eq!(entries.len(), 2);
+    }
+
+    #[test]
+    fn inline_ui_produces_view_ref() {
+        let response = GadgetResponse::InlineUI {
+            view: "result".into(),
+            data: Some(serde_json::json!({"result": "42"})),
+            results: vec![],
+        };
+        let (view, entries) = process_gadget_response(response, "calc", false);
+        let (kind, vr) = view.unwrap();
+        assert!(matches!(kind, ViewKind::Inline));
+        assert_eq!(vr.view, "result");
+        assert!(entries.is_empty());
+    }
+
+    #[test]
+    fn inline_ui_allowed_in_both_modes() {
+        // InlineUI should work regardless of prefix/non-prefix mode.
+        for allow_custom in [true, false] {
+            let response = GadgetResponse::InlineUI {
+                view: "v".into(),
+                data: None,
+                results: vec![],
+            };
+            let (view, _) = process_gadget_response(response, "p", allow_custom);
+            assert!(
+                view.is_some(),
+                "InlineUI should produce view ref with allow_custom={allow_custom}"
+            );
+        }
+    }
+
+    #[test]
+    fn custom_ui_with_no_results_prefix_mode() {
+        let response = GadgetResponse::CustomUI {
+            view: "picker".into(),
+            data: None,
+            results: vec![],
+        };
+        let (view, entries) = process_gadget_response(response, "emoji", true);
+        assert!(view.is_some());
+        assert!(entries.is_empty());
+    }
+
+    #[test]
+    fn source_id_propagated_to_entries() {
+        let response = GadgetResponse::Results(vec![scored_entry("x", 1)]);
+        let (_, entries) = process_gadget_response(response, "my-gadget", false);
+        assert_eq!(entries[0].source, "my-gadget");
+    }
+
+    // =======================================================
+    // GadgetSourceKind plumbing through the slot
+    // =======================================================
+
+    /// Every variant must survive `GadgetSlot::new`. The
+    /// field drives the frontend source badge, so a slot
+    /// that silently dropped the kind would present the
+    /// wrong origin to the user.
+    #[test]
+    fn slot_preserves_every_source_kind_variant() {
+        for kind in [
+            GadgetSourceKind::Builtin,
+            GadgetSourceKind::System,
+            GadgetSourceKind::User,
+            GadgetSourceKind::Dev,
+        ] {
+            let slot = test_slot(Arc::new(MockGadget::new("probe")), kind);
+            assert_eq!(slot.source_kind, kind);
+        }
+    }
+
+    /// Aggregation across multiple slots yields the gadget-id →
+    /// source-kind map exposed to the frontend. This mirrors
+    /// the body of `GadgetHost::gadget_sources`; together with
+    /// the per-slot preservation test above it is sufficient
+    /// coverage for the command's output without constructing
+    /// a full `GadgetHost` (which would require a real
+    /// `Store` + `FrecencyStore`).
+    // =======================================================
+    // MockGadget::execute() contract tests
+    // =======================================================
+
+    #[test]
+    fn mock_execute_returns_default_nothing() {
+        let gadget = MockGadget::new("test");
+        // Cannot call execute() directly without an AppHandle,
+        // but we can verify the configured response is used via
+        // the trait method through a slot. For now, verify the
+        // field default.
+        assert!(matches!(gadget.execute_response, PostAction::Nothing));
+    }
+
+    #[test]
+    fn mock_execute_returns_configured_response() {
+        let gadget = MockGadget::new("test").with_execute_response(PostAction::Dismiss);
+        assert!(matches!(gadget.execute_response, PostAction::Dismiss));
+    }
+
+    // =======================================================
+    // GadgetSourceKind plumbing through the slot
+    // =======================================================
+
+    #[test]
+    fn slot_aggregation_produces_expected_source_map() {
+        let slots = [
+            test_slot(
+                Arc::new(MockGadget::new("builtin-a")),
+                GadgetSourceKind::Builtin,
+            ),
+            test_slot(
+                Arc::new(MockGadget::new("system-x")),
+                GadgetSourceKind::System,
+            ),
+            test_slot(Arc::new(MockGadget::new("user-y")), GadgetSourceKind::User),
+            test_slot(Arc::new(MockGadget::new("dev-z")), GadgetSourceKind::Dev),
+        ];
+        let map: std::collections::HashMap<String, GadgetSourceKind> = slots
+            .iter()
+            .map(|slot| (slot.gadget.id().to_string(), slot.source_kind))
+            .collect();
+
+        assert_eq!(map.len(), 4);
+        assert_eq!(map["builtin-a"], GadgetSourceKind::Builtin);
+        assert_eq!(map["system-x"], GadgetSourceKind::System);
+        assert_eq!(map["user-y"], GadgetSourceKind::User);
+        assert_eq!(map["dev-z"], GadgetSourceKind::Dev);
+    }
+
+    // -------------------------------------------------------
+    // Gadget construction
+    //
+    // `WasmGadgetBridge::new` compiles the gadget's WASM and fails
+    // on a corrupt or incompatible binary. That failure must reach
+    // the loader as an error, which logs it and moves on to the
+    // next gadget.
+    // -------------------------------------------------------
+
+    fn no_caps() -> Arc<crate::caps::ProvisionedCaps> {
+        Arc::new(crate::caps::ProvisionedCaps {
+            opener: None,
+            http: None,
+            filesystem: None,
+            command: None,
+            clipboard: None,
+            sql_storage: None,
+            website_metadata: None,
+            icon_cache: None,
+            settings: None,
+            frecency: None,
+            path_resolver: None,
+        })
+    }
+
+    #[test]
+    fn a_failing_gadget_factory_yields_an_error_and_no_slot() {
+        let (shortcut_signal, _unread) = mpsc::channel(1);
+        let result = build_slot::<MockGadget, _>(
+            no_caps(),
+            |_caps| anyhow::bail!("compile WASM component"),
+            GadgetSourceKind::User,
+            Arc::new(EnableFailures::default()),
+            shortcut_signal,
+        );
+
+        let error = result.err().expect("a failing factory yields no slot");
+        assert!(format!("{error:#}").contains("compile WASM component"));
+    }
+
+    #[test]
+    fn a_constructed_gadget_becomes_a_slot_reporting_to_the_host() {
+        let failures = Arc::new(EnableFailures::default());
+        let (shortcut_signal, mut shortcut_signals) = mpsc::channel(1);
+
+        let slot = build_slot(
+            no_caps(),
+            |_caps| Ok(MockGadget::new("weather")),
+            GadgetSourceKind::Dev,
+            Arc::clone(&failures),
+            shortcut_signal,
+        )
+        .expect("a succeeding factory yields a slot");
+
+        assert_eq!(slot.gadget.id(), "weather");
+        assert_eq!(slot.source_kind, GadgetSourceKind::Dev);
+        assert!(Arc::ptr_eq(&slot.failures, &failures));
+        slot.shortcut_signal
+            .try_send(())
+            .expect("the slot holds the host's sender");
+        assert!(shortcut_signals.try_recv().is_ok());
+    }
+
+    // -------------------------------------------------------
+    // Host-level PostActions
+    // -------------------------------------------------------
+
+    #[test]
+    fn host_level_post_actions_become_host_effects_and_dismiss() {
+        for (post_action, effect) in [
+            (PostAction::Quit, HostEffect::Quit),
+            (PostAction::ShowSettings, HostEffect::ShowSettings),
+            (PostAction::OpenSettings, HostEffect::OpenGadgetSettings),
+            (PostAction::ShowDevtools, HostEffect::ShowDevtools),
+        ] {
+            let (host, forwarded) = split_post_action(post_action);
+            assert_eq!(host, Some(effect));
+            assert!(matches!(forwarded, PostAction::Dismiss));
+        }
+    }
+
+    #[test]
+    fn launcher_post_actions_reach_the_frontend_unchanged() {
+        let (host, forwarded) = split_post_action(PostAction::KeepOpen);
+        assert_eq!(host, None);
+        assert!(matches!(forwarded, PostAction::KeepOpen));
+
+        let (host, forwarded) = split_post_action(PostAction::ShowCustomUI {
+            view: "history".into(),
+            data: None,
+        });
+        assert_eq!(host, None);
+        assert!(matches!(forwarded, PostAction::ShowCustomUI { view, .. } if view == "history"));
+    }
+
+    // -------------------------------------------------------
+    // Recorder accelerators
+    //
+    // `ShortcutRecorder.tsx` writes these accelerator strings to
+    // the settings store and `register_all_shortcuts` parses
+    // them into `Shortcut`s. Shortcut planning finds collisions
+    // by comparing parsed shortcuts with `==`, so every combo the
+    // recorder can produce must parse, and combos that differ
+    // only in a modifier must stay distinct.
+    // -------------------------------------------------------
+
+    /// Non-modifier keys as `buildAccelerator` spells them: `e.code`
+    /// with `Key` and `Digit` stripped.
+    const RECORDER_KEYS: &[&str] = &[
+        "A",
+        "K",
+        "Z",
+        "0",
+        "5",
+        "9",
+        "Space",
+        "Enter",
+        "Tab",
+        "Backspace",
+        "Delete",
+        "ArrowUp",
+        "ArrowDown",
+        "ArrowLeft",
+        "ArrowRight",
+        "Home",
+        "End",
+        "PageUp",
+        "PageDown",
+        "Minus",
+        "Equal",
+        "BracketLeft",
+        "BracketRight",
+        "Backslash",
+        "Semicolon",
+        "Quote",
+        "Backquote",
+        "Comma",
+        "Period",
+        "Slash",
+        "F1",
+        "F12",
+        "F13",
+        "F24",
+    ];
+
+    /// Modifier tokens in the order `buildAccelerator` writes them.
+    fn recorder_modifiers() -> [(&'static str, global_hotkey::hotkey::Modifiers); 4] {
+        use global_hotkey::hotkey::Modifiers;
+        [
+            ("Control", Modifiers::CONTROL),
+            ("Alt", Modifiers::ALT),
+            ("Shift", Modifiers::SHIFT),
+            ("Super", Modifiers::SUPER),
+        ]
+    }
+
+    #[test]
+    fn every_modifier_combination_the_recorder_writes_parses_into_a_distinct_shortcut() {
+        use global_hotkey::hotkey::Modifiers;
+
+        let modifiers = recorder_modifiers();
+        let mut parsed: Vec<(String, Shortcut)> = Vec::new();
+
+        // Each bit of `mask` picks one modifier, so 0..16 covers every
+        // subset from no modifier to all four.
+        for mask in 0u8..16 {
+            let chosen: Vec<_> = modifiers
+                .iter()
+                .enumerate()
+                .filter(|(bit, _)| mask & (1 << bit) != 0)
+                .map(|(_, modifier)| *modifier)
+                .collect();
+            let expected_mods = chosen
+                .iter()
+                .fold(Modifiers::empty(), |acc, (_, flag)| acc | *flag);
+
+            for key in RECORDER_KEYS {
+                let accelerator = chosen
+                    .iter()
+                    .map(|(token, _)| *token)
+                    .chain(std::iter::once(*key))
+                    .collect::<Vec<_>>()
+                    .join("+");
+                let shortcut = accelerator
+                    .parse::<Shortcut>()
+                    .unwrap_or_else(|e| panic!("{accelerator} should parse: {e}"));
+                assert_eq!(shortcut.mods, expected_mods, "modifiers of {accelerator}");
+                parsed.push((accelerator, shortcut));
+            }
+        }
+
+        for (i, (a_name, a)) in parsed.iter().enumerate() {
+            for (b_name, b) in parsed.iter().skip(i + 1) {
+                assert_ne!(a, b, "{a_name} and {b_name} must be different shortcuts");
+            }
+        }
+    }
+
+    #[test]
+    fn ctrl_and_cmd_stay_different_shortcuts() {
+        let ctrl = "Control+K".parse::<Shortcut>().expect("Control+K parses");
+        let cmd = "Super+K".parse::<Shortcut>().expect("Super+K parses");
+        assert_ne!(ctrl, cmd);
+    }
+
+    // Shortcuts saved before the recorder wrote `Super` and `Control`
+    // use `CommandOrControl`, which keeps meaning Cmd on macOS.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn saved_command_or_control_shortcuts_still_mean_cmd_on_macos() {
+        let saved = "CommandOrControl+Shift+Space"
+            .parse::<Shortcut>()
+            .expect("the saved accelerator parses");
+        let recorded = "Shift+Super+Space"
+            .parse::<Shortcut>()
+            .expect("the recorded accelerator parses");
+        assert_eq!(saved, recorded);
+    }
+
+    #[test]
+    fn every_function_key_the_recorder_accepts_parses() {
+        for n in 1..=24 {
+            let accelerator = format!("F{n}");
+            assert!(
+                accelerator.parse::<Shortcut>().is_ok(),
+                "{accelerator} should parse"
+            );
+        }
+    }
+
+    // =======================================================
+    // Settings change routing and delivery through a slot
+    //
+    // `GadgetHost` needs a `Store<tauri::Wry>`, so these tests drive
+    // `route_setting_key` and `GadgetSlot::submit`, which make up
+    // `handle_setting_changed` apart from the slot lookup.
+    // =======================================================
+
+    mod setting_dispatch {
+        use std::sync::Mutex;
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::mpsc as std_mpsc;
+
+        use serde_json::json;
+
+        use super::*;
+
+        // ---------------------------------------------------
+        // Recording gadget with one-shot gates
+        // ---------------------------------------------------
+
+        /// Held by the gadget: the first call through it reports that
+        /// it started and waits until the test releases it. Later calls
+        /// pass straight through, so a test never waits on a call it
+        /// did not expect.
+        struct Gate {
+            started: std_mpsc::Sender<()>,
+            release: std_mpsc::Receiver<()>,
+        }
+
+        /// Held by the test.
+        struct GateControl {
+            started: std_mpsc::Receiver<()>,
+            release: std_mpsc::Sender<()>,
+        }
+
+        impl GateControl {
+            fn wait_until_started(&self) {
+                self.started.recv().expect("the gated call starts");
+            }
+
+            fn release(&self) {
+                self.release.send(()).expect("the gated call waits");
+            }
+        }
+
+        fn gate() -> (Mutex<Option<Gate>>, GateControl) {
+            let (started_tx, started_rx) = std_mpsc::channel();
+            let (release_tx, release_rx) = std_mpsc::channel();
+            (
+                Mutex::new(Some(Gate {
+                    started: started_tx,
+                    release: release_rx,
+                })),
+                GateControl {
+                    started: started_rx,
+                    release: release_tx,
+                },
+            )
+        }
+
+        fn pass(gate: &Mutex<Option<Gate>>) {
+            let gate = gate.lock().expect("not poisoned").take();
+            if let Some(gate) = gate {
+                gate.started.send(()).expect("the test waits for the start");
+                gate.release.recv().expect("the test releases the gate");
+            }
+        }
+
+        struct RecordingGadget {
+            id: &'static str,
+            fail_enable: bool,
+            enables: AtomicUsize,
+            disables: AtomicUsize,
+            setting_changes: Mutex<Vec<(String, serde_json::Value)>>,
+            enable_gate: Mutex<Option<Gate>>,
+            setting_gate: Mutex<Option<Gate>>,
+        }
+
+        impl Default for RecordingGadget {
+            fn default() -> Self {
+                Self {
+                    id: "recorder",
+                    fail_enable: false,
+                    enables: AtomicUsize::new(0),
+                    disables: AtomicUsize::new(0),
+                    setting_changes: Mutex::new(Vec::new()),
+                    enable_gate: Mutex::new(None),
+                    setting_gate: Mutex::new(None),
+                }
+            }
+        }
+
+        impl RecordingGadget {
+            fn with_enable_gate(mut self) -> (Self, GateControl) {
+                let (gate, control) = gate();
+                self.enable_gate = gate;
+                (self, control)
+            }
+
+            fn with_setting_gate(mut self) -> (Self, GateControl) {
+                let (gate, control) = gate();
+                self.setting_gate = gate;
+                (self, control)
+            }
+        }
+
+        impl ErasedSearch for RecordingGadget {
+            fn execute(&self, _command: &str) -> anyhow::Result<PostAction> {
+                Ok(PostAction::Nothing)
+            }
+        }
+
+        impl Gadget for RecordingGadget {
+            fn id(&self) -> &str {
+                self.id
+            }
+
+            fn enable(&self) -> anyhow::Result<()> {
+                self.enables.fetch_add(1, Ordering::SeqCst);
+                pass(&self.enable_gate);
+                if self.fail_enable {
+                    anyhow::bail!("no display");
+                }
+                Ok(())
+            }
+
+            fn disable(&self) {
+                self.disables.fetch_add(1, Ordering::SeqCst);
+            }
+
+            fn setting_changed(&self, key: &str, value: serde_json::Value) {
+                self.setting_changes
+                    .lock()
+                    .expect("not poisoned")
+                    .push((key.to_string(), value));
+                pass(&self.setting_gate);
+            }
+        }
+
+        // ---------------------------------------------------
+        // Fixture
+        // ---------------------------------------------------
+
+        struct Fixture {
+            slot: Arc<GadgetSlot>,
+            gadget: Arc<RecordingGadget>,
+            failures: Arc<EnableFailures>,
+            shortcut_signals: mpsc::Receiver<()>,
+        }
+
+        /// A slot for `gadget`, running when `active`.
+        fn fixture(gadget: RecordingGadget, active: bool) -> Fixture {
+            let gadget = Arc::new(gadget);
+            let failures = Arc::new(EnableFailures::default());
+            let (shortcut_signal, shortcut_signals) = mpsc::channel(16);
+            let slot = GadgetSlot::new(
+                Arc::clone(&gadget) as Arc<dyn Gadget>,
+                GadgetSourceKind::Builtin,
+                Arc::clone(&failures),
+                shortcut_signal,
+            );
+            slot.enabled.store(active, Ordering::SeqCst);
+            Fixture {
+                slot: Arc::new(slot),
+                gadget,
+                failures,
+                shortcut_signals,
+            }
+        }
+
+        impl Fixture {
+            fn enables(&self) -> usize {
+                self.gadget.enables.load(Ordering::SeqCst)
+            }
+
+            fn disables(&self) -> usize {
+                self.gadget.disables.load(Ordering::SeqCst)
+            }
+
+            fn setting_changes(&self) -> Vec<(String, serde_json::Value)> {
+                self.gadget
+                    .setting_changes
+                    .lock()
+                    .expect("not poisoned")
+                    .clone()
+            }
+
+            /// How many shortcut signals arrived since the last call.
+            fn take_shortcut_signals(&mut self) -> usize {
+                std::iter::from_fn(|| self.shortcut_signals.try_recv().ok()).count()
+            }
+
+            /// Submit `change` on a thread of its own, as the drainer
+            /// that a concurrent caller finds busy.
+            fn submit_on_thread(
+                &self,
+                change: SlotChange,
+                value: serde_json::Value,
+            ) -> std::thread::JoinHandle<()> {
+                let slot = Arc::clone(&self.slot);
+                std::thread::spawn(move || slot.submit(change, value))
+            }
+        }
+
+        fn setting(key: &str) -> SlotChange {
+            SlotChange::Setting(key.to_string())
+        }
+
+        // ---------------------------------------------------
+        // route_setting_key
+        // ---------------------------------------------------
+
+        #[test]
+        fn an_enabled_key_routes_to_the_gadgets_switch() {
+            assert_eq!(
+                route_setting_key("enabled.clipboard"),
+                Some(("clipboard", SlotChange::Enabled))
+            );
+        }
+
+        #[test]
+        fn a_gadget_key_routes_to_its_relative_setting() {
+            assert_eq!(
+                route_setting_key("gadgets.clipboard.retentionDays"),
+                Some(("clipboard", setting("retentionDays")))
+            );
+        }
+
+        #[test]
+        fn a_gadget_key_splits_at_the_first_dot_after_the_gadget_id() {
+            assert_eq!(
+                route_setting_key("gadgets.clipboard.history.limit"),
+                Some(("clipboard", setting("history.limit")))
+            );
+        }
+
+        #[test]
+        fn a_gadget_key_without_a_setting_routes_nowhere() {
+            assert_eq!(route_setting_key("gadgets.clipboard"), None);
+        }
+
+        #[test]
+        fn a_key_outside_the_gadget_namespaces_routes_nowhere() {
+            assert_eq!(route_setting_key("globalShortcut"), None);
+        }
+
+        #[test]
+        fn an_enabled_key_with_an_empty_id_routes_to_no_real_gadget() {
+            assert_eq!(
+                route_setting_key("enabled."),
+                Some(("", SlotChange::Enabled))
+            );
+        }
+
+        // ---------------------------------------------------
+        // deliver_setting_change
+        // ---------------------------------------------------
+
+        /// Two running slots, for gadgets `first` and `second`.
+        fn two_slots() -> (Vec<GadgetSlot>, Arc<RecordingGadget>, Arc<RecordingGadget>) {
+            let first = fixture(
+                RecordingGadget {
+                    id: "first",
+                    ..RecordingGadget::default()
+                },
+                true,
+            );
+            let second = fixture(
+                RecordingGadget {
+                    id: "second",
+                    ..RecordingGadget::default()
+                },
+                true,
+            );
+            let (first_gadget, second_gadget) =
+                (Arc::clone(&first.gadget), Arc::clone(&second.gadget));
+            let slots = [first.slot, second.slot]
+                .into_iter()
+                .map(|slot| Arc::into_inner(slot).expect("the fixture holds the only reference"))
+                .collect();
+            (slots, first_gadget, second_gadget)
+        }
+
+        #[test]
+        fn a_change_goes_to_the_slot_of_its_gadget() {
+            let (slots, first, second) = two_slots();
+
+            deliver_setting_change(&slots, "gadgets.second.theme", json!("dark"));
+            deliver_setting_change(&slots, "enabled.first", json!(false));
+
+            assert_eq!(first.disables.load(Ordering::SeqCst), 1);
+            assert!(
+                first
+                    .setting_changes
+                    .lock()
+                    .expect("not poisoned")
+                    .is_empty()
+            );
+            assert_eq!(second.disables.load(Ordering::SeqCst), 0);
+            assert_eq!(
+                *second.setting_changes.lock().expect("not poisoned"),
+                [("theme".to_string(), json!("dark"))]
+            );
+        }
+
+        #[test]
+        fn a_change_for_no_registered_gadget_is_ignored() {
+            let (slots, first, second) = two_slots();
+
+            deliver_setting_change(&slots, "gadgets.ghost.theme", json!("dark"));
+            deliver_setting_change(&slots, "enabled.ghost", json!(false));
+            deliver_setting_change(&slots, "globalShortcut", json!("Cmd+Space"));
+
+            for gadget in [first, second] {
+                assert_eq!(gadget.disables.load(Ordering::SeqCst), 0);
+                assert!(
+                    gadget
+                        .setting_changes
+                        .lock()
+                        .expect("not poisoned")
+                        .is_empty()
+                );
+            }
+            assert!(slots.iter().all(GadgetSlot::is_active));
+        }
+
+        // ---------------------------------------------------
+        // One caller at a time
+        // ---------------------------------------------------
+
+        #[test]
+        fn switching_a_running_gadget_off_stops_it_and_signals_the_shortcut_reactor() {
+            let mut f = fixture(RecordingGadget::default(), true);
+
+            f.slot.submit(SlotChange::Enabled, json!(false));
+
+            assert_eq!(f.disables(), 1);
+            assert!(!f.slot.is_active());
+            assert_eq!(f.take_shortcut_signals(), 1);
+        }
+
+        #[test]
+        fn switching_a_stopped_gadget_on_starts_it_and_signals_the_shortcut_reactor() {
+            let mut f = fixture(RecordingGadget::default(), false);
+
+            f.slot.submit(SlotChange::Enabled, json!(true));
+
+            assert_eq!(f.enables(), 1);
+            assert!(f.slot.is_active());
+            assert_eq!(f.take_shortcut_signals(), 1);
+        }
+
+        #[test]
+        fn an_enabled_value_that_is_not_a_bool_counts_as_on() {
+            let f = fixture(RecordingGadget::default(), false);
+
+            f.slot.submit(SlotChange::Enabled, json!("yes"));
+
+            assert_eq!(f.enables(), 1);
+            assert!(f.slot.is_active());
+        }
+
+        #[test]
+        fn a_failed_start_is_recorded_with_the_hosts_failures() {
+            let gadget = RecordingGadget {
+                fail_enable: true,
+                ..RecordingGadget::default()
+            };
+            let f = fixture(gadget, false);
+
+            f.slot.submit(SlotChange::Enabled, json!(true));
+
+            assert!(!f.slot.is_active());
+            assert_eq!(
+                f.failures.snapshot().get("recorder").map(String::as_str),
+                Some("no display")
+            );
+        }
+
+        #[test]
+        fn a_setting_change_reaches_the_gadget_by_its_relative_key() {
+            let mut f = fixture(RecordingGadget::default(), true);
+
+            f.slot.submit(setting("theme"), json!("dark"));
+
+            assert_eq!(f.setting_changes(), [("theme".to_string(), json!("dark"))]);
+            assert_eq!(f.take_shortcut_signals(), 0);
+        }
+
+        #[test]
+        fn setting_changes_arrive_in_the_order_they_were_made() {
+            let f = fixture(RecordingGadget::default(), true);
+
+            f.slot.submit(setting("theme"), json!("dark"));
+            f.slot.submit(setting("limit"), json!(10));
+
+            assert_eq!(
+                f.setting_changes(),
+                [
+                    ("theme".to_string(), json!("dark")),
+                    ("limit".to_string(), json!(10)),
+                ]
+            );
+        }
+
+        // ---------------------------------------------------
+        // A second caller while a change is being delivered
+        //
+        // The drainer runs on its own thread and is held in the
+        // gadget; the test thread is the second caller.
+        // ---------------------------------------------------
+
+        #[test]
+        fn a_setting_changed_while_another_is_delivered_follows_it() {
+            let (gadget, control) = RecordingGadget::default().with_setting_gate();
+            let f = fixture(gadget, true);
+
+            let drainer = f.submit_on_thread(setting("theme"), json!("dark"));
+            control.wait_until_started();
+            f.slot.submit(setting("limit"), json!(10));
+            control.release();
+            drainer.join().expect("the drainer finishes");
+
+            assert_eq!(
+                f.setting_changes(),
+                [
+                    ("theme".to_string(), json!("dark")),
+                    ("limit".to_string(), json!(10)),
+                ]
+            );
+        }
+
+        #[test]
+        fn a_switch_off_while_the_gadget_starts_stops_it_afterwards() {
+            let (gadget, control) = RecordingGadget::default().with_enable_gate();
+            let f = fixture(gadget, false);
+
+            let drainer = f.submit_on_thread(SlotChange::Enabled, json!(true));
+            control.wait_until_started();
+            f.slot.submit(SlotChange::Enabled, json!(false));
+            control.release();
+            drainer.join().expect("the drainer finishes");
+
+            assert_eq!(f.enables(), 1);
+            assert_eq!(f.disables(), 1);
+            assert!(!f.slot.is_active());
+        }
+
+        // A switch and a setting change land in one queue; whichever
+        // caller drains it must handle both kinds.
+
+        #[test]
+        fn a_setting_changed_while_the_gadget_starts_reaches_it() {
+            let (gadget, control) = RecordingGadget::default().with_enable_gate();
+            let f = fixture(gadget, false);
+
+            let drainer = f.submit_on_thread(SlotChange::Enabled, json!(true));
+            control.wait_until_started();
+            f.slot.submit(setting("theme"), json!("dark"));
+            control.release();
+            drainer.join().expect("the drainer finishes");
+
+            assert_eq!(f.setting_changes(), [("theme".to_string(), json!("dark"))]);
+        }
+
+        #[test]
+        fn a_retry_that_lands_while_a_setting_is_delivered_starts_the_gadget() {
+            let (gadget, control) = RecordingGadget::default().with_setting_gate();
+            let f = fixture(gadget, false);
+
+            let drainer = f.submit_on_thread(setting("theme"), json!("dark"));
+            control.wait_until_started();
+            f.slot.submit(SlotChange::Enabled, json!(true));
+            control.release();
+            drainer.join().expect("the drainer finishes");
+
+            assert_eq!(f.enables(), 1);
+            assert!(f.slot.is_active());
+            assert_eq!(f.setting_changes(), [("theme".to_string(), json!("dark"))]);
+        }
+
+        #[test]
+        fn a_switch_off_that_lands_while_a_setting_is_delivered_stops_the_gadget() {
+            let (gadget, control) = RecordingGadget::default().with_setting_gate();
+            let f = fixture(gadget, true);
+
+            let drainer = f.submit_on_thread(setting("theme"), json!("dark"));
+            control.wait_until_started();
+            f.slot.submit(SlotChange::Enabled, json!(false));
+            control.release();
+            drainer.join().expect("the drainer finishes");
+
+            assert_eq!(f.disables(), 1);
+            assert!(!f.slot.is_active());
+            assert_eq!(f.setting_changes(), [("theme".to_string(), json!("dark"))]);
+        }
+
+        #[test]
+        fn a_gadget_setting_named_like_the_switch_stays_a_setting() {
+            let (gadget, control) = RecordingGadget::default().with_enable_gate();
+            let f = fixture(gadget, false);
+
+            let drainer = f.submit_on_thread(SlotChange::Enabled, json!(true));
+            control.wait_until_started();
+            f.slot.submit(setting("enabled.recorder"), json!(false));
+            control.release();
+            drainer.join().expect("the drainer finishes");
+
+            assert!(f.slot.is_active());
+            assert_eq!(f.disables(), 0);
+            assert_eq!(
+                f.setting_changes(),
+                [("enabled.recorder".to_string(), json!(false))]
+            );
+        }
+
+        #[test]
+        fn the_shortcut_signal_follows_a_switch_applied_by_another_caller() {
+            let (gadget, control) = RecordingGadget::default().with_setting_gate();
+            let mut f = fixture(gadget, true);
+
+            let drainer = f.submit_on_thread(setting("theme"), json!("dark"));
+            control.wait_until_started();
+            f.slot.submit(SlotChange::Enabled, json!(false));
+            let before_the_switch_applied = f.take_shortcut_signals();
+            control.release();
+            drainer.join().expect("the drainer finishes");
+
+            assert_eq!(before_the_switch_applied, 0);
+            assert_eq!(f.disables(), 1);
+            assert_eq!(f.take_shortcut_signals(), 1);
+        }
+    }
+}
+
+// =========================================================
+// Tests: what the host asks of `HostServices`
+// =========================================================
+
+#[cfg(test)]
+mod host_services_tests {
+    use std::sync::Mutex;
+
+    use super::tests::{MockGadget, scored_entry};
+    use super::*;
+    use crate::caps::{CapRequest, OpenerPermissions};
+    use crate::commands::types::{Action, CatalogEntry, EntryActions};
+    use crate::gadgets::{ErasedSearch, GadgetShortcut};
+    use crate::host::testing::RecordingHost;
+    use crate::settings::FileSettingsStore;
+    use crate::settings::notifier::SettingsNotifier;
+
+    /// A gadget that declares one shortcut and answers its press with a
+    /// fixed `PostAction`.
+    struct ShortcutGadget {
+        id: &'static str,
+        on_press: Mutex<Option<PostAction>>,
+    }
+
+    impl ErasedSearch for ShortcutGadget {
+        fn entries(&self) -> Vec<CatalogEntry> {
+            vec![]
+        }
+
+        fn search(&self, _query: &str, _matched_prefix: Option<&str>) -> Option<GadgetResponse> {
+            None
+        }
+
+        fn execute(&self, _command: &str) -> anyhow::Result<PostAction> {
+            Ok(PostAction::Nothing)
+        }
+    }
+
+    impl Gadget for ShortcutGadget {
+        fn id(&self) -> &str {
+            self.id
+        }
+
+        fn shortcuts(&self) -> Vec<GadgetShortcut> {
+            vec![GadgetShortcut {
+                id: "open",
+                label: "Open the thing",
+                default_shortcut: "Alt+T",
+                settings_key: "openShortcut",
+            }]
+        }
+
+        fn handle_shortcut(&self, _shortcut_id: &str) -> anyhow::Result<PostAction> {
+            self.on_press
+                .lock()
+                .expect("not poisoned")
+                .take()
+                .ok_or_else(|| anyhow::anyhow!("no answer configured"))
+        }
+    }
+
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        store: Arc<dyn SettingsStore>,
+        services: Arc<RecordingHost>,
+        host: GadgetHost,
+    }
+
+    fn fixture() -> Fixture {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store: Arc<dyn SettingsStore> = Arc::new(
+            FileSettingsStore::open(dir.path().join("settings.json")).expect("opens settings"),
+        );
+        let notifier = SettingsNotifier::new();
+        let frecency = Arc::new(
+            FrecencyStore::open(dir.path(), &notifier, store.as_ref()).expect("opens frecency"),
+        );
+        let services = Arc::new(RecordingHost::rooted_at(dir.path()));
+        let host = GadgetHost::new(Arc::clone(&store), frecency);
+        Fixture {
+            _dir: dir,
+            store,
+            services,
+            host,
+        }
+    }
+
+    impl Fixture {
+        fn services(&self) -> Arc<dyn HostServices> {
+            Arc::clone(&self.services) as Arc<dyn HostServices>
+        }
+
+        fn add_gadget(&mut self, gadget: Arc<dyn Gadget>) {
+            let (shortcut_signal, _unread) = mpsc::channel(1);
+            self.host.slots.push(GadgetSlot::new(
+                gadget,
+                GadgetSourceKind::Builtin,
+                Arc::new(EnableFailures::default()),
+                shortcut_signal,
+            ));
+        }
+
+        fn context(&self) -> ProvisioningContext {
+            let notifier = SettingsNotifier::new();
+            ProvisioningContext {
+                services: self.services(),
+                store: Arc::clone(&self.store),
+                frecency: Arc::clone(&self.host.frecency),
+                icon_cache: Arc::new(IconCache::new(self._dir.path().join("icons"))),
+                metadata_service: Arc::new(
+                    WebsiteMetadataService::new(self._dir.path().join("metadata"), &notifier, 30)
+                        .expect("metadata service"),
+                ),
+            }
+        }
+    }
+
+    // -------------------------------------------------------
+    // Capabilities built from the services
+    // -------------------------------------------------------
+
+    #[test]
+    fn the_clipboard_cap_writes_through_the_services() {
+        let fixture = fixture();
+
+        let caps = GadgetHost::build_provisioned_caps(
+            "notes",
+            &[CapRequest::Clipboard],
+            &fixture.context(),
+            None,
+        )
+        .expect("caps");
+        caps.clipboard
+            .as_ref()
+            .expect("clipboard cap")
+            .write_text("copied")
+            .expect("writes");
+
+        assert_eq!(
+            *fixture.services.clipboard.lock().expect("not poisoned"),
+            vec!["copied"]
+        );
+    }
+
+    #[test]
+    fn a_clipboard_failure_carries_the_services_message() {
+        let fixture = fixture();
+        *fixture
+            .services
+            .clipboard_error
+            .lock()
+            .expect("not poisoned") = Some("pasteboard busy".to_string());
+        let caps = GadgetHost::build_provisioned_caps(
+            "notes",
+            &[CapRequest::Clipboard],
+            &fixture.context(),
+            None,
+        )
+        .expect("caps");
+
+        let error = caps
+            .clipboard
+            .as_ref()
+            .expect("clipboard cap")
+            .write_text("copied")
+            .expect_err("the services refuse");
+
+        assert!(error.to_string().contains("pasteboard busy"), "{error}");
+    }
+
+    #[test]
+    fn the_opener_cap_opens_through_the_services_within_its_permissions() {
+        let fixture = fixture();
+        let caps = GadgetHost::build_provisioned_caps(
+            "links",
+            &[CapRequest::Opener {
+                permissions: OpenerPermissions {
+                    schemes: vec!["https".to_string()],
+                    open_path: false,
+                    reveal_path: true,
+                },
+            }],
+            &fixture.context(),
+            None,
+        )
+        .expect("caps");
+        let opener = caps.opener.as_ref().expect("opener cap");
+
+        opener.open_url("https://torchsnap.app").expect("opens");
+        opener.reveal_path("/tmp/file").expect("reveals");
+        assert!(opener.open_path("/tmp/file").is_err());
+        assert!(opener.open_url("ftp://example.test").is_err());
+
+        assert_eq!(
+            fixture.services.calls(),
+            vec!["open_url https://torchsnap.app", "reveal_path /tmp/file"]
+        );
+    }
+
+    #[test]
+    fn sql_storage_lives_under_the_app_data_dir_of_the_services() {
+        let fixture = fixture();
+
+        GadgetHost::build_provisioned_caps(
+            "notes",
+            &[CapRequest::SqlStorage {
+                config: crate::caps::SqlStorageConfig {
+                    migrations: vec!["CREATE TABLE notes (id INTEGER PRIMARY KEY);".to_string()],
+                },
+            }],
+            &fixture.context(),
+            None,
+        )
+        .expect("caps");
+
+        let database = fixture
+            .services
+            .app_data_dir()
+            .expect("dir")
+            .join("gadget-home/notes/sql/storage.sqlite3");
+        assert!(database.exists(), "{}", database.display());
+    }
+
+    #[test]
+    fn the_settings_cap_reads_the_store_under_the_gadgets_namespace() {
+        let fixture = fixture();
+        fixture
+            .store
+            .set("gadgets.notes.fontSize", serde_json::json!(14));
+
+        let caps = GadgetHost::build_provisioned_caps(
+            "notes",
+            &[CapRequest::Settings],
+            &fixture.context(),
+            None,
+        )
+        .expect("caps");
+
+        assert_eq!(
+            caps.settings
+                .as_ref()
+                .expect("settings cap")
+                .get::<u32>("fontSize"),
+            Some(14)
+        );
+    }
+
+    // -------------------------------------------------------
+    // Effects of an executed action
+    // -------------------------------------------------------
+
+    /// Run the primary action of an entry of a gadget that answers
+    /// with `response`.
+    fn execute_with(response: PostAction) -> (Vec<String>, PostAction) {
+        let mut fixture = fixture();
+        fixture.add_gadget(Arc::new(
+            MockGadget::new("gadget-a").with_execute_response(response),
+        ));
+        let generation = fixture.host.entry_store.begin_search();
+        let mut entry = scored_entry("e1", 1);
+        entry.actions = EntryActions {
+            primary: Some(Action::labeled("Do", "do-it".to_string())),
+            ..EntryActions::new()
+        };
+        fixture
+            .host
+            .entry_store
+            .insert(generation, "gadget-a", &[entry]);
+
+        let forwarded = fixture
+            .host
+            .execute("gadget-a", "e1", Slot::Primary, &*fixture.services)
+            .expect("executes");
+        (fixture.services.calls(), forwarded)
+    }
+
+    #[test]
+    fn a_quit_action_quits_the_host_and_dismisses_the_launcher() {
+        let (calls, forwarded) = execute_with(PostAction::Quit);
+
+        assert_eq!(calls, vec!["quit"]);
+        assert!(matches!(forwarded, PostAction::Dismiss));
+    }
+
+    #[test]
+    fn a_show_settings_action_opens_settings_without_a_section() {
+        let (calls, _) = execute_with(PostAction::ShowSettings);
+
+        assert_eq!(calls, vec!["show_settings None"]);
+    }
+
+    #[test]
+    fn an_open_settings_action_opens_the_section_of_the_gadget() {
+        let (calls, _) = execute_with(PostAction::OpenSettings);
+
+        assert_eq!(calls, vec!["show_settings Some(\"gadget-a\")"]);
+    }
+
+    #[test]
+    fn a_show_devtools_action_opens_the_developer_tools() {
+        let (calls, _) = execute_with(PostAction::ShowDevtools);
+
+        assert_eq!(calls, vec!["show_devtools"]);
+    }
+
+    #[test]
+    fn a_launcher_action_asks_nothing_of_the_host() {
+        let (calls, forwarded) = execute_with(PostAction::Dismiss);
+
+        assert!(calls.is_empty());
+        assert!(matches!(forwarded, PostAction::Dismiss));
+    }
+
+    // -------------------------------------------------------
+    // Shortcut registration
+    // -------------------------------------------------------
+
+    fn registered_keys(services: &RecordingHost) -> Vec<String> {
+        services
+            .registrations
+            .lock()
+            .expect("not poisoned")
+            .iter()
+            .map(|(key, _)| key.clone())
+            .collect()
+    }
+
+    fn press(services: &RecordingHost, key: &str) {
+        let on_press = services
+            .registrations
+            .lock()
+            .expect("not poisoned")
+            .iter()
+            .find(|(registered, _)| registered == key)
+            .map(|(_, on_press)| Arc::clone(on_press))
+            .unwrap_or_else(|| panic!("{key} is registered"));
+        on_press();
+    }
+
+    #[test]
+    fn the_launcher_and_active_gadget_shortcuts_are_registered_and_announced() {
+        let mut fixture = fixture();
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        fixture.add_gadget(Arc::new(ShortcutGadget {
+            id: "things",
+            on_press: Mutex::new(None),
+        }));
+
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        assert_eq!(
+            registered_keys(&fixture.services),
+            vec!["globalShortcut", "gadgets.things.openShortcut"]
+        );
+        assert_eq!(
+            fixture.services.calls(),
+            vec!["emit ShortcutProblemsChanged"]
+        );
+        assert!(fixture.host.shortcut_problems().is_empty());
+    }
+
+    #[test]
+    fn a_gadget_that_is_switched_off_registers_no_shortcut() {
+        let mut fixture = fixture();
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        fixture.add_gadget(Arc::new(ShortcutGadget {
+            id: "things",
+            on_press: Mutex::new(None),
+        }));
+        fixture.host.slots[0]
+            .enabled
+            .store(false, Ordering::Relaxed);
+
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        assert_eq!(registered_keys(&fixture.services), vec!["globalShortcut"]);
+    }
+
+    #[test]
+    fn pressing_the_launcher_shortcut_calls_the_launcher_hook() {
+        let fixture = fixture();
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        press(&fixture.services, LAUNCHER_SETTINGS_KEY);
+
+        assert!(
+            fixture
+                .services
+                .calls()
+                .contains(&"on_launcher_shortcut".to_string())
+        );
+    }
+
+    #[test]
+    fn a_gadget_shortcut_that_asks_for_a_view_shows_the_launcher_on_it() {
+        let mut fixture = fixture();
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        fixture.add_gadget(Arc::new(ShortcutGadget {
+            id: "things",
+            on_press: Mutex::new(Some(PostAction::ShowCustomUI {
+                view: "main".to_string(),
+                data: Some(serde_json::json!({"page": 2})),
+            })),
+        }));
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        press(&fixture.services, "gadgets.things.openShortcut");
+
+        assert!(
+            fixture
+                .services
+                .calls()
+                .contains(&"show_view things main Some(Object {\"page\": Number(2)})".to_string())
+        );
+    }
+
+    #[test]
+    fn a_gadget_shortcut_without_a_view_leaves_the_launcher_alone() {
+        let mut fixture = fixture();
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        fixture.add_gadget(Arc::new(ShortcutGadget {
+            id: "things",
+            on_press: Mutex::new(Some(PostAction::Nothing)),
+        }));
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        press(&fixture.services, "gadgets.things.openShortcut");
+
+        assert_eq!(
+            fixture.services.calls(),
+            vec!["emit ShortcutProblemsChanged"]
+        );
+    }
+
+    #[test]
+    fn a_failing_gadget_shortcut_handler_does_not_reach_the_host() {
+        let mut fixture = fixture();
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        fixture.add_gadget(Arc::new(ShortcutGadget {
+            id: "things",
+            on_press: Mutex::new(None),
+        }));
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        press(&fixture.services, "gadgets.things.openShortcut");
+
+        assert_eq!(
+            fixture.services.calls(),
+            vec!["emit ShortcutProblemsChanged"]
+        );
+    }
+
+    #[test]
+    fn a_combo_the_services_refuse_becomes_a_rejected_problem_for_its_key() {
+        let mut fixture = fixture();
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        fixture.add_gadget(Arc::new(ShortcutGadget {
+            id: "things",
+            on_press: Mutex::new(None),
+        }));
+        fixture
+            .services
+            .refuse
+            .lock()
+            .expect("not poisoned")
+            .insert(
+                "gadgets.things.openShortcut".to_string(),
+                "held by another app".to_string(),
+            );
+
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        assert_eq!(registered_keys(&fixture.services), vec!["globalShortcut"]);
+        assert_eq!(
+            fixture
+                .host
+                .shortcut_problems()
+                .get("gadgets.things.openShortcut"),
+            Some(&ShortcutProblem::Rejected {
+                reason: "held by another app".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn a_missing_or_invalid_launcher_combo_is_a_problem_and_nothing_is_registered() {
+        let fixture = fixture();
+
+        fixture.host.register_all_shortcuts(&fixture.services());
+        assert_eq!(
+            fixture.host.shortcut_problems().get(LAUNCHER_SETTINGS_KEY),
+            Some(&ShortcutProblem::Missing)
+        );
+
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("NotAKey+++"));
+        fixture.host.register_all_shortcuts(&fixture.services());
+        assert!(matches!(
+            fixture.host.shortcut_problems().get(LAUNCHER_SETTINGS_KEY),
+            Some(ShortcutProblem::Invalid { .. })
+        ));
+        assert!(registered_keys(&fixture.services).is_empty());
+    }
+}

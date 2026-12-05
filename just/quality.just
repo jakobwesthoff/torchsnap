@@ -26,14 +26,14 @@ test-tools:
 test-tools-all:
     PYTHONDONTWRITEBYTECODE=1 uv run --quiet --with skia-pathops --with fonttools python -m unittest discover -s tools/tests -p 'test_*.py'
 
-# Unit tests plus integration tests under `src-tauri/tests/` — the
+# Unit tests plus integration tests under `crates/torchsnap-core/tests/` — the
 # latter load the committed `.wasm` fixtures from `tests/fixtures/`,
 # so run `just build-test-fixtures` first if you've edited any
 # fixture source.
 
-# Run the src-tauri Rust test suite
+# Run the Rust test suite of the workspace (torchsnap-core and the Tauri host)
 test-crates:
-    cargo test --manifest-path src-tauri/Cargo.toml
+    cargo test --manifest-path src-tauri/Cargo.toml --workspace
 
 # The gadgets/ workspace defaults to wasm32-wasip2 via
 # `.cargo/config.toml`, but `cargo test` must produce a host-native
@@ -62,7 +62,7 @@ coverage: coverage-crates coverage-frontend
 
 # Write test coverage reports for the src-tauri Rust crate
 coverage-crates:
-    cargo llvm-cov --manifest-path src-tauri/Cargo.toml --no-report
+    cargo llvm-cov --manifest-path src-tauri/Cargo.toml --workspace --no-report
     cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --summary-only
     cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --html --output-dir target/coverage/crates
     cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --lcov --output-path target/coverage/crates/lcov.info
@@ -76,7 +76,7 @@ check: check-crates check-wit check-gadgets check-types
 
 # Check the Rust crate compiles
 check-crates:
-    cargo check --manifest-path src-tauri/Cargo.toml
+    cargo check --manifest-path src-tauri/Cargo.toml --workspace
 
 # Type-check the frontend
 check-types:
@@ -91,7 +91,7 @@ lint: lint-crates lint-gadgets lint-frontend lint-shell
 
 # Lint Rust (clippy, including test and bench targets)
 lint-crates:
-    cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+    cargo clippy --manifest-path src-tauri/Cargo.toml --workspace --all-targets -- -D warnings
 
 # The gadgets/ workspace defaults to wasm32-wasip2 via
 # `.cargo/config.toml`. Clippy runs on the host triple instead — the
@@ -161,7 +161,7 @@ audit:
     exit "$status"
 
 # The host lockfile and the gadget workspace lockfile cover the code
-# that ships. The fixture crates under `src-tauri/tests/fixtures/`
+# that ships. The fixture crates under `crates/torchsnap-core/tests/fixtures/`
 # only produce test inputs and are not audited.
 
 # Check the host and gadget Cargo lockfiles against the RustSec database

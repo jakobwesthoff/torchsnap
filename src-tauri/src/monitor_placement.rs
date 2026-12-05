@@ -16,8 +16,9 @@
 //! inside another one. `CoordinateSpace::MacosPoints` turns everything
 //! back into points before comparing.
 
-use serde::Serialize;
 use tauri::{LogicalPosition, PhysicalPosition, PhysicalSize};
+
+pub(crate) use crate::control::host::TargetMonitor;
 
 /// A monitor's geometry as the windowing backend reports it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -152,33 +153,17 @@ pub(crate) fn centered_window_origin(
     Some(LogicalPosition::new(x, y))
 }
 
-/// The monitor the launcher was last placed on, in the logical units
-/// the placement computes with: the reported position and size divided
-/// by the monitor's scale factor. `name` and `scale_factor` are the
-/// windowing toolkit's; on Linux the name is GTK's model string, which
-/// may be missing or repeat for identical panels.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct TargetMonitor {
-    pub(crate) name: Option<String>,
-    pub(crate) x: f64,
-    pub(crate) y: f64,
-    pub(crate) width: f64,
-    pub(crate) height: f64,
-    pub(crate) scale_factor: f64,
-}
-
-impl TargetMonitor {
-    pub(crate) fn of(name: Option<&str>, monitor: &ReportedMonitor) -> Self {
-        let scale = monitor.scale_factor;
-        Self {
-            name: name.map(str::to_string),
-            x: monitor.position.x as f64 / scale,
-            y: monitor.position.y as f64 / scale,
-            width: monitor.size.width as f64 / scale,
-            height: monitor.size.height as f64 / scale,
-            scale_factor: scale,
-        }
+/// The monitor the launcher is placed on, from what the toolkit
+/// reports: position and size divided by the monitor's scale factor.
+pub(crate) fn target_monitor_of(name: Option<&str>, monitor: &ReportedMonitor) -> TargetMonitor {
+    let scale = monitor.scale_factor;
+    TargetMonitor {
+        name: name.map(str::to_string),
+        x: monitor.position.x as f64 / scale,
+        y: monitor.position.y as f64 / scale,
+        width: monitor.size.width as f64 / scale,
+        height: monitor.size.height as f64 / scale,
+        scale_factor: scale,
     }
 }
 
@@ -792,7 +777,7 @@ mod tests {
 
     #[test]
     fn target_monitor_is_the_logical_rect() {
-        let target = TargetMonitor::of(
+        let target = target_monitor_of(
             Some("Built-in Retina Display"),
             &monitor(2560, 0, 5120, 2880, 2.0),
         );
@@ -811,7 +796,7 @@ mod tests {
 
     #[test]
     fn target_monitor_without_a_name() {
-        let target = TargetMonitor::of(None, &monitor(0, 0, 1920, 1080, 1.0));
+        let target = target_monitor_of(None, &monitor(0, 0, 1920, 1080, 1.0));
         assert_eq!(
             serde_json::to_value(&target).expect("serializes"),
             serde_json::json!({
@@ -936,7 +921,7 @@ mod tests {
     fn target_monitor_keeps_the_full_rect_when_the_work_area_is_smaller() {
         let monitor = with_work_area(monitor(0, 0, 1920, 1080, 1.0), 0, 35, 1920, 1045);
         assert_eq!(
-            TargetMonitor::of(None, &monitor),
+            target_monitor_of(None, &monitor),
             TargetMonitor {
                 name: None,
                 x: 0.0,
