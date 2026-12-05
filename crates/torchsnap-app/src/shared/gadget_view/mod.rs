@@ -528,6 +528,7 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             icons: &self.icons,
             time_source: &self.time_source,
             spoken: true,
+            stops: true,
             state: self.state.clone(),
             room: self.room,
             markdown: &self.markdown,

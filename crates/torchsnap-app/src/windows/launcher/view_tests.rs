@@ -5181,3 +5181,82 @@ fn ctrl_u_scrolls_a_long_detail_in_its_first_frame(cx: &mut TestAppContext) {
 
     assert!(detail_scrolled(&launcher, cx) > 0.0);
 }
+
+/// The launcher on a view of `node`, painted.
+fn on_node(
+    node: ui::Node<String>,
+    cx: &mut TestAppContext,
+) -> (Arc<ViewPort>, Entity<Launcher>, &mut VisualTestContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    let tree = Arc::new(
+        node.validate_view_with(|message| Ok(message.clone()))
+            .expect("a valid view")
+            .value
+            .map_icons(&mut |_| None),
+    );
+    port.deliver(1, update(1, 1, Some(tree), None, None, 0));
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+    }
+    cx.run_until_parked();
+    (port, launcher, cx)
+}
+
+fn long_text(lines: usize) -> String {
+    (0..lines).map(|line| format!("line {line}\n")).collect()
+}
+
+#[gpui::test]
+fn a_views_code_is_a_stop_of_tab(cx: &mut TestAppContext) {
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::code(long_text(200)).key("code"))
+        .into();
+    let (_port, launcher, cx) = on_node(node, cx);
+
+    tab(cx);
+
+    assert!(in_content(&launcher, cx), "Tab did not reach the code");
+}
+
+#[gpui::test]
+fn a_views_scroll_area_is_a_stop_of_tab(cx: &mut TestAppContext) {
+    let text =
+        ui::vstack().children((0..80).map(|line| ui::Node::from(ui::text(format!("line {line}")))));
+    let node: ui::Node<String> = ui::vstack().child(ui::scroll("notes", text)).into();
+    let (_port, launcher, cx) = on_node(node, cx);
+
+    tab(cx);
+
+    assert!(
+        in_content(&launcher, cx),
+        "Tab did not reach the scroll area"
+    );
+}
+
+#[gpui::test]
+fn a_splits_content_pane_is_a_stop_and_scrolls_with_ctrl_d(cx: &mut TestAppContext) {
+    let notes = ["a", "b"];
+    let node: ui::Node<String> = ui::split(
+        ui::Share::Half,
+        ui::list("Notes").items(&notes, |note| *note, |note| ui::item(*note, *note)),
+        ui::vstack().children((0..80).map(|line| ui::Node::from(ui::text(format!("line {line}"))))),
+    )
+    .into();
+    let (_port, launcher, cx) = on_node(node, cx);
+
+    press(cx, "ctrl-d");
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    assert!(
+        detail_scrolled(&launcher, cx) > 0.0,
+        "Ctrl+D did not scroll the content pane"
+    );
+
+    tab(cx);
+    assert!(
+        in_content(&launcher, cx),
+        "Tab did not reach the content pane"
+    );
+}

@@ -251,6 +251,25 @@ pub(super) fn speech<I>(node: &ValidNode<I>, now: time_label::Now) -> Speech {
 // The drawer
 // =========================================================
 
+/// Scrolls `scroll` for an unmodified Up or Down by a line and Page Up or
+/// Page Down by its height, as a detail pane does. Whether `keystroke` was
+/// one of these.
+pub(super) fn scroll_by_key(scroll: &gpui::ScrollHandle, keystroke: &gpui::Keystroke) -> bool {
+    if keystroke.modifiers.modified() {
+        return false;
+    }
+    let page = f32::from(scroll.bounds().size.height);
+    let distance = match keystroke.key.as_str() {
+        "up" => -torchsnap_ui::layout::detail_pane::LINE_STEP,
+        "down" => torchsnap_ui::layout::detail_pane::LINE_STEP,
+        "pageup" => -page,
+        "pagedown" => page,
+        _ => return false,
+    };
+    torchsnap_ui::layout::detail_pane::scroll_by(scroll, distance);
+    true
+}
+
 /// Draws display nodes. `spoken` gives each node its own place in the
 /// accessibility tree; without it the caller speaks for the nodes.
 pub(super) struct Drawer<'a, I> {
@@ -260,6 +279,9 @@ pub(super) struct Drawer<'a, I> {
     pub(super) icons: &'a HashMap<I, InlineIcon>,
     pub(super) time_source: &'a Arc<dyn TimeSource>,
     pub(super) spoken: bool,
+    /// Code and scroll areas are stops of Tab and scroll with the keys
+    /// while focused; in an inline frame they are not.
+    pub(super) stops: bool,
     /// What the state the drawer keeps for a node is keyed under, before
     /// the node's key path: the session, so another session of the same
     /// view starts fresh.
@@ -294,6 +316,7 @@ impl<'a, I: Eq + Hash> Drawer<'a, I> {
             icons: self.icons,
             time_source: self.time_source,
             spoken: self.spoken,
+            stops: self.stops,
             state,
             room: self.room,
             markdown: self.markdown,
@@ -510,12 +533,40 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         cx: &mut App,
     ) -> AnyElement {
         let drawn = self.node(child, Axis::Vertical, window, cx);
-        let view = ScrollView::new(ElementId::from(self.state_id("scroll", node))).child(drawn);
+        let mut view = ScrollView::new(ElementId::from(self.state_id("scroll", node))).child(drawn);
         let path = node.path().to_owned();
         let area = div()
+            .id(ElementId::from(self.state_id("scroll-area", node)))
             .debug_selector(move || format!("view-scroll:{path}"))
             .w_full();
-        area.child(view.fit_content(self.room)).into_any_element()
+        if !self.stops {
+            return area.child(view.fit_content(self.room)).into_any_element();
+        }
+        // Focused, the area scrolls with the keys as a detail pane does.
+        let (focus, scroll) = self.focus_and_scroll("scroll", node, window, cx);
+        view = view.track(&scroll);
+        // The focus border lies over the area, so the area keeps its size
+        // and its content its place whether it has focus or not.
+        let ring = focus.is_focused(window).then(|| {
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .border_1()
+                .border_color(self.palette.accent)
+        });
+        area.relative()
+            .track_focus(&focus)
+            .on_key_down(move |event, _, cx| {
+                if scroll_by_key(&scroll, &event.keystroke) {
+                    cx.stop_propagation();
+                    cx.refresh_windows();
+                }
+            })
+            .child(view.fit_content(self.room))
+            .children(ring)
+            .into_any_element()
     }
 
     /// Code: as tall as its lines up to the room. Only the lines in view
@@ -549,7 +600,42 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         // With wrapping the line count is the least height; what wraps
         // further scrolls inside.
         let area = area.h(px((lines as f32 * CODE_LINE_HEIGHT).min(self.room)));
-        area.child(CodeView::new(list, cx)).into_any_element()
+        let view = CodeView::new(list, cx);
+        let view = if self.stops {
+            let (focus, _) = self.focus_and_scroll("code", node, window, cx);
+            view.focusable(&focus)
+        } else {
+            view
+        };
+        area.child(view).into_any_element()
+    }
+
+    /// The focus and scroll handles a node keeps by its key path, so a
+    /// focused node keeps focus through the next tree.
+    fn focus_and_scroll(
+        &self,
+        kind: &str,
+        node: &ValidNode<I>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (gpui::FocusHandle, gpui::ScrollHandle) {
+        let focus = window
+            .use_keyed_state(
+                ElementId::from(self.state_id(&format!("{kind}-focus"), node)),
+                cx,
+                |_, cx| cx.focus_handle().tab_stop(true),
+            )
+            .read(cx)
+            .clone();
+        let scroll = window
+            .use_keyed_state(
+                ElementId::from(self.state_id(&format!("{kind}-scroll"), node)),
+                cx,
+                |_, _| gpui::ScrollHandle::new(),
+            )
+            .read(cx)
+            .clone();
+        (focus, scroll)
     }
 
     /// A markdown node as the host parsed it. The host parses every one

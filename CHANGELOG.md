@@ -506,11 +506,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   takes away hands focus back to the search field. While a confirmation
   waits, Tab walks only the search field and the confirmation's buttons,
   and nothing below the confirmation takes a click.
-- While a gadget view's detail pane holds more than it shows, Ctrl+D and
-  Ctrl+U scroll it half a pane down and up from the search field, and the
-  footer shows "⌃D ⌃U Scroll". Otherwise Ctrl+U deletes to the start of
-  the field as before. The detail pane is a stop of Tab; focused, Up and
-  Down scroll it by a line.
+- While a gadget view's detail pane, or the pane of its own content
+  beside a list, holds more than it shows, Ctrl+D and Ctrl+U scroll it
+  half a pane down and up from the search field, and the footer shows
+  "⌃D ⌃U Scroll". Otherwise Ctrl+U deletes to the start of the field as
+  before. That pane, a view's code and its scroll areas are stops of Tab;
+  focused, Up and Down scroll them by a line and Page Up and Page Down by
+  a page.
 - A gadget view that is taller than the launcher shows a scrollbar beside
   it, which can be dragged or clicked. One step of the mouse wheel scrolls
   the view by one row of its list, or one row of cells of its grid.

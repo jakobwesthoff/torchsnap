@@ -19,7 +19,6 @@ use gpui::{AnyElement, App, ElementId, ScrollHandle, SharedString, Window, div, 
 use torchsnap_gadget_ui::ui::{Axis, Share, ValidCollection, ValidDetail, ValidPane, ValidSplit};
 use torchsnap_ui::layout::detail_pane::DetailPane;
 use torchsnap_ui::layout::split_pane::SplitShare;
-use torchsnap_ui::scroll::ScrollView;
 
 use super::collection::{held, shown};
 use super::content::Drawer;
@@ -57,23 +56,50 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
     ) -> AnyElement {
         match split.second() {
             ValidPane::Detail(detail) => self.detail(detail, drawer, window, cx),
-            ValidPane::Content(node) => div()
-                .debug_selector(|| "view-split-content".into())
-                .size_full()
-                .child(
-                    ScrollView::new(ElementId::from(SharedString::from(format!(
-                        "view-split-content:{}:{}",
-                        self.state,
-                        node.path()
-                    ))))
-                    .child(div().p(px(PANE_PADDING)).child(drawer.node(
-                        node,
-                        Axis::Vertical,
-                        window,
+            ValidPane::Content(node) => {
+                // The pane is a stop of Tab and scrolls like a detail, also
+                // from the field with Ctrl+D and Ctrl+U.
+                let state = format!("view-split-content:{}:{}", self.state, node.path());
+                let focus = window
+                    .use_keyed_state(
+                        ElementId::from(SharedString::from(format!("{state}:focus"))),
                         cx,
-                    ))),
-                )
-                .into_any_element(),
+                        |_, cx| cx.focus_handle().tab_stop(true),
+                    )
+                    .read(cx)
+                    .clone();
+                let scroll = window
+                    .use_keyed_state(
+                        ElementId::from(SharedString::from(format!("{state}:scroll"))),
+                        cx,
+                        |_, _| ScrollHandle::new(),
+                    )
+                    .read(cx)
+                    .clone();
+                if let Some(detail_scroll) = &self.detail_scroll {
+                    detail_scroll.borrow_mut().handle = Some(scroll.clone());
+                }
+                div()
+                    .debug_selector(|| "view-split-content".into())
+                    .size_full()
+                    .child(
+                        DetailPane::new(
+                            ElementId::from(SharedString::from(state)),
+                            "Content",
+                            &focus,
+                            &scroll,
+                        )
+                        .child(
+                            div().p(px(PANE_PADDING)).child(drawer.node(
+                                node,
+                                Axis::Vertical,
+                                window,
+                                cx,
+                            )),
+                        ),
+                    )
+                    .into_any_element()
+            }
             // A pane of a later level holds nothing this host draws.
             _ => div().into_any_element(),
         }

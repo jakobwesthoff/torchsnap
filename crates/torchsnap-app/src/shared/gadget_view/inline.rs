@@ -189,6 +189,7 @@ impl<I: Eq + Hash + 'static> RenderOnce for InlineFrame<I> {
             icons: &self.icons,
             time_source: &self.time_source,
             spoken: false,
+            stops: false,
             state: SharedString::new_static("inline"),
             room: INLINE_MAX_HEIGHT,
             markdown: &self.markdown,
