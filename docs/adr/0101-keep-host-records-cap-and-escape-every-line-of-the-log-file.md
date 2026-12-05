@@ -50,8 +50,8 @@ Core builds one file copy of each record and the app formats it.
   leave half a URL.
 - Caps: a message is cut to 1 KiB when it is limited (what a gadget
   writes, and the host records of its capability calls) and to 4 KiB for
-  every other host record. The limiter counts the real bytes of a limited
-  line.
+  every other host record. The limiter counts the bytes of the message
+  as written, after redacting, escaping and cutting.
 - Only allow-listed fields reach the file. The list is `LOGGED_FIELDS` in
   `record.rs`, today `trap` with 4 KiB. Fields a gadget sends never
   reach it. The `query` of a search and the `command` of a command stay
@@ -64,12 +64,14 @@ Core builds one file copy of each record and the app formats it.
   first line of the next window writes how many lines were dropped. Host
   records of every other kind (traps, enable and compile failures,
   API mismatch, operation ends, stuck operations) are not limited. Each
-  gadget has two buckets, so it writes at most 32 KiB of message text per
-  minute. Across the edge of a fixed window, one bucket can write the end
+  gadget has two buckets, and a bucket admits at most 16 KiB of message
+  text per window, so a gadget writes at most 32 KiB of message text per
+  window. Across the edge of a fixed window one bucket can write the end
   of one window and the start of the next, which makes 64 KiB of message
-  text in a short time, still about half an hour of continuous writing to
-  replace the 2 MiB. Each line adds its time, level and source, and a
-  bucket admits at most 30 lines per window.
+  text in a short time. On top come the time, level and source of each
+  line (at most 60 lines per window) and the notes of the limiter, so
+  replacing the 2 MiB takes a gadget more than half an hour of
+  continuous writing.
 - The writer counts the lines a full queue dropped and writes one line
   with the count once the queue has room. The panic hook flushes the
   queue with a bounded wait, so a stalled disk cannot hang a crash.

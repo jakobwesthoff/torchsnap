@@ -386,8 +386,20 @@ impl Collector {
             }
             _ => None,
         };
+        // The text as it goes into the file. The limiter counts exactly
+        // these bytes, so escaping cannot make a line cost more than it
+        // was counted at.
+        let message_cap = if class.is_some() {
+            GADGET_FILE_MESSAGE_BYTES
+        } else {
+            match origin {
+                Origin::Host => HOST_FILE_MESSAGE_BYTES,
+                Origin::Guest => GADGET_FILE_MESSAGE_BYTES,
+            }
+        };
+        let message = file_text(message, message_cap);
         if let (Some(class), Some(gadget)) = (class, gadget) {
-            let bytes = message.len().min(GADGET_FILE_MESSAGE_BYTES);
+            let bytes = message.len();
             let admit = self
                 .shared
                 .file_limiter
@@ -416,38 +428,28 @@ impl Collector {
                 ),
             }
         }
-        let (host_cap, fields) = match origin {
-            Origin::Host => {
-                let logged = fields
-                    .iter()
-                    .filter_map(|(key, value)| {
-                        let (name, cap) = super::record::LOGGED_FIELDS
-                            .iter()
-                            .find(|(name, _)| *name == key)?;
-                        let text = match value {
-                            Value::Text(text) => file_text(text, *cap),
-                            other => file_text(&other.to_string(), *cap),
-                        };
-                        Some((*name, text))
-                    })
-                    .collect();
-                (HOST_FILE_MESSAGE_BYTES, logged)
-            }
-            Origin::Guest => (GADGET_FILE_MESSAGE_BYTES, Vec::new()),
-        };
-        // The limiter counts a limited line at its message, at most the
-        // gadget cap, so the line must not be longer than that.
-        let message_cap = if class.is_some() {
-            GADGET_FILE_MESSAGE_BYTES
-        } else {
-            host_cap
+        let fields = match origin {
+            Origin::Host => fields
+                .iter()
+                .filter_map(|(key, value)| {
+                    let (name, cap) = super::record::LOGGED_FIELDS
+                        .iter()
+                        .find(|(name, _)| *name == key)?;
+                    let text = match value {
+                        Value::Text(text) => file_text(text, *cap),
+                        other => file_text(&other.to_string(), *cap),
+                    };
+                    Some((*name, text))
+                })
+                .collect(),
+            Origin::Guest => Vec::new(),
         };
         mirror(&FileRecord {
             origin,
             gadget: gadget.map(|id| file_text(id, FILE_LABEL_BYTES)),
             target: file_text(target, FILE_LABEL_BYTES),
             level,
-            message: file_text(message, message_cap),
+            message,
             fields,
         });
     }
@@ -1185,6 +1187,26 @@ mod tests {
             records[1].message.len() > 1024 && records[1].message.len() <= 4096,
             "{}",
             records[1].message.len()
+        );
+    }
+
+    #[test]
+    fn the_byte_budget_counts_the_message_as_written_after_escaping() {
+        let (collector, seen) = host_mirrored(false);
+
+        // 200 raw bytes escape to well over the 1 KiB cap, so each line is
+        // written at the cap and 16 of them use the 16 KiB budget.
+        for _ in 0..30 {
+            collector.record_guest("g", None, Level::Warn, "\u{1}".repeat(200), vec![], None);
+        }
+
+        let written = taken(&seen)
+            .iter()
+            .filter(|record| record.message.starts_with("\\u{1}"))
+            .count();
+        assert!(
+            written <= 17,
+            "30 lines of 1 KiB each would be 30 KiB against a 16 KiB budget, {written} were written"
         );
     }
 
