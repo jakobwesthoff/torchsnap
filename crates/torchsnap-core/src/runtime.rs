@@ -843,6 +843,83 @@ mod tests {
         finished(job);
     }
 
+    // ---------------------------------------------------------
+    // The cell's start, arm by arm
+    //
+    // Through the pool a thread calls `start` once per job, and
+    // `PoolJob::cancel` aborts a queued task, which tokio then never runs.
+    // The arms for a cancelled, a running and a finished cell are
+    // therefore driven on a cell built here, one call after the other.
+    // ---------------------------------------------------------
+
+    /// A queued cell holding one place of a counter that starts at 1, and
+    /// a handle to the closure's captures: the count of the `Arc` falls
+    /// back to 1 once the closure is dropped.
+    fn queued_cell(grace: Duration) -> (Cell<impl FnOnce() + Send>, Arc<AtomicUsize>, Arc<()>) {
+        let places = Arc::new(AtomicUsize::new(1));
+        let captured = Arc::new(());
+        let held = Arc::clone(&captured);
+        let cell = Cell {
+            stage: Mutex::new(Stage::Queued(move || drop(held), Slot(Arc::clone(&places)))),
+            grace,
+        };
+        (cell, places, captured)
+    }
+
+    #[test]
+    fn a_job_cancelled_before_a_thread_took_it_does_not_start() {
+        let (cell, places, captured) = queued_cell(Duration::ZERO);
+
+        assert!(!cell.cancel(), "no thread had taken it");
+        assert_eq!(places.load(Ordering::SeqCst), 0, "the place is given back");
+        assert_eq!(Arc::strong_count(&captured), 1, "the closure is dropped");
+
+        assert!(cell.start().is_none());
+        assert!(
+            matches!(*cell.stage(), Stage::Cancelled),
+            "starting leaves the job cancelled"
+        );
+        assert!(!cell.hung());
+        assert!(!cell.finished());
+    }
+
+    #[test]
+    fn a_job_that_already_runs_does_not_start_again() {
+        let (cell, _places, _captured) = queued_cell(Duration::ZERO);
+        let running = cell.start().expect("a queued job starts");
+        let began = match *cell.stage() {
+            Stage::Running(began) => began,
+            _ => panic!("the first start leaves the job running"),
+        };
+        // Starting again must keep this instant, so the clock has to have
+        // moved on before it does.
+        while Instant::now() == began {
+            std::hint::spin_loop();
+        }
+
+        assert!(cell.start().is_none());
+        assert!(
+            matches!(*cell.stage(), Stage::Running(again) if again == began),
+            "the job runs on from when it began"
+        );
+        assert!(cell.cancel(), "a thread has taken it");
+        drop(running);
+    }
+
+    #[test]
+    fn a_finished_job_does_not_start_again() {
+        let (cell, _places, _captured) = queued_cell(Duration::ZERO);
+        let running = cell.start().expect("a queued job starts");
+        cell.finish();
+        assert!(cell.finished());
+
+        assert!(cell.start().is_none());
+        assert!(cell.finished(), "starting leaves the job finished");
+        assert!(cell.cancel(), "a thread has taken it");
+        assert!(cell.finished(), "cancelling leaves it finished");
+        drop(running);
+    }
+
     #[test]
     fn a_blocking_run_beyond_the_limit_is_refused_at_once() {
         let pool = ImagePool::new(2);
