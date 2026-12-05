@@ -673,7 +673,8 @@ impl Render for Launcher {
         let mascot_element = mascot.zip(mascot_placement).map(|(prepared, placement)| {
             let overlay = self.mascot_info.clone();
             let alt = prepared.info.map(|info| info.alt).unwrap_or_default();
-            LauncherMascot::new(prepared.image, placement, move |_, cx| {
+            let name = alt.clone();
+            LauncherMascot::new(prepared.image, placement, name, move |_, cx| {
                 if !alt.is_empty() {
                     overlay.update(cx, |overlay, cx| overlay.show(alt.clone(), cx));
                 }

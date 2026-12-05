@@ -17,6 +17,7 @@ use gpui::{
     Animation, AnimationExt as _, Context, ElementId, MouseButton, SharedString, Task, Text,
     Window, div, prelude::*, px,
 };
+use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::theme::Theme;
 
@@ -110,6 +111,13 @@ impl MascotInfoOverlay {
     }
 }
 
+impl MascotInfoOverlay {
+    /// The overlay announces its text when it appears, as a status.
+    fn accessible(&self) -> Accessible {
+        Accessible::labelled(Role::Status, self.text.clone())
+    }
+}
+
 impl Default for MascotInfoOverlay {
     fn default() -> Self {
         Self::new()
@@ -121,8 +129,9 @@ impl Render for MascotInfoOverlay {
         let theme = Theme::of(cx);
         let palette = theme.colors;
         let fading_out = self.phase == Phase::FadingOut;
-        let overlay = div()
-            .id(("mascot-info", self.step))
+        let overlay = self
+            .accessible()
+            .apply(div().id(("mascot-info", self.step)))
             .absolute()
             .inset_0()
             .flex()
@@ -251,5 +260,16 @@ mod tests {
         show(&overlay, cx);
         let second = overlay.read_with(cx, |overlay, _| overlay.text_node());
         assert_ne!(first.id(), second.id());
+    }
+
+    #[gpui::test]
+    fn the_shown_text_is_announced_as_a_status(cx: &mut TestAppContext) {
+        let overlay = overlay(false, cx);
+        show(&overlay, cx);
+        let accessible = overlay.read_with(cx, |overlay, _| overlay.accessible());
+        assert_eq!(
+            accessible,
+            Accessible::labelled(Role::Status, "Snappy waves.")
+        );
     }
 }
