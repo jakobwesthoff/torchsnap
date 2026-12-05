@@ -4,13 +4,16 @@
 
 //! Fonts and Heroicons, embedded in the binary.
 //!
-//! The Inter faces ship as two static instances in `assets/fonts/`, made
-//! from `assets/fonts/Inter-Variable.woff2` next to them (Inter 4.001,
-//! SIL Open Font License 1.1, `assets/fonts/LICENSE.txt`,
-//! https://github.com/rsms/inter) with
-//! fontTools 4.68's instancer at `wght` 400 and 600, name IDs 16/17 set to
-//! `Inter` and the style. GPUI cannot load woff2. The windows use no other
-//! weight.
+//! The Inter faces ship as five static instances in `assets/fonts/`.
+//! Regular, Medium and SemiBold are made from
+//! `assets/fonts/Inter-Variable.woff2` next to them (Inter 4.001, SIL
+//! Open Font License 1.1, `assets/fonts/LICENSE.txt`,
+//! https://github.com/rsms/inter) with fontTools 4.68's instancer at
+//! `wght` 400, 500 and 600, name IDs 16/17 set to `Inter` and the style.
+//! Italic and SemiBold Italic are instances of `InterVariable-Italic.woff2`
+//! from the Inter v4.1 release (also 4.001) at `wght` 400 and 600 and
+//! `opsz` 14, with the name table reduced to `Inter` and the style. GPUI
+//! cannot load woff2.
 //!
 //! The Heroicons are SVGs from Heroicons v2.2.0 (MIT,
 //! `assets/heroicons/LICENSE`), converted from
@@ -21,7 +24,7 @@
 
 use std::borrow::Cow;
 
-use gpui::{App, AssetSource, SharedString};
+use gpui::{App, AssetSource, FontStyle, FontWeight, SharedString};
 
 include!(concat!(env!("OUT_DIR"), "/heroicons.rs"));
 
@@ -32,10 +35,42 @@ pub const FONT_FAMILY: &str = "Inter";
 /// monospace face AppKit exposes by name.
 pub const MONO_FONT_FAMILY: &str = "Menlo";
 
-/// Inter Regular and Inter SemiBold.
-static FONT_FACES: [&[u8]; 2] = [
-    include_bytes!("../assets/fonts/Inter-Regular.ttf"),
-    include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
+/// One embedded Inter file and the weight and style GPUI selects it for.
+pub struct FontFace {
+    pub weight: FontWeight,
+    pub style: FontStyle,
+    bytes: &'static [u8],
+}
+
+/// The Inter faces of the app. GPUI synthesises neither italics nor
+/// weights, so text asks for a style the table lacks gets the nearest
+/// face instead.
+pub static FONT_FACES: [FontFace; 5] = [
+    FontFace {
+        weight: FontWeight::NORMAL,
+        style: FontStyle::Normal,
+        bytes: include_bytes!("../assets/fonts/Inter-Regular.ttf"),
+    },
+    FontFace {
+        weight: FontWeight::MEDIUM,
+        style: FontStyle::Normal,
+        bytes: include_bytes!("../assets/fonts/Inter-Medium.ttf"),
+    },
+    FontFace {
+        weight: FontWeight::SEMIBOLD,
+        style: FontStyle::Normal,
+        bytes: include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
+    },
+    FontFace {
+        weight: FontWeight::NORMAL,
+        style: FontStyle::Italic,
+        bytes: include_bytes!("../assets/fonts/Inter-Italic.ttf"),
+    },
+    FontFace {
+        weight: FontWeight::SEMIBOLD,
+        style: FontStyle::Italic,
+        bytes: include_bytes!("../assets/fonts/Inter-SemiBoldItalic.ttf"),
+    },
 ];
 
 /// Registers the fonts, the start step of this module. Without them the
@@ -49,7 +84,12 @@ pub fn init(cx: &mut App) {
 /// Registers the embedded Inter faces.
 pub fn load_fonts(cx: &App) -> Result<(), String> {
     cx.text_system()
-        .add_fonts(FONT_FACES.iter().map(|face| Cow::Borrowed(*face)).collect())
+        .add_fonts(
+            FONT_FACES
+                .iter()
+                .map(|face| Cow::Borrowed(face.bytes))
+                .collect(),
+        )
         .map_err(|error| format!("register fonts: {error}"))
 }
 
@@ -104,6 +144,11 @@ pub fn hero_icon_path(_assets: &HeroIconAssets, name: &str) -> SharedString {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
+    use gpui::PlatformTextSystem;
+
     use super::*;
 
     #[test]
@@ -148,9 +193,113 @@ mod tests {
 
     #[test]
     fn the_fonts_are_embedded_faces_of_inter() {
-        assert_eq!(FONT_FACES.len(), 2);
-        for face in FONT_FACES {
-            assert_eq!(&face[..4], &[0, 1, 0, 0], "a TrueType file");
+        for face in &FONT_FACES {
+            assert_eq!(&face.bytes[..4], &[0, 1, 0, 0], "a TrueType file");
         }
+    }
+
+    /// The weights and the italic style the source of the workspace asks
+    /// for, found by scanning `crates/*/src` for GPUI's style calls.
+    fn requested_styles() -> (BTreeSet<u32>, bool) {
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut weights = BTreeSet::new();
+        let mut italic = false;
+        let mut pending = vec![crates];
+        while let Some(dir) = pending.pop() {
+            for entry in std::fs::read_dir(&dir).expect("the workspace is readable") {
+                let path = entry.expect("a directory entry").path();
+                let name = path.file_name().and_then(|name| name.to_str());
+                if path.is_dir() && name != Some("target") && name != Some("tests") {
+                    pending.push(path);
+                } else if path.extension().is_some_and(|ext| ext == "rs")
+                    && path.file_name() != Some(std::ffi::OsStr::new("assets.rs"))
+                {
+                    let source = std::fs::read_to_string(&path).expect("a UTF-8 source file");
+                    italic |= source.contains(".italic()") || source.contains("FontStyle::Italic");
+                    for (at, key) in source.match_indices("FontWeight::") {
+                        let constant: String = source[at + key.len()..]
+                            .chars()
+                            .take_while(|c| c.is_ascii_uppercase() || *c == '_')
+                            .collect();
+                        if let Some(weight) = weight_of(&constant) {
+                            weights.insert(weight);
+                        }
+                    }
+                }
+            }
+        }
+        (weights, italic)
+    }
+
+    fn weight_of(constant: &str) -> Option<u32> {
+        Some(match constant {
+            "THIN" => 100,
+            "EXTRA_LIGHT" => 200,
+            "LIGHT" => 300,
+            "NORMAL" => 400,
+            "MEDIUM" => 500,
+            "SEMIBOLD" => 600,
+            "BOLD" => 700,
+            "EXTRA_BOLD" => 800,
+            "BLACK" => 900,
+            _ => return None,
+        })
+    }
+
+    #[test]
+    fn every_weight_and_style_the_ui_asks_for_has_a_face() {
+        let (weights, italic) = requested_styles();
+        assert!(weights.contains(&600), "the scan found the semibold uses");
+
+        let missing: Vec<u32> = weights
+            .into_iter()
+            .filter(|weight| {
+                !FONT_FACES
+                    .iter()
+                    .any(|face| face.weight.0 as u32 == *weight)
+            })
+            .collect();
+        assert!(missing.is_empty(), "weights without a face: {missing:?}");
+
+        // Markdown emphasis sits in running text and in strong text, which
+        // are Regular and SemiBold. Without an italic face of the same
+        // weight, GPUI takes another italic face and the weight is lost.
+        let italic_weights: Vec<u32> = if italic { vec![400, 600] } else { Vec::new() };
+        let missing: Vec<u32> = italic_weights
+            .into_iter()
+            .filter(|weight| {
+                !FONT_FACES
+                    .iter()
+                    .any(|face| face.style == FontStyle::Italic && face.weight.0 as u32 == *weight)
+            })
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "italic weights without a face: {missing:?}"
+        );
+    }
+
+    #[test]
+    fn gpui_selects_each_face_for_its_weight_and_style() {
+        let text_system = gpui_apple::AppleTextSystem::new();
+        text_system
+            .add_fonts(
+                FONT_FACES
+                    .iter()
+                    .map(|face| Cow::Borrowed(face.bytes))
+                    .collect(),
+            )
+            .expect("the embedded faces are valid fonts");
+        let mut selected = Vec::new();
+        for face in &FONT_FACES {
+            let mut font = gpui::font(FONT_FAMILY);
+            font.weight = face.weight;
+            font.style = face.style;
+            selected.push(text_system.font_id(&font).expect("Inter is registered"));
+        }
+        let mut distinct = selected.clone();
+        distinct.sort_by_key(|id| id.0);
+        distinct.dedup();
+        assert_eq!(distinct.len(), FONT_FACES.len(), "{selected:?}");
     }
 }

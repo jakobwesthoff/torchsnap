@@ -75,10 +75,11 @@ pub const WINDOW_WIDTH: f32 = CARD_WIDTH + 2.0 * SHADOW_PADDING;
 /// into the card.
 pub const CARD_TOP_OFFSET: f32 = 192.0 - 10.1;
 
-/// A card with `rows` result rows, the footer and a notice of `notice`
-/// points.
+/// A card with `rows` result rows, room for the tallest footer and a
+/// notice of `notice` points. Wrapped hints make the footer one line
+/// taller, and the card must not outgrow the window then.
 fn full_page_card(notice: f32, rows: usize) -> f32 {
-    SearchRow::HEIGHT + notice + 1.0 + rows as f32 * ResultRow::HEIGHT + LauncherFooter::HEIGHT
+    SearchRow::HEIGHT + notice + 1.0 + rows as f32 * ResultRow::HEIGHT + LauncherFooter::MAX_HEIGHT
 }
 
 /// The window's height before it is placed on a screen: room for a card
@@ -572,14 +573,14 @@ impl Launcher {
     }
 
     /// How many rows a page has next to a notice of `notice` points: as
-    /// many as the room allows, up to [`PAGE_SIZE`]. The footer's height is
-    /// always reserved, so a row count does not change when the footer
-    /// comes and goes.
+    /// many as the room allows, up to [`PAGE_SIZE`]. Room for the tallest
+    /// footer is always reserved, so a row count does not change when the
+    /// footer comes, goes or wraps.
     fn page_rows(&self, notice: f32) -> usize {
         let Some(room) = self.card_room else {
             return PAGE_SIZE;
         };
-        let fixed = SearchRow::HEIGHT + notice + 1.0 + LauncherFooter::HEIGHT;
+        let fixed = SearchRow::HEIGHT + notice + 1.0 + LauncherFooter::MAX_HEIGHT;
         placement::rows_that_fit(
             room,
             f64::from(fixed),
@@ -1484,7 +1485,10 @@ mod tests {
     /// The divider under the search row and one 56 px row.
     const DIVIDER: f32 = 1.0;
     const ROW: f32 = 56.0;
+    /// A footer of one line.
     const FOOTER: f32 = 41.0;
+    /// The room the window reserves for the footer: two lines.
+    const FOOTER_ROOM: f32 = LauncherFooter::MAX_HEIGHT;
 
     // ---- gadget notice ----
 
@@ -1813,9 +1817,9 @@ mod tests {
         );
     }
 
-    /// The card with a full page of eight rows and the footer, 550 points,
-    /// which makes the 795.9 point window of ADR 71.
-    const FULL_CARD: f32 = SEARCH + DIVIDER + 8.0 * ROW + FOOTER;
+    /// The card with a full page of eight rows and room for a two-line
+    /// footer, 562 points, which makes a window of 807.9 points.
+    const FULL_CARD: f32 = SEARCH + DIVIDER + 8.0 * ROW + FOOTER_ROOM;
 
     fn window_height_of(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> f32 {
         launcher.read_with(cx, |launcher, _| launcher.window_height())
@@ -1878,6 +1882,25 @@ mod tests {
         }
     }
 
+    /// A footer whose hints wrap is as high as `MAX_HEIGHT`, and the card
+    /// with it must not leave the window the launcher keeps for a whole
+    /// show.
+    #[gpui::test]
+    fn a_wrapped_footer_stays_inside_the_window(cx: &mut TestAppContext) {
+        let (launcher, cx) = launcher(backend(entries(&[("app one", &[])])), cx);
+        let tallest_card = SEARCH + DIVIDER + 8.0 * ROW + LauncherFooter::MAX_HEIGHT;
+        assert_height(
+            window_height_of(&launcher, cx),
+            HEADROOM_AND_PAD + tallest_card,
+        );
+
+        // 580 points leave room for 5 rows beside a one-line footer, and
+        // for 4 beside the tallest one.
+        let frame = place_on(&launcher, 580.0, cx);
+        let rows = SEARCH + DIVIDER + 4.0 * ROW + LauncherFooter::MAX_HEIGHT;
+        assert_height(frame.height as f32, HEADROOM_AND_PAD + rows);
+    }
+
     #[gpui::test]
     fn the_placed_frame_does_not_follow_the_content(cx: &mut TestAppContext) {
         let (launcher, cx) = launcher(
@@ -1899,9 +1922,9 @@ mod tests {
     #[gpui::test]
     fn a_notice_after_placement_takes_its_room_from_the_rows(cx: &mut TestAppContext) {
         let (launcher, fake, cx) = launcher_with_failures(&[], cx);
-        // 600 points leave room for five rows, as below.
-        let frame = place_on(&launcher, 600.0, cx);
-        let frame_card = SEARCH + DIVIDER + 5.0 * ROW + FOOTER;
+        // 620 points leave room for five rows, as below.
+        let frame = place_on(&launcher, 620.0, cx);
+        let frame_card = SEARCH + DIVIDER + 5.0 * ROW + FOOTER_ROOM;
         assert_height(frame.height as f32, HEADROOM_AND_PAD + frame_card);
 
         let full_page = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
@@ -1913,7 +1936,7 @@ mod tests {
         cx.run_until_parked();
         assert!(notice(&launcher, cx).is_some());
         let (card, window) = full_page(&launcher, cx);
-        assert_height(card, SEARCH + NOTICE + DIVIDER + 4.0 * ROW + FOOTER);
+        assert_height(card, SEARCH + NOTICE + DIVIDER + 4.0 * ROW + FOOTER_ROOM);
         assert!(
             card <= frame_card,
             "{card} exceeds the frame's {frame_card}"
@@ -1954,15 +1977,15 @@ mod tests {
             .collect();
         let (launcher, cx) = launcher(backend(entries(&list)), cx);
 
-        // 600 points: 181.9 headroom and 16 margin leave room for 5 rows
+        // 620 points: 181.9 headroom and 16 margin leave room for 5 rows
         // next to the search row, the divider and a reserved footer.
-        let frame = place_on(&launcher, 600.0, cx);
+        let frame = place_on(&launcher, 620.0, cx);
         type_query(&launcher, "many", cx);
         assert_eq!(visible_rows(&launcher, cx), 0..5);
         assert_height(drawn_card_height(cx), SEARCH + DIVIDER + 5.0 * ROW);
         // The card, even with its footer, ends above the work area's
         // bottom margin.
-        let full_card = SEARCH + DIVIDER + 5.0 * ROW + FOOTER;
+        let full_card = SEARCH + DIVIDER + 5.0 * ROW + FOOTER_ROOM;
         assert_height(frame.height as f32, HEADROOM_AND_PAD + full_card);
         let card_bottom_above_area_bottom = frame.top() - f64::from(CARD_TOP_OFFSET + full_card);
         assert!(card_bottom_above_area_bottom >= placement::BOTTOM_MARGIN - 1e-6);
@@ -2011,7 +2034,7 @@ mod tests {
         type_query(&launcher, "many", cx);
         cx.simulate_keystrokes("down down down down down down down");
         assert_eq!(visible_rows(&launcher, cx), 0..8);
-        place_on(&launcher, 600.0, cx);
+        place_on(&launcher, 620.0, cx);
         launcher.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
         assert_eq!(selected(&launcher, cx), 7);

@@ -208,6 +208,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The launcher footer of the GPUI build no longer draws its hints into
+  each other. As in the Tauri build, hints that do not fit on one line
+  move onto a second line with their full labels, and the footer grows
+  by that line. The launcher window holds room for the taller footer, so
+  the card stays inside it, and a work area that is short by a few
+  points shows one row less.
+- Italic text in the GPUI build is drawn italic. The build embeds Inter
+  Italic, since GPUI does not slant an upright face: the launcher mascot
+  info overlay, the "waiting" hint of the shortcut recorder and
+  emphasis in the update notes were upright before. Inter Medium and
+  Inter SemiBold Italic are embedded too, so text set in those weights
+  no longer falls back to Regular or to an upright face.
 - In the GPUI build, the launcher no longer jumps while you type. Its
   window resized with every change of the result count, and macOS keeps
   a resized window's bottom edge, so the mascot and the search row moved
