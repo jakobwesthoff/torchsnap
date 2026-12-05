@@ -253,20 +253,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   trait on the type that holds the state: `start` builds the value and the
   SDK hands it to every later call, `stop` takes it back, `update`
   receives an action on a result, a setting change, a shortcut press or a
-  scheduled task as a `GadgetEvent`, and `search` and `stats` answer from
-  it. `define_gadget!` wires the type, so no `thread_local!` is needed and
-  nothing needs a stub for what the gadget does not use. A failed action
-  returns `Cmd::show_message` and the launcher shows it as the action's
-  error. The old `Lifecycle`, `Search` and `Messaging` traits still work
+  scheduled task as a `GadgetEvent`, and `search` answers from it. The
+  trait has a `stats` method too, but Torchsnap does not call it yet: the
+  settings page's statistics still reach a gadget through its
+  `handle_message`. `define_gadget!` wires the type, so no `thread_local!`
+  is needed and nothing needs a stub for what the gadget does not use. A
+  failed action returns `Cmd::show_message` and the launcher shows it as
+  the action's error. The old `Lifecycle`, `Search` and `Messaging` traits still work
   behind `define_legacy_gadget!` for now, and every gadget in the
   repository uses `Gadget`.
 - The SDK has a `testing` feature that answers every host service from a
   fake on the host target. `testing::start` starts a gadget on fresh fakes
-  with the manifest's settings and SQL migrations, and `testing::search`,
-  `update` and `stats` drive it. A test fails when the gadget asks for an
-  effect the host would drop at that point, or when a message of the
-  gadget does not survive its JSON. The fakes keep their state per test
-  thread.
+  with the manifest's settings, shortcut defaults, permissions and SQL
+  migrations, and `testing::search` and `update` drive it. `testing::stats`
+  calls `Gadget::stats` directly. A test fails when the gadget asks for an
+  effect the host would drop at that point, when an action returns a
+  message next to another effect, or when a message of the gadget does not
+  survive its JSON. The fakes keep to the manifest's permissions: a call
+  outside the opener's schemes, the http origins or the readable paths, or
+  to a service the manifest does not grant, fails as it does on the host.
+  The http fake records each request whole. The fakes keep their state per
+  test thread.
 - Installing a gadget refuses an archive that holds a file declaring more
   than 32 MiB uncompressed (64 MiB for the gadget's component), naming the
   file. Before, the file was refused only when the gadget read it.
