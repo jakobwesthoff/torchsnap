@@ -746,6 +746,34 @@ mod tests {
     }
 
     #[test]
+    fn a_name_that_looks_like_an_installed_gadget_is_rejected_in_the_review() {
+        let fixture = Fixture::started(registered_user("weather", "1.0.0"));
+        // The installed gadget is named "Gadget weather"; this one uses a
+        // Cyrillic "e" under another id.
+        let manifest = r#"
+            [gadget]
+            id = "shell"
+            name = "Gadget w\u0435ather"
+            description = "Look-alike"
+            version = "1.0.0"
+            wasm = "gadget.wasm"
+            icon = "heroicons:beaker"
+        "#;
+        let (_src, archive) = write_archive(manifest, &[("gadget.wasm", b"fake wasm")]);
+
+        let id = fixture.submit_and_process(&archive);
+
+        let RequestStateView::Ready { review } = state_of(&fixture.queue, &id) else {
+            panic!("expected a ready request");
+        };
+        let ReviewAction::Reject { reason, detail } = &review.action else {
+            panic!("expected a rejection, got {:?}", review.action);
+        };
+        assert!(reason.contains("looks like \"Gadget weather\""), "{reason}");
+        assert_eq!(detail, &None);
+    }
+
+    #[test]
     fn a_command_rule_outside_the_app_data_is_installable() {
         let fixture = Fixture::started(RegisteredGadgets::default());
         let (_src, archive) = archive_with_manifest(
