@@ -3,5 +3,242 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! A scrolling `div` with a tracked handle and the scrollbar.
-//!
-//! TODO: F5 fills this module.
+
+use std::sync::Arc;
+
+use super::scrollbar::Scrollbar;
+use gpui::{
+    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, Refineable,
+    RenderOnce, ScrollHandle, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
+};
+
+/// A vertically scrolling area with an overlay scrollbar. It fills its
+/// parent unless a size is set. The scroll position lives in keyed state
+/// under the id, or in a handle the caller passes with
+/// [`ScrollView::track`] to scroll it from outside.
+#[derive(IntoElement)]
+pub struct ScrollView {
+    id: ElementId,
+    handle: Option<ScrollHandle>,
+    style: StyleRefinement,
+    children: Vec<AnyElement>,
+}
+
+impl ScrollView {
+    pub fn new(id: impl Into<ElementId>) -> Self {
+        Self {
+            id: id.into(),
+            handle: None,
+            style: StyleRefinement::default(),
+            children: Vec::new(),
+        }
+    }
+
+    /// Scrolls with `handle` instead of the keyed one.
+    pub fn track(mut self, handle: &ScrollHandle) -> Self {
+        self.handle = Some(handle.clone());
+        self
+    }
+}
+
+impl Styled for ScrollView {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
+    }
+}
+
+impl ParentElement for ScrollView {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.children.extend(elements);
+    }
+}
+
+fn child_id(id: &ElementId, name: &'static str) -> ElementId {
+    ElementId::NamedChild(Arc::new(id.clone()), name.into())
+}
+
+impl RenderOnce for ScrollView {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let handle = match self.handle {
+            Some(handle) => handle,
+            None => window
+                .use_keyed_state(child_id(&self.id, "handle"), cx, |_, _| ScrollHandle::new())
+                .read(cx)
+                .clone(),
+        };
+        let mut outer = div().id(self.id.clone()).relative().size_full();
+        outer.style().refine(&self.style);
+        outer
+            .child(
+                div()
+                    .id(child_id(&self.id, "content"))
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&handle)
+                    .children(self.children),
+            )
+            .child(Scrollbar::new(child_id(&self.id, "scrollbar"), handle))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{
+        Bounds, Context, Modifiers, MouseButton, Pixels, Point, Render, ScrollDelta, ScrollEvent,
+        TestAppContext, VisualTestContext, point, px,
+    };
+
+    use super::*;
+
+    const ROW: f32 = 20.0;
+    const VIEWPORT: f32 = 100.0;
+    const WIDTH: f32 = 200.0;
+
+    /// A 200 by 100 window holding `rows` rows of 20 px, so 20 rows give
+    /// 400 px of content and a 25 px thumb.
+    struct Host {
+        handle: ScrollHandle,
+        rows: usize,
+    }
+
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().w(px(WIDTH)).h(px(VIEWPORT)).child(
+                ScrollView::new("scroller")
+                    .track(&self.handle)
+                    .children((0..self.rows).map(|row| {
+                        div()
+                            .h(px(ROW))
+                            .child(format!("row {row}"))
+                            .into_any_element()
+                    })),
+            )
+        }
+    }
+
+    /// The same window with the scroll position left to the view.
+    struct Untracked;
+
+    impl Render for Untracked {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .w(px(WIDTH))
+                .h(px(VIEWPORT))
+                .child(ScrollView::new("untracked").children((0..20).map(|row| {
+                    div()
+                        .h(px(ROW))
+                        .child(format!("row {row}"))
+                        .into_any_element()
+                })))
+        }
+    }
+
+    fn host(cx: &mut TestAppContext, rows: usize) -> (ScrollHandle, &mut VisualTestContext) {
+        let handle = ScrollHandle::new();
+        let shared = handle.clone();
+        let (_, cx) = cx.add_window_view(move |_, _| Host {
+            handle: shared,
+            rows,
+        });
+        settle(cx);
+        (handle, cx)
+    }
+
+    /// Delivers the frame the scrollbar asked for after it saw the layout.
+    fn settle(cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+    }
+
+    fn thumb(cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
+        cx.debug_bounds("scrollbar-thumb")
+    }
+
+    fn wheel(cx: &mut VisualTestContext, dy: f32) {
+        cx.simulate_event(ScrollEvent {
+            position: point(px(50.), px(50.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+    }
+
+    /// A point `y` down the scrollbar's track, at the right window edge.
+    fn on_track(y: f32) -> Point<Pixels> {
+        point(px(WIDTH - 4.), px(y))
+    }
+
+    #[gpui::test]
+    fn content_taller_than_the_viewport_scrolls(cx: &mut TestAppContext) {
+        let (handle, cx) = host(cx, 20);
+        assert_eq!(f32::from(handle.max_offset().y), 300.0);
+        wheel(cx, -40.0);
+        assert_eq!(f32::from(handle.offset().y), -40.0);
+    }
+
+    #[gpui::test]
+    fn an_overflowing_view_shows_a_thumb_sized_to_the_viewport_share(cx: &mut TestAppContext) {
+        let (_, cx) = host(cx, 20);
+        let thumb = thumb(cx).expect("400 px in a 100 px viewport needs a thumb");
+        assert_eq!(f32::from(thumb.size.height), 25.0);
+        assert_eq!(f32::from(thumb.origin.y), 0.0);
+    }
+
+    #[gpui::test]
+    fn content_that_fits_shows_no_thumb(cx: &mut TestAppContext) {
+        let (_, cx) = host(cx, 3);
+        assert!(thumb(cx).is_none());
+    }
+
+    #[gpui::test]
+    fn the_thumb_follows_the_scroll_position(cx: &mut TestAppContext) {
+        let (_, cx) = host(cx, 20);
+        wheel(cx, -40.0);
+        // Travel 75 px for a 300 px scroll range: 40 px scrolled is 10 px.
+        let top = f32::from(thumb(cx).expect("overflowing").origin.y);
+        assert!((top - 10.0).abs() < 0.01, "thumb top {top}");
+    }
+
+    #[gpui::test]
+    fn a_click_on_the_track_jumps_there(cx: &mut TestAppContext) {
+        let (handle, cx) = host(cx, 20);
+        cx.simulate_click(on_track(50.), Modifiers::none());
+        // The thumb centres on y 50, so its top sits at 37.5 of 75 travel.
+        assert_eq!(f32::from(handle.offset().y), -150.0);
+    }
+
+    #[gpui::test]
+    fn dragging_the_thumb_scrolls_until_the_button_comes_up(cx: &mut TestAppContext) {
+        let (handle, cx) = host(cx, 20);
+        cx.simulate_mouse_down(on_track(10.), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(on_track(60.), MouseButton::Left, Modifiers::none());
+        // Grabbed 10 px below the thumb's top, moved 50 px: top at 50 px.
+        assert_eq!(f32::from(handle.offset().y), -200.0);
+        cx.simulate_mouse_up(on_track(60.), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(on_track(20.), MouseButton::Left, Modifiers::none());
+        assert_eq!(f32::from(handle.offset().y), -200.0);
+    }
+
+    #[gpui::test]
+    fn a_drag_past_the_ends_stops_at_the_ends(cx: &mut TestAppContext) {
+        let (handle, cx) = host(cx, 20);
+        cx.simulate_mouse_down(on_track(10.), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(on_track(900.), MouseButton::Left, Modifiers::none());
+        assert_eq!(f32::from(handle.offset().y), -300.0);
+        cx.simulate_mouse_move(on_track(-900.), MouseButton::Left, Modifiers::none());
+        assert_eq!(f32::from(handle.offset().y), 0.0);
+    }
+
+    #[gpui::test]
+    fn a_view_without_a_handle_keeps_its_own_position(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, _| Untracked);
+        settle(cx);
+        wheel(cx, -40.0);
+        let top = f32::from(thumb(cx).expect("overflowing").origin.y);
+        assert!((top - 10.0).abs() < 0.01, "thumb top {top}");
+        wheel(cx, -40.0);
+        let top = f32::from(thumb(cx).expect("overflowing").origin.y);
+        assert!((top - 20.0).abs() < 0.01, "thumb top {top}");
+    }
+}

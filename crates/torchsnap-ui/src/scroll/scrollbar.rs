@@ -4,7 +4,17 @@
 
 //! The overlay scrollbar.
 
-use std::time::Duration;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use gpui::{
+    App, Bounds, DispatchPhase, ElementId, InteractiveElement, IntoElement, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, RenderOnce,
+    StatefulInteractiveElement, Styled, Window, canvas, div, prelude::FluentBuilder, px,
+};
+
+use super::source::ScrollSource;
+use crate::theme::palette;
 
 // =========================================================
 // Scroll maths
@@ -101,6 +111,229 @@ pub fn thumb_opacity(auto_hide: bool, since_activity: Duration, engaged: bool) -
     }
     let fading = since_activity.saturating_sub(IDLE_BEFORE_FADE);
     1.0 - (fading.as_secs_f32() / FADE_DURATION.as_secs_f32()).min(1.0)
+}
+
+// =========================================================
+// The element
+// =========================================================
+
+/// Width of the strip along the edge that reacts to the pointer.
+pub const TRACK_WIDTH: f32 = 12.0;
+
+/// Thumb width at rest and while hovered or dragged.
+const THUMB_WIDTH: f32 = 5.0;
+const THUMB_WIDTH_ENGAGED: f32 = 8.0;
+
+/// Debug selector of the thumb, for tests that look up its bounds.
+pub const THUMB_SELECTOR: &str = "scrollbar-thumb";
+
+#[derive(Default)]
+struct ScrollbarState {
+    /// The offset at the last render, to notice that something scrolled.
+    last_offset: f32,
+    last_activity: Option<Instant>,
+    hovering: bool,
+    /// How far below the thumb's top edge the pointer grabbed it. `Some`
+    /// while a drag is under way.
+    grab: Option<f32>,
+    /// Window y of the track's top edge at the last paint, to turn pointer
+    /// positions into track coordinates.
+    track_top: Pixels,
+    /// What the last render drew from. The paint pass compares it with the
+    /// source, which only knows its size after layout.
+    drawn: Option<Metrics>,
+}
+
+/// An overlay scrollbar for any [`ScrollSource`]. It draws inside its
+/// parent's right edge, so the parent must be positioned (`relative`) and
+/// have the scrolling element as its content. Fades after a pause on
+/// systems that hide scrollbars, shows on scroll and hover, drags, and
+/// jumps on a track click.
+#[derive(IntoElement)]
+pub struct Scrollbar {
+    id: ElementId,
+    source: Rc<dyn ScrollSource>,
+}
+
+impl Scrollbar {
+    pub fn new(id: impl Into<ElementId>, source: impl ScrollSource + 'static) -> Self {
+        Self {
+            id: id.into(),
+            source: Rc::new(source),
+        }
+    }
+}
+
+impl RenderOnce for Scrollbar {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| ScrollbarState::default());
+        let metrics = self.source.metrics();
+        let auto_hide = cx.should_auto_hide_scrollbars();
+        let now = Instant::now();
+
+        // The source changes its offset behind our back (wheel, keys,
+        // follow-tail), so the render is where scrolling is noticed.
+        let (engaged, since_activity) = state.update(cx, |s, _| {
+            if (metrics.offset - s.last_offset).abs() > 0.5 {
+                s.last_activity = Some(now);
+            }
+            s.last_offset = metrics.offset;
+            s.drawn = Some(metrics);
+            (
+                s.hovering || s.grab.is_some(),
+                s.last_activity.map(|at| now.duration_since(at)),
+            )
+        });
+        let opacity = thumb_opacity(auto_hide, since_activity.unwrap_or(Duration::MAX), engaged);
+        let fading = since_activity.is_some_and(|d| d < IDLE_BEFORE_FADE + FADE_DURATION);
+        if auto_hide && !engaged && fading {
+            // Nothing else renders while the thumb fades out.
+            window.request_animation_frame();
+        }
+
+        let track = div()
+            .id(self.id.clone())
+            .absolute()
+            .top_0()
+            .right_0()
+            .bottom_0()
+            .w(px(TRACK_WIDTH));
+        let thumb = thumb_at(metrics);
+
+        let palette = palette(cx);
+        let width = if engaged {
+            THUMB_WIDTH_ENGAGED
+        } else {
+            THUMB_WIDTH
+        };
+        let colour = palette
+            .text_secondary
+            .opacity(opacity * if engaged { 0.7 } else { 0.45 });
+
+        let hover_state = state.clone();
+        let down_state = state.clone();
+        let down_source = self.source.clone();
+        let paint_state = state.clone();
+        let paint_source = self.source.clone();
+        let prepaint_state = state;
+        let prepaint_source = self.source.clone();
+
+        track
+            .on_hover(move |hovered, _, cx| {
+                hover_state.update(cx, |s, cx| {
+                    s.hovering = *hovered;
+                    cx.notify();
+                });
+            })
+            .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, cx| {
+                let metrics = down_source.metrics();
+                let Some(thumb) = thumb_at(metrics) else {
+                    return;
+                };
+                let local = f32::from(event.position.y - down_state.read(cx).track_top);
+                // The source freezes its reported height before the first
+                // offset change of a drag.
+                down_source.drag_started();
+                let grab = if (thumb.top..=thumb.top + thumb.len).contains(&local) {
+                    local - thumb.top
+                } else {
+                    down_source.set_offset(offset_for_track_click(
+                        metrics,
+                        metrics.viewport,
+                        local,
+                    ));
+                    thumb.len / 2.0
+                };
+                down_state.update(cx, |s, cx| {
+                    s.grab = Some(grab);
+                    cx.notify();
+                });
+                cx.stop_propagation();
+            })
+            .child(
+                canvas(
+                    move |bounds: Bounds<Pixels>, window, cx| {
+                        let now = prepaint_source.metrics();
+                        let stale = prepaint_state.update(cx, |s, _| {
+                            s.track_top = bounds.origin.y;
+                            s.drawn != Some(now)
+                        });
+                        if stale {
+                            // The first render ran before layout and saw an
+                            // empty viewport, and a list keeps measuring rows
+                            // after it drew.
+                            window.request_animation_frame();
+                        }
+                    },
+                    move |_, _, window, cx| {
+                        // Listeners exist only while a drag runs: the pointer
+                        // leaves the narrow track as soon as it moves.
+                        if paint_state.read(cx).grab.is_none() {
+                            return;
+                        }
+                        let (state, source) = (paint_state.clone(), paint_source.clone());
+                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                            if phase != DispatchPhase::Capture {
+                                return;
+                            }
+                            let Some(grab) = state.read(cx).grab else {
+                                return;
+                            };
+                            if event.pressed_button != Some(MouseButton::Left) {
+                                // The button came up outside the window.
+                                end_drag(&state, &*source, cx);
+                                return;
+                            }
+                            let metrics = source.metrics();
+                            let local = f32::from(event.position.y - state.read(cx).track_top);
+                            source.set_offset(offset_for_drag(
+                                metrics,
+                                metrics.viewport,
+                                local,
+                                grab,
+                            ));
+                            state.update(cx, |_, cx| cx.notify());
+                        });
+                        let (state, source) = (paint_state.clone(), paint_source.clone());
+                        window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Capture {
+                                end_drag(&state, &*source, cx);
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
+            .when_some(thumb.filter(|_| opacity > 0.0), |track, thumb| {
+                track.child(
+                    div()
+                        .debug_selector(|| THUMB_SELECTOR.into())
+                        .absolute()
+                        .top(px(thumb.top))
+                        .right(px((TRACK_WIDTH - width) / 2.0))
+                        .w(px(width))
+                        .h(px(thumb.len))
+                        .rounded_full()
+                        .bg(colour),
+                )
+            })
+    }
+}
+
+fn thumb_at(metrics: Metrics) -> Option<Thumb> {
+    thumb(metrics, metrics.viewport)
+}
+
+fn end_drag(state: &gpui::Entity<ScrollbarState>, source: &dyn ScrollSource, cx: &mut App) {
+    if state.read(cx).grab.is_none() {
+        return;
+    }
+    source.drag_ended();
+    state.update(cx, |s, cx| {
+        s.grab = None;
+        cx.notify();
+    });
 }
 
 #[cfg(test)]
