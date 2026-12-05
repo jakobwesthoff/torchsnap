@@ -7,6 +7,7 @@
 
 import importlib.machinery
 import importlib.util
+import os
 import pathlib
 import subprocess
 import unittest
@@ -37,6 +38,10 @@ class TestInstanceSocketTest(unittest.TestCase):
             ["getconf", "DARWIN_USER_TEMP_DIR"], text=True
         ).strip()
         self.assertTrue(user_temp.startswith("/") and user_temp.endswith("/"), user_temp)
+        self.assertTrue(
+            load().control_socket("/tmp/ts-bench.abc").startswith(user_temp),
+            "the socket lies below the user temporary directory",
+        )
         self.assertEqual(
             module.control_socket("/tmp/ts-bench.abc"),
             "%sts-%08x/control.sock" % (user_temp, module.short_hash(b"/tmp/ts-bench.abc")),
@@ -49,6 +54,33 @@ class TestInstanceSocketTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         expected = load().control_socket("/tmp/ts-bench.abc")
         self.assertEqual(result.stdout, expected + "\n")
+
+    def run_with_getconf(self, output):
+        """Runs the tool with a `getconf` that prints `output`."""
+        import stat
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as bin_dir:
+            getconf = pathlib.Path(bin_dir) / "getconf"
+            getconf.write_text(f"#!/bin/sh\nprintf '%s\\n' '{output}'\n")
+            getconf.chmod(getconf.stat().st_mode | stat.S_IXUSR)
+            env = {"PATH": bin_dir + os.pathsep + "/usr/bin:/bin"}
+            return subprocess.run(
+                [str(TOOL), "/tmp/ts-bench.abc"], capture_output=True, text=True, env=env, check=False
+            )
+
+    def test_an_answer_without_a_trailing_slash_is_joined(self):
+        result = self.run_with_getconf("/var/folders/ab/T")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = "/var/folders/ab/T/ts-%08x/control.sock" % load().short_hash(b"/tmp/ts-bench.abc")
+        self.assertEqual(result.stdout, expected + "\n")
+
+    def test_an_empty_or_undefined_answer_is_refused(self):
+        for answer in ("", "undefined", "relative/T/"):
+            result = self.run_with_getconf(answer)
+            self.assertEqual(result.returncode, 1, (answer, result.stderr))
+            self.assertIn("DARWIN_USER_TEMP_DIR", result.stderr)
+            self.assertEqual(result.stdout, "")
 
     def test_wrong_argument_count_is_a_usage_error(self):
         for args in ([], ["a", "b"]):

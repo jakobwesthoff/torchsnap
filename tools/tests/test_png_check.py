@@ -165,13 +165,9 @@ sys.path.insert(0, os.environ["STUB_TESTS_DIR"])
 import test_png_check as t
 
 profile = os.environ["TORCHSNAP_PROFILE_DIR"]
-h = 2166136261
-for b in profile.encode():
-    h = ((h ^ b) * 16777619) & 0xFFFFFFFF
-user_temp = subprocess.check_output(["getconf", "DARWIN_USER_TEMP_DIR"], text=True).strip()
-sockdir = "%sts-%08x" % (user_temp, h)
+sock = subprocess.check_output([os.environ["STUB_SOCKET_TOOL"], profile], text=True).strip()
+sockdir = os.path.dirname(sock)
 os.makedirs(sockdir, exist_ok=True)
-sock = sockdir + "/control.sock"
 if os.path.exists(sock):
     os.remove(sock)
 
@@ -238,6 +234,7 @@ class BenchMemoryWindowsPixelsTest(unittest.TestCase):
             os.environ,
             STUB_SHOT=shot,
             STUB_TESTS_DIR=str(pathlib.Path(__file__).resolve().parent),
+            STUB_SOCKET_TOOL=str(self.tools / "test-instance-socket"),
         )
         return subprocess.run(
             [

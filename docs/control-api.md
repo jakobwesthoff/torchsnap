@@ -25,7 +25,9 @@ platform code for macOS only. Under a test profile, or when the data
 directory path is too long for a socket address (a user name of more than
 17 bytes), the socket is in a `ts-<hash>/` directory below the user's
 temporary directory, which `getconf DARWIN_USER_TEMP_DIR` prints (see
-"Test instances").
+"Test instances"). Only when the system names no usable temporary
+directory, or one whose path is longer than 55 bytes, the directory is
+`/tmp/torchsnap-<uid>-<hash>/` instead.
 
 The socket file has mode `0600`, read and write for your user only, from
 the moment it appears at this path, whatever the umask. The server
