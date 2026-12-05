@@ -417,6 +417,32 @@ fn more_than_512_items_are_cut_and_sections_past_the_cut_with_them() {
     );
 }
 
+#[test]
+fn the_cut_row_of_a_views_header_stack_has_its_own_path() {
+    let mut nodes = vec![WireNode {
+        kind: "ts.stack".into(),
+        key: None,
+        props: Vec::new(),
+        children: (1..=258).collect(),
+    }];
+    nodes.extend((0..258).map(|position| WireNode {
+        kind: "ts.text".into(),
+        key: (position == 1).then(|| "more".to_owned()),
+        props: vec![Prop::new("text", Value::Text("x".into()))],
+        children: Vec::new(),
+    }));
+    let view = ok(&WireTree {
+        root: 0,
+        nodes,
+        props: Vec::new(),
+    });
+    let ValidKind::Stack { children, .. } = view.value.header()[0].kind() else {
+        panic!("the header holds the root stack");
+    };
+    assert_eq!(children[1].path(), "/more");
+    assert_eq!(children[256].path(), "/#more");
+}
+
 /// An item with a good key and a blank title is still a stop with its
 /// slots: the user can run what it does, and the host draws a placeholder
 /// title. A search row with a blank title is dropped as before.

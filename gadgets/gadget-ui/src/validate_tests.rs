@@ -218,6 +218,76 @@ fn children_over_256_are_cut_with_a_more_row() {
     assert!(exact.diagnostics.is_empty());
 }
 
+/// Every path of the tree, depth first. The renderer keys node state by
+/// path, so two nodes sharing one would share their state.
+fn all_paths(node: &ValidNode<Icon>) -> Vec<String> {
+    let mut paths = vec![node.path.clone()];
+    if let ValidKind::Stack { children, .. } = &node.kind {
+        for child in children {
+            paths.extend(all_paths(child));
+        }
+    }
+    paths
+}
+
+fn assert_distinct(paths: &[String]) {
+    let mut seen = std::collections::HashSet::new();
+    for path in paths {
+        assert!(seen.insert(path), "{path} names two nodes: {paths:?}");
+    }
+}
+
+/// A container with `count` leaf children, the one at position
+/// `keyed_at` keyed `key`.
+fn container_with_a_keyed_child(count: usize, keyed_at: usize, key: &str) -> Vec<WireNode> {
+    let mut nodes = vec![stack((1..=count as u32).collect())];
+    nodes.extend((0..count).map(|position| {
+        let leaf = text_node("x");
+        if position == keyed_at {
+            keyed(key, leaf)
+        } else {
+            leaf
+        }
+    }));
+    nodes
+}
+
+#[test]
+fn the_cut_row_of_the_root_has_a_path_no_key_can_take() {
+    let checked = accepted(&tree(container_with_a_keyed_child(258, 1, "more")));
+    let kids = children(&checked.value);
+    assert_eq!(kids[1].path, "/more");
+    assert_eq!(kids[256].path, "/#more");
+    assert_distinct(&all_paths(&checked.value));
+}
+
+#[test]
+fn the_cut_row_below_the_root_is_named_below_its_container() {
+    let mut nodes = vec![stack(vec![1])];
+    let mut inner = container_with_a_keyed_child(258, 1, "more");
+    for node in &mut inner {
+        for child in &mut node.children {
+            *child += 1;
+        }
+    }
+    inner[0].key = Some("box".into());
+    nodes.extend(inner);
+    let checked = accepted(&tree(nodes));
+    let paths = all_paths(&checked.value);
+    assert!(paths.contains(&"/box/more".to_owned()), "{paths:?}");
+    assert!(paths.contains(&"/box/#more".to_owned()), "{paths:?}");
+    assert_distinct(&paths);
+}
+
+#[test]
+fn a_key_spelled_hash_more_stays_apart_from_the_cut_row() {
+    let checked = accepted(&tree(container_with_a_keyed_child(258, 1, "#more")));
+    let kids = children(&checked.value);
+    assert_eq!(kids[1].path, "/%23more");
+    assert_eq!(kids[256].path, "/#more");
+    assert_distinct(&all_paths(&checked.value));
+}
+
 #[test]
 fn the_text_of_the_whole_tree_is_capped_at_two_mebibytes() {
     let chunk = "a".repeat(1024 * 1024);

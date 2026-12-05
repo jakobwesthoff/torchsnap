@@ -943,10 +943,12 @@ impl<'a> Walker<'a> {
             );
             children.push(ValidNode {
                 key: None,
+                // Keys escape `#` and unkeyed nodes stand as `#` and a
+                // number, so no other node of the tree is named `#more`.
                 path: if path == "/" {
-                    "/more".to_owned()
+                    "/#more".to_owned()
                 } else {
-                    format!("{path}/more")
+                    format!("{path}/#more")
                 },
                 key_path: String::new(),
                 state_taken: false,
