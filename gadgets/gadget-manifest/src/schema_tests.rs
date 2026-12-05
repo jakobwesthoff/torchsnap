@@ -470,10 +470,15 @@ const NEEDED_BY_ANOTHER_RULE: [(&str, &str); 3] = [
     ("settings-items.condition", "is-not"),
 ];
 
+/// Tables other parts of the manifest name: the page's toggles read the
+/// keys of `[settings]` and its shortcut items name a `[shortcuts]` entry,
+/// so deleting either table breaks the page and not the table's own rule.
+const REFERRED_TO: [(&str, &str); 2] = [("", "settings"), ("", "shortcuts")];
+
 /// Each key the schema lists, deleted from its table in `all-keys.toml` on
 /// its own: the manifest is refused when the schema calls the key required
-/// and parses when it does not. A table-valued key that is optional is left
-/// alone, since other tables refer to it.
+/// and parses when it does not. That holds for the keys that hold tables
+/// too, so a table that became required shows.
 #[test]
 fn a_required_key_is_required_and_an_optional_one_is_not() {
     let schema = schema();
@@ -500,25 +505,26 @@ fn a_required_key_is_required_and_an_optional_one_is_not() {
     for (path, keys) in tables {
         for (key, info) in keys.as_object().expect("keys") {
             let required = info["required"] == true;
-            let is_table = ["table", "map", "array of table"]
-                .contains(&info["type"].as_str().unwrap_or_default());
-            if (is_table && !required)
+            if REFERRED_TO.contains(&(path.as_str(), key.as_str()))
                 || NEEDED_BY_ANOTHER_RULE.contains(&(path.as_str(), key.as_str()))
             {
                 continue;
             }
             let at = pointers(&root, &path);
             assert!(!at.is_empty(), "all-keys.toml has no table at `{path}`");
+            let mut present = false;
             for pointer in at {
                 let mut changed = root.clone();
                 let removed = changed
                     .pointer_mut(&pointer)
                     .and_then(Value::as_object_mut)
                     .and_then(|table| table.remove(key));
-                assert!(
-                    removed.is_some(),
-                    "`{path}` at {pointer} has no key `{key}`"
-                );
+                // An item kind has several instances, and not every one
+                // carries each optional key.
+                if removed.is_none() {
+                    continue;
+                }
+                present = true;
                 let toml_value = toml::Value::try_from(&changed).expect("JSON is TOML");
                 let source = toml::to_string(&toml_value).expect("TOML text");
                 let parsed = Manifest::parse(&source).is_ok();
@@ -531,6 +537,7 @@ fn a_required_key_is_required_and_an_optional_one_is_not() {
                     ));
                 }
             }
+            assert!(present, "all-keys.toml never uses `{path}` key `{key}`");
         }
     }
     assert!(checked > 60, "only {checked} keys were tried");

@@ -76,6 +76,7 @@ type = "toggle"
 key = "enabled"
 label = "Enabled"
 description = "Turns the gadget on"
+enabled-when = { key = "theme", is = "light" }
 
 [[settings-page.section.item]]
 type = "slider"
@@ -101,6 +102,7 @@ label = "Retention"
 description = "Days to keep"
 min = 1
 max = 365
+enabled-when = { key = "enabled", is = true }
 
 [[settings-page.section.item]]
 type = "text"
@@ -109,6 +111,7 @@ label = "Greeting"
 description = "What it says"
 placeholder = "Hello"
 secret = false
+enabled-when = { key = "enabled", is = true }
 
 [[settings-page.section.item]]
 type = "choice"
