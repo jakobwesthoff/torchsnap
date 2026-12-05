@@ -5,8 +5,8 @@
 // =========================================================
 // Windows Handler
 //
-// Lists the host's open windows, sorted by label, with their visibility
-// and focus.
+// Lists every kind of window the host has, open or not, sorted by label,
+// with its title, whether it is open and whether it has focus.
 // =========================================================
 
 use serde_json::Value;
@@ -37,15 +37,15 @@ mod tests {
         let host = MockControlHost::default();
         host.windows.lock().expect("not poisoned").push(WindowInfo {
             label: "main".into(),
-            title: String::new(),
-            visible: true,
+            title: "Torchsnap".into(),
+            open: false,
             focused: false,
         });
 
         assert_eq!(
             WindowsHandler.handle(Value::Null, &host).expect("answers"),
             serde_json::json!({"windows": [
-                {"label": "main", "title": "", "visible": true, "focused": false}
+                {"label": "main", "title": "Torchsnap", "open": false, "focused": false}
             ]})
         );
     }
@@ -59,7 +59,7 @@ mod tests {
             host.windows.lock().expect("not poisoned").push(WindowInfo {
                 label: label.into(),
                 title: String::new(),
-                visible: true,
+                open: false,
                 focused: false,
             });
         }

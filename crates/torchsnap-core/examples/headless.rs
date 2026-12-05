@@ -233,6 +233,7 @@ impl ControlHost for HeadlessControl {
         Ok(self.last.lock().expect("not poisoned").clone())
     }
     fn windows(&self) -> Vec<WindowInfo> {
+        // This host has no windows, so it has no kinds of them to list.
         Vec::new()
     }
     fn info(&self) -> Result<HostInfo, ControlError> {

@@ -452,6 +452,10 @@ fn the_options_ask_for_the_specified_sizes(cx: &mut TestAppContext) {
     let titlebar = options.titlebar.expect("a transparent title bar");
     assert!(titlebar.appears_transparent);
     assert!(titlebar.traffic_light_position.is_some());
+    assert_eq!(
+        titlebar.title.as_deref(),
+        Some(crate::shell::spec::WindowId::Settings.title())
+    );
 }
 
 // =========================================================

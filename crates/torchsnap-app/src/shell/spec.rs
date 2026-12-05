@@ -37,19 +37,36 @@ impl WindowId {
 }
 
 impl WindowId {
+    /// Every kind of window.
+    pub const ALL: [Self; 5] = [
+        Self::Launcher,
+        Self::Settings,
+        Self::Console,
+        Self::Update,
+        Self::Welcome,
+    ];
+
+    /// The title the app gives the window. The window's options (or, for
+    /// the launcher, `set_window_title`) and the control channel's
+    /// `windows` list both read it here, so a closed window answers with
+    /// the title it gets when it opens.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Launcher => "Torchsnap",
+            Self::Settings => "Torchsnap Settings",
+            Self::Console => "Developer Tools",
+            Self::Update => "Software Update",
+            Self::Welcome => "Welcome to Torchsnap",
+        }
+    }
+
     /// The window a control-channel id names: the label `windows` lists
     /// (`main`, `devtools`) or the window's name in lower case
     /// (`launcher`, `console`).
     pub fn from_name(name: &str) -> Option<Self> {
-        [
-            Self::Launcher,
-            Self::Settings,
-            Self::Console,
-            Self::Update,
-            Self::Welcome,
-        ]
-        .into_iter()
-        .find(|id| name == id.label() || name.eq_ignore_ascii_case(&format!("{id:?}")))
+        Self::ALL
+            .into_iter()
+            .find(|id| name == id.label() || name.eq_ignore_ascii_case(&format!("{id:?}")))
     }
 }
 
@@ -212,6 +229,25 @@ mod tests {
         for (name, id) in names {
             assert_eq!(WindowId::from_name(name), Some(id), "{name}");
         }
+    }
+
+    #[test]
+    fn every_window_kind_has_its_label_and_title() {
+        let listed: Vec<(&str, &str)> = WindowId::ALL
+            .into_iter()
+            .map(|id| (id.label(), id.title()))
+            .collect();
+
+        assert_eq!(
+            listed,
+            [
+                ("main", "Torchsnap"),
+                ("settings", "Torchsnap Settings"),
+                ("devtools", "Developer Tools"),
+                ("update", "Software Update"),
+                ("welcome", "Welcome to Torchsnap"),
+            ]
+        );
     }
 
     #[test]

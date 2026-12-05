@@ -252,7 +252,7 @@ impl WindowSpec for UpdateWindow {
     fn options((): &Self::Params, cx: &App) -> WindowOptions {
         WindowOptions {
             titlebar: Some(TitlebarOptions {
-                title: Some("Software Update".into()),
+                title: Some(Self::ID.title().into()),
                 ..TitlebarOptions::default()
             }),
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(

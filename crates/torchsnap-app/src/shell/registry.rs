@@ -569,25 +569,26 @@ fn remove_window(window: &mut Window) {
 // Listing
 // =========================================================
 
-/// The open windows, the launcher included while it is shown. A window is
-/// listed only while it is open, so `visible` is always true and a
-/// launcher that is fading out is not listed. The titles are empty.
+/// Every kind of window, open or not. A window is open from its creation
+/// to the start of its close, so a launcher that is fading out is listed
+/// as not open. Only an open window can have focus.
 pub fn list(cx: &mut App) -> Vec<WindowInfo> {
-    let open: Vec<(WindowId, AnyWindowHandle)> = registry(cx)
-        .open
-        .iter()
-        .map(|(id, handle)| (*id, *handle))
-        .collect();
-    open.into_iter()
-        .filter_map(|(id, handle)| {
-            handle
-                .update(cx, |_, window, _| WindowInfo {
-                    label: id.label().to_owned(),
-                    title: String::new(),
-                    visible: true,
-                    focused: window.is_window_active(),
-                })
-                .ok()
+    let open: BTreeMap<WindowId, AnyWindowHandle> = registry(cx).open.clone();
+    WindowId::ALL
+        .into_iter()
+        .map(|id| {
+            let handle = open.get(&id);
+            let focused = handle.is_some_and(|handle| {
+                handle
+                    .update(cx, |_, window, _| window.is_window_active())
+                    .unwrap_or(false)
+            });
+            WindowInfo {
+                label: id.label().to_owned(),
+                title: id.title().to_owned(),
+                open: handle.is_some(),
+                focused,
+            }
         })
         .collect()
 }
@@ -978,16 +979,28 @@ mod tests {
     }
 
     #[gpui::test]
-    fn the_list_has_the_launcher_while_it_is_open_but_not_while_it_fades(cx: &mut TestAppContext) {
+    fn the_list_has_every_kind_and_the_launcher_is_open_only_until_it_fades(
+        cx: &mut TestAppContext,
+    ) {
         open_fading(cx);
-        let labels = |cx: &mut TestAppContext| {
-            cx.update(|cx| list(cx).into_iter().map(|w| w.label).collect::<Vec<_>>())
+        let launcher = |cx: &mut TestAppContext| {
+            cx.update(|cx| {
+                let windows = list(cx);
+                assert_eq!(windows.len(), WindowId::ALL.len(), "{windows:?}");
+                windows
+                    .into_iter()
+                    .find(|w| w.label == "main")
+                    .expect("the launcher is listed")
+            })
         };
-        assert_eq!(labels(cx), ["main"]);
+        assert!(launcher(cx).open);
 
         close_faded(cx);
 
-        assert!(labels(cx).is_empty(), "a fading launcher is not open");
+        let faded = launcher(cx);
+        assert!(!faded.open, "a fading launcher is not open");
+        assert!(!faded.focused);
+        assert_eq!(faded.title, "Torchsnap");
     }
 
     #[gpui::test]

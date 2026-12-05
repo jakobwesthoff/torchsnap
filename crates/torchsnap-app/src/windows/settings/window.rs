@@ -39,7 +39,7 @@ impl WindowSpec for Settings {
             ))),
             window_min_size: Some(size(px(min_width), px(min_height))),
             titlebar: Some(TitlebarOptions {
-                title: Some("Torchsnap Settings".into()),
+                title: Some(Self::ID.title().into()),
                 appears_transparent: true,
                 traffic_light_position: Some(point(px(TRAFFIC_LIGHTS.0), px(TRAFFIC_LIGHTS.1))),
             }),

@@ -62,8 +62,9 @@ pub trait ControlHost: Send + Sync + 'static {
     /// What the launcher shows right now.
     fn snapshot(&self) -> Result<LauncherSnapshot, ControlError>;
 
-    /// The open windows, in any order: the `windows` handler sorts them by
-    /// label. A hidden launcher is not open and not listed.
+    /// Every kind of window the host has, open or not, in any order: the
+    /// `windows` handler sorts them by label. A hidden launcher is a
+    /// window that is not open.
     fn windows(&self) -> Vec<WindowInfo>;
 
     fn info(&self) -> Result<HostInfo, ControlError>;
@@ -143,12 +144,13 @@ pub struct TargetMonitor {
     pub scale_factor: f64,
 }
 
-/// One open window, for the `windows` answer.
+/// One kind of window, open or not, for the `windows` answer.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct WindowInfo {
     pub label: String,
+    /// The title the app gives the window, also while it is closed.
     pub title: String,
-    pub visible: bool,
+    pub open: bool,
     pub focused: bool,
 }
 

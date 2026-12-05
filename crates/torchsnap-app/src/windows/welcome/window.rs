@@ -31,7 +31,7 @@ impl WindowSpec for Welcome {
             ))),
             window_min_size: Some(size(px(min_width), px(min_height))),
             titlebar: Some(TitlebarOptions {
-                title: Some("Welcome to Torchsnap".into()),
+                title: Some(Self::ID.title().into()),
                 appears_transparent: true,
                 traffic_light_position: None,
             }),

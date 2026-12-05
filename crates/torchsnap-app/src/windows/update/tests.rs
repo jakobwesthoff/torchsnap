@@ -816,3 +816,14 @@ fn a_release_heading_is_a_level_two_heading_per_release() {
     assert_eq!(node.level(), Some(2));
     assert_ne!(Element::id(&first), Element::id(&second));
 }
+
+#[gpui::test]
+fn the_window_carries_the_title_the_registry_lists(cx: &mut TestAppContext) {
+    let options = cx.update(|cx| UpdateWindow::options(&(), cx));
+
+    let titlebar = options.titlebar.expect("a title bar");
+    assert_eq!(
+        titlebar.title.as_deref(),
+        Some(crate::shell::spec::WindowId::Update.title())
+    );
+}

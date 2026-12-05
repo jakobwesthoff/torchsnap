@@ -736,24 +736,43 @@ mod tests {
         );
     }
 
+    /// The entry of `label` in a `windows` answer.
+    fn entry<'a>(windows: &'a [WindowInfo], label: &str) -> &'a WindowInfo {
+        windows
+            .iter()
+            .find(|window| window.label == label)
+            .unwrap_or_else(|| panic!("no entry for '{label}' in {windows:?}"))
+    }
+
     #[gpui::test]
-    fn windows_lists_the_open_windows_by_label(cx: &mut TestAppContext) {
+    fn windows_lists_every_kind_and_marks_the_open_one(cx: &mut TestAppContext) {
         let mut rig = rig(cx);
         cx.update(registry::register::<Win>);
 
-        let windows = serve(&mut rig, cx, |control| {
+        let mut windows = serve(&mut rig, cx, |control| {
             control.window_open("settings", None).expect("opens");
             control.windows()
         });
 
+        // The order is the `windows` handler's business; the host lists
+        // each kind once, under the label the API documents.
+        windows.sort_by(|a, b| a.label.cmp(&b.label));
         assert_eq!(
             windows.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(),
+            ["devtools", "main", "settings", "update", "welcome"]
+        );
+        assert_eq!(
+            windows
+                .iter()
+                .filter(|w| w.open)
+                .map(|w| w.label.as_str())
+                .collect::<Vec<_>>(),
             ["settings"]
         );
     }
 
     #[gpui::test]
-    fn the_host_lists_every_open_window_by_its_label(cx: &mut TestAppContext) {
+    fn every_open_window_is_marked_open(cx: &mut TestAppContext) {
         let mut rig = rig(cx);
         cx.update(|cx| {
             registry::register::<Win>(cx);
@@ -761,21 +780,38 @@ mod tests {
             registry::register::<Dev>(cx);
         });
 
-        let mut windows = serve(&mut rig, cx, |control| {
+        let windows = serve(&mut rig, cx, |control| {
             control.window_open("settings", None).expect("opens");
             control.window_open("main", None).expect("opens");
             control.window_open("devtools", None).expect("opens");
             control.windows()
         });
 
-        // The order is the `windows` handler's business; the host lists
-        // each open window once, under the label the API documents.
-        windows.sort_by(|a, b| a.label.cmp(&b.label));
-        assert_eq!(
-            windows.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(),
-            ["devtools", "main", "settings"]
-        );
-        assert!(windows.iter().all(|w| w.visible && w.title.is_empty()));
+        for label in ["settings", "main", "devtools"] {
+            assert!(entry(&windows, label).open, "{label}");
+        }
+        for label in ["update", "welcome"] {
+            assert!(!entry(&windows, label).open, "{label}");
+        }
+    }
+
+    #[gpui::test]
+    fn a_closed_window_keeps_its_title_and_is_not_focused(cx: &mut TestAppContext) {
+        let mut rig = rig(cx);
+        cx.update(registry::register::<Win>);
+
+        let windows = serve(&mut rig, cx, |control| {
+            control.window_open("settings", None).expect("opens");
+            control.window_close("settings").expect("answers");
+            control.windows()
+        });
+
+        let settings = entry(&windows, "settings");
+        assert!(!settings.open);
+        assert!(!settings.focused);
+        assert_eq!(settings.title, "Torchsnap Settings");
+        assert_eq!(entry(&windows, "update").title, "Software Update");
+        assert_eq!(entry(&windows, "welcome").title, "Welcome to Torchsnap");
     }
 
     #[gpui::test]

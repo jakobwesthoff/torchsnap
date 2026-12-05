@@ -231,6 +231,16 @@ impl Drop for Instance {
     }
 }
 
+/// The entry of `label` in a `windows` answer.
+fn window_entry<'a>(answer: &'a Value, label: &str) -> &'a Value {
+    answer["windows"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .find(|window| window["label"] == label)
+        .unwrap_or_else(|| panic!("no entry for '{label}' in {answer}"))
+}
+
 fn keys(value: &Value) -> Vec<&str> {
     let mut keys: Vec<&str> = value
         .as_object()
@@ -329,11 +339,16 @@ fn the_launcher_methods_drive_the_launcher() {
         .iter()
         .map(|window| window["label"].as_str().expect("a label"))
         .collect();
-    assert_eq!(labels, ["main"]);
     assert_eq!(
-        keys(&windows["windows"][0]),
-        ["focused", "label", "title", "visible"]
+        labels,
+        ["devtools", "main", "settings", "update", "welcome"]
     );
+    let main = window_entry(&windows, "main");
+    assert_eq!(keys(main), ["focused", "label", "open", "title"]);
+    assert_eq!(main["open"], true);
+    assert_eq!(main["title"], "Torchsnap");
+    assert_eq!(window_entry(&windows, "settings")["open"], false);
+    assert_eq!(window_entry(&windows, "update")["title"], "Software Update");
 
     app.call("hide", Value::Null);
     app.eventually("the launcher hiding", |app| !app.visible());
@@ -342,6 +357,9 @@ fn the_launcher_methods_drive_the_launcher() {
         "abc",
         "hide keeps the query"
     );
+    let hidden = app.call("windows", Value::Null);
+    assert_eq!(window_entry(&hidden, "main")["open"], false, "{hidden}");
+    assert_eq!(window_entry(&hidden, "main")["title"], "Torchsnap");
 
     app.call("show", Value::Null);
     app.eventually("the launcher showing again", Instance::visible);
@@ -577,7 +595,8 @@ fn a_settings_pane_is_found_and_ready_to_open() {
     );
     assert!(app.visible(), "nothing ran, so the launcher stays");
     let windows = app.call("windows", Value::Null);
-    assert_eq!(windows["windows"].as_array().expect("a list").len(), 1);
+    assert_eq!(windows["windows"].as_array().expect("a list").len(), 5);
+    assert_eq!(window_entry(&windows, "main")["open"], true, "{windows}");
 }
 
 // =========================================================
@@ -611,14 +630,9 @@ fn the_console_refuses_to_open_while_it_is_disabled() {
 
     assert_eq!(error["code"], -3, "{error}");
     let windows = app.call("windows", Value::Null);
-    assert!(
-        windows["windows"]
-            .as_array()
-            .expect("a list")
-            .iter()
-            .all(|window| window["label"] != "console"),
-        "{windows}"
-    );
+    let console = window_entry(&windows, "devtools");
+    assert_eq!(console["open"], false, "{windows}");
+    assert_eq!(console["title"], "Developer Tools");
 }
 
 #[test]
@@ -712,11 +726,7 @@ fn a_fresh_profile_opens_the_welcome_on_its_first_page() {
     let app = Instance::start_with(json!({"updates.automaticChecks": false}), |_| {});
 
     app.eventually("the welcome opening", |app| {
-        app.call("windows", Value::Null)["windows"]
-            .as_array()
-            .expect("a list")
-            .iter()
-            .any(|window| window["label"] == "welcome")
+        window_entry(&app.call("windows", Value::Null), "welcome")["open"] == true
     });
     let welcome = app.call("window.snapshot", json!({"id": "welcome"}));
     assert_eq!(welcome["page"], 1);

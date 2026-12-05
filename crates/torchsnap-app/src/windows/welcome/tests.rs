@@ -1015,6 +1015,7 @@ fn the_window_has_the_planned_size_and_a_transparent_title_bar(cx: &mut TestAppC
     );
     let titlebar = options.titlebar.expect("a title bar");
     assert!(titlebar.appears_transparent);
+    assert_eq!(titlebar.title.as_deref(), Some(WindowId::Welcome.title()));
 }
 
 /// Where the first frame of the first page sits, with Reduce Motion as

@@ -460,7 +460,7 @@ impl WindowSpec for ConsoleWindow {
     fn options((): &Self::Params, cx: &App) -> WindowOptions {
         WindowOptions {
             titlebar: Some(TitlebarOptions {
-                title: Some("Developer Tools".into()),
+                title: Some(Self::ID.title().into()),
                 ..TitlebarOptions::default()
             }),
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(

@@ -2679,3 +2679,11 @@ fn s_keeps_a_record_far_from_the_tail_in_view(cx: &mut TestAppContext) {
     assert_eq!(selected(handle, visual), Some(3));
     assert!(row_in_view(visual, 3), "the list stays at the tail");
 }
+
+#[gpui::test]
+fn the_window_carries_the_title_the_registry_lists(cx: &mut TestAppContext) {
+    let options = cx.update(|cx| ConsoleWindow::options(&(), cx));
+
+    let titlebar = options.titlebar.expect("a title bar");
+    assert_eq!(titlebar.title.as_deref(), Some(WindowId::Console.title()));
+}

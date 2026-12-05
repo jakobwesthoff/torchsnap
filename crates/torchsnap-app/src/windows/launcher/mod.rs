@@ -53,6 +53,7 @@ use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shared::launcher_parts::{LauncherFooter, LauncherMascot, LauncherNotice, search_row};
 use crate::shell::registry::{self, LauncherControl};
 use crate::shell::spec::OpenRequest;
+use crate::shell::spec::WindowId;
 use mascot_lifecycle::PreparedMascot;
 use results::{HoverGate, ListState, PAGE_SIZE, ResultSet};
 use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
@@ -219,7 +220,7 @@ impl Launcher {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         // The window has no titlebar, so the title is only what assistive
         // technology reads when the panel appears.
-        window.set_window_title("Torchsnap");
+        window.set_window_title(WindowId::Launcher.title());
         let input = cx.new(|cx| {
             let mut field = TextField::new("launcher-query", "Search", window, cx);
             field.set_placeholder("Type to search", cx);
@@ -1439,7 +1440,10 @@ mod tests {
     #[gpui::test]
     fn the_window_announces_its_title(cx: &mut TestAppContext) {
         let (_launcher, cx) = launcher(backend(Vec::new()), cx);
-        assert_eq!(cx.window_title().as_deref(), Some("Torchsnap"));
+        assert_eq!(
+            cx.window_title().as_deref(),
+            Some(WindowId::Launcher.title())
+        );
     }
 
     /// The result the query field names as its active option.
