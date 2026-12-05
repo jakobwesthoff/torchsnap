@@ -2,7 +2,6 @@
 title: "Expose a code view's whole text to assistive technology"
 kind: improvement
 component: ui
-status: blocked
 origin: review
 tags: [gpui-rewrite, rewrite-review, accessibility]
 ---
@@ -21,7 +20,3 @@ Find out what accesskit_macos (0.26.3 in `Cargo.lock` on 2026-11-20) offers for 
 ## Tests
 
 The accessibility tree of a 10 000-line code view carries the full text once.
-
-## Relations
-
-- Depends on: [Add large collections, the grid and the detail pane to launcher views](01M7V7S7GEAMJ0HYW73H71H8DN-add-large-collections-the-grid-and-the-detail-pane-to-launcher-views.md)

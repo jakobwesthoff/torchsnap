@@ -2,7 +2,6 @@
 title: "Give the selected item's detail to VoiceOver through the active option"
 kind: improvement
 component: ui
-status: blocked
 origin: discussion
 tags: [gpui-rewrite, accessibility]
 ---
@@ -20,7 +19,3 @@ Deferred while planning step U5 of the gadget UI plan, which adds the detail pan
 - The description follows the detail as the selection moves.
 - It is absent while the detail is loading, that is while the detail's `for` key differs from the selection.
 - It is cut at 500 characters.
-
-## Relations
-
-- Depends on: [Add large collections, the grid and the detail pane to launcher views](01M7V7S7GEAMJ0HYW73H71H8DN-add-large-collections-the-grid-and-the-detail-pane-to-launcher-views.md)

@@ -2,13 +2,12 @@
 title: "Fit the launcher card and result list to small displays"
 kind: improvement
 component: ui
-status: blocked
 origin: discussion
 tags: [ux]
 ---
 # Fit the launcher card and result list to small displays
 
-The GPUI launcher fits its card and its result list to the work area. What is left is the same fit for gadget-drawn content: the inline view above the results and launcher views (rows, grid, detail), which the GPUI launcher does not show yet (it answers a view with the "view is not available" footer, ADR 0078). The steps of the gadget rebuild that build them are the todos this one depends on.
+The GPUI launcher fits its card and its result list to the work area. What is left is the same fit for gadget-drawn content: the inline view above the results and launcher views (rows, grid, detail).
 
 ## Decisions
 
@@ -31,7 +30,3 @@ What remains for this todo is to check that each of those steps takes its room f
 ## Tests to plan
 
 Once the steps have landed: an inline view above a capped list, a full launcher view and the emoji grid, each under the room sizes the cap can hit (full 8 rows, a partial row, less than the empty card), and keyboard selection scrolling the selected row or grid cell into view. The result list itself is covered by the placement and `rows_that_fit` tests of the GPUI launcher.
-
-## Relations
-
-- Depends on: [Add large collections, the grid and the detail pane to launcher views](01M7V7S7GEAMJ0HYW73H71H8DN-add-large-collections-the-grid-and-the-detail-pane-to-launcher-views.md)

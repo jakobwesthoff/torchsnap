@@ -2,12 +2,11 @@
 title: "Add syntax highlighting to the clipboard text preview"
 kind: improvement
 component: gadgets
-status: blocked
 impact: low
 ---
 # Add syntax highlighting to the clipboard text preview
 
-The clipboard history's detail pane shows text as plain monospace. For entries holding code, JSON, XML or other structured data, syntax highlighting would make them easier to read. Polish, not a fix. In the GPUI rewrite the detail pane comes with step U5 of the gadget API plan, which adds the `code` node drawn by a new `CodeView` with the properties `text` and `wrap` only (architecture section 4.2 in the logbook's `plans/gadget-ui2/architecture.md`), so this waits for U5 and then extends it.
+The clipboard history's detail pane shows text as plain monospace. For entries holding code, JSON, XML or other structured data, syntax highlighting would make them easier to read. Polish, not a fix. In the GPUI rewrite the detail pane shows text through the `code` node, drawn by `CodeView`, which has the properties `text` and `wrap` only.
 
 ## Design considerations
 
@@ -18,7 +17,3 @@ The clipboard history's detail pane shows text as plain monospace. For entries h
 - **Theme**: colours come from the app's theme tokens, light and dark.
 - **Fallback**: when detection is unsure, show plain text rather than wrong colours.
 - **Cost**: highlighting runs on every selection change; long entries (`DISPLAY_TEXT_MAX_CHARS` is 128 000) need a cap or caching.
-
-## Relations
-
-- Depends on: [Add large collections, the grid and the detail pane to launcher views](01M7V7S7GEAMJ0HYW73H71H8DN-add-large-collections-the-grid-and-the-detail-pane-to-launcher-views.md)
