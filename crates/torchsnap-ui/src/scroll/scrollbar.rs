@@ -345,15 +345,24 @@ impl RenderOnce for Scrollbar {
             )
             .when_some(thumb.filter(|_| opacity > 0.0), |track, thumb| {
                 track.child(
+                    // The thumb stands in a strip of the track's width, which
+                    // centres it as it widens.
                     div()
-                        .debug_selector(|| THUMB_SELECTOR.into())
                         .absolute()
                         .top(px(thumb.top))
-                        .right(px((TRACK_WIDTH - width) / 2.0))
-                        .w(px(width))
+                        .right_0()
+                        .w(px(TRACK_WIDTH))
                         .h(px(thumb.len))
-                        .rounded_full()
-                        .bg(colour),
+                        .flex()
+                        .justify_center()
+                        .child(
+                            div()
+                                .debug_selector(|| THUMB_SELECTOR.into())
+                                .w(px(width))
+                                .h_full()
+                                .rounded_full()
+                                .bg(colour),
+                        ),
                 )
             })
     }

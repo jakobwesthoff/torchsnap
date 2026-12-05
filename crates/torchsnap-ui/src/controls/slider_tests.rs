@@ -333,6 +333,19 @@ fn the_thumb_centre_is_where_the_value_sits(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_thumb_and_the_rail_are_centred_across_the_track(cx: &mut TestAppContext) {
+    let log = Log::showing(50.0);
+    let cx = open(cx, &log);
+    let track = cx.debug_bounds("slider-track").expect("the track");
+    let thumb = cx.debug_bounds("slider-thumb").expect("the thumb");
+    let off = f32::from(thumb.center().y - track.center().y).abs();
+    assert!(
+        off < 0.5,
+        "the thumb is {off} points off the track's middle"
+    );
+}
+
+#[gpui::test]
 fn a_click_focuses_the_slider_for_the_keys(cx: &mut TestAppContext) {
     let log = Log::showing(10.0);
     let cx = open(cx, &log);

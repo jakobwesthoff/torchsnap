@@ -276,21 +276,18 @@ impl RenderOnce for Slider {
         };
         let at = fraction(shown, min, max);
 
-        // The thumb sits in a box that stops half a thumb short of the
-        // right end, so its left edge at `at` of that box puts its centre
-        // where the pointer maps to.
+        // The thumb stands after a gap of `at` of a box that stops one thumb
+        // short of the right end, so its left edge at `at` of that box puts
+        // its centre where the pointer maps to. The box centres it across.
         let thumb = div()
             .debug_selector(|| "slider-thumb".into())
-            .absolute()
-            .top(px((Self::HEIGHT - Self::THUMB) / 2.0))
-            .left(relative(at as f32))
+            .flex_none()
             .size(px(Self::THUMB))
             .rounded_full()
             .bg(palette.on_accent)
             .border_1()
             .border_color(palette.border)
             .shadow_sm();
-        let rail_top = px((Self::HEIGHT - RAIL_HEIGHT) / 2.0);
 
         let paint_state = state.clone();
         let prepaint_state = state.clone();
@@ -350,21 +347,20 @@ impl RenderOnce for Slider {
                 .size_full(),
             )
             .child(
-                div()
-                    .absolute()
-                    .top(rail_top)
-                    .left_0()
-                    .right_0()
-                    .h(px(RAIL_HEIGHT))
-                    .rounded_full()
-                    .bg(palette.surface_inset)
-                    .child(
-                        div()
-                            .h_full()
-                            .w(relative(at as f32))
-                            .rounded_full()
-                            .bg(palette.accent),
-                    ),
+                div().absolute().size_full().flex().items_center().child(
+                    div()
+                        .w_full()
+                        .h(px(RAIL_HEIGHT))
+                        .rounded_full()
+                        .bg(palette.surface_inset)
+                        .child(
+                            div()
+                                .h_full()
+                                .w(relative(at as f32))
+                                .rounded_full()
+                                .bg(palette.accent),
+                        ),
+                ),
             )
             .child(
                 div()
@@ -373,6 +369,9 @@ impl RenderOnce for Slider {
                     .bottom_0()
                     .left_0()
                     .right(px(Self::THUMB))
+                    .flex()
+                    .items_center()
+                    .child(div().flex_none().w(relative(at as f32)))
                     .child(thumb),
             );
 

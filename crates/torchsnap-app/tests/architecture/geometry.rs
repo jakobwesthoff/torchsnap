@@ -399,20 +399,6 @@ const ALLOWED: &[Allowed] = &[
         waits_for: &[],
     },
     Allowed {
-        rule: "G3",
-        file: "torchsnap-ui/src/controls/slider.rs",
-        what: "render",
-        reason: "the thumb and the rail are centred in the control's fixed height by its tokens",
-        waits_for: &[],
-    },
-    Allowed {
-        rule: "G4",
-        file: "torchsnap-ui/src/controls/slider.rs",
-        what: "render",
-        reason: "the thumb and the rail are centred in the control's fixed height by its tokens",
-        waits_for: &[],
-    },
-    Allowed {
         rule: "G4",
         file: "torchsnap-ui/src/controls/switch.rs",
         what: "render",
@@ -431,13 +417,6 @@ const ALLOWED: &[Allowed] = &[
         file: "torchsnap-ui/src/scroll/columns.rs",
         what: "handle",
         reason: "the resize handle straddles the gap between two columns",
-        waits_for: &[],
-    },
-    Allowed {
-        rule: "G4",
-        file: "torchsnap-ui/src/scroll/scrollbar.rs",
-        what: "render",
-        reason: "the thumb is centred in the track's strip by the tokens",
         waits_for: &[],
     },
 ];

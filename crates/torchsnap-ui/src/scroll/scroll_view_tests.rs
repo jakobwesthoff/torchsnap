@@ -264,3 +264,15 @@ fn a_child_of_the_content_area_takes_a_percentage_of_the_view(cx: &mut TestAppCo
     let tall = cx.debug_bounds("tall").expect("the child");
     assert_eq!(f32::from(tall.size.height), VIEWPORT);
 }
+
+#[gpui::test]
+fn the_thumb_is_centred_in_the_strip_of_the_track(cx: &mut TestAppContext) {
+    let (_, cx) = host(cx, 20);
+    let thumb = thumb(cx).expect("the content overflows");
+    let strip_centre = WIDTH - super::super::scrollbar::TRACK_WIDTH / 2.0;
+    let off = (f32::from(thumb.center().x) - strip_centre).abs();
+    assert!(
+        off < 0.5,
+        "the thumb is {off} points off the strip's middle"
+    );
+}
