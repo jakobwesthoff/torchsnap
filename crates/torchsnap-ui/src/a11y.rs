@@ -19,6 +19,9 @@ pub struct Accessible {
     /// What the control currently holds, for a control whose value is text
     /// that assistive technology cannot read off a child element.
     pub value: Option<SharedString>,
+    /// Supporting text read after the name, such as the text of a
+    /// tooltip that sighted pointer users get on hover.
+    pub description: Option<SharedString>,
 }
 
 impl Accessible {
@@ -28,6 +31,7 @@ impl Accessible {
             role,
             label: None,
             value: None,
+            description: None,
         }
     }
 
@@ -37,6 +41,7 @@ impl Accessible {
             role,
             label: Some(label.into()),
             value: None,
+            description: None,
         }
     }
 
@@ -47,15 +52,26 @@ impl Accessible {
         self
     }
 
-    /// Sets the role and, if there is one, the label on `element`.
+    /// Adds supporting text that is read after the name.
+    pub fn described(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Sets the role and whichever of label, value and description are
+    /// there on `element`.
     pub fn apply<E: StatefulInteractiveElement>(&self, element: E) -> E {
         let element = element.role(self.role);
         let element = match &self.label {
             Some(label) => element.aria_label(label.clone()),
             None => element,
         };
-        match &self.value {
+        let element = match &self.value {
             Some(value) => element.aria_value(value.clone()),
+            None => element,
+        };
+        match &self.description {
+            Some(description) => element.aria_description(description.clone()),
             None => element,
         }
     }
@@ -85,6 +101,14 @@ mod tests {
         assert_eq!(level.label.as_deref(), Some("Level"));
         assert_eq!(level.value.as_deref(), Some("Warnings"));
         assert_eq!(Accessible::new(Role::Button).value, None);
+    }
+
+    #[test]
+    fn a_described_control_carries_its_description() {
+        let undo = Accessible::labelled(Role::Button, "Undo").described("Takes the change back");
+        assert_eq!(undo.label.as_deref(), Some("Undo"));
+        assert_eq!(undo.description.as_deref(), Some("Takes the change back"));
+        assert_eq!(Accessible::new(Role::Button).description, None);
     }
 
     #[gpui::test]

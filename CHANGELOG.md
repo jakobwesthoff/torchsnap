@@ -44,6 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   button when it ends, so Enter or Space answers it without a Tab.
   Escape takes the question back. Assistive technology reads the two
   buttons as a group named by the question.
+- The Undo and Uninstall buttons of a gadget row in the GPUI build show
+  their tooltip while they have keyboard focus, Escape hides it, and
+  assistive technology reads its text as the button's description. The
+  source badge of a row (Bundled, User, ...) is a labelled item whose
+  description is its tooltip text.
 
 ### Fixed
 

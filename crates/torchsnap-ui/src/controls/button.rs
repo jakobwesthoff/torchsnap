@@ -97,7 +97,14 @@ impl Button {
     /// text, for a label such as "Uninstall" that repeats on a page and
     /// needs the thing it acts on.
     pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
-        self.accessible = Accessible::labelled(self.accessible.role, label);
+        self.accessible.label = Some(label.into());
+        self
+    }
+
+    /// Adds text that assistive technology reads after the name, such as
+    /// what a tooltip says.
+    pub fn aria_description(mut self, description: impl Into<SharedString>) -> Self {
+        self.accessible.description = Some(description.into());
         self
     }
 
@@ -365,6 +372,18 @@ mod tests {
         assert_eq!(
             uninstall.accessible(),
             &Accessible::labelled(Role::Button, "Uninstall Bangs")
+        );
+    }
+
+    #[test]
+    fn a_description_keeps_the_name_and_survives_a_rename() {
+        let undo = Button::new("u", "Undo")
+            .aria_description("Takes the change back")
+            .aria_label("Undo the change to Bangs");
+        assert_eq!(
+            undo.accessible(),
+            &Accessible::labelled(Role::Button, "Undo the change to Bangs")
+                .described("Takes the change back")
         );
     }
 
