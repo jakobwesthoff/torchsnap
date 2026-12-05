@@ -72,14 +72,17 @@ pub(crate) const MAX_RESULT_BYTES: usize = 16 * 1024 * 1024;
 const NO_CALL_STATEMENT: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl GadgetState {
-    /// The limits of a statement of the running call: it may use what the
-    /// call has left of its ceiling.
+    /// The limits of a statement of the running call. SQL runs on the
+    /// host's CPU for the guest, so a statement may use the guest time the
+    /// call has left, and never more than the ceiling has left.
     fn statement_bounds(&self) -> StatementBounds {
         let now = std::time::Instant::now();
-        let left = self
-            .budget
-            .remaining_ceiling(now)
-            .unwrap_or(NO_CALL_STATEMENT);
+        let ceiling_left = self.budget.remaining_ceiling(now);
+        let guest_left = self.budget.guest_time_left(now);
+        let left = match (ceiling_left, guest_left) {
+            (Some(ceiling), Some(guest)) => ceiling.min(guest),
+            _ => NO_CALL_STATEMENT,
+        };
         StatementBounds {
             deadline: now + left,
             max_result_bytes: MAX_RESULT_BYTES,
@@ -108,11 +111,9 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
         let native_params: Vec<HostSqlValue> = params.into_iter().map(Into::into).collect();
         let storage = Arc::clone(&entry.storage);
         let bounds = self.statement_bounds();
-        let wait = self.budget.host_wait();
         let executed = storage
             .execute_bounded(&sql, &native_params, &bounds)
             .map(|n| n as u64);
-        drop(wait);
         executed.map_err(|e| self.refused("execute", format!("execute: {e:#}")))
     }
 
@@ -130,11 +131,9 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
 
         let storage = Arc::clone(&entry.storage);
         let bounds = self.statement_bounds();
-        let wait = self.budget.host_wait();
         let queried = storage.query_map_bounded(&sql, &native_params, &bounds, |row| {
             Ok(row.columns().to_vec())
         });
-        drop(wait);
         let rows = queried.map_err(|e| self.refused("query", format!("query: {e:#}")))?;
 
         Ok(rows
@@ -414,6 +413,47 @@ mod tests {
         assert!(
             message.contains("ran past the call's time limit"),
             "{message}"
+        );
+    }
+
+    /// SQL runs on the host's CPU for the guest, so it counts as guest
+    /// time: a call of 100 ms of guest time and a second of waiting stops
+    /// the statement near the 100 ms.
+    #[test]
+    fn a_statement_stops_at_the_guest_time_left_not_at_the_ceiling() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(items_storage(&dir));
+        let rep = state.connection().expect("a handle").rep();
+        state.budget.start(
+            std::time::Instant::now(),
+            std::time::Duration::from_millis(100),
+            std::time::Duration::from_secs(1),
+        );
+        let started = std::time::Instant::now();
+
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = state.query(
+                handle(rep),
+                "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) \
+                 SELECT count(*) FROM c"
+                    .to_string(),
+                vec![],
+            );
+            crate::best_effort::discard(
+                sender.send(result.map(|rows| rows.len())),
+                "the test gave up waiting and dropped the receiver",
+            );
+        });
+        let result = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the query ran past every bound");
+
+        result.expect_err("the count never finishes");
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < std::time::Duration::from_millis(700),
+            "stopped after {elapsed:?}, near the ceiling of 1.1 s and not the guest limit"
         );
     }
 

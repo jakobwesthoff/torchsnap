@@ -158,6 +158,16 @@ impl CallBudget {
         self.ceiling
     }
 
+    /// How much of its own compute the running call has left: the limit
+    /// less the time since the start that was not spent waiting in the
+    /// host. `None` when no call runs.
+    pub(crate) fn guest_time_left(&self, now: Instant) -> Option<Duration> {
+        let started = self.started?;
+        let elapsed = now.saturating_duration_since(started);
+        let guest = elapsed.saturating_sub(self.waits().time);
+        Some(self.limit.saturating_sub(guest))
+    }
+
     /// How long the running call may still take in all, host time included.
     /// `None` when no call runs.
     pub(crate) fn remaining_ceiling(&self, now: Instant) -> Option<Duration> {
@@ -459,6 +469,33 @@ mod tests {
         assert_eq!(budget.verdict(after(t0, 410)), Verdict::Continue(19));
         // 90 ms of compute later the guest has used its 100 ms.
         assert_eq!(budget.verdict(after(t0, 500)), Verdict::Stop);
+    }
+
+    #[test]
+    fn the_guest_time_left_leaves_out_the_waits() {
+        let (mut budget, t0) = budget();
+        budget.entering_host(after(t0, 10));
+        budget.returned_from_host(after(t0, 410));
+
+        // 450 ms in all, 400 of them waiting: 50 ms of guest time used.
+        assert_eq!(
+            budget.guest_time_left(after(t0, 450)),
+            Some(Duration::from_millis(50))
+        );
+        assert_eq!(
+            budget.guest_time_left(after(t0, 5_000)),
+            Some(Duration::ZERO)
+        );
+    }
+
+    #[test]
+    fn no_guest_time_is_left_to_a_call_that_has_not_started() {
+        let (_budget, t0) = budget();
+
+        assert_eq!(
+            CallBudget::new(Duration::from_millis(5)).guest_time_left(t0),
+            None
+        );
     }
 
     #[test]
