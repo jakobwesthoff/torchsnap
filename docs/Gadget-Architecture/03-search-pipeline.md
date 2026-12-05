@@ -47,6 +47,10 @@ from a thread with a current Tokio runtime.
 Two branches: prefix-exclusive and the normal catalog + fan-out path.
 Empty queries short-circuit by sending only `Done`.
 
+`search` in this document is the host's own trait method
+(`ErasedSearch::search`). For a WASM gadget the bridge forwards it to the
+`query.answer` export.
+
 ### Prefix-exclusive routing (ADR 0012)
 
 `find_prefix_match` walks the prefixes of the active gadget slots, as
@@ -141,10 +145,13 @@ After the `JoinSet` drains, the host emits `Done`.
 - Query phase: N concurrent `spawn_blocking` tasks (one per active
   gadget) on Tokio's blocking pool. The host streams results back as
   each task completes, with no all-or-nothing barrier.
-- A WASM gadget whose lane call has run for more than 2 seconds is
-  skipped: `WasmGadgetBridge::search` answers `None` without calling the
-  guest (ADR 0119). Its catalog still matches, since `entries()` reads
-  the published list without a call.
+- A WASM gadget whose guest call has held the store for more than 500 ms,
+  or whose start still runs, is skipped: `WasmGadgetBridge::search`
+  answers `None` without calling the guest (`BusyTimes::skip_search` in
+  `wasm/bridge.rs`, ADR 0119). The skip is owed: when that call or the
+  start ends, the bridge raises a `rerun-query` for the gadget
+  (`owe_search`). Its catalog still matches, since `entries()` reads the
+  published list without a call.
 
 ### Stale-call elision (WASM only)
 
@@ -152,16 +159,25 @@ After the `JoinSet` drains, the host emits `Done`.
 
 WASM components are single-threaded by spec, so every guest export
 serializes on the per-instance store mutex. When a guest call runs
-long, every later keystroke's `search()` call queues behind it.
-Without elision, FIFO would drain the entire backlog after the slow
-call finishes, wasting compute on results of queries the
-user has already replaced.
+long, every later keystroke's search queues behind it. Without elision,
+FIFO would drain the entire backlog after the slow call finishes,
+wasting compute on results of queries the user has already replaced.
 
-`WasmGadgetInstance::search` increments
-`search_generation: AtomicU64` on entry, then re-checks the counter
-*after* acquiring the store lock. If a newer call has registered
-during the wait, the older call returns an empty answer (no rows tree,
-no inline view) without invoking the guest.
+Each `query.answer` call carries the host's order of it, a
+`SearchOrder::Host { generation, sequence }` (`entry_store.rs`): the
+generation of the search and the sequence of the call inside it, the
+keystroke's own search before its reruns. `WasmGadgetInstance::search`
+records the order in `newest_search` when it is the newest, and compares
+again *after* acquiring the store lock. A call that is older in host
+order than one recorded does not run, and its answer is `None`: the
+gadget was not asked, so its rows and its inline view stay as they are.
+The order is the host's, not the order in which calls reach the
+instance, so a stale call that arrives late is the one skipped. A call
+with `SearchOrder::Latest`, such as a test's, is neither recorded nor
+skipped.
+
+A component without the `query` export answers every call with an empty
+answer, which offers nothing and takes nothing back.
 
 Native gadgets do not have this problem and do not need this gate.
 
@@ -205,24 +221,25 @@ as none, so an answer still under way when the gadget stopped cannot
 bring it back. The view leaves once the gadget's `disable()` returned,
 which waits only while a call of the gadget still runs.
 
-## Refresh (ADR 0119)
+## Rerun (ADR 0119)
 
 `search_refresh.rs` holds `RefreshHub`, which remembers the search on
-screen. A gadget that answers a call with `refresh-search` asks the hub
-(`refresh.ask`) to run its `search` again with the arguments of its
-last keystroke batch. A gadget refreshes at most once per 250 ms, an
-ask inside that window runs at its end, and later asks fold into it. A
-refresh waits while that gadget answers a keystroke (the
-`RefreshHub::keystroke` hold of both search paths) and is dropped when a
-newer search began, the gadget is off or the search ended. Its answer
-goes through the active search's sink as `SearchMessage::Refreshed`,
-which replaces that gadget's rows in the launcher, and its inline answer
-goes to the inline pool like a keystroke's, marked as refreshed. A refresh carries no
-stamp, and the host acts on no effect of it.
+screen. A gadget that answers a call with `rerun-query` asks the hub
+(`refresh.ask`) to run its query again with the arguments of its last
+keystroke batch. A gadget reruns at most once per 250 ms
+(`REFRESH_WINDOW`), an ask inside that window runs at its end, and later
+asks fold into it. A rerun waits while that gadget answers a keystroke
+(the `RefreshHub::keystroke` hold of both search paths) and is dropped
+when a newer search began, the gadget is off or the search ended. Its
+answer goes through the active search's sink as
+`SearchMessage::Refreshed`, which replaces that gadget's rows in the
+launcher, and its inline answer goes to the inline pool like a
+keystroke's, marked as refreshed. A rerun carries no stamp, and the host
+acts on no effect of it.
 
-When a refresh changes the selected row or the selected inline view,
-the launcher drops an Enter or slot key within 400 ms and its footer
-says "Changed, press again".
+When a rerun changes the selected row or the selected inline view,
+the launcher drops an Enter or slot key within 400 ms (`CHANGE_DWELL`) and
+its footer says "Changed, press again".
 
 ## Sort comparator
 
@@ -279,8 +296,9 @@ the use (`resolve_and_record_use`) *before* dispatching to the
 gadget, so user intent is captured even when the action errors.
 
 The WIT `frecency` interface (`gadget-sdk/wit/deps/host/host.wit`)
-is purely read-side: it lets a gadget query its own top items to
-drive UI like the emoji picker's empty-query browse mode. It is not
+is purely read-side: `top-items(view, limit)` lets a gadget read the top
+items of its result list (`none`) or of one of its views (`some(name)`)
+to drive UI like the emoji picker's empty-query browse mode. It is not
 involved in the search-result-bonus path.
 
 ## Gadget contract
@@ -309,27 +327,25 @@ has the same three methods over the gadget's own
 JSON, drops and logs an entry whose command does not encode, and
 decodes the command string again before `Search::execute`.
 
-WASM gadgets implement the WIT `search` and `gadget-events`
-interfaces (`gadget-sdk/wit/torchsnap-gadget.wit`) and reach the host
-through `WasmGadgetBridge` (`wasm/bridge.rs`), which implements
-`Gadget` and `ErasedSearch` directly and passes command strings
-through unchanged. The bridge's `search_prefixes()` returns the
-prefixes the gadget described when it started (`gadget-events.describe`,
-kept in the bridge's slot), none for a component without
-`gadget-events`, so prefix matching does not touch the WASM store
-mutex.
+WASM gadgets implement the WIT `query` and `gadget-events` interfaces
+(`gadget-sdk/wit/torchsnap-gadget.wit`) and reach the host through
+`WasmGadgetBridge` (`wasm/bridge.rs`), which implements `Gadget` and
+`ErasedSearch` directly and passes command strings through unchanged.
+The bridge's `search_prefixes()` returns the prefixes the gadget
+described when it started (`query.describe`, kept in the bridge's slot),
+none for a component without `query`, so prefix matching does not touch
+the WASM store mutex.
 
 WIT differences worth noting:
 
-- WIT `search-response` is a record of an optional rows tree, an
-  optional inline tree and properties (see
-  [02-data-types.md](02-data-types.md#search-response)). No rows tree
+- WIT `query-response` is a record of an optional rows tree, an
+  optional inline tree, a `wake-gadget` flag and properties (see
+  [02-data-types.md](02-data-types.md#query-mode)). No rows tree
   and no inline view map to `Gadget::search` returning `None` for a
   gadget without the `inline-view` permission. An empty rows tree is
   distinct: it means "I am participating but have no entries", and is
-  forwarded so per-source eviction works. A `wake-gadget` flag in the
-  properties also asks the lane for another `gadget-events.update`
-  call.
+  forwarded so per-source eviction works. A `wake-gadget` flag also
+  asks the lane for another `gadget-events.update` call.
 - A `ts.item` carries `title-highlights` and `subtitle-highlights` as
   UTF-16 offsets, which match the host's `Utf16Positions`.
 - A `ts.item` and a `ts.inline` carry their actions as
@@ -338,18 +354,20 @@ WIT differences worth noting:
 
 ## Sample gadget shapes
 
-- `gadgets/bangs/`: query gadget. Demonstrates prefix-free
-  search with `!`-prefixed bang tokens detected inside the query text.
-- `gadgets/calculator/`: query gadget with a prefix (`=`). With the
-  prefix it answers the history rows; without it, a math expression that
-  evaluates is answered with an inline view of its value, and anything
-  else with nothing.
-- `gadgets/emoji-picker/`: query gadget with a prefix (`:`). Answers
-  the emoji rows behind it and uses `frecency::top-items` for an
-  empty-query browse mode. Returns no catalog entries.
-- `gadgets/hello-world/`: hybrid gadget with one catalog entry (`"greet"`)
-  plus `search()` for prefix mode (`!` answers with no rows)
-  and fuzzy petname matching in the non-prefix path.
+- `gadgets/template/`: the one gadget with a search prefix (`tpl:`,
+  `Gadget::PREFIXES`), a catalog entry and a settings page.
+- `gadgets/bangs/`: query gadget without a prefix. It detects
+  `!`-prefixed bang tokens anywhere in the query text.
+- `gadgets/calculator/`: no search prefix. A math expression typed
+  without a prefix that evaluates is answered with an inline view of its
+  value, and anything else with nothing. `=` is the prefix of its
+  calculator view, which lists the history.
+- `gadgets/emoji-picker/`: no search prefix and no catalog entries. `:`
+  is the prefix of its picker view, which uses `frecency::top-items` for
+  an empty-query browse mode.
+- `gadgets/hello-world/`: one catalog entry (`"greet"`), a query that
+  ranks 50 000 generated petnames without a prefix, and an echo view
+  behind `!`.
 
 ## Cancellation semantics
 

@@ -22,22 +22,22 @@ effects, the events of `gadget-events`, and ancillary settings shapes.
 |---|---|---|
 | Tree | `tree.tree`, `tree.node` | `WireTree`, `WireNode` (`torchsnap-gadget-ui`, `wire.rs`) |
 | Property list | `tree.prop`, `tree.value` | `Prop`, `Value` (`torchsnap-gadget-ui`) |
-| Search return value | `search.search-response` | `Option<GadgetResponse>` |
-| Rows of a search answer | a `ts.results` tree of `ts.item` nodes in `search-response.results` | `ScoredEntry` |
-| Inline view | a `ts.inline` tree in `search-response.inline` | `InlineOffer`, `InlineAnswer` |
-| Catalog | a `ts.results` tree passed to `catalog.publish` | `CatalogEntry` in `PublishedCatalog` (`wasm/published_catalog.rs`) |
+| Answer to a query | `query.query-response` | `Option<GadgetResponse>` |
+| Rows of a query answer | a `ts.results` tree of `ts.item` nodes in `query-response.results` | `ScoredEntry` |
+| Inline view | a `ts.inline` tree in `query-response.inline` | `InlineOffer`, `InlineAnswer` |
+| Catalog | a `ts.results` tree passed to `catalog.publish`, which answers with a `publish-outcome` | `CatalogEntry` in `PublishedCatalog` (`wasm/published_catalog.rs`) |
 | Action, action slots | the `action.<slot>.label` and `action.<slot>.command` properties of `ts.item` and `ts.inline` | `Action<C>`, `EntryActions<C>`, `Slot` |
 | Icon | the `icon-kind` and `icon` properties | `EntryIcon` |
-| Effect | `ui-types.effect` | `Effect` (`torchsnap-gadget-ui`) |
+| Effect | `ui-types.effect`, one list of effects per command | `Effect` (`torchsnap-gadget-ui`) |
 | Subscription | `ui-types.subscription` | read by `TimerSet` (`wasm/timer_set.rs`) |
-| Event to a gadget | `gadget-events.gadget-event` | `Event` of the lane (`wasm/runtime/lane.rs`) |
+| Event to a gadget | `gadget-events.gadget-event`, in an `update-request` | `Event` of the lane (`wasm/runtime/lane.rs`) |
 | A gadget's answer to events | `gadget-events.gadget-update` | `GadgetUpdate` (generated bindings) |
-| Stats row | `gadget-events.stat-row` | `StatLine` |
+| Rows of a stats item | a `ts.facts` tree, the answer of `gadget-events.stats` | `StatLine` (`convert_stats` in `wasm/ui_tree.rs`) |
 
 ## Trees (`tree` interface)
 
-Rows, a catalog and an inline view cross the boundary as trees (ADR
-0114, ADR 0120). A tree is a flat table:
+Rows, a catalog, an inline view and the rows of a stats item cross the
+boundary as trees (ADR 0114, ADR 0120). A tree is a flat table:
 
 ```wit
 record node {
@@ -48,8 +48,7 @@ record node {
 }
 
 record tree {
-  root: u32,               // always 0
-  nodes: list<node>,       // each node referenced at most once, only from a lower index
+  nodes: list<node>,       // each node referenced at most once, only from a lower index; the root is index 0
   props: list<prop>,
 }
 ```
@@ -57,9 +56,10 @@ record tree {
 A `prop` is a `name` and a `value` (`text`, `int`, `float`, `flag`,
 `nodes`, `texts`, `ints`, `floats`, `data`). The kinds and properties
 the host knows are listed in `gadgets/gadget-ui/vocabulary.json`, at
-level 1; a test keeps the file equal to `vocabulary.rs`. The model
-crate's validator checks every tree a gadget sends with one set of
-limits (`Caps::HOST`, the table of ADR 0120): a broken structural rule
+level 1, and `gadgets/gadget-ui/vocabulary-levels.md` shows each kind
+with where it may stand; a test keeps the file equal to `vocabulary.rs`.
+The model crate's validator checks every tree a gadget sends with one set
+of limits (`Caps::HOST`, the table of ADR 0120): a broken structural rule
 refuses the tree, a broken data rule is repaired and reported as a
 diagnostic.
 
@@ -93,8 +93,8 @@ kinds `ts.stack`, `ts.divider`, `ts.spacer`, `ts.text`, `ts.icon`,
 `ts.badge`, `ts.facts`, `ts.progress`, `ts.time`, `ts.code`,
 `ts.markdown` and `ts.image`. A content node with an action property
 refuses the view, and so do `ts.collection`, `ts.empty`, `ts.status`,
-`ts.detail`, `ts.split`, `ts.form`, `ts.item`, `ts.results` and a
-nested `ts.inline`, and so do `ts.scroll` and `ts.group`. Content
+`ts.detail`, `ts.split`, `ts.scroll`, `ts.group`, `ts.item`,
+`ts.results` and a nested `ts.inline`. Content
 estimated taller than 140 points is clipped, and the validator reports
 it. The host converts a valid view into an `InlineOffer` with the gadget id, key,
 title, score, actions and the validated content.
@@ -110,7 +110,7 @@ the same five cases, and the host maps them to `EntryIcon`. A favicon
 reference is a `torchsnap-favicon://` URL or a path the host serves:
 `website-metadata.cache-entry.favicon` is an `option<string>`, since
 `torchsnap:host` may not use a `torchsnap:gadget` type (ADR 0117).
-`app-icon` requires the `icon-cache` permission in the manifest; the
+`app-icon` requires the `app-icons` permission in the manifest; the
 host resolves it to an `asset-icon` pointing at the cached image, or
 drops the icon if the application cannot be found or the permission is
 missing (`resolve_entry_icon` in `crates/torchsnap-core/src/wasm/bindings.rs`).
@@ -160,35 +160,54 @@ empty tree clears it (ADR 0121). The host validates the tree like the
 rows of a search answer, keeps the entries per instance in a
 `PublishedCatalog` and drops them when the gadget stops. A refused tree
 leaves the previous entries in place and writes a `gadget.catalog` warn
-record; it never traps the call. Native gadgets return
-`Vec<CatalogEntry>` from `entries()`.
+record; it never traps the call. `publish` answers with a
+`publish-outcome`: `accepted` (the host took the catalog), `cut` (how
+many items past the cap of 512 the host cut, zero for a refused
+catalog), `reason` (why the host refused it, `none` when it took it)
+and `props`. Native gadgets return `Vec<CatalogEntry>` from
+`entries()`.
 
 The host runs nucleo fuzzy matching against `title + keywords` of every
 entry. A keyword hit is scored but not highlighted.
 
 ## Query mode
 
-`search::search(query, matched-prefix) -> search-response`. Called on
-every keystroke. The gadget scores its own results.
+`query.answer(request: query-request) -> query-response`. Called on every
+keystroke without a prefix and behind each prefix the gadget described.
+The gadget scores its own results. `query.describe() -> query-info` runs
+once after `enable`; the `prefixes` of its answer are what the host
+routes by until the gadget is disabled.
 
-### `search-response`
+### `query-request`, `query-info` and `query-response`
 
 ```wit
-record search-response {
+record query-request {
+  query: string,
+  matched-prefix: option<string>,  // one of query-info.prefixes, when the query came behind it
+  props: list<prop>,
+}
+
+record query-info {
+  prefixes: list<string>,
+  props: list<prop>,
+}
+
+record query-response {
   results: option<tree>,   // a ts.results tree of ts.item nodes
   inline: option<tree>,    // a ts.inline tree; needs the inline-view permission
-  props: list<prop>,       // `wake-gadget` (a flag): call gadget-events.update again
+  wake-gadget: bool,       // call gadget-events.update again
+  props: list<prop>,
 }
 ```
 
 `results: none` means the gadget takes no part in the list: the host
-sends no batch for it, and on a refresh the rows it sent before stay.
+sends no batch for it, and on a rerun the rows it sent before stay.
 `some` with no items is an answer of no rows, which removes the rows it
 sent before. `inline: none` takes the gadget's inline view back for the
-query, on a refresh too. A `wake-gadget` flag says that tasks the search
-started are still ready after the SDK's round bound, so the host calls
-`gadget-events.update` again (`lift_search_response` in
-`wasm/bindings.rs`).
+query, on a rerun too. `wake-gadget` says that tasks `answer` started
+were still ready when the call had to stop, or asked for effects that
+leave with an update, so the host calls `gadget-events.update` again
+(`lift_search_response` in `wasm/bindings.rs`).
 
 The bridge checks both trees (`convert_answer` in `wasm/ui_tree.rs`)
 and maps the answer to `Option<GadgetResponse>`:
@@ -232,30 +251,38 @@ only a native gadget can set.
 ```wit
 variant effect {
   dismiss,                    // hide the launcher
-  close,                      // Escape on an empty query inside a view
+  close-view,                 // Escape on an empty query inside a view
   open-view(view-request),
   open-settings,              // the Settings window on this gadget's section
   show-message(string),
   set-query(string),
   select(string),             // key of an item or the inline
-  refresh-search,             // ask this gadget's search again
+  rerun-query,                // ask this gadget's query again
   report-problem(string),     // a failure Settings show on the gadget's card
   clear-problem,              // remove the problem the gadget reported
   extension(extension),
 }
 ```
 
+A call answers with one list of effects per command (`list<list<effect>>`).
+The host judges a list as a whole: a list that holds an `extension` it
+does not know is dropped with every effect in it, unless the extension's
+`args` carry `optional: flag(true)`, and the other lists stay. The drops of
+one call are one warn record, with the counts per extension kind
+(`outcome_of` in `wasm/bindings.rs`).
+
 `GadgetHost::execute` holds the effects of a result action against the
 result entry point (`apply_effects` in `gadget_host.rs`). It keeps
 `dismiss`, `open-view` and `show-message` for the launcher, runs
 `open-settings` itself and replaces it with `dismiss`, records a
-`report-problem`, removes it on `clear-problem` and asks for a refresh
-on `refresh-search`. An action of an inline view takes the same path
+`report-problem`, removes it on `clear-problem` and asks for a rerun on
+`rerun-query`. An action of an inline view takes the same path
 (`execute_inline`). A shortcut honours `open-settings` and `open-view`,
-`refresh-search`, `report-problem` and `clear-problem`. Every other
-effect is dropped with one `gadget.effect` warn record per kind. The launcher adapter turns the kept effects into
-its `PostAction` (`convert_effects`): `dismiss` hides the launcher, and
-`open-view` opens the gadget's view in the result list's place, or says
+`rerun-query`, `report-problem` and `clear-problem`. Every other effect
+is dropped with one `gadget.effect` warn record per kind. The launcher
+adapter turns the kept effects into its `PostAction`
+(`convert_effects`): `dismiss` hides the launcher, and `open-view` opens
+the gadget's view in the result list's place, or says
 `<gadget>: this view is not available` for one the gadget does not list
 (ADR 0124). A `show-message` is the action's failure: the launcher shows
 `<entry title> failed: <text>` in its footer. The table of every entry
@@ -271,36 +298,32 @@ action, which it shows in the same footer line.
 
 ## The `gadget-events` export
 
-`gadget-events` carries everything gadget-wide that is not a search.
+`gadget-events` carries everything gadget-wide that is not a query.
 
 ```wit
-describe: func() -> gadget-info;
-update: func(events: list<gadget-event>) -> result<gadget-update, string>;
-stats: func(item: string) -> result<list<stat-row>, string>;
+update: func(request: update-request) -> result<gadget-update, string>;
+stats: func(request: stats-request) -> result<tree, string>;
 ```
 
-`describe` runs once right after `enable`. Its `gadget-info` holds the
-`prefixes` the gadget answers to and a `props` list. The host routes by
-those prefixes until the gadget is disabled.
-
-`update` gets every event that waited, oldest first. The host calls it
-once with no events right after `describe`, for the effects of the
-start and the first subscription list.
+`update` gets every event that waited, oldest first, in an
+`update-request { events, props }`. The host calls it once with no events
+right after `query.describe`, for the effects of the start and the first
+subscription list.
 
 ```wit
 variant gadget-event {
   action(string),               // the command of an action on a result
-  settings-action(string),      // the message value of a settings page action item
+  settings-action(string),      // the id of a settings page action item
   setting-changed(setting-change),
   shortcut(string),             // a shortcut id from [shortcuts]
-  scheduled(string),            // a task id from [[tasks]]
-  completed(u64),               // a request is done; read it with requests.take-*
+  scheduled(string),            // a schedule id from [schedules.<id>]
+  completed(u64),               // a request is done; read it with http.take, command.take or website-metadata.take-fetch
   tick(string),                 // the key of a timer that fired
   extension(extension),
 }
 
 record gadget-update {
-  effects: list<effect>,
+  effects: list<list<effect>>,       // one list per command
   subscriptions: list<subscription>, // the gadget's subscriptions from now on
   wake: list<session-id>,
   wake-gadget: bool,                 // tasks are still ready: call update again
@@ -308,17 +331,18 @@ record gadget-update {
 }
 ```
 
-<!-- docs-rewrite: changes with U6 -->
-`wake` names sessions of views, which do not exist yet; the SDK sends
-it empty.
+`wake` names sessions of this gadget whose tasks were woken in the call.
+Tasks of the gadget itself are announced by `wake-gadget`, which also
+says that gadget-scope tasks are still ready after the SDK's round bound.
 
-`stats` answers a settings page `stats` item by its `message` value
-with `stat-row { label, value }` rows.
+`stats` answers a settings page `stats` item. The request holds the
+item's `id` and `props`, and the answer is a tree of one `ts.facts`
+node, each fact a row.
 
 ### Subscriptions
 
 ```wit
-record timer { key: string, milliseconds: u32 }
+record timer { key: string, interval-ms: u32, props: list<prop> }
 
 variant subscription {
   every(timer),
@@ -340,10 +364,19 @@ extension kinds are dropped with a warn record (`wasm/timer_set.rs`).
 does not cover, and several records end in `props: list<prop>` so they
 can grow (ADR 0115). A `prop` is a `name` and a `value` of the `tree`
 interface (`text`, `int`, `float`, `flag`, `nodes`, `texts`, `ints`,
-`floats`, `data`). The host writes a warn record for the `props` of an
-`open-view` request it gets (`outcome_of` in `wasm/bindings.rs`) and
-drops an extension subscription with a warn record; the SDK drops an
-extension event with a warn record (`adapter.rs` `decode_event`).
+`floats`, `data`). The records of the host package end in `props` too,
+with the host package's own `prop` (`text`, `int`, `float`, `flag`,
+`texts`, `data`), since a package may not use another package's types:
+`http-request`, `http-response`, `command-options`, `command-result`,
+`file-metadata`, `cache-entry` and `frecency-item`. A host ignores a
+property it does not know, and so does a gadget. The host writes a warn
+record for the `props` of an `open-view` request it gets (`outcome_of`
+in `wasm/bindings.rs`) and drops an extension subscription with a warn
+record; the SDK drops an extension event with a warn record
+(`adapter.rs` `decode_event`).
+
+Every error variant of the host package ends in `other(string)`, the case
+for a failure no other case names.
 
 ## Views (`ui` export)
 
@@ -354,10 +387,10 @@ The `ui` export of `torchsnap-gadget.wit` carries a gadget's views (ADR
 describe: func() -> list<view-info>;
 open: func(session: session-id, request: open-request) -> result<view-update, string>;
 update: func(session: session-id, events: list<event>, state: host-state) -> result<view-update, string>;
-close: func(session: session-id);
+close: func(session: session-id, info: close-info);
 ```
 
-`describe` runs once after `enable` and `gadget-events.describe`, before
+`describe` runs once after `enable` and `query.describe`, before
 the gadget takes part in any query. Each `view-info` holds the view's
 `name`, its `title` (what people call it; the host cleans it, cuts it at
 40 characters and shows `name` without one), its `prefix`, and
@@ -369,9 +402,9 @@ nothing, and the host shows the text. `ui-host.notify(session, message)`
 queues a message for one session of the gadget, or for all of them with
 `none`, and returns at once.
 
-`open-request` holds the view's `name`, the `argument` of the
-`view-request` that opened it, the launcher's `query` and an optional
-`collection-state`. `host-state` carries what the host owns for the next
+`open-request` holds the `view` name, the `argument` of the
+`view-request` that opened it, the launcher's `query`, an optional
+`collection-state` and `props`. `close-info` holds `props`. `host-state` carries what the host owns for the next
 tree:
 
 | Field | Meaning |
@@ -389,8 +422,10 @@ of the action the user ran), `tick` (a timer's key), `setting-changed`,
 session) or `extension`. A `view-update` holds `render` (the whole tree,
 or `none` to leave what the host shows as it is), `images` (`image-bytes`
 not sent before in the session), `effects`, `subscriptions`, `wake` (the
-SDK sends it empty) and `wake-gadget`, which the SDK sets after a
-`to_gadget` so the host calls `gadget-events.update` next. In a view
+sessions of the gadget whose tasks were woken in the call: the host reads
+the first 8, ignores an id that names no open view, and calls a view
+that names its own id again after 50 ms) and `wake-gadget`, which the SDK
+sets after a `to_gadget` so the host calls `gadget-events.update` next. In a view
 `subscription.selection` and `subscription.setting` are honoured.
 
 ### View trees
@@ -450,18 +485,30 @@ one to the newest name, 8 MiB per image and 32 MiB per session.
 The effects of a view's calls are judged by the call: see
 [What a view's calls may ask for](../api/gadget-development.md#what-a-views-calls-may-ask-for).
 
-## Requests (`torchsnap:host/requests`)
+## Requests
 
-`start-http(http-request)`, `start-command(binary, command-options)`,
-`start-metadata(domain)` and `start-sleep(milliseconds)` return a
-`request-id` (a `u64` the host mints per gadget) or the reason the host
-did not start the request. `cancel(id)` stops the work, and no
-`completed` event follows. After `completed(id)` arrived, `take-http`,
-`take-command` and `take-metadata` return the outcome once; `none` when
-it was taken already or the call that delivered the event has returned.
-The records of the requests (`http-request`, `http-response`,
-`http-error`, `command-options`, `command-result`, `command-error`) live
-in the type-only interfaces `http-types` and `command-types`.
+`torchsnap:host/requests` holds `request-id` (a `u64` the host mints per
+gadget when a request starts), `start-error`, `start-sleep(duration-ms)`
+and `cancel(request)`. A sleep lasts at least 50 ms and has no outcome to
+take. `cancel` stops the work, and no `completed` event follows; an
+unknown id is ignored.
+
+The interfaces that start work on a capability have their own records, a
+`start` and a `take`:
+
+| Interface | Start | Take |
+|---|---|---|
+| `http` | `start(http-request)` | `take(request)` |
+| `command` | `start(binary, command-options)` | `take(request)` |
+| `website-metadata` | `start-fetch(domain)` | `take-fetch(request)` |
+
+A `start` returns a `request-id` or a `start-error`, which says why the
+host did not start the request: `permission-denied`, `invalid-argument`,
+`busy`, `not-in-call` or `other`. After `completed(id)` arrived, `take`
+returns the outcome once; `none` when it was taken already or the call
+that delivered the event has returned. A gadget that imports `http`
+without `[permissions.http]` origins, or `command` without a
+`[[permissions.command]]` rule, is refused at load.
 
 ## Host wire types
 
@@ -505,7 +552,7 @@ gadget.
 pub struct InlineView {
     pub serial: u64,                 // names this showing of the view
     pub offer: Arc<InlineOffer>,     // owner, key, title, score, actions, content
-    pub refreshed: bool,             // it replaced a view on screen after a refresh
+    pub refreshed: bool,             // it replaced a view on screen after a rerun
 }
 ```
 
@@ -540,7 +587,7 @@ this gadget (ADR 0012). `Inline` carries the inline view that wins, or
 definitive, and the launcher keeps the previous search's view, marked
 stale, until it arrives or `Done` does. `Note` is a line for the footer
 about something the host refused, such as an inline view, naming the
-gadget. `Refreshed` is a gadget's answer to its own `refresh-search`:
+gadget. `Refreshed` is a gadget's answer to its own `rerun-query`:
 its entries replace the ones the launcher holds for that gadget
 (ADR 0119). `Inline` is not serialized, since an inline view's
 commands never reach the launcher, and `Note` is not either.
@@ -563,7 +610,7 @@ write). The gadget parses the JSON itself; the
 `torchsnap-gadget-sdk` `settings::get<T>` /
 `settings::get_or<T>` / `settings::get_or_else<T>` helpers
 (`gadgets/gadget-sdk/src/settings.rs`) fold the parse step into the
-call. The interface needs `[permissions] settings = true`.
+call. The interface needs no permission.
 
 Settings defaults declared in `manifest.toml` `[settings]` are
 seeded into the host store on first load (existing user values
@@ -571,23 +618,24 @@ never overwritten).
 
 ### Settings page items
 
-A `stats` item reaches `gadget-events.stats(item)`, and an `action` item
-the `settings-action(item)` event of `gadget-events.update`, each with
-the item's `message` value. The bridge reads the first `show-message`
-of an action's answer as its failure, honours `refresh-search`,
-`report-problem` and `clear-problem`, and drops the rest (`judge_settings_action` in
+A `stats` item reaches `gadget-events.stats(stats-request)`, and an
+`action` item the `settings-action(id)` event of `gadget-events.update`,
+each with the item's `id`. A stats answer is one `ts.facts` tree; the
+host reads each fact as a row of a label and a text, and a tree the
+validator refuses is the item's error (`convert_stats` in
+`wasm/ui_tree.rs`). The bridge reads the first `show-message` of an
+action's answer as its failure, honours `rerun-query`, `report-problem`
+and `clear-problem`, and drops the rest (`judge_settings_action` in
 `wasm/judge.rs`). A native gadget answers both in its own
 `Gadget::stats` and `Gadget::settings_action` (see
 [05-gadget-messaging.md](05-gadget-messaging.md)).
 
-## Known gaps
+## Conversions
 
-- Highlight positions: the vocabulary says UTF-16 code unit
-  offsets (`title-highlights`, `subtitle-highlights`). The Rust host wraps them in a
+- Highlight positions: the vocabulary says UTF-16 code unit offsets
+  (`title-highlights`, `subtitle-highlights`). The Rust host wraps them in a
   `Utf16Positions` newtype, and the launcher adapter converts them to
-  char indices (`utf16_to_char_indices`). Historical TODOs in the
-  codebase noted nucleo grapheme-index issues; verify with the current
-  scoring pipeline if you touch highlighting.
+  char indices (`utf16_to_char_indices`).
 - Type sync: the host Rust structs of rows, entries and inline views
   are built from the validated trees by hand (`wasm/ui_tree.rs`,
   `wasm/published_catalog.rs`); `vocabulary.json` and `vocabulary.rs`
