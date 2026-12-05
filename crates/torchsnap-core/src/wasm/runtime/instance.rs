@@ -779,7 +779,7 @@ impl WasmGadgetInstance {
         };
         Ok(self
             .update(&[action])?
-            .map(|update| match update.effects.as_slice() {
+            .map(|update| match update.effects.concat().as_slice() {
                 [Effect::ShowMessage(reply)] => reply.clone(),
                 other => panic!("the probe `{method}` answered {other:?}, not one show-message"),
             }))

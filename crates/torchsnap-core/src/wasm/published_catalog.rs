@@ -61,6 +61,17 @@ pub struct PublishedCatalog {
     now: Box<dyn Fn() -> Instant + Send + Sync>,
 }
 
+/// What the host did with one publish, as the gadget is told.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublishOutcome {
+    /// The catalog was taken. A refused one leaves the previous entries.
+    pub accepted: bool,
+    /// How many items past the cap of the list were cut.
+    pub cut: u32,
+    /// Why the catalog was refused.
+    pub reason: Option<String>,
+}
+
 /// A tree turned into catalog entries, with the line that says what the
 /// validator repaired on the way.
 #[derive(Debug)]
@@ -116,12 +127,18 @@ impl PublishedCatalog {
     /// Replace the whole list with the entries of `tree`. A tree the
     /// validator refuses leaves the list as it was: one bad publish must
     /// not make every entry of the gadget vanish. `op` is the guest call
-    /// the publish came from, for its records.
-    pub fn replace(&self, tree: &WireTree, op: Option<OpId>) {
+    /// the publish came from, for its records. The answer is what the
+    /// gadget is told of it.
+    pub fn replace(&self, tree: &WireTree, op: Option<OpId>) -> PublishOutcome {
         let log = self.console.with_op(op);
         match catalog_entries_from_tree(tree) {
             Ok(converted) => {
                 let count = converted.entries.len();
+                let cut = tree.nodes.first().map_or(0, |root| {
+                    root.children
+                        .len()
+                        .saturating_sub(torchsnap_gadget_ui::limits::LIST_ITEMS)
+                });
                 {
                     let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
                     state.generation += 1;
@@ -140,6 +157,11 @@ impl PublishedCatalog {
                 {
                     log.write(Level::Warn, TARGET, repairs, Vec::new(), None);
                 }
+                PublishOutcome {
+                    accepted: true,
+                    cut: u32::try_from(cut).unwrap_or(u32::MAX),
+                    reason: None,
+                }
             }
             Err(refusal) => {
                 if self.allowed(&self.refusals) {
@@ -150,6 +172,11 @@ impl PublishedCatalog {
                         Vec::new(),
                         None,
                     );
+                }
+                PublishOutcome {
+                    accepted: false,
+                    cut: 0,
+                    reason: Some(refusal.to_string()),
                 }
             }
         }

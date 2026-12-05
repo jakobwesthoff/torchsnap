@@ -247,16 +247,19 @@ mod tests {
             ids(&found),
             [
                 "R1 torchsnap:gadget/search",
+                "R2 torchsnap:gadget/catalog/publish",
                 "R2 torchsnap:gadget/gadget-events/describe",
                 "R2 torchsnap:gadget/gadget-events/stats",
                 "R2 torchsnap:gadget/gadget-events/update",
                 "R2 torchsnap:gadget/ui/close",
                 "R3 torchsnap:gadget/gadget-events/gadget-info",
+                "R3 torchsnap:gadget/gadget-events/gadget-update",
                 "R3 torchsnap:gadget/gadget-events/stat-row",
                 "R3 torchsnap:gadget/tree/tree",
                 "R3 torchsnap:gadget/ui-types/effect",
                 "R3 torchsnap:gadget/ui-types/timer",
                 "R3 torchsnap:gadget/ui-types/view-info",
+                "R3 torchsnap:gadget/ui-types/view-update",
                 "R5 torchsnap:gadget/world/gadget/export/search",
             ]
         );

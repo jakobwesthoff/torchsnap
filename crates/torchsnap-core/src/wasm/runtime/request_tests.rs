@@ -81,7 +81,10 @@ fn rig_with(edit: impl FnOnce(&mut ProvisionedCaps)) -> Rig {
         .update(&[])
         .expect("the first call does not trap")
         .expect("the gadget answers its first update");
-    assert!(matches!(first.effects.as_slice(), [Effect::RerunQuery]));
+    assert!(matches!(
+        first.effects.concat().as_slice(),
+        [Effect::RerunQuery]
+    ));
     while completions.try_recv().is_ok() {}
     Rig {
         _runtime: runtime,
@@ -182,7 +185,9 @@ fn an_action_with_no_task_comes_back_with_no_effects() {
     let update = rig.act("problem");
 
     assert_eq!(update.effects.len(), 1);
-    assert!(matches!(&update.effects[0], Effect::ReportProblem(text) if text == "it broke"));
+    assert!(
+        matches!(update.effects[0].as_slice(), [Effect::ReportProblem(text)] if text == "it broke")
+    );
 }
 
 // =========================================================
@@ -198,7 +203,10 @@ fn a_sleep_completes_and_its_message_runs_in_the_call_that_is_told_of_it() {
     let completion = rig.next_completion();
     let update = rig.deliver(completion);
 
-    assert!(matches!(update.effects.as_slice(), [Effect::Dismiss]));
+    assert!(matches!(
+        update.effects.concat().as_slice(),
+        [Effect::Dismiss]
+    ));
     assert_eq!(rig.log(), vec!["slept".to_owned()]);
 }
 
@@ -231,7 +239,10 @@ fn a_cancelled_completion_does_not_hide_the_ones_told_with_it() {
         queued(Event::Completed(alive.id), None),
     ]);
 
-    assert!(matches!(update.effects.as_slice(), [Effect::RerunQuery]));
+    assert!(matches!(
+        update.effects.concat().as_slice(),
+        [Effect::RerunQuery]
+    ));
     assert_eq!(rig.log(), vec!["slept refresh".to_owned()]);
 }
 

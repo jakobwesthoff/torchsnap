@@ -57,6 +57,11 @@ impl Rig {
         self.catalog.replace(tree, Some(7));
     }
 
+    /// The outcome the gadget is told of a publish.
+    fn outcome_of(&self, tree: &WireTree) -> PublishOutcome {
+        self.catalog.replace(tree, Some(7))
+    }
+
     /// The list as the host reads it, with icons passed through as sent.
     fn entries(&self) -> Vec<CatalogEntry> {
         self.catalog.snapshot(|_| Vec::new()).to_vec()
@@ -533,4 +538,43 @@ fn a_publish_through_one_handle_is_read_through_the_other() {
     let read = catalog.snapshot(|_| Vec::new());
     assert_eq!(read.len(), 1);
     assert_eq!(read[0].id, "a");
+}
+
+#[test]
+fn an_accepted_publish_says_so_and_cuts_nothing() {
+    let rig = Rig::new();
+    let outcome = rig.outcome_of(&tree(&[titled("a"), titled("b")]));
+    assert_eq!(
+        outcome,
+        PublishOutcome {
+            accepted: true,
+            cut: 0,
+            reason: None
+        }
+    );
+}
+
+#[test]
+fn a_catalog_over_the_cap_reports_how_many_items_it_cut() {
+    let rig = Rig::new();
+    let items: Vec<_> = (0..515).map(|i| titled(&format!("k{i:03}"))).collect();
+    let outcome = rig.outcome_of(&tree(&items));
+    assert!(outcome.accepted);
+    assert_eq!(outcome.cut, 3);
+    assert_eq!(rig.ids().len(), 512);
+}
+
+#[test]
+fn a_refused_publish_says_why_and_keeps_the_previous_entries() {
+    let rig = Rig::new();
+    rig.publish(&tree(&[titled("a")]));
+    let mut broken = tree(&[titled("b")]);
+    broken.nodes[0].kind = "ts.stack".into();
+
+    let outcome = rig.outcome_of(&broken);
+
+    assert!(!outcome.accepted);
+    assert_eq!(outcome.cut, 0);
+    assert!(outcome.reason.is_some_and(|reason| !reason.is_empty()));
+    assert_eq!(rig.ids(), ["a"]);
 }

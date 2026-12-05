@@ -189,14 +189,21 @@ impl<M> TaskSpec<M> {
 /// value, so tests assert on it.
 #[must_use]
 pub struct Cmd<M> {
-    effects: Vec<Effect>,
+    /// One group per command that was put together: the host judges a
+    /// group as a whole, so an effect it cannot honour takes down only the
+    /// command it belongs to.
+    effects: Vec<Vec<Effect>>,
     tasks: Vec<TaskSpec<M>>,
 }
 
 impl<M> Cmd<M> {
     fn of(effects: Vec<Effect>) -> Self {
         Self {
-            effects,
+            effects: if effects.is_empty() {
+                Vec::new()
+            } else {
+                vec![effects]
+            },
             tasks: Vec::new(),
         }
     }
@@ -212,14 +219,26 @@ impl<M> Cmd<M> {
         Self::of(Vec::new())
     }
 
-    /// A command that only carries `effects`, for code that collected
-    /// them from several calls.
+    /// A command that only carries `effects`, all of them as one group.
     pub fn from_effects(effects: Vec<Effect>) -> Self {
         Self::of(effects)
     }
 
-    /// All the commands, in order. A task replaces an earlier one of the
-    /// batch under the same key, as it would replace a running one.
+    /// A command that only carries the groups `groups`, each kept as the
+    /// command it was. Empty groups are dropped.
+    pub fn from_groups(groups: Vec<Vec<Effect>>) -> Self {
+        Self {
+            effects: groups
+                .into_iter()
+                .filter(|group| !group.is_empty())
+                .collect(),
+            tasks: Vec::new(),
+        }
+    }
+
+    /// All the commands, in order, each with its effects as a group of its
+    /// own. A task replaces an earlier one of the batch under the same
+    /// key, as it would replace a running one.
     pub fn batch(commands: impl IntoIterator<Item = Cmd<M>>) -> Self {
         let mut batch = Self::none();
         for command in commands {
@@ -315,8 +334,13 @@ impl<M> Cmd<M> {
         Self::of_task(key.into(), TaskWork::Cancel)
     }
 
-    /// The effects, in the order they were asked for.
-    pub fn effects(&self) -> &[Effect] {
+    /// The effects of every group, in the order they were asked for.
+    pub fn effects(&self) -> Vec<Effect> {
+        self.effects.iter().flatten().cloned().collect()
+    }
+
+    /// The effects as the groups the host judges, one per command.
+    pub fn effect_groups(&self) -> &[Vec<Effect>] {
         &self.effects
     }
 
@@ -325,9 +349,9 @@ impl<M> Cmd<M> {
         self.tasks.iter().map(|task| task.key.as_str())
     }
 
-    /// The effects without the tasks. A caller that cannot run tasks drops
-    /// them here, so it checks [`Cmd::task_keys`] first.
-    pub fn into_effects(self) -> Vec<Effect> {
+    /// The effect groups without the tasks. A caller that cannot run tasks
+    /// drops them here, so it checks [`Cmd::task_keys`] first.
+    pub fn into_effects(self) -> Vec<Vec<Effect>> {
         self.effects
     }
 
@@ -337,14 +361,18 @@ impl<M> Cmd<M> {
         std::mem::take(&mut self.tasks)
     }
 
-    /// Keep only the effects `keep` accepts. The tasks stay.
-    pub fn retain_effects(mut self, keep: impl FnMut(&Effect) -> bool) -> Self {
-        self.effects.retain(keep);
+    /// Keep only the effects `keep` accepts. A group that loses all its
+    /// effects goes. The tasks stay.
+    pub fn retain_effects(mut self, mut keep: impl FnMut(&Effect) -> bool) -> Self {
+        for group in &mut self.effects {
+            group.retain(&mut keep);
+        }
+        self.effects.retain(|group| !group.is_empty());
         self
     }
 
-    /// The effects and the tasks, in the order they were asked for.
-    pub fn into_parts(self) -> (Vec<Effect>, Vec<TaskSpec<M>>) {
+    /// The effect groups and the tasks, in the order they were asked for.
+    pub fn into_parts(self) -> (Vec<Vec<Effect>>, Vec<TaskSpec<M>>) {
         (self.effects, self.tasks)
     }
 }
@@ -449,7 +477,8 @@ mod tests {
         ];
         for (cmd, effect) in cases {
             assert_eq!(cmd.effects(), std::slice::from_ref(&effect), "{effect:?}");
-            assert_eq!(cmd.into_effects(), vec![effect]);
+            assert_eq!(cmd.effect_groups(), [vec![effect.clone()]]);
+            assert_eq!(cmd.into_effects(), vec![vec![effect]]);
         }
     }
 
@@ -532,6 +561,49 @@ mod tests {
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].key, "poll");
         assert_eq!(tasks[0].kind(), TaskKind::Cancel);
+    }
+
+    #[test]
+    fn a_batch_keeps_its_commands_apart() {
+        let cmd = Cmd::<Never>::batch([
+            Cmd::from_effects(vec![Effect::Dismiss, Effect::RerunQuery]),
+            Cmd::none(),
+            Cmd::show_message("a"),
+        ]);
+        assert_eq!(
+            cmd.effect_groups(),
+            [
+                vec![Effect::Dismiss, Effect::RerunQuery],
+                vec![Effect::ShowMessage("a".into())],
+            ]
+        );
+    }
+
+    #[test]
+    fn a_batch_of_batches_keeps_every_command_apart() {
+        let inner = Cmd::<Never>::batch([Cmd::dismiss(), Cmd::rerun_query()]);
+        let cmd = Cmd::batch([inner, Cmd::show_message("a")]);
+        assert_eq!(cmd.effect_groups().len(), 3);
+    }
+
+    #[test]
+    fn a_command_that_asks_for_nothing_has_no_group() {
+        assert!(Cmd::<Never>::none().effect_groups().is_empty());
+        assert!(
+            Cmd::<Never>::from_effects(Vec::new())
+                .effect_groups()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn retain_effects_drops_a_group_it_empties() {
+        let cmd = Cmd::<Never>::batch([
+            Cmd::from_effects(vec![Effect::Dismiss, Effect::RerunQuery]),
+            Cmd::dismiss(),
+        ])
+        .retain_effects(|effect| matches!(effect, Effect::RerunQuery));
+        assert_eq!(cmd.effect_groups(), [vec![Effect::RerunQuery]]);
     }
 
     #[test]
@@ -641,7 +713,7 @@ mod tests {
     fn into_effects_drops_the_tasks() {
         let cmd = Cmd::batch([Cmd::dismiss(), Cmd::task("k", async { 1_u8 })]);
 
-        assert_eq!(cmd.into_effects(), vec![Effect::Dismiss]);
+        assert_eq!(cmd.into_effects(), vec![vec![Effect::Dismiss]]);
     }
 
     #[test]

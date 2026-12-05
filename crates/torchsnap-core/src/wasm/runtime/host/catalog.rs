@@ -17,18 +17,30 @@
 use torchsnap_gadget_ui::wire::WireTree;
 
 use crate::wasm::bindings;
+use crate::wasm::bindings::torchsnap::gadget::catalog::PublishOutcome;
 use crate::wasm::bindings::torchsnap::gadget::tree::Tree;
 
 use super::super::GadgetState;
 
 impl bindings::torchsnap::gadget::catalog::Host for GadgetState {
-    fn publish(&mut self, entries: Tree) {
+    fn publish(&mut self, entries: Tree) -> PublishOutcome {
         let Some(catalog) = &self.published else {
             let log = self.console.with_op(self.current_op);
             crate::record!(log, Warn, "gadget.catalog"; "the instance keeps no catalog, the publish is dropped");
-            return;
+            return PublishOutcome {
+                accepted: false,
+                cut: 0,
+                reason: Some("the instance keeps no catalog".to_owned()),
+                props: Vec::new(),
+            };
         };
-        catalog.replace(&WireTree::from(entries), self.current_op);
+        let outcome = catalog.replace(&WireTree::from(entries), self.current_op);
+        PublishOutcome {
+            accepted: outcome.accepted,
+            cut: outcome.cut,
+            reason: outcome.reason,
+            props: Vec::new(),
+        }
     }
 }
 
@@ -105,6 +117,39 @@ mod tests {
             .find(|record| record.target == "gadget.catalog")
             .expect("the publish is recorded");
         assert_eq!(published.op, Some(OP));
+    }
+
+    #[test]
+    fn a_publish_tells_the_gadget_what_the_host_did() {
+        let collector = Collector::new(true);
+        let catalog = Arc::new(PublishedCatalog::new(collector.log().for_gadget("cat")));
+        let mut state = state_with_console(&collector);
+        state.published = Some(Arc::clone(&catalog));
+
+        let taken = state.publish(one_entry());
+        assert!(taken.accepted);
+        assert_eq!(taken.cut, 0);
+        assert_eq!(taken.reason, None);
+
+        let mut broken = one_entry();
+        broken.nodes[0].kind = "ts.stack".to_owned();
+        let refused = state.publish(broken);
+        assert!(!refused.accepted);
+        assert!(refused.reason.is_some_and(|reason| !reason.is_empty()));
+    }
+
+    #[test]
+    fn a_publish_without_a_catalog_says_it_was_not_accepted() {
+        let collector = Collector::new(true);
+        let mut state = state_with_console(&collector);
+
+        let outcome = state.publish(one_entry());
+
+        assert!(!outcome.accepted);
+        assert_eq!(
+            outcome.reason.as_deref(),
+            Some("the instance keeps no catalog")
+        );
     }
 
     #[test]

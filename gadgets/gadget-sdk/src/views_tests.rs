@@ -372,6 +372,7 @@ fn to_gadget_runs_the_gadget_update_after_the_view_in_the_same_call() {
     let messages: Vec<_> = answer
         .effects
         .iter()
+        .flatten()
         .map(|effect| match effect {
             WitEffect::ShowMessage(text) => text.as_str(),
             other => panic!("only messages, got {other:?}"),

@@ -99,7 +99,7 @@ impl GadgetEventsGuest for FirstUpdateWakesPlugin {
             }
         }
         Ok(GadgetUpdate {
-            effects,
+            effects: vec![effects],
             subscriptions: Vec::new(),
             wake: Vec::new(),
             wake_gadget,

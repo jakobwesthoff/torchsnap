@@ -1299,7 +1299,7 @@ mod tests {
         let mut gadget = started();
         Fakes::current().fail_clipboard(true);
         let cmd = testing::update(&mut gadget, copy("2+2", "4"));
-        match cmd.effects() {
+        match cmd.effects().as_slice() {
             [Effect::ShowMessage(text)] => {
                 assert!(text.starts_with("copy to clipboard: "), "{text}")
             }
@@ -1384,7 +1384,7 @@ mod tests {
             &mut gadget,
             GadgetEvent::SettingsAction("clear-history".into()),
         );
-        match cmd.effects() {
+        match cmd.effects().as_slice() {
             [Effect::ShowMessage(text)] => assert!(text.starts_with("delete: "), "{text}"),
             other => panic!("expected the failure message, got {other:?}"),
         }

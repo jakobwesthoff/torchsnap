@@ -257,6 +257,7 @@ Each record ends in `props`. The host reads the properties listed here and ignor
 | `query-request` | none |
 | `query-info` | none |
 | `query-response` | none |
+| `publish-outcome` | none |
 
 ## Extensions
 

@@ -201,7 +201,11 @@ interface ui-types {
     render: option<tree>,
     /// Image bytes not sent before in this session.
     images: list<image-bytes>,
-    effects: list<effect>,
+    /// One list per command the view put together. The host judges a list
+    /// as a whole: it drops one that holds an `extension` it does not know
+    /// unless the extension's args carry `optional: flag(true)`, and keeps
+    /// the other lists.
+    effects: list<list<effect>>,
     /// Everything the view listens to from now on.
     subscriptions: list<subscription>,
     /// Sessions of this gadget whose tasks were woken in this call. The
@@ -261,7 +265,8 @@ interface gadget-events {
   }
 
   record gadget-update {
-    effects: list<effect>,
+    /// One list per command, judged as in `view-update.effects`.
+    effects: list<list<effect>>,
     /// The gadget's subscriptions from now on.
     subscriptions: list<subscription>,
     /// Sessions of this gadget whose tasks were woken in this call. Tasks
@@ -293,7 +298,21 @@ interface gadget-events {
 /// Imported. Ungated. The gadget's always-on entries, which the host
 /// matches against every query itself, without calling the gadget.
 interface catalog {
-  use tree.{tree};
+  use tree.{tree, prop};
+
+  /// What the host did with a published catalog.
+  record publish-outcome {
+    /// The host took the catalog. A catalog it refused leaves the previous
+    /// entries in place.
+    accepted: bool,
+    /// How many items past the cap of 512 the host cut. Zero when the
+    /// catalog was refused.
+    cut: u32,
+    /// Why the host refused the catalog; `none` when it took it.
+    reason: option<string>,
+    /// Room for what later versions add.
+    props: list<prop>,
+  }
 
   /// Replaces the published entries: a `ts.results` tree of `ts.item`
   /// nodes, the gadget's whole catalog. An empty tree clears it.
@@ -306,7 +325,7 @@ interface catalog {
   /// the call. A tree too large to lift within the hostcall fuel fails the
   /// call like the arguments of any other import. The entries count from
   /// the next keystroke, and the host drops them when the gadget stops.
-  publish: func(entries: tree);
+  publish: func(entries: tree) -> publish-outcome;
 }
 
 /// Optional. What the gadget answers to a query typed in the launcher.

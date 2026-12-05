@@ -489,3 +489,52 @@ fn the_harness_passes_a_gadget_without_a_catalog() {
 }
 
 without_views!(Bare, Broken, Counted, Huge, Peeky, Shelf);
+
+// ---- what the host says of a publish ------------------------
+
+/// The warn records the gadget's console holds, oldest first.
+fn warnings() -> Vec<String> {
+    Fakes::current()
+        .take_logs()
+        .into_iter()
+        .filter(|record| matches!(record.level, crate::logging::Level::Warn))
+        .map(|record| record.message)
+        .collect()
+}
+
+#[test]
+fn a_refused_catalog_is_reported_and_published_again() {
+    SIZE.with(|size| size.set(2_000));
+    enabled::<Huge>();
+    assert_eq!(published().len(), 1);
+    let first = warnings();
+    assert!(
+        first
+            .iter()
+            .any(|line| line.contains("refused the catalog")),
+        "{first:?}"
+    );
+
+    // The host kept no list, so the same list goes out again after the
+    // next call that may have changed it.
+    adapter::gadget_events_update::<Huge>(crate::adapter::wire_update(vec![action(&Msg::Keep)]))
+        .expect("the update succeeds");
+    assert_eq!(published().len(), 2);
+}
+
+#[test]
+fn a_catalog_the_host_cuts_is_reported_with_the_count() {
+    SIZE.with(|size| size.set(600));
+    enabled::<Huge>();
+    let lines = warnings();
+    assert!(
+        lines.iter().any(|line| line.contains("cut 88 entries")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn an_accepted_catalog_is_not_reported() {
+    enabled::<Shelf>();
+    assert!(warnings().is_empty());
+}

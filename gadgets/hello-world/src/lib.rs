@@ -393,7 +393,7 @@ mod tests {
             &mut gadget,
             GadgetEvent::Msg(Command::CopyName("brave-otter".into())),
         );
-        match cmd.effects() {
+        match cmd.effects().as_slice() {
             [Effect::ShowMessage(text)] => {
                 assert!(text.starts_with("copy to clipboard: "), "{text}")
             }

@@ -553,6 +553,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`http::fetch`, `website_metadata::lookup`,
   `command::run(..).output()`). Gadgets built for API 0.10 must be
   rebuilt.
+- For gadget authors: the effects of a call come as one list per command.
+  Torchsnap drops a command that asks for an extension it does not know
+  (unless the extension is marked `optional`) and keeps the commands
+  beside it. `catalog.publish` answers what the host did with the list:
+  taken, how many entries it cut, or refused and why. The SDK sends a
+  refused list again after the next call that may have changed it and
+  tells the gadget through `Gadget::catalog_published`. In the Rust SDK
+  `Cmd::into_effects` and `Cmd::into_parts` return the effect groups, and
+  `Cmd::effects` returns the effects of all of them.
 - The install review and the gadget cards in Settings no longer list
   reading a gadget's own settings or usage history.
 - Uninstalling a gadget also deletes the usage history Torchsnap kept

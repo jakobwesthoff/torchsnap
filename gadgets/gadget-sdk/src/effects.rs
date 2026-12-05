@@ -89,9 +89,13 @@ pub(crate) fn encode_subscriptions<M>(sub: Sub<M>) -> Vec<wit::Subscription> {
         .collect()
 }
 
-/// The effects in the order given, encoded.
-pub(crate) fn encode_effects(effects: Vec<Effect>) -> Vec<wit::Effect> {
-    effects.into_iter().map(encode_effect).collect()
+/// The effects of each command in the order given, encoded: one list per
+/// command.
+pub(crate) fn encode_effects(commands: Vec<Vec<Effect>>) -> Vec<Vec<wit::Effect>> {
+    commands
+        .into_iter()
+        .map(|effects| effects.into_iter().map(encode_effect).collect())
+        .collect()
 }
 
 #[cfg(test)]
@@ -113,7 +117,10 @@ mod tests {
             Cmd::extension("future", vec![Prop::new("n", Value::Int(3))]),
         ]);
 
-        let encoded = encode_effects(cmd.into_effects());
+        let encoded: Vec<_> = encode_effects(cmd.into_effects())
+            .into_iter()
+            .flatten()
+            .collect();
 
         assert!(matches!(encoded[0], wit::Effect::Dismiss));
         assert!(matches!(encoded[1], wit::Effect::CloseView));
@@ -140,11 +147,14 @@ mod tests {
 
     #[test]
     fn the_gadget_scope_effects_keep_their_case_and_content() {
-        let encoded = encode_effects(vec![
+        let encoded: Vec<_> = encode_effects(vec![vec![
             Effect::RerunQuery,
             Effect::ReportProblem("lost the daemon".into()),
             Effect::ClearProblem,
-        ]);
+        ]])
+        .into_iter()
+        .flatten()
+        .collect();
 
         assert!(matches!(encoded[0], wit::Effect::RerunQuery));
         assert!(matches!(&encoded[1], wit::Effect::ReportProblem(t) if t == "lost the daemon"));

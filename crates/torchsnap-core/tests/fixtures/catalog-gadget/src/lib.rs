@@ -129,9 +129,15 @@ impl QueryGuest for CatalogGadget {
     fn answer(request: QueryRequest) -> QueryResponse {
         let query = request.query;
         match query.as_str() {
-            "replace" => publish(&one("replaced")),
-            "clear" => publish(&results(Vec::new())),
-            "refuse" => publish(&wrong_root()),
+            "replace" => {
+                publish(&one("replaced"));
+            }
+            "clear" => {
+                publish(&results(Vec::new()));
+            }
+            "refuse" => {
+                publish(&wrong_root());
+            }
             "flood" => {
                 for round in 0..100 {
                     publish(&one(&format!("flood-{round}")));

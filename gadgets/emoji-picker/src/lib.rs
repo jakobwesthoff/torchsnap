@@ -868,7 +868,7 @@ mod tests {
         let mut session = picker(&gadget, "crab");
         Fakes::current().fail_clipboard(true);
         let cmd = session.run_slot("🦀", Slot::Primary);
-        match cmd.effects() {
+        match cmd.effects().as_slice() {
             [Effect::ShowMessage(text)] => {
                 assert!(text.starts_with("write emoji to clipboard: "), "{text}")
             }

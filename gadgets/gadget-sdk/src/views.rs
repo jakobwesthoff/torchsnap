@@ -226,7 +226,8 @@ pub(crate) fn forget_sessions() {
 pub(crate) struct Answer {
     /// `None` when the tree equals the one the host holds.
     pub(crate) tree: Option<WireTree>,
-    pub(crate) effects: Vec<Effect>,
+    /// One group per command the view put together.
+    pub(crate) effects: Vec<Vec<Effect>>,
     pub(crate) subscriptions: Vec<wit::Subscription>,
     /// A `to_gadget` ran, so the host calls `gadget-events.update` next:
     /// that call polls the tasks it started and reports the gadget's
@@ -265,7 +266,7 @@ impl Answer {
 /// What a view's `Cmd` leaves for the host once the loop took out the
 /// `to_gadget` messages and the tasks.
 struct Split<M> {
-    effects: Vec<Effect>,
+    effects: Vec<Vec<Effect>>,
     to_gadget: Vec<String>,
     /// The view's own messages for after the `to_gadget` ones, as JSON.
     replies: Vec<String>,
@@ -283,15 +284,22 @@ fn split<M>(cmd: Cmd<M>) -> Split<M> {
             _ => None,
         })
     };
-    for effect in all {
-        match effect {
-            Effect::Extension { kind, args } if kind == TO_GADGET => {
-                to_gadget.extend(messages(args));
+    for command in all {
+        let mut kept = Vec::new();
+        for effect in command {
+            match effect {
+                Effect::Extension { kind, args } if kind == TO_GADGET => {
+                    to_gadget.extend(messages(args));
+                }
+                Effect::Extension { kind, args } if kind == TO_GADGET_REPLY => {
+                    replies.extend(messages(args));
+                }
+                other => kept.push(other),
             }
-            Effect::Extension { kind, args } if kind == TO_GADGET_REPLY => {
-                replies.extend(messages(args));
-            }
-            other => effects.push(other),
+        }
+        // A command that was only a message to the gadget leaves no group.
+        if !kept.is_empty() {
+            effects.push(kept);
         }
     }
     Split {
@@ -636,11 +644,15 @@ fn update_ask(
 }
 
 /// The key of the last `select` effect a call's commands asked for.
-fn selected_by(effects: &[Effect]) -> Option<String> {
-    effects.iter().rev().find_map(|effect| match effect {
-        Effect::Select(key) => Some(key.clone()),
-        _ => None,
-    })
+fn selected_by(commands: &[Vec<Effect>]) -> Option<String> {
+    commands
+        .iter()
+        .flatten()
+        .rev()
+        .find_map(|effect| match effect {
+            Effect::Select(key) => Some(key.clone()),
+            _ => None,
+        })
 }
 
 fn int_prop(props: &[wit_tree::Prop], name: &str) -> Option<u32> {

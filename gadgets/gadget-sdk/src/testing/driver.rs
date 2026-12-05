@@ -119,7 +119,7 @@ fn start_and_drive<G: Gadget>() -> Result<Vec<Effect>, String> {
     fail_on_drops(&driven.dropped);
     runtime::hold(driven.effects);
     runtime::end_of_call::<G>();
-    let effects = runtime::take_held_effects();
+    let effects: Vec<Effect> = runtime::take_held_effects().into_iter().flatten().collect();
     fail_on_unknown_views(&effects);
     Ok(effects)
 }
@@ -270,7 +270,7 @@ fn query_for<G: Gadget>(
     let driven = drive_until_idle::<G>(Entry::Unstamped);
     fail_on_drops(&driven.dropped);
     runtime::end_of_call::<G>();
-    (done.value, checked(Cmd::from_effects(driven.effects)))
+    (done.value, checked(Cmd::from_groups(driven.effects)))
 }
 
 /// Deliver `event` and return what the host would act on.
@@ -289,9 +289,9 @@ pub fn update<G: Gadget>(_gadget: &mut TestGadget<G>, event: GadgetEvent<G::Msg>
         .unwrap_or_else(|why| panic!("the event did not reach the gadget: {why}"));
     fail_on_drops(&done.dropped);
     if matches!(entry, Entry::Result | Entry::SettingsAction) {
-        fail_on_a_message_beside_effects(done.value.effects());
+        fail_on_a_message_beside_effects(&done.value.effects());
     }
-    for effect in done.value.effects() {
+    for effect in &done.value.effects() {
         assert!(
             runtime::honoured(entry, effect),
             "the host drops the {} effect of a {}",
@@ -316,7 +316,7 @@ fn drive<G: Gadget>(entry: Entry) -> Cmd<G::Msg> {
     let driven = drive_until_idle::<G>(entry);
     fail_on_drops(&driven.dropped);
     runtime::end_of_call::<G>();
-    checked(Cmd::from_effects(driven.effects))
+    checked(Cmd::from_groups(driven.effects))
 }
 
 /// How many calls the host would make for one wake before a test calls the
@@ -699,7 +699,7 @@ pub(super) fn fail_on_unknown_views(effects: &[Effect]) {
 
 /// `cmd`, once its `open-view` effects named views the gadget lists.
 fn checked<M>(cmd: Cmd<M>) -> Cmd<M> {
-    fail_on_unknown_views(cmd.effects());
+    fail_on_unknown_views(&cmd.effects());
     cmd
 }
 

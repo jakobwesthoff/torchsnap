@@ -147,31 +147,66 @@ impl From<torchsnap::gadget::ui_types::Effect> for torchsnap_gadget_ui::Effect {
     }
 }
 
-/// What a gadget's `gadget-events.update` answered for an action or a
-/// shortcut: the effects of the gadget's own UI. A gadget has no way to ask for the host's own
-/// share (quit, devtools).
+/// The kind of an extension effect the host does not know and the gadget
+/// did not mark `optional`. The host knows no extension, so every
+/// extension effect is unknown; one whose args carry `optional: flag(true)`
+/// may go without taking its command along.
+fn required_extension(effect: &torchsnap::gadget::ui_types::Effect) -> Option<&str> {
+    use torchsnap::gadget::tree::Value;
+    let torchsnap::gadget::ui_types::Effect::Extension(extension) = effect else {
+        return None;
+    };
+    let optional = extension
+        .args
+        .iter()
+        .any(|arg| arg.name == "optional" && matches!(arg.value, Value::Flag(true)));
+    (!optional).then_some(extension.kind.as_str())
+}
+
+/// What a gadget's `gadget-events.update` or view call answered for an
+/// action or a shortcut: the effects of the gadget's own UI, one list per
+/// command. A command that holds an extension the host does not know, and
+/// that the gadget did not mark optional, is dropped whole with a warn
+/// record, and the other commands stay. A gadget has no way to ask for the
+/// host's own share (quit, devtools).
 pub(crate) fn outcome_of(
-    effects: Vec<torchsnap::gadget::ui_types::Effect>,
+    commands: Vec<Vec<torchsnap::gadget::ui_types::Effect>>,
     console: &crate::console::Log,
 ) -> native::NativeOutcome {
-    // `props` is room for what later versions add. The host does not read
-    // them, and a gadget that sets them learns so here.
-    for effect in &effects {
-        if let torchsnap::gadget::ui_types::Effect::OpenView(request) = effect
-            && !request.props.is_empty()
-        {
+    let mut effects = Vec::new();
+    for command in commands {
+        if let Some(kind) = command.iter().find_map(required_extension) {
             crate::record!(
                 console,
                 Warn,
                 "gadget.effect",
-                view = request.view.as_str();
-                "Ignored the props of the request for the view {}: this host does not read them",
-                request.view
+                extension = kind,
+                count = command.len() as u64;
+                "Dropped a command of {} effect(s): it asks for the extension `{kind}`, which this host does not know",
+                command.len()
             );
+            continue;
         }
+        // `props` is room for what later versions add. The host does not
+        // read them, and a gadget that sets them learns so here.
+        for effect in &command {
+            if let torchsnap::gadget::ui_types::Effect::OpenView(request) = effect
+                && !request.props.is_empty()
+            {
+                crate::record!(
+                    console,
+                    Warn,
+                    "gadget.effect",
+                    view = request.view.as_str();
+                    "Ignored the props of the request for the view {}: this host does not read them",
+                    request.view
+                );
+            }
+        }
+        effects.extend(command.into_iter().map(Into::into));
     }
     native::NativeOutcome {
-        effects: effects.into_iter().map(Into::into).collect(),
+        effects,
         host: None,
     }
 }
@@ -607,14 +642,20 @@ mod tests {
             Wit::ClearProblem,
             Wit::Extension(Extension {
                 kind: "future".into(),
-                args: vec![Prop {
-                    name: "n".into(),
-                    value: Value::Int(3),
-                }],
+                args: vec![
+                    Prop {
+                        name: "n".into(),
+                        value: Value::Int(3),
+                    },
+                    Prop {
+                        name: "optional".into(),
+                        value: Value::Flag(true),
+                    },
+                ],
             }),
         ];
 
-        let outcome = outcome_of(wit, &crate::console::Collector::new(true).log());
+        let outcome = outcome_of(vec![wit], &crate::console::Collector::new(true).log());
 
         assert_eq!(outcome.host, None);
         assert_eq!(
@@ -633,10 +674,13 @@ mod tests {
                 Effect::ClearProblem,
                 Effect::Extension {
                     kind: "future".into(),
-                    args: vec![torchsnap_gadget_ui::Prop::new(
-                        "n",
-                        torchsnap_gadget_ui::Value::Int(3)
-                    )],
+                    args: vec![
+                        torchsnap_gadget_ui::Prop::new("n", torchsnap_gadget_ui::Value::Int(3)),
+                        torchsnap_gadget_ui::Prop::new(
+                            "optional",
+                            torchsnap_gadget_ui::Value::Flag(true)
+                        ),
+                    ],
                 },
             ]
         );
@@ -664,7 +708,7 @@ mod tests {
             request(vec![]),
         ];
 
-        let outcome = outcome_of(wit, &collector.log().for_gadget("things"));
+        let outcome = outcome_of(vec![wit], &collector.log().for_gadget("things"));
 
         assert_eq!(outcome.effects.len(), 2);
         let records: Vec<_> = collector
@@ -679,6 +723,89 @@ mod tests {
             records[0].message.contains("props"),
             "{}",
             records[0].message
+        );
+    }
+
+    fn extension(kind: &str, optional: bool) -> torchsnap::gadget::ui_types::Effect {
+        use torchsnap::gadget::tree::{Prop, Value};
+        use torchsnap::gadget::ui_types::{Effect as Wit, Extension};
+        Wit::Extension(Extension {
+            kind: kind.into(),
+            args: if optional {
+                vec![Prop {
+                    name: "optional".into(),
+                    value: Value::Flag(true),
+                }]
+            } else {
+                Vec::new()
+            },
+        })
+    }
+
+    #[test]
+    fn an_unknown_extension_drops_its_command_and_keeps_the_next() {
+        use torchsnap::gadget::ui_types::Effect as Wit;
+        use torchsnap_gadget_ui::Effect;
+
+        let collector = crate::console::Collector::new(true);
+        let groups = vec![
+            vec![Wit::Dismiss, extension("later", false)],
+            vec![Wit::ShowMessage("kept".into())],
+        ];
+
+        let outcome = outcome_of(groups, &collector.log().for_gadget("things"));
+
+        assert_eq!(outcome.effects, [Effect::ShowMessage("kept".into())]);
+        let records: Vec<_> = collector
+            .records()
+            .into_iter()
+            .filter(|record| record.target == "gadget.effect")
+            .collect();
+        assert_eq!(records.len(), 1, "{records:#?}");
+        assert_eq!(records[0].level, crate::console::Level::Warn);
+        assert!(
+            records[0].message.contains("later") && records[0].message.contains("2 effect"),
+            "{}",
+            records[0].message
+        );
+    }
+
+    #[test]
+    fn an_optional_extension_leaves_its_command_whole() {
+        use torchsnap::gadget::ui_types::Effect as Wit;
+
+        let collector = crate::console::Collector::new(true);
+        let groups = vec![vec![Wit::Dismiss, extension("later", true)]];
+
+        let outcome = outcome_of(groups, &collector.log());
+
+        assert_eq!(outcome.effects.len(), 2);
+        assert!(
+            collector
+                .records()
+                .iter()
+                .all(|record| record.target != "gadget.effect")
+        );
+    }
+
+    #[test]
+    fn commands_without_an_extension_keep_their_effects_in_order() {
+        use torchsnap::gadget::ui_types::Effect as Wit;
+        use torchsnap_gadget_ui::Effect;
+
+        let groups = vec![
+            vec![Wit::Dismiss, Wit::RerunQuery],
+            vec![],
+            vec![Wit::ShowMessage("m".into())],
+        ];
+        let outcome = outcome_of(groups, &crate::console::Collector::new(true).log());
+        assert_eq!(
+            outcome.effects,
+            [
+                Effect::Dismiss,
+                Effect::RerunQuery,
+                Effect::ShowMessage("m".into())
+            ]
         );
     }
 

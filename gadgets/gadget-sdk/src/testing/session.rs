@@ -137,7 +137,7 @@ where
     };
     let opened_without_tree = answer.tree.is_none();
     let (opened, woke_itself) = session.check(Cause::Open, answer);
-    session.opened = opened.into_effects();
+    session.opened = opened.effects();
     if woke_itself {
         // The tasks the open started need more rounds than a call runs.
         let _ = session.call_with(Cause::Background, Vec::new());
@@ -305,7 +305,7 @@ where
             effects.push(if session_owned {
                 self.call(Cause::Background, wit::Event::Completed(id))
             } else {
-                Cmd::from_effects(deliver_as::<V::Context>(id, Entry::Unstamped).into_effects())
+                Cmd::from_groups(deliver_as::<V::Context>(id, Entry::Unstamped).into_effects())
             });
         }
         state::with(|s| s.requests.clock_ms = target);
@@ -529,7 +529,7 @@ where
                 ),
             }
         }
-        for effect in &answer.effects {
+        for effect in answer.effects.iter().flatten() {
             assert!(
                 honoured(cause, effect),
                 "the host drops the {} effect of the view {} after a {}",
@@ -545,9 +545,9 @@ where
             runtime::end_of_call::<V::Context>();
             effects.extend(driven.effects);
         }
-        fail_on_unknown_views(&effects);
+        fail_on_unknown_views(&effects.iter().flatten().cloned().collect::<Vec<_>>());
         let woke_itself = answer.wake.contains(&self.id);
-        (Cmd::from_effects(effects), woke_itself)
+        (Cmd::from_groups(effects), woke_itself)
     }
 }
 

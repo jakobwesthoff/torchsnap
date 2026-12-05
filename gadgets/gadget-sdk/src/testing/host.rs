@@ -113,11 +113,35 @@ fn glob_matches(pattern: &str, path: &str) -> bool {
 /// host lifts it.
 pub mod catalog {
     use super::state;
+    use crate::torchsnap::gadget::catalog::PublishOutcome;
     use crate::torchsnap::gadget::tree::Tree;
 
-    pub fn publish(entries: &Tree) {
+    /// Keeps the tree and answers as the host does: a tree it refuses is
+    /// not accepted, and items past its cap are counted as cut.
+    pub fn publish(entries: &Tree) -> PublishOutcome {
+        use torchsnap_gadget_ui::model::{Caps, validate_results};
         let tree = crate::tree::from_wit(entries);
+        let outcome = match validate_results(&tree, &Caps::HOST) {
+            Ok(_) => PublishOutcome {
+                accepted: true,
+                cut: u32::try_from(tree.nodes.first().map_or(0, |root| {
+                    root.children
+                        .len()
+                        .saturating_sub(torchsnap_gadget_ui::limits::LIST_ITEMS)
+                }))
+                .unwrap_or(u32::MAX),
+                reason: None,
+                props: Vec::new(),
+            },
+            Err(refusal) => PublishOutcome {
+                accepted: false,
+                cut: 0,
+                reason: Some(refusal.to_string()),
+                props: Vec::new(),
+            },
+        };
         state::with(|s| s.published.push(tree));
+        outcome
     }
 }
 

@@ -16,7 +16,7 @@ use torchsnap_gadget_ui::model;
 use torchsnap_gadget_ui::wire::WireTree;
 
 use crate::catalog_import;
-use crate::{Gadget, data, runtime};
+use crate::{CatalogOutcome, Gadget, data, runtime};
 
 thread_local! {
     /// The tree the host holds, or `None` when this instance published
@@ -24,6 +24,9 @@ thread_local! {
     static PUBLISHED: RefCell<Option<WireTree>> = const { RefCell::new(None) };
     /// Set by every call that leased the gadget's value mutably.
     static DIRTY: Cell<bool> = const { Cell::new(false) };
+    /// The outcome the gadget was last told of, so one that repeats is
+    /// not told again.
+    static REPORTED: RefCell<Option<CatalogOutcome>> = const { RefCell::new(None) };
 }
 
 /// The gadget's value may have changed, so its catalog may have too.
@@ -34,6 +37,7 @@ pub(crate) fn mark_dirty() {
 /// A new instance on the host holds no catalog yet.
 pub(crate) fn forget_published() {
     PUBLISHED.with(|published| *published.borrow_mut() = None);
+    REPORTED.with(|reported| *reported.borrow_mut() = None);
 }
 
 /// Publish the catalog if the call that ends now may have changed it and
@@ -66,8 +70,23 @@ pub(crate) fn sync<G: Gadget>() {
     if unchanged {
         return;
     }
-    catalog_import::publish(&crate::tree::to_wit(encoded.tree.clone()));
-    PUBLISHED.with(|published| *published.borrow_mut() = Some(encoded.tree));
+    let outcome = CatalogOutcome::from_wit(catalog_import::publish(&crate::tree::to_wit(
+        encoded.tree.clone(),
+    )));
+    // A catalog the host refused leaves its previous list in place, so the
+    // list the SDK holds as published is none: the same entries go out
+    // again after the next call that may have changed them.
+    PUBLISHED.with(|published| {
+        *published.borrow_mut() = outcome.accepted.then_some(encoded.tree);
+    });
+    let again = REPORTED.with(|reported| reported.borrow().as_ref() == Some(&outcome));
+    if !again {
+        // An accepted list with nothing cut is not worth the gadget's time.
+        if !outcome.accepted || outcome.cut > 0 {
+            runtime::catalog_published::<G>(&outcome);
+        }
+        REPORTED.with(|reported| *reported.borrow_mut() = Some(outcome));
+    }
 }
 
 #[cfg(test)]

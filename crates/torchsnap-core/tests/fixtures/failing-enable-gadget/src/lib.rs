@@ -95,7 +95,7 @@ impl GadgetEventsGuest for FailingEnablePlugin {
             }
         }
         Ok(GadgetUpdate {
-            effects,
+            effects: vec![effects],
             subscriptions: Vec::new(),
             wake: Vec::new(),
             wake_gadget: false,

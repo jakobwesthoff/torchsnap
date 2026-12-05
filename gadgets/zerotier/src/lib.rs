@@ -1392,7 +1392,7 @@ mod tests {
             &mut gadget,
             GadgetEvent::Msg(Command::CopyId(JOINED_ID.into())),
         );
-        match cmd.effects() {
+        match cmd.effects().as_slice() {
             [Effect::ShowMessage(text)] => assert!(text.starts_with("clipboard write: "), "{text}"),
             other => panic!("expected the failure message, got {other:?}"),
         }

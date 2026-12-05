@@ -1005,7 +1005,7 @@ mod tests {
         let cmd = testing::answer_http(&mut gadget, NETWORK_URL, Err(HttpError::Timeout));
         assert!(
             matches!(
-                cmd.effects(),
+                cmd.effects().as_slice(),
                 [Effect::ReportProblem(text)]
                     if text.starts_with("Refreshing the bang database failed: fetch bang.js")
             ),
@@ -1036,7 +1036,7 @@ mod tests {
             }),
         );
         assert!(
-            matches!(failed.effects(), [Effect::ReportProblem(text)] if text.contains("HTTP 503")),
+            matches!(failed.effects().as_slice(), [Effect::ReportProblem(text)] if text.contains("HTTP 503")),
             "{failed:?}"
         );
 
@@ -1102,7 +1102,7 @@ mod tests {
             &mut gadget,
             GadgetEvent::Msg(Command::CopyUrl("https://b.test".into())),
         );
-        match (opened.effects(), copied.effects()) {
+        match (opened.effects().as_slice(), copied.effects().as_slice()) {
             ([Effect::ShowMessage(open)], [Effect::ShowMessage(copy)]) => {
                 assert!(open.starts_with("open URL: "), "{open}");
                 assert!(copy.starts_with("copy URL to clipboard: "), "{copy}");

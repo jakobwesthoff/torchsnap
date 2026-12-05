@@ -111,8 +111,9 @@ pub use exports::torchsnap::gadget::ui::Guest as UiGuest;
 // =========================================================
 pub use executor::RequestError;
 pub use exports::torchsnap::gadget::query as wit_query;
-pub use gadget::{Gadget, GadgetEvent, QueryRequest, StartContext, StatsRequest};
+pub use gadget::{CatalogOutcome, Gadget, GadgetEvent, QueryRequest, StartContext, StatsRequest};
 pub use settings_page::StatsReply;
+pub use torchsnap::gadget::catalog as wit_catalog;
 pub use torchsnap::gadget::tree as wit_tree;
 pub use torchsnap::gadget::ui_types as wit_ui_types;
 pub use torchsnap_gadget_ui::{
@@ -175,8 +176,8 @@ pub mod prelude {
         Scored, Slot, Sub, View, ViewRequest, ui,
     };
     pub use super::{
-        Gadget, GadgetEvent, QueryRequest, StartContext, StatsReply, StatsRequest, ThenReply,
-        ViewExt, notify, to_gadget,
+        CatalogOutcome, Gadget, GadgetEvent, QueryRequest, StartContext, StatsReply, StatsRequest,
+        ThenReply, ViewExt, notify, to_gadget,
     };
     pub use super::{
         assets, clipboard, filesystem, frecency, opener, path_resolver, platform,

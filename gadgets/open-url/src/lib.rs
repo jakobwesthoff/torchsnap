@@ -777,7 +777,7 @@ mod tests {
             &mut gadget,
             GadgetEvent::Msg(Command::OpenUrl("https://example.com".into())),
         );
-        match cmd.effects() {
+        match cmd.effects().as_slice() {
             [Effect::ShowMessage(text)] => assert!(text.starts_with("open URL: "), "{text}"),
             other => panic!("expected the failure message, got {other:?}"),
         }
@@ -792,7 +792,7 @@ mod tests {
             &mut gadget,
             GadgetEvent::Msg(Command::CopyUrl("https://example.com".into())),
         );
-        match cmd.effects() {
+        match cmd.effects().as_slice() {
             [Effect::ShowMessage(text)] => {
                 assert!(text.starts_with("copy URL to clipboard: "), "{text}")
             }

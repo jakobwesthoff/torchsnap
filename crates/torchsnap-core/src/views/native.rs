@@ -220,7 +220,7 @@ where
     /// `session`.
     fn absorb(&self, session: SessionId, cmd: Cmd<V::Msg>, reply: &mut NativeReply) {
         let (effects, tasks) = cmd.into_parts();
-        reply.effects.extend(effects);
+        reply.effects.extend(effects.into_iter().flatten());
         self.start_tasks(session, tasks);
     }
 

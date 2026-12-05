@@ -460,7 +460,7 @@ mod tests {
             &mut gadget,
             GadgetEvent::Msg(Command::OpenUrl("http://example.com".into())),
         );
-        match cmd.effects() {
+        match cmd.effects().as_slice() {
             [Effect::ShowMessage(text)] => {
                 assert!(text.contains("scheme not permitted: http"), "{text}");
             }
@@ -477,7 +477,7 @@ mod tests {
             &mut gadget,
             GadgetEvent::Msg(Command::OpenUrl("https://example.com".into())),
         );
-        match cmd.effects() {
+        match cmd.effects().as_slice() {
             [Effect::ShowMessage(text)] => assert!(text.starts_with("open URL: "), "{text}"),
             other => panic!("expected the failure message, got {other:?}"),
         }

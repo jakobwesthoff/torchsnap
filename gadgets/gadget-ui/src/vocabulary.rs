@@ -504,6 +504,10 @@ pub const RECORDS: &[RecordDef] = &[
         record: "query-response",
         props: &[],
     },
+    RecordDef {
+        record: "publish-outcome",
+        props: &[],
+    },
 ];
 
 /// An extension kind the host knows. At this level it knows none: an

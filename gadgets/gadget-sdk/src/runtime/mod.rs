@@ -287,18 +287,19 @@ fn is_busy() -> bool {
 
 thread_local! {
     /// Effects of a call that has no reply to carry them: the start, a
-    /// search, and the tasks that finish while those run. The next
-    /// `gadget-events.update` returns them.
-    static HELD: RefCell<Vec<Effect>> = const { RefCell::new(Vec::new()) };
+    /// query, and the tasks that finish while those run. The next
+    /// `gadget-events.update` returns them. Each command stays the group
+    /// it was, so the host judges it as the command it is.
+    static HELD: RefCell<Vec<Vec<Effect>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The effects held for the next `update`, oldest first.
-pub(crate) fn take_held_effects() -> Vec<Effect> {
+/// The effect groups held for the next `update`, oldest first.
+pub(crate) fn take_held_effects() -> Vec<Vec<Effect>> {
     HELD.with(|held| std::mem::take(&mut *held.borrow_mut()))
 }
 
-pub(crate) fn hold(effects: Vec<Effect>) {
-    HELD.with(|held| held.borrow_mut().extend(effects));
+pub(crate) fn hold(groups: Vec<Vec<Effect>>) {
+    HELD.with(|held| held.borrow_mut().extend(groups));
 }
 
 /// Start the gadget. A gadget that is still held is stopped first.
@@ -389,8 +390,9 @@ pub fn dispatch_untasked<G: Gadget>(
 /// What one drive of the executor produced.
 #[derive(Debug, Default)]
 pub struct Driven {
-    /// The honoured effects of the task messages, in order.
-    pub effects: Vec<Effect>,
+    /// The honoured effects of the task messages, in order, one group per
+    /// command.
+    pub effects: Vec<Vec<Effect>>,
     pub dropped: Vec<Dropped>,
     /// Tasks of the gadget are still ready after the round bound, so
     /// another call must run them.
@@ -466,6 +468,14 @@ pub fn stats<G: Gadget>(request: &StatsRequest) -> Result<StatsReply, String> {
         why.to_string()
     })?;
     lease.gadget().stats(request)
+}
+
+/// Tell the gadget what the host did with its published catalog. The call
+/// does not mark the catalog dirty: the gadget's value did not change.
+pub(crate) fn catalog_published<G: Gadget>(outcome: &crate::CatalogOutcome) {
+    if let Ok(mut lease) = lease::<G>() {
+        lease.gadget().catalog_published(outcome);
+    }
 }
 
 pub fn catalog<G: Gadget>() -> Result<Vec<ui::Item<G::Msg>>, Unavailable> {
