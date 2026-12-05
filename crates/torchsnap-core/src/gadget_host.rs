@@ -18,7 +18,7 @@
 // - Action execution and message routing
 // - Shutdown (disable all gadgets)
 //
-// Managed as `Arc<GadgetHost>` in Tauri state — no Mutex needed
+// Shared as `Arc<GadgetHost>`, no Mutex needed
 // since all fields are either immutable after init or use
 // interior mutability (AtomicBool, watch channels).
 // =========================================================
@@ -165,7 +165,7 @@ enum HostEffect {
 }
 
 /// Split a gadget's `PostAction` into the host's share and what the
-/// launcher frontend receives. The frontend has no use for host-level
+/// launcher receives. The launcher has no use for host-level
 /// actions, so it gets `Dismiss` in their place.
 fn split_post_action(post_action: PostAction) -> (Option<HostEffect>, PostAction) {
     let effect = match post_action {
@@ -209,7 +209,7 @@ struct GadgetSlot {
     gadget: Arc<dyn Gadget>,
 
     /// Where this gadget was loaded from. Surfaced to the
-    /// frontend so the Gadgets settings panel can badge each
+    /// Gadgets settings page so it can badge each
     /// entry and gate uninstall to `User` only.
     source_kind: GadgetSourceKind,
 
@@ -590,7 +590,7 @@ impl GadgetHost {
     }
 
     /// Snapshot of the gadget-id → source-kind mapping. Exposed
-    /// via the `gadget_sources` Tauri command. The host's slot
+    /// to the Gadgets settings page. The host's slot
     /// list is append-only after setup, so this snapshot is
     /// stable over the process lifetime.
     pub fn gadget_sources(&self) -> std::collections::HashMap<String, GadgetSourceKind> {
@@ -702,7 +702,7 @@ impl GadgetHost {
     }
 
     /// Spawn the shortcut reactor task. Called once after the host
-    /// is wrapped in `Arc` and managed as Tauri state, so we can
+    /// is wrapped in `Arc`, so we can
     /// pass `Arc<GadgetHost>` into the async task.
     pub fn start_shortcut_reactor(self: &Arc<Self>, services: Arc<dyn HostServices>) {
         let rx = self
@@ -873,11 +873,11 @@ impl GadgetHost {
     // =========================================================
 
     /// Search all gadgets against the given query, streaming
-    /// results to the frontend as they become available.
+    /// results to the launcher as they become available.
     ///
     /// Catalog results are sent first (sync, fast). Query gadgets
     /// are dispatched concurrently on the blocking thread pool and
-    /// their results stream to the frontend as each gadget
+    /// their results stream to the launcher as each gadget
     /// completes.
     pub async fn search(&self, query: &str, on_results: &dyn ResultSink) {
         // Entries of an older, still-running search arrive tagged
@@ -954,7 +954,7 @@ impl GadgetHost {
         // =======================================================
 
         // Phase 1: catalog search (sync, CPU-bound). Send results
-        // to the frontend immediately.
+        // to the launcher immediately.
         let gadgets: Vec<Arc<dyn Gadget>> = self
             .slots
             .iter()
@@ -972,7 +972,7 @@ impl GadgetHost {
         .await
         .expect("catalog search task not panicked");
 
-        // Always emit — the frontend uses the catalog batch as
+        // Always emit — the launcher uses the catalog batch as
         // the canonical "new generation, recompute" signal, so
         // an empty catalog must still cross the wire.
         self.store_sourced_entries(generation, &catalog_results);
@@ -1155,7 +1155,7 @@ impl GadgetHost {
         }
 
         // Sort catalog results by the deterministic composite key
-        // before sending to the frontend.
+        // before sending to the launcher.
         results.sort_by(|a, b| a.cmp_sort_key(b));
 
         results
@@ -1173,11 +1173,9 @@ impl GadgetHost {
     /// `spawn_blocking` task on a multi-thread runtime). Gadget
     /// `execute()` implementations can reach the `http::fetch` host
     /// import, which calls `Handle::current()` inside reqwest's
-    /// internal machinery. Tauri's synchronous `#[tauri::command]`
-    /// dispatches on the IPC blocking thread, which does **not**
-    /// satisfy this precondition — Tauri commands routing to this
-    /// function must be `async fn` and wrap the call in
-    /// `tokio::task::spawn_blocking` (see `search_execute`).
+    /// internal machinery. A thread without a runtime, such as the
+    /// main thread, does **not** satisfy this precondition: its caller
+    /// wraps the call in `tokio::task::spawn_blocking`.
     pub fn execute(
         &self,
         source: &str,
@@ -1259,7 +1257,7 @@ impl GadgetHost {
     /// `enabled.<id>` changes to the host-managed lifecycle and
     /// `gadgets.<id>.*` changes to the gadget's `setting_changed`.
     ///
-    /// Called from the `settings-changed` Tauri event listener.
+    /// Called by the settings dispatcher (`settings/dispatch.rs`).
     /// Both paths go through the gadget's `CoalescingDispatcher`
     /// for serialization and dedup.
     pub fn handle_setting_changed(&self, key: &str, value: serde_json::Value) {
@@ -2033,7 +2031,7 @@ pub(super) mod tests {
     // =======================================================
 
     /// Every variant must survive `GadgetSlot::new`. The
-    /// field drives the frontend source badge, so a slot
+    /// field drives the source badge of the Gadgets page, so a slot
     /// that silently dropped the kind would present the
     /// wrong origin to the user.
     #[test]
@@ -2050,7 +2048,7 @@ pub(super) mod tests {
     }
 
     /// Aggregation across multiple slots yields the gadget-id →
-    /// source-kind map exposed to the frontend. This mirrors
+    /// source-kind map exposed to the Gadgets page. This mirrors
     /// the body of `GadgetHost::gadget_sources`; together with
     /// the per-slot preservation test above it is sufficient
     /// coverage for the command's output without constructing
@@ -2210,7 +2208,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn launcher_post_actions_reach_the_frontend_unchanged() {
+    fn launcher_post_actions_reach_the_launcher_unchanged() {
         let (host, forwarded) = split_post_action(PostAction::KeepOpen);
         assert_eq!(host, None);
         assert!(matches!(forwarded, PostAction::KeepOpen));
@@ -2226,7 +2224,7 @@ pub(super) mod tests {
     // -------------------------------------------------------
     // Recorder accelerators
     //
-    // `ShortcutRecorder.tsx` writes these accelerator strings to
+    // The shortcut recorder writes these accelerator strings to
     // the settings store and `register_all_shortcuts` parses
     // them into `Shortcut`s. Shortcut planning finds collisions
     // by comparing parsed shortcuts with `==`, so every combo the
@@ -2361,8 +2359,7 @@ pub(super) mod tests {
     // =======================================================
     // Settings change routing and delivery through a slot
     //
-    // `GadgetHost` needs a `Store<tauri::Wry>`, so these tests drive
-    // `route_setting_key` and `GadgetSlot::submit`, which make up
+    // These tests drive `route_setting_key` and `GadgetSlot::submit`, which make up
     // `handle_setting_changed` apart from the slot lookup.
     // =======================================================
 

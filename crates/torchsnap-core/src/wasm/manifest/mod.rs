@@ -30,7 +30,7 @@ mod paths;
 pub(crate) mod settings_page;
 
 /// Manifest and `.torchsnap` archive builders for tests. Public with the
-/// `test-support` feature so the Tauri crate's install tests can use them.
+/// `test-support` feature so the install tests of other crates can use them.
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_helpers;
 
@@ -41,7 +41,7 @@ pub mod test_helpers;
 //
 // This struct tree serves two formats:
 // - `deserialize` = TOML input (manifest.toml, kebab-case keys)
-// - `serialize`   = JSON output (Tauri commands → frontend, camelCase keys)
+// - `serialize`   = JSON output (camelCase keys)
 //
 // Example: `launcher-bundle` in TOML ↔ `launcherBundle` in JSON.
 //
@@ -108,8 +108,8 @@ pub struct Manifest {
 pub struct GadgetMeta {
     /// Stable identifier. Lowercase alphanumeric and hyphens
     /// only (e.g., `"clipboard-manager"`). Used as the key
-    /// for settings namespaces, frecency storage, data
-    /// directories, and frontend registry lookups.
+    /// for settings namespaces, frecency storage
+    /// and data directories.
     pub id: GadgetId,
 
     /// Human-readable display name shown in the settings

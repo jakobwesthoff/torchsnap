@@ -6,8 +6,8 @@
 // FrecencyCap
 //
 // Type alias for GadgetFrecency. Unit tests require a
-// FrecencyStore which needs a tauri_plugin_store::Store<Wry>
-// (Tauri runtime dependency) for its settings watch. The
+// FrecencyStore which needs a settings store and notifier for
+// its settings watch. The
 // underlying FrecencyStore and GadgetFrecency APIs are
 // exercised through the frecency module's own test suite
 // and through the WASM integration tests.

@@ -355,7 +355,7 @@ impl SpanBuilder {
     /// limit. In practice this means the span is silently
     /// skipped, which is acceptable for a diagnostic system.
     ///
-    /// Emits a `SpanStart` log item so the frontend can track
+    /// Emits a `SpanStart` log item so a consumer can track
     /// open spans in real time.
     pub fn start(self) -> Option<SpanGuard> {
         // Clone name and metadata before passing ownership to

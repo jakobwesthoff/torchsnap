@@ -65,9 +65,8 @@ pub struct WasmGadgetBridge {
     /// bridge construction.
     ///
     /// Stored as `Arc<_>` because the same underlying source
-    /// is simultaneously retained by `gadget_protocol`'s
-    /// `GadgetSourceRegistry` for frontend asset serving
-    /// (the `torchsnap-gadget://` custom protocol handler).
+    /// is simultaneously retained by the `GadgetSourceRegistry`,
+    /// from which `torchsnap-app` reads gadget icon files.
     /// Two independent owners of the same source — shared
     /// ownership = `Arc`. `Box` would force a double-open
     /// (re-mmap'ing the zip for `ArchiveSource`) or break
@@ -482,9 +481,9 @@ async fn scheduler_loop(
             // sub-millisecond time). If a gadget author writes a
             // pathological task — e.g. a multi-second web scrape or a
             // large file scan — it will block one tokio worker
-            // thread for the duration. With the default Tauri
-            // runtime (4 worker threads), four such gadgets
-            // scheduling simultaneously would saturate the runtime.
+            // thread for the duration. The runtime has a fixed
+            // number of worker threads, so that many such gadgets
+            // scheduling simultaneously would saturate it.
             // The fix when this happens is to wrap `instance.run_task`
             // in `tokio::task::spawn_blocking(...).await?`; nothing
             // about the guest interface needs to change.
@@ -656,7 +655,8 @@ impl Gadget for WasmGadgetBridge {
         &self.manifest.gadget.prefixes
     }
 
-    /// Forward custom frontend messages to the WASM guest's
+    /// Forward messages from the settings page and pressed
+    /// shortcuts to the WASM guest's
     /// `messaging::handle-message` export.
     ///
     /// The streaming `_channel` parameter is intentionally
@@ -745,7 +745,7 @@ impl ErasedSearch for WasmGadgetBridge {
             // `None` is reserved for "gadget not participating"
             // (disabled / errored); an empty Results must pass
             // through so the host can forward it and evict stale
-            // per-source entries on the frontend.
+            // per-source entries in the launcher.
             Ok(mut response) => {
                 let warnings = super::bindings::resolve_search_response_asset_icons(
                     &mut response,
@@ -813,7 +813,7 @@ mod tests {
     //! lifecycle and the constructor's fail-fast behavior
     //! directly. The full `Gadget::enable` path is not
     //! covered because `GadgetContext.settings` needs a
-    //! real Tauri store; the primitives it composes are
+    //! real settings store; the primitives it composes are
     //! driven directly instead.
 
     use super::*;

@@ -7,8 +7,7 @@
 //
 // Structured logging infrastructure for WASM gadgets.
 // Provides a non-blocking async channel, ring buffer storage,
-// span-based timing, and Tauri commands for the Developer
-// Tools console.
+// and span-based timing.
 //
 // Architecture:
 //   LogSender (cloneable, non-blocking)
@@ -35,7 +34,7 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize, Serializer};
 
 /// Serialize `SystemTime` as milliseconds since Unix epoch
-/// so the frontend can use `new Date(ms)` directly.
+/// as a plain number.
 fn serialize_timestamp_ms<S: Serializer>(
     time: &SystemTime,
     serializer: S,
@@ -111,15 +110,14 @@ pub enum LogSource {
 pub struct LogItem {
     /// Monotonically increasing sequence number assigned by
     /// the logging task. Used for deduplication on reconnect
-    /// and as stable keys in the frontend virtualizer.
+    /// and as stable keys in the console's list.
     ///
     /// Set to 0 by producers; the logging task assigns the
     /// real value before storing.
     pub seq: u64,
 
     /// Wall-clock timestamp as milliseconds since Unix epoch.
-    /// Serialized as a number for direct use with `new Date(ms)`
-    /// on the frontend.
+    /// Serialized as a number.
     #[serde(serialize_with = "serialize_timestamp_ms")]
     pub timestamp: SystemTime,
 
@@ -132,7 +130,7 @@ pub struct LogItem {
 
 /// Discriminated payload for log items.
 ///
-/// Uses `serde(tag = "type")` so the frontend sees a nested
+/// Uses `serde(tag = "type")` so a reader sees a nested
 /// object with a `type` discriminator:
 /// `{ type: "message" | "spanStart" | "spanEnd", ... }`.
 #[derive(Debug, Clone, Serialize)]
@@ -149,14 +147,14 @@ pub enum LogItemKind {
     },
 
     /// A span has started. Emitted when `span_start` is called
-    /// so the frontend can track open spans in real time.
+    /// so a consumer can track open spans in real time.
     #[serde(rename_all = "camelCase")]
     SpanStart {
         span_id: u64,
         name: String,
         parent_id: Option<u64>,
         /// Nesting depth: 0 for root spans, 1 for children of
-        /// root, etc. Provided so the frontend doesn't need to
+        /// root, etc. Provided so a consumer doesn't need to
         /// walk parent chains.
         depth: u32,
         metadata: Vec<(String, String)>,

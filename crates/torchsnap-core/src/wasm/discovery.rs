@@ -12,12 +12,12 @@
 // Three roots are considered, in precedence order:
 //
 // 1. **System** — `<resource_dir>/gadgets/`, populated by
-//    the Tauri bundler from the `target/bundled-gadgets/`
+//    `tools/bundle-app` from the `target/bundled-gadgets/`
 //    staging dir. Only gadgets listed in
 //    `gadgets/bundled.toml` end up here.
 // 2. **Dev** — `<CARGO_MANIFEST_DIR>/../../gadgets/` in debug
 //    builds. Tags gadgets `GadgetSourceKind::Dev` so the
-//    Gadgets settings panel can badge them accordingly.
+//    Gadgets settings page can badge them accordingly.
 //    Completely elided from release builds via
 //    `cfg(debug_assertions)`.
 // 3. **User** — `<app_data_dir>/gadgets/`, where

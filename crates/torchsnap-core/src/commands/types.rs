@@ -6,8 +6,8 @@
 // Search Types
 //
 // Shared types for the search pipeline. CatalogEntry is
-// internal (Rust only). Everything else is serialized across
-// the Tauri bridge to the frontend.
+// internal (Rust only). Everything else is serializable;
+// `torchsnap-app` turns it into its own launcher types.
 // =========================================================
 
 use serde::{Deserialize, Serialize};
@@ -23,7 +23,7 @@ use crate::unicode::Utf16Positions;
 ///
 /// Returned by `Gadget::execute()`
 /// to let the gadget control whether the launcher stays open.
-/// Serialized to the frontend so it can act on the decision.
+/// The launcher acts on the decision.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub enum PostAction {
@@ -34,24 +34,23 @@ pub enum PostAction {
     /// Keep the launcher open (e.g., for multi-select workflows).
     #[allow(dead_code)]
     KeepOpen,
-    /// Switch to the gadget's custom UI component. The frontend
-    /// mounts the component registered for the executing gadget's
-    /// ID and view name, replacing the standard result list.
+    /// Switch to the gadget's custom UI component. No window draws
+    /// gadget views (ADR 0078): `torchsnap-app` answers it with
+    /// `ViewUnavailable`.
     ShowCustomUI {
-        /// Named view to mount (must match a key in the gadget's
-        /// `views` registry on the frontend).
+        /// Named view to mount.
         view: String,
         /// Optional data payload forwarded to the view component.
         data: Option<serde_json::Value>,
     },
-    /// Exit the application. Handled by the host; never forwarded to the frontend.
+    /// Exit the application. Handled by the host; never forwarded to the launcher.
     Quit,
-    /// Open the settings window. Handled by the host; never forwarded to the frontend.
+    /// Open the settings window. Handled by the host; never forwarded to the launcher.
     ShowSettings,
     /// Open the settings window on the executing gadget's section. Handled by the
-    /// host; never forwarded to the frontend.
+    /// host; never forwarded to the launcher.
     OpenSettings,
-    /// Open the developer tools window. Handled by the host; never forwarded to the frontend.
+    /// Open the developer tools window. Handled by the host; never forwarded to the launcher.
     ShowDevtools,
 }
 
@@ -68,7 +67,7 @@ pub enum PostAction {
 // =========================================================
 
 /// The slots of an entry's actions, in the order the launcher
-/// lists them. Serialized to the frontend, which maps each slot
+/// lists them. The launcher maps each slot
 /// to its key binding and default label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -84,7 +83,7 @@ pub enum Slot {
 /// One action: what the launcher shows and what running it does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Action<C = String> {
-    /// `None` shows the slot's default label in the frontend.
+    /// `None` shows the slot's default label in the launcher.
     pub label: Option<String>,
     pub command: C,
 }
@@ -133,13 +132,13 @@ impl<C> EntryActions<C> {
         Self::default()
     }
 
-    /// The Enter action. The frontend has no default label for it.
+    /// The Enter action. The launcher has no default label for it.
     pub fn primary(mut self, label: impl Into<String>, command: C) -> Self {
         self.primary = Some(Action::labeled(label, command));
         self
     }
 
-    /// The Cmd+Enter action. The frontend has no default label for it.
+    /// The Cmd+Enter action. The launcher has no default label for it.
     pub fn secondary(mut self, label: impl Into<String>, command: C) -> Self {
         self.secondary = Some(Action::labeled(label, command));
         self
@@ -198,7 +197,7 @@ impl<C> EntryActions<C> {
     }
 }
 
-/// What the frontend receives per action: the slot and the
+/// What the launcher receives per action: the slot and the
 /// gadget's label. Commands never leave the host.
 #[derive(Serialize)]
 struct SlotLabel<'a> {
@@ -220,7 +219,7 @@ impl<C> Serialize for EntryActions<C> {
 // Entry Types
 // =========================================================
 
-/// Icon specification for result entries. The frontend resolves
+/// Icon specification for result entries. The launcher resolves
 /// these to actual rendered elements.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
@@ -231,15 +230,13 @@ pub enum EntryIcon {
     /// Not currently constructed but available for future gadgets.
     #[allow(dead_code)]
     DataUrl(String),
-    /// Absolute filesystem path to a cached image file. The frontend
-    /// converts this to an asset protocol URL via Tauri's
-    /// `convertFileSrc` API.
+    /// Absolute filesystem path to a cached image file.
     AssetIcon(String),
     /// A Unicode emoji character rendered as text in the icon slot.
     Emoji(String),
     /// Platform-native application identifier (on macOS a bundle
     /// identifier). Rewritten to `AssetIcon` — or dropped — by the
-    /// WASM response pass before entries reach the frontend.
+    /// WASM response pass before entries reach the launcher.
     AppIcon(String),
 }
 
@@ -292,7 +289,7 @@ impl FrecencyTarget for ScoredEntry {
 
 /// A raw catalog entry before scoring. Internal to the Rust side —
 /// gadgets produce these, the catalog registry scores them, and
-/// `SourcedEntry` is what crosses the bridge to the frontend.
+/// `SourcedEntry` is what reaches the launcher.
 #[derive(Debug, Clone)]
 pub struct CatalogEntry<C = String> {
     pub id: String,
@@ -324,7 +321,7 @@ impl<C> CatalogEntry<C> {
 }
 
 /// A `ScoredEntry` attributed to its originating gadget, ready
-/// for the frontend.
+/// for the launcher.
 ///
 /// Uses `#[serde(flatten)]` so the serialized form is a flat
 /// object (no nesting). This is fine because `SourcedEntry` is
@@ -350,11 +347,7 @@ impl SourcedEntry {
     /// Deterministic composite sort key: score DESC, source ASC, id ASC.
     /// Strings compare in Unicode code point order (`str::cmp`).
     ///
-    /// This ordering is the single source of truth on the Rust side.
-    /// The TypeScript frontend has an equivalent comparator in
-    /// `src/launcher/compareEntries.ts` that MUST stay in sync with
-    /// this implementation. Any change here requires a matching change
-    /// there (and vice versa).
+    /// This ordering is the single source of truth.
     pub fn cmp_sort_key(&self, other: &Self) -> std::cmp::Ordering {
         other
             .inner
@@ -379,7 +372,7 @@ impl FrecencyTarget for SourcedEntry {
 //
 // Gadgets push results into a `ResultChannel` during search.
 // The host reads `GadgetResponse` values from the receiving end
-// and translates them into `SearchMessage`s for the frontend.
+// and translates them into `SearchMessage`s for the launcher.
 // =========================================================
 
 /// Return type of a gadget's `search()`. Not serialized: it only
@@ -406,11 +399,8 @@ pub enum GadgetResponse<C = String> {
 // Channel Messages
 // =========================================================
 
-/// Reference to a gadget view component for frontend resolution.
-///
-/// Sent to the frontend so it can look up the correct React component
-/// in the gadget registry: `registry[gadgetId].views[view]` for
-/// `CustomUI`, `registry[gadgetId].inlineViews[view]` for `InlineUI`.
+/// Reference to a gadget view by gadget id and view name. No window
+/// draws gadget views (ADR 0078).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GadgetViewRef {
@@ -419,20 +409,20 @@ pub struct GadgetViewRef {
     pub data: Option<serde_json::Value>,
 }
 
-/// Messages streamed over a Tauri channel during a search.
+/// Messages streamed to the launcher during a search.
 ///
-/// The frontend receives these progressively: catalog results
+/// The launcher receives these progressively: catalog results
 /// arrive first (sub-millisecond for static catalogs), then
 /// query gadget results stream in as each gadget completes, and
 /// `Done` signals that all gadgets have finished.
 ///
 /// There is a single `SearchResults` variant for all result
-/// sources (catalogs and query gadgets alike). The frontend
+/// sources (catalogs and query gadgets alike). The launcher
 /// merges each message into its accumulated sorted array using
 /// the same algorithm — no special-casing needed.
 // The size gap between `SearchResults` and `Done` is large, but
-// these values are transient — created, serialized over a Tauri
-// channel, and dropped immediately. They are never stored in
+// these values are transient — created, sent through a sink,
+// and dropped immediately. They are never stored in
 // collections or passed around by value in hot paths, so the
 // extra stack space of `Done` matching `SearchResults` is not
 // a practical concern.
@@ -446,21 +436,20 @@ pub enum SearchMessage {
     /// fields within variants. Fields need explicit renaming.
     #[serde(rename_all = "camelCase")]
     SearchResults {
-        /// The frontend keys its per-source accumulator off
+        /// The launcher keys its per-source accumulator off
         /// this so a source going from results to empty on a
         /// later keystroke can evict its prior entries.
         source: ResultSource,
         entries: Vec<SourcedEntry>,
         /// When a query gadget requested custom UI, this contains
-        /// a view reference so the frontend can mount the gadget's
-        /// React component. `None` for standard list rendering.
+        /// a view reference. `None` for standard list rendering.
         custom_gadget_view: Option<GadgetViewRef>,
         /// When a query gadget requested inline UI, this contains
         /// a view reference for the inline component rendered above
         /// the result list.
         inline_gadget_view: Option<GadgetViewRef>,
         /// The prefix that triggered exclusive routing. Sent to the
-        /// frontend so the gadget component knows which prefix was
+        /// launcher so it knows which prefix was
         /// matched. `None` when no prefix routing occurred.
         matched_prefix: Option<String>,
     },
@@ -512,7 +501,7 @@ mod scored_entry_tests {
         );
         assert!(
             !json.to_string().contains("secret"),
-            "commands must never reach the frontend: {json}"
+            "commands must never reach the launcher: {json}"
         );
     }
 
@@ -610,8 +599,7 @@ mod scored_entry_tests {
         );
     }
 
-    // Same fixtures as "orders ids by code point" in
-    // `src/launcher/compareEntries.test.ts`. They fall where code point
+    // Fixtures where code point
     // order and UTF-16 unit order disagree.
     #[test]
     fn cmp_sort_key_orders_ids_by_code_point() {

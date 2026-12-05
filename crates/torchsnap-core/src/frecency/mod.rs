@@ -12,7 +12,7 @@
 //
 // Architecture:
 // - FrecencyStore: central store wrapping SqlStorage, shared
-//   via Arc across the gadget host and Tauri state.
+//   via Arc across the gadget host and the app.
 // - GadgetFrecency: gadget-scoped wrapper that binds the
 //   gadget_id, following the GadgetSettings pattern.
 // - FrecencyTarget: trait for types that can receive a score
@@ -107,7 +107,7 @@ pub struct FrecencyItem {
 // =========================================================
 
 /// Aggregate statistics about stored frecency data. Returned
-/// by the `frecency_stats` Tauri command for the settings UI.
+/// for the settings UI.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FrecencyStats {

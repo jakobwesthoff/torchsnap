@@ -10,7 +10,7 @@
 //! phase 2 reads another 256 KB if metadata was incomplete.
 //!
 //! All functions are synchronous — `Http` handles the sync-to-async
-//! bridging internally via `tauri::async_runtime::handle().block_on()`.
+//! bridging internally via the host's Tokio runtime handle.
 
 use std::time::Duration;
 

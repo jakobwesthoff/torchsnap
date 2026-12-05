@@ -13,7 +13,7 @@
 //   - `open_path` and `reveal_path` are boolean gates.
 //
 // Constructed with both permission config and platform
-// closures. The closures wrap the Tauri opener plugin;
+// closures. The closures call `HostServices`;
 // tests inject mock closures for isolation.
 // =========================================================
 

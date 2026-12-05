@@ -115,8 +115,7 @@ impl SettingsInit {
             // values that need writing.
             store.set(&full_key, value);
         }
-        // Persist to disk so the frontend sees the values immediately
-        // when its store instance loads the same file.
+        // Persist to disk so the defaults are in the file at once.
         let _ = store.save();
     }
 }

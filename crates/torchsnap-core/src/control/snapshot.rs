@@ -6,13 +6,13 @@
 // Launcher snapshot
 //
 // What the `snapshot` method reports: the launcher's query, results,
-// selection and views as the host sees them. The Tauri host asks its
-// frontend for them; a native launcher reads its own view state.
+// selection and views as the host sees them. `torchsnap-app` reads
+// them from the launcher window.
 // =========================================================
 
 use serde::{Deserialize, Serialize};
 
-/// What the launcher shows, as the frontend reports it.
+/// What the launcher shows, as the host reports it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LauncherSnapshot {

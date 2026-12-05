@@ -7,8 +7,8 @@
 //
 // Reports what the launcher shows (query, results, selection,
 // gadget views, content visibility, input focus). Unlike `status`,
-// the answer can take a moment, as the host may have to ask its
-// frontend.
+// the answer can take a moment, as the host may have to ask the
+// main thread.
 // =========================================================
 
 use serde_json::Value;

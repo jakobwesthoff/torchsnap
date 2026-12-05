@@ -204,9 +204,8 @@ type UrlBuilder = Box<dyn Fn(&str, &str) -> String + Send + Sync>;
 
 pub struct WebsiteMetadataService {
     db: SqlStorage,
-    /// Shared so the host's `torchsnap-favicon://` protocol
-    /// handler can serve images from the same store the
-    /// service writes to.
+    /// Shared so the host's favicon resolver can serve images
+    /// from the same store the service writes to.
     favicons: Arc<FaviconStore>,
     http: Http,
 
@@ -408,7 +407,7 @@ impl WebsiteMetadataService {
 
     /// Gather cache statistics for the settings UI.
     /// Shared handle to the favicon store. Used by the
-    /// `torchsnap-favicon://` Tauri protocol handler to read
+    /// favicon resolver of `torchsnap-app` to read
     /// cached favicon bytes on demand.
     pub fn favicon_store(&self) -> Arc<FaviconStore> {
         Arc::clone(&self.favicons)
@@ -473,11 +472,11 @@ impl WebsiteMetadataService {
 
         // Build the renderable URL directly from `(key, ext)` —
         // we don't need to resolve to a filesystem path here.
-        // The host-favicon protocol handler resolves the URL on
-        // demand when the launcher loads the `<img src>`. If the
-        // file no longer exists on disk (cleanup raced ahead of
-        // the cache row), the protocol handler returns 404 and
-        // the `<img>` falls back to the alt text.
+        // The host's favicon resolver resolves the URL on demand
+        // when the launcher loads the icon. If the file no longer
+        // exists on disk (cleanup raced ahead of the cache row),
+        // the resolver finds nothing and the launcher shows its
+        // fallback icon.
         let favicon = match (&entry.favicon_key, &entry.favicon_ext) {
             (Some(key), Some(ext)) => EntryIcon::AssetIcon(host_favicon_url(key, ext)),
             _ => EntryIcon::HeroIcon("globe-alt".to_string()),

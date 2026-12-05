@@ -5,11 +5,10 @@
 // =========================================================
 // Control host
 //
-// What the control server asks of the program that embeds it. The
-// Tauri app answers from its webview and windows; another launcher
-// answers from its own views. Every method may block (a main-thread
-// hop, a wait for the frontend) because the server calls them on the
-// blocking pool.
+// What the control server asks of the program that embeds it.
+// `torchsnap-app` answers from its windows. Every method may block (a
+// main-thread hop) because the server calls them on the blocking
+// pool.
 // =========================================================
 
 use std::path::{Path, PathBuf};
@@ -142,8 +141,8 @@ pub struct WindowInfo {
     pub focused: bool,
 }
 
-/// The version and git hash of a build, as the frontend's `build_info`
-/// and the control API's `info` report them.
+/// The version and git hash of a build, as the control API's `info`
+/// reports them.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildInfo {

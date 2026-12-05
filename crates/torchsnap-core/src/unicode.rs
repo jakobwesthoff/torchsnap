@@ -36,10 +36,11 @@ impl GraphemePositions {
     }
 
     /// Convert grapheme-cluster indices to UTF-16 code unit offsets
-    /// for correct highlighting on the JavaScript side.
+    /// in the string indexing of JavaScript, which the Tauri launcher
+    /// highlighted with.
     ///
     /// Each matched grapheme expands to every code unit it spans, so
-    /// the frontend never splits a surrogate pair or detaches a
+    /// a highlight never splits a surrogate pair or detaches a
     /// combining mark. Indices past the last grapheme are dropped.
     ///
     /// For ASCII-only text the indices are identical so we skip the
@@ -74,8 +75,7 @@ impl GraphemePositions {
 
 /// Match positions in UTF-16 code unit space, matching JavaScript's
 /// string indexing model. This is the only position type that
-/// `ScoredEntry` accepts and that gets serialized across the Tauri
-/// bridge.
+/// `ScoredEntry` accepts.
 #[derive(Debug, Clone, Serialize)]
 pub struct Utf16Positions(pub Vec<u32>);
 

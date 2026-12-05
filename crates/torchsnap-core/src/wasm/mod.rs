@@ -8,7 +8,7 @@
 // Self-contained gadget modules loaded at runtime from
 // `.torchsnap` zip archives or plain directories (during
 // development). Each gadget carries a WASM component
-// (backend) and optional frontend bundles.
+// (backend). Gadgets have no frontend (ADR 0078).
 //
 // This module provides:
 // - `manifest`    — typed representation of `manifest.toml`

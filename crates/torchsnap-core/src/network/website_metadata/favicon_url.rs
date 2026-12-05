@@ -6,9 +6,8 @@
 // Host favicon URLs
 //
 // The `torchsnap-favicon://` URLs the website-metadata service puts
-// into entry icons. The host that renders the icons serves them: the
-// Tauri app through a custom URI scheme (`favicon_protocol.rs`), a
-// native launcher by resolving the key itself.
+// into entry icons. The host that renders the icons serves them:
+// `torchsnap-app` resolves the key itself.
 // =========================================================
 
 /// URI scheme prefix used by host-issued favicons. Single

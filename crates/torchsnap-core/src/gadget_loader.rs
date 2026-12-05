@@ -302,8 +302,8 @@ fn load_single_wasm_gadget(
             source_kind,
         )?;
 
-    // Retain the source in the registry so the protocol
-    // handler can serve frontend assets from it.
+    // Retain the source in the registry so icon files can be
+    // read from it.
     ctx.source_registry
         .write()
         .expect("source registry not poisoned")

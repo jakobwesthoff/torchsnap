@@ -99,7 +99,7 @@ use crate::wasm::source::{ArchiveSource, GadgetSource};
 // =========================================================
 
 /// Metadata returned after a successful install. The
-/// frontend renders `name` + `version` in a confirmation
+/// Settings page renders `name` + `version` in a confirmation
 /// banner and uses `requires_restart` to decide whether to
 /// show the restart prompt. `previous_version` and
 /// `version_relation` are set when the install replaced

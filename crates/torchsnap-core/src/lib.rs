@@ -6,9 +6,9 @@
 //! gadgets, frecency, icons, settings and the control server.
 //!
 //! This crate must never depend on `tauri`, `wry`, `tao` or a
-//! `tauri-plugin-*` crate, directly or transitively. A host (the Tauri
-//! app, or another launcher binary) supplies windows, shortcuts and
-//! the frontend through the traits this crate defines.
+//! `tauri-plugin-*` crate, directly or transitively. A host (the
+//! `torchsnap-app` crate) supplies windows, shortcuts and the
+//! launcher's view through the traits this crate defines.
 
 pub mod app_dirs;
 pub mod caps;

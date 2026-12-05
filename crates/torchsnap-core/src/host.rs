@@ -8,8 +8,8 @@
 // Everything the core needs from the program that embeds it and
 // cannot do itself: where the app's directories are, opening URLs and
 // paths, the clipboard, windows, global shortcuts and the events the
-// Settings UI listens to. The Tauri app implements this trait over its
-// `AppHandle`; another launcher implements it over its own windowing.
+// Settings UI listens to. `torchsnap-app` implements this trait over
+// `torchsnap-platform` and its window registry.
 // =========================================================
 
 use std::collections::BTreeMap;

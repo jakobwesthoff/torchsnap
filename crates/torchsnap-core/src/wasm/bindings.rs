@@ -106,7 +106,7 @@ impl From<native::EntryIcon> for wit::EntryIcon {
 
 // Actions carry the component's command strings unchanged; the
 // host never decodes them. Keys and default labels come from the
-// frontend's slot table, so nothing is filled in here.
+// launcher's slot table, so nothing is filled in here.
 impl From<torchsnap::gadget::types::Action> for native::Action {
     fn from(action: torchsnap::gadget::types::Action) -> Self {
         native::Action {
@@ -206,13 +206,13 @@ fn parse_optional_json(json: Option<String>) -> Option<serde_json::Value> {
 //    bundle assets inside their `.torchsnap` archive and
 //    reference them by relative path. We rewrite these into
 //    `torchsnap-gadget://localhost/<gadget-id>/<path>` URLs
-//    so the gadget asset URI scheme (`gadget_protocol.rs`)
-//    serves them to the launcher.
+//    so a handler of the gadget asset URI scheme can serve
+//    them to the launcher. `torchsnap-app` has none yet and
+//    shows the fallback icon for them.
 //
 // 2. `torchsnap-favicon://localhost/<key>.<ext>` URLs
 //    produced by `WebsiteMetadataService`. The host owns
-//    the scheme via `network::website_metadata::protocol`
-//    and serves bytes from the favicon cache. These travel
+//    the scheme and serves bytes from the favicon cache. These travel
 //    host → guest → host (the gadget embeds the URL the
 //    host handed it back into the search response), so the
 //    resolver passes them through unchanged.

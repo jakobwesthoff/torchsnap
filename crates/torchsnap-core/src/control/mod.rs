@@ -13,7 +13,7 @@
 // The server is gated by the `controlChannel.enabled` setting
 // and starts/stops reactively when the setting changes.
 //
-// The server knows nothing about windows or a frontend. Every method
+// The server knows nothing about windows. Every method
 // is answered by a `ControlHost` (`host.rs`), which the embedding
 // program implements over its launcher.
 // =========================================================

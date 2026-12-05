@@ -5,8 +5,8 @@
 // =========================================================
 // Status Handler
 //
-// Reports the launcher state the host knows without a frontend
-// round trip: whether the launcher is visible and focused, whether it
+// Reports the launcher state the host knows without building a
+// snapshot: whether the launcher is visible and focused, whether it
 // can be driven, and where it was placed. Query text and the selected
 // result need `snapshot`.
 // =========================================================
@@ -22,8 +22,8 @@ impl Handler for StatusHandler {
     fn handle(&self, _params: Value, host: &dyn ControlHost) -> Result<Value, ControlError> {
         let report = host.status()?;
         let mut answer = serde_json::to_value(report).expect("a status report serializes");
-        // The count is not a field of `StatusReport`, which the Tauri host
-        // builds as a struct literal.
+        // The count is not a field of `StatusReport`, so a host that does
+        // not count leaves `shownCount` out.
         if let (Some(count), Some(fields)) = (host.shown_count(), answer.as_object_mut()) {
             fields.insert("shownCount".to_string(), Value::from(count));
         }

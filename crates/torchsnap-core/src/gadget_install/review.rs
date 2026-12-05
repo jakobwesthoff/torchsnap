@@ -9,7 +9,8 @@
 //! command rule and so on), with a severity for highlighting. On a
 //! replace, each item also says whether the installed version already
 //! had it, and grants the new version drops are listed separately.
-//! Wording is left to the frontend; this module fixes the structure.
+//! Wording is left to the install review window; this module fixes the
+//! structure.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -73,7 +74,7 @@ pub struct EnvRule {
 }
 
 /// Mirror of `ArgvConstraint` with the review's own serialization,
-/// so the frontend contract does not follow the manifest format.
+/// so the review's shape does not follow the manifest format.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ArgvRule {
@@ -842,9 +843,9 @@ mod tests {
         );
     }
 
-    /// Pins the JSON shape the frontend mirrors in TypeScript.
+    /// Pins the JSON shape of a review.
     #[test]
-    fn a_review_serializes_to_the_frontend_contract() {
+    fn a_review_serializes_to_its_documented_shape() {
         let previous = manifest("1.0.0", "[permissions]\nclipboard = true\n");
         let incoming = manifest(
             "1.1.0",

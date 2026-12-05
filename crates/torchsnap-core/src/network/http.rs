@@ -287,7 +287,7 @@ impl RequestBuilder {
 
         // Bridge sync→async: execute the request on the host's Tokio
         // runtime. Uses the explicit handle because callers may
-        // be on the main thread (synchronous Tauri commands), Tokio
+        // be on the main thread, Tokio
         // spawn_blocking threads, or other non-runtime contexts.
         let handle = crate::runtime::handle();
         let response = handle

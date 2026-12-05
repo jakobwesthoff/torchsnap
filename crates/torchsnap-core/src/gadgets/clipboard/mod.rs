@@ -632,7 +632,7 @@ mod tests {
     }
 
     /// Caps with only the path resolver, so `gadget-data` points at
-    /// `data_dir`. The settings cap needs a Tauri store and is left
+    /// `data_dir`. The settings cap needs a settings store and is left
     /// out, which limits these tests to paths that fail or finish
     /// before reading settings.
     fn gadget_with_data_dir(data_dir: &std::path::Path) -> ClipboardGadget {

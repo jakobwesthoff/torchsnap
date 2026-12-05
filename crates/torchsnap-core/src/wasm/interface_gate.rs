@@ -310,7 +310,7 @@ mod tests {
     fn unprovisioned_caps_fail_check() {
         let (caps, _dir) = full_caps();
         // full_caps() does NOT provision these (they need
-        // Tauri Store / FrecencyStore / MetadataService).
+        // a settings store / FrecencyStore / MetadataService).
         for name in ["settings", "frecency", "website-metadata"] {
             assert!(
                 !is_provisioned(name, &caps),

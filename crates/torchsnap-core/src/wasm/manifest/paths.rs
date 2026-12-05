@@ -95,7 +95,7 @@ mod tests {
     }
 
     /// The asset-icon path is also user-controlled and reaches
-    /// `read_file` when the frontend renders a sidebar icon.
+    /// `read_file` when the launcher renders an icon.
     #[test]
     fn reject_icon_asset_with_traversal() {
         let toml = r#"

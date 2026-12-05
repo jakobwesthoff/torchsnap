@@ -45,7 +45,7 @@ use super::{BROADCAST_CAPACITY, CHANNEL_CAPACITY, DEFAULT_RING_BUFFER_CAPACITY, 
 /// host code that needs to emit log items directly.
 ///
 /// If the bounded channel is full, `send()` drops the item
-/// and increments a counter. The frontend can query the
+/// and increments a counter. A consumer can query the
 /// dropped count to display a warning.
 #[derive(Clone)]
 pub struct LogSender {

@@ -136,7 +136,7 @@ mod tests {
     }
 
     #[test]
-    fn origins_serialize_for_the_frontend() {
+    fn origins_serialize_to_their_names() {
         assert_eq!(
             serde_json::to_value(InstallOrigin::SettingsPicker).expect("serializes"),
             "settingsPicker"

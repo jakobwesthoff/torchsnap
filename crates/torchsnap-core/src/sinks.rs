@@ -6,8 +6,8 @@
 // Sinks
 //
 // Where search results and gadget messages go is the host's
-// business: a webview channel in the Tauri app, a view model in a
-// native launcher. These traits are the whole contract the core has
+// business: `torchsnap-app` forwards them to the launcher's model.
+// These traits are the whole contract the core has
 // with them. A send fails once the receiving side is gone, and the
 // core treats that as "stop sending", never as an error to surface.
 // =========================================================

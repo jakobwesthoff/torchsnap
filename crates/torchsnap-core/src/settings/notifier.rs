@@ -5,10 +5,9 @@
 // =========================================================
 // Settings Notifier
 //
-// Reactive settings change propagation. When the frontend
-// writes a setting via the store, a `settings-changed` Tauri
-// event fires. The caller reads the new value from the store
-// and calls `notify(key, value)` on the notifier. Subscribers
+// Reactive settings change propagation. When a setting changes
+// in the store, the caller reads the new value and calls
+// `notify(key, value)` on the notifier. Subscribers
 // receive the update through `tokio::sync::watch` channels.
 //
 // `SettingsNotifier` is the app-wide layer that manages watch
@@ -86,14 +85,14 @@ impl<T> Clone for SettingsWatch<T> {
 
 /// App-wide settings change notifier.
 ///
-/// Manages one `watch` channel per observed key. The Tauri
-/// event listener calls `notify()` when a setting changes;
+/// Manages one `watch` channel per observed key. The caller that
+/// sees a setting change calls `notify()`;
 /// subscribers hold `SettingsWatch<T>` receivers.
 ///
 /// The notifier itself does not hold a reference to the
 /// settings store — callers provide values when subscribing
 /// (`watch_with_initial`) or notifying (`notify`). This keeps
-/// the core free of Tauri runtime dependencies for testability.
+/// the core free of a store dependency for testability.
 pub struct SettingsNotifier {
     /// Map from full key to the watch sender. Each sender
     /// holds the latest `serde_json::Value` for that key.

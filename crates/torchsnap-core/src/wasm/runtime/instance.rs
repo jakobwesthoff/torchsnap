@@ -42,7 +42,7 @@ use super::state::GadgetState;
 /// mode), every later keystroke's search call queues on
 /// the mutex behind it. Without elision, FIFO drains every
 /// queued call after the slow one releases — wasting compute
-/// on results the frontend would discard by generation
+/// on results the launcher would discard by generation
 /// anyway, and delaying the user's *current* query's call
 /// behind a chain of stale ones. Each `search()` entry
 /// monotonically increments this counter and re-reads it
@@ -369,8 +369,8 @@ impl WasmGadgetInstance {
     /// wait — typical when a previous call is mid-way through
     /// a long blocking host import — we return an empty
     /// `Results` payload instead of executing the stale guest
-    /// call. The frontend's per-search generation check
-    /// (`useSearch.ts`) would discard our result anyway, so
+    /// call. The launcher's per-search generation check
+    /// would discard our result anyway, so
     /// the work would be pure waste and would block the
     /// user's actually-current query from progressing.
     ///

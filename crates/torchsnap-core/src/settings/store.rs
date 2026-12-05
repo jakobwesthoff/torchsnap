@@ -5,12 +5,10 @@
 // =========================================================
 // Settings store
 //
-// The key-value store behind `settings.json`. The Tauri app keeps it
-// in the store plugin, which the launcher frontend also writes. Any
-// other host uses `FileSettingsStore`, which reads and writes the same
-// file in the same shape: one flat JSON object whose keys are dotted
-// names (`controlChannel.enabled`, `gadgets.<id>.<key>`). Both builds
-// can therefore share one profile (never at the same time).
+// The key-value store behind `settings.json`. `FileSettingsStore` reads
+// and writes one flat JSON object whose keys are dotted names
+// (`controlChannel.enabled`, `gadgets.<id>.<key>`). The Tauri app
+// wrote the same shape, so its profile carries over.
 // =========================================================
 
 use std::collections::BTreeMap;
@@ -39,8 +37,7 @@ pub trait SettingsStore: Send + Sync + 'static {
 
     /// Change the value in memory. Nobody is told: a change reaches
     /// subscribers only through `notify`. That keeps start-up writes
-    /// of default values quiet, and matches the Tauri store, whose
-    /// writes from Rust never raise the frontend's change event.
+    /// of default values quiet.
     fn set(&self, key: &str, value: Value);
 
     /// Remove `key`. False when it was not set.

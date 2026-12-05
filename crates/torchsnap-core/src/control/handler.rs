@@ -32,8 +32,8 @@ pub enum ControlError {
     InvalidState { message: String },
     /// An unexpected internal failure.
     Internal { message: String },
-    /// The launcher frontend did not answer a request in time, or its
-    /// page reloaded before it did. A retry can succeed.
+    /// The launcher did not answer a request in time. A retry can
+    /// succeed.
     Unanswered { message: String },
 }
 
