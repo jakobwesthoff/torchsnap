@@ -145,6 +145,14 @@ again before acting on one.
   Tauri; the plan todo links the rest.
 - `rewrite-review`: found in an adversarial review of the GPUI
   rewrite (2026-11-17, 2026-11-20).
+- `review-finding`: a finding of a review agent that nobody has assessed
+  yet (status `needs-discussion`). It is discussed, assessed and refined
+  first, then done or dropped; it is not ready work.
+- `simplification`: less complexity: unify what is described twice,
+  remove what serves an unlikely case, report an error instead of
+  handling a case nobody needs.
+- `rendering`: the gadget UI primitives, the renderer and its
+  components, and how they use GPUI.
 
 ## Related repositories
 
