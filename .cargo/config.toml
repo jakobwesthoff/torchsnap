@@ -24,13 +24,16 @@ MACOSX_DEPLOYMENT_TARGET = "11.0"
 # =========================================================
 # Debug builds that write less to the SSD
 #
-# Many worktrees build in parallel during the rewrite. Line tables
-# keep backtraces with file and line but drop variable info, and
-# without incremental caches an edit writes about 70% less (measured
-# for antiq: 170 MB instead of 565 MB per test build) at the cost of
-# a slower rebuild. `opt-level = 1` keeps GPUI's debug binaries fast
-# enough for tests. A debugger session that needs variables sets
-# `CARGO_PROFILE_DEV_DEBUG=true` for that build.
+# The project is developed in many git worktrees that build at the
+# same time, each with its own target directory, so disk writes and
+# space add up. Line tables keep backtraces with file and line but
+# drop variable info, and without incremental caches an edit writes
+# about 70% less (measured for antiq: 170 MB instead of 565 MB per
+# test build) at the cost of a slower rebuild. `opt-level = 1` keeps
+# GPUI's debug binaries fast enough for tests. A debugger session
+# that needs variables sets `CARGO_PROFILE_DEV_DEBUG=true` for that
+# build; `CARGO_INCREMENTAL=1` turns incremental builds back on for
+# a single checkout.
 # =========================================================
 
 [profile.dev]
