@@ -28,8 +28,14 @@ Since then, a load failure reaches the host as an `Err` from
 `Gadget::enable` (`WasmGadgetBridge::enable` calls `ensure_instance` and
 returns its error). The host keeps that error per gadget and shows it under
 the gadget's switch in Settings, with a Retry button (ADR 0063, ADR 0064).
-That covers the Settings half of the proposal below. The launcher half and
-the wording of the error are still open.
+That covers the Settings half of the proposal below. The GPUI launcher
+shows a notice under the search row naming the gadgets whose enable
+failed ("Clipboard failed to start", "2 gadgets failed to start") with
+buttons to open the Gadgets settings page and to dismiss it. The wording
+of the error is still open, and so are gadgets that never reach `enable`:
+the loader (`gadget_loader.rs`) only logs a source that cannot be opened
+or a bridge that cannot be built, and no port exposes those failures to
+the launcher.
 
 ADR 0046's entitlements fix that cause, but any future load failure
 (entitlement change, wasmtime upgrade, disk problem) would be just as
@@ -37,8 +43,9 @@ silent in a release build, where nobody reads devtools.
 
 ## Proposal
 
-- Show a notice in the launcher on startup when a gadget that is turned
-  on failed to load. Settings already show the failure (ADR 0063).
+- Show the launcher notice also for gadgets the loader skipped (source
+  open or bridge construction failed), which need an accessor on the
+  gadgets port next to `enable_failures`.
 - Treat "deserialize failed, recompiled, deserialize failed again" as a
   load failure with a clear message instead of a corrupt-cache warning.
 - Consider a startup self-check that counts loaded vs enabled gadgets.

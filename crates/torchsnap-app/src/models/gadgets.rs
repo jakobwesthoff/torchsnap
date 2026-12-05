@@ -118,6 +118,23 @@ impl GadgetsModel {
         self.failures.get(id).map(String::as_str)
     }
 
+    /// The gadgets that are turned on and failed to start, as
+    /// `(id, name)` in id order. A failure of a gadget the list does not
+    /// know shows under its id.
+    pub fn failed_gadgets(&self) -> Vec<(String, String)> {
+        self.failures
+            .keys()
+            .map(|id| {
+                let name = self
+                    .gadgets
+                    .iter()
+                    .find(|gadget| &gadget.id == id)
+                    .map_or(id, |gadget| &gadget.name);
+                (id.clone(), name.clone())
+            })
+            .collect()
+    }
+
     pub fn is_retrying(&self, id: &str) -> bool {
         self.retrying.contains_key(id)
     }
@@ -291,6 +308,21 @@ mod tests {
                 .enable_failure("clipboard-manager")
                 .map(str::to_owned)),
             Some("the pasteboard is gone".to_owned())
+        );
+    }
+
+    #[gpui::test]
+    fn failed_gadgets_are_named_by_the_list_and_fall_back_to_the_id(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        rig.gadgets
+            .set_failures([("clipboard-manager", "broken"), ("ghost", "gone")]);
+        cx.run_until_parked();
+        assert_eq!(
+            rig.model.read_with(cx, |model, _| model.failed_gadgets()),
+            [
+                ("clipboard-manager".to_owned(), "Clipboard".to_owned()),
+                ("ghost".to_owned(), "ghost".to_owned()),
+            ]
         );
     }
 

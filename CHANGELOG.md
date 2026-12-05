@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The GPUI launcher shows a notice under the search row when gadgets
+  that are turned on failed to start, with buttons to open the Gadgets
+  settings page or dismiss it until another gadget fails.
 - The control API's `snapshot` lists each result's `icon` and filled
   `actions` in the GPUI build.
 
