@@ -223,15 +223,57 @@ fn is_machinery(frame: &str) -> bool {
         .any(|marker| frame.contains(marker))
 }
 
-/// The frames of a `Backtrace` in its `Display` form: the symbol, with the
-/// source position appended in parentheses when the next line has one.
-pub(crate) fn frames_of(backtrace: &str) -> Vec<String> {
-    let mut frames: Vec<String> = Vec::new();
+/// One frame of a `Backtrace` in its `Display` form.
+struct Frame {
+    symbol: String,
+    /// The source position, when the build has line tables and the debug
+    /// info knows the line.
+    position: Option<String>,
+}
+
+impl Frame {
+    /// The symbol, with the position appended in parentheses when there is
+    /// one.
+    fn text(&self) -> String {
+        match &self.position {
+            Some(position) => format!("{} ({position})", self.symbol),
+            None => self.symbol.clone(),
+        }
+    }
+
+    /// Whether this is a frame of core's log API that lost its position:
+    /// `write`, `fail<&str>` and the like. Only the bare name a build with
+    /// line tables prints counts. A symbol path (`a::b::write`) is marked
+    /// by [`MACHINERY`], and a caller's function that merely starts like an
+    /// API name is not one.
+    fn is_positionless_log_api(&self) -> bool {
+        let name = self.symbol.split('<').next().unwrap_or_default();
+        self.position.is_none() && LOG_API_FRAMES.contains(&name)
+    }
+}
+
+/// The functions of core's `console/log.rs` that lie between the capture
+/// and the caller's code: the record paths of [`Log`](torchsnap_core::console::Log)
+/// and the end of an `Operation`. Their names are too common to be
+/// machinery anywhere but directly below the log anchor.
+const LOG_API_FRAMES: [&str; 7] = [
+    "write",
+    "write_to_file",
+    "write_end",
+    "fail",
+    "finish",
+    "finish_at",
+    "drop",
+];
+
+/// The frames of a `Backtrace` in its `Display` form, in order, top first.
+fn parse_frames(backtrace: &str) -> Vec<Frame> {
+    let mut frames: Vec<Frame> = Vec::new();
     for line in backtrace.lines() {
         let trimmed = line.trim_start();
         if let Some(position) = trimmed.strip_prefix("at ") {
             if let Some(frame) = frames.last_mut() {
-                frame.push_str(&format!(" ({position})"));
+                frame.position = Some(position.to_owned());
             }
             continue;
         }
@@ -239,7 +281,10 @@ pub(crate) fn frames_of(backtrace: &str) -> Vec<String> {
         if digits > 0
             && let Some(symbol) = trimmed[digits..].strip_prefix(": ")
         {
-            frames.push(symbol.to_owned());
+            frames.push(Frame {
+                symbol: symbol.to_owned(),
+                position: None,
+            });
         }
     }
     frames
@@ -250,7 +295,8 @@ pub(crate) fn frames_of(backtrace: &str) -> Vec<String> {
 /// joined by [`FRAME_SEPARATOR`], whole frames dropped from the tail until
 /// the escaped text fits [`STACK_BYTES`].
 pub fn file_stack(backtrace: &str) -> String {
-    let frames = frames_of(backtrace);
+    let frames = parse_frames(backtrace);
+    let texts: Vec<String> = frames.iter().map(Frame::text).collect();
     // The machinery sits on top of the code that captured or panicked: the
     // capture, the hook or logger, the panic runtime. The stack starts at
     // the first frame after that run, so the machinery that lies further
@@ -258,16 +304,25 @@ pub fn file_stack(backtrace: &str) -> String {
     // the topmost anchor when there is one: the frames above it are the
     // machinery's own, which print a path that depends on where the process
     // runs.
-    let run_start = frames
+    let run_start = texts
         .iter()
         .position(|frame| ANCHORS.iter().any(|anchor| frame.contains(anchor)))
         .unwrap_or(0);
-    let first = frames[run_start..]
+    // Directly below core's log anchor come the frames of its log API. A
+    // frame that lost its position there is told apart by its name.
+    let mut below_log_anchor = false;
+    let first = frames
         .iter()
-        .position(|frame| !is_machinery(frame))
-        .map_or(frames.len(), |offset| run_start + offset);
+        .zip(&texts)
+        .enumerate()
+        .skip(run_start)
+        .find(|(_, (frame, text))| {
+            below_log_anchor |= text.contains(LOG_STACK_ANCHOR);
+            !(is_machinery(text) || (below_log_anchor && frame.is_positionless_log_api()))
+        })
+        .map_or(frames.len(), |(index, _)| index);
     let mut text = String::new();
-    for frame in frames[first..].iter().take(STACK_FRAMES) {
+    for frame in texts[first..].iter().take(STACK_FRAMES) {
         let escaped = file_text(frame, STACK_BYTES);
         let extra = if text.is_empty() {
             0
@@ -1366,7 +1421,7 @@ mod tests {
 
     #[test]
     fn frames_carry_their_source_position() {
-        let frames = frames_of(SAMPLE);
+        let frames: Vec<String> = parse_frames(SAMPLE).iter().map(Frame::text).collect();
         assert_eq!(frames.len(), 7);
         assert_eq!(
             frames[4],
@@ -1853,6 +1908,144 @@ mod tests {
             ),
         ]));
         assert_first_frame(&stack, "the_logging_function (");
+    }
+
+    // A frame of core's `console/log.rs` can lose its position the way a
+    // capture frame can; below the anchor its bare name is all there is.
+
+    fn anchor_frame() -> (&'static str, String) {
+        (ANCHOR, PathForm::Remapped.core("src/console/log.rs:87:36"))
+    }
+
+    fn the_logging_function() -> (&'static str, String) {
+        (
+            "the_logging_function",
+            PathForm::Remapped.app("src/lib.rs:7:5"),
+        )
+    }
+
+    fn assert_a_log_api_frame_without_a_position_does_not_lead(name: &str) {
+        let stack = file_stack(&backtrace_of(&[
+            anchor_frame(),
+            (name, String::new()),
+            the_logging_function(),
+        ]));
+        assert_first_frame(&stack, "the_logging_function (");
+    }
+
+    #[test]
+    fn write_without_a_position_does_not_lead_a_console_log_stack() {
+        assert_a_log_api_frame_without_a_position_does_not_lead("write<&str, &str>");
+    }
+
+    #[test]
+    fn write_to_file_without_a_position_does_not_lead_a_console_log_stack() {
+        assert_a_log_api_frame_without_a_position_does_not_lead("write_to_file");
+    }
+
+    #[test]
+    fn write_end_without_a_position_does_not_lead_a_console_log_stack() {
+        assert_a_log_api_frame_without_a_position_does_not_lead("write_end");
+    }
+
+    #[test]
+    fn fail_without_a_position_does_not_lead_a_console_log_stack() {
+        assert_a_log_api_frame_without_a_position_does_not_lead("fail<&str>");
+    }
+
+    #[test]
+    fn finish_without_a_position_does_not_lead_a_console_log_stack() {
+        assert_a_log_api_frame_without_a_position_does_not_lead("finish<&str>");
+    }
+
+    #[test]
+    fn finish_at_without_a_position_does_not_lead_a_console_log_stack() {
+        assert_a_log_api_frame_without_a_position_does_not_lead("finish_at<&str>");
+    }
+
+    #[test]
+    fn drop_without_a_position_does_not_lead_a_console_log_stack() {
+        assert_a_log_api_frame_without_a_position_does_not_lead("drop");
+    }
+
+    #[test]
+    fn a_tuple_in_the_generics_does_not_make_a_positionless_frame_look_positioned() {
+        assert_a_log_api_frame_without_a_position_does_not_lead("write<&str, (String, u8)>");
+    }
+
+    #[test]
+    fn a_run_of_log_api_frames_with_and_without_positions_does_not_lead() {
+        let stack = file_stack(&backtrace_of(&[
+            anchor_frame(),
+            (
+                "write<&str, alloc::string::String>",
+                PathForm::Remapped.core("src/console/log.rs:95:36"),
+            ),
+            ("write_end", String::new()),
+            ("fail<&str>", String::new()),
+            the_logging_function(),
+        ]));
+        assert_first_frame(&stack, "the_logging_function (");
+    }
+
+    // Pins: they pass without the rule for positionless frames too.
+
+    #[test]
+    fn a_callers_own_fail_with_a_position_stays_on_the_stack() {
+        let stack = file_stack(&backtrace_of(&[
+            anchor_frame(),
+            (
+                "write<&str, &str>",
+                PathForm::Remapped.core("src/console/log.rs:95:36"),
+            ),
+            (
+                "fail<&str>",
+                PathForm::Remapped.app("src/gadgets/host.rs:40:9"),
+            ),
+            the_logging_function(),
+        ]));
+        assert_first_frame(&stack, "fail<&str> (");
+    }
+
+    #[test]
+    fn a_positionless_frame_that_only_starts_like_an_api_name_stays() {
+        for name in ["writer<&str>", "failover", "dropper"] {
+            let stack = file_stack(&backtrace_of(&[
+                anchor_frame(),
+                (name, String::new()),
+                the_logging_function(),
+            ]));
+            assert_first_frame(&stack, name);
+        }
+    }
+
+    #[test]
+    fn a_positionless_write_is_kept_when_no_console_log_anchor_leads_the_run() {
+        let stack = file_stack(&backtrace_of(&[
+            (
+                "capture_unbudgeted",
+                PathForm::Remapped.core("src/console/stack.rs:162:23"),
+            ),
+            ("write<&str, &str>", String::new()),
+            the_logging_function(),
+        ]));
+        assert_first_frame(&stack, "write<&str, &str>");
+    }
+
+    // A limit, not a wish: the rule cannot tell a caller from the log API
+    // when the caller has no position and is named like it.
+    #[test]
+    fn a_positionless_caller_named_like_the_log_api_is_dropped_which_is_a_known_limit() {
+        let stack = file_stack(&backtrace_of(&[
+            anchor_frame(),
+            ("write<&str, &str>", String::new()),
+            ("fail<&str>", String::new()),
+            (
+                "the_calling_function",
+                PathForm::Remapped.app("src/lib.rs:9:5"),
+            ),
+        ]));
+        assert_first_frame(&stack, "the_calling_function (");
     }
 
     // A release build keeps the symbol table only: no positions, and every
