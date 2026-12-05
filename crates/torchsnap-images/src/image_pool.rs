@@ -983,7 +983,7 @@ impl ImagePool {
         R: Send + 'static,
     {
         self.pending
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |pending| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |pending| {
                 (pending < MAX_PENDING).then_some(pending + 1)
             })
             .map_err(|_full| PoolRefused)?;

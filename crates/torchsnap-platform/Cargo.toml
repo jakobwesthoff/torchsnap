@@ -13,15 +13,11 @@ description = "Torchsnap's operating system services behind traits, with a macOS
 test-update-trust = []
 
 [dependencies]
-anyhow = "1"
-dirs = "7"
 global-hotkey = "0.8"
-image = { version = "0.25.10", default-features = false, features = ["png"] }
 log = { version = "0.4", features = ["kv"] }
 memmap2 = "0.9"
 raw-window-handle = "0.6"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
 thiserror = "2"
 zip = { version = "9", default-features = false }
 
@@ -29,12 +25,16 @@ zip = { version = "9", default-features = false }
 # stays out of other targets' builds; `just check-portable` catches a
 # slip.
 [target.'cfg(target_os = "macos")'.dependencies]
+anyhow = "1"
 block2 = "0.6"
+dirs = "7"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 muda = "0.22.1"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSAlert", "NSWindow", "NSView", "NSResponder", "NSButton", "NSControl", "NSApplication", "NSRunningApplication", "NSScreen", "NSEvent", "NSGraphics", "NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSPasteboard", "NSAccessibility"] }
 objc2-foundation = "0.3"
 plist = "1.8.0"
+serde_json = "1.0.154"
 tray-icon = "0.28.0"
 
 # The macOS single-instance and bundle code, and the swap probe, whose tests

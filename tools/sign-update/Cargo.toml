@@ -15,3 +15,6 @@ minisign-verify = "0.3"
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+# This tool does not take the workspace lints; the empty table says so to cargo.
+[lints]

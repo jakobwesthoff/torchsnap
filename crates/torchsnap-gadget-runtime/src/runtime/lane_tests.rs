@@ -197,7 +197,7 @@ impl LaneTarget for Fake {
         }
         let wake = self
             .wakes_to_ask
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
             .is_ok();
         let mut calls = self.calls.lock().unwrap();
         calls.push(events.clone());

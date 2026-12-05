@@ -7,7 +7,7 @@
 # The host target is always installed; `targets` lists only the extra
 # ones. Add `x86_64-apple-darwin` once x86_64 releases are built.
 [toolchain]
-channel = "1.98.1"
+channel = "1.100.0"
 targets = ["wasm32-wasip2"]
 components = ["clippy", "rustfmt"]
 profile = "minimal"

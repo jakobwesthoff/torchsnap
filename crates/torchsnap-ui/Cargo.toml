@@ -30,13 +30,16 @@ unicode-segmentation = "1.13"
 # real glyphs (the Linux one is a target dependency below), and PNG files
 # for references.
 gpui_platform = { workspace = true, optional = true }
-gpui_apple = { workspace = true, optional = true }
 anyhow = "1.0.104"
 image = { version = "0.25", default-features = false, features = ["png", "webp", "ico", "jpeg", "gif"] }
 smallvec = "1"
 resvg = { version = "0.50", default-features = false }
 simplecss = "0.2"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+
+# The macOS text system of the screenshot harness.
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui_apple = { workspace = true, optional = true }
 
 # The Linux text system of the screenshot harness.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -45,7 +48,6 @@ gpui_wgpu = { workspace = true, optional = true }
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }
-gpui_apple.workspace = true
 # `tests/visual/` uses the crate's own test-support items. Written by hand:
 # `cargo add` refuses a crate as its own dependency.
 torchsnap-ui = { path = ".", features = ["test-support"] }
@@ -54,6 +56,9 @@ tempfile = "3.27.0"
 flate2 = "1.1"
 base64 = "0.23"
 serde_json = "1.0.154"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui_apple.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 gpui_wgpu.workspace = true

@@ -1316,6 +1316,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   doctor` lists ripgrep and git as required tools, which `just lint` needs,
   and a test in `tools/tests/` fails when a tool that `just fullcycle` calls is
   missing from the doctor list.
+- `rust-toolchain.toml` pins Rust 1.100.0. The workspaces build without new
+  warnings: the code uses `Atomic::try_update`, and a
+  dependency only macOS code uses sits in the macOS target tables.
 
 ### Removed
 
