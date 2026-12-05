@@ -245,25 +245,78 @@ fn a_call_that_ends_in_time_is_not_stopped() {
     search(&instance, "grow-ok").expect("a quick call finishes within its limit");
 }
 
+/// A clipboard whose writes wait at a gate: each write says it arrived and
+/// waits for the test to let it through, so a test holds a guest call
+/// inside the host for as long as it needs.
+struct ClipboardGate {
+    arrived: std::sync::mpsc::Receiver<()>,
+    pass: std::sync::mpsc::Sender<()>,
+}
+
+impl ClipboardGate {
+    /// The default test capabilities with this gate as the clipboard.
+    fn caps() -> (Arc<crate::caps::ProvisionedCaps>, Self) {
+        let (arrive, arrived) = std::sync::mpsc::channel();
+        let (pass, passes) = std::sync::mpsc::channel::<()>();
+        let passes = std::sync::Mutex::new(passes);
+        let defaults = GadgetState::default_for_test().caps().clone();
+        let caps = Arc::new(crate::caps::ProvisionedCaps {
+            opener: defaults.opener.clone(),
+            http: defaults.http.clone(),
+            filesystem: defaults.filesystem.clone(),
+            command: defaults.command.clone(),
+            clipboard: Some(Arc::new(crate::caps::ClipboardCap::new(Box::new(
+                move |_text| {
+                    crate::best_effort::discard(arrive.send(()), "the test may be over");
+                    crate::best_effort::discard(
+                        passes
+                            .lock()
+                            .expect("not poisoned")
+                            .recv_timeout(Duration::from_secs(10)),
+                        "a test that failed lets the write go on its own",
+                    );
+                    Ok(())
+                },
+            )))),
+            sql_storage: defaults.sql_storage.clone(),
+            website_metadata: defaults.website_metadata.clone(),
+            icon_cache: defaults.icon_cache.clone(),
+            settings: defaults.settings.clone(),
+            frecency: defaults.frecency.clone(),
+            path_resolver: defaults.path_resolver.clone(),
+        });
+        (caps, Self { arrived, pass })
+    }
+
+    /// Waits until a write is at the gate.
+    fn wait_for_a_write(&self) {
+        self.arrived
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the guest writes to the clipboard");
+    }
+
+    fn let_one_through(&self) {
+        self.pass.send(()).expect("the write waits");
+    }
+}
+
 /// The host skips a gadget's search by how long its running call has held
 /// the store, so the time is there exactly while a call holds it.
 #[test]
 fn running_for_counts_while_a_call_holds_the_store() {
-    let (_runtime, instance) = instance_under(GuestLimits::default());
+    let (caps, gate) = ClipboardGate::caps();
+    let (_runtime, instance, _collector) = instance_recorded_with(GuestLimits::default(), caps);
     let instance = Arc::new(instance);
     assert_eq!(instance.running_for(), None, "no call runs");
 
-    let sleeping = Arc::clone(&instance);
-    let call = std::thread::spawn(move || search(&sleeping, "sleep-300ms"));
-    let waiting_since = Instant::now();
-    while instance.running_for().is_none() {
-        assert!(!call.is_finished(), "the call ended without being seen");
-        assert!(
-            waiting_since.elapsed() < Duration::from_secs(10),
-            "the call never took the store"
-        );
-        std::thread::yield_now();
-    }
+    // `clip2` writes to the clipboard twice.
+    let writing = Arc::clone(&instance);
+    let call = std::thread::spawn(move || search(&writing, "clip2"));
+    gate.wait_for_a_write();
+    assert!(instance.running_for().is_some(), "the call holds the store");
+    gate.let_one_through();
+    gate.wait_for_a_write();
+    gate.let_one_through();
     call.join()
         .expect("the call does not panic")
         .expect("the call answers");
@@ -583,11 +636,22 @@ fn instance_recorded_under(
     WasmGadgetInstance,
     crate::console::Collector,
 ) {
+    instance_recorded_with(limits, GadgetState::default_for_test().caps().clone())
+}
+
+/// [`instance_recorded_under`] with `caps`.
+fn instance_recorded_with(
+    limits: GuestLimits,
+    caps: Arc<crate::caps::ProvisionedCaps>,
+) -> (
+    Arc<WasmRuntime>,
+    WasmGadgetInstance,
+    crate::console::Collector,
+) {
     let runtime = WasmRuntime::with_limits(limits).expect("runtime construction succeeds");
     let component = runtime
         .compile(BOUNDS_GADGET_WASM)
         .expect("compile the bounds fixture");
-    let caps = GadgetState::default_for_test().caps().clone();
     let (context, collector) = LogContext::test_context_collecting();
     let instance = runtime
         .instantiate("bounds-gadget", &component, &context, caps)
@@ -617,11 +681,45 @@ fn slow_search_limits() -> GuestLimits {
 
 #[test]
 fn a_search_past_its_slow_time_is_reported_and_so_is_its_end() {
-    let (_runtime, instance, collector) = instance_recorded_under(slow_search_limits());
+    let (caps, gate) = ClipboardGate::caps();
+    let (_runtime, instance, collector) = instance_recorded_with(slow_search_limits(), caps);
+    // The reports reach the card through the host's notes, whose changes
+    // the test hears, so it waits for the report instead of for time.
+    let notes = Arc::new(crate::gadget_status::ProblemNotes::default());
+    let (changed, changes) = std::sync::mpsc::channel();
+    let changed = std::sync::Mutex::new(changed);
+    notes.set_on_change(move || {
+        crate::best_effort::discard(
+            changed.lock().expect("not poisoned").send(()),
+            "the test may be over",
+        );
+    });
+    instance.set_host_notes(crate::gadget_status::HostNotes::new(
+        "bounds-gadget",
+        Arc::clone(&notes),
+        collector.log(),
+    ));
+    let instance = Arc::new(instance);
 
-    search(&instance, "sleep-300ms").expect("the search ends by itself");
+    let writing = Arc::clone(&instance);
+    let call = std::thread::spawn(move || search(&writing, "clip2"));
+    gate.wait_for_a_write();
+    changes
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the slow call is reported while it is held");
+    gate.let_one_through();
+    gate.wait_for_a_write();
+    gate.let_one_through();
+    call.join()
+        .expect("the call does not panic")
+        .expect("the search ends by itself");
 
-    let records = slow_records(&collector);
+    let records: Vec<(crate::console::Level, String)> = collector
+        .records()
+        .into_iter()
+        .filter(|record| record.target == "gadget.host")
+        .map(|record| (record.level, record.message.clone()))
+        .collect();
     assert_eq!(records.len(), 2, "{records:?}");
     assert_eq!(records[0].0, crate::console::Level::Warn);
     assert!(
@@ -633,7 +731,7 @@ fn a_search_past_its_slow_time_is_reported_and_so_is_its_end() {
     assert!(records[0].1.contains("longer than 5 s"), "{records:?}");
     assert_eq!(records[1].0, crate::console::Level::Info);
     assert!(
-        records[1].1.starts_with("Its search ended after 0."),
+        records[1].1.starts_with("Its search ended after"),
         "{records:?}"
     );
 }

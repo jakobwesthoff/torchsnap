@@ -1845,15 +1845,18 @@ impl Gadget for WasmGadgetBridge {
         if let Some(storage) = &self.slot.caps.sql_storage {
             storage.set_host_notes(notes.clone());
         }
-        // An instance built before the handle came reports on the card from
-        // now on; the next ones get it when they are built.
-        if let Some(instance) = self.current_instance() {
-            instance.set_host_notes(notes.clone());
-        }
+        // The slot first: an instance built from now on takes the handle
+        // from there, and one built before is handed it below, so none is
+        // missed in between.
         crate::best_effort::discard(
             self.slot.host_notes.set(notes),
             "the host hands one handle per gadget; a second one is ignored",
         );
+        if let Some(instance) = self.current_instance()
+            && let Some(notes) = self.slot.host_notes.get()
+        {
+            instance.set_host_notes(notes.clone());
+        }
     }
 
     fn set_effect_sink(&self, sink: Arc<dyn crate::gadgets::GadgetEffectSink>) {
@@ -5889,10 +5892,13 @@ migrations = ["migrations/001_init.sql"]
         let applied = recording_sink(&bridge);
 
         bridge.slot.owe_search(|| false);
-        bridge.slot.pay_owed_search();
 
         assert_refresh_asked(&applied, "bounds-gadget");
-        assert!(applied.try_recv().is_err(), "asked once");
+        bridge.slot.pay_owed_search();
+        assert!(
+            applied.try_recv().is_err(),
+            "the end that comes after pays nothing more"
+        );
         bridge.disable();
     }
 

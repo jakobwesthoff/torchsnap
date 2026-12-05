@@ -167,6 +167,12 @@ impl Watching {
         self.done = true;
         lock(&self.watch.calls).retain(|entry| !Arc::ptr_eq(entry, &self.entry));
         let entry = &self.entry;
+        #[cfg(test)]
+        BEFORE_END_LOCK.with(|hook| {
+            if let Some(hook) = hook.borrow_mut().take() {
+                hook();
+            }
+        });
         let mut state = lock(&entry.state);
         state.ended = true;
         if state.warned {
@@ -175,6 +181,15 @@ impl Watching {
             contained(|| entry.report.ended(entry.call, took, how));
         }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Runs on the thread that ends a watch right before it takes the
+    /// call's lock, so a test can hold a slow report until the end waits
+    /// for it.
+    static BEFORE_END_LOCK: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 impl Drop for Watching {
@@ -340,7 +355,20 @@ mod tests {
             .recv_timeout(Duration::from_secs(10))
             .expect("the slow report runs");
 
-        let ending = std::thread::spawn(move || call.end_at(after(t0, 300)));
+        let (ending_now, about_to_end) = mpsc::channel();
+        let ending = std::thread::spawn(move || {
+            BEFORE_END_LOCK.with(|hook| {
+                *hook.borrow_mut() = Some(Box::new(move || {
+                    ending_now.send(()).expect("the test listens");
+                }));
+            });
+            call.end_at(after(t0, 300));
+        });
+        // The end is about to take the call's lock, which the slow report
+        // holds: only now may the report finish.
+        about_to_end
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the end comes");
         release.send(()).expect("the report waits");
         looking.join().expect("the look ends");
         ending.join().expect("the end ends");
