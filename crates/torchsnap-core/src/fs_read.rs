@@ -96,6 +96,13 @@ pub(crate) fn regular_length(file: &std::fs::File) -> Result<u64, FileReadError>
     Ok(opened.len())
 }
 
+/// Read the regular file at the canonical path `canonical`, refusing more
+/// than `cap` bytes. The file's length only sizes the buffer.
+pub(crate) fn read_regular_file(canonical: &Path, cap: u64) -> Result<Vec<u8>, FileReadError> {
+    let (mut file, declared) = open_regular_file(canonical)?;
+    read_capped(&mut file, cap, declared)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

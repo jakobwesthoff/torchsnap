@@ -20,7 +20,7 @@
 // allowed location pointing outside the allow set is rejected
 // after canonicalization.
 //
-// `std::fs::read` / `std::fs::canonicalize` block the OS
+// The file read and `std::fs::canonicalize` block the OS
 // thread, so the public methods wrap the I/O in
 // `tokio::task::block_in_place` to keep other guest tasks
 // runnable while one gadget is reading.
@@ -32,6 +32,7 @@ use std::time::UNIX_EPOCH;
 use anyhow::Context as _;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 
+use crate::fs_read::{self, FileReadError};
 use crate::paths::PathResolver;
 use crate::wasm::manifest::PermissionError;
 
@@ -52,7 +53,17 @@ pub enum FilesystemError {
     NotFound,
     #[error("io error")]
     Io(#[source] std::io::Error),
+    /// The path names something that is not a regular file: a directory,
+    /// a FIFO, a device.
+    #[error("not a regular file")]
+    NotRegularFile,
+    /// The file is longer than the read cap.
+    #[error("the file is longer than the {0}-byte read limit")]
+    TooLarge(u64),
 }
+
+/// The longest file a gadget may read.
+const READ_CAP: u64 = 16 * 1024 * 1024;
 
 // =========================================================
 // FileMetadata
@@ -116,9 +127,13 @@ impl FilesystemCap {
     pub fn read_file(&self, path: &str) -> Result<Vec<u8>, FilesystemError> {
         tokio::task::block_in_place(|| {
             let canonical = resolve_request(&self.allowlist, path)?;
-            std::fs::read(&canonical).map_err(|e| match e.kind() {
-                std::io::ErrorKind::NotFound => FilesystemError::NotFound,
-                _ => FilesystemError::Io(e),
+            fs_read::read_regular_file(&canonical, READ_CAP).map_err(|error| match error {
+                FileReadError::NotRegular => FilesystemError::NotRegularFile,
+                FileReadError::TooLarge(limit) => FilesystemError::TooLarge(limit),
+                FileReadError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    FilesystemError::NotFound
+                }
+                FileReadError::Io(e) => FilesystemError::Io(e),
             })
         })
     }
@@ -871,45 +886,258 @@ mod tests {
 
     // ─── What a gadget sees, and what the host keeps ─────────
 
-    /// A cap that allows `*.txt` under the config directory, and a
-    /// directory named `folder.txt` there: allowed by the gate, but not
-    /// readable as a file.
-    fn cap_with_a_directory_named_like_a_file(tmp: &TempDir) -> (FilesystemCap, PathBuf) {
+    /// A cap that allows `*.dat` under the config directory, the directory
+    /// itself and a file in it that the operating system will not open.
+    fn cap_with_an_unreadable_file(tmp: &TempDir) -> (FilesystemCap, PathBuf) {
+        use std::os::unix::fs::PermissionsExt as _;
+
         let ctx = ctx_for(tmp);
-        let folder = ctx.platform.xdg_config.join("folder.txt");
-        std::fs::create_dir_all(&folder).expect("mkdir folder");
-        let cap = FilesystemCap::new(&["${xdg-config}/*.txt".into()], &ctx).expect("compile");
-        (cap, folder)
+        std::fs::create_dir_all(&ctx.platform.xdg_config).expect("mkdir config");
+        let file = ctx.platform.xdg_config.join("locked.dat");
+        std::fs::write(&file, b"secret").expect("write");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+        let cap = FilesystemCap::new(&["${xdg-config}/*.dat".into()], &ctx).expect("compile");
+        (cap, file)
     }
 
+    #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn an_io_failure_reaches_the_guest_as_the_os_message() {
         use crate::wasm::bindings::torchsnap::host::filesystem::FsError as Wit;
 
         let tmp = TempDir::new().expect("tempdir");
-        let (cap, folder) = cap_with_a_directory_named_like_a_file(&tmp);
+        let (cap, file) = cap_with_an_unreadable_file(&tmp);
+        if std::fs::File::open(&file).is_ok() {
+            return; // privileged user: the file opens regardless
+        }
 
         let error = cap
-            .read_file(folder.to_str().expect("utf-8 path"))
-            .expect_err("a directory is not a file");
+            .read_file(file.to_str().expect("utf-8 path"))
+            .expect_err("the file is not readable");
 
         match Wit::from(error) {
-            Wit::Io(message) => assert_eq!(message, "Is a directory (os error 21)"),
+            Wit::Io(message) => assert_eq!(message, "Permission denied (os error 13)"),
             other => panic!("expected Io, got {other:?}"),
         }
     }
 
+    #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn an_io_failure_keeps_the_io_error_as_its_source() {
         let tmp = TempDir::new().expect("tempdir");
-        let (cap, folder) = cap_with_a_directory_named_like_a_file(&tmp);
+        let (cap, file) = cap_with_an_unreadable_file(&tmp);
+        if std::fs::File::open(&file).is_ok() {
+            return; // privileged user: the file opens regardless
+        }
 
         let error = cap
-            .read_file(folder.to_str().expect("utf-8 path"))
-            .expect_err("a directory is not a file");
+            .read_file(file.to_str().expect("utf-8 path"))
+            .expect_err("the file is not readable");
 
         let io = crate::error::find_source::<std::io::Error>(&error)
             .unwrap_or_else(|| panic!("{error:?} has no io::Error among its sources"));
-        assert_eq!(io.raw_os_error(), Some(21));
+        assert_eq!(io.raw_os_error(), Some(13));
+    }
+
+    // ─── Only bounded regular files are read ──────────────────
+
+    /// A cap that allows every `*.dat` under the config directory, which
+    /// exists.
+    fn cap_for_dat_files(tmp: &TempDir) -> (FilesystemCap, PathBuf) {
+        let ctx = ctx_for(tmp);
+        std::fs::create_dir_all(&ctx.platform.xdg_config).expect("mkdir config");
+        let cap = FilesystemCap::new(&["${xdg-config}/*.dat".into()], &ctx).expect("compile");
+        (cap, ctx.platform.xdg_config.clone())
+    }
+
+    fn read(cap: &FilesystemCap, path: &Path) -> Result<Vec<u8>, FilesystemError> {
+        cap.read_file(path.to_str().expect("utf-8 path"))
+    }
+
+    /// Runs `work` on its own thread and gives it ten seconds. A read that
+    /// opens a FIFO blocks until a writer shows up.
+    #[cfg(unix)]
+    fn answers_within<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || drop(sender.send(work())));
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the read blocked on the FIFO instead of refusing it")
+    }
+
+    #[cfg(unix)]
+    fn make_fifo(path: &Path) {
+        let made = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .expect("mkfifo exists on unix");
+        assert!(made.success());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_fifo_is_refused_without_blocking() {
+        let tmp = TempDir::new().expect("tempdir");
+        let (cap, dir) = cap_for_dat_files(&tmp);
+        let fifo = dir.join("pipe.dat");
+        make_fifo(&fifo);
+
+        let result = answers_within(move || read(&cap, &fifo));
+
+        assert!(
+            matches!(result, Err(FilesystemError::NotRegularFile)),
+            "{result:?}"
+        );
+    }
+
+    /// The refusal must not open the FIFO: a writer that waits in its own
+    /// open would be woken and its next write would break.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn refusing_a_fifo_leaves_its_waiting_writer_waiting() {
+        use std::os::unix::fs::OpenOptionsExt as _;
+
+        let tmp = TempDir::new().expect("tempdir");
+        let (cap, dir) = cap_for_dat_files(&tmp);
+        let fifo = dir.join("pipe.dat");
+        make_fifo(&fifo);
+        let (opened, writer_opened) = std::sync::mpsc::channel();
+        let writer_path = fifo.clone();
+        let writer = std::thread::spawn(move || {
+            let handle = std::fs::OpenOptions::new().write(true).open(writer_path);
+            crate::best_effort::discard(
+                opened.send(()),
+                "the test stopped listening once it has its answer",
+            );
+            drop(handle);
+        });
+        // The writer's open parks in the kernel until a reader opens. The
+        // read below returns first, so a writer that got through shows up
+        // on the channel by the time the refusal came back.
+        let result = read(&cap, &fifo);
+        assert!(matches!(result, Err(FilesystemError::NotRegularFile)));
+        assert!(
+            writer_opened
+                .recv_timeout(std::time::Duration::from_millis(300))
+                .is_err(),
+            "the refusal opened the FIFO and woke its writer"
+        );
+
+        // Release the writer so the thread ends.
+        let release = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&fifo)
+            .expect("open the FIFO for reading");
+        writer_opened
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the writer is released by a reader");
+        writer.join().expect("writer thread ends");
+        drop(release);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_directory_is_refused() {
+        let tmp = TempDir::new().expect("tempdir");
+        let (cap, dir) = cap_for_dat_files(&tmp);
+        let folder = dir.join("folder.dat");
+        std::fs::create_dir(&folder).expect("mkdir");
+
+        let result = read(&cap, &folder);
+
+        assert!(
+            matches!(result, Err(FilesystemError::NotRegularFile)),
+            "{result:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_symlink_that_resolves_to_a_fifo_or_directory_is_refused() {
+        let tmp = TempDir::new().expect("tempdir");
+        let (cap, dir) = cap_for_dat_files(&tmp);
+        let fifo = dir.join("target-pipe.dat");
+        make_fifo(&fifo);
+        let folder = dir.join("target-folder.dat");
+        std::fs::create_dir(&folder).expect("mkdir");
+        symlink(&fifo, dir.join("link-pipe.dat")).expect("symlink");
+        symlink(&folder, dir.join("link-folder.dat")).expect("symlink");
+
+        let cap = std::sync::Arc::new(cap);
+
+        for name in ["link-pipe.dat", "link-folder.dat"] {
+            let path = dir.join(name);
+            let cap = std::sync::Arc::clone(&cap);
+            let result = answers_within(move || read(&cap, &path));
+            assert!(
+                matches!(result, Err(FilesystemError::NotRegularFile)),
+                "{name}: {result:?}"
+            );
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_file_of_exactly_the_cap_is_read_and_one_byte_more_is_refused() {
+        let tmp = TempDir::new().expect("tempdir");
+        let (cap, dir) = cap_for_dat_files(&tmp);
+        let at_cap = dir.join("at.dat");
+        let over = dir.join("over.dat");
+        std::fs::File::create(&at_cap)
+            .expect("create")
+            .set_len(READ_CAP)
+            .expect("extend");
+        std::fs::File::create(&over)
+            .expect("create")
+            .set_len(READ_CAP + 1)
+            .expect("extend");
+
+        let bytes = read(&cap, &at_cap).expect("a file at the cap");
+        let refused = read(&cap, &over);
+
+        assert_eq!(bytes.len() as u64, READ_CAP);
+        assert!(
+            matches!(refused, Err(FilesystemError::TooLarge(limit)) if limit == READ_CAP),
+            "{refused:?}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn small_and_empty_files_are_read() {
+        let tmp = TempDir::new().expect("tempdir");
+        let (cap, dir) = cap_for_dat_files(&tmp);
+        std::fs::write(dir.join("small.dat"), b"hello").expect("write");
+        std::fs::write(dir.join("empty.dat"), b"").expect("write");
+
+        assert_eq!(read(&cap, &dir.join("small.dat")).expect("small"), b"hello");
+        assert_eq!(read(&cap, &dir.join("empty.dat")).expect("empty"), b"");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_refusal_reaches_the_guest_as_an_io_error_without_the_path() {
+        use crate::wasm::bindings::torchsnap::gadget::filesystem::FsError as Wit;
+
+        let tmp = TempDir::new().expect("tempdir");
+        let (cap, dir) = cap_for_dat_files(&tmp);
+        let folder = dir.join("folder.dat");
+        std::fs::create_dir(&folder).expect("mkdir");
+        let over = dir.join("over.dat");
+        std::fs::File::create(&over)
+            .expect("create")
+            .set_len(READ_CAP + 1)
+            .expect("extend");
+
+        let not_regular = Wit::from(read(&cap, &folder).expect_err("a directory"));
+        let too_large = Wit::from(read(&cap, &over).expect_err("over the cap"));
+
+        match (not_regular, too_large) {
+            (Wit::Io(first), Wit::Io(second)) => {
+                assert_eq!(first, "not a regular file");
+                assert_eq!(
+                    second,
+                    "the file is longer than the 16777216-byte read limit"
+                );
+            }
+            other => panic!("expected two Io errors, got {other:?}"),
+        }
     }
 }

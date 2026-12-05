@@ -28,6 +28,11 @@ impl From<FilesystemError> for bindings::torchsnap::host::filesystem::FsError {
             FilesystemError::InvalidPath(msg) => FsError::InvalidPath(msg),
             FilesystemError::NotFound => FsError::NotFound,
             FilesystemError::Io(source) => FsError::Io(source.to_string()),
+            // The WIT has no variant of its own for these, and the text
+            // names no path.
+            refusal @ (FilesystemError::NotRegularFile | FilesystemError::TooLarge(_)) => {
+                FsError::Io(refusal.to_string())
+            }
         }
     }
 }

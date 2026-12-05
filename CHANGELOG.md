@@ -277,6 +277,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An HTTP response to a gadget is capped at 16 MiB. A request's
   `max_body_size` can lower the cap, never raise it, and a longer body
   ends in an `http-error`.
+- A gadget's `filesystem` read returns a regular file of at most 16 MiB.
+  A directory, a FIFO, a device or a longer file is refused with an I/O
+  error, and a FIFO no longer blocks the gadget's thread.
 - Installing a gadget refuses an archive that holds a file declaring more
   than 32 MiB uncompressed (64 MiB for the gadget's component), naming the
   file. Before, the file was refused only when the gadget read it.
