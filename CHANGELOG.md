@@ -1295,6 +1295,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- For gadget authors: a `glob` constraint of a `[[permissions.command]]`
+  rule now matches like the globs of `[permissions.filesystem]`. `*` and
+  `?` stay within one path segment and `**` crosses segments, where `*`
+  used to match `/` as well. A rule `refs/heads/*` accepted
+  `refs/heads/a/../../etc` before and accepts only one segment now. A rule
+  that relied on `*` spanning directories needs `**`.
+
 - A gadget archive survives an app stop between the two steps of a replace
   or an uninstall. The next start puts the archive back instead of deleting
   it as a stale backup, so the gadget no longer disappears without a

@@ -42,7 +42,7 @@ pub use filesystem::FsPermissionsDef;
 
 pub(super) mod command;
 pub use command::{ArgvConstraint, CommandPermissionDef};
-pub use command::{is_opener_name, path_tokens};
+pub use command::{argv_glob, is_opener_name, path_tokens};
 
 /// `[permissions]` block.
 ///

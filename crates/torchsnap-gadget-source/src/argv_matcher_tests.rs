@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use globset::Glob;
 use std::fs;
 use tempfile::TempDir;
 
@@ -585,4 +586,34 @@ fn an_unknown_variable_in_a_rule_keeps_the_resolve_error_as_its_source() {
         torchsnap_base::error::Chain(&error).to_string(),
         "rule 1 cwd: unknown variable `${nope}`"
     );
+}
+
+fn glob_rule_accepts(pattern: &str, arg: &str) -> bool {
+    let raw = rule(
+        "git",
+        vec![ArgvConstraint::Glob {
+            pattern: pattern.to_string(),
+        }],
+    );
+    let compiled = vec![compile_rule(&raw, 0, &default_ctx()).unwrap()];
+    matches(&compiled, "git", &args(&[arg])).is_ok()
+}
+
+#[test]
+fn a_star_in_a_glob_stays_within_one_path_segment() {
+    assert!(glob_rule_accepts("refs/heads/*", "refs/heads/main"));
+    assert!(!glob_rule_accepts("refs/heads/*", "refs/heads/a/b"));
+    assert!(!glob_rule_accepts("refs/heads/*", "refs/heads/a/../../etc"));
+    assert!(!glob_rule_accepts("*", "a/b"));
+}
+
+#[test]
+fn a_question_mark_in_a_glob_does_not_match_a_separator() {
+    assert!(glob_rule_accepts("a?b", "axb"));
+    assert!(!glob_rule_accepts("a?b", "a/b"));
+}
+
+#[test]
+fn a_double_star_in_a_glob_crosses_path_segments() {
+    assert!(glob_rule_accepts("refs/**", "refs/heads/a/b"));
 }

@@ -32,12 +32,12 @@
 
 use std::path::{Path, PathBuf};
 
-use globset::Glob;
 use regex::Regex;
 use thiserror::Error;
 
 use super::path_safety::{self, PathError};
 use torchsnap_base::paths::{PathResolver, ResolveError};
+use torchsnap_gadget_manifest::permissions::argv_glob;
 use torchsnap_gadget_manifest::{ArgvConstraint, CommandPermissionDef};
 
 // =========================================================
@@ -219,7 +219,7 @@ fn compile_constraint(
             Ok(CompiledArgvConstraint::Enum(resolved))
         }
         ArgvConstraint::Glob { pattern } => {
-            let glob = Glob::new(pattern).map_err(|e| CompileError::Glob {
+            let glob = argv_glob(pattern).map_err(|e| CompileError::Glob {
                 rule_index,
                 position: position.to_string(),
                 pattern: pattern.clone(),

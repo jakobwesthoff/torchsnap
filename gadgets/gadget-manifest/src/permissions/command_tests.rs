@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::Manifest;
+use crate::permissions::argv_glob;
 use crate::test_helpers::minimal;
 
 // =====================================================
@@ -797,4 +798,14 @@ fn accept_fixed_rule_shorter_than_rest_prefix() {
                argv = [{ kind = "literal", value = "log" }]"#,
     ))
     .expect("fixed rule shorter than rest-rule prefix does not overlap");
+}
+
+#[test]
+fn the_argv_glob_keeps_a_star_within_one_segment() {
+    let glob = argv_glob("refs/heads/*")
+        .expect("compiles")
+        .compile_matcher();
+
+    assert!(glob.is_match("refs/heads/main"));
+    assert!(!glob.is_match("refs/heads/a/b"));
 }

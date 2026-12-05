@@ -212,6 +212,20 @@ pub(super) fn validate_rules(rules: &[CommandPermissionDef]) -> Result<(), Permi
     detect_command_rule_overlap(rules)
 }
 
+/// The glob of a `glob` argv constraint: `*` and `?` stay within one
+/// path segment and `**` crosses segments. The manifest check and the
+/// matcher both build it here, so a pattern that parses at install
+/// time means the same at run time.
+///
+/// Without the separator rule a pattern such as `refs/heads/*` would
+/// also accept `refs/heads/a/../../etc`, wider than an author who writes
+/// a rule for one segment means.
+pub fn argv_glob(pattern: &str) -> Result<globset::Glob, globset::Error> {
+    globset::GlobBuilder::new(pattern)
+        .literal_separator(true)
+        .build()
+}
+
 /// One per-position argv constraint. Internally tagged via
 /// the `kind` discriminator.
 ///
@@ -219,7 +233,8 @@ pub(super) fn validate_rules(rules: &[CommandPermissionDef]) -> Result<(), Permi
 ///
 /// - `literal`     — exact byte match against `value`.
 /// - `enum`        — argv element must equal one of `values`.
-/// - `glob`        — argv element must match `pattern` as a glob.
+/// - `glob`        — argv element must match `pattern` as a glob, see
+///   [`argv_glob`].
 /// - `regex`       — argv element must match `pattern` (anchored).
 /// - `path-under`  — argv element parses as an absolute path that
 ///   canonicalizes under `root`. `root` may use the
@@ -583,7 +598,7 @@ fn validate_argv_constraint(
             }
             // Same builder the matcher uses, so a pattern that parses
             // here also compiles there.
-            globset::Glob::new(pattern).map_err(|source| PermissionError::GlobDoesNotCompile {
+            argv_glob(pattern).map_err(|source| PermissionError::GlobDoesNotCompile {
                 site: site.clone(),
                 pattern: pattern.clone(),
                 source,
