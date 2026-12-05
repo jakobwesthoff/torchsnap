@@ -363,6 +363,17 @@ fn title_element(title: Text, palette: &Palette) -> AnyElement {
         .into_any_element()
 }
 
+/// The weight and colour of an item's label. The selected one is heavier
+/// and darker as well as filled, since a fill alone cannot reach 3:1
+/// against the sidebar (see the colour tests).
+fn label_style(selected: bool, palette: &Palette) -> (FontWeight, gpui::Hsla) {
+    if selected {
+        (FontWeight::MEDIUM, palette.text_primary)
+    } else {
+        (FontWeight::NORMAL, palette.text_secondary)
+    }
+}
+
 /// The corner radius of a sidebar item, which its focus ring follows.
 const ITEM_RADIUS: f32 = 8.0;
 
@@ -370,6 +381,7 @@ impl RenderOnce for SidebarItem {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let accessible = self.accessible();
+        let (label_weight, label_colour) = label_style(self.selected, &palette);
         let selector = format!("sidebar-item-{}", self.id);
         let label_selector = format!("sidebar-item-label-{}", self.id);
         // Without a handler the item still takes focus and shows the ring,
@@ -424,14 +436,11 @@ impl RenderOnce for SidebarItem {
                 .rounded(px(ITEM_RADIUS))
                 .text_size(px(14.))
                 .line_height(px(20.))
-                .text_color(if self.selected {
-                    palette.text_primary
-                } else {
-                    palette.text_secondary
-                })
-                .when(self.selected, |item| item.bg(palette.selection))
+                .font_weight(label_weight)
+                .text_color(label_colour)
+                .when(self.selected, |item| item.bg(palette.sidebar_selection))
                 .when(!self.selected, |item| {
-                    item.hover(|style| style.bg(palette.selection.opacity(0.5)))
+                    item.hover(|style| style.bg(palette.sidebar_hover))
                 })
                 .children(self.icon.map(|icon| icon.size(16.)))
                 // A name wider than the entry is cut to one line, and the
@@ -826,6 +835,114 @@ mod tests {
         assert!(
             ring > selected,
             "ring at {ring}, selected fill at {selected}"
+        );
+    }
+
+    /// A sidebar of an unselected item "a" and a selected item "b".
+    fn one_selected() -> gpui::AnyElement {
+        div()
+            .h(px(400.))
+            .child(
+                Sidebar::new("nav").group(
+                    SidebarGroup::new()
+                        .item(SidebarItem::new("a", "a"))
+                        .item(SidebarItem::new("b", "b").selected(true)),
+                ),
+            )
+            .into_any_element()
+    }
+
+    fn palette_of(cx: &mut gpui::VisualTestContext) -> Palette {
+        cx.update(|_, cx| theme::palette(cx))
+    }
+
+    #[gpui::test]
+    fn the_selected_item_is_filled_with_the_sidebar_selection(cx: &mut TestAppContext) {
+        use crate::test_support::ring::fill_colour;
+
+        let (_, cx) = probe(cx, one_selected);
+        let palette = palette_of(cx);
+        assert_eq!(
+            fill_colour(cx, "sidebar-item-b"),
+            Some(palette.sidebar_selection)
+        );
+    }
+
+    #[gpui::test]
+    fn an_item_under_the_pointer_is_filled_with_the_sidebar_hover(cx: &mut TestAppContext) {
+        use crate::test_support::ring::fill_colour;
+
+        let (_, cx) = probe(cx, one_selected);
+        let palette = palette_of(cx);
+        assert_eq!(
+            fill_colour(cx, "sidebar-item-a"),
+            None,
+            "an item without pointer or selection has no fill"
+        );
+        let item = cx.debug_bounds("sidebar-item-a").expect("the item");
+        cx.simulate_mouse_move(item.center(), None, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(
+            fill_colour(cx, "sidebar-item-a"),
+            Some(palette.sidebar_hover)
+        );
+    }
+
+    #[gpui::test]
+    fn the_hover_leaves_the_selected_fill_alone(cx: &mut TestAppContext) {
+        use crate::test_support::ring::fill_colour;
+
+        let (_, cx) = probe(cx, one_selected);
+        let palette = palette_of(cx);
+        let item = cx.debug_bounds("sidebar-item-b").expect("the item");
+        cx.simulate_mouse_move(item.center(), None, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(
+            fill_colour(cx, "sidebar-item-b"),
+            Some(palette.sidebar_selection)
+        );
+    }
+
+    #[test]
+    fn a_selected_label_is_medium_and_primary_the_others_regular_and_secondary() {
+        let palette = Palette::light();
+        assert_eq!(
+            label_style(true, &palette),
+            (FontWeight::MEDIUM, palette.text_primary)
+        );
+        assert_eq!(
+            label_style(false, &palette),
+            (FontWeight::NORMAL, palette.text_secondary)
+        );
+    }
+
+    #[gpui::test]
+    fn the_heavier_label_of_the_selected_item_shifts_no_layout(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, || {
+            div()
+                .h(px(400.))
+                .child(
+                    Sidebar::new("nav").group(
+                        SidebarGroup::new()
+                            .item(SidebarItem::new("a", "General").icon(Icon::fallback()))
+                            .item(
+                                SidebarItem::new("b", "General")
+                                    .icon(Icon::fallback())
+                                    .selected(true),
+                            ),
+                    ),
+                )
+                .into_any_element()
+        });
+        let size_of = |cx: &mut gpui::VisualTestContext, id: &'static str| {
+            let bounds = cx.debug_bounds(id).expect("the element");
+            (bounds.size, bounds.left())
+        };
+        assert_eq!(size_of(cx, "sidebar-item-a"), size_of(cx, "sidebar-item-b"));
+        assert_eq!(
+            size_of(cx, "sidebar-item-label-a"),
+            size_of(cx, "sidebar-item-label-b"),
+            "the label box keeps its size and left edge"
         );
     }
 

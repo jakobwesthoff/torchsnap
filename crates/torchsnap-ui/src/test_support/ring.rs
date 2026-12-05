@@ -79,21 +79,39 @@ pub fn ring_order(cx: &mut VisualTestContext) -> Option<usize> {
     })
 }
 
-/// Where the last quad with a fill that covers exactly the element named
-/// by `selector` sits in the paint order of the last frame.
-pub fn fill_order(cx: &mut VisualTestContext, selector: &'static str) -> Option<usize> {
+/// The last quad with a fill that covers exactly the element named by
+/// `selector` in the last frame, with its place in the paint order.
+fn covering_fill(
+    cx: &mut VisualTestContext,
+    selector: &'static str,
+) -> Option<(usize, gpui::Background)> {
     let wanted = cx.debug_bounds(selector)?;
     cx.update(|window, _| {
         let scale = window.scale_factor();
-        window.painted_quads().iter().rposition(|quad| {
+        let quads = window.painted_quads();
+        let index = quads.iter().rposition(|quad| {
             let bounds = logical(quad.bounds, scale);
             !quad.background.is_transparent()
                 && (f32::from(bounds.origin.x) - f32::from(wanted.origin.x)).abs() < 0.51
                 && (f32::from(bounds.origin.y) - f32::from(wanted.origin.y)).abs() < 0.51
                 && (f32::from(bounds.size.width) - f32::from(wanted.size.width)).abs() < 0.51
                 && (f32::from(bounds.size.height) - f32::from(wanted.size.height)).abs() < 0.51
-        })
+        })?;
+        Some((index, quads[index].background))
     })
+}
+
+/// Where the last quad with a fill that covers exactly the element named
+/// by `selector` sits in the paint order of the last frame.
+pub fn fill_order(cx: &mut VisualTestContext, selector: &'static str) -> Option<usize> {
+    covering_fill(cx, selector).map(|(index, _)| index)
+}
+
+/// The solid colour of the last fill that covers exactly the element
+/// named by `selector` in the last frame, as painted before the GPU blends
+/// it. `None` when nothing fills it or the fill is not a solid colour.
+pub fn fill_colour(cx: &mut VisualTestContext, selector: &'static str) -> Option<gpui::Hsla> {
+    covering_fill(cx, selector)?.1.as_solid()
 }
 
 /// A keyboard input that moves nothing and that no binding takes, so that
