@@ -98,6 +98,10 @@ pub struct LogFile {
     reported: bool,
     /// A staging file waits for [`compress_pending`](Self::compress_pending).
     pending: bool,
+    /// Told after each successful compression, so a test waits for the
+    /// writer's idle turn instead of sleeping.
+    #[cfg(test)]
+    compressed: Option<mpsc::Sender<()>>,
 }
 
 impl LogFile {
@@ -109,6 +113,8 @@ impl LogFile {
             report,
             reported: false,
             pending: false,
+            #[cfg(test)]
+            compressed: None,
         }
     }
 
@@ -158,10 +164,8 @@ impl LogFile {
         // A staging file the writer never got to must be compressed before
         // it can be replaced.
         self.compress_pending();
-        match fs::remove_file(compressed_path(&self.path, KEPT_FILES - 1)) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-            _ => {}
-        }
+        // The renames overwrite: what moves into `.{KEPT_FILES - 1}.gz`
+        // replaces the oldest generation, which is how a tenth file goes.
         for generation in (2..KEPT_FILES - 1).rev() {
             rename_if_present(
                 &compressed_path(&self.path, generation),
@@ -190,7 +194,17 @@ impl LogFile {
             return;
         }
         self.pending = false;
-        if let Err(error) = self.compress_staging() {
+        let compressed = self.compress_staging();
+        #[cfg(test)]
+        if compressed.is_ok()
+            && let Some(told) = &self.compressed
+        {
+            torchsnap_core::best_effort::discard(
+                told.send(()),
+                "the test may have stopped waiting",
+            );
+        }
+        if let Err(error) = compressed {
             self.report_once(&error);
             let cleanup = [temp_path(&self.path), staging_path(&self.path)];
             for leftover in cleanup {
@@ -792,7 +806,31 @@ mod tests {
     }
 
     #[test]
-    fn the_writer_compresses_when_its_queue_runs_dry_and_before_it_ends() {
+    fn the_writer_compresses_when_its_queue_runs_dry_without_the_sink_ending() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join(FILE_NAME);
+        let (told, compressed) = mpsc::channel();
+        let mut file = one_line_files(dir.path());
+        file.compressed = Some(told);
+        let sink = FileSink::start(file).expect("the writer starts");
+
+        for line in ["aaaaaa", "bbbbbb", "cccccc"] {
+            sink.write(line.to_owned());
+        }
+
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the test waits for the writer's idle turn, bounded"
+        )]
+        compressed
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .expect("the idle writer compresses while the sink is alive");
+        assert_eq!(gunzipped(&path, 2), "aaaaaa\n");
+        drop(sink);
+    }
+
+    #[test]
+    fn a_finished_sink_leaves_no_staging_file_behind() {
         let dir = tempfile::tempdir().expect("a temp dir");
         let path = dir.path().join(FILE_NAME);
         let sink = FileSink::start(one_line_files(dir.path())).expect("the writer starts");
@@ -800,11 +838,10 @@ mod tests {
         for line in ["aaaaaa", "bbbbbb", "cccccc"] {
             sink.write(line.to_owned());
         }
-        sink.flush();
         drop(sink);
 
         assert_eq!(gunzipped(&path, 2), "aaaaaa\n");
-        assert_eq!(fs::read_to_string(&path).expect("current"), "cccccc\n");
+        assert!(!staging_path(&path).exists());
     }
 
     #[test]
