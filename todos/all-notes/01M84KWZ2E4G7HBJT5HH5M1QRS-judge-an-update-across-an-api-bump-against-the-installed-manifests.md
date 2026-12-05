@@ -23,4 +23,4 @@ Read the installed manifest's `storage` (migration count) and `permissions` even
 
 ## Relations
 
-- Relates to: [Fold the API review into the 1.0 lockstep before the freeze](01M7YR14P0P6J3BVEC4KSV357Y-fold-the-api-review-into-the-1-0-lockstep-before-the-freeze.md)
+- Relates to: [Make both gadget packages 1.0.0 with the additive-only promise](01M7V7V4PMH270VXMTR8972F2S-make-both-gadget-packages-1-0-0-with-the-additive-only-promise.md)

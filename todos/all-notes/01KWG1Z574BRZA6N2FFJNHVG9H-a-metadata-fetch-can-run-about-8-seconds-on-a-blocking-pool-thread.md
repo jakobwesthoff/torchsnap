@@ -7,7 +7,7 @@ tags: [performance]
 ---
 # A metadata fetch can run about 8 seconds on a blocking-pool thread
 
-A fetch that `start-metadata` starts for an unresponsive host can run about 8 seconds on a blocking-pool thread, since the service stacks sequential timeouts. A gadget's call is not held up by it any more, but the request keeps a running slot and a thread.
+A fetch that `website-metadata.start-fetch` starts for an unresponsive host can run about 8 seconds on a blocking-pool thread, since the service stacks sequential timeouts. A gadget's call is not held up by it any more, but the request keeps a running slot and a thread.
 
 ## Problem
 

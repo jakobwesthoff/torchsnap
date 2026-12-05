@@ -24,7 +24,7 @@ only `origins`. The WIT comment on `http-request` frames the legitimate
 use as local daemons with self-signed certs (Docker over TLS, k3s). That
 is a loopback or private scenario, which matters for the fix. Checked on
 R3's branch `rw-r3async` (2026-11-20), where requests start through
-`requests.start-http` and still carry the flag.
+`requests.start-http`. In 0.11.0 they start through `http.start` and still carry the flag.
 
 ## Impact
 Medium. It silently removes a safety property the *user* assumes is on.

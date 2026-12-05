@@ -30,7 +30,7 @@ built-in gadget:
   `lookup_async(&detected.domain)`, and `bangs` calls `favicon_or(...)`).
 
 So any installed gadget granted `website-metadata` invokes `lookup`
-with a `domain` **of its choosing**, and `start-metadata` fetches it
+with a `domain` **of its choosing**, and `website-metadata.start-fetch` fetches it
 on demand. The one constraint is `validate_domain`
 (`mod.rs:739-765`), which rejects `://`, `/`, `:`, whitespace, and
 leading or trailing dots. That rules out full URLs, ports, and IPv6 literals. But a

@@ -23,7 +23,7 @@ The wrapping fixes the field count but not the field meaning. `cron` 0.17.0 (the
 
 ## Impact
 
-A task with a numeric weekday fires one day early, or fails to load with `0`. The manifest docs promise POSIX (torchsnap-docs `src/content/docs/development/manifest.mdx`, the `[[tasks]]` table; `docs/api/gadget-development.md`), so the code is what is wrong.
+A task with a numeric weekday fires one day early, or fails to load with `0`. The manifest docs promise POSIX (torchsnap-docs `src/content/docs/development/manifest.mdx`, the `[schedules.<id>]` table; `docs/api/gadget-development.md`), so the code is what is wrong.
 
 ## Suggested fix
 

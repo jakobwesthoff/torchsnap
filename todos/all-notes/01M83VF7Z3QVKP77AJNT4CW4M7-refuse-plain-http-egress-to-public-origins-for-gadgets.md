@@ -17,7 +17,7 @@ The HTTP grant refuses an `http://` URL unless the host is `localhost` or a loop
 ## Open questions
 
 - Whether any gadget has a real need for plain http to a public host (a device on the LAN is private and stays allowed; a public IoT endpoint or a test server is not).
-- Whether the refusal is a manifest rule, a runtime refusal as `http-error.permission-denied`, or both. A runtime refusal needs the doc sentence of that error in the 1.0 lockstep todo.
+- Whether the refusal is a manifest rule, a runtime refusal as `http-error.permission-denied`, or both. A runtime refusal needs the doc sentence of that error in `host.wit` and in the author docs.
 - How an upgrade-to-https redirect (an `http://` URL answered with a redirect to `https://`) is treated: the first hop is the plain one.
 
 ## Revisit when
@@ -26,4 +26,4 @@ A gadget or a user asks for http to a public host, or when the HTTP grant is nex
 
 ## Relations
 
-- Relates to: [Fold the API review into the 1.0 lockstep before the freeze](01M7YR14P0P6J3BVEC4KSV357Y-fold-the-api-review-into-the-1-0-lockstep-before-the-freeze.md)
+- Relates to: [Make both gadget packages 1.0.0 with the additive-only promise](01M7V7V4PMH270VXMTR8972F2S-make-both-gadget-packages-1-0-0-with-the-additive-only-promise.md)

@@ -19,7 +19,7 @@ The template reflects patterns proven in a real migration: the calculator gadget
 The standalone template should include:
 
 - a Rust crate that builds with plain `cargo build --release`, with the `wasm32-wasip2` target set in its own `.cargo/config.toml` as in `gadgets/`,
-- `just` recipes for build, package and dev (the monorepo's `build-gadget` and `package-gadget` recipes in `just/gadgets.just` are the model, including `tools/stamp-gadget-api`, which writes the manifest's `api`),
+- `just` recipes for build, package and dev (the monorepo's `build-gadget` and `package-gadget` recipes in `just/gadgets.just` are the model, including `cargo torchsnap build` (`tools/gadget-tool`), which stamps the manifest's `api`),
 - a packaging script that produces the final `.torchsnap` zip,
 - the SDK's `testing` feature as a dev-dependency, as `gadgets/template/Cargo.toml` has it, so the template's tests run natively.
 

@@ -49,7 +49,7 @@ gadget's exports is running.
 
 Three ways were discussed then:
 
-- **(a) Cron poll.** A `[[tasks]]` entry that runs every minute, checks
+- **(a) Cron poll.** A `[schedules.<id>]` entry that runs every minute, checks
   the lock's `is-held` and calls `notify` when a session it started has
   ended. Up to 60 s late (ADR 0032); fires due while the Mac sleeps are
   skipped (see the missed-fires todo under Relations).
