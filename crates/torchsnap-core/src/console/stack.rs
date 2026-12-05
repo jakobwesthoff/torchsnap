@@ -262,7 +262,8 @@ mod tests {
         // can only add captures.
         assert!(warns >= WARN_CAPTURES_PER_SECOND as usize, "{warns}");
         assert!(errors >= ERROR_CAPTURES_PER_SECOND as usize, "{errors}");
-        assert!(warns < 100 && errors < 100);
+        assert!(warns <= 2 * WARN_CAPTURES_PER_SECOND as usize, "{warns}");
+        assert!(errors <= 2 * ERROR_CAPTURES_PER_SECOND as usize, "{errors}");
     }
 
     #[test]
