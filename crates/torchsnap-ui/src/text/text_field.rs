@@ -275,7 +275,10 @@ impl TextField {
 
     /// Hides the text behind one bullet per grapheme, for secrets. Copy
     /// and Cut do nothing while masked and reach the window instead, so
-    /// the text cannot leave through the clipboard.
+    /// the text cannot leave through the clipboard. The whole text counts
+    /// as one word, as in a macOS secure field: word moves, word deletes
+    /// and a double click go to the ends, since word boundaries would show
+    /// where the spaces are.
     pub fn set_masked(&mut self, masked: bool, cx: &mut Context<Self>) {
         self.masked = masked;
         cx.notify();
@@ -437,10 +440,20 @@ impl TextField {
             }),
         )
         .on_action(cx.listener(|this, _: &DeleteWordBackward, window, cx| {
-            this.editing(window, cx, EditorState::delete_word_backward)
+            let operation = if this.masked {
+                EditorState::delete_to_start
+            } else {
+                EditorState::delete_word_backward
+            };
+            this.editing(window, cx, operation)
         }))
         .on_action(cx.listener(|this, _: &DeleteWordForward, window, cx| {
-            this.editing(window, cx, EditorState::delete_word_forward)
+            let operation = if this.masked {
+                EditorState::delete_to_end
+            } else {
+                EditorState::delete_word_forward
+            };
+            this.editing(window, cx, operation)
         }))
         .on_action(cx.listener(|this, _: &DeleteToStart, window, cx| {
             this.editing(window, cx, EditorState::delete_to_start)
@@ -450,7 +463,12 @@ impl TextField {
         }))
         .on_action(
             cx.listener(|this, _: &DeleteToPreviousWhitespace, window, cx| {
-                this.editing(window, cx, EditorState::delete_unix_word_backward)
+                let operation = if this.masked {
+                    EditorState::delete_to_start
+                } else {
+                    EditorState::delete_unix_word_backward
+                };
+                this.editing(window, cx, operation)
             }),
         )
         .on_action(
@@ -462,10 +480,20 @@ impl TextField {
             this.moving(window, cx, EditorState::move_right)
         }))
         .on_action(cx.listener(|this, _: &WordLeft, window, cx| {
-            this.moving(window, cx, EditorState::move_word_left)
+            let operation = if this.masked {
+                EditorState::move_to_start
+            } else {
+                EditorState::move_word_left
+            };
+            this.moving(window, cx, operation)
         }))
         .on_action(cx.listener(|this, _: &WordRight, window, cx| {
-            this.moving(window, cx, EditorState::move_word_right)
+            let operation = if this.masked {
+                EditorState::move_to_end
+            } else {
+                EditorState::move_word_right
+            };
+            this.moving(window, cx, operation)
         }))
         .on_action(cx.listener(|this, _: &Home, window, cx| {
             this.moving(window, cx, EditorState::move_to_start)
@@ -480,10 +508,20 @@ impl TextField {
             this.moving(window, cx, EditorState::select_right)
         }))
         .on_action(cx.listener(|this, _: &SelectWordLeft, window, cx| {
-            this.moving(window, cx, EditorState::select_word_left)
+            let operation = if this.masked {
+                EditorState::select_to_start
+            } else {
+                EditorState::select_word_left
+            };
+            this.moving(window, cx, operation)
         }))
         .on_action(cx.listener(|this, _: &SelectWordRight, window, cx| {
-            this.moving(window, cx, EditorState::select_word_right)
+            let operation = if this.masked {
+                EditorState::select_to_end
+            } else {
+                EditorState::select_word_right
+            };
+            this.moving(window, cx, operation)
         }))
         .on_action(cx.listener(|this, _: &SelectToStart, window, cx| {
             this.moving(window, cx, EditorState::select_to_start)
@@ -555,6 +593,8 @@ impl TextField {
                     self.state.move_to(index);
                 }
             }
+            // Word boundaries of a secret would show where its spaces are.
+            2 if self.masked => self.state.select_all(),
             2 => self.state.select_word_at(index),
             _ => self.state.select_all(),
         }
@@ -1691,6 +1731,52 @@ mod tests {
         });
         cx.simulate_click(second, Modifiers::none());
         assert_eq!(read(&field, cx).1, 4..4);
+    }
+
+    #[gpui::test]
+    fn a_masked_field_treats_its_whole_text_as_one_word(cx: &mut TestAppContext) {
+        let (_, field, cx) = masked(cx);
+        let mut failures = Vec::new();
+        for (keys, text, selection) in [
+            ("alt-left", "foo bar-baz", 0..0),
+            ("cmd-left alt-right", "foo bar-baz", 11..11),
+            ("shift-alt-left", "foo bar-baz", 0..11),
+            ("cmd-left shift-alt-right", "foo bar-baz", 0..11),
+            ("alt-backspace", "", 0..0),
+            ("cmd-left alt-delete", "", 0..0),
+            ("ctrl-w", "", 0..0),
+            ("left left alt-backspace", "az", 0..0),
+        ] {
+            set_text(&field, "foo bar-baz", cx);
+            cx.simulate_keystrokes(keys);
+            let actual = read(&field, cx);
+            if actual != (text.to_string(), selection.clone()) {
+                failures.push(format!(
+                    "{keys:?}: expected ({text:?}, {selection:?}), got {actual:?}"
+                ));
+            }
+        }
+        // A double click is a select-all, wherever it lands.
+        set_text(&field, "foo bar-baz", cx);
+        let at = position_of(&field, 5, cx);
+        cx.simulate_event(MouseDownEvent {
+            position: at,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count: 2,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseUpEvent {
+            position: at,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count: 2,
+        });
+        let selection = read(&field, cx).1;
+        if selection != (0..11) {
+            failures.push(format!("double click selected {selection:?}"));
+        }
+        assert!(failures.is_empty(), "\n{}", failures.join("\n"));
     }
 
     struct Blank;
