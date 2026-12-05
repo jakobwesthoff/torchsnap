@@ -61,15 +61,14 @@ doctor:
     fi
 
     # The shell recipes start with `#!/usr/bin/env bash`, so the first bash
-    # on `PATH` runs them, and they use bash 5 features (`mapfile` in
-    # `stage-bundled-gadgets`). The `/bin/bash` of macOS is 3.2.
-    bash_line=$(bash --version 2>&1 | head -1 || true)
-    bash_major=$(sed -n 's/.*version \([0-9][0-9]*\).*/\1/p' <<<"$bash_line")
-    if [ "${bash_major:-0}" -ge 5 ]; then
-        printf "  ${green}✓${reset}  %-14s %s\n" "bash" "$bash_line"
+    # on `PATH` runs them, this recipe included, and may use bash 5
+    # features. `stage-bundled-gadgets` already needs `mapfile`, which the
+    # 3.2 of macOS's `/bin/bash` lacks.
+    if [ "${BASH_VERSINFO[0]}" -ge 5 ]; then
+        printf "  ${green}✓${reset}  %-14s bash %s\n" "bash" "$BASH_VERSION"
         ok=$((ok + 1))
     else
-        printf "  ${red}✗${reset}  %-14s found \`%s\`, need bash 5 or newer\n" "bash" "$bash_line"
+        printf "  ${red}✗${reset}  %-14s found bash %s, need bash 5 or newer\n" "bash" "$BASH_VERSION"
         printf "     %-14s install: %s (and put it before /bin/bash on PATH)\n" "" "brew install bash"
         missing=$((missing + 1))
     fi

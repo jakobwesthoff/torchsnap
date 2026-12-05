@@ -197,44 +197,50 @@ class DoctorTest(unittest.TestCase):
         result = self.doctor_with_cargo_about(f"cargo-about {pin}")
         self.assertNotIn(f", need {pin}", result.stdout)
 
-    def doctor_with_bash(self, version_line):
-        """The output of `just doctor` with a stub `bash` first on PATH.
+    def bash_major(self, path):
+        """The major version of the bash at `path`, from its own variable."""
+        result = subprocess.run([path, "-c", "echo ${BASH_VERSINFO[0]}"],
+                                capture_output=True, text=True)
+        return int(result.stdout.strip()) if result.returncode == 0 else None
 
-        The stub answers `--version` only. Every other call goes to the real
-        bash by its absolute path: the recipe's own `#!/usr/bin/env bash`
-        finds the stub first, and a stub that ran `bash` again would start
-        itself.
+    def doctor_with_bash(self, bash_path):
+        """The output of `just doctor` with `bash_path` as the bash first on PATH.
+
+        The recipe starts with `#!/usr/bin/env bash`, so it runs under the
+        bash that PATH finds first and reads its own `BASH_VERSINFO`. A
+        symlink named `bash` in a directory at the front of PATH puts a
+        real bash there.
         """
-        real_bash = shutil.which("bash")
-        if shutil.which("just") is None or real_bash is None:
-            self.skipTest("just or bash is not installed")
+        if shutil.which("just") is None:
+            self.skipTest("just is not installed")
         with tempfile.TemporaryDirectory() as directory:
-            stub = pathlib.Path(directory) / "bash"
-            stub.write_text(
-                "#!/bin/sh\n"
-                f'if [ "$1" = "--version" ]; then echo \'{version_line}\'; exit 0; fi\n'
-                f'exec \'{real_bash}\' "$@"\n'
-            )
-            stub.chmod(0o755)
+            (pathlib.Path(directory) / "bash").symlink_to(bash_path)
             env = {**os.environ, "PATH": f"{directory}:{os.environ['PATH']}"}
             return subprocess.run(["just", "doctor"], cwd=REPO, capture_output=True,
                                   text=True, env=env)
 
+    def find_bash(self, wanted):
+        """A bash on this machine for which `wanted(major)` holds, or a skip."""
+        candidates = ["/bin/bash", "/usr/bin/bash", shutil.which("bash")]
+        for candidate in candidates:
+            if candidate and os.path.exists(candidate):
+                major = self.bash_major(candidate)
+                if major is not None and wanted(major):
+                    return candidate
+        self.skipTest("no bash of the needed version on this machine")
+
     def test_it_fails_on_a_bash_older_than_5(self):
-        result = self.doctor_with_bash("GNU bash, version 3.2.57(1)-release (arm64-apple-darwin25)")
+        result = self.doctor_with_bash(self.find_bash(lambda major: major < 5))
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertRegex(result.stdout, r"✗\x1b\[0m\s+bash\s")
         self.assertNotRegex(result.stdout, r"✓\x1b\[0m\s+bash\s")
-        self.assertIn("found `GNU bash, version 3.2.57", result.stdout)
+        self.assertRegex(result.stdout, r"found bash [0-9.]+\S*, need bash 5 or newer")
         self.assertIn("brew install bash", result.stdout)
 
     def test_it_accepts_bash_5_and_newer(self):
-        for line in ("GNU bash, version 5.2.37(1)-release (aarch64-apple-darwin24.0.0)",
-                     "GNU bash, version 10.0.1(1)-release (aarch64-apple-darwin27.0.0)"):
-            with self.subTest(line=line):
-                result = self.doctor_with_bash(line)
-                self.assertRegex(result.stdout, r"✓\x1b\[0m\s+bash\s")
-                self.assertNotRegex(result.stdout, r"✗\x1b\[0m\s+bash\s")
+        result = self.doctor_with_bash(self.find_bash(lambda major: major >= 5))
+        self.assertRegex(result.stdout, r"✓\x1b\[0m\s+bash\s+bash [0-9]")
+        self.assertNotRegex(result.stdout, r"✗\x1b\[0m\s+bash\s")
 
     def test_it_checks_what_the_release_needs(self):
         for tool in ("uv", "shellcheck", "python3"):
