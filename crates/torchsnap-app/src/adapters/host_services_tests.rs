@@ -561,7 +561,7 @@ fn register_shortcuts_reports_a_timeout_as_one_error_and_cancels_the_closure(
         .expect("the caller did not panic")
         .expect_err("nobody drains the queue");
 
-    assert_eq!(bridge_failure(&error), BridgeError::Timeout);
+    assert_eq!(bridge_failure(&error), BridgeError::TimedOut);
     // The foreground reaches the closure only after the timeout and
     // skips it.
     assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 1);

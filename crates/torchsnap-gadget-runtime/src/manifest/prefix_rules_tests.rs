@@ -88,8 +88,9 @@ fn eight_characters_pass_and_nine_do_not() {
     check_shape(&list(&["abcdefg="])).expect("eight");
     assert_eq!(
         check_shape(&list(&["abcdefgh="])),
-        Err(PrefixProblem::TooManyChars {
-            prefix: "abcdefgh=".into()
+        Err(PrefixProblem::TooLong {
+            prefix: "abcdefgh=".into(),
+            limit: MAX_PREFIX_CHARS,
         })
     );
 }
@@ -100,8 +101,9 @@ fn eight_characters_in_seventeen_bytes_are_refused() {
     assert_eq!(prefix.chars().count(), 8);
     assert_eq!(
         check_shape(&list(&[prefix])),
-        Err(PrefixProblem::TooManyBytes {
-            prefix: prefix.into()
+        Err(PrefixProblem::TooLarge {
+            prefix: prefix.into(),
+            limit: MAX_PREFIX_BYTES,
         })
     );
     check_shape(&list(&["😀😀😀😀"])).expect("sixteen bytes pass");
@@ -110,8 +112,9 @@ fn eight_characters_in_seventeen_bytes_are_refused() {
     assert_eq!((five_chars.chars().count(), five_chars.len()), (5, 17));
     assert_eq!(
         check_shape(&list(&[five_chars])),
-        Err(PrefixProblem::TooManyBytes {
-            prefix: five_chars.into()
+        Err(PrefixProblem::TooLarge {
+            prefix: five_chars.into(),
+            limit: MAX_PREFIX_BYTES,
         })
     );
     check_shape(&list(&["😀😀😀="])).expect("thirteen bytes pass");
@@ -221,16 +224,18 @@ fn each_view_rule_refuses_with_its_reason() {
             "nine characters",
             vec![],
             vec![view("calc", Some("123456789="))],
-            ViewProblem::Prefix(PrefixProblem::TooManyChars {
+            ViewProblem::Prefix(PrefixProblem::TooLong {
                 prefix: "123456789=".into(),
+                limit: MAX_PREFIX_CHARS,
             }),
         ),
         (
             "seventeen bytes",
             vec![],
             vec![view("calc", Some("😀😀😀😀="))],
-            ViewProblem::Prefix(PrefixProblem::TooManyBytes {
+            ViewProblem::Prefix(PrefixProblem::TooLarge {
                 prefix: "😀😀😀😀=".into(),
+                limit: MAX_PREFIX_BYTES,
             }),
         ),
         (

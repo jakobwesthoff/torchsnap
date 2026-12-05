@@ -434,7 +434,12 @@ fn the_attribute_values_may_hold_a_mebibyte() {
     // The rebuilt root carries a view box of 11 bytes and a width and a
     // height of 3 each.
     assert!(run(&padded(1024 * 1024 - 17)).is_ok());
-    assert_eq!(run(&padded(1024 * 1024 - 16)), Err(Refusal::TooManyBytes));
+    assert_eq!(
+        run(&padded(1024 * 1024 - 16)),
+        Err(Refusal::TooLarge {
+            limit: MAX_ATTRIBUTE_BYTES
+        })
+    );
 }
 
 #[test]

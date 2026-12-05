@@ -55,7 +55,7 @@ const RELAUNCH: &str = "BundleInstaller::relaunch";
 
 /// How the administrator step ended when it did not install.
 #[derive(Debug, thiserror::Error)]
-enum EscalationFailure {
+enum EscalationError {
     /// The user dismissed the password prompt; nothing ran.
     #[error("the administrator prompt was cancelled")]
     Cancelled,
@@ -66,7 +66,7 @@ enum EscalationFailure {
 
 /// Runs an AppleScript source with the administrator prompt. Injected so
 /// tests reach the privileged branch without a prompt.
-type Escalate = dyn Fn(&str) -> Result<(), EscalationFailure> + Send + Sync;
+type Escalate = dyn Fn(&str) -> Result<(), EscalationError> + Send + Sync;
 
 pub struct MacBundleInstaller {
     escalate: Box<Escalate>,
@@ -623,7 +623,7 @@ fn admin_script(command: &str) -> String {
 /// when the password prompt is dismissed.
 const USER_CANCELED: &str = "(-128)";
 
-fn run_admin_script(script: &str) -> Result<(), EscalationFailure> {
+fn run_admin_script(script: &str) -> Result<(), EscalationError> {
     debug_assert!(
         !is_main_thread(),
         "osascript waits for the password prompt; install off the main thread"
@@ -635,15 +635,15 @@ fn run_admin_script(script: &str) -> Result<(), EscalationFailure> {
             .stdin(Stdio::null()),
         "osascript",
     )
-    .map_err(EscalationFailure::Failed)?;
+    .map_err(EscalationError::Failed)?;
     if output.status.success() {
         return Ok(());
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     if stderr.contains(USER_CANCELED) {
-        Err(EscalationFailure::Cancelled)
+        Err(EscalationError::Cancelled)
     } else {
-        Err(EscalationFailure::Failed(anyhow::anyhow!(
+        Err(EscalationError::Failed(anyhow::anyhow!(
             "{}",
             stderr.trim()
         )))
@@ -785,7 +785,7 @@ impl MacBundleInstaller {
             // Nothing runs before the prompt is answered, so a cancelled
             // prompt leaves the app in place. Should the app still be
             // missing, the backup's place matters more than the cancel.
-            Err(EscalationFailure::Cancelled) => {
+            Err(EscalationError::Cancelled) => {
                 match keep_backup_if_not_restored(bundle, backup, self.fallback_dir.as_deref()) {
                     None => Err(PlatformError::Cancelled { operation: INSTALL }),
                     kept_backup => Err(PlatformError::NotReplaced {
@@ -795,7 +795,7 @@ impl MacBundleInstaller {
                     }),
                 }
             }
-            Err(EscalationFailure::Failed(source)) => {
+            Err(EscalationError::Failed(source)) => {
                 log::error!("the privileged install failed: {source:#}");
                 let error = self.not_replaced(bundle, backup, source);
                 let kept_by_root = kept_was_free

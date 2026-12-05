@@ -11,14 +11,14 @@
 // =========================================================
 
 use crate::bindings;
-use torchsnap_caps::ClipboardError;
+use torchsnap_caps::ClipboardCapError;
 
 use super::super::GadgetState;
 
-impl From<ClipboardError> for bindings::torchsnap::host::clipboard::ClipboardError {
-    fn from(e: ClipboardError) -> Self {
+impl From<ClipboardCapError> for bindings::torchsnap::host::clipboard::ClipboardError {
+    fn from(e: ClipboardCapError) -> Self {
         match e {
-            ClipboardError::BackendFailure(_) => Self::Other(e.guest_message()),
+            ClipboardCapError::BackendFailure(_) => Self::Other(e.guest_message()),
         }
     }
 }

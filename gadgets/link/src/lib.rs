@@ -34,7 +34,9 @@ pub const MAX_LABEL_BYTES: usize = 63;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LinkError {
-    TooLong,
+    TooLong {
+        limit: usize,
+    },
     /// Not `http` or `https` followed by `://`.
     Scheme,
     Backslash,
@@ -154,7 +156,9 @@ fn is_port(port: &str) -> bool {
 /// Check `url` and name its host.
 pub fn parse(url: &str) -> Result<ValidLink, LinkError> {
     if url.len() > MAX_LINK_BYTES {
-        return Err(LinkError::TooLong);
+        return Err(LinkError::TooLong {
+            limit: MAX_LINK_BYTES,
+        });
     }
     let rest = strip_scheme(url).ok_or(LinkError::Scheme)?;
     if url.contains('\\') {

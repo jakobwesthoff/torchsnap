@@ -23,7 +23,7 @@ use torchsnap_host_api::host::{HostError, OpenLimit};
 
 /// Error type for opener operations.
 #[derive(Debug, thiserror::Error)]
-pub enum OpenerError {
+pub enum OpenerCapError {
     #[error("permission denied: {0}")]
     PermissionDenied(String),
     #[error("invalid URL")]
@@ -44,13 +44,13 @@ pub enum OpenerError {
     BackendFailure(#[source] Cause),
 }
 
-impl From<HostError> for OpenerError {
+impl From<HostError> for OpenerCapError {
     fn from(error: HostError) -> Self {
         Self::BackendFailure(error.into_cause())
     }
 }
 
-impl OpenerError {
+impl OpenerCapError {
     /// The text of the WIT variant's payload: the URL that did not
     /// parse, or what the host reported for a failed backend.
     pub fn guest_message(&self) -> String {
@@ -126,29 +126,29 @@ impl OpenerCap {
         check_scheme(&self.schemes, url).is_ok()
     }
 
-    pub fn open_url(&self, url: &str, limit: &OpenLimit) -> Result<(), OpenerError> {
+    pub fn open_url(&self, url: &str, limit: &OpenLimit) -> Result<(), OpenerCapError> {
         check_scheme(&self.schemes, url)?;
-        (self.open_url_fn)(url, limit).map_err(OpenerError::from)
+        (self.open_url_fn)(url, limit).map_err(OpenerCapError::from)
     }
 
-    pub fn open_path(&self, path: &str, limit: &OpenLimit) -> Result<(), OpenerError> {
+    pub fn open_path(&self, path: &str, limit: &OpenLimit) -> Result<(), OpenerCapError> {
         if !self.allow_open_path {
-            return Err(OpenerError::PermissionDenied(
+            return Err(OpenerCapError::PermissionDenied(
                 "open-path not granted".into(),
             ));
         }
         check_absolute(path)?;
-        (self.open_path_fn)(path, limit).map_err(OpenerError::from)
+        (self.open_path_fn)(path, limit).map_err(OpenerCapError::from)
     }
 
-    pub fn reveal_path(&self, path: &str, limit: &OpenLimit) -> Result<(), OpenerError> {
+    pub fn reveal_path(&self, path: &str, limit: &OpenLimit) -> Result<(), OpenerCapError> {
         if !self.allow_reveal_path {
-            return Err(OpenerError::PermissionDenied(
+            return Err(OpenerCapError::PermissionDenied(
                 "reveal-path not granted".into(),
             ));
         }
         check_absolute(path)?;
-        (self.reveal_path_fn)(path, limit).map_err(OpenerError::from)
+        (self.reveal_path_fn)(path, limit).map_err(OpenerCapError::from)
     }
 }
 
@@ -158,19 +158,19 @@ impl OpenerCap {
 /// `https://example.com` would pass the `schemes` allowlist through the
 /// path calls. An absolute path is the one form that means the same file
 /// for every process.
-fn check_absolute(path: &str) -> Result<(), OpenerError> {
+fn check_absolute(path: &str) -> Result<(), OpenerCapError> {
     if std::path::Path::new(path).is_absolute() {
         Ok(())
     } else {
-        Err(OpenerError::RelativePath)
+        Err(OpenerCapError::RelativePath)
     }
 }
 
-fn check_scheme(allowed: &[String], url: &str) -> Result<(), OpenerError> {
+fn check_scheme(allowed: &[String], url: &str) -> Result<(), OpenerCapError> {
     if allowed.iter().any(|s| s == "*") {
         return Ok(());
     }
-    let parsed = url::Url::parse(url).map_err(|source| OpenerError::InvalidUrl {
+    let parsed = url::Url::parse(url).map_err(|source| OpenerCapError::InvalidUrl {
         url: url.to_string(),
         source,
     })?;
@@ -178,7 +178,7 @@ fn check_scheme(allowed: &[String], url: &str) -> Result<(), OpenerError> {
     if allowed.iter().any(|s| s.eq_ignore_ascii_case(scheme)) {
         Ok(())
     } else {
-        Err(OpenerError::PermissionDenied(format!(
+        Err(OpenerCapError::PermissionDenied(format!(
             "scheme not permitted: {scheme}"
         )))
     }

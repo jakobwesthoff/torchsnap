@@ -14,12 +14,12 @@
 use torchsnap_host_api::host::HostError;
 
 #[derive(Debug, thiserror::Error)]
-pub enum ClipboardError {
+pub enum ClipboardCapError {
     #[error("clipboard backend failure")]
     BackendFailure(#[source] HostError),
 }
 
-impl ClipboardError {
+impl ClipboardCapError {
     /// The text of the WIT variant's payload. The host's chain is part
     /// of it, so a gadget sees what the clipboard backend reported.
     pub fn guest_message(&self) -> String {
@@ -42,8 +42,8 @@ impl ClipboardCap {
         Self { writer }
     }
 
-    pub fn write_text(&self, text: &str) -> Result<(), ClipboardError> {
-        (self.writer)(text).map_err(ClipboardError::BackendFailure)
+    pub fn write_text(&self, text: &str) -> Result<(), ClipboardCapError> {
+        (self.writer)(text).map_err(ClipboardCapError::BackendFailure)
     }
 }
 

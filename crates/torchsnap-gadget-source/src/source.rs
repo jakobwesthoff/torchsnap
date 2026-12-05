@@ -310,7 +310,7 @@ fn gadget_file_error(label: &str, error: FileReadError) -> anyhow::Error {
         FileReadError::NotRegular => {
             anyhow::anyhow!("gadget file `{label}` is not a regular file")
         }
-        FileReadError::TooLarge(cap) => {
+        FileReadError::TooLarge { limit: cap } => {
             anyhow::anyhow!("gadget file `{label}` exceeds the {cap}-byte decompressed size limit")
         }
         FileReadError::Dataless => {

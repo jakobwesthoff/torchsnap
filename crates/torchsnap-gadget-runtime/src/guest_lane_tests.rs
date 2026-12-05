@@ -92,7 +92,7 @@ fn a_link_of_a_scheme_not_granted_or_without_an_opener_is_refused() {
             &torchsnap_console::Collector::new(true).log(),
             &link("http://example.com")
         ),
-        Err(LinkRefused::NotPermitted)
+        Err(LinkRefused::Denied)
     );
     assert_eq!(
         open_view_link(
@@ -100,7 +100,7 @@ fn a_link_of_a_scheme_not_granted_or_without_an_opener_is_refused() {
             &torchsnap_console::Collector::new(true).log(),
             &link("https://example.com")
         ),
-        Err(LinkRefused::NotPermitted),
+        Err(LinkRefused::Denied),
         "a gadget without the opener permission opens no link"
     );
     assert!(opened.try_recv().is_err());

@@ -45,7 +45,7 @@ use torchsnap_gadget_manifest::PermissionError;
 /// variants 1:1; the WASM bridge layer provides `From` impls
 /// for the WIT type.
 #[derive(Debug, thiserror::Error)]
-pub enum FilesystemError {
+pub enum FilesystemCapError {
     #[error("path not permitted: {0}")]
     PermissionDenied(String),
     #[error("invalid path: {0}")]
@@ -57,7 +57,7 @@ pub enum FilesystemError {
     /// The path names something that is not a regular file: a directory,
     /// a FIFO, a device.
     #[error("not a regular file")]
-    NotRegularFile,
+    NotAFile,
     /// The file is longer than the read cap.
     #[error("the file is longer than the {0}-byte read limit")]
     TooLarge(u64),
@@ -217,18 +217,22 @@ impl FilesystemCap {
     /// Read the contents of `path` if it passes validation
     /// and the allowlist gate. `refuse_dataless` refuses a file that is
     /// not downloaded instead of waiting for it.
-    pub fn read_file(&self, path: &str, refuse_dataless: bool) -> Result<Vec<u8>, FilesystemError> {
+    pub fn read_file(
+        &self,
+        path: &str,
+        refuse_dataless: bool,
+    ) -> Result<Vec<u8>, FilesystemCapError> {
         tokio::task::block_in_place(|| {
             let canonical = resolve_request(&self.allowlist, path)?;
             fs_read::read_regular_file(&canonical, READ_CAP, refuse_dataless).map_err(|error| {
                 match error {
-                    FileReadError::NotRegular => FilesystemError::NotRegularFile,
-                    FileReadError::TooLarge(limit) => FilesystemError::TooLarge(limit),
-                    FileReadError::Dataless => FilesystemError::Dataless,
+                    FileReadError::NotRegular => FilesystemCapError::NotAFile,
+                    FileReadError::TooLarge { limit } => FilesystemCapError::TooLarge(limit),
+                    FileReadError::Dataless => FilesystemCapError::Dataless,
                     FileReadError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                        FilesystemError::NotFound
+                        FilesystemCapError::NotFound
                     }
-                    FileReadError::Io(e) => FilesystemError::Io(e),
+                    FileReadError::Io(e) => FilesystemCapError::Io(e),
                 }
             })
         })
@@ -244,7 +248,7 @@ impl FilesystemCap {
 
     /// Return metadata for `path` if it passes validation
     /// and the allowlist gate.
-    pub fn metadata(&self, path: &str) -> Result<FileMetadata, FilesystemError> {
+    pub fn metadata(&self, path: &str) -> Result<FileMetadata, FilesystemCapError> {
         tokio::task::block_in_place(|| {
             let is_symlink = std::fs::symlink_metadata(self.allowlist.on_disk(path))
                 .map(|m| m.file_type().is_symlink())
@@ -252,8 +256,8 @@ impl FilesystemCap {
 
             let canonical = resolve_request(&self.allowlist, path)?;
             let meta = std::fs::metadata(&canonical).map_err(|e| match e.kind() {
-                std::io::ErrorKind::NotFound => FilesystemError::NotFound,
-                _ => FilesystemError::Io(e),
+                std::io::ErrorKind::NotFound => FilesystemCapError::NotFound,
+                _ => FilesystemCapError::Io(e),
             })?;
 
             let modified_unix_ms = meta
@@ -424,22 +428,24 @@ fn canonicalize_pattern(pattern: &str) -> String {
 /// Reject syntactically invalid request paths. The fs API
 /// requires absolute, canonical-shape paths from gadgets —
 /// `..` / `.` / `//` segments are refused before any I/O.
-fn validate_request_path(path: &str) -> Result<(), FilesystemError> {
+fn validate_request_path(path: &str) -> Result<(), FilesystemCapError> {
     if path.is_empty() {
-        return Err(FilesystemError::InvalidPath("empty".into()));
+        return Err(FilesystemCapError::InvalidPath("empty".into()));
     }
     if path.contains('\0') {
-        return Err(FilesystemError::InvalidPath("contains NUL".into()));
+        return Err(FilesystemCapError::InvalidPath("contains NUL".into()));
     }
     if !Path::new(path).is_absolute() {
-        return Err(FilesystemError::InvalidPath("must be absolute".into()));
+        return Err(FilesystemCapError::InvalidPath("must be absolute".into()));
     }
     if path.contains("//") {
-        return Err(FilesystemError::InvalidPath("contains `//` segment".into()));
+        return Err(FilesystemCapError::InvalidPath(
+            "contains `//` segment".into(),
+        ));
     }
     for segment in path.split('/') {
         if segment == ".." || segment == "." {
-            return Err(FilesystemError::InvalidPath(format!(
+            return Err(FilesystemCapError::InvalidPath(format!(
                 "contains `{segment}` traversal segment"
             )));
         }
@@ -451,21 +457,21 @@ fn validate_request_path(path: &str) -> Result<(), FilesystemError> {
 /// allowlist gate. Returns the canonicalized real path on
 /// success; the variant returned on failure tells the caller
 /// whether to surface `not-found`, `permission-denied`, etc.
-fn resolve_request(allowlist: &FsAllowlist, path: &str) -> Result<PathBuf, FilesystemError> {
+fn resolve_request(allowlist: &FsAllowlist, path: &str) -> Result<PathBuf, FilesystemCapError> {
     validate_request_path(path)?;
 
     let canonical = match std::fs::canonicalize(allowlist.on_disk(path)) {
         Ok(c) => c,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(FilesystemError::NotFound);
+            return Err(FilesystemCapError::NotFound);
         }
-        Err(e) => return Err(FilesystemError::Io(e)),
+        Err(e) => return Err(FilesystemCapError::Io(e)),
     };
 
     if !allowlist.globset.is_match(&canonical) {
         // The message names no path: the one a gadget asked for can come from
         // what a person typed, and the text reaches the log file.
-        return Err(FilesystemError::PermissionDenied(
+        return Err(FilesystemCapError::PermissionDenied(
             "the path is outside the paths the gadget may use".into(),
         ));
     }

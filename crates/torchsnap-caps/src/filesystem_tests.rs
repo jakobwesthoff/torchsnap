@@ -52,7 +52,7 @@ fn validate_request_path_accepts_clean_absolute() {
 #[test]
 fn validate_request_path_rejects_empty() {
     match validate_request_path("") {
-        Err(FilesystemError::InvalidPath(_)) => {}
+        Err(FilesystemCapError::InvalidPath(_)) => {}
         other => panic!("expected InvalidPath, got {other:?}"),
     }
 }
@@ -60,7 +60,7 @@ fn validate_request_path_rejects_empty() {
 #[test]
 fn validate_request_path_rejects_relative() {
     match validate_request_path("etc/hosts") {
-        Err(FilesystemError::InvalidPath(_)) => {}
+        Err(FilesystemCapError::InvalidPath(_)) => {}
         other => panic!("expected InvalidPath, got {other:?}"),
     }
 }
@@ -69,7 +69,7 @@ fn validate_request_path_rejects_relative() {
 fn validate_request_path_rejects_traversal() {
     for bad in ["/foo/../bar", "/foo/./bar", "/.."] {
         match validate_request_path(bad) {
-            Err(FilesystemError::InvalidPath(_)) => {}
+            Err(FilesystemCapError::InvalidPath(_)) => {}
             other => panic!("{bad}: expected InvalidPath, got {other:?}"),
         }
     }
@@ -78,7 +78,7 @@ fn validate_request_path_rejects_traversal() {
 #[test]
 fn validate_request_path_rejects_double_slash() {
     match validate_request_path("/foo//bar") {
-        Err(FilesystemError::InvalidPath(_)) => {}
+        Err(FilesystemCapError::InvalidPath(_)) => {}
         other => panic!("expected InvalidPath, got {other:?}"),
     }
 }
@@ -86,7 +86,7 @@ fn validate_request_path_rejects_double_slash() {
 #[test]
 fn validate_request_path_rejects_nul_byte() {
     match validate_request_path("/foo\0bar") {
-        Err(FilesystemError::InvalidPath(_)) => {}
+        Err(FilesystemCapError::InvalidPath(_)) => {}
         other => panic!("expected InvalidPath, got {other:?}"),
     }
 }
@@ -239,7 +239,7 @@ fn allows(tmp: &TempDir, patterns: &[&str], path: &Path) -> bool {
     let allowlist = compile_fs_patterns(&patterns, &ctx).expect("patterns compile");
     match resolve_request(&allowlist, path.to_str().expect("utf-8 path")) {
         Ok(_) => true,
-        Err(FilesystemError::PermissionDenied(_)) => false,
+        Err(FilesystemCapError::PermissionDenied(_)) => false,
         Err(other) => panic!("{}: {other:?}", path.display()),
     }
 }
@@ -387,7 +387,7 @@ fn resolve_request_denies_path_outside_allowlist() {
     let allowlist = compile_fs_patterns(&["${xdg-config}/*.txt".into()], &ctx).expect("compile");
 
     match resolve_request(&allowlist, outside.to_str().unwrap()) {
-        Err(FilesystemError::PermissionDenied(_)) => {}
+        Err(FilesystemCapError::PermissionDenied(_)) => {}
         other => panic!("expected PermissionDenied, got {other:?}"),
     }
 }
@@ -426,7 +426,7 @@ fn resolve_request_returns_not_found_for_missing_path() {
 
     let missing = ctx.platform.xdg_config.join("missing.txt");
     match resolve_request(&allowlist, missing.to_str().unwrap()) {
-        Err(FilesystemError::NotFound) => {}
+        Err(FilesystemCapError::NotFound) => {}
         other => panic!("expected NotFound, got {other:?}"),
     }
 }
@@ -472,7 +472,7 @@ fn resolve_request_denies_symlink_pointing_outside_allowlist() {
     let allowlist = compile_fs_patterns(&["${xdg-config}/*.txt".into()], &ctx).expect("compile");
 
     match resolve_request(&allowlist, link.to_str().unwrap()) {
-        Err(FilesystemError::PermissionDenied(_)) => {}
+        Err(FilesystemCapError::PermissionDenied(_)) => {}
         other => panic!("expected PermissionDenied (symlink escape), got {other:?}"),
     }
 }
@@ -484,7 +484,7 @@ fn resolve_request_rejects_traversal_in_request() {
     let allowlist = compile_fs_patterns(&["${xdg-config}/*.txt".into()], &ctx).expect("compile");
 
     match resolve_request(&allowlist, "/etc/../etc/hosts") {
-        Err(FilesystemError::InvalidPath(_)) => {}
+        Err(FilesystemCapError::InvalidPath(_)) => {}
         other => panic!("expected InvalidPath, got {other:?}"),
     }
 }
@@ -565,7 +565,7 @@ async fn a_rooted_cap_does_not_see_the_real_disk() {
     assert!(!cap.file_exists(real));
     assert!(matches!(
         cap.read_file(real, false),
-        Err(FilesystemError::NotFound)
+        Err(FilesystemCapError::NotFound)
     ));
 }
 
@@ -585,7 +585,7 @@ async fn a_symlink_below_the_root_cannot_leave_it() {
 
     let result = cap.read_file("/data/link.txt", false);
     assert!(
-        matches!(result, Err(FilesystemError::PermissionDenied(_))),
+        matches!(result, Err(FilesystemCapError::PermissionDenied(_))),
         "{result:?}"
     );
     assert!(!cap.file_exists("/data/link.txt"));
@@ -677,7 +677,7 @@ async fn a_rooted_cap_validates_the_guest_path_as_given() {
         assert!(
             matches!(
                 cap.read_file(bad, false),
-                Err(FilesystemError::InvalidPath(_))
+                Err(FilesystemCapError::InvalidPath(_))
             ),
             "{bad}"
         );
@@ -715,7 +715,7 @@ async fn an_io_failure_reaches_the_guest_as_the_os_message() {
         .expect_err("the file is not readable");
 
     match error {
-        FilesystemError::Io(source) => {
+        FilesystemCapError::Io(source) => {
             assert_eq!(source.to_string(), "Permission denied (os error 13)");
         }
         other => panic!("expected Io, got {other:?}"),
@@ -751,7 +751,7 @@ fn cap_for_dat_files(tmp: &TempDir) -> (FilesystemCap, PathBuf) {
     (cap, ctx.platform.xdg_config.clone())
 }
 
-fn read(cap: &FilesystemCap, path: &Path) -> Result<Vec<u8>, FilesystemError> {
+fn read(cap: &FilesystemCap, path: &Path) -> Result<Vec<u8>, FilesystemCapError> {
     cap.read_file(path.to_str().expect("utf-8 path"), false)
 }
 
@@ -786,7 +786,7 @@ async fn a_fifo_is_refused_without_blocking() {
     let result = answers_within(move || read(&cap, &fifo));
 
     assert!(
-        matches!(result, Err(FilesystemError::NotRegularFile)),
+        matches!(result, Err(FilesystemCapError::NotAFile)),
         "{result:?}"
     );
 }
@@ -816,7 +816,7 @@ async fn refusing_a_fifo_leaves_its_waiting_writer_waiting() {
     // read below returns first, so a writer that got through shows up
     // on the channel by the time the refusal came back.
     let result = read(&cap, &fifo);
-    assert!(matches!(result, Err(FilesystemError::NotRegularFile)));
+    assert!(matches!(result, Err(FilesystemCapError::NotAFile)));
     assert!(
         writer_opened
             .recv_timeout(std::time::Duration::from_millis(300))
@@ -847,7 +847,7 @@ async fn a_directory_is_refused() {
     let result = read(&cap, &folder);
 
     assert!(
-        matches!(result, Err(FilesystemError::NotRegularFile)),
+        matches!(result, Err(FilesystemCapError::NotAFile)),
         "{result:?}"
     );
 }
@@ -871,7 +871,7 @@ async fn a_symlink_that_resolves_to_a_fifo_or_directory_is_refused() {
         let cap = std::sync::Arc::clone(&cap);
         let result = answers_within(move || read(&cap, &path));
         assert!(
-            matches!(result, Err(FilesystemError::NotRegularFile)),
+            matches!(result, Err(FilesystemCapError::NotAFile)),
             "{name}: {result:?}"
         );
     }
@@ -897,7 +897,7 @@ async fn a_file_of_exactly_the_cap_is_read_and_one_byte_more_is_refused() {
 
     assert_eq!(bytes.len() as u64, READ_CAP);
     assert!(
-        matches!(refused, Err(FilesystemError::TooLarge(limit)) if limit == READ_CAP),
+        matches!(refused, Err(FilesystemCapError::TooLarge(limit)) if limit == READ_CAP),
         "{refused:?}"
     );
 }
@@ -929,7 +929,7 @@ async fn a_refusal_reaches_the_guest_as_its_own_case_without_the_path() {
     let too_large = read(&cap, &over).expect_err("over the cap");
 
     match (not_regular, too_large) {
-        (FilesystemError::NotRegularFile, FilesystemError::TooLarge(limit)) => {
+        (FilesystemCapError::NotAFile, FilesystemCapError::TooLarge(limit)) => {
             assert_eq!(limit, READ_CAP);
         }
         other => panic!("expected not-a-file and too-large, got {other:?}"),

@@ -193,7 +193,9 @@ fn nine_sessions_refuse_the_ninth_open() {
 
     assert_eq!(
         sessions.open(SessionId(9), request(), quiet()),
-        Err(OpenRefused::TooMany(MAX_SESSIONS))
+        Err(OpenRefused::TooMany {
+            limit: MAX_SESSIONS
+        })
     );
 }
 
@@ -1940,11 +1942,15 @@ fn settings_sessions_count_against_the_cap_of_sessions() {
     }
     assert_eq!(
         sessions.open(SessionId(99), settings_request(), quiet()),
-        Err(OpenRefused::TooMany(MAX_SESSIONS))
+        Err(OpenRefused::TooMany {
+            limit: MAX_SESSIONS
+        })
     );
     assert_eq!(
         sessions.open(SessionId(100), request(), quiet()),
-        Err(OpenRefused::TooMany(MAX_SESSIONS)),
+        Err(OpenRefused::TooMany {
+            limit: MAX_SESSIONS
+        }),
         "the cap holds for the launcher's view too"
     );
 }

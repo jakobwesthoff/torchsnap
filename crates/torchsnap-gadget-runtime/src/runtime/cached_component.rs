@@ -124,7 +124,7 @@ impl CachedComponent {
     pub fn acquire(&mut self) -> anyhow::Result<&Component> {
         let op = self.console.op("gadget.compile");
         match self.acquire_or_explain(&op) {
-            Ok(Outcome::Resident) => op.discard(),
+            Ok(Origin::Resident) => op.discard(),
             Ok(outcome) => op.finish(format!("Compiled {} ({})", self.gadget_id, outcome.label())),
             Err(error) => {
                 op.fail(format!("{} could not be compiled", self.gadget_id), &error);
@@ -196,7 +196,7 @@ impl CachedComponent {
     /// user sees: Settings and the launcher notice show a
     /// `GadgetMessage` as it is, and the chain below it stays in the
     /// console record.
-    fn acquire_or_explain(&mut self, op: &Operation) -> anyhow::Result<Outcome> {
+    fn acquire_or_explain(&mut self, op: &Operation) -> anyhow::Result<Origin> {
         self.acquire_inner(op).map_err(|error| {
             let reason = match error.downcast_ref::<super::CompileFailed>() {
                 Some(failed) => failed.reason(),
@@ -213,9 +213,9 @@ impl CachedComponent {
     /// Shared body for `acquire()` and the `instantiate()`
     /// path. Adds the steps it ran and the cache outcome as
     /// fields of `op`.
-    fn acquire_inner(&mut self, op: &Operation) -> anyhow::Result<Outcome> {
+    fn acquire_inner(&mut self, op: &Operation) -> anyhow::Result<Origin> {
         if self.component.is_some() {
-            return Ok(Outcome::Resident);
+            return Ok(Origin::Resident);
         }
 
         let (component, outcome) = match &self.resolved {
@@ -227,7 +227,7 @@ impl CachedComponent {
                         self.runtime.deserialize_component(&resolved.cache_path)
                     })
                     .context("re-acquire component from cache")?;
-                (component, Outcome::ReAcquire)
+                (component, Origin::ReAcquire)
             }
             None => {
                 // First acquire: resolve hash, check disk,
@@ -247,7 +247,7 @@ impl CachedComponent {
     /// hashes, check disk for a hit, compile on miss.
     /// Returns the loaded component, the cache path and where the
     /// component came from.
-    fn first_acquire(&self, op: &Operation) -> anyhow::Result<(Component, PathBuf, Outcome)> {
+    fn first_acquire(&self, op: &Operation) -> anyhow::Result<(Component, PathBuf, Origin)> {
         let wasm_bytes = op
             .try_time("read", || self.source.read_wasm())
             .context("read WASM bytes from gadget source")?;
@@ -263,7 +263,7 @@ impl CachedComponent {
             }) {
                 Ok(component) => {
                     prune_stale_entries(&self.cache_dir, &filename, &self.console);
-                    return Ok((component, cache_path, Outcome::Hit));
+                    return Ok((component, cache_path, Origin::Hit));
                 }
                 Err(e) => {
                     self.console.write(
@@ -320,13 +320,13 @@ impl CachedComponent {
 
         prune_stale_entries(&self.cache_dir, &filename, &self.console);
 
-        Ok((component, cache_path, Outcome::Miss))
+        Ok((component, cache_path, Origin::Miss))
     }
 }
 
 /// Where the component of an acquire came from.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Outcome {
+enum Origin {
     /// Already in memory, nothing was done.
     Resident,
     /// Deserialized from the compile cache after a `release()`.
@@ -337,13 +337,13 @@ enum Outcome {
     Miss,
 }
 
-impl Outcome {
+impl Origin {
     fn label(self) -> &'static str {
         match self {
-            Outcome::Resident => "resident",
-            Outcome::ReAcquire => "re-acquire",
-            Outcome::Hit => "cache-hit",
-            Outcome::Miss => "cache-miss",
+            Origin::Resident => "resident",
+            Origin::ReAcquire => "re-acquire",
+            Origin::Hit => "cache-hit",
+            Origin::Miss => "cache-miss",
         }
     }
 }

@@ -64,7 +64,7 @@ fn a_refused_change_is_worded_for_the_user_until_the_next_change(cx: &mut TestAp
 
 #[test]
 fn a_bridge_failure_is_worded_not_dumped_as_debug() {
-    let result: Result<Result<(), PlatformError>, BridgeError> = Err(BridgeError::Timeout);
+    let result: Result<Result<(), PlatformError>, BridgeError> = Err(BridgeError::TimedOut);
 
     let error = flatten(result).expect_err("the bridge failed");
 

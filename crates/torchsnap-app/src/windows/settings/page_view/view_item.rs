@@ -475,7 +475,7 @@ fn refusal_text(view: &str, refused: &OpenRefused) -> String {
     match refused {
         OpenRefused::NoSuchView(_) => format!("The gadget has no view \"{view}\"."),
         OpenRefused::Closed => "The gadget is not running.".to_owned(),
-        OpenRefused::AlreadyOpen | OpenRefused::TooMany(_) => {
+        OpenRefused::AlreadyOpen | OpenRefused::TooMany { .. } => {
             "The gadget has too many views open.".to_owned()
         }
     }

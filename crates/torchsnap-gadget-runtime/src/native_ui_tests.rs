@@ -593,7 +593,7 @@ fn a_native_gadget_opens_links_through_its_opener_only_for_granted_schemes() {
     let link = |url: &str| torchsnap_gadget_ui::link::parse(url).expect("a valid link");
     assert_eq!(
         target.open_link(&link("https://example.com")),
-        Err(torchsnap_host_api::views::LinkRefused::NotPermitted),
+        Err(torchsnap_host_api::views::LinkRefused::Denied),
         "no opener, no link"
     );
 
@@ -623,7 +623,7 @@ fn a_native_gadget_opens_links_through_its_opener_only_for_granted_schemes() {
     );
     assert_eq!(
         target.open_link(&link("http://example.com")),
-        Err(torchsnap_host_api::views::LinkRefused::NotPermitted)
+        Err(torchsnap_host_api::views::LinkRefused::Denied)
     );
     assert!(heard.try_recv().is_err());
 }

@@ -355,7 +355,9 @@ enum RequestLine {
     Eof,
     /// The client sent more than `MAX_REQUEST_BYTES` without a
     /// newline. The rest of the stream is not read.
-    TooLong,
+    TooLong {
+        limit: usize,
+    },
 }
 
 /// Read the next newline-terminated request, buffering at most
@@ -375,7 +377,9 @@ where
         return Ok(RequestLine::Eof);
     }
     if bytes.len() > MAX_REQUEST_BYTES && bytes.last() != Some(&b'\n') {
-        return Ok(RequestLine::TooLong);
+        return Ok(RequestLine::TooLong {
+            limit: MAX_REQUEST_BYTES,
+        });
     }
     String::from_utf8(bytes)
         .map(RequestLine::Line)
@@ -397,7 +401,7 @@ async fn handle_connection(
     loop {
         match read_request_line(&mut reader).await {
             Ok(RequestLine::Eof) => break, // client disconnected
-            Ok(RequestLine::TooLong) => {
+            Ok(RequestLine::TooLong { .. }) => {
                 // The request has no readable id, so the error goes out
                 // with a null id, and the connection closes since the
                 // rest of the stream has no known request boundary.

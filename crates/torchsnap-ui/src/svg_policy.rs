@@ -104,7 +104,9 @@ pub(crate) enum Refusal {
     Reference(&'static str),
     DuplicateId,
     TooManyElements,
-    TooManyBytes,
+    TooLarge {
+        limit: u64,
+    },
     TooDeep,
     TooManyStops,
     PaintCost,
@@ -127,7 +129,7 @@ impl fmt::Display for Refusal {
             Self::Reference(reason) => write!(formatter, "a reference is refused: {reason}"),
             Self::DuplicateId => formatter.write_str("two gradients share an id"),
             Self::TooManyElements => formatter.write_str("it has too many elements"),
-            Self::TooManyBytes => formatter.write_str("its attribute values are too long"),
+            Self::TooLarge { .. } => formatter.write_str("its attribute values are too long"),
             Self::TooDeep => formatter.write_str("its elements nest too deep"),
             Self::TooManyStops => formatter.write_str("a gradient has too many stops"),
             Self::PaintCost => formatter.write_str("its shapes and gradients cost too much"),
@@ -928,7 +930,9 @@ fn build(
         .map(|value| value.len() as u64)
         .sum::<u64>();
     if counters.attribute_bytes > MAX_ATTRIBUTE_BYTES {
-        return Err(Refusal::TooManyBytes);
+        return Err(Refusal::TooLarge {
+            limit: MAX_ATTRIBUTE_BYTES,
+        });
     }
 
     let mut children = Vec::new();

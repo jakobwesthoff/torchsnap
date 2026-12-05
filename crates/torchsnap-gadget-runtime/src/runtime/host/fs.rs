@@ -12,7 +12,7 @@
 // =========================================================
 
 use crate::bindings;
-use torchsnap_caps::{FileMetadata, FilesystemError};
+use torchsnap_caps::{FileMetadata, FilesystemCapError};
 
 use super::super::GadgetState;
 
@@ -20,17 +20,17 @@ use super::super::GadgetState;
 // From impls: Cap → WIT (outputs + errors)
 // =========================================================
 
-impl From<FilesystemError> for bindings::torchsnap::host::filesystem::FsError {
-    fn from(e: FilesystemError) -> Self {
+impl From<FilesystemCapError> for bindings::torchsnap::host::filesystem::FsError {
+    fn from(e: FilesystemCapError) -> Self {
         use bindings::torchsnap::host::filesystem::FsError;
         match e {
-            FilesystemError::PermissionDenied(msg) => FsError::PermissionDenied(msg),
-            FilesystemError::InvalidPath(msg) => FsError::InvalidPath(msg),
-            FilesystemError::NotFound => FsError::NotFound,
-            FilesystemError::Io(source) => FsError::Io(source.to_string()),
-            FilesystemError::NotRegularFile => FsError::NotAFile,
-            FilesystemError::TooLarge(limit) => FsError::TooLarge(limit),
-            FilesystemError::Dataless => FsError::NotDownloaded,
+            FilesystemCapError::PermissionDenied(msg) => FsError::PermissionDenied(msg),
+            FilesystemCapError::InvalidPath(msg) => FsError::InvalidPath(msg),
+            FilesystemCapError::NotFound => FsError::NotFound,
+            FilesystemCapError::Io(source) => FsError::Io(source.to_string()),
+            FilesystemCapError::NotAFile => FsError::NotAFile,
+            FilesystemCapError::TooLarge(limit) => FsError::TooLarge(limit),
+            FilesystemCapError::Dataless => FsError::NotDownloaded,
         }
     }
 }

@@ -456,7 +456,9 @@ impl Sessions {
         sink: ViewSink,
     ) -> Result<(), OpenRefused> {
         if self.slots.len() >= MAX_SESSIONS {
-            return Err(OpenRefused::TooMany(self.slots.len()));
+            return Err(OpenRefused::TooMany {
+                limit: MAX_SESSIONS,
+            });
         }
         // The launcher shows one view at a time and closes the one it
         // showed first, so a second live launcher session of the gadget is

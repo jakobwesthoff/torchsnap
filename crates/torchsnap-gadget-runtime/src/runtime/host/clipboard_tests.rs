@@ -72,7 +72,7 @@ fn a_failed_write_with_the_console_off_writes_nothing() {
 
 #[test]
 fn a_clipboard_backend_failure_reaches_the_guest_as_other_with_its_guest_message() {
-    let error = ClipboardError::BackendFailure(HostError::Clipboard(Box::new(
+    let error = ClipboardCapError::BackendFailure(HostError::Clipboard(Box::new(
         std::io::Error::other("pasteboard busy"),
     )));
     let message = error.guest_message();

@@ -39,7 +39,7 @@ pub enum BridgeError {
     ShuttingDown,
     /// The main thread did not answer within the timeout.
     #[error("the app did not answer in time")]
-    Timeout,
+    TimedOut,
     /// A `call` or `call_blocking` job panicked or was cancelled by core's
     /// runtime shutting down.
     #[error("a background task failed")]
@@ -171,7 +171,7 @@ impl MainThread {
     /// On a timeout the queued closure is cancelled: the foreground skips
     /// it when it gets to it. A closure that had already started when the
     /// timeout fired still runs to its end, and its result is dropped. A
-    /// caller that gets [`BridgeError::Timeout`] therefore does not know
+    /// caller that gets [`BridgeError::TimedOut`] therefore does not know
     /// whether `f` ran.
     pub fn ask<T: Send + 'static>(
         &self,
@@ -206,7 +206,7 @@ impl MainThread {
         answer.map_err(|error| match error {
             std_mpsc::RecvTimeoutError::Timeout => {
                 cancelled.store(true, Ordering::SeqCst);
-                BridgeError::Timeout
+                BridgeError::TimedOut
             }
             std_mpsc::RecvTimeoutError::Disconnected => BridgeError::ShuttingDown,
         })

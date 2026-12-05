@@ -132,7 +132,7 @@ fn a_dataless_file_is_not_downloaded() {
     // view call, so only a task of the gadget may wait for the file:
     // the case says it, and the SDK's text gives the advice.
     assert!(matches!(
-        Wit::from(FilesystemError::Dataless),
+        Wit::from(FilesystemCapError::Dataless),
         Wit::NotDownloaded
     ));
 }
@@ -140,7 +140,7 @@ fn a_dataless_file_is_not_downloaded() {
 #[test]
 fn an_oversized_read_is_too_large() {
     assert!(matches!(
-        Wit::from(FilesystemError::TooLarge(4_096)),
+        Wit::from(FilesystemCapError::TooLarge(4_096)),
         Wit::TooLarge(4_096)
     ));
 }
@@ -148,7 +148,7 @@ fn an_oversized_read_is_too_large() {
 #[test]
 fn a_directory_is_not_a_file() {
     assert!(matches!(
-        Wit::from(FilesystemError::NotRegularFile),
+        Wit::from(FilesystemCapError::NotAFile),
         Wit::NotAFile
     ));
 }
@@ -157,7 +157,7 @@ fn a_directory_is_not_a_file() {
 fn an_io_failure_stays_io_with_its_text() {
     let error = std::io::Error::new(std::io::ErrorKind::BrokenPipe, "pipe");
     assert!(matches!(
-        Wit::from(FilesystemError::Io(error)),
+        Wit::from(FilesystemCapError::Io(error)),
         Wit::Io(text) if text == "pipe"
     ));
 }
@@ -201,34 +201,34 @@ async fn the_same_file_reads_in_gadget_events_update_and_in_a_view_call() {
 
 #[test]
 fn a_filesystem_error_reaches_the_guest_in_its_own_case() {
-    use torchsnap_caps::FilesystemError;
+    use torchsnap_caps::FilesystemCapError;
 
     assert!(matches!(
-        Wit::from(FilesystemError::PermissionDenied("denied".into())),
+        Wit::from(FilesystemCapError::PermissionDenied("denied".into())),
         Wit::PermissionDenied(message) if message == "denied"
     ));
     assert!(matches!(
-        Wit::from(FilesystemError::InvalidPath("bad".into())),
+        Wit::from(FilesystemCapError::InvalidPath("bad".into())),
         Wit::InvalidPath(message) if message == "bad"
     ));
     assert!(matches!(
-        Wit::from(FilesystemError::NotFound),
+        Wit::from(FilesystemCapError::NotFound),
         Wit::NotFound
     ));
     assert!(matches!(
-        Wit::from(FilesystemError::Io(std::io::Error::from_raw_os_error(13))),
+        Wit::from(FilesystemCapError::Io(std::io::Error::from_raw_os_error(13))),
         Wit::Io(message) if message == "Permission denied (os error 13)"
     ));
     assert!(matches!(
-        Wit::from(FilesystemError::NotRegularFile),
+        Wit::from(FilesystemCapError::NotAFile),
         Wit::NotAFile
     ));
     assert!(matches!(
-        Wit::from(FilesystemError::TooLarge(7)),
+        Wit::from(FilesystemCapError::TooLarge(7)),
         Wit::TooLarge(7)
     ));
     assert!(matches!(
-        Wit::from(FilesystemError::Dataless),
+        Wit::from(FilesystemCapError::Dataless),
         Wit::NotDownloaded
     ));
 }

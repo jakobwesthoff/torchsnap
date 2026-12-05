@@ -25,7 +25,7 @@ fn write_text_propagates_writer_error() {
         Err(HostError::Clipboard("backend broke".into()))
     }));
     let err = cap.write_text("anything").unwrap_err();
-    assert!(matches!(err, ClipboardError::BackendFailure(_)));
+    assert!(matches!(err, ClipboardCapError::BackendFailure(_)));
     assert!(err.guest_message().contains("backend broke"));
 }
 
@@ -50,7 +50,7 @@ fn a_failing_backend_reads_to_a_gadget_as_its_whole_chain_after_a_fixed_prefix()
 
 #[test]
 fn error_display_includes_message() {
-    let err = ClipboardError::BackendFailure(HostError::Clipboard("test error".into()));
+    let err = ClipboardCapError::BackendFailure(HostError::Clipboard("test error".into()));
     assert!(err.guest_message().contains("test error"));
 }
 
@@ -65,7 +65,7 @@ fn a_failing_backend_reaches_the_guest_as_write_to_clipboard_and_the_host_chain(
     let error = cap.write_text("anything").expect_err("the backend fails");
 
     assert!(
-        matches!(error, ClipboardError::BackendFailure(_)),
+        matches!(error, ClipboardCapError::BackendFailure(_)),
         "{error:?}"
     );
     assert_eq!(error.guest_message(), "write to clipboard: pasteboard busy");

@@ -239,8 +239,8 @@ pub enum OpenRefused {
     NoSuchView(String),
     #[error("the gadget has a view open in the launcher already")]
     AlreadyOpen,
-    #[error("the gadget has {0} sessions, the most it may have")]
-    TooMany(usize),
+    #[error("the gadget has {limit} sessions, the most it may have")]
+    TooMany { limit: usize },
 }
 
 /// The sessions of one gadget, as the launcher reaches them. Every method
@@ -354,7 +354,7 @@ pub enum LinkRefused {
     #[error("the tree holds no such link")]
     NoSuchLink,
     #[error("the gadget may not open links of this scheme")]
-    NotPermitted,
+    Denied,
 }
 
 /// Where an image's bytes are kept for a session: bytes a view sent under

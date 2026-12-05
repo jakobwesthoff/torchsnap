@@ -49,10 +49,10 @@ pub enum PrefixProblem {
          `{cleaned}` is what would be left"
     )]
     ChangedByCleaning { prefix: String, cleaned: String },
-    #[error("the prefix `{prefix}` is longer than {MAX_PREFIX_CHARS} characters")]
-    TooManyChars { prefix: String },
-    #[error("the prefix `{prefix}` is longer than {MAX_PREFIX_BYTES} bytes")]
-    TooManyBytes { prefix: String },
+    #[error("the prefix `{prefix}` is longer than {limit} characters")]
+    TooLong { prefix: String, limit: usize },
+    #[error("the prefix `{prefix}` is longer than {limit} bytes")]
+    TooLarge { prefix: String, limit: usize },
     #[error(
         "the prefix `{prefix}` starts and ends with a letter or digit, which plain typing \
          would reach; start or end it with a symbol, such as `{prefix}:`"
@@ -85,10 +85,16 @@ pub fn check_shape(prefixes: &[String]) -> Result<(), PrefixProblem> {
             return Err(problem(|prefix| PrefixProblem::Blank { prefix }));
         }
         if prefix.chars().count() > MAX_PREFIX_CHARS {
-            return Err(problem(|prefix| PrefixProblem::TooManyChars { prefix }));
+            return Err(problem(|prefix| PrefixProblem::TooLong {
+                prefix,
+                limit: MAX_PREFIX_CHARS,
+            }));
         }
         if prefix.len() > MAX_PREFIX_BYTES {
-            return Err(problem(|prefix| PrefixProblem::TooManyBytes { prefix }));
+            return Err(problem(|prefix| PrefixProblem::TooLarge {
+                prefix,
+                limit: MAX_PREFIX_BYTES,
+            }));
         }
         if starts_and_ends_with_a_letter_or_digit(prefix) {
             return Err(problem(|prefix| PrefixProblem::PlainTyping { prefix }));

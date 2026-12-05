@@ -159,7 +159,7 @@ impl GpuiControl {
 
 fn control_error(error: BridgeError) -> ControlError {
     match error {
-        BridgeError::Timeout => ControlError::Unanswered {
+        BridgeError::TimedOut => ControlError::Unanswered {
             message: "the launcher did not answer in time".into(),
         },
         BridgeError::ShuttingDown

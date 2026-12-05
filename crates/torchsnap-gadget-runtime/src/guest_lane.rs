@@ -370,7 +370,7 @@ pub(crate) fn open_view_link(
         .opener
         .as_ref()
         .filter(|opener| opener.permits_url(link.url()))
-        .ok_or(torchsnap_host_api::views::LinkRefused::NotPermitted)?;
+        .ok_or(torchsnap_host_api::views::LinkRefused::Denied)?;
     let opener = Arc::clone(opener);
     let console = console.clone();
     let url = link.url().to_owned();

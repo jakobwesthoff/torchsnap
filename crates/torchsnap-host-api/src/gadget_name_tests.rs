@@ -50,11 +50,17 @@ fn a_blank_name_is_refused() {
 #[test]
 fn a_name_is_at_most_40_graphemes() {
     assert_eq!(check(&"a".repeat(40)), Ok(()));
-    assert_eq!(check(&"a".repeat(41)), Err(DisplayNameError::TooLong));
+    assert_eq!(
+        check(&"a".repeat(41)),
+        Err(DisplayNameError::TooLong { limit: 40 })
+    );
     // A family emoji is one grapheme of several code points.
     let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
     assert_eq!(check(&family.repeat(40)), Ok(()));
-    assert_eq!(check(&family.repeat(41)), Err(DisplayNameError::TooLong));
+    assert_eq!(
+        check(&family.repeat(41)),
+        Err(DisplayNameError::TooLong { limit: 40 })
+    );
 }
 
 #[test]
@@ -161,7 +167,7 @@ fn the_refusal_says_which_rule_it_is() {
         "the name looks like \"Torchsnap\""
     );
     assert_eq!(
-        DisplayNameError::TooLong.to_string(),
+        DisplayNameError::TooLong { limit: 40 }.to_string(),
         "the name is longer than 40 characters"
     );
     assert_eq!(

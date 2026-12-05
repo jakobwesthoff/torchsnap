@@ -106,7 +106,7 @@ fn a_timed_out_ask_cancels_its_closure(cx: &mut TestAppContext) {
     })
     .join()
     .expect("the asker did not panic");
-    assert_eq!(answer, Err(BridgeError::Timeout));
+    assert_eq!(answer, Err(BridgeError::TimedOut));
 
     // The foreground reaches the closure only after the timeout.
     assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 1);
@@ -148,7 +148,7 @@ fn a_closure_that_started_before_the_timeout_runs_to_its_end(cx: &mut TestAppCon
 
     assert_eq!(
         asker.join().expect("the asker did not panic"),
-        Err(BridgeError::Timeout)
+        Err(BridgeError::TimedOut)
     );
     assert!(
         finished.load(Ordering::SeqCst),

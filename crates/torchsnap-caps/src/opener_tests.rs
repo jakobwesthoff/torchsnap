@@ -67,7 +67,7 @@ fn open_url_forbidden_scheme_blocked() {
     let err = cap_with_schemes(&["https"])
         .open_url("ftp://example.com", &OpenLimit::none())
         .unwrap_err();
-    assert!(matches!(err, OpenerError::PermissionDenied(_)));
+    assert!(matches!(err, OpenerCapError::PermissionDenied(_)));
 }
 
 #[test]
@@ -97,7 +97,7 @@ fn open_url_unparseable_url_returns_error() {
     let err = cap_with_schemes(&["https"])
         .open_url("not-a-url", &OpenLimit::none())
         .unwrap_err();
-    assert!(matches!(err, OpenerError::InvalidUrl { .. }));
+    assert!(matches!(err, OpenerCapError::InvalidUrl { .. }));
 }
 
 #[test]
@@ -164,7 +164,7 @@ fn open_path_denied_when_not_granted() {
     let err = cap_with_path_permissions(false, true)
         .open_path("/some/path", &OpenLimit::none())
         .unwrap_err();
-    assert!(matches!(err, OpenerError::PermissionDenied(_)));
+    assert!(matches!(err, OpenerCapError::PermissionDenied(_)));
 }
 
 #[test]
@@ -183,7 +183,7 @@ fn reveal_path_denied_when_not_granted() {
     let err = cap_with_path_permissions(true, false)
         .reveal_path("/some/path", &OpenLimit::none())
         .unwrap_err();
-    assert!(matches!(err, OpenerError::PermissionDenied(_)));
+    assert!(matches!(err, OpenerCapError::PermissionDenied(_)));
 }
 
 #[test]
@@ -235,7 +235,7 @@ fn open_url_propagates_backend_error() {
     let err = cap
         .open_url("https://example.com", &OpenLimit::none())
         .unwrap_err();
-    assert!(matches!(err, OpenerError::BackendFailure(_)));
+    assert!(matches!(err, OpenerCapError::BackendFailure(_)));
 }
 
 #[test]
@@ -417,7 +417,7 @@ macro_rules! refused_path {
                     .open_path($path, &OpenLimit::none())
                     .expect_err("not absolute");
 
-                assert!(matches!(err, OpenerError::RelativePath), "{err:?}");
+                assert!(matches!(err, OpenerCapError::RelativePath), "{err:?}");
                 assert_eq!(recorded(&calls), Vec::<String>::new());
             }
 
@@ -429,7 +429,7 @@ macro_rules! refused_path {
                     .reveal_path($path, &OpenLimit::none())
                     .expect_err("not absolute");
 
-                assert!(matches!(err, OpenerError::RelativePath), "{err:?}");
+                assert!(matches!(err, OpenerCapError::RelativePath), "{err:?}");
                 assert_eq!(recorded(&calls), Vec::<String>::new());
             }
         }
@@ -472,9 +472,12 @@ fn a_missing_grant_is_reported_before_the_path_is_judged() {
         .reveal_path("rel", &OpenLimit::none())
         .expect_err("not granted");
 
-    assert!(matches!(open, OpenerError::PermissionDenied(_)), "{open:?}");
     assert!(
-        matches!(reveal, OpenerError::PermissionDenied(_)),
+        matches!(open, OpenerCapError::PermissionDenied(_)),
+        "{open:?}"
+    );
+    assert!(
+        matches!(reveal, OpenerCapError::PermissionDenied(_)),
         "{reveal:?}"
     );
     assert_eq!(recorded(&calls), Vec::<String>::new());
@@ -499,16 +502,16 @@ fn a_relative_path_is_kept_out_of_the_error_text() {
 
 #[test]
 fn error_display_includes_message() {
-    let err = OpenerError::PermissionDenied("test".into());
+    let err = OpenerCapError::PermissionDenied("test".into());
     assert!(err.to_string().contains("test"));
 
-    let err = OpenerError::InvalidUrl {
+    let err = OpenerCapError::InvalidUrl {
         url: "bad-url".into(),
         source: url::ParseError::RelativeUrlWithoutBase,
     };
     assert_eq!(err.to_string(), "invalid URL", "the text carries no URL");
 
-    let err = OpenerError::BackendFailure("oops".into());
+    let err = OpenerCapError::BackendFailure("oops".into());
     assert!(err.guest_message().contains("oops"));
 }
 
@@ -537,7 +540,10 @@ fn a_failing_backend_reaches_the_guest_as_the_host_chain() {
         .open_url("https://example.com", &OpenLimit::none())
         .expect_err("fails");
 
-    assert!(matches!(error, OpenerError::BackendFailure(_)), "{error:?}");
+    assert!(
+        matches!(error, OpenerCapError::BackendFailure(_)),
+        "{error:?}"
+    );
     assert_eq!(error.guest_message(), "no handler for the URL");
 }
 
@@ -574,6 +580,9 @@ fn an_unparseable_url_reaches_the_guest_as_the_url_and_keeps_the_parse_error() {
         torchsnap_base::error::find_source::<url::ParseError>(&error).is_some(),
         "{error:?} has no url::ParseError among its sources"
     );
-    assert!(matches!(error, OpenerError::InvalidUrl { .. }), "{error:?}");
+    assert!(
+        matches!(error, OpenerCapError::InvalidUrl { .. }),
+        "{error:?}"
+    );
     assert_eq!(error.guest_message(), "not a url");
 }

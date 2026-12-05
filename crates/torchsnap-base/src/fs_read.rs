@@ -23,8 +23,8 @@ pub enum FileReadError {
     #[error("not a regular file")]
     NotRegular,
     /// The content is longer than the cap.
-    #[error("longer than the {0}-byte limit")]
-    TooLarge(u64),
+    #[error("longer than the {limit}-byte limit")]
+    TooLarge { limit: u64 },
     /// The file is a placeholder of a file provider such as iCloud Drive,
     /// and reading it would wait for the download.
     #[error("not downloaded")]
@@ -61,7 +61,7 @@ pub fn read_capped(
     let mut bytes = Vec::with_capacity(initial_capacity(declared, cap));
     reader.take(cap.saturating_add(1)).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > cap {
-        return Err(FileReadError::TooLarge(cap));
+        return Err(FileReadError::TooLarge { limit: cap });
     }
     Ok(bytes)
 }

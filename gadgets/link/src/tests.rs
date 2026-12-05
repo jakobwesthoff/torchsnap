@@ -122,7 +122,12 @@ fn refused() -> Vec<(String, LinkError)> {
         ("https://[::1]:/", LinkError::Port),
     ];
     let owned: Vec<(String, LinkError)> = vec![
-        (long_path, LinkError::TooLong),
+        (
+            long_path,
+            LinkError::TooLong {
+                limit: MAX_LINK_BYTES,
+            },
+        ),
         (label_64, LinkError::Host),
         (host_254, LinkError::Host),
     ];
@@ -169,7 +174,12 @@ fn the_length_limit_is_2048_bytes_inclusive() {
     let exact = format!("{prefix}{}", "a".repeat(MAX_LINK_BYTES - prefix.len()));
     assert_eq!(exact.len(), MAX_LINK_BYTES);
     assert!(parse(&exact).is_ok());
-    assert_eq!(parse(&format!("{exact}a")), Err(LinkError::TooLong));
+    assert_eq!(
+        parse(&format!("{exact}a")),
+        Err(LinkError::TooLong {
+            limit: MAX_LINK_BYTES
+        })
+    );
 }
 
 /// The limit counts bytes, not characters: a path of two-byte characters
@@ -183,7 +193,12 @@ fn the_length_limit_counts_bytes_of_multibyte_characters() {
     );
     assert_eq!(wide_fit.len(), MAX_LINK_BYTES);
     assert!(parse(&wide_fit).is_ok());
-    assert_eq!(parse(&format!("{wide_fit}a")), Err(LinkError::TooLong));
+    assert_eq!(
+        parse(&format!("{wide_fit}a")),
+        Err(LinkError::TooLong {
+            limit: MAX_LINK_BYTES
+        })
+    );
 }
 
 /// A host of `lengths` label sizes, joined by dots.

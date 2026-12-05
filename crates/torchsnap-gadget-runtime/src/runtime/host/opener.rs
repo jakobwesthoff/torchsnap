@@ -16,18 +16,18 @@
 use std::time::Instant;
 
 use crate::bindings;
-use torchsnap_caps::OpenerError;
+use torchsnap_caps::OpenerCapError;
 use torchsnap_host_api::host::OpenLimit;
 
 use super::super::GadgetState;
 
-impl From<OpenerError> for bindings::torchsnap::host::opener::OpenerError {
-    fn from(e: OpenerError) -> Self {
+impl From<OpenerCapError> for bindings::torchsnap::host::opener::OpenerError {
+    fn from(e: OpenerCapError) -> Self {
         match e {
-            OpenerError::PermissionDenied(_) => Self::PermissionDenied(e.guest_message()),
-            OpenerError::InvalidUrl { .. } => Self::InvalidUrl(e.guest_message()),
-            OpenerError::RelativePath => Self::InvalidPath(e.guest_message()),
-            OpenerError::BackendFailure(_) => Self::Other(e.guest_message()),
+            OpenerCapError::PermissionDenied(_) => Self::PermissionDenied(e.guest_message()),
+            OpenerCapError::InvalidUrl { .. } => Self::InvalidUrl(e.guest_message()),
+            OpenerCapError::RelativePath => Self::InvalidPath(e.guest_message()),
+            OpenerCapError::BackendFailure(_) => Self::Other(e.guest_message()),
         }
     }
 }
@@ -53,7 +53,7 @@ impl GadgetState {
         &mut self,
         operation: &'static str,
         limit: &OpenLimit,
-        opened: Result<(), OpenerError>,
+        opened: Result<(), OpenerCapError>,
     ) -> wasmtime::Result<Result<(), GuestOpenerError>> {
         if opened.is_err() {
             if self.budget.aborted() {

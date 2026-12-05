@@ -46,7 +46,7 @@ async fn stops_at_an_oversized_request() {
     let input = vec![b'x'; MAX_REQUEST_BYTES + 2];
     let lines = read_all(&input).await;
     assert!(
-        matches!(lines[0], Ok(RequestLine::TooLong)),
+        matches!(lines[0], Ok(RequestLine::TooLong { .. })),
         "{:?}",
         lines[0]
     );
@@ -59,7 +59,7 @@ async fn stops_at_an_oversized_request() {
 async fn stops_reading_an_endless_line_at_the_limit() {
     let mut reader = tokio::io::BufReader::new(tokio::io::repeat(b'x'));
     let line = read_request_line(&mut reader).await.expect("read");
-    assert_eq!(line, RequestLine::TooLong);
+    assert!(matches!(line, RequestLine::TooLong { .. }));
 }
 
 #[tokio::test]
@@ -68,7 +68,7 @@ async fn stops_at_an_oversized_line_followed_by_more() {
     input.extend_from_slice(b"\n{}\n");
     let lines = read_all(&input).await;
     assert!(
-        matches!(lines[0], Ok(RequestLine::TooLong)),
+        matches!(lines[0], Ok(RequestLine::TooLong { .. })),
         "{:?}",
         lines[0]
     );

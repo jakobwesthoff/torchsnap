@@ -119,5 +119,8 @@ fn a_read_of_exactly_the_cap_succeeds_and_one_more_byte_is_refused() {
     assert_eq!(at_cap.len(), 10);
 
     let error = read_capped(&mut [7u8; 11].as_slice(), 10, 11).expect_err("over the cap");
-    assert!(matches!(error, FileReadError::TooLarge(10)), "{error:?}");
+    assert!(
+        matches!(error, FileReadError::TooLarge { limit: 10 }),
+        "{error:?}"
+    );
 }

@@ -187,7 +187,7 @@ impl Drop for ReadOnly<'_> {
 /// An installer whose administrator step is `escalate` and which keeps
 /// stranded backups in `fallback_dir`.
 fn installer_with(
-    escalate: impl Fn(&str) -> Result<(), EscalationFailure> + Send + Sync + 'static,
+    escalate: impl Fn(&str) -> Result<(), EscalationError> + Send + Sync + 'static,
     fallback_dir: Option<PathBuf>,
 ) -> MacBundleInstaller {
     MacBundleInstaller {
@@ -198,7 +198,7 @@ fn installer_with(
     }
 }
 
-fn never_escalates(_: &str) -> Result<(), EscalationFailure> {
+fn never_escalates(_: &str) -> Result<(), EscalationError> {
     panic!("the install must not ask for administrator rights here")
 }
 
@@ -1523,10 +1523,10 @@ type Scripts = Arc<Mutex<Vec<String>>>;
 /// Records each script the administrator step was given and answers
 /// with `answer`.
 fn recording_escalation(
-    answer: fn() -> Result<(), EscalationFailure>,
+    answer: fn() -> Result<(), EscalationError>,
 ) -> (
     Scripts,
-    impl Fn(&str) -> Result<(), EscalationFailure> + Send + Sync,
+    impl Fn(&str) -> Result<(), EscalationError> + Send + Sync,
 ) {
     let scripts = Arc::new(Mutex::new(Vec::new()));
     let recorded = scripts.clone();
@@ -1543,7 +1543,7 @@ fn recording_escalation(
 #[test]
 fn install_asks_for_administrator_rights_when_the_app_folder_is_read_only() {
     let paths = layout(tempfile::tempdir().expect("temp dir"), "Torchsnap.app");
-    let (scripts, escalate) = recording_escalation(|| Err(EscalationFailure::Cancelled));
+    let (scripts, escalate) = recording_escalation(|| Err(EscalationError::Cancelled));
     let installer = installer_with(escalate, None);
 
     let result = {
@@ -1578,7 +1578,7 @@ fn install_asks_for_administrator_rights_when_the_app_folder_is_read_only() {
 fn install_reports_a_failed_administrator_step_without_a_backup_when_nothing_moved() {
     let paths = layout(tempfile::tempdir().expect("temp dir"), "Torchsnap.app");
     let (_, escalate) =
-        recording_escalation(|| Err(EscalationFailure::Failed(anyhow::anyhow!("exit 1"))));
+        recording_escalation(|| Err(EscalationError::Failed(anyhow::anyhow!("exit 1"))));
     let installer = installer_with(escalate, None);
 
     let result = {
@@ -1601,7 +1601,7 @@ fn install_reports_a_failed_administrator_step_without_a_backup_when_nothing_mov
 #[test]
 fn install_with_any_valid_signature_asks_for_no_requirement() {
     let paths = layout(tempfile::tempdir().expect("temp dir"), "Torchsnap.app");
-    let (scripts, escalate) = recording_escalation(|| Err(EscalationFailure::Cancelled));
+    let (scripts, escalate) = recording_escalation(|| Err(EscalationError::Cancelled));
     let installer = MacBundleInstaller {
         designated_requirement: || panic!("no requirement is read for any valid signature"),
         ..installer_with(escalate, None)
@@ -1684,7 +1684,7 @@ fn install_completes_through_the_administrator_step() {
             if output.status.success() {
                 Ok(())
             } else {
-                Err(EscalationFailure::Failed(anyhow::anyhow!(
+                Err(EscalationError::Failed(anyhow::anyhow!(
                     String::from_utf8_lossy(&output.stderr).into_owned()
                 )))
             }
@@ -1726,7 +1726,7 @@ fn install_names_the_previous_version_the_administrator_step_kept() {
             fs::set_permissions(&apps, fs::Permissions::from_mode(0o755))
                 .expect("the dir is made writable");
             fs::rename(&bundle, privileged_kept_path(&bundle)).expect("the app is kept");
-            Err(EscalationFailure::Failed(anyhow::anyhow!("mv failed")))
+            Err(EscalationError::Failed(anyhow::anyhow!("mv failed")))
         },
         None,
     );
@@ -1767,7 +1767,7 @@ fn install_does_not_name_a_kept_path_that_was_taken_before() {
             fs::set_permissions(&apps, fs::Permissions::from_mode(0o755))
                 .expect("the dir is made writable");
             fs::rename(&bundle, &elsewhere).expect("the app is moved away");
-            Err(EscalationFailure::Failed(anyhow::anyhow!("mv failed")))
+            Err(EscalationError::Failed(anyhow::anyhow!("mv failed")))
         },
         None,
     );
@@ -1801,7 +1801,7 @@ fn install_moves_a_stranded_backup_next_to_the_app() {
             fs::set_permissions(&apps, fs::Permissions::from_mode(0o755))
                 .expect("the dir is made writable");
             fs::rename(&bundle, &backup).expect("the app moves to the backup");
-            Err(EscalationFailure::Failed(anyhow::anyhow!("mv failed")))
+            Err(EscalationError::Failed(anyhow::anyhow!("mv failed")))
         },
         None,
     );

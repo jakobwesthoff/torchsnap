@@ -43,8 +43,8 @@ pub enum DisplayNameError {
     Blank,
     #[error("the name has control, direction or invisible characters")]
     Unclean,
-    #[error("the name is longer than {MAX_NAME_GRAPHEMES} characters")]
-    TooLong,
+    #[error("the name is longer than {limit} characters")]
+    TooLong { limit: usize },
     #[error("the name looks like {with:?}")]
     Collides { with: String },
 }
@@ -110,7 +110,9 @@ pub fn check_display_name(
         return Err(DisplayNameError::Unclean);
     }
     if name.graphemes(true).count() > MAX_NAME_GRAPHEMES {
-        return Err(DisplayNameError::TooLong);
+        return Err(DisplayNameError::TooLong {
+            limit: MAX_NAME_GRAPHEMES,
+        });
     }
 
     let looks = look(name);

@@ -272,6 +272,53 @@ ADR 0089 sets the structure. These points belong to it.
   not exist, since the three callers hard-code `/usr/bin/codesign` and
   `/usr/bin/osascript`.
 
+### Names of error types
+
+The suffix says what the type is for. The variants inside follow one
+vocabulary, so a match reads the same in every crate.
+
+- `Error` is what an operation returns in `Err`, with `thiserror`:
+  `FilesystemCapError`, `BridgeError`, `HttpCapError`, and also a broken
+  rule that a check returns, such as `DisplayNameError`. The twin of an
+  SDK error in `torchsnap-caps` carries `Cap` (`FilesystemCapError` next
+  to the SDK's `FsError`), so an import cannot pick the wrong one.
+  `HostError` is no twin and has no `Cap`.
+- `Problem` names what a check found wrong in a value that was written
+  down, such as a manifest page (`PageProblem`), a search prefix
+  (`PrefixProblem`), a shortcut (`ShortcutProblem`) or the install
+  location (`LocationProblem`).
+- `Refusal` names a party that declined a request under its policy: the
+  SVG policy (`Refusal` in `torchsnap-ui`), the gadget UI validator
+  (`gadget_ui_host::Refusal`), the HTTP grant, the request table
+  (`StartRefusal`). `OpenRefused` and `LinkRefused` say the same for a
+  view session.
+- `Failure` is a classified failure kept as data and not returned through
+  `?`: the kinds the file log tells once (`file_log::Failure`), what a
+  statement reports to a gadget (`SqlFailure`), a gadget the loader
+  skipped (`LoadFailure`), the audit record of a command
+  (`host::command::Failure`).
+- `Outcome` is what a finished piece of work holds or how it ended,
+  successful or not (`requests::Outcome`, `InstallOutcome`,
+  `CheckOutcome`, `StoreOutcome`). Where a value came from is an
+  `Origin` (the compile cache's).
+- `Reason` is a closed set of causes for a state that is not an error
+  (`EndReason` of a view session).
+
+Variants use these words for limits and denials:
+
+| Word | Means | Carries |
+| --- | --- | --- |
+| `TooLarge { limit }` | bytes | the limit in bytes |
+| `TooMany { limit }` | a count | the limit |
+| `TooLong { limit }` | text | the limit in characters, or in bytes where the message says so |
+| `Denied` | a rule does not allow it | nothing, or the text of the rule |
+| `TimedOut` | a deadline passed | nothing |
+
+A variant that names its subject (`TooManyNodes`, `ActionTooLarge`,
+`TooManyRequests`) stays where one enum holds several limits of the same
+kind. The variants that mirror the WIT keep the WIT's name
+(`PermissionDenied`, `Timeout`, `OutputTooLarge`) until the WIT changes.
+
 ## The log file
 
 ADR 0087 set what reaches `torchsnap.log`. Code that
