@@ -111,7 +111,7 @@ interface logging {
   variant value { text(string), int(s64), float(f64), flag(bool), duration(u64) }
   record field { key: string, value: value }
 
-  enabled: func() -> bool;
+  enabled: func(level: level) -> bool;
   log: func(level: level, message: string, fields: list<field>, duration: option<u64>);
 }
 ```
@@ -120,8 +120,19 @@ Durations are microseconds. The host adds the gadget id, the origin
 `Guest` and the id of the host operation that is calling the gadget. A
 gadget passes no ids.
 
-The Rust SDK wraps this in macros that ask `enabled()` first and format
-nothing when nothing is collected. `trace!`, `debug!`, `info!`, `warn!`
+`enabled(level)` says whether the host takes a record of that level. It
+answers per call, and the gadget does not keep the answer:
+
+| Host state | Levels it takes |
+|---|---|
+| Developer console on | every level |
+| Console off, debug build (guest records go to stderr) | info, warn, error |
+| Console off, release build with the log file | warn, error |
+| Console off and no mirror | none |
+
+The Rust SDK wraps this in macros that ask `enabled(level)` with their
+own level first and format nothing when the host takes no record of it.
+`trace!`, `debug!`, `info!`, `warn!`
 and `error!` take `key = value` pairs, a semicolon and a format string:
 
 ```rust
@@ -145,7 +156,9 @@ let names = logging::op("Generated petnames")
 ```
 
 `finish()` writes an Info record, `fail(&error)` an Error record, and
-an operation dropped by an early `return` a Warn record. A panic traps
+an operation dropped by an early `return` a Warn record. An operation
+reads the clock only when the host takes an Error record, and each of
+its records is written only when the host takes its level. A panic traps
 the component and the host writes the record for it.
 
 Gadgets built against 0.2.0 do not load: `span-start`, `span-end`, the

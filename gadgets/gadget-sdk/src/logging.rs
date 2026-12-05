@@ -16,8 +16,10 @@
 //! warn!(url = url, status = 503; "Fetch failed, keeping the cached list");
 //! ```
 //!
-//! The macros ask the host whether it collects records and format
-//! nothing when it does not, which is the default for every user.
+//! The macros ask the host whether it takes a record of their level
+//! and format nothing when it does not. A release build of Torchsnap
+//! takes warn and error records only, so `trace!`, `debug!` and
+//! `info!` cost one host call there.
 //!
 //! Something that takes time is an [`Op`]. It writes one record when
 //! it ends, with the time it took:
@@ -39,10 +41,12 @@ pub use crate::logging_host::{Field, Level, Value};
 // thread-local list instead.
 // =========================================================
 
-/// True while the host collects records.
+/// True while the host takes a record of `level`. What it takes
+/// depends on how Torchsnap runs, so ask for every record and do not
+/// keep the answer.
 #[cfg(not(test))]
-pub fn enabled() -> bool {
-    crate::logging_host::enabled()
+pub fn enabled(level: Level) -> bool {
+    crate::logging_host::enabled(level)
 }
 
 /// Write one record. `duration` is in microseconds and is the time
@@ -166,7 +170,7 @@ pub fn field(key: &str, value: &dyn ToValue) -> Field {
 #[doc(hidden)]
 macro_rules! __log {
     ($level:ident ; $($key:ident = $value:expr),* ; $($format:tt)+) => {{
-        if $crate::logging::enabled() {
+        if $crate::logging::enabled($crate::logging::Level::$level) {
             let fields = [$($crate::logging::field(::std::stringify!($key), &$value)),*];
             $crate::logging::log(
                 $crate::logging::Level::$level,
@@ -233,7 +237,8 @@ macro_rules! error {
 /// component and the host reports it, so the drop case covers an
 /// early `return`.
 ///
-/// While the host collects nothing the operation reads no clock.
+/// While the host takes no record of the operation's levels it reads
+/// no clock.
 pub struct Op {
     message: String,
     started: Option<Instant>,
@@ -246,7 +251,9 @@ pub struct Op {
 pub fn op(message: impl Into<String>) -> Op {
     Op {
         message: message.into(),
-        started: enabled().then(Instant::now),
+        // Error is the highest level an operation writes, so a host
+        // that takes no Error record takes none of the others either.
+        started: enabled(Level::Error).then(Instant::now),
         fields: Vec::new(),
         ended: false,
     }
@@ -291,6 +298,9 @@ impl Op {
     fn write(&mut self, level: Level, message: Option<String>) {
         self.ended = true;
         let Some(started) = self.started else { return };
+        if !enabled(level) {
+            return;
+        }
         let message = message.as_deref().unwrap_or(&self.message);
         log(
             level,
@@ -330,12 +340,14 @@ mod test_sink {
     }
 
     thread_local! {
-        static ENABLED: Cell<bool> = const { Cell::new(true) };
+        static MIN_LEVEL: Cell<Option<Level>> = const { Cell::new(Some(Level::Trace)) };
         static WRITTEN: RefCell<Vec<Written>> = const { RefCell::new(Vec::new()) };
     }
 
-    pub fn enabled() -> bool {
-        ENABLED.with(Cell::get)
+    pub fn enabled(level: Level) -> bool {
+        MIN_LEVEL
+            .with(Cell::get)
+            .is_some_and(|min| level as u8 >= min as u8)
     }
 
     pub fn log(level: Level, message: &str, fields: &[Field], duration: Option<u64>) {
@@ -349,8 +361,14 @@ mod test_sink {
         });
     }
 
+    /// The lowest level the fake host takes, or `None` for none.
+    pub fn set_min_level(min: Option<Level>) {
+        MIN_LEVEL.with(|flag| flag.set(min));
+    }
+
+    /// Take every level or none.
     pub fn set_enabled(enabled: bool) {
-        ENABLED.with(|flag| flag.set(enabled));
+        set_min_level(enabled.then_some(Level::Trace));
     }
 
     pub fn take() -> Vec<Written> {
@@ -362,7 +380,7 @@ mod test_sink {
 mod tests {
     use std::cell::Cell;
 
-    use super::test_sink::{set_enabled, take};
+    use super::test_sink::{set_enabled, set_min_level, take};
     use super::*;
 
     fn fresh() {
@@ -505,5 +523,55 @@ mod tests {
         drop(dropped);
         set_enabled(true);
         assert!(take().is_empty());
+    }
+
+    #[test]
+    fn a_macro_formats_only_the_levels_the_host_takes() {
+        struct Counts<'a>(&'a Cell<u32>);
+        impl Display for Counts<'_> {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                self.0.set(self.0.get() + 1);
+                f.write_str("x")
+            }
+        }
+        fresh();
+        let formatted = Cell::new(0);
+        set_min_level(Some(Level::Warn));
+        crate::trace!("{}", Counts(&formatted));
+        crate::debug!("{}", Counts(&formatted));
+        crate::info!("{}", Counts(&formatted));
+        assert_eq!(formatted.get(), 0);
+        assert!(take().is_empty());
+
+        crate::warn!("{}", Counts(&formatted));
+        crate::error!("{}", Counts(&formatted));
+        assert_eq!(formatted.get(), 2);
+        let levels: Vec<_> = take().into_iter().map(|w| w.level).collect();
+        assert_eq!(levels, [Level::Warn, Level::Error]);
+        set_enabled(true);
+    }
+
+    #[test]
+    fn an_operation_that_only_warn_and_error_reach_skips_the_info_record_and_keeps_the_rest() {
+        fresh();
+        set_min_level(Some(Level::Warn));
+        op("Quiet").field("n", 1).finish();
+        let failed: Result<(), &str> = op("Loaded").run(|| Err("no file"));
+        assert!(failed.is_err());
+        drop(op("Dropped"));
+        let written = take();
+        let seen: Vec<_> = written
+            .iter()
+            .map(|w| (w.level, w.message.as_str()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (Level::Error, "Loaded: no file"),
+                (Level::Warn, "Dropped ended without a result"),
+            ]
+        );
+        assert!(written.iter().all(|w| w.duration.is_some()));
+        set_enabled(true);
     }
 }

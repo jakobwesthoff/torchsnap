@@ -39,7 +39,7 @@ impl LifecycleGuest for MinimalPlugin {
     // from the import to the console.
     fn enable() -> Result<(), String> {
         use torchsnap::gadget::logging::{Field, Level, Value, enabled, log};
-        if enabled() {
+        if enabled(Level::Info) {
             let fields = [Field {
                 key: "answer".to_string(),
                 value: Value::Int(42),

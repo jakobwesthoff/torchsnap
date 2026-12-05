@@ -286,11 +286,13 @@ impl Collector {
         collector
     }
 
-    /// Whether guest records are written to stderr whatever the console
-    /// setting says. A gadget asks the host before it formats a record,
-    /// so the host answers yes to that as well.
-    pub fn mirrors_guest_records(&self) -> bool {
-        self.shared.mirror.is_some() || self.shared.file_mirror.get().is_some()
+    /// Whether a gadget should format a guest record of `level`. A
+    /// gadget asks before it formats, so this says yes exactly when
+    /// `record_guest` would do something with the record.
+    pub fn wants_guest_record(&self, level: Level) -> bool {
+        self.is_enabled()
+            || (self.shared.mirror.is_some() && level >= MIRROR_FROM)
+            || (self.shared.file_mirror.get().is_some() && level.is_important())
     }
 
     /// Hands guest records of level warn and above to `mirror`, also
@@ -731,13 +733,10 @@ mod tests {
     }
 
     #[test]
-    fn a_collector_without_a_mirror_writes_no_line_and_says_so() {
+    fn a_collector_without_a_mirror_writes_no_line() {
         let collector = Collector::build(false, Limits::default(), None);
-        assert!(!collector.mirrors_guest_records());
         collector.record_guest("g", None, Level::Error, "x".into(), vec![], None);
         assert_eq!(collector.len(), 0);
-        let (mirrored, _) = mirrored(false);
-        assert!(mirrored.mirrors_guest_records());
     }
 
     // ---- guest records in the log file ---------------------------
@@ -801,17 +800,67 @@ mod tests {
     }
 
     #[test]
-    fn a_file_mirror_makes_the_collector_ask_gadgets_to_log() {
+    fn only_the_first_file_mirror_counts() {
         let collector = Collector::build(false, Limits::default(), None);
-        assert!(!collector.mirrors_guest_records());
-
         assert!(collector.set_guest_file_mirror(|_, _, _| {}));
-
-        assert!(collector.mirrors_guest_records());
         assert!(
             !collector.set_guest_file_mirror(|_, _, _| {}),
             "only the first mirror counts"
         );
+    }
+
+    // ---- which guest records a gadget is asked for ---------------
+
+    /// The answer for trace, debug, info, warn and error, in that order.
+    fn wanted(collector: &Collector) -> [bool; 5] {
+        Level::ALL.map(|level| collector.wants_guest_record(level))
+    }
+
+    #[test]
+    fn nothing_is_wanted_while_the_console_is_off_and_nothing_mirrors() {
+        let collector = Collector::build(false, Limits::default(), None);
+        assert_eq!(wanted(&collector), [false; 5]);
+    }
+
+    #[test]
+    fn every_level_is_wanted_while_the_console_collects() {
+        let collector = Collector::build(true, Limits::default(), None);
+        assert_eq!(wanted(&collector), [true; 5]);
+    }
+
+    #[test]
+    fn the_stderr_mirror_wants_info_and_above_with_the_console_off() {
+        let (collector, _) = mirrored(false);
+        assert_eq!(wanted(&collector), [false, false, true, true, true]);
+    }
+
+    #[test]
+    fn the_file_mirror_wants_warn_and_above_with_the_console_off() {
+        let (collector, _) = file_mirrored(false);
+        assert_eq!(wanted(&collector), [false, false, false, true, true]);
+    }
+
+    #[test]
+    fn both_mirrors_want_what_the_looser_one_wants() {
+        let (collector, _) = mirrored(false);
+        assert!(collector.set_guest_file_mirror(|_, _, _| {}));
+        assert_eq!(wanted(&collector), [false, false, true, true, true]);
+    }
+
+    #[test]
+    fn a_collecting_console_wants_every_level_whatever_the_mirrors_say() {
+        let (collector, _) = file_mirrored(true);
+        assert_eq!(wanted(&collector), [true; 5]);
+    }
+
+    #[test]
+    fn switching_the_console_changes_the_answer_at_once() {
+        let (collector, _) = file_mirrored(false);
+        assert!(!collector.wants_guest_record(Level::Debug));
+        collector.set_enabled(true);
+        assert!(collector.wants_guest_record(Level::Debug));
+        collector.set_enabled(false);
+        assert!(!collector.wants_guest_record(Level::Debug));
     }
 
     // ---- off: D22 -----------------------------------------------

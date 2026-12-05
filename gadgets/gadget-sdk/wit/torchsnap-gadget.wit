@@ -36,10 +36,11 @@ interface logging {
     value: value,
   }
 
-  /// True while the host collects records. A gadget skips formatting
-  /// its message and fields while this is false. The host collects
-  /// every level or none, so the call takes no level.
-  enabled: func() -> bool;
+  /// True while the host takes a record of `level`. A gadget skips
+  /// formatting its message and fields while this is false. What the
+  /// host takes depends on how it runs, so a gadget asks once per
+  /// record and does not remember the answer.
+  enabled: func(level: level) -> bool;
 
   /// Write one record. `duration` is the time, in microseconds, of
   /// the whole thing the record reports. Parts of it are `duration`

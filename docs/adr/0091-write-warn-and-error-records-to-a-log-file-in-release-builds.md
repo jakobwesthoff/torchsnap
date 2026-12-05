@@ -57,10 +57,11 @@ unchanged.
   hands it each guest record of level warn and above, also while the
   console is off, and the line reads
   `<time> <LEVEL> gadget:<id>: <message>`. Fields and durations stay
-  with the console. Info and below never reach the file. Because the
-  mirror makes the host answer yes to a gadget's `enabled()` call, a
-  gadget formats its records of every level in release builds, and the
-  collector drops all but warn and error.
+  with the console. Info and below never reach the file. A gadget asks
+  `enabled(level)` before it formats a record. With the console off,
+  the host answers yes for warn and error because of this mirror (and
+  for info and above in debug builds, whose stderr mirror takes
+  those), so a release build formats no gadget record below warn.
 - At most two files of about 1 MiB each stay on disk.
 - A normal quit flushes the writer, so no logged record is lost. A
   panic, a kill or a crash can lose the lines still queued. `crash.log`

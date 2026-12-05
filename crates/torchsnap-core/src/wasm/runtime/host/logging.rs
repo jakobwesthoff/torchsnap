@@ -41,8 +41,10 @@ fn value(value: WitValue) -> Value {
 }
 
 impl bindings::torchsnap::gadget::logging::Host for GadgetState {
-    fn enabled(&mut self) -> bool {
-        self.console.enabled() || self.console.collector().mirrors_guest_records()
+    fn enabled(&mut self, wit_level: WitLevel) -> bool {
+        self.console
+            .collector()
+            .wants_guest_record(level(wit_level))
     }
 
     fn log(
@@ -134,16 +136,57 @@ mod tests {
         );
     }
 
+    const LEVELS: [WitLevel; 5] = [
+        WitLevel::Trace,
+        WitLevel::Debug,
+        WitLevel::Info,
+        WitLevel::Warn,
+        WitLevel::Error,
+    ];
+
+    fn answers(state: &mut GadgetState) -> [bool; 5] {
+        LEVELS.map(|level| state.enabled(level))
+    }
+
     #[test]
-    fn enabled_follows_the_collector_and_a_guest_call_while_off_stores_nothing() {
+    fn a_collecting_console_wants_every_level() {
+        let collector = Collector::new(true);
+        assert_eq!(answers(&mut state_with(&collector)), [true; 5]);
+    }
+
+    #[test]
+    fn a_console_that_is_off_wants_only_what_a_mirror_takes() {
+        // Debug builds mirror guest records of info and above to
+        // stderr, release builds mirror none without a log file.
+        let collector = Collector::new(false);
+        let expected = if cfg!(debug_assertions) {
+            [false, false, true, true, true]
+        } else {
+            [false; 5]
+        };
+        assert_eq!(answers(&mut state_with(&collector)), expected);
+    }
+
+    #[test]
+    fn the_log_file_makes_a_release_console_that_is_off_want_warn_and_error() {
+        let collector = Collector::new(false);
+        assert!(collector.set_guest_file_mirror(|_, _, _| {}));
+        let expected = if cfg!(debug_assertions) {
+            [false, false, true, true, true]
+        } else {
+            [false, false, false, true, true]
+        };
+        assert_eq!(answers(&mut state_with(&collector)), expected);
+    }
+
+    #[test]
+    fn the_answer_follows_the_console_switch_and_a_call_while_off_stores_nothing() {
         let collector = Collector::new(false);
         let mut state = state_with(&collector);
-        // A build that mirrors guest records to stderr wants every
-        // record, since the gadget formats only what the host asks for.
-        assert_eq!(state.enabled(), cfg!(debug_assertions));
+        assert!(!state.enabled(WitLevel::Trace));
         state.log(WitLevel::Error, "dropped".into(), vec![], None);
         assert_eq!(collector.len(), 0);
         collector.set_enabled(true);
-        assert!(state.enabled());
+        assert!(state.enabled(WitLevel::Trace));
     }
 }
