@@ -1,0 +1,37 @@
+---
+title: "Finish the error-handling refactor"
+kind: refactor
+component: backend
+horizon: next
+origin: discussion
+tags: [gpui-rewrite, error-handling]
+---
+# Finish the error-handling refactor
+
+The error-handling refactor of the GPUI rewrite landed in part on 2026-11-16 (gpui-rewrite d614b723): ADR 0095 (`docs/adr/0095-errors-thiserror-at-crate-boundaries-anyhow-with-context-inside.md`), the core `error` module (`Chain`, `Cause`, `find_source`, `SharedError`), `PlatformError` with its OS cause as `source`, context for tray, hotkey and opener errors, and the reported (no longer panicking) built-in gadget registration (D5). Twenty of the 25 planned commits remain. The agent stopped for budget, not for a blocker. ADR 0095 states the rules for the whole codebase, so until this todo is done the code only partly follows its own ADR.
+
+## Where the plan lives
+
+The full plan with file lists, test plan and risks is in the logbook of the rewrite, `~/playground/2026_11_15_torchsnap-gpui-launcher-experiment/plans/rw-errors-plan.md` (section 4.1 the commits, 4.1a done and not done, 4.2 tests, 4.3 risks), reviewed adversarially by three models (ledger `plans/rw-errors-review-ledger.md` there). Jakob's binding decisions (asqr 2026-11-16, logbook `decisions.md`): thiserror at crate boundaries, anyhow with `.context()` inside, sources kept; D1 an own error type per core port; D2 view state holds `Arc<anyhow::Error>` (as `SharedError`); D3 update sentences split from `Display`; D4 path-carrying validation errors; D5 done; D6 lints `let_underscore_must_use`, `map_err_ignore` and (lead's extension) `unused_result_ok`, intended sites with `#[expect(.., reason)]`.
+
+## Remaining commits (plan numbering)
+
+- 5 to 7: platform single-instance, login item, bundle install and app/settings discovery errors with context.
+- 8: update errors keep causes, `sentence()` for the window's text, `Phase::Failed { error }`.
+- 9: the four core port error types (D1); `ShortcutProblem` and `LoadFailure` hold `SharedError` (`ShortcutProblem::Rejected` with a custom `Serialize` keeping the wire shape).
+- 10 to 14: capability errors, derive sweeps, the `anyhow!("..{e}")` sweep (38 sites), context on bare `?`.
+- 15, 16: located validator errors (D4), single-level so `LoadFailure.reason` keeps the location.
+- 17, 18: log the swallowed errors (14 sites), say why each `expect` cannot fail.
+- 20 to 22: app errors, `PortError` with `Detail::{Text, Error}`, app context, the mascot files (`shared/launcher_parts/mascot.rs`, `windows/launcher/mascot_data.rs`).
+- 23: the ui font registration error keeps its cause.
+- 24: the three lints in every crate, the 94 `.ok();` sites classified (handle, log, or expect with reason).
+- 25: CHANGELOG and docs.
+
+## Also
+
+- Assert the D5 console record in a test (the record goes through the console handle; no assertion yet).
+- After commit 9, decide whether Settings shows the full chain of a refused shortcut or only the OS reason.
+
+## Relations
+
+- Part of: [Rewrite every UI in GPUI and remove Tauri](01M7G95CQ6PBYQ202RZGBAPNKK-rewrite-every-ui-in-gpui-and-remove-tauri.md)
