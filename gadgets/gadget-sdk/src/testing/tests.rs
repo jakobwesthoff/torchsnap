@@ -640,13 +640,16 @@ fn values(rows: usize) -> String {
     format!("VALUES {rows}")
 }
 
+/// The largest program SQLite compiles under the limit depends on its
+/// allocator, so the rows keep a margin on both sides: 6 000 rows compile
+/// to about 12 000 instructions, 20 000 rows to about 40 000.
 #[test]
 fn a_statement_of_more_than_16_384_instructions_fails_with_the_hosts_text() {
     fakes();
     let db = sql_storage::connection();
     let count = |rows| format!("SELECT count(*) FROM ({})", values(rows));
-    sql_storage::query_all(&db, &count(8100), &[]).expect("below 16 384 instructions");
-    let error = refused(sql_storage::query_all(&db, &count(8300), &[]));
+    sql_storage::query_all(&db, &count(6000), &[]).expect("below the limit");
+    let error = refused(sql_storage::query_all(&db, &count(20_000), &[]));
     assert!(
         error.contains(
             "the statement compiles to more than 16 384 instructions \

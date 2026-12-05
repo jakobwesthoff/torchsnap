@@ -156,9 +156,13 @@ a migration may compile to at most 32 768 instructions, so a seed of about
 16 000 rows in one `INSERT ... VALUES`, two instructions a row, still
 runs; past that the open fails with "the migration statement compiles to
 more than 32 768 instructions or needs more memory than SQLite could
-get". SQLite checks the instruction limit when it doubles a program's room
-for instructions, starting at 32, so the largest program that compiles
-has the largest power of two at or below the limit. A statement of a
+get". SQLite refuses a program when the next doubling of its room for
+instructions would pass the limit, and that room starts at what the
+program's first allocation holds, so the largest program that compiles
+depends on SQLite's allocator and the limits are its upper bounds.
+Measured on Apple Silicon, the host compiles at most 16 382 instructions
+for a call and 32 766 for a migration, the SDK's fake 16 384 and 32 768.
+A statement of a
 migration, with the comments and whitespace before it, may be 32 MiB long,
 the largest file the host reads; the host hands SQLite each migration file
 with a NUL at its end, so SQLite parses it in place and counts the length

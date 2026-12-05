@@ -18,9 +18,11 @@ pub const MAX_GUEST_FUNCTION_ARGS: i32 = 127;
 /// The most instructions one statement of a gadget may compile to. A
 /// statement without a loop is never looked at by the progress handler, so
 /// this is what keeps its work finite when its caller gave it up. SQLite
-/// checks the limit when it doubles a program's room for instructions,
-/// from 32 up, so the limit is a power of two: any value up to the next one
-/// admits no larger program.
+/// refuses a program when the next doubling of its room for instructions
+/// would pass the limit, and that room starts at what its first allocation
+/// holds, so the largest program that compiles depends on SQLite's
+/// allocator and the limit is its upper bound. On Apple Silicon it is
+/// 16 382 instructions on the host and 16 384 in the SDK's fake.
 pub const MAX_GUEST_INSTRUCTIONS: i32 = 16_384;
 
 /// The longest SQL text of one statement of a gadget.
@@ -60,8 +62,9 @@ pub const STATEMENT_SIZE_LIMITS: [(Limit, i32); 2] = [
 /// The most instructions one statement of a gadget's migration may compile
 /// to. A migration that seeds a table compiles larger than a call's
 /// statement: two instructions a row of a `VALUES` list. SQLite checks the
-/// limit as for a call's statement (`MAX_GUEST_INSTRUCTIONS`), so this is a
-/// power of two too.
+/// limit as for a call's statement (`MAX_GUEST_INSTRUCTIONS`); on Apple
+/// Silicon the largest program that compiles has 32 766 instructions on the
+/// host and 32 768 in the SDK's fake.
 pub const MAX_MIGRATION_INSTRUCTIONS: i32 = 32_768;
 
 /// The longest SQL text of one statement of a gadget's migration, with the
