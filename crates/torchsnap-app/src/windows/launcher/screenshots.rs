@@ -724,6 +724,10 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
             cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
+            // The confirmation scene asks, as a user who turned that on.
+            settings.update(cx, |settings, cx| {
+                settings.set::<torchsnap_core::settings::keys::ConfirmDestructive>(true, cx);
+            });
             cx.set_global(
                 LauncherWindow::new(
                     in_setup,

@@ -3380,12 +3380,23 @@ fn trash_view(books: &[&str], subtitle: &str) -> Arc<ViewTree> {
     )
 }
 
-/// A launcher on `=` showing the books, painted and past any dwell.
+fn set_confirm_destructive(launcher: &Entity<Launcher>, on: bool, cx: &mut VisualTestContext) {
+    launcher.update(cx, |_, cx| {
+        let settings = session::session(cx).settings.clone();
+        settings.update(cx, |settings, cx| {
+            settings.set::<torchsnap_core::settings::keys::ConfirmDestructive>(on, cx);
+        });
+    });
+}
+
+/// A launcher on `=` showing the books, painted and past any dwell, with
+/// confirmations turned on.
 fn on_trash<'a>(
     port: &Arc<ViewPort>,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
     let (launcher, cx) = launcher(port, cx);
+    set_confirm_destructive(&launcher, true, cx);
     type_query(&launcher, "=", cx);
     port.deliver(
         1,
@@ -3415,6 +3426,26 @@ fn waiting(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
 
 fn announced(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Option<String> {
     launcher.read_with(cx, |launcher, _| launcher.announcement_text())
+}
+
+#[gpui::test]
+fn with_confirmations_off_a_destructive_slot_runs_at_once(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    set_confirm_destructive(&launcher, false, cx);
+
+    press(cx, "cmd-backspace");
+
+    let tree = trash_view(&["dune", "emma"], "paperback");
+    assert_eq!(
+        activations(&port.calls()),
+        [(
+            1,
+            path_of(&tree, &item_stop("dune"), ActionSlot::Delete),
+            ActionSlot::Delete
+        )]
+    );
+    assert!(!waiting(&launcher, cx));
 }
 
 #[gpui::test]

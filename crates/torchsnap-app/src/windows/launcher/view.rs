@@ -1736,7 +1736,16 @@ impl Launcher {
             return;
         }
         open.user_input(now);
-        if action.destructive {
+        // Read from the settings model, so a switch flipped a moment ago
+        // counts before it is saved.
+        let asks = session::session(cx)
+            .settings
+            .read(cx)
+            .get::<torchsnap_core::settings::keys::ConfirmDestructive>();
+        let Some(open) = &mut self.view else {
+            return;
+        };
+        if action.destructive && asks {
             let (actions, title) = view_stops::stop_actions(&stop, &tree).unwrap_or_default();
             let label = actions
                 .iter()

@@ -26,7 +26,8 @@ use gpui::{
 };
 use torchsnap_core::control::host::BuildInfo;
 use torchsnap_core::settings::keys::{
-    EscapeMode, GlobalShortcut, LauncherEscape, SettingKey as _, ShowInDock, UpdatesAutomaticChecks,
+    ConfirmDestructive, EscapeMode, GlobalShortcut, LauncherEscape, SettingKey as _, ShowInDock,
+    UpdatesAutomaticChecks,
 };
 use torchsnap_platform::{MainThreadPlatform, ResourceName, Resources};
 use torchsnap_ui::a11y_text;
@@ -64,6 +65,10 @@ const ACKNOWLEDGEMENTS_OPEN: &str = "Open acknowledgements";
 /// Under the Show in Dock switch.
 const DOCK_DESCRIPTION: &str = "Keeps the Torchsnap icon in the Dock and the app switcher, \
                                 and shows a menu bar.";
+
+/// Under the switch for destructive actions.
+const CONFIRM_DESCRIPTION: &str =
+    "Ask before running an action marked as destructive, such as Empty Trash or Shut Down.";
 
 /// Under the automatic-checks switch.
 const PRIVACY: &str = "Once a day, Torchsnap asks torchsnap.app for the newest version. \
@@ -435,8 +440,33 @@ impl Render for General {
                     }
                 }),
             ));
+        let confirms = settings.read(cx).get::<ConfirmDestructive>();
+        let write_confirms = {
+            let settings = settings.clone();
+            move |enabled: bool, cx: &mut App| {
+                settings.update(cx, |settings, cx| {
+                    settings.set::<ConfirmDestructive>(enabled, cx);
+                });
+            }
+        };
+        let confirm_row = Row::new("general-confirm-row", "Confirm destructive actions")
+            .description(CONFIRM_DESCRIPTION)
+            .control(selectable(
+                "general-confirm-destructive",
+                Switch::new(
+                    "general-confirm-switch",
+                    confirms,
+                    "Confirm destructive actions",
+                )
+                .on_change({
+                    let write = write_confirms.clone();
+                    move |enabled, _, cx| write(*enabled, cx)
+                }),
+            ))
+            .on_label_click(move |_, cx| write_confirms(!confirms, cx));
         let launcher = Section::new("general-launcher")
             .title("Launcher")
+            .child(confirm_row)
             .child(escape_row);
 
         // =====================================================
@@ -960,6 +990,40 @@ mod tests {
     }
 
     #[gpui::test]
+    fn destructive_actions_run_without_asking_until_the_switch_turns_it_on(
+        cx: &mut TestAppContext,
+    ) {
+        let (rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+
+        click(cx, "general-confirm-destructive");
+        settle(cx);
+
+        assert_eq!(
+            rig.settings.stored("launcher.confirmDestructive"),
+            Some(json!(true))
+        );
+    }
+
+    #[gpui::test]
+    fn the_confirm_switch_turns_off_by_a_stored_true(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(
+            Fake::new(),
+            &[("launcher.confirmDestructive", json!(true))],
+            cx,
+        );
+        cx.run_until_parked();
+
+        click(cx, "general-confirm-destructive");
+        settle(cx);
+
+        assert_eq!(
+            rig.settings.stored("launcher.confirmDestructive"),
+            Some(json!(false))
+        );
+    }
+
+    #[gpui::test]
     fn choosing_an_escape_mode_writes_the_key(cx: &mut TestAppContext) {
         let (rig, cx) = rig(Fake::new(), &[], cx);
         cx.run_until_parked();
@@ -1323,10 +1387,10 @@ mod tests {
         let mut backward = tab_order(cx, false);
         backward.reverse();
 
-        // Launch at login, Show in Dock, the shortcut recorder, the Escape
-        // select, automatic checks, Show Welcome, Check for Updates, the
-        // emblem link.
-        assert_eq!(forward.len(), 8);
+        // Launch at login, Show in Dock, the shortcut recorder, the confirm
+        // switch, the Escape control, automatic checks, Show Welcome, Check
+        // for Updates, the emblem link.
+        assert_eq!(forward.len(), 9);
         assert_eq!(forward, backward);
     }
 
@@ -1344,9 +1408,9 @@ mod tests {
                 page.emblem.read(cx).focus_handle().clone(),
             )
         });
-        assert_eq!(order.len(), 9);
-        assert_eq!(order[7], open, "Open follows Check for Updates");
-        assert_eq!(order[8], emblem, "the emblem comes last");
+        assert_eq!(order.len(), 10);
+        assert_eq!(order[8], open, "Open follows Check for Updates");
+        assert_eq!(order[9], emblem, "the emblem comes last");
     }
 
     #[gpui::test]
@@ -1374,7 +1438,7 @@ mod tests {
         let (rig, cx) = rig(Fake::new(), &[], cx);
         cx.run_until_parked();
         rig.change(true, cx);
-        assert_eq!(tab_order(cx, true).len(), 7);
+        assert_eq!(tab_order(cx, true).len(), 8);
     }
 
     #[gpui::test]

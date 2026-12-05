@@ -27,9 +27,9 @@ use crate::test_support::shortcuts::FakeShortcuts;
 const FIXED_ITEMS: usize = 6;
 
 /// The tab stops of the General page, which the window starts on: its
-/// three switches, the shortcut recorder, the Escape select, two buttons and
+/// four switches, the shortcut recorder, the Escape control, two buttons and
 /// the website link.
-const GENERAL_STOPS: usize = 8;
+const GENERAL_STOPS: usize = 9;
 
 /// The app state with models over fakes, and the gadget fake to script.
 fn app(cx: &mut TestAppContext, gadgets: &[(&str, &str)]) -> Arc<FakeGadgets> {

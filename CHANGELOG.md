@@ -99,6 +99,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a result, Cmd+Return on a history row opens it with its details and
   "Remove from History", and Escape goes back. "Open in Calculator"
   (Cmd+Return) on the answer above the results continues there.
+- Settings, General, "Confirm destructive actions" makes the launcher ask
+  before it runs an action a gadget's view marks as one that cannot be
+  undone. It is off by default, and then such an action runs at once.
 - Settings, General, "Escape key" picks what Escape does in the
   launcher's search field. "Clear", the default, empties the field, a
   prefix such as `:` or `=` included, and the next Escape closes the

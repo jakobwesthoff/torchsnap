@@ -201,6 +201,15 @@ impl EscapeMode {
 }
 
 setting_key!(
+    /// Whether the launcher asks before it runs an action marked as one
+    /// that cannot be undone.
+    ConfirmDestructive,
+    "launcher.confirmDestructive",
+    bool,
+    false
+);
+
+setting_key!(
     /// What Escape does in the launcher's search field.
     LauncherEscape,
     "launcher.escape",
@@ -322,6 +331,16 @@ mod tests {
             assert_eq!(wrong.key, "logFile.level");
             assert_eq!(wrong.found, bad);
         }
+    }
+
+    #[test]
+    fn destructive_actions_run_without_asking_until_the_user_turns_it_on() {
+        assert_eq!(read::<ConfirmDestructive>(None), Ok(false));
+        assert_eq!(read::<ConfirmDestructive>(Some(&json!(true))), Ok(true));
+        let (value, wrong) =
+            read::<ConfirmDestructive>(Some(&json!("yes"))).expect_err("not a bool");
+        assert!(!value);
+        assert_eq!(wrong.key, "launcher.confirmDestructive");
     }
 
     #[test]
