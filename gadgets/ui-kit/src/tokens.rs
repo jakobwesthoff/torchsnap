@@ -204,7 +204,7 @@ pub enum Family {
 /// A role names a job, such as the selected row's fill, and the host may
 /// give it different steps in light and in dark. A step is the same step
 /// in both appearances, and as every scale has its own values per
-/// appearance, the step keeps its job and its contrast in both: step 12 is
+/// appearance, the step keeps its job in both: step 12 is
 /// dark text in light and light text in dark. The steps' jobs: 1 and 2
 /// backgrounds, 3 to 5 the fills of an element at rest, under the pointer
 /// and pressed, 6 to 8 borders, 9 and 10 the solid colour and its hover,

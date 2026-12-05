@@ -1,0 +1,109 @@
+# 116. Take the colours from the Radix scales and give primitives one colour token
+
+Date: 2026-11-27
+
+## Status
+
+Accepted
+
+## Context
+
+The theme's colours were the tokens of the React UI's `theme.css`
+(Tailwind's oklch palette converted to sRGB) and values taken from
+Tailwind utilities at the React UI's use sites, one hex value per role and
+appearance, each set by a literal of its own. Several roles held the same
+colour under different names.
+
+The layout primitives named colours with three tokens: `Tone` for text and
+icons, `Fill` for a `div`'s background and `Border` for its edges. The
+three overlapped (an accent tone, an accent fill and an accent border),
+and a colour the host's theme had could reach a gadget only through one of
+the names these tokens offered.
+
+## Decision
+
+### The scales
+
+The theme's colours are steps of six colour scales of Radix Colors 3.0.0
+(https://github.com/radix-ui/colors), each named by its job:
+
+| Scale | Radix scale |
+| --- | --- |
+| neutral | `gray` |
+| accent | `orange` |
+| danger | `red` |
+| warning | `amber` |
+| success | `green` |
+| info | `blue` |
+
+`crates/torchsnap-ui/src/theme/radix/` holds the sRGB values of the twelve
+steps of each scale in light and in dark, with Radix's MIT licence beside
+them and an entry in `THIRD-PARTY-NOTICES`. The display-p3 values of the
+Radix files are not used. Each scale also has a contrast colour, the
+colour of text on its step 9, as Radix Themes 3.1.6 sets it: white, and
+`#21201c` on the amber.
+
+A step has the same job on every scale: 1 and 2 are backgrounds, 3 to 5
+the fills of an element at rest, under the pointer and pressed, 6 to 8
+borders, 9 and 10 the solid colour and its hover, 11 and 12 text. Each
+scale has its own values per appearance, so a step keeps its job in both:
+step 12 is dark text on light backgrounds and light text on dark ones.
+
+### The theme's roles
+
+`Colors` keeps the roles the windows and controls paint with, each a step
+of a scale, the same step in both appearances, with two exceptions:
+
+- The dark surfaces sit one step above the light ones: the window surface
+  is neutral 1 in light and 2 in dark, and the subtle, hover and active
+  surfaces follow.
+- The selected row is accent 3 in light and neutral 4 in dark.
+
+The modal scrim and the layers of a floating surface are translucent and
+take no step. The step of every role is in `Colors::from_scales`.
+
+Roles that held the same colour in both appearances are one role:
+`text_muted` (once also `text_tertiary` and `placeholder`) and
+`surface_subtle` (once `surface_inset` and `surface_group`). Roles that no
+code read are gone. `row_hover` stays apart from `surface_hover`: in dark
+it is neutral 3, a step below the dark selection, so a row under the
+pointer does not look selected.
+
+### One colour token for the primitives
+
+`Color` takes the place of `Tone`, `Fill` and `Border` for text, icons,
+fills and borders. A colour is one of three kinds:
+
+| Kind | On the wire | Resolved |
+| --- | --- | --- |
+| Role | `"text_muted"` | from the theme's roles, per appearance |
+| Step | `{"accent": 9}` | from the scale, the same step in both appearances |
+| Contrast | `{"contrast": "accent"}` | the scale's contrast colour |
+
+The roles a gadget can name are `text`, `text_secondary`, `text_muted`,
+`surface`, `surface_subtle`, `hover`, `active`, `selection`, `border`,
+`divider`, `placeholder` and `clear`. A role lets a gadget follow a choice
+that differs between the appearances, such as the selected row's fill,
+which no single step gives. A step outside 1 to 12 does not decode. The
+renderer resolves every colour of a primitive in one place,
+`primitive::style::colour`.
+
+The kit has no named constants that stand for roles, as the roles are on
+the wire under their own names.
+
+A badge sits on step 3 of its scale, the fill of an element at rest.
+
+### Themes
+
+`Theme::install` replaces the theme's roles. The steps a primitive names
+come from the Radix tables and stay the same under an installed theme.
+
+## Consequences
+
+- A change to a scale's value changes every role and every primitive
+  colour on that step, in one place.
+- Some contrast pairs fall short of their WCAG floor with these steps:
+  muted text, error text and the focus ring on the light surface, among
+  others. The contrast tests in `theme/colors_tests.rs` pin each such pair
+  with its ratio, so any change to it shows there.
+- `Tone`, `Fill` and `Border` are gone from the kit.

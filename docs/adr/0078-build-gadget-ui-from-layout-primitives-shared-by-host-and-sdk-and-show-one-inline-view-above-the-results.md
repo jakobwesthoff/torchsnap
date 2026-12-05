@@ -80,8 +80,9 @@ as a grid of equal columns, and sets overflow per axis. A view is as high
 as its content, at most the area.
 
 **The look is tokens.** Text size is one of nine steps with `base` at
-14 px, plus weight, family and tone. A `div` takes fill, border per side
-and radius. A deviation per state (hover, selected, focused, pressed,
+14 px, plus weight, family and colour. A `div` takes fill, border per side
+and radius. One colour token serves text, icons, fills and borders (ADR
+116). A deviation per state (hover, selected, focused, pressed,
 disabled) is set by the gadget for every state, focus included. A gadget
 has no raw colours or fonts, and content has no key caps.
 
