@@ -37,6 +37,7 @@ pub mod list_states;
 pub mod loading;
 pub mod markdown;
 pub mod modal;
+pub mod primitives;
 pub mod scroll;
 pub mod select;
 pub mod shared_states;
@@ -128,6 +129,7 @@ pub const SOURCES: &[&[Story]] = &[
     select::STORIES,
     text_field::STORIES,
     shared_states::STORIES,
+    primitives::STORIES,
 ];
 
 /// Every registered story.

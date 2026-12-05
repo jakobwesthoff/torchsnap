@@ -20,7 +20,8 @@ and `spin` passed to the icon below, all still under Reduce Motion),
 `virtual_list` and `virtual_grid` (`primitive/collection.rs`: lines placed
 from the fixed heights, only those near the viewport drawn, the
 placeholder for items not sent, the grid's columns fitted to the last
-frame's width), and GPUI tests of the layout
+frame's width), screenshot stories of the primitives (Linux references),
+and GPUI tests of the layout
 defaults, the token mapping and the selected look.
 
 ## What remains
@@ -28,12 +29,14 @@ defaults, the token mapping and the selected look.
 - The scrollbar of a scrolling `div` (`ScrollView`'s).
 - The overlay's frame placement; focus and Escape belong to step 1.6.
 - A relative `time` that redraws as it ages, as `TimeLabel` does.
-- Screenshot tests of a tree of every primitive, light and dark, on macOS
-  and Linux.
+- The macOS references of the `Primitives` stories
+  (`tests/visual/stories/primitives.rs`), which only have Linux references
+  so far: `just test-visual-update` on the Mac.
 
 ## Done when
 
-- The items above are built, and the screenshot tests pass on Linux.
+- The items above are built, and the screenshot tests pass on macOS and
+  Linux.
 
 ## Relations
 

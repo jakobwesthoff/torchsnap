@@ -1,0 +1,488 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Stories of the layout primitives, built as a wire tree through the SDK
+//! backend and drawn through the GPUI backend, the way a tree from outside
+//! the host is drawn. No story animates: a frame of an animation depends
+//! on when it is captured.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::{AnyElement, App, IntoElement, RenderImage, Window};
+use torchsnap_ui::controls::time_label::Now;
+use torchsnap_ui::primitive::{EntryState, GpuiUi, PrimitiveHost};
+use torchsnap_ui_kit::primitives::{
+    ActionableProps, DivProps, IconProps, ImageSource, Layout, Section, Sizing, TextProps,
+    TimeProps, VirtualGridProps, VirtualListProps,
+};
+use torchsnap_ui_kit::tokens::{
+    Align, Axis, Border, Display, Fill, Grid, Look, Radius, States, Style, TextSize, TimeStyle,
+    Tone, TrackMin, Tracks, Weight,
+};
+use torchsnap_ui_kit::{Actions, Dimensions, Edges, Icon, Node, Size, Space, Ui, WireUi};
+
+use super::Story;
+
+pub const STORIES: &[Story] = &[
+    Story::new("Primitives", "rows in their states", rows).sized(360.0, 200.0),
+    Story::new("Primitives", "text sizes", text_sizes).sized(360.0, 260.0),
+    Story::new("Primitives", "tones and fills", tones).sized(360.0, 120.0),
+    Story::new("Primitives", "grid div", grid_div).sized(360.0, 120.0),
+    Story::new("Primitives", "virtual list with sections", list).sized(360.0, 220.0),
+    Story::new("Primitives", "virtual grid", grid).sized(360.0, 180.0),
+];
+
+/// Fixed answers for the stories: "row-2" is selected and the clock
+/// stands still, so a relative time reads the same in every run.
+struct StoryHost;
+
+impl PrimitiveHost<String> for StoryHost {
+    fn trigger(&self, _: &String, _: &mut Window, _: &mut App) {}
+
+    fn entry_state(&self, key: &str) -> EntryState {
+        EntryState {
+            selected: key == "row-2",
+            ..EntryState::default()
+        }
+    }
+
+    fn image(&self, _: &ImageSource) -> Option<Arc<RenderImage>> {
+        None
+    }
+
+    fn icon_image(&self, _: &Icon) -> Option<Arc<RenderImage>> {
+        None
+    }
+
+    fn open_link(&self, _: &str, _: &mut Window, _: &mut App) {}
+
+    fn now(&self) -> Now {
+        Now {
+            unix_seconds: 1_764_201_600,
+            utc_offset_seconds: 0,
+        }
+    }
+}
+
+fn drawn(tree: Node<String>) -> AnyElement {
+    let mut ui = GpuiUi::new(Rc::new(StoryHost) as Rc<dyn PrimitiveHost<String>>);
+    tree.build(&mut ui).into_any_element()
+}
+
+fn text(text: &str, size: TextSize, tone: Tone) -> Node<String> {
+    WireUi::new().text(TextProps {
+        text: text.into(),
+        size,
+        tone,
+        ..TextProps::default()
+    })
+}
+
+fn column(gap: f32, children: Vec<Node<String>>) -> Node<String> {
+    WireUi::new().div(DivProps {
+        layout: Layout {
+            axis: Axis::Vertical,
+            gap: Space::Points(gap),
+            ..Layout::default()
+        },
+        children,
+        ..DivProps::default()
+    })
+}
+
+/// A list entry: an icon, a title over a subtitle, and a time at the end.
+/// The selected row takes the selection fill and an accent edge, its
+/// subtitle the normal tone.
+fn entry(key: &str, title: &str, disabled: bool) -> Node<String> {
+    let mut ui = WireUi::new();
+    let icon = ui.icon(IconProps {
+        icon: Icon::HeroIcon("clipboard".into()),
+        size: torchsnap_ui_kit::tokens::IconSize::Regular,
+        tone: Tone::Muted,
+        tone_in: States {
+            selected: Some(Tone::Accent),
+            ..States::default()
+        },
+        label: None,
+    });
+    let heading = ui.text(TextProps {
+        text: title.into(),
+        size: TextSize::Sm,
+        weight: Weight::Medium,
+        max_lines: Some(1),
+        highlights: vec![0, 1],
+        ..TextProps::default()
+    });
+    let subtitle = ui.text(TextProps {
+        text: "Copied from the terminal".into(),
+        size: TextSize::Xs,
+        tone: Tone::Muted,
+        tone_in: States {
+            selected: Some(Tone::Normal),
+            ..States::default()
+        },
+        max_lines: Some(1),
+        ..TextProps::default()
+    });
+    let lines = column(0.0, vec![heading, subtitle]);
+    let texts = ui.div(DivProps {
+        sizing: Sizing {
+            grow: 1.0,
+            ..Sizing::default()
+        },
+        children: vec![lines],
+        ..DivProps::default()
+    });
+    let time = ui.time(TimeProps {
+        unix_seconds: 1_764_201_000,
+        style: TimeStyle::Relative,
+        size: TextSize::Xs,
+        tone: Tone::Muted,
+        ..TimeProps::default()
+    });
+    let row = ui.div(DivProps {
+        layout: Layout {
+            align: Align::Center,
+            gap: Space::Points(10.0),
+            padding: Edges::all(Space::Points(8.0)),
+            ..Layout::default()
+        },
+        look: Look {
+            base: Style {
+                radius: Some(Radius::Medium),
+                ..Style::default()
+            },
+            selected: Some(Style {
+                fill: Some(Fill::Selection),
+                border: Edges {
+                    left: Some(Border::Accent),
+                    ..Edges::default()
+                },
+                ..Style::default()
+            }),
+            disabled: Some(Style {
+                fill: Some(Fill::Subtle),
+                ..Style::default()
+            }),
+            ..Look::default()
+        },
+        children: vec![icon, texts, time],
+        ..DivProps::default()
+    });
+    ui.actionable(ActionableProps {
+        key: key.into(),
+        label: title.into(),
+        actions: Actions::new().primary("Paste", format!("paste:{key}")),
+        disabled,
+        child: row,
+    })
+}
+
+fn rows(_: &mut Window, _: &mut App) -> AnyElement {
+    drawn(column(
+        4.0,
+        vec![
+            entry("row-1", "git status", false),
+            entry("row-2", "cargo nextest run", false),
+            entry("row-3", "rm -rf target", true),
+        ],
+    ))
+}
+
+fn text_sizes(_: &mut Window, _: &mut App) -> AnyElement {
+    let sizes = [
+        (TextSize::TwoXs, "2xs, 10 px"),
+        (TextSize::Xs, "xs, 11 px"),
+        (TextSize::Sm, "sm, 12 px"),
+        (TextSize::Md, "md, 13 px"),
+        (TextSize::Base, "base, 14 px"),
+        (TextSize::Lg, "lg, 16 px"),
+        (TextSize::Xl, "xl, 18 px"),
+        (TextSize::TwoXl, "2xl, 20 px"),
+        (TextSize::ThreeXl, "3xl, 28 px"),
+    ];
+    drawn(column(
+        2.0,
+        sizes
+            .into_iter()
+            .map(|(size, name)| text(name, size, Tone::Normal))
+            .collect(),
+    ))
+}
+
+fn tones(_: &mut Window, _: &mut App) -> AnyElement {
+    let tones = [
+        (Tone::Normal, "normal"),
+        (Tone::Muted, "muted"),
+        (Tone::Accent, "accent"),
+        (Tone::Success, "success"),
+        (Tone::Warning, "warning"),
+        (Tone::Danger, "danger"),
+    ];
+    let badges = tones
+        .into_iter()
+        .map(|(tone, name)| {
+            let label = text(name, TextSize::Xs, tone);
+            WireUi::new().div(DivProps {
+                layout: Layout {
+                    padding: Edges {
+                        top: Space::Points(2.0),
+                        right: Space::Points(8.0),
+                        bottom: Space::Points(2.0),
+                        left: Space::Points(8.0),
+                    },
+                    ..Layout::default()
+                },
+                look: Look {
+                    base: Style {
+                        fill: Some(Fill::Tint(tone)),
+                        radius: Some(Radius::Full),
+                        ..Style::default()
+                    },
+                    ..Look::default()
+                },
+                children: vec![label],
+                ..DivProps::default()
+            })
+        })
+        .collect();
+    let row = WireUi::new().div(DivProps {
+        layout: Layout {
+            gap: Space::Points(6.0),
+            ..Layout::default()
+        },
+        children: badges,
+        ..DivProps::default()
+    });
+    let boxes = [Fill::Subtle, Fill::Raised, Fill::Accent, Fill::Selection]
+        .into_iter()
+        .map(|fill| {
+            WireUi::new().div(DivProps {
+                sizing: Sizing {
+                    size: Dimensions {
+                        width: Size::Points(40.0),
+                        height: Size::Points(24.0),
+                    },
+                    ..Sizing::default()
+                },
+                look: Look {
+                    base: Style {
+                        fill: Some(fill),
+                        border: Edges::all(Some(Border::Subtle)),
+                        radius: Some(Radius::Small),
+                    },
+                    ..Look::default()
+                },
+                ..DivProps::default()
+            })
+        })
+        .collect();
+    let fills = WireUi::new().div(DivProps {
+        layout: Layout {
+            gap: Space::Points(6.0),
+            ..Layout::default()
+        },
+        children: boxes,
+        ..DivProps::default()
+    });
+    drawn(column(12.0, vec![row, fills]))
+}
+
+fn grid_div(_: &mut Window, _: &mut App) -> AnyElement {
+    let cells: Vec<Node<String>> = ["Copied", "3 min ago", "Size", "42 B", "Source", "Terminal"]
+        .into_iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let tone = if index % 2 == 0 {
+                Tone::Muted
+            } else {
+                Tone::Normal
+            };
+            text(name, TextSize::Xs, tone)
+        })
+        .collect();
+    drawn(WireUi::new().div(DivProps {
+        layout: Layout {
+            display: Display::Grid(Grid {
+                tracks: Tracks::Columns,
+                count: 2,
+                min: TrackMin::Zero,
+            }),
+            gap: Space::Points(4.0),
+            ..Layout::default()
+        },
+        children: cells,
+        ..DivProps::default()
+    }))
+}
+
+/// The placeholder of a row not sent yet: two muted bars.
+fn placeholder_row() -> Node<String> {
+    let bar = |width: f32| {
+        WireUi::new().div(DivProps {
+            sizing: Sizing {
+                size: Dimensions {
+                    width: Size::Points(width),
+                    height: Size::Points(8.0),
+                },
+                ..Sizing::default()
+            },
+            look: Look {
+                base: Style {
+                    fill: Some(Fill::Tint(Tone::Muted)),
+                    radius: Some(Radius::Small),
+                    ..Style::default()
+                },
+                ..Look::default()
+            },
+            ..DivProps::default()
+        })
+    };
+    WireUi::new().div(DivProps {
+        layout: Layout {
+            axis: Axis::Vertical,
+            justify: torchsnap_ui_kit::tokens::Justify::Center,
+            gap: Space::Points(4.0),
+            padding: Edges::all(Space::Points(8.0)),
+            ..Layout::default()
+        },
+        sizing: Sizing {
+            size: Dimensions {
+                width: Size::Auto,
+                height: Size::Fraction(1.0),
+            },
+            ..Sizing::default()
+        },
+        children: vec![bar(160.0), bar(100.0)],
+        ..DivProps::default()
+    })
+}
+
+/// The placeholder of a cell not sent yet: a muted square in its middle.
+fn placeholder_cell() -> Node<String> {
+    let square = WireUi::new().div(DivProps {
+        sizing: Sizing {
+            size: Dimensions {
+                width: Size::Points(24.0),
+                height: Size::Points(24.0),
+            },
+            ..Sizing::default()
+        },
+        look: Look {
+            base: Style {
+                fill: Some(Fill::Tint(Tone::Muted)),
+                radius: Some(Radius::Small),
+                ..Style::default()
+            },
+            ..Look::default()
+        },
+        ..DivProps::default()
+    });
+    WireUi::new().div(DivProps {
+        layout: Layout {
+            align: Align::Center,
+            justify: torchsnap_ui_kit::tokens::Justify::Center,
+            ..Layout::default()
+        },
+        sizing: Sizing {
+            size: Dimensions {
+                width: Size::Fraction(1.0),
+                height: Size::Fraction(1.0),
+            },
+            ..Sizing::default()
+        },
+        children: vec![square],
+        ..DivProps::default()
+    })
+}
+
+fn pane(height: f32, child: Node<String>) -> Node<String> {
+    WireUi::new().div(DivProps {
+        sizing: Sizing {
+            size: Dimensions {
+                width: Size::Fraction(1.0),
+                height: Size::Points(height),
+            },
+            ..Sizing::default()
+        },
+        children: vec![child],
+        ..DivProps::default()
+    })
+}
+
+fn list(_: &mut Window, _: &mut App) -> AnyElement {
+    let rows = vec![
+        entry("row-1", "git status", false),
+        entry("row-2", "cargo nextest run", false),
+    ];
+    let list = WireUi::new().virtual_list(VirtualListProps {
+        key: "story-list".into(),
+        label: "History".into(),
+        row_height: 52.0,
+        section_height: Some(24.0),
+        total: Some(40),
+        offset: 0,
+        rows,
+        sections: vec![
+            Section {
+                title: "Today".into(),
+                first: 0,
+            },
+            Section {
+                title: "Yesterday".into(),
+                first: 2,
+            },
+        ],
+        placeholder: placeholder_row(),
+    });
+    drawn(pane(200.0, list))
+}
+
+fn grid(_: &mut Window, _: &mut App) -> AnyElement {
+    let names = [
+        "star", "heart", "bolt", "fire", "sun", "moon", "cloud", "gift", "bell", "cake",
+    ];
+    let cells = names
+        .into_iter()
+        .map(|name| {
+            let icon = WireUi::new().icon(IconProps {
+                icon: Icon::HeroIcon(name.into()),
+                size: torchsnap_ui_kit::tokens::IconSize::Regular,
+                tone: Tone::Normal,
+                tone_in: States::default(),
+                label: Some(name.into()),
+            });
+            WireUi::new().div(DivProps {
+                layout: Layout {
+                    align: Align::Center,
+                    justify: torchsnap_ui_kit::tokens::Justify::Center,
+                    ..Layout::default()
+                },
+                sizing: Sizing {
+                    size: Dimensions {
+                        width: Size::Fraction(1.0),
+                        height: Size::Fraction(1.0),
+                    },
+                    ..Sizing::default()
+                },
+                children: vec![icon],
+                ..DivProps::default()
+            })
+        })
+        .collect();
+    let grid = WireUi::new().virtual_grid(VirtualGridProps {
+        key: "story-grid".into(),
+        label: "Symbols".into(),
+        min_cell_width: 48.0,
+        aspect: 1.0,
+        section_height: None,
+        total: Some(14),
+        offset: 0,
+        cells,
+        sections: Vec::new(),
+        placeholder: placeholder_cell(),
+    });
+    drawn(pane(160.0, grid))
+}
