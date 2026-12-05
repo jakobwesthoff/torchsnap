@@ -27,9 +27,9 @@ use torchsnap_core::console::{Level, Record, Source, View};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::actions::{FocusNext, FocusPrev, keep_focus, move_focus};
 use torchsnap_ui::controls::select::{Select, SelectOption};
-use torchsnap_ui::controls::{Button, ButtonVariant, FilterPill, KeyCap, ShortcutKeys};
+use torchsnap_ui::controls::{Button, ButtonVariant, FilterPill};
 use torchsnap_ui::focus_ring::{Placement, RingGroup, focus_ring};
-use torchsnap_ui::keys::Combo;
+use torchsnap_ui::layout::{HintBar, HintItem};
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::scroll::columns::widest;
 use torchsnap_ui::scroll::{
@@ -105,20 +105,6 @@ const FILTER_FRAME_RADIUS: f32 = 6.0;
 
 /// The row of column titles above the list.
 const HEADER_HEIGHT: f32 = 28.0;
-
-/// The lines the hint strip reserves. All ten hints of a selected record in
-/// a narrowed list fit on two lines at the window's minimum width, and a
-/// window wider than that leaves the second line empty, which keeps the
-/// list from moving when the record hints come and go.
-const HINT_LINES: f32 = 2.0;
-
-/// The space between two lines of hints.
-const HINT_LINE_GAP: f32 = 4.0;
-
-/// The lines of key caps plus 8 px above and below, and the strip's top
-/// border.
-const HINT_STRIP_HEIGHT: f32 =
-    1.0 + 8.0 + HINT_LINES * KeyCap::HEIGHT + (HINT_LINES - 1.0) * HINT_LINE_GAP + 8.0;
 
 /// The largest share of the window's width the source column may take.
 const SOURCE_MAX_SHARE: f32 = 0.4;
@@ -575,69 +561,10 @@ fn new_rows_label(pending: usize) -> String {
     format!("{} new {noun} below, jump to the newest", grouped(pending))
 }
 
-/// The key caps and the label are drawn text no reader sees, so the
-/// group spells out both: "Command K, Clear".
-fn hint_accessible(hint: &keys::Hint) -> Accessible {
-    let combos: Vec<String> = hint.combos.iter().map(Combo::spoken).collect();
-    Accessible::labelled(
-        Role::Group,
-        format!("{}, {}", combos.join(" and "), hint.label),
-    )
-}
-
-/// The whole strip as a status, so the hints that appear with a selected
-/// record are announced.
-fn hints_accessible(hints: &[keys::Hint]) -> Accessible {
-    let label = hints
-        .iter()
-        .map(|hint| hint_accessible(hint).label.unwrap_or_default())
-        .collect::<Vec<_>>()
-        .join(". ");
-    Accessible::labelled(Role::Status, label)
-}
-
-/// The strip under the list. Whole hints wrap onto a second line when the
-/// window is narrow, so none is cut off at the edge. Its height does not
-/// depend on the hints, so the list does not move when the record hints
-/// come and go.
-fn hint_strip(
-    hints: Vec<keys::Hint>,
-    palette: &theme::Palette,
-    metrics: &theme::Metrics,
-) -> impl IntoElement {
-    hints_accessible(&hints)
-        .apply(div().id("console-hints"))
-        .debug_selector(|| "console-hints".into())
-        .flex()
-        .flex_wrap()
-        .flex_none()
-        .items_center()
-        .content_center()
-        .gap_x(px(16.))
-        .gap_y(px(HINT_LINE_GAP))
-        .h(px(HINT_STRIP_HEIGHT))
-        .overflow_hidden()
-        .px(px(12.))
-        .border_t_1()
-        .border_color(palette.border)
-        .text_step_size(TextStep::Xs, metrics)
-        .text_color(palette.text_muted)
-        .children(hints.into_iter().map(|hint| {
-            let index = hint.index;
-            let name: SharedString = format!("console-hint-{index}").into();
-            hint_accessible(&hint)
-                .apply(div().id(ElementId::Name(name)))
-                .debug_selector(move || format!("console-hint-{index}"))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .children(
-                    hint.combos
-                        .iter()
-                        .map(|combo| ShortcutKeys::new(combo.caps())),
-                )
-                .child(hint.label)
-        }))
+/// A hint of the key table as the bar draws it. The table position names
+/// the hint's node, so it stays put while others come and go.
+fn hint_item(hint: &keys::Hint) -> HintItem {
+    HintItem::keys(hint.combos.clone(), hint.label).slot(hint.index)
 }
 
 /// The list the rows belong to, which gives their options a context.
@@ -901,13 +828,15 @@ impl Render for ConsoleWindow {
                     .children(empty)
                     .children(new_pill),
             )
-            .child(hint_strip(
+            .child(HintBar::flow(
+                "console-hints",
                 keys::hints(
                     self.model.read(cx).selected_record().as_deref(),
                     self.model.read(cx).view().narrowed(),
-                ),
-                &palette,
-                &theme::metrics(cx),
+                )
+                .iter()
+                .map(hint_item)
+                .collect(),
             ))
     }
 }

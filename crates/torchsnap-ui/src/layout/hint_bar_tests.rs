@@ -198,3 +198,89 @@ fn two_bars_name_their_hints_by_their_own_ids(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("first-primary").is_some());
     assert!(cx.debug_bounds("second-primary").is_some());
 }
+
+// =========================================================
+// Several key combinations and the flowing bar
+// =========================================================
+
+fn two_keys() -> HintItem {
+    open().also(Combo::new(Modifiers::NONE, "Escape"))
+}
+
+#[test]
+fn a_hint_with_two_combinations_names_both() {
+    assert_eq!(
+        two_keys().accessible(),
+        Accessible::labelled(Role::Group, "Return and Escape, Open")
+    );
+    assert_eq!(two_keys().combos.len(), 2);
+    assert_eq!(
+        HintItem::keys(Vec::new(), "Nothing").accessible(),
+        Accessible::labelled(Role::Group, ", Nothing")
+    );
+}
+
+#[test]
+fn the_status_of_a_bar_lists_every_hint_in_order() {
+    let items = [open(), item(Modifiers::COMMAND, "C", "Copy")];
+    assert_eq!(
+        hints_accessible(&items),
+        Accessible::labelled(Role::Status, "Return, Open. Command C, Copy")
+    );
+    assert_eq!(
+        hints_accessible(&[]),
+        Accessible::labelled(Role::Status, "")
+    );
+}
+
+#[gpui::test]
+fn a_flowing_bar_has_the_height_of_two_lines_whatever_the_hints(cx: &mut TestAppContext) {
+    for count in [0, 1, 4] {
+        let height = laid_out_height(cx, move || {
+            let items = (0..count)
+                .map(|n| item(Modifiers::COMMAND, "C", &format!("Hint {n}")))
+                .collect();
+            HintBar::flow("flow", items).into_any_element()
+        });
+        assert_eq!(height, HintBar::FLOW_HEIGHT, "{count} hints");
+    }
+}
+
+#[test]
+fn the_flowing_height_is_two_lines_of_key_caps_in_8_points_of_padding() {
+    assert_eq!(HintBar::FLOW_HEIGHT, 1. + 8. + 2. * 20. + 4. + 8.);
+}
+
+#[gpui::test]
+fn a_flowing_bar_names_a_hint_by_its_slot_or_else_its_position(cx: &mut TestAppContext) {
+    let (_, cx) = probe(cx, || {
+        HintBar::flow(
+            "flow",
+            vec![open().slot(7), item(Modifiers::COMMAND, "C", "Copy")],
+        )
+        .into_any_element()
+    });
+    assert!(cx.debug_bounds("flow").is_some(), "the bar");
+    assert!(cx.debug_bounds("flow-7").is_some(), "the slotted hint");
+    assert!(cx.debug_bounds("flow-1").is_some(), "the hint by position");
+    assert!(cx.debug_bounds("flow-0").is_none(), "no hint at 0");
+}
+
+#[gpui::test]
+fn a_flowing_bar_wraps_whole_hints_onto_a_second_line(cx: &mut TestAppContext) {
+    let (_, cx) = probe(cx, || {
+        let items = (0..8)
+            .map(|n| item(Modifiers::COMMAND, "C", &format!("A hint {n}")))
+            .collect();
+        div()
+            .w(px(300.))
+            .child(HintBar::flow("flow", items))
+            .into_any_element()
+    });
+    let first = cx.debug_bounds("flow-0").expect("the first hint");
+    let last_on_first_line = (0..8)
+        .filter_map(|n| cx.debug_bounds(Box::leak(format!("flow-{n}").into_boxed_str())))
+        .filter(|bounds| bounds.origin.y == first.origin.y)
+        .count();
+    assert!(last_on_first_line < 8, "the hints did not wrap");
+}

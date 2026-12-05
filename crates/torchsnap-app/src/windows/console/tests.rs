@@ -8,6 +8,7 @@ use torchsnap_core::console::Record;
 use super::*;
 use crate::shell::spec::ShellError;
 use crate::test_support::console::FakeConsole;
+use torchsnap_ui::layout::hint_bar::hints_accessible;
 use torchsnap_ui::theme::Palette;
 
 fn open(fake: &Arc<FakeConsole>, cx: &mut TestAppContext) -> Result<(), ShellError> {
@@ -1193,7 +1194,7 @@ fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
         .find(|hint| hint.label == "Select")
         .expect("hint");
     assert_eq!(
-        hint_accessible(select),
+        hint_item(select).accessible(),
         Accessible::labelled(Role::Group, "Up Arrow and Down Arrow, Select")
     );
     let fit = hints
@@ -1201,7 +1202,7 @@ fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
         .find(|hint| hint.label == "Fit source column")
         .expect("hint");
     assert_eq!(
-        hint_accessible(fit),
+        hint_item(fit).accessible(),
         Accessible::labelled(Role::Group, "W, Fit source column")
     );
     let show_all = hints
@@ -1209,7 +1210,7 @@ fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
         .find(|hint| hint.label == "Show all")
         .expect("hint");
     assert_eq!(
-        hint_accessible(show_all),
+        hint_item(show_all).accessible(),
         Accessible::labelled(Role::Group, "Escape, Show all")
     );
     let clear = hints
@@ -1217,7 +1218,7 @@ fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
         .find(|hint| hint.label == "Clear")
         .expect("hint");
     assert_eq!(
-        hint_accessible(clear),
+        hint_item(clear).accessible(),
         Accessible::labelled(Role::Group, "Command K, Clear")
     );
 }
@@ -1225,7 +1226,12 @@ fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
 #[test]
 fn the_strip_is_a_status_that_lists_every_hint() {
     assert_eq!(
-        hints_accessible(&keys::hints(None, false)),
+        hints_accessible(
+            &keys::hints(None, false)
+                .iter()
+                .map(hint_item)
+                .collect::<Vec<_>>()
+        ),
         Accessible::labelled(
             Role::Status,
             "Up Arrow and Down Arrow, Select. Page Up and Page Down, Page. \
@@ -1240,7 +1246,7 @@ fn hint_shown(visual: &mut VisualTestContext, label: &str) -> bool {
         .iter()
         .position(|group| group.label == label)
         .expect("a group of that name");
-    let selector: &'static str = Box::leak(format!("console-hint-{index}").into_boxed_str());
+    let selector: &'static str = Box::leak(format!("console-hints-{index}").into_boxed_str());
     visual.debug_bounds(selector).is_some()
 }
 
@@ -1314,7 +1320,7 @@ fn hint_bounds(visual: &mut VisualTestContext) -> Vec<(usize, gpui::Bounds<gpui:
     (0..keys::table().len())
         .map(|index| {
             let selector: &'static str =
-                Box::leak(format!("console-hint-{index}").into_boxed_str());
+                Box::leak(format!("console-hints-{index}").into_boxed_str());
             let bounds = visual
                 .debug_bounds(selector)
                 .unwrap_or_else(|| panic!("hint {index} was laid out"));

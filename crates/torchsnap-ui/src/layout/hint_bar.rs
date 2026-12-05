@@ -28,37 +28,65 @@ const LINE_GAP: f32 = 4.0;
 /// One hint: the keys that run an action and the action's name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HintItem {
-    pub combo: Combo,
-    /// A second key that runs the action's counterpart, drawn after the
-    /// first: "⌃D ⌃U Scroll".
-    pub also: Option<Combo>,
+    /// The key combinations that run the action, drawn one after the
+    /// other: "⌃D ⌃U Scroll".
+    pub combos: Vec<Combo>,
     pub label: SharedString,
+    /// What names the hint's element and debug selector below the bar's
+    /// id, in place of its position, so a hint keeps its name while others
+    /// come and go.
+    slot: Option<usize>,
 }
 
 impl HintItem {
     pub fn new(combo: Combo, label: impl Into<SharedString>) -> Self {
+        Self::keys(vec![combo], label)
+    }
+
+    /// A hint with several key combinations.
+    pub fn keys(combos: Vec<Combo>, label: impl Into<SharedString>) -> Self {
         Self {
-            combo,
-            also: None,
+            combos,
             label: label.into(),
+            slot: None,
         }
     }
 
+    /// A second key that runs the action's counterpart, drawn after the
+    /// first.
     #[must_use]
     pub fn also(mut self, combo: Combo) -> Self {
-        self.also = Some(combo);
+        self.combos.push(combo);
+        self
+    }
+
+    /// Names the hint's element `<bar id>-<slot>`.
+    #[must_use]
+    pub fn slot(mut self, slot: usize) -> Self {
+        self.slot = Some(slot);
         self
     }
 
     /// The keys and the label are drawn text no reader sees, so the group
     /// spells out both: "Return, Open".
-    fn accessible(&self) -> Accessible {
-        let keys = match &self.also {
-            Some(also) => format!("{}, {}", self.combo.spoken(), also.spoken()),
-            None => self.combo.spoken(),
-        };
-        Accessible::labelled(Role::Group, format!("{keys}, {}", self.label))
+    pub fn accessible(&self) -> Accessible {
+        let keys: Vec<String> = self.combos.iter().map(Combo::spoken).collect();
+        Accessible::labelled(
+            Role::Group,
+            format!("{}, {}", keys.join(" and "), self.label),
+        )
     }
+}
+
+/// The whole bar as a status, so the hints of a newly selected entry are
+/// announced when the selection moves.
+pub fn hints_accessible<'a>(items: impl IntoIterator<Item = &'a HintItem>) -> Accessible {
+    let label = items
+        .into_iter()
+        .map(|item| item.accessible().label.unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join(". ");
+    Accessible::labelled(Role::Status, label)
 }
 
 #[derive(IntoElement)]
@@ -72,6 +100,7 @@ enum Content {
         primary: Option<HintItem>,
         others: Vec<HintItem>,
     },
+    Flow(Vec<HintItem>),
     Line(LineLevel, SharedString),
 }
 
@@ -88,6 +117,14 @@ enum LineLevel {
 impl HintBar {
     /// A border, 10 pt of padding and one row of key caps.
     pub const HEIGHT: f32 = 1.0 + 10.0 + ShortcutKeys::HEIGHT + 10.0;
+
+    /// The height of a flowing bar: a border, 8 pt of padding and
+    /// [`MAX_LINES`] lines of key caps.
+    pub const FLOW_HEIGHT: f32 = 1.0
+        + 8.0
+        + MAX_LINES as f32 * ShortcutKeys::HEIGHT
+        + (MAX_LINES - 1) as f32 * LINE_GAP
+        + 8.0;
 
     /// The bar's height with hints on [`MAX_LINES`] lines, which is the
     /// room a window reserves for it.
@@ -109,6 +146,17 @@ impl HintBar {
         Self {
             id: id.into(),
             content: Content::Hints { primary, others },
+        }
+    }
+
+    /// The hints in one flow from the left, which wraps onto a second line
+    /// when the bar is narrow. The bar is [`HintBar::FLOW_HEIGHT`] high
+    /// whatever the hints, so what sits above it does not move when hints
+    /// come and go.
+    pub fn flow(id: impl Into<SharedString>, items: Vec<HintItem>) -> Self {
+        Self {
+            id: id.into(),
+            content: Content::Flow(items),
         }
     }
 
@@ -138,6 +186,9 @@ impl RenderOnce for HintBar {
         match self.content {
             Content::Hints { primary, others } => {
                 hints_bar(&self.id, primary, others, &palette, &metrics).into_any_element()
+            }
+            Content::Flow(items) => {
+                flow_bar(&self.id, items, &palette, &metrics).into_any_element()
             }
             Content::Line(level, message) => {
                 line_bar(&self.id, level, message, &palette, &metrics).into_any_element()
@@ -173,7 +224,15 @@ fn hints_bar(
         .py(px(10.))
         .max_h(px(HintBar::MAX_HEIGHT))
         .overflow_hidden()
-        .children(primary.map(|item| hint(format!("{id}-primary").into(), item, palette, metrics)))
+        .children(primary.map(|item| {
+            hint(
+                format!("{id}-primary").into(),
+                item,
+                palette,
+                metrics,
+                Label::Cut,
+            )
+        }))
         // `ml_auto` keeps the group on the right, also when it stands on a
         // line of its own or there is no primary hint.
         .child(
@@ -186,9 +245,60 @@ fn hints_bar(
                 .gap_x(px(16.))
                 .gap_y(px(LINE_GAP))
                 .children(others.into_iter().enumerate().map(|(index, item)| {
-                    hint(format!("{id}-{index}").into(), item, palette, metrics)
+                    hint(
+                        format!("{id}-{index}").into(),
+                        item,
+                        palette,
+                        metrics,
+                        Label::Cut,
+                    )
                 })),
         )
+}
+
+/// The hints in one wrapping flow, in a bar of a fixed height.
+fn flow_bar(
+    id: &SharedString,
+    items: Vec<HintItem>,
+    palette: &Palette,
+    metrics: &Metrics,
+) -> Stateful<Div> {
+    let selector = id.to_string();
+    hints_accessible(&items)
+        .apply(div().id(ElementId::from(id.clone())))
+        .debug_selector(move || selector)
+        .flex()
+        .flex_wrap()
+        .flex_none()
+        .items_center()
+        .content_center()
+        .gap_x(px(16.))
+        .gap_y(px(LINE_GAP))
+        .h(px(HintBar::FLOW_HEIGHT))
+        .overflow_hidden()
+        .px(px(12.))
+        .border_t_1()
+        .border_color(palette.border)
+        .children(items.into_iter().enumerate().map(|(index, item)| {
+            let slot = item.slot.unwrap_or(index);
+            hint(
+                format!("{id}-{slot}").into(),
+                item,
+                palette,
+                metrics,
+                Label::Plain,
+            )
+        }))
+}
+
+/// How a hint's label sits next to its key caps.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Label {
+    /// On a line of the type scale, and cut when wider than the whole bar.
+    Cut,
+    /// As the text of the flowing bar draws it: in the size of the scale
+    /// on the line height the surroundings give, and never cut.
+    Plain,
 }
 
 fn hint(
@@ -196,38 +306,30 @@ fn hint(
     item: HintItem,
     palette: &Palette,
     metrics: &Metrics,
+    label: Label,
 ) -> impl IntoElement {
     let selector = id.to_string();
-    item.accessible()
+    let row = item
+        .accessible()
         .apply(div().id(ElementId::from(id)))
         .flex()
         .items_center()
         .gap(px(6.))
-        .text_step(TextStep::Xs, metrics)
         .text_color(palette.text_muted)
         .max_w_full()
         .debug_selector(move || selector)
-        .child(
-            div()
-                .flex_none()
-                .child(ShortcutKeys::new(item.combo.caps())),
-        )
         .children(
-            item.also
-                .map(|also| div().flex_none().child(ShortcutKeys::new(also.caps()))),
-        )
+            item.combos
+                .iter()
+                .map(|combo| div().flex_none().child(ShortcutKeys::new(combo.caps()))),
+        );
+    match label {
         // A label wider than the whole bar is the one case that is cut.
-        .child(div().min_w_0().truncate().child(item.label))
-}
-
-/// The whole bar as a status, so the hints of a newly selected entry are
-/// announced when the selection moves.
-fn hints_accessible<'a>(items: impl Iterator<Item = &'a HintItem>) -> Accessible {
-    let label = items
-        .map(|item| item.accessible().label.unwrap_or_default())
-        .collect::<Vec<_>>()
-        .join(". ");
-    Accessible::labelled(Role::Status, label)
+        Label::Cut => row
+            .text_step(TextStep::Xs, metrics)
+            .child(div().min_w_0().truncate().child(item.label)),
+        Label::Plain => row.text_step_size(TextStep::Xs, metrics).child(item.label),
+    }
 }
 
 /// The line is cut to one row, so the label carries the whole message for
