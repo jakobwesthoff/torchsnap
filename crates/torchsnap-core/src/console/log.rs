@@ -214,6 +214,15 @@ impl Operation {
         result
     }
 
+    /// End without a record, for an operation that succeeded and has
+    /// nothing to report. A failure still writes one through `fail`.
+    pub fn discard(mut self) {
+        if let Some(state) = &mut self.inner {
+            state.ended = true;
+            self.log.collector.untrack_operation(state.id);
+        }
+    }
+
     pub fn finish(self, message: impl Display) {
         self.finish_at(Level::Info, message);
     }
@@ -430,6 +439,16 @@ mod tests {
         assert_eq!(records[0].message, "gadget.entries ended without a result");
         assert_eq!(records[0].fields, vec![("count".into(), Value::Int(5))]);
         assert!(records[0].duration.is_some());
+    }
+
+    #[test]
+    fn a_discarded_operation_writes_nothing_and_is_not_tracked() {
+        let collector = on();
+        let op = collector.log().op("gadget.search");
+        op.field("query", "foo");
+        op.discard();
+        assert_eq!(after_note(&collector).len(), 0);
+        assert_eq!(collector.open_operation_count(), 0);
     }
 
     #[test]

@@ -9,6 +9,7 @@ mod collector;
 mod log;
 mod log_crate;
 mod record;
+mod start;
 mod view;
 
 pub use collector::{Batch, Closed, Collector, Limits, RingLimits, STUCK_AFTER, Subscription};
@@ -18,4 +19,5 @@ pub use record::{
     Level, MAX_FIELDS, MAX_KEY_BYTES, MAX_MESSAGE_BYTES, MAX_TEXT_VALUE_BYTES, OpId, Origin,
     Record, ToValue, Value, cut_middle, format_duration,
 };
+pub use start::{SETTING_KEY, start};
 pub use view::{MAX_ROWS, Row, Source, View};
