@@ -14,6 +14,7 @@ use torchsnap_ui::theme::Palette;
 fn open(fake: &Arc<FakeConsole>, cx: &mut TestAppContext) -> Result<(), ShellError> {
     let port: Arc<dyn ConsolePort> = fake.clone();
     cx.update(|cx| {
+        crate::test_support::gadgets::install_models(&[], cx);
         init(port, cx);
         registry::open(OpenRequest::Console, cx)
     })

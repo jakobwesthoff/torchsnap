@@ -16,11 +16,16 @@ use torchsnap_core::wasm::source::GadgetSourceKind;
 
 use gpui::{App, AppContext as _, Entity};
 
+use torchsnap_platform::Platform;
+
+use crate::app_state::{AppState, Models};
 use crate::bridge::call::BlockingPool;
 use crate::models::gadgets::GadgetsModel;
+use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
 use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort};
+use crate::test_support::settings::{FakeSettings, settings_model};
 
 #[derive(Default)]
 struct State {
@@ -181,6 +186,24 @@ pub fn gadgets_model(
 ) -> Entity<GadgetsModel> {
     let port: Arc<dyn GadgetsPort> = fake;
     cx.new(|cx| GadgetsModel::with_pool(port, settings, BlockingPool::TestExecutor, cx))
+}
+
+/// Installs the app state with models over fakes whose gadget list is
+/// `ids`, for windows that read the process-wide models. Returns the fake
+/// to script further changes.
+pub fn install_models(ids: &[&str], cx: &mut App) -> Arc<FakeGadgets> {
+    let fake = FakeGadgets::new(ids.iter().map(|id| native(id, id)).collect());
+    let settings = settings_model(FakeSettings::new([]), cx);
+    let gadgets = gadgets_model(fake.clone(), settings.clone(), cx);
+    let launcher_session = cx.new(|_| LauncherSession::default());
+    let mut state = AppState::new(Platform::unsupported());
+    state.models = Some(Models {
+        settings,
+        gadgets,
+        launcher_session,
+    });
+    cx.set_global(state);
+    fake
 }
 
 impl GadgetsPort for FakeGadgets {
