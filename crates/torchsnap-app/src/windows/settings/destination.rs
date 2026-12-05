@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Where the settings window can be: the five fixed pages and one page per
+//! Where the settings window can be: the six fixed pages and one page per
 //! gadget, with the ids they carry in `OpenRequest::Settings` and in the
 //! snapshot.
 
@@ -16,6 +16,7 @@ pub enum Destination {
     Appearance,
     Frecency,
     WebsiteMetadata,
+    Developer,
     /// The page of the gadget with this id.
     Gadget(String),
 }
@@ -28,12 +29,13 @@ impl Destination {
     pub const START: Self = Self::General;
 
     /// Every page that is not a gadget's, in sidebar order.
-    pub const FIXED: [Self; 5] = [
+    pub const FIXED: [Self; 6] = [
         Self::General,
         Self::Gadgets,
         Self::Appearance,
         Self::Frecency,
         Self::WebsiteMetadata,
+        Self::Developer,
     ];
 
     /// The id a caller names the page by. A gadget's page has the
@@ -45,6 +47,7 @@ impl Destination {
             Self::Appearance => "appearance",
             Self::Frecency => "frecency",
             Self::WebsiteMetadata => "website-metadata",
+            Self::Developer => "developer",
             Self::Gadget(id) => id,
         }
     }
@@ -71,6 +74,7 @@ impl Destination {
             Self::Appearance => Some("Appearance"),
             Self::Frecency => Some("Frecency"),
             Self::WebsiteMetadata => Some("Website Metadata"),
+            Self::Developer => Some("Developer"),
             Self::Gadget(_) => None,
         }
     }
@@ -83,6 +87,7 @@ impl Destination {
             Self::Appearance => Some("paint-brush"),
             Self::Frecency => Some("clock"),
             Self::WebsiteMetadata => Some("globe-alt"),
+            Self::Developer => Some("code-bracket"),
             Self::Gadget(_) => None,
         }
     }
@@ -105,6 +110,14 @@ mod tests {
         for page in Destination::FIXED {
             assert_eq!(Destination::resolve(page.id(), &[]), page);
         }
+    }
+
+    #[test]
+    fn the_developer_page_is_the_last_fixed_page() {
+        assert_eq!(Destination::FIXED.last(), Some(&Destination::Developer));
+        assert_eq!(Destination::Developer.id(), "developer");
+        assert_eq!(Destination::Developer.fixed_label(), Some("Developer"));
+        assert_eq!(Destination::Developer.fixed_icon(), Some("code-bracket"));
     }
 
     #[test]

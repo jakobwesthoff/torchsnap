@@ -2,9 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The General page: launch at login, the launcher shortcut, updates,
-//! the Control API and the developer console, the About section with the
-//! acknowledgements, and below them the emblem, which links to
+//! The General page: launch at login, the launcher shortcut, updates, the
+//! About section with the acknowledgements, and below them the emblem, which links to
 //! torchsnap.app, with the build line.
 //!
 //! Launch at login lives in the operating system, not in `settings.json`,
@@ -22,14 +21,11 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Global,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
-    Styled as _, Subscription, Window, div, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, Stateful, Styled as _,
+    Subscription, Window, div, px,
 };
 use torchsnap_core::control::host::BuildInfo;
-use torchsnap_core::settings::keys::{
-    ControlChannelEnabled, DevConsoleEnabled, GlobalShortcut, SettingKey as _,
-    UpdatesAutomaticChecks,
-};
+use torchsnap_core::settings::keys::{GlobalShortcut, SettingKey as _, UpdatesAutomaticChecks};
 use torchsnap_platform::{MainThreadPlatform, ResourceName, Resources};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::{Button, ButtonVariant};
@@ -256,29 +252,6 @@ impl General {
         };
         self.services.opener.open_path(&path, cx).detach();
     }
-
-    /// A row with one switch that writes the boolean setting `write` sets.
-    fn flag_row(
-        &self,
-        id: &'static str,
-        label: &'static str,
-        on: bool,
-        write: fn(&mut SettingsModel, bool, &mut Context<SettingsModel>),
-    ) -> Row {
-        let settings = self.services.settings.clone();
-        let set = move |enabled: bool, cx: &mut App| {
-            settings.update(cx, |settings, cx| write(settings, enabled, cx));
-        };
-        Row::new(SharedString::from(format!("{id}-row")), label)
-            .control(selectable(
-                id,
-                Switch::new(SharedString::from(format!("{id}-switch")), on, label).on_change({
-                    let set = set.clone();
-                    move |enabled, _, cx| set(*enabled, cx)
-                }),
-            ))
-            .on_label_click(move |_, cx| set(!on, cx))
-    }
 }
 
 /// Wraps `element` so a test finds it under the debug selector `id`.
@@ -398,27 +371,6 @@ impl Render for General {
             .child(buttons);
 
         // =====================================================
-        // Advanced
-        // =====================================================
-
-        let control_api = settings.read(cx).get::<ControlChannelEnabled>();
-        let console = settings.read(cx).get::<DevConsoleEnabled>();
-        let advanced = Section::new("general-advanced")
-            .title("Advanced")
-            .child(self.flag_row(
-                "general-control-api",
-                "Control API",
-                control_api,
-                |settings, enabled, cx| settings.set::<ControlChannelEnabled>(enabled, cx),
-            ))
-            .child(self.flag_row(
-                "general-dev-console",
-                "Developer console",
-                console,
-                |settings, enabled, cx| settings.set::<DevConsoleEnabled>(enabled, cx),
-            ));
-
-        // =====================================================
         // About
         // =====================================================
 
@@ -474,7 +426,6 @@ impl Render for General {
             .child(startup)
             .child(shortcut)
             .child(updates)
-            .child(advanced)
             .children(about)
             .child(footer)
     }
@@ -825,52 +776,6 @@ mod tests {
         );
     }
 
-    #[gpui::test]
-    fn the_control_api_switch_writes_its_key(cx: &mut TestAppContext) {
-        let (rig, cx) = rig(Fake::new(), &[], cx);
-        cx.run_until_parked();
-
-        click(cx, "general-control-api");
-        settle(cx);
-
-        assert_eq!(
-            rig.settings.stored("controlChannel.enabled"),
-            Some(json!(true))
-        );
-    }
-
-    #[gpui::test]
-    fn the_console_switch_writes_its_key_and_off_writes_false(cx: &mut TestAppContext) {
-        let (rig, cx) = rig(Fake::new(), &[("devConsole.enabled", json!(true))], cx);
-        cx.run_until_parked();
-
-        click(cx, "general-dev-console");
-        settle(cx);
-
-        assert_eq!(
-            rig.settings.stored("devConsole.enabled"),
-            Some(json!(false))
-        );
-    }
-
-    #[gpui::test]
-    fn a_change_from_elsewhere_reaches_the_switch(cx: &mut TestAppContext) {
-        let (rig, cx) = rig(Fake::new(), &[], cx);
-        cx.run_until_parked();
-        rig.settings
-            .foreign_change("controlChannel.enabled", json!(true));
-        cx.run_until_parked();
-
-        click(cx, "general-control-api");
-        settle(cx);
-
-        assert_eq!(
-            rig.settings.stored("controlChannel.enabled"),
-            Some(json!(false)),
-            "the click turned the shown on state off"
-        );
-    }
-
     // =========================================================
     // Actions and footer
     // =========================================================
@@ -1107,9 +1012,8 @@ mod tests {
         backward.reverse();
 
         // Launch at login, the shortcut recorder, automatic checks, Show
-        // Welcome, Check for Updates, Control API, Developer console, the
-        // emblem link.
-        assert_eq!(forward.len(), 8);
+        // Welcome, Check for Updates, the emblem link.
+        assert_eq!(forward.len(), 6);
         assert_eq!(forward, backward);
     }
 
@@ -1127,23 +1031,23 @@ mod tests {
                 page.emblem.read(cx).focus_handle().clone(),
             )
         });
-        assert_eq!(order.len(), 9);
-        assert_eq!(order[7], open, "Open follows the Developer console switch");
-        assert_eq!(order[8], emblem, "the emblem comes last");
+        assert_eq!(order.len(), 7);
+        assert_eq!(order[5], open, "Open follows Check for Updates");
+        assert_eq!(order[6], emblem, "the emblem comes last");
     }
 
     #[gpui::test]
-    fn the_about_section_sits_between_advanced_and_the_footer(cx: &mut TestAppContext) {
+    fn the_about_section_sits_between_the_updates_and_the_footer(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().expect("tempdir");
         let (_rig, cx) = rig(fake_with_acknowledgements(dir.path()), &[], cx);
         cx.run_until_parked();
 
-        let advanced = cx
-            .debug_bounds("general-dev-console")
-            .expect("advanced row");
+        let updates = cx
+            .debug_bounds("general-check-updates")
+            .expect("the updates buttons");
         let about = cx.debug_bounds("general-about").expect("about section");
         let emblem = cx.debug_bounds("general-emblem").expect("emblem");
-        assert!(advanced.bottom() <= about.top());
+        assert!(updates.bottom() <= about.top());
         assert!(about.bottom() <= emblem.top());
     }
 
@@ -1157,6 +1061,15 @@ mod tests {
         let (rig, cx) = rig(Fake::new(), &[], cx);
         cx.run_until_parked();
         rig.change(true, cx);
-        assert_eq!(tab_order(cx, true).len(), 7);
+        assert_eq!(tab_order(cx, true).len(), 5);
+    }
+
+    #[gpui::test]
+    fn the_page_no_longer_has_the_developer_switches(cx: &mut TestAppContext) {
+        let (_rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+
+        assert!(cx.debug_bounds("general-control-api").is_none());
+        assert!(cx.debug_bounds("general-dev-console").is_none());
     }
 }

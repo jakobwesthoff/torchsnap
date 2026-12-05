@@ -22,11 +22,11 @@ use crate::test_support::settings::{FakeSettings, settings_model};
 use crate::test_support::shortcuts::FakeShortcuts;
 
 /// The sidebar items the shell has before any gadget.
-const FIXED_ITEMS: usize = 5;
+const FIXED_ITEMS: usize = 6;
 
 /// The tab stops of the General page, which the window starts on: its
-/// four switches, the shortcut recorder, two buttons and the website link.
-const GENERAL_STOPS: usize = 8;
+/// two switches, the shortcut recorder, two buttons and the website link.
+const GENERAL_STOPS: usize = 6;
 
 /// The app state with models over fakes, and the gadget fake to script.
 fn app(cx: &mut TestAppContext, gadgets: &[(&str, &str)]) -> Arc<FakeGadgets> {
@@ -190,6 +190,7 @@ fn the_snapshot_lists_the_pages_in_sidebar_order(cx: &mut TestAppContext) {
             "appearance",
             "frecency",
             "website-metadata",
+            "developer",
             "calculator",
             "bangs"
         ])

@@ -70,7 +70,8 @@ pub fn sidebar(
                 .item(fixed(Destination::Appearance, cx))
                 .item(fixed(Destination::Frecency, cx))
                 .item(fixed(Destination::WebsiteMetadata, cx)),
-        );
+        )
+        .group(SidebarGroup::new().item(fixed(Destination::Developer, cx)));
     if !gadgets.is_empty() {
         let mut group = SidebarGroup::new().title("Gadgets");
         for gadget in gadgets {

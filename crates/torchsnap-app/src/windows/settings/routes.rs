@@ -30,6 +30,7 @@ pub fn page(
         Destination::WebsiteMetadata => {
             host_page("Website Metadata", HostPage::WebsiteMetadata, window, cx)
         }
+        Destination::Developer => pages::developer::render(window, cx),
         Destination::Gadget(id) => pages::gadget::render(id, window, cx),
     }
 }
@@ -194,6 +195,14 @@ mod tests {
                 "{section} shows {selector}"
             );
         }
+    }
+
+    #[gpui::test]
+    fn the_developer_page_opens_by_its_id(cx: &mut TestAppContext) {
+        app(cx);
+        let (_, mut visual) = open_at(cx, "developer");
+        assert!(visual.debug_bounds("developer-log-level").is_some());
+        assert!(visual.debug_bounds("developer-control-api").is_some());
     }
 
     #[gpui::test]

@@ -6,6 +6,7 @@
 //!
 //! TODO: S3, S4, S5 and S7 fills this module.
 
+pub mod developer;
 pub mod emblem;
 pub mod gadget;
 pub mod gadgets;
