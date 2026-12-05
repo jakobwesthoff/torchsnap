@@ -97,6 +97,14 @@ impl LoginItemModel {
         self.error.as_ref()
     }
 
+    /// The refusal of the last change as a sentence for the user, `None`
+    /// while the last change worked or none was made.
+    pub fn failure_sentence(&self) -> Option<String> {
+        self.error
+            .as_ref()
+            .map(|error| format!("Launch at login could not be changed: {error}"))
+    }
+
     /// When the system cannot say, the state is off and stays changeable,
     /// so the user can still turn launching at login on.
     fn read(&mut self, cx: &mut Context<Self>) {
@@ -182,6 +190,35 @@ mod tests {
             assert!(find_source::<PlatformError>(&***error).is_some());
             assert!(error.to_string().starts_with("LoginItem::set_enabled"));
         });
+    }
+
+    #[gpui::test]
+    fn a_refused_change_is_worded_for_the_user_until_the_next_change(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        let model = model(&fake, cx);
+        assert_eq!(
+            model.read_with(cx, |model, _| model.failure_sentence()),
+            None
+        );
+
+        fake.fail("LoginItem::set_enabled");
+        model.update(cx, |model, cx| model.set(true, cx));
+        cx.run_until_parked();
+        let sentence = model.read_with(cx, |model, _| model.failure_sentence());
+        assert!(
+            sentence
+                .as_deref()
+                .is_some_and(|text| text.starts_with("Launch at login could not be changed: ")),
+            "{sentence:?}"
+        );
+
+        fake.state().failing.remove("LoginItem::set_enabled");
+        model.update(cx, |model, cx| model.set(true, cx));
+        cx.run_until_parked();
+        assert_eq!(
+            model.read_with(cx, |model, _| model.failure_sentence()),
+            None
+        );
     }
 
     #[test]

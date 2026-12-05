@@ -31,14 +31,26 @@ fn references() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/references")
 }
 
-fn install_fixture(cx: &mut App) {
+/// What differs between the scenes of one page.
+#[derive(Clone, Copy, PartialEq)]
+enum Variant {
+    Plain,
+    /// macOS refuses the change of launch at login the scene makes.
+    LoginRefused,
+}
+
+fn install_fixture(variant: Variant, cx: &mut App) {
     let settings = settings_model(
         FakeSettings::new([("globalShortcut", json!("Super+Shift+Space"))]),
         cx,
     );
     let gadgets = gadgets_model(FakeGadgets::new(Vec::new()), settings.clone(), cx);
     let launcher_session = cx.new(|_| LauncherSession::default());
-    let mut state = AppState::new(Fake::new().platform());
+    let platform = Fake::new();
+    if variant == Variant::LoginRefused {
+        platform.fail("LoginItem::set_enabled");
+    }
+    let mut state = AppState::new(platform.platform());
     state.models = Some(Models {
         settings,
         gadgets,
@@ -51,14 +63,14 @@ fn install_fixture(cx: &mut App) {
 }
 
 /// The window after `forward` presses of the forward button.
-fn welcome_image(appearance: WindowAppearance, forward: usize) -> RgbaImage {
+fn welcome_image(appearance: WindowAppearance, forward: usize, variant: Variant) -> RgbaImage {
     capture(Scene {
         size: size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
         appearance,
         setup: |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(bindings());
-            install_fixture(cx);
+            install_fixture(variant, cx);
         },
         build: |window: &mut Window, cx: &mut App| cx.new(|cx| Welcome::new(window, cx)),
         drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Welcome>| {
@@ -69,6 +81,9 @@ fn welcome_image(appearance: WindowAppearance, forward: usize) -> RgbaImage {
                         for _ in 0..forward {
                             model.forward(cx);
                         }
+                        if variant == Variant::LoginRefused {
+                            model.set_launch_at_login(true, cx);
+                        }
                     });
                 })
                 .expect("the window is open");
@@ -78,7 +93,7 @@ fn welcome_image(appearance: WindowAppearance, forward: usize) -> RgbaImage {
     })
 }
 
-fn check(page: &str, forward: usize) {
+fn check(page: &str, forward: usize, variant: Variant) {
     for (suffix, appearance) in [
         ("light", WindowAppearance::Light),
         ("dark", WindowAppearance::Dark),
@@ -86,7 +101,7 @@ fn check(page: &str, forward: usize) {
         assert_matches_reference(
             &references(),
             &format!("welcome-{page}-{suffix}"),
-            &welcome_image(appearance, forward),
+            &welcome_image(appearance, forward, variant),
             Tolerance::EXACT,
         );
     }
@@ -94,20 +109,25 @@ fn check(page: &str, forward: usize) {
 
 #[test]
 fn welcome_first_page() {
-    check("welcome", 0);
+    check("welcome", 0, Variant::Plain);
 }
 
 #[test]
 fn welcome_shortcut_page() {
-    check("shortcut", 1);
+    check("shortcut", 1, Variant::Plain);
 }
 
 #[test]
 fn welcome_choices_page() {
-    check("choices", 2);
+    check("choices", 2, Variant::Plain);
 }
 
 #[test]
 fn welcome_done_page() {
-    check("done", 3);
+    check("done", 3, Variant::Plain);
+}
+
+#[test]
+fn welcome_choices_page_with_a_refused_login_change() {
+    check("choices-login-error", 2, Variant::LoginRefused);
 }

@@ -345,6 +345,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The welcome window shows why launch at login did not change when macOS
+  refuses it, as the General settings page does: "Launch at login could
+  not be changed: ..." below the switch. The line goes with the next
+  change.
 - A gadget's SVG icon can no longer make Torchsnap read and draw a file
   from the disk or tie up the app. An SVG icon (and the SVG favicon of a
   website) is rebuilt from a subset before it is drawn: `svg`, `g`, `defs`,

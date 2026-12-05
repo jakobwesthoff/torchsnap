@@ -320,6 +320,64 @@ fn launch_at_login_shows_the_login_item_and_changes_it(cx: &mut TestAppContext) 
     assert!(!rig.platform.state().login_enabled);
 }
 
+/// The refusal the welcome shows for launch at login, if any.
+fn login_error(handle: WindowHandle<Welcome>, cx: &mut VisualTestContext) -> Option<String> {
+    handle
+        .read_with(cx, |welcome, cx| welcome.model.read(cx).login_error(cx))
+        .expect("the window is open")
+}
+
+#[gpui::test]
+fn a_refused_login_change_shows_the_reason_on_the_choices_page(cx: &mut TestAppContext) {
+    let rig = app(&[], &[], cx);
+    rig.platform.fail("LoginItem::set_enabled");
+    let (handle, mut cx) = open(cx);
+    go_to(3, handle, &mut cx);
+    assert!(!exists(&mut cx, "welcome-login-error"));
+
+    click(&mut cx, "welcome-login-switch");
+
+    assert!(
+        exists(&mut cx, "welcome-login-error"),
+        "the refusal has a line below the switch"
+    );
+    let sentence = login_error(handle, &mut cx).expect("the refusal is worded");
+    assert!(
+        sentence.starts_with("Launch at login could not be changed: "),
+        "{sentence}"
+    );
+    assert_eq!(snapshot(handle, &mut cx)["launchAtLogin"], false);
+}
+
+#[gpui::test]
+fn the_reason_goes_with_the_next_change(cx: &mut TestAppContext) {
+    let rig = app(&[], &[], cx);
+    rig.platform.fail("LoginItem::set_enabled");
+    let (handle, mut cx) = open(cx);
+    go_to(3, handle, &mut cx);
+    click(&mut cx, "welcome-login-switch");
+    assert!(exists(&mut cx, "welcome-login-error"));
+
+    rig.platform
+        .state()
+        .failing
+        .remove("LoginItem::set_enabled");
+    click(&mut cx, "welcome-login-switch");
+
+    assert!(!exists(&mut cx, "welcome-login-error"));
+    assert_eq!(snapshot(handle, &mut cx)["launchAtLogin"], true);
+}
+
+#[gpui::test]
+fn no_reason_shows_while_nothing_failed(cx: &mut TestAppContext) {
+    app(&[], &[], cx);
+    let (handle, mut cx) = open(cx);
+    go_to(3, handle, &mut cx);
+    click(&mut cx, "welcome-login-switch");
+    assert!(!exists(&mut cx, "welcome-login-error"));
+    assert_eq!(login_error(handle, &mut cx), None);
+}
+
 #[gpui::test]
 fn both_switches_stay_inside_the_page(cx: &mut TestAppContext) {
     app(&[], &[], cx);

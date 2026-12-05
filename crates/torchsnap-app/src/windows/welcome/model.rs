@@ -95,6 +95,12 @@ impl WelcomeModel {
         (!login.reading()).then(|| login.shown())
     }
 
+    /// Why macOS refused the last change of launch at login, worded for
+    /// the page.
+    pub fn login_error(&self, cx: &App) -> Option<String> {
+        self.login.read(cx).failure_sentence()
+    }
+
     pub fn forward(&mut self, cx: &mut Context<Self>) {
         if let Some(next) = self.page.next() {
             self.show(next, cx);
@@ -483,6 +489,32 @@ mod tests {
         assert!(!off.model.read_with(cx, |model, _| model.automatic_checks()));
         let on = rig(Some(true), cx);
         assert!(on.model.read_with(cx, |model, _| model.automatic_checks()));
+    }
+
+    #[gpui::test]
+    fn a_refused_change_leaves_a_reason_that_the_next_change_clears(cx: &mut TestAppContext) {
+        let rig = rig(None, cx);
+        let reason =
+            |cx: &TestAppContext| rig.model.read_with(cx, |model, cx| model.login_error(cx));
+        assert_eq!(reason(cx), None);
+
+        rig.platform.fail("LoginItem::set_enabled");
+        rig.model
+            .update(cx, |model, cx| model.set_launch_at_login(true, cx));
+        cx.run_until_parked();
+        assert!(
+            reason(cx)
+                .is_some_and(|text| text.starts_with("Launch at login could not be changed: "))
+        );
+
+        rig.platform
+            .state()
+            .failing
+            .remove("LoginItem::set_enabled");
+        rig.model
+            .update(cx, |model, cx| model.set_launch_at_login(true, cx));
+        cx.run_until_parked();
+        assert_eq!(reason(cx), None);
     }
 
     #[gpui::test]

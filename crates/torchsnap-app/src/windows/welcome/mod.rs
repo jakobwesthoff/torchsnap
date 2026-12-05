@@ -364,6 +364,7 @@ impl Welcome {
         let palette = theme::palette(cx);
         let model = self.model.read(cx);
         let (login, checks) = (model.launch_at_login(cx), model.automatic_checks());
+        let login_error = model.login_error(cx);
         let login_model = self.model.clone();
         let checks_model = self.model.clone();
 
@@ -406,6 +407,7 @@ impl Welcome {
                         login_switch,
                         cx,
                     ))
+                    .children(login_error.map(|error| login_error_line(error, cx)))
                     .child(choice(
                         "welcome-checks-switch",
                         pages::CHECKS_LABEL,
@@ -492,6 +494,15 @@ fn heading(page: Page) -> Stateful<gpui::Div> {
 /// the welcome window.
 fn prose(part: &'static str, string: &'static str) -> gpui::Text {
     a11y_text::text(&ElementId::from("welcome"), part, string)
+}
+
+/// The reason macOS refused to change launch at login, as an alert named
+/// by its text, in the error colour below the switch's row.
+fn login_error_line(error: String, cx: &App) -> impl IntoElement {
+    a11y_text::alert("welcome-login-error", error)
+        .debug_selector(|| "welcome-login-error".into())
+        .text_size(px(12.))
+        .text_color(theme::palette(cx).error)
 }
 
 /// One switch with its label and description. `switch_selector` is the
