@@ -39,40 +39,6 @@ fn an_unknown_name_shows_the_fallback() {
     assert_eq!(path.as_ref(), FALLBACK_ICON_PATH);
 }
 
-#[gpui::test]
-fn the_list_box_is_36_points_for_every_source_and_a_pending_one(cx: &mut TestAppContext) {
-    let builders: [fn() -> Icon; 5] = [
-        || Icon::hero_path("heroicons/power.svg"),
-        Icon::fallback,
-        || Icon::emoji("🧮"),
-        || Icon::image(decoded_square(72)),
-        Icon::pending,
-    ];
-    for build in builders {
-        let height = laid_out_height(cx, move || build().list_box().into_any_element());
-        assert_eq!(height, Icon::LIST_SIZE);
-        assert_eq!(Icon::LIST_SIZE, 36.0);
-    }
-}
-
-#[gpui::test]
-fn a_pending_icon_keeps_the_box_of_its_size(cx: &mut TestAppContext) {
-    let height = laid_out_height(cx, || Icon::pending().into_any_element());
-    assert_eq!(height, Icon::DEFAULT_SIZE);
-    let height = laid_out_height(cx, || Icon::pending().size(50.).into_any_element());
-    assert_eq!(height, 50.0);
-}
-
-#[test]
-fn a_list_box_draws_a_heroicon_at_28_and_an_emoji_at_24() {
-    let hero = Icon::hero_path("heroicons/power.svg").list_box();
-    assert_eq!((hero.size, hero.glyph), (36.0, Some(28.0)));
-    let emoji = Icon::emoji("🧮").list_box();
-    assert_eq!(emoji.emoji_size, Some(24.0));
-    let plain = Icon::emoji("🧮");
-    assert_eq!((plain.glyph, plain.emoji_size), (None, None));
-}
-
 #[test]
 fn a_heroicon_by_path_keeps_the_path_as_given() {
     let IconSource::Hero(path) = Icon::hero_path("heroicons/power.svg").source else {
@@ -82,8 +48,7 @@ fn a_heroicon_by_path_keeps_the_path_as_given() {
 }
 
 #[test]
-fn an_emoji_is_drawn_at_80_percent_of_its_box_unless_the_list_box_fixes_it() {
+fn an_emoji_is_drawn_at_80_percent_of_its_box() {
     assert_eq!(Icon::emoji("🧮").emoji_font_size(), 16.0);
     assert_eq!(Icon::emoji("🧮").size(50.).emoji_font_size(), 40.0);
-    assert_eq!(Icon::emoji("🧮").list_box().emoji_font_size(), 24.0);
 }

@@ -5,7 +5,7 @@
 //! Stories of the empty state a list shows in place of its rows. The
 //! sample texts are demo content, not strings of the product.
 
-use gpui::{AnyElement, App, IntoElement, Window};
+use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
 use torchsnap_ui::icon::Icon;
 
 use super::Story;
@@ -25,7 +25,16 @@ fn empty_title(_: &mut Window, _: &mut App) -> AnyElement {
 fn empty_full(_: &mut Window, _: &mut App) -> AnyElement {
     EmptyState::new("story-empty-full", "No calculations yet")
         .description("Copied results show up here")
-        .icon(Icon::hero_path("heroicons/clock.svg").list_box())
+        // A 28 point glyph centred in a 36 point box, the size of a list
+        // entry's icon.
+        .icon(
+            div()
+                .size(px(36.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(Icon::hero_path("heroicons/clock.svg").size(28.)),
+        )
         .into_any_element()
 }
 

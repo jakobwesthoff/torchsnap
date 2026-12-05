@@ -36,8 +36,6 @@ Windows compose these before they reach for a bare `div()`.
 - `layout::permission_list::PermissionList`: grouped grants with tags,
   notes, change markers and a disclosure for other systems.
 - `icon::Icon`: a Heroicon, an emoji or a decoded image in a square box.
-  `Icon::list_box()` is the 36 pt box of a list row, `Icon::pending()` an
-  empty one while the image loads.
 - `layout::HintBar`: key hints. `HintBar::new` splits a primary hint from
   the rest, `HintBar::flow` wraps all hints in a bar of fixed height. A
   `HintItem` holds one or several key combinations.

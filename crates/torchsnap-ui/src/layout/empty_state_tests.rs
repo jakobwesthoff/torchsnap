@@ -46,7 +46,7 @@ fn an_empty_state_grows_with_its_description_and_icon(cx: &mut TestAppContext) {
     let full = laid_out_height(cx, || {
         EmptyState::new("empty", "No calculations yet")
             .description("Copied results show up here")
-            .icon(Icon::fallback().list_box())
+            .icon(Icon::fallback().size(36.))
             .into_any_element()
     });
     assert!(title_only > 0.0);
