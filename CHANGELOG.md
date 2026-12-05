@@ -299,6 +299,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A panic that Torchsnap recovers from (a gadget that panics in its
+  settings handler, a task on the runtime) no longer counts as a crash. It
+  no longer writes `crash.log`, no longer replaces the report of a real
+  crash and no longer shows "Torchsnap crashed" in the developer console.
+  It is an error record with its stack, in the log file as well. A crash
+  report lists the panics that came before it.
 - A gadget call that never returns now leaves a "still running" line in
   `torchsnap.log` after 5 s, also with the developer console off.
 - Cmd+Backspace in the launcher runs the Delete action of the selected

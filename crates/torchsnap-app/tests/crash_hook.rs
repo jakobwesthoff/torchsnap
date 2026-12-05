@@ -19,21 +19,82 @@ const MODE_VAR: &str = "TORCHSNAP_CRASH_TEST_MODE";
 
 /// The subprocess half. In a normal run the variable is unset and this
 /// passes without doing anything.
+///
+/// The body runs on the thread `panics_when_asked`, which libtest starts,
+/// not on `main`. The hook knows that name as an unknown thread, so a
+/// panic there is a crash.
 #[test]
 fn panics_when_asked() {
     let Ok(dir) = std::env::var(DIR_VAR) else {
         return;
     };
-    crash::install(dir.into());
+    let mode = std::env::var(MODE_VAR).unwrap_or_default();
+    crash::install(dir.clone().into());
+    match mode.as_str() {
+        "runtime" => on_thread("torchsnap-core", "recovered on a runtime thread"),
+        "default-runtime" => on_thread("torchsnap-default-runtime", "recovered on the default"),
+        "scope" => in_scope("recovered in a scope"),
+        "scope-with-file" => {
+            torchsnap_app::log::init();
+            torchsnap_app::log::attach_file(Path::new(&dir));
+            in_scope("recovered in a scope");
+        }
+        "recovered-only" => {
+            in_scope("recovered in a scope");
+            on_thread("torchsnap-core", "recovered on a runtime thread");
+        }
+        "crash-first" => {
+            let outcome = std::panic::catch_unwind(|| panic!("the first crash"));
+            assert!(outcome.is_err());
+        }
+        "root-cause" => {
+            on_thread("torchsnap-core", "the root cause");
+            panic!("the final crash");
+        }
+        "nested" => {
+            // A destructor that panics while the first panic unwinds ends
+            // the process, so this mode never returns.
+            struct Bomb;
+            impl Drop for Bomb {
+                fn drop(&mut self) {
+                    panic!("p2 from a destructor");
+                }
+            }
+            torchsnap_core::best_effort::discard(
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    torchsnap_core::panics::recovering(|| {
+                        let _bomb = Bomb;
+                        panic!("p1 recovered");
+                    })
+                })),
+                "the process ends before this result exists",
+            );
+        }
+        _ => {
+            on_thread("crash-test-worker", "the first line\nthe second line");
+            if mode != "worker" {
+                panic!("the main thread panics too");
+            }
+        }
+    }
+}
+
+/// A panic on a thread of this name that nobody catches inside the thread:
+/// the join result is the only trace.
+fn on_thread(name: &str, message: &'static str) {
     let thread = std::thread::Builder::new()
-        .name("crash-test-worker".into())
-        .spawn(|| panic!("the first line\nthe second line"))
+        .name(name.into())
+        .spawn(move || panic!("{message}"))
         .expect("the OS starts a thread");
     torchsnap_core::best_effort::discard(thread.join(), "test cleanup");
-    if std::env::var(MODE_VAR).is_ok_and(|mode| mode == "worker") {
-        return;
-    }
-    panic!("the main thread panics too");
+}
+
+/// A panic that code catches inside a recovery scope, the way the settings
+/// dispatcher does.
+fn in_scope(message: &'static str) {
+    let outcome =
+        std::panic::catch_unwind(|| torchsnap_core::panics::recovering(|| panic!("{message}")));
+    assert!(outcome.is_err());
 }
 
 fn run_child(dir: &Path, mode: &str) -> Output {
@@ -94,5 +155,109 @@ fn the_last_panic_wins_and_the_directory_is_created() {
         report.contains("\nmessage: the main thread panics too\n"),
         "{report}"
     );
-    assert!(!report.contains("the first line"), "{report}");
+    let (current, earlier) = report
+        .split_once("\npanics before this one:\n")
+        .unwrap_or((&report, ""));
+    assert!(!current.contains("the first line"), "{report}");
+    assert!(earlier.contains("the first line"), "{report}");
+}
+
+fn recovered_dir() -> tempfile::TempDir {
+    tempfile::tempdir().expect("the temp directory is writable")
+}
+
+#[test]
+fn a_panic_on_a_runtime_thread_writes_no_crash_log() {
+    for mode in ["runtime", "default-runtime"] {
+        let scratch = recovered_dir();
+        let output = run_child(scratch.path(), mode);
+
+        assert!(
+            !crash::crash_file(scratch.path()).exists(),
+            "{mode}: a panic that tokio catches is not a crash"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("recovered on"), "{mode}: {stderr}");
+    }
+}
+
+#[test]
+fn a_panic_inside_a_recovery_scope_writes_no_crash_log() {
+    let scratch = recovered_dir();
+
+    run_child(scratch.path(), "scope");
+
+    assert!(!crash::crash_file(scratch.path()).exists());
+}
+
+#[test]
+fn a_later_recovered_panic_leaves_the_previous_crash_log_untouched() {
+    let scratch = recovered_dir();
+    run_child(scratch.path(), "crash-first");
+    let before = std::fs::read(crash::crash_file(scratch.path())).expect("run 1 wrote crash.log");
+    assert!(String::from_utf8_lossy(&before).contains("message: the first crash"));
+
+    run_child(scratch.path(), "recovered-only");
+
+    let after = std::fs::read(crash::crash_file(scratch.path())).expect("crash.log stays");
+    assert_eq!(after, before);
+}
+
+#[test]
+fn a_crash_after_a_recovered_panic_names_the_recovered_one() {
+    let scratch = recovered_dir();
+
+    run_child(scratch.path(), "root-cause");
+
+    let report =
+        std::fs::read_to_string(crash::crash_file(scratch.path())).expect("the hook wrote it");
+    assert!(report.contains("\nmessage: the final crash\n"), "{report}");
+    let (_, earlier) = report
+        .split_once("\npanics before this one:\n")
+        .unwrap_or_else(|| panic!("no section of earlier panics: {report}"));
+    assert!(earlier.contains("recovered"), "{earlier}");
+    assert!(earlier.contains("the root cause"), "{earlier}");
+    assert!(earlier.contains("torchsnap-core"), "{earlier}");
+}
+
+#[test]
+fn a_destructor_that_panics_during_a_recovered_panic_is_a_crash_with_both_messages() {
+    let scratch = recovered_dir();
+
+    run_child(scratch.path(), "nested");
+
+    let report = std::fs::read_to_string(crash::crash_file(scratch.path()))
+        .expect("a panic during unwinding ends the process and is a crash");
+    // Rust raises a third panic, "panic in a destructor during cleanup",
+    // and the hook writes its report over the one of the destructor's
+    // panic. The earlier panics keep both messages.
+    let (_, earlier) = report
+        .split_once("\npanics before this one:\n")
+        .unwrap_or_else(|| panic!("no section of earlier panics: {report}"));
+    assert!(earlier.contains("crash thread"), "{earlier}");
+    assert!(earlier.contains("p2 from a destructor"), "{earlier}");
+    assert!(earlier.contains("recovered thread"), "{earlier}");
+    assert!(earlier.contains("p1 recovered"), "{earlier}");
+}
+
+#[test]
+fn a_recovered_panic_leaves_exactly_one_log_line_with_its_stack() {
+    let scratch = recovered_dir();
+
+    run_child(scratch.path(), "scope-with-file");
+
+    let log = std::fs::read_to_string(scratch.path().join("torchsnap.log"))
+        .expect("the error reaches the log file");
+    let lines: Vec<_> = log
+        .lines()
+        .filter(|line| line.contains("panic: recovered in a scope"))
+        .collect();
+    assert_eq!(lines.len(), 1, "{log}");
+    assert!(lines[0].contains(" ERROR "), "{}", lines[0]);
+    assert!(lines[0].contains(" stack="), "{}", lines[0]);
+    assert!(
+        lines[0].contains("in_scope"),
+        "the stack names the panicking function: {}",
+        lines[0]
+    );
 }

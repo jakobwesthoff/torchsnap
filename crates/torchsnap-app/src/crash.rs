@@ -4,12 +4,38 @@
 
 //! The panic hook and `crash.log`.
 //!
-//! A panic writes `<app data dir>/crash.log`, one report for the last
-//! crash. It is a plain text file that a person can attach to a bug
-//! report. The console shows a note about it the next time it opens
-//! (LG1 design 8.5, owned by the console package), and only while the
-//! console setting is on: the file itself is written regardless, as it
-//! never leaves the machine.
+//! A panic that ends the process writes `<app data dir>/crash.log`, one
+//! report for the last crash. It is a plain text file that a person can
+//! attach to a bug report. The console shows a note about it the next
+//! time it opens (LG1 design 8.5, owned by the console package), and only
+//! while the console setting is on: the file itself is written regardless,
+//! as it never leaves the machine.
+//!
+//! The hook runs before a panic unwinds, so it cannot see whether a
+//! `catch_unwind` further up turns the panic into a log record. It sorts
+//! panics into three classes:
+//!
+//! - Recovered inside a core scope: code that catches panics on purpose
+//!   runs its work inside [`torchsnap_core::panics::recovering`]. A second
+//!   panic on that thread while the first one unwinds (a destructor that
+//!   panics) ends the process, so it counts as a crash.
+//! - Recovered by tokio: a panic on a thread of core's runtime, which
+//!   catches the panics of its tasks. These threads are known by name
+//!   ([`torchsnap_core::runtime::is_runtime_thread`]). A panic that aborts
+//!   the process anyway (it cannot unwind out of an `extern "C"` frame, for
+//!   example) is reported as recovered too, as the hook cannot tell it apart:
+//!   its message and stack are in the log file, and `crash.log` is not
+//!   written.
+//! - Everything else is a crash: the main thread, GPUI's executor threads
+//!   (their trampoline does not catch) and every thread the hook does not
+//!   know.
+//!
+//! A recovered panic leaves a log record with its stack and no `crash.log`,
+//! so it neither reports "Torchsnap crashed" nor replaces the report of a
+//! crash that ended an earlier run. The hook remembers the last three
+//! panics of the process, recovered or not, and a crash report lists them
+//! under `panics before this one:`, as a recovered panic is often the root
+//! cause of the crash that follows.
 //!
 //! Format, one `key: value` per line, then the backtrace:
 //!
@@ -23,18 +49,99 @@
 //!
 //! backtrace:
 //! ...
+//!
+//! panics before this one:
+//! - 2026-11-15T23:09:58+01:00 recovered thread torchsnap-core at src/x.rs:1:1: message
 //! ```
 //!
-//! The console adapter reads the `message:` line for its note, so the
-//! keys keep their names.
+//! The last section appears only when there were earlier panics. The
+//! console adapter reads the `message:` line for its note, so the keys
+//! keep their names.
 
 use std::backtrace::Backtrace;
+use std::collections::VecDeque;
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+use torchsnap_core::panics::{self, ScopeVerdict};
+use torchsnap_core::runtime;
 
 /// The crash report of the last panic: `<dir>/crash.log`.
 pub fn crash_file(dir: &Path) -> PathBuf {
     dir.join("crash.log")
+}
+
+/// How many earlier panics a report lists.
+const EARLIER_PANICS: usize = 3;
+
+/// The longest message kept for an earlier panic.
+const EARLIER_MESSAGE_BYTES: usize = 2 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// The process ends, or may end, with this panic.
+    Crash,
+    /// Something up the stack catches it.
+    Recovered,
+}
+
+impl Kind {
+    fn label(self) -> &'static str {
+        match self {
+            Kind::Crash => "crash",
+            Kind::Recovered => "recovered",
+        }
+    }
+}
+
+/// One panic as the hook saw it.
+#[derive(Debug, Clone)]
+struct PanicEntry {
+    time: String,
+    thread: String,
+    location: String,
+    message: String,
+    kind: Kind,
+}
+
+/// The last [`EARLIER_PANICS`] panics of the process.
+#[derive(Default)]
+struct Earlier(VecDeque<PanicEntry>);
+
+impl Earlier {
+    /// Adds `entry` and returns the panics that came before it, oldest
+    /// first. The message is cut to [`EARLIER_MESSAGE_BYTES`].
+    fn push(&mut self, mut entry: PanicEntry) -> Vec<PanicEntry> {
+        let before = self.0.iter().cloned().collect();
+        entry.message = torchsnap_core::console::cut_middle(entry.message, EARLIER_MESSAGE_BYTES);
+        if self.0.len() == EARLIER_PANICS {
+            self.0.pop_front();
+        }
+        self.0.push_back(entry);
+        before
+    }
+}
+
+/// The hook runs on any thread, also while another thread panics. A
+/// poisoned lock is recovered: a panic hook that panics aborts.
+static EARLIER: Mutex<Earlier> = Mutex::new(Earlier(VecDeque::new()));
+
+/// The earlier panics as lines for a report, one per panic, the message
+/// continued on indented lines.
+fn render_recovered(entries: &[PanicEntry]) -> String {
+    let mut text = String::new();
+    for entry in entries {
+        let message = entry.message.replace('\n', "\n    ");
+        text.push_str(&format!(
+            "- {} {} thread {} at {}: {message}\n",
+            entry.time,
+            entry.kind.label(),
+            entry.thread,
+            entry.location
+        ));
+    }
+    text
 }
 
 /// What one crash report says. Plain strings: the hook fills them from
@@ -46,14 +153,21 @@ struct Report<'a> {
     location: &'a str,
     message: &'a str,
     backtrace: &'a str,
+    /// The panics before this one, oldest first.
+    earlier: &'a [PanicEntry],
 }
 
 impl Report<'_> {
     fn render(&self) -> String {
-        format!(
+        let mut report = format!(
             "Torchsnap {} crashed\ntime: {}\nthread: {}\nlocation: {}\nmessage: {}\n\nbacktrace:\n{}\n",
             self.version, self.time, self.thread, self.location, self.message, self.backtrace
-        )
+        );
+        if !self.earlier.is_empty() {
+            report.push_str("\npanics before this one:\n");
+            report.push_str(&render_recovered(self.earlier));
+        }
+        report
     }
 }
 
@@ -68,23 +182,29 @@ fn panic_message(info: &PanicHookInfo<'_>) -> String {
         .unwrap_or_else(|| "a panic without a text".to_owned())
 }
 
-/// Writes the report of `info` into `dir`. The hook cannot report a
+/// Whether a panic on this thread ends the process. Also notes, for a
+/// panic inside a core scope, that one is now unwinding.
+fn classify(thread_name: Option<&str>) -> Kind {
+    match panics::classify_in_scope() {
+        ScopeVerdict::Recovered => Kind::Recovered,
+        ScopeVerdict::Crash => Kind::Crash,
+        ScopeVerdict::NoScope if runtime::is_runtime_thread(thread_name) => Kind::Recovered,
+        ScopeVerdict::NoScope => Kind::Crash,
+    }
+}
+
+/// Writes the report of `entry` into `dir`. The hook cannot report a
 /// failure anywhere (a panic inside a panic hook aborts), and the default
 /// hook has already put the message on stderr, so errors are dropped.
-fn write_report(dir: &Path, info: &PanicHookInfo<'_>) {
-    let thread = std::thread::current();
-    let location = info
-        .location()
-        .map_or_else(|| "unknown".to_owned(), |at| at.to_string());
+fn write_report(dir: &Path, entry: &PanicEntry, backtrace: &str, earlier: &[PanicEntry]) {
     let report = Report {
         version: env!("CARGO_PKG_VERSION"),
-        time: &chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
-        thread: thread.name().unwrap_or("unnamed"),
-        location: &location,
-        message: &panic_message(info),
-        // Forced: the report is the only place the stack survives, and
-        // `RUST_BACKTRACE` is unset in a launched app.
-        backtrace: &Backtrace::force_capture().to_string(),
+        time: &entry.time,
+        thread: &entry.thread,
+        location: &entry.location,
+        message: &entry.message,
+        backtrace,
+        earlier,
     };
     // A panic hook has nowhere to report a failed write.
     torchsnap_core::best_effort::discard(
@@ -99,18 +219,33 @@ fn write_report(dir: &Path, info: &PanicHookInfo<'_>) {
 
 /// Installs the panic hook that writes the crash report into `dir`. The
 /// hook that was installed before keeps running, so the message still
-/// reaches stderr. A panic is also logged as an error for the console.
+/// reaches stderr. Every panic is also logged as an error with its stack.
 pub fn install(dir: PathBuf) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        write_report(&dir, info);
+        let thread = std::thread::current();
+        let kind = classify(thread.name());
+        // Forced: the report is the only place the stack survives, and
+        // `RUST_BACKTRACE` is unset in a launched app.
+        let backtrace = Backtrace::force_capture().to_string();
+        let entry = PanicEntry {
+            time: chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+            thread: thread.name().unwrap_or("unnamed").to_owned(),
+            location: info
+                .location()
+                .map_or_else(|| "unknown".to_owned(), |at| at.to_string()),
+            message: panic_message(info),
+            kind,
+        };
+        let earlier = EARLIER
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(entry.clone());
+        if kind == Kind::Crash {
+            write_report(&dir, &entry, &backtrace, &earlier);
+        }
         previous(info);
-        log::error!(
-            "panic: {} ({})",
-            panic_message(info),
-            info.location()
-                .map_or_else(|| "unknown".to_owned(), |at| at.to_string())
-        );
+        crate::log::panic_record(&entry.message, &entry.location, &backtrace);
         crate::log::flush_for_crash();
     }));
 }
@@ -146,6 +281,7 @@ mod tests {
             location: "src/start.rs:97:9",
             message: "first\nsecond",
             backtrace: "frame 0",
+            earlier: &[],
         }
         .render();
 
@@ -160,5 +296,106 @@ mod tests {
              backtrace:\n\
              frame 0\n"
         );
+    }
+
+    fn entry(message: &str, kind: Kind) -> PanicEntry {
+        PanicEntry {
+            time: "2026-11-17T21:00:00+01:00".into(),
+            thread: "torchsnap-core".into(),
+            location: "src/x.rs:1:1".into(),
+            message: message.into(),
+            kind,
+        }
+    }
+
+    #[test]
+    fn earlier_panics_come_after_the_backtrace_with_their_kind_and_thread() {
+        let earlier = [entry("root cause", Kind::Recovered)];
+        let report = Report {
+            version: "0.16.0",
+            time: "t",
+            thread: "main",
+            location: "l",
+            message: "final",
+            backtrace: "frame 0",
+            earlier: &earlier,
+        }
+        .render();
+
+        assert!(
+            report.ends_with(
+                "backtrace:\nframe 0\n\npanics before this one:\n\
+                 - 2026-11-17T21:00:00+01:00 recovered thread torchsnap-core at src/x.rs:1:1: root cause\n"
+            ),
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn a_multi_line_message_continues_on_indented_lines() {
+        let text = render_recovered(&[entry("first\nsecond", Kind::Crash)]);
+        assert!(text.contains("crash thread"), "{text}");
+        assert!(text.ends_with("first\n    second\n"), "{text}");
+    }
+
+    #[test]
+    fn the_ring_keeps_the_last_three_panics_and_hands_back_those_before() {
+        let mut ring = Earlier::default();
+        for name in ["a", "b", "c", "d"] {
+            ring.push(entry(name, Kind::Recovered));
+        }
+
+        let before_e = ring.push(entry("e", Kind::Crash));
+
+        let names: Vec<_> = before_e.iter().map(|e| e.message.as_str()).collect();
+        assert_eq!(names, ["b", "c", "d"]);
+        let kept: Vec<_> = ring.0.iter().map(|e| e.message.as_str()).collect();
+        assert_eq!(kept, ["c", "d", "e"]);
+    }
+
+    #[test]
+    fn a_long_message_is_cut_to_two_kibibytes() {
+        let mut ring = Earlier::default();
+        ring.push(entry(&"x".repeat(10 * 1024), Kind::Recovered));
+
+        let kept = &ring.0[0].message;
+        assert!(kept.len() <= EARLIER_MESSAGE_BYTES, "{}", kept.len());
+        assert!(kept.contains("bytes left out"), "{kept}");
+    }
+
+    #[test]
+    fn a_poisoned_ring_still_stores_the_next_panic() {
+        let ring = Mutex::new(Earlier::default());
+        let poisoned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _held = ring.lock().expect("not poisoned yet");
+            panic!("poisons the lock");
+        }));
+        assert!(poisoned.is_err());
+
+        let before = ring
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(entry("after the poison", Kind::Recovered));
+
+        assert!(before.is_empty());
+        assert_eq!(
+            ring.lock().unwrap_or_else(PoisonError::into_inner).0.len(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_panic_outside_any_scope_on_an_unknown_thread_is_a_crash() {
+        assert_eq!(classify(Some("main")), Kind::Crash);
+        assert_eq!(classify(None), Kind::Crash);
+    }
+
+    #[test]
+    fn a_runtime_thread_is_recovered_and_a_scope_overrides_the_name() {
+        assert_eq!(classify(Some("torchsnap-core")), Kind::Recovered);
+        panics::recovering(|| {
+            assert_eq!(classify(Some("main")), Kind::Recovered);
+            assert_eq!(classify(Some("main")), Kind::Crash, "a second one unwinds");
+        });
     }
 }

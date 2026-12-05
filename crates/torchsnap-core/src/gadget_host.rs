@@ -292,24 +292,26 @@ impl GadgetSlot {
         // the dispatcher's drain flag set and silence this gadget for
         // good, and it would kill the settings-dispatch thread.
         self.dispatcher.dispatch(|change, value| {
-            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match change {
-                SlotChange::Enabled => {
-                    let new_enabled = value.as_bool().unwrap_or(true);
-                    apply_enabled_setting(
-                        &*self.gadget,
-                        &self.enabled,
-                        &self.failures,
-                        new_enabled,
-                    );
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                crate::panics::recovering(|| match change {
+                    SlotChange::Enabled => {
+                        let new_enabled = value.as_bool().unwrap_or(true);
+                        apply_enabled_setting(
+                            &*self.gadget,
+                            &self.enabled,
+                            &self.failures,
+                            new_enabled,
+                        );
 
-                    // The reactor registers the shortcuts of active
-                    // gadgets, so it runs once the switch is applied.
-                    crate::best_effort::discard(
-                        self.shortcut_signal.try_send(()),
-                        "a full or closed channel means the signal is pending or moot",
-                    );
-                }
-                SlotChange::Setting(key) => self.gadget.setting_changed(key, value.clone()),
+                        // The reactor registers the shortcuts of active
+                        // gadgets, so it runs once the switch is applied.
+                        crate::best_effort::discard(
+                            self.shortcut_signal.try_send(()),
+                            "a full or closed channel means the signal is pending or moot",
+                        );
+                    }
+                    SlotChange::Setting(key) => self.gadget.setting_changed(key, value.clone()),
+                })
             }));
             if let Err(payload) = outcome {
                 crate::record!(
@@ -2653,6 +2655,8 @@ pub(super) mod tests {
             setting_changes: Mutex<Vec<(String, serde_json::Value)>>,
             /// A `setting_changed` for this key panics after recording it.
             panic_on_setting: Option<&'static str>,
+            /// Whether each `setting_changed` ran inside a recovery scope.
+            in_scope: Mutex<Vec<bool>>,
             enable_gate: Mutex<Option<Gate>>,
             setting_gate: Mutex<Option<Gate>>,
         }
@@ -2666,6 +2670,7 @@ pub(super) mod tests {
                     disables: AtomicUsize::new(0),
                     setting_changes: Mutex::new(Vec::new()),
                     panic_on_setting: None,
+                    in_scope: Mutex::new(Vec::new()),
                     enable_gate: Mutex::new(None),
                     setting_gate: Mutex::new(None),
                 }
@@ -2715,6 +2720,10 @@ pub(super) mod tests {
                     .lock()
                     .expect("not poisoned")
                     .push((key.to_string(), value));
+                self.in_scope
+                    .lock()
+                    .expect("not poisoned")
+                    .push(crate::panics::is_recovering());
                 pass(&self.setting_gate);
                 if self.panic_on_setting == Some(key) {
                     panic!("gadget bug in setting_changed");
@@ -2846,6 +2855,21 @@ pub(super) mod tests {
         // ---------------------------------------------------
         // A panicking gadget
         // ---------------------------------------------------
+
+        #[test]
+        fn a_gadget_runs_its_setting_change_inside_a_recovery_scope() {
+            let fixture = fixture(RecordingGadget::default(), true);
+
+            fixture.slot.submit(setting("any"), json!(1));
+
+            // The panic hook reads the scope to tell this recovered panic
+            // from a crash.
+            assert!(!crate::panics::is_recovering(), "the scope has ended");
+            assert_eq!(
+                *fixture.gadget.in_scope.lock().expect("not poisoned"),
+                [true]
+            );
+        }
 
         #[test]
         fn a_panic_in_setting_changed_leaves_the_slot_delivering() {

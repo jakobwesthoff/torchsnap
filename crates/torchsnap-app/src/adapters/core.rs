@@ -240,7 +240,7 @@ pub(super) fn start_runtime(cx: &mut App) -> anyhow::Result<()> {
     }
     let tokio_runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
-        .thread_name("torchsnap-core")
+        .thread_name(runtime::APP_RUNTIME_THREAD)
         .build()
         .context("start the tokio runtime")?;
     runtime::init(tokio_runtime.handle().clone());

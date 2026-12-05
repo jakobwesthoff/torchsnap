@@ -30,6 +30,7 @@ pub mod icons;
 mod log_capture;
 pub mod mascot;
 pub mod network;
+pub mod panics;
 pub mod paths;
 pub mod platform;
 pub mod runtime;

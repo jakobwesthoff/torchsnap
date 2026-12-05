@@ -80,13 +80,92 @@ fn max_level(stderr: bool, collecting: bool, file: bool) -> LevelFilter {
 }
 
 /// One line of the log file. The time is a parameter so a test can pin it.
-fn file_line(time: &str, record: &Record) -> String {
-    format!(
+/// A `stack` (already one escaped line, see [`file_stack`]) is the last
+/// field, so a reader that splits on ` key=value` takes the rest of the
+/// line as the stack: its frames contain `=`.
+fn file_line(time: &str, record: &Record, stack: Option<&str>) -> String {
+    let mut line = format!(
         "{time} {} {}: {}",
         record.level(),
         file_text(record.target(), FILE_TARGET_BYTES),
         file_text(&record.args().to_string(), MAX_MESSAGE_BYTES)
-    )
+    );
+    if let Some(stack) = stack {
+        line.push_str(" stack=");
+        line.push_str(stack);
+    }
+    line
+}
+
+/// The most frames of a stack that a file line takes.
+const STACK_FRAMES: usize = 40;
+
+/// The most bytes of a stack on a file line, after escaping.
+const STACK_BYTES: usize = 8 * 1024;
+
+/// The separator between two frames on a file line.
+const FRAME_SEPARATOR: &str = " | ";
+
+/// Substrings of the frames that belong to the panic and logging machinery,
+/// not to the code that panicked.
+const MACHINERY: [&str; 6] = [
+    "std::backtrace",
+    "std::panicking",
+    "core::panicking",
+    "rust_begin_unwind",
+    "torchsnap_app::crash::",
+    "std::sys::backtrace",
+];
+
+/// The frames of a `Backtrace` in its `Display` form: the symbol, with the
+/// source position appended in parentheses when the next line has one.
+fn frames_of(backtrace: &str) -> Vec<String> {
+    let mut frames: Vec<String> = Vec::new();
+    for line in backtrace.lines() {
+        let trimmed = line.trim_start();
+        if let Some(position) = trimmed.strip_prefix("at ") {
+            if let Some(frame) = frames.last_mut() {
+                frame.push_str(&format!(" ({position})"));
+            }
+            continue;
+        }
+        let digits = trimmed.chars().take_while(char::is_ascii_digit).count();
+        if digits > 0
+            && let Some(symbol) = trimmed[digits..].strip_prefix(": ")
+        {
+            frames.push(symbol.to_owned());
+        }
+    }
+    frames
+}
+
+/// A stack as the one escaped piece of text that closes a file line: the
+/// frames of the panic machinery left out, at most [`STACK_FRAMES`] frames
+/// joined by [`FRAME_SEPARATOR`], whole frames dropped from the tail until
+/// the escaped text fits [`STACK_BYTES`].
+fn file_stack(backtrace: &str) -> String {
+    let frames = frames_of(backtrace);
+    let first = frames
+        .iter()
+        .position(|frame| !MACHINERY.iter().any(|marker| frame.contains(marker)))
+        .unwrap_or(frames.len());
+    let mut text = String::new();
+    for frame in frames[first..].iter().take(STACK_FRAMES) {
+        let escaped = file_text(frame, STACK_BYTES);
+        let extra = if text.is_empty() {
+            0
+        } else {
+            FRAME_SEPARATOR.len()
+        };
+        if text.len() + extra + escaped.len() > STACK_BYTES {
+            break;
+        }
+        if extra > 0 {
+            text.push_str(FRAME_SEPARATOR);
+        }
+        text.push_str(&escaped);
+    }
+    text
 }
 
 /// The longest target on a file line.
@@ -176,14 +255,10 @@ impl Logger {
     fn feeds_sink(&self, metadata: &Metadata) -> bool {
         self.collecting() && metadata.level() <= sink_threshold(metadata.target())
     }
-}
 
-impl Log for Logger {
-    fn enabled(&self, metadata: &Metadata) -> bool {
-        self.writes_stderr(metadata) || self.feeds_sink(metadata) || self.feeds_file(metadata)
-    }
-
-    fn log(&self, record: &Record) {
+    /// Writes `record` to every place that takes it. A `stack` closes the
+    /// line of the log file (see [`file_stack`]).
+    fn emit(&self, record: &Record, stack: Option<&str>) {
         if self.writes_stderr(record.metadata()) {
             // A failed write to stderr has nowhere left to be reported.
             torchsnap_core::best_effort::discard(
@@ -200,8 +275,36 @@ impl Log for Logger {
             && let Some(file) = self.file.get()
         {
             let time = crate::file_log::timestamp();
-            file.write(file_line(&time, record));
+            file.write(file_line(&time, record, stack));
         }
+    }
+
+    /// The error record of a panic, with the stack of the panicking thread
+    /// on its file line. The message is the first line of the record's
+    /// text, so the console shows the panic and not its stack.
+    fn panic_record(&self, message: &str, location: &str, backtrace: &str) {
+        let stack = file_stack(backtrace);
+        self.emit(
+            &Record::builder()
+                .level(Level::Error)
+                .target(PANIC_TARGET)
+                .args(format_args!("panic: {message} ({location})"))
+                .build(),
+            Some(&stack),
+        );
+    }
+}
+
+/// The target of the record the panic hook writes.
+const PANIC_TARGET: &str = "torchsnap_app::crash";
+
+impl Log for Logger {
+    fn enabled(&self, metadata: &Metadata) -> bool {
+        self.writes_stderr(metadata) || self.feeds_sink(metadata) || self.feeds_file(metadata)
+    }
+
+    fn log(&self, record: &Record) {
+        self.emit(record, None);
     }
 
     /// Waits for the log file's writer, so quitting loses no record that
@@ -251,6 +354,12 @@ pub fn set_collecting(on: bool) {
         LOGGER.collecting(),
         LOGGER.has_file(),
     ));
+}
+
+/// Logs a panic as an error with its stack. The panic hook calls this for
+/// every panic, recovered or not.
+pub fn panic_record(message: &str, location: &str, backtrace: &str) {
+    LOGGER.panic_record(message, location, backtrace);
 }
 
 /// Writes what is queued for the log file before a panic ends the process,
@@ -502,7 +611,7 @@ mod tests {
             .args(format_args!("the download failed"))
             .build();
 
-        let line = file_line("2026-11-16T01:02:03+01:00", &record);
+        let line = file_line("2026-11-16T01:02:03+01:00", &record, None);
 
         assert_eq!(
             line,
@@ -723,6 +832,134 @@ mod tests {
         assert_eq!(
             format_line(&record),
             "torchsnap WARN torchsnap_app::tray: the tray cannot start"
+        );
+    }
+
+    // ---- stacks on file lines ------------------------------------
+
+    const SAMPLE: &str = "   0: std::backtrace::Backtrace::force_capture\n\
+                          at /rustc/x/library/std/src/backtrace.rs:1:1\n\
+                          1: torchsnap_app::crash::install::{{closure}}\n\
+                          at crates/torchsnap-app/src/crash.rs:1:1\n\
+                          2: std::panicking::panic_with_hook\n\
+                          3: core::panicking::panic_fmt\n\
+                          4: torchsnap_core::settings::dispatch::guarded\n\
+                          at crates/torchsnap-core/src/settings/dispatch.rs:103:9\n\
+                          5: torchsnap_core::gadget_host::submit\n\
+                          6: test::run_test\n";
+
+    #[test]
+    fn frames_carry_their_source_position() {
+        let frames = frames_of(SAMPLE);
+        assert_eq!(frames.len(), 7);
+        assert_eq!(
+            frames[4],
+            "torchsnap_core::settings::dispatch::guarded (crates/torchsnap-core/src/settings/dispatch.rs:103:9)"
+        );
+        assert_eq!(frames[5], "torchsnap_core::gadget_host::submit");
+    }
+
+    #[test]
+    fn a_file_stack_starts_at_the_panicking_code_and_is_one_line() {
+        let stack = file_stack(SAMPLE);
+
+        assert!(
+            stack.starts_with("torchsnap_core::settings::dispatch::guarded (crates/"),
+            "{stack}"
+        );
+        assert!(!stack.contains("force_capture"), "{stack}");
+        assert!(!stack.contains("panic_fmt"), "{stack}");
+        assert_eq!(stack.matches(" | ").count(), 2, "{stack}");
+        assert!(!stack.contains('\n'));
+    }
+
+    #[test]
+    fn a_stack_of_hundreds_of_frames_keeps_forty_whole_frames() {
+        let backtrace: String = (0..300)
+            .map(|n| format!("{n:4}: crate::function_{n}\n"))
+            .collect();
+
+        let stack = file_stack(&backtrace);
+
+        assert_eq!(stack.split(" | ").count(), STACK_FRAMES);
+        assert!(stack.starts_with("crate::function_0 | crate::function_1 | "));
+        assert!(stack.ends_with("crate::function_39"), "{stack}");
+    }
+
+    #[test]
+    fn a_stack_over_eight_kibibytes_drops_whole_frames_from_the_tail() {
+        let long = "x".repeat(1000);
+        let backtrace: String = (0..40).map(|n| format!("{n:4}: {long}{n}\n")).collect();
+
+        let stack = file_stack(&backtrace);
+
+        assert!(stack.len() <= STACK_BYTES, "{}", stack.len());
+        assert!(stack.len() > STACK_BYTES - 1100, "{}", stack.len());
+        assert!(
+            !stack.contains("bytes left out"),
+            "frames are dropped whole"
+        );
+        assert!(stack.starts_with(&format!("{long}0 | ")));
+        assert!(stack.split(" | ").all(|frame| frame.starts_with(&long)));
+    }
+
+    #[test]
+    fn a_hostile_symbol_cannot_break_the_line_or_leak_a_url_query() {
+        let backtrace =
+            "   0: evil\n2026-11-17T10:00:00+01:00 ERROR forged: x https://h.invalid/?key=SECRET\n";
+
+        let stack = file_stack(backtrace);
+
+        assert!(!stack.contains('\n'), "{stack}");
+        assert!(!stack.contains("SECRET"), "{stack}");
+    }
+
+    #[test]
+    fn a_file_line_ends_with_its_stack_after_the_message() {
+        let record = Record::builder()
+            .level(Level::Error)
+            .target("torchsnap_app::crash")
+            .args(format_args!("panic: boom (src/x.rs:1:1)"))
+            .build();
+
+        let line = file_line("2026-11-17T21:00:00+01:00", &record, Some("a | b=c"));
+
+        assert_eq!(
+            line,
+            "2026-11-17T21:00:00+01:00 ERROR torchsnap_app::crash: panic: boom (src/x.rs:1:1) stack=a | b=c"
+        );
+    }
+
+    #[test]
+    fn a_panic_record_is_one_error_line_with_its_stack_in_the_file() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("torchsnap.log");
+        let logger = Logger::new(false);
+        logger.attach_file(file_sink(&path));
+
+        logger.panic_record("boom\nsecond line", "src/x.rs:1:1", SAMPLE);
+
+        let text = flushed_file(&logger, &path);
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert!(
+            text.contains(" ERROR torchsnap_app::crash: panic: boom\\nsecond line (src/x.rs:1:1) stack=torchsnap_core::settings::dispatch::guarded"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_panic_record_reaches_a_collecting_console_as_a_short_error_message() {
+        let (logger, sink) = collecting_logger();
+
+        logger.panic_record("boom", "src/x.rs:1:1", SAMPLE);
+
+        assert_eq!(
+            sink.seen(),
+            [(
+                Level::Error,
+                PANIC_TARGET.to_owned(),
+                "panic: boom (src/x.rs:1:1)".to_owned()
+            )]
         );
     }
 }

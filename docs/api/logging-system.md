@@ -316,11 +316,12 @@ stderr.
 
 ## Crash log
 
-A panic writes `crash.log` in the app data directory,
+A panic that ends the process writes `crash.log` in the app data directory,
 `~/Library/Application Support/app.torchsnap/crash.log` (below the profile
 directory as `data/app.torchsnap/crash.log` under `TORCHSNAP_PROFILE_DIR`).
 The file is written whether the console is on or off, and only the last
-crash is kept. It never leaves the machine, so a bug report attaches it by
+crash is kept. A panic that the code recovers from is no crash: it writes
+no `crash.log` and leaves an error record instead (see below). It never leaves the machine, so a bug report attaches it by
 hand. A panic inside a gadget is not a crash of the app: it traps the
 gadget's component and the host writes the record for it.
 
@@ -340,9 +341,26 @@ backtrace:
 
 The time is local, to the second. The backtrace is captured whether or
 not `RUST_BACKTRACE` is set. The console reads the `message:` line for
-its crash note, so the key names stay as they are. The hook also lets the
-default panic output reach stderr and logs the panic as an error record
-(`panic: <message> (<location>)`).
+its crash note, so the key names stay as they are.
+
+When the process had panicked before, the report ends with the section
+`panics before this one:`: the last three panics of the process, one per
+line with time, `recovered` or `crash`, thread, location and message. A
+recovered panic is often the root cause of the crash that follows.
+
+A panic counts as recovered when it happens inside code that catches
+panics on purpose (the delivery of a settings change to a gadget) or on a
+thread of the tokio runtime, which catches the panics of its tasks. A panic
+on the main thread, on a GPUI executor thread or on any other thread is a
+crash. A destructor that panics while another panic unwinds inside such code
+is a crash. A panic that ends the process on a runtime thread for another
+reason (it cannot unwind out of a non-unwinding frame) is reported as
+recovered, as the hook cannot tell it apart.
+
+The hook lets the default panic output reach stderr and logs every panic as
+an error record (`panic: <message> (<location>)`). In the log file the
+line of a panic ends with `stack=`, the frames of the panicking code
+joined by ` | `, at most 40 frames and 8 KiB.
 
 ---
 

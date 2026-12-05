@@ -17,7 +17,7 @@ For error records (at least those from panics and from the `log` crate at error 
 
 - Capturing `std::backtrace::Backtrace` costs time; capture it only for error level and only while the console is on (or in debug builds), never per info record.
 - Release builds may be stripped (todo 01M7MQ1GM25DGX9J9AJ1CRCD16 decides that), which leaves only addresses; the docs say how to symbolise them.
-- Panics caught by GPUI or by our hooks: the panic hook already writes a backtrace to `crash.log` (`crash.rs`); the review todo 01M7MPRS6DA7D2819431SX2HSF says recovered panics are reported as crashes. A recovered panic should become a console error record with its backtrace field instead.
+- Panics: the panic hook writes `crash.log` with a backtrace for panics that end the process only. A recovered panic is an error record whose log file line ends with its stack (ADR 0108); its console record carries no stack yet.
 - The trap backtrace of a gadget already travels as the record field `trap` (decided 2026-11-17); the same field style fits.
 
 ## Relations

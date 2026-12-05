@@ -22,6 +22,21 @@ use std::sync::OnceLock;
 use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::task::JoinHandle;
 
+/// The thread name the app gives the workers and the blocking pool of the
+/// runtime it installs with [`init`].
+pub const APP_RUNTIME_THREAD: &str = "torchsnap-core";
+
+/// The thread name of the workers of the runtime that [`handle`] starts
+/// when none was installed.
+pub const DEFAULT_RUNTIME_THREAD: &str = "torchsnap-default-runtime";
+
+/// Whether a thread of this name belongs to one of the two runtimes.
+/// Tokio catches the panics of the tasks on these threads, so the panic
+/// hook treats them as recovered.
+pub fn is_runtime_thread(name: Option<&str>) -> bool {
+    matches!(name, Some(APP_RUNTIME_THREAD | DEFAULT_RUNTIME_THREAD))
+}
+
 static INSTALLED: OnceLock<Handle> = OnceLock::new();
 static DEFAULT: OnceLock<Runtime> = OnceLock::new();
 
@@ -41,7 +56,7 @@ pub fn handle() -> Handle {
         .get_or_init(|| {
             Builder::new_multi_thread()
                 .enable_all()
-                .thread_name("torchsnap-default-runtime")
+                .thread_name(DEFAULT_RUNTIME_THREAD)
                 .build()
                 .expect("a default tokio runtime can be built")
         })
@@ -76,6 +91,26 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_two_runtimes_workers_count_as_runtime_threads() {
+        assert!(is_runtime_thread(Some("torchsnap-core")));
+        assert!(is_runtime_thread(Some("torchsnap-default-runtime")));
+        for other in [Some("main"), Some("settings-dispatch"), Some(""), None] {
+            assert!(!is_runtime_thread(other), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn the_default_runtime_names_its_threads_as_the_constant_says() {
+        // `block_on` runs on this thread; a spawned task runs on a worker.
+        let worker = block_on(async {
+            spawn(async { std::thread::current().name().map(str::to_owned) })
+                .await
+                .expect("the task does not panic")
+        });
+        assert!(is_runtime_thread(worker.as_deref()), "{worker:?}");
+    }
 
     #[test]
     fn block_on_works_without_an_installed_runtime() {

@@ -99,7 +99,7 @@ fn run_dispatch(
 
 /// Run `work`, and log instead of unwinding when it panics.
 fn guarded(what: &str, key: &str, work: impl FnOnce()) {
-    if let Err(payload) = catch_unwind(AssertUnwindSafe(work)) {
+    if let Err(payload) = catch_unwind(AssertUnwindSafe(|| crate::panics::recovering(work))) {
         log::error!(
             "settings: {what} panicked while handling `{key}`: {}",
             panic_message(payload.as_ref())
@@ -201,6 +201,16 @@ mod tests {
         });
 
         assert!(seen.lock().unwrap().contains(&"beta".to_string()));
+    }
+
+    #[test]
+    fn guarded_work_runs_inside_a_recovery_scope() {
+        let seen = std::cell::Cell::new(None);
+        guarded("a test", "key", || {
+            seen.set(Some(crate::panics::is_recovering()));
+        });
+        assert_eq!(seen.get(), Some(true));
+        assert!(!crate::panics::is_recovering());
     }
 
     #[test]
