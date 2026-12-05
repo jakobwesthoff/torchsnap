@@ -131,10 +131,10 @@ pub(crate) fn comparable_key(raw: &str) -> Option<std::borrow::Cow<'_, str>> {
 pub(crate) fn find_key<'k>(
     wanted: &str,
     count: u32,
-    key_at: impl Fn(u32) -> &'k str,
+    key_at: impl Fn(u32) -> std::borrow::Cow<'k, str>,
 ) -> Option<u32> {
     let wanted = comparable_key(wanted)?;
-    (0..count).find(|&index| comparable_key(key_at(index)).is_some_and(|key| key == wanted))
+    (0..count).find(|&index| comparable_key(&key_at(index)).is_some_and(|key| key == wanted))
 }
 
 #[cfg(test)]

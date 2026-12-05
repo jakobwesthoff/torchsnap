@@ -92,7 +92,7 @@ fn a_calculator_like_view_decodes_without_diagnostics() {
         .child(
             ui::list("History")
                 .filter_matcher()
-                .items(&["h1", "h2"], |key| key, |key| item(key))
+                .items(&["h1", "h2"], |key| *key, |key| item(key))
                 .empty(ui::empty("No calculations yet")),
         )
         .into();
@@ -512,9 +512,9 @@ fn sections_become_runs_and_an_empty_section_is_dropped() {
     let view = ok(&wire(
         ui::list("Parcels")
             .item(item("loose"))
-            .section("On the way", &["p1", "p2"], |key| key, |key| item(key))
-            .section("Delayed", &[] as &[&str], |key| key, |key| item(key))
-            .section("Delivered", &["p3"], |key| key, |key| item(key)),
+            .section("On the way", &["p1", "p2"], |key| *key, |key| item(key))
+            .section("Delayed", &[] as &[&str], |key| *key, |key| item(key))
+            .section("Delivered", &["p3"], |key| *key, |key| item(key)),
     ));
     let collection = view.value.collection().expect("kept");
     let runs: Vec<(Option<&str>, std::ops::Range<usize>)> = collection

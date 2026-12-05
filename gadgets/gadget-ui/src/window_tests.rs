@@ -655,3 +655,47 @@ fn a_whole_list_also_keeps_at_most_4096_sections() {
     assert_eq!(collection.total, 1, "the list goes whole");
     assert_eq!(collection.sections.len(), 4_096);
 }
+
+// --- keys a list owns --------------------------------------------------------------
+
+/// A row whose key is its database row id, which the list writes out.
+struct Row {
+    id: i64,
+    title: &'static str,
+}
+
+#[test]
+fn a_key_the_callback_writes_out_finds_the_selected_row() {
+    let rows: Vec<Row> = (0..10_000)
+        .map(|id| Row {
+            id: 1_000 + id,
+            title: "Row",
+        })
+        .collect();
+    let list = ui::list::<Msg>("Rows").items(
+        &rows,
+        |row| row.id.to_string(),
+        |row| ui::item(row.id.to_string(), row.title),
+    );
+    let request = WindowRequest {
+        selected: Some("8000".into()),
+        opening: true,
+        count: 50,
+        ..WindowRequest::default()
+    };
+    let collection = under(request, list);
+    assert_eq!(collection.selected_index, Some(7_000));
+    assert!(item_keys(&collection).contains(&"8000"));
+}
+
+#[test]
+fn a_borrowed_key_still_compiles() {
+    let keys = keys(3);
+    let list = ui::list::<Msg>("Keys").section(
+        "All",
+        &keys,
+        |key| key.as_str(),
+        |key| ui::item(key.as_str(), "Title"),
+    );
+    assert_eq!(item_keys(&alone(list)), ["k0", "k1", "k2"]);
+}

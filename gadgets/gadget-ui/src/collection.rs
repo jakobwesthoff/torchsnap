@@ -5,6 +5,7 @@
 //! The builders of the nodes only a view has: the collection the user
 //! moves through, its empty state, and the status line.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::marker::PhantomData;
 use std::ops::Range;
@@ -64,7 +65,7 @@ enum Part<'a, M> {
 
 struct Source<'a, M> {
     len: u32,
-    key: Box<dyn Fn(usize) -> &'a str + 'a>,
+    key: Box<dyn Fn(usize) -> Cow<'a, str> + 'a>,
     build: Box<dyn Fn(usize) -> Item<M> + 'a>,
 }
 
@@ -148,17 +149,19 @@ impl<'a, M, L> Collection<'a, M, L> {
     /// item key without building the item, so a list too long to send
     /// whole can find the selected element; `build` makes the item. Both
     /// run when the list turns into a node, `build` only for the elements
-    /// one tree carries.
-    pub fn items<T: 'a>(
+    /// one tree carries. A key borrowed from the element (`|note|
+    /// note.id.as_str()`) costs no copy; one the element does not hold as
+    /// text, such as a row id, is written out (`|row| row.id.to_string()`).
+    pub fn items<T: 'a, K: Into<Cow<'a, str>>>(
         mut self,
         elements: &'a [T],
-        key: impl Fn(&T) -> &str + 'a,
+        key: impl Fn(&'a T) -> K + 'a,
         build: impl Fn(&T) -> Item<M> + 'a,
     ) -> Self {
         if !elements.is_empty() {
             self.parts.push(Part::Many(Source {
                 len: u32::try_from(elements.len()).unwrap_or(u32::MAX),
-                key: Box::new(move |index| key(&elements[index])),
+                key: Box::new(move |index| key(&elements[index]).into()),
                 build: Box::new(move |index| build(&elements[index])),
             }));
         }
@@ -167,11 +170,11 @@ impl<'a, M, L> Collection<'a, M, L> {
 
     /// Start a section titled `title` that holds an item for each element,
     /// as [`Collection::items`] builds them.
-    pub fn section<T: 'a>(
+    pub fn section<T: 'a, K: Into<Cow<'a, str>>>(
         mut self,
         title: impl Into<String>,
         elements: &'a [T],
-        key: impl Fn(&T) -> &str + 'a,
+        key: impl Fn(&'a T) -> K + 'a,
         build: impl Fn(&T) -> Item<M> + 'a,
     ) -> Self {
         let first = self.total() as usize;
@@ -237,10 +240,10 @@ impl<'a, M, L> Collection<'a, M, L> {
         (part, (index - self.firsts[part]) as usize)
     }
 
-    fn key_at(&self, index: u32) -> &str {
+    fn key_at(&self, index: u32) -> Cow<'_, str> {
         let (part, inner) = self.locate(index);
         match &self.parts[part] {
-            Part::One(item) => item.as_ref().map_or("", |item| item.key()),
+            Part::One(item) => Cow::Borrowed(item.as_ref().map_or("", |item| item.key())),
             Part::Many(source) => (source.key)(inner),
         }
     }
