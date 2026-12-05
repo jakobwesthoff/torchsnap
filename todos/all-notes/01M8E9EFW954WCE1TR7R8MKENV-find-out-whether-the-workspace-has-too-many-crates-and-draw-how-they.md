@@ -25,6 +25,9 @@ that test runs write less to disk and finish sooner.
 - `gadgets/` workspace, 14 crates: `ui-kit`, `gadget-ui`,
   `gadget-ui-host`, `gadget-sdk`, `gadget-sql`, `gadget-manifest` and
   the eight bundled gadgets.
+- On 2026-12-01 the root workspace still has the same 24; the `gadgets/`
+  workspace has 15, with `torchsnap-link` (one link validator, naming step
+  N5a, `13a07160`).
 
 ## Measurements already made
 
@@ -61,6 +64,16 @@ on the Mac in November 2026; the reports are attached:
 - Either way: an architecture overview for a reader, a short document
   and one or more diagrams (SVG), showing each crate's job, the
   dependency direction and how a gadget's call travels through them.
+- What the planned move of the native gadgets to WASM gadgets (todo
+  `01M8PK5RVBMFC425XYDTZQZ6ZV-work-out-what-each-native-gadget-needs-to-become-a-wasm-gadget.md`)
+  removes: `torchsnap-builtin-gadgets` and the platform traits it shares
+  would shrink or go, which changes the answer for the crates around it.
+
+## Decisions
+
+- Jakob, 2026-12-01 (chat): he still thinks the workspace has too many
+  crates; investigate, and where it pays, merge crates or change where
+  they are cut. Not now, "at some point".
 
 ## Relations
 
