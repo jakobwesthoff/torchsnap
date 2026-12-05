@@ -163,6 +163,14 @@ pub trait Gadget: ErasedSearch {
     fn search_prefixes(&self) -> &[String] {
         &[]
     }
+
+    /// The page Settings draw for this gadget (ADR 77). Without one
+    /// the gadget gets the generic header with its enable switch.
+    /// Stats and actions on the page reach `handle_message` under
+    /// their `settings_` names.
+    fn settings_page(&self) -> Option<crate::settings::page::SettingsPage> {
+        None
+    }
 }
 
 // =========================================================
@@ -372,6 +380,27 @@ mod search_tests {
         fn execute(&self, _: Unencodable) -> anyhow::Result<PostAction> {
             Ok(PostAction::Nothing)
         }
+    }
+
+    struct PlainGadget;
+
+    impl Gadget for PlainGadget {
+        fn id(&self) -> &str {
+            "plain"
+        }
+    }
+
+    impl Search for PlainGadget {
+        type Command = Command;
+
+        fn execute(&self, _: Command) -> anyhow::Result<PostAction> {
+            Ok(PostAction::Nothing)
+        }
+    }
+
+    #[test]
+    fn gadget_has_no_settings_page_unless_it_declares_one() {
+        assert_eq!(PlainGadget.settings_page(), None);
     }
 
     #[test]

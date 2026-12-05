@@ -569,6 +569,10 @@ impl Gadget for WasmGadgetBridge {
         self.manifest.gadget.id.as_str()
     }
 
+    fn settings_page(&self) -> Option<crate::settings::page::SettingsPage> {
+        self.manifest.settings_page.clone()
+    }
+
     fn initialize_settings(&self, mut settings: SettingsInit) -> SettingsInit {
         for (key, toml_value) in &self.manifest.settings {
             if let Ok(json_value) = serde_json::to_value(toml_value) {
@@ -927,6 +931,37 @@ mod tests {
         let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
         assert!(!bridge.instance_is_some());
         assert!(matches!(bridge.sql_config_for_tests(), SqlConfig::None));
+    }
+
+    #[test]
+    fn settings_page_comes_from_the_manifest() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let without_page = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
+        assert_eq!(Gadget::settings_page(&without_page), None);
+
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget");
+        let fixture_manifest = std::fs::read_to_string(fixture_path.join("manifest.toml"))
+            .expect("fixture manifest is readable");
+        let manifest = crate::wasm::manifest::Manifest::parse(&format!(
+            "{fixture_manifest}\n[settings]\nflag = true\n\
+             [[settings-page.section]]\n[[settings-page.section.item]]\n\
+             type = \"toggle\"\nkey = \"flag\"\nlabel = \"Flag\"\n"
+        ))
+        .expect("manifest with a page parses");
+        assert!(manifest.settings_page.is_some());
+
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+        let bridge = WasmGadgetBridge::new(
+            manifest.clone(),
+            test_runtime(),
+            LogContext::test_context(),
+            source,
+            tmp.path(),
+            test_caps(),
+        )
+        .expect("bridge construction");
+        assert_eq!(Gadget::settings_page(&bridge), manifest.settings_page);
     }
 
     #[test]
