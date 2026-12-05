@@ -13,8 +13,9 @@
 //! primitive the renderer does not draw fails to compile.
 //!
 //! What only the owner of the tree knows comes from a [`TreeOwner`]:
-//! running a command, which actionables are selected, the pixels of an
-//! image, the time.
+//! running a command, which actionables and rows are selected, the pixels
+//! of an image, the time. What the owner needs to know about the layout
+//! goes back to it in a [`report::FrameReport`].
 
 mod actionable;
 mod animate;
@@ -25,6 +26,7 @@ mod image;
 mod look;
 mod markdown;
 mod overlay;
+pub mod report;
 pub mod stops;
 pub mod style;
 mod tabgroup;
@@ -42,6 +44,7 @@ use gpui::{
 use torchsnap_ui_kit::primitives::*;
 use torchsnap_ui_kit::{Action, Icon, Primitive, Slot};
 
+use self::report::FrameReport;
 use crate::controls::time_label::Now;
 
 // =========================================================
@@ -74,6 +77,11 @@ pub trait TreeOwner<A> {
     /// The state of the actionable at `path`.
     fn actionable_state(&self, path: &str) -> ActionableState;
 
+    /// The index of the selected row or cell of the list or grid at
+    /// `path`, in the whole collection. The collection draws that item
+    /// selected and scrolls it into view whenever it changes.
+    fn selected_index(&self, path: &str) -> Option<u32>;
+
     /// The pixels of an image, once they are loaded.
     fn image(&self, source: &ImageSource) -> Option<Arc<RenderImage>>;
 
@@ -97,6 +105,7 @@ pub struct TreeElement<A: Clone + 'static> {
     /// The first segment of every path in the tree, so two trees in one
     /// window keep their state apart.
     root: SharedString,
+    report: Option<FrameReport>,
 }
 
 impl<A: Clone + 'static> TreeElement<A> {
@@ -109,7 +118,15 @@ impl<A: Clone + 'static> TreeElement<A> {
             tree,
             owner,
             root: root.into(),
+            report: None,
         }
+    }
+
+    /// Fills `report` with the layout of every frame drawn.
+    #[must_use]
+    pub fn report_to(mut self, report: FrameReport) -> Self {
+        self.report = Some(report);
+        self
     }
 }
 
@@ -118,7 +135,10 @@ impl<A: Clone + 'static> RenderOnce for TreeElement<A> {
         // The root node takes a segment like every other node, so its key
         // is part of every path below it, as in the host's paths: a new
         // root key starts the whole tree's state over.
-        let context = Context::root(self.root).child(child_key(&self.tree), 0);
+        if let Some(report) = &self.report {
+            report.start_frame();
+        }
+        let context = Context::root(self.root, self.report).child(child_key(&self.tree), 0);
         draw(&self.tree, &context, &self.owner, window, cx)
     }
 }
@@ -144,15 +164,21 @@ pub struct Context {
     /// the animation's id. GPUI rotates only SVG, so the icon applies it,
     /// not the `animate`.
     spin: Option<ElementId>,
+    /// Set on the item of a list or grid that the owner selected by
+    /// index: the actionable that is the item draws as selected.
+    selected_item: bool,
+    report: Option<FrameReport>,
 }
 
 impl Context {
-    fn root(root: SharedString) -> Self {
+    fn root(root: SharedString, report: Option<FrameReport>) -> Self {
         Self {
             path: root,
             group: None,
             state: ActionableState::default(),
             spin: None,
+            selected_item: false,
+            report,
         }
     }
 

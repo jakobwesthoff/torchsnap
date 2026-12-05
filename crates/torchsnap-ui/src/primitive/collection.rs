@@ -14,12 +14,13 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, InteractiveElement, IntoElement, ParentElement, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, px, relative,
+    StatefulInteractiveElement, Styled, Window, div, point, px, relative,
 };
 use torchsnap_ui_kit::Primitive;
 use torchsnap_ui_kit::primitives::Section;
 use torchsnap_ui_kit::tokens::Tone;
 
+use super::report::CollectionFrame;
 use super::{Context, TreeOwner, child_key, draw, style};
 use crate::text::label::TextStep;
 use crate::theme::Theme;
@@ -91,16 +92,72 @@ pub(crate) fn lines(
 }
 
 impl Lines {
-    /// The indexes of the lines that reach into the band from `top` down
-    /// `height` points, widened by [`OVERSCAN`] on both sides.
+    /// The indexes of the lines to draw for the viewport from `top` down
+    /// `height` points: those that reach into it, widened by [`OVERSCAN`]
+    /// on both sides.
     pub(crate) fn in_view(
         &self,
         top: f32,
         height: f32,
         line_height: impl Fn(&Line) -> f32,
     ) -> Range<usize> {
-        let from = top - OVERSCAN;
-        let to = top + height + OVERSCAN;
+        self.reaching_into(top - OVERSCAN, top + height + OVERSCAN, line_height)
+    }
+
+    /// The items whose rows reach into the viewport from `top` down
+    /// `height` points, without the overscan: the rows the user sees.
+    pub(crate) fn visible_items(
+        &self,
+        top: f32,
+        height: f32,
+        line_height: impl Fn(&Line) -> f32,
+    ) -> Range<u32> {
+        let lines = &self.lines[self.reaching_into(top, top + height, line_height)];
+        let mut rows = lines.iter().filter_map(|(line, _)| match line {
+            Line::Row(items) => Some(items.clone()),
+            Line::Header(_) => None,
+        });
+        match rows.next() {
+            Some(first) => first.start..rows.next_back().map_or(first.end, |last| last.end),
+            None => 0..0,
+        }
+    }
+
+    /// The scroll offset that brings the row of item `index` into the
+    /// viewport scrolled to `top` and `height` points high, or `None` when
+    /// it is in view already or no row holds the item. A row above comes
+    /// in at the top, with its section's header when it is the section's
+    /// first; a row below comes in at the bottom.
+    pub(crate) fn scroll_to_show(
+        &self,
+        index: u32,
+        top: f32,
+        height: f32,
+        row_height: f32,
+    ) -> Option<f32> {
+        let at = self
+            .lines
+            .iter()
+            .position(|(line, _)| matches!(line, Line::Row(items) if items.contains(&index)))?;
+        let row_top = self.lines[at].1;
+        if row_top < top {
+            let header_above = at
+                .checked_sub(1)
+                .filter(|above| matches!(self.lines[*above].0, Line::Header(_)));
+            return Some(header_above.map_or(row_top, |above| self.lines[above].1));
+        }
+        let row_bottom = row_top + row_height;
+        (row_bottom > top + height).then_some(row_bottom - height)
+    }
+
+    /// The indexes of the lines that reach into the band from `from` to
+    /// `to` points.
+    fn reaching_into(
+        &self,
+        from: f32,
+        to: f32,
+        line_height: impl Fn(&Line) -> f32,
+    ) -> Range<usize> {
         let start = self
             .lines
             .partition_point(|(line, line_top)| line_top + line_height(line) <= from);
@@ -185,7 +242,32 @@ impl<A: Clone + 'static> Collection<'_, A> {
             Line::Header(_) => header_height,
             Line::Row(_) => row_height,
         };
-        let scrolled = -f32::from(handle.offset().y);
+        let mut scrolled = -f32::from(handle.offset().y);
+
+        // The owner's selection moves the list when it changes, not in
+        // every frame, so the user can scroll away from the selected row.
+        // It waits for a viewport, without which no row is out of view.
+        let selected = owner.selected_index(&context.path);
+        let followed = window.use_keyed_state(context.part("followed"), cx, |_, _| None::<u32>);
+        if width > 0.0 && *followed.read(cx) != selected {
+            if let Some(to) =
+                selected.and_then(|index| lines.scroll_to_show(index, scrolled, height, row_height))
+            {
+                scrolled = to;
+                handle.set_offset(point(px(0.0), px(-to)));
+            }
+            followed.update(cx, |followed, _| *followed = selected);
+        }
+
+        if let Some(report) = &context.report {
+            report.collection_drawn(
+                context.path.clone(),
+                CollectionFrame {
+                    columns: per_row,
+                    visible: lines.visible_items(scrolled, height, line_height),
+                },
+            );
+        }
         let visible = lines.in_view(scrolled, height, line_height);
 
         let theme = Theme::of(cx);
@@ -213,7 +295,8 @@ impl<A: Clone + 'static> Collection<'_, A> {
                         // An item's path is its key, or its index in the
                         // whole collection, so it keeps its state as the
                         // window moves.
-                        let item_context = context.child(child_key(item), index as usize);
+                        let mut item_context = context.child(child_key(item), index as usize);
+                        item_context.selected_item = selected == Some(index);
                         let cell = draw(item, &item_context, owner, window, cx);
                         cells.push(div().w(share).h_full().overflow_hidden().child(cell));
                     }

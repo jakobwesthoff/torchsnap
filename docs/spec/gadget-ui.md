@@ -64,7 +64,11 @@ match primitive {
 
 What only the owner of a tree knows comes from a `TreeOwner`: running a
 command, the state of an actionable (selected, focused, disabled), the
-pixels of an image, opening a link, the time. For a gadget's tree the
+selected row or cell of a list or grid by index, the pixels of an image,
+opening a link, the time. The renderer reports back what the owner needs
+of each frame's layout: the bounds of each actionable, the columns and
+the items in view of each list or grid, and the scroll handle of each
+scrolling `div`. For a gadget's tree the
 owner is the launcher, which sends a command to the gadget's session.
 
 ### State

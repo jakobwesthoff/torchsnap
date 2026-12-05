@@ -7,7 +7,10 @@
 
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, InteractiveElement, IntoElement, ParentElement, Styled, Window, div};
+use gpui::{
+    AnyElement, App, InteractiveElement, IntoElement, ParentElement, ScrollHandle, Styled, Window,
+    div,
+};
 use torchsnap_ui_kit::Primitive;
 use torchsnap_ui_kit::primitives::DivProps;
 use torchsnap_ui_kit::tokens::OverflowMode;
@@ -57,10 +60,11 @@ pub(super) fn render<A: Clone + 'static>(
 
 // A `div` that scrolls on an axis is drawn as a `ScrollView`: the view
 // takes the div's sizing like any box, and its content area carries the
-// layout and the look. The view keeps its scroll offset, and the div its
-// focus handle, in keyed state under the node's path, which holds its key:
-// a new tree with the same key keeps them, and a new key starts over. A
-// scrolling div always has a key (its `check`).
+// layout and the look. The div keeps its scroll handle and its focus
+// handle in keyed state under the node's path, which holds its key: a new
+// tree with the same key keeps them, and a new key starts over. A
+// scrolling div always has a key (its `check`). The scroll handle goes to
+// the frame report, so the owner can scroll the div from the keyboard.
 
 fn scroll_container<A: Clone + 'static>(
     props: &DivProps<Primitive<A>>,
@@ -76,8 +80,16 @@ fn scroll_container<A: Clone + 'static>(
         .use_keyed_state(context.part("focus"), cx, |_, cx| cx.focus_handle())
         .read(cx)
         .clone();
-    let view = ScrollView::new(context.part("scroll"))
+    let handle = window
+        .use_keyed_state(context.part("scroll"), cx, |_, _| ScrollHandle::new())
+        .read(cx)
+        .clone();
+    if let Some(report) = &context.report {
+        report.scroller_drawn(context.path.clone(), handle.clone());
+    }
+    let view = ScrollView::new(context.part("scroll-view"))
         .overflow(props.overflow.x, props.overflow.y)
+        .track(&handle)
         .track_focus(&focus);
     let view = style::apply_sizing(view, &props.sizing);
 

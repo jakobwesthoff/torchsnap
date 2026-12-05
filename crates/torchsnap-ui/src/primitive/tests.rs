@@ -26,12 +26,14 @@ fn line(text: &str) -> Line {
 }
 
 /// A host that records the commands it runs, with the path and slot they
-/// came from, and reports `selected` for the keys it is given.
+/// came from, and reports `selected` for the keys it is given and
+/// `selected_row` for every list or grid.
 #[derive(Default)]
 struct TestHost {
     ran: RefCell<Vec<String>>,
     ran_at: RefCell<Vec<(String, torchsnap_ui_kit::Slot)>>,
     selected: Vec<String>,
+    selected_row: std::cell::Cell<Option<u32>>,
     /// Seconds the clock stands past its start.
     later: std::cell::Cell<i64>,
 }
@@ -66,6 +68,10 @@ impl TreeOwner<String> for TestHost {
                 .any(|selected| selected == key_of(path)),
             ..ActionableState::default()
         }
+    }
+
+    fn selected_index(&self, _: &str) -> Option<u32> {
+        self.selected_row.get()
     }
 
     fn image(&self, _: &ImageSource) -> Option<Arc<RenderImage>> {
@@ -439,6 +445,9 @@ fn an_actionable_asks_its_owner_for_its_state_by_path(cx: &mut TestAppContext) {
                 ..ActionableState::default()
             }
         }
+        fn selected_index(&self, _: &str) -> Option<u32> {
+            None
+        }
         fn image(&self, _: &ImageSource) -> Option<Arc<RenderImage>> {
             None
         }
@@ -504,6 +513,8 @@ fn disabled_wins_over_focused_and_selected() {
             disabled,
         },
         spin: None,
+        selected_item: false,
+        report: None,
     };
     assert_eq!(
         in_state(Tone::Normal, &states, &scope(false, false, false)),
@@ -835,4 +846,165 @@ fn a_relative_time_redraws_once_a_minute_with_the_new_text(cx: &mut TestAppConte
     cx.run_until_parked();
     assert_eq!(redraws.get(), 1);
     assert_eq!(label.read_with(cx, |label, _| label.text()), "6 min ago");
+}
+
+// =========================================================
+// The frame report
+// =========================================================
+
+/// Draws `tree` like [`draw`], filling the report it returns.
+fn draw_reporting(
+    cx: &mut TestAppContext,
+    host: Rc<TestHost>,
+    tree: Primitive<String>,
+) -> (report::FrameReport, &mut VisualTestContext) {
+    let report = report::FrameReport::default();
+    let filled = report.clone();
+    let (_, cx) = probe(cx, move || {
+        let owner = host.clone() as Rc<dyn TreeOwner<String>>;
+        TreeElement::new("test", Rc::new(tree.clone()), owner)
+            .report_to(filled.clone())
+            .into_any_element()
+    });
+    settle(cx);
+    (report, cx)
+}
+
+#[gpui::test]
+fn an_actionable_reports_where_it_was_laid_out(cx: &mut TestAppContext) {
+    let (report, cx) = draw_reporting(cx, Rc::default(), selectable_entry());
+    let element = cx.debug_bounds("entry").expect("laid out");
+    let reported = report.bounds("test/entry").expect("reported");
+    assert_eq!(reported.origin, element.origin);
+    // The entry shows a 40 by 20 point box, narrower than its element.
+    assert_eq!(reported.size, gpui::size(px(40.0), px(20.0)));
+}
+
+#[gpui::test]
+fn a_scrolling_div_hands_its_owner_the_handle_that_scrolls_it(cx: &mut TestAppContext) {
+    let tree = scroller("pane", scrolls_y(OverflowMode::Auto), 100.0, 400.0);
+    let (report, cx) = draw_reporting(cx, Rc::default(), tree);
+    let start = top_of(cx, "tall");
+    let handle = report.scroll_handle("test/pane").expect("the pane scrolls");
+    handle.set_offset(gpui::point(px(0.0), px(-40.0)));
+    cx.update(|window, _| window.refresh());
+    settle(cx);
+    assert_eq!(top_of(cx, "tall"), start - 40.0);
+}
+
+#[gpui::test]
+fn a_virtual_list_reports_one_column_and_the_rows_in_view(cx: &mut TestAppContext) {
+    let (report, _) = draw_reporting(cx, Rc::default(), long_list());
+    let list = report
+        .collection("test/pane/list")
+        .expect("the list was drawn");
+    assert_eq!(list.columns, 1);
+    // A 100 point pane shows five rows of 20.
+    assert_eq!(list.visible, 0..5);
+}
+
+#[gpui::test]
+fn a_report_forgets_what_the_last_frame_did_not_draw(cx: &mut TestAppContext) {
+    let tree = Rc::new(RefCell::new(selectable_entry()));
+    let report = report::FrameReport::default();
+    let filled = report.clone();
+    let swapped = tree.clone();
+    let (_, cx) = probe(cx, move || {
+        let owner = Rc::new(TestHost::default()) as Rc<dyn TreeOwner<String>>;
+        TreeElement::new("test", Rc::new(swapped.borrow().clone()), owner)
+            .report_to(filled.clone())
+            .into_any_element()
+    });
+    settle(cx);
+    assert!(report.bounds("test/entry").is_some());
+
+    *tree.borrow_mut() = keyed("empty", width(10.0), Overflow::default(), Vec::new());
+    cx.update(|window, _| window.refresh());
+    settle(cx);
+    assert_eq!(report.bounds("test/entry"), None);
+}
+
+#[gpui::test]
+fn a_selected_row_scrolls_into_view_once_and_lets_the_user_scroll_away(cx: &mut TestAppContext) {
+    let host = Rc::new(TestHost::default());
+    host.selected_row.set(Some(50));
+    let (report, cx) = draw_reporting(cx, host.clone(), long_list());
+    let visible = |report: &report::FrameReport| {
+        report
+            .collection("test/pane/list")
+            .expect("the list was drawn")
+            .visible
+    };
+    assert!(visible(&report).contains(&50), "{:?}", visible(&report));
+
+    // The same selection in the next frames leaves the user's scrolling
+    // alone.
+    wheel_down(cx, 400.0);
+    assert!(!visible(&report).contains(&50), "{:?}", visible(&report));
+
+    host.selected_row.set(Some(10));
+    cx.update(|window, _| window.refresh());
+    settle(cx);
+    assert!(visible(&report).contains(&10), "{:?}", visible(&report));
+}
+
+#[gpui::test]
+fn the_row_selected_by_index_draws_selected(cx: &mut TestAppContext) {
+    let row = |n: u32| {
+        Primitive::from(ActionableProps {
+            key: format!("row-{n}"),
+            label: line("Row"),
+            actions: Actions::new().primary("Open", "open".to_owned()),
+            disabled: false,
+            child: Primitive::from(DivProps {
+                sizing: width(40.0),
+                look: Look {
+                    selected: Some(Style {
+                        fill: Some(Fill::Selection),
+                        ..Style::default()
+                    }),
+                    ..Look::default()
+                },
+                ..DivProps::default()
+            }),
+        })
+    };
+    let list = Primitive::from(VirtualListProps {
+        key: "list".into(),
+        label: line("Rows"),
+        row_height: 20.0,
+        section_height: None,
+        total: None,
+        offset: 0,
+        rows: (0..3).map(row).collect(),
+        sections: Vec::new(),
+        placeholder: keyed("placeholder", width(10.0), Overflow::default(), Vec::new()),
+    });
+    let pane = Sizing {
+        size: Dimensions {
+            width: Size::Points(200.0),
+            height: Size::Points(100.0),
+        },
+        ..Sizing::default()
+    };
+    let host = Rc::new(TestHost::default());
+    host.selected_row.set(Some(1));
+    let (_, cx) = draw_reporting(
+        cx,
+        host,
+        keyed("pane", pane, Overflow::default(), vec![list]),
+    );
+    let selection = Colors::light().selection;
+    let (painted, scale): (Vec<_>, f32) = cx.update(|window, _| {
+        let painted = window
+            .painted_quads()
+            .iter()
+            .filter(|quad| quad.background.as_solid() == Some(selection))
+            .map(|quad| quad.bounds)
+            .collect();
+        (painted, window.scale_factor())
+    });
+    let second = cx.debug_bounds("row-1").expect("laid out");
+    assert_eq!(painted.len(), 1, "one row is selected");
+    assert_eq!(painted[0].origin.y, second.origin.y.scale(scale));
 }

@@ -79,3 +79,50 @@ fn the_top_of_the_list_is_in_view_before_the_first_layout() {
     let lines = lines(1_000, 1, &[], 20.0, 28.0);
     assert_eq!(lines.in_view(0.0, 0.0, |_| 20.0), 0..10);
 }
+
+#[test]
+fn the_visible_items_are_the_rows_in_the_viewport_without_the_overscan() {
+    let lines = lines(1_000, 1, &[], 20.0, 28.0);
+    assert_eq!(lines.visible_items(10_000.0, 100.0, |_| 20.0), 500..505);
+    // Scrolled half a row further, a sixth row reaches into the bottom.
+    assert_eq!(lines.visible_items(10_010.0, 100.0, |_| 20.0), 500..506);
+}
+
+#[test]
+fn no_item_is_visible_before_the_first_layout() {
+    let lines = lines(1_000, 1, &[], 20.0, 28.0);
+    assert_eq!(lines.visible_items(0.0, 0.0, |_| 20.0), 0..0);
+}
+
+#[test]
+fn a_row_below_the_viewport_comes_in_at_the_bottom() {
+    let lines = lines(1_000, 1, &[], 20.0, 28.0);
+    // Row 10 spans 200 to 220; a 100 point viewport ends with it at 120.
+    assert_eq!(lines.scroll_to_show(10, 0.0, 100.0, 20.0), Some(120.0));
+}
+
+#[test]
+fn a_row_above_the_viewport_comes_in_at_the_top() {
+    let lines = lines(1_000, 1, &[], 20.0, 28.0);
+    assert_eq!(lines.scroll_to_show(2, 100.0, 100.0, 20.0), Some(40.0));
+}
+
+#[test]
+fn a_row_in_view_keeps_the_offset() {
+    let lines = lines(1_000, 1, &[], 20.0, 28.0);
+    assert_eq!(lines.scroll_to_show(3, 0.0, 100.0, 20.0), None);
+}
+
+#[test]
+fn the_first_row_of_a_section_comes_in_with_its_header() {
+    // The second section's header sits at 68, its first row at 96.
+    let lines = lines(4, 1, &[section(0), section(2)], 20.0, 28.0);
+    assert_eq!(lines.scroll_to_show(2, 100.0, 40.0, 20.0), Some(68.0));
+}
+
+#[test]
+fn a_cell_scrolls_its_grid_row_into_view() {
+    // Rows of three cells, 40 points high: cell 7 sits in the third row.
+    let lines = lines(9, 3, &[], 40.0, 28.0);
+    assert_eq!(lines.scroll_to_show(7, 0.0, 60.0, 40.0), Some(60.0));
+}

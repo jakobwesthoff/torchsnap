@@ -60,6 +60,10 @@ impl TreeOwner<String> for StoryHost {
         }
     }
 
+    fn selected_index(&self, _: &str) -> Option<u32> {
+        None
+    }
+
     fn image(&self, _: &ImageSource) -> Option<Arc<RenderImage>> {
         None
     }
