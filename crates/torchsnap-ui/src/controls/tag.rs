@@ -79,7 +79,7 @@ impl RenderOnce for Tag {
         }
         let outline = match self.tone {
             Tone::Neutral => palette.border,
-            Tone::Accent | Tone::Error => text.opacity(0.4),
+            Tone::Accent | Tone::Error | Tone::Success | Tone::Warning => text.opacity(0.4),
         };
         div()
             .h(px(Self::HEIGHT))

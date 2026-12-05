@@ -50,6 +50,8 @@ pub struct Metrics {
     pub text_sm: TextSize,
     pub text_base: TextSize,
     pub text_lg: TextSize,
+    /// The large figure of an inline view, such as a calculator's answer.
+    pub text_display: TextSize,
 }
 
 impl Metrics {
@@ -76,6 +78,7 @@ impl Metrics {
             text_sm: text(14.0, 20.0),
             text_base: text(16.0, 24.0),
             text_lg: text(18.0, 28.0),
+            text_display: text(28.0, 36.0),
         }
     }
 }
@@ -84,7 +87,7 @@ impl Metrics {
 mod tests {
     use super::*;
 
-    fn text_sizes(metrics: &Metrics) -> [TextSize; 6] {
+    fn text_sizes(metrics: &Metrics) -> [TextSize; 7] {
         [
             metrics.text_micro,
             metrics.text_caption,
@@ -92,6 +95,7 @@ mod tests {
             metrics.text_sm,
             metrics.text_base,
             metrics.text_lg,
+            metrics.text_display,
         ]
     }
 
@@ -114,6 +118,13 @@ mod tests {
         for size in text_sizes(&Metrics::standard()) {
             assert_eq!(f32::from(size.line_height).fract(), 0.0);
         }
+    }
+
+    #[test]
+    fn display_text_is_28_on_a_36_point_line() {
+        let display = Metrics::standard().text_display;
+        assert_eq!(display.size, px(28.0));
+        assert_eq!(display.line_height, px(36.0));
     }
 
     #[test]

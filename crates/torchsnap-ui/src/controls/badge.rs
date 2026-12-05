@@ -20,6 +20,8 @@ pub enum Tone {
     Neutral,
     Accent,
     Error,
+    Success,
+    Warning,
 }
 
 impl Tone {
@@ -29,6 +31,8 @@ impl Tone {
             Tone::Neutral => palette.text_secondary,
             Tone::Accent => palette.accent,
             Tone::Error => palette.error,
+            Tone::Success => palette.success,
+            Tone::Warning => palette.warning,
         };
         (text, text.opacity(0.15))
     }
@@ -120,6 +124,7 @@ mod tests {
     use super::*;
     use crate::controls::testing::{laid_out_width, paints_background};
     use crate::test_support::{laid_out_height, probe};
+    use crate::theme::Colors;
 
     #[gpui::test]
     fn the_badge_takes_its_fixed_height_and_hugs_its_text(cx: &mut TestAppContext) {
@@ -153,9 +158,24 @@ mod tests {
         assert_eq!(node.text().as_ref(), "Bundled");
     }
 
+    #[test]
+    fn success_and_warning_have_their_own_text_colour() {
+        let palette = Colors::light();
+        assert_eq!(Tone::Success.colours(&palette).0, palette.success);
+        assert_eq!(Tone::Warning.colours(&palette).0, palette.warning);
+        let others = [palette.text_secondary, palette.accent, palette.error];
+        assert!(!others.contains(&palette.success));
+    }
+
     #[gpui::test]
     fn each_tone_tints_the_badge_in_its_own_colour(cx: &mut TestAppContext) {
-        for tone in [Tone::Neutral, Tone::Accent, Tone::Error] {
+        for tone in [
+            Tone::Neutral,
+            Tone::Accent,
+            Tone::Error,
+            Tone::Success,
+            Tone::Warning,
+        ] {
             let (_, cx) = probe(cx, move || {
                 Badge::new("badge", "Bundled").tone(tone).into_any_element()
             });

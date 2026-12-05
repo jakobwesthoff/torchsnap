@@ -29,6 +29,7 @@ pub mod switch;
 pub mod tag;
 #[cfg(test)]
 pub(crate) mod testing;
+pub mod time_label;
 
 pub use badge::{Badge, Tone};
 pub use button::{Button, ButtonVariant};

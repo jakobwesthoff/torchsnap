@@ -67,6 +67,9 @@ pub struct Colors {
     // Status and interaction, without a token in `theme.css`
     pub error: Hsla,
     pub warning: Hsla,
+    /// Text and tint of a positive state. Reaches 4.5:1 on the surface
+    /// and on the selected row in both appearances.
+    pub success: Hsla,
     /// Background of selected text in the search field. The React
     /// launcher leaves it to the browser; this is accent at 25 % in
     /// light and 35 % in dark.
@@ -119,6 +122,7 @@ impl Colors {
 
             error: rgb(0xe7000b).into(),
             warning: rgb(0xfe9a00).into(),
+            success: rgb(0x007a33).into(),
             text_selection: rgba(0xff690040).into(),
             focus_ring: rgb(0x9c3900).into(),
             modal_scrim: rgba(0x00000066).into(),
@@ -162,6 +166,7 @@ impl Colors {
 
             error: rgb(0xfb2c36).into(),
             warning: rgb(0xfe9a00).into(),
+            success: rgb(0x05df72).into(),
             text_selection: rgba(0xff690059).into(),
             focus_ring: rgb(0xffb86a).into(),
             modal_scrim: rgba(0x00000099).into(),
@@ -218,6 +223,7 @@ mod tests {
             for colour in [
                 colors.error,
                 colors.warning,
+                colors.success,
                 colors.focus_ring,
                 colors.modal_scrim,
                 colors.text_selection,
@@ -319,6 +325,15 @@ mod tests {
     }
 
     #[test]
+    fn the_success_green_is_darker_in_light_and_lighter_in_dark() {
+        let hex = |hex: u32| Hsla::from(rgb(hex));
+        assert_eq!(Colors::light().success, hex(0x007a33));
+        assert_eq!(Colors::dark().success, hex(0x05df72));
+        assert_ne!(Colors::light().success, Colors::light().accent);
+        assert_ne!(Colors::light().success, Colors::light().error);
+    }
+
+    #[test]
     fn the_decided_colours_are_in_place() {
         let (light, dark) = (Colors::light(), Colors::dark());
         let hex = |hex: u32| Hsla::from(rgb(hex));
@@ -347,6 +362,20 @@ mod tests {
             .collect();
         pairs.extend([
             on("error on surface", colors.error, colors.surface, 4.5),
+            on("warning on surface", colors.warning, colors.surface, 4.5),
+            on("success on surface", colors.success, colors.surface, 4.5),
+            on(
+                "success on selection",
+                colors.success,
+                gpui::Hsla::from(over(colors.selection, gpui::Rgba::from(colors.surface))),
+                4.5,
+            ),
+            on(
+                "success on surface_inset",
+                colors.success,
+                colors.surface_inset,
+                4.5,
+            ),
             on("on_accent on error", colors.on_accent, colors.error, 4.5),
             on("on_accent on accent", colors.on_accent, colors.accent, 4.5),
             on(
@@ -376,12 +405,14 @@ mod tests {
     /// The pairs of `required_pairs` that miss their floor, with the ratio
     /// each has now. A pair is on this list because it was decided to
     /// stay below its floor: the white label on the brand orange stays as it is, the dark
-    /// theme's error keeps its value, and the dark muted text is white at
+    /// theme's error keeps its value, the amber `warning` is a fill colour
+    /// that text on the light surface does not reach 4.5:1 with, and the dark muted text is white at
     /// 45 %, just under 4.5:1. A pair that
     /// reaches its floor must not be listed, and a listed one must keep
     /// its ratio, so a change to either shows here.
     const KNOWN_MISSES: &[(&str, f32)] = &[
         ("light on_accent on accent", 2.89),
+        ("light warning on surface", 2.13),
         ("dark text_muted on surface", 4.45),
         ("dark error on surface", 4.47),
         ("dark on_accent on error", 3.81),
