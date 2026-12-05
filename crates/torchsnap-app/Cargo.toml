@@ -35,6 +35,7 @@ path = "src/main.rs"
 anyhow = "1"
 base64 = "0.23"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+flate2 = "1.1.11"
 futures = "0.3"
 gpui.workspace = true
 gpui_platform.workspace = true
@@ -60,7 +61,6 @@ gpui_apple.workspace = true
 torchsnap-ui = { path = "../torchsnap-ui", features = ["test-support"] }
 tempfile = "3"
 minisign = "0.10.0"
-flate2 = "1.1.11"
 tar = { version = "0.4.46", default-features = false }
 torchsnap-core = { version = "0.16.0", path = "../torchsnap-core", features = ["test-support"] }
 
