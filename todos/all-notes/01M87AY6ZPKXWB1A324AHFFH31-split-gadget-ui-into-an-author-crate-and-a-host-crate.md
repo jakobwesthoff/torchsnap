@@ -31,7 +31,7 @@ small step of its own.
 
 The boundary between what an author sees and what only the host does is
 the point; build speed and size are results. Licence headers and the
-architecture test's crate rules (`crates/torchsnap-app/tests/architecture.rs`)
+architecture test's crate rules (`crates/torchsnap-app/tests/architecture/`)
 change with the new crate.
 
 ## Relations

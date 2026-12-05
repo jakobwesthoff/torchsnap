@@ -42,7 +42,7 @@ rw-codefill), but the pattern remains elsewhere.
 ## To do
 
 - Document the rule (ADR) and the accepted exception.
-- Enforce it: a check in `crates/torchsnap-app/tests/architecture.rs` or a
+- Enforce it: a check in `crates/torchsnap-app/tests/architecture/` or a
   lint that flags geometry arithmetic outside an allow-list; how exactly
   is open.
 - Convert each site to layout (flex, `min_h_full`/`max_h_full`,
@@ -58,7 +58,7 @@ rw-codefill), but the pattern remains elsewhere.
 - Result: of 384 candidate lines, most are allowed (design tokens, text measurement, bounds reads for hit tests, scroll and paint, list windowing). 18 violations form three chains: the gadget detail (room minus constants, derived width, facts height), the split's above cap, and the launcher card (room from a sum of constants, passed down as a fixed height). All five known sites of this todo are still present at moved lines.
 - Recommendation: fix the detail and split chains first (M each), then the image and scroll caps (M), then the launcher card (L). Decide first whether the window size may come from row counts.
 - Effort: about L overall.
-- Enforcement: new geometry rules in crates/torchsnap-app/tests/architecture.rs (ban fit_content, ban the room name outside a windowing allowlist, ban heights summed from HEIGHT tokens, ban px arithmetic in size calls outside an allowlist), each with a planted test. Effort S for the rules.
+- Enforcement: new geometry rules in crates/torchsnap-app/tests/architecture/ (ban fit_content, ban the room name outside a windowing allowlist, ban heights summed from HEIGHT tokens, ban px arithmetic in size calls outside an allowlist), each with a planted test. Effort S for the rules.
 - Open for Jakob: Q1 window size as an exception (recommend yes). Q2 name-based rule now, typed window later (recommend so). Q3 gallery screenshot harness allowlisted (recommend yes). Q4 emblem zoom, after reading emblem.rs near line 300.
 
 Full report: [Layout review 2026-11-24](_assets/01M8755BQXKNBBY0D1EKARASFY-let-the-layout-engine-size-every-view-element-and-enforce-it/layout-review-2026-11-24.md)
