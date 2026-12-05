@@ -16,7 +16,7 @@
 
 use std::sync::Arc;
 
-use torchsnap_gadget_ui::{Effect, Standing};
+use torchsnap_gadget_ui::{Effect, Selection, Standing};
 
 use torchsnap_ui_kit::Slot;
 
@@ -103,8 +103,9 @@ pub struct HostView {
 pub enum UiEvent {
     /// The launcher's text after the prefix.
     Query(String),
-    /// The selection came to rest on an actionable, or on none.
-    Selected(Option<String>),
+    /// The selection came to rest on an actionable or row of a stop, or on
+    /// none.
+    Selected(Option<Selection>),
     /// The command of the action the user ran.
     Action(String),
     /// A timer of the session fired.

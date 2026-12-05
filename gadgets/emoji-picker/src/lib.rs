@@ -525,8 +525,8 @@ impl View for PickerView {
                 self.selected = None;
                 Cmd::none()
             }
-            Event::Selected { stop } => {
-                self.selected = stop;
+            Event::Selected { key, .. } => {
+                self.selected = key;
                 Cmd::none()
             }
             Event::Msg(PickerMsg::Copy(emoji)) => match clipboard::write_text(&emoji) {

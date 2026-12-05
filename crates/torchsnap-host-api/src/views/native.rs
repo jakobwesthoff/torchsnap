@@ -22,10 +22,9 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use torchsnap_gadget_ui::excerpt::{self, Asks, ExcerptAsk};
-use torchsnap_gadget_ui::limits::TREE_NODES;
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui::{
-    Cmd, Effect, Event, OpenRequest, SubEntry, TaskSpec, TaskWork, View, ViewInfo,
+    Cmd, Effect, Event, OpenRequest, SelectTarget, SubEntry, TaskSpec, TaskWork, View, ViewInfo,
 };
 
 use super::{HostView, Notify, OpenView, REMEMBERED_EXCERPT, SessionId, UiEvent, ViewSubscription};
@@ -556,7 +555,7 @@ fn event_of<V: View>(
 ) -> Option<Event<V::Msg>> {
     Some(match event {
         UiEvent::Query(query) => Event::Query(query.clone()),
-        UiEvent::Selected(stop) => Event::Selected { stop: stop.clone() },
+        UiEvent::Selected(selection) => Event::selected(selection.clone()),
         UiEvent::Action(command) => match serde_json::from_str(command) {
             Ok(message) => Event::Msg(message),
             Err(error) => {
@@ -612,10 +611,10 @@ fn event_of<V: View>(
     })
 }
 
-/// The key of the last `select` effect a call asked for.
-fn selected_by(effects: &[Effect]) -> Option<String> {
+/// The target of the last `select` effect a call asked for.
+fn selected_by(effects: &[Effect]) -> Option<SelectTarget> {
     effects.iter().rev().find_map(|effect| match effect {
-        Effect::Select(key) => Some(key.clone()),
+        Effect::Select(target) => Some(target.clone()),
         _ => None,
     })
 }
@@ -646,7 +645,7 @@ fn render<V: View>(
         })
         .collect();
     let encode = |message: &V::Msg| serde_json::to_string(message).map_err(|e| e.to_string());
-    let rendered = match excerpt::render(|| model.view(), asks, encode) {
+    let rendered = match excerpt::render(model.view(), asks, encode) {
         Ok(rendered) => rendered,
         // A message that does not encode is a bug of the view's message
         // type; the host keeps the tree it shows.
@@ -658,14 +657,7 @@ fn render<V: View>(
             return;
         }
     };
-    if let Some(retry) = rendered.retried {
-        reply.warnings.push(format!(
-            "The tree of the view {} has {} nodes, over the {TREE_NODES} the host takes; the view ran again with excerpts of at most {} nodes",
-            V::NAME,
-            retry.nodes,
-            retry.budget
-        ));
-    }
+    reply.warnings.extend(rendered.warnings(V::NAME));
     // The bytes live in the gadget's memory, so naming every key the tree
     // shows costs only the reference counts; the host keeps the keys it
     // does not hold yet. A key without bytes shows the placeholder.

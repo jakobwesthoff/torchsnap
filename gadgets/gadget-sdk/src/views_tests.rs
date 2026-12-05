@@ -35,7 +35,7 @@ fn a_select_in_a_command_the_host_drops_does_not_set_the_selected_key() {
         vec![Effect::Select("kept".into())],
         vec![Effect::Select("lost".into()), dropped],
     ];
-    assert_eq!(selected_by(&commands).as_deref(), Some("kept"));
+    assert_eq!(selected_by(&commands), Some("kept".into()));
     let optional = Effect::Extension {
         kind: "later".into(),
         args: vec![torchsnap_gadget_ui::Prop::new(
@@ -47,7 +47,7 @@ fn a_select_in_a_command_the_host_drops_does_not_set_the_selected_key() {
         vec![Effect::Select("kept".into())],
         vec![Effect::Select("also".into()), optional],
     ];
-    assert_eq!(selected_by(&commands).as_deref(), Some("also"));
+    assert_eq!(selected_by(&commands), Some("also".into()));
 }
 
 thread_local! {
@@ -340,7 +340,11 @@ fn update_runs_once_per_event_in_order_then_view_once() {
         vec![
             WitEvent::QueryChanged("b".into()),
             action(&ListMsg::Listen),
-            WitEvent::SelectionChanged(Some("bread".into())),
+            WitEvent::SelectionChanged(Some(crate::torchsnap::gadget::ui_types::Selection {
+                stop_key_path: "notes".into(),
+                key: "bread".into(),
+            })),
+            WitEvent::SelectionChanged(None),
         ],
     );
     assert_eq!(
@@ -348,7 +352,8 @@ fn update_runs_once_per_event_in_order_then_view_once() {
         [
             "update:Query(\"b\")",
             "update:Msg(Listen)",
-            "update:Selected { stop: Some(\"bread\") }",
+            "update:Selected { stop_key_path: Some(\"notes\"), key: Some(\"bread\") }",
+            "update:Selected { stop_key_path: None, key: None }",
             "view"
         ]
     );

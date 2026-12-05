@@ -15,7 +15,6 @@ interface tree {
     int(s64),
     float(f64),
     flag(bool),
-    nodes(list<u32>),
     texts(list<string>),
     ints(list<s64>),
     floats(list<f64>),
@@ -27,12 +26,13 @@ interface tree {
     value: value,
   }
 
-  /// A tree: the JSON text of a view, an inline, the rows of a search
-  /// response, a published catalog or a stats list. Every node, kind,
-  /// property and closed set of the JSON is declared by the
-  /// `torchsnap-gadget-ui` crate, whose types the SDK writes it with and
-  /// the host decodes it with. A tree the host cannot read is refused with
-  /// the path and the reason in the gadget's console.
+  /// A tree: the JSON text of a view, an inline view, the rows of a
+  /// search response, a published catalog or a stats item. The
+  /// primitives of a view, of an inline view's content and of a stats
+  /// item are declared by the `torchsnap-ui-kit` crate, the rows by
+  /// `torchsnap-gadget-ui`; the SDK writes the JSON with their types and
+  /// the host decodes it with them. A tree the host cannot read is refused
+  /// with the path and the reason in the gadget's console.
   type tree = string;
 
   /// Image bytes, sent once per session under a key.
@@ -64,6 +64,24 @@ interface ui-types {
     value: string,
   }
 
+  /// Where a view's selection rests: the key path of its stop (a tab
+  /// group, list or grid), written as a collection's `key-path` is, and
+  /// the key of the selected actionable or row.
+  /// Keys are unique only among siblings, so the key path tells two stops
+  /// that hold the same key apart.
+  record selection {
+    stop-key-path: string,
+    key: string,
+  }
+
+  /// Where `select` moves a view's selection: to `key` in the stop at
+  /// `stop-key-path`, or without one in the first stop in tree order that
+  /// holds `key`.
+  record select-target {
+    stop-key-path: option<string>,
+    key: string,
+  }
+
   /// A view of the calling gadget, by name.
   record view-request {
     view: string,
@@ -85,8 +103,7 @@ interface ui-types {
     open-settings,
     show-message(string),
     set-query(string),
-    /// Key of an item or the inline.
-    select(string),
+    select(select-target),
     /// Ask this gadget's `query` again for the query still on screen.
     rerun-query,
     /// A failure after `enable` that Settings shows on the gadget's card
@@ -179,9 +196,10 @@ interface ui-types {
   variant event {
     /// The launcher's text after the prefix.
     query-changed(string),
-    /// The key of the selected stop (an item or the inline); none when
-    /// nothing is selected.
-    selection-changed(option<string>),
+    /// Where the selection that counts rests: in the stop that has the
+    /// focus, else in the stop that takes the search field's keys. None
+    /// when nothing is selected.
+    selection-changed(option<selection>),
     /// The command of the action the user ran, as the tree carried it.
     action(string),
     /// The key of the timer that fired.
@@ -291,8 +309,9 @@ interface gadget-events {
   /// events right after `query.describe`, for the first subscription list.
   update: func(request: update-request) -> result<gadget-update, string>;
 
-  /// The rows of a settings page `stats` item: a tree of one `ts.facts`
-  /// node, each fact a row.
+  /// What a settings page `stats` item shows: a display-only tree of
+  /// primitives, such as the kit's facts. It holds no actionable, tab
+  /// group, overlay, list, grid or scrolling `div`.
   stats: func(request: stats-request) -> result<tree, string>;
 }
 
@@ -358,10 +377,12 @@ interface query {
     /// items is an answer of no rows, which removes the rows it sent
     /// before.
     results: option<tree>,
-    /// An inline view for the space above the results, a tree
-    /// `{"inline": {...}}`. Needs the `inline-view` permission. `none` removes the
-    /// gadget's inline view for the query, on a rerun too: a gadget that
-    /// wants to keep it sends it again.
+    /// An inline view for the space above the results: the JSON object
+    /// of the kit's `InlineTree`, with its `key`, `title`, `score`,
+    /// `actions` and display-only `content`, and no field besides. Needs
+    /// the `inline-view` permission. `none` removes the gadget's inline
+    /// view for the query, on a rerun too: a gadget that wants to keep it
+    /// sends it again.
     inline: option<tree>,
     /// Asks the host to call `gadget-events.update` again: tasks `answer`
     /// started were still ready when the call had to stop, or asked for

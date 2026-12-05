@@ -87,6 +87,29 @@ fn full_entry() -> ListEntry<String> {
     }
 }
 
+/// The host builds the result rows with `list_entry` from offsets its
+/// matcher and the gadgets gave, and no check sees those trees, so the
+/// entry sorts and dedups them into the ascending offsets a text takes
+/// (F3).
+#[test]
+fn a_list_entry_sorts_and_dedups_its_highlights() {
+    let tree: Tree = list_entry(ListEntry {
+        subtitle: Some(Subtitle::Text(line("from the terminal"))),
+        title_highlights: vec![4, 1, 1, 0],
+        subtitle_highlights: vec![2, 2],
+        ..ListEntry::new("clip-1", line("cargo test"))
+    });
+    let highlights: Vec<Vec<u32>> = nodes(&tree)
+        .into_iter()
+        .filter_map(|node| match node {
+            Primitive::Text(text) => Some(text.highlights.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(highlights, [vec![0, 1, 4], vec![2]]);
+    assert!(checks_clean(&tree));
+}
+
 #[test]
 fn a_list_entry_is_an_actionable_named_by_its_title() {
     let tree: Tree = list_entry(full_entry());
@@ -1177,6 +1200,23 @@ fn progress_fills_its_track_to_the_fraction_or_slides_without_one() {
     )));
     let over: Tree = progress(None, Some(3.0));
     assert!(checks_clean(&over), "a fraction past 1 is held at 1");
+}
+
+/// A fraction of 0/0 or a division by zero, as a copy of no bytes gives,
+/// draws an empty track instead of a tree the host refuses (F15).
+#[test]
+fn progress_draws_a_fraction_that_is_no_number_as_none_done() {
+    for fraction in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let tree: Tree = progress(None, Some(fraction));
+        assert!(checks_clean(&tree), "{fraction}");
+        assert!(
+            nodes(&tree).into_iter().any(|node| matches!(
+                node,
+                Primitive::Div(div) if div.sizing.size.width == Size::Fraction(0.0)
+            )),
+            "{fraction} fills nothing"
+        );
+    }
 }
 
 #[test]

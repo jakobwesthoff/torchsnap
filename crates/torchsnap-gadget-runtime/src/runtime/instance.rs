@@ -955,8 +955,13 @@ impl WasmGadgetInstance {
                     QueuedEvent::Ui(UiEvent::Query(text)) => {
                         ui_types::Event::QueryChanged(text.clone())
                     }
-                    QueuedEvent::Ui(UiEvent::Selected(key)) => {
-                        ui_types::Event::SelectionChanged(key.clone())
+                    QueuedEvent::Ui(UiEvent::Selected(selection)) => {
+                        ui_types::Event::SelectionChanged(selection.as_ref().map(|told| {
+                            ui_types::Selection {
+                                stop_key_path: told.stop_key_path.clone(),
+                                key: told.key.clone(),
+                            }
+                        }))
                     }
                     QueuedEvent::Ui(UiEvent::Action(command)) => {
                         ui_types::Event::Action(command.clone())

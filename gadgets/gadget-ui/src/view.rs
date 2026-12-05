@@ -154,6 +154,40 @@ impl OpenRequest {
     }
 }
 
+/// Where a view's selection rests, as the host tells it: the key path of
+/// the stop and the key of the selected actionable or row in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Selection {
+    pub stop_key_path: String,
+    pub key: torchsnap_ui_kit::Key,
+}
+
+impl Selection {
+    pub fn new(stop_key_path: impl Into<String>, key: impl Into<torchsnap_ui_kit::Key>) -> Self {
+        Self {
+            stop_key_path: stop_key_path.into(),
+            key: key.into(),
+        }
+    }
+}
+
+impl<M> Event<M> {
+    /// The event that tells a view `selection`, or that nothing is
+    /// selected.
+    pub fn selected(selection: Option<Selection>) -> Self {
+        match selection {
+            Some(Selection { stop_key_path, key }) => Event::Selected {
+                stop_key_path: Some(stop_key_path),
+                key: Some(key),
+            },
+            None => Event::Selected {
+                stop_key_path: None,
+                key: None,
+            },
+        }
+    }
+}
+
 /// What happened while the view was open.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -161,10 +195,15 @@ pub enum Event<M> {
     /// The launcher's text after the prefix. The host sends only the
     /// newest of several that wait.
     Query(String),
-    /// The actionable the selection rests on, when subscribed, by its key.
-    /// Also the first after open, and one the host moved because a new tree
-    /// removed the selected key. `None` when nothing is selected.
-    Selected { stop: Option<torchsnap_ui_kit::Key> },
+    /// The actionable or row the selection rests on, when subscribed: the
+    /// key path of its stop (a tabgroup, list or grid) and its key, which
+    /// is unique only among its siblings. Also the first after open, and one
+    /// the host moved because a new tree removed the selected key. Both are
+    /// `None` when nothing is selected.
+    Selected {
+        stop_key_path: Option<String>,
+        key: Option<torchsnap_ui_kit::Key>,
+    },
     /// A subscribed setting changed.
     SettingChanged {
         key: String,

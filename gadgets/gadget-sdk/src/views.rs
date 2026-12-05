@@ -37,9 +37,11 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use torchsnap_gadget_ui::excerpt::{self, Asks, Cut, ExcerptAsk};
-use torchsnap_gadget_ui::limits::{IMAGE_BYTES, LIVE_IMAGE_BYTES, TREE_NODES};
+use torchsnap_gadget_ui::limits::{IMAGE_BYTES, LIVE_IMAGE_BYTES};
 use torchsnap_gadget_ui::wire::TreeJson;
-use torchsnap_gadget_ui::{Cmd, Effect, Event, OpenRequest, Prop, Value, View, ViewInfo};
+use torchsnap_gadget_ui::{
+    Cmd, Effect, Event, OpenRequest, Prop, SelectTarget, Selection, Value, View, ViewInfo,
+};
 
 use crate::executor::Owner;
 use crate::torchsnap::gadget::tree as wit_tree;
@@ -428,21 +430,15 @@ fn render<V: View>(
     answer.subscriptions = effects::encode_subscriptions(model.subscriptions());
     // A message that does not encode is a bug of the view's message type.
     // The host then keeps the tree it shows.
-    let rendered = match excerpt::render(|| model.view(), &ask.asks, data::encode) {
+    let rendered = match excerpt::render(model.view(), &ask.asks, data::encode) {
         Ok(rendered) => rendered,
         Err(error) => {
             crate::warn!(view = V::NAME; "The tree of the view {} is not sent: {error}", V::NAME);
             return;
         }
     };
-    if let Some(retry) = rendered.retried {
-        crate::warn!(
-            view = V::NAME;
-            "The tree of the view {} has {} nodes, over the {TREE_NODES} the host takes; the SDK ran the view again with excerpts of at most {} nodes",
-            V::NAME,
-            retry.nodes,
-            retry.budget
-        );
+    for warning in rendered.warnings(V::NAME) {
+        crate::warn!(view = V::NAME; "{warning}");
     }
     send_images(model, &rendered.cut, sent, &ask, answer);
     let hash = rendered.tree.fingerprint();
@@ -586,7 +582,7 @@ fn excerpts_of(collections: &[wit::CollectionState]) -> Vec<ExcerptAsk> {
 
 /// What an open asks for: the excerpts the host wants first, each centred
 /// on the key it remembered for the view, or the first items.
-fn open_ask(collections: &[wit::CollectionState], select: Option<String>) -> Ask {
+fn open_ask(collections: &[wit::CollectionState], select: Option<SelectTarget>) -> Ask {
     Ask {
         asks: Asks {
             excerpts: excerpts_of(collections),
@@ -600,7 +596,7 @@ fn open_ask(collections: &[wit::CollectionState], select: Option<String>) -> Ask
 }
 
 /// What an update asks for, from the host state.
-fn update_ask(state: &wit::HostState, query_changed: bool, select: Option<String>) -> Ask {
+fn update_ask(state: &wit::HostState, query_changed: bool, select: Option<SelectTarget>) -> Ask {
     Ask {
         asks: Asks {
             excerpts: excerpts_of(&state.collections),
@@ -613,8 +609,8 @@ fn update_ask(state: &wit::HostState, query_changed: bool, select: Option<String
     }
 }
 
-/// The key of the last `select` effect a call's commands asked for.
-fn selected_by(commands: &[Vec<Effect>]) -> Option<String> {
+/// The target of the last `select` effect a call's commands asked for.
+fn selected_by(commands: &[Vec<Effect>]) -> Option<SelectTarget> {
     // A command the host drops whole selects nothing.
     commands
         .iter()
@@ -626,7 +622,7 @@ fn selected_by(commands: &[Vec<Effect>]) -> Option<String> {
         .flatten()
         .rev()
         .find_map(|effect| match effect {
-            Effect::Select(key) => Some(key.clone()),
+            Effect::Select(target) => Some(target.clone()),
             _ => None,
         })
 }
@@ -699,7 +695,9 @@ where
 fn event<V: View>(model: &V, event: wit::Event) -> Option<Event<V::Msg>> {
     Some(match event {
         wit::Event::QueryChanged(query) => Event::Query(query),
-        wit::Event::SelectionChanged(stop) => Event::Selected { stop },
+        wit::Event::SelectionChanged(selection) => {
+            Event::selected(selection.map(|told| Selection::new(told.stop_key_path, told.key)))
+        }
         wit::Event::Action(command) => match data::decode::<V::Msg>(&command) {
             Ok(message) => Event::Msg(message),
             Err(error) => {

@@ -108,7 +108,7 @@ fn ticks_and_settings_merge_per_key_and_selections_merge() {
             key: "units".into(),
             value: "1".into(),
         },
-        UiEvent::Selected(Some("a".into())),
+        UiEvent::Selected(Some(torchsnap_gadget_ui::Selection::new("rows", "a"))),
         UiEvent::Setting {
             key: "units".into(),
             value: "2".into(),
@@ -548,7 +548,7 @@ fn initiated(sessions: &mut Sessions, events: Vec<(UiEvent, Option<UserStamp>)>)
 }
 
 fn selected(key: &str) -> UiEvent {
-    UiEvent::Selected(Some(key.into()))
+    UiEvent::Selected(Some(torchsnap_gadget_ui::Selection::new("rows", key)))
 }
 
 #[test]

@@ -453,13 +453,13 @@ impl Walker<'_> {
         let subtitle = item.subtitle_text().map(|text| self.line(text, &path));
         let title_highlights = self.offsets(
             item.title_highlight_offsets(),
-            "title-highlights",
+            "title_highlights",
             &title,
             &path,
         );
         let subtitle_highlights = self.offsets(
             item.subtitle_highlight_offsets(),
-            "subtitle-highlights",
+            "subtitle_highlights",
             subtitle.as_deref().unwrap_or_default(),
             &path,
         );

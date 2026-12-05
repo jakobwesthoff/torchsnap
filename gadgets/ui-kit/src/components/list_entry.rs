@@ -124,10 +124,11 @@ pub struct ListEntry<A> {
     pub accessories: Vec<Accessory>,
     pub actions: Actions<A>,
     /// UTF-16 offsets of the title to highlight, such as the query's
-    /// matches.
+    /// matches. The entry sorts them and drops repeats.
     pub title_highlights: Vec<u32>,
-    /// UTF-16 offsets of a text subtitle to highlight. A time subtitle
-    /// has nothing to match and ignores them.
+    /// UTF-16 offsets of a text subtitle to highlight, sorted and without
+    /// repeats as the title's. A time subtitle has nothing to match and
+    /// ignores them.
     pub subtitle_highlights: Vec<u32>,
 }
 
@@ -157,11 +158,19 @@ pub fn list_entry<A>(entry: ListEntry<A>) -> Primitive<A> {
     if let Some(icon) = entry.icon {
         children.push(icon_box(icon));
     }
+    // The host builds its result rows with this entry from offsets of
+    // its matcher and of gadgets, and no check reads those trees, so the
+    // entry brings them into the strictly ascending order a text takes.
+    let ascending = |mut offsets: Vec<u32>| {
+        offsets.sort_unstable();
+        offsets.dedup();
+        offsets
+    };
     children.push(texts(
         &entry.title,
-        entry.title_highlights,
+        ascending(entry.title_highlights),
         entry.subtitle.as_ref(),
-        entry.subtitle_highlights,
+        ascending(entry.subtitle_highlights),
         entry.size,
         entry.text,
     ));

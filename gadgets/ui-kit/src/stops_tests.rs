@@ -405,3 +405,163 @@ fn the_placeholder_is_a_leaf_as_the_rows_are() {
         }
     );
 }
+
+// =========================================================
+// One key path for each stop with state (F6)
+// =========================================================
+
+fn tabgroup(key: &str, children: Vec<Value>) -> Value {
+    json!({ "tabgroup": { "key": key, "child": { "div": { "children": children } } } })
+}
+
+fn scroller(key: Option<&str>) -> Value {
+    let mut div = json!({ "div": { "overflow": { "y": "auto" } } });
+    if let Some(key) = key {
+        div["div"]["key"] = json!(key);
+    }
+    div
+}
+
+fn unkeyed(children: Vec<Value>) -> Value {
+    json!({ "div": { "children": children } })
+}
+
+/// The kit's dialog keyed `ask`, whose buttons are the tabgroup at the
+/// key path `ask/buttons`.
+fn ask_dialog() -> Value {
+    let dialog: Tree = crate::components::dialog(crate::components::Dialog {
+        key: "ask".into(),
+        tone: crate::tokens::Scale::Danger,
+        icon: None,
+        title: text::Line::new("Delete this clip?").expect("a fit title"),
+        message: None,
+        confirm: crate::components::DialogAction {
+            label: text::Line::new("Delete").expect("a fit label"),
+            message: "delete".to_owned(),
+        },
+        cancel: None,
+    });
+    serde_json::to_value(&dialog).expect("the dialog writes")
+}
+
+/// A selection, a scroll offset and a focus handle live under a stop's key
+/// path, so the kit dialog's buttons and a view's group under the same key
+/// path would share them: the dialog would open on the view's selection.
+#[test]
+fn a_view_group_at_the_key_path_of_the_dialog_s_buttons_is_refused() {
+    let view_group = unkeyed(vec![json!({ "div": { "key": "ask", "children": [
+        tabgroup("buttons", vec![entry("yes"), entry("no")])
+    ] } })]);
+    let refusal = first_refusal(unkeyed(vec![view_group, ask_dialog()]));
+    assert_eq!(refusal.path, "/#0/#1/ask/buttons");
+    assert_eq!(
+        refusal.placement,
+        Placement::SharedKeyPath("ask/buttons".into())
+    );
+    assert!(
+        refusal
+            .placement
+            .to_string()
+            .contains("key path \"ask/buttons\""),
+        "{refusal:?}"
+    );
+    let apart = tree(unkeyed(vec![
+        unkeyed(vec![tabgroup("buttons", vec![entry("yes")])]),
+        ask_dialog(),
+    ]));
+    assert_eq!(Stops::of(&apart, "").refusals, []);
+}
+
+#[test]
+fn tabgroups_scrolling_divs_lists_and_grids_share_one_set_of_key_paths() {
+    let grid = json!({ "virtual_grid": {
+        "key": "rows", "label": "Cells", "min_cell_width": 40.0, "aspect": 1.0, "cells": [],
+        "placeholder": { "text": { "text": "" } }
+    } });
+    let pairs = [
+        (
+            "two tabgroups",
+            tabgroup("g", vec![entry("a")]),
+            tabgroup("g", vec![entry("b")]),
+        ),
+        (
+            "two scrolling divs",
+            scroller(Some("pane")),
+            scroller(Some("pane")),
+        ),
+        ("two unkeyed scrolling divs", scroller(None), scroller(None)),
+        ("two lists", list("rows", vec![]), list("rows", vec![])),
+        ("a list and a grid", list("rows", vec![]), grid),
+        (
+            "a tabgroup and a list",
+            tabgroup("rows", vec![entry("a")]),
+            list("rows", vec![]),
+        ),
+        (
+            "a scrolling div and a tabgroup",
+            scroller(Some("g")),
+            tabgroup("g", vec![entry("a")]),
+        ),
+    ];
+    for (name, first, second) in pairs {
+        let refusal = first_refusal(unkeyed(vec![unkeyed(vec![first]), unkeyed(vec![second])]));
+        assert!(
+            matches!(refusal.placement, Placement::SharedKeyPath(_))
+                && refusal.path.starts_with("/#0/#1/"),
+            "{name}: {refusal:?}"
+        );
+    }
+}
+
+/// A tabgroup whose actionables are all disabled is no stop, but it keeps
+/// its key path, so the tree stays valid when they turn enabled.
+#[test]
+fn a_tabgroup_of_disabled_actionables_still_holds_its_key_path() {
+    let refusal = first_refusal(unkeyed(vec![
+        unkeyed(vec![tabgroup("g", vec![disabled("a")])]),
+        unkeyed(vec![tabgroup("g", vec![entry("b")])]),
+    ]));
+    assert_eq!(refusal.placement, Placement::SharedKeyPath("g".into()));
+}
+
+/// A lone actionable's focus goes by its path, so two cards may each hold
+/// a button keyed `open`; the members of two groups may share keys too.
+#[test]
+fn lone_actionables_and_group_members_may_share_a_key_path() {
+    let card = |key: &str| {
+        json!({ "div": { "key": key, "children": [
+        unkeyed(vec![entry("open")])
+    ] } })
+    };
+    let tree = tree(unkeyed(vec![
+        unkeyed(vec![entry("open")]),
+        unkeyed(vec![entry("open")]),
+        card("one"),
+        card("two"),
+        tabgroup("left", vec![entry("ok")]),
+        tabgroup("right", vec![entry("ok")]),
+    ]));
+    let walked = Stops::of(&tree, "");
+    assert_eq!(walked.refusals, []);
+    assert_eq!(walked.reachable().len(), 6);
+}
+
+/// The renderer's root segment is no key: the key paths are the host's.
+#[test]
+fn key_paths_go_below_the_renderer_s_root() {
+    let tree = tree(unkeyed(vec![
+        scroller(Some("pane")),
+        scroller(Some("other")),
+    ]));
+    assert_eq!(Stops::of(&tree, "view").refusals, []);
+    let tree = self::tree(unkeyed(vec![
+        unkeyed(vec![scroller(Some("pane"))]),
+        scroller(Some("pane")),
+    ]));
+    let refusal = Stops::of(&tree, "view")
+        .refusals
+        .into_iter()
+        .next()
+        .expect("the walk refuses the tree");
+    assert_eq!(refusal.placement, Placement::SharedKeyPath("pane".into()));
+}

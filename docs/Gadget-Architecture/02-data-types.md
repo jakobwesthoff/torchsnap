@@ -30,7 +30,7 @@ effects, the events of `gadget-events`, and ancillary settings shapes.
 | Inline view | an inline tree in `query-response.inline` | `InlineTree`, then `InlineOffer`, `InlineAnswer` |
 | Catalog | a tree `{"items": [...]}` passed to `catalog.publish`, which answers with a `publish-outcome` | `CatalogEntry` in `PublishedCatalog` (`crates/torchsnap-gadget-runtime/src/published_catalog.rs`) |
 | Action, action slots | the `actions` object of an item and of an inline view, one `{command, label, destructive}` object per slot | `Action<C>`, `EntryActions<C>`, `Slot` |
-| Icon | the `icon` object, such as `{"hero-icon": "bolt"}` | `EntryIcon` |
+| Icon | the `icon` object, such as `{"hero_icon": "bolt"}` | `EntryIcon` |
 | Effect | `ui-types.effect`, one list of effects per command | `Effect` (`torchsnap-gadget-ui`) |
 | Subscription | `ui-types.subscription` | read by `TimerSet` (`crates/torchsnap-gadget-runtime/src/timer_set.rs`) |
 | Event to a gadget | `gadget-events.gadget-event`, in an `update-request` | `Event` of the lane (`crates/torchsnap-gadget-runtime/src/runtime/lane.rs`) |
@@ -55,7 +55,7 @@ a tabgroup, an overlay or an animate:
     "key": "clip-42",
     "layout": { "axis": "horizontal", "align": "center" },
     "children": [
-      { "icon": { "icon": { "hero-icon": "clipboard" } } },
+      { "icon": { "icon": { "hero_icon": "clipboard" } } },
       { "text": { "text": "Hello world", "size": "base", "max_lines": 1 } }
     ]
 } }
@@ -95,7 +95,7 @@ in a catalog, where the host scores each entry. The key of an item is its id.
 | `key` | string | required |
 | `title` | string | |
 | `subtitle` | string | |
-| `title-highlights`, `subtitle-highlights` | list of `u32` | UTF-16 code unit offsets the launcher draws in bold; ignored in a catalog |
+| `title_highlights`, `subtitle_highlights` | list of `u32` | UTF-16 code unit offsets the launcher draws in bold; ignored in a catalog |
 | `keywords` | list of strings | matched after the title in a catalog |
 | `icon` | object | see [Icons](#icons) |
 | `actions` | object | one object per filled slot, see [Actions](#actions) |
@@ -122,20 +122,20 @@ high, which cuts the end of content that does not fit.
 
 ### Icons
 
-An `icon` is an object with one entry: `hero-icon` (a Heroicons name),
-`data-url` (an inline image), `asset-icon` (a path relative to the gadget
+An `icon` is an object with one entry: `hero_icon` (a Heroicons name),
+`data_url` (an inline image), `asset_icon` (a path relative to the gadget
 root, or a favicon reference the website-metadata service returned), `emoji`
-(one emoji drawn as text) or `app-icon` (a platform application identifier,
+(one emoji drawn as text) or `app_icon` (a platform application identifier,
 such as a macOS bundle id), with the value as a string. The SDK's `Icon` has
 the same five cases, and the host maps them to `EntryIcon`. A favicon
 reference is a `torchsnap-favicon://` URL or a path the host serves:
 `website-metadata.cache-entry.favicon` is an `option<string>`, since
 `torchsnap:host` may not use a `torchsnap:gadget` type (ADR 0100).
-`app-icon` requires the `app-icons` permission in the manifest; the
-host resolves it to an `asset-icon` pointing at the cached image, or
+`app_icon` requires the `app-icons` permission in the manifest; the
+host resolves it to an `asset_icon` pointing at the cached image, or
 drops the icon if the application cannot be found or the permission is
 missing (`resolve_entry_icon` in `crates/torchsnap-gadget-runtime/src/bindings.rs`).
-`app-icon` never reaches the launcher as its own variant.
+`app_icon` never reaches the launcher as its own variant.
 
 ### Actions
 
@@ -143,7 +143,7 @@ The `actions` object of an item or an inline view holds one object per filled
 slot, `{"command": ..., "label": ..., "destructive": ...}`, where `command` is
 required, and the slot is `primary` (Enter, or a click on the entry), `secondary`
 (Cmd+Enter), `copy` (Cmd+C), `reveal` (Cmd+Shift+R), `delete`
-(Cmd+Backspace) or `open-settings` (Cmd+,). A command is a string of at most
+(Cmd+Backspace) or `open_settings` (Cmd+,). A command is a string of at most
 4 KiB.
 
 `command` is a gadget-defined value that says what running the
@@ -215,7 +215,7 @@ record query-info {
 
 record query-response {
   results: option<tree>,   // a tree {"items": [...]}
-  inline: option<tree>,    // a tree {"inline": {...}}; needs the inline-view permission
+  inline: option<tree>,    // an InlineTree {"key", "title", "score", "actions", "content"}; needs the inline-view permission
   wake-gadget: bool,       // call gadget-events.update again
   props: list<prop>,
 }
@@ -277,7 +277,7 @@ variant effect {
   open-settings,              // the Settings window on this gadget's section
   show-message(string),
   set-query(string),
-  select(string),             // key of an item or the inline
+  select(select-target),      // a key, and the key path of its stop or none
   rerun-query,                // ask this gadget's query again
   report-problem(string),     // a failure Settings show on the gadget's card
   clear-problem,              // remove the problem the gadget reported
@@ -440,8 +440,9 @@ the host owns for the next tree:
 | `collection-state.props` `visible-start`, `visible-count` | The items the launcher shows now, which the SDK sends the images of first. |
 | `props` `images-missing` | Image keys whose bytes reached the host and were dropped there, which the SDK sends again. |
 
-An `event` is `query-changed`, `selection-changed` (the key of the
-selected actionable, or `none`), `action` (the command
+An `event` is `query-changed`, `selection-changed` (a `selection`: the
+key path of the stop and the key of the selected actionable or row, or
+`none`), `action` (the command
 of the action the user ran), `tick` (a timer's key), `setting-changed`,
 `message` (queued by `notify`), `completed` (a request of a task of the
 session) or `extension`. A `view-update` holds `render` (the whole tree,
@@ -464,10 +465,10 @@ children, items, sections or images than the caps allow (2 000 nodes,
 256 images); a key that is blank, over 128 bytes, holds control
 characters or is used by an earlier sibling; a value outside its bounds;
 an action whose command is over 4 KiB or whose label is blank or not one
-line; an image key that could not name an image; two lists or grids
-under the same key path; a tabgroup or an actionable inside one of its
-own kind, a tabgroup without an actionable or whose `initial` names
-none of its members, a spin around anything but an icon, a second
+line; an image key that could not name an image; two tabgroups,
+scrolling `div`s, lists or grids under the same key path; a tabgroup or
+an actionable inside one of its own kind, a tabgroup without an
+actionable or whose `initial` names none of its members, a spin around anything but an icon, a second
 overlay and a second `div` marked `scroll_from_field`. The placeholder of
 a list or grid is display only, as an inline view's content is.
 
@@ -663,7 +664,7 @@ and `clear-problem`, and drops the rest (`judge_settings_action` in
 ## Conversions
 
 - Highlight positions: the vocabulary says UTF-16 code unit offsets
-  (`title-highlights`, `subtitle-highlights`). The Rust host wraps them in a
+  (`title_highlights`, `subtitle_highlights`). The Rust host wraps them in a
   `Utf16Positions` newtype. The launcher keeps the offsets to the end:
   its result rows are the kit's list entry, which takes UTF-16 offsets.
 - Type sync: the host Rust structs of rows, entries and inline views

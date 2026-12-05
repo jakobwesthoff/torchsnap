@@ -1362,7 +1362,10 @@ fn an_excerpt_ask_reaches_the_guest_and_its_tree_answers_it() {
     // A call for another reason keeps the excerpt where it is.
     sessions.send(
         id,
-        torchsnap_host_api::views::UiEvent::Selected(Some("letter 5001".into())),
+        torchsnap_host_api::views::UiEvent::Selected(Some(torchsnap_gadget_ui::Selection::new(
+            "letters",
+            "letter 5001",
+        ))),
         None,
     );
     let kept = next_view_message(&mut received);
@@ -6737,7 +6740,10 @@ fn the_effects_of_a_background_call_with_no_meaning_there_are_counted_and_the_re
     let rig = target_rig("minimal-gadget", true);
     let update = update_of(vec![
         Wit::CloseView,
-        Wit::Select("row".into()),
+        Wit::Select(crate::bindings::torchsnap::gadget::ui_types::SelectTarget {
+            stop_key_path: None,
+            key: "row".into(),
+        }),
         Wit::CloseView,
         Wit::RerunQuery,
     ]);
@@ -6758,7 +6764,7 @@ fn the_effects_of_a_background_call_with_no_meaning_there_are_counted_and_the_re
             ),
             format!(
                 "Dropped 1 {} effect(s) of a background call: they have no meaning there",
-                Effect::Select(String::new()).name()
+                Effect::Select("row".into()).name()
             ),
         ]
     );

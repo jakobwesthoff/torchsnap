@@ -134,6 +134,12 @@ pub fn emoji_size(size: IconSize) -> f32 {
     }
 }
 
+/// The side of the box an emoji of an icon of `size` clips at: half as
+/// large again as the emoji, so one emoji's ink stays whole.
+pub fn emoji_clip_side(size: IconSize) -> f32 {
+    emoji_size(size) * 1.5
+}
+
 // =========================================================
 // Layout
 // =========================================================

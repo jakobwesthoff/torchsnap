@@ -125,7 +125,7 @@ fn written(collector: &Collector, target: &str) -> Vec<(Level, String)> {
 #[test]
 fn an_icon_the_gate_refuses_is_a_warning_of_the_lane_and_the_tree_stays_valid() {
     let collector = Collector::new(true);
-    let tree = tree_json(&json!({ "icon": { "icon": { "app-icon": "com.example.app" } } }));
+    let tree = tree_json(&json!({ "icon": { "icon": { "app_icon": "com.example.app" } } }));
 
     let reply = take_view(&ViewTrees::default(), &collector.log(), SessionId(1), &tree);
 

@@ -48,6 +48,13 @@ fn each_constructor_yields_its_effect() {
         (Cmd::show_message("hi"), Effect::ShowMessage("hi".into())),
         (Cmd::set_query("q"), Effect::SetQuery("q".into())),
         (Cmd::select("row-1"), Effect::Select("row-1".into())),
+        (
+            Cmd::select_in("history", "row-1"),
+            Effect::Select(SelectTarget {
+                stop_key_path: Some("history".into()),
+                key: "row-1".into(),
+            }),
+        ),
         (Cmd::rerun_query(), Effect::RerunQuery),
         (
             Cmd::report_problem("daemon gone"),
@@ -498,4 +505,15 @@ fn a_view_rebuild_may_only_show_a_message() {
             "clear-problem"
         ]
     );
+}
+
+/// Keys are unique only among siblings, so `select` may name the stop
+/// (F19); a bare key selects in the first stop in tree order that holds it.
+#[test]
+fn a_select_target_names_its_stop_or_none() {
+    let bare = SelectTarget::from("clip-2");
+    assert_eq!((bare.stop_key_path, bare.key.as_str()), (None, "clip-2"));
+    let named = SelectTarget::in_stop("pane/history", "clip-2");
+    assert_eq!(named.stop_key_path.as_deref(), Some("pane/history"));
+    assert_eq!(named.key, "clip-2");
 }

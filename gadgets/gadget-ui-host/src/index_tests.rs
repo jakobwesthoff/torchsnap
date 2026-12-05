@@ -59,8 +59,8 @@ fn the_overlay_markdown_images_and_picture_icons_are_found() {
     let tree = tree(json!({ "div": { "children": [
         { "markdown": { "source": "[a](https://example.com)" } },
         { "image": { "source": { "key": "chart" }, "alt": "decorative" } },
-        { "icon": { "icon": { "hero-icon": "star" } } },
-        { "icon": { "icon": { "asset-icon": "icon.png" } } },
+        { "icon": { "icon": { "hero_icon": "star" } } },
+        { "icon": { "icon": { "asset_icon": "icon.png" } } },
         { "overlay": { "label": "Sure?", "dismiss": "cancel", "child": entry("ok") } }
     ] } }));
     let found = index(&tree);

@@ -477,12 +477,18 @@ impl Keyboard {
         }
     }
 
-    /// Selects the member or row keyed `key` in the first stop in tree
-    /// order that holds it, as a `select` effect asks. The active stop
-    /// stays. Returns whether a stop held the key.
-    pub fn select_key(&mut self, key: &str) -> bool {
+    /// Selects the member or row keyed `key` in the stop at the key path
+    /// `in_stop`, or without one in the first stop in tree order that holds
+    /// it, as a `select` effect asks. The active stop stays. Returns whether
+    /// a stop held the key.
+    pub fn select_key(&mut self, in_stop: Option<&str>, key: &str) -> bool {
         for stop in self.stops().to_vec() {
+            let named = |path: &str| {
+                in_stop.is_none_or(|key_path| stops::key_path_of(path, &self.root) == key_path)
+            };
             match stop {
+                TabStop::Group { path, .. } | TabStop::Collection { path, .. } if !named(&path) => {
+                }
                 TabStop::Group { path, members, .. } => {
                     if let Some(to) = members
                         .iter()

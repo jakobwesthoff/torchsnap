@@ -364,8 +364,8 @@ fn icons_of_rows_and_inline_content_pass_the_same_gate() {
     let inline = inline_of(
         "t",
         json!({ "div": { "children": [
-            { "icon": { "icon": { "asset-icon": "assets/b.png" } } },
-            { "icon": { "icon": { "asset-icon": "C:\\x.png" } } }
+            { "icon": { "icon": { "asset_icon": "assets/b.png" } } },
+            { "icon": { "icon": { "asset_icon": "C:\\x.png" } } }
         ] } }),
     );
 
@@ -413,7 +413,7 @@ fn an_app_icon_goes_through_the_resolver_in_rows_and_inline_content() {
             .icon(Icon::AppIcon("com.x".into()))
             .scored(1),
     ]);
-    let inline = inline_of("t", json!({ "icon": { "icon": { "app-icon": "com.y" } } }));
+    let inline = inline_of("t", json!({ "icon": { "icon": { "app_icon": "com.y" } } }));
     let converted = convert_answer(
         answer(Some(rows), Some(inline)),
         "calc",
@@ -470,7 +470,7 @@ fn a_view_s_tables_are_taken_by_path_from_its_tree() {
         { "div": { "key": "pane", "children": [list_of("rows", 100, 40, 2)] } },
         { "markdown": { "source": "[a](https://example.com/a)" } },
         { "image": { "source": { "key": "chart" }, "alt": "decorative" } },
-        { "icon": { "icon": { "asset-icon": "assets/i.png" } } },
+        { "icon": { "icon": { "asset_icon": "assets/i.png" } } },
         { "overlay": { "label": "Sure?", "dismiss": "cancel", "child": entry("ok") } }
     ] } }));
 

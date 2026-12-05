@@ -13,9 +13,10 @@
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::check::{ASPECT, BORDER_WIDTH, CELL_WIDTH, GRID_TRACKS, ROW_HEIGHT, Report};
-use crate::text::{Block, Line};
+use crate::text::{Block, Line, clean_text};
 use crate::tokens::{
     Align, Animation, Axis, Color, Display, Family, IconSize, ImageFit, Justify, Look, Overflow,
     States, TextAlign, TextSize, TimeStyle, Weight,
@@ -350,6 +351,17 @@ impl PrimitiveProps for TextProps {
                 format!("{offset} lies past the text's {units} UTF-16 code units"),
             );
         }
+        // The renderer walks the offsets with one cursor beside the
+        // characters, which takes them in order.
+        if let Some(pair) = self.highlights.windows(2).find(|pair| pair[0] >= pair[1]) {
+            report.problem(
+                "highlights",
+                format!(
+                    "the offsets are strictly ascending, and {} follows {}",
+                    pair[1], pair[0]
+                ),
+            );
+        }
     }
 }
 
@@ -402,8 +414,40 @@ impl PrimitiveProps for IconProps {
         if let Some(label) = &self.label {
             report.not_blank("label", label);
         }
+        match &self.icon {
+            // An emoji is drawn as text in the icon's box: one glyph.
+            Icon::Emoji(emoji) => {
+                let one_cluster = emoji.graphemes(true).nth(1).is_none();
+                if emoji.trim().is_empty() || !one_cluster || clean_text(emoji) != *emoji {
+                    report.problem(
+                        "icon.emoji",
+                        "an emoji is one grapheme cluster of clean text, not blank",
+                    );
+                }
+            }
+            // A name names a file of the bundled set, so it holds no path
+            // and no case; one the set lacks draws the fallback glyph.
+            Icon::HeroIcon(name) => {
+                let fit = (1..=HERO_ICON_NAME_BYTES).contains(&name.len())
+                    && name
+                        .bytes()
+                        .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'));
+                if !fit {
+                    report.problem(
+                        "icon.hero_icon",
+                        format!(
+                            "a Heroicons name is 1 to {HERO_ICON_NAME_BYTES} characters of a-z, 0-9 and -"
+                        ),
+                    );
+                }
+            }
+            Icon::DataUrl(_) | Icon::AssetIcon(_) | Icon::AppIcon(_) => {}
+        }
     }
 }
+
+/// The longest Heroicons name an `icon` may carry, in bytes.
+pub const HERO_ICON_NAME_BYTES: usize = 64;
 
 /// An image filling its box.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -528,6 +572,15 @@ pub struct VirtualListProps<N> {
 }
 
 impl<N> VirtualListProps<N> {
+    /// How many points the whole list is high: its `total` rows, or the
+    /// rows it holds without one, and a header for every section. The host
+    /// refuses a list higher than its scroll offset reaches.
+    pub fn content_points(&self) -> f64 {
+        let rows = self.total.map_or(self.rows.len() as f64, f64::from);
+        let headers = self.sections.len() as f64 * f64::from(self.section_height.unwrap_or(0.0));
+        rows * f64::from(self.row_height) + headers
+    }
+
     pub fn map_nodes<M>(self, mut convert: impl FnMut(N) -> M) -> VirtualListProps<M> {
         VirtualListProps {
             key: self.key,
@@ -615,6 +668,17 @@ pub struct VirtualGridProps<N> {
 }
 
 impl<N> VirtualGridProps<N> {
+    /// How many points the whole grid is high at most. A grid fits
+    /// `floor(width / min_cell_width)` columns, at least one, and shares the
+    /// width between them, so a cell is narrower than twice the minimum in
+    /// a pane of any width: its row is at most `2 * min_cell_width / aspect`
+    /// high, and the grid has at most a row per cell, its `total` or the
+    /// cells it holds.
+    pub fn content_points(&self) -> f64 {
+        let cells = self.total.map_or(self.cells.len() as f64, f64::from);
+        cells * 2.0 * f64::from(self.min_cell_width) / f64::from(self.aspect)
+    }
+
     pub fn map_nodes<M>(self, mut convert: impl FnMut(N) -> M) -> VirtualGridProps<M> {
         VirtualGridProps {
             key: self.key,

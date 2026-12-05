@@ -362,9 +362,9 @@ impl HistoryView {
         }
     }
 
-    fn select(&mut self, views: &ClipboardViews, stop: Option<String>) -> Cmd<HistoryMsg> {
+    fn select(&mut self, views: &ClipboardViews, key: Option<String>) -> Cmd<HistoryMsg> {
         self.detail = None;
-        let Some(id) = stop else {
+        let Some(id) = key else {
             return Cmd::none();
         };
         match views.state().and_then(|state| state.load_full_entry(&id)) {
@@ -444,7 +444,7 @@ impl View for HistoryView {
             }
             // Sent once the selection rests, so holding an arrow key loads
             // one entry, not one per row passed.
-            Event::Selected { stop } => self.select(views, stop),
+            Event::Selected { key, .. } => self.select(views, key),
             Event::Msg(HistoryMsg::PreviewReady(ticket)) => {
                 if let Some(detail) = &mut self.detail
                     && let PreviewState::Pending(pending) = &detail.preview

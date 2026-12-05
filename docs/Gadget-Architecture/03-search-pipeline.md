@@ -346,7 +346,7 @@ WIT differences worth noting:
   distinct: it means "I am participating but have no entries", and is
   forwarded so per-source eviction works. A `wake-gadget` flag also
   asks the lane for another `gadget-events.update` call.
-- An item carries `title-highlights` and `subtitle-highlights` as
+- An item carries `title_highlights` and `subtitle_highlights` as
   UTF-16 offsets, which match the host's `Utf16Positions`.
 - An item and an inline view carry their actions in an `actions` object,
   one `{command, label}` object per slot. Each command string round-trips

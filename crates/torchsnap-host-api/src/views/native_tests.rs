@@ -40,11 +40,6 @@ fn keys(tree: &torchsnap_gadget_ui::wire::TreeJson) -> Vec<String> {
         .collect()
 }
 
-/// The nodes of a tree, counted as the host caps them.
-fn nodes(tree: &torchsnap_gadget_ui::wire::TreeJson) -> usize {
-    valid(tree).node_count()
-}
-
 const ONE: SessionId = SessionId(1);
 
 #[test]
@@ -95,7 +90,7 @@ fn update_runs_once_per_event_in_order_then_view_once() {
             &[
                 UiEvent::Query("b".into()),
                 action(&NotesMsg::Add("butter".into())),
-                UiEvent::Selected(Some("bread".into())),
+                UiEvent::Selected(Some(torchsnap_gadget_ui::Selection::new("rows", "bread"))),
             ],
             &HostView::default(),
         )
@@ -106,7 +101,7 @@ fn update_runs_once_per_event_in_order_then_view_once() {
         [
             "update:Query(\"b\")",
             "update:Msg(Add(\"butter\"))",
-            "update:Selected { stop: Some(\"bread\") }",
+            "update:Selected { stop_key_path: Some(\"rows\"), key: Some(\"bread\") }",
             "view"
         ]
     );
@@ -1018,36 +1013,42 @@ impl View for Crowded {
     }
 }
 
+/// A tree over the node cap is built once and goes as it is, for the
+/// host's check to refuse; the view's warnings name its node count (F22).
 #[test]
-fn a_tree_over_the_node_cap_runs_the_view_again_with_the_room_the_rest_leaves() {
+fn a_tree_over_the_node_cap_goes_once_and_is_warned_of() {
     use torchsnap_gadget_ui::limits::TREE_NODES;
     let host: ViewHost<Crowded> = ViewHost::new(Notes::with(&[]));
     host.open(ONE, &request("crowded", "1500")).expect("opens");
-    host.open(SessionId(2), &request("crowded", "10"))
-        .expect("opens");
 
-    // An excerpt of 512 rows takes as many as fit the excerpt's node budget.
-    // Beside 1 500 texts that is over the cap, so the view runs again with
-    // the room the texts leave.
-    let crowded = host
-        .update(ONE, &[], &shown(0, 512))
-        .expect("updates")
-        .tree
-        .expect("a tree");
-    let roomy = host
-        .update(SessionId(2), &[], &shown(0, 512))
-        .expect("updates")
-        .tree
-        .expect("a tree");
+    // An excerpt of 512 rows takes as many as fit the excerpt's node budget,
+    // and beside 1 500 texts the tree is over the cap.
+    let reply = host.update(ONE, &[], &shown(0, 512)).expect("updates");
+    // The host's check refuses the tree, so it is read without one.
+    let crowded: ui::Primitive<String> =
+        serde_json::from_str(reply.tree.as_ref().expect("a tree").as_str())
+            .expect("the tree decodes");
     let row = letter_row("l0").node_count();
     let budgeted = torchsnap_gadget_ui::excerpt::EXCERPT_NODES as usize / row;
-    assert_eq!(keys(&roomy).len(), budgeted, "little beside the list");
-    let beside_roomy = nodes(&roomy) - budgeted * row;
-    // 1 490 texts more, in five divs more.
-    let beside_crowded = beside_roomy + 1_490 + 5;
-    let fitting = (TREE_NODES - beside_crowded) / row;
-    assert_eq!(keys(&crowded).len(), fitting);
-    assert_eq!(nodes(&crowded), beside_crowded + fitting * row);
+    let rows = torchsnap_gadget_ui_host::index::index(&crowded)
+        .actionables
+        .iter()
+        .filter(|actionable| actionable.item)
+        .count();
+    assert_eq!(rows, budgeted, "the excerpt keeps its budget");
+    assert!(crowded.node_count() > TREE_NODES);
+    let counted = format!(
+        "has {} nodes, over the {TREE_NODES} the host takes",
+        crowded.node_count()
+    );
+    assert!(
+        reply
+            .warnings
+            .iter()
+            .any(|warning| warning.contains(&counted)),
+        "{:?}",
+        reply.warnings
+    );
 }
 
 /// A message whose encoding always fails.

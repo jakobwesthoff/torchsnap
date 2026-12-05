@@ -9,21 +9,25 @@
 //! that does not fit its `Line` or `Block` already fails the decode.
 //!
 //! The walk refuses a tree that nests deeper or holds more nodes,
-//! children, items, sections or images than the caps allow; a list or grid
-//! taller than the scroll offset reaches (`Caps::collection_points`); a key that is
-//! blank, too long, holds control characters or is used by an earlier
+//! children, items, sections or images than the caps allow; more bytes of
+//! text in all its strings together than `Caps::tree_text_bytes`, since
+//! every frame lays out all the text a tree shows; a list or grid taller
+//! than the scroll offset reaches (`Caps::collection_points`); a key that
+//! is blank, too long, holds control characters or is used by an earlier
 //! sibling; a value outside its bounds (each primitive's `check`); an
 //! action whose command is over the payload cap or whose label is blank
-//! or no fit line; an image key that could not name an image; two lists
-//! or grids under the same key path, which the host could not tell apart
-//! when it asks for their excerpts; a spin around anything but an icon.
+//! or no fit line; an image key that could not name an image; a spin
+//! around anything but an icon.
 //!
 //! Where a tab stop may stand is the kit's stop walk's to say
 //! (`torchsnap_ui_kit::stops`), which the renderer builds its stops from:
 //! the check refuses the first placement the walk refuses, such as a list
 //! inside a tabgroup, an overlay inside a row, an actionable below the root
-//! of a row, a tabgroup without an actionable or a second overlay. A tabgroup's `initial` that names none
-//! of its members is a bad value.
+//! of a row, a tabgroup without an actionable or a second overlay. A
+//! tabgroup's `initial` that names none of its members is a bad value. Two
+//! tabgroups, scrolling `div`s, lists or grids under one key path are a
+//! duplicate key: the renderer keeps their state by it, and the host asks
+//! for a collection's excerpt by it.
 //!
 //! Some content is display only: a stats tree, an inline view's content and
 //! the placeholder of a list or grid. Nothing there runs a command or asks
@@ -40,7 +44,7 @@ use torchsnap_ui_kit::primitives::ImageSource;
 use torchsnap_ui_kit::stops::{Placement, Stops};
 use torchsnap_ui_kit::text::Line;
 use torchsnap_ui_kit::tokens::Animation;
-use torchsnap_ui_kit::{Actions, InlineTree, MAX_INLINE_SCORE, Primitive, Report, path};
+use torchsnap_ui_kit::{Actions, Icon, InlineTree, MAX_INLINE_SCORE, Primitive, Report, path};
 
 use crate::decode::decode;
 use crate::report::{Caps, Refusal, RefusalKind};
@@ -143,7 +147,12 @@ impl FromWire for InlineTree<String> {
             ));
         }
         actions(&inline.actions, at, caps)?;
-        Walk::new(caps).root(&inline.content, true)?;
+        let mut walk = Walk::new(caps);
+        walk.text(
+            inline.key.len() + inline.title.len() + actions_text_bytes(&inline.actions),
+            at,
+        )?;
+        walk.root(&inline.content, true)?;
         stop_placements(&inline.content)?;
         Ok(inline)
     }
@@ -191,6 +200,7 @@ fn stop_placements(node: &Primitive<String>) -> Result<(), Refusal> {
         Some(misplaced) => {
             let kind = match misplaced.placement {
                 Placement::UnknownInitial(_) => RefusalKind::BadValue,
+                Placement::SharedKeyPath(_) => RefusalKind::DuplicateKey,
                 _ => RefusalKind::MisplacedKind,
             };
             Err(refuse(kind, &misplaced.path, misplaced.placement))
@@ -216,12 +226,10 @@ struct Within {
     display_only: bool,
 }
 
-/// A node's place in the tree: its path, the key path of its keyed
-/// ancestors (the keys alone, `/`-joined, as a collection's excerpt names
-/// it), and its depth.
+/// A node's place in the tree: its parent's path, its position among its
+/// siblings, and its depth.
 struct Place<'p> {
     parent: &'p str,
-    keys: &'p str,
     position: usize,
     depth: usize,
 }
@@ -230,8 +238,8 @@ struct Walk<'a> {
     caps: &'a Caps,
     nodes: usize,
     images: usize,
-    /// The key paths of the lists and grids met so far.
-    collections: HashSet<String>,
+    /// The bytes of every string met so far.
+    text_bytes: usize,
 }
 
 impl<'a> Walk<'a> {
@@ -240,7 +248,7 @@ impl<'a> Walk<'a> {
             caps,
             nodes: 0,
             images: 0,
-            collections: HashSet::new(),
+            text_bytes: 0,
         }
     }
 
@@ -248,7 +256,6 @@ impl<'a> Walk<'a> {
         let within = Within { display_only };
         let place = Place {
             parent: "",
-            keys: "",
             position: 0,
             depth: 0,
         };
@@ -277,7 +284,6 @@ impl<'a> Walk<'a> {
         if let Some(key) = key {
             self.key(key, siblings, &path)?;
         }
-        let keys = path::key_path_child(place.keys, key);
         if place.depth > self.caps.depth {
             return Err(too_deep(&path, place.depth, self.caps));
         }
@@ -293,10 +299,10 @@ impl<'a> Walk<'a> {
         if within.display_only {
             display_only(node, &path)?;
         }
+        self.text(own_text_bytes(node), &path)?;
 
         let below = Place {
             parent: &path,
-            keys: &keys,
             position: 0,
             depth: place.depth + 1,
         };
@@ -311,14 +317,9 @@ impl<'a> Walk<'a> {
                 self.children(&div.children, &below, 0, within)
             }
             Primitive::VirtualList(virtual_list) => {
-                self.collection(&keys, &path)?;
                 // The check of the props has bounded the heights, and the
                 // sections to ones that start inside the list.
-                let rows = list_total(virtual_list.total, virtual_list.rows.len());
-                let headers = virtual_list.sections.len() as f64
-                    * f64::from(virtual_list.section_height.unwrap_or(0.0));
-                let height = rows * f64::from(virtual_list.row_height) + headers;
-                self.collection_height(height, &path)?;
+                self.collection_height(virtual_list.content_points(), &path)?;
                 list(virtual_list.rows.len(), self.caps.items, &path, "rows")?;
                 list(
                     virtual_list.sections.len(),
@@ -337,15 +338,7 @@ impl<'a> Walk<'a> {
                 self.placeholder(&virtual_list.placeholder, &below)
             }
             Primitive::VirtualGrid(grid) => {
-                self.collection(&keys, &path)?;
-                // A grid fits `floor(width / min_cell_width)` columns, at
-                // least one, and shares the width between them, so a cell
-                // is narrower than twice the minimum in a pane of any
-                // width: its row is at most `2 * min_cell_width / aspect`
-                // high, and the grid has at most a row per cell.
-                let cells = list_total(grid.total, grid.cells.len());
-                let row = 2.0 * f64::from(grid.min_cell_width) / f64::from(grid.aspect);
-                self.collection_height(cells * row, &path)?;
+                self.collection_height(grid.content_points(), &path)?;
                 list(grid.cells.len(), self.caps.items, &path, "cells")?;
                 list(grid.sections.len(), self.caps.sections, &path, "sections")?;
                 self.children(grid.cells.built(), &below, grid.offset as usize, within)?;
@@ -420,14 +413,18 @@ impl<'a> Walk<'a> {
         Ok(())
     }
 
-    /// A list or grid's key path is not taken by an earlier one: the host
-    /// asks for each collection's excerpt by it.
-    fn collection(&mut self, keys: &str, path: &str) -> Result<(), Refusal> {
-        if !self.collections.insert(keys.to_owned()) {
+    /// Adds `bytes` of text and refuses the tree once it holds more than
+    /// the cap: every frame lays out all the text a tree shows.
+    fn text(&mut self, bytes: usize, path: &str) -> Result<(), Refusal> {
+        self.text_bytes = self.text_bytes.saturating_add(bytes);
+        if self.text_bytes > self.caps.tree_text_bytes {
             return Err(refuse(
-                RefusalKind::DuplicateKey,
+                RefusalKind::TooMuchText,
                 path,
-                format!("the key path {keys:?} names an earlier list or grid"),
+                format!(
+                    "the tree holds more than {} bytes of text",
+                    self.caps.tree_text_bytes
+                ),
             ));
         }
         Ok(())
@@ -503,6 +500,183 @@ impl<'a> Walk<'a> {
     }
 }
 
+/// The bytes of every string `node` holds in its own props, the nodes it
+/// holds left out. The props are taken apart field by field, so a string
+/// field a primitive gains later fails to compile here until it counts.
+fn own_text_bytes(node: &Primitive<String>) -> usize {
+    use torchsnap_ui_kit::primitives::{
+        ActionableProps, Alt, AnimateProps, DivProps, IconProps, ImageProps, MarkdownProps,
+        OverlayProps, Section, TabgroupProps, TextProps, TimeProps, VirtualGridProps,
+        VirtualListProps,
+    };
+    let key = |key: &Option<String>| key.as_ref().map_or(0, String::len);
+    let sections = |sections: &[Section]| {
+        sections
+            .iter()
+            .map(|section| section.title.len())
+            .sum::<usize>()
+    };
+    match node {
+        Primitive::Div(props) => {
+            let DivProps {
+                key: own,
+                layout: _,
+                sizing: _,
+                overflow: _,
+                look: _,
+                scroll_from_field: _,
+                children: _,
+            } = &**props;
+            key(own)
+        }
+        Primitive::Text(props) => {
+            let TextProps {
+                text,
+                size: _,
+                weight: _,
+                family: _,
+                color: _,
+                color_in: _,
+                max_lines: _,
+                wrap: _,
+                align: _,
+                highlights: _,
+            } = props;
+            text.len()
+        }
+        Primitive::Time(props) => {
+            let TimeProps {
+                unix_seconds: _,
+                style: _,
+                size: _,
+                weight: _,
+                family: _,
+                color: _,
+                color_in: _,
+            } = props;
+            0
+        }
+        Primitive::Icon(props) => {
+            let IconProps {
+                icon,
+                size: _,
+                color: _,
+                color_in: _,
+                label,
+            } = props;
+            icon_text_bytes(icon) + label.as_ref().map_or(0, |label| label.len())
+        }
+        Primitive::Image(props) => {
+            let ImageProps {
+                source,
+                alt,
+                fit: _,
+            } = props;
+            {
+                let source = match source {
+                    ImageSource::Asset(value) | ImageSource::Key(value) => value.len(),
+                };
+                let alt = match alt {
+                    Alt::Text(text) => text.len(),
+                    Alt::Decorative => 0,
+                };
+                source + alt
+            }
+        }
+        Primitive::Markdown(props) => {
+            let MarkdownProps { source } = props;
+            source.len()
+        }
+        Primitive::VirtualList(props) => {
+            let VirtualListProps {
+                key,
+                label,
+                row_height: _,
+                section_height: _,
+                total: _,
+                offset: _,
+                rows: _,
+                sections: list_sections,
+                placeholder: _,
+                scroll_x: _,
+                reading: _,
+                active: _,
+            } = &**props;
+            key.len() + label.len() + sections(list_sections)
+        }
+        Primitive::VirtualGrid(props) => {
+            let VirtualGridProps {
+                key,
+                label,
+                min_cell_width: _,
+                aspect: _,
+                section_height: _,
+                total: _,
+                offset: _,
+                cells: _,
+                sections: grid_sections,
+                placeholder: _,
+                active: _,
+            } = &**props;
+            key.len() + label.len() + sections(grid_sections)
+        }
+        Primitive::Actionable(props) => {
+            let ActionableProps {
+                key,
+                label,
+                actions,
+                disabled: _,
+                child: _,
+            } = &**props;
+            key.len() + label.len() + actions_text_bytes(actions)
+        }
+        Primitive::Tabgroup(props) => {
+            let TabgroupProps {
+                key: own,
+                active: _,
+                initial,
+                child: _,
+            } = &**props;
+            own.len() + key(initial)
+        }
+        Primitive::Overlay(props) => {
+            let OverlayProps {
+                label,
+                dismiss,
+                child: _,
+            } = &**props;
+            label.len() + key(dismiss)
+        }
+        Primitive::Animate(props) => {
+            let AnimateProps {
+                animation: _,
+                child: _,
+            } = &**props;
+            0
+        }
+    }
+}
+
+/// The bytes of the labels and commands of `actions`.
+fn actions_text_bytes(actions: &Actions<String>) -> usize {
+    actions
+        .iter()
+        .map(|(_, action)| action.label.as_ref().map_or(0, String::len) + action.command.len())
+        .sum()
+}
+
+/// The bytes of an icon's value: a name, a path, a URL or an emoji.
+fn icon_text_bytes(icon: &Icon) -> usize {
+    match icon {
+        Icon::HeroIcon(value)
+        | Icon::DataUrl(value)
+        | Icon::AssetIcon(value)
+        | Icon::Emoji(value)
+        | Icon::AppIcon(value) => value.len(),
+        _ => 0,
+    }
+}
+
 /// Refuses in display-only content what runs a command, takes the
 /// keyboard or asks for an excerpt.
 fn display_only(node: &Primitive<String>, path: &str) -> Result<(), Refusal> {
@@ -520,12 +694,6 @@ fn display_only(node: &Primitive<String>, path: &str) -> Result<(), Refusal> {
         path,
         format!("{kind} in display-only content (stats, an inline view's content, a placeholder)"),
     ))
-}
-
-/// The items of a whole list or grid: its `total`, or the `sent` of one
-/// sent whole.
-fn list_total(total: Option<u32>, sent: usize) -> f64 {
-    total.map_or(sent as f64, f64::from)
 }
 
 /// A list of `length` elements stays within `cap`.

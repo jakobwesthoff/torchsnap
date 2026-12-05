@@ -150,6 +150,39 @@ fn shortcodes_for(data: &[EmojiData], label: &str) -> Vec<String> {
 // Shortcode files key codepoints below U+1000 with leading
 // zeros (`00A9-FE0F`), so these are the emoji a hexcode
 // without padding cannot find.
+/// Every emoji of the catalogue is one an `icon` may show, as the host
+/// checks it: one grapheme cluster of clean text (F5).
+#[test]
+fn every_catalogue_emoji_passes_the_host_s_icon_check() {
+    let entries = parse_emoji_data();
+    for chunk in entries.chunks(256) {
+        let icons: Vec<Tree> = chunk
+            .iter()
+            .map(|entry| {
+                ui::Primitive::from(IconProps {
+                    icon: Icon::Emoji(entry.emoji.clone()),
+                    size: IconSize::Xl,
+                    color: Color::Text,
+                    color_in: Default::default(),
+                    label: None,
+                })
+            })
+            .collect();
+        let tree: Tree = ui::Primitive::from(DivProps {
+            children: icons,
+            ..DivProps::default()
+        });
+        let wire = torchsnap_gadget_ui::wire::TreeJson::from_json(
+            serde_json::to_string(&tree).expect("the tree writes"),
+        );
+        if let Err(refusal) =
+            <Tree as testing::FromWire>::from_wire(&wire, testing::Root::View, &testing::Caps::HOST)
+        {
+            panic!("{refusal}");
+        }
+    }
+}
+
 #[test]
 fn emoji_with_low_codepoints_get_their_shortcodes() {
     let data = parse_emoji_data();

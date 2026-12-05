@@ -1160,8 +1160,10 @@ fn the_launchers_inputs_become_the_hosts_events() {
         core_views::UiEvent::Query("2+".into())
     );
     assert_eq!(
-        ui_event(ViewInput::Selected(Some("h1".into()))),
-        core_views::UiEvent::Selected(Some("h1".into()))
+        ui_event(ViewInput::Selected(Some(
+            torchsnap_gadget_ui::Selection::new("rows", "h1")
+        ))),
+        core_views::UiEvent::Selected(Some(torchsnap_gadget_ui::Selection::new("rows", "h1")))
     );
 }
 

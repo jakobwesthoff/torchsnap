@@ -21,7 +21,8 @@ use torchsnap_gadget_ui::{Cmd, Effect, OpenRequest, Standing, Sub, View};
 use torchsnap_gadget_ui_host::index::{IndexedCollection, index};
 use torchsnap_gadget_ui_host::model::Caps;
 use torchsnap_gadget_ui_host::{FromWire, Root};
-use torchsnap_ui_kit::Slot;
+use torchsnap_ui_kit::stops::{Stop, Stops};
+use torchsnap_ui_kit::{Slot, path};
 
 use super::driver::{
     Driven, MOST_WAKES, PendingRequest, RequestPick, TestGadget, deliver_as, drive_until_idle,
@@ -92,7 +93,8 @@ pub struct TestSession<V: View> {
     /// grid, by its key path; one without an entry gets the first
     /// [`DEFAULT_COUNT`].
     excerpts: BTreeMap<String, (u32, u32)>,
-    selected: Option<String>,
+    /// Where the host's selection rests.
+    selected: Option<wit::Selection>,
     /// The image keys and byte counts the last call sent.
     images: Vec<(String, usize)>,
     view: PhantomData<fn() -> V>,
@@ -166,7 +168,8 @@ where
 
     /// Run the action in `slot` of the actionable keyed `key` as the user
     /// would. Two actionables under one key fail the test: the user could
-    /// not tell which one runs.
+    /// not tell which one runs. A disabled actionable runs nothing, as on
+    /// the host, and the view gets no call.
     pub fn run_slot(&mut self, key: &str, slot: Slot) -> Cmd<V::Msg> {
         let command = {
             let indexed = index(&self.tree);
@@ -178,6 +181,9 @@ where
                 keyed.next().is_none(),
                 "the view shows more than one actionable with the key {key:?}"
             );
+            if actionable.disabled {
+                return Cmd::none();
+            }
             let Some((_, action)) = actionable
                 .actions
                 .iter()
@@ -197,14 +203,70 @@ where
         self.call(Cause::Action, wit::Event::Action(command))
     }
 
-    /// The selection came to rest on `key`, or on nothing. Later calls
-    /// carry the key as the host's selection.
+    /// The selection came to rest on `key`, or on nothing. The host names
+    /// the stop it rests in by its key path: the first stop of the last tree
+    /// that holds the key, or without one the stop that takes the search
+    /// field's keys. Later calls carry the key as the host's selection in
+    /// that stop's list or grid.
     pub fn select(&mut self, key: Option<&str>) -> Cmd<V::Msg> {
-        self.selected = key.map(str::to_owned);
-        self.call(
-            Cause::Select,
-            wit::Event::SelectionChanged(key.map(str::to_owned)),
-        )
+        let selection = key.map(|key| wit::Selection {
+            stop_key_path: self.stop_for(key),
+            key: key.to_owned(),
+        });
+        self.tell_selection(selection)
+    }
+
+    /// The selection came to rest on `key` in the stop at `stop_key_path`,
+    /// for a key that more than one stop holds.
+    pub fn select_in(&mut self, stop_key_path: &str, key: &str) -> Cmd<V::Msg> {
+        self.tell_selection(Some(wit::Selection {
+            stop_key_path: stop_key_path.to_owned(),
+            key: key.to_owned(),
+        }))
+    }
+
+    fn tell_selection(&mut self, selection: Option<wit::Selection>) -> Cmd<V::Msg> {
+        self.selected = selection.clone();
+        self.call(Cause::Select, wit::Event::SelectionChanged(selection))
+    }
+
+    /// The key path of the stop a selection of `key` rests in, as the host
+    /// finds it in the last tree.
+    fn stop_for(&self, key: &str) -> String {
+        let walked = Stops::of(&self.tree, "");
+        let stops = walked.reachable();
+        let holds = |stop: &&Stop<'_, String>| match stop {
+            Stop::Group(group) => group.members.iter().any(|member| member.key == key),
+            Stop::Collection(collection) => collection
+                .items
+                .iter()
+                .any(|item| path::key_of(item) == Some(key)),
+            Stop::Scroller { .. } | Stop::Markdown { .. } => false,
+        };
+        // The stop that takes the search field's keys: the first marked
+        // active, else the first tabgroup or list or grid to choose from.
+        let chooses = |stop: &&Stop<'_, String>| match stop {
+            Stop::Group(group) => group.tabgroup,
+            Stop::Collection(collection) => !collection.reading,
+            Stop::Scroller { .. } | Stop::Markdown { .. } => false,
+        };
+        let marked = |stop: &&Stop<'_, String>| match stop {
+            Stop::Group(group) => group.active,
+            Stop::Collection(collection) => collection.active,
+            Stop::Scroller { .. } | Stop::Markdown { .. } => false,
+        };
+        let stop = stops
+            .iter()
+            .find(holds)
+            .or_else(|| stops.iter().filter(chooses).find(marked))
+            .or_else(|| stops.iter().find(chooses))
+            .unwrap_or_else(|| {
+                panic!(
+                    "the view {} shows no tabgroup, list or grid for a selection of {key:?} to rest in",
+                    V::NAME
+                )
+            });
+        path::key_path_of(stop.path(), "")
     }
 
     /// Scroll the list or grid at `key_path`: the host asks for `count`
@@ -338,12 +400,14 @@ where
             .collect()
     }
 
-    /// The keys of every actionable of the view, in tree order: what the
-    /// selection steps through.
+    /// The keys of the actionables the selection steps through, in tree
+    /// order: as on the host, a disabled actionable is no stop and no
+    /// member of a group, while a disabled row or cell stays selectable.
     pub fn stop_keys(&self) -> Vec<String> {
         index(&self.tree)
             .actionables
             .iter()
+            .filter(|actionable| actionable.item || !actionable.disabled)
             .map(|actionable| actionable.key.to_owned())
             .collect()
     }
@@ -414,7 +478,11 @@ where
                     key_path: collection.key_path.clone(),
                     start,
                     count,
-                    selected: self.selected.clone(),
+                    selected: self
+                        .selected
+                        .as_ref()
+                        .filter(|selection| selection.stop_key_path == collection.key_path)
+                        .map(|selection| selection.key.clone()),
                     props: Vec::new(),
                 }
             })

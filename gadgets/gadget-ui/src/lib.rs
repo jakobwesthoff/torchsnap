@@ -36,7 +36,10 @@ mod view;
 mod view_tests;
 pub mod wire;
 
-pub use cmd::{Cmd, Effect, MaybeSend, Never, Standing, TaskKind, TaskSpec, TaskWork, ViewRequest};
+pub use cmd::{
+    Cmd, Effect, MaybeSend, Never, SelectTarget, Standing, TaskKind, TaskSpec, TaskWork,
+    ViewRequest,
+};
 pub use encode::{
     DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_inline, encode_results,
     encode_tree,
@@ -44,7 +47,7 @@ pub use encode::{
 pub use item::{ItemParts, QueryResponse, Scored};
 pub use prop::{Prop, Value};
 pub use sub::{Sub, SubEntry, Timer};
-pub use view::{Event, OpenRequest, View, ViewInfo};
+pub use view::{Event, OpenRequest, Selection, View, ViewInfo};
 
 /// What a gadget builds its trees with: the primitives and components of
 /// `torchsnap-ui-kit`, the rows of a search answer, and the matcher that

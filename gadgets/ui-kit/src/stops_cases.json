@@ -198,6 +198,24 @@
       "about": "an actionable at a row's root is the row, and a row without one is accepted (F11)",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"actionable": {"key": "one", "label": "one", "child": {"div": {"children": [{"text": {"text": "one"}}, {"text": {"text": "first"}}]}}}}, {"div": {"key": "note", "children": [{"text": {"text": "note"}}]}}], "placeholder": {"text": {"text": ""}}}}]}}]}},
       "stops": ["/r/p/rows"]
+    },
+    {
+      "name": "two tabgroups under one key path",
+      "about": "a tabgroup's selection and focus live under its key path, so a second one there is refused (F6)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"children": [{"tabgroup": {"key": "g", "child": {"div": {"children": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}]}}}}]}}, {"div": {"children": [{"tabgroup": {"key": "g", "child": {"div": {"children": [{"actionable": {"key": "b", "label": "b", "child": {"text": {"text": "b"}}}}]}}}}]}}]}},
+      "refused": {"kind": "duplicate_key", "path": "/r/#1/g"}
+    },
+    {
+      "name": "a scrolling div and a list under one key path",
+      "about": "scrolling divs, tabgroups, lists and grids share one set of key paths (F6)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"children": [{"div": {"key": "pane", "overflow": {"y": "auto"}}}]}}, {"div": {"children": [{"virtual_list": {"key": "pane", "label": "Rows", "row_height": 20.0, "rows": [], "placeholder": {"text": {"text": ""}}}}]}}]}},
+      "refused": {"kind": "duplicate_key", "path": "/r/#1/pane"}
+    },
+    {
+      "name": "lone actionables under one key path",
+      "about": "a lone actionable's focus goes by its path, so two cards may each hold a button keyed open (F6)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "one", "children": [{"div": {"children": [{"actionable": {"key": "open", "label": "open", "child": {"text": {"text": "open"}}}}]}}]}}, {"div": {"key": "two", "children": [{"div": {"children": [{"actionable": {"key": "open", "label": "open", "child": {"text": {"text": "open"}}}}]}}]}}, {"div": {"children": [{"actionable": {"key": "open", "label": "open", "child": {"text": {"text": "open"}}}}]}}, {"div": {"children": [{"actionable": {"key": "open", "label": "open", "child": {"text": {"text": "open"}}}}]}}]}},
+      "stops": ["/r/one/#0/open", "/r/two/#0/open", "/r/#2/open", "/r/#3/open"]
     }
   ]
 }

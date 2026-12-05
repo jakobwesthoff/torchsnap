@@ -465,8 +465,8 @@ let row = ui::item("template-echo", query)
 
 `key` identifies the row within its list, `title` is what the user
 reads. The other builders are `subtitle`, `icon`, `keywords`,
-`title_highlights` and `subtitle_highlights` (UTF-16 code unit offsets
-the launcher draws in bold), the action slots (see
+`title_highlights` and `subtitle_highlights` (strictly ascending UTF-16
+code unit offsets the launcher draws in bold), the action slots (see
 [Slots](#slots)) and `with_actions`, which sets every slot at once. The
 row's fields are private, so a row can grow without a change to gadget
 code.
@@ -477,7 +477,7 @@ host** after `query()` returns; gadgets do not need to layer
 them in themselves.
 
 The host checks every answer against one set of limits (ADR 0078),
-among them 2 000 nodes and 2 MiB of text per tree and at most 512 rows;
+among them 2 000 nodes and 512 KiB of text per tree and at most 512 rows;
 rows past 512 are cut. A tree that does not decode as the types declare
 (a wrong type, a missing field, an unknown kind, a value outside a closed
 set) and a rule about the shape of the tree refuse it, the console names the
@@ -619,7 +619,7 @@ it in `update`. A list that depends on the query belongs in `query`.
 
 The host scores each entry itself, so a score and highlights on an
 entry are ignored. It keeps at most 512 entries and cuts the rest. A
-list over 2 000 nodes or 2 MiB of text is refused, and the entries the
+list over 2 000 nodes or 512 KiB of text is refused, and the entries the
 host had stay; refusals and repairs are `gadget.catalog` warn records,
 at most one a second. A new list counts from the next keystroke:
 `Cmd::rerun_query` asks `query` again and does not match the catalog
@@ -917,7 +917,7 @@ in a `_` arm:
 | Variant | When |
 |---|---|
 | `Query(text)` | The launcher's text after the prefix changed. The host sends only the newest of several that wait. |
-| `Selected { stop }` | The selection rested on an actionable, by its key, or on none. Only while the view subscribes with `Sub::selection()`. It is also the first event after the open, and one the host sends when a new tree removed the selected key. |
+| `Selected { stop_key_path, key }` | The selection rested on an actionable or row: `key` is its key and `stop_key_path` the key path of the tabgroup, list or grid it is in, since a key is unique only among its siblings. Both are `None` when nothing is selected. Only while the view subscribes with `Sub::selection()`. It is also the first event after the open, and one the host sends when a new tree removed the selected key. |
 | `SettingChanged { key, value }` | A setting the view subscribed to with `Sub::setting(key)` changed. |
 | `Msg(msg)` | An action the user ran, a timer of `Sub::every(key, interval, msg)` or a `notify`. |
 
@@ -1042,9 +1042,10 @@ block of up to 128 000 characters.
 The host checks every tree before it shows it and refuses a tree that
 breaks a rule, with the node's path and the reason in the gadget's
 console; it repairs nothing. Among the rules: a key is 1 to 128 bytes
-and unique among its siblings, two lists or grids do not share a key
-path, a tree holds at most 2 000 nodes, one `overlay` and 256 images,
-and at most one scrolling `div` that Ctrl+D and Ctrl+U scroll.
+and unique among its siblings, no two scrolling `div`s, tab groups,
+lists or grids share a key path, a tree holds at most 2 000 nodes,
+512 KiB of text in all its strings, one `overlay` and 256 images, and
+at most one scrolling `div` that Ctrl+D and Ctrl+U scroll.
 
 ### Lists
 
@@ -1122,7 +1123,9 @@ fn row(note: &Note) -> ui::Primitive<Msg> {
 - `accessories` stand at the entry's end: `ui::Accessory::Text`, `Time`,
   `Badge { label, scale }` and `Icon`.
 - `title_highlights` and `subtitle_highlights` are UTF-16 offsets the
-  entry draws highlighted.
+  entry draws highlighted. The entry sorts them and drops repeats; a
+  `text`'s own `highlights` must be strictly ascending, or the host
+  refuses the tree.
 - A `ui::primitives::Section` gives a section's title and the index of
   its first row in the whole list. Sections start in order, each on a
   row of its own, and each takes a header `ui::SECTION_HEIGHT` (28)
@@ -1131,7 +1134,9 @@ fn row(note: &Note) -> ui::Primitive<Msg> {
   list's place, as the clipboard history does. With actions, the empty
   state is an actionable, and a click runs its primary action.
 - `Cmd::select(key)` selects the actionable keyed `key` in the first stop
-  in tree order that holds it.
+  in tree order that holds it. `Cmd::select_in(stop_key_path, key)`
+  selects it in the tabgroup, list or grid at that key path, for a key
+  more than one stop holds.
 
 The list is a stop of Tab. While the search field has focus and the list
 is the stop that takes the field's keys, Up, Down, PageUp, PageDown and
@@ -1194,14 +1199,21 @@ the author does not see the threshold:
   path, at most 512 items and 1 000 nodes, and carries the count of all
   its items as `total` and the index of its first sent item as `offset`.
   The launcher asks for other excerpts as the user scrolls.
-- An excerpt centres on the key of a `select` effect, in the first
-  collection in tree order that holds it; else it starts at the top after
+- An excerpt centres on the key of a `select` effect, in the collection
+  the effect names or else in the first collection in tree order that
+  holds it; else it starts at the top after
   a query change; else, as the view opens, it centres on the item the
   host remembered; else it starts where the launcher asked. A collection
   the launcher has not asked about sends its first 50 items.
-- When the tree holds more than 2 000 nodes, `view` runs a second time
-  and the excerpts share what the rest of the tree leaves, up to 1 000
-  nodes each.
+- Each excerpt takes up to 1 000 nodes. A tree that still holds more than
+  2 000 nodes goes as it is and the host refuses it; the SDK writes a
+  warn record with its node count, so show less beside the lists.
+- A row must stay under the excerpt's budget of 1 000 nodes. An excerpt
+  whose first wanted row alone is over it sends no row, and the SDK
+  writes a warn record with the row's node count and the budget.
+- The SDK also warns of a list or grid higher than 2^24 points, its rows
+  and section headers together (a grid's cells at
+  `2 × min_cell_width / aspect` each), which the host refuses.
 - A row the gadget has not sent yet draws as the list's placeholder, a
   pulsing outline of an entry that shows after 150 ms. While the
   selection rests on such a row, its placeholder draws selected.
@@ -1235,7 +1247,7 @@ and `Sync`. The SDK calls it as follows:
   can send: `count` rows from where the excerpt starts, or the last
   `count` rows when the excerpt would run past the end. The SDK counts
   the nodes of those rows, keeps what the 1 000-node budget takes and
-  drops the rest. A second build of the tree asks again.
+  drops the rest.
 - To centre on the key of a `select` effect, or on the remembered item
   as the view opens, the SDK builds rows 256 at a time from the top
   until it finds the key, and keeps none of them.
@@ -1305,8 +1317,8 @@ first, non-matches dropped, title and subtitle highlights set. A blank
 query keeps every row in the order given, with a score of 0.
 `ui::highlight::chars(text, char_indices)` and
 `ui::highlight::range(text, byte_range)` turn char indices or a byte
-range into the UTF-16 offsets highlights take, for a gadget that matches
-itself.
+range into the strictly ascending UTF-16 offsets highlights take, for a
+gadget that matches itself.
 
 A view with `RECORD_FRECENCY` has its items recorded when one of their
 actions runs. `frecency::top_items(Some(name), limit)` reads them back,
@@ -1339,8 +1351,8 @@ fn subscriptions(&self) -> Sub<Msg> {
 }
 
 fn update(&mut self, _: &Notes, event: Event<Msg>) -> Cmd<Msg> {
-    if let Event::Selected { stop } = event {
-        self.shown = stop.and_then(|key| self.notes.iter().find(|note| note.id == key).cloned());
+    if let Event::Selected { key, .. } = event {
+        self.shown = key.and_then(|key| self.notes.iter().find(|note| note.id == key).cloned());
     }
     Cmd::none()
 }
@@ -2188,9 +2200,10 @@ that caused it.
 | Method | What it does |
 |---|---|
 | `query(text)` | Types `text` after the view's prefix. |
-| `run_slot(key, slot)` | Runs the action in `slot` of the actionable keyed `key`. Two actionables under one key fail the test. |
+| `run_slot(key, slot)` | Runs the action in `slot` of the actionable keyed `key`. Two actionables under one key fail the test. A disabled actionable runs nothing, as on the host. |
 | `send(message)` | Delivers `message` as an action the user ran, for one the tree does not carry. |
-| `select(key)` | The selection came to rest on `key` (or on nothing). Later calls carry it as the host's selection. |
+| `select(key)` | The selection came to rest on `key` (or on nothing), in the first stop of the last tree that holds it, or without one in the stop that takes the search field's keys. Later calls carry it as the host's selection of that stop. |
+| `select_in(stop_key_path, key)` | The selection came to rest on `key` in the stop at `stop_key_path`. |
 | `scroll_to(key_path, start, count)` | Asks the list or grid at `key_path` for `count` items from `start`, as the launcher does when the user scrolls near the edge of what it holds. |
 | `tick(key)`, `notify(&message)`, `setting(key, value)` | Fire a timer, deliver a `notify`, change a setting. |
 | `pending()` | The requests the view's tasks started that nothing answered or cancelled, oldest first. `testing::pending()` lists only the gadget scope's. |
@@ -2203,8 +2216,9 @@ Each call returns the `Cmd` the view answered. The readers are `tree()`
 (the last tree as the host took it), `collection(key_path)` (the list or
 grid there: its total and the excerpt it carries), `item_keys()` and
 `item_titles()` (the actionables in the rows and cells of the lists and
-grids, with their labels), `stop_keys()` (every actionable's key, in
-tree order), `texts()`, `images()` (the keys and byte counts the last
+grids, with their labels), `stop_keys()` (the keys the selection steps
+through, in tree order: no disabled actionable but a disabled row or
+cell), `texts()`, `images()` (the keys and byte counts the last
 call sent), `outline()` (the actionables as a screen reader meets them),
 `subscriptions()` and `open_effects()`. `Fakes::current().notified()`
 lists the `notify` calls the gadget made, with the session each named.
@@ -2292,7 +2306,7 @@ the host included" or "grew past its memory limit of 256 MiB".
   screen, as a `rerun_query` asks. Its catalog still matches: the host
   keeps the published list and needs no call for it.
 - **Views.** A gadget has at most 8 sessions open at once. One tree holds
-  at most 2 000 nodes and 2 MiB of text, 24 levels, 256 children per
+  at most 2 000 nodes and 512 KiB of text, 24 levels, 256 children per
   container and 4 KiB per action command; a key is 1 to 128 bytes and a
   line of text 256 graphemes. A list or grid goes whole up to 300 items
   under 1 000 nodes (`WHOLE_ITEMS`, `WHOLE_NODES`), and beyond that in an

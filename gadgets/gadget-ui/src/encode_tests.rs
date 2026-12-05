@@ -118,6 +118,7 @@ fn a_catalog_is_a_list_of_rows_without_a_score() {
         ui::item::<Msg>("greet", "Say Hello")
             .subtitle("Hello World")
             .icon(Icon::HeroIcon("hand-raised".into()))
+            .title_highlights(vec![0, 4])
             .keywords(["hello", "greet"])
             .primary("Run", "msg-1")
             .copy("msg-2"),
@@ -130,7 +131,8 @@ fn a_catalog_is_a_list_of_rows_without_a_score() {
     assert!(greet.get("score").is_none());
     assert_eq!(greet["item"]["title"], "Say Hello");
     assert_eq!(greet["item"]["subtitle"], "Hello World");
-    assert_eq!(greet["item"]["icon"], json!({"hero-icon": "hand-raised"}));
+    assert_eq!(greet["item"]["icon"], json!({"hero_icon": "hand-raised"}));
+    assert_eq!(greet["item"]["title_highlights"], json!([0, 4]));
     assert_eq!(greet["item"]["keywords"], json!(["hello", "greet"]));
     assert_eq!(greet["item"]["actions"]["primary"]["command"], "msg-1");
     assert_eq!(greet["item"]["actions"]["copy"]["command"], "msg-2");

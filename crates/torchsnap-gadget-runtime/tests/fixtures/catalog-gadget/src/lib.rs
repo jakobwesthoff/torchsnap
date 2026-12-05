@@ -54,7 +54,7 @@ fn greeting() -> Tree {
     results(vec![item(
         "greet",
         "Say Hello",
-        r#","subtitle":"Hello World WASM gadget","keywords":["hello","greet","test"],"icon":{"hero-icon":"hand-raised"},"actions":{"primary":{"label":"Run","command":"\"Greet\""}}"#,
+        r#","subtitle":"Hello World WASM gadget","keywords":["hello","greet","test"],"icon":{"hero_icon":"hand-raised"},"actions":{"primary":{"label":"Run","command":"\"Greet\""}}"#,
     )])
 }
 

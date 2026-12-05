@@ -98,11 +98,10 @@ next frame.
   its own key (ADR 0106): a new tree that moves unkeyed nodes around one,
   such as a banner that appears above it, keeps its scroll offset, its
   focus and, for a list or grid, the rest it scrolled to and the width of
-  its widest row. The host refuses two lists or grids with one key path;
-  two scrolling `div`s or tab groups with one key path share that state,
-  so a gadget keeps their key paths unique. A lone actionable's key path
-  need not be unique (two cards may each hold a button keyed `open`), so
-  its focus goes by its path, as does the state of an `overlay`, an
+  its widest row. The host refuses two scrolling `div`s, tab groups,
+  lists or grids with one key path, across the whole tree, the overlay
+  included. A lone actionable's key path need not be unique (two cards
+  may each hold a button keyed `open`), so its focus goes by its path, as does the state of an `overlay`, an
   `animate`, a `time` and an `image`, which have no key. A gadget gives every element with state (scrolling
   `div`, actionable, tab group) a key that stays the same from tree to
   tree.
@@ -277,9 +276,9 @@ pub struct Style {
 | Primitive | What it is |
 |---|---|
 | `div` | Flex or grid container with layout, look, state variants and overflow per axis |
-| `text` | Text with size, weight, family, colour, a line limit, highlights, an alignment (`start`, `center`, `end`) and whether it wraps; a text that does not wrap keeps each line whole for a parent that clips or scrolls it |
+| `text` | Text with size, weight, family, colour, a line limit, highlights, an alignment (`start`, `center`, `end`) and whether it wraps; a text that does not wrap keeps each line whole for a parent that clips or scrolls it. The highlights are UTF-16 offsets into the text, strictly ascending, without a cap on their count; the host refuses others as a bad value, and the renderer walks them in one pass with the characters |
 | `time` | A point in time with a style (relative, date, date and time), which the host formats and keeps current with its clock; it takes the text props size, weight, family and colour |
-| `icon` | An icon, `sm` 16 px, `md` 20 px, `lg` 28 px or `xl` 36 px; an emoji takes 80 % of a `sm` or `md` side, 24 px at `lg` and the whole side at `xl` |
+| `icon` | An icon, `sm` 16 px, `md` 20 px, `lg` 28 px or `xl` 36 px; an emoji takes 80 % of a `sm` or `md` side, 24 px at `lg` and the whole side at `xl`, and its box clips it. An emoji is one grapheme cluster of clean text, not blank; a Heroicons name is 1 to 64 characters of `a-z`, `0-9` and `-`. The host refuses others as a bad value, and draws a fallback glyph for a well-formed name its set lacks |
 | `image` | An image. While its picture is on its way, its box shows the placeholder fill, rounded, which pulses after the loading wait; a picture that does not come, such as one whose bytes the gadget never sent or that does not decode, keeps it, still, with the Heroicon `photo` in the muted text colour in its middle: two fifths of the box's height, 48 points at most, and only in a box at least 48 points wide and high. A picture `icon` does the same in its icon box, which is too small for the glyph |
 | `markdown` | Markdown with links; each link is a tab stop, except inside an actionable and in a row or cell of a list or grid, where it is clicked only |
 | `virtual_list` | A virtual list, `VirtualList` (see below) |
@@ -367,14 +366,19 @@ pub struct Style {
   end) and keeps what the node budget takes of them; a source of at most
   300 items it builds whole. To find the key an excerpt centres on, it
   builds the rows before that key, 256 at a time.
-- An excerpt centres on the key of a `select` effect, in the first
-  collection in tree order that holds it; else it starts at the top after
+- An excerpt centres on the key of a `select` effect, in the collection
+  the effect names or else in the first collection in tree order that
+  holds it; else it starts at the top after
   a query change; else, as the view opens, it centres on the item the
   host remembered; else it starts where the host asked. A collection the host has not
   asked about sends its first 50 items.
-- When the tree holds more than the 2 000 nodes the host takes, `view`
-  runs a second time and the excerpts share what the rest of the tree
-  leaves, up to 1 000 nodes each.
+- Each excerpt takes up to 1 000 nodes. A tree that still holds more than
+  the 2 000 nodes the host takes goes as it is; the host refuses it, and
+  the SDK and a native view's host log its node count. An excerpt whose
+  first wanted row alone is over the 1 000 nodes sends no row, and both
+  log the row's node count and the budget: a row stays under the budget.
+  A list or grid higher than the host scrolls is logged the same way
+  before the host refuses it.
 - A row or cell has one action. A selectable row or cell is an
   `actionable` at its root, and its key is the item's key: selection,
   `select`, the item remembered for the way back and frecency all go by
@@ -468,6 +472,12 @@ arrows, Return, the slot keys and which of them are enabled, Left and
 Right of a grid, the footer, the view's `selection-changed`, the dwell
 and the item remembered for the way back. A focus move between stops
 tells the view the selection that counts now.
+
+A key is unique only among its siblings, so the view's
+`selection-changed` carries the key path of the stop the selection rests
+in beside the key, and a `select` effect may name the stop's key path.
+A `select` without one selects in the first stop in tree order that
+holds the key.
 
 A selection that moves by key scrolls into view: a list's or grid's row
 or cell into the list or grid, and a tabgroup's member into the nearest
@@ -689,6 +699,15 @@ names the root. The host repairs nothing: any problem `check` reports,
 and any other broken rule, refuses the tree with the node's path and the
 reason, so the author fixes the tree where it is made.
 
+Every frame lays out all the text a tree shows, so the strings of one
+tree hold at most 512 KiB together (`Caps::tree_text_bytes`): every
+string of every node (keys, labels, texts, markdown sources, alt texts,
+image keys, icon values, section titles, action labels and commands)
+and, for an inline view, its key and title. A tree with more is
+refused (`RefusalKind::TooMuchText`). The cap is the most text a frame
+lays out in about 8 ms; markdown of many short paragraphs costs more per
+byte than other text.
+
 Stats, an inline view's content and the placeholder of a list or grid
 are display only: they hold no actionable, tab group, overlay, virtual
 list, virtual grid or scrolling `div`. An inline view's key is usable,
@@ -703,8 +722,11 @@ key's `%`, `/` and `#` are written `%25`, `%2F` and `%23`, so no key
 spells the path of another node. A row or cell of a list or grid takes
 its index in the whole collection as its position. A list's or grid's
 key path is the escaped keys of its keyed ancestors and its own, joined
-by `/`; the host asks for each collection's excerpt by it, so two lists
-or grids with the same key path refuse the tree.
+by `/`; the host asks for each collection's excerpt by it, and the
+renderer keeps the state of a scrolling `div`, tab group, list or grid
+under it. Two of them with the same key path refuse the tree
+(`RefusalKind::DuplicateKey`), whatever their kinds; two lone
+actionables may share one.
 
 Every text field of the props is a `Line` (a label, a title, an alt
 text) or a `Block` (the text of `text`, the source of `markdown`), from
@@ -731,13 +753,19 @@ of a `div` or `child` of an actionable.
     "layout": { "axis": "horizontal", "align": "center" },
     "look": { "selected": { "fill": "selection", "border": { "left": { "accent": 9 } } } },
     "children": [
-      { "icon": { "icon": { "hero-icon": "clipboard" } } },
+      { "icon": { "icon": { "hero_icon": "clipboard" } } },
       { "text": { "text": "Hello world", "size": "base", "max_lines": 1 } }
     ]
 } }
 ```
 
-- Every wire type refuses unknown fields (`deny_unknown_fields`). A gadget
+- Every name on the wire is snake_case: the primitives, their props, the
+  tokens, the slots of an action set (`open_settings`) and the kinds of an
+  icon (`hero_icon`, `data_url`, `asset_icon`, `emoji`, `app_icon`), in a
+  tree as in rows.
+- Every wire type refuses unknown fields (`deny_unknown_fields`). A row
+  of a search answer or a catalog ignores a field it does not know, but
+  its actions refuse one, as an actionable's do. A gadget
   for a newer API is already refused at load (ADR 0090), and dropping a
   field is a break the released-API check reports (ADR 0100).
 - The types use no `#[serde(flatten)]` (ADR 0113).

@@ -94,7 +94,7 @@ impl View for Letters {
             }
             Event::Msg(LettersMsg::Suffix(suffix)) => self.suffix = suffix,
             Event::Query(query) => self.query = query,
-            Event::Selected { stop } => self.selected = stop,
+            Event::Selected { key, .. } => self.selected = key,
             _ => {}
         }
         Cmd::none()
@@ -153,7 +153,104 @@ impl View for Letters {
     }
 }
 
-crate::wire_gadget!(ArchiveWiring for Archive, views: [Letters]);
+/// A tabgroup `tools` and a list `rows` that both hold a key `a`, and a
+/// line that names the last selection the view was told.
+struct Pick {
+    told: String,
+}
+
+impl View for Pick {
+    const NAME: &'static str = "pick";
+    type Context = Archive;
+    type Msg = ();
+
+    fn open(_: &Archive, _: OpenRequest) -> Result<(Self, Cmd<()>), String> {
+        Ok((
+            Pick {
+                told: "nothing".into(),
+            },
+            Cmd::none(),
+        ))
+    }
+
+    fn update(&mut self, _: &Archive, event: Event<()>) -> Cmd<()> {
+        match event {
+            Event::Selected { stop_key_path, key } => {
+                self.told = format!("{key:?} in {stop_key_path:?}");
+            }
+            Event::Msg(()) => self.told = "ran".into(),
+            _ => {}
+        }
+        Cmd::none()
+    }
+
+    fn view(&self) -> ui::Primitive<()> {
+        let entry = |key: &str| ui::list_entry(ui::ListEntry::new(key, ui::Line::sanitized(key)));
+        let tools = ui::Primitive::from(primitives::TabgroupProps {
+            key: "tools".into(),
+            active: false,
+            initial: None,
+            child: ui::Primitive::from(primitives::DivProps {
+                children: vec![entry("a"), entry("b")],
+                ..primitives::DivProps::default()
+            }),
+        });
+        // A disabled lone button and a disabled row, which run nothing.
+        let disabled = |key: &str| {
+            ui::Primitive::from(primitives::ActionableProps {
+                key: key.into(),
+                label: ui::Line::sanitized(key),
+                actions: ui::Actions::new().primary("Run", ()),
+                disabled: true,
+                child: ui::status_line(&ui::Line::sanitized(key)),
+            })
+        };
+        let rows = ui::list(
+            "rows",
+            ui::Line::sanitized("Rows"),
+            ui::EntrySize::Single,
+            vec![entry("a"), disabled("c")],
+            Vec::new(),
+        );
+        ui::Primitive::from(primitives::DivProps {
+            children: vec![
+                tools,
+                disabled("off"),
+                rows,
+                ui::status_line(&ui::Line::sanitized(&self.told)),
+            ],
+            ..primitives::DivProps::default()
+        })
+    }
+
+    fn subscriptions(&self) -> torchsnap_gadget_ui::Sub<()> {
+        torchsnap_gadget_ui::Sub::selection()
+    }
+}
+
+crate::wire_gadget!(ArchiveWiring for Archive, views: [Letters, Pick]);
+
+/// The host tells a view the key path of the stop the selection rests in
+/// beside the key, as keys are unique only among siblings (F19).
+#[test]
+fn a_selection_reaches_the_view_with_its_stop_s_key_path() {
+    let archive = testing::start::<Archive>().expect("starts");
+    let mut pick = testing::open::<Pick>(&archive, OpenRequest::new("")).expect("opens");
+    let told = |pick: &testing::TestSession<Pick>| pick.texts().last().cloned();
+    let _ = pick.select(Some("a"));
+    assert_eq!(
+        told(&pick).as_deref(),
+        Some("Some(\"a\") in Some(\"tools\")"),
+        "the first stop that holds the key"
+    );
+    let _ = pick.select_in("rows", "a");
+    assert_eq!(
+        told(&pick).as_deref(),
+        Some("Some(\"a\") in Some(\"rows\")")
+    );
+    let _ = pick.select(None);
+    assert_eq!(told(&pick).as_deref(), Some("None in None"));
+}
 
 fn session() -> testing::TestSession<Letters> {
     let archive = testing::start::<Archive>().expect("starts");
@@ -234,4 +331,21 @@ fn titles_changed_under_the_same_keys_and_query_are_matched_again() {
         10_000,
         "every renamed letter matches"
     );
+}
+
+/// The harness takes a disabled actionable as the host does: it runs
+/// nothing, and it is no stop, while a disabled row stays one to select.
+#[test]
+fn a_disabled_actionable_runs_nothing_and_only_a_disabled_row_stays_a_stop() {
+    let archive = testing::start::<Archive>().expect("starts");
+    let mut pick = testing::open::<Pick>(&archive, OpenRequest::new("")).expect("opens");
+    assert_eq!(pick.stop_keys(), ["a", "b", "a", "c"]);
+    let told = |pick: &testing::TestSession<Pick>| pick.texts().last().cloned();
+    for key in ["off", "c"] {
+        assert_eq!(
+            pick.run_slot(key, torchsnap_ui_kit::Slot::Primary),
+            Cmd::none()
+        );
+        assert_eq!(told(&pick).as_deref(), Some("nothing"), "{key} ran");
+    }
 }

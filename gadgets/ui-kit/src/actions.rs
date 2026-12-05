@@ -17,11 +17,17 @@
 ///     destructive: false,
 /// };
 /// ```
+///
+/// A field it does not know refuses the action, in a row as in an
+/// actionable: a misspelt `destructive` would drop the confirmation.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(bound(
-    serialize = "C: serde::Serialize",
-    deserialize = "C: serde::Deserialize<'de>"
-))]
+#[serde(
+    deny_unknown_fields,
+    bound(
+        serialize = "C: serde::Serialize",
+        deserialize = "C: serde::Deserialize<'de>"
+    )
+)]
 #[non_exhaustive]
 pub struct Action<C> {
     /// What the launcher shows. `None` shows the slot's default label,
@@ -104,16 +110,18 @@ impl Slot {
             Slot::Copy => "copy",
             Slot::Reveal => "reveal",
             Slot::Delete => "delete",
-            Slot::OpenSettings => "open-settings",
+            Slot::OpenSettings => "open_settings",
         }
     }
 }
 
 /// The actions of a row, one optional field per slot. A second call for
-/// the same slot replaces the first.
+/// the same slot replaces the first. A slot it does not know refuses the
+/// set, in a row as in an actionable: a misspelt slot would drop its
+/// action.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(
-    rename_all = "kebab-case",
+    deny_unknown_fields,
     bound(
         serialize = "C: serde::Serialize",
         deserialize = "C: serde::Deserialize<'de>"

@@ -65,6 +65,44 @@ impl ViewRequest {
     }
 }
 
+/// Where a `select` moves a view's selection: to the actionable or row
+/// keyed `key` in the stop (a tabgroup, list or grid) at `stop_key_path`.
+/// Keys are unique only among siblings, so without a key path the host
+/// selects in the first stop in tree order that holds the key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectTarget {
+    /// The stop's key path: the keys of its keyed ancestors and its own,
+    /// joined by `/`.
+    pub stop_key_path: Option<String>,
+    pub key: Key,
+}
+
+impl SelectTarget {
+    /// `key` in the stop at `stop_key_path`.
+    pub fn in_stop(stop_key_path: impl Into<String>, key: impl Into<Key>) -> Self {
+        Self {
+            stop_key_path: Some(stop_key_path.into()),
+            key: key.into(),
+        }
+    }
+}
+
+// A bare key selects in the first stop that holds it.
+impl From<Key> for SelectTarget {
+    fn from(key: Key) -> Self {
+        Self {
+            stop_key_path: None,
+            key,
+        }
+    }
+}
+
+impl From<&str> for SelectTarget {
+    fn from(key: &str) -> Self {
+        Self::from(key.to_owned())
+    }
+}
+
 /// A request to the host about the gadget's own UI.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -75,7 +113,7 @@ pub enum Effect {
     OpenSettings,
     ShowMessage(String),
     SetQuery(String),
-    Select(Key),
+    Select(SelectTarget),
     /// Gadget scope: ask the gadget's `query` again for the query on screen.
     RerunQuery,
     /// Gadget scope: a failure after `enable`, shown on the gadget's card
@@ -383,8 +421,18 @@ impl<M> Cmd<M> {
         Self::of(vec![Effect::SetQuery(text.into())])
     }
 
+    /// Select `key` in the first stop in tree order that holds it.
     pub fn select(key: impl Into<Key>) -> Self {
-        Self::of(vec![Effect::Select(key.into())])
+        Self::of(vec![Effect::Select(SelectTarget::from(key.into()))])
+    }
+
+    /// Select `key` in the stop at `stop_key_path`, for a key that more
+    /// than one stop holds.
+    pub fn select_in(stop_key_path: impl Into<String>, key: impl Into<Key>) -> Self {
+        Self::of(vec![Effect::Select(SelectTarget::in_stop(
+            stop_key_path,
+            key,
+        ))])
     }
 
     /// Gadget scope: ask the gadget's `query` again for the query on

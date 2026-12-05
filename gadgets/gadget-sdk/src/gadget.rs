@@ -135,7 +135,7 @@ pub trait Gadget: Sized + 'static {
     ///
     /// The host scores each entry against the query itself, so a score
     /// and highlights set on an entry are ignored. It keeps at most 512
-    /// entries and refuses a list over 2 000 nodes or 2 MiB of text, in
+    /// entries and refuses a list over 2 000 nodes or 512 KiB of text, in
     /// which case the entries it had stay. A new list shows from the next
     /// keystroke: `Cmd::rerun_query` asks `query` again and does not
     /// match the catalog again.

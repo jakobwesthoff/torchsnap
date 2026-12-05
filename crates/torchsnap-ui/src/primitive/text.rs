@@ -67,19 +67,34 @@ pub(super) fn render<A: Clone + 'static>(
 }
 
 /// The byte ranges of `text` that the UTF-16 code unit offsets
-/// `highlights` fall in, one range per highlighted character.
+/// `highlights` fall in, neighbouring characters in one range. The check
+/// lets only strictly ascending offsets through, so one cursor walks them
+/// beside the characters: the work grows with the text and the offsets,
+/// not with their product.
 pub(super) fn highlight_ranges(text: &str, highlights: &[u32]) -> Vec<std::ops::Range<usize>> {
-    let mut ranges = Vec::new();
+    let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut offsets = highlights.iter().copied().peekable();
     let mut unit = 0u32;
     for (start, character) in text.char_indices() {
         let width = character.len_utf16() as u32;
-        if highlights
-            .iter()
-            .any(|offset| (unit..unit + width).contains(offset))
-        {
-            ranges.push(start..start + character.len_utf8());
+        let end_unit = unit + width;
+        let mut lit = false;
+        // Every offset inside this character lights it; the cursor passes
+        // them all, so the next character starts with its own.
+        while let Some(offset) = offsets.next_if(|offset| *offset < end_unit) {
+            lit |= offset >= unit;
         }
-        unit += width;
+        if lit {
+            let end = start + character.len_utf8();
+            match ranges.last_mut() {
+                Some(last) if last.end == start => last.end = end,
+                _ => ranges.push(start..end),
+            }
+        }
+        if offsets.peek().is_none() {
+            break;
+        }
+        unit = end_unit;
     }
     ranges
 }

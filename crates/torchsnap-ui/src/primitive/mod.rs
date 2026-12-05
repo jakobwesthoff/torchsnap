@@ -293,9 +293,9 @@ pub struct Context {
     /// without the positions of the unkeyed ones. The state of a scrolling
     /// `div`, a list, a grid and a tabgroup lives under it, so a new tree
     /// that moves unkeyed nodes around one, such as a banner that appears
-    /// above, keeps it. Two of them under one key path share it; the host
-    /// refuses two lists or grids there. Two lone actionables may share a
-    /// key path, so an actionable's focus stays under `path`.
+    /// above, keeps it. The host refuses two of them under one key path.
+    /// Two lone actionables may share a key path, so an actionable's focus
+    /// stays under `path`.
     key_path: SharedString,
     /// The tracks of the grid `div` the node's element stands in, which its
     /// span and start apply along; `None` in a flex parent or any other

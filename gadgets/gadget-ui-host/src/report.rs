@@ -12,8 +12,9 @@ use std::fmt;
 pub struct Caps {
     /// The most bytes of JSON one tree may take. A transport guard above
     /// anything the data caps below allow: their text alone is at most
-    /// 2 MiB, which JSON escaping makes at most 6 times longer, and the
-    /// structure around it takes about 1 MiB more.
+    /// `tree_text_bytes`, which JSON escaping makes at most 6 times longer,
+    /// and the structure around it takes about 1 MiB more
+    /// (`the_byte_cap_is_above_what_the_data_caps_allow`).
     pub(crate) json_bytes: usize,
     pub(crate) nodes: usize,
     pub(crate) depth: usize,
@@ -27,13 +28,17 @@ pub struct Caps {
     /// strings cost no text bytes, so without this a tree of a few
     /// thousand nodes could carry millions of empty facts.
     pub(crate) tree_list_elements: usize,
-    pub(crate) facts: usize,
+    /// The bytes of all the strings of one tree together: of a tree of
+    /// primitives every string, of rows their texts. A frame lays out all
+    /// the text a view's tree shows; on a 3.6 GHz Intel i3-9100 a frame
+    /// of 512 KiB took 7.4 ms as wrapped code and 9.1 ms as text nodes of
+    /// 1 KiB, and every frame of 1 MiB took over 15 ms.
     pub(crate) tree_text_bytes: usize,
     pub(crate) line_graphemes: usize,
-    pub(crate) block_chars: usize,
     pub(crate) items: usize,
     pub(crate) action_payload: usize,
-    /// Sections of one collection; later ones join the last.
+    /// Sections of one collection. The SDK merges the sections past it
+    /// into the last; the host refuses a collection with more.
     pub(crate) sections: usize,
     /// The most points a list or grid is high: its rows and section
     /// headers together, a grid's cells at their largest. GPUI's scroll
@@ -57,18 +62,17 @@ impl Caps {
         raw_key_bytes: 512,
         list_elements: 4_096,
         tree_list_elements: 16_384,
-        facts: 64,
-        tree_text_bytes: 2 * 1024 * 1024,
+        tree_text_bytes: 512 * 1024,
         line_graphemes: torchsnap_ui_kit::text::LINE_GRAPHEMES,
-        block_chars: torchsnap_ui_kit::text::BLOCK_CHARS,
         items: torchsnap_gadget_ui::limits::LIST_ITEMS,
         action_payload: 4 * 1024,
         sections: torchsnap_gadget_ui::limits::SECTIONS,
-        collection_points: 1 << 24,
+        collection_points: torchsnap_gadget_ui::limits::COLLECTION_POINTS,
         markdown_links: 200,
     };
 
-    /// How many sections one collection keeps; later ones join the last.
+    /// How many sections one collection may have: the SDK merges the
+    /// sections past it into the last, and the host refuses more.
     pub const fn sections(&self) -> usize {
         self.sections
     }
@@ -106,8 +110,8 @@ pub enum RefusalKind {
     /// A value of a primitive lies outside its bounds, such as a fraction
     /// above 1 or a row height of 2 points.
     BadValue,
-    /// A key is used by an earlier sibling, or two lists or grids share a
-    /// key path.
+    /// A key is used by an earlier sibling, or two tabgroups, scrolling
+    /// `div`s, lists or grids share a key path.
     DuplicateKey,
     /// A tree shows more images than the host draws.
     TooManyImages,

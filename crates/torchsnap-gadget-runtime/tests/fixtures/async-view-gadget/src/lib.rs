@@ -223,7 +223,7 @@ impl View for Page {
 
     fn update(&mut self, _: &AsyncViews, event: Event<PageMsg>) -> Cmd<PageMsg> {
         match event {
-            Event::Selected { stop: Some(_) } => match self.select_url.clone() {
+            Event::Selected { key: Some(_), .. } => match self.select_url.clone() {
                 Some(url) => Cmd::task("fetch", async move { PageMsg::Status(get(&url).await) }),
                 None => Cmd::none(),
             },

@@ -144,12 +144,7 @@ pub fn scroll_from_field<A>(tree: &Primitive<A>, root: &str) -> Option<SharedStr
 /// keyed ancestors and its own, without `root` and the positions of
 /// unkeyed nodes. A list's or grid's key path names its excerpt.
 pub fn key_path_of(path: &str, root: &str) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .split('/')
-        .filter(|segment| !segment.is_empty() && !segment.starts_with('#'))
-        .collect::<Vec<_>>()
-        .join("/")
+    torchsnap_ui_kit::path::key_path_of(path, root)
 }
 
 /// The stop that takes the search field's keys: the first tabgroup, list

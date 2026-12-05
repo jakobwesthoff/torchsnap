@@ -383,17 +383,43 @@ fn select_key_selects_in_the_first_stop_that_holds_it_and_keeps_the_active_one()
         ],
     );
     let mut keyboard = settled(&tree);
-    assert!(keyboard.select_key("y"));
+    assert!(keyboard.select_key(None, "y"));
     assert_eq!(key_of_current(&keyboard, 0).as_deref(), Some("y"));
     assert_eq!(
         key_of_current(&keyboard, 1).as_deref(),
         Some("a"),
         "only the first holder"
     );
-    assert!(keyboard.select_key("a"));
+    assert!(keyboard.select_key(None, "a"));
     assert_eq!(key_of_current(&keyboard, 1).as_deref(), Some("a"));
     assert_eq!(keyboard.active(), Some(0));
-    assert!(!keyboard.select_key("missing"));
+    assert!(!keyboard.select_key(None, "missing"));
+}
+
+/// Keys are unique only among siblings, so a `select` that names a stop's
+/// key path selects there, past an earlier stop holding the same key (F19).
+#[test]
+fn select_key_in_a_named_stop_passes_an_earlier_holder_of_the_key() {
+    let tree = div(
+        Some("root"),
+        vec![
+            list("rows", 3, 0, &["x", "y", "z"]),
+            tabgroup("tools", &["a", "y"]),
+        ],
+    );
+    let mut keyboard = settled(&tree);
+    assert!(keyboard.select_key(Some("root/tools"), "y"));
+    assert_eq!(key_of_current(&keyboard, 1).as_deref(), Some("y"));
+    assert_eq!(
+        key_of_current(&keyboard, 0).as_deref(),
+        Some("x"),
+        "the list keeps its selection"
+    );
+    assert!(
+        !keyboard.select_key(Some("root/tools"), "z"),
+        "z is in the list only"
+    );
+    assert!(!keyboard.select_key(Some("root/missing"), "y"));
 }
 
 #[test]
@@ -490,7 +516,7 @@ fn the_selections_behind_an_overlay_stay_while_it_shows() {
     let keys: Vec<&str> = rows.iter().map(String::as_str).collect();
     let behind = list("rows", 100, 30, &keys);
     let mut keyboard = settled(&div(Some("root"), vec![behind.clone()]));
-    assert!(keyboard.select_key("r40"));
+    assert!(keyboard.select_key(None, "r40"));
 
     keyboard.settle(&under_a_dialog(behind.clone()), &parsed, false);
     assert_eq!(
@@ -525,7 +551,7 @@ fn a_selection_behind_an_overlay_follows_its_key_into_a_new_tree() {
         Some("root"),
         vec![tabgroup("tools", &["a", "b", "c"])],
     ));
-    assert!(keyboard.select_key("c"));
+    assert!(keyboard.select_key(None, "c"));
     keyboard.settle(
         &under_a_dialog(tabgroup("tools", &["a", "b", "c"])),
         &parsed,
@@ -584,7 +610,7 @@ fn a_move_by_key_reveals_the_selection_and_the_pointer_does_not() {
     revealed(&keyboard, "a step");
     assert!(keyboard.page(1, true, &report));
     revealed(&keyboard, "a page");
-    assert!(keyboard.select_key("r1"));
+    assert!(keyboard.select_key(None, "r1"));
     revealed(&keyboard, "a select");
     assert!(keyboard.restore("root/rows", "r0"));
     revealed(&keyboard, "a restore");

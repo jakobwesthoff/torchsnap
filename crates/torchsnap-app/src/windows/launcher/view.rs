@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Pixels, Point, SharedString, Task, Window};
 use torchsnap_core::gadgets::UserStamp;
+use torchsnap_gadget_ui::{SelectTarget, Selection};
 use torchsnap_ui::primitive::report::FocusedStop;
 use torchsnap_ui::primitive::stops::TabStop;
 use torchsnap_ui::text::text_field::ActiveOption;
@@ -199,9 +200,9 @@ pub(super) struct OpenedView {
     /// The view's subscriptions ask for the selection.
     subscribes_selection: bool,
     /// The selection the view was last told of, or waits to be told of.
-    told_selection: Option<Option<String>>,
+    told_selection: Option<Option<Selection>>,
     /// The selection waiting for its rest, with the stamp of the move.
-    held_selection: Option<(Option<String>, Option<UserStamp>)>,
+    held_selection: Option<(Option<Selection>, Option<UserStamp>)>,
     /// Sends the held selection once it rested for [`SELECTION_REST`].
     rest: Option<Task<()>>,
     /// The tree the launcher painted last, by its version.
@@ -786,7 +787,8 @@ impl Launcher {
 
     /// Tells the view where the selection that counts in `window` rests,
     /// once it rested for [`SELECTION_REST`] and only when the view asks
-    /// for it and the key changed. `stamp` is the user's move, `None` for a
+    /// for it and the stop or the key changed. `stamp` is the user's move,
+    /// `None` for a
     /// move of the host.
     pub(super) fn tell_view_selection(
         &mut self,
@@ -802,8 +804,10 @@ impl Launcher {
         }
         let selection = match open.keyboard.current(window) {
             // A row the window does not hold is told once it holds an item.
-            Some(current) if current.key.is_none() => return,
-            Some(current) => current.key,
+            Some(current) => match current.key {
+                Some(key) => Some(Selection::new(current.stop_key_path, key)),
+                None => return,
+            },
             None => None,
         };
         if open.told_selection.as_ref() == Some(&selection) {
@@ -1270,8 +1274,8 @@ impl Launcher {
                 // here decides whether it needs the user's latest stamp.
                 Effect::CloseView => self.close_asked(current, window, cx),
                 Effect::SetQuery(text) if current => self.set_view_query(text, window, cx),
-                Effect::Select(key) if current => {
-                    self.select_asked(&key, gadget_initiated, window, cx);
+                Effect::Select(target) if current => {
+                    self.select_asked(&target, gadget_initiated, window, cx);
                 }
                 Effect::Dismiss if current => cx.defer(session::dismiss),
                 Effect::OpenSettings if current => {
@@ -1373,7 +1377,7 @@ impl Launcher {
     /// gadget's call was its own change, not the answer to the user's input.
     fn select_asked(
         &mut self,
-        key: &str,
+        target: &SelectTarget,
         gadget_initiated: bool,
         window: &Window,
         cx: &mut Context<Self>,
@@ -1382,8 +1386,12 @@ impl Launcher {
         let Some(open) = &mut self.view else {
             return;
         };
-        if !open.keyboard.keyboard.select_key(key) {
-            log::debug!("a view's select named {key}, which it does not show");
+        let stop = target.stop_key_path.as_deref();
+        if !open.keyboard.keyboard.select_key(stop, &target.key) {
+            log::debug!(
+                "a view's select named {} in {stop:?}, which it does not show",
+                target.key
+            );
             return;
         }
         open.remembered = None;

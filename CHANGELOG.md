@@ -552,6 +552,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which only a list has, and a list or grid taller than 2^24 (16 777 216)
   points: a list's rows times its row height plus its section headers, a
   grid's cells at `2 × min_cell_width / aspect` points each.
+- For gadget authors: the host refuses two scrolling `div`s, tabgroups,
+  lists or grids under one key path anywhere in a view's tree, the
+  dialog included, whatever their kinds. A tabgroup's
+  selection, a scroll offset and a focus handle live under the key path,
+  so two such nodes there shared them: a dialog's buttons could open on
+  the selection of a view's group with the same key path. Two lone
+  actionables may still share a key path, such as a button keyed `open`
+  in each of two cards.
+- For gadget authors: a gadget's JSON is snake_case throughout, in a
+  view's tree as in rows: the slot `open_settings`, the icon kinds
+  `hero_icon`, `data_url`, `asset_icon` and `app_icon`, and a row's
+  `title_highlights` and `subtitle_highlights`. A gadget built with the
+  SDK writes them; hand-written JSON with the old kebab-case names is
+  refused. An action or a set of actions with a field it does not know,
+  such as a misspelt slot or `destructive`, refuses the tree or the rows
+  instead of dropping the action or its confirmation.
+- For gadget authors: `Event::Selected` carries the key path of the
+  tabgroup, list or grid the selection rests in beside the key, as
+  `Event::Selected { stop_key_path, key }`; the field `stop` is now `key`.
+  `Cmd::select_in(stop_key_path, key)` selects in a named stop, for a key
+  that two stops hold; `Cmd::select(key)` still selects in the first stop
+  that holds the key. In the WIT, `selection-changed` carries a
+  `selection` record and `select` a `select-target`. The test session's
+  `select(key)` names the stop that holds the key, and `select_in` names
+  one.
+- For gadget authors: the host refuses an `icon` whose emoji is blank,
+  holds control, bidi or invisible characters or is more than one
+  grapheme cluster, and one whose Heroicons name is not 1 to 64
+  characters of `a-z`, `0-9` and `-`. A well-formed name the host does
+  not know still draws the fallback glyph. An emoji's box clips it.
+- For gadget authors: a `text`'s `highlights` must be strictly ascending,
+  or the host refuses the tree; `ui::list_entry` sorts its title and
+  subtitle highlights and drops repeats. The launcher draws the
+  highlights of a long text in one pass over its characters.
+- For gadget authors: a view's tree, an inline view and the rows of a
+  search answer or a catalog hold at most 512 KiB of text in all their
+  strings together (before: 2 MiB, and only for rows), the most text a
+  frame lays out in about 8 ms; the host refuses a tree with more.
+- For gadget authors: the SDK builds a view's tree once. A tree over the
+  2 000 nodes the host takes goes as it is and the host refuses it; the
+  SDK, and the host for its own views, write a warn record with its node
+  count. An excerpt whose first wanted row alone is over the 1 000-node
+  budget sends no row, and the warn record names the row's node count
+  and the budget; a row must stay under it. A list or grid higher than
+  the 2^24 points the host scrolls is warned of the same way.
+- For gadget authors: the test session's `run_slot` runs nothing for a
+  disabled actionable, and `stop_keys` leaves disabled actionables out
+  but keeps disabled rows and cells, as the launcher does.
 - The emoji picker draws its emoji larger, at 36 points in their cells
   instead of 24, and the line under the grid that names the selected
   emoji in larger, 14 point text.
@@ -1126,6 +1174,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- For gadget authors: the `nodes` case of the WIT's property `value`,
+  which nothing used.
 - For gadget authors: the `sql-storage`, `settings` and `frecency`
   permission keys. Every gadget may read its own settings and usage
   history.
@@ -1175,6 +1225,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- For gadget authors: `ui::progress` with a fraction that is no number,
+  such as 0/0, or infinite shows an empty track; the host refused the
+  whole view before.
 - A gadget's picture that changes at the same place in a new tree, such
   as a cell that shows another photo, shows the new picture in the first
   frame instead of the old one until something else redrew the view, and

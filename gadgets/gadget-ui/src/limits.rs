@@ -39,3 +39,9 @@ pub const LIVE_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// The most sections one collection keeps; later ones join the last.
 pub const SECTIONS: usize = 4_096;
+
+/// The most points a list or grid may be high, its rows and section
+/// headers together: GPUI's scroll offsets are `f32` points, which hit
+/// every whole point up to 2^24 and miss them beyond. The host refuses a
+/// higher one.
+pub const COLLECTION_POINTS: u32 = 1 << 24;

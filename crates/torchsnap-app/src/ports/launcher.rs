@@ -284,8 +284,9 @@ pub use torchsnap_core::views::OpenRefused;
 pub enum ViewInput {
     /// The text after the prefix changed.
     Query(String),
-    /// The resting selection moved to an item or the inline, by key.
-    Selected(Option<String>),
+    /// The resting selection moved to an actionable or row of a stop, or
+    /// to none.
+    Selected(Option<torchsnap_gadget_ui::Selection>),
 }
 
 pub use torchsnap_core::views::{EndReason, UpdateEntry};

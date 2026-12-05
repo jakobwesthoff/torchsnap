@@ -176,6 +176,58 @@ fn a_response_without_its_items_refuses_instead_of_reading_as_empty() {
     }
 }
 
+/// A result row with `item` as the body of its `item` object.
+fn one_row(item: &str) -> torchsnap_gadget_ui::model::TreeJson {
+    json(format!(
+        r#"{{"items":[{{"item":{{"key":"a","title":"Alpha",{item}}},"score":1}}]}}"#
+    ))
+}
+
+/// A row may carry a field this host does not know, but a row's actions
+/// are strict as an actionable's: a misspelt slot or flag would drop the
+/// action or its confirmation (F1).
+#[test]
+fn a_row_ignores_an_unknown_field_but_its_actions_refuse_one() {
+    validate_results(&one_row(r#""tint":"red""#), &Caps::HOST)
+        .expect("an unknown row field is ignored");
+    for (actions, field) in [
+        (
+            r#""actions":{"delete":{"command":"x","destructve":true}}"#,
+            "destructve",
+        ),
+        (
+            r#""actions":{"open-settings":{"command":"x"}}"#,
+            "open-settings",
+        ),
+    ] {
+        let refusal = validate_results(&one_row(actions), &Caps::HOST)
+            .expect_err("an unknown field of a row's actions");
+        assert_eq!(refusal.kind, RefusalKind::Decode);
+        assert!(
+            refusal.detail.contains(&format!("unknown field `{field}`")),
+            "{}",
+            refusal.detail
+        );
+    }
+}
+
+/// The rows' JSON is snake_case as the primitives' is (F20).
+#[test]
+fn a_row_s_fields_slots_and_icon_kinds_are_snake_case() {
+    let row = one_row(
+        r#""title_highlights":[0,1],"subtitle":"Beta","subtitle_highlights":[0],"icon":{"hero_icon":"bolt"},"actions":{"open_settings":{"command":"s"}}"#,
+    );
+    let checked = validate_results(&row, &Caps::HOST).expect("a snake_case row reads");
+    let item = &checked.value.items()[0];
+    assert_eq!(item.title_highlights(), [0, 1]);
+    assert_eq!(item.subtitle_highlights(), [0]);
+    assert!(item.icon().is_some());
+    assert!(item.actions().open_settings.is_some());
+    let kebab = validate_results(&one_row(r#""icon":{"hero-icon":"bolt"}"#), &Caps::HOST)
+        .expect_err("a kebab-case icon kind is unknown");
+    assert_eq!(kebab.kind, RefusalKind::Decode);
+}
+
 #[test]
 fn text_over_the_byte_cap_is_refused_before_it_is_read() {
     let big = text(&format!(
@@ -344,7 +396,7 @@ fn the_objects_of_each_shape_stay_within_the_bound_per_unit() {
     // A result row with every slot and an icon is the largest unit.
     let slot = r#"{"label":"a","command":"c","destructive":true}"#;
     let row = format!(
-        r#"{{"item":{{"key":"a","title":"t","icon":{{"emoji":"x"}},"actions":{{"primary":{slot},"secondary":{slot},"copy":{slot},"reveal":{slot},"delete":{slot},"open-settings":{slot}}}}},"score":1}}"#
+        r#"{{"item":{{"key":"a","title":"t","icon":{{"emoji":"x"}},"actions":{{"primary":{slot},"secondary":{slot},"copy":{slot},"reveal":{slot},"delete":{slot},"open_settings":{slot}}}}},"score":1}}"#
     );
     assert!(measure(&row).0 <= OBJECTS_PER_NODE, "a row");
     let section = r#"{"title":"t","first":0}"#;

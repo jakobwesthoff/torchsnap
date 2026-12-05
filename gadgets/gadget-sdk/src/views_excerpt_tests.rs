@@ -347,8 +347,10 @@ fn opening_takes_the_excerpt_the_host_asks_for() {
     assert_eq!(collection(&valid(&first)).offset, 1_000);
 }
 
+/// A tree over the host's cap goes once, as it is: the host refuses it,
+/// and the SDK's warn record names its node count (F22).
 #[test]
-fn a_detail_too_large_beside_the_excerpt_shortens_the_excerpt() {
+fn a_detail_too_large_beside_the_excerpt_is_sent_once_and_warned_of() {
     opened(None);
     // 1 200 detail texts in five groups and an excerpt of 250 cells of two
     // nodes: with the root, the grid, its placeholder of three nodes and
@@ -357,16 +359,18 @@ fn a_detail_too_large_beside_the_excerpt_shortens_the_excerpt() {
     assert_eq!(collection(&valid(&fits)).sent, 250);
 
     // 1 500 texts in six groups and the 500 cells the excerpt's budget lets
-    // through would take 2 512 nodes; the view runs again with the 488 the
-    // other 1 512 leave, 244 cells.
-    let shortened = send(&ShelfMsg::Detail(1_500), excerpt(0, 512, None));
-    let tree = valid(&shortened);
-    assert_eq!(tree.node_count(), TREE_NODES);
-    assert_eq!(collection(&tree).sent, 244);
-    let warned = Fakes::current()
-        .take_logs()
-        .into_iter()
-        .any(|record| record.message.contains("ran the view again"));
+    // through take 2 512 nodes.
+    let over = send(&ShelfMsg::Detail(1_500), excerpt(0, 512, None));
+    let tree = crate::tree::from_wit(over.render.as_ref().expect("a tree"));
+    assert!(
+        ui::Primitive::<String>::from_wire(&tree, Root::View, &Caps::HOST).is_err(),
+        "the host refuses it"
+    );
+    let warned = Fakes::current().take_logs().into_iter().any(|record| {
+        record
+            .message
+            .contains("has 2512 nodes, over the 2000 the host takes")
+    });
     assert!(warned);
 
     let refused = send(&ShelfMsg::Detail(2_100), excerpt(0, 50, None));
@@ -390,7 +394,7 @@ fn a_tree_of_exactly_the_host_s_node_cap_keeps_its_excerpt() {
     let warned = Fakes::current()
         .take_logs()
         .into_iter()
-        .any(|record| record.message.contains("ran the view again"));
+        .any(|record| record.message.contains("the host takes"));
     assert!(!warned);
 }
 

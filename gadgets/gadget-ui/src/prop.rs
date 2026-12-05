@@ -27,7 +27,6 @@ pub enum Value {
     Int(i64),
     Float(f64),
     Flag(bool),
-    Nodes(Vec<u32>),
     Texts(Vec<String>),
     Ints(Vec<i64>),
     Floats(Vec<f64>),

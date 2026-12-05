@@ -1177,10 +1177,96 @@ fn selections(port: &ViewPort) -> Vec<(Option<String>, Option<u64>)> {
         })
         .zip(stamps)
         .filter_map(|(input, stamp)| match input {
-            ViewInput::Selected(key) => Some((key, stamp)),
+            ViewInput::Selected(selection) => Some((selection.map(|told| told.key), stamp)),
             ViewInput::Query(_) => None,
         })
         .collect()
+}
+
+/// The selections sent since the last look, by their stop's key path and
+/// their key.
+fn told_selections(port: &ViewPort) -> Vec<Option<(String, String)>> {
+    let mut state = port.state();
+    state.stamps.clear();
+    std::mem::take(&mut state.calls)
+        .into_iter()
+        .filter_map(|call| match call {
+            ViewCall::Send(_, ViewInput::Selected(selection)) => {
+                Some(selection.map(|told| (told.stop_key_path, told.key)))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Keys are unique only among siblings, so the view hears the key path of
+/// the stop the selection rests in beside the key (F19).
+#[gpui::test]
+fn the_selection_a_view_hears_names_its_stop_s_key_path(cx: &mut TestAppContext) {
+    let port = calc();
+    let (_launcher, cx) = on_fruit(&port, true, cx);
+    cx.executor().advance_clock(SELECTION_REST);
+    cx.run_until_parked();
+    assert_eq!(
+        told_selections(&port),
+        [Some(("fruit".to_owned(), "result".to_owned()))]
+    );
+}
+
+/// A `select` that names a stop's key path selects in that stop, past an
+/// earlier one that holds the same key (F19).
+#[gpui::test]
+fn a_select_that_names_a_stop_selects_there(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+    let pear = || {
+        row(
+            "pear",
+            "pear",
+            Actions::new().primary("Paste", "paste".to_owned()),
+        )
+    };
+    let first = || {
+        row(
+            "first",
+            "first",
+            Actions::new().primary("Paste", "first".to_owned()),
+        )
+    };
+    let two = checked(column(vec![
+        rows_list("left", vec![first(), pear()]),
+        rows_list("right", vec![first(), pear()]),
+    ]));
+    port.deliver(
+        1,
+        view_update(1, 2, Some(two), Vec::new(), Origin::Launcher),
+    );
+    cx.run_until_parked();
+    let stamp = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            3,
+            None,
+            vec![Effect::Select(torchsnap_gadget_ui::SelectTarget::in_stop(
+                "right", "pear",
+            ))],
+            Origin::User(stamp),
+        ),
+    );
+    cx.run_until_parked();
+    let in_list = |key_path: &str, cx: &mut VisualTestContext| {
+        launcher.read_with(cx, |launcher, _| {
+            launcher.view.as_ref()?.keyboard.selected_key_in(key_path)
+        })
+    };
+    assert_eq!(in_list("right", cx).as_deref(), Some("pear"));
+    assert_eq!(
+        in_list("left", cx).as_deref(),
+        Some("first"),
+        "left keeps its row"
+    );
 }
 
 #[gpui::test]
@@ -2353,7 +2439,7 @@ fn a_resting_selection_reaches_the_view_before_the_action(cx: &mut TestAppContex
     let calls = port.calls();
     let selected_at = calls
         .iter()
-        .position(|call| matches!(call, ViewCall::Send(_, ViewInput::Selected(Some(key))) if key == "apple"))
+        .position(|call| matches!(call, ViewCall::Send(_, ViewInput::Selected(Some(told))) if told.key == "apple"))
         .expect("the selection went out");
     let activated_at = calls
         .iter()

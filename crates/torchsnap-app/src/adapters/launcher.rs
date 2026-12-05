@@ -535,7 +535,7 @@ fn core_excerpt(excerpt: ViewExcerpt) -> core_views::CollectionExcerpt {
 fn ui_event(input: ViewInput) -> UiEvent {
     match input {
         ViewInput::Query(query) => UiEvent::Query(query),
-        ViewInput::Selected(key) => UiEvent::Selected(key),
+        ViewInput::Selected(selection) => UiEvent::Selected(selection),
     }
 }
 

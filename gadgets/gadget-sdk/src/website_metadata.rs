@@ -50,7 +50,7 @@ use crate::torchsnap::host::website_metadata as wit;
 pub struct CacheEntry {
     pub title: Option<String>,
     pub description: Option<String>,
-    /// The favicon as an asset reference to use as an `asset-icon`: a path
+    /// The favicon as an asset reference to use as an `Icon::AssetIcon`: a path
     /// the host serves or a `torchsnap-favicon://` URL. `None` when the
     /// site has none.
     pub favicon: Option<String>,

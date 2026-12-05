@@ -685,6 +685,15 @@ fn a_highlight_offset_marks_the_whole_character() {
     assert_eq!(spans(&[6]), [(7, 11)]);
     assert_eq!(spans(&[7]), [(7, 11)]);
     assert_eq!(spans(&[0, 2]), [(0, 1), (3, 4)]);
+    assert_eq!(
+        spans(&[0, 1, 2, 6, 7]),
+        [(0, 4), (7, 11)],
+        "neighbouring characters are one range"
+    );
+    assert!(
+        spans(&[9]).is_empty(),
+        "an offset past the end lights nothing"
+    );
 }
 
 /// A 100 point wide `div` keyed "track" whose child, keyed "moving",

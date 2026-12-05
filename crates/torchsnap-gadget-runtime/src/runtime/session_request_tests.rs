@@ -565,7 +565,7 @@ fn a_fetch_started_on_a_user_selection_inherits_its_stamp() {
     ViewSessions::send(
         &*rig.lane,
         session,
-        UiEvent::Selected(Some("s1".into())),
+        UiEvent::Selected(Some(torchsnap_gadget_ui::Selection::new("rows", "s1"))),
         Some(stamp),
     )
     .expect("open");

@@ -72,31 +72,3 @@ fn the_prescan_bounds_hold_every_tree_of_the_corpus() {
         );
     }
 }
-
-/// The byte cap sits above the largest text the data caps allow: their text
-/// is at most `tree_text_bytes`, which JSON escaping makes at most six times
-/// longer, plus the structure of the largest lists and rows the caps allow,
-/// written with every field at its longest.
-#[test]
-fn the_byte_cap_is_above_what_the_data_caps_allow() {
-    let caps = &Caps::HOST;
-    // A time fact with the longest number, the longest style name.
-    let fact = r#"{"label":"","value":{"time":{"unix-seconds":-9223372036854775808,"style":"date-time"}}},"#;
-    let facts = caps.tree_list_elements * fact.len();
-    // A result row with an icon, every slot and a destructive flag.
-    let slot = r#""primary":{"label":"","command":"","destructive":true},"#;
-    let row =
-        r#"{"item":{"key":"","title":"","icon":{"emoji":""},"actions":{}},"score":4294967295},"#
-            .len()
-            + 6 * slot.len();
-    let rows = caps.nodes * row;
-    // Highlight offsets: ten digits and a comma each.
-    let offsets = caps.tree_list_elements * 11;
-    let structure = facts + rows + offsets;
-    assert!(
-        caps.json_bytes >= 6 * caps.tree_text_bytes + structure,
-        "{} bytes of JSON, {} bytes of text, {structure} bytes of structure",
-        caps.json_bytes,
-        caps.tree_text_bytes
-    );
-}

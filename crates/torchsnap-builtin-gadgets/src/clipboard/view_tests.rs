@@ -180,7 +180,9 @@ impl Rig {
     }
 
     fn select(&self, id: &str) -> NativeReply {
-        self.update(&[UiEvent::Selected(Some(id.into()))])
+        self.update(&[UiEvent::Selected(Some(
+            torchsnap_gadget_ui::Selection::new("history", id),
+        ))])
     }
 
     /// The notifies sent so far, emptied, as the lane hands them back.
@@ -1049,7 +1051,9 @@ fn a_preview_reaches_only_the_session_that_waits_for_it() {
     rig.host
         .update(
             two,
-            &[UiEvent::Selected(Some("text".into()))],
+            &[UiEvent::Selected(Some(
+                torchsnap_gadget_ui::Selection::new("history", "text"),
+            ))],
             &HostView::default(),
         )
         .expect("updates");
@@ -1155,7 +1159,9 @@ fn previews_past_the_deadline_end_without_a_picture_and_a_queued_one_too() {
     rig.host
         .update(
             two,
-            &[UiEvent::Selected(Some("second".into()))],
+            &[UiEvent::Selected(Some(
+                torchsnap_gadget_ui::Selection::new("history", "second"),
+            ))],
             &HostView::default(),
         )
         .expect("updates");

@@ -292,7 +292,7 @@ fn a_node_is_an_object_with_the_primitives_name_as_its_only_key() {
         "layout": { "axis": "horizontal", "align": "center" },
         "look": { "selected": { "fill": "selection", "border": { "left": { "accent": 9 } } } },
         "children": [
-            { "icon": { "icon": { "hero-icon": "clipboard" } } },
+            { "icon": { "icon": { "hero_icon": "clipboard" } } },
             { "text": { "text": "Hello world", "size": "base", "max_lines": 1 } }
         ]
     } });
@@ -374,6 +374,22 @@ fn an_unknown_field_is_refused_at_any_depth() {
         (
             json!({ "div": { "children": [{ "icon": { "icon": { "emoji": "🙂" }, "tint": "red" } }] } }),
             "tint",
+        ),
+        // A misspelt slot or flag of an actionable would drop the action
+        // or its confirmation (F1).
+        (
+            json!({ "actionable": {
+                "key": "a", "label": "A", "child": { "text": { "text": "a" } },
+                "actions": { "primary": { "command": "go" }, "delete_now": { "command": "x" } }
+            } }),
+            "delete_now",
+        ),
+        (
+            json!({ "actionable": {
+                "key": "a", "label": "A", "child": { "text": { "text": "a" } },
+                "actions": { "delete": { "command": "x", "destructve": true } }
+            } }),
+            "destructve",
         ),
     ] {
         let error = serde_json::from_value::<Wire>(tree).expect_err("an unknown field");
@@ -831,4 +847,128 @@ fn an_inline_tree_leaves_out_its_defaults_and_reads_back() {
     );
     let read: InlineTree<String> = serde_json::from_value(written).expect("and reads");
     assert_eq!(read, inline);
+}
+
+/// One naming scheme for the whole tree (F20): an action's slots and an
+/// icon's kinds are snake_case as the primitives and their props are.
+#[test]
+fn slots_and_icon_kinds_are_snake_case_on_the_wire() {
+    let actionable = |actions: serde_json::Value| {
+        json!({ "actionable": {
+            "key": "a", "label": "A", "actions": actions,
+            "child": { "icon": { "icon": { "hero_icon": "cog-6-tooth" } } }
+        } })
+    };
+    let snake = actionable(json!({ "open_settings": { "command": "settings" } }));
+    let node: Wire = serde_json::from_value(snake.clone()).expect("snake_case reads");
+    assert_eq!(serde_json::to_value(&node).expect("the node writes"), snake);
+    let kebab = serde_json::from_value::<Wire>(actionable(
+        json!({ "open-settings": { "command": "settings" } }),
+    ))
+    .expect_err("a kebab-case slot is unknown");
+    assert!(
+        kebab.to_string().contains("unknown field `open-settings`"),
+        "{kebab}"
+    );
+    for (icon, kind) in [
+        (Icon::HeroIcon("bolt".into()), "hero_icon"),
+        (Icon::DataUrl("data:,".into()), "data_url"),
+        (Icon::AssetIcon("icon.png".into()), "asset_icon"),
+        (Icon::Emoji("🙂".into()), "emoji"),
+        (Icon::AppIcon("com.example".into()), "app_icon"),
+    ] {
+        let written = serde_json::to_value(&icon).expect("an icon writes");
+        assert!(written.get(kind).is_some(), "{written}");
+    }
+    let error = serde_json::from_value::<Icon>(json!({ "hero-icon": "bolt" }))
+        .expect_err("a kebab-case icon kind is unknown");
+    assert!(error.to_string().contains("unknown variant"), "{error}");
+}
+
+fn icon(icon: Icon) -> Wire {
+    Wire::from(IconProps {
+        icon,
+        size: IconSize::default(),
+        color: Color::default(),
+        color_in: States::default(),
+        label: None,
+    })
+}
+
+/// An emoji is drawn as text in the icon's box, so it is one grapheme
+/// cluster of clean text, not blank (F5).
+#[test]
+fn an_icon_s_emoji_is_one_clean_grapheme_cluster() {
+    for fit in [
+        "🙂",
+        "\u{1f469}\u{200d}\u{1f4bb}",
+        "\u{1f1e9}\u{1f1ea}",
+        "1\u{fe0f}\u{20e3}",
+        "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}",
+        "\u{1f44d}\u{1f3fd}",
+    ] {
+        assert_eq!(
+            problems(&icon(Icon::Emoji(fit.into()))),
+            [],
+            "{fit:?} is one cluster"
+        );
+    }
+    for unfit in ["", " ", "🙂🙂", "ab", "🙂\u{202e}", "\u{200b}🙂", "🙂\u{7}"] {
+        let found = problems(&icon(Icon::Emoji(unfit.into())));
+        assert!(
+            matches!(found.as_slice(), [(field, _)] if field == "icon.emoji"),
+            "{unfit:?}: {found:?}"
+        );
+    }
+}
+
+/// A Heroicons name is a short `[a-z0-9-]` string; a well-formed name the
+/// host does not know draws the fallback glyph (F5).
+#[test]
+fn an_icon_s_heroicons_name_is_short_and_lowercase() {
+    for fit in [
+        "bolt",
+        "arrow-path",
+        "chat-bubble-bottom-center-text",
+        "no-such-icon-9",
+    ] {
+        assert_eq!(problems(&icon(Icon::HeroIcon(fit.into()))), [], "{fit:?}");
+    }
+    let long = "a".repeat(65);
+    for unfit in [
+        "",
+        "Bolt",
+        "arrow path",
+        "bolt.svg",
+        "../x",
+        "ä",
+        long.as_str(),
+    ] {
+        let found = problems(&icon(Icon::HeroIcon(unfit.into())));
+        assert!(
+            matches!(found.as_slice(), [(field, _)] if field == "icon.hero_icon"),
+            "{unfit:?}: {found:?}"
+        );
+    }
+}
+
+/// The renderer walks a text's highlights with one cursor beside its
+/// characters, so the offsets are strictly ascending (F3).
+#[test]
+fn a_text_s_highlights_are_strictly_ascending() {
+    let highlighted = |highlights: Vec<u32>| {
+        Wire::from(TextProps {
+            text: block("cargo test"),
+            highlights,
+            ..TextProps::default()
+        })
+    };
+    assert_eq!(problems(&highlighted(vec![0, 1, 6])), []);
+    for unfit in [vec![1, 0], vec![2, 2], vec![0, 5, 3]] {
+        let found = problems(&highlighted(unfit.clone()));
+        assert!(
+            matches!(found.as_slice(), [(field, message)] if field == "highlights" && message.contains("ascending")),
+            "{unfit:?}: {found:?}"
+        );
+    }
 }

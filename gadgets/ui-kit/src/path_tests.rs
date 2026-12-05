@@ -27,3 +27,17 @@ fn a_key_path_joins_the_escaped_keys_and_skips_unkeyed_nodes() {
     assert_eq!(key_path_child(&pane, None), "pane");
     assert_eq!(key_path_child(&pane, Some("a/b")), "pane/a%2Fb");
 }
+
+#[test]
+fn a_path_s_key_path_drops_the_start_and_the_positions_of_unkeyed_nodes() {
+    let path = child(&child(&child("view", None, 2), Some("pane"), 0), None, 1);
+    assert_eq!(path, "view/#2/pane/#1");
+    assert_eq!(key_path_of(&path, "view"), "pane");
+    let escaped = child(&child("", Some("a/b"), 0), Some("#0"), 0);
+    assert_eq!(
+        key_path_of(&escaped, ""),
+        "a%2Fb/%230",
+        "an escaped key that starts with # stays"
+    );
+    assert_eq!(key_path_of("/#0", ""), "");
+}

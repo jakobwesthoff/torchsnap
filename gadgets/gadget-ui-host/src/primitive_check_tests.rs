@@ -126,6 +126,7 @@ fn every_shared_stop_case_is_accepted_or_refused_as_its_file_says() {
                 let kind = match refused["kind"].as_str() {
                     Some("misplaced_kind") => RefusalKind::MisplacedKind,
                     Some("bad_value") => RefusalKind::BadValue,
+                    Some("duplicate_key") => RefusalKind::DuplicateKey,
                     other => panic!("{name}: an unknown kind {other:?}"),
                 };
                 let at = format!("{}: ", refused["path"].as_str().expect("a path"));
@@ -152,9 +153,43 @@ fn a_list_of_lines_to_read_is_never_marked_active() {
     assert!(detail.starts_with("/code: active:"), "{detail}");
 }
 
+/// An icon's emoji is one clean grapheme cluster and its Heroicons name a
+/// short `[a-z0-9-]` string; a well-formed name the host does not know
+/// keeps the fallback glyph (F5).
+#[test]
+fn an_icon_value_the_host_cannot_draw_is_a_bad_value() {
+    let icon = |value: Value| json!({ "div": { "key": "root", "children": [{ "icon": { "icon": value } }] } });
+    for (value, field) in [
+        (json!({ "emoji": "🙂🙂" }), "icon.emoji"),
+        (json!({ "emoji": "🙂\u{202e}" }), "icon.emoji"),
+        (json!({ "emoji": " " }), "icon.emoji"),
+        (json!({ "hero_icon": "Bolt" }), "icon.hero_icon"),
+        (json!({ "hero_icon": "../bolt" }), "icon.hero_icon"),
+    ] {
+        let (kind, detail) = refused(icon(value.clone()));
+        assert_eq!(kind, RefusalKind::BadValue, "{value}");
+        assert!(
+            detail.starts_with(&format!("/root/#0: {field}: ")),
+            "{value}: {detail}"
+        );
+    }
+    check(icon(json!({ "hero_icon": "no-such-icon" })))
+        .expect("an unknown name draws the fallback");
+    check(icon(json!({ "emoji": "\u{1f469}\u{200d}\u{1f4bb}" })))
+        .expect("a joined emoji is one cluster");
+}
+
+#[test]
+fn highlights_out_of_order_are_a_bad_value() {
+    let text = json!({ "text": { "text": "cargo test", "highlights": [3, 1] } });
+    let (kind, detail) = refused(text);
+    assert_eq!(kind, RefusalKind::BadValue);
+    assert!(detail.starts_with("/#0: highlights: "), "{detail}");
+}
+
 #[test]
 fn a_spin_turns_only_an_icon() {
-    let icon = json!({ "icon": { "icon": { "hero-icon": "arrow-path" } } });
+    let icon = json!({ "icon": { "icon": { "hero_icon": "arrow-path" } } });
     check(json!({ "animate": { "animation": "spin", "child": icon } })).expect("a spinning icon");
     let text = json!({ "text": { "text": "busy" } });
     assert_eq!(
@@ -477,6 +512,48 @@ fn two_lists_under_one_key_path_are_refused() {
     assert!(detail.contains("key path \"rows\""), "{detail}");
 }
 
+/// The kit dialog's buttons are the tabgroup at `<dialog key>/buttons`; a
+/// view's group under a `div` keyed like the dialog, below unkeyed
+/// parents, has the same key path and would share its selection and focus
+/// (F6).
+#[test]
+fn a_view_group_at_the_key_path_of_a_dialog_s_buttons_is_refused() {
+    use torchsnap_ui_kit::components::{Dialog, DialogAction, dialog};
+    use torchsnap_ui_kit::text::Line;
+    let ask: Primitive<String> = dialog(Dialog {
+        key: "ask".into(),
+        tone: torchsnap_ui_kit::tokens::Scale::Danger,
+        icon: None,
+        title: Line::new("Delete this clip?").expect("a fit title"),
+        message: None,
+        confirm: DialogAction {
+            label: Line::new("Delete").expect("a fit label"),
+            message: "delete".to_owned(),
+        },
+        cancel: None,
+    });
+    let ask = serde_json::to_value(&ask).expect("the dialog writes");
+    let group = json!({ "div": { "key": "ask", "children": [
+        { "tabgroup": { "key": "buttons", "child": entry("yes") } }
+    ] } });
+    let tree = json!({ "div": { "children": [{ "div": { "children": [group] } }, ask] } });
+    let (kind, detail) = refused(tree);
+    assert_eq!(kind, RefusalKind::DuplicateKey);
+    assert!(
+        detail.starts_with("/#0/#1/ask/buttons: ") && detail.contains("key path \"ask/buttons\""),
+        "{detail}"
+    );
+}
+
+/// Two cards may each hold a lone button keyed `open`: its focus goes by
+/// its path.
+#[test]
+fn lone_actionables_under_one_key_path_are_accepted() {
+    let card = json!({ "div": { "children": [entry("open")] } });
+    check(json!({ "div": { "children": [card.clone(), card] } }))
+        .expect("lone actionables may share a key path");
+}
+
 #[test]
 fn a_placeholder_holds_no_actionable() {
     let tree = json!({ "virtual_list": {
@@ -713,6 +790,36 @@ fn fullest_div() -> Value {
     serde_json::to_value(read).expect("and writes")
 }
 
+/// The byte cap sits above the largest tree the data caps allow: its text
+/// is at most `tree_text_bytes`, which JSON escaping makes at most six
+/// times longer, and its structure at most the node cap of the node that
+/// writes the most JSON and the list element cap of the longest list
+/// element.
+#[test]
+fn the_byte_cap_is_above_what_the_data_caps_allow() {
+    let caps = &Caps::HOST;
+    // A node: the fullest `div`, or a result row with an icon, every slot
+    // and a destructive flag, each with a comma after it.
+    let div = fullest_div().to_string().len() + 1;
+    let slot = r#""primary":{"label":"","command":"","destructive":true},"#;
+    let row =
+        r#"{"item":{"key":"","title":"","icon":{"emoji":""},"actions":{}},"score":4294967295},"#
+            .len()
+            + 6 * slot.len();
+    let nodes = caps.nodes * div.max(row);
+    // A list element: a section with the largest index; a highlight
+    // offset or a keyword writes less.
+    let section = r#"{"title":"","first":4294967295},"#;
+    let elements = caps.tree_list_elements * section.len();
+    let structure = nodes + elements;
+    assert!(
+        caps.json_bytes >= 6 * caps.tree_text_bytes + structure,
+        "{} bytes of JSON, {} bytes of text, {structure} bytes of structure",
+        caps.json_bytes,
+        caps.tree_text_bytes
+    );
+}
+
 #[test]
 fn the_fullest_div_fits_the_pre_scan_s_bound_per_node() {
     let (objects, _) = count(&fullest_div());
@@ -782,4 +889,85 @@ fn the_kit_counts_a_tree_s_nodes_as_the_check_does() {
     let decoded: Primitive<String> = serde_json::from_value(over.clone()).expect("decodes");
     assert_eq!(decoded.node_count(), Caps::HOST.nodes + 1);
     assert_eq!(refused(over).0, RefusalKind::TooManyNodes);
+}
+
+// =========================================================
+// The text of a tree (F4)
+// =========================================================
+
+/// The least `tree_text_bytes` that takes `tree` as `root`: the bytes of
+/// text the check counts in it.
+fn counted_text(tree: &Value, root: Root) -> usize {
+    let wire = TreeJson::from_json(tree.to_string());
+    (0..256)
+        .find(|&limit| {
+            let caps = Caps {
+                tree_text_bytes: limit,
+                ..Caps::HOST
+            };
+            let refused = match root {
+                Root::Inline => InlineTree::<String>::from_wire(&wire, root, &caps).err(),
+                _ => Primitive::<String>::from_wire(&wire, root, &caps).err(),
+            };
+            match refused {
+                None => true,
+                Some(refusal) if refusal.kind == RefusalKind::TooMuchText => false,
+                Some(refusal) => panic!("refused for another reason: {refusal}"),
+            }
+        })
+        .expect("the cases hold under 256 bytes of text")
+}
+
+/// Every string of a tree counts: keys, labels, texts, sources, alt texts,
+/// image keys, icon values, section titles, action labels and commands,
+/// an overlay's label and dismiss command.
+#[test]
+fn every_string_of_a_tree_counts_against_the_text_cap() {
+    let tree = json!({ "div": { "key": "ab", "children": [
+        { "text": { "text": "cde" } },
+        { "markdown": { "source": "fg" } },
+        { "icon": { "icon": { "emoji": "h" } } },
+        { "image": { "source": { "key": "ij" }, "alt": { "text": "k" } } },
+        { "actionable": {
+            "key": "l", "label": "mn",
+            "actions": { "primary": { "label": "o", "command": "pq" } },
+            "child": { "text": { "text": "r" } }
+        } },
+        { "virtual_list": {
+            "key": "s", "label": "t", "row_height": 20.0,
+            "section_height": 20.0, "sections": [{ "title": "u", "first": 0 }],
+            "rows": [{ "actionable": { "key": "c1", "label": "c2", "child": { "text": { "text": "c3" } } } }],
+            "placeholder": { "text": { "text": "v" } }
+        } },
+        { "overlay": { "label": "w", "dismiss": "x", "child": { "text": { "text": "yz" } } } }
+    ] } });
+    // ab cde fg h ij k l mn o pq r s t u c1 c2 c3 v w x yz
+    assert_eq!(counted_text(&tree, Root::View), 32);
+}
+
+#[test]
+fn an_inline_view_counts_its_key_title_and_actions_too() {
+    let inline = json!({
+        "key": "ab", "title": "cd",
+        "actions": { "copy": { "command": "ef" } },
+        "content": { "text": { "text": "gh" } }
+    });
+    assert_eq!(counted_text(&inline, Root::Inline), 8);
+}
+
+/// The host's cap: a view of more text than about 8 ms of a frame takes
+/// is refused (the step's measurement put that at 512 KiB).
+#[test]
+fn a_view_of_more_text_than_the_cap_is_refused() {
+    let block = "x".repeat(120_000);
+    let view = |blocks: usize| {
+        let texts: Vec<Value> = (0..blocks)
+            .map(|_| json!({ "text": { "text": block } }))
+            .collect();
+        json!({ "div": { "key": "root", "children": texts } })
+    };
+    check(view(4)).expect("480 000 bytes of text fit");
+    let (kind, detail) = refused(view(5));
+    assert_eq!(kind, RefusalKind::TooMuchText);
+    assert!(detail.contains("524288 bytes of text"), "{detail}");
 }

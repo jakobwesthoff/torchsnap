@@ -67,7 +67,17 @@ pub(super) fn render<A: Clone + 'static>(
                     .into_any_element(),
             }
         }
+        // The check lets one grapheme cluster through, which a font may
+        // still draw as a run of glyphs. The box clips what runs past it,
+        // around the icon's middle; one emoji's ink, which at `xl` reaches
+        // past the icon's side, stays whole.
         Icon::Emoji(emoji) => div()
+            .flex_none()
+            .size(px(style::emoji_clip_side(props.size)))
+            .overflow_hidden()
+            .flex()
+            .items_center()
+            .justify_center()
             .text_size(px(style::emoji_size(props.size)))
             .child(SharedString::from(emoji.clone()))
             .into_any_element(),

@@ -20,10 +20,18 @@
 //! rules a tree is refused by still count it, so a tree stays valid while
 //! its buttons turn disabled.
 //!
+//! The renderer keeps the state of a tabgroup, a scrolling `div`, a list
+//! and a grid (its selection, scroll offset and focus handle) under the
+//! node's key path, so the walk refuses a second one under a key path
+//! one of them already holds, across the whole tree, the overlay
+//! included. A lone actionable keeps its focus under its full path and
+//! stays out of the rule: two cards may each hold a button keyed `open`.
+//!
 //! Paths are the kit's ([`crate::path`]) below `root`, the start the
 //! caller names: the empty start for the host, the renderer's root segment
-//! for the renderer.
+//! for the renderer. Key paths leave `root` out, as the host names them.
 
+use std::collections::HashSet;
 use std::fmt;
 
 use crate::path::{self, key_of};
@@ -122,7 +130,7 @@ impl<A> Stop<'_, A> {
 impl<'t, A> Stops<'t, A> {
     /// Walks `tree`, its root a child of `root`.
     pub fn of(tree: &'t Primitive<A>, root: &str) -> Self {
-        let mut walk = Walk::new();
+        let mut walk = Walk::new(root);
         let at = path::child(root, key_of(tree), 0);
         walk.node(tree, at, &mut Within::Free, false);
         let scrolled = match walk.overlay {
@@ -159,7 +167,7 @@ impl<'t, A> Stops<'t, A> {
 /// the walk makes it a stop.
 pub fn tabgroup_is_stop<A>(props: &TabgroupProps<Primitive<A>>) -> bool {
     let mut gathered = Gathered::default();
-    Walk::new().only_child(&props.child, "", &mut Within::Group(&mut gathered), true);
+    Walk::new("").only_child(&props.child, "", &mut Within::Group(&mut gathered), true);
     !gathered.members.is_empty()
 }
 
@@ -196,6 +204,9 @@ pub enum Placement {
     SecondOverlay,
     /// A second `div` marked `scroll_from_field`.
     SecondScrollFromField,
+    /// A tabgroup, scrolling `div`, list or grid under the key path, the
+    /// one named, of an earlier one: the two would share their state.
+    SharedKeyPath(String),
 }
 
 /// A kind of node a placement rule names.
@@ -274,6 +285,10 @@ impl fmt::Display for Placement {
             Placement::SecondScrollFromField => {
                 f.write_str("a second div with scroll_from_field: the search field scrolls one")
             }
+            Placement::SharedKeyPath(key_path) => write!(
+                f,
+                "the key path {key_path:?} names an earlier tabgroup, scrolling div, list or grid: the two would share their selection, scroll offset and focus"
+            ),
         }
     }
 }
@@ -313,6 +328,11 @@ struct FieldScroll {
 }
 
 struct Walk<'t, A> {
+    /// The start the paths go below, which key paths leave out.
+    root: String,
+    /// The key paths of the tabgroups, scrolling `div`s, lists and grids
+    /// met so far.
+    key_paths: HashSet<String>,
     stops: Vec<Stop<'t, A>>,
     overlay: Option<Vec<Stop<'t, A>>>,
     /// The overlays met so far.
@@ -326,8 +346,10 @@ struct Walk<'t, A> {
 }
 
 impl<'t, A> Walk<'t, A> {
-    fn new() -> Self {
+    fn new(root: &str) -> Self {
         Self {
+            root: root.to_owned(),
+            key_paths: HashSet::new(),
             stops: Vec::new(),
             overlay: None,
             overlays: 0,
@@ -352,6 +374,15 @@ impl<'t, A> Walk<'t, A> {
             path: path.to_owned(),
             placement,
         });
+    }
+
+    /// Takes the key path of the tabgroup, scrolling `div`, list or grid
+    /// at `path`, refusing it when an earlier one holds it.
+    fn claim_key_path(&mut self, path: &str) {
+        let key_path = path::key_path_of(path, &self.root);
+        if !self.key_paths.insert(key_path.clone()) {
+            self.refuse(path, Placement::SharedKeyPath(key_path));
+        }
     }
 
     /// Walks `node` at `path`. `group_child` is set on the node a tabgroup
@@ -418,6 +449,7 @@ impl<'t, A> Walk<'t, A> {
                         if group_child {
                             self.refuse(&path, Placement::ScrollingGroupChild);
                         }
+                        self.claim_key_path(&path);
                         self.stops.push(Stop::Scroller { path: path.clone() });
                     }
                     if props.scroll_from_field {
@@ -522,6 +554,9 @@ impl<'t, A> Walk<'t, A> {
     /// to keep tree order. A group whose actionables are all disabled is no
     /// stop, as nothing in it runs.
     fn tabgroup(&mut self, props: &'t TabgroupProps<Primitive<A>>, path: String) {
+        // A group of disabled actionables holds its key path too, so the
+        // tree stays valid when they turn enabled.
+        self.claim_key_path(&path);
         let at = self.stops.len();
         let mut gathered = Gathered::default();
         self.only_child(&props.child, &path, &mut Within::Group(&mut gathered), true);
@@ -568,6 +603,7 @@ impl<'t, A> Walk<'t, A> {
         let path = collection.path.clone();
         let (items, offset) = (collection.items, collection.offset as usize);
         if !matches!(within, Within::Leaf(_)) {
+            self.claim_key_path(&path);
             self.stops.push(Stop::Collection(collection));
         }
         let mut leaf = match within {

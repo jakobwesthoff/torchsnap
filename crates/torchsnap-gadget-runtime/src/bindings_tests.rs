@@ -35,13 +35,18 @@ fn response(
 fn a_response_lifts_its_two_trees_as_the_text_the_gadget_sent() {
     let (answer, wake) = lift_search_response(response(
         Some(r#"{"items":[]}"#.to_owned()),
-        Some(r#"{"inline":{}}"#.to_owned()),
+        Some(r#"{"key":"k","title":"t","content":{"text":{}}}"#.to_owned()),
         vec![],
     ));
 
     assert!(!wake);
     assert_eq!(answer.results, Some(TreeJson::from_json(r#"{"items":[]}"#)));
-    assert_eq!(answer.inline, Some(TreeJson::from_json(r#"{"inline":{}}"#)));
+    assert_eq!(
+        answer.inline,
+        Some(TreeJson::from_json(
+            r#"{"key":"k","title":"t","content":{"text":{}}}"#
+        ))
+    );
 }
 
 #[test]
@@ -100,7 +105,14 @@ fn every_wit_effect_decodes_to_the_model_effect_of_the_same_case() {
         Wit::OpenSettings,
         Wit::ShowMessage("done".into()),
         Wit::SetQuery("q".into()),
-        Wit::Select("k".into()),
+        Wit::Select(torchsnap::gadget::ui_types::SelectTarget {
+            stop_key_path: None,
+            key: "k".into(),
+        }),
+        Wit::Select(torchsnap::gadget::ui_types::SelectTarget {
+            stop_key_path: Some("pane/rows".into()),
+            key: "k".into(),
+        }),
         Wit::RerunQuery,
         Wit::ReportProblem("lost the daemon".into()),
         Wit::ClearProblem,
@@ -133,6 +145,7 @@ fn every_wit_effect_decodes_to_the_model_effect_of_the_same_case() {
             Effect::ShowMessage("done".into()),
             Effect::SetQuery("q".into()),
             Effect::Select("k".into()),
+            Effect::Select(torchsnap_gadget_ui::SelectTarget::in_stop("pane/rows", "k")),
             Effect::RerunQuery,
             Effect::ReportProblem("lost the daemon".into()),
             Effect::ClearProblem,
@@ -503,7 +516,6 @@ fn every_wit_value_kind_decodes_to_the_model_value_of_the_same_kind() {
         (Wit::Int(-1), Value::Int(-1)),
         (Wit::Float(1.5), Value::Float(1.5)),
         (Wit::Flag(true), Value::Flag(true)),
-        (Wit::Nodes(vec![1, 2]), Value::Nodes(vec![1, 2])),
         (Wit::Texts(vec!["x".into()]), Value::Texts(vec!["x".into()])),
         (Wit::Ints(vec![3]), Value::Ints(vec![3])),
         (Wit::Floats(vec![0.5]), Value::Floats(vec![0.5])),

@@ -17,7 +17,7 @@
 use std::ops::Range;
 
 use crate::encode::{EncodeError, encode_tree};
-use crate::limits::{SECTIONS, TREE_NODES};
+use crate::limits::{COLLECTION_POINTS, SECTIONS, TREE_NODES};
 use crate::wire::TreeJson;
 use torchsnap_ui_kit::primitives::{ImageSource, Section};
 use torchsnap_ui_kit::{Key, Primitive, RowSource, path};
@@ -29,8 +29,8 @@ pub const WHOLE_ITEMS: u32 = 300;
 /// A collection sent whole has fewer nodes than this.
 pub const WHOLE_NODES: u32 = 1_000;
 
-/// The most nodes the items of one excerpt take, unless the tree is too
-/// large for every excerpt to take that many.
+/// The most nodes the items of one excerpt take. A row of more goes in no
+/// excerpt.
 pub const EXCERPT_NODES: u32 = 1_000;
 
 /// The most items one excerpt holds: the host's cap of a collection.
@@ -73,9 +73,10 @@ impl ExcerptAsk {
 pub struct Asks {
     /// One ask per collection the host asked about.
     pub excerpts: Vec<ExcerptAsk>,
-    /// The key of a `select` effect of this call. The first collection in
-    /// tree order that holds it centres its excerpt on it.
-    pub select: Option<Key>,
+    /// The target of a `select` effect of this call. The collection it
+    /// names, or without a name the first in tree order that holds its key,
+    /// centres its excerpt on it.
+    pub select: Option<crate::SelectTarget>,
     /// The query changed in this call: every excerpt starts at the top and
     /// the host's selected keys no longer count.
     pub query_changed: bool,
@@ -108,6 +109,20 @@ pub struct CutCollection {
     pub excerpted: bool,
     /// The nodes of the items sent.
     pub row_nodes: usize,
+    /// The first item the excerpt wanted takes more nodes than its budget
+    /// alone, so no item went.
+    pub starved: Option<Starved>,
+    /// How many points the whole collection is high, as the host reckons
+    /// it; the host refuses more than [`COLLECTION_POINTS`].
+    pub points: u64,
+}
+
+/// An excerpt that sent nothing: the nodes of the item it wanted first
+/// and the budget they did not fit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Starved {
+    pub row_nodes: usize,
+    pub budget: u32,
 }
 
 /// An image the cut tree shows by key, which the caller sends the bytes
@@ -153,62 +168,59 @@ pub fn merge_sections<T>(starts: &mut Vec<T>, cap: usize) -> usize {
     over
 }
 
-/// A second build of a tree too large for its excerpts: the nodes of the
-/// first build and the budget each excerpt got in the second.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Retry {
-    pub nodes: usize,
-    pub budget: u32,
-}
-
-/// A view's tree written for the host, with what its cut left and whether
-/// it took a second build.
+/// A view's tree written for the host, with what its cut left.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rendered {
     pub tree: TreeJson,
     pub cut: Cut,
-    pub retried: Option<Retry>,
 }
 
-/// Builds the tree with `view`, cuts it by `asks` and writes it, its
-/// messages turned into command strings by `messages`.
-///
-/// The excerpts first take up to [`EXCERPT_NODES`] each. When the tree then
-/// holds more than the host's [`TREE_NODES`], `view` builds it again and
-/// the excerpts share what the rest of the tree leaves, so the tree fits
-/// when its excerpts were what made it too large.
+impl Rendered {
+    /// What the author of the view `view` needs to hear about the tree, for
+    /// the caller's log: a tree over the host's node cap, which the host
+    /// refuses; an excerpt whose first item alone is over its node budget,
+    /// which sends nothing; a collection higher than the host scrolls,
+    /// which the host refuses.
+    pub fn warnings(&self, view: &str) -> Vec<String> {
+        let mut warnings = Vec::new();
+        if self.cut.nodes > TREE_NODES {
+            warnings.push(format!(
+                "The tree of the view {view} has {} nodes, over the {TREE_NODES} the host takes; the host refuses it",
+                self.cut.nodes
+            ));
+        }
+        for collection in &self.cut.collections {
+            if let Some(starved) = collection.starved {
+                warnings.push(format!(
+                    "The list or grid {:?} of the view {view} sends no item: item {} has {} nodes, over the excerpt's budget of {}; a row must stay under it",
+                    collection.key_path, collection.offset, starved.row_nodes, starved.budget
+                ));
+            }
+            if collection.points > u64::from(COLLECTION_POINTS) {
+                warnings.push(format!(
+                    "The list or grid {:?} of the view {view} is {} points high, over the {COLLECTION_POINTS} the host scrolls; the host refuses it",
+                    collection.key_path, collection.points
+                ));
+            }
+        }
+        warnings
+    }
+}
+
+/// Cuts `tree` by `asks` and writes it, its messages turned into command
+/// strings by `messages`. Each excerpt takes up to [`EXCERPT_NODES`]. A
+/// tree that still holds more than the host's [`TREE_NODES`] goes as it
+/// is, and [`Rendered::warnings`] names its node count: the host refuses
+/// it, and the view has to show less beside its collections.
 pub fn render<M>(
-    view: impl Fn() -> Primitive<M>,
+    mut tree: Primitive<M>,
     asks: &Asks,
     messages: impl FnMut(&M) -> Result<String, String>,
 ) -> Result<Rendered, EncodeError> {
-    let mut tree = view();
-    let mut cut = cut(&mut tree, asks, EXCERPT_NODES);
-    let mut retried = None;
-    let excerpted: Vec<&CutCollection> = cut
-        .collections
-        .iter()
-        .filter(|collection| collection.excerpted)
-        .collect();
-    if cut.nodes > TREE_NODES && !excerpted.is_empty() {
-        let in_excerpts: usize = excerpted
-            .iter()
-            .map(|collection| collection.row_nodes)
-            .sum();
-        let rest = cut.nodes - in_excerpts;
-        let share = TREE_NODES.saturating_sub(rest) / excerpted.len();
-        let budget = u32::try_from(share).unwrap_or(u32::MAX).min(EXCERPT_NODES);
-        retried = Some(Retry {
-            nodes: cut.nodes,
-            budget,
-        });
-        tree = view();
-        cut = self::cut(&mut tree, asks, budget);
-    }
+    let cut = cut(&mut tree, asks, EXCERPT_NODES);
     Ok(Rendered {
         tree: encode_tree(&tree, messages)?,
         cut,
-        retried,
     })
 }
 
@@ -231,6 +243,9 @@ struct Items<'p, A> {
     sections: &'p mut Vec<Section>,
     total: &'p mut Option<u32>,
     offset: &'p mut u32,
+    /// How many points the whole collection is high, reckoned before the
+    /// cut.
+    points: f64,
 }
 
 impl Walk<'_> {
@@ -245,21 +260,25 @@ impl Walk<'_> {
                 }
             }
             Primitive::VirtualList(props) => {
+                let points = props.content_points();
                 let items = Items {
                     rows: &mut props.rows,
                     sections: &mut props.sections,
                     total: &mut props.total,
                     offset: &mut props.offset,
+                    points,
                 };
                 self.collection(items, &keys);
                 self.node(&mut props.placeholder, &keys, None);
             }
             Primitive::VirtualGrid(props) => {
+                let points = props.content_points();
                 let items = Items {
                     rows: &mut props.cells,
                     sections: &mut props.sections,
                     total: &mut props.total,
                     offset: &mut props.offset,
+                    points,
                 };
                 self.collection(items, &keys);
                 self.node(&mut props.placeholder, &keys, None);
@@ -302,8 +321,8 @@ impl Walk<'_> {
         });
         let whole = all_nodes.is_some_and(|nodes| nodes < WHOLE_NODES as usize);
         let rows = std::mem::take(items.rows);
-        let (start, mut kept, row_nodes) = match all_nodes {
-            Some(nodes) if whole => (0, rows.into_rows(), nodes),
+        let (start, mut kept, row_nodes, starved) = match all_nodes {
+            Some(nodes) if whole => (0, rows.into_rows(), nodes, None),
             _ => self.excerpt(rows, total, &self.asks.ask(key_path)),
         };
 
@@ -324,6 +343,8 @@ impl Walk<'_> {
             sent: u32::try_from(kept.len()).unwrap_or(u32::MAX),
             excerpted: !whole,
             row_nodes,
+            starved,
+            points: items.points.ceil() as u64,
         });
         for (place, row) in kept.iter_mut().enumerate() {
             let item = start.saturating_add(u32::try_from(place).unwrap_or(u32::MAX));
@@ -333,14 +354,14 @@ impl Walk<'_> {
     }
 
     /// The excerpt `ask` names of `rows`, a collection of `total` items too
-    /// long to go whole: the index of its first item, its items and their
-    /// nodes.
+    /// long to go whole: the index of its first item, its items, their
+    /// nodes, and whether the first item alone was over the budget.
     fn excerpt<A>(
         &mut self,
         rows: RowSource<Primitive<A>>,
         total: u32,
         ask: &ExcerptAsk,
-    ) -> (u32, Vec<Primitive<A>>, usize) {
+    ) -> (u32, Vec<Primitive<A>>, usize, Option<Starved>) {
         let count = ask.count.min(EXCERPT_ITEMS);
         let centred = |index: u32| index.saturating_sub(count / 2);
         // A source builds rows to find a key, so a key is looked up only
@@ -350,7 +371,14 @@ impl Walk<'_> {
                 .and_then(|index| u32::try_from(index).ok())
         };
         let select = match (&self.asks.select, self.select_taken) {
-            (Some(key), false) => find(key),
+            (Some(target), false)
+                if target
+                    .stop_key_path
+                    .as_deref()
+                    .is_none_or(|stop| stop == ask.key_path) =>
+            {
+                find(&target.key)
+            }
             _ => None,
         };
         if select.is_some() {
@@ -401,8 +429,17 @@ impl Walk<'_> {
             used += cost;
             fit += 1;
         }
+        // No item is forced into the excerpt: the host would refuse a tree
+        // that a row over the budget pushes over its node cap.
+        let starved = match window.first() {
+            Some(first) if fit == 0 => Some(Starved {
+                row_nodes: first.node_count(),
+                budget: self.node_budget,
+            }),
+            _ => None,
+        };
         window.truncate(fit);
-        (start, window, used)
+        (start, window, used, starved)
     }
 
     /// How many of the last of `rows` one excerpt holds: at most `count`,

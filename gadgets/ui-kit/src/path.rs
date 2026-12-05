@@ -51,6 +51,19 @@ pub fn key_path_child(parent: &str, key: Option<&str>) -> String {
     }
 }
 
+/// The key path of the node at `path` below the start `root`: the
+/// segments of its keyed ancestors and its own, without the positions of
+/// unkeyed nodes. A key's `#` is escaped, so only a position starts with
+/// one.
+pub fn key_path_of(path: &str, root: &str) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .split('/')
+        .filter(|segment| !segment.is_empty() && !segment.starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 /// The key of a primitive, for its path. Primitives without a key field
 /// have none.
 pub fn key_of<A>(primitive: &Primitive<A>) -> Option<&str> {

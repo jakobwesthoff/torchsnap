@@ -9,10 +9,7 @@ use torchsnap_ui_kit::{Action, Actions, Icon, InlineTree, Key};
 /// One row of a result list. The fields are private so the row can grow
 /// without a source change in gadgets: they build it with [`item`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(
-    rename_all = "kebab-case",
-    bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>")
-)]
+#[serde(bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>"))]
 pub struct Item<M> {
     key: Key,
     #[serde(default)]
@@ -62,13 +59,15 @@ impl<M> Item<M> {
         self
     }
 
-    /// UTF-16 code unit offsets to highlight in the title.
+    /// UTF-16 code unit offsets to highlight in the title, strictly
+    /// ascending.
     pub fn title_highlights(mut self, offsets: Vec<u32>) -> Self {
         self.title_highlights = offsets;
         self
     }
 
-    /// UTF-16 code unit offsets to highlight in the subtitle.
+    /// UTF-16 code unit offsets to highlight in the subtitle, strictly
+    /// ascending.
     pub fn subtitle_highlights(mut self, offsets: Vec<u32>) -> Self {
         self.subtitle_highlights = offsets;
         self

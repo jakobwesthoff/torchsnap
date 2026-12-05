@@ -11,7 +11,9 @@
 //! past its declared width, a missing field, a value outside a closed set,
 //! an unknown kind, malformed JSON. A primitive refuses a field it does not
 //! know as well. The row types ignore one, so a host that drops a row
-//! field still reads the rows of a gadget that sends it.
+//! field still reads the rows of a gadget that sends it; a row's actions
+//! are strict, as an actionable's are, since a misspelt slot or
+//! `destructive` would drop an action or its confirmation.
 
 use std::fmt;
 
@@ -29,13 +31,17 @@ use torchsnap_ui_kit::text::clean_text;
 /// `the_fullest_div_fits_the_pre_scan_s_bound_per_node`).
 pub(crate) const OBJECTS_PER_NODE: usize = 67;
 
-/// The most objects one list element writes: a fact with a time is the
-/// line, its value and the time.
+/// The most objects one list element writes. A section is one object, and
+/// a highlight offset or a keyword none (pinned by
+/// `the_objects_of_each_shape_stay_within_the_bound_per_unit`); the bound
+/// leaves room for three.
 pub(crate) const OBJECTS_PER_LIST_ELEMENT: usize = 3;
 
-/// The most array elements one counted node and one list element write
-/// together: a node's place in its parent's list, a fact as three, a
-/// grid's two layout elements.
+/// The most array elements one counted node and one list element write.
+/// A node is one element, its place in its parent's `children`, `rows`,
+/// `cells` or `items`, and a list element one, its place in its list; no
+/// kind holds an array of its own beyond those. Each bound leaves room
+/// for three.
 pub(crate) const ELEMENTS_PER_NODE: usize = 3;
 pub(crate) const ELEMENTS_PER_LIST_ELEMENT: usize = 3;
 

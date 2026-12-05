@@ -155,6 +155,23 @@ fn a_select_centres_the_excerpt_in_the_list_that_holds_the_key() {
     );
 }
 
+/// A `select` that names a stop's key path centres that list only, past
+/// an earlier one holding the key (F19).
+#[test]
+fn a_select_in_a_named_list_centres_that_list() {
+    let mut tree = div(None, vec![rows("rows", 400), rows("other", 400)]);
+    let asks = Asks {
+        excerpts: vec![ask("rows", 0, 50), ask("other", 0, 50)],
+        select: Some(crate::SelectTarget::in_stop("other", "r200")),
+        ..Asks::default()
+    };
+    let cut = cut(&mut tree, &asks, EXCERPT_NODES);
+    assert_eq!(
+        (cut.collections[0].offset, cut.collections[1].offset),
+        (0, 175)
+    );
+}
+
 #[test]
 fn a_changed_query_starts_every_excerpt_at_the_top() {
     let mut tree = rows("rows", 400);
@@ -289,32 +306,104 @@ fn an_ask_that_starts_before_the_last_budget_of_items_starts_where_asked() {
     assert_eq!(kept(&tree), (Some(400), 250, keys(250..350)));
 }
 
+/// A tree over the host's node cap is built once and goes out as it is,
+/// for the host to refuse; what it reports names its node count (F22).
 #[test]
-fn render_builds_again_when_the_rest_of_the_tree_leaves_the_excerpts_too_little() {
-    let view = || {
-        let mut children: Vec<Tree> = (0..1_500).map(|_| text("x")).collect();
-        children.push(rows("rows", 600));
-        div(None, children)
-    };
-    let rendered = render(view, &asking(vec![ask("rows", 0, 500)]), |m: &String| {
-        Ok(m.clone())
-    })
+fn render_builds_once_and_reports_a_tree_over_the_node_cap() {
+    let mut children: Vec<Tree> = (0..1_500).map(|_| text("x")).collect();
+    children.push(rows("rows", 600));
+    let rendered = render(
+        div(None, children),
+        &asking(vec![ask("rows", 0, 500)]),
+        |m: &String| Ok(m.clone()),
+    )
     .expect("renders");
-    let retried = rendered.retried.expect("the first build was too large");
-    assert!(retried.nodes > TREE_NODES, "{retried:?}");
-    assert!(rendered.cut.nodes <= TREE_NODES, "{:?}", rendered.cut);
+    assert!(rendered.cut.nodes > TREE_NODES, "{:?}", rendered.cut);
+    assert_eq!(
+        rendered.cut.collections[0].sent, 500,
+        "the excerpt kept its budget"
+    );
+    let warnings = rendered.warnings("shelf");
+    assert!(
+        warnings.iter().any(|warning| warning.contains(&format!(
+            "has {} nodes, over the {TREE_NODES} the host takes",
+            rendered.cut.nodes
+        ))),
+        "{warnings:?}"
+    );
 }
 
 #[test]
-fn render_keeps_an_excerpt_that_fits() {
+fn render_keeps_an_excerpt_that_fits_and_reports_nothing() {
     let rendered = render(
-        || rows("rows", 400),
+        rows("rows", 400),
         &asking(vec![ask("rows", 0, 100)]),
         |m: &String| Ok(m.clone()),
     )
     .expect("renders");
-    assert_eq!(rendered.retried, None);
     assert_eq!(rendered.cut.collections[0].sent, 100);
+    assert_eq!(rendered.warnings("shelf"), Vec::<String>::new());
+}
+
+/// The first row the excerpt wants is over the node budget alone: no row
+/// goes, none is forced, and the cut says so with the row's nodes and the
+/// budget (F23).
+#[test]
+fn an_excerpt_whose_first_row_is_over_the_budget_is_starved() {
+    let mut tree = heavy_rows();
+    let cut = cut(&mut tree, &asking(vec![ask("rows", 40, 50)]), 5);
+    let collection = &cut.collections[0];
+    assert_eq!(collection.sent, 0);
+    assert_eq!(
+        collection.starved,
+        Some(Starved {
+            row_nodes: 10,
+            budget: 5
+        })
+    );
+    let rendered = Rendered {
+        tree: TreeJson::from_json("{}"),
+        cut,
+    };
+    let warnings = rendered.warnings("shelf");
+    assert!(
+        warnings.iter().any(|warning| warning.contains("rows")
+            && warning.contains("10 nodes")
+            && warning.contains("budget of 5")),
+        "{warnings:?}"
+    );
+    let mut fed = heavy_rows();
+    let fed = super::cut(&mut fed, &asking(vec![ask("rows", 40, 50)]), 1_000);
+    assert_eq!(fed.collections[0].starved, None);
+}
+
+/// The host refuses a list or grid higher than its scroll offset reaches;
+/// the cut reckons the height as the host does, so the author hears it
+/// from the SDK too (F2).
+#[test]
+fn a_collection_taller_than_the_host_scrolls_is_reported() {
+    let source = RowSource::new(500_000, |range: Range<usize>| {
+        range.map(|index| row(&format!("r{index}"))).collect()
+    });
+    let mut tree = list("rows", line("Rows"), EntrySize::Single, source, Vec::new());
+    let Primitive::VirtualList(props) = &tree else {
+        unreachable!("built as a list");
+    };
+    let height = 500_000 * u64::from(props.row_height as u32);
+    let cut = cut(&mut tree, &asking(vec![ask("rows", 0, 50)]), EXCERPT_NODES);
+    assert_eq!(cut.collections[0].points, height);
+    assert!(height > u64::from(COLLECTION_POINTS));
+    let rendered = Rendered {
+        tree: TreeJson::from_json("{}"),
+        cut,
+    };
+    let warnings = rendered.warnings("shelf");
+    assert!(
+        warnings
+            .iter()
+            .any(|warning| warning.contains(&format!("{height} points high"))),
+        "{warnings:?}"
+    );
 }
 
 // ---- what a cut reports ---------------------------------------------------------------
@@ -577,7 +666,7 @@ fn a_source_renders_the_same_tree_as_its_rows_built() {
 }
 
 #[test]
-fn render_builds_a_source_s_excerpt_again_on_its_second_build() {
+fn render_builds_a_source_s_excerpt_once() {
     let log = Asked::default();
     let view = || {
         let asks = Arc::clone(&log);
@@ -597,12 +686,11 @@ fn render_builds_a_source_s_excerpt_again_on_its_second_build() {
         ));
         div(None, children)
     };
-    let rendered = render(view, &asking(vec![ask("rows", 0, 500)]), |m: &String| {
+    let rendered = render(view(), &asking(vec![ask("rows", 0, 500)]), |m: &String| {
         Ok(m.clone())
     })
     .expect("renders");
-    assert!(rendered.retried.is_some());
-    assert!(rendered.cut.nodes <= TREE_NODES, "{:?}", rendered.cut);
-    // Each build asks for the window once.
-    assert_eq!(asked(&log), vec![0..500, 0..500]);
+    assert!(rendered.cut.nodes > TREE_NODES, "{:?}", rendered.cut);
+    // The one build asks for the window once.
+    assert_eq!(asked(&log), vec![0..500]);
 }

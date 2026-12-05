@@ -85,4 +85,5 @@ fn a_slots_wire_name_is_the_key_of_its_field() {
     let mut names: Vec<&str> = actions.iter().map(|(slot, _)| slot.wire_name()).collect();
     names.sort_unstable();
     assert_eq!(keys, names);
+    assert!(names.contains(&"open_settings"), "{names:?}");
 }

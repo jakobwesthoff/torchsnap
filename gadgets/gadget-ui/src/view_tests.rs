@@ -113,9 +113,13 @@ fn events_carry_what_the_host_reports() {
     let events: Vec<Event<String>> = vec![
         Event::Query("6*7".into()),
         Event::Selected {
-            stop: Some("result".into()),
+            stop_key_path: Some("results".into()),
+            key: Some("result".into()),
         },
-        Event::Selected { stop: None },
+        Event::Selected {
+            stop_key_path: None,
+            key: None,
+        },
         Event::SettingChanged {
             key: "historyEnabled".into(),
             value: serde_json::json!(false),

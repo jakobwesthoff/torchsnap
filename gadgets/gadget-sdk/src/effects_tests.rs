@@ -17,6 +17,7 @@ fn every_effect_keeps_its_case_and_content() {
         Cmd::set_query("abc"),
         Cmd::select("row-1"),
         Cmd::extension("future", vec![Prop::new("n", Value::Int(3))]),
+        Cmd::select_in("pane/history", "row-2"),
     ]);
 
     let encoded: Vec<_> = encode_effects(cmd.into_effects())
@@ -37,14 +38,22 @@ fn every_effect_keeps_its_case_and_content() {
     assert!(matches!(encoded[3], wit::Effect::OpenSettings));
     assert!(matches!(&encoded[4], wit::Effect::ShowMessage(t) if t == "done"));
     assert!(matches!(&encoded[5], wit::Effect::SetQuery(t) if t == "abc"));
-    assert!(matches!(&encoded[6], wit::Effect::Select(k) if k == "row-1"));
+    assert!(matches!(
+        &encoded[6],
+        wit::Effect::Select(t) if t.key == "row-1" && t.stop_key_path.is_none()
+    ));
+    assert!(matches!(
+        &encoded[8],
+        wit::Effect::Select(t)
+            if t.key == "row-2" && t.stop_key_path.as_deref() == Some("pane/history")
+    ));
     assert!(matches!(
         &encoded[7],
         wit::Effect::Extension(e)
             if e.kind == "future"
                 && matches!(e.args.as_slice(), [p] if p.name == "n" && matches!(p.value, wit_tree::Value::Int(3)))
     ));
-    assert_eq!(encoded.len(), 8);
+    assert_eq!(encoded.len(), 9);
 }
 
 #[test]
@@ -128,7 +137,6 @@ fn every_value_kind_keeps_its_kind() {
         Value::Int(-1),
         Value::Float(0.5),
         Value::Flag(true),
-        Value::Nodes(vec![1]),
         Value::Texts(vec!["x".into()]),
         Value::Ints(vec![2]),
         Value::Floats(vec![1.5]),
@@ -141,7 +149,6 @@ fn every_value_kind_keeps_its_kind() {
             wit_tree::Value::Int(_) => "int",
             wit_tree::Value::Float(_) => "float",
             wit_tree::Value::Flag(_) => "flag",
-            wit_tree::Value::Nodes(_) => "nodes",
             wit_tree::Value::Texts(_) => "texts",
             wit_tree::Value::Ints(_) => "ints",
             wit_tree::Value::Floats(_) => "floats",
@@ -151,7 +158,7 @@ fn every_value_kind_keeps_its_kind() {
     assert_eq!(
         kinds,
         [
-            "text", "int", "float", "flag", "nodes", "texts", "ints", "floats", "data"
+            "text", "int", "float", "flag", "texts", "ints", "floats", "data"
         ]
     );
 }

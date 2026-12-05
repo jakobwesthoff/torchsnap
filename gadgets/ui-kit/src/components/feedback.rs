@@ -45,8 +45,14 @@ fn shape<A>(width: Size, height: Size, fill: Color, radius: Radius) -> DivProps<
 /// known.
 pub fn progress<A>(label: Option<&Line>, fraction: Option<f32>) -> Primitive<A> {
     let fill = match fraction {
+        // A fraction that is no number, such as 0/0 for a copy of no
+        // bytes, shows nothing done: the host refuses a size of NaN.
         Some(fraction) => Primitive::from(shape(
-            Size::Fraction(fraction.clamp(0.0, 1.0)),
+            Size::Fraction(if fraction.is_finite() {
+                fraction.clamp(0.0, 1.0)
+            } else {
+                0.0
+            }),
             Size::Fraction(1.0),
             Color::Accent(Step::of(9)),
             Radius::Full,
