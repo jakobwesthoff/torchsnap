@@ -25,7 +25,13 @@
 #   tools/release-feed --changelog CHANGELOG.md --version 0.12.0 \
 #       --pub-date 2026-10-02T14:03:00Z --commit <sha> \
 #       --dmg-sha256 <hex> --signature Torchsnap.app.tar.gz.sig \
-#       --pubkey <plugins.updater.pubkey> --repo owner/name
+#       --pubkey-file packaging/updater/pubkey.txt --min-macos 14.0 \
+#       --repo owner/name
+#
+# `--pubkey <base64>` takes the key inline instead of from a file.
+# `--min-macos` becomes the feed's top-level `min_macos`: the macOS
+# version the update needs, which the app compares with the one it runs
+# on before it offers the update. Left out, the field is left out.
 
 import argparse
 import base64
@@ -39,6 +45,7 @@ PLATFORM = "darwin-aarch64"
 SECTION_HEADING = re.compile(r"^## \[([^\]]+)\](?: - (\d{4}-\d{2}-\d{2}))?\s*$")
 LINK_DEFINITION = re.compile(r"^\[[^\]]+\]: ")
 SEMVER = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")
+DOTTED_NUMERIC = re.compile(r"^\d+(\.\d+){0,2}$")
 
 
 class FeedError(Exception):
@@ -131,9 +138,11 @@ def check_signature(signature_b64, pubkey_b64, version):
 # =========================================================
 
 
-def build_feed(changelog, version, pub_date, commit, dmg_sha256, signature, repo):
+def build_feed(changelog, version, pub_date, commit, dmg_sha256, signature, repo, min_macos=None):
     if not SEMVER.match(version):
         raise FeedError(f"'{version}' is not a semver version")
+    if min_macos is not None and not DOTTED_NUMERIC.match(min_macos):
+        raise FeedError(f"'{min_macos}' is not a dotted macOS version like 14.0")
 
     sections = changelog_sections(changelog)
     own = next((section for section in sections if section[0] == version), None)
@@ -142,7 +151,7 @@ def build_feed(changelog, version, pub_date, commit, dmg_sha256, signature, repo
     if not own[2]:
         raise FeedError(f"CHANGELOG section for {version} is empty")
 
-    return {
+    feed = {
         "version": version,
         "pub_date": pub_date,
         "notes": own[2],
@@ -162,6 +171,11 @@ def build_feed(changelog, version, pub_date, commit, dmg_sha256, signature, repo
         "commit": commit,
         "dmg_sha256": dmg_sha256,
     }
+    # One value for the whole feed: the version the newest release needs.
+    # The app does not read a requirement per listed release.
+    if min_macos is not None:
+        feed["min_macos"] = min_macos
+    return feed
 
 
 def main(argv):
@@ -172,7 +186,10 @@ def main(argv):
     parser.add_argument("--commit", required=True)
     parser.add_argument("--dmg-sha256", required=True)
     parser.add_argument("--signature", required=True, help="path of the updater .sig file")
-    parser.add_argument("--pubkey", required=True, help="plugins.updater.pubkey")
+    pubkey = parser.add_mutually_exclusive_group(required=True)
+    pubkey.add_argument("--pubkey", help="the updater public key, base64")
+    pubkey.add_argument("--pubkey-file", help="file holding the updater public key, base64")
+    parser.add_argument("--min-macos", help="macOS version the update needs, e.g. 14.0")
     parser.add_argument("--repo", required=True, help="owner/name on GitHub")
     args = parser.parse_args(argv)
 
@@ -182,7 +199,14 @@ def main(argv):
         signature = f.read()
 
     try:
-        check_signature(signature, args.pubkey, args.version)
+        pubkey = args.pubkey
+        if args.pubkey_file:
+            try:
+                with open(args.pubkey_file, encoding="utf-8") as f:
+                    pubkey = f.read()
+            except OSError as err:
+                raise FeedError(f"cannot read the public key file {args.pubkey_file}") from err
+        check_signature(signature, pubkey, args.version)
         feed = build_feed(
             changelog,
             args.version,
@@ -191,6 +215,7 @@ def main(argv):
             args.dmg_sha256,
             signature,
             args.repo,
+            args.min_macos,
         )
     except FeedError as err:
         print(f"release-feed: {err}", file=sys.stderr)

@@ -1,0 +1,16 @@
+[package]
+name = "torchsnap-sign-update"
+version = "0.1.0"
+description = "Signs the update archive of a Torchsnap release the way `tauri signer sign` does"
+authors = ["Jakob Westhoff <jakob@westhoffswelt.de> (https://westhoffswelt.de)"]
+edition = "2024"
+publish = false
+
+[dependencies]
+base64 = "0.23.1"
+clap = { version = "4.6.7", features = ["derive"] }
+minisign = "0.10"
+minisign-verify = "0.3"
+
+[dev-dependencies]
+tempfile = "3.27.0"
