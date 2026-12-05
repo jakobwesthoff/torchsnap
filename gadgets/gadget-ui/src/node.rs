@@ -1,0 +1,201 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The display tree a gadget draws with. Gadgets build it with the
+//! functions in [`crate::ui`]; the fields stay open for the encoder and
+//! the validator, which take it apart.
+
+use std::marker::PhantomData;
+
+use crate::Icon;
+
+/// How far apart the children of a stack sit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gap {
+    None,
+    Small,
+    Medium,
+    Large,
+}
+
+impl Gap {
+    /// The space in points.
+    pub fn points(self) -> f32 {
+        match self {
+            Gap::None => 0.0,
+            Gap::Small => 4.0,
+            Gap::Medium => 8.0,
+            Gap::Large => 16.0,
+        }
+    }
+}
+
+/// Where a stack's children line up on the cross axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Align {
+    Start,
+    Center,
+    End,
+}
+
+/// The direction a stack lays its children out in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    Vertical,
+    Horizontal,
+}
+
+/// The typographic role of a text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextStyle {
+    Body,
+    Caption,
+    Title,
+    Display,
+    Mono,
+}
+
+/// The colour role of a text, icon or badge. The host maps it to its
+/// palette, so a gadget never names a colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Normal,
+    Muted,
+    Accent,
+    Success,
+    Warning,
+    Danger,
+}
+
+/// How a time is written out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimeStyle {
+    Relative,
+    Date,
+    DateTime,
+}
+
+/// The size of an icon node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IconSize {
+    Small,
+    Regular,
+}
+
+/// The value of one line in a facts node.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FactValue {
+    Text(String),
+    Time { unix_seconds: i64, style: TimeStyle },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StackNode<M> {
+    pub axis: Axis,
+    pub gap: Gap,
+    pub align: Align,
+    pub children: Vec<Node<M>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextNode {
+    pub content: String,
+    pub style: TextStyle,
+    pub tone: Tone,
+    /// UTF-16 code unit offsets to highlight.
+    pub highlights: Vec<u32>,
+    /// `None` lets the text wrap as far as the frame allows.
+    pub max_lines: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct IconNode {
+    pub icon: Icon,
+    pub size: IconSize,
+    pub tone: Tone,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BadgeNode {
+    pub label: String,
+    pub tone: Tone,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FactsNode {
+    pub facts: Vec<(String, FactValue)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProgressNode {
+    pub label: String,
+    /// `None` is an indeterminate bar.
+    pub fraction: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TimeNode {
+    pub unix_seconds: i64,
+    pub style: TimeStyle,
+}
+
+/// What a node is.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum Kind<M> {
+    Stack(StackNode<M>),
+    Divider,
+    Spacer,
+    Text(TextNode),
+    Icon(IconNode),
+    Badge(BadgeNode),
+    Facts(FactsNode),
+    Progress(ProgressNode),
+    Time(TimeNode),
+}
+
+/// One node of the display tree. `M` is the message type of the actions
+/// a node can hold. No node of this step holds an action, so the
+/// parameter only keeps the types apart: [`Content`] is `Node<Never>`,
+/// and an inline refuses a node of any other message type at compile
+/// time.
+///
+/// ```compile_fail
+/// // `Content` is `Node<Never>`, and `Never` has no value, so no
+/// // action can reach it. A node of another message type is a
+/// // different type and `inline` rejects it.
+/// use torchsnap_gadget_ui::ui;
+/// let node: ui::Node<u8> = ui::text("x").into();
+/// let _ = ui::inline("k", "t", node);
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub struct Node<M> {
+    key: Option<String>,
+    kind: Kind<M>,
+    // Without a use outside the recursion through `kind`, the compiler
+    // cannot tell what `M` is for.
+    _message: PhantomData<fn() -> M>,
+}
+
+impl<M> Node<M> {
+    pub(crate) fn new(key: Option<String>, kind: Kind<M>) -> Self {
+        Self {
+            key,
+            kind,
+            _message: PhantomData,
+        }
+    }
+
+    pub fn kind(&self) -> &Kind<M> {
+        &self.kind
+    }
+
+    /// The identity the gadget gave the node, if any.
+    pub fn key(&self) -> Option<&str> {
+        self.key.as_deref()
+    }
+}
+
+/// The tree an inline view draws: display nodes only, no actions.
+pub type Content = Node<crate::Never>;

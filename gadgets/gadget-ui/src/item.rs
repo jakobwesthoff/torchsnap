@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::ScoredInline;
 use crate::ui::Key;
 use crate::{Action, Actions};
 
@@ -196,22 +197,42 @@ pub struct SearchResponse<M> {
     /// `None`: the gadget does not take part in this query. `Some`
     /// replaces the rows it sent before for this query.
     pub results: Option<Vec<Scored<M>>>,
+    /// The gadget's answer for the inline slot above the results. At
+    /// most one inline view shows, the best one of all gadgets.
+    pub inline: Option<ScoredInline<M>>,
 }
 
 impl<M> SearchResponse<M> {
     pub fn nothing() -> Self {
-        Self { results: None }
+        Self {
+            results: None,
+            inline: None,
+        }
     }
 
     pub fn results(results: Vec<Scored<M>>) -> Self {
         Self {
             results: Some(results),
+            inline: None,
         }
     }
 
-    /// True when the gadget does not take part in this query.
+    /// An answer that is an inline view only. The gadget takes no part
+    /// in the result list.
+    pub fn inline(inline: ScoredInline<M>) -> Self {
+        Self::nothing().with_inline(inline)
+    }
+
+    /// Add an inline view to the answer.
+    pub fn with_inline(mut self, inline: ScoredInline<M>) -> Self {
+        self.inline = Some(inline);
+        self
+    }
+
+    /// True when the gadget does not take part in this query: no rows
+    /// and no inline view.
     pub fn is_nothing(&self) -> bool {
-        self.results.is_none()
+        self.results.is_none() && self.inline.is_none()
     }
 
     /// The rows of the answer: empty for a gadget that does not take
