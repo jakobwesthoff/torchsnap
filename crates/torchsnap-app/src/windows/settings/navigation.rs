@@ -11,7 +11,8 @@ use torchsnap_ui::icon::Icon;
 use torchsnap_ui::layout::sidebar::{Sidebar, SidebarGroup, SidebarItem};
 
 use super::{Destination, Settings};
-use crate::ports::gadgets::{GadgetDescription, GadgetIconRef};
+use crate::ports::gadgets::GadgetDescription;
+use crate::shared::gadget_icon::gadget_icon;
 
 /// The element id of the sidebar.
 pub const SIDEBAR_ID: &str = "settings-nav";
@@ -69,7 +70,7 @@ pub fn sidebar(
     if !gadgets.is_empty() {
         let mut group = SidebarGroup::new().title("Gadgets");
         for gadget in gadgets {
-            let icon = gadget_icon(&assets, &gadget.icon);
+            let icon = gadget_icon(&assets, &gadget.icon).size(16.);
             group = group.item(item(
                 Destination::Gadget(gadget.id.clone()),
                 gadget.name.clone(),
@@ -80,18 +81,4 @@ pub fn sidebar(
         sidebar = sidebar.group(group);
     }
     sidebar
-}
-
-/// The icon of a gadget's item. A native gadget names a Heroicon.
-// TODO: S5's `shared::gadget_icon` draws manifest icons; until it exists
-// they show the fallback icon.
-fn gadget_icon(assets: &HeroIconAssets, icon: &GadgetIconRef) -> Icon {
-    match icon {
-        GadgetIconRef::Iconify(name) => match name.strip_prefix("heroicons:") {
-            Some(hero) => Icon::hero(assets, hero),
-            None => Icon::fallback(),
-        },
-        GadgetIconRef::Manifest(_) => Icon::fallback(),
-    }
-    .size(16.)
 }
