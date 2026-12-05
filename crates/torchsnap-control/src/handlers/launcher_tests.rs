@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::control::host::testing::MockControlHost;
+use crate::host::testing::MockControlHost;
 
 fn fail() -> ControlError {
     ControlError::InvalidState {

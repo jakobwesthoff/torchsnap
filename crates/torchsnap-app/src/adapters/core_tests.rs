@@ -183,9 +183,9 @@ fn a_broken_settings_file_stops_the_start() {
     reason = "waits for a socket the real server binds on core's runtime"
 )]
 fn the_core_shutdown_removes_the_control_socket() {
-    use torchsnap_core::control::handler::ControlError;
-    use torchsnap_core::control::host::{ControlHost, HostInfo, StatusReport, WindowInfo};
-    use torchsnap_core::control::snapshot::LauncherSnapshot;
+    use torchsnap_control::handler::ControlError;
+    use torchsnap_control::host::{ControlHost, HostInfo, StatusReport, WindowInfo};
+    use torchsnap_control::snapshot::LauncherSnapshot;
 
     /// A host that only says where its socket is.
     struct SocketOnly(PathBuf);

@@ -5,7 +5,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::control::host::testing::MockControlHost;
+use crate::host::testing::MockControlHost;
 
 #[test]
 fn open_hands_the_id_and_params_to_the_host() {

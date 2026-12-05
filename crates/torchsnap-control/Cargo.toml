@@ -1,0 +1,25 @@
+[package]
+name = "torchsnap-control"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "Torchsnap's control server: a local socket that the test tooling and the CLI drive a running app through"
+
+[dependencies]
+torchsnap-core = { path = "../torchsnap-core" }
+log = { version = "0.4.35", features = ["kv"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+thiserror = "2"
+tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "net", "io-util", "process", "rt", "rt-multi-thread", "macros"] }
+
+[target."cfg(unix)".dependencies]
+libc = "0.2.186"
+
+[dev-dependencies]
+torchsnap-test-support = { path = "../torchsnap-test-support" }
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

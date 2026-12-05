@@ -9,7 +9,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use super::host::testing::MockControlHost;
 use super::*;
-use crate::settings::FileSettingsStore;
+use torchsnap_core::settings::FileSettingsStore;
 
 /// Send one request line over the socket and read the response line.
 async fn call(path: &std::path::Path, request: &str) -> Value {
@@ -168,7 +168,7 @@ async fn run_reactor_to_its_end(
     for change in changes {
         notifier.notify("controlChannel.enabled", json!(change));
     }
-    let task = crate::runtime::spawn(run_reactor(
+    let task = torchsnap_core::runtime::spawn(run_reactor(
         handle.clone(),
         host.clone() as Arc<dyn ControlHost>,
         watch,
@@ -261,7 +261,7 @@ async fn a_stop_after_a_panicking_start_does_not_panic() {
     let notifier = SettingsNotifier::new();
     let watch = notifier.watch_with_initial("controlChannel.enabled", json!(true));
     let handle = ControlHandle::new();
-    let task = crate::runtime::spawn(run_reactor(
+    let task = torchsnap_core::runtime::spawn(run_reactor(
         handle.clone(),
         host as Arc<dyn ControlHost>,
         watch,

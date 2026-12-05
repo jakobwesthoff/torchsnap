@@ -7427,12 +7427,28 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "torchsnap-control",
  "torchsnap-core",
  "torchsnap-gadget-ui",
  "torchsnap-markdown",
  "torchsnap-platform",
  "torchsnap-ui",
  "torchsnap-updates",
+]
+
+[[package]]
+name = "torchsnap-control"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "log",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "torchsnap-core",
+ "torchsnap-test-support",
 ]
 
 [[package]]
@@ -7474,6 +7490,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "toml 1.2.1+spec-1.1.0",
+ "torchsnap-control",
  "torchsnap-gadget-manifest",
  "torchsnap-gadget-sql",
  "torchsnap-gadget-ui",

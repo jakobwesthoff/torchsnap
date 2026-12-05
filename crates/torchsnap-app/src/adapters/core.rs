@@ -16,6 +16,7 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use gpui::{App, Global};
 use tokio::sync::broadcast;
+use torchsnap_control as control;
 use torchsnap_core::app_dirs::{AppDirs, test_instance_from_env};
 use torchsnap_core::console::Collector;
 use torchsnap_core::frecency::FrecencyStore;
@@ -29,7 +30,7 @@ use torchsnap_core::paths::PlatformPaths;
 use torchsnap_core::settings::keys::{self, SettingKey as _, WebsiteMetadataCacheTtlDays};
 use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_core::settings::{FileSettingsStore, Recovered, SettingsInit, SettingsStore};
-use torchsnap_core::{control, gadget_loader, gadget_source, runtime};
+use torchsnap_core::{gadget_loader, gadget_source, runtime};
 use torchsnap_platform::{Platform, ResourceName, Resources};
 use torchsnap_updates::welcome::{SEEN_REVISION_KEY, WELCOME_REVISION};
 

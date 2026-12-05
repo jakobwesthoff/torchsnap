@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::control::host::testing::MockControlHost;
-use crate::control::snapshot::{LauncherSnapshot, SnapshotEntry};
+use crate::host::testing::MockControlHost;
+use crate::snapshot::{LauncherSnapshot, SnapshotEntry};
 
 #[test]
 fn the_answer_is_the_hosts_snapshot_in_wire_shape() {

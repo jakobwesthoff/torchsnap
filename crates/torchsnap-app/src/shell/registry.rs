@@ -15,8 +15,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{AnyWindowHandle, App, AppContext as _, AsyncApp, Global, Task, Window, WindowHandle};
-use torchsnap_core::control::host::{StatusReport, WindowInfo};
-use torchsnap_core::control::snapshot::LauncherSnapshot;
+use torchsnap_control::host::{StatusReport, WindowInfo};
+use torchsnap_control::snapshot::LauncherSnapshot;
 use torchsnap_core::error::Chain;
 
 use torchsnap_platform::{MainThreadPlatform, RawWindowHandle, Rect};

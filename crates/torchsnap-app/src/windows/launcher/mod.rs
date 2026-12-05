@@ -24,7 +24,7 @@ use gpui::{
     ScrollEvent, Subscription, Task, Window, div, prelude::*, px,
 };
 
-use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry, SnapshotView};
+use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry, SnapshotView};
 
 use torchsnap_core::settings::keys;
 use torchsnap_ui::a11y::{Accessible, Role};

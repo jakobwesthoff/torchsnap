@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{App, Global};
 use serde_json::Value;
-use torchsnap_core::control::handler::ControlError;
-use torchsnap_core::control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
-use torchsnap_core::control::snapshot::LauncherSnapshot;
+use torchsnap_control::handler::ControlError;
+use torchsnap_control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
+use torchsnap_control::snapshot::LauncherSnapshot;
 
 use torchsnap_core::error::Chain;
 use torchsnap_platform::{SocketHome, SocketLocation};

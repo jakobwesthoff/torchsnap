@@ -149,7 +149,7 @@ its open sessions with `ViewHost::notify_all` when the history changes.
 ## Control Channel (out of scope)
 
 The Unix-domain `control.sock` JSON-RPC server in
-`crates/torchsnap-core/src/control/` is unrelated to gadget messaging.
+`crates/torchsnap-control/src/` is unrelated to gadget messaging.
 It exists for external automation and answers every method through a
 `ControlHost` that the embedding program implements
-(`crates/torchsnap-core/src/control/host.rs`).
+(`crates/torchsnap-control/src/host.rs`).

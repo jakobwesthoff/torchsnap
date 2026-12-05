@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::control::host::testing::MockControlHost;
+use crate::host::testing::MockControlHost;
 
 #[test]
 fn info_identifies_the_process_and_build() {

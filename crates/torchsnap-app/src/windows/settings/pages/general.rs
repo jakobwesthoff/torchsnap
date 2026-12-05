@@ -24,7 +24,7 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, Render, Stateful, Styled as _,
     Subscription, Text, Window, div, px,
 };
-use torchsnap_core::control::host::BuildInfo;
+use torchsnap_control::host::BuildInfo;
 use torchsnap_core::settings::keys::{
     ConfirmDestructive, EscapeMode, GlobalShortcut, LauncherEscape, SettingKey as _, ShowInDock,
     UpdatesAutomaticChecks,

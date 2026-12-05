@@ -24,8 +24,8 @@
 use std::sync::Arc;
 
 use gpui::{App, Entity, Global, WindowHandle};
-use torchsnap_core::control::host::StatusReport;
-use torchsnap_core::control::snapshot::LauncherSnapshot;
+use torchsnap_control::host::StatusReport;
+use torchsnap_control::snapshot::LauncherSnapshot;
 use torchsnap_ui::assets::HeroIconAssets;
 
 use super::Launcher;

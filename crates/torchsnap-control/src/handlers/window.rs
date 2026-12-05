@@ -9,8 +9,8 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::control::handler::{ControlError, Handler};
-use crate::control::host::ControlHost;
+use crate::handler::{ControlError, Handler};
+use crate::host::ControlHost;
 
 fn invalid(message: String) -> ControlError {
     ControlError::InvalidState { message }

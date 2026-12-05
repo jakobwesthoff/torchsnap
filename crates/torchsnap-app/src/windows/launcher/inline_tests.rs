@@ -1491,13 +1491,13 @@ fn a_notes_time_does_not_clear_a_line_that_came_after_it(cx: &mut TestAppContext
 fn snapshot_of(
     launcher: &Entity<Launcher>,
     cx: &mut VisualTestContext,
-) -> torchsnap_core::control::snapshot::LauncherSnapshot {
+) -> torchsnap_control::snapshot::LauncherSnapshot {
     launcher.read_with(cx, |launcher, cx| launcher.snapshot_with(true, true, cx))
 }
 
 #[gpui::test]
 fn the_snapshot_reports_the_view_its_title_and_whether_it_is_selected(cx: &mut TestAppContext) {
-    use torchsnap_core::control::snapshot::SnapshotView;
+    use torchsnap_control::snapshot::SnapshotView;
     let port = Arc::new(InlinePort::default());
     let (launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
     let view = Some(SnapshotView {

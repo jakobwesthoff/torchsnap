@@ -18,8 +18,8 @@ use std::path::PathBuf;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::control::handler::{ControlError, Handler};
-use crate::control::host::{BuildInfo, ControlHost, DisplayInfo};
+use crate::handler::{ControlError, Handler};
+use crate::host::{BuildInfo, ControlHost, DisplayInfo};
 
 pub struct InfoHandler;
 

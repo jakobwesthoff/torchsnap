@@ -17,7 +17,7 @@ use image::RgbaImage;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use torchsnap_core::control::host::BuildInfo;
+use torchsnap_control::host::BuildInfo;
 use torchsnap_core::gadget_source::source::GadgetSourceKind;
 use torchsnap_core::settings::page::{ChoiceOption, Item, Section, SettingsPage};
 use torchsnap_platform::fake::Fake;

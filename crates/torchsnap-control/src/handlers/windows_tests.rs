@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::control::host::WindowInfo;
-use crate::control::host::testing::MockControlHost;
+use crate::host::WindowInfo;
+use crate::host::testing::MockControlHost;
 
 #[test]
 fn windows_serialize_with_these_names() {

@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::control::host::testing::MockControlHost;
-use crate::control::host::{StatusReport, TargetMonitor};
+use crate::host::testing::MockControlHost;
+use crate::host::{StatusReport, TargetMonitor};
 
 #[test]
 fn status_field_names() {

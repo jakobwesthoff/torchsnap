@@ -72,6 +72,7 @@ libc = "0.2.186"
 [dev-dependencies]
 httpmock = "0.9"
 tokio = { version = "1.50.0", features = ["macros", "rt", "test-util"] }
+torchsnap-control = { path = "../torchsnap-control" }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
 wit-parser = "=0.263.0"
 
