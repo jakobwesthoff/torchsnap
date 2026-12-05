@@ -427,3 +427,304 @@ fn stop_aborts_the_tasks_of_a_view_whose_call_outlasts_the_deadline() {
     );
     let _ = &mut messages;
 }
+
+// ----- warnings, effects and the lane target's fixed answers -------------------
+
+/// What the host's effect sink was handed, in order.
+type Applied = Arc<Mutex<Vec<(String, Option<crate::gadgets::UserStamp>, Vec<Effect>)>>>;
+
+struct RecordingSink {
+    applied: Applied,
+    arrived: Mutex<std::sync::mpsc::Sender<()>>,
+}
+
+impl GadgetEffectSink for RecordingSink {
+    fn apply(
+        &self,
+        gadget_id: &str,
+        stamp: Option<crate::gadgets::UserStamp>,
+        effects: Vec<Effect>,
+    ) {
+        self.applied
+            .lock()
+            .unwrap()
+            .push((gadget_id.to_owned(), stamp, effects));
+        self.arrived.lock().unwrap().send(()).unwrap();
+    }
+}
+
+fn recording_sink() -> (
+    Arc<dyn GadgetEffectSink>,
+    Applied,
+    std::sync::mpsc::Receiver<()>,
+) {
+    let applied = Applied::default();
+    let (arrived, heard) = std::sync::mpsc::channel();
+    let sink = Arc::new(RecordingSink {
+        applied: Arc::clone(&applied),
+        arrived: Mutex::new(arrived),
+    });
+    (sink, applied, heard)
+}
+
+/// The target of a lane over the notes view, for the calls a test makes
+/// without a lane around it.
+fn target_with(
+    collector: &Collector,
+    sink: Option<Arc<dyn GadgetEffectSink>>,
+    opener: Option<Arc<crate::caps::OpenerCap>>,
+) -> (NativeUiTarget, Arc<Notes>) {
+    let notes = Notes::with(&["milk", "bread"]);
+    let host = Arc::new(ViewHost::<NotesView>::new(Arc::clone(&notes)));
+    let target = NativeUiTarget {
+        ui: host,
+        gadget_id: "notes".into(),
+        views: ViewTrees {
+            opener,
+            ..ViewTrees::default()
+        },
+        clock: Arc::new(SystemClock),
+        console: collector.log().for_gadget("notes"),
+        sink,
+    };
+    (target, notes)
+}
+
+/// What the target wrote under its own name, without the collector's own
+/// start-up record.
+fn lane_records(collector: &Collector) -> Vec<Arc<crate::console::Record>> {
+    collector
+        .records()
+        .into_iter()
+        .filter(|record| record.target == "gadget.lane")
+        .collect()
+}
+
+fn record_of(rig: &Rig, level: Level, text: &str) -> Option<Arc<crate::console::Record>> {
+    rig.collector
+        .records()
+        .into_iter()
+        .find(|record| record.level == level && record.message.contains(text))
+}
+
+#[test]
+fn a_warning_of_a_native_view_call_reaches_the_gadgets_console() {
+    let rig = rig();
+    let (id, mut messages) = open(&rig);
+
+    sessions(&rig)
+        .send(id, UiEvent::Action("not json".into()), None)
+        .expect("the session is open");
+    next(&mut messages);
+
+    let record = record_of(&rig, Level::Warn, "Dropped an action of the view notes")
+        .expect("the warning is on the console");
+    assert_eq!(record.target, "gadget.lane");
+    assert_eq!(record.gadget.as_deref(), Some("notes"));
+}
+
+#[test]
+fn the_lane_target_of_a_native_gadget_has_no_gadget_scope_work() {
+    let collector = Collector::new(true);
+    let (target, _notes) = target_with(&collector, None, None);
+
+    assert_eq!(target.update(&[]), Ok(()));
+    assert_eq!(
+        target.stats("anything"),
+        Err("a native gadget's view lane has no stats".to_owned())
+    );
+    assert!(!NativeUiTarget::wants_wake(&()));
+    target.settle(&[], &Ok(()));
+    target.settle_late(&[], Err("late".into()), Duration::from_secs(1));
+    assert!(
+        !target.deliver(7),
+        "no request of a native view is waited on"
+    );
+    assert!(
+        lane_records(&collector).is_empty(),
+        "none of them writes to the console"
+    );
+}
+
+#[test]
+fn a_completion_never_reaches_a_native_view_and_its_other_events_do() {
+    let collector = Collector::new(true);
+    let (target, notes) = target_with(&collector, None, None);
+    target
+        .open_session(SessionId(1), &request("notes", ""))
+        .reply
+        .expect("opens");
+    notes.take_log();
+    let queued = |event| UiQueued {
+        event,
+        stamp: None,
+        seq: 1,
+        gadget: false,
+    };
+
+    let outcome = target.update_session(
+        SessionId(1),
+        &[
+            queued(QueuedEvent::Completed(9)),
+            queued(QueuedEvent::Ui(UiEvent::Query("m".into()))),
+            queued(QueuedEvent::TaskDone(77)),
+        ],
+        &HostView::default(),
+    );
+
+    let reply = outcome.reply.expect("updates");
+    assert!(matches!(reply.tree, TreeReply::Valid(_)), "the query shows");
+    assert_eq!(
+        notes.take_log(),
+        ["update:Query(\"m\")", "view"],
+        "the completion and the unheard task output reach nobody"
+    );
+}
+
+#[test]
+fn a_native_gadget_opens_links_through_its_opener_only_for_granted_schemes() {
+    let collector = Collector::new(true);
+    let (target, _notes) = target_with(&collector, None, None);
+    let link = |url: &str| torchsnap_gadget_ui::link::parse(url).expect("a valid link");
+    assert_eq!(
+        target.open_link(&link("https://example.com")),
+        Err(crate::views::LinkRefused::NotPermitted),
+        "no opener, no link"
+    );
+
+    let (opened, heard) = std::sync::mpsc::channel();
+    let opened = Mutex::new(opened);
+    let opener = crate::caps::OpenerCap::from_closures(
+        crate::caps::OpenerPermissions {
+            schemes: vec!["https".into()],
+            open_path: false,
+            reveal_path: false,
+        },
+        Box::new(move |url, _| {
+            opened.lock().unwrap().send(url.to_owned()).unwrap();
+            Ok(())
+        }),
+        Box::new(|_, _| Ok(())),
+        Box::new(|_, _| Ok(())),
+    );
+    let (target, _notes) = target_with(&collector, None, Some(Arc::new(opener)));
+
+    target
+        .open_link(&link("https://example.com"))
+        .expect("granted");
+    assert_eq!(
+        heard.recv_timeout(Duration::from_secs(10)).expect("opens"),
+        "https://example.com"
+    );
+    assert_eq!(
+        target.open_link(&link("http://example.com")),
+        Err(crate::views::LinkRefused::NotPermitted)
+    );
+    assert!(heard.try_recv().is_err());
+}
+
+#[test]
+fn gadget_wide_effects_of_a_native_view_go_to_the_hosts_sink_without_a_stamp() {
+    let collector = Collector::new(true);
+    let (sink, applied, _heard) = recording_sink();
+    let (target, _notes) = target_with(&collector, Some(sink), None);
+
+    target.honour_view_effects(vec![Effect::RerunQuery]);
+
+    assert_eq!(
+        *applied.lock().unwrap(),
+        [("notes".to_owned(), None, vec![Effect::RerunQuery])]
+    );
+    assert!(lane_records(&collector).is_empty());
+}
+
+#[test]
+fn gadget_wide_effects_without_a_sink_are_dropped_with_a_debug_record() {
+    let collector = Collector::new(true);
+    let (target, _notes) = target_with(&collector, None, None);
+
+    target.honour_view_effects(vec![Effect::RerunQuery]);
+
+    let records = lane_records(&collector);
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0].level, Level::Debug);
+    assert_eq!(records[0].gadget.as_deref(), Some("notes"));
+    assert!(
+        records[0].message.contains("gave no effect sink"),
+        "{}",
+        records[0].message
+    );
+}
+
+#[test]
+fn a_view_s_gadget_scope_effect_reaches_the_sink_set_before_the_start() {
+    let notes = Notes::with(&["milk"]);
+    let host = Arc::new(ViewHost::<NotesView>::new(Arc::clone(&notes)));
+    let collector = Collector::new(true);
+    let views = NativeViews::new(
+        Arc::clone(&host) as Arc<dyn ErasedUi>,
+        "notes",
+        collector.log().for_gadget("notes"),
+    );
+    let (sink, applied, heard) = recording_sink();
+    views.set_sink(sink);
+    views.start();
+    let (messages_in, mut messages) = tokio::sync::mpsc::unbounded_channel();
+    let id = views
+        .sessions()
+        .expect("a started gadget has sessions")
+        .open(request("notes", ""), messages_in)
+        .expect("opens");
+    next(&mut messages);
+
+    views
+        .sessions()
+        .expect("sessions")
+        .send(id, action(&NotesMsg::Rerun), None);
+    heard
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the sink hears the effect");
+
+    assert_eq!(
+        *applied.lock().unwrap(),
+        [("notes".to_owned(), None, vec![Effect::RerunQuery])]
+    );
+}
+
+#[test]
+fn a_view_s_gadget_scope_effect_without_a_sink_is_a_debug_record() {
+    let rig = rig();
+    let (id, mut messages) = open(&rig);
+
+    sessions(&rig).send(id, action(&NotesMsg::Rerun), None);
+    next(&mut messages);
+
+    assert!(
+        crate::runtime::block_on(async {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while record_of(&rig, Level::Debug, "gave no effect sink").is_none() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+        })
+        .is_ok(),
+        "the debug record comes"
+    );
+}
+
+#[test]
+fn a_second_start_keeps_the_running_lane() {
+    let rig = rig();
+    let first = rig.views.sessions().expect("sessions");
+    let described = rig.views.views();
+
+    rig.views.start();
+
+    let second = rig.views.sessions().expect("sessions");
+    assert!(
+        std::ptr::addr_eq(Arc::as_ptr(&first), Arc::as_ptr(&second)),
+        "the lane is the same one"
+    );
+    assert_eq!(rig.views.views(), described);
+}
