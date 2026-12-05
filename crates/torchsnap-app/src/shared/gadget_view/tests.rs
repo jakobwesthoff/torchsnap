@@ -1743,6 +1743,50 @@ fn a_wrapped_paragraph_taller_than_the_room_stops_at_the_facts_and_scrolls(
     );
 }
 
+/// The detail of `body` alone, without facts, drawn selected in `DETAIL_ROOM`.
+fn detail_without_facts(
+    cx: &mut TestAppContext,
+    body: ui::Node<String>,
+) -> &mut gpui::VisualTestContext {
+    let notes = ["a"];
+    let detail = ui::detail("a", ui::vstack().key("body").child(body));
+    let list = ui::list("Notes").items(&notes, |note| *note, |note| ui::item(*note, *note));
+    let view = Arc::new(view_of(ui::with_detail(list, Some(detail)).into(), 50));
+    let shown = shared((view, Some(SurfaceStop::Item(0))));
+    split_surface(cx, shown, DETAIL_ROOM)
+}
+
+#[gpui::test]
+fn a_wrapped_text_in_a_detail_without_facts_fills_the_pane(cx: &mut TestAppContext) {
+    let cx = detail_without_facts(cx, code_of("one\ntwo"));
+    let pane = cx.debug_bounds("view-split-second").expect("the pane");
+    let code = cx
+        .debug_bounds("view-code:/#1/body/#0")
+        .expect("the body's code");
+    // The pane's border and padding stand around the code.
+    let around = DetailPane::BORDER + detail::PANE_PADDING;
+    assert!(
+        (f32::from(pane.bottom() - code.bottom()) - around).abs() <= 1.0,
+        "{code:?} in {pane:?}"
+    );
+}
+
+#[gpui::test]
+fn a_wrapped_text_under_a_picture_that_takes_the_pane_keeps_a_few_lines(cx: &mut TestAppContext) {
+    let body: ui::Node<String> = ui::vstack()
+        .child(ui::image(
+            ui::ImageRef::key("photo"),
+            ui::Alt::text("A photo"),
+        ))
+        .child(code_of("one\ntwo"))
+        .into();
+    let cx = detail_without_facts(cx, body);
+    let code = cx
+        .debug_bounds("view-code:/#1/body/#0/#1")
+        .expect("the text under the picture");
+    assert!(f32::from(code.size.height) >= 60.0, "{code:?}");
+}
+
 #[gpui::test]
 fn unwrapped_code_in_a_detail_keeps_the_height_of_its_lines(cx: &mut TestAppContext) {
     let (cx, _) = detail_room(cx, ui::code(paragraph(2000)).wrap(false).into());

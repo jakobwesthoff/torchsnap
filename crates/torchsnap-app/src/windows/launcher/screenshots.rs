@@ -665,7 +665,13 @@ fn split_tree(scene: ViewScene) -> torchsnap_gadget_ui::ui::Node<String> {
                          were thin and nobody could say afterwards why the second item \
                          was dropped. The room is booked for an hour, so the three parts \
                          get twenty minutes each and anything left over moves to the \
-                         channel.",
+                         channel.\n\nOne more thing before we start: the review of the \
+                         detail pane is still open. Whoever picks it up should read the \
+                         thread first, because the numbers in the first post were \
+                         corrected twice and the final ones are only in the last reply. \
+                         If something does not add up, say so in the channel instead of \
+                         fixing it quietly, so that everyone works from the same figures \
+                         when we meet again next week and decide what ships.",
                     )
                     .wrap(true)
                     .key("text"),

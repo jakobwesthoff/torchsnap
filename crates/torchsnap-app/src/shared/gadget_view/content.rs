@@ -89,6 +89,10 @@ pub(super) const FACT_ROW_GAP: f32 = 12.0;
 /// The space between a fact's label and its value.
 pub(super) const FACT_CELL_GAP: f32 = 2.0;
 
+/// The lines a wrapped code block in the detail column keeps when
+/// something else takes the pane's height.
+const WRAPPED_CODE_FLOOR_LINES: f32 = 3.0;
+
 /// How many facts stand side by side in a row `width` points wide: as
 /// many cells as fit with their gaps, at least one.
 pub(super) fn fact_columns(width: f32) -> usize {
@@ -647,7 +651,12 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             .gap(px(gap.points()))
             .children(children);
         let stack = match axis {
-            Axis::Vertical => stack.flex_col().w_full(),
+            // In the detail column a stack grows into the height the pane
+            // leaves, which a wrapped code block in it fills.
+            Axis::Vertical => stack
+                .flex_col()
+                .w_full()
+                .when(self.in_detail_column, |stack| stack.flex_grow(1.0)),
             // The third of a row needs the row's width to be definite.
             Axis::Horizontal if row_with_image => stack.flex_row().w_full(),
             _ => stack.flex_row(),
@@ -785,12 +794,14 @@ impl<I: Eq + Hash> Drawer<'_, I> {
     }
 
     /// Code: as tall as its lines up to the room. Wrapped code in the
-    /// detail column fills the room instead: the rows its text wraps into
-    /// are known only for the rows in view, and a text that takes a few of
-    /// them would sit in a strip of the pane with the rest empty. A short
-    /// text then has room below it; a long one scrolls inside the room.
-    /// Only the lines in view are laid out; the list of lines is kept
-    /// across frames while the text stays the same.
+    /// detail column grows into the height the pane leaves instead: the
+    /// rows its text wraps into are known only for the rows in view, and a
+    /// text that takes a few of them would sit in a strip of the pane with
+    /// the rest empty. A short text then has room below it; a long one
+    /// scrolls inside the pane's height, whatever that is, as it comes
+    /// from the layout and not from a number worked out beforehand. Only
+    /// the lines in view are laid out; the list of lines is kept across
+    /// frames while the text stays the same.
     fn code(
         &self,
         node: &ValidNode<I>,
@@ -816,12 +827,18 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         let area = div()
             .debug_selector(move || format!("view-code:{path}"))
             .w_full();
-        let height = if wrap && self.in_detail_column {
-            self.room
+        let fills = wrap && self.in_detail_column;
+        let area = if fills {
+            // Basis 0, so a long text does not make the detail taller than
+            // its pane; the stacks around it grow, see
+            // [`Drawer::stack`]. The floor keeps a text readable under a
+            // picture that takes the pane's height.
+            area.relative()
+                .flex_1()
+                .min_h(px(WRAPPED_CODE_FLOOR_LINES * CODE_LINE_HEIGHT))
         } else {
-            (lines as f32 * CODE_LINE_HEIGHT).min(self.room)
+            area.h(px((lines as f32 * CODE_LINE_HEIGHT).min(self.room)))
         };
-        let area = area.h(px(height));
         if self.stops
             && let Some(sink) = self.code_lists
         {
@@ -834,6 +851,13 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         } else {
             view
         };
+        if fills {
+            // The height of a grown box is no height to a percentage of its
+            // child, so the list is laid over the box, which it then fills.
+            return area
+                .child(div().absolute().top_0().left_0().size_full().child(view))
+                .into_any_element();
+        }
         area.child(view).into_any_element()
     }
 

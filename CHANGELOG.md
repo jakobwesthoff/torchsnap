@@ -1608,7 +1608,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wait instead.
 - A wrapped text in a detail pane, such as a copied paragraph in the
   clipboard history, scrolled in a strip of three lines while the pane
-  below stayed empty. The text now fills the room down to the facts and
+  below stayed empty. The text now fills the pane down to the facts and
   scrolls inside it when it is taller than that.
 
 ### Security

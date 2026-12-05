@@ -5178,10 +5178,20 @@ fn split_tree(grid: bool, lines: usize) -> Arc<ViewTree> {
 
 /// The split view with `body` as the detail of its first note.
 fn split_tree_of(grid: bool, body: ui::Node<String>) -> Arc<ViewTree> {
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::text("Notes of today").key("title"))
+        .child(split_of(grid, body))
+        .into();
+    validated(node)
+}
+
+/// The split of 30 notes beside the detail `body` of the first, alone as
+/// the view's root: nothing stands above it, as in the clipboard history.
+fn split_of(grid: bool, body: ui::Node<String>) -> ui::Node<String> {
     let notes: Vec<String> = (0..30).map(|note| format!("note {note}")).collect();
     let detail = ui::detail("note 0", body);
     let item = |note: &String| ui::item(note.as_str(), note.as_str());
-    let split = if grid {
+    if grid {
         ui::with_detail(
             ui::grid("Notes", ui::CellSize::Small, ui::Aspect::Square).items(
                 &notes,
@@ -5190,16 +5200,17 @@ fn split_tree_of(grid: bool, body: ui::Node<String>) -> Arc<ViewTree> {
             ),
             Some(detail),
         )
+        .into()
     } else {
         ui::with_detail(
             ui::list("Notes").items(&notes, |note| note.as_str(), item),
             Some(detail),
         )
-    };
-    let node: ui::Node<String> = ui::vstack()
-        .child(ui::text("Notes of today").key("title"))
-        .child(split)
-        .into();
+        .into()
+    }
+}
+
+fn validated(node: ui::Node<String>) -> Arc<ViewTree> {
     Arc::new(
         node.validate_view_with(|message| Ok(message.clone()))
             .expect("a valid view")
@@ -5217,18 +5228,29 @@ fn on_split_code(
     let text = (0..lines)
         .map(|line| format!("line {line}\n"))
         .collect::<String>();
+    on_split_code_text(&text, cx)
+}
+
+/// [`on_split_code`] with `text` as the code. The stack and the facts carry
+/// the keys `body` and `facts`, so the selectors are
+/// `view-code:/#1/body/#0` and `view-facts:/#1/body/facts`.
+fn on_split_code_text<'a>(
+    text: &str,
+    cx: &'a mut TestAppContext,
+) -> (Arc<ViewPort>, Entity<Launcher>, &'a mut VisualTestContext) {
     let body: ui::Node<String> = ui::vstack()
+        .key("body")
         .gap(ui::Gap::Medium)
         .child(ui::code(text).wrap(true))
         .child(ui::divider())
-        .child(ui::facts([("Type", "Text")]))
+        .child(ui::facts([("Type", "Text"), ("Copied", "52 min ago")]).key("facts"))
         .into();
     let port = calc();
     let (launcher, cx) = launcher(&port, cx);
     type_query(&launcher, "=", cx);
     port.deliver(
         1,
-        update(1, 1, Some(split_tree_of(false, body)), None, None, 0),
+        update(1, 1, Some(validated(split_of(false, body))), None, None, 0),
     );
     for _ in 0..3 {
         cx.run_until_parked();
@@ -6018,5 +6040,59 @@ fn a_splits_content_pane_is_a_stop_and_scrolls_with_ctrl_d(cx: &mut TestAppConte
     assert!(
         in_content(&launcher, cx),
         "Tab did not reach the content pane"
+    );
+}
+
+// =========================================================
+// A long wrapped text fills the detail pane of the real launcher
+// =========================================================
+
+#[gpui::test]
+fn a_long_wrapped_text_fills_the_detail_pane_down_to_the_hairline_over_the_facts(
+    cx: &mut TestAppContext,
+) {
+    // Words that wrap into many rows at the pane's width.
+    let text = (0..400)
+        .map(|word| format!("word{word}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let (_port, launcher, cx) = on_split_code_text(&text, cx);
+    let code = cx
+        .debug_bounds("view-code:/#1/body/#0")
+        .expect("the detail's code");
+    let hairline = cx
+        .debug_bounds("view-detail-hairline")
+        .expect("the hairline over the facts");
+
+    // Nothing but the gap stands between the code and the hairline.
+    let gap = torchsnap_gadget_ui::ui::Gap::Medium.points();
+    let between = f32::from(hairline.top() - code.bottom());
+    assert!(
+        (between - gap).abs() <= 1.0,
+        "the code ends {between} pt above the hairline, not {gap}: {code:?} {hairline:?}"
+    );
+
+    // Scrolled to its end, the code shows its last row inside its box.
+    let list = launcher.read_with(cx, |launcher, _| {
+        launcher
+            .view
+            .as_ref()
+            .and_then(|open| open.detail_scroll.borrow().code.clone())
+            .expect("the code's list")
+    });
+    list.update(cx, |list, cx| list.scroll_by(1.0e9, cx));
+    settle_frames(cx);
+    let metrics = list.read_with(cx, |list, _| list.metrics());
+    assert!(
+        metrics.is_scrollable(),
+        "the text is long enough to scroll: {metrics:?}"
+    );
+    assert!(
+        (metrics.viewport - f32::from(code.size.height)).abs() <= 1.0,
+        "the list shows the code's whole box: {metrics:?} in {code:?}"
+    );
+    assert!(
+        metrics.offset + metrics.viewport + 1.0 >= metrics.content,
+        "the last row is cut off at the end of the scroll: {metrics:?}"
     );
 }

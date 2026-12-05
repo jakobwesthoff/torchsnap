@@ -295,9 +295,12 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                             div()
                                 .debug_selector(|| "view-detail-content".into())
                                 .w_full()
+                                .min_h_full()
                                 .px(px(PANE_PADDING))
                                 .pt(px(PANE_PADDING))
                                 .pb(px(tail.gap))
+                                .flex()
+                                .flex_col()
                                 .child(body),
                         )
                     }
@@ -305,7 +308,10 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                         div()
                             .debug_selector(|| "view-detail-content".into())
                             .w_full()
+                            .min_h_full()
                             .p(px(PANE_PADDING))
+                            .flex()
+                            .flex_col()
                             .child(keyed.node(node, Axis::Vertical, window, cx)),
                     ),
                 };
