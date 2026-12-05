@@ -64,6 +64,36 @@ pub struct WasmGadgetInstance {
     timing: Arc<CallTiming>,
     /// Ends the running call at its next epoch look.
     abort: Arc<AbortSignal>,
+    /// The guest calls that hold the store right now, whichever thread
+    /// made them.
+    calls: Arc<RunningCalls>,
+}
+
+/// How many guest calls of one instance run, with a way to wait for none.
+#[derive(Default)]
+struct RunningCalls {
+    count: Mutex<usize>,
+    none: std::sync::Condvar,
+}
+
+/// Counts one guest call while it lives.
+struct CountedCall(Arc<RunningCalls>);
+
+impl CountedCall {
+    fn new(calls: &Arc<RunningCalls>) -> Self {
+        *calls.count.lock().expect("call count not poisoned") += 1;
+        Self(Arc::clone(calls))
+    }
+}
+
+impl Drop for CountedCall {
+    fn drop(&mut self) {
+        let mut count = self.0.count.lock().expect("call count not poisoned");
+        *count -= 1;
+        if *count == 0 {
+            self.0.none.notify_all();
+        }
+    }
 }
 
 impl WasmGadgetInstance {
@@ -84,7 +114,20 @@ impl WasmGadgetInstance {
             search_generation: AtomicU64::new(0),
             timing,
             abort,
+            calls: Arc::default(),
         }
+    }
+
+    /// Waits up to `limit` until no guest call of this instance runs.
+    /// Returns whether none does.
+    pub(crate) fn wait_no_calls(&self, limit: Duration) -> bool {
+        let count = self.calls.count.lock().expect("call count not poisoned");
+        let (_count, timed_out) = self
+            .calls
+            .none
+            .wait_timeout_while(count, limit, |running| *running > 0)
+            .expect("call count not poisoned");
+        !timed_out.timed_out()
     }
 
     /// Ends the call that runs now, and every later one, at the next look of
@@ -169,6 +212,7 @@ struct GuestCall<'a> {
     store: MutexGuard<'a, Store<GadgetState>>,
     /// Keeps the epoch ticking while the call runs.
     _running: RunningCall,
+    _counted: CountedCall,
     /// The bounds the call ran under, to tell the user which one it hit.
     bounds: CallBounds,
 }
@@ -294,9 +338,11 @@ impl WasmGadgetInstance {
         store.data_mut().request_access = RequestAccess::of(export);
         store.data_mut().call_stamp = stamp;
         let running = self.timing.begin(&mut store, export.class());
+        let counted = CountedCall::new(&self.calls);
         GuestCall {
             store,
             _running: running,
+            _counted: counted,
             bounds: CallBounds {
                 time_limit: self.timing.limits().limit(export.class()),
                 memory_bytes: self.timing.limits().memory_bytes,

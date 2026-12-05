@@ -1132,17 +1132,24 @@ impl Gadget for WasmGadgetBridge {
             return;
         };
 
+        // A direct call (a search, a shortcut) is no job of the lane, so
+        // the instance is asked as well.
+        let quiet = |limit: std::time::Duration| {
+            let until = std::time::Instant::now() + limit;
+            let lane_idle = lane.as_ref().is_none_or(|lane| lane.wait_idle(limit));
+            let calls_over =
+                instance.wait_no_calls(until.saturating_duration_since(std::time::Instant::now()));
+            lane_idle && calls_over
+        };
         let mut stopped = true;
-        if let Some(lane) = lane {
-            let wait = self
-                .teardown_times
-                .idle_wait
-                .min(deadline.saturating_duration_since(std::time::Instant::now()));
-            if !lane.wait_idle(wait) {
-                stopped = false;
-                instance.abort();
-                stopped = lane.wait_idle(self.teardown_times.abort_wait) && stopped;
-            }
+        let wait = self
+            .teardown_times
+            .idle_wait
+            .min(deadline.saturating_duration_since(std::time::Instant::now()));
+        if !quiet(wait) {
+            stopped = false;
+            instance.abort();
+            stopped = quiet(self.teardown_times.abort_wait) && stopped;
         }
 
         if stopped {
@@ -3063,18 +3070,25 @@ migrations = ["migrations/001_init.sql"]
     fn cutting_bridge(
         tmp: &std::path::Path,
     ) -> (Arc<WasmGadgetBridge>, crate::console::Collector, Causes) {
+        cutting_bridge_under(tmp, test_runtime())
+    }
+
+    /// [`cutting_bridge`] on `runtime`.
+    fn cutting_bridge_under(
+        tmp: &std::path::Path,
+        runtime: Arc<WasmRuntime>,
+    ) -> (Arc<WasmGadgetBridge>, crate::console::Collector, Causes) {
         let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("bounds-gadget");
         let source: Arc<dyn GadgetSource + Send + Sync> =
             Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
         let manifest = source.manifest().clone();
         let (context, collector) = LogContext::test_context_collecting();
-        let bridge =
-            WasmGadgetBridge::new(manifest, test_runtime(), context, source, tmp, test_caps())
-                .expect("bridge")
-                .with_teardown_times(
-                    std::time::Duration::from_millis(200),
-                    std::time::Duration::from_secs(1),
-                );
+        let bridge = WasmGadgetBridge::new(manifest, runtime, context, source, tmp, test_caps())
+            .expect("bridge")
+            .with_teardown_times(
+                std::time::Duration::from_millis(200),
+                std::time::Duration::from_secs(1),
+            );
         bridge.enable().expect("the fixture enables");
         let causes = Causes::default();
         let sink = Arc::clone(&causes);
@@ -3123,6 +3137,53 @@ migrations = ["migrations/001_init.sql"]
                 .iter()
                 .any(|message| message.contains("did not stop in time")),
             "{warned:?}"
+        );
+    }
+
+    /// A direct `search` is no job of the lane, so the lane is idle while it
+    /// loops. The disable still sees the running call, waits the idle wait
+    /// and cuts it, where it would otherwise wait for the call limit.
+    #[test]
+    fn a_disable_cuts_a_looping_direct_search_once_the_idle_wait_is_over() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let slow_limits = crate::wasm::runtime::limits::GuestLimits {
+            quick: std::time::Duration::from_secs(8),
+            ..Default::default()
+        };
+        let (bridge, _collector, causes) = cutting_bridge_under(
+            tmp.path(),
+            WasmRuntime::with_limits(slow_limits).expect("runtime"),
+        );
+        let instance = bridge.current_instance().expect("an instance");
+
+        let looping = Arc::clone(&bridge);
+        let search = std::thread::spawn(move || looping.search("loop", None));
+        let waiting_since = std::time::Instant::now();
+        while instance.store.try_lock().is_ok() {
+            assert!(
+                !search.is_finished(),
+                "the search ended without ever holding the store"
+            );
+            assert!(
+                waiting_since.elapsed() < std::time::Duration::from_secs(10),
+                "the search never took the store"
+            );
+            std::thread::yield_now();
+        }
+        let disabling = std::time::Instant::now();
+        let turning_off = Arc::clone(&bridge);
+        std::thread::spawn(move || turning_off.disable());
+        let ended = search.join().expect("search thread ends");
+
+        assert!(ended.is_none(), "the cut call has no answer");
+        assert!(
+            disabling.elapsed() < std::time::Duration::from_secs(5),
+            "the cut ends the loop long before its call limit: {:?}",
+            disabling.elapsed()
+        );
+        assert!(
+            causes.lock().expect("not poisoned").is_empty(),
+            "a user's disable is not a crash"
         );
     }
 
