@@ -502,8 +502,9 @@ file that keeps the instance quiet:
 `<profile>/data/app.torchsnap/settings.json`.
 
 `tests/control.rs` in the app crate does this and runs through `just
-test-control`. The recipe holds a lock in `/tmp` so that two worktrees
-never run it at once, because the tests start real windows.
+test-control`. The recipe holds a lock in the per-user temporary
+directory so that two worktrees never run it at once, because the tests
+start real windows.
 
 ## Socket takeover
 

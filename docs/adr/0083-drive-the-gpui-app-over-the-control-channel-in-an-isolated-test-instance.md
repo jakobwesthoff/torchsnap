@@ -88,8 +88,8 @@ taken from such a build.
 
 Integration test. `crates/torchsnap-app/tests/control.rs` runs the built
 binary on a temporary profile. Its tests are `#[ignore]`d and run through
-`just test-control`, which holds a lock directory in `/tmp` so that one
-machine runs one at a time.
+`just test-control`, which holds a lock on a file in the per-user
+temporary directory so that one machine runs one at a time.
 
 ## Consequences
 

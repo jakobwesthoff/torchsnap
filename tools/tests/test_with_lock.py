@@ -7,9 +7,14 @@
 # lock and its pid file exist) and then waits for its stdin to close, a
 # waiter prints "waiting" before it blocks. No test sleeps.
 
+import contextlib
+import importlib.machinery
+import importlib.util
+import io
 import os
 import pathlib
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -17,6 +22,17 @@ import unittest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 WITH_LOCK = REPO / "tools/with-lock"
+
+ME = os.geteuid()
+
+
+def load():
+    loader = importlib.machinery.SourceFileLoader("with_lock", str(WITH_LOCK))
+    spec = importlib.util.spec_from_loader("with_lock", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
 
 HOLD = "import os, sys; print('held', os.getpid(), flush=True); sys.stdin.read()"
 RAN = "print('ran', flush=True)"
@@ -157,13 +173,106 @@ class DeathTest(WithLockCase):
             os.kill(command_pid, 0)
 
 
+class OpenTest(WithLockCase):
+    """What `with-lock` refuses to open, and that it refuses before it touches the file.
+
+    Every call that could wait carries --timeout, and none reads a terminal.
+    """
+
+    def run_refused(self, *options, cwd=None, lockfile=None):
+        return subprocess.run(
+            [str(WITH_LOCK), *options, str(lockfile or self.lock), "--", sys.executable, "-c", RAN],
+            capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL, cwd=cwd,
+        )
+
+    def assert_refused(self, result, phrase):
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertNotIn("ran", result.stdout)
+        self.assertIn(phrase, result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_a_symlink_at_the_lock_path_is_refused_and_its_target_left_alone(self):
+        target = self.lock.parent / "victim"
+        target.write_text("keep\n")
+        before = os.stat(target)
+        self.lock.symlink_to(target)
+        self.assert_refused(self.run_refused("--timeout", "5"), "cannot open")
+        after = os.stat(target)
+        self.assertEqual(target.read_text(), "keep\n")
+        self.assertEqual(before.st_mtime_ns, after.st_mtime_ns)
+
+    def test_a_dangling_symlink_is_refused_and_its_target_not_created(self):
+        target = self.lock.parent / "nowhere"
+        self.lock.symlink_to(target)
+        self.assert_refused(self.run_refused("--timeout", "5"), "cannot open")
+        self.assertFalse(target.exists())
+
+    def test_a_new_lock_file_is_private_whatever_the_umask(self):
+        result = subprocess.run(
+            [str(WITH_LOCK), "--timeout", "5", str(self.lock), "--", sys.executable, "-c", RAN],
+            capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL,
+            preexec_fn=lambda: os.umask(0),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(stat.S_IMODE(os.stat(self.lock).st_mode), 0o600)
+
+    def test_a_directory_at_the_lock_path_is_refused_without_a_traceback(self):
+        self.lock.mkdir()
+        self.assert_refused(self.run_refused("--timeout", "5"), "cannot open")
+
+    def test_a_file_of_another_user_is_refused_and_not_truncated(self):
+        self.lock.write_text("123\n")
+        module = load()
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as raised:
+            module.open_lock(str(self.lock), uid=ME + 1)
+        self.assertEqual(raised.exception.code, 1)
+        self.assertIn("owned by uid", stderr.getvalue())
+        self.assertEqual(self.lock.read_text(), "123\n")
+
+    def test_a_second_name_for_another_file_is_refused_and_the_file_left_alone(self):
+        # A hard link passes the symlink, regular-file and owner checks; it is
+        # how another account could point the lock at a file of ours.
+        victim = self.lock.parent / "victim"
+        victim.write_text("keep\n")
+        os.link(victim, self.lock)
+        self.assert_refused(self.run_refused("--timeout", "5"), "links")
+        self.assertEqual(victim.read_text(), "keep\n")
+        self.assertEqual(os.stat(victim).st_nlink, 2)
+
+    def test_a_relative_lock_path_is_a_wrong_call(self):
+        # An empty `getconf` answer would otherwise give every worktree a lock
+        # of its own in its working directory.
+        result = self.run_refused("--timeout", "5", cwd=self.lock.parent, lockfile="relative.lock")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("absolute", result.stderr)
+        self.assertNotIn("ran", result.stdout)
+        self.assertFalse((self.lock.parent / "relative.lock").exists())
+
+    def test_an_own_file_with_loose_mode_is_still_used(self):
+        self.lock.write_text("123\n")
+        os.chmod(self.lock, 0o666)
+        result = self.run_refused("--timeout", "5")
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, "ran"))
+
+
 class RecipeTest(unittest.TestCase):
     def body(self):
         source = (REPO / "just/rewrite.just").read_text()
         return source[source.index("\ntest-control:"):]
 
     def test_test_control_runs_the_tests_under_the_lock_tool(self):
-        self.assertIn("tools/with-lock --timeout 900 /tmp/torchsnap-test-control.flock -- cargo test", self.body())
+        self.assertIn(
+            'tools/with-lock --timeout 900 "$(getconf DARWIN_USER_TEMP_DIR)torchsnap-test-control.flock" -- cargo test',
+            self.body(),
+        )
+
+    def test_the_lock_is_not_in_the_shared_tmp(self):
+        self.assertNotIn("/tmp/", self.body().split("\n\n")[0])
+
+    def test_test_control_is_a_macos_recipe(self):
+        source = (REPO / "just/rewrite.just").read_text()
+        self.assertRegex(source, r"\[macos\]\ntest-control:")
 
     def test_test_control_no_longer_decides_by_itself_that_an_owner_is_dead(self):
         self.assertNotIn("rm -rf", self.body())

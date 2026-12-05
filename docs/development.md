@@ -413,7 +413,8 @@ the built binary on a throw-away profile (see
 `window-screenshot`, so `window.screenshot` works. The tests start real
 GPUI processes and open a launcher panel and status items on the screen,
 so the recipe runs under `tools/with-lock`, which holds a lock on
-`/tmp/torchsnap-test-control.flock`, and a second run waits for the first
+`torchsnap-test-control.flock` in the per-user temporary directory
+(`getconf DARWIN_USER_TEMP_DIR`), and a second run waits for the first
 (up to 900 seconds). The kernel frees the lock when the run ends or is
 killed, so there is no stale lock to clean up. The test processes inherit
 the lock, so a process that outlives the run keeps it until it ends. The tests carry

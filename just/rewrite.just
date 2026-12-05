@@ -88,10 +88,12 @@ test-visual-update:
 # The binary runs with `window-screenshot`, GPUI's `test-support` renderer,
 # so `window.screenshot` works. It starts real GPUI processes and the tests
 # open a launcher panel on screen, so one machine runs one at a time:
-# `tools/with-lock` holds a lock on a file in /tmp, which the kernel frees
-# when the run ends or is killed. Parallel worktrees wait for each other
-# instead of colliding on the menu bar and the screen.
+# `tools/with-lock` holds a lock on a file in the per-user temporary
+# directory, which the kernel frees when the run ends or is killed. No
+# other account can create a name there. Parallel worktrees wait for each
+# other instead of colliding on the menu bar and the screen.
 
 # Run the control-channel integration test against the built binary
+[macos]
 test-control:
-    tools/with-lock --timeout 900 /tmp/torchsnap-test-control.flock -- cargo test --package torchsnap-app --features window-screenshot --test control -- --ignored --test-threads=1
+    tools/with-lock --timeout 900 "$(getconf DARWIN_USER_TEMP_DIR)torchsnap-test-control.flock" -- cargo test --package torchsnap-app --features window-screenshot --test control -- --ignored --test-threads=1

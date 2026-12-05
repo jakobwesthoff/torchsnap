@@ -18,9 +18,13 @@
 # The file holds the pid of the wrapper that has the lock, for the
 # message of a waiting run. It is not truncated by a waiter.
 #
+# The lock file is created with mode 0600 and refused, before anything is
+# written, when it is a symlink, not a regular file, owned by someone
+# else or has more than one link. The path must be absolute.
+#
 # SIGINT, SIGTERM and SIGHUP go on to the command. The exit status is
 # the command's, or 128 plus the signal that ended it. A run that gives
-# up waiting exits 1, a wrong call exits 2.
+# up waiting or refuses the lock file exits 1, a wrong call exits 2.
 #
 # Usage:
 #   tools/with-lock [--timeout SECONDS] <lockfile> -- <command> [args...]
@@ -30,6 +34,7 @@ import argparse
 import fcntl
 import os
 import signal
+import stat
 import subprocess
 import sys
 
@@ -73,6 +78,42 @@ def acquire(fd, timeout):
         signal.signal(signal.SIGALRM, previous)
 
 
+def open_lock(path, uid=None):
+    """Open (and create) the lock file, or print why not and exit 1.
+
+    The file is opened without O_TRUNC: a waiter must not wipe the
+    holder's pid. Nothing is written or truncated before the checks pass.
+    `uid` is the user the file must belong to (the current one by default).
+
+    The lock file may lie where other accounts can create names. The
+    checks leave them three ways to aim the later truncation at a file of
+    ours: a symlink (O_NOFOLLOW), a file of theirs that holds the lock
+    forever (owner check), and a hard link to a file of ours (link count).
+    """
+    uid = os.geteuid() if uid is None else uid
+
+    def refuse(reason):
+        print(f"with-lock: {reason}", file=sys.stderr)
+        raise SystemExit(1)
+
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    except OSError as error:
+        refuse(f"cannot open {path}: {error.strerror}")
+
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):
+        os.close(fd)
+        refuse(f"{path} is not a regular file")
+    if st.st_uid != uid:
+        os.close(fd)
+        refuse(f"{path} is owned by uid {st.st_uid}, not by you")
+    if st.st_nlink != 1:
+        os.close(fd)
+        refuse(f"{path} has {st.st_nlink} links; a lock file has exactly one")
+    return fd
+
+
 def main(argv):
     parser = argparse.ArgumentParser(usage="with-lock [--timeout SECONDS] LOCKFILE -- COMMAND [ARGS...]")
     parser.add_argument("--timeout", type=float, default=None)
@@ -82,9 +123,10 @@ def main(argv):
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         parser.error("no command given")
+    if not os.path.isabs(args.lockfile):
+        parser.error("the lock file path must be absolute")
 
-    # Opened without O_TRUNC: a waiter must not wipe the holder's pid.
-    fd = os.open(args.lockfile, os.O_RDWR | os.O_CREAT, 0o666)
+    fd = open_lock(args.lockfile)
     if not acquire(fd, args.timeout):
         print(f"gave up waiting for the lock held by process {holder_of(fd)}", file=sys.stderr)
         return 1
