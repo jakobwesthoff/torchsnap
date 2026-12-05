@@ -39,6 +39,7 @@ Full report: [Bridge review 2026-11-24](_assets/01M8755W3AVFXZ3AMD2YDN9K93-find-
 
 - 2026-11-24, Jakob: the trim is a round of its own.
 - 2026-11-24, lead (Jakob may veto): ports may return core types where the shape matches; the thin ports for maintenance and welcome go, with an amendment to ADR 0090; core settings announcements carry a writer token so the models' echo protocol can shrink.
+- 2026-11-24, Jakob: if core lacks the information who wrote a setting, add it to core rather than keep the workaround code in the models.
 
 ## Relations
 

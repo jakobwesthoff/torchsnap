@@ -67,6 +67,7 @@ Full report: [Layout review 2026-11-24](_assets/01M8755BQXKNBBY0D1EKARASFY-let-t
 
 - 2026-11-24, Jakob: the window size may be computed in code, as the one documented exception; everything drawn inside the window is laid out by flex. Fix the layout in the next round.
 - 2026-11-24, lead: enforce the rule by name patterns first, with the screenshot harness on the allowlist; a typed list window may follow later. Paging keeps its row count but reads the list's height after layout.
+- 2026-11-24, Jakob: after the implementation, at least an opus review against written criteria: the layout engine sizes everything, nothing got more complicated than before just to remove a number, and any refactoring of a surrounding component or structure that makes the parts fall into place cleanly is done, not avoided. The implementation brief names the same criteria; no initial multi-model plan review.
 
 ## Relations
 
