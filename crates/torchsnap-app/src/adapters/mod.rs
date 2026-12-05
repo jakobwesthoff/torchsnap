@@ -10,7 +10,9 @@
     reason = "adapters are the one place that implements ports over core"
 )]
 
+pub mod bundle_swap;
 pub mod control_host;
 pub mod core;
+pub mod discovery;
 pub mod host_services;
 pub mod launcher;

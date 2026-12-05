@@ -8,6 +8,9 @@
 //! appearance; the WebView launcher's own theme preference sits in its
 //! `localStorage`, out of reach for a native build.
 
+pub mod colors;
+pub mod metrics;
+
 use gpui::{App, Global, Hsla, WindowAppearance, rgb, rgba};
 
 #[derive(Debug, Clone, Copy, PartialEq)]

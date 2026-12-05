@@ -6,10 +6,20 @@
 //! [`Unsupported`](crate::unsupported::Unsupported); the TODO next to it
 //! names the package that implements it.
 
+pub mod app_discovery;
+pub mod appearance;
+pub mod bundle;
 pub mod clipboard;
 pub mod hotkeys;
 pub mod icons;
+pub mod key_capture;
+pub mod login_item;
 pub mod opener;
+pub mod resources;
+pub mod settings_discovery;
+pub mod single_instance;
+pub mod system;
+pub mod tray;
 pub mod window;
 
 use std::rc::Rc;

@@ -6,6 +6,7 @@
 //! GPUI. `main.rs` holds the steps before GPUI runs; [`start`] the rest of
 //! the start order.
 
+pub mod actions;
 pub mod adapters;
 pub mod app_state;
 pub mod bridge;
