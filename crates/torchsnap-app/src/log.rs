@@ -2102,6 +2102,9 @@ mod tests {
         logger.attach_file(file_sink(&path));
 
         write(&logger, Level::Warn, "torchsnap_app::tray", "a warning");
+        // The writer resolves the first stack, and a capture declines while
+        // any thread resolves, so the second record waits for it.
+        logger.flush();
         write(&logger, Level::Error, "torchsnap_app::tray", "an error");
 
         assert_eq!(sink.stacks(), [true, true]);
