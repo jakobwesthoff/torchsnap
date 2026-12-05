@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::thread::ThreadId;
 
 use futures::channel::mpsc;
-use torchsnap_platform::{Opener, PlatformResult};
+use torchsnap_platform::{OpenLimit, Opener, PlatformResult};
 
 pub struct ProbeOpener {
     seen: mpsc::UnboundedSender<ThreadId>,
@@ -39,15 +39,15 @@ impl ProbeOpener {
 }
 
 impl Opener for ProbeOpener {
-    fn open_url(&self, _: &str) -> PlatformResult<()> {
+    fn open_url(&self, _: &str, _: &OpenLimit) -> PlatformResult<()> {
         self.call()
     }
 
-    fn open_path(&self, _: &Path) -> PlatformResult<()> {
+    fn open_path(&self, _: &Path, _: &OpenLimit) -> PlatformResult<()> {
         self.call()
     }
 
-    fn reveal_path(&self, _: &Path) -> PlatformResult<()> {
+    fn reveal_path(&self, _: &Path, _: &OpenLimit) -> PlatformResult<()> {
         self.call()
     }
 }

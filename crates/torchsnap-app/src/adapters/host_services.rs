@@ -29,7 +29,9 @@ use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use torchsnap_core::app_dirs::AppDirs;
 use torchsnap_core::host::{HostError, HostEvent, HostServices, ShortcutRegistration};
-use torchsnap_platform::{HotkeyBinding, HotkeyId, MainThreadPlatform, Platform, PlatformError};
+use torchsnap_platform::{
+    HotkeyBinding, HotkeyId, MainThreadPlatform, OpenLimit, Platform, PlatformError,
+};
 
 use crate::bridge::main_thread::MainThread;
 use crate::interaction::InteractionCounter;
@@ -164,19 +166,19 @@ impl HostServices for GpuiHostServices {
     fn open_url(&self, url: &str) -> Result<(), HostError> {
         self.platform
             .opener
-            .open_url(url)
+            .open_url(url, &OpenLimit::none())
             .map_err(|error| HostError::OpenUrl(error.into()))
     }
     fn open_path(&self, path: &str) -> Result<(), HostError> {
         self.platform
             .opener
-            .open_path(Path::new(path))
+            .open_path(Path::new(path), &OpenLimit::none())
             .map_err(|error| HostError::OpenPath(error.into()))
     }
     fn reveal_path(&self, path: &str) -> Result<(), HostError> {
         self.platform
             .opener
-            .reveal_path(Path::new(path))
+            .reveal_path(Path::new(path), &OpenLimit::none())
             .map_err(|error| HostError::RevealPath(error.into()))
     }
 

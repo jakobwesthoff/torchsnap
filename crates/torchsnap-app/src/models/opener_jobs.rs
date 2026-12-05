@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use gpui::{App, Task};
 use torchsnap_core::error::SharedError;
-use torchsnap_platform::{Opener, PlatformResult};
+use torchsnap_platform::{OpenLimit, Opener, PlatformResult};
 
 use crate::bridge::call::BlockingPool;
 use crate::models::login_item::PoolOverride;
@@ -55,21 +55,27 @@ impl OpenerJobs {
     pub fn open_url(&self, url: &str, cx: &App) -> Task<Result<(), SharedError>> {
         let url = url.to_owned();
         let failure = format!("cannot open {url}");
-        self.run(cx, failure, move |opener| opener.open_url(&url))
+        self.run(cx, failure, move |opener| {
+            opener.open_url(&url, &OpenLimit::none())
+        })
     }
 
     /// Opens the file at `path` in the application the system names.
     pub fn open_path(&self, path: &Path, cx: &App) -> Task<Result<(), SharedError>> {
         let path = path.to_owned();
         let failure = format!("cannot open {}", path.display());
-        self.run(cx, failure, move |opener| opener.open_path(&path))
+        self.run(cx, failure, move |opener| {
+            opener.open_path(&path, &OpenLimit::none())
+        })
     }
 
     /// Shows `path` in Finder.
     pub fn reveal_path(&self, path: &Path, cx: &App) -> Task<Result<(), SharedError>> {
         let path = path.to_owned();
         let failure = format!("cannot show {}", path.display());
-        self.run(cx, failure, move |opener| opener.reveal_path(&path))
+        self.run(cx, failure, move |opener| {
+            opener.reveal_path(&path, &OpenLimit::none())
+        })
     }
 
     /// Shows `path` in Finder, or the nearest folder above it that exists
@@ -84,7 +90,7 @@ impl OpenerJobs {
                 .ancestors()
                 .find(|candidate| candidate.exists())
                 .unwrap_or(&path);
-            opener.reveal_path(target)
+            opener.reveal_path(target, &OpenLimit::none())
         })
     }
 

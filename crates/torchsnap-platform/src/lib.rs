@@ -42,6 +42,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 pub use global_hotkey::hotkey::HotKey;
 pub use raw_window_handle::RawWindowHandle;
@@ -127,13 +129,31 @@ pub type PlatformResult<T> = Result<T, PlatformError>;
 // Send + Sync services
 // =========================================================
 
+/// How long an open waits for the system: until `deadline`, or until
+/// `cancel` is set, whichever comes first. The default waits as long as
+/// the open takes.
+#[derive(Clone, Debug, Default)]
+pub struct OpenLimit {
+    pub deadline: Option<Instant>,
+    pub cancel: Option<Arc<AtomicBool>>,
+}
+
+impl OpenLimit {
+    /// No limit: the open waits as long as the system takes.
+    pub fn none() -> Self {
+        Self::default()
+    }
+}
+
 /// Hands a URL or file to the system: the default browser, the default
 /// app for a file, Finder. Blocks while the system starts the handler, so
-/// callers on the GPUI foreground go through the blocking pool.
+/// callers on the GPUI foreground go through the blocking pool. An open
+/// that reaches its `limit` stops waiting and fails; what the system
+/// already started may still happen.
 pub trait Opener: Send + Sync {
-    fn open_url(&self, url: &str) -> PlatformResult<()>;
-    fn open_path(&self, path: &Path) -> PlatformResult<()>;
-    fn reveal_path(&self, path: &Path) -> PlatformResult<()>;
+    fn open_url(&self, url: &str, limit: &OpenLimit) -> PlatformResult<()>;
+    fn open_path(&self, path: &Path, limit: &OpenLimit) -> PlatformResult<()>;
+    fn reveal_path(&self, path: &Path, limit: &OpenLimit) -> PlatformResult<()>;
 }
 
 /// The general pasteboard, write side only.

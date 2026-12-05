@@ -262,11 +262,11 @@ mod tests {
         let platform = fake.platform();
         platform
             .opener
-            .open_url("https://example.com")
+            .open_url("https://example.com", &crate::OpenLimit::none())
             .expect("fake opens");
         platform
             .opener
-            .reveal_path(Path::new("/tmp/a"))
+            .reveal_path(Path::new("/tmp/a"), &crate::OpenLimit::none())
             .expect("fake reveals");
         assert_eq!(
             fake.calls(),

@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use torchsnap_core::error::SharedError;
 
-use torchsnap_platform::Platform;
+use torchsnap_platform::{OpenLimit, Platform};
 
 use crate::ports::launcher::{
     Action, ActionSlot, EntryIcon, IconBytes, IconFormat, LauncherPort, PostAction, SearchHandle,
@@ -286,7 +286,7 @@ impl LauncherPort for MockLauncher {
             return match slot {
                 ActionSlot::Primary => {
                     let url = format!("https://duckduckgo.com/?q={}", url_encode(query));
-                    self.dismiss_after(self.platform.opener.open_url(&url))
+                    self.dismiss_after(self.platform.opener.open_url(&url, &OpenLimit::none()))
                 }
                 ActionSlot::Copy => self.dismiss_after(self.platform.clipboard.write_text(query)),
                 _ => Err(SharedError::msg("this entry has no such action")),
@@ -296,31 +296,37 @@ impl LauncherPort for MockLauncher {
             .find(source, entry_id)
             .ok_or_else(|| SharedError::msg("the entry is no longer available"))?;
         match (item.source, item.id.as_str(), slot) {
-            ("app-launcher", path, ActionSlot::Primary) => {
-                self.dismiss_after(self.platform.opener.open_path(Path::new(path)))
-            }
-            ("app-launcher", path, ActionSlot::Secondary) => {
-                self.dismiss_after(self.platform.opener.reveal_path(Path::new(path)))
-            }
+            ("app-launcher", path, ActionSlot::Primary) => self.dismiss_after(
+                self.platform
+                    .opener
+                    .open_path(Path::new(path), &OpenLimit::none()),
+            ),
+            ("app-launcher", path, ActionSlot::Secondary) => self.dismiss_after(
+                self.platform
+                    .opener
+                    .reveal_path(Path::new(path), &OpenLimit::none()),
+            ),
             ("torchsnap", "quit", ActionSlot::Primary) => Ok(PostAction::Quit),
             ("torchsnap", "settings", _) => {
                 Err(SharedError::msg("the GPUI launcher has no settings window"))
             }
-            ("torchsnap", "downloads", ActionSlot::Primary) => self.dismiss_after(
-                self.platform
-                    .opener
-                    .open_path(Path::new(item.subtitle.as_deref().unwrap_or_default())),
-            ),
+            ("torchsnap", "downloads", ActionSlot::Primary) => {
+                self.dismiss_after(self.platform.opener.open_path(
+                    Path::new(item.subtitle.as_deref().unwrap_or_default()),
+                    &OpenLimit::none(),
+                ))
+            }
             ("torchsnap", "downloads", ActionSlot::Copy) => self.dismiss_after(
                 self.platform
                     .clipboard
                     .write_text(item.subtitle.as_deref().unwrap_or_default()),
             ),
-            ("torchsnap", "downloads", ActionSlot::Reveal) => self.dismiss_after(
-                self.platform
-                    .opener
-                    .reveal_path(Path::new(item.subtitle.as_deref().unwrap_or_default())),
-            ),
+            ("torchsnap", "downloads", ActionSlot::Reveal) => {
+                self.dismiss_after(self.platform.opener.reveal_path(
+                    Path::new(item.subtitle.as_deref().unwrap_or_default()),
+                    &OpenLimit::none(),
+                ))
+            }
             // Stands for a host action that leaves the launcher open.
             ("torchsnap", "downloads", ActionSlot::OpenSettings) => Ok(PostAction::KeepOpen),
             ("torchsnap", "downloads", ActionSlot::Delete) => {

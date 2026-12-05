@@ -4,18 +4,19 @@
 
 use std::path::Path;
 
-use crate::{Opener, PlatformResult};
+use crate::{OpenLimit, Opener, PlatformResult};
 
 use super::Fake;
 
+// The fake answers at once, so no limit is ever reached.
 impl Opener for Fake {
-    fn open_url(&self, url: &str) -> PlatformResult<()> {
+    fn open_url(&self, url: &str, _limit: &OpenLimit) -> PlatformResult<()> {
         self.record("Opener::open_url", url)
     }
-    fn open_path(&self, path: &Path) -> PlatformResult<()> {
+    fn open_path(&self, path: &Path, _limit: &OpenLimit) -> PlatformResult<()> {
         self.record("Opener::open_path", path.display())
     }
-    fn reveal_path(&self, path: &Path) -> PlatformResult<()> {
+    fn reveal_path(&self, path: &Path, _limit: &OpenLimit) -> PlatformResult<()> {
         self.record("Opener::reveal_path", path.display())
     }
 }
