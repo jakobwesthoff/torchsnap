@@ -647,6 +647,76 @@ mod tests {
         );
     }
 
+    /// Serves `raw` to the first connection, whatever it asks, and returns
+    /// the URL of the server. Raw bytes let a test send a chunked body
+    /// without a `Content-Length` or cut it off.
+    fn serve_raw_once(raw: Vec<u8>) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a port");
+        let port = listener.local_addr().expect("local address").port();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("a client connects");
+            let mut request = [0u8; 2048];
+            let _read = stream.read(&mut request).expect("read the request");
+            stream.write_all(&raw).expect("write the response");
+        });
+        format!("http://127.0.0.1:{port}/")
+    }
+
+    fn get(url: String, max_body_size: Option<u64>) -> HttpRequest {
+        HttpRequest {
+            url,
+            method: HttpMethod::Get,
+            headers: vec![],
+            body: None,
+            timeout_ms: Some(2_000),
+            max_body_size,
+            insecure_tls: false,
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_streamed_body_over_the_limit_reaches_the_guest_with_the_size_sentence() {
+        use crate::wasm::bindings::torchsnap::gadget::http::HttpError as Wit;
+
+        let mut raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n12c\r\n".to_vec();
+        raw.extend_from_slice(&[b'x'; 300]);
+        raw.extend_from_slice(b"\r\n0\r\n\r\n");
+        let url = serve_raw_once(raw);
+        let cap = HttpCap::with_client(vec!["*".into()], Arc::new(Http::new()));
+
+        let error = cap
+            .fetch(get(url, Some(100)))
+            .expect_err("the body is too big");
+
+        match Wit::from(error) {
+            Wit::Other(message) => assert_eq!(
+                message,
+                "response body (300 bytes so far) exceeds max size limit (100 bytes)"
+            ),
+            other => panic!("expected Other, got {other:?}"),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_body_cut_off_mid_stream_reaches_the_guest_as_a_failed_chunk_read() {
+        use crate::wasm::bindings::torchsnap::gadget::http::HttpError as Wit;
+
+        // The chunk header promises 300 bytes, the server closes after 5.
+        let mut raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n12c\r\n".to_vec();
+        raw.extend_from_slice(b"hello");
+        let url = serve_raw_once(raw);
+        let cap = HttpCap::with_client(vec!["*".into()], Arc::new(Http::new()));
+
+        let error = cap.fetch(get(url, None)).expect_err("the body is cut off");
+
+        let message = match Wit::from(error) {
+            Wit::Other(message) | Wit::ConnectionRefused(message) => message,
+            other => panic!("expected a transport error, got {other:?}"),
+        };
+        assert_eq!(message, "read response chunk");
+    }
+
     #[test]
     fn an_unparseable_url_reaches_the_guest_with_the_parse_error_and_keeps_it() {
         use crate::wasm::bindings::torchsnap::gadget::http::HttpError as Wit;

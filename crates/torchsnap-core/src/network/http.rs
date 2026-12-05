@@ -456,11 +456,10 @@ impl HttpResponse {
     /// If `read_chunk()` was called before this, the returned
     /// `Vec` includes those earlier chunks too.
     pub fn bytes(&mut self) -> Result<Vec<u8>> {
-        while self
-            .read_chunk()
-            .context("read the response body")?
-            .is_some()
-        {}
+        // No context here: `read_chunk` names the failed step, and a gadget
+        // sees only the outer message, so a second layer would hide the
+        // size-limit sentence from it.
+        while self.read_chunk()?.is_some() {}
         Ok(std::mem::take(&mut self.buffer))
     }
 
