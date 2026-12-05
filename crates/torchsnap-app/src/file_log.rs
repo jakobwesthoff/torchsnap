@@ -172,10 +172,23 @@ impl StackBudget {
         }
     }
 
-    fn admit(&mut self, now: Instant, bytes: usize) -> Admit {
+    /// Starts a new window when the old one is over.
+    fn roll(&mut self, now: Instant) {
         if now.duration_since(self.window_start) >= STACK_WINDOW {
             *self = Self::new(now);
         }
+    }
+
+    /// Whether a stack is still worth resolving: none is once the window
+    /// has turned one away, so a burst of errors resolves no more than it
+    /// can write.
+    fn has_room(&mut self, now: Instant) -> bool {
+        self.roll(now);
+        !self.said
+    }
+
+    fn admit(&mut self, now: Instant, bytes: usize) -> Admit {
+        self.roll(now);
         if self.bytes + bytes <= STACK_BYTES_PER_WINDOW {
             self.bytes += bytes;
             return Admit::Yes;
@@ -188,6 +201,50 @@ impl StackBudget {
         }
     }
 }
+
+/// Writes `line` with the text of `stack` at its end, as far as the stack
+/// budget and the resolution allow. The line is written in every case.
+fn append_stacked(
+    file: &mut LogFile,
+    line: &str,
+    stack: &Stack,
+    resolve: &Resolver,
+    stacks: &mut StackBudget,
+) {
+    let now = Instant::now();
+    if !stacks.has_room(now) {
+        file.append(line);
+        return;
+    }
+    // A resolution that panics costs the line its stack and nothing else:
+    // the writer must outlive it, and the scope tells the panic hook that
+    // this panic is caught.
+    let resolved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        torchsnap_core::panics::recovering(|| resolve(stack))
+    }));
+    let Ok(frames) = resolved else {
+        file.append(line);
+        return;
+    };
+    let text = crate::log::file_stack(&frames);
+    match stacks.admit(now, text.len()) {
+        Admit::Yes => file.append(&format!("{line} stack={text}")),
+        verdict => {
+            file.append(line);
+            if verdict == Admit::NoAndSay {
+                file.append(&format!(
+                    "{} WARN torchsnap_app::file_log: stacks were left out of the log file, more than {} KiB of stack text per {} s",
+                    timestamp(),
+                    STACK_BYTES_PER_WINDOW / 1024,
+                    STACK_WINDOW.as_secs()
+                ));
+            }
+        }
+    }
+}
+
+/// Turns a stack into the text of its frames, on the writer thread.
+pub type Resolver = Box<dyn Fn(&Stack) -> String + Send>;
 
 /// What the writer thread takes from its queue.
 enum Message {
@@ -211,7 +268,13 @@ pub struct FileSink {
 impl FileSink {
     /// Starts the writer thread. Dropping the sink closes the queue, lets
     /// the thread write what is queued and joins it.
-    pub fn start(mut file: LogFile) -> io::Result<Self> {
+    pub fn start(file: LogFile) -> io::Result<Self> {
+        Self::start_resolving(file, Box::new(Stack::text))
+    }
+
+    /// [`start`](Self::start) with the function that turns a stack into
+    /// text. Tests pass one that counts its calls or fails.
+    pub fn start_resolving(mut file: LogFile, resolve: Resolver) -> io::Result<Self> {
         let (queue, messages) = mpsc::sync_channel::<Message>(QUEUE_LINES);
         let writer = std::thread::Builder::new()
             .name("torchsnap-log-file".into())
@@ -225,21 +288,7 @@ impl FileSink {
                     match message {
                         Message::Line(line) => file.append(&line),
                         Message::Stacked(line, stack) => {
-                            let text = crate::log::file_stack(&stack.text());
-                            match stacks.admit(Instant::now(), text.len()) {
-                                Admit::Yes => file.append(&format!("{line} stack={text}")),
-                                verdict => {
-                                    file.append(&line);
-                                    if verdict == Admit::NoAndSay {
-                                        file.append(&format!(
-                                            "{} WARN torchsnap_app::file_log: stacks were left out of the log file, more than {} KiB of stack text per {} s",
-                                            timestamp(),
-                                            STACK_BYTES_PER_WINDOW / 1024,
-                                            STACK_WINDOW.as_secs()
-                                        ));
-                                    }
-                                }
-                            }
+                            append_stacked(&mut file, &line, &stack, &resolve, &mut stacks);
                         }
                         Message::Flush(done) => {
                             // The asker may have stopped waiting.
@@ -727,8 +776,68 @@ mod tests {
         assert_eq!(failed, 200, "no line is lost to the budget");
         let stack_bytes: usize = lines
             .iter()
-            .filter_map(|l| l.split_once(" stack=").map(|(_, stack)| stack.len()))
+            .filter_map(|l| l.rsplit_once(" stack=").map(|(_, stack)| stack.len()))
             .sum();
         assert!(stack_bytes <= STACK_BYTES_PER_WINDOW, "{stack_bytes}");
+    }
+
+    // ---- the writer resolves with care ----------------------------
+
+    /// A resolver that counts its calls and answers one frame of `bytes`.
+    fn counting(bytes: usize) -> (Resolver, Arc<std::sync::atomic::AtomicUsize>) {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = Arc::clone(&calls);
+        let resolver: Resolver = Box::new(move |_| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            format!("   0: {}\n", "x".repeat(bytes))
+        });
+        (resolver, calls)
+    }
+
+    #[test]
+    fn the_writer_stops_resolving_once_the_budget_has_turned_a_stack_away() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let (resolver, calls) = counting(4000);
+        let sink =
+            FileSink::start_resolving(file_in(dir.path(), 4 << 20), resolver).expect("starts");
+
+        // 16 stacks of 4000 bytes fit into the 64 KiB window, the 17th does
+        // not, and none after it is worth a resolution.
+        for n in 0..30 {
+            sink.write_with_stack(format!("ERROR t: failed {n}"), Stack::capture_unbudgeted());
+        }
+        sink.flush();
+
+        assert_eq!(calls.load(Ordering::SeqCst), 17);
+        let text = std::fs::read_to_string(dir.path().join(FILE_NAME)).expect("the file");
+        assert_eq!(text.lines().filter(|l| l.contains(" stack=")).count(), 16);
+        assert_eq!(text.lines().filter(|l| l.contains("failed")).count(), 30);
+    }
+
+    #[test]
+    fn a_resolution_that_panics_leaves_the_plain_line_and_the_writer_alive() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let seen_in_scope = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let observed = Arc::clone(&seen_in_scope);
+        let resolver: Resolver = Box::new(move |_| {
+            observed.store(torchsnap_core::panics::is_recovering(), Ordering::SeqCst);
+            panic!("the resolution fails");
+        });
+        let sink =
+            FileSink::start_resolving(file_in(dir.path(), 1 << 20), resolver).expect("starts");
+
+        sink.write_with_stack("ERROR t: first".to_owned(), Stack::capture_unbudgeted());
+        sink.write("ERROR t: second".to_owned());
+        sink.flush();
+
+        let text = std::fs::read_to_string(dir.path().join(FILE_NAME)).expect("the file");
+        assert_eq!(
+            text.lines().collect::<Vec<_>>(),
+            ["ERROR t: first", "ERROR t: second"]
+        );
+        assert!(
+            seen_in_scope.load(Ordering::SeqCst),
+            "the panic is recovered, not a crash"
+        );
     }
 }

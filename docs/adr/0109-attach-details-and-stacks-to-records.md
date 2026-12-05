@@ -37,8 +37,10 @@ launcher open) could not be traced to code without a debugger.
 - The log file line of an error ends with ` stack=<frames>`, as the last
   field: the frames of the code that logged, the frames of the panic and
   logging machinery left out, at most 40 frames and 8 KiB, cut at whole
-  frames, through the text rule of ADR 101. The writer thread resolves the
-  stack. The file takes at most 64 KiB of stack text per 60 s window; over
+  frames, through the text rule of ADR 101. A message can contain
+  ` stack=` too, so a reader splits at the last occurrence. The writer
+  thread resolves the stack, asks the stack budget before it resolves and
+  writes the plain line when the resolution fails. The file takes at most 64 KiB of stack text per 60 s window; over
   that a line is written without its stack and one note says so. A warning
   and a host record about a gadget carry no stack in the file.
 - A release build has no debug info, so a stack has function names and no

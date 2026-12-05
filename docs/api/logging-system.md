@@ -324,7 +324,9 @@ stderr.
   durations stay with the console.
 - The line of an error ends with ` stack=<frames>`: the frames of the code
   that logged the error, joined by ` | `, at most 40 frames and 8 KiB, cut
-  at whole frames. `stack=` is the last field, and the frames contain `=`.
+  at whole frames. `stack=` is the last field, and the frames contain `=`. A
+  message can contain ` stack=` as well, so a reader splits at the last
+  occurrence (`rsplit_once(" stack=")`).
   A release build has function names and no source positions. The writer
   thread resolves the stack, and the file takes at most 64 KiB of stack
   text per 60 s: over that a line is written without its stack and one
