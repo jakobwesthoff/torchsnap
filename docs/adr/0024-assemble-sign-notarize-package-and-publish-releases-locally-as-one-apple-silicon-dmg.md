@@ -18,6 +18,8 @@ Amends [31. Rebuild the app only when its inputs changed](0031-rebuild-the-app-o
 
 Amended by [25. Deliver updates through a signed feed on torchsnap.app, with an own client that installs by the atomic swap](0025-deliver-updates-through-a-signed-feed-on-torchsnap-app-with-an-own-client-that-installs-by-the-atomic-swap.md)
 
+Amended by [65. Require macOS 12 for GPUI](0065-require-macos-12-for-gpui.md)
+
 ## Context
 
 The Tauri bundler assembled `Torchsnap.app`, wrote its Info.plist from

@@ -114,7 +114,7 @@ def populate_source_tree(root, skip=()):
             path.write_bytes(b"stub " + source.encode())
 
 
-def compile_stub(directory, min_os="11.0", arch="arm64", text=None):
+def compile_stub(directory, min_os="12.0", arch="arm64", text=None):
     """Compile a tiny Mach-O executable for `arch` with the given minos.
 
     `text` lands in the binary as a string constant, to give the

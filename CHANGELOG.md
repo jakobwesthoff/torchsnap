@@ -826,7 +826,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `overflow: scroll` keeps its bar always. Every scrollbar leaves a gap of 2
   points at each end of its track, so the thumb does not touch the edge of
   the area at the start and the end.
-- Torchsnap is a GPUI app and `just start` runs it. It needs macOS 11.0 or
+- Torchsnap is a GPUI app and `just start` runs it. It needs macOS 12.0 or
   newer: the bundle's `LSMinimumSystemVersion` says so, where the Tauri build
   said 10.13. The update feed carries the minimum of the newest release as
   `min_macos`, and a Mac below it gets no download. The update window says

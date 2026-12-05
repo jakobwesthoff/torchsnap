@@ -104,7 +104,7 @@ fn open_checked(
 fn open_without_symlinks(path: &Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt as _;
 
-    // `O_NOFOLLOW_ANY` exists from macOS 11, the app's minimum.
+    // `O_NOFOLLOW_ANY` exists from macOS 11, so every supported macOS has it.
     std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW_ANY)

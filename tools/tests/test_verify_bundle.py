@@ -230,30 +230,29 @@ class PlistTest(VerifyCase):
 class MinimumMacosTest(VerifyCase):
     def test_binary_minos_below_the_plist_fails(self):
         self.assemble_ok(binary=fx.compile_stub(self.scratch, min_os="11.0"))
-        self.edit_plist(LSMinimumSystemVersion="12.0")
         self.assert_fails_naming(self.verify(), "minos")
 
     def test_binary_minos_above_the_file_fails(self):
-        self.assemble_ok(binary=fx.compile_stub(self.scratch, min_os="12.0"))
+        self.assemble_ok(binary=fx.compile_stub(self.scratch, min_os="13.0"))
         self.assert_fails_naming(self.verify(), "minos")
 
     def test_plist_and_file_disagreeing_fails(self):
         self.assemble_ok()
         other = self.scratch / "min-macos"
-        other.write_text("12.0\n")
+        other.write_text("13.0\n")
         self.assert_fails_naming(self.verify("--min-macos", other), "LSMinimumSystemVersion")
 
     def test_a_trailing_zero_is_not_a_difference(self):
         self.assemble_ok()
         same = self.scratch / "min-macos"
-        same.write_text("11.0.0\n")
+        same.write_text("12.0.0\n")
         self.assertEqual(self.verify("--min-macos", same).returncode, 0)
 
 
 @unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class ArchitectureTest(VerifyCase):
     def test_an_x86_64_only_binary_fails(self):
-        self.assemble_ok(binary=fx.compile_stub(self.scratch, arch="x86_64", min_os="11.0"))
+        self.assemble_ok(binary=fx.compile_stub(self.scratch, arch="x86_64", min_os="12.0"))
         self.assert_fails_naming(self.verify(), "arm64")
 
 
