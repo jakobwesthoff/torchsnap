@@ -338,8 +338,13 @@ fn read_line(stream: &UnixStream) -> io::Result<String> {
 }
 
 /// Sends `request` and waits for the primary's answer for up to `wait`.
-fn exchange(path: &Path, request: &Request, wait: Duration) -> io::Result<String> {
+/// Nothing is sent when the peer is not a process of `owner`.
+fn exchange(path: &Path, request: &Request, wait: Duration, owner: u32) -> io::Result<String> {
     let mut stream = UnixStream::connect(path)?;
+    // The request holds argv and the working directory, which only the
+    // user's own primary may read.
+    check_peer(peer_uid(&stream), owner)
+        .map_err(|reason| io::Error::new(io::ErrorKind::PermissionDenied, format!("{reason:#}")))?;
     stream.set_read_timeout(Some(wait))?;
     stream.set_write_timeout(Some(wait))?;
     let mut line = serde_json::to_vec(request).map_err(io::Error::other)?;
@@ -524,7 +529,12 @@ impl MacSingleInstance {
         // macOS, so a refusal counts only when three tries in a row see it.
         let mut refusals = 0;
         loop {
-            match exchange(&self.endpoint, &Request::Ping, self.timing.ping_wait) {
+            match exchange(
+                &self.endpoint,
+                &Request::Ping,
+                self.timing.ping_wait,
+                self.owner,
+            ) {
                 Ok(reply) if reply == REPLY_OK => return Probe::Alive,
                 Ok(_) => return Probe::Silent,
                 Err(error) => match error.kind() {
@@ -644,7 +654,12 @@ impl MacSingleInstance {
             // The primary may still be starting, so a refused connection
             // is retried until the window ends. A missing reply is not,
             // since the primary may have acted on the request.
-            match exchange(&self.endpoint, &request, self.timing.retry_window) {
+            match exchange(
+                &self.endpoint,
+                &request,
+                self.timing.retry_window,
+                self.owner,
+            ) {
                 Ok(reply) if reply == REPLY_OK => return Ok(()),
                 Ok(reply) => anyhow::bail!("the primary replied {reply:?}"),
                 Err(error)
@@ -1372,6 +1387,75 @@ mod tests {
     fn euid() -> u32 {
         // SAFETY: `geteuid` has no preconditions and cannot fail.
         unsafe { libc::geteuid() }
+    }
+
+    #[test]
+    fn a_primary_of_another_user_gets_no_request() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("si.sock");
+        let listener = UnixListener::bind(&endpoint).expect("binds");
+
+        let error = exchange(
+            &endpoint,
+            &Request::Ping,
+            Duration::from_millis(500),
+            euid().wrapping_add(1),
+        )
+        .expect_err("a primary of another user is refused");
+
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
+        let (accepted, _) = listener
+            .accept()
+            .expect("the connection waits in the backlog");
+        assert_eq!(
+            read_line(&accepted).expect("reads"),
+            "",
+            "the request was sent"
+        );
+    }
+
+    #[test]
+    fn forwarding_to_a_primary_of_another_user_names_both_users() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("si.sock");
+        let primary = instance(&endpoint);
+        primary.acquire().expect("acquires");
+        let (sink, received) = mpsc::channel();
+        primary.attach(Arc::new(move |launch| {
+            sink.send(launch).expect("the test listens");
+        }));
+        let mut second = instance(&endpoint);
+        second.owner = euid().wrapping_add(1);
+
+        let error = second
+            .forward_launch(&launch(&["--open"]))
+            .expect_err("the primary is of another user");
+
+        let message = format!("{error:#}");
+        assert!(message.contains(&euid().to_string()), "{message}");
+        assert!(message.contains("is not the primary's user"), "{message}");
+        assert!(
+            received.try_recv().is_err(),
+            "the launch reached the primary"
+        );
+    }
+
+    #[test]
+    fn a_primary_of_the_same_user_is_served() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("si.sock");
+        let primary = instance(&endpoint);
+        primary.acquire().expect("acquires");
+
+        let reply = exchange(
+            &endpoint,
+            &Request::Ping,
+            Duration::from_millis(500),
+            euid(),
+        )
+        .expect("the primary answers");
+
+        assert_eq!(reply, REPLY_OK);
     }
 
     #[test]
