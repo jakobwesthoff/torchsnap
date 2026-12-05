@@ -198,8 +198,9 @@ in the order the host picked them.
 A gadget that stops running (turned off, crashed, or a start that a
 search reached failed) takes its offer back: the slot's `note_start`
 asks the `RefreshHub` to `withdraw` it, and `withdraw_inline` takes the
-offer out of the pool of the search on screen and sends the next winner
-as a refreshed one. An offer of a gadget that is no longer active counts
+offer out of the pool of the search on screen. When the offer was the
+winner, the launcher gets the next winner, marked as refreshed, or
+`Inline(None)` when no offer is left. An offer of a gadget that is no longer active counts
 as none, so an answer still under way when the gadget stopped cannot
 bring it back. The view leaves once the gadget's `disable()` returned,
 which waits only while a call of the gadget still runs.
