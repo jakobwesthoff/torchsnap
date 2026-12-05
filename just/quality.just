@@ -48,7 +48,8 @@ test-gadgets:
 # cargo-llvm-cov and the `llvm-tools` rustup component (`just doctor`
 # checks both). `coverage-crates` covers the root workspace (core,
 # platform, markdown, ui, app and the release tool). The gadget
-# workspace has no coverage recipe.
+# workspace has no coverage recipe. Like `test-workspace`, it builds and
+# stages the gadgets first and requires their builds.
 
 # Write test coverage reports for the Rust crates
 coverage: coverage-crates
@@ -57,9 +58,9 @@ coverage: coverage-crates
 # The clean comes first because a report built on top of earlier runs'
 # leftovers in the llvm-cov target maps counts onto lines that no longer
 # hold that code.
-coverage-crates:
+coverage-crates: build-gadgets stage-bundled-gadgets
     cargo llvm-cov clean --workspace
-    cargo llvm-cov --workspace --no-report
+    TORCHSNAP_REQUIRE_GADGET_BUILDS=1 cargo llvm-cov --workspace --no-report
     cargo llvm-cov report --summary-only
     cargo llvm-cov report --html --output-dir target/coverage/crates
     cargo llvm-cov report --lcov --output-path target/coverage/crates/lcov.info

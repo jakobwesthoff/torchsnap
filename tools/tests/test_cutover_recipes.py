@@ -129,6 +129,69 @@ class RustdocLintTest(unittest.TestCase):
         self.assertNotIn("rustdoc", sdk.get("lints", {}))
 
 
+class GadgetBuildGateTest(unittest.TestCase):
+    """The workspace tests run against a current build of every gadget.
+
+    `torchsnap-core`'s interface gate and `tests/bundled_gadget_wasm.rs`
+    load the components in `gadgets/target/wasm32-wasip2/release/` and
+    `target/bundled-gadgets/`. A build from before a WIT change fails them,
+    and with no build they skip, so the recipes that run them build and
+    stage first and set `TORCHSNAP_REQUIRE_GADGET_BUILDS=1`.
+    """
+
+    # Each recipe and the cargo arguments of its test run.
+    RECIPES = {"test-workspace": "test --workspace",
+               "coverage-crates": "llvm-cov --workspace --no-report"}
+
+    def dry_run(self, recipe):
+        if shutil.which("just") is None:
+            self.skipTest("just is not installed")
+        result = subprocess.run(["just", "--dry-run", recipe], cwd=REPO, capture_output=True,
+                                text=True, check=True)
+        return result.stdout + result.stderr
+
+    def env_seen_by_cargo(self, recipe):
+        """Pairs of `TORCHSNAP_REQUIRE_GADGET_BUILDS` and the arguments of each cargo call of `recipe`.
+
+        `--no-deps` leaves the gadget build out, so a stub `cargo` first on
+        PATH answers every call without building anything.
+        """
+        if shutil.which("just") is None:
+            self.skipTest("just is not installed")
+        with tempfile.TemporaryDirectory() as directory:
+            log = pathlib.Path(directory) / "calls.log"
+            stub = pathlib.Path(directory) / "cargo"
+            stub.write_text(f'#!/bin/sh\necho "$TORCHSNAP_REQUIRE_GADGET_BUILDS|$*" >> "{log}"\n')
+            stub.chmod(0o755)
+            env = {key: value for key, value in os.environ.items()
+                   if key != "TORCHSNAP_REQUIRE_GADGET_BUILDS"}
+            env["PATH"] = f"{directory}:{os.environ['PATH']}"
+            subprocess.run(["just", "--no-deps", recipe], cwd=REPO, env=env, check=True,
+                           capture_output=True)
+            return [tuple(line.split("|", 1)) for line in log.read_text().splitlines()]
+
+    def test_the_tests_build_and_stage_the_gadgets_first(self):
+        build = 'just build-gadget "$name"'
+        stage = 'tools/stage-bundled-archives "$stage" "${archives[@]}"'
+        for recipe, arguments in self.RECIPES.items():
+            with self.subTest(recipe=recipe):
+                output = self.dry_run(recipe)
+                self.assertIn(build, output)
+                self.assertIn(stage, output)
+                self.assertLess(output.index(build), output.index(f"cargo {arguments}"))
+                self.assertLess(output.index(stage), output.index(f"cargo {arguments}"))
+
+    def test_the_tests_require_the_gadget_builds(self):
+        for recipe, arguments in self.RECIPES.items():
+            with self.subTest(recipe=recipe):
+                calls = self.env_seen_by_cargo(recipe)
+                self.assertIn(("1", arguments), calls)
+
+    def test_just_test_runs_the_workspace_tests(self):
+        aggregate = re.search(r"^test:([^\n]*)$", text("just/quality.just"), re.MULTILINE)
+        self.assertIn("test-workspace", aggregate.group(1).split())
+
+
 class BundleSmokeTest(unittest.TestCase):
     def setUp(self):
         self.body = recipe_body(text("just/bundle.just"), "bundle-smoke")

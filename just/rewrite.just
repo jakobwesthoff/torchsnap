@@ -8,9 +8,17 @@
 # hangs each recipe into its aggregate, so `just fullcycle` runs them
 # next to the gadget gates.
 
-# Run the tests of the root workspace (core, platform, markdown, ui, app)
-test-workspace:
-    cargo test --workspace
+# `torchsnap-core`'s interface gate and `tests/bundled_gadget_wasm.rs` load
+# the gadgets as `just build-gadgets` builds them and as
+# `just stage-bundled-gadgets` stages them. Both run first, so the tests
+# never meet a build from before a WIT change; cargo and the staging tool
+# leave unchanged gadgets alone. `TORCHSNAP_REQUIRE_GADGET_BUILDS=1` turns
+# the tests' skip of a gadget without a build into a failure, so a build
+# step that left nothing behind cannot pass as a run that loaded no gadget.
+
+# Run the tests of the root workspace (core, platform, markdown, ui, app) against a fresh gadget build
+test-workspace: build-gadgets stage-bundled-gadgets
+    TORCHSNAP_REQUIRE_GADGET_BUILDS=1 cargo test --workspace
 
 # Check that the root workspace compiles, tests and examples included
 check-workspace:

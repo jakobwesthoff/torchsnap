@@ -21,8 +21,12 @@
 //!    own manifest, migrations and assets.
 //!
 //! Neither is built by `cargo test`. With neither present a test prints a
-//! skip note and passes, so the host's gates stay runnable on a checkout
-//! that never built a gadget.
+//! skip note and passes, so a plain `cargo test` stays runnable on a
+//! checkout that never built a gadget. `just test` builds and stages the
+//! gadgets first and sets `TORCHSNAP_REQUIRE_GADGET_BUILDS=1`, which turns
+//! the skip into a failure that names the gadget. The test of the
+//! downloaded bang list skips without `bang.json` either way, since the
+//! download needs the network.
 //!
 //! Capabilities are provisioned as the host does, with these doubles:
 //! frecency on a store in the test's temporary directory, a filesystem
@@ -116,7 +120,38 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// Runs `body` with the enabled gadget `id`, or prints why it did not.
+/// Whether a gadget without a build fails its tests instead of skipping
+/// them, which `just test` asks for after building the gadgets.
+fn builds_required() -> bool {
+    std::env::var("TORCHSNAP_REQUIRE_GADGET_BUILDS").as_deref() == Ok("1")
+}
+
+/// Fails the test for `id`, which has no build, when builds are
+/// `required`, and otherwise prints the note that it skips.
+fn skip_unbuilt(id: &str, required: bool) {
+    let build = "Run `just stage-bundled-gadgets` or `cargo build --release` in gadgets/";
+    assert!(
+        !required,
+        "{id} has no build: neither target/bundled-gadgets/{id}.torchsnap nor its component \
+         in gadgets/target/wasm32-wasip2/release/ exists. {build}."
+    );
+    eprintln!("skipping {id}: no build found. {build} to run this test.");
+}
+
+#[test]
+#[should_panic(
+    expected = "calculator has no build: neither target/bundled-gadgets/calculator.torchsnap"
+)]
+fn a_gadget_without_a_build_fails_when_builds_are_required() {
+    skip_unbuilt("calculator", true);
+}
+
+#[test]
+fn a_gadget_without_a_build_skips_when_builds_are_not_required() {
+    skip_unbuilt("calculator", false);
+}
+
+/// Runs `body` with the enabled gadget `id`, or skips as [`skip_unbuilt`] says.
 fn with_enabled_gadget(id: &str, body: impl FnOnce(&WasmGadgetBridge)) {
     with_enabled_gadget_in(id, |bridge, _data| body(bridge));
 }
@@ -125,10 +160,7 @@ fn with_enabled_gadget(id: &str, body: impl FnOnce(&WasmGadgetBridge)) {
 /// the gadget's database lives under.
 fn with_enabled_gadget_in(id: &str, body: impl FnOnce(&WasmGadgetBridge, &Path)) {
     let Some((source, _keep_alive)) = built_gadget(id) else {
-        eprintln!(
-            "skipping {id}: no build found. Run `just stage-bundled-gadgets` or \
-             `cargo build --release` in gadgets/ to run this test."
-        );
+        skip_unbuilt(id, builds_required());
         return;
     };
     // The website metadata service starts its worker on the host runtime.

@@ -873,7 +873,11 @@ mod tests {
                 .join("target/wasm32-wasip2/release")
                 .join(wasm_name);
             if !built.exists() {
-                assert!(!require, "{} is not built", built.display());
+                assert!(
+                    !require,
+                    "{} is not built. Run `just build-gadgets`.",
+                    built.display()
+                );
                 continue;
             }
             let imports = api_imports(&runtime, &built);

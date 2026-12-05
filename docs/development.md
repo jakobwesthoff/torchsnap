@@ -200,6 +200,7 @@ writes records follows these points.
 |----------|--------|
 | `TORCHSNAP_REPO_ROOT` | Debug builds only. The checkout the app reads the mascot export and the bundled gadgets from, by default the one it was built from. A release build has no checkout fallback. |
 | `TORCHSNAP_RESOURCE_DIR` | A directory laid out like `Contents/Resources`, read before the bundle's own. For a binary that runs outside a bundle. |
+| `TORCHSNAP_REQUIRE_GADGET_BUILDS` | `1`: the tests of `torchsnap-core` that load the built gadgets fail for a gadget without a build instead of skipping it. `just test` and `just coverage` set it. See [Gadget builds in the tests](#gadget-builds-in-the-tests). |
 | `TORCHSNAP_BANG_URL` | Read by `just asset-bang-data`: the URL it downloads the bang database from, instead of `https://duckduckgo.com/bang.js`. The recipe tests point it at a local server. |
 | `TORCHSNAP_GPUI_SHOW` | Any value. The launcher shows 300 ms after it is set up. |
 | `TORCHSNAP_GPUI_QUERY` | The text that is put into the search input after that first show. Read only together with `TORCHSNAP_GPUI_SHOW`. |
@@ -420,6 +421,25 @@ changed PNGs and commit them with the change. The recipe also deletes
 references that no story produces any more. It skips the app crate's
 tests that plant a changed pixel, since an update would store the planted
 pixel as the reference.
+
+## Gadget builds in the tests
+
+`torchsnap-core`'s interface gate
+(`every_built_workspace_gadget_loads_on_the_hosts_track`) and
+`crates/torchsnap-core/tests/bundled_gadget_wasm.rs` load the gadgets as
+`gadgets/target/wasm32-wasip2/release/` and `target/bundled-gadgets/`
+hold them. `just test` (through `just test-workspace`) runs
+`just build-gadgets` and `just stage-bundled-gadgets` first, so they
+never meet a build from before a WIT change, and sets
+`TORCHSNAP_REQUIRE_GADGET_BUILDS=1`, so a gadget without a build fails
+them. When no gadget changed, the step takes a few seconds. The first
+run needs the network to download `bang.json` (see
+[Bang data](#bang-data)); later runs work offline.
+
+A plain `cargo test` builds no gadget. Without the variable, each of
+these tests passes with a note on stderr for a gadget that has no build
+(`-- --show-output` shows it). The test of the downloaded bang list
+skips without `bang.json` also with the variable set.
 
 ## Bang data
 

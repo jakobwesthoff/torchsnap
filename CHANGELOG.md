@@ -623,6 +623,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Gadgets run on wasmtime 50 and may still use the wide-arithmetic
   proposal's 128-bit integer instructions. Installed gadgets are compiled
   again once on the first start.
+- `just test`, and so `just fullcycle`, builds every gadget and stages the
+  bundled ones before the root workspace's tests, and those tests fail
+  instead of skipping when a gadget has no build
+  (`TORCHSNAP_REQUIRE_GADGET_BUILDS=1`). A gadget build from before a WIT
+  change no longer fails the gate after a rebase. `just coverage` does the
+  same.
 
 ### Removed
 
