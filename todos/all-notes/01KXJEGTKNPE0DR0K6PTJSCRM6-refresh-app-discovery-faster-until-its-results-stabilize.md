@@ -24,7 +24,10 @@ updates without polling.
 ## Problem
 
 macOS app discovery is a one-shot `mdfind` subprocess call
-(`MacAppDiscovery::discover` in `crates/torchsnap-platform/src/macos/app_discovery.rs`, query
+(`MacAppDiscovery`'s `AppDiscovery::applications` in
+`crates/torchsnap-platform/src/macos/app_discovery.rs`, reaching the gadget
+as core's `AppDiscovery::discover` through
+`crates/torchsnap-app/src/adapters/discovery.rs`; query
 `kMDItemContentType == 'com.apple.application-bundle'`, plus a
 `/Applications/`-path filter, an embedded-helper filter and `Info.plist`
 parsing). The app-launcher
@@ -160,7 +163,8 @@ Unify the two `Ok(apps)` paths (the refresh thread in
   which avoids re-extracting the whole set every 15 s. **Skip
   `icon_cache.cleanup` entirely.** Cleanup against a partial set is what
   deleted 94 valid icons on 2026-07-15.
-- The `Err` path is unchanged: keep the cache and log to stderr.
+- The `Err` path is unchanged: keep the cache, log a `log::warn!` record and
+  hold off the next attempt for `RETRY_INTERVAL_SECS` (the `RefreshEnd` guard).
 
 Extract the merge as a pure function:
 
@@ -207,9 +211,9 @@ Pure-logic units (no discovery backend, no filesystem):
   an empty cache equals the input.
 - `refresh_interval`: the warm-up value versus the stable value.
 
-Gadget-level, with a scripted mock `AppDiscovery`. The trait is already
-object-safe and injected via `AppLauncherGadget::new`
-(`AppLauncherGadget::new`):
+Gadget-level, with the module's `ScriptedDiscovery` test double, which
+already answers a scripted sequence of results and is injected through
+`AppLauncherGadget::new`:
 
 - Sequence partial (82-like), then full (176-like), then full:
   `entries()` never shrinks during warm-up, and equals the full set after

@@ -15,6 +15,12 @@ reindexed only once.
 Scope: `crates/torchsnap-core/src/gadgets/clipboard/`. Requires a schema migration
 and a full reindex of `clipboard_fts`.
 
+The search runs in the storage layer (the FTS queries in `storage.rs`), so the
+work and its tests need no UI. In the GPUI rewrite the clipboard history
+view is not reachable until step U5 of the gadget API plan migrates it, so
+the result is visible in the app only from then on. Code checked at base
+`93d8336a` on 2026-11-20.
+
 ## Problem
 
 `clipboard_fts` uses FTS5's default `unicode61` tokenizer
@@ -110,8 +116,8 @@ edited in place.
 
 ## Test coverage
 
-Extend the existing suites (20 unit tests in `search.rs`, 18
-integration tests in `storage.rs`).
+Extend the existing suites (20 unit tests in `search.rs`, 41
+tests in `storage.rs` on 2026-11-20).
 
 Default cases:
 

@@ -17,4 +17,13 @@ A `linux_commands` module next to `macos_commands`, selected by `system_commands
 ## Open questions
 
 - Which commands Linux gets, and in which desktop order (GNOME first).
-- Whether the destructive ones need a confirmation first; see the existing todo on confirming destructive system commands.
+- Whether the destructive ones need a confirmation first; see the todo on confirming destructive system commands.
+
+## Where it stands
+
+Still as described on base `93d8336a` (2026-11-20): `system_commands()` for `not(target_os = "macos")` in `crates/torchsnap-core/src/gadgets/system_commands/mod.rs` returns no commands, and `run_on_enter` carries the `cfg_attr(not(any(target_os = "macos", test)), expect(dead_code, ..))` with its TODO citing this todo. The GPUI app does not build on Linux yet, so the commands can only be tried once it does.
+
+## Relations
+
+- Depends on: [Build the GPUI app on Linux](01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md)
+- Relates to: [Require confirmation before destructive system commands run](01KWG2JSBMV9EHEW6XFX7DZZR8-require-confirmation-before-destructive-system-commands-run.md), the same question for Linux's restart, shut down and log out
