@@ -67,8 +67,11 @@ Heroicon, `emoji:` to the character, `data:` to the inline image and
 - A release binary needs neither fonts nor icons next to it, and starts with
   no checkout.
 - A debug build run outside a bundle loads the gadgets under `gadgets/`
-  through the dev root of the gadget discovery, or those below
-  `TORCHSNAP_RESOURCE_DIR`.
+  of the checkout it was built from through the dev root of
+  `enumerate_search_roots`, and the gadgets below
+  `TORCHSNAP_RESOURCE_DIR/gadgets` through the system root when that
+  variable is set. The dev root exists only in debug builds and only when
+  the directory exists.
 - A new icon is a new SVG in `assets/heroicons/` and needs no table edit.
   Adding a font weight means adding a face to `FONT_FACES` or
   `MONO_FONT_FACES`.

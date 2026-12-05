@@ -6,7 +6,9 @@ Date: 2026-11-17
 
 Accepted
 
-Supersedes [2. Use platform abstraction trait for launcher window behavior](0002-use-platform-abstraction-trait-for-launcher-window-behavior.md)
+Amends [2. Use platform abstraction trait for launcher window behavior](0002-use-platform-abstraction-trait-for-launcher-window-behavior.md)
+(the launcher's window is shown and hidden through the registry; the
+platform trait is `NativeWindow` in `torchsnap-platform`)
 
 Supersedes [3. Use programmatic window creation](0003-use-programmatic-window-creation.md)
 

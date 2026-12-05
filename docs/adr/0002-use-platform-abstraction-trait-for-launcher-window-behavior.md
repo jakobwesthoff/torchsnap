@@ -4,7 +4,9 @@ Date: 2026-03-24
 
 ## Status
 
-Superseded by [74. Open windows through a registry that presents, fades and closes them by kind](0074-open-windows-through-a-registry-that-presents-fades-and-closes-them-by-kind.md)
+Accepted
+
+Amended by [74. Open windows through a registry that presents, fades and closes them by kind](0074-open-windows-through-a-registry-that-presents-fades-and-closes-them-by-kind.md)
 
 ## Context
 

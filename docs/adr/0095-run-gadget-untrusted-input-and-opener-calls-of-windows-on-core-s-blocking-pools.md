@@ -85,23 +85,32 @@ core's pool a decode that never ends holds a thread that gadget calls need.
 
 - The read and decode of an image that a gadget or a website supplied runs
   on the image pool, `ImagePool::shared()` in `torchsnap-images`: a runtime
-  of its own that runs two jobs at once on threads of 8 MiB stack. It holds
+  of its own that runs three jobs at once on threads of 8 MiB stack. It holds
   at most 64 jobs, running and queued, and refuses more at once. Each source
   of pictures has a share (`ImagePool::spawn_for` with a `DecodeSource`): a
   gadget by its id, a website's favicon by its host. The launcher learns a
   stored favicon's host from the favicon store, which records it when it
   stores the favicon or the metadata cache names it; a favicon the store
   has not learned in this process takes a share of its stored file. A
-  source runs one job at a time and holds at most 8 more waiting; its ninth
-  is refused. Every job, favicons included, counts as hung once it has run
+  gadget runs two jobs at once and a website one. A source holds at most 8
+  jobs waiting; its ninth is refused. Every job, favicons included, counts as hung once it has run
   for 15 seconds itself; time in the queue does not count. The pool judges
   its running jobs on every submit, every end of a job and whenever a
   waiter's deadline passes (`ImagePool::check_overdue`); no waiter marks a
-  job by its source. A hung job's turn goes to the next waiting job of
-  another source, which runs on a thread of its own, for up to 6 hung
-  jobs; a gadget whose job hung loses its waiting jobs and gets no more for
-  the process, a website's waiting jobs run once the hung one ends. The
-  launcher's icons
+  job by its source. A hung job's turn goes to the next waiting job, which
+  runs on a thread of its own, for up to 6 hung jobs. A hung job keeps its
+  place until it ends. A gadget whose two places both hold hung jobs loses
+  its waiting jobs and gets no new job until one of them ends or the gadget
+  starts again (its hung jobs then leave its places and run on). A
+  website's waiting jobs run once its hung one ends. The pool sets a
+  `Pictures` host note on the gadget's card: with one hung job, "A picture
+  has been decoding for over 15 seconds. Until it ends, the gadget's
+  pictures decode one at a time."; with both places hung, "Two pictures
+  have been decoding for over 15 seconds. The gadget gets no pictures
+  until one of them ends or you turn the gadget off and on."; the note is
+  cleared when the last hung job ends. The pool logs one warning that
+  names the limit of 6 when a hung job finds no replacement left, and
+  that job keeps its thread's turn. The launcher's icons
   (`LauncherJobs::icon`), the gadget icons of Settings
   (`GadgetsModel::icon_image`) and the decode of a website's favicon in the
   website metadata service use it. Pictures the app ships are decoded
@@ -147,20 +156,22 @@ core's pool a decode that never ends holds a thread that gadget calls need.
   place in the pool back. Its entry stays in its source's queue until its
   turn comes or the source submits again, and counts against neither.
 - A decode that never ends keeps its image pool thread until the app
-  restarts. One source holds at most one thread that way, since its next
-  job waits for the hung one. After 15 seconds the pool runs other
-  sources' jobs on replacement threads, up to 6; 8 hung jobs (6 replaced,
-  then 2 that keep their turns) stop the pool for the process, for
-  example the favicons of 8 sites that one page lists. Icons the host made
+  restarts. A gadget holds at most two threads that way, a website one,
+  since the next job of a source waits for a free place. After 15 seconds
+  the pool runs other jobs on replacement threads, up to 6; 9 hung jobs (6
+  replaced, then 3 that keep their turns) stop the pool until one of them
+  ends, for example the favicons of 9 sites that one page lists. Icons the host made
   are not affected. The pool's count of 64 includes running jobs. A
   refusal is not kept as a failure: the launcher and the settings page ask
   again, and the pool takes jobs again once places are free.
-- A gadget whose decode hung shows the fallback for every later picture
-  until the app restarts, also for pictures that would decode.
+- A gadget whose two places hold hung decodes shows the fallback for
+  every later picture until one of them ends or the gadget starts again,
+  also for pictures that would decode.
 - A gadget's blocking website lookup waits for a favicon decode: at most
   10 seconds per decode. A lookup stops at the first favicon that hangs the
   decoder, so one lookup costs one wait of 10 seconds and one image pool
-  thread; the second site that serves such a favicon takes the other. A
+  thread; the second and third site that serve such a favicon take the
+  other two. A
   wait that ends on a job still in the queue stalls the store for 60
   seconds, and the lookups in that time wait for nothing.
 - A `Dismiss` that arrives after its launcher closed no longer closes the

@@ -77,14 +77,12 @@ builder always puts it into the all-year pool whatever its group, and
 the launcher shows it while random mascots are off. The all-year pool is
 therefore never empty.
 
-**When the draw happens.** The next mascot is drawn when the launcher is
-dismissed, as before. If the launcher stays hidden across an occasion's
-edge, the first launch after it shows a draw from the other side.
-The launcher does not re-check while it is hidden.
+**When the draw happens.** The launcher window draws its mascot when it
+is built, and the time of opening decides the occasions (ADR 91).
 
 **NSFW turned off** while an NSFW variant is drawn: the launcher draws
 again at once, without NSFW variants. Turning NSFW back on does not
-bring the NSFW variant back; the next dismiss draws as usual.
+bring the NSFW variant back; the next opening draws as usual.
 
 **Debug panel.** In `tauri dev` builds, the double-click on the mascot
 also opens a panel below the card with the draw: pool, character and

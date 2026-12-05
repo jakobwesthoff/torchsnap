@@ -175,13 +175,19 @@ file and keep logging to stderr.
   were dropped. Host records of every other kind (traps, enable and
   compile failures, API mismatch, operation ends, stuck operations) are
   not limited.
-- At the default level, across the edge of a fixed window a bucket can
-  write the end of one window and the start of the next, so a gadget
-  writes at most two classes times two budgets, 1280 KiB, in a short time.
-  A line the host wrote at the end of the current file survives nine
-  rotations, 45 MiB of new text, so replacing it takes a gadget at least
-  36 minutes. A more verbose level writes more text and the files cover
-  less time.
+- A gadget has up to four budgets of 320 KiB: two classes (guest and
+  capability) times two kinds (warn and error, or below). At the default
+  level the file takes nothing below warn, so only the two budgets for
+  warnings and errors are used. Across the edge of a fixed window a budget
+  can write the end of one window and the start of the next, so at the
+  default level a gadget writes at most 2 classes times 2 windows times
+  320 KiB, 1280 KiB, in a short time. Over a longer time it writes
+  640 KiB a minute. A line the host wrote at the end of the current file
+  survives nine rotations, 45 MiB (46080 KiB) of new text, so replacing it
+  takes a gadget about 72 minutes at the default level. At a level below
+  warn all four budgets are used: up to 2560 KiB in a short time, 1280 KiB
+  a minute, and replacing the line takes about 36 minutes. A more verbose
+  level also writes more text from the host, so the files cover less time.
 
 ### Details and stacks
 

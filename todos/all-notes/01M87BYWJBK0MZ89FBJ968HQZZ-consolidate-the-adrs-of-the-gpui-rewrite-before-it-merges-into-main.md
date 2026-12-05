@@ -24,12 +24,14 @@ names, `ADR <n>` mentions in code, docs, todos and the changelog, and
 markdown anchors. The commit that did it carries the map from old to
 new numbers.
 
+The 49 ADRs before 73 that the branch changed in place were checked on
+2026-11-27 against the merged ADRs and the code. Four needed a change:
+ADR 59 (the mascot is drawn when the launcher opens, ADR 91), ADR 70 and
+ADR 2 (amended by ADRs 73 and 74, not superseded), and ADR 88's link to
+ADR 26 (the per-slot dispatcher stays).
+
 ## What remains
 
-- The 49 ADRs before 73 that the branch changed in place
-  (`git diff --name-status $(git merge-base main gpui-rewrite) -- docs/adr`)
-  were only given new link numbers. Check that their in-place edits and
-  status links still say what holds.
 - ADRs added after 2026-11-27 get the same treatment before the merge.
 - `../torchsnap-docs` refers to Torchsnap ADRs by number; its
   `gpui-rewrite` worktree was renumbered with the same map on
@@ -37,7 +39,6 @@ new numbers.
 
 ## Done when
 
-- The ADRs before 73 changed by the branch are checked.
 - Every ADR added after 2026-11-27 is read against the others and merged
   or renumbered the same way.
 - No reference to an ADR number names the wrong ADR, in this repository

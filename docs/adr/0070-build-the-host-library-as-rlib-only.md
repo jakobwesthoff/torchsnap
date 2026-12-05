@@ -4,7 +4,9 @@ Date: 2026-10-23
 
 ## Status
 
-Superseded by [73. Build the UI in GPUI and split the host into crates with a fixed layering](0073-build-the-ui-in-gpui-and-split-the-host-into-crates-with-a-fixed-layering.md)
+Accepted
+
+Amended by [73. Build the UI in GPUI and split the host into crates with a fixed layering](0073-build-the-ui-in-gpui-and-split-the-host-into-crates-with-a-fixed-layering.md)
 
 ## Context
 

@@ -9,6 +9,8 @@ Accepted
 Amends [6. Use cross-window settings store with event-based sync](0006-use-cross-window-settings-store-with-event-based-sync.md)
 
 Amends [26. Use CoalescingDispatcher for serialized settings dispatch](0026-use-coalescing-dispatcher-for-serialized-settings-dispatch.md)
+(the settings store gets an ordered writer; the per-slot
+`CoalescingDispatcher` that hands a gadget its setting changes stays)
 
 Amended by [95. Run gadget, untrusted-input and opener calls of windows on core's blocking pools](0095-run-gadget-untrusted-input-and-opener-calls-of-windows-on-core-s-blocking-pools.md)
 
