@@ -1,0 +1,206 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The elements of the update window: header, the content of each phase
+//! and the buttons.
+
+use gpui::{
+    AnyElement, App, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    SharedString, Styled, Window, div, px,
+};
+use torchsnap_core::updates::state::{Available, Phase};
+use torchsnap_ui::controls::{Button, ButtonVariant, CopyButton, ProgressBar};
+use torchsnap_ui::markdown::view::MarkdownView;
+use torchsnap_ui::scroll::scroll_view::ScrollView;
+use torchsnap_ui::theme;
+
+use super::words::{self, Choice};
+use super::{UpdateWindow, open_url};
+
+pub fn header(phase: &Phase) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap(px(4.))
+        .child(
+            div()
+                .debug_selector(|| "update-title".into())
+                .text_size(px(18.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(SharedString::from(words::title(phase))),
+        )
+        .children(words::subtitle(phase).map(|text| {
+            div()
+                .debug_selector(|| "update-subtitle".into())
+                .text_size(px(13.))
+                .child(SharedString::from(text))
+        }))
+}
+
+/// A button of the footer. The wrapper carries the debug selector the
+/// tests click.
+pub fn button(
+    choice: Choice,
+    primary: bool,
+    on_click: impl Fn(&mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let variant = if primary {
+        ButtonVariant::Primary
+    } else {
+        ButtonVariant::Outline
+    };
+    let selector = format!("update-choice-{}", choice.slug());
+    div()
+        .flex_none()
+        .debug_selector({
+            let selector = selector.clone();
+            move || selector
+        })
+        .child(
+            Button::new(SharedString::from(selector), choice.label())
+                .variant(variant)
+                .on_click(on_click),
+        )
+}
+
+pub fn content(window: &UpdateWindow, phase: &Phase, cx: &mut Context<UpdateWindow>) -> AnyElement {
+    let area = div().flex().flex_col().flex_1().min_h_0().gap(px(12.));
+    match phase {
+        Phase::Available(available) => area.child(available_view(window, available, cx)),
+        Phase::Checking => {
+            area.child(ProgressBar::new("update-checking", "Checking for updates").pulsing())
+        }
+        Phase::Installing { version } => area.child(
+            ProgressBar::new(
+                "update-installing",
+                format!("Installing Torchsnap {version}"),
+            )
+            .pulsing(),
+        ),
+        Phase::Downloading {
+            version,
+            downloaded,
+            total,
+        } => {
+            let label = format!("Downloading Torchsnap {version}");
+            let bar = ProgressBar::new("update-download", label);
+            let bar = match words::download_fraction(*downloaded, *total) {
+                Some(fraction) => bar.fraction(fraction),
+                None => bar.pulsing(),
+            };
+            area.child(bar).child(
+                div()
+                    .debug_selector(|| "update-progress".into())
+                    .text_size(px(12.))
+                    .child(SharedString::from(words::download_progress(
+                        *downloaded,
+                        *total,
+                    ))),
+            )
+        }
+        Phase::Failed { message } => area.child(failed_view(message, cx)),
+        Phase::Idle | Phase::UpToDate { .. } | Phase::Unsupported { .. } => area,
+    }
+    .into_any_element()
+}
+
+/// The reason of a failure and a button that copies it, so a user can
+/// send it along.
+fn failed_view(message: &str, cx: &App) -> impl IntoElement {
+    let palette = theme::palette(cx);
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .child(
+            div()
+                .debug_selector(|| "update-failure".into())
+                .p(px(12.))
+                .rounded(px(6.))
+                .bg(palette.surface_inset)
+                .text_size(px(13.))
+                .text_color(palette.text_secondary)
+                .child(SharedString::from(message.to_owned())),
+        )
+        .child(div().flex().child(CopyButton::new(
+            "update-copy-failure",
+            message.to_owned(),
+            "Copy details",
+            "Copied",
+        )))
+}
+
+fn available_view(
+    window: &UpdateWindow,
+    available: &Available,
+    cx: &mut Context<UpdateWindow>,
+) -> impl IntoElement {
+    let palette = theme::palette(cx);
+    let hint = available
+        .location_problem
+        .map(|problem| problem.message().to_owned())
+        .or_else(|| words::gadget_hint(available));
+
+    let sections = window.notes.iter().enumerate().map(|(index, section)| {
+        let opener = window.opener.clone();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(
+                div()
+                    .debug_selector(move || format!("update-release-{index}"))
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(SharedString::from(section.heading.clone())),
+            )
+            .child(MarkdownView::new(
+                ("update-notes", index),
+                section.document.clone(),
+                move |url, _, cx| open_url(&opener, url, cx),
+            ))
+    });
+
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .gap(px(8.))
+        .children(hint.map(|text| {
+            div()
+                .debug_selector(|| "update-hint".into())
+                .text_size(px(12.))
+                .text_color(palette.text_secondary)
+                .child(SharedString::from(text))
+        }))
+        .child(
+            div()
+                .debug_selector(|| "update-notes".into())
+                .flex_1()
+                .min_h_0()
+                .border_1()
+                .border_color(palette.border)
+                .rounded(px(6.))
+                .child(
+                    ScrollView::new("update-notes-scroll")
+                        .track(&window.notes_scroll)
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(16.))
+                                .p(px(12.))
+                                .children(sections),
+                        ),
+                ),
+        )
+        .child(div().flex().child(CopyButton::new(
+            "update-copy-notes",
+            window.notes_text.clone(),
+            "Copy release notes",
+            "Copied",
+        )))
+}

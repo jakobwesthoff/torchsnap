@@ -251,3 +251,25 @@ impl UpdatePort for FakeUpdate {
             .push(format!("check_if_due {}", interval.as_secs()));
     }
 }
+
+// =========================================================
+// The process-wide model over a fake
+// =========================================================
+
+/// Installs the process-wide `UpdateModel` over `fake`, with blocking
+/// calls on the test executor and a quit that does nothing. Tests of
+/// windows use it, since windows may not import the bridge.
+pub fn install_model(fake: &Arc<FakeUpdate>, cx: &mut gpui::App) {
+    let port: Arc<dyn UpdatePort> = fake.clone();
+    let settings = crate::test_support::settings::settings_model(
+        crate::test_support::settings::FakeSettings::new([]),
+        cx,
+    );
+    crate::update::init_with(
+        port,
+        settings,
+        crate::bridge::call::BlockingPool::TestExecutor,
+        |_| {},
+        cx,
+    );
+}
