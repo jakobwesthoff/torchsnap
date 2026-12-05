@@ -13,13 +13,15 @@ mod record;
 mod start;
 mod view;
 
-pub use collector::{Batch, Closed, Collector, Limits, RingLimits, STUCK_AFTER, Subscription};
+pub use collector::{
+    Batch, Closed, Collector, FileRecord, Limits, RingLimits, STUCK_AFTER, Subscription,
+};
 pub use file_text::{FILE_PRECUT_BYTES, file_text};
 pub use log::{Log, Operation};
 pub use log_crate::GADGET_KEY;
 pub use record::{
-    Level, MAX_FIELDS, MAX_KEY_BYTES, MAX_MESSAGE_BYTES, MAX_TEXT_VALUE_BYTES, OpId, Origin,
-    Record, ToValue, Value, cut_middle, format_duration,
+    LOGGED_FIELDS, Level, MAX_FIELDS, MAX_KEY_BYTES, MAX_MESSAGE_BYTES, MAX_TEXT_VALUE_BYTES, OpId,
+    Origin, Record, ToValue, Value, cut_middle, format_duration,
 };
 pub use start::{SETTING_KEY, start};
 pub use view::{Applied, MAX_ROWS, Row, Source, View};

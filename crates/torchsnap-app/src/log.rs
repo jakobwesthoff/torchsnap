@@ -33,7 +33,7 @@ use std::sync::{Arc, OnceLock};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
 
-use torchsnap_core::console::Level as ConsoleLevel;
+use torchsnap_core::console::{FileRecord, Origin};
 
 use crate::file_log::{FILE_NAME, FileSink, LogFile, MAX_BYTES, stderr_report};
 
@@ -89,6 +89,29 @@ fn file_line(time: &str, record: &Record) -> String {
     )
 }
 
+/// One file line of a record the collector handed over: the source is
+/// `gadget:<id>` for what a gadget logged, the target for what the host
+/// logged, followed by `[gadget:<id>]` when it is about a gadget.
+fn record_line(time: &str, record: &FileRecord) -> String {
+    let mut line = format!("{time} {} ", record.level.label());
+    match (record.origin, &record.gadget) {
+        (Origin::Guest, gadget) => {
+            line.push_str("gadget:");
+            line.push_str(gadget.as_deref().unwrap_or_default());
+        }
+        (Origin::Host, Some(gadget)) => {
+            line.push_str(&format!("{} [gadget:{gadget}]", record.target));
+        }
+        (Origin::Host, None) => line.push_str(&record.target),
+    }
+    line.push_str(": ");
+    line.push_str(&record.message);
+    for (key, value) in &record.fields {
+        line.push_str(&format!(" {key}={value}"));
+    }
+    line
+}
+
 /// One stderr line.
 fn format_line(record: &Record) -> String {
     format!(
@@ -126,14 +149,12 @@ impl Logger {
         self.file.get().is_some()
     }
 
-    /// A guest record of level warn or above as one file line. The
-    /// collector has already filtered by level.
-    fn write_guest(&self, time: &str, gadget: &str, level: ConsoleLevel, message: &str) {
+    /// A warn or error record of the gadget runtime or of a gadget as one
+    /// file line. The collector has already filtered by level and made
+    /// every piece of text one line.
+    fn write_record(&self, time: &str, record: &FileRecord) {
         if let Some(file) = self.file.get() {
-            file.write(format!(
-                "{time} {} gadget:{gadget}: {message}",
-                level.label()
-            ));
+            file.write(record_line(time, record));
         }
     }
 
@@ -253,13 +274,17 @@ pub fn attach_file(dir: &Path) {
 /// the collector needs a mirror of its own. Without a log file there is
 /// nothing to mirror into, and the collector keeps asking gadgets to log
 /// only for the console.
-pub fn mirror_guest_records(collector: &torchsnap_core::console::Collector) {
-    if !LOGGER.has_file() {
+pub fn mirror_records(collector: &torchsnap_core::console::Collector) {
+    mirror_into(&LOGGER, collector);
+}
+
+fn mirror_into(logger: &'static Logger, collector: &torchsnap_core::console::Collector) {
+    if !logger.has_file() {
         return;
     }
-    collector.set_guest_file_mirror(|gadget, level, message| {
+    collector.set_file_mirror(|record| {
         let time = chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false);
-        LOGGER.write_guest(&time, gadget, level, message);
+        logger.write_record(&time, record);
     });
 }
 
@@ -291,6 +316,7 @@ mod tests {
     use super::*;
     use crate::file_log::MAX_BYTES;
     use std::sync::Mutex;
+    use torchsnap_core::console::Level as ConsoleLevel;
 
     #[derive(Default)]
     struct Recording(Mutex<Vec<(Level, String, String)>>);
@@ -515,11 +541,16 @@ mod tests {
         let logger = Logger::new(false);
         logger.attach_file(file_sink(&path));
 
-        logger.write_guest(
+        logger.write_record(
             "2026-11-16T01:02:03+01:00",
-            "hello-world",
-            ConsoleLevel::Error,
-            "the request failed",
+            &FileRecord {
+                origin: Origin::Guest,
+                gadget: Some("hello-world".to_owned()),
+                target: "gadget.log".to_owned(),
+                level: ConsoleLevel::Error,
+                message: "the request failed".to_owned(),
+                fields: Vec::new(),
+            },
         );
 
         assert_eq!(

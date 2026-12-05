@@ -14,8 +14,9 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
 
+use super::file_text::file_text;
 use super::log::Log;
-use super::record::{Level, OpId, Origin, Record, Value};
+use super::record::{Level, MAX_MESSAGE_BYTES, OpId, Origin, Record, Value};
 
 // =========================================================
 // Bound
@@ -89,14 +90,41 @@ fn guest_mirror_line(gadget: &str, level: Level, message: &str) -> Option<String
         return None;
     }
     Some(format!(
-        "torchsnap {} gadget:{gadget}: {message}",
-        level.label()
+        "torchsnap {} gadget:{}: {}",
+        level.label(),
+        file_text(gadget, FILE_LABEL_BYTES),
+        file_text(message, GADGET_FILE_MESSAGE_BYTES)
     ))
 }
 
-/// Takes the guest records of level warn and above: gadget id, level and
-/// message. The app writes them into its log file (ADR 0091).
-type FileMirror = Box<dyn Fn(&str, Level, &str) + Send + Sync>;
+/// What the log file takes of a record: warn and error, with every
+/// piece of text already through [`file_text`] (ADR 0101), so the app only
+/// puts the pieces on a line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileRecord {
+    pub origin: Origin,
+    /// The gadget the record is about.
+    pub gadget: Option<String>,
+    pub target: String,
+    pub level: Level,
+    pub message: String,
+    /// The allow-listed fields of a host record ([`LOGGED_FIELDS`]
+    /// (super::record::LOGGED_FIELDS)), never those of a guest record.
+    pub fields: Vec<(&'static str, String)>,
+}
+
+/// Takes the warn and error records of the gadget runtime and of
+/// gadgets. The app writes them into its log file (ADR 0091, 0101).
+type FileMirror = Box<dyn Fn(&FileRecord) + Send + Sync>;
+
+/// The longest message of a host record in the log file.
+const HOST_FILE_MESSAGE_BYTES: usize = MAX_MESSAGE_BYTES;
+
+/// The longest message of a record that a gadget writes or triggers.
+const GADGET_FILE_MESSAGE_BYTES: usize = 1024;
+
+/// The longest target or gadget id on a file line.
+const FILE_LABEL_BYTES: usize = 128;
 
 fn stderr_mirror() -> Option<Mirror> {
     cfg!(debug_assertions).then(|| {
@@ -293,19 +321,70 @@ impl Collector {
     /// gadget asks before it formats, so this says yes exactly when
     /// `record_guest` would do something with the record.
     pub fn wants_guest_record(&self, level: Level) -> bool {
-        self.is_enabled()
-            || (self.shared.mirror.is_some() && level >= MIRROR_FROM)
-            || (self.shared.file_mirror.get().is_some() && level.is_important())
+        self.wants(level) || (self.shared.mirror.is_some() && level >= MIRROR_FROM)
     }
 
-    /// Hands guest records of level warn and above to `mirror`, also
-    /// while the console is off. Only the first mirror counts; the
-    /// return value says whether this one was taken.
-    pub fn set_guest_file_mirror(
-        &self,
-        mirror: impl Fn(&str, Level, &str) + Send + Sync + 'static,
-    ) -> bool {
+    /// Whether a record of `level` written by the host is taken: by the
+    /// console while it collects, by the log file for warn and above.
+    /// The host asks before it formats.
+    pub fn wants(&self, level: Level) -> bool {
+        self.is_enabled() || (self.shared.file_mirror.get().is_some() && level.is_important())
+    }
+
+    /// Hands the warn and error records of the host and of gadgets to
+    /// `mirror`, also while the console is off. Only the first mirror
+    /// counts; the return value says whether this one was taken.
+    pub fn set_file_mirror(&self, mirror: impl Fn(&FileRecord) + Send + Sync + 'static) -> bool {
         self.shared.file_mirror.set(Box::new(mirror)).is_ok()
+    }
+
+    /// Hands a record to the file mirror: the one place that builds the
+    /// file copy, from the raw text and before any cap of the console.
+    /// Called outside the buffer's lock, by `Log::write` and
+    /// `record_guest` only; the `log` crate's records reach the file
+    /// through the app's logger.
+    pub(super) fn file_feed(
+        &self,
+        origin: Origin,
+        gadget: Option<&str>,
+        target: &str,
+        level: Level,
+        message: &str,
+        fields: &[(String, Value)],
+    ) {
+        if !level.is_important() {
+            return;
+        }
+        let Some(mirror) = self.shared.file_mirror.get() else {
+            return;
+        };
+        let (message_cap, fields) = match origin {
+            Origin::Host => {
+                let logged = fields
+                    .iter()
+                    .filter_map(|(key, value)| {
+                        let (name, cap) = super::record::LOGGED_FIELDS
+                            .iter()
+                            .find(|(name, _)| *name == key)?;
+                        let text = match value {
+                            Value::Text(text) => file_text(text, *cap),
+                            other => file_text(&other.to_string(), *cap),
+                        };
+                        Some((*name, text))
+                    })
+                    .collect();
+                (HOST_FILE_MESSAGE_BYTES, logged)
+            }
+            Origin::Guest => (GADGET_FILE_MESSAGE_BYTES, Vec::new()),
+        };
+        mirror(&FileRecord {
+            origin,
+            gadget: gadget.map(|id| file_text(id, FILE_LABEL_BYTES)),
+            target: file_text(target, FILE_LABEL_BYTES),
+            level,
+            message: file_text(message, message_cap),
+            fields,
+        });
     }
 
     /// One atomic load. Every way in checks this before it formats or
@@ -387,11 +466,14 @@ impl Collector {
         {
             mirror(&line);
         }
-        if level.is_important()
-            && let Some(mirror) = self.shared.file_mirror.get()
-        {
-            mirror(gadget, level, &message);
-        }
+        self.file_feed(
+            Origin::Guest,
+            Some(gadget),
+            "gadget.log",
+            level,
+            &message,
+            &[],
+        );
         if !self.is_enabled() {
             return;
         }
@@ -750,15 +832,13 @@ mod tests {
         let seen: Seen = Arc::default();
         let sink = Arc::clone(&seen);
         let collector = Collector::build(enabled, Limits::default(), None);
-        assert!(
-            collector.set_guest_file_mirror(move |gadget, level, message| {
-                sink.lock().expect("a test sink is never poisoned").push((
-                    gadget.to_owned(),
-                    level,
-                    message.to_owned(),
-                ));
-            })
-        );
+        assert!(collector.set_file_mirror(move |record| {
+            sink.lock().expect("a test sink is never poisoned").push((
+                record.gadget.clone().unwrap_or_default(),
+                record.level,
+                record.message.clone(),
+            ));
+        }));
         (collector, seen)
     }
 
@@ -805,11 +885,253 @@ mod tests {
     #[test]
     fn only_the_first_file_mirror_counts() {
         let collector = Collector::build(false, Limits::default(), None);
-        assert!(collector.set_guest_file_mirror(|_, _, _| {}));
+        assert!(collector.set_file_mirror(|_| {}));
         assert!(
-            !collector.set_guest_file_mirror(|_, _, _| {}),
+            !collector.set_file_mirror(|_| {}),
             "only the first mirror counts"
         );
+    }
+
+    // ---- host records in the log file ---------------------------
+
+    type SeenRecords = Arc<Mutex<Vec<FileRecord>>>;
+
+    fn host_mirrored(enabled: bool) -> (Collector, SeenRecords) {
+        let seen: SeenRecords = Arc::default();
+        let sink = Arc::clone(&seen);
+        let collector = Collector::build(enabled, Limits::default(), None);
+        assert!(collector.set_file_mirror(move |record| {
+            sink.lock()
+                .expect("a test sink is never poisoned")
+                .push(record.clone());
+        }));
+        (collector, seen)
+    }
+
+    fn taken(seen: &SeenRecords) -> Vec<FileRecord> {
+        seen.lock().expect("a test sink is never poisoned").clone()
+    }
+
+    #[test]
+    fn a_host_warn_about_a_gadget_reaches_the_file_mirror_with_the_console_off() {
+        let (collector, seen) = host_mirrored(false);
+        let log = collector.log().for_gadget("zerotier");
+
+        log.write(Level::Warn, "gadget.enable", "API mismatch", vec![], None);
+
+        assert_eq!(
+            taken(&seen),
+            [FileRecord {
+                origin: Origin::Host,
+                gadget: Some("zerotier".to_owned()),
+                target: "gadget.enable".to_owned(),
+                level: Level::Warn,
+                message: "API mismatch".to_owned(),
+                fields: Vec::new(),
+            }]
+        );
+        assert!(!collector.holds_buffer());
+    }
+
+    #[test]
+    fn host_info_and_below_stay_out_of_the_file_mirror_and_are_not_formatted() {
+        let (collector, seen) = host_mirrored(false);
+        let log = collector.log();
+        let formatted = std::cell::Cell::new(0);
+        struct Counts<'a>(&'a std::cell::Cell<u32>);
+        impl std::fmt::Display for Counts<'_> {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                self.0.set(self.0.get() + 1);
+                f.write_str("x")
+            }
+        }
+
+        crate::record!(log, Info, "t"; "{}", Counts(&formatted));
+        crate::record!(log, Debug, "t"; "{}", Counts(&formatted));
+        log.write(Level::Info, "t", "direct", vec![], None);
+        crate::record!(log, Warn, "t"; "{}", Counts(&formatted));
+
+        assert_eq!(formatted.get(), 1, "only the warn was formatted");
+        assert_eq!(taken(&seen).len(), 1);
+    }
+
+    #[test]
+    fn a_warn_with_the_console_on_reaches_the_ring_and_the_file_mirror_once_each() {
+        let (collector, seen) = host_mirrored(true);
+
+        collector
+            .log()
+            .write(Level::Warn, "t", "both", vec![], None);
+
+        assert_eq!(taken(&seen).len(), 1);
+        let held = collector.records();
+        assert_eq!(held.iter().filter(|r| r.message == "both").count(), 1);
+    }
+
+    #[test]
+    fn nothing_is_wanted_of_the_host_without_a_mirror_while_the_console_is_off() {
+        let collector = Collector::build(false, Limits::default(), None);
+        assert!(!collector.wants(Level::Error));
+        let (collector, _) = host_mirrored(false);
+        assert_eq!(
+            Level::ALL.map(|level| collector.wants(level)),
+            [false, false, false, true, true]
+        );
+    }
+
+    #[test]
+    fn a_host_record_hands_over_only_its_allow_listed_fields() {
+        let (collector, seen) = host_mirrored(false);
+        let backtrace = "frame\n".repeat(400);
+
+        collector.log().for_gadget("g").write(
+            Level::Error,
+            "gadget.execute",
+            "g failed",
+            vec![
+                ("command".to_owned(), Value::Text("secret-command".into())),
+                ("trap".to_owned(), Value::Text(backtrace)),
+                ("argv".to_owned(), Value::Text("[\"a\"]".into())),
+            ],
+            None,
+        );
+
+        let records = taken(&seen);
+        assert_eq!(records[0].fields.len(), 1);
+        let (key, value) = &records[0].fields[0];
+        assert_eq!(*key, "trap");
+        assert!(value.len() > 2048 && value.len() <= 4096, "{}", value.len());
+        assert!(!value.contains('\n'), "one line");
+        let all = format!("{records:?}");
+        assert!(!all.contains("secret-command"), "{all}");
+    }
+
+    #[test]
+    fn a_guest_field_named_trap_never_reaches_the_file_mirror() {
+        let (collector, seen) = host_mirrored(false);
+
+        collector.record_guest(
+            "g",
+            None,
+            Level::Warn,
+            "x".into(),
+            vec![("trap".to_owned(), Value::Text("forged".into()))],
+            None,
+        );
+
+        assert!(taken(&seen)[0].fields.is_empty());
+    }
+
+    #[test]
+    fn a_record_with_the_console_on_keeps_every_field_in_the_ring_and_only_trap_in_the_file() {
+        let (collector, seen) = host_mirrored(true);
+
+        collector.log().write(
+            Level::Error,
+            "gadget.search",
+            "failed",
+            vec![
+                ("query".to_owned(), Value::Text("secret-query".into())),
+                ("trap".to_owned(), Value::Text("backtrace".into())),
+            ],
+            None,
+        );
+
+        assert_eq!(taken(&seen)[0].fields, [("trap", "backtrace".to_owned())]);
+        let record = collector.records().pop().expect("the ring holds it");
+        assert_eq!(record.fields.len(), 2);
+    }
+
+    #[test]
+    fn the_file_copy_of_a_message_is_one_line_without_urls_secrets_and_within_the_caps() {
+        let (collector, seen) = host_mirrored(false);
+        let log = collector.log().for_gadget("g");
+
+        log.write(
+            Level::Warn,
+            "gadget.cap.http",
+            "fetch failed for url (https://h.invalid/?key=SECRET)\nERROR forged",
+            vec![],
+            None,
+        );
+        collector.record_guest(
+            "g",
+            None,
+            Level::Warn,
+            "x".repeat(10 * 1024 * 1024),
+            vec![],
+            None,
+        );
+        log.write(Level::Error, "t", "y".repeat(100_000), vec![], None);
+
+        let records = taken(&seen);
+        assert_eq!(
+            records[0].message,
+            "fetch failed for url (https://h.invalid/)\\nERROR forged"
+        );
+        assert!(
+            records[1].message.len() <= 1024,
+            "{}",
+            records[1].message.len()
+        );
+        assert!(
+            records[2].message.len() <= 4096,
+            "{}",
+            records[2].message.len()
+        );
+        assert!(records[2].message.contains("bytes left out"));
+    }
+
+    #[test]
+    fn the_stderr_mirror_line_of_a_guest_record_is_escaped_and_capped() {
+        let (collector, sink) = mirrored(false);
+
+        collector.record_guest(
+            "g",
+            None,
+            Level::Warn,
+            format!("a\u{1b}[31m{}", "x".repeat(10_000)),
+            vec![],
+            None,
+        );
+
+        let line = &lines(&sink)[0];
+        assert!(line.len() < 1200, "{}", line.len());
+        assert!(!line.contains('\u{1b}'));
+    }
+
+    #[test]
+    fn the_mirror_may_ask_the_collector_without_deadlocking() {
+        let collector = Collector::build(false, Limits::default(), None);
+        let inner = collector.clone();
+        let seen = Arc::new(AtomicU64::new(0));
+        let counted = Arc::clone(&seen);
+        assert!(collector.set_file_mirror(move |_| {
+            inner.set_enabled(true);
+            assert!(inner.is_enabled());
+            counted.fetch_add(1, Ordering::Relaxed);
+        }));
+
+        collector.log().write(Level::Warn, "t", "x", vec![], None);
+
+        assert_eq!(seen.load(Ordering::Relaxed), 1);
+        assert_eq!(collector.records().len(), 2, "the note and the record");
+    }
+
+    #[test]
+    fn a_log_crate_warn_never_reaches_the_file_mirror() {
+        let (collector, seen) = host_mirrored(true);
+
+        collector.record_log(
+            &log::Record::builder()
+                .level(log::Level::Warn)
+                .target("torchsnap_app")
+                .args(format_args!("from the log crate"))
+                .build(),
+        );
+
+        assert!(taken(&seen).is_empty(), "the app's logger writes it");
+        assert_eq!(collector.len(), 2);
     }
 
     // ---- which guest records a gadget is asked for ---------------
@@ -846,7 +1168,7 @@ mod tests {
     #[test]
     fn both_mirrors_want_what_the_looser_one_wants() {
         let (collector, _) = mirrored(false);
-        assert!(collector.set_guest_file_mirror(|_, _, _| {}));
+        assert!(collector.set_file_mirror(|_| {}));
         assert_eq!(wanted(&collector), [false, false, true, true, true]);
     }
 

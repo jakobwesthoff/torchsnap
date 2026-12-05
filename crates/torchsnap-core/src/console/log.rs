@@ -61,6 +61,12 @@ impl Log {
         &self.collector
     }
 
+    /// Whether a record of `level` is taken: by the console while it
+    /// collects, by the log file for warn and above (ADR 0101).
+    pub fn wants(&self, level: Level) -> bool {
+        self.collector.wants(level)
+    }
+
     pub fn write(
         &self,
         level: Level,
@@ -69,6 +75,19 @@ impl Log {
         fields: Vec<(String, Value)>,
         duration: Option<Duration>,
     ) {
+        if !self.wants(level) {
+            return;
+        }
+        let target = target.into();
+        let message = message.into();
+        self.collector.file_feed(
+            Origin::Host,
+            self.gadget(),
+            &target,
+            level,
+            &message,
+            &fields,
+        );
         if !self.enabled() {
             return;
         }
@@ -105,8 +124,8 @@ impl Log {
     }
 }
 
-/// Write a record through a [`Log`]. Nothing is formatted while the
-/// collector is off.
+/// Write a record through a [`Log`]. Nothing is formatted that neither the
+/// console nor the log file takes.
 ///
 /// ```ignore
 /// record!(log, Info, "gadget.load", version = v, source = kind; "Loaded {id} {v}");
@@ -116,7 +135,7 @@ impl Log {
 macro_rules! record {
     ($log:expr, $level:ident, $target:expr $(, $key:ident = $value:expr)* ; $($format:tt)+) => {{
         let log: &$crate::console::Log = &$log;
-        if log.enabled() {
+        if log.wants($crate::console::Level::$level) {
             log.write(
                 $crate::console::Level::$level,
                 $target,

@@ -170,7 +170,7 @@ mod tests {
     #[test]
     fn the_log_file_makes_a_release_console_that_is_off_want_warn_and_error() {
         let collector = Collector::new(false);
-        assert!(collector.set_guest_file_mirror(|_, _, _| {}));
+        assert!(collector.set_file_mirror(|_| {}));
         let expected = if cfg!(debug_assertions) {
             [false, false, true, true, true]
         } else {

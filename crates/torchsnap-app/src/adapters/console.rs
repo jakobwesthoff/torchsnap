@@ -213,7 +213,7 @@ fn install(dir: &Path, store: &dyn SettingsStore, cx: &mut App) {
 
     let port = Arc::new(CoreConsole::new(collector.clone(), dir.to_path_buf()));
     crate::log::attach_sink(port.clone());
-    crate::log::mirror_guest_records(&collector);
+    crate::log::mirror_records(&collector);
     crate::log::set_collecting(collector.is_enabled());
     follow_setting(&notifier, collector.is_enabled());
 

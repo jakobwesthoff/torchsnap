@@ -20,6 +20,21 @@ pub const MAX_KEY_BYTES: usize = 64;
 /// Longest text value a record keeps.
 pub const MAX_TEXT_VALUE_BYTES: usize = 512;
 
+/// The fields of a host record that the log file takes, each with the
+/// byte cap of its text. Every other field stays with the console: the
+/// fields of an operation hold what a person typed (a search query, a
+/// command), and a file users attach to bug reports must not.
+pub const LOGGED_FIELDS: [(&str, usize); 1] = [("trap", 4 * 1024)];
+
+/// The byte cap of the field `key` in the log file, or `None` when the
+/// file does not take it.
+pub fn logged_field_cap(key: &str) -> Option<usize> {
+    LOGGED_FIELDS
+        .iter()
+        .find(|(name, _)| *name == key)
+        .map(|(_, cap)| *cap)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Level {
     Trace,
@@ -239,8 +254,12 @@ impl Record {
         self.fields.truncate(MAX_FIELDS);
         for (key, value) in &mut self.fields {
             *key = cut_middle(std::mem::take(key), MAX_KEY_BYTES);
+            let cap = match self.origin {
+                Origin::Host => logged_field_cap(key).unwrap_or(MAX_TEXT_VALUE_BYTES),
+                Origin::Guest => MAX_TEXT_VALUE_BYTES,
+            };
             if let Value::Text(text) = value {
-                *text = cut_middle(std::mem::take(text), MAX_TEXT_VALUE_BYTES);
+                *text = cut_middle(std::mem::take(text), cap);
             }
         }
         self

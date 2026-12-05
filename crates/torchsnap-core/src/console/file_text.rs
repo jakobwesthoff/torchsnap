@@ -26,8 +26,8 @@ pub fn file_text(text: &str, max: usize) -> String {
 }
 
 /// Keeps the head and the tail of a text longer than
-/// [`FILE_PRECUT_BYTES`]. The partial words at the seam are dropped, so
-/// a URL split by it leaves no query behind without its scheme.
+/// [`FILE_PRECUT_BYTES`]. When a URL is split by the seam, its two
+/// halves are dropped, so no query is left behind without its scheme.
 fn precut(text: &str) -> String {
     if text.len() <= FILE_PRECUT_BYTES {
         return text.to_owned();
@@ -43,8 +43,12 @@ fn precut(text: &str) -> String {
     }
     let head = &text[..head_end];
     let tail = &text[tail_start..];
-    let head = head.rfind(char::is_whitespace).map_or("", |at| &head[..at]);
-    let tail = tail.find(char::is_whitespace).map_or("", |at| &tail[at..]);
+    let last_word = head.rfind(char::is_whitespace).map_or(0, |at| at + 1);
+    if head[last_word..].contains("://") {
+        let head = &head[..last_word];
+        let tail = tail.find(char::is_whitespace).map_or("", |at| &tail[at..]);
+        return format!("{head}\u{2026} {tail}");
+    }
     format!("{head} \u{2026} {tail}")
 }
 
