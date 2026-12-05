@@ -298,10 +298,6 @@ impl<T: LaneTarget> GadgetLane<T> {
     }
 
     /// How long the running call has run, `None` when none runs.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the search guard for a busy lane uses it")
-    )]
     pub(crate) fn busy_for(&self) -> Option<Duration> {
         let busy_since = self.shared.lock().busy_since?;
         Some(

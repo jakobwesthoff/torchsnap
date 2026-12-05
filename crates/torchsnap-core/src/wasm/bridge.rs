@@ -108,6 +108,30 @@ pub struct WasmGadgetBridge {
     parsed_tasks: Vec<ParsedTask>,
     /// How long a disable waits for a running call before it cuts it.
     teardown_times: TeardownTimes,
+    /// How long a running lane call may last before the host stops
+    /// waiting behind it.
+    busy_times: BusyTimes,
+    /// The list the last successful `entries()` call returned, for the
+    /// time the lane is too busy to ask again.
+    last_entries: Mutex<Vec<CatalogEntry>>,
+}
+
+/// How long a lane call has run when the host stops waiting behind it.
+#[derive(Clone, Copy)]
+struct BusyTimes {
+    /// A search is skipped, and a quitting app cuts the call at once.
+    skip: std::time::Duration,
+    /// `entries()` answers with the last good list.
+    entries: std::time::Duration,
+}
+
+impl Default for BusyTimes {
+    fn default() -> Self {
+        Self {
+            skip: std::time::Duration::from_secs(2),
+            entries: std::time::Duration::from_millis(250),
+        }
+    }
 }
 
 /// The waits of a disable that meets a running call.
@@ -558,6 +582,13 @@ impl WasmGadgetBridge {
         self
     }
 
+    /// Replaces the times a busy lane is waited behind.
+    #[cfg(test)]
+    fn with_busy_times(mut self, skip: std::time::Duration, entries: std::time::Duration) -> Self {
+        self.busy_times = BusyTimes { skip, entries };
+        self
+    }
+
     /// Say how this gadget's prefixes relate to the bundled gadgets', so
     /// `enable` can refuse one that sits under a bundled prefix.
     #[must_use]
@@ -658,6 +689,8 @@ impl WasmGadgetBridge {
             console,
             parsed_tasks,
             teardown_times: TeardownTimes::default(),
+            busy_times: BusyTimes::default(),
+            last_entries: Mutex::new(Vec::new()),
         })
     }
 
@@ -863,6 +896,14 @@ fn fire_task(slot: &InstanceSlot, task_id: &str) -> ControlFlow<()> {
 }
 
 impl WasmGadgetBridge {
+    /// Whether the lane's running call has run for longer than `limit`.
+    fn lane_busy_longer_than(&self, limit: std::time::Duration) -> bool {
+        self.slot
+            .lane()
+            .and_then(|lane| lane.busy_for())
+            .is_some_and(|spent| spent > limit)
+    }
+
     /// Write a record about this gadget for a bridge-level event
     /// that the instance's own call records do not cover.
     fn log(&self, level: Level, target: &'static str, message: String) {
@@ -1142,10 +1183,19 @@ impl Gadget for WasmGadgetBridge {
             lane_idle && calls_over
         };
         let mut stopped = true;
-        let wait = self
-            .teardown_times
-            .idle_wait
-            .min(deadline.saturating_duration_since(std::time::Instant::now()));
+        // A call that has run this long will not end in the few seconds a
+        // quit would wait for it.
+        let wait = if lane
+            .as_ref()
+            .and_then(|lane| lane.busy_for())
+            .is_some_and(|spent| spent > self.busy_times.skip)
+        {
+            std::time::Duration::ZERO
+        } else {
+            self.teardown_times
+                .idle_wait
+                .min(deadline.saturating_duration_since(std::time::Instant::now()))
+        };
         if !quiet(wait) {
             stopped = false;
             instance.abort();
@@ -1293,6 +1343,15 @@ impl ErasedSearch for WasmGadgetBridge {
             self.log_dispatched_while_disabled("entries()");
             return vec![];
         };
+        // The call below would queue for the store behind a lane call that
+        // may never end, and the catalog asks on its own refresh thread.
+        if self.lane_busy_longer_than(self.busy_times.entries) {
+            return self
+                .last_entries
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+        }
         match self.guest_result(&instance, instance.entries()) {
             Ok(mut entries) => {
                 let warnings = super::bindings::resolve_catalog_entries_asset_icons(
@@ -1305,6 +1364,10 @@ impl ErasedSearch for WasmGadgetBridge {
                 for w in warnings {
                     self.log(Level::Warn, "gadget.entries", w);
                 }
+                *self
+                    .last_entries
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = entries.clone();
                 entries
             }
             // The instance wrote the Error.
@@ -1322,6 +1385,11 @@ impl ErasedSearch for WasmGadgetBridge {
             self.log_dispatched_while_disabled("search()");
             return None;
         };
+        // Every keystroke would park another thread on the store behind a
+        // call that has run too long. No record: it would be one per key.
+        if self.lane_busy_longer_than(self.busy_times.skip) {
+            return None;
+        }
         match self.guest_result(&instance, instance.search(query, matched_prefix)) {
             // `None` is reserved for "gadget not participating"
             // (disabled / errored); an empty Results must pass
@@ -1403,6 +1471,7 @@ mod tests {
     //! driven directly instead.
 
     use super::*;
+    use crate::commands::types::EntryActions;
     use crate::wasm::logging::channel::LogContext;
     use crate::wasm::runtime::WasmRuntime;
     use crate::wasm::runtime::lane::{Event, Queued};
@@ -3185,6 +3254,109 @@ migrations = ["migrations/001_init.sql"]
             causes.lock().expect("not poisoned").is_empty(),
             "a user's disable is not a crash"
         );
+    }
+
+    /// A bounds-gadget bridge whose lane runs a looping action, with the busy
+    /// times scaled down to `busy`. Returns once the call has run for longer
+    /// than `busy`.
+    fn bridge_behind_a_busy_lane(
+        tmp: &std::path::Path,
+        busy: std::time::Duration,
+    ) -> Arc<WasmGadgetBridge> {
+        let (bridge, _collector, _causes) = cutting_bridge(tmp);
+        let bridge = Arc::new(
+            Arc::try_unwrap(bridge)
+                .unwrap_or_else(|_| panic!("the bridge has one owner"))
+                .with_busy_times(busy, busy)
+                .with_teardown_times(
+                    std::time::Duration::from_secs(5),
+                    std::time::Duration::from_secs(1),
+                ),
+        );
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        let running = Arc::clone(&bridge);
+        std::thread::spawn(move || ErasedSearch::execute(&*running, "loop"));
+        let waiting_since = std::time::Instant::now();
+        while !lane.busy_for().is_some_and(|spent| spent > busy) {
+            assert!(
+                waiting_since.elapsed() < std::time::Duration::from_secs(10),
+                "the loop never ran for {busy:?}"
+            );
+            std::thread::yield_now();
+        }
+        bridge
+    }
+
+    /// Runs `work` on its own thread and gives it three seconds.
+    fn answers_within_three_seconds<T: Send + 'static>(
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> T {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            crate::best_effort::discard(
+                sender.send(work()),
+                "the test gave up waiting and dropped the receiver",
+            );
+        });
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .expect("the call waited behind the busy lane")
+    }
+
+    #[test]
+    fn a_search_is_skipped_while_the_lane_call_has_run_too_long() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_behind_a_busy_lane(tmp.path(), std::time::Duration::from_millis(50));
+        let searching = Arc::clone(&bridge);
+
+        let answer = answers_within_three_seconds(move || searching.search("anything", None));
+
+        assert!(answer.is_none(), "a skipped search gives no answer");
+        bridge.disable();
+    }
+
+    #[test]
+    fn entries_answers_the_last_good_list_while_the_lane_call_has_run_too_long() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_behind_a_busy_lane(tmp.path(), std::time::Duration::from_millis(50));
+        let remembered = CatalogEntry {
+            id: "kept".to_owned(),
+            title: "Kept".to_owned(),
+            subtitle: None,
+            icon: None,
+            keywords: Vec::new(),
+            actions: EntryActions::default(),
+        };
+        *bridge.last_entries.lock().expect("not poisoned") = vec![remembered];
+        let asking = Arc::clone(&bridge);
+
+        let listed = answers_within_three_seconds(move || ErasedSearch::entries(&*asking));
+
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, "kept");
+        bridge.disable();
+    }
+
+    #[test]
+    fn a_quit_cuts_a_call_that_ran_too_long_without_waiting_for_it() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_behind_a_busy_lane(tmp.path(), std::time::Duration::from_millis(50));
+        let started = std::time::Instant::now();
+        let quitting = Arc::clone(&bridge);
+
+        answers_within_three_seconds(move || {
+            Gadget::disable_by(
+                &*quitting,
+                std::time::Instant::now() + std::time::Duration::from_secs(5),
+            );
+        });
+
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(3),
+            "the idle wait of 5 s was not skipped: {:?}",
+            started.elapsed()
+        );
+        assert!(!bridge.instance_is_some());
     }
 
     #[test]
