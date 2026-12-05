@@ -25,7 +25,7 @@ pub mod slider;
 pub mod switch;
 pub mod tag;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 
 pub use badge::{Badge, Tone};
 pub use button::{Button, ButtonSize, ButtonVariant};
