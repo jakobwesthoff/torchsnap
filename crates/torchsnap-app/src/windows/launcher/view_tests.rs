@@ -15,6 +15,7 @@ use torchsnap_core::error::SharedError;
 use torchsnap_core::gadgets::UserStamp;
 use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::ui;
+use torchsnap_gadget_ui::ui::layout::ROW_HEIGHT;
 use torchsnap_ui::assets::HeroIconAssets;
 
 use super::super::Launcher;
@@ -3330,4 +3331,205 @@ fn the_snapshot_names_the_view_that_shows(cx: &mut TestAppContext) {
 
     type_query(&launcher, "2", cx);
     assert_eq!(snapshot(&launcher, cx).gadget_view, None);
+}
+
+// ---- a long list ----
+
+/// The `=` view's tree over 10 000 letters `l0` to `l9999`, holding the
+/// window `start..start + count`, with `selected` as the host's selected
+/// key and `initial` as the list's initial key.
+fn letters_tree(
+    start: u32,
+    count: u32,
+    selected: Option<&str>,
+    initial: Option<&str>,
+) -> (Arc<ViewTree>, bool) {
+    let letters: Vec<String> = (0..10_000).map(|n| format!("l{n}")).collect();
+    let request = torchsnap_gadget_ui::window::WindowRequest {
+        start,
+        count,
+        selected: selected.map(str::to_owned),
+        ..torchsnap_gadget_ui::window::WindowRequest::default()
+    };
+    let tree = torchsnap_gadget_ui::window::scope(request, || {
+        let list = ui::list("Letters").items(
+            &letters,
+            |name| name.as_str(),
+            |name| ui::item(name.as_str(), name.as_str()).primary("Paste", format!("paste {name}")),
+        );
+        let list = match initial {
+            Some(key) => list.initial(key),
+            None => list,
+        };
+        let node: ui::Node<String> = list.into();
+        node.validate_view_with(|message| Ok(message.clone()))
+            .expect("a valid view")
+            .value
+            .map_icons(&mut |_| None)
+    });
+    (Arc::new(tree), true)
+}
+
+/// The windows the launcher asked for since the last look.
+fn windows_asked(port: &ViewPort) -> Vec<ViewWindow> {
+    port.calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            ViewCall::Window(_, window) => Some(window),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A launcher on `=` with the first 50 letters held.
+fn on_letters<'a>(
+    port: &Arc<ViewPort>,
+    initial: Option<&str>,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Launcher>, &'a mut VisualTestContext) {
+    let (launcher, cx) = launcher(port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(1, tree_update(1, 1, letters_tree(0, 50, None, initial), 0));
+    cx.run_until_parked();
+    (launcher, cx)
+}
+
+#[gpui::test]
+fn scrolling_near_the_held_edge_asks_once_for_a_window_around_what_shows(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_letters(&port, None, cx);
+    assert!(
+        windows_asked(&port).is_empty(),
+        "the top of the list is held"
+    );
+
+    launcher.update(cx, |launcher, cx| {
+        launcher.scroll_view(46.0 * ROW_HEIGHT, cx)
+    });
+    cx.run_until_parked();
+    let asked = windows_asked(&port);
+    let [window] = &asked[..] else {
+        panic!("one ask: {asked:?}");
+    };
+    assert!(window.visible.start >= 40, "{window:?}");
+    assert!(window.start <= window.visible.start);
+    assert!(window.start + window.count >= window.visible.end);
+    assert_eq!(
+        window.count,
+        3 * window.visible.len() as u32,
+        "a page on each side"
+    );
+
+    // The same visible places ask nothing again until a tree answers.
+    launcher.update(cx, |launcher, cx| launcher.scroll_view(1.0, cx));
+    cx.run_until_parked();
+    assert!(windows_asked(&port).is_empty());
+}
+
+#[gpui::test]
+fn a_place_the_tree_does_not_hold_is_selected_pending_and_binds_when_its_window_arrives(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_letters(&port, None, cx);
+    cx.simulate_keystrokes(
+        "pagedown pagedown pagedown pagedown pagedown pagedown pagedown pagedown",
+    );
+    let Some(StopKey::Pending(place)) = selected(&launcher, cx) else {
+        panic!("a place past the window: {:?}", selected(&launcher, cx));
+    };
+    assert!(place >= 50);
+    port.calls();
+    cx.simulate_keystrokes("enter");
+    assert!(
+        !port
+            .calls()
+            .iter()
+            .any(|call| matches!(call, ViewCall::Activate { .. })),
+        "a place not held runs nothing"
+    );
+
+    port.deliver(1, tree_update(1, 2, letters_tree(40, 50, None, None), 0));
+    cx.run_until_parked();
+    assert_eq!(
+        selected(&launcher, cx),
+        Some(item_stop(&format!("l{place}"))),
+        "the window holds the place now"
+    );
+}
+
+#[gpui::test]
+fn a_window_that_no_longer_holds_the_selected_item_keeps_it_selected_and_tells_nothing(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_letters(&port, None, cx);
+    cx.simulate_keystrokes("down down down down down");
+    cx.executor().advance_clock(SELECTION_REST);
+    cx.run_until_parked();
+    assert_eq!(selected(&launcher, cx), Some(item_stop("l5")));
+    port.calls();
+
+    port.deliver(
+        1,
+        tree_update(1, 2, letters_tree(100, 50, Some("l5"), None), 0),
+    );
+    cx.run_until_parked();
+    cx.executor().advance_clock(SELECTION_REST);
+    cx.run_until_parked();
+    assert_eq!(selected(&launcher, cx), Some(item_stop("l5")));
+    assert!(
+        selections(&port).is_empty(),
+        "a window move tells the view nothing"
+    );
+
+    cx.simulate_keystrokes("down");
+    assert_eq!(
+        selected(&launcher, cx),
+        Some(StopKey::Pending(6)),
+        "the arrow moves from the item's place"
+    );
+}
+
+#[gpui::test]
+fn the_initial_index_selects_a_place_not_held_and_asks_a_window_around_it(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_letters(&port, Some("l3000"), cx);
+    assert_eq!(selected(&launcher, cx), Some(StopKey::Pending(3_000)));
+    let asked = windows_asked(&port);
+    assert!(
+        asked
+            .iter()
+            .any(|window| window.start <= 3_000 && 3_000 < window.start + window.count),
+        "a window around the initial place: {asked:?}"
+    );
+    assert_eq!(
+        active(&launcher, cx).as_deref(),
+        Some("Loading (3001/10000)"),
+        "a place not held is spoken by its place in the whole list"
+    );
+
+    port.deliver(
+        1,
+        tree_update(1, 2, letters_tree(2_990, 50, None, Some("l3000")), 0),
+    );
+    cx.run_until_parked();
+    assert_eq!(selected(&launcher, cx), Some(item_stop("l3000")));
+    assert_eq!(active(&launcher, cx).as_deref(), Some("l3000 (3001/10000)"));
+}
+
+#[gpui::test]
+fn a_tree_of_an_older_query_asks_for_no_window(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_letters(&port, None, cx);
+    type_query(&launcher, "=l7", cx);
+    port.calls();
+    // The tree answers the query before "l7".
+    port.deliver(1, tree_update(1, 2, letters_tree(5_000, 50, None, None), 0));
+    cx.run_until_parked();
+    launcher.update(cx, |launcher, cx| {
+        launcher.scroll_view(5_000.0 * ROW_HEIGHT, cx)
+    });
+    cx.run_until_parked();
+    assert!(windows_asked(&port).is_empty());
 }

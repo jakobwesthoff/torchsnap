@@ -33,6 +33,7 @@ use super::{
 use crate::ports::launcher::{Action, ActionSlot};
 use crate::ports::launcher::{
     OpenViewRequest, Route, ViewEnd, ViewInput, ViewMessage, ViewRefused, ViewSession, ViewTree,
+    ViewWindow,
 };
 use crate::shared::gadget_view::{self, ListLayout, SurfaceMeasure, SurfaceStop};
 use crate::shared::launcher_parts::slots::{self, FooterState};
@@ -72,6 +73,11 @@ impl Outstanding {
 
     pub(super) fn sent(&mut self, seq: u64, at: Instant, query: Option<String>) {
         self.sent.push_back((seq, at, query));
+    }
+
+    /// Whether a query the view has not answered yet is on its way.
+    fn query_in_flight(&self) -> bool {
+        self.sent.iter().any(|(_, _, query)| query.is_some())
     }
 
     /// An update covered the inputs up to `covered`. Returns the last
@@ -157,6 +163,12 @@ pub(super) struct OpenedView {
     /// The selected stop's place among the stops, where a key that leaves
     /// the tree clamps to.
     selected_position: usize,
+    /// The selected item's place in the whole list, so a window that no
+    /// longer holds it keeps it selected.
+    selected_index: Option<usize>,
+    /// The window of the long list last asked for and not yet answered, so
+    /// the same places are not asked for twice.
+    asked_window: Option<(u32, u32)>,
     /// How far the view is scrolled, in points.
     pub(super) scroll: f32,
     /// The view's layout as the last frame laid it out.
@@ -217,7 +229,13 @@ impl OpenedView {
         let answered = self.outstanding.covered(covered);
         if let Some(tree) = tree {
             self.tree = Some((version, tree));
-            self.tree_query = answered.clone().or_else(|| Some(self.query.clone()));
+            // A tree that answers none of the queries sent still answers
+            // the one before them while one of them is on its way.
+            self.tree_query = match answered.clone() {
+                Some(query) => Some(query),
+                None if self.outstanding.query_in_flight() => self.tree_query.clone(),
+                None => Some(self.query.clone()),
+            };
             self.trouble = None;
         }
         if let Some(reason) = refused {
@@ -279,13 +297,101 @@ impl OpenedView {
             Some(tree) => view_stops::stops(tree, layout.as_ref(), filtered.as_deref()),
             None => ViewStops::default(),
         };
+        let stops = match (&self.selected, self.selected_index) {
+            (Some(StopKey::Item(key)), Some(index)) => stops.knowing(key, index),
+            _ => stops,
+        };
         (stops, layout)
+    }
+
+    /// Scrolls just enough to show the selected stop in `room`.
+    fn scroll_selected_into_view(&mut self, room: f32) {
+        let (stops, layout) = self.stops();
+        let Some(selected) = self.selected.clone() else {
+            return;
+        };
+        let geometry = StopGeometry {
+            stops: &stops,
+            layout: layout.as_ref(),
+            measure: self.measure,
+        };
+        self.scroll = geometry.scroll_to_show(&selected, self.scroll, room);
+    }
+
+    /// Selects `stop` at `position` among `stops`.
+    fn select(&mut self, stop: Option<StopKey>, position: usize, stops: &ViewStops) {
+        self.selected_index = stop.as_ref().and_then(|stop| stops.place(stop));
+        self.selected_position = position;
+        self.selected = stop;
+    }
+
+    /// The window of the long list the shown places need, when they come
+    /// within half a page of an edge of what the tree holds that is not the
+    /// list's own edge: a page above and below the visible places. `None`
+    /// for a list held whole, a tree that answers an older query, or while
+    /// the window asked for last still covers the visible places with half
+    /// a page to spare.
+    fn window_to_ask(&mut self, room: f32) -> Option<ViewWindow> {
+        if self.tree_query.as_deref() != Some(self.query.as_str()) {
+            return None;
+        }
+        let layout = self.layout()?;
+        let collection = self.shown_tree()?.collection()?;
+        if collection.is_whole() || matches!(layout.order, gadget_view::ListOrder::Filtered(_)) {
+            return None;
+        }
+        let list_scroll = (self.scroll - self.measure.list_top).max(0.0);
+        let visible = layout.geometry.items_in(list_scroll..list_scroll + room);
+        if visible.is_empty() {
+            return None;
+        }
+        let page = u32::try_from(visible.len()).unwrap_or(u32::MAX).max(1);
+        let held_start = collection.offset();
+        let held_end = held_start + u32::try_from(collection.items().len()).unwrap_or(u32::MAX);
+        let near_start = held_start > 0 && visible.start < held_start + page / 2;
+        let near_end = held_end < collection.total() && visible.end + page / 2 > held_end;
+        if !near_start && !near_end {
+            return None;
+        }
+        // Scrolling on while the host works on the last ask must not ask
+        // again for every point the view moves.
+        let needed = visible.start.saturating_sub(page / 2)
+            ..(visible.end + page / 2).min(collection.total());
+        if let Some((asked_start, asked_count)) = self.asked_window
+            && asked_start <= needed.start
+            && needed.end <= asked_start + asked_count
+        {
+            return None;
+        }
+        let start = visible.start.saturating_sub(page);
+        let count = page.saturating_mul(3);
+        self.asked_window = Some((start, count));
+        let selected = match &self.selected {
+            Some(StopKey::Item(key)) => Some(key.clone()),
+            _ => None,
+        };
+        Some(ViewWindow {
+            start,
+            count,
+            selected,
+            visible,
+        })
     }
 
     /// Puts the selection where it belongs after the tree or the query
     /// changed: on the initial stop for a new query or the first tree,
     /// else on the same key, or where it was when the key went.
     pub(super) fn settle_selection(&mut self, reset: bool) {
+        // The host answers where the selected item stands in the whole
+        // list, also when the window does not hold it.
+        if let Some(index) = self
+            .shown_tree()
+            .and_then(|tree| tree.collection())
+            .and_then(|collection| collection.selected_index())
+            && matches!(self.selected, Some(StopKey::Item(_)))
+        {
+            self.selected_index = Some(index as usize);
+        }
         let (stops, _) = self.stops();
         let tree = self.shown_tree().cloned();
         let selected = match (&self.selected, tree) {
@@ -295,19 +401,18 @@ impl OpenedView {
             (_, Some(tree)) => view_stops::initial_stop(&tree, &stops),
             (_, None) => None,
         };
-        self.selected_position = selected
+        let position = selected
             .as_ref()
             .and_then(|selected| stops.position(selected))
             .unwrap_or(0);
-        self.selected = selected;
+        self.select(selected, position, &stops);
     }
 
     /// Selects `stop` when the shown tree holds it.
     fn select_if_present(&mut self, stop: StopKey) {
         let (stops, _) = self.stops();
         if let Some(position) = stops.position(&stop) {
-            self.selected_position = position;
-            self.selected = Some(stop);
+            self.select(Some(stop), position, &stops);
         }
     }
 
@@ -654,6 +759,8 @@ impl Launcher {
             selected: None,
             initial_for: None,
             selected_position: 0,
+            selected_index: None,
+            asked_window: None,
             scroll: 0.0,
             measure: SurfaceMeasure {
                 list_top: 0.0,
@@ -705,6 +812,7 @@ impl Launcher {
         // A new query selects its initial stop again.
         open.settle_selection(true);
         open.scroll = 0.0;
+        open.asked_window = None;
         let sent = session::session(cx).port.send(
             &open.session,
             ViewInput::Query(query.clone()),
@@ -734,6 +842,10 @@ impl Launcher {
             return;
         };
         if !open.subscribes_selection {
+            return;
+        }
+        // A place the window does not hold is told once it holds an item.
+        if matches!(open.selected, Some(StopKey::Pending(_))) {
             return;
         }
         let selection = open.selected.as_ref().and_then(StopKey::selection);
@@ -810,9 +922,10 @@ impl Launcher {
             return;
         };
         open.scroll = geometry.scroll_to_show(&target, open.scroll, room);
-        open.selected_position = stops.position(&target).unwrap_or(0);
-        open.selected = Some(target);
+        let position = stops.position(&target).unwrap_or(0);
+        open.select(Some(target), position, &stops);
         self.tell_view_selection(Some(stamp), cx);
+        self.ask_view_window(cx);
         cx.notify();
     }
 
@@ -836,8 +949,8 @@ impl Launcher {
         open.user_input(now);
         open.initial_for = None;
         let (stops, _) = open.stops();
-        open.selected_position = stops.position(&key).unwrap_or(0);
-        open.selected = Some(key);
+        let position = stops.position(&key).unwrap_or(0);
+        open.select(Some(key), position, &stops);
         let stamp = session::interaction(cx).bump();
         self.tell_view_selection(Some(stamp), cx);
         cx.notify();
@@ -853,7 +966,22 @@ impl Launcher {
         let scroll = (open.scroll + delta).clamp(0.0, max);
         if scroll != open.scroll {
             open.scroll = scroll;
+            self.ask_view_window(cx);
             cx.notify();
+        }
+    }
+
+    /// Asks the host for the window of the view's long list that the shown
+    /// places need, if they need one.
+    pub(super) fn ask_view_window(&mut self, cx: &mut Context<Self>) {
+        let room = self.view_room();
+        let Some(open) = self.view.as_mut().filter(|open| !open.closed) else {
+            return;
+        };
+        if let Some(window) = open.window_to_ask(room) {
+            session::session(cx)
+                .port
+                .collection_window(&open.session, window);
         }
     }
 
@@ -865,6 +993,7 @@ impl Launcher {
         };
         if open.measure != measure {
             open.measure = measure;
+            self.ask_view_window(cx);
             cx.notify();
         }
     }
@@ -941,10 +1070,12 @@ impl Launcher {
             } => {
                 let name = gadget_effects::gadget_name(&gadget, cx);
                 let now = cx.background_executor().now();
+                let room = self.view_room();
                 let Some(open) = self.view.as_mut() else {
                     return;
                 };
                 let first_tree = open.tree.is_none() && tree.is_some();
+                let tree_arrived = tree.is_some();
                 let answers_newest_query =
                     tree.is_some() && open.initial_for.is_some_and(|newest| covered >= newest);
                 if answers_newest_query {
@@ -988,7 +1119,16 @@ impl Launcher {
                     open.told_selection = None;
                 }
                 open.subscribes_selection = subscribes_selection;
+                if tree_arrived {
+                    // A tree answers the window asked for; an initial place
+                    // it does not hold comes into sight and loads.
+                    open.asked_window = None;
+                    if matches!(open.selected, Some(StopKey::Pending(_))) {
+                        open.scroll_selected_into_view(room);
+                    }
+                }
                 self.tell_view_selection(None, cx);
+                self.ask_view_window(cx);
                 self.speak_view(cx);
                 self.apply_view_effects(id, effects, stamp, answers_input, window, cx);
             }
@@ -1158,7 +1298,20 @@ impl Launcher {
             return;
         };
         let (stops, layout) = open.stops();
-        let Some((position, target)) = stops.find_key(key) else {
+        // A long list answers the place of the key it selects, which the
+        // window may not hold.
+        let select_index = open
+            .shown_tree()
+            .and_then(|tree| tree.collection())
+            .and_then(|collection| collection.select_index())
+            .map(|index| index as usize);
+        let found = stops.find_key(key).or_else(|| {
+            let index = select_index?;
+            let stops = stops.clone().knowing(key, index);
+            let target = stops.at_place(index)?;
+            Some((stops.position(&target)?, target))
+        });
+        let Some((position, target)) = found else {
             log::debug!("a view's select named {key}, which it does not show");
             return;
         };
@@ -1169,6 +1322,7 @@ impl Launcher {
         };
         open.scroll = geometry.scroll_to_show(&target, open.scroll, room);
         open.remembered = None;
+        open.selected_index = select_index.or_else(|| stops.place(&target));
         open.selected_position = position;
         open.selected = Some(target);
         open.host_moved = true;

@@ -63,6 +63,9 @@ struct ListStops {
     order: ListOrder,
     offset: usize,
     keys: Vec<Option<String>>,
+    /// The selected item and its place when the window does not hold it:
+    /// it stays the selection, not a place to load.
+    known: Option<(String, usize)>,
 }
 
 impl ListStops {
@@ -75,19 +78,27 @@ impl ListStops {
             {
                 Some(Some(key)) => StopKey::Item(key.clone()),
                 Some(None) => StopKey::Inert(index),
-                None => StopKey::Pending(index),
+                None => match &self.known {
+                    Some((key, known)) if *known == index => StopKey::Item(key.clone()),
+                    _ => StopKey::Pending(index),
+                },
             },
         )
     }
 
     fn position(&self, stop: &StopKey) -> Option<usize> {
         let index = match stop {
-            StopKey::Item(key) => {
-                self.keys
-                    .iter()
-                    .position(|held| held.as_deref() == Some(key))?
-                    + self.offset
-            }
+            StopKey::Item(key) => match self
+                .keys
+                .iter()
+                .position(|held| held.as_deref() == Some(key))
+            {
+                Some(local) => local + self.offset,
+                None => match &self.known {
+                    Some((known_key, index)) if known_key == key => *index,
+                    _ => return None,
+                },
+            },
             StopKey::Inert(index) | StopKey::Pending(index) => *index,
             StopKey::Inline(_) | StopKey::Empty => return None,
         };
@@ -152,6 +163,28 @@ impl ViewStops {
         .find_map(|stop| self.position(&stop).map(|at| (at, stop)))
     }
 
+    /// The same stops, with `key` the selected item at `index` of the whole
+    /// list although the window does not hold it.
+    pub(super) fn knowing(mut self, key: &str, index: usize) -> Self {
+        if let Some(list) = &mut self.list {
+            list.known = Some((key.to_owned(), index));
+        }
+        self
+    }
+
+    /// The place of the whole list `stop` stands at, for a stop of the
+    /// list.
+    pub(super) fn place(&self, stop: &StopKey) -> Option<usize> {
+        let list = self.list.as_ref()?;
+        list.order.index(self.list_position(stop)?)
+    }
+
+    /// The stop at place `index` of the whole list.
+    pub(super) fn at_place(&self, index: usize) -> Option<StopKey> {
+        let position = self.list.as_ref()?.order.position(index)?;
+        self.get(self.inline_len() + position)
+    }
+
     /// The place of the list at `stop`'s position in the list, the inline
     /// and the empty state not counted.
     fn list_position(&self, stop: &StopKey) -> Option<usize> {
@@ -176,6 +209,7 @@ impl ViewStops {
                 order: ListOrder::Whole(keys.len()),
                 offset: 0,
                 keys: keys.iter().map(|key| Some((*key).to_owned())).collect(),
+                known: None,
             }),
             empty: false,
         }
@@ -211,6 +245,7 @@ pub(super) fn stops(
             order,
             offset: collection.offset() as usize,
             keys,
+            known: None,
         }),
         empty,
     }
@@ -229,6 +264,14 @@ pub(super) fn initial_stop(tree: &ViewTree, stops: &ViewStops) -> Option<StopKey
         .map(|key| StopKey::Item(key.to_owned()));
     if let Some(named) = named.filter(|named| stops.contains(named)) {
         return Some(named);
+    }
+    // A long list names its initial item by its place, which the window
+    // may not hold: the place is selected and loads.
+    let initial_index = tree
+        .collection()
+        .and_then(|collection| collection.initial_index());
+    if let Some(stop) = initial_index.and_then(|index| stops.at_place(index as usize)) {
+        return Some(stop);
     }
     stops.first()
 }
@@ -362,9 +405,14 @@ impl StopGeometry<'_> {
         scroll.clamp(0.0, self.max_scroll(room))
     }
 
-    /// The furthest the view scrolls in a room of `room` points.
+    /// The furthest the view scrolls in a room of `room` points. The list's
+    /// geometry knows its height before a frame measured the surface, so a
+    /// place of a list that just arrived scrolls into view at once.
     pub(super) fn max_scroll(&self, room: f32) -> f32 {
-        (self.measure.height - room).max(0.0)
+        let list_bottom = self.layout.map_or(0.0, |layout| {
+            self.measure.list_top + layout.geometry.total_height()
+        });
+        (self.measure.height.max(list_bottom) - room).max(0.0)
     }
 }
 

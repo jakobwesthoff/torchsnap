@@ -432,6 +432,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A refused gadget id names the id to use: `app.calc` reads "use
   `app-calc`", `plügin` "use `plugin`". A reverse-domain id is written
   with hyphens, such as `app-torchsnap-calculator`.
+- A gadget view's long list scrolls through all of its items, also those
+  the gadget has not sent yet: the launcher asks the gadget for the part
+  around what shows, and the selected item stays selected when that part
+  moves away from it.
 - The Clipboard History entry and Cmd+Shift+V say "Clipboard: this view
   is not available" in the launcher's footer, naming the gadget, where
   they said "view not available yet" after the entry's title.
