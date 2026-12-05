@@ -12,6 +12,8 @@ Amends [58. Describe mascot groups and occasions in the mascot data](0058-descri
 
 Amended by [81. Keep the mascot set in assets/mascot](0081-keep-the-mascot-set-in-assets-mascot.md)
 
+Amended by [94. Draw and decode the launcher mascot when it opens](0094-draw-and-decode-the-launcher-mascot-when-it-opens.md)
+
 ## Context
 
 The launcher shows one of 663 mascot variants per launch. The selection
@@ -78,8 +80,7 @@ therefore never empty.
 **When the draw happens.** The next mascot is drawn when the launcher is
 dismissed, as before. If the launcher stays hidden across an occasion's
 edge, the first launch after it shows a draw from the other side.
-Re-checking while the launcher is hidden is left to the todo
-`01M3SJ9ERDBC3XQPMVPA946V7T-re-check-the-mascots-occasions-while-the-launcher-is-hidden.md`.
+The launcher does not re-check while it is hidden.
 
 **NSFW turned off** while an NSFW variant is drawn: the launcher draws
 again at once, without NSFW variants. Turning NSFW back on does not
