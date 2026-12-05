@@ -5,6 +5,9 @@ description = "torchsnap"
 authors = ["Jakob Westhoff <jakob@westhoffswelt.de> (https://westhoffswelt.de)"]
 edition = "2024"
 
+[workspace]
+members = [".", "../crates/torchsnap-core"]
+
 [lib]
 # The `_lib` suffix keeps the lib name apart from the bin name, which
 # matters should `cdylib` come back: on windows-msvc a lib built as

@@ -33,7 +33,7 @@ test-tools-all:
 
 # Run the src-tauri Rust test suite
 test-crates:
-    cargo test --manifest-path src-tauri/Cargo.toml
+    cargo test --manifest-path src-tauri/Cargo.toml --workspace
 
 # The gadgets/ workspace defaults to wasm32-wasip2 via
 # `.cargo/config.toml`, but `cargo test` must produce a host-native
@@ -62,7 +62,7 @@ coverage: coverage-crates coverage-frontend
 
 # Write test coverage reports for the src-tauri Rust crate
 coverage-crates:
-    cargo llvm-cov --manifest-path src-tauri/Cargo.toml --no-report
+    cargo llvm-cov --manifest-path src-tauri/Cargo.toml --workspace --no-report
     cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --summary-only
     cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --html --output-dir target/coverage/crates
     cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --lcov --output-path target/coverage/crates/lcov.info
@@ -76,7 +76,7 @@ check: check-crates check-wit check-gadgets check-types
 
 # Check the Rust crate compiles
 check-crates:
-    cargo check --manifest-path src-tauri/Cargo.toml
+    cargo check --manifest-path src-tauri/Cargo.toml --workspace
 
 # Type-check the frontend
 check-types:
@@ -91,7 +91,7 @@ lint: lint-crates lint-gadgets lint-frontend lint-shell
 
 # Lint Rust (clippy, including test and bench targets)
 lint-crates:
-    cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+    cargo clippy --manifest-path src-tauri/Cargo.toml --workspace --all-targets -- -D warnings
 
 # The gadgets/ workspace defaults to wasm32-wasip2 via
 # `.cargo/config.toml`. Clippy runs on the host triple instead — the

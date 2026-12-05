@@ -1,0 +1,12 @@
+[package]
+name = "torchsnap-core"
+version = "0.16.0"
+description = "Launcher core of Torchsnap: search, gadgets, frecency, icons, settings and the control server, without any UI toolkit"
+authors = ["Jakob Westhoff <jakob@westhoffswelt.de> (https://westhoffswelt.de)"]
+edition = "2024"
+# The Tauri host lives in `src-tauri`, which is the workspace root.
+# Nothing here inherits from the workspace (`workspace = true`), so a
+# crate outside the workspace can depend on this one by path.
+workspace = "../../src-tauri"
+
+[dependencies]
