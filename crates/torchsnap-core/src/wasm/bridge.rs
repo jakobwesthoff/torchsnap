@@ -39,6 +39,7 @@ use super::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use super::bindings::outcome_of;
 use super::guest_lane::{GuestLane, GuestTarget, LaneLink, RuntimeTimers, SlotLinks};
 use super::judge::judge_settings_action;
+use super::published_catalog::PublishedCatalog;
 use super::runtime::clock::SystemClock;
 use super::runtime::instance::{GuestCallFailed, is_guest_call_failure};
 use super::runtime::lane::{Event, GadgetLane, LaneConfig, LaneError, LaneTarget, Queued};
@@ -223,6 +224,10 @@ struct InstanceSlot {
     /// The prefixes the running gadget described. Empty while it does not
     /// run, so the host routes nothing to it.
     prefixes: std::sync::RwLock<Arc<[String]>>,
+    /// The catalog of the instance in the slot, set and cleared with it.
+    /// The catalog search reads it here and not through `instance`, whose
+    /// lock a start holds while it compiles and instantiates the component.
+    published: std::sync::RwLock<Option<Arc<PublishedCatalog>>>,
     /// Set while `enable()` runs, so a switch that goes off meanwhile can
     /// cut the start.
     starting: AtomicBool,
@@ -236,6 +241,11 @@ struct InstanceSlot {
     /// can look into one after its start failed and the lane is gone.
     #[cfg(test)]
     built_tables: Mutex<Vec<Arc<RequestTable>>>,
+    /// Runs while `ensure_instance` holds the instance lock, before the
+    /// component is instantiated, so a test can hold a start inside the
+    /// window a cold compile opens.
+    #[cfg(test)]
+    instantiating: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
 impl InstanceSlot {
@@ -245,6 +255,11 @@ impl InstanceSlot {
         let mut slot = self.instance.lock().expect("instance slot not poisoned");
         if let Some(existing) = slot.as_ref() {
             return Ok(Arc::clone(existing));
+        }
+
+        #[cfg(test)]
+        if let Some(hook) = &*self.instantiating.lock().expect("not poisoned") {
+            hook();
         }
 
         let instance = self
@@ -294,6 +309,8 @@ impl InstanceSlot {
         link.bind(&lane);
         *self.lane.lock().expect("lane slot not poisoned") = Some(lane);
 
+        *self.published.write().expect("catalog slot not poisoned") =
+            Some(Arc::clone(arc.published()));
         *slot = Some(Arc::clone(&arc));
         self.crashed.store(false, Ordering::Relaxed);
         Ok(arc)
@@ -318,6 +335,7 @@ impl InstanceSlot {
             lane.target().shutdown();
         }
         *self.prefixes.write().expect("prefixes not poisoned") = Arc::from([]);
+        *self.published.write().expect("catalog slot not poisoned") = None;
     }
 
     /// Tears down an instance whose start failed after the slot built it.
@@ -707,10 +725,13 @@ impl WasmGadgetBridge {
             request_ids: Arc::new(AtomicU64::new(0)),
             lane: Mutex::new(None),
             prefixes: std::sync::RwLock::new(Arc::from([])),
+            published: std::sync::RwLock::new(None),
             starting: AtomicBool::new(false),
             abort_requested: Arc::new(AtomicBool::new(false)),
             #[cfg(test)]
             built_tables: Mutex::new(Vec::new()),
+            #[cfg(test)]
+            instantiating: Mutex::new(None),
         });
 
         Ok(Self {
@@ -1541,18 +1562,24 @@ impl Gadget for WasmGadgetBridge {
 /// `execute()`.
 impl ErasedSearch for WasmGadgetBridge {
     /// The list the running instance published, read without a guest
-    /// call and without the store lock, so it answers at once even while
-    /// a lane call runs. A gadget that is not running has no list.
+    /// call, the instance lock or the store lock, so it answers at once
+    /// while a lane call runs or a start builds its instance. A gadget that
+    /// is not running has no list.
     fn entries(&self) -> Vec<CatalogEntry> {
-        let Some(instance) = self.current_instance() else {
+        let Some(catalog) = self
+            .slot
+            .published
+            .read()
+            .expect("catalog slot not poisoned")
+            .clone()
+        else {
             return Vec::new();
         };
         let resolver = self
             .app_icon_resolver
             .as_ref()
             .map(|r| r as &dyn super::bindings::ResolveAppIcon);
-        instance
-            .published()
+        catalog
             .snapshot(|entries| {
                 super::bindings::resolve_catalog_entries_asset_icons(
                     entries,
@@ -4094,6 +4121,41 @@ migrations = ["migrations/001_init.sql"]
                 "\"Greet\"".to_owned()
             ))
         );
+        bridge.disable();
+    }
+
+    #[test]
+    fn the_catalog_answers_while_a_start_builds_its_instance() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = catalog_bridge(tmp.path());
+        bridge.disable();
+        let (entered, building) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let released = Mutex::new(released);
+        *bridge.slot.instantiating.lock().expect("not poisoned") = Some(Box::new(move || {
+            crate::best_effort::discard(entered.send(()), "the test may have stopped listening");
+            crate::best_effort::discard(
+                released.lock().expect("not poisoned").recv(),
+                "a test that failed drops the release",
+            );
+        }));
+        let bridge = Arc::new(bridge);
+        let starting = Arc::clone(&bridge);
+        let start = std::thread::spawn(move || Gadget::enable(&*starting));
+        building
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the start builds an instance");
+        let asking = Arc::clone(&bridge);
+
+        let listed = answers_within_three_seconds(move || ErasedSearch::entries(&*asking));
+
+        assert!(listed.is_empty(), "no instance is in the slot yet");
+        release.send(()).expect("the start waits");
+        start
+            .join()
+            .expect("the start does not panic")
+            .expect("enables");
+        assert_eq!(catalog_ids(&bridge), ["greet"]);
         bridge.disable();
     }
 

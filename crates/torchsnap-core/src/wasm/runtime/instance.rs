@@ -69,8 +69,8 @@ pub struct WasmGadgetInstance {
     /// made them.
     calls: Arc<RunningCalls>,
     /// The entries the instance published. The import writes through
-    /// the store's clone; the host reads this one, which needs no store
-    /// lock and so never waits behind a running call.
+    /// the store's clone; the bridge hands this one to its slot, where the
+    /// catalog search reads it without the store lock.
     published: Arc<PublishedCatalog>,
 }
 
@@ -127,7 +127,7 @@ impl WasmGadgetInstance {
     }
 
     /// The entries the instance published last.
-    pub(crate) fn published(&self) -> &PublishedCatalog {
+    pub(crate) fn published(&self) -> &Arc<PublishedCatalog> {
         &self.published
     }
 
