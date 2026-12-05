@@ -1,0 +1,20 @@
+---
+title: "Keep the scroll and focus state of primitives by key path"
+kind: feature
+component: ui
+status: blocked
+origin: discussion
+tags: [gpui-rewrite]
+---
+# Keep the scroll and focus state of primitives by key path
+
+Step 1.5 of `docs/spec/gadget-ui-plan.md`. Scroll and focus handles come from `use_keyed_state`, keyed by the view session and the node's key path (ADR 106).
+
+## Done when
+
+- A scrolling `div` keeps its offset across a new tree with the same key and starts at 0 under a new key.
+
+## Relations
+
+- Part of: [Build the gadget UI from layout primitives shared by host and SDK](01M8DAX86ZNK4KTT792XYBC2R7-build-the-gadget-ui-from-layout-primitives-shared-by-host-and-sdk.md)
+- Depends on: [Decode, check and bridge trees of primitives](01M8DAX8DC1PARED9Q0D1YTEW3-decode-check-and-bridge-trees-of-primitives.md)

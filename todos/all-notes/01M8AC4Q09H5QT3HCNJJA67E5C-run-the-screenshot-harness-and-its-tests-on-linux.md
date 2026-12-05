@@ -26,4 +26,5 @@ The screenshot harness in `crates/torchsnap-ui/src/test_support/screenshot.rs` l
 
 ## Relations
 
+- Part of: [Build the gadget UI from layout primitives shared by host and SDK](01M8DAX86ZNK4KTT792XYBC2R7-build-the-gadget-ui-from-layout-primitives-shared-by-host-and-sdk.md)
 - Relates to: [Build the GPUI app on Linux](01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md), whose first test build switched these off

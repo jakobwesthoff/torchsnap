@@ -1,0 +1,44 @@
+---
+title: "Build the gadget UI from layout primitives shared by host and SDK"
+kind: plan
+component: gadget-sdk
+impact: high
+origin: discussion
+tags: [gpui-rewrite, api-design]
+---
+# Build the gadget UI from layout primitives shared by host and SDK
+
+Coordinates the conversion of gadget UI to the layout primitives of
+`docs/spec/gadget-ui.md` (ADR 78), as gadget API 0.12, in the order of `docs/spec/gadget-ui-plan.md`. The design
+was settled and reviewed with Jakob on 2026-11-26 and 2026-11-27.
+
+## Goal
+
+The host renders the primitives, the shared components exist once for host
+and SDK, every gadget and the host's own UI use them, and the API 0.11 node
+kinds are gone.
+
+## Steps
+
+Phase 0, the removal of the tree vocabulary from the released-API check,
+was done before the steps were filed. Then, in this order: run the
+screenshot harness on Linux; count the gadget UI code and measure a long
+text; create `torchsnap-ui-kit`; build the GPUI backend of the primitives;
+decode, check and bridge trees of primitives; keep the state of primitives
+by key path; collect tab stops and route the keys of the search field;
+write the shared components. Phase 2 switches over the host's own UI, the
+clipboard and the bundled gadgets. Phase 3 removes the API 0.11 node
+kinds, ships gadget API 0.12 with the released copy reset, updates the
+gadget docs and counts the code again.
+
+## Code size
+
+No fixed budget (Jakob, 2026-11-27): count before and after with one
+method and report; clean architecture goes before code size, but nothing
+grows without need. Baseline on 2026-11-26 (non-blank, non-test lines):
+`gadgets/gadget-ui/src` 5 741, `gadgets/gadget-ui-host/src` 4 793,
+`crates/torchsnap-app/src/windows/launcher/gadget_view/` 4 138.
+
+## Relations
+
+- Part of: [Review the rewrite architecture and code size before further refactors](01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors.md)

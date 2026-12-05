@@ -37,4 +37,4 @@ is done.
 
 ## Relations
 
-- Relates to: [Design the gadget UI as layout primitives in the host and components in the SDK](01M87RATD0ANT8TEDEW68ZENC4-design-the-gadget-ui-as-layout-primitives-in-the-host-and-components-in.md), which settled the direction
+- Relates to: [Build the gadget UI from layout primitives shared by host and SDK](01M8DAX86ZNK4KTT792XYBC2R7-build-the-gadget-ui-from-layout-primitives-shared-by-host-and-sdk.md), the conversion it follows

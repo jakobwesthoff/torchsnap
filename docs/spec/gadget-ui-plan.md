@@ -145,9 +145,7 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
   primitives with actionables (specification, "Planned after the
   conversion"), with `input` and `slider` and the select component.
 
-## After the plan is reviewed
+## Todos
 
-Each step becomes a todo with a *Part of* line to a plan todo, and the
-investigation todo
-`01M87RATD0ANT8TEDEW68ZENC4-design-the-gadget-ui-as-layout-primitives-in-the-host-and-components-in.md`
-is closed.
+Each step is a todo with a *Part of* line to the plan todo
+`01M8DAX86ZNK4KTT792XYBC2R7-build-the-gadget-ui-from-layout-primitives-shared-by-host-and-sdk.md`.
