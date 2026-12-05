@@ -44,6 +44,10 @@ fn blake3_hash(bytes: &[u8]) -> [u8; 32] {
     *blake3::hash(bytes).as_bytes()
 }
 
+/// An image a call sent under a key: the allocation it came in, and the one
+/// the intake handed on for it.
+type SentImage = (Weak<[u8]>, Weak<[u8]>);
+
 /// Takes the images of a gadget's view calls.
 pub(crate) struct ImageIntake {
     hash: Hasher,
@@ -57,6 +61,10 @@ struct IntakeState {
     /// under two keys share one allocation. Weak, as the lane decides what
     /// stays.
     content: HashMap<SessionId, ContentIndex>,
+    /// Per session and key: the allocation a call sent last and the one the
+    /// intake handed on for it. A native view sends the same allocation on
+    /// every call while an image is unchanged; it is not hashed again.
+    sent: HashMap<SessionId, HashMap<String, SentImage>>,
     /// Per session: the package files its newest tree names, as handed to
     /// the lane, so a later call serves them without a read.
     held: HashMap<SessionId, BTreeMap<String, Arc<[u8]>>>,
@@ -114,7 +122,29 @@ impl ImageIntake {
                 ));
                 continue;
             }
-            let shared = self.shared(&mut state, session, bytes);
+            let unchanged = state
+                .sent
+                .get(&session)
+                .and_then(|sent| sent.get(&key))
+                .filter(|(incoming, _)| {
+                    incoming
+                        .upgrade()
+                        .is_some_and(|incoming| Arc::ptr_eq(&incoming, &bytes))
+                })
+                .and_then(|(_, handed)| handed.upgrade());
+            let shared = match unchanged {
+                Some(handed) => handed,
+                None => {
+                    let incoming = Arc::downgrade(&bytes);
+                    let shared = self.shared(&mut state, session, bytes);
+                    state
+                        .sent
+                        .entry(session)
+                        .or_default()
+                        .insert(key.clone(), (incoming, Arc::downgrade(&shared)));
+                    shared
+                }
+            };
             images.push((StoreKey::Bytes(key), shared));
         }
 
@@ -135,6 +165,7 @@ impl ImageIntake {
     pub(crate) fn forget(&self, session: SessionId) {
         let mut state = self.state();
         state.content.remove(&session);
+        state.sent.remove(&session);
         state.held.remove(&session);
     }
 
@@ -347,6 +378,43 @@ mod tests {
             Ok(vec![3u8; length])
         });
         (files, read)
+    }
+
+    static HASHED: AtomicUsize = AtomicUsize::new(0);
+
+    /// Hashes as the intake does and counts the calls.
+    fn counting_hash(bytes: &[u8]) -> [u8; 32] {
+        HASHED.fetch_add(1, Ordering::SeqCst);
+        blake3_hash(bytes)
+    }
+
+    #[test]
+    fn a_preview_sent_again_unchanged_is_not_hashed_again() {
+        let intake = ImageIntake::default().with_hasher(counting_hash);
+        let mut warnings = Vec::new();
+        let preview: Arc<[u8]> = Arc::from(vec![7u8; IMAGE_BYTES as usize]);
+        let before = HASHED.load(Ordering::SeqCst);
+
+        let (first, _) = intake.take(
+            ONE,
+            vec![("preview".into(), Arc::clone(&preview))],
+            None,
+            &mut warnings,
+        );
+        let (second, _) = intake.take(
+            ONE,
+            vec![("preview".into(), Arc::clone(&preview))],
+            None,
+            &mut warnings,
+        );
+
+        assert_eq!(
+            HASHED.load(Ordering::SeqCst) - before,
+            1,
+            "the unchanged preview was hashed again"
+        );
+        assert!(Arc::ptr_eq(&first[0].1, &second[0].1));
+        assert!(warnings.is_empty(), "{warnings:?}");
     }
 
     #[test]
