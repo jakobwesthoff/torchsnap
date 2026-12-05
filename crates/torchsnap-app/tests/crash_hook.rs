@@ -270,6 +270,12 @@ fn a_recovered_panic_leaves_exactly_one_log_line_with_its_stack() {
     assert_eq!(lines.len(), 1, "{log}");
     assert!(lines[0].contains(" ERROR "), "{}", lines[0]);
     assert!(lines[0].contains(" stack="), "{}", lines[0]);
+    let (_, stack) = lines[0].rsplit_once(" stack=").expect("a stack");
+    let first = stack.split(" | ").next().expect("a frame");
+    assert!(
+        first.contains("tests/crash_hook.rs"),
+        "the stack starts at the panicking code, not in the hook: {stack}"
+    );
     assert!(
         lines[0].contains("in_scope"),
         "the stack names the panicking function: {}",

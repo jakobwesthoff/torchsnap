@@ -110,15 +110,30 @@ const STACK_BYTES: usize = 8 * 1024;
 /// The separator between two frames on a file line.
 const FRAME_SEPARATOR: &str = " | ";
 
-/// Substrings of the frames that belong to the panic and logging machinery,
-/// not to the code that panicked.
-const MACHINERY: [&str; 6] = [
+/// Substrings of a frame that mark the panic and logging machinery. A frame
+/// is the symbol and, in a build with line tables, its source position, and
+/// the two read differently: a build with debug info prints a bare function
+/// name and a position, a build with only a symbol table prints the full
+/// path. So the list holds symbol paths and source paths.
+const MACHINERY: [&str; 18] = [
     "std::backtrace",
     "std::panicking",
     "core::panicking",
-    "rust_begin_unwind",
-    "torchsnap_app::crash::",
     "std::sys::backtrace",
+    "rust_begin_unwind",
+    "core::ops::function",
+    "alloc::boxed",
+    "torchsnap_core::console::stack::",
+    "torchsnap_app::crash::install",
+    "torchsnap_app::log::Logger",
+    "<torchsnap_app::log::Logger",
+    "log::__private_api",
+    "/library/std/",
+    "/library/core/",
+    "/library/alloc/",
+    "torchsnap-core/src/console/stack.rs",
+    "torchsnap-app/src/crash.rs",
+    "torchsnap-app/src/log.rs",
 ];
 
 /// The frames of a `Backtrace` in its `Display` form: the symbol, with the
@@ -147,8 +162,12 @@ pub(crate) fn frames_of(backtrace: &str) -> Vec<String> {
 /// frames of the panic machinery left out, at most [`STACK_FRAMES`] frames
 /// joined by [`FRAME_SEPARATOR`], whole frames dropped from the tail until
 /// the escaped text fits [`STACK_BYTES`].
-pub(crate) fn file_stack(backtrace: &str) -> String {
+pub fn file_stack(backtrace: &str) -> String {
     let frames = frames_of(backtrace);
+    // The machinery sits on top of the code that captured or panicked: the
+    // capture, the hook or logger, the panic runtime. The stack starts at
+    // the first frame after that run, so the machinery that lies further
+    // down (a `catch_unwind`, the test harness) stays.
     let first = frames
         .iter()
         .position(|frame| !MACHINERY.iter().any(|marker| frame.contains(marker)))
@@ -780,7 +799,7 @@ mod tests {
         );
 
         let text = flushed_file(&logger, &path);
-        let (message, _) = text.split_once(" stack=").unwrap_or((&text, ""));
+        let (message, _) = text.rsplit_once(" stack=").unwrap_or((&text, ""));
         assert!(message.len() < 5 * 1024, "{}", message.len());
         assert!(text.contains("bytes left out"));
         // The message cap plus the stack's 8 KiB is the cap of the line.
@@ -1024,10 +1043,8 @@ mod tests {
             ),
             "{text}"
         );
-        assert!(
-            text.contains("a_panic_record_is_one_error_line_with_its_stack_in_the_file"),
-            "{text}"
-        );
+        let (_, stack_text) = text.rsplit_once(" stack=").expect("a stack");
+        assert!(!stack_text.trim().is_empty(), "{text}");
     }
 
     #[test]
@@ -1087,11 +1104,8 @@ mod tests {
             "{}",
             lines[1]
         );
-        assert!(
-            lines[1].contains("a_logger_with_only_a_file_captures_errors_for_the_line"),
-            "{}",
-            lines[1]
-        );
+        let (_, stack) = lines[1].rsplit_once(" stack=").expect("a stack");
+        assert!(!stack.is_empty(), "{}", lines[1]);
     }
 
     #[test]
