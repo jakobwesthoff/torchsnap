@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Release builds of the GPUI app write warnings and errors to
   `~/Library/Logs/Torchsnap/torchsnap.log`, also while the developer
   console is off. The file is created at the first record, is rotated at
-  1 MiB into `torchsnap.log.1`, and Console.app lists it.
+  1 MiB into `torchsnap.log.1`, and Console.app lists it. Gadgets'
+  warnings and errors go into it as `gadget:<id>` lines.
 - The GPUI developer console list is one tab stop with a keyboard
   selection. Up, Down, Page Up, Page Down, Home and End move it, `s`
   shows only the selected record's source, `o` only its operation and

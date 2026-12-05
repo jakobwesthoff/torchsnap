@@ -33,6 +33,8 @@ use std::sync::{Arc, OnceLock};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
 
+use torchsnap_core::console::Level as ConsoleLevel;
+
 use crate::file_log::{FILE_NAME, FileSink, LogFile, MAX_BYTES, stderr_report};
 
 /// Where records go while the console collects them. Implemented by the
@@ -122,6 +124,17 @@ impl Logger {
 
     fn has_file(&self) -> bool {
         self.file.get().is_some()
+    }
+
+    /// A guest record of level warn or above as one file line. The
+    /// collector has already filtered by level.
+    fn write_guest(&self, time: &str, gadget: &str, level: ConsoleLevel, message: &str) {
+        if let Some(file) = self.file.get() {
+            file.write(format!(
+                "{time} {} gadget:{gadget}: {message}",
+                level.label()
+            ));
+        }
     }
 
     fn feeds_file(&self, metadata: &Metadata) -> bool {
@@ -222,6 +235,21 @@ pub fn attach_file(dir: &Path) {
         }
         Err(error) => log::warn!("the log file cannot be started: {error}"),
     }
+}
+
+/// Sends the warn and error records of gadgets to the log file as well.
+/// Gadgets log through core's collector, not through the `log` crate, so
+/// the collector needs a mirror of its own. Without a log file there is
+/// nothing to mirror into, and the collector keeps asking gadgets to log
+/// only for the console.
+pub fn mirror_guest_records(collector: &torchsnap_core::console::Collector) {
+    if !LOGGER.has_file() {
+        return;
+    }
+    collector.set_guest_file_mirror(|gadget, level, message| {
+        let time = chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false);
+        LOGGER.write_guest(&time, gadget, level, message);
+    });
 }
 
 /// [`attach_file`] for the app's log directory, in release builds only:
@@ -456,6 +484,26 @@ mod tests {
         assert!(text.contains("WARN torchsnap_app: kept warn"), "{text}");
         assert!(text.contains("ERROR gpui: kept error"), "{text}");
         assert!(!text.contains("not kept"), "{text}");
+    }
+
+    #[test]
+    fn a_guest_record_becomes_a_file_line_naming_the_gadget() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("torchsnap.log");
+        let logger = Logger::new(false);
+        logger.attach_file(file_sink(&path));
+
+        logger.write_guest(
+            "2026-11-16T01:02:03+01:00",
+            "hello-world",
+            ConsoleLevel::Error,
+            "the request failed",
+        );
+
+        assert_eq!(
+            wait_for_file(&path, 1),
+            "2026-11-16T01:02:03+01:00 ERROR gadget:hello-world: the request failed\n"
+        );
     }
 
     #[test]

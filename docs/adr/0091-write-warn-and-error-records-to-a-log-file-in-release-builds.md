@@ -51,10 +51,16 @@ unchanged.
 
 - A packaged app leaves its warnings and errors in a file a user can
   attach to a bug report.
-- Records of gadgets (WIT `logging.log`) bypass the `log` crate and do
-  not reach the file. The todo
-  `01KWG2FTAE87ZZD75QGCPA6TTZ-gadget-warn-and-error-records-do-not-reach-the-log-file.md`
-  tracks it.
+- Records of gadgets (WIT `logging.log`) bypass the `log` crate. The
+  collector in core has a second mirror next to the debug stderr one,
+  set by the app when a log file exists. `Collector::record_guest`
+  hands it each guest record of level warn and above, also while the
+  console is off, and the line reads
+  `<time> <LEVEL> gadget:<id>: <message>`. Fields and durations stay
+  with the console. Info and below never reach the file. Because the
+  mirror makes the host answer yes to a gadget's `enabled()` call, a
+  gadget formats its records of every level in release builds, and the
+  collector drops all but warn and error.
 - At most two files of about 1 MiB each stay on disk.
 - Records still queued when the process ends are lost. `crash.log`
   covers panics.

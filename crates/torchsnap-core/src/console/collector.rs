@@ -9,7 +9,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
@@ -93,6 +93,10 @@ fn guest_mirror_line(gadget: &str, level: Level, message: &str) -> Option<String
         level.label()
     ))
 }
+
+/// Takes the guest records of level warn and above: gadget id, level and
+/// message. The app writes them into its log file (ADR 0091).
+type FileMirror = Box<dyn Fn(&str, Level, &str) + Send + Sync>;
 
 fn stderr_mirror() -> Option<Mirror> {
     cfg!(debug_assertions).then(|| {
@@ -220,6 +224,10 @@ pub(super) struct Shared {
     /// Receives the stderr line of each guest record that passes
     /// [`guest_mirror_line`]. `None` in release builds.
     mirror: Option<Mirror>,
+    /// Set once by the app in release builds that keep a log file. Warn
+    /// and error guest records reach it whatever the console setting
+    /// says, and like the stderr mirror it never touches the buffer.
+    file_mirror: OnceLock<FileMirror>,
 }
 
 impl Shared {
@@ -271,6 +279,7 @@ impl Collector {
                 newest,
                 open_operations: Mutex::new(HashMap::new()),
                 mirror,
+                file_mirror: OnceLock::new(),
             }),
         };
         collector.set_enabled(enabled);
@@ -281,7 +290,17 @@ impl Collector {
     /// setting says. A gadget asks the host before it formats a record,
     /// so the host answers yes to that as well.
     pub fn mirrors_guest_records(&self) -> bool {
-        self.shared.mirror.is_some()
+        self.shared.mirror.is_some() || self.shared.file_mirror.get().is_some()
+    }
+
+    /// Hands guest records of level warn and above to `mirror`, also
+    /// while the console is off. Only the first mirror counts; the
+    /// return value says whether this one was taken.
+    pub fn set_guest_file_mirror(
+        &self,
+        mirror: impl Fn(&str, Level, &str) + Send + Sync + 'static,
+    ) -> bool {
+        self.shared.file_mirror.set(Box::new(mirror)).is_ok()
     }
 
     /// One atomic load. Every way in checks this before it formats or
@@ -362,6 +381,11 @@ impl Collector {
             && let Some(line) = guest_mirror_line(gadget, level, &message)
         {
             mirror(&line);
+        }
+        if level.is_important()
+            && let Some(mirror) = self.shared.file_mirror.get()
+        {
+            mirror(gadget, level, &message);
         }
         if !self.is_enabled() {
             return;
@@ -714,6 +738,80 @@ mod tests {
         assert_eq!(collector.len(), 0);
         let (mirrored, _) = mirrored(false);
         assert!(mirrored.mirrors_guest_records());
+    }
+
+    // ---- guest records in the log file ---------------------------
+
+    type Seen = Arc<Mutex<Vec<(String, Level, String)>>>;
+
+    fn file_mirrored(enabled: bool) -> (Collector, Seen) {
+        let seen: Seen = Arc::default();
+        let sink = Arc::clone(&seen);
+        let collector = Collector::build(enabled, Limits::default(), None);
+        assert!(
+            collector.set_guest_file_mirror(move |gadget, level, message| {
+                sink.lock().expect("a test sink is never poisoned").push((
+                    gadget.to_owned(),
+                    level,
+                    message.to_owned(),
+                ));
+            })
+        );
+        (collector, seen)
+    }
+
+    #[test]
+    fn guest_warn_and_error_records_reach_the_file_mirror_with_the_console_off() {
+        let (collector, seen) = file_mirrored(false);
+
+        collector.record_guest("hello", None, Level::Warn, "slow".into(), vec![], None);
+        collector.record_guest("hello", None, Level::Error, "broke".into(), vec![], None);
+
+        assert_eq!(
+            *seen.lock().expect("never poisoned"),
+            [
+                ("hello".to_owned(), Level::Warn, "slow".to_owned()),
+                ("hello".to_owned(), Level::Error, "broke".to_owned()),
+            ]
+        );
+        assert_eq!(collector.len(), 0, "the mirror collects nothing");
+        assert!(!collector.holds_buffer());
+    }
+
+    #[test]
+    fn guest_info_and_below_stay_out_of_the_file_mirror() {
+        let (collector, seen) = file_mirrored(true);
+
+        for level in [Level::Trace, Level::Debug, Level::Info] {
+            collector.record_guest("g", None, level, "quiet".into(), vec![], None);
+        }
+
+        assert!(seen.lock().expect("never poisoned").is_empty());
+    }
+
+    #[test]
+    fn a_collecting_console_feeds_the_file_mirror_and_the_buffer_once_each() {
+        let (collector, seen) = file_mirrored(true);
+
+        collector.record_guest("g", None, Level::Error, "both".into(), vec![], None);
+
+        assert_eq!(seen.lock().expect("never poisoned").len(), 1);
+        let held = collector.records();
+        assert_eq!(held.iter().filter(|r| r.message == "both").count(), 1);
+    }
+
+    #[test]
+    fn a_file_mirror_makes_the_collector_ask_gadgets_to_log() {
+        let collector = Collector::build(false, Limits::default(), None);
+        assert!(!collector.mirrors_guest_records());
+
+        assert!(collector.set_guest_file_mirror(|_, _, _| {}));
+
+        assert!(collector.mirrors_guest_records());
+        assert!(
+            !collector.set_guest_file_mirror(|_, _, _| {}),
+            "only the first mirror counts"
+        );
     }
 
     // ---- off: D22 -----------------------------------------------
