@@ -43,6 +43,12 @@ fn panics_when_asked() {
             in_scope("recovered in a scope");
             on_thread("torchsnap-core", "recovered on a runtime thread");
         }
+        "in-backtrace" => {
+            // A panic raised inside std's backtrace code: the hook must not
+            // capture a backtrace of its own there.
+            let _inside = torchsnap_core::panics::BacktraceGuard::enter();
+            panic!("inside backtrace code");
+        }
         "crash-first" => {
             let outcome = std::panic::catch_unwind(|| panic!("the first crash"));
             assert!(outcome.is_err());
@@ -259,5 +265,23 @@ fn a_recovered_panic_leaves_exactly_one_log_line_with_its_stack() {
         lines[0].contains("in_scope"),
         "the stack names the panicking function: {}",
         lines[0]
+    );
+}
+
+#[test]
+fn a_panic_inside_backtrace_code_still_writes_a_report_without_capturing() {
+    let scratch = recovered_dir();
+
+    run_child(scratch.path(), "in-backtrace");
+
+    let report = std::fs::read_to_string(crash::crash_file(scratch.path()))
+        .expect("the hook wrote crash.log");
+    assert!(
+        report.contains("\nmessage: inside backtrace code\n"),
+        "{report}"
+    );
+    assert!(
+        report.contains("backtrace:\nunavailable (panic inside backtrace code)\n"),
+        "{report}"
     );
 }

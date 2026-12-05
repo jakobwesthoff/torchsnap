@@ -2178,10 +2178,10 @@ mod tests {
     }
 
     #[test]
-    fn the_first_twenty_errors_of_a_burst_carry_a_stack() {
+    fn a_burst_of_errors_captures_its_budget_and_then_declines() {
         let _serial = serial();
         let collector = on();
-        for n in 0..25 {
+        for n in 0..200 {
             collector
                 .log()
                 .write(Level::Error, "t", format!("e{n}"), vec![], None);
@@ -2192,8 +2192,12 @@ mod tests {
             .filter(|r| r.level == Level::Error)
             .map(|r| !r.details.is_empty())
             .collect();
-        assert_eq!(with.len(), 25);
+        assert_eq!(with.len(), 200);
         assert!(with[..20].iter().all(|has| *has), "{with:?}");
+        // The burst takes a few milliseconds: it can cross at most one
+        // second boundary, which gives the budget twice.
+        let stacks = with.iter().filter(|has| **has).count();
+        assert!(stacks <= 2 * 20, "{stacks} stacks of 200 errors");
     }
 
     #[test]

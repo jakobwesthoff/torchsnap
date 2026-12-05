@@ -1114,17 +1114,20 @@ mod tests {
     }
 
     #[test]
-    fn the_first_twenty_errors_of_a_burst_capture() {
+    fn a_burst_of_errors_captures_its_budget_and_then_declines() {
         let _serial = stack_serial();
         let (logger, sink) = collecting_logger();
 
-        for _ in 0..25 {
+        for _ in 0..200 {
             write(&logger, Level::Error, "torchsnap_app::tray", "burst");
         }
 
         let stacks = sink.stacks();
-        assert_eq!(stacks.len(), 25);
+        assert_eq!(stacks.len(), 200);
         assert!(stacks[..20].iter().all(|has| *has), "{stacks:?}");
+        // A few milliseconds cross at most one second boundary.
+        let taken = stacks.iter().filter(|has| **has).count();
+        assert!(taken <= 2 * 20, "{taken} stacks of 200 errors");
     }
 
     #[test]
