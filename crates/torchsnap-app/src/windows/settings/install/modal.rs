@@ -17,6 +17,7 @@ use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::{Button, ButtonSize, ButtonVariant};
 use torchsnap_ui::controls::copy_button::CopyButton;
 use torchsnap_ui::controls::disclosure::Disclosure;
+use torchsnap_ui::controls::tag::Tag;
 use torchsnap_ui::overlay::modal::Modal;
 use torchsnap_ui::theme;
 
@@ -28,15 +29,27 @@ use crate::install;
 /// number below the request's id.
 struct Nodes {
     owner: ElementId,
+    /// The request's text-node prefix, which ids of other parts share.
+    prefix: SharedString,
     next: Cell<usize>,
 }
 
 impl Nodes {
     fn new(request_id: &str) -> Self {
+        let prefix = SharedString::from(format!("install-review-text-{request_id}"));
         Self {
-            owner: SharedString::from(format!("install-review-text-{request_id}")).into(),
+            owner: prefix.clone().into(),
+            prefix,
             next: Cell::new(0),
         }
+    }
+
+    /// An id for a [`Tag`], numbered from the same counter as the texts so
+    /// two tags with the same label never share one.
+    fn tag_id(&self) -> ElementId {
+        let n = self.next.get();
+        self.next.set(n + 1);
+        SharedString::from(format!("{}-tag-{n}", self.prefix)).into()
     }
 
     fn text(&self, string: impl Into<SharedString>) -> Text {
@@ -276,7 +289,7 @@ fn group_block(group: &PermissionGroup, show_changes: bool, nodes: &Nodes, cx: &
             .child(nodes.text(group.title)),
     );
     if group.broad {
-        heading = heading.child(tag("Broad access", palette.warning, nodes, cx));
+        heading = heading.child(tag("Broad access", palette.warning, nodes));
     }
     let mut lines = div().flex().flex_col().gap(px(2.)).min_w_0().child(heading);
     if let Some(note) = group.note {
@@ -343,10 +356,10 @@ fn entry_block(entry: &GroupEntry, show_changes: bool, nodes: &Nodes, cx: &App) 
                 div().child(nodes.text(text))
             });
         for entry_tag in tags {
-            row = row.child(tag(entry_tag.label, palette.warning, nodes, cx));
+            row = row.child(tag(entry_tag.label, palette.warning, nodes));
         }
         if let Some(marker) = marker {
-            row = row.child(tag(marker, palette.accent, nodes, cx));
+            row = row.child(tag(marker, palette.accent, nodes));
         }
         row
     };
@@ -374,17 +387,8 @@ fn entry_block(entry: &GroupEntry, show_changes: bool, nodes: &Nodes, cx: &App) 
 }
 
 /// A small label, such as "Broad access" or "New".
-fn tag(label: &'static str, color: gpui::Hsla, nodes: &Nodes, _cx: &App) -> AnyElement {
-    div()
-        .px(px(4.))
-        .rounded(px(4.))
-        .bg(color.opacity(0.15))
-        .text_size(px(10.))
-        .line_height(px(14.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(color)
-        .child(nodes.text(label))
-        .into_any_element()
+fn tag(label: &'static str, color: gpui::Hsla, nodes: &Nodes) -> AnyElement {
+    Tag::filled(nodes.tag_id(), label, color).into_any_element()
 }
 
 #[cfg(test)]
@@ -399,6 +403,29 @@ mod tests {
         assert!(first.id().is_some(), "the text has no id");
         assert_ne!(first.id(), second.id());
         assert_eq!(first.text().as_ref(), "Weather 1.0");
+    }
+
+    #[test]
+    fn two_tags_with_the_same_label_get_different_ids() {
+        let nodes = Nodes::new("req-1");
+        assert_ne!(nodes.tag_id(), nodes.tag_id());
+    }
+
+    #[test]
+    fn the_ids_of_texts_and_tags_come_from_one_counter() {
+        let nodes = Nodes::new("req-1");
+        let text = nodes.text("a");
+        let id = nodes.tag_id();
+        let next = nodes.text("b");
+        assert_ne!(text.id(), next.id());
+        assert_eq!(
+            id,
+            ElementId::from(SharedString::from("install-review-text-req-1-tag-1"))
+        );
+        assert_eq!(
+            next.id(),
+            Some(&ElementId::from((nodes.owner.clone(), "text-2")))
+        );
     }
 
     #[test]

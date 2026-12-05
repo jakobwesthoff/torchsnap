@@ -2,11 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The `Tag`: a small outlined label, such as a permission.
+//! The `Tag`: a small outlined label, such as a permission, or a smaller
+//! filled one in a colour of the caller's.
 
 use gpui::{
-    App, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Text, Window,
-    div, px,
+    App, ElementId, FontWeight, Hsla, IntoElement, ParentElement, RenderOnce, SharedString, Styled,
+    Text, Window, div, px,
 };
 
 use super::badge::Tone;
@@ -17,6 +18,8 @@ pub struct Tag {
     id: ElementId,
     text: SharedString,
     tone: Tone,
+    /// The colour of a filled tag, which replaces the outline.
+    filled: Option<Hsla>,
 }
 
 impl Tag {
@@ -28,6 +31,18 @@ impl Tag {
             id: id.into(),
             text: text.into(),
             tone: Tone::default(),
+            filled: None,
+        }
+    }
+
+    /// A filled tag in `color`: the text in `color` on a 15 % tint of it,
+    /// 10 px text, no outline and no fixed height. It is smaller than the
+    /// outlined tag, shrinks and wraps with its row, and is meant for a
+    /// marker next to a line of text.
+    pub fn filled(id: impl Into<ElementId>, text: impl Into<SharedString>, color: Hsla) -> Self {
+        Self {
+            filled: Some(color),
+            ..Self::new(id, text)
         }
     }
 
@@ -49,6 +64,18 @@ impl RenderOnce for Tag {
         let palette = theme::palette(cx);
         let (text, _) = self.tone.colours(&palette);
         let text_node = self.text_node();
+        if let Some(color) = self.filled {
+            return div()
+                .px(px(4.))
+                .rounded(px(4.))
+                .bg(color.opacity(0.15))
+                .text_size(px(10.))
+                .line_height(px(14.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(color)
+                .child(text_node)
+                .into_any_element();
+        }
         let outline = match self.tone {
             Tone::Neutral => palette.border,
             Tone::Accent | Tone::Error => text.opacity(0.4),
@@ -67,6 +94,7 @@ impl RenderOnce for Tag {
             .line_height(px(16.))
             .whitespace_nowrap()
             .child(text_node)
+            .into_any_element()
     }
 }
 
@@ -98,6 +126,38 @@ mod tests {
             Some(&ElementId::from((ElementId::from("tag-a"), "text")))
         );
         assert_eq!(a.text().as_ref(), "Network");
+    }
+
+    #[gpui::test]
+    fn a_filled_tag_is_its_text_line_high_and_smaller_than_the_outlined_tag(
+        cx: &mut TestAppContext,
+    ) {
+        let color = gpui::black();
+        let height = laid_out_height(cx, move || {
+            Tag::filled("tag", "New", color).into_any_element()
+        });
+        assert_eq!(height, 14.0);
+        let filled = laid_out_width(cx, move || Tag::filled("tag", "Broad access", color));
+        let outlined = laid_out_width(cx, || Tag::new("tag", "Broad access"));
+        assert!(filled < outlined, "{filled} is not below {outlined}");
+    }
+
+    #[gpui::test]
+    fn a_filled_tag_paints_no_outline(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, || {
+            Tag::filled("tag", "New", gpui::black()).into_any_element()
+        });
+        let palette = cx.update(|_, cx| theme::palette(cx));
+        assert!(!paints_border(cx, palette.border));
+    }
+
+    #[test]
+    fn a_filled_tag_names_its_text_node_after_its_id_like_any_tag() {
+        let tag = Tag::filled("tag-f", "New", gpui::black());
+        assert_eq!(
+            tag.text_node().id(),
+            Some(&ElementId::from((ElementId::from("tag-f"), "text")))
+        );
     }
 
     #[gpui::test]

@@ -171,6 +171,11 @@ fn tag_accent(_: &mut Window, _: &mut App) -> AnyElement {
         .into_any_element()
 }
 
+fn tag_filled(_: &mut Window, cx: &mut App) -> AnyElement {
+    let warning = crate::theme::palette(cx).warning;
+    Tag::filled("gallery-tag-filled", "Broad access", warning).into_any_element()
+}
+
 fn filter_pill_off(_: &mut Window, _: &mut App) -> AnyElement {
     FilterPill::new("story-pill-off", "Errors", false)
         .count(12)
@@ -218,6 +223,7 @@ pub const STORIES: &[Story] = &[
     Story::new("Badge", "error", badge_error),
     Story::new("Tag", "neutral", tag_neutral),
     Story::new("Tag", "accent", tag_accent),
+    Story::new("Tag", "filled", tag_filled),
     Story::new("Filter pill", "off", filter_pill_off),
     Story::new("Filter pill", "on", filter_pill_on),
     Story::new("Filter pill", "disabled", filter_pill_disabled),
