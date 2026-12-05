@@ -981,7 +981,10 @@ mod tests {
         let cap = FilesystemCap::below_root(&[plist.into()], &ctx, &root).expect("compile");
 
         assert!(cap.file_exists(plist));
-        assert_eq!(cap.read_file(plist).expect("the file reads"), b"<plist/>");
+        assert_eq!(
+            cap.read_file(plist, false).expect("the file reads"),
+            b"<plist/>"
+        );
         let metadata = cap.metadata(plist).expect("the metadata reads");
         assert_eq!(metadata.size, 8);
         assert!(!metadata.is_symlink);
@@ -1019,7 +1022,7 @@ mod tests {
 
         assert!(!cap.file_exists(real));
         assert!(matches!(
-            cap.read_file(real),
+            cap.read_file(real, false),
             Err(FilesystemError::NotFound)
         ));
     }
@@ -1038,7 +1041,7 @@ mod tests {
 
         let cap = FilesystemCap::below_root(&["/data/**".into()], &ctx, &root).expect("compile");
 
-        let result = cap.read_file("/data/link.txt");
+        let result = cap.read_file("/data/link.txt", false);
         assert!(
             matches!(result, Err(FilesystemError::PermissionDenied(_))),
             "{result:?}"
@@ -1130,7 +1133,10 @@ mod tests {
 
         for bad in ["data/file.txt", "/data/../data/file.txt", "/data//file.txt"] {
             assert!(
-                matches!(cap.read_file(bad), Err(FilesystemError::InvalidPath(_))),
+                matches!(
+                    cap.read_file(bad, false),
+                    Err(FilesystemError::InvalidPath(_))
+                ),
                 "{bad}"
             );
         }
