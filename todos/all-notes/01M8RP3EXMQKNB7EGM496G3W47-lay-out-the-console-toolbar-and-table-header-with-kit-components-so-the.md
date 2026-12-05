@@ -2,7 +2,6 @@
 title: "Lay out the console toolbar and table header with kit components so the controls match"
 kind: improvement
 component: ui
-status: needs-discussion
 origin: review
 tags: [rendering, gpui-rewrite, ux]
 ---
@@ -35,7 +34,7 @@ Options paper and pictures: Linux logbook `design/console-toolbar/options.md` an
 - The console's filter fills the row.
 - The table header: `ColumnSpec::lead`, the room before a column's text that a marker in the rows takes, read by the width, the header and the rows.
 - Settings and the text field story move onto `FieldFrame` in the same change; no magnifier or clear button now.
-- Next: a build plan, shown to Jakob step by step.
+- Build plan (asqr round 139, approved): Linux logbook `design/console-toolbar/plan.md`. The size class is the existing `ButtonSize` through `Sizable` (no new enum; small 24, regular 32; default small), one private `field_box` helper draws the box of the select and of `FieldFrame`, the select's 2 pt transparent ring slot goes, `ColumnSpec::lead` with `rows::SOURCE_LEAD`. Settings rows without a description get 4 pt lower (48 → 44, like a switch row): accepted.
 
 ## Evidence
 
@@ -46,3 +45,4 @@ Options paper and pictures: Linux logbook `design/console-toolbar/options.md` an
 
 - 2026-12-01, Jakob, asqr round 106: file it (Todo anlegen). His note: "ja aber auch hier will ich diskutieren wie. das soll am ende durch saubere komponenten gelayoutet werden und nicht "einfach nur fertig gemacht" werden"
 - 2026-12-01, Jakob, asqr round 133: FieldFrame with the select's box, 24 pt through a size class, filter fills the row, header `lead`, settings and story included; plan first.
+- 2026-12-01, Jakob, asqr round 139: the plan approved; rows without a description 44 high.
