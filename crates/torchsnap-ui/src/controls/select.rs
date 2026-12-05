@@ -17,9 +17,9 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, ClickEvent, ElementId, Entity, InteractiveElement, IntoElement, KeyDownEvent,
+    App, ClickEvent, ElementId, Entity, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
     ParentElement, RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    Window, div, px, svg, transparent_black,
+    Subscription, Window, div, px, svg, transparent_black,
 };
 
 use crate::a11y::{Accessible, Role};
@@ -324,6 +324,10 @@ struct SelectState {
     open: bool,
     highlighted: usize,
     scroll: ScrollHandle,
+    /// The trigger's focus handle. The list holds no focusable element,
+    /// so focus leaving the trigger is focus leaving the control.
+    focus: FocusHandle,
+    _closes_on_focus_out: Subscription,
 }
 
 /// The parts of the control the event handlers need, shared between them.
@@ -457,18 +461,41 @@ impl RenderOnce for Select {
 
         let state = window.use_keyed_state(child_id(&id, "state"), cx, {
             let initial = initial_highlight(&options, &selected);
-            move |_, _| SelectState {
-                open: default_open,
-                highlighted: initial,
-                scroll: ScrollHandle::new(),
+            move |window, cx| {
+                let focus = cx.focus_handle().tab_stop(true);
+                // An open list over the page must not outlive the focus
+                // that opened it: Tab, a click that focuses something else
+                // and a window that loses focus all close it. GPUI draws no
+                // frame for a state change made while it reports a focus
+                // loss, so the redraw is deferred.
+                let closes =
+                    cx.on_focus_out(&focus, window, |state: &mut SelectState, _, window, cx| {
+                        if state.open {
+                            state.open = false;
+                            window.defer(cx, |window, _| window.refresh());
+                        }
+                    });
+                SelectState {
+                    open: default_open,
+                    highlighted: initial,
+                    scroll: ScrollHandle::new(),
+                    focus,
+                    _closes_on_focus_out: closes,
+                }
             }
         });
-        let (open, highlighted, scroll) = {
+        // A disabled control cannot show its list, and it must not show it
+        // again by itself when it is enabled later.
+        if disabled && state.read(cx).open {
+            state.update(cx, |state, _| state.open = false);
+        }
+        let (open, highlighted, scroll, focus) = {
             let state = state.read(cx);
             (
-                state.open && !disabled,
+                state.open,
                 state.highlighted,
                 state.scroll.clone(),
+                state.focus.clone(),
             )
         };
         let rows = options.len();
@@ -521,8 +548,7 @@ impl RenderOnce for Select {
             let on_click = shared.clone();
             let on_key = shared.clone();
             trigger
-                .focusable()
-                .tab_stop(true)
+                .track_focus(&focus)
                 .cursor_pointer()
                 .focus_visible(|style| focus_ring(style, cx))
                 .on_click(move |event, window, cx| on_click.on_trigger_click(event, window, cx))
@@ -787,6 +813,8 @@ mod tests {
     };
 
     use super::*;
+    use crate::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
+    use crate::controls::button::Button;
     use crate::controls::testing::{
         click, click_selector, focus_first_tab_stop, press, ring_pixels, target,
     };
@@ -1090,6 +1118,144 @@ mod tests {
         press(cx, "escape");
         assert!(!is_open(cx));
         assert!(seen.borrow().is_empty());
+    }
+
+    // =========================================================
+    // Focus leaves the control
+    // =========================================================
+
+    /// A window like the app's: Tab moves from a button over the select
+    /// to another button, and the root keeps focus.
+    struct Around {
+        root: FocusHandle,
+        disabled: bool,
+        multi: bool,
+    }
+
+    impl Render for Around {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let select = if self.multi {
+                multi(3, &[], &reports())
+            } else {
+                single(3, None, &reports())
+            };
+            div()
+                .key_context("Around")
+                .track_focus(&self.root)
+                .w(px(680.))
+                .on_action(|_: &FocusNext, window, cx| move_focus(true, window, cx))
+                .on_action(|_: &FocusPrev, window, cx| move_focus(false, window, cx))
+                .child(Button::new("before", "Before"))
+                .child(target(select.disabled(self.disabled)))
+                .child(Button::new("after", "After"))
+        }
+    }
+
+    /// An activated window over [`Around`] with focus on the select.
+    fn around(
+        multi: bool,
+        cx: &mut TestAppContext,
+    ) -> (Entity<Around>, FocusHandle, &mut VisualTestContext) {
+        cx.update(|cx| cx.bind_keys(focus_bindings("Around")));
+        let (view, cx) = cx.add_window_view(|_, cx| Around {
+            root: cx.focus_handle(),
+            disabled: false,
+            multi,
+        });
+        // GPUI reports focus changes only for the active window.
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        for _ in 0..2 {
+            cx.update(|window, cx| window.focus_next(cx));
+        }
+        cx.run_until_parked();
+        let trigger = cx
+            .update(|window, cx| window.focused(cx))
+            .expect("the select has focus");
+        (view, trigger, cx)
+    }
+
+    #[gpui::test]
+    fn tab_closes_the_open_list_and_moves_on(cx: &mut TestAppContext) {
+        let (_, trigger, cx) = around(false, cx);
+        press(cx, "down");
+        assert!(is_open(cx));
+
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+
+        assert!(!is_open(cx), "the list left with the focus");
+        let now = cx.update(|window, cx| window.focused(cx));
+        assert!(now.is_some() && now != Some(trigger), "focus moved on");
+    }
+
+    #[gpui::test]
+    fn shift_tab_closes_the_open_list_too(cx: &mut TestAppContext) {
+        let (_, trigger, cx) = around(false, cx);
+        press(cx, "down");
+        assert!(is_open(cx));
+
+        cx.simulate_keystrokes("shift-tab");
+        cx.run_until_parked();
+
+        assert!(!is_open(cx));
+        let now = cx.update(|window, cx| window.focused(cx));
+        assert!(now.is_some() && now != Some(trigger));
+    }
+
+    #[gpui::test]
+    fn moving_focus_by_program_closes_the_open_list(cx: &mut TestAppContext) {
+        let (view, _, cx) = around(false, cx);
+        press(cx, "down");
+        assert!(is_open(cx));
+        let root = view.read_with(cx, |around, _| around.root.clone());
+
+        cx.update(|window, cx| window.focus(&root, cx));
+        cx.run_until_parked();
+
+        assert!(!is_open(cx));
+    }
+
+    #[gpui::test]
+    fn a_window_that_loses_activity_closes_the_open_list(cx: &mut TestAppContext) {
+        let (_, _, cx) = around(false, cx);
+        press(cx, "down");
+        assert!(is_open(cx));
+
+        cx.deactivate_window();
+        cx.run_until_parked();
+
+        assert!(!is_open(cx));
+    }
+
+    #[gpui::test]
+    fn choosing_rows_of_a_multi_select_keeps_the_list_open_and_the_focus(cx: &mut TestAppContext) {
+        let (_, trigger, cx) = around(true, cx);
+        press(cx, "down");
+        assert!(is_open(cx));
+
+        row(cx, 0);
+        row(cx, 1);
+
+        assert!(is_open(cx), "a click on a row does not take the focus");
+        assert_eq!(cx.update(|window, cx| window.focused(cx)), Some(trigger));
+    }
+
+    #[gpui::test]
+    fn enabling_a_select_again_does_not_reopen_its_list(cx: &mut TestAppContext) {
+        let (view, _, cx) = around(false, cx);
+        press(cx, "down");
+        assert!(is_open(cx));
+
+        for disabled in [true, false] {
+            view.update(cx, |around, cx| {
+                around.disabled = disabled;
+                cx.notify();
+            });
+            cx.run_until_parked();
+        }
+
+        assert!(!is_open(cx), "the list stayed closed after the disable");
     }
 
     #[gpui::test]

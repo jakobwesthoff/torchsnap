@@ -313,6 +313,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after the phase changes. In the settings window, Tab keeps working
   after Retry turns into a notice, and closing the install review
   returns focus to the control that had it.
+- An open dropdown list closes when keyboard focus leaves its control
+  (Tab, Shift+Tab, the window losing focus) instead of staying drawn over
+  the page. A control that gets disabled while its list is open stays
+  closed when it is enabled again.
 - The website metadata cache no longer deletes its favicon files when
   its database cannot be queried for the keys still in use. The cleanup
   waits for the next round.
