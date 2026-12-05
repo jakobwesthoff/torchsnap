@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Screen readers read the static text of the GPUI build's windows:
+  statistics rows, notes, descriptions and permission lines in settings,
+  the welcome pages, the update hint, the paragraphs, lists and code of
+  the update notes, the gadget install review, badges, tags and the
+  launcher mascot's info overlay. Page titles, welcome page titles,
+  section titles and the release titles of the update notes are
+  headings, and the shortcut shown on the last welcome page and while one
+  is recorded is read as words ("Command Space").
 - The GPUI developer console list is one tab stop with a keyboard
   selection. Up, Down, Page Up, Page Down, Home and End move it, `s`
   shows only the selected record's source, `o` only its operation and
