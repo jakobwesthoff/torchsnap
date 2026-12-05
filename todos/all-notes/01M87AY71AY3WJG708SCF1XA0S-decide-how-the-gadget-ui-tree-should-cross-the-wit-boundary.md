@@ -51,6 +51,11 @@ Jakob decides; a change of design becomes a new ADR amending ADR 115.
 
 Full report: [UI tree wire format review 2026-11-24](_assets/01M87AY71AY3WJG708SCF1XA0S-decide-how-the-gadget-ui-tree-should-cross-the-wit-boundary/wire-format-review-2026-11-24.md)
 
+## Decisions
+
+- 2026-11-24, Jakob: examine option (b), the tree as one serialized blob with shared serde types, further, and compare JSON with binary formats, measured (speed, size). A spike on the throwaway branch rw-wirespike does that; the decision follows its report.
+- 2026-11-24, Jakob: drop the version-skew layer (`requires-ui`, `fallback`, class): a newer gadget need not run on an older host. An older gadget must keep running on a newer host within a major version. This amends ADR 115 when the wire change lands.
+
 ## Relations
 
 - Part of: [Review the rewrite architecture and code size before further refactors](01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors.md)
