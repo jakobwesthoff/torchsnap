@@ -2826,7 +2826,7 @@ end if";
 
     // ─── What a gadget sees, and what the host keeps ─────────
 
-    use crate::wasm::bindings::torchsnap::gadget::command::CommandError as WitCommandError;
+    use crate::wasm::bindings::torchsnap::host::command_types::CommandError as WitCommandError;
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_missing_program_reaches_the_guest_as_a_spawn_failure_with_the_os_reason() {

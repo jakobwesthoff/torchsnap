@@ -18,8 +18,8 @@
 //! impl Lifecycle for MyGadget { /* ... */ }
 //! impl Search for MyGadget { /* ... */ }
 //! impl Messaging for MyGadget { /* ... */ }
-//! // `impl_noop_messaging!` / `impl_noop_tasks!` when the
-//! // gadget has no messages or scheduled tasks.
+//! // `impl_noop_search!` / `impl_noop_messaging!` / `impl_noop_tasks!`
+//! // when the gadget has no results, messages or scheduled tasks.
 //! ```
 //!
 //! ## Cross-crate macro mechanics
@@ -44,6 +44,8 @@
 wit_bindgen::generate!({
     path: "wit",
     world: "gadget",
+    // The host services live in the dependency package `torchsnap:host`.
+    generate_all,
     pub_export_macro: true,
     default_bindings_module: "::torchsnap_gadget_sdk",
 });
@@ -51,6 +53,7 @@ wit_bindgen::generate!({
 pub mod cache;
 pub mod command;
 mod data;
+mod effects;
 pub mod lifecycle;
 pub mod logging;
 pub mod messaging;
@@ -72,23 +75,25 @@ pub mod website_metadata;
 pub use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 pub use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
 pub use exports::torchsnap::gadget::search::Guest as SearchGuest;
+pub use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
+pub use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
 pub use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
 
 // =========================================================
 // Search types
 //
-// `EntryIcon` and `PostAction` are the generated types, shared
-// by the typed `Search` layer and a hand-written
-// `SearchGuest`. The entry and response types at the crate
-// root are the SDK's own, generic over the gadget's command
-// type (see `search`). A hand-written `SearchGuest` uses the
-// generated ones from `wit_search` instead.
+// The result rows, the actions on them and what a gadget answers to
+// a search or an action come from the model crate, which the host
+// shares. The generated `EntryIcon` stays for catalog entries.
 // =========================================================
 pub use exports::torchsnap::gadget::search as wit_search;
-pub use exports::torchsnap::gadget::search::{EntryIcon, PostAction};
+pub use exports::torchsnap::gadget::search::EntryIcon;
 pub use lifecycle::Lifecycle;
-pub use search::{
-    Action, Actions, CatalogEntry, ScoredEntry, Search, SearchResponse, Slot, ViewResponse,
+#[allow(deprecated)]
+pub use search::{CatalogEntry, PostAction, ScoredEntry, Search};
+pub use torchsnap::gadget::ui_types as wit_ui_types;
+pub use torchsnap_gadget_ui::{
+    Action, Actions, Cmd, Effect, Icon, Never, Scored, SearchResponse, Slot, ViewRequest, ui,
 };
 
 // =========================================================
@@ -103,13 +108,14 @@ pub use search::{
 // higher-level `settings` helper module. The same applies to
 // `logging_host`.
 // =========================================================
-pub use torchsnap::gadget::command as command_host;
-pub use torchsnap::gadget::logging as logging_host;
-pub use torchsnap::gadget::settings as settings_host;
-pub use torchsnap::gadget::website_metadata as website_metadata_host;
-pub use torchsnap::gadget::{
+pub use torchsnap::host::command as command_host;
+pub use torchsnap::host::logging as logging_host;
+pub use torchsnap::host::settings as settings_host;
+pub use torchsnap::host::website_metadata as website_metadata_host;
+pub use torchsnap::host::{
     assets, clipboard, filesystem, frecency, http, opener, path_resolver, platform,
 };
+pub use torchsnap::host::{command_types, http_types};
 
 pub mod prelude {
     //! Common glob import for gadget authors.
@@ -131,9 +137,11 @@ pub mod prelude {
     pub use super::messaging::Messaging;
     pub use super::settings_page::{ActionReply, StatsReply};
     pub use super::{
-        Action, Actions, CatalogEntry, EntryIcon, PostAction, ScoredEntry, Search, SearchResponse,
-        Slot, ViewResponse,
+        Action, Actions, Cmd, Effect, EntryIcon, Icon, Never, Scored, Search, SearchResponse, Slot,
+        ViewRequest, ui,
     };
+    #[allow(deprecated)]
+    pub use super::{CatalogEntry, PostAction, ScoredEntry};
     pub use super::{Lifecycle, TasksGuest};
     pub use super::{
         assets, clipboard, filesystem, frecency, http, opener, path_resolver, platform,
@@ -144,7 +152,7 @@ pub mod prelude {
     // Macros re-exported through the prelude so a single
     // `use torchsnap_gadget_sdk::prelude::*;` is enough to
     // write a minimal gadget.
-    pub use super::{define_gadget, impl_noop_messaging, impl_noop_tasks};
+    pub use super::{define_gadget, impl_noop_messaging, impl_noop_search, impl_noop_tasks};
 }
 
 // =========================================================
@@ -177,8 +185,8 @@ macro_rules! define_gadget {
 // =========================================================
 // Noop guest-export macros
 //
-// The `gadget` world mandates `messaging` and `tasks`
-// exports even when the gadget declares no RPC methods and
+// The `gadget` world exports `search`, `messaging` and `tasks`
+// even when the gadget declares no RPC methods and
 // no `[[tasks]]`. These macros fold the stub into a single
 // line; misrouted calls still surface in host logs because
 // the stub returns an error rather than silently succeeding.
@@ -191,6 +199,31 @@ macro_rules! impl_noop_messaging {
         impl $crate::MessagingGuest for $t {
             fn handle_message(method: String, _payload: String) -> Result<String, String> {
                 Err(format!("gadget does not handle messages: {method}"))
+            }
+        }
+    };
+}
+
+/// Stub `SearchGuest` for gadgets that give no search results, such as a
+/// gadget that only reacts to shortcuts. The world exports `search`, so
+/// a gadget without results still needs one.
+#[macro_export]
+macro_rules! impl_noop_search {
+    ($t:ty) => {
+        impl $crate::SearchGuest for $t {
+            fn entries() -> Vec<$crate::wit_search::CatalogEntry> {
+                Vec::new()
+            }
+
+            fn search(
+                _query: String,
+                _matched_prefix: Option<String>,
+            ) -> $crate::wit_search::SearchResponse {
+                $crate::wit_search::SearchResponse::Nothing
+            }
+
+            fn execute(command: String) -> Result<Vec<$crate::wit_ui_types::Effect>, String> {
+                Err(format!("gadget has no actions to run: {command}"))
             }
         }
     };

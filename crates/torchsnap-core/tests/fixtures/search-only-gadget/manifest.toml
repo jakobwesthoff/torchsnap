@@ -1,0 +1,7 @@
+[gadget]
+id = "search-only-gadget"
+name = "Search-only Test Gadget"
+description = "Test-only fixture: Search-only Test Gadget"
+version = "0.0.0"
+wasm = "search_only_gadget.wasm"
+icon = "heroicons:beaker"

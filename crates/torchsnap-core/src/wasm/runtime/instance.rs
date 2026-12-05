@@ -24,8 +24,8 @@ use wasmtime::Store;
 
 use crate::console::{Level, Log, Operation};
 use crate::gadgets::GadgetMessage;
-use crate::wasm::bindings;
 
+use super::exports::{GadgetExports, missing_export};
 use super::into_anyhow;
 use super::state::GadgetState;
 
@@ -52,7 +52,7 @@ use super::state::GadgetState;
 /// empty result instead of running.
 pub struct WasmGadgetInstance {
     pub(crate) store: Mutex<Store<GadgetState>>,
-    pub(crate) gadget: bindings::Gadget,
+    pub(crate) exports: GadgetExports,
     pub(crate) console: Log,
     pub(crate) search_generation: AtomicU64,
 }
@@ -63,12 +63,12 @@ impl WasmGadgetInstance {
     /// only legitimate caller is the engine.
     pub(crate) fn from_parts(
         store: Store<GadgetState>,
-        gadget: bindings::Gadget,
+        exports: GadgetExports,
         console: Log,
     ) -> Self {
         Self {
             store: Mutex::new(store),
-            gadget,
+            exports,
             console,
             search_generation: AtomicU64::new(0),
         }
@@ -191,8 +191,8 @@ impl WasmGadgetInstance {
         let op = self.console.op("gadget.enable");
         let mut call = self.begin_call(&op);
         let result = self
-            .gadget
-            .torchsnap_gadget_lifecycle()
+            .exports
+            .lifecycle
             .call_enable(&mut *call)
             .map_err(guest_trapped)
             .and_then(|outcome| outcome.map_err(guest_returned_error));
@@ -212,8 +212,8 @@ impl WasmGadgetInstance {
         let op = self.console.op("gadget.disable");
         let mut call = self.begin_call(&op);
         let result = self
-            .gadget
-            .torchsnap_gadget_lifecycle()
+            .exports
+            .lifecycle
             .call_disable(&mut *call)
             .map_err(|trap| trapped(&op, "call the gadget's disable()", trap));
         drop(call);
@@ -232,12 +232,14 @@ impl WasmGadgetInstance {
     /// host's `CoalescingDispatcher` has deduplicated rapid
     /// writes to the same key.
     pub fn on_setting_changed(&self, key: &str, value: &str) -> anyhow::Result<()> {
+        // A gadget without the export has no use for the change.
+        let Some(guest) = &self.exports.setting_events else {
+            return Ok(());
+        };
         let op = self.console.op("gadget.setting");
         op.field("key", key);
         let mut call = self.begin_call(&op);
-        let result = self
-            .gadget
-            .torchsnap_gadget_lifecycle()
+        let result = guest
             .call_on_setting_changed(&mut *call, key, value)
             .map_err(|trap| trapped(&op, "call the gadget's on_setting_changed()", trap));
         drop(call);
@@ -264,18 +266,19 @@ impl WasmGadgetInstance {
         &self,
         id: &str,
     ) -> anyhow::Result<crate::commands::types::NativeOutcome> {
+        let Some(guest) = &self.exports.shortcuts else {
+            return Err(missing_export("shortcuts"));
+        };
         let op = self.console.op("gadget.shortcut");
         op.field("shortcut", id);
         let mut call = self.begin_call(&op);
-        let result = self
-            .gadget
-            .torchsnap_gadget_lifecycle()
+        let result = guest
             .call_shortcut_pressed(&mut *call, id)
             .map_err(|trap| trapped(&op, "call the gadget's shortcut_pressed()", trap));
         drop(call);
 
         let outcome = match result {
-            Ok(Ok(post_action)) => Ok(post_action.into()),
+            Ok(Ok(effects)) => Ok(crate::wasm::bindings::outcome_of(effects)),
             Ok(Err(msg)) => Err(anyhow::anyhow!(
                 "gadget shortcut_pressed() returned error: {msg}"
             )),
@@ -309,12 +312,13 @@ impl WasmGadgetInstance {
     /// gadget.
     #[allow(clippy::type_complexity)]
     pub fn run_task(&self, task_id: &str) -> anyhow::Result<Result<(), String>> {
+        let Some(guest) = &self.exports.tasks else {
+            return Err(missing_export("tasks"));
+        };
         let op = self.console.op("gadget.task");
         op.field("task", task_id);
         let mut call = self.begin_call(&op);
-        let result = self
-            .gadget
-            .torchsnap_gadget_tasks()
+        let result = guest
             .call_run_task(&mut *call, task_id)
             .map_err(|trap| trapped(&op, "call the gadget's run_task()", trap));
         drop(call);
@@ -341,13 +345,14 @@ impl WasmGadgetInstance {
         method: &str,
         payload: &str,
     ) -> anyhow::Result<Result<String, String>> {
+        let Some(guest) = &self.exports.messaging else {
+            return Err(missing_export("messaging"));
+        };
         let op = self.console.op("gadget.message");
         op.field("method", method);
         op.field("bytes", payload.len());
         let mut call = self.begin_call(&op);
-        let result = self
-            .gadget
-            .torchsnap_gadget_messaging()
+        let result = guest
             .call_handle_message(&mut *call, method, payload)
             .map_err(|trap| trapped(&op, "call the gadget's handle_message()", trap));
         drop(call);
@@ -370,11 +375,12 @@ impl WasmGadgetInstance {
 
     /// Call the guest's `entries` export and convert to native types.
     pub fn entries(&self) -> anyhow::Result<Vec<crate::commands::types::CatalogEntry>> {
+        let Some(guest) = &self.exports.search else {
+            return Ok(Vec::new());
+        };
         let op = self.console.op("gadget.entries");
         let mut call = self.begin_call(&op);
-        let wit_entries = self
-            .gadget
-            .torchsnap_gadget_search()
+        let wit_entries = guest
             .call_entries(&mut *call)
             .map_err(|trap| trapped(&op, "call the gadget's entries()", trap));
         drop(call);
@@ -424,6 +430,10 @@ impl WasmGadgetInstance {
     ) -> anyhow::Result<crate::commands::types::GadgetResponse> {
         use crate::commands::types::GadgetResponse;
 
+        let Some(guest) = &self.exports.search else {
+            return Ok(GadgetResponse::Results(vec![]));
+        };
+
         let my_gen = self.search_generation.fetch_add(1, Ordering::AcqRel) + 1;
 
         let op = self.console.op("gadget.search");
@@ -436,9 +446,7 @@ impl WasmGadgetInstance {
             return Ok(GadgetResponse::Results(vec![]));
         }
 
-        let response = self
-            .gadget
-            .torchsnap_gadget_search()
+        let response = guest
             .call_search(&mut *call, query, matched_prefix)
             .map_err(|trap| trapped(&op, "call the gadget's search()", trap));
         drop(call);
@@ -460,19 +468,20 @@ impl WasmGadgetInstance {
     /// Call the guest's `execute` export with the command of the
     /// triggered action, exactly as the guest returned it.
     pub fn execute(&self, command: &str) -> anyhow::Result<crate::commands::types::NativeOutcome> {
+        let Some(guest) = &self.exports.search else {
+            return Err(missing_export("search"));
+        };
         let op = self.console.op("gadget.execute");
         op.field("command", command);
         let mut call = self.begin_call(&op);
 
-        let result = self
-            .gadget
-            .torchsnap_gadget_search()
+        let result = guest
             .call_execute(&mut *call, command)
             .map_err(|trap| trapped(&op, "call the gadget's execute()", trap));
         drop(call);
 
         let outcome = match result {
-            Ok(Ok(post_action)) => Ok(post_action.into()),
+            Ok(Ok(effects)) => Ok(crate::wasm::bindings::outcome_of(effects)),
             Ok(Err(msg)) => Err(anyhow::anyhow!("gadget execute() returned error: {msg}")),
             Err(error) => Err(error),
         };

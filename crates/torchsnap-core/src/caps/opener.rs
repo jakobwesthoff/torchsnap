@@ -622,7 +622,7 @@ mod tests {
 
     #[test]
     fn a_failing_backend_reaches_the_guest_as_the_host_chain() {
-        use crate::wasm::bindings::torchsnap::gadget::opener::OpenerError as Wit;
+        use crate::wasm::bindings::torchsnap::host::opener::OpenerError as Wit;
 
         let cap = opener_with(|| {
             HostError::OpenUrl(Box::new(std::io::Error::other("no handler for the URL")))
@@ -656,7 +656,7 @@ mod tests {
 
     #[test]
     fn an_unparseable_url_reaches_the_guest_as_the_url_and_keeps_the_parse_error() {
-        use crate::wasm::bindings::torchsnap::gadget::opener::OpenerError as Wit;
+        use crate::wasm::bindings::torchsnap::host::opener::OpenerError as Wit;
 
         let cap = opener_with(|| HostError::OpenUrl("unused".into()));
 

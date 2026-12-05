@@ -15,7 +15,7 @@ use crate::wasm::bindings;
 
 use super::super::GadgetState;
 
-impl From<ClipboardError> for bindings::torchsnap::gadget::clipboard::ClipboardError {
+impl From<ClipboardError> for bindings::torchsnap::host::clipboard::ClipboardError {
     fn from(e: ClipboardError) -> Self {
         match e {
             ClipboardError::BackendFailure(_) => Self::BackendFailure(e.guest_message()),
@@ -23,11 +23,11 @@ impl From<ClipboardError> for bindings::torchsnap::gadget::clipboard::ClipboardE
     }
 }
 
-impl bindings::torchsnap::gadget::clipboard::Host for GadgetState {
+impl bindings::torchsnap::host::clipboard::Host for GadgetState {
     fn write_text(
         &mut self,
         text: String,
-    ) -> Result<(), bindings::torchsnap::gadget::clipboard::ClipboardError> {
+    ) -> Result<(), bindings::torchsnap::host::clipboard::ClipboardError> {
         let written = self.caps().clipboard().write_text(&text);
         self.logged("gadget.cap.clipboard", "write_text", written)
             .map_err(Into::into)
@@ -36,7 +36,7 @@ impl bindings::torchsnap::gadget::clipboard::Host for GadgetState {
 
 #[cfg(test)]
 mod tests {
-    use bindings::torchsnap::gadget::clipboard::{ClipboardError as Wit, Host};
+    use bindings::torchsnap::host::clipboard::{ClipboardError as Wit, Host};
 
     use super::super::test_support::{OP, edit_caps, failures, state_with_console};
     use super::*;

@@ -472,18 +472,18 @@ mod tests {
 
     #[test]
     fn api_of_the_host_passes_the_check() {
-        let m = Manifest::parse(&minimal("api = \"0.3\"")).expect("should parse");
-        assert_eq!(m.gadget.api.as_deref(), Some("0.3"));
+        let m = Manifest::parse(&minimal("api = \"0.4\"")).expect("should parse");
+        assert_eq!(m.gadget.api.as_deref(), Some("0.4"));
         assert_eq!(m.check_gadget_api(), Ok(()));
     }
 
     #[test]
     fn another_api_parses_and_fails_the_check_with_a_readable_message() {
         let m = Manifest::parse(&minimal("api = \"0.2\"")).expect("should parse");
-        let mismatch = m.check_gadget_api().expect_err("0.2 is not 0.3");
+        let mismatch = m.check_gadget_api().expect_err("0.2 is not 0.4");
         assert_eq!(
             mismatch.to_string(),
-            "built for gadget API 0.2, this Torchsnap needs 0.3, rebuild the gadget against the current SDK"
+            "built for gadget API 0.2, this Torchsnap needs 0.4, rebuild the gadget against the current SDK"
         );
     }
 

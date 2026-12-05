@@ -261,22 +261,38 @@ build-test-fixtures:
 check-wit:
     wasm-tools component wit gadgets/gadget-sdk/wit/ > /dev/null
 
+# The gadget package is the root of `gadgets/gadget-sdk/wit/` and the host
+# package its dependency in `deps/host/`. `wasm-tools` cannot format the
+# root file alone, since it imports the host package, so the root text is
+# the part of the directory's output that comes before the dependency
+# package.
+
 # Format WIT definitions to canonical form
 fmt-wit:
     #!/usr/bin/env bash
     set -euo pipefail
-    for f in gadgets/gadget-sdk/wit/*.wit; do
-        wasm-tools component wit "$f" -o "$f"
-    done
+    wit=gadgets/gadget-sdk/wit
+    wasm-tools component wit "$wit/deps/host/host.wit" -o "$wit/deps/host/host.wit"
+    wasm-tools component wit "$wit/" \
+        | awk '/^package torchsnap:host@.* \{$/ { exit } { print }' \
+        | awk 'NF { blank_run = 0 } !NF { blank_run++ } blank_run < 2' \
+        | awk '{ lines[NR] = $0 } END { n = NR; while (n > 0 && lines[n] == "") n--; for (i = 1; i <= n; i++) print lines[i] }' \
+        > "$wit/torchsnap-gadget.wit.new"
+    mv "$wit/torchsnap-gadget.wit.new" "$wit/torchsnap-gadget.wit"
 
 # Check WIT formatting without writing
 fmt-check-wit:
     #!/usr/bin/env bash
     set -euo pipefail
-    for f in gadgets/gadget-sdk/wit/*.wit; do
-        if ! diff -q <(wasm-tools component wit "$f") "$f" > /dev/null 2>&1; then
-            echo "WIT not formatted: $f"
-            echo "Run 'just fmt-wit' to fix"
-            exit 1
-        fi
-    done
+    wit=gadgets/gadget-sdk/wit
+    if ! diff -q <(wasm-tools component wit "$wit/deps/host/host.wit") "$wit/deps/host/host.wit" > /dev/null 2>&1; then
+        echo "WIT not formatted: $wit/deps/host/host.wit"
+        echo "Run 'just fmt-wit' to fix"
+        exit 1
+    fi
+    root=$(wasm-tools component wit "$wit/" | awk '/^package torchsnap:host@.* \{$/ { exit } { print }')
+    if ! diff -q <(printf '%s\n' "$root") "$wit/torchsnap-gadget.wit" > /dev/null 2>&1; then
+        echo "WIT not formatted: $wit/torchsnap-gadget.wit"
+        echo "Run 'just fmt-wit' to fix"
+        exit 1
+    fi

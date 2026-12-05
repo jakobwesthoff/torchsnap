@@ -92,8 +92,6 @@ impl Lifecycle for AwakeGadget {
             *cell.borrow_mut() = Runtime::new();
         });
     }
-
-    fn on_setting_changed(_key: String, _value: String) {}
 }
 
 // =========================================================
@@ -138,7 +136,7 @@ const HINT_SUBTITLE: &str = r#"Type a duration: "awake 30m", "awake 2h display""
 /// The pure description of one launcher entry, produced without
 /// touching any host type so the title / subtitle / action logic
 /// is unit-testable in isolation. [`spec_to_entry`] maps it onto
-/// the host's [`ScoredEntry`].
+/// a scored row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct EntrySpec {
     /// One of the stable `awake:*` ids.
@@ -306,7 +304,7 @@ fn start_spec(status: &SessionStatus, req: &StartRequest) -> EntrySpec {
 
 /// Build the single entry for a matched query. `parsed` is never
 /// `Query::NoMatch`: `search()` short-circuits that to
-/// `SearchResponse::Nothing` before reaching here.
+/// `SearchResponse::nothing()` before reaching here.
 ///
 /// A backend error overrides every parsed case with a
 /// non-actionable error entry so the failure is visible but
@@ -363,25 +361,18 @@ fn resolve_icon(
     }
 }
 
-/// Map the pure [`EntrySpec`] onto the host's [`ScoredEntry`],
-/// carrying the caller-chosen `icon`. Kept a pure mapper: the
-/// backend-dependent icon choice lives in `search()`.
-fn spec_to_entry(spec: EntrySpec, icon: EntryIcon) -> ScoredEntry<Op> {
-    let actions = match spec.action {
-        Some((label, op)) => Actions::new().primary(label, op),
-        None => Actions::new(),
-    };
-
-    ScoredEntry {
-        id: spec.id.to_string(),
-        title: spec.title,
-        subtitle: Some(spec.subtitle),
-        icon: Some(icon),
-        score: BASE_SCORE,
-        title_highlight_positions: Vec::new(),
-        subtitle_highlight_positions: Vec::new(),
-        actions,
+/// Map the pure [`EntrySpec`] onto a scored row, carrying the
+/// caller-chosen `icon`. Kept a pure mapper: the backend-dependent
+/// icon choice lives in `search()`.
+fn spec_to_entry(spec: EntrySpec, icon: EntryIcon) -> Scored<Op> {
+    let row = ui::item(spec.id, spec.title)
+        .subtitle(spec.subtitle)
+        .icon(icon.into());
+    match spec.action {
+        Some((label, op)) => row.primary(label, op),
+        None => row,
     }
+    .scored(BASE_SCORE)
 }
 
 // =========================================================
@@ -395,7 +386,7 @@ impl Search for AwakeGadget {
     fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse<Op> {
         let parsed = query::parse(&query);
         if matches!(parsed, Query::NoMatch) {
-            return SearchResponse::Nothing;
+            return SearchResponse::nothing();
         }
 
         RUNTIME.with(|cell| {
@@ -406,17 +397,17 @@ impl Search for AwakeGadget {
             // hides the surface rather than advertising a control
             // it cannot honour.
             let Some(backend) = runtime.backend.as_ref() else {
-                return SearchResponse::Nothing;
+                return SearchResponse::nothing();
             };
 
             let status = runtime.status_cache.get_or_fetch(|| backend.status());
             let icon = resolve_icon(&status, backend.entry_icon());
             let entry = spec_to_entry(build_spec(&status, &parsed), icon);
-            SearchResponse::Results(vec![entry])
+            SearchResponse::results(vec![entry])
         })
     }
 
-    fn execute(op: Op) -> Result<PostAction, String> {
+    fn execute(op: Op) -> Result<Cmd<Never>, String> {
         RUNTIME.with(|cell| {
             let runtime = cell.borrow();
             let Some(backend) = runtime.backend.as_ref() else {
@@ -437,7 +428,7 @@ impl Search for AwakeGadget {
             // Force the next search to observe the new session
             // state immediately rather than waiting out the TTL.
             runtime.status_cache.invalidate();
-            Ok(PostAction::Dismiss)
+            Ok(Cmd::dismiss())
         })
     }
 }
@@ -749,9 +740,9 @@ mod tests {
         EntryIcon::AppIcon("com.if.Amphetamine".to_string())
     }
 
-    fn assert_is_app_icon(icon: &Option<EntryIcon>) {
+    fn assert_is_app_icon(icon: Option<&Icon>) {
         assert!(
-            matches!(icon, Some(EntryIcon::AppIcon(id)) if id == "com.if.Amphetamine"),
+            matches!(icon, Some(Icon::AppIcon(id)) if id == "com.if.Amphetamine"),
             "expected the icon passed to spec_to_entry, got {icon:?}"
         );
     }
@@ -769,7 +760,7 @@ mod tests {
         for spec in specs {
             let entry = spec_to_entry(spec, app_icon());
             assert_eq!(entry.score, BASE_SCORE);
-            assert_is_app_icon(&entry.icon);
+            assert_is_app_icon(entry.item.icon_ref());
         }
     }
 
@@ -782,10 +773,15 @@ mod tests {
             build_spec(&inactive(), &Query::Hint),
         ] {
             let entry = spec_to_entry(spec, default_icon());
-            assert_eq!(entry.id, ID_START);
-            let primary = entry.actions.primary.as_ref().expect("start command");
+            assert_eq!(entry.item.key(), ID_START);
+            let primary = entry
+                .item
+                .actions()
+                .primary
+                .as_ref()
+                .expect("start command");
             assert!(matches!(primary.command, Op::Start { .. }));
-            assert_eq!(entry.actions.iter().count(), 1);
+            assert_eq!(entry.item.actions().iter().count(), 1);
         }
     }
 
@@ -796,8 +792,8 @@ mod tests {
             build_spec(&timed(5281, false), &Query::Hint),
         ] {
             let entry = spec_to_entry(spec, default_icon());
-            assert_eq!(entry.id, ID_STOP);
-            let primary = entry.actions.primary.as_ref().expect("stop command");
+            assert_eq!(entry.item.key(), ID_STOP);
+            let primary = entry.item.actions().primary.as_ref().expect("stop command");
             assert_eq!(primary.command, Op::Stop);
         }
     }
@@ -808,8 +804,8 @@ mod tests {
             build_spec(&Err("boom".to_string()), &Query::Status),
             default_icon(),
         );
-        assert_eq!(entry.id, ID_ERROR);
-        assert_eq!(entry.actions.iter().count(), 0);
+        assert_eq!(entry.item.key(), ID_ERROR);
+        assert_eq!(entry.item.actions().iter().count(), 0);
     }
 
     // ----- resolve_icon ---------------------------------------

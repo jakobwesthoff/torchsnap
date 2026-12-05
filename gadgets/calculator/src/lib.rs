@@ -131,15 +131,18 @@ enum Command {
     Copy { expression: String, result: String },
 }
 
-/// Enter and Cmd+C both copy a history row.
-fn history_actions(expression: &str, result: &str) -> Actions<Command> {
+/// A history row shows the expression with its result below. Enter
+/// and Cmd+C both copy it.
+fn history_row(id: String, expression: String, result: String) -> ui::Item<Command> {
     let copy = || Command::Copy {
-        expression: expression.to_string(),
-        result: result.to_string(),
+        expression: expression.clone(),
+        result: result.clone(),
     };
-    Actions::new()
+    ui::item(id, expression.as_str())
+        .subtitle(result.as_str())
+        .icon(Icon::HeroIcon("clock".into()))
         .primary("Copy to Clipboard", copy())
-        .copy(Action::new(copy()))
+        .copy(copy())
 }
 
 // Calculator is purely query-driven: `entries()` keeps the
@@ -152,11 +155,11 @@ impl Search for CalculatorPlugin {
         match matched_prefix.as_deref() {
             Some("=") => prefix_mode_search(&query),
             None => heuristic_mode_search(&query),
-            _ => SearchResponse::Nothing,
+            _ => SearchResponse::nothing(),
         }
     }
 
-    fn execute(command: Command) -> Result<PostAction, String> {
+    fn execute(command: Command) -> Result<Cmd<Never>, String> {
         match command {
             // History rows store no result type; they render and
             // are recorded as numbers.
@@ -166,7 +169,7 @@ impl Search for CalculatorPlugin {
                 result_type: "number".to_string(),
             })?,
         };
-        Ok(PostAction::Dismiss)
+        Ok(Cmd::dismiss())
     }
 }
 
@@ -174,77 +177,28 @@ impl Search for CalculatorPlugin {
 // Search mode dispatch
 // =========================================================
 
-/// Prefix-mode search (`=` typed). Evaluates the expression,
-/// queries history (if enabled), and returns a `CustomUI`
-/// response whose `results` are the history rows.
+/// Prefix-mode search (`=` typed). Answers the history rows that
+/// match the typed expression, or no rows when history is disabled.
 fn prefix_mode_search(query: &str) -> SearchResponse<Command> {
-    // Empty/whitespace queries are not evaluated, so `data`
-    // holds neither a result nor an error.
-    let data = if query.trim().is_empty() {
-        Some(json!({ "expression": query }).to_string())
-    } else {
-        let payload = match evaluate(query) {
-            Ok(r) => json!({
-                "expression": query,
-                "result": r.value,
-                "resultType": r.result_type,
-            }),
-            Err(error) => json!({
-                "expression": query,
-                "error": error,
-            }),
-        };
-        Some(payload.to_string())
-    };
-
-    // Query history filtered by the current input. If
-    // history is disabled or obtaining a connection fails,
-    // fall back to an empty list — the inline result still
-    // renders.
-    let history = if HISTORY_ENABLED.with(Cell::get) {
-        let db = sql_storage::connection();
-        query_history(&db, query)
-    } else {
-        vec![]
-    };
-
-    SearchResponse::CustomUi(ViewResponse {
-        view: "history".into(),
-        data,
-        results: history,
-    })
+    if !HISTORY_ENABLED.with(Cell::get) {
+        return SearchResponse::results(vec![]);
+    }
+    let db = sql_storage::connection();
+    SearchResponse::results(query_history(&db, query))
 }
 
-/// Heuristic-mode search (no prefix). Detects math-looking
-/// queries via regex and returns an `InlineUI` response with
-/// the evaluated result in `data`. Queries
-/// that fail the heuristic or fail evaluation pass through
-/// silently as `Nothing`.
+/// Heuristic-mode search (no prefix). Math-looking queries are
+/// detected and evaluated, but the launcher has no row to show the
+/// result in, so the gadget takes no part in the query either way.
 fn heuristic_mode_search(query: &str) -> SearchResponse<Command> {
     if !HEURISTIC_ENABLED.with(Cell::get) {
-        return SearchResponse::Nothing;
+        return SearchResponse::nothing();
     }
 
-    let Some(expr) = try_extract_math(query) else {
-        return SearchResponse::Nothing;
-    };
-
-    let Ok(result) = evaluate(expr) else {
-        return SearchResponse::Nothing;
-    };
-
-    SearchResponse::InlineUi(ViewResponse {
-        view: "result".into(),
-        data: Some(
-            json!({
-                "expression": expr,
-                "result": result.value,
-                "resultType": result.result_type,
-            })
-            .to_string(),
-        ),
-        results: vec![],
-    })
+    if let Some(expr) = try_extract_math(query) {
+        let _ = evaluate(expr);
+    }
+    SearchResponse::nothing()
 }
 
 // =========================================================
@@ -612,18 +566,9 @@ fn save_to_history(db: &SqlHandle, expression: &str, result: &EvalResult) -> Res
 /// Query history entries, optionally filtered by an
 /// expression substring. Returns entries ordered by most
 /// recent first.
-fn query_history(db: &SqlHandle, filter: &str) -> Vec<ScoredEntry<Command>> {
-    // We intentionally don't fetch `result_type` here. The
-    // host's `ScoredEntry` has no metadata field to carry it
-    // across the WIT boundary, so any data we read would just
-    // be discarded. This means boolean history entries render
-    // with the default "number" styling in the history list
-    // — a minor visual regression vs the native calculator
-    // that will resolve when `ScoredEntry` gains a metadata
-    // field. The inline result area (typed query, not
-    // history) still displays the correct styling because the
-    // `data` payload of the CustomUI response carries
-    // `resultType` directly.
+fn query_history(db: &SqlHandle, filter: &str) -> Vec<Scored<Command>> {
+    // `result_type` is not fetched: a row has no field to carry it,
+    // so every history row renders as a number.
     let (sql_text, params) = if filter.is_empty() {
         (
             "SELECT id, expression, result FROM calc_history \
@@ -655,16 +600,7 @@ fn query_history(db: &SqlHandle, filter: &str) -> Vec<ScoredEntry<Command>> {
             let id = expect_text(columns.first())?;
             let expression = expect_text(columns.get(1))?;
             let result = expect_text(columns.get(2))?;
-            Some(ScoredEntry {
-                id,
-                actions: history_actions(&expression, &result),
-                title: expression,
-                subtitle: Some(result),
-                icon: Some(EntryIcon::HeroIcon("clock".into())),
-                score: 0,
-                title_highlight_positions: vec![],
-                subtitle_highlight_positions: vec![],
-            })
+            Some(history_row(id, expression, result).scored(0))
         })
         .collect()
 }
@@ -754,18 +690,40 @@ mod tests {
 
     #[test]
     fn history_rows_copy_on_enter_and_on_cmd_c() {
-        let actions = history_actions("6*7", "42");
+        let row = history_row("1".into(), "6*7".into(), "42".into());
+        let actions = row.actions();
         let command = Command::Copy {
             expression: "6*7".into(),
             result: "42".into(),
         };
-        let primary = actions.primary.expect("primary copies");
+        let primary = actions.primary.as_ref().expect("primary copies");
         assert_eq!(primary.label.as_deref(), Some("Copy to Clipboard"));
         assert_eq!(primary.command, command);
-        let copy = actions.copy.expect("copy slot filled");
+        let copy = actions.copy.as_ref().expect("copy slot filled");
         assert_eq!(copy.label, None);
         assert_eq!(copy.command, command);
         assert_eq!(actions.secondary, None);
+    }
+
+    #[test]
+    fn history_rows_show_the_expression_over_its_result() {
+        let row = history_row("7".into(), "6*7".into(), "42".into());
+        assert_eq!(row.key(), "7");
+        assert_eq!(row.title_text(), "6*7");
+        assert_eq!(row.subtitle_text(), Some("42"));
+        assert_eq!(row.icon_ref(), Some(&Icon::HeroIcon("clock".into())));
+    }
+
+    #[test]
+    fn a_prefix_other_than_equals_takes_no_part() {
+        let response = <CalculatorPlugin as Search>::search("6*7".into(), Some("?".into()));
+        assert!(response.results.is_none());
+    }
+
+    #[test]
+    fn without_a_prefix_the_calculator_takes_no_part() {
+        let response = <CalculatorPlugin as Search>::search("6*7".into(), None);
+        assert!(response.results.is_none());
     }
 
     #[test]

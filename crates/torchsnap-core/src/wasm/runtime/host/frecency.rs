@@ -17,15 +17,12 @@ use crate::wasm::bindings;
 
 use super::super::GadgetState;
 
-impl bindings::torchsnap::gadget::frecency::Host for GadgetState {
+impl bindings::torchsnap::host::frecency::Host for GadgetState {
     fn is_enabled(&mut self) -> bool {
         self.caps.frecency.as_ref().is_some_and(|f| f.is_enabled())
     }
 
-    fn top_items(
-        &mut self,
-        limit: u32,
-    ) -> Vec<bindings::torchsnap::gadget::frecency::FrecencyItem> {
+    fn top_items(&mut self, limit: u32) -> Vec<bindings::torchsnap::host::frecency::FrecencyItem> {
         let Some(frecency) = self.caps.frecency.as_ref() else {
             return Vec::new();
         };

@@ -14,6 +14,7 @@
 // =========================================================
 
 use crate::caps::WebsiteMetadataCapError;
+use crate::commands::types::EntryIcon;
 use crate::network::website_metadata::{LookupMode, LookupResult};
 use crate::wasm::bindings;
 
@@ -25,16 +26,16 @@ const TARGET: &str = "gadget.cap.website-metadata";
 /// website-metadata permission.
 const NOT_DECLARED: &str = "gadget manifest does not declare permissions.website-metadata = true";
 
-impl bindings::torchsnap::gadget::website_metadata::Host for GadgetState {
+impl bindings::torchsnap::host::website_metadata::Host for GadgetState {
     fn lookup(
         &mut self,
         domain: String,
-        mode: bindings::torchsnap::gadget::website_metadata::LookupMode,
+        mode: bindings::torchsnap::host::website_metadata::LookupMode,
     ) -> Result<
-        bindings::torchsnap::gadget::website_metadata::LookupResult,
-        bindings::torchsnap::gadget::website_metadata::WebsiteMetadataError,
+        bindings::torchsnap::host::website_metadata::LookupResult,
+        bindings::torchsnap::host::website_metadata::WebsiteMetadataError,
     > {
-        use bindings::torchsnap::gadget::website_metadata::WebsiteMetadataError as WitError;
+        use bindings::torchsnap::host::website_metadata::WebsiteMetadataError as WitError;
 
         let Some(cap) = self.caps.website_metadata.as_ref() else {
             self.log_cap_error(TARGET, "lookup", &NOT_DECLARED);
@@ -43,7 +44,7 @@ impl bindings::torchsnap::gadget::website_metadata::Host for GadgetState {
 
         let looked_up = cap.lookup(&domain, LookupMode::from(mode));
         self.logged(TARGET, "lookup", looked_up)
-            .map(bindings::torchsnap::gadget::website_metadata::LookupResult::from)
+            .map(bindings::torchsnap::host::website_metadata::LookupResult::from)
             .map_err(WitError::from)
     }
 }
@@ -52,9 +53,9 @@ impl bindings::torchsnap::gadget::website_metadata::Host for GadgetState {
 // Type conversions
 // =========================================================
 
-impl From<bindings::torchsnap::gadget::website_metadata::LookupMode> for LookupMode {
-    fn from(mode: bindings::torchsnap::gadget::website_metadata::LookupMode) -> Self {
-        use bindings::torchsnap::gadget::website_metadata::LookupMode as WitMode;
+impl From<bindings::torchsnap::host::website_metadata::LookupMode> for LookupMode {
+    fn from(mode: bindings::torchsnap::host::website_metadata::LookupMode) -> Self {
+        use bindings::torchsnap::host::website_metadata::LookupMode as WitMode;
         match mode {
             WitMode::Cached => LookupMode::Cached,
             WitMode::Blocking => LookupMode::Blocking,
@@ -62,16 +63,19 @@ impl From<bindings::torchsnap::gadget::website_metadata::LookupMode> for LookupM
     }
 }
 
-impl From<LookupResult> for bindings::torchsnap::gadget::website_metadata::LookupResult {
+impl From<LookupResult> for bindings::torchsnap::host::website_metadata::LookupResult {
     fn from(result: LookupResult) -> Self {
-        use bindings::torchsnap::gadget::website_metadata::{
-            CacheEntry, LookupResult as WitResult,
-        };
+        use bindings::torchsnap::host::website_metadata::{CacheEntry, LookupResult as WitResult};
         match result {
             LookupResult::Hit(meta) => WitResult::Hit(CacheEntry {
                 title: meta.title,
                 description: meta.description,
-                favicon: meta.favicon.into(),
+                // The host's stand-in icon for a site without a favicon is
+                // no reference the gadget could use.
+                favicon: match meta.favicon {
+                    EntryIcon::AssetIcon(reference) => Some(reference),
+                    _ => None,
+                },
             }),
             LookupResult::ReachableNoData => WitResult::ReachableNoData,
             LookupResult::Unreachable => WitResult::Unreachable,
@@ -81,7 +85,7 @@ impl From<LookupResult> for bindings::torchsnap::gadget::website_metadata::Looku
 }
 
 impl From<WebsiteMetadataCapError>
-    for bindings::torchsnap::gadget::website_metadata::WebsiteMetadataError
+    for bindings::torchsnap::host::website_metadata::WebsiteMetadataError
 {
     fn from(err: WebsiteMetadataCapError) -> Self {
         match err {
@@ -111,7 +115,7 @@ mod tests {
     use crate::network::website_metadata::WebsiteMetadataService;
     use crate::paths::{GadgetPaths, PlatformPaths};
     use crate::settings::notifier::SettingsNotifier;
-    use crate::wasm::bindings::torchsnap::gadget::website_metadata as wit;
+    use crate::wasm::bindings::torchsnap::host::website_metadata as wit;
 
     struct ShimEnv {
         server: MockServer,
@@ -289,15 +293,11 @@ mod tests {
             wit::LookupResult::Hit(entry) => {
                 assert_eq!(entry.title.as_deref(), Some("My Title"));
                 assert_eq!(entry.description.as_deref(), Some("Some desc"));
-                match &entry.favicon {
-                    wit::EntryIcon::AssetIcon(url) => {
-                        assert!(
-                            url.starts_with("torchsnap-favicon://localhost/"),
-                            "unexpected favicon URL: {url}"
-                        );
-                    }
-                    other => panic!("expected AssetIcon, got {other:?}"),
-                }
+                let url = entry.favicon.as_deref().expect("a hit with a favicon");
+                assert!(
+                    url.starts_with("torchsnap-favicon://localhost/"),
+                    "unexpected favicon URL: {url}"
+                );
             }
             other => panic!("expected Hit, got {other:?}"),
         }
@@ -357,10 +357,7 @@ mod tests {
         match result {
             wit::LookupResult::Hit(entry) => {
                 assert_eq!(entry.title.as_deref(), Some("OnlyTitle"));
-                match entry.favicon {
-                    wit::EntryIcon::HeroIcon(name) => assert_eq!(name, "globe-alt"),
-                    other => panic!("expected HeroIcon('globe-alt'), got {other:?}"),
-                }
+                assert_eq!(entry.favicon, None);
             }
             other => panic!("expected Hit, got {other:?}"),
         }

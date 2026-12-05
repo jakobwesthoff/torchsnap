@@ -19,15 +19,17 @@
 wit_bindgen::generate!({
     path: "../../../../../gadgets/gadget-sdk/wit",
     world: "gadget",
+    generate_all,
 });
 
 use std::sync::Mutex;
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
-use exports::torchsnap::gadget::search::{
-    CatalogEntry, Guest as SearchGuest, PostAction, SearchResponse,
-};
+use exports::torchsnap::gadget::search::{CatalogEntry, Guest as SearchGuest, SearchResponse};
+use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
+use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
+use torchsnap::gadget::ui_types::Effect;
 use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
 
 struct ShortcutPlugin;
@@ -43,15 +45,19 @@ impl LifecycleGuest for ShortcutPlugin {
     }
 
     fn disable() {}
+}
 
+impl SettingEventsGuest for ShortcutPlugin {
     fn on_setting_changed(_key: String, _value: String) {}
+}
 
-    fn shortcut_pressed(id: String) -> Result<PostAction, String> {
+impl ShortcutsGuest for ShortcutPlugin {
+    fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
         *LAST_PRESS.lock().expect("single-threaded guest") = Some(id.clone());
         match id.as_str() {
-            "open-history" => Ok(PostAction::OpenSettings),
+            "open-history" => Ok(vec![Effect::OpenSettings]),
             "refuse" => Err("refused".to_string()),
-            _ => Ok(PostAction::Nothing),
+            _ => Ok(Vec::new()),
         }
     }
 }
@@ -65,8 +71,8 @@ impl SearchGuest for ShortcutPlugin {
         SearchResponse::Nothing
     }
 
-    fn execute(_command: String) -> Result<PostAction, String> {
-        Ok(PostAction::Nothing)
+    fn execute(_command: String) -> Result<Vec<Effect>, String> {
+        Ok(Vec::new())
     }
 }
 

@@ -29,29 +29,32 @@ wasmtime::component::bindgen!({
     // swap in a real type carrying the `Arc<SqlStorage>`
     // associated with each outstanding handle.
     with: {
-        "torchsnap:gadget/sql-storage.sql-handle": super::runtime::SqlHandleEntry,
+        "torchsnap:host/sql-storage.sql-handle": super::runtime::SqlHandleEntry,
     },
     // Opening a handle can fail when the gadget holds more than the
     // resource table takes. The WIT function has no error case, so the
     // failure traps the gadget's call instead of panicking the host.
     imports: {
-        "torchsnap:gadget/sql-storage.connection": trappable,
+        "torchsnap:host/sql-storage.connection": trappable,
     },
 });
 
 // =========================================================
-// Empty `Host` impl for the types-only interface
+// Empty `Host` impls for the type-only interfaces
 // =========================================================
 //
-// `interface types` exposes only variant/record definitions,
-// no functions. wasmtime bindgen still generates a `Host`
-// trait for it (with no methods) and the world's
-// `add_to_linker` pass requires every imported interface to
-// have an impl. One-line empty impl satisfies the trait.
+// These interfaces expose only variant/record definitions, no
+// functions. wasmtime bindgen still generates a `Host` trait for
+// each (with no methods) and the world's `add_to_linker` pass
+// requires every imported interface to have an impl.
 
 use crate::wasm::runtime::GadgetState;
 
 impl torchsnap::gadget::types::Host for GadgetState {}
+impl torchsnap::gadget::tree::Host for GadgetState {}
+impl torchsnap::gadget::ui_types::Host for GadgetState {}
+impl torchsnap::host::http_types::Host for GadgetState {}
+impl torchsnap::host::command_types::Host for GadgetState {}
 
 // =========================================================
 // Type Conversions: WIT types → native types
@@ -77,9 +80,9 @@ use exports::torchsnap::gadget::search as wit;
 // the WIT boundary directly.
 // =========================================================
 
-impl From<crate::frecency::FrecencyItem> for torchsnap::gadget::frecency::FrecencyItem {
+impl From<crate::frecency::FrecencyItem> for torchsnap::host::frecency::FrecencyItem {
     fn from(item: crate::frecency::FrecencyItem) -> Self {
-        torchsnap::gadget::frecency::FrecencyItem {
+        torchsnap::host::frecency::FrecencyItem {
             item_id: item.item_id,
             score: item.score,
         }
@@ -148,16 +151,66 @@ impl From<wit::CatalogEntry> for native::CatalogEntry {
     }
 }
 
-/// Each case becomes the effects of the same meaning. `keep-open` is the
-/// empty list: the launcher keeps its state unless an effect says
-/// otherwise.
-impl From<wit::PostAction> for native::NativeOutcome {
-    fn from(action: wit::PostAction) -> Self {
-        match action {
-            wit::PostAction::Nothing | wit::PostAction::KeepOpen => native::NativeOutcome::none(),
-            wit::PostAction::Dismiss => native::NativeOutcome::dismiss(),
-            wit::PostAction::OpenSettings => native::NativeOutcome::open_settings(),
+impl From<torchsnap::gadget::tree::Value> for torchsnap_gadget_ui::Value {
+    fn from(value: torchsnap::gadget::tree::Value) -> Self {
+        use torchsnap::gadget::tree::Value as Wit;
+        match value {
+            Wit::Text(v) => Self::Text(v),
+            Wit::Int(v) => Self::Int(v),
+            Wit::Float(v) => Self::Float(v),
+            Wit::Flag(v) => Self::Flag(v),
+            Wit::Nodes(v) => Self::Nodes(v),
+            Wit::Texts(v) => Self::Texts(v),
+            Wit::Ints(v) => Self::Ints(v),
+            Wit::Floats(v) => Self::Floats(v),
+            Wit::Data(v) => Self::Data(v),
         }
+    }
+}
+
+impl From<torchsnap::gadget::tree::Prop> for torchsnap_gadget_ui::Prop {
+    fn from(prop: torchsnap::gadget::tree::Prop) -> Self {
+        torchsnap_gadget_ui::Prop::new(prop.name, prop.value.into())
+    }
+}
+
+impl From<torchsnap::gadget::ui_types::Effect> for torchsnap_gadget_ui::Effect {
+    fn from(effect: torchsnap::gadget::ui_types::Effect) -> Self {
+        use torchsnap::gadget::ui_types::Effect as Wit;
+        match effect {
+            Wit::Dismiss => Self::Dismiss,
+            Wit::Close => Self::Close,
+            Wit::OpenView(request) => {
+                let mut view = torchsnap_gadget_ui::ViewRequest::named(request.view);
+                if let Some(argument) = request.argument {
+                    view = view.argument(argument);
+                }
+                if let Some(query) = request.query {
+                    view = view.query(query);
+                }
+                Self::OpenView(view)
+            }
+            Wit::OpenSettings => Self::OpenSettings,
+            Wit::ShowMessage(text) => Self::ShowMessage(text),
+            Wit::SetQuery(text) => Self::SetQuery(text),
+            Wit::Select(key) => Self::Select(key),
+            Wit::Extension(extension) => Self::Extension {
+                kind: extension.kind,
+                args: extension.args.into_iter().map(Into::into).collect(),
+            },
+        }
+    }
+}
+
+/// What a gadget's `execute` or `shortcut-pressed` answered: the effects
+/// of the gadget's own UI. A gadget has no way to ask for the host's own
+/// share (quit, devtools).
+pub(crate) fn outcome_of(
+    effects: Vec<torchsnap::gadget::ui_types::Effect>,
+) -> native::NativeOutcome {
+    native::NativeOutcome {
+        effects: effects.into_iter().map(Into::into).collect(),
+        host: None,
     }
 }
 
@@ -183,26 +236,8 @@ impl From<wit::SearchResponse> for native::GadgetResponse {
             wit::SearchResponse::Results(entries) => {
                 native::GadgetResponse::Results(entries.into_iter().map(Into::into).collect())
             }
-            wit::SearchResponse::CustomUi(vr) => native::GadgetResponse::CustomUI {
-                view: vr.view,
-                data: parse_optional_json(vr.data),
-                results: vr.results.into_iter().map(Into::into).collect(),
-            },
-            wit::SearchResponse::InlineUi(vr) => native::GadgetResponse::InlineUI {
-                view: vr.view,
-                data: parse_optional_json(vr.data),
-                results: vr.results.into_iter().map(Into::into).collect(),
-            },
         }
     }
-}
-
-/// Parse an optional JSON-encoded string into a `serde_json::Value`.
-/// Returns `None` if the input is `None` or if the JSON is malformed
-/// (graceful degradation — a gadget sending bad JSON shouldn't crash
-/// the host).
-fn parse_optional_json(json: Option<String>) -> Option<serde_json::Value> {
-    json.and_then(|s| serde_json::from_str(&s).ok())
 }
 
 // =========================================================
@@ -459,125 +494,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn custom_ui_maps_correctly() {
-        let vr = wit::ViewResponse {
-            view: "picker".to_string(),
-            data: Some(r#"{"key": "value"}"#.to_string()),
-            results: vec![wit_scored_entry("item", 42)],
-        };
-        let response: native::GadgetResponse = wit::SearchResponse::CustomUi(vr).into();
-        match response {
-            native::GadgetResponse::CustomUI {
-                view,
-                data,
-                results,
-            } => {
-                assert_eq!(view, "picker");
-                assert_eq!(data.unwrap()["key"], "value");
-                assert_eq!(results.len(), 1);
-                assert_eq!(results[0].id, "item");
-            }
-            other => panic!("expected CustomUI, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn inline_ui_maps_correctly() {
-        let vr = wit::ViewResponse {
-            view: "result".to_string(),
-            data: Some(r#"{"num": 42}"#.to_string()),
-            results: vec![],
-        };
-        let response: native::GadgetResponse = wit::SearchResponse::InlineUi(vr).into();
-        match response {
-            native::GadgetResponse::InlineUI {
-                view,
-                data,
-                results,
-            } => {
-                assert_eq!(view, "result");
-                assert_eq!(data.unwrap()["num"], 42);
-                assert!(results.is_empty());
-            }
-            other => panic!("expected InlineUI, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn custom_ui_null_data() {
-        let vr = wit::ViewResponse {
-            view: "echo".to_string(),
-            data: None,
-            results: vec![],
-        };
-        let response: native::GadgetResponse = wit::SearchResponse::CustomUi(vr).into();
-        match response {
-            native::GadgetResponse::CustomUI { data, .. } => {
-                assert!(data.is_none());
-            }
-            other => panic!("expected CustomUI, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn custom_ui_invalid_json_data_degrades_gracefully() {
-        let vr = wit::ViewResponse {
-            view: "echo".to_string(),
-            data: Some("not valid json {{{".to_string()),
-            results: vec![],
-        };
-        let response: native::GadgetResponse = wit::SearchResponse::CustomUi(vr).into();
-        match response {
-            native::GadgetResponse::CustomUI { view, data, .. } => {
-                assert_eq!(view, "echo");
-                // Malformed JSON degrades to None rather than crashing.
-                assert!(data.is_none());
-            }
-            other => panic!("expected CustomUI, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn custom_ui_preserves_results() {
-        let entries = vec![
-            wit_scored_entry("a", 100),
-            wit_scored_entry("b", 80),
-            wit_scored_entry("c", 60),
-        ];
-        let vr = wit::ViewResponse {
-            view: "history".to_string(),
-            data: None,
-            results: entries,
-        };
-        let response: native::GadgetResponse = wit::SearchResponse::CustomUi(vr).into();
-        match response {
-            native::GadgetResponse::CustomUI { results, .. } => {
-                assert_eq!(results.len(), 3);
-                assert_eq!(results[0].score, 100);
-                assert_eq!(results[2].id, "c");
-            }
-            other => panic!("expected CustomUI, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn parse_optional_json_none() {
-        assert!(parse_optional_json(None).is_none());
-    }
-
-    #[test]
-    fn parse_optional_json_valid() {
-        let result = parse_optional_json(Some(r#"{"a": 1}"#.to_string()));
-        assert_eq!(result.unwrap()["a"], 1);
-    }
-
-    #[test]
-    fn parse_optional_json_malformed() {
-        let result = parse_optional_json(Some("broken".to_string()));
-        assert!(result.is_none());
-    }
-
     // =====================================================
     // ScoredEntry conversion (WIT → native)
     // =====================================================
@@ -695,18 +611,86 @@ mod tests {
     // =====================================================
 
     #[test]
-    fn a_wit_post_action_maps_to_the_native_outcome_of_the_same_meaning() {
-        let cases = [
-            (wit::PostAction::Nothing, native::NativeOutcome::none()),
-            (wit::PostAction::Dismiss, native::NativeOutcome::dismiss()),
-            (wit::PostAction::KeepOpen, native::NativeOutcome::none()),
-            (
-                wit::PostAction::OpenSettings,
-                native::NativeOutcome::open_settings(),
-            ),
+    fn every_wit_effect_decodes_to_the_model_effect_of_the_same_case() {
+        use torchsnap::gadget::tree::{Prop, Value};
+        use torchsnap::gadget::ui_types::{Effect as Wit, Extension, ViewRequest};
+        use torchsnap_gadget_ui::{Effect, ViewRequest as ModelRequest};
+
+        let wit = vec![
+            Wit::Dismiss,
+            Wit::Close,
+            Wit::OpenView(ViewRequest {
+                view: "history".into(),
+                argument: Some("42".into()),
+                query: Some("abc".into()),
+                props: vec![],
+            }),
+            Wit::OpenView(ViewRequest {
+                view: "plain".into(),
+                argument: None,
+                query: None,
+                props: vec![],
+            }),
+            Wit::OpenSettings,
+            Wit::ShowMessage("done".into()),
+            Wit::SetQuery("q".into()),
+            Wit::Select("k".into()),
+            Wit::Extension(Extension {
+                kind: "future".into(),
+                args: vec![Prop {
+                    name: "n".into(),
+                    value: Value::Int(3),
+                }],
+            }),
         ];
-        for (action, expected) in cases {
-            assert_eq!(native::NativeOutcome::from(action), expected);
+
+        let outcome = outcome_of(wit);
+
+        assert_eq!(outcome.host, None);
+        assert_eq!(
+            outcome.effects,
+            [
+                Effect::Dismiss,
+                Effect::Close,
+                Effect::OpenView(ModelRequest::named("history").argument("42").query("abc")),
+                Effect::OpenView(ModelRequest::named("plain")),
+                Effect::OpenSettings,
+                Effect::ShowMessage("done".into()),
+                Effect::SetQuery("q".into()),
+                Effect::Select("k".into()),
+                Effect::Extension {
+                    kind: "future".into(),
+                    args: vec![torchsnap_gadget_ui::Prop::new(
+                        "n",
+                        torchsnap_gadget_ui::Value::Int(3)
+                    )],
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn an_empty_wit_answer_is_an_outcome_without_effects() {
+        assert_eq!(outcome_of(vec![]), native::NativeOutcome::none());
+    }
+
+    #[test]
+    fn every_wit_value_kind_decodes_to_the_model_value_of_the_same_kind() {
+        use torchsnap::gadget::tree::Value as Wit;
+        use torchsnap_gadget_ui::Value;
+        let cases = [
+            (Wit::Text("a".into()), Value::Text("a".into())),
+            (Wit::Int(-1), Value::Int(-1)),
+            (Wit::Float(1.5), Value::Float(1.5)),
+            (Wit::Flag(true), Value::Flag(true)),
+            (Wit::Nodes(vec![1, 2]), Value::Nodes(vec![1, 2])),
+            (Wit::Texts(vec!["x".into()]), Value::Texts(vec!["x".into()])),
+            (Wit::Ints(vec![3]), Value::Ints(vec![3])),
+            (Wit::Floats(vec![0.5]), Value::Floats(vec![0.5])),
+            (Wit::Data(vec![9]), Value::Data(vec![9])),
+        ];
+        for (wit, model) in cases {
+            assert_eq!(Value::from(wit), model);
         }
     }
 

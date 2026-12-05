@@ -1,0 +1,172 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// =========================================================
+// The exports of a gadget component
+//
+// Only `lifecycle` is required. Every other export interface is
+// loaded when the component has it, so a gadget implements what it
+// uses and nothing else. `bindgen!`'s world instantiation demands
+// every export, so each interface is looked up and type-checked on
+// its own through its generated `GuestIndices`.
+// =========================================================
+
+use anyhow::Context as _;
+use wasmtime::Store;
+use wasmtime::component::{Component, Instance, InstancePre};
+
+use crate::wasm::bindings::exports::torchsnap::gadget::{
+    lifecycle, messaging, search, setting_events, shortcuts, tasks,
+};
+
+use super::into_anyhow;
+use super::state::GadgetState;
+
+/// The version in the names of the gadget package's exports. It is the
+/// package version in `gadget-sdk/wit/torchsnap-gadget.wit`.
+const GADGET_PACKAGE: &str = "torchsnap:gadget";
+const WIT_VERSION: &str = "0.4.0";
+
+/// The typed guests of one component.
+pub(crate) struct GadgetExports {
+    pub(crate) lifecycle: lifecycle::Guest,
+    pub(crate) setting_events: Option<setting_events::Guest>,
+    pub(crate) shortcuts: Option<shortcuts::Guest>,
+    pub(crate) search: Option<search::Guest>,
+    pub(crate) messaging: Option<messaging::Guest>,
+    pub(crate) tasks: Option<tasks::Guest>,
+}
+
+/// The full name of an export interface of the gadget package.
+fn export_name(interface: &str) -> String {
+    format!("{GADGET_PACKAGE}/{interface}@{WIT_VERSION}")
+}
+
+/// An export the component does not have. The error names the
+/// interface so the console says what the gadget lacks.
+pub(crate) fn missing_export(interface: &str) -> anyhow::Error {
+    anyhow::anyhow!("the gadget does not export {}", export_name(interface))
+}
+
+/// Whether `component` exports the interface `interface` of the gadget
+/// package.
+pub(crate) fn has_export(component: &Component, interface: &str) -> bool {
+    component
+        .get_export_index(None, export_name(interface))
+        .is_some()
+}
+
+impl GadgetExports {
+    /// Load the exports of `instance`, which `pre` instantiated.
+    ///
+    /// A missing `lifecycle` fails with the interface named. An optional
+    /// interface the component has but whose types differ from this
+    /// host's fails with the interface named, so the author learns which
+    /// one to rebuild.
+    pub(crate) fn load(
+        component: &Component,
+        pre: &InstancePre<GadgetState>,
+        store: &mut Store<GadgetState>,
+        instance: &Instance,
+    ) -> anyhow::Result<Self> {
+        if !has_export(component, "lifecycle") {
+            return Err(missing_export("lifecycle"));
+        }
+        let lifecycle = lifecycle::GuestIndices::new(pre)
+            .and_then(|indices| indices.load(&mut *store, instance))
+            .map_err(into_anyhow)
+            .with_context(|| format!("type-checking export {}", export_name("lifecycle")))?;
+
+        macro_rules! optional {
+            ($module:ident, $name:literal) => {
+                if has_export(component, $name) {
+                    Some(
+                        $module::GuestIndices::new(pre)
+                            .and_then(|indices| indices.load(&mut *store, instance))
+                            .map_err(into_anyhow)
+                            .with_context(|| {
+                                format!("type-checking export {}", export_name($name))
+                            })?,
+                    )
+                } else {
+                    None
+                }
+            };
+        }
+
+        Ok(Self {
+            lifecycle,
+            setting_events: optional!(setting_events, "setting-events"),
+            shortcuts: optional!(shortcuts, "shortcuts"),
+            search: optional!(search, "search"),
+            messaging: optional!(messaging, "messaging"),
+            tasks: optional!(tasks, "tasks"),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The export interfaces of a gadget that are optional, by name.
+    const OPTIONAL_EXPORTS: [&str; 5] = [
+        "setting-events",
+        "shortcuts",
+        "search",
+        "messaging",
+        "tasks",
+    ];
+
+    #[test]
+    fn the_export_names_carry_the_package_and_its_version() {
+        assert_eq!(
+            export_name("search"),
+            "torchsnap:gadget/search@0.4.0".to_owned()
+        );
+    }
+
+    #[test]
+    fn a_missing_export_error_names_the_interface() {
+        assert_eq!(
+            missing_export("shortcuts").to_string(),
+            "the gadget does not export torchsnap:gadget/shortcuts@0.4.0"
+        );
+    }
+
+    /// The version the host looks exports up by is the version of the
+    /// WIT package it was generated from.
+    #[test]
+    fn the_looked_up_version_is_the_wit_package_version() {
+        let wit = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../gadgets/gadget-sdk/wit/torchsnap-gadget.wit"
+        ))
+        .expect("the gadget package file exists");
+        assert!(
+            wit.contains(&format!("package {GADGET_PACKAGE}@{WIT_VERSION};")),
+            "the package line of the WIT file does not match {GADGET_PACKAGE}@{WIT_VERSION}"
+        );
+    }
+
+    #[test]
+    fn the_optional_exports_are_the_interfaces_the_world_exports_besides_lifecycle() {
+        let wit = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../gadgets/gadget-sdk/wit/torchsnap-gadget.wit"
+        ))
+        .expect("the gadget package file exists");
+        let world = &wit[wit.find("world gadget").expect("the world exists")..];
+        let mut exported: Vec<&str> = world
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("export "))
+            .map(|name| name.trim_end_matches(';'))
+            .filter(|name| *name != "lifecycle")
+            .collect();
+        exported.sort_unstable();
+        let mut expected = OPTIONAL_EXPORTS.to_vec();
+        expected.sort_unstable();
+        assert_eq!(exported, expected);
+    }
+}

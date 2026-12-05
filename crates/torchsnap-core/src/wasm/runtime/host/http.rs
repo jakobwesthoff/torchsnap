@@ -19,9 +19,9 @@ use super::super::GadgetState;
 // From impls: WIT → Cap (inputs)
 // =========================================================
 
-impl From<bindings::torchsnap::gadget::http::HttpMethod> for HttpMethod {
-    fn from(m: bindings::torchsnap::gadget::http::HttpMethod) -> Self {
-        use bindings::torchsnap::gadget::http::HttpMethod as WitMethod;
+impl From<bindings::torchsnap::host::http_types::HttpMethod> for HttpMethod {
+    fn from(m: bindings::torchsnap::host::http_types::HttpMethod) -> Self {
+        use bindings::torchsnap::host::http_types::HttpMethod as WitMethod;
         match m {
             WitMethod::Get => HttpMethod::Get,
             WitMethod::Post => HttpMethod::Post,
@@ -34,8 +34,8 @@ impl From<bindings::torchsnap::gadget::http::HttpMethod> for HttpMethod {
     }
 }
 
-impl From<bindings::torchsnap::gadget::http::HttpRequest> for HttpRequest {
-    fn from(r: bindings::torchsnap::gadget::http::HttpRequest) -> Self {
+impl From<bindings::torchsnap::host::http_types::HttpRequest> for HttpRequest {
+    fn from(r: bindings::torchsnap::host::http_types::HttpRequest) -> Self {
         HttpRequest {
             url: r.url,
             method: r.method.into(),
@@ -52,7 +52,7 @@ impl From<bindings::torchsnap::gadget::http::HttpRequest> for HttpRequest {
 // From impls: Cap → WIT (outputs + errors)
 // =========================================================
 
-impl From<HttpResponse> for bindings::torchsnap::gadget::http::HttpResponse {
+impl From<HttpResponse> for bindings::torchsnap::host::http_types::HttpResponse {
     fn from(r: HttpResponse) -> Self {
         Self {
             status: r.status,
@@ -62,7 +62,7 @@ impl From<HttpResponse> for bindings::torchsnap::gadget::http::HttpResponse {
     }
 }
 
-impl From<HttpCapError> for bindings::torchsnap::gadget::http::HttpError {
+impl From<HttpCapError> for bindings::torchsnap::host::http_types::HttpError {
     fn from(e: HttpCapError) -> Self {
         let message = e.guest_message();
         match e {
@@ -81,27 +81,28 @@ impl From<HttpCapError> for bindings::torchsnap::gadget::http::HttpError {
 // Host trait impl
 // =========================================================
 
-impl bindings::torchsnap::gadget::http::Host for GadgetState {
+impl bindings::torchsnap::host::http::Host for GadgetState {
     fn fetch(
         &mut self,
-        request: bindings::torchsnap::gadget::http::HttpRequest,
+        request: bindings::torchsnap::host::http_types::HttpRequest,
     ) -> Result<
-        bindings::torchsnap::gadget::http::HttpResponse,
-        bindings::torchsnap::gadget::http::HttpError,
+        bindings::torchsnap::host::http_types::HttpResponse,
+        bindings::torchsnap::host::http_types::HttpError,
     > {
         let native_request: HttpRequest = request.into();
         let fetched = self.caps().http().fetch(native_request);
         let response = self
             .logged("gadget.cap.http", "fetch", fetched)
-            .map_err(bindings::torchsnap::gadget::http::HttpError::from)?;
+            .map_err(bindings::torchsnap::host::http_types::HttpError::from)?;
         Ok(response.into())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use bindings::torchsnap::gadget::http::{
-        Host, HttpError as Wit, HttpMethod as WitMethod, HttpRequest as WitRequest,
+    use bindings::torchsnap::host::http::Host;
+    use bindings::torchsnap::host::http_types::{
+        HttpError as Wit, HttpMethod as WitMethod, HttpRequest as WitRequest,
     };
 
     use super::super::test_support::{OP, edit_caps, failures, state_with_console};

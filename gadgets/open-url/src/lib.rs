@@ -140,10 +140,6 @@ impl Lifecycle for OpenUrlPlugin {
     fn disable() {
         info!("Open URL disabled");
     }
-
-    fn on_setting_changed(_key: String, _value: String) {
-        // No user-tunable settings.
-    }
 }
 
 // =========================================================
@@ -157,14 +153,22 @@ enum Command {
     CopyUrl(String),
 }
 
-/// Enter opens the URL, Cmd+C copies it.
-fn url_actions(url: &str) -> Actions<Command> {
-    Actions::new()
+/// The row for a detected URL: Enter opens it, Cmd+C copies it.
+fn url_row(key: String, title: String, url: &str, icon: Icon) -> ui::Item<Command> {
+    ui::item(key, title)
+        .subtitle(format!("Open {url}"))
+        .icon(icon)
         .primary("Open in Browser", Command::OpenUrl(url.to_string()))
         .copy(Action::labeled(
             "Copy URL",
             Command::CopyUrl(url.to_string()),
         ))
+}
+
+/// The icon for a site: its favicon reference when the host has one,
+/// the generic globe otherwise.
+fn site_icon(favicon: Option<String>) -> Icon {
+    favicon.map_or_else(|| Icon::HeroIcon("globe-alt".to_string()), Icon::AssetIcon)
 }
 
 // Query-only gadget: `entries()` keeps the trait's empty default.
@@ -173,7 +177,7 @@ impl Search for OpenUrlPlugin {
 
     fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse<Command> {
         let Some(detected) = detect_url(&query) else {
-            return SearchResponse::Nothing;
+            return SearchResponse::nothing();
         };
 
         // `Blocking` mode is correct here: for bare domains
@@ -185,47 +189,35 @@ impl Search for OpenUrlPlugin {
         let (title, icon) = match website_metadata::lookup_blocking(&detected.domain) {
             Metadata::Found(entry) => {
                 let title = entry.title.unwrap_or_else(|| detected.domain.clone());
-                (title, entry.favicon)
+                (title, site_icon(entry.favicon))
             }
             Metadata::NoData => (
                 // Reachable but no metadata — show the fallback in
                 // both branches.
                 detected.domain.clone(),
-                EntryIcon::HeroIcon("globe-alt".to_string()),
+                site_icon(None),
             ),
             Metadata::Unreachable => {
                 if detected.has_explicit_scheme {
                     // User typed a scheme — show fallback even when
                     // unreachable.
-                    (
-                        detected.domain.clone(),
-                        EntryIcon::HeroIcon("globe-alt".to_string()),
-                    )
+                    (detected.domain.clone(), site_icon(None))
                 } else {
                     // Bare domain that's unreachable — suppress so
                     // typo-words ending in `.com` don't litter
                     // results with entries that go nowhere.
-                    return SearchResponse::Nothing;
+                    return SearchResponse::nothing();
                 }
             }
             Metadata::Pending => unreachable!("lookup_blocking never returns Pending"),
         };
 
-        let entry = ScoredEntry {
-            id: detected.domain,
-            title,
-            subtitle: Some(format!("Open {}", detected.full_url)),
-            icon: Some(icon),
-            score: URL_SCORE,
-            title_highlight_positions: Vec::new(),
-            subtitle_highlight_positions: Vec::new(),
-            actions: url_actions(&detected.full_url),
-        };
+        let entry = url_row(detected.domain, title, &detected.full_url, icon).scored(URL_SCORE);
 
-        SearchResponse::Results(vec![entry])
+        SearchResponse::results(vec![entry])
     }
 
-    fn execute(command: Command) -> Result<PostAction, String> {
+    fn execute(command: Command) -> Result<Cmd<Never>, String> {
         match command {
             Command::OpenUrl(url) => {
                 opener::open_url(&url).map_err(|e| format!("open URL: {e:?}"))?;
@@ -234,7 +226,7 @@ impl Search for OpenUrlPlugin {
                 clipboard::write_text(&url).map_err(|e| format!("copy URL to clipboard: {e}"))?;
             }
         }
-        Ok(PostAction::Dismiss)
+        Ok(Cmd::dismiss())
     }
 }
 
@@ -251,7 +243,13 @@ mod tests {
 
     #[test]
     fn url_actions_open_on_enter_and_copy_on_cmd_c() {
-        let actions = url_actions("https://example.com/path");
+        let row = url_row(
+            "example.com".into(),
+            "Example".into(),
+            "https://example.com/path",
+            site_icon(None),
+        );
+        let actions = row.actions();
         assert_eq!(
             actions.primary,
             Some(Action::labeled(
@@ -267,6 +265,22 @@ mod tests {
             ))
         );
         assert_eq!(actions.iter().count(), 2);
+        assert_eq!(row.key(), "example.com");
+        assert_eq!(row.title_text(), "Example");
+        assert_eq!(row.subtitle_text(), Some("Open https://example.com/path"));
+    }
+
+    #[test]
+    fn a_favicon_reference_becomes_an_asset_icon() {
+        assert_eq!(
+            site_icon(Some("torchsnap-favicon://localhost/a.png".into())),
+            Icon::AssetIcon("torchsnap-favicon://localhost/a.png".into())
+        );
+    }
+
+    #[test]
+    fn a_site_without_a_favicon_gets_the_globe() {
+        assert_eq!(site_icon(None), Icon::HeroIcon("globe-alt".into()));
     }
 
     #[test]

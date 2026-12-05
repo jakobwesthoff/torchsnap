@@ -16,7 +16,7 @@ use crate::wasm::bindings;
 
 use super::super::GadgetState;
 
-impl From<ResolveError> for bindings::torchsnap::gadget::path_resolver::ResolveError {
+impl From<ResolveError> for bindings::torchsnap::host::path_resolver::ResolveError {
     fn from(e: ResolveError) -> Self {
         match e {
             ResolveError::UnknownVariable(name) => Self::UnknownVariable(name),
@@ -25,11 +25,11 @@ impl From<ResolveError> for bindings::torchsnap::gadget::path_resolver::ResolveE
     }
 }
 
-impl bindings::torchsnap::gadget::path_resolver::Host for GadgetState {
+impl bindings::torchsnap::host::path_resolver::Host for GadgetState {
     fn resolve(
         &mut self,
         template: String,
-    ) -> Result<String, bindings::torchsnap::gadget::path_resolver::ResolveError> {
+    ) -> Result<String, bindings::torchsnap::host::path_resolver::ResolveError> {
         let resolved = self.caps().path_resolver().substitute_variables(&template);
         self.logged("gadget.cap.path-resolver", "resolve", resolved)
             .map_err(Into::into)
@@ -38,7 +38,7 @@ impl bindings::torchsnap::gadget::path_resolver::Host for GadgetState {
 
 #[cfg(test)]
 mod tests {
-    use bindings::torchsnap::gadget::path_resolver::{Host, ResolveError as Wit};
+    use bindings::torchsnap::host::path_resolver::{Host, ResolveError as Wit};
 
     use super::super::test_support::{OP, failures, state_with_console};
     use super::*;

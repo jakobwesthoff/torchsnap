@@ -109,9 +109,15 @@ pub fn lookup_blocking(domain: &str) -> Metadata {
 /// default for a domain in their result list.
 pub fn favicon_or(domain: &str, fallback: EntryIcon) -> EntryIcon {
     match lookup_cached(domain) {
-        Metadata::Found(entry) => entry.favicon,
+        Metadata::Found(entry) => icon_of(entry.favicon, fallback),
         Metadata::NoData | Metadata::Unreachable | Metadata::Pending => fallback,
     }
+}
+
+/// The favicon reference of a cache entry as an icon, or `fallback` for a
+/// site without one.
+fn icon_of(favicon: Option<String>, fallback: EntryIcon) -> EntryIcon {
+    favicon.map_or(fallback, EntryIcon::AssetIcon)
 }
 
 // =========================================================
@@ -148,5 +154,27 @@ fn dispatch(domain: &str, mode: LookupMode) -> Metadata {
             );
             Metadata::Unreachable
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_favicon_reference_becomes_an_asset_icon() {
+        let icon = icon_of(
+            Some("torchsnap-favicon://localhost/a.png".into()),
+            EntryIcon::Emoji("x".into()),
+        );
+        assert!(
+            matches!(icon, EntryIcon::AssetIcon(ref r) if r == "torchsnap-favicon://localhost/a.png")
+        );
+    }
+
+    #[test]
+    fn a_site_without_a_favicon_gets_the_fallback() {
+        let icon = icon_of(None, EntryIcon::Emoji("x".into()));
+        assert!(matches!(icon, EntryIcon::Emoji(ref e) if e == "x"));
     }
 }

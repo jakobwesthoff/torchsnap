@@ -24,8 +24,8 @@ use super::super::GadgetState;
 // From impls: WIT → Cap (inputs)
 // =========================================================
 
-impl From<bindings::torchsnap::gadget::command::CommandOptions> for CommandOptions {
-    fn from(o: bindings::torchsnap::gadget::command::CommandOptions) -> Self {
+impl From<bindings::torchsnap::host::command_types::CommandOptions> for CommandOptions {
+    fn from(o: bindings::torchsnap::host::command_types::CommandOptions) -> Self {
         CommandOptions {
             args: o.args,
             cwd: o.cwd,
@@ -41,7 +41,7 @@ impl From<bindings::torchsnap::gadget::command::CommandOptions> for CommandOptio
 // From impls: Cap → WIT (outputs + errors)
 // =========================================================
 
-impl From<CommandResult> for bindings::torchsnap::gadget::command::CommandResult {
+impl From<CommandResult> for bindings::torchsnap::host::command_types::CommandResult {
     fn from(r: CommandResult) -> Self {
         Self {
             exit_code: r.exit_code,
@@ -53,7 +53,7 @@ impl From<CommandResult> for bindings::torchsnap::gadget::command::CommandResult
     }
 }
 
-impl From<CommandCapError> for bindings::torchsnap::gadget::command::CommandError {
+impl From<CommandCapError> for bindings::torchsnap::host::command_types::CommandError {
     fn from(e: CommandCapError) -> Self {
         match e {
             CommandCapError::PermissionDenied { .. } => Self::PermissionDenied(e.guest_message()),
@@ -75,16 +75,16 @@ const TARGET: &str = "gadget.cap.command";
 /// What the gadget and the record say when the gadget has no command rules.
 const NO_RULES: &str = "no `[[permissions.command]]` rules declared";
 
-impl bindings::torchsnap::gadget::command::Host for GadgetState {
+impl bindings::torchsnap::host::command::Host for GadgetState {
     fn run(
         &mut self,
         binary: String,
-        options: bindings::torchsnap::gadget::command::CommandOptions,
+        options: bindings::torchsnap::host::command_types::CommandOptions,
     ) -> Result<
-        bindings::torchsnap::gadget::command::CommandResult,
-        bindings::torchsnap::gadget::command::CommandError,
+        bindings::torchsnap::host::command_types::CommandResult,
+        bindings::torchsnap::host::command_types::CommandError,
     > {
-        use bindings::torchsnap::gadget::command::CommandError as WitErr;
+        use bindings::torchsnap::host::command_types::CommandError as WitErr;
 
         // Clone the command cap Arc before accessing other self fields.
         // `self.caps()` borrows self, so we clone the Arc first to release
@@ -105,7 +105,7 @@ impl bindings::torchsnap::gadget::command::Host for GadgetState {
         // Convert to WIT types for audit logging, which
         // operates on WIT-level result types.
         let wit_outcome = match &outcome {
-            Ok(r) => Ok(bindings::torchsnap::gadget::command::CommandResult {
+            Ok(r) => Ok(bindings::torchsnap::host::command_types::CommandResult {
                 exit_code: r.exit_code,
                 signal: r.signal.clone(),
                 timed_out: r.timed_out,
@@ -140,13 +140,13 @@ fn emit_command_audit(
     binary: &str,
     argv: &[String],
     outcome: &Result<
-        bindings::torchsnap::gadget::command::CommandResult,
-        bindings::torchsnap::gadget::command::CommandError,
+        bindings::torchsnap::host::command_types::CommandResult,
+        bindings::torchsnap::host::command_types::CommandError,
     >,
     error: Option<String>,
     started: std::time::Instant,
 ) {
-    use bindings::torchsnap::gadget::command::CommandError as WitErr;
+    use bindings::torchsnap::host::command_types::CommandError as WitErr;
 
     let duration = started.elapsed();
 
@@ -217,8 +217,9 @@ mod tests {
     use std::path::Path;
     use std::sync::Arc;
 
-    use bindings::torchsnap::gadget::command::{
-        CommandError as Wit, CommandOptions as WitOptions, Host,
+    use bindings::torchsnap::host::command::Host;
+    use bindings::torchsnap::host::command_types::{
+        CommandError as Wit, CommandOptions as WitOptions,
     };
 
     use super::super::test_support::{OP, edit_caps, failures, state_with_console};

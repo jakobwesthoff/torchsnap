@@ -17,8 +17,8 @@ use crate::wasm::bindings;
 
 use super::super::GadgetState;
 
-type WitLevel = bindings::torchsnap::gadget::logging::Level;
-type WitValue = bindings::torchsnap::gadget::logging::Value;
+type WitLevel = bindings::torchsnap::host::logging::Level;
+type WitValue = bindings::torchsnap::host::logging::Value;
 
 fn level(level: WitLevel) -> Level {
     match level {
@@ -40,7 +40,7 @@ fn value(value: WitValue) -> Value {
     }
 }
 
-impl bindings::torchsnap::gadget::logging::Host for GadgetState {
+impl bindings::torchsnap::host::logging::Host for GadgetState {
     fn enabled(&mut self, wit_level: WitLevel) -> bool {
         self.console
             .collector()
@@ -51,7 +51,7 @@ impl bindings::torchsnap::gadget::logging::Host for GadgetState {
         &mut self,
         wit_level: WitLevel,
         message: String,
-        fields: Vec<bindings::torchsnap::gadget::logging::Field>,
+        fields: Vec<bindings::torchsnap::host::logging::Field>,
         duration: Option<u64>,
     ) {
         let fields = fields
@@ -71,7 +71,7 @@ impl bindings::torchsnap::gadget::logging::Host for GadgetState {
 
 #[cfg(test)]
 mod tests {
-    use bindings::torchsnap::gadget::logging::{Field, Host};
+    use bindings::torchsnap::host::logging::{Field, Host};
 
     use super::*;
     use crate::console::{Collector, Origin};

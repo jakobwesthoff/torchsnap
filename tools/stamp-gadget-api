@@ -11,7 +11,9 @@
 # a built gadget always names the API it was built against.
 #
 # The key is replaced where it stands, or appended after the last line of
-# the `[gadget]` table. Running the tool twice changes nothing.
+# the `[gadget]` table. A manifest without `level` also gets `level = 1`
+# right below the API line; a level it declares stays. Running the tool
+# twice changes nothing.
 #
 # Exit codes:
 #   0  the manifest carries the API (written or already there)
@@ -40,6 +42,10 @@ DEFAULT_WIT = (pathlib.Path(__file__).resolve().parent.parent
 PACKAGE = re.compile(r"^package\s+torchsnap:gadget@(\d+)\.(\d+)\.\d+[^;]*;", re.MULTILINE)
 TABLE = re.compile(r"^\s*\[+\s*([^\]\s]+)\s*\]+")
 API_KEY = re.compile(r"^api\s*=")
+LEVEL_KEY = re.compile(r"^level\s*=")
+
+# The only UI level there is. A manifest that names another one keeps it.
+DEFAULT_LEVEL = 1
 
 
 def wit_api(path):
@@ -49,29 +55,49 @@ def wit_api(path):
     return f"{match.group(1)}.{match.group(2)}"
 
 
-def stamp(text, api):
-    """Return `text` with `api` set in its `[gadget]` table."""
-    lines = text.split("\n")
-    line = f'api = "{api}"'
-    in_gadget = False
-    last_gadget_line = None
+def gadget_table(lines):
+    """Index of the `[gadget]` header and of the last key line below it."""
+    header = None
+    last = None
     for index, current in enumerate(lines):
         table = TABLE.match(current)
         if table:
             in_gadget = table.group(1) == "gadget" and not current.lstrip().startswith("[[")
-            if in_gadget:
-                last_gadget_line = index
+            if in_gadget and header is None:
+                header = last = index
+            elif header is not None and last is not None and not in_gadget:
+                break
             continue
-        if not in_gadget:
-            continue
-        if API_KEY.match(current):
-            lines[index] = line
-            return "\n".join(lines)
-        if current.strip() and not current.lstrip().startswith("#"):
-            last_gadget_line = index
-    if last_gadget_line is None:
+        if header is not None and current.strip() and not current.lstrip().startswith("#"):
+            last = index
+    if header is None:
         raise ValueError("the manifest has no [gadget] table")
-    lines.insert(last_gadget_line + 1, line)
+    return header, last
+
+
+def key_line(lines, header, last, key):
+    """Index of the line that sets `key` inside the `[gadget]` table, if any."""
+    for index in range(header + 1, last + 1):
+        if key.match(lines[index]):
+            return index
+    return None
+
+
+def stamp(text, api):
+    """Return `text` with `api` and, when it names none, `level` set in its
+    `[gadget]` table. The level goes right below the API line."""
+    lines = text.split("\n")
+    header, last = gadget_table(lines)
+    api_line = f'api = "{api}"'
+    api_at = key_line(lines, header, last, API_KEY)
+    if api_at is None:
+        api_at = last + 1
+        lines.insert(api_at, api_line)
+        last += 1
+    else:
+        lines[api_at] = api_line
+    if key_line(lines, header, last, LEVEL_KEY) is None:
+        lines.insert(api_at + 1, f"level = {DEFAULT_LEVEL}")
     return "\n".join(lines)
 
 

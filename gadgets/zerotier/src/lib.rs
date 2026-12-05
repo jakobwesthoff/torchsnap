@@ -253,7 +253,7 @@ impl Search for ZeroTierPlugin {
     fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse<Command> {
         let intent = query::intent_for(&query);
         if matches!(intent, Intent::None) {
-            return SearchResponse::Nothing;
+            return SearchResponse::nothing();
         }
 
         // Remembered networks come from the local history table,
@@ -274,16 +274,16 @@ impl Search for ZeroTierPlugin {
             let runtime = cell.borrow();
             let entries = build_search_entries(&runtime, &intent, &known, &known_rows);
             if entries.is_empty() {
-                SearchResponse::Nothing
+                SearchResponse::nothing()
             } else {
-                SearchResponse::Results(entries)
+                SearchResponse::results(entries)
             }
         })
     }
 
-    fn execute(command: Command) -> Result<PostAction, String> {
+    fn execute(command: Command) -> Result<Cmd<Never>, String> {
         match command {
-            Command::OpenSettings => Ok(PostAction::OpenSettings),
+            Command::OpenSettings => Ok(Cmd::open_settings()),
 
             // Copy is independent of the daemon, network cache,
             // and history table, so it works even when auth isn't
@@ -292,7 +292,7 @@ impl Search for ZeroTierPlugin {
             Command::CopyId(network_id) => {
                 torchsnap_gadget_sdk::clipboard::write_text(&network_id)
                     .map_err(|e| format!("clipboard write: {e}"))?;
-                Ok(PostAction::Dismiss)
+                Ok(Cmd::dismiss())
             }
 
             Command::Toggle(network_id) => {
@@ -322,7 +322,7 @@ impl Search for ZeroTierPlugin {
 fn change_membership(
     network_id: &str,
     change: impl FnOnce(&Runtime, &Client, &SqlHandle, bool) -> Result<(), String>,
-) -> Result<PostAction, String> {
+) -> Result<Cmd<Never>, String> {
     RUNTIME.with(|cell| {
         let runtime = cell.borrow_mut();
         let Some(client) = runtime.client.as_ref() else {
@@ -335,7 +335,7 @@ fn change_membership(
         let result = change(&runtime, &client, &db, currently_joined);
         runtime.network_cache.invalidate();
         result?;
-        Ok(PostAction::Dismiss)
+        Ok(Cmd::dismiss())
     })
 }
 
@@ -351,7 +351,7 @@ fn build_search_entries(
     intent: &Intent,
     known: &[history::HistoryRow],
     known_rows: &[NetworkRow],
-) -> Vec<ScoredEntry<Command>> {
+) -> Vec<Scored<Command>> {
     if let Some(failure) = failure_entry(runtime, intent, known_rows) {
         return vec![failure];
     }
@@ -394,48 +394,50 @@ fn failure_entry(
     runtime: &Runtime,
     intent: &Intent,
     known: &[NetworkRow],
-) -> Option<ScoredEntry<Command>> {
+) -> Option<Scored<Command>> {
     // Enter opens the settings; the entry has nothing else to do,
     // so the `open_settings` slot stays empty.
-    let open_settings = || Actions::new().primary("Open settings", Command::OpenSettings);
-    let (title, actions) = match runtime.auth_state {
+    let (title, opens_settings) = match runtime.auth_state {
         AuthState::Validated => return None,
-        AuthState::Unconfigured => ("ZeroTier token not configured", open_settings()),
-        AuthState::Rejected => ("ZeroTier authentication failed", open_settings()),
-        AuthState::DaemonUnreachable => ("ZeroTier daemon not running", Actions::new()),
+        AuthState::Unconfigured => ("ZeroTier token not configured", true),
+        AuthState::Rejected => ("ZeroTier authentication failed", true),
+        AuthState::DaemonUnreachable => ("ZeroTier daemon not running", false),
     };
     if !query::addresses_zerotier(intent, known) {
         return None;
     }
-    Some(ScoredEntry {
-        id: format!("failure:{title}"),
-        title: title.to_string(),
-        subtitle: None,
-        icon: Some(EntryIcon::HeroIcon("exclamation-triangle".into())),
-        score: 1,
-        title_highlight_positions: vec![],
-        subtitle_highlight_positions: vec![],
-        actions,
-    })
+    let row = ui::item(format!("failure:{title}"), title)
+        .icon(Icon::HeroIcon("exclamation-triangle".into()));
+    let row = if opens_settings {
+        row.primary("Open settings", Command::OpenSettings)
+    } else {
+        row
+    };
+    Some(row.scored(1))
 }
 
-/// A network entry's actions: Enter joins or leaves (`label` says
-/// which), Cmd+C copies the id, and Cmd+Backspace forgets the
+/// Gives a network row its actions: Enter joins or leaves (`label`
+/// says which), Cmd+C copies the id, and Cmd+Backspace forgets the
 /// network when `forget` is set.
-fn network_actions(network_id: &str, label: &str, forget: bool) -> Actions<Command> {
-    let actions = Actions::new()
+fn with_network_actions(
+    row: ui::Item<Command>,
+    network_id: &str,
+    label: &str,
+    forget: bool,
+) -> ui::Item<Command> {
+    let row = row
         .primary(label, Command::Toggle(network_id.to_string()))
         .copy(Action::labeled(
             "Copy network id",
             Command::CopyId(network_id.to_string()),
         ));
     if forget {
-        actions.delete(Action::labeled(
+        row.delete(Action::labeled(
             "Forget",
             Command::Forget(network_id.to_string()),
         ))
     } else {
-        actions
+        row
     }
 }
 
@@ -444,8 +446,8 @@ fn network_actions(network_id: &str, label: &str, forget: bool) -> Actions<Comma
 // `torchsnap-gadget://` asset URL automatically; see the WIT
 // docs on `entry-icon::asset-icon`. The SVG itself is a CC0
 // derivative — see `assets/ATTRIBUTIONS.md`.
-fn network_icon() -> EntryIcon {
-    EntryIcon::AssetIcon("assets/icon.svg".into())
+fn network_icon() -> Icon {
+    Icon::AssetIcon("assets/icon.svg".into())
 }
 
 // Title shape: `<network-name> · <ZeroTier action>`. The name
@@ -456,20 +458,14 @@ fn network_icon() -> EntryIcon {
 const SUFFIX_DISCONNECT: &str = " · Disconnect ZeroTier Network";
 const SUFFIX_CONNECT: &str = " · Connect to ZeroTier Network";
 
-fn synthetic_connect_entry(id: &str) -> ScoredEntry<Command> {
-    ScoredEntry {
-        id: query::entry_id(id),
-        title: format!("{id} · Join ZeroTier Network"),
-        subtitle: Some("Not yet known — will join on activation".to_string()),
-        icon: Some(network_icon()),
-        score: query::SYNTHETIC_CONNECT_SCORE,
-        title_highlight_positions: vec![],
-        subtitle_highlight_positions: vec![],
-        actions: network_actions(id, "Join", false),
-    }
+fn synthetic_connect_entry(id: &str) -> Scored<Command> {
+    let row = ui::item(query::entry_id(id), format!("{id} · Join ZeroTier Network"))
+        .subtitle("Not yet known — will join on activation")
+        .icon(network_icon());
+    with_network_actions(row, id, "Join", false).scored(query::SYNTHETIC_CONNECT_SCORE)
 }
 
-fn scored_match_to_entry(m: &ScoredMatch) -> ScoredEntry<Command> {
+fn scored_match_to_entry(m: &ScoredMatch) -> Scored<Command> {
     let row = &m.row;
     let (subtitle, primary_label, suffix) = match row.state {
         NetworkState::Connected => {
@@ -510,16 +506,11 @@ fn scored_match_to_entry(m: &ScoredMatch) -> ScoredEntry<Command> {
     // sits at the head of the title — no offset shift needed.
     let title_highlight_positions = m.title_highlight_positions.clone();
 
-    ScoredEntry {
-        id: query::entry_id(&row.id),
-        title: format!("{display_name}{suffix}"),
-        subtitle: Some(format!("{} · {}", subtitle, row.id)),
-        icon: Some(network_icon()),
-        score: m.score,
-        title_highlight_positions,
-        subtitle_highlight_positions: vec![],
-        actions: network_actions(&row.id, primary_label, true),
-    }
+    let item = ui::item(query::entry_id(&row.id), format!("{display_name}{suffix}"))
+        .subtitle(format!("{} · {}", subtitle, row.id))
+        .icon(network_icon())
+        .title_highlights(title_highlight_positions);
+    with_network_actions(item, &row.id, primary_label, true).scored(m.score)
 }
 
 // =========================================================
@@ -874,7 +865,8 @@ mod tests {
 
     #[test]
     fn network_actions_toggle_copy_and_forget_the_network() {
-        let actions = network_actions("8056c2e21c000001", "Disconnect", true);
+        let row = with_network_actions(ui::item("k", "t"), "8056c2e21c000001", "Disconnect", true);
+        let actions = row.actions();
         assert_eq!(
             actions.primary,
             Some(Action::labeled(
@@ -902,13 +894,14 @@ mod tests {
     #[test]
     fn synthetic_join_entry_cannot_be_forgotten() {
         let entry = synthetic_connect_entry("8056c2e21c000001");
-        assert_eq!(entry.id, query::entry_id("8056c2e21c000001"));
+        assert_eq!(entry.item.key(), query::entry_id("8056c2e21c000001"));
+        assert_eq!(entry.score, query::SYNTHETIC_CONNECT_SCORE);
         assert_eq!(
-            entry.actions.primary.map(|a| a.command),
-            Some(Command::Toggle("8056c2e21c000001".into()))
+            entry.item.actions().primary.as_ref().map(|a| &a.command),
+            Some(&Command::Toggle("8056c2e21c000001".into()))
         );
-        assert!(entry.actions.copy.is_some());
-        assert!(entry.actions.delete.is_none());
+        assert!(entry.item.actions().copy.is_some());
+        assert!(entry.item.actions().delete.is_none());
     }
 
     #[test]
@@ -916,8 +909,8 @@ mod tests {
         let runtime = runtime_with(AuthState::DaemonUnreachable);
         let entry =
             failure_entry(&runtime, &id_intent(), &[]).expect("an id query addresses ZeroTier");
-        assert_eq!(entry.title, "ZeroTier daemon not running");
-        assert_eq!(entry.actions.iter().count(), 0);
+        assert_eq!(entry.item.title_text(), "ZeroTier daemon not running");
+        assert_eq!(entry.item.actions().iter().count(), 0);
     }
 
     #[test]
@@ -929,12 +922,12 @@ mod tests {
             let runtime = runtime_with(state);
             let entry =
                 failure_entry(&runtime, &id_intent(), &[]).expect("an id query addresses ZeroTier");
-            assert_eq!(entry.title, title);
+            assert_eq!(entry.item.title_text(), title);
             assert_eq!(
-                entry.actions.primary,
+                entry.item.actions().primary,
                 Some(Action::labeled("Open settings", Command::OpenSettings))
             );
-            assert_eq!(entry.actions.iter().count(), 1);
+            assert_eq!(entry.item.actions().iter().count(), 1);
         }
     }
 
@@ -943,9 +936,15 @@ mod tests {
         let runtime = runtime_with(AuthState::Unconfigured);
         let entry =
             failure_entry(&runtime, &id_intent(), &[]).expect("an id query addresses ZeroTier");
-        let command = entry.actions.primary.expect("settings action").command;
-        let post_action = <ZeroTierPlugin as Search>::execute(command);
-        assert_eq!(post_action, Ok(PostAction::OpenSettings));
+        let command = entry
+            .item
+            .into_parts()
+            .actions
+            .primary
+            .expect("settings action")
+            .command;
+        let cmd = <ZeroTierPlugin as Search>::execute(command).expect("the command runs");
+        assert_eq!(cmd.effects(), [Effect::OpenSettings]);
     }
 
     #[test]
@@ -954,7 +953,7 @@ mod tests {
         let entry =
             failure_entry(&runtime, &id_intent(), &[]).expect("an id query addresses ZeroTier");
         assert!(entry.score < query::SYNTHETIC_CONNECT_SCORE);
-        assert!(entry.id.starts_with("failure:"));
+        assert!(entry.item.key().starts_with("failure:"));
     }
 
     // ---- auth_retry_due --------------------------------------

@@ -11,9 +11,9 @@
 
 use nucleo_matcher::pattern::{Atom, AtomKind, CaseMatching, Normalization};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
-use torchsnap_gadget_sdk::{EntryIcon, ScoredEntry};
+use torchsnap_gadget_sdk::prelude::*;
 
-use crate::{Command, petname_actions};
+use crate::Command;
 
 // =========================================================
 // Word Lists
@@ -150,7 +150,7 @@ pub fn generate_petnames(count: usize) -> Vec<String> {
 // entries with highlight positions.
 // =========================================================
 
-pub fn fuzzy_search(query: &str, names: &[String]) -> Vec<ScoredEntry<Command>> {
+pub fn fuzzy_search(query: &str, names: &[String]) -> Vec<Scored<Command>> {
     // `prefer_prefix` nudges matches that start at the
     // beginning of the name above interior matches — the
     // autocompletion bias we want for short query strings.
@@ -166,7 +166,7 @@ pub fn fuzzy_search(query: &str, names: &[String]) -> Vec<ScoredEntry<Command>> 
     );
 
     let mut buf = Vec::new();
-    let mut results: Vec<ScoredEntry<Command>> = Vec::new();
+    let mut results: Vec<Scored<Command>> = Vec::new();
 
     for name in names {
         let haystack = Utf32Str::new(name, &mut buf);
@@ -181,16 +181,17 @@ pub fn fuzzy_search(query: &str, names: &[String]) -> Vec<ScoredEntry<Command>> 
                 .map(|&idx| char_index_to_utf16_offset(name, idx as usize))
                 .collect();
 
-            results.push(ScoredEntry {
-                id: name.clone(),
-                title: name.clone(),
-                subtitle: Some("Petname (WASM fuzzy search)".into()),
-                icon: Some(EntryIcon::Emoji("🐾".into())),
-                score: score as u32,
-                title_highlight_positions: utf16_positions,
-                subtitle_highlight_positions: vec![],
-                actions: petname_actions(name),
-            });
+            // Copying is the main action, so it runs on Enter as
+            // well as on Cmd+C.
+            results.push(
+                ui::item(name.as_str(), name.as_str())
+                    .subtitle("Petname (WASM fuzzy search)")
+                    .icon(Icon::Emoji("🐾".into()))
+                    .title_highlights(utf16_positions)
+                    .primary("Copy", Command::CopyName(name.clone()))
+                    .copy(Command::CopyName(name.clone()))
+                    .scored(score as u32),
+            );
         }
 
         buf.clear();

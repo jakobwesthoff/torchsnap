@@ -15,7 +15,7 @@ use crate::wasm::bindings;
 
 use super::super::GadgetState;
 
-impl bindings::torchsnap::gadget::settings::Host for GadgetState {
+impl bindings::torchsnap::host::settings::Host for GadgetState {
     fn get(&mut self, key: String) -> Option<String> {
         let settings = self.caps.settings.as_ref()?;
         settings.get_raw(&key)

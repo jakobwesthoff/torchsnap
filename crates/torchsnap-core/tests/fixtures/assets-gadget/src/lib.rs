@@ -19,15 +19,17 @@
 wit_bindgen::generate!({
     path: "../../../../../gadgets/gadget-sdk/wit",
     world: "gadget",
+    generate_all,
 });
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
-use exports::torchsnap::gadget::search::{
-    CatalogEntry, Guest as SearchGuest, PostAction, SearchResponse,
-};
+use exports::torchsnap::gadget::search::{CatalogEntry, Guest as SearchGuest, SearchResponse};
+use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
+use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
+use torchsnap::gadget::ui_types::Effect;
 use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
-use torchsnap::gadget::assets::{exists as asset_exists, read as asset_read};
+use torchsnap::host::assets::{exists as asset_exists, read as asset_read};
 
 struct AssetsPlugin;
 
@@ -36,9 +38,14 @@ export!(AssetsPlugin);
 impl LifecycleGuest for AssetsPlugin {
     fn enable() -> Result<(), String> { Ok(()) }
     fn disable() {}
-    fn on_setting_changed(_key: String, _value: String) {}
+}
 
-    fn shortcut_pressed(id: String) -> Result<PostAction, String> {
+impl SettingEventsGuest for AssetsPlugin {
+    fn on_setting_changed(_key: String, _value: String) {}
+}
+
+impl ShortcutsGuest for AssetsPlugin {
+    fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
         Err(format!("declares no shortcuts: {id}"))
     }
 }
@@ -52,8 +59,8 @@ impl SearchGuest for AssetsPlugin {
         SearchResponse::Nothing
     }
 
-    fn execute(_command: String) -> Result<PostAction, String> {
-        Ok(PostAction::Nothing)
+    fn execute(_command: String) -> Result<Vec<Effect>, String> {
+        Ok(Vec::new())
     }
 }
 

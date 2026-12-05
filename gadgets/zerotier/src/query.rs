@@ -15,7 +15,7 @@
 //!
 //! * **Match scoring.** `match_networks` runs the launcher's
 //!   nucleo matcher against network names and assembles
-//!   `ScoredEntry`s with state-tier-aware base scores so
+//!   scored matches with state-tier-aware base scores so
 //!   connected networks rank above stored-only candidates.
 //!
 //! Score-tier rationale (referenced from `ranges:` comments

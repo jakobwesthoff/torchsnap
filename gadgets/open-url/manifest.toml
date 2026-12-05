@@ -5,7 +5,8 @@ description = "Detect and open URLs typed in the search bar"
 version = "0.1.0"
 wasm = "open_url_gadget.wasm"
 icon = "heroicons:globe-alt"
-api = "0.3"
+api = "0.4"
+level = 1
 
 [permissions]
 clipboard = true

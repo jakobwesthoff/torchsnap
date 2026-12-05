@@ -33,6 +33,7 @@ use crate::wasm::bindings;
 use crate::wasm::logging::channel::LogContext;
 
 use super::CompileFailed;
+use super::exports::GadgetExports;
 use super::instance::WasmGadgetInstance;
 use super::into_anyhow;
 use super::state::GadgetState;
@@ -179,11 +180,19 @@ impl WasmRuntime {
 
         let mut store = Store::new(&self.engine, state);
 
-        let gadget = bindings::Gadget::instantiate(&mut store, component, &linker)
+        // `Gadget::instantiate` would demand every export of the world, so
+        // the exports are loaded one interface at a time below.
+        let pre = linker
+            .instantiate_pre(component)
             .map_err(into_anyhow)
             .context("instantiate WASM gadget")?;
+        let instance = pre
+            .instantiate(&mut store)
+            .map_err(into_anyhow)
+            .context("instantiate WASM gadget")?;
+        let exports = GadgetExports::load(component, &pre, &mut store, &instance)?;
 
         let console = log_ctx.console.for_gadget(gadget_id);
-        Ok(WasmGadgetInstance::from_parts(store, gadget, console))
+        Ok(WasmGadgetInstance::from_parts(store, exports, console))
     }
 }

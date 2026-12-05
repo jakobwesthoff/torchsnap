@@ -18,16 +18,17 @@
 wit_bindgen::generate!({
     path: "../../../../../gadgets/gadget-sdk/wit",
     world: "gadget",
+    generate_all,
 });
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
-use exports::torchsnap::gadget::search::{
-    CatalogEntry, Guest as SearchGuest, PostAction, SearchResponse,
-};
+use exports::torchsnap::gadget::search::{CatalogEntry, Guest as SearchGuest, SearchResponse};
+use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
+use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
+use torchsnap::gadget::ui_types::Effect;
 use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
-use torchsnap::gadget::types::EntryIcon;
-use torchsnap::gadget::website_metadata::{lookup, LookupMode, LookupResult};
+use torchsnap::host::website_metadata::{lookup, LookupMode, LookupResult};
 
 struct WebsiteMetadataPlugin;
 
@@ -36,9 +37,14 @@ export!(WebsiteMetadataPlugin);
 impl LifecycleGuest for WebsiteMetadataPlugin {
     fn enable() -> Result<(), String> { Ok(()) }
     fn disable() {}
-    fn on_setting_changed(_key: String, _value: String) {}
+}
 
-    fn shortcut_pressed(id: String) -> Result<PostAction, String> {
+impl SettingEventsGuest for WebsiteMetadataPlugin {
+    fn on_setting_changed(_key: String, _value: String) {}
+}
+
+impl ShortcutsGuest for WebsiteMetadataPlugin {
+    fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
         Err(format!("declares no shortcuts: {id}"))
     }
 }
@@ -52,8 +58,8 @@ impl SearchGuest for WebsiteMetadataPlugin {
         SearchResponse::Nothing
     }
 
-    fn execute(_command: String) -> Result<PostAction, String> {
-        Ok(PostAction::Nothing)
+    fn execute(_command: String) -> Result<Vec<Effect>, String> {
+        Ok(Vec::new())
     }
 }
 
@@ -92,20 +98,18 @@ impl TasksGuest for WebsiteMetadataPlugin {
 /// Compact, parseable serialisation of `LookupResult` for tests.
 ///
 /// `hit` carries title/description/favicon tag separated by colons.
-/// Empty strings stand in for `None`. The favicon tag is the variant
-/// kind only (e.g. `asset-icon`) since the asset path is a host
-/// temp-dir path not worth asserting against in integration tests.
+/// Empty strings stand in for `None`. The favicon tag is `asset-icon`
+/// for a reference and `none` for a site without one, since the
+/// reference is a host temp-dir path not worth asserting against in
+/// integration tests.
 fn format_result(r: LookupResult) -> String {
     match r {
         LookupResult::Hit(entry) => {
             let title = entry.title.as_deref().unwrap_or("");
             let desc = entry.description.as_deref().unwrap_or("");
             let icon = match entry.favicon {
-                EntryIcon::HeroIcon(_) => "hero-icon",
-                EntryIcon::DataUrl(_) => "data-url",
-                EntryIcon::AssetIcon(_) => "asset-icon",
-                EntryIcon::Emoji(_) => "emoji",
-                EntryIcon::AppIcon(_) => "app-icon",
+                Some(_) => "asset-icon",
+                None => "none",
             };
             format!("hit:{title}:{desc}:{icon}")
         }

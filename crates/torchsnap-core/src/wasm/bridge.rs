@@ -1296,7 +1296,7 @@ mod tests {
         assert_eq!(
             warnings(&collector),
             [
-                "built for gadget API 0.2, this Torchsnap needs 0.3, rebuild the gadget against the current SDK"
+                "built for gadget API 0.2, this Torchsnap needs 0.4, rebuild the gadget against the current SDK"
             ],
             "developers find the versions in the log"
         );
@@ -1305,9 +1305,9 @@ mod tests {
     #[test]
     fn enabling_a_gadget_built_for_a_newer_api_tells_the_user_to_update_torchsnap() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let (bridge, collector) = bridge_declaring_api("0.4", tmp.path());
+        let (bridge, collector) = bridge_declaring_api("0.5", tmp.path());
 
-        let error = Gadget::enable(&bridge).expect_err("0.4 is not the host's API");
+        let error = Gadget::enable(&bridge).expect_err("0.5 is not the host's API");
 
         assert_eq!(
             format!("{error:#}"),
@@ -1315,14 +1315,14 @@ mod tests {
         );
         assert_eq!(
             warnings(&collector),
-            ["built for gadget API 0.4, this Torchsnap supports up to 0.3, update Torchsnap"]
+            ["built for gadget API 0.5, this Torchsnap supports up to 0.4, update Torchsnap"]
         );
     }
 
     #[test]
     fn a_gadget_built_for_the_hosts_api_enables() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let (bridge, collector) = bridge_declaring_api("0.3", tmp.path());
+        let (bridge, collector) = bridge_declaring_api("0.4", tmp.path());
 
         Gadget::enable(&bridge).expect("the API matches");
 
@@ -1356,8 +1356,117 @@ mod tests {
         assert_eq!(
             warnings(&collector),
             [
-                "built for gadget API 0.1, this Torchsnap needs 0.3, rebuild the gadget against the current SDK"
+                "built for gadget API 0.1, this Torchsnap needs 0.4, rebuild the gadget against the current SDK"
             ]
+        );
+    }
+
+    // ---- optional exports --------------------------------
+
+    /// An enabled bridge over the fixture `fixture`.
+    fn enabled_bridge(fixture: &str, dir: &std::path::Path) -> WasmGadgetBridge {
+        let bridge = test_bridge(fixture, dir).expect("bridge construction");
+        Gadget::enable(&bridge).expect("the fixture enables");
+        bridge
+    }
+
+    #[test]
+    fn a_component_that_exports_only_lifecycle_enables_and_answers_nothing_else() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("lifecycle-only-gadget", tmp.path());
+
+        assert!(ErasedSearch::entries(&bridge).is_empty());
+        let response = ErasedSearch::search(&bridge, "anything", None).expect("a response");
+        assert!(matches!(response, GadgetResponse::Results(rows) if rows.is_empty()));
+        // A setting change has no listener, which is no failure.
+        Gadget::setting_changed(&bridge, "key", serde_json::json!(1));
+        Gadget::disable(&bridge);
+    }
+
+    #[test]
+    fn a_call_for_an_export_the_component_lacks_fails_naming_the_interface() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("lifecycle-only-gadget", tmp.path());
+
+        let execute = ErasedSearch::execute(&bridge, "command").expect_err("no search export");
+        assert!(
+            format!("{execute:#}")
+                .contains("the gadget does not export torchsnap:gadget/search@0.4.0"),
+            "{execute:#}"
+        );
+        let press = Gadget::handle_shortcut(&bridge, "id").expect_err("no shortcuts export");
+        assert!(
+            format!("{press:#}")
+                .contains("the gadget does not export torchsnap:gadget/shortcuts@0.4.0"),
+            "{press:#}"
+        );
+        let sink: Arc<dyn crate::sinks::MessageSink> = Arc::new(|_| Ok(()));
+        let message = Gadget::handle_message(&bridge, "m", serde_json::Value::Null, sink)
+            .expect_err("no messaging export");
+        assert!(
+            format!("{message:#}").contains("torchsnap:gadget/messaging@0.4.0"),
+            "{message:#}"
+        );
+    }
+
+    #[test]
+    fn a_component_with_only_lifecycle_and_search_answers_searches_and_actions() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("search-only-gadget", tmp.path());
+
+        let response = ErasedSearch::search(&bridge, "ping", None).expect("a response");
+        let GadgetResponse::Results(rows) = response else {
+            panic!("rows expected");
+        };
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "pong");
+        assert_eq!(
+            ErasedSearch::execute(&bridge, "dismiss").expect("runs"),
+            NativeOutcome::dismiss()
+        );
+        assert!(ErasedSearch::execute(&bridge, "other").is_err());
+        let press = Gadget::handle_shortcut(&bridge, "id").expect_err("no shortcuts export");
+        assert!(format!("{press:#}").contains("shortcuts"), "{press:#}");
+    }
+
+    #[test]
+    fn a_component_with_only_lifecycle_and_shortcuts_takes_a_press() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("shortcuts-only-gadget", tmp.path());
+
+        assert_eq!(
+            Gadget::handle_shortcut(&bridge, "open-settings").expect("the press is delivered"),
+            NativeOutcome::open_settings()
+        );
+        assert!(Gadget::handle_shortcut(&bridge, "other").is_err());
+        assert!(ErasedSearch::entries(&bridge).is_empty());
+    }
+
+    #[test]
+    fn a_component_without_lifecycle_is_refused_naming_the_interface() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("no-lifecycle-gadget", tmp.path()).expect("bridge construction");
+
+        let error = Gadget::enable(&bridge).expect_err("lifecycle is required");
+
+        assert!(
+            format!("{error:#}")
+                .contains("the gadget does not export torchsnap:gadget/lifecycle@0.4.0"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn an_export_with_the_hosts_name_and_another_type_is_refused_naming_the_interface() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("changed-type-gadget", tmp.path()).expect("bridge construction");
+
+        let error = Gadget::enable(&bridge).expect_err("the search type differs");
+
+        let chain = format!("{error:#}");
+        assert!(
+            chain.contains("type-checking export torchsnap:gadget/search@0.4.0"),
+            "{chain}"
         );
     }
 

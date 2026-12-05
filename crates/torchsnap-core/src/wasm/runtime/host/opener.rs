@@ -16,7 +16,7 @@ use crate::wasm::bindings;
 
 use super::super::GadgetState;
 
-impl From<OpenerError> for bindings::torchsnap::gadget::opener::OpenerError {
+impl From<OpenerError> for bindings::torchsnap::host::opener::OpenerError {
     fn from(e: OpenerError) -> Self {
         match e {
             OpenerError::PermissionDenied(_) => Self::PermissionDenied(e.guest_message()),
@@ -30,11 +30,11 @@ impl From<OpenerError> for bindings::torchsnap::gadget::opener::OpenerError {
     }
 }
 
-impl bindings::torchsnap::gadget::opener::Host for GadgetState {
+impl bindings::torchsnap::host::opener::Host for GadgetState {
     fn open_url(
         &mut self,
         url: String,
-    ) -> Result<(), bindings::torchsnap::gadget::opener::OpenerError> {
+    ) -> Result<(), bindings::torchsnap::host::opener::OpenerError> {
         let opened = self.caps().opener().open_url(&url);
         self.logged("gadget.cap.opener", "open_url", opened)
             .map_err(Into::into)
@@ -43,7 +43,7 @@ impl bindings::torchsnap::gadget::opener::Host for GadgetState {
     fn open_path(
         &mut self,
         path: String,
-    ) -> Result<(), bindings::torchsnap::gadget::opener::OpenerError> {
+    ) -> Result<(), bindings::torchsnap::host::opener::OpenerError> {
         let opened = self.caps().opener().open_path(&path);
         self.logged("gadget.cap.opener", "open_path", opened)
             .map_err(Into::into)
@@ -52,7 +52,7 @@ impl bindings::torchsnap::gadget::opener::Host for GadgetState {
     fn reveal_path(
         &mut self,
         path: String,
-    ) -> Result<(), bindings::torchsnap::gadget::opener::OpenerError> {
+    ) -> Result<(), bindings::torchsnap::host::opener::OpenerError> {
         let opened = self.caps().opener().reveal_path(&path);
         self.logged("gadget.cap.opener", "reveal_path", opened)
             .map_err(Into::into)
@@ -61,7 +61,7 @@ impl bindings::torchsnap::gadget::opener::Host for GadgetState {
 
 #[cfg(test)]
 mod tests {
-    use bindings::torchsnap::gadget::opener::{Host, OpenerError as Wit};
+    use bindings::torchsnap::host::opener::{Host, OpenerError as Wit};
 
     use super::super::test_support::{OP, edit_caps, failures, state_with_console};
     use super::*;

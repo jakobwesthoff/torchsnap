@@ -20,9 +20,9 @@ use super::super::GadgetState;
 // From impls: Cap → WIT (outputs + errors)
 // =========================================================
 
-impl From<FilesystemError> for bindings::torchsnap::gadget::filesystem::FsError {
+impl From<FilesystemError> for bindings::torchsnap::host::filesystem::FsError {
     fn from(e: FilesystemError) -> Self {
-        use bindings::torchsnap::gadget::filesystem::FsError;
+        use bindings::torchsnap::host::filesystem::FsError;
         match e {
             FilesystemError::PermissionDenied(msg) => FsError::PermissionDenied(msg),
             FilesystemError::InvalidPath(msg) => FsError::InvalidPath(msg),
@@ -32,7 +32,7 @@ impl From<FilesystemError> for bindings::torchsnap::gadget::filesystem::FsError 
     }
 }
 
-impl From<FileMetadata> for bindings::torchsnap::gadget::filesystem::FileMetadata {
+impl From<FileMetadata> for bindings::torchsnap::host::filesystem::FileMetadata {
     fn from(m: FileMetadata) -> Self {
         Self {
             size: m.size,
@@ -50,19 +50,19 @@ impl From<FileMetadata> for bindings::torchsnap::gadget::filesystem::FileMetadat
 /// filesystem capability.
 const NO_PERMISSION: &str = "the gadget has no filesystem permission";
 
-impl bindings::torchsnap::gadget::filesystem::Host for GadgetState {
+impl bindings::torchsnap::host::filesystem::Host for GadgetState {
     fn read_file(
         &mut self,
         path: String,
-    ) -> Result<Vec<u8>, bindings::torchsnap::gadget::filesystem::FsError> {
+    ) -> Result<Vec<u8>, bindings::torchsnap::host::filesystem::FsError> {
         let Some(filesystem) = self.caps().filesystem.as_ref() else {
             self.log_cap_error("gadget.cap.filesystem", "read_file", &NO_PERMISSION);
-            return Err(bindings::torchsnap::gadget::filesystem::FsError::PermissionDenied(path));
+            return Err(bindings::torchsnap::host::filesystem::FsError::PermissionDenied(path));
         };
 
         let read = filesystem.read_file(&path);
         self.logged("gadget.cap.filesystem", "read_file", read)
-            .map_err(bindings::torchsnap::gadget::filesystem::FsError::from)
+            .map_err(bindings::torchsnap::host::filesystem::FsError::from)
     }
 
     fn file_exists(&mut self, path: String) -> bool {
@@ -77,24 +77,24 @@ impl bindings::torchsnap::gadget::filesystem::Host for GadgetState {
         &mut self,
         path: String,
     ) -> Result<
-        bindings::torchsnap::gadget::filesystem::FileMetadata,
-        bindings::torchsnap::gadget::filesystem::FsError,
+        bindings::torchsnap::host::filesystem::FileMetadata,
+        bindings::torchsnap::host::filesystem::FsError,
     > {
         let Some(filesystem) = self.caps().filesystem.as_ref() else {
             self.log_cap_error("gadget.cap.filesystem", "metadata", &NO_PERMISSION);
-            return Err(bindings::torchsnap::gadget::filesystem::FsError::PermissionDenied(path));
+            return Err(bindings::torchsnap::host::filesystem::FsError::PermissionDenied(path));
         };
 
         let metadata = filesystem.metadata(&path);
         self.logged("gadget.cap.filesystem", "metadata", metadata)
-            .map(bindings::torchsnap::gadget::filesystem::FileMetadata::from)
-            .map_err(bindings::torchsnap::gadget::filesystem::FsError::from)
+            .map(bindings::torchsnap::host::filesystem::FileMetadata::from)
+            .map_err(bindings::torchsnap::host::filesystem::FsError::from)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use bindings::torchsnap::gadget::filesystem::{FsError as Wit, Host};
+    use bindings::torchsnap::host::filesystem::{FsError as Wit, Host};
 
     use super::super::test_support::{OP, edit_caps, failures, state_with_console};
     use super::*;

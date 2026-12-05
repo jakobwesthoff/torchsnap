@@ -59,8 +59,9 @@ class StampGadgetApiTest(unittest.TestCase):
         self.assertEqual(self.api_of(), "0.3")
         lines = self.manifest.read_text().splitlines()
         self.assertEqual(lines[5], 'api = "0.3"')
-        self.assertEqual(lines[6], "")
-        self.assertEqual(lines[7], "[permissions]")
+        self.assertEqual(lines[6], "level = 1")
+        self.assertEqual(lines[7], "")
+        self.assertEqual(lines[8], "[permissions]")
 
     def test_replaces_a_stale_api_in_place(self):
         self.manifest.write_text(MANIFEST.replace('name = "Hello"\n', 'name = "Hello"\napi = "0.2"\n'))
@@ -68,7 +69,26 @@ class StampGadgetApiTest(unittest.TestCase):
         text = self.manifest.read_text()
         self.assertEqual(text.count("api ="), 1)
         self.assertEqual(self.api_of(), "0.3")
-        self.assertIn('name = "Hello"\napi = "0.3"\n', text)
+        self.assertIn('name = "Hello"\napi = "0.3"\nlevel = 1\n', text)
+
+    def level_of(self, path=None):
+        with open(path or self.manifest, "rb") as handle:
+            return tomllib.load(handle)["gadget"].get("level")
+
+    def test_declares_level_one_when_the_manifest_has_no_level(self):
+        self.assertEqual(run(self.manifest, self.wit).returncode, 0)
+        self.assertEqual(self.level_of(), 1)
+
+    def test_keeps_the_level_a_manifest_declares(self):
+        self.manifest.write_text(MANIFEST.replace('wasm = "hello.wasm"\n', 'wasm = "hello.wasm"\nlevel = 2\n'))
+        self.assertEqual(run(self.manifest, self.wit).returncode, 0)
+        self.assertEqual(self.level_of(), 2)
+        self.assertEqual(self.manifest.read_text().count("level ="), 1)
+
+    def test_a_level_key_of_another_table_does_not_count(self):
+        self.manifest.write_text(MANIFEST + "\n[extra]\nlevel = 7\n")
+        self.assertEqual(run(self.manifest, self.wit).returncode, 0)
+        self.assertEqual(self.level_of(), 1)
 
     def test_a_second_run_changes_nothing(self):
         run(self.manifest, self.wit)
@@ -117,6 +137,7 @@ class StampGadgetApiTest(unittest.TestCase):
         for manifest in sorted((REPO / "gadgets").glob("*/manifest.toml")):
             with self.subTest(gadget=manifest.parent.name):
                 self.assertEqual(self.api_of(manifest), expected)
+                self.assertIsNotNone(self.level_of(manifest))
 
 
 if __name__ == "__main__":

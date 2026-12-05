@@ -1,0 +1,29 @@
+/// This Source Code Form is subject to the terms of the Mozilla Public
+/// License, v. 2.0. If a copy of the MPL was not distributed with this
+/// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+///
+/// A fixture-local copy of the gadget package, cut down to what the
+/// fixture exports. `search.search` answers with a `u64` score where the
+/// host's interface has a `u32`, so the export has the host's name and a
+/// different type.
+package torchsnap:gadget@0.4.0;
+
+interface lifecycle {
+  enable: func() -> result<_, string>;
+  disable: func();
+}
+
+interface search {
+  record scored-entry {
+    id: string,
+    title: string,
+    score: u64,
+  }
+
+  search: func(query: string, matched-prefix: option<string>) -> list<scored-entry>;
+}
+
+world changed {
+  export lifecycle;
+  export search;
+}

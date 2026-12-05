@@ -19,18 +19,19 @@
 wit_bindgen::generate!({
     path: "../../../../../gadgets/gadget-sdk/wit",
     world: "gadget",
+    generate_all,
 });
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
-use exports::torchsnap::gadget::search::{
-    CatalogEntry, Guest as SearchGuest, PostAction, SearchResponse,
-};
+use exports::torchsnap::gadget::search::{CatalogEntry, Guest as SearchGuest, SearchResponse};
+use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
+use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
+use torchsnap::gadget::ui_types::Effect;
 use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
-use torchsnap::gadget::http::{
-    HttpMethod, HttpRequest, fetch,
-};
-use torchsnap::gadget::opener::open_url;
+use torchsnap::host::http::fetch;
+use torchsnap::host::http_types::{HttpMethod, HttpRequest};
+use torchsnap::host::opener::open_url;
 
 struct OpenerHttpPlugin;
 
@@ -39,9 +40,14 @@ export!(OpenerHttpPlugin);
 impl LifecycleGuest for OpenerHttpPlugin {
     fn enable() -> Result<(), String> { Ok(()) }
     fn disable() {}
-    fn on_setting_changed(_key: String, _value: String) {}
+}
 
-    fn shortcut_pressed(id: String) -> Result<PostAction, String> {
+impl SettingEventsGuest for OpenerHttpPlugin {
+    fn on_setting_changed(_key: String, _value: String) {}
+}
+
+impl ShortcutsGuest for OpenerHttpPlugin {
+    fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
         Err(format!("declares no shortcuts: {id}"))
     }
 }
@@ -55,8 +61,8 @@ impl SearchGuest for OpenerHttpPlugin {
         SearchResponse::Nothing
     }
 
-    fn execute(_command: String) -> Result<PostAction, String> {
-        Ok(PostAction::Nothing)
+    fn execute(_command: String) -> Result<Vec<Effect>, String> {
+        Ok(Vec::new())
     }
 }
 

@@ -30,12 +30,26 @@ use super::manifest::api;
 // Constants
 // =========================================================
 
-const GADGET_PACKAGE_PREFIX: &str = "torchsnap:gadget/";
+/// The package of the host's services, which the manifest gates.
+const HOST_PACKAGE: &str = "torchsnap:host";
 
-/// Core interfaces every gadget imports implicitly — no
-/// manifest permission needed. This list is small and stable;
-/// new host capabilities are gated by default.
-const UNGATED: &[&str] = &["logging", "platform", "types", "assets"];
+/// The package of the gadget's exports and the types they share.
+const GADGET_PACKAGE: &str = "torchsnap:gadget";
+
+/// Interfaces of the host package every gadget may import without a
+/// manifest permission: they either grant nothing (the type-only ones)
+/// or are open to every gadget by design. New host services are gated by
+/// default.
+const UNGATED_HOST: &[&str] = &[
+    "logging",
+    "platform",
+    "assets",
+    "http-types",
+    "command-types",
+];
+
+/// Interfaces of the gadget package a gadget imports: types only.
+const UNGATED_GADGET: &[&str] = &["types", "tree", "ui-types"];
 
 /// The interfaces that need the capability of the same name. Every one
 /// has an arm in `is_provisioned`.
@@ -84,9 +98,12 @@ fn classify(import: &str) -> Import {
     if let Some(mismatch) = api::from_linker_error(import) {
         return Import::Mismatch(mismatch);
     }
-    match extract_interface_name(import) {
-        Some(interface) if is_ungated(interface) => Import::Ungated,
-        Some(interface) if GATED.contains(&interface) => Import::Gated(interface.to_owned()),
+    match split_import(import) {
+        Some((HOST_PACKAGE, interface)) if UNGATED_HOST.contains(&interface) => Import::Ungated,
+        Some((HOST_PACKAGE, interface)) if GATED.contains(&interface) => {
+            Import::Gated(interface.to_owned())
+        }
+        Some((GADGET_PACKAGE, interface)) if UNGATED_GADGET.contains(&interface) => Import::Ungated,
         _ => Import::Unknown(import.to_owned()),
     }
 }
@@ -155,25 +172,21 @@ fn validate_imports<'a>(
 // Internal helpers
 // =========================================================
 
-/// Extract the bare interface name from a fully-qualified
-/// WIT import name. Returns `None` for non-gadget imports
-/// (WASI, other packages).
+/// Split a fully-qualified WIT import name into its package and its bare
+/// interface name. Returns `None` for a name that has no `package/interface`
+/// shape.
 ///
-/// Handles both versioned (`torchsnap:gadget/sql-storage@0.1.0`)
-/// and unversioned (`torchsnap:gadget/sql-storage`) forms.
-fn extract_interface_name(import: &str) -> Option<&str> {
-    let rest = import.strip_prefix(GADGET_PACKAGE_PREFIX)?;
+/// Handles both versioned (`torchsnap:host/sql-storage@0.4.0`) and
+/// unversioned (`torchsnap:host/sql-storage`) forms.
+fn split_import(import: &str) -> Option<(&str, &str)> {
+    let (package, rest) = import.split_once('/')?;
     // Strip optional `@<version>` suffix.
-    Some(rest.split('@').next().unwrap_or(rest))
-}
-
-fn is_ungated(interface: &str) -> bool {
-    UNGATED.contains(&interface)
+    Some((package, rest.split('@').next().unwrap_or(rest)))
 }
 
 /// Check whether a gated interface has a matching provisioned
 /// capability. The match arms correspond 1:1 to the gated WIT
-/// interfaces in `torchsnap-gadget.wit` — after name
+/// interfaces in `deps/host/host.wit` — after name
 /// alignment, each arm's string is both the WIT interface
 /// name and the manifest permission key.
 ///
@@ -296,65 +309,36 @@ mod tests {
         }
     }
 
-    // ----- extract_interface_name ----------------------------
+    // ----- split_import --------------------------------------
 
     #[test]
-    fn extract_versioned_name() {
+    fn split_a_versioned_name() {
         assert_eq!(
-            extract_interface_name("torchsnap:gadget/sql-storage@0.1.0"),
-            Some("sql-storage"),
+            split_import("torchsnap:host/sql-storage@0.4.0"),
+            Some(("torchsnap:host", "sql-storage")),
         );
     }
 
     #[test]
-    fn extract_unversioned_name() {
+    fn split_an_unversioned_name() {
         assert_eq!(
-            extract_interface_name("torchsnap:gadget/clipboard"),
-            Some("clipboard"),
+            split_import("torchsnap:gadget/types"),
+            Some(("torchsnap:gadget", "types")),
         );
     }
 
     #[test]
-    fn extract_wasi_import_returns_none() {
-        assert_eq!(extract_interface_name("wasi:cli/stdout@0.2.0"), None,);
+    fn split_a_name_without_an_interface_returns_none() {
+        assert_eq!(split_import("torchsnap:host"), None);
+        assert_eq!(split_import(""), None);
+        assert_eq!(split_import("not-a-package"), None);
     }
 
     #[test]
-    fn extract_malformed_returns_none() {
-        assert_eq!(extract_interface_name(""), None);
-        assert_eq!(extract_interface_name("not-a-package"), None);
-    }
-
-    // ----- is_ungated ----------------------------------------
-
-    #[test]
-    fn ungated_interfaces_pass() {
-        for name in UNGATED {
-            assert!(is_ungated(name), "{name} should be ungated");
+    fn no_interface_is_both_ungated_and_gated() {
+        for name in UNGATED_HOST {
+            assert!(!GATED.contains(name), "{name}");
         }
-    }
-
-    #[test]
-    fn gated_interfaces_fail_ungated_check() {
-        for name in [
-            "clipboard",
-            "sql-storage",
-            "filesystem",
-            "http",
-            "opener",
-            "command",
-            "path-resolver",
-            "settings",
-            "frecency",
-            "website-metadata",
-        ] {
-            assert!(!is_ungated(name), "{name} should NOT be ungated");
-        }
-    }
-
-    #[test]
-    fn unknown_interface_is_not_ungated() {
-        assert!(!is_ungated("invented-interface"));
     }
 
     // ----- is_provisioned ------------------------------------
@@ -513,13 +497,22 @@ mod tests {
     #[test]
     fn classify_skips_wasi_and_judges_the_rest_by_package_and_interface() {
         assert_eq!(classify("wasi:cli/stdout@0.2.9"), Import::Wasi);
-        assert_eq!(classify("torchsnap:gadget/logging@0.3.0"), Import::Ungated);
+        for ungated in [
+            "torchsnap:host/logging@0.4.0",
+            "torchsnap:host/http-types@0.4.0",
+            "torchsnap:host/command-types@0.4.0",
+            "torchsnap:gadget/ui-types@0.4.0",
+            "torchsnap:gadget/tree@0.4.0",
+            "torchsnap:gadget/types",
+        ] {
+            assert_eq!(classify(ungated), Import::Ungated, "{ungated}");
+        }
         assert_eq!(
-            classify("torchsnap:gadget/opener@0.3.0"),
+            classify("torchsnap:host/opener@0.4.0"),
             Import::Gated("opener".to_owned())
         );
         assert_eq!(
-            classify("torchsnap:gadget/opener"),
+            classify("torchsnap:host/opener"),
             Import::Gated("opener".to_owned())
         );
     }
@@ -527,11 +520,14 @@ mod tests {
     #[test]
     fn classify_refuses_every_name_it_does_not_know() {
         for name in [
-            "torchsnap:gadget/search@0.3.0",
-            "torchsnap:gadget/telepathy@0.3.0",
-            "torchsnap:other/clipboard@0.3.0",
-            "torchsnap:gadget",
-            "foo:bar/clipboard@0.3.0",
+            "torchsnap:gadget/search@0.4.0",
+            "torchsnap:gadget/telepathy@0.4.0",
+            "torchsnap:gadget/clipboard@0.4.0",
+            "torchsnap:host/types@0.4.0",
+            "torchsnap:host/requests@0.4.0",
+            "torchsnap:other/clipboard@0.4.0",
+            "torchsnap:host",
+            "foo:bar/clipboard@0.4.0",
             "clipboard",
             "",
         ] {
@@ -546,16 +542,62 @@ mod tests {
             matches!(&older, Import::Mismatch(m) if m.to_string().contains("API 0.1")),
             "{older:?}"
         );
+        let previous = classify("torchsnap:gadget/logging@0.3.0");
+        assert!(
+            matches!(&previous, Import::Mismatch(m) if m.to_string().contains("rebuild")),
+            "{previous:?}"
+        );
         let newer = classify("torchsnap:gadget/no-such-interface@0.9.0");
         assert!(
             matches!(&newer, Import::Mismatch(m) if m.to_string().contains("update Torchsnap")),
             "{newer:?}"
         );
-        let host_package = classify("torchsnap:host/clipboard@0.9.1");
+        let host_package = classify("torchsnap:host/clipboard@0.5.0");
         assert!(
-            matches!(host_package, Import::Mismatch(_)),
+            matches!(&host_package, Import::Mismatch(m) if m.to_string().contains("update Torchsnap")),
             "{host_package:?}"
         );
+    }
+
+    #[test]
+    fn classify_judges_a_patch_release_of_the_hosts_track_by_its_name() {
+        assert_eq!(
+            classify("torchsnap:host/clipboard@0.4.1"),
+            Import::Gated("clipboard".to_owned())
+        );
+    }
+
+    /// Every import of the world, read from the WIT files: closes the
+    /// hand-synced lists of old. A new import the gate does not
+    /// classify, or a gated one without a capability arm, fails here.
+    #[test]
+    fn every_import_of_the_world_is_classified() {
+        let mut resolve = wit_parser::Resolve::default();
+        let wit_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../gadgets/gadget-sdk/wit");
+        let (package, _) = resolve.push_dir(wit_dir).expect("the WIT files parse");
+        let world = resolve
+            .select_world(&[package], Some("gadget"))
+            .expect("the gadget world exists");
+        let mut imports = Vec::new();
+        for (key, item) in &resolve.worlds[world].imports {
+            if let wit_parser::WorldItem::Interface { id, .. } = item {
+                let name = resolve.id_of(*id).expect("a named interface");
+                imports.push((key.clone(), name));
+            }
+        }
+        assert!(imports.len() >= 18, "{imports:?}");
+        let mut gated = Vec::new();
+        for (_, name) in &imports {
+            match classify(name) {
+                Import::Ungated => {}
+                Import::Gated(interface) => gated.push(interface),
+                other => panic!("{name} is {other:?}"),
+            }
+        }
+        gated.sort();
+        let mut table = GATED.to_vec();
+        table.sort();
+        assert_eq!(gated, table);
     }
 
     #[test]
@@ -574,14 +616,14 @@ mod tests {
     fn validate_imports_refuses_unknown_names_and_lists_them_sorted() {
         let imports = [
             "wasi:cli/stdout@0.2.9",
-            "torchsnap:gadget/zzz@0.3.0",
+            "torchsnap:gadget/zzz@0.4.0",
             "foo:bar/x@1.0.0",
         ];
         let error = validate_imports(imports.into_iter(), &empty_caps(), "g").expect_err("unknown");
         assert_eq!(
             error.to_string(),
             "gadget `g` imports interfaces this Torchsnap does not provide: \
-             [foo:bar/x@1.0.0, torchsnap:gadget/zzz@0.3.0]"
+             [foo:bar/x@1.0.0, torchsnap:gadget/zzz@0.4.0]"
         );
     }
 
@@ -594,5 +636,117 @@ mod tests {
             mismatch.user_message("G").contains("older version"),
             "{mismatch}"
         );
+    }
+
+    // =====================================================
+    // Committed and built components
+    // =====================================================
+
+    /// The `.wasm` file the manifest in `dir` names, if `dir` holds a gadget.
+    fn wasm_of(dir: &std::path::Path) -> Option<std::path::PathBuf> {
+        let manifest = std::fs::read_to_string(dir.join("manifest.toml")).ok()?;
+        let manifest: toml::Value = toml::from_str(&manifest).expect("the manifest parses");
+        let wasm = manifest.get("gadget")?.get("wasm")?.as_str()?;
+        Some(dir.join(wasm))
+    }
+
+    /// Every import of the component at `path` that names the gadget API.
+    fn api_imports(runtime: &WasmRuntime, path: &std::path::Path) -> Vec<String> {
+        let wasm = std::fs::read(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        let component = runtime.compile(&wasm).expect("the component compiles");
+        component
+            .component_type()
+            .imports(runtime.engine())
+            .map(|(name, _)| name.to_owned())
+            .filter(|name| name.starts_with("torchsnap:"))
+            .collect()
+    }
+
+    /// A fixture built before the last WIT change would load as a
+    /// refusal and hide behind a test that expects one.
+    #[test]
+    fn every_committed_fixture_but_the_old_api_one_imports_only_the_hosts_track() {
+        let runtime = test_runtime();
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let mut checked = 0;
+        for entry in std::fs::read_dir(&fixtures).expect("the fixtures directory exists") {
+            let dir = entry.expect("a directory entry").path();
+            let Some(wasm) = wasm_of(&dir) else { continue };
+            if dir.ends_with("old-api-gadget") {
+                continue;
+            }
+            for import in api_imports(&runtime, &wasm) {
+                assert!(import.contains("@0.4."), "{}: {import}", dir.display());
+            }
+            checked += 1;
+        }
+        assert!(checked >= 14, "only {checked} fixtures found");
+    }
+
+    #[test]
+    fn the_old_api_fixture_stays_on_the_old_api() {
+        let runtime = test_runtime();
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/old-api-gadget");
+        let wasm = wasm_of(&dir).expect("the fixture has a manifest");
+        let imports = api_imports(&runtime, &wasm);
+        assert!(!imports.is_empty());
+        assert!(
+            imports.iter().all(|import| !import.contains("@0.4.")),
+            "{imports:?}"
+        );
+    }
+
+    /// Enable-ready check of every gadget of the `gadgets/` workspace as
+    /// `just build-gadgets` builds it: every import is one the gate knows, it imports only the host's
+    /// track, and the host loads every export it has. A missing build is skipped
+    /// unless `TORCHSNAP_REQUIRE_GADGET_BUILDS=1`, which turns it into a failure.
+    #[test]
+    fn every_built_workspace_gadget_loads_on_the_hosts_track() {
+        let require = std::env::var("TORCHSNAP_REQUIRE_GADGET_BUILDS").as_deref() == Ok("1");
+        let runtime = test_runtime();
+        let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gadgets");
+        let mut loaded = 0;
+        for entry in std::fs::read_dir(&workspace).expect("the gadgets directory exists") {
+            let dir = entry.expect("a directory entry").path();
+            let Some(wasm_name) = wasm_of(&dir).and_then(|p| p.file_name().map(|n| n.to_owned()))
+            else {
+                continue;
+            };
+            let built = workspace
+                .join("target/wasm32-wasip2/release")
+                .join(wasm_name);
+            if !built.exists() {
+                assert!(!require, "{} is not built", built.display());
+                continue;
+            }
+            let imports = api_imports(&runtime, &built);
+            for import in &imports {
+                assert!(import.contains("@0.4."), "{}: {import}", built.display());
+            }
+            let wasm = std::fs::read(&built).expect("read the build");
+            let component = runtime.compile(&wasm).expect("the component compiles");
+            let (caps, _dir) = full_caps();
+            let caps = Arc::new(caps);
+            // `full_caps` leaves three capabilities out, so the gate's
+            // verdict on each import stands in for `validate`.
+            for import in &imports {
+                assert!(
+                    matches!(classify(import), Import::Ungated | Import::Gated(_)),
+                    "{}: {import}",
+                    built.display()
+                );
+            }
+            runtime
+                .instantiate(
+                    "workspace-gadget",
+                    &component,
+                    &crate::wasm::logging::channel::LogContext::test_context(),
+                    caps,
+                )
+                .unwrap_or_else(|e| panic!("{}: {e:#}", built.display()));
+            loaded += 1;
+        }
+        assert!(!require || loaded >= 8, "only {loaded} gadgets were built");
     }
 }

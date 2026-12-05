@@ -19,8 +19,8 @@ use super::super::GadgetState;
 
 pub(crate) fn into_assets_io_error(
     e: anyhow::Error,
-) -> bindings::torchsnap::gadget::assets::AssetsError {
-    bindings::torchsnap::gadget::assets::AssetsError::IoError(format!("{e:#}"))
+) -> bindings::torchsnap::host::assets::AssetsError {
+    bindings::torchsnap::host::assets::AssetsError::IoError(format!("{e:#}"))
 }
 
 const TARGET: &str = "gadget.cap.assets";
@@ -32,7 +32,7 @@ impl GadgetState {
         &self,
         call: &str,
         error: anyhow::Error,
-    ) -> bindings::torchsnap::gadget::assets::AssetsError {
+    ) -> bindings::torchsnap::host::assets::AssetsError {
         self.log_cap_error(TARGET, call, &format_args!("{error:#}"));
         into_assets_io_error(error)
     }
@@ -41,26 +41,26 @@ impl GadgetState {
         &self,
         call: &str,
         error: anyhow::Error,
-    ) -> bindings::torchsnap::gadget::assets::AssetsError {
+    ) -> bindings::torchsnap::host::assets::AssetsError {
         self.log_cap_error(TARGET, call, &format_args!("{error:#}"));
-        bindings::torchsnap::gadget::assets::AssetsError::InvalidPath(format!("{error:#}"))
+        bindings::torchsnap::host::assets::AssetsError::InvalidPath(format!("{error:#}"))
     }
 
-    fn no_source(&self, call: &str) -> bindings::torchsnap::gadget::assets::AssetsError {
+    fn no_source(&self, call: &str) -> bindings::torchsnap::host::assets::AssetsError {
         self.log_cap_error(TARGET, call, &NO_SOURCE);
-        bindings::torchsnap::gadget::assets::AssetsError::IoError(NO_SOURCE.into())
+        bindings::torchsnap::host::assets::AssetsError::IoError(NO_SOURCE.into())
     }
 }
 
 /// What the gadget and the record say when no source is attached.
 const NO_SOURCE: &str = "gadget source not set";
 
-impl bindings::torchsnap::gadget::assets::Host for GadgetState {
+impl bindings::torchsnap::host::assets::Host for GadgetState {
     fn read(
         &mut self,
         path: String,
-    ) -> Result<Vec<u8>, bindings::torchsnap::gadget::assets::AssetsError> {
-        use bindings::torchsnap::gadget::assets::AssetsError;
+    ) -> Result<Vec<u8>, bindings::torchsnap::host::assets::AssetsError> {
+        use bindings::torchsnap::host::assets::AssetsError;
 
         if let Err(e) = source::validate_gadget_path(&path) {
             return Err(self.invalid_path("read", e));
@@ -87,7 +87,7 @@ impl bindings::torchsnap::gadget::assets::Host for GadgetState {
     fn exists(
         &mut self,
         path: String,
-    ) -> Result<bool, bindings::torchsnap::gadget::assets::AssetsError> {
+    ) -> Result<bool, bindings::torchsnap::host::assets::AssetsError> {
         if let Err(e) = source::validate_gadget_path(&path) {
             return Err(self.invalid_path("exists", e));
         }
@@ -107,7 +107,7 @@ mod tests {
     use std::path::Path;
     use std::sync::Arc;
 
-    use bindings::torchsnap::gadget::assets::{AssetsError as Wit, Host};
+    use bindings::torchsnap::host::assets::{AssetsError as Wit, Host};
 
     use super::super::test_support::{OP, failures, state_with_console};
     use super::*;

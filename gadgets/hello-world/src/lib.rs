@@ -47,11 +47,6 @@ impl Lifecycle for HelloWorld {
         PETNAMES.with(|cell| cell.borrow_mut().clear());
         info!("Hello World gadget disabled");
     }
-
-    /// Hello-world has no settings, so the host never invokes
-    /// this with any meaningful key. The default no-op
-    /// implementation satisfies the lifecycle interface.
-    fn on_setting_changed(_key: String, _value: String) {}
 }
 
 /// What the gadget's actions do.
@@ -61,14 +56,6 @@ enum Command {
     Greet,
     /// Copy a petname to the clipboard.
     CopyName(String),
-}
-
-/// A petname's actions: copying is the main action, so it runs on
-/// Enter as well as on Cmd+C.
-fn petname_actions(name: &str) -> Actions<Command> {
-    Actions::new()
-        .primary("Copy", Command::CopyName(name.to_string()))
-        .copy(Action::new(Command::CopyName(name.to_string())))
 }
 
 impl Search for HelloWorld {
@@ -87,20 +74,14 @@ impl Search for HelloWorld {
 
     fn search(query: String, matched_prefix: Option<String>) -> SearchResponse<Command> {
         if query.is_empty() {
-            return SearchResponse::Nothing;
+            return SearchResponse::nothing();
         }
 
-        // When triggered via the "!" prefix, ask for the custom
-        // view `echo`. The launcher has no gadget views (ADR 78)
-        // and shows the response's rows, here none, so this path
-        // exercises the host's handling of a view request.
+        // Behind the "!" prefix the gadget takes the query for itself
+        // and answers with no rows, which exercises the host's
+        // handling of an empty claimed query.
         if matched_prefix.is_some() {
-            let data = serde_json::json!({ "query": query });
-            return SearchResponse::CustomUi(ViewResponse {
-                view: "echo".into(),
-                data: Some(data.to_string()),
-                results: vec![],
-            });
+            return SearchResponse::results(vec![]);
         }
 
         // Without a prefix, fuzzy-search the petname corpus.
@@ -112,13 +93,13 @@ impl Search for HelloWorld {
         trace!(query = query, count = results.len(); "fuzzy search over the petnames");
 
         if results.is_empty() {
-            SearchResponse::Nothing
+            SearchResponse::nothing()
         } else {
-            SearchResponse::Results(results)
+            SearchResponse::results(results)
         }
     }
 
-    fn execute(command: Command) -> Result<PostAction, String> {
+    fn execute(command: Command) -> Result<Cmd<Never>, String> {
         match command {
             Command::Greet => {
                 info!("Hello from the WASM gadget");
@@ -127,7 +108,7 @@ impl Search for HelloWorld {
                 clipboard::write_text(&name).map_err(|e| format!("copy to clipboard: {e}"))?;
             }
         }
-        Ok(PostAction::Dismiss)
+        Ok(Cmd::dismiss())
     }
 }
 
@@ -145,7 +126,9 @@ mod tests {
 
     #[test]
     fn petname_copies_on_enter_and_on_cmd_c() {
-        let actions = petname_actions("brave-otter");
+        let names = vec!["brave-otter".to_string()];
+        let results = petnames::fuzzy_search("otter", &names);
+        let actions = results[0].item.actions();
         assert_eq!(
             actions.primary,
             Some(Action::labeled(
@@ -160,10 +143,36 @@ mod tests {
     }
 
     #[test]
-    fn fuzzy_search_results_carry_the_petname_actions() {
+    fn fuzzy_search_rows_describe_the_petname() {
         let names = vec!["brave-otter".to_string(), "calm-heron".to_string()];
         let results = petnames::fuzzy_search("otter", &names);
         assert_eq!(results.len(), 1);
-        assert_eq!(results[0].actions, petname_actions("brave-otter"));
+        let item = &results[0].item;
+        assert_eq!(item.key(), "brave-otter");
+        assert_eq!(item.title_text(), "brave-otter");
+        assert_eq!(item.subtitle_text(), Some("Petname (WASM fuzzy search)"));
+        assert_eq!(item.icon_ref(), Some(&Icon::Emoji("🐾".into())));
+        assert_eq!(item.title_highlight_offsets(), &[6, 7, 8, 9, 10]);
+    }
+
+    #[test]
+    fn an_empty_query_takes_no_part() {
+        assert!(
+            <HelloWorld as Search>::search(String::new(), None)
+                .results
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn the_bang_prefix_claims_the_query_with_no_rows() {
+        let response = <HelloWorld as Search>::search("x".into(), Some("!".into()));
+        assert_eq!(response.results, Some(vec![]));
+    }
+
+    #[test]
+    fn a_query_without_a_match_finds_no_rows() {
+        let names = vec!["brave-otter".to_string()];
+        assert!(petnames::fuzzy_search("zzzzqq", &names).is_empty());
     }
 }

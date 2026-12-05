@@ -11,7 +11,8 @@
 //! than the hand-rolled types. Every call sets the
 //! `X-ZT1-Auth` header from the `Client`'s configured token.
 
-use torchsnap_gadget_sdk::http::{self, HttpMethod, HttpRequest};
+use torchsnap_gadget_sdk::http;
+use torchsnap_gadget_sdk::torchsnap::host::http_types::{HttpMethod, HttpRequest};
 
 use super::error::ApiError;
 use super::types::{Network, Status};

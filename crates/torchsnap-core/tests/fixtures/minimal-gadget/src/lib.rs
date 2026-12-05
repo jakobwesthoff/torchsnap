@@ -21,13 +21,15 @@
 wit_bindgen::generate!({
     path: "../../../../../gadgets/gadget-sdk/wit",
     world: "gadget",
+    generate_all,
 });
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
-use exports::torchsnap::gadget::search::{
-    CatalogEntry, Guest as SearchGuest, PostAction, SearchResponse,
-};
+use exports::torchsnap::gadget::search::{CatalogEntry, Guest as SearchGuest, SearchResponse};
+use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
+use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
+use torchsnap::gadget::ui_types::Effect;
 use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
 
 struct MinimalPlugin;
@@ -38,7 +40,7 @@ impl LifecycleGuest for MinimalPlugin {
     // Writes one record, so the host tests can follow a guest log call
     // from the import to the console.
     fn enable() -> Result<(), String> {
-        use torchsnap::gadget::logging::{Field, Level, Value, enabled, log};
+        use torchsnap::host::logging::{Field, Level, Value, enabled, log};
         if enabled(Level::Info) {
             let fields = [Field {
                 key: "answer".to_string(),
@@ -50,10 +52,14 @@ impl LifecycleGuest for MinimalPlugin {
     }
 
     fn disable() {}
+}
 
+impl SettingEventsGuest for MinimalPlugin {
     fn on_setting_changed(_key: String, _value: String) {}
+}
 
-    fn shortcut_pressed(id: String) -> Result<PostAction, String> {
+impl ShortcutsGuest for MinimalPlugin {
+    fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
         Err(format!("declares no shortcuts: {id}"))
     }
 }
@@ -67,8 +73,8 @@ impl SearchGuest for MinimalPlugin {
         SearchResponse::Nothing
     }
 
-    fn execute(_command: String) -> Result<PostAction, String> {
-        Ok(PostAction::Nothing)
+    fn execute(_command: String) -> Result<Vec<Effect>, String> {
+        Ok(Vec::new())
     }
 }
 

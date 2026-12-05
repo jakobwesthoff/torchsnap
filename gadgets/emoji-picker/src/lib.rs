@@ -257,7 +257,7 @@ fn char_positions_to_utf16(s: &str, char_positions: &[u32]) -> Vec<u32> {
 // without any double-counting on our side.
 // =========================================================
 
-fn empty_query_results(entries: &[EmojiData]) -> Vec<ScoredEntry<Command>> {
+fn empty_query_results(entries: &[EmojiData]) -> Vec<Scored<Command>> {
     if frecency::is_enabled() {
         let top = frecency::top_items(EMPTY_QUERY_LIMIT as u32);
         if top.len() >= FRECENCY_MIN_ITEMS {
@@ -291,7 +291,7 @@ fn empty_query_results(entries: &[EmojiData]) -> Vec<ScoredEntry<Command>> {
 // =========================================================
 
 /// Intermediate match state while we're still iterating
-/// over pass 1 / pass 2 — converted into a `ScoredEntry`
+/// over pass 1 / pass 2 — converted into a scored row
 /// once both passes have settled on a single hit per
 /// entry.
 struct EmojiMatch {
@@ -308,7 +308,7 @@ struct EmojiMatch {
     shortcode_idx: usize,
 }
 
-fn search_entries(query: &str, entries: &[EmojiData]) -> Vec<ScoredEntry<Command>> {
+fn search_entries(query: &str, entries: &[EmojiData]) -> Vec<Scored<Command>> {
     // `prefer_prefix` gives shortcodes that start with the
     // query (`hug` → `hugs`) a distance-weighted bonus,
     // keeping prefix hits above mid-word matches like
@@ -431,7 +431,7 @@ fn search_entries(query: &str, entries: &[EmojiData]) -> Vec<ScoredEntry<Command
 }
 
 // =========================================================
-// Render one emoji as a WIT ScoredEntry
+// Render one emoji as a scored row
 //
 // `shortcode_idx` picks which shortcode becomes the display
 // title — pass-1 matches pass the matching index, everything
@@ -447,7 +447,7 @@ fn build_scored_entry(
     score: u32,
     title_char_positions: &[u32],
     subtitle_char_positions: &[u32],
-) -> ScoredEntry<Command> {
+) -> Scored<Command> {
     let display_shortcode = entry
         .shortcodes
         .get(shortcode_idx)
@@ -457,30 +457,26 @@ fn build_scored_entry(
     let title = format!(":{display_shortcode}:");
     let subtitle = entry.label.clone();
 
-    ScoredEntry {
-        id: entry.emoji.clone(),
-        title_highlight_positions: char_positions_to_utf16(&title, title_char_positions),
-        subtitle_highlight_positions: char_positions_to_utf16(&subtitle, subtitle_char_positions),
-        title,
-        subtitle: Some(subtitle),
-        icon: Some(EntryIcon::Emoji(entry.emoji.clone())),
-        score,
-        actions: emoji_actions(&entry.emoji),
-    }
+    let title_highlights = char_positions_to_utf16(&title, title_char_positions);
+    let subtitle_highlights = char_positions_to_utf16(&subtitle, subtitle_char_positions);
+
+    // The picker grid runs the `copy` slot on Enter and on click.
+    ui::item(entry.emoji.as_str(), title)
+        .subtitle(subtitle)
+        .icon(Icon::Emoji(entry.emoji.clone()))
+        .title_highlights(title_highlights)
+        .subtitle_highlights(subtitle_highlights)
+        .copy(Action::labeled(
+            "Copy to Clipboard",
+            Command::Copy(entry.emoji.clone()),
+        ))
+        .scored(score)
 }
 
 /// What an emoji's action does: copy the emoji itself.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 enum Command {
     Copy(String),
-}
-
-/// The picker grid runs the `copy` slot on Enter and on click.
-fn emoji_actions(emoji: &str) -> Actions<Command> {
-    Actions::new().copy(Action::labeled(
-        "Copy to Clipboard",
-        Command::Copy(emoji.to_string()),
-    ))
 }
 
 // =========================================================
@@ -507,10 +503,6 @@ impl Lifecycle for EmojiPickerPlugin {
     fn disable() {
         info!("Emoji picker disabled");
     }
-
-    fn on_setting_changed(_key: String, _value: String) {
-        // No `[settings]` declared — this callback never fires.
-    }
 }
 
 // =========================================================
@@ -525,21 +517,17 @@ impl Search for EmojiPickerPlugin {
 
     fn search(query: String, matched_prefix: Option<String>) -> SearchResponse<Command> {
         // Outside prefix mode we have nothing to contribute;
-        // returning `Nothing` lets the host route the query
+        // returning `nothing()` lets the host route the query
         // to other always-on gadgets.
         if matched_prefix.is_none() {
-            return SearchResponse::Nothing;
+            return SearchResponse::nothing();
         }
 
         ENTRIES.with(|cell| {
             let Some(entries) = cell.get() else {
                 // `enable()` hasn't populated the cell yet —
-                // answer with an empty custom view.
-                return SearchResponse::CustomUi(ViewResponse {
-                    view: "picker".into(),
-                    data: None,
-                    results: Vec::new(),
-                });
+                // answer with no rows.
+                return SearchResponse::results(Vec::new());
             };
 
             let results = if query.is_empty() {
@@ -548,20 +536,16 @@ impl Search for EmojiPickerPlugin {
                 search_entries(&query, entries)
             };
 
-            SearchResponse::CustomUi(ViewResponse {
-                view: "picker".into(),
-                data: None,
-                results,
-            })
+            SearchResponse::results(results)
         })
     }
 
-    fn execute(command: Command) -> Result<PostAction, String> {
+    fn execute(command: Command) -> Result<Cmd<Never>, String> {
         // The host has already recorded the frecency selection
         // by the time this runs.
         let Command::Copy(emoji) = command;
         clipboard::write_text(&emoji).map_err(|e| format!("write emoji to clipboard: {e}"))?;
-        Ok(PostAction::Dismiss)
+        Ok(Cmd::dismiss())
     }
 }
 
@@ -577,8 +561,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn emoji_actions_copy_the_emoji() {
-        let actions = emoji_actions("🦀");
+    fn emoji_rows_copy_the_emoji() {
+        let data = parse_emoji_data();
+        let crab = data
+            .iter()
+            .find(|e| e.emoji == "🦀")
+            .expect("embedded data has the crab");
+        let scored = build_scored_entry(crab, 0, 7, &[], &[]);
+        assert_eq!(scored.score, 7);
+        assert_eq!(scored.item.key(), "🦀");
+        assert_eq!(scored.item.icon_ref(), Some(&Icon::Emoji("🦀".into())));
+        assert_eq!(scored.item.subtitle_text(), Some(crab.label.as_str()));
+        let actions = scored.item.actions();
         assert_eq!(
             actions.copy,
             Some(Action::labeled(
@@ -587,6 +581,21 @@ mod tests {
             ))
         );
         assert_eq!(actions.iter().count(), 1);
+    }
+
+    #[test]
+    fn a_query_outside_prefix_mode_takes_no_part() {
+        assert!(
+            <EmojiPickerPlugin as Search>::search("crab".into(), None)
+                .results
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_prefix_query_answers_rows() {
+        let response = <EmojiPickerPlugin as Search>::search("crab".into(), Some(":".into()));
+        assert!(response.results.is_some());
     }
 
     fn shortcodes_for(data: &[EmojiData], label: &str) -> Vec<String> {

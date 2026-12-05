@@ -884,7 +884,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn an_io_failure_reaches_the_guest_as_the_os_message() {
-        use crate::wasm::bindings::torchsnap::gadget::filesystem::FsError as Wit;
+        use crate::wasm::bindings::torchsnap::host::filesystem::FsError as Wit;
 
         let tmp = TempDir::new().expect("tempdir");
         let (cap, folder) = cap_with_a_directory_named_like_a_file(&tmp);

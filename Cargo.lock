@@ -7534,6 +7534,7 @@ dependencies = [
  "urlencoding",
  "wasmtime",
  "wasmtime-wasi",
+ "wit-parser",
  "zip",
 ]
 

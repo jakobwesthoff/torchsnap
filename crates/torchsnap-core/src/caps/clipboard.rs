@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn a_failing_backend_reaches_the_guest_as_write_to_clipboard_and_the_host_chain() {
-        use crate::wasm::bindings::torchsnap::gadget::clipboard::ClipboardError as Wit;
+        use crate::wasm::bindings::torchsnap::host::clipboard::ClipboardError as Wit;
 
         let cap = ClipboardCap::new(Box::new(|_| {
             Err(HostError::Clipboard(Box::new(std::io::Error::other(

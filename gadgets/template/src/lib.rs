@@ -209,19 +209,19 @@ impl Search for TemplatePlugin {
 
     fn search(query: String, matched_prefix: Option<String>) -> SearchResponse<Command> {
         if query.is_empty() {
-            return SearchResponse::Nothing;
+            return SearchResponse::nothing();
         }
 
         // Behind the "tpl:" prefix the gadget has the launcher to
         // itself: whatever it returns is the whole result list.
         if matched_prefix.is_some() {
-            return SearchResponse::Results(vec![echo_entry(&query)]);
+            return SearchResponse::results(vec![echo_entry(&query)]);
         }
 
-        SearchResponse::Nothing
+        SearchResponse::nothing()
     }
 
-    fn execute(command: Command) -> Result<PostAction, String> {
+    fn execute(command: Command) -> Result<Cmd<Never>, String> {
         match command {
             Command::Demo => {
                 info!("Executed the demo entry");
@@ -230,22 +230,17 @@ impl Search for TemplatePlugin {
                 opener::open_url(&url).map_err(|e| format!("open URL: {e}"))?;
             }
         }
-        Ok(PostAction::Dismiss)
+        Ok(Cmd::dismiss())
     }
 }
 
 /// The row the `tpl:` prefix shows for `query`.
-fn echo_entry(query: &str) -> ScoredEntry<Command> {
-    ScoredEntry {
-        id: "template-echo".into(),
-        title: query.to_string(),
-        subtitle: Some("Typed after the tpl: prefix".into()),
-        icon: Some(EntryIcon::HeroIcon("puzzle-piece".into())),
-        score: 1000,
-        title_highlight_positions: vec![],
-        subtitle_highlight_positions: vec![],
-        actions: Actions::new().primary("Run demo", Command::Demo),
-    }
+fn echo_entry(query: &str) -> Scored<Command> {
+    ui::item("template-echo", query)
+        .subtitle("Typed after the tpl: prefix")
+        .icon(Icon::HeroIcon("puzzle-piece".into()))
+        .primary("Run demo", Command::Demo)
+        .scored(1000)
 }
 
 // =========================================================
@@ -267,10 +262,9 @@ fn echo_entry(query: &str) -> ScoredEntry<Command> {
 // back to the supplied default — the host enforces the gate
 // before touching the cache.
 //
-// `entry-icon` is the same Rust type whether it comes from
-// `website_metadata::Metadata::Found` or appears on a
-// `ScoredEntry`, so the favicon plugs straight into a result
-// with no conversion.
+// A cache entry carries its favicon as an optional asset
+// reference. `AssetIcon(reference)` turns it into a row icon,
+// and `favicon_or` does that with a fallback in one call.
 //
 // Two demos below: `favicon_or` covers the one-line
 // "give me a favicon or this fallback" case, and
@@ -298,13 +292,16 @@ fn website_metadata_favicon_demo(domain: &str) -> EntryIcon {
 /// populated cache. Gadgets that genuinely need to wait for the
 /// fetch should swap in [`website_metadata::lookup_blocking`].
 #[allow(dead_code)]
-fn website_metadata_demo(domain: &str) -> Option<ScoredEntry<Command>> {
+fn website_metadata_demo(domain: &str) -> Option<Scored<Command>> {
     use website_metadata::Metadata;
 
     let (title, icon) = match website_metadata::lookup_cached(domain) {
         Metadata::Found(entry) => {
             let title = entry.title.unwrap_or_else(|| domain.to_string());
-            (title, entry.favicon)
+            let icon = entry
+                .favicon
+                .map_or_else(|| Icon::HeroIcon("globe-alt".into()), Icon::AssetIcon);
+            (title, icon)
         }
         // No cached data yet (cold cache, no metadata, unreachable,
         // or denied permission) — suppress the entry rather than
@@ -313,19 +310,16 @@ fn website_metadata_demo(domain: &str) -> Option<ScoredEntry<Command>> {
         Metadata::NoData | Metadata::Unreachable | Metadata::Pending => return None,
     };
 
-    Some(ScoredEntry {
-        id: domain.to_string(),
-        title,
-        subtitle: Some(format!("Open {domain}")),
-        icon: Some(icon),
-        score: 500,
-        title_highlight_positions: vec![],
-        subtitle_highlight_positions: vec![],
-        actions: Actions::new().primary(
-            "Open in Browser",
-            Command::OpenUrl(format!("https://{domain}")),
-        ),
-    })
+    Some(
+        ui::item(domain, title)
+            .subtitle(format!("Open {domain}"))
+            .icon(icon)
+            .primary(
+                "Open in Browser",
+                Command::OpenUrl(format!("https://{domain}")),
+            )
+            .scored(500),
+    )
 }
 
 #[cfg(test)]
@@ -352,10 +346,36 @@ mod tests {
     #[test]
     fn the_prefix_shows_the_query_as_a_row() {
         let entry = echo_entry("hello");
-        assert_eq!(entry.title, "hello");
+        assert_eq!(entry.score, 1000);
+        assert_eq!(entry.item.key(), "template-echo");
+        assert_eq!(entry.item.title_text(), "hello");
         assert_eq!(
-            entry.actions.primary,
+            entry.item.actions().primary,
             Some(Action::labeled("Run demo", Command::Demo))
+        );
+    }
+
+    #[test]
+    fn a_query_without_the_prefix_takes_no_part() {
+        assert!(
+            <TemplatePlugin as Search>::search("hello".into(), None)
+                .results
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn the_prefix_answers_the_echo_row() {
+        let response = <TemplatePlugin as Search>::search("hello".into(), Some("tpl:".into()));
+        assert_eq!(response.results.expect("rows").len(), 1);
+    }
+
+    #[test]
+    fn an_empty_query_takes_no_part() {
+        assert!(
+            <TemplatePlugin as Search>::search(String::new(), Some("tpl:".into()))
+                .results
+                .is_none()
         );
     }
 }

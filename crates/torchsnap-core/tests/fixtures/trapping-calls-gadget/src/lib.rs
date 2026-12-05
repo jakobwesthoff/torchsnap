@@ -19,13 +19,15 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 wit_bindgen::generate!({
     path: "../../../../../gadgets/gadget-sdk/wit",
     world: "gadget",
+    generate_all,
 });
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
-use exports::torchsnap::gadget::search::{
-    CatalogEntry, Guest as SearchGuest, PostAction, SearchResponse,
-};
+use exports::torchsnap::gadget::search::{CatalogEntry, Guest as SearchGuest, SearchResponse};
+use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
+use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
+use torchsnap::gadget::ui_types::Effect;
 use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
 
 /// The argument that makes a call trap.
@@ -55,15 +57,19 @@ impl LifecycleGuest for TrappingCallsPlugin {
     }
 
     fn disable() {}
+}
 
+impl SettingEventsGuest for TrappingCallsPlugin {
     fn on_setting_changed(key: String, _value: String) {
         trap_on(&key, "on_setting_changed");
         if key == "trap_entries" {
             TRAP_ENTRIES.store(true, Ordering::SeqCst);
         }
     }
+}
 
-    fn shortcut_pressed(id: String) -> Result<PostAction, String> {
+impl ShortcutsGuest for TrappingCallsPlugin {
+    fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
         trap_on(&id, "shortcut_pressed");
         Err(format!("declares no shortcuts: {id}"))
     }
@@ -82,9 +88,9 @@ impl SearchGuest for TrappingCallsPlugin {
         SearchResponse::Nothing
     }
 
-    fn execute(command: String) -> Result<PostAction, String> {
+    fn execute(command: String) -> Result<Vec<Effect>, String> {
         trap_on(&command, "execute");
-        Ok(PostAction::Nothing)
+        Ok(Vec::new())
     }
 }
 

@@ -1,0 +1,20 @@
+[package]
+name = "torchsnap-test-no-lifecycle-gadget"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Test-only fixture crate. Targets wasm32-wasip2 and is built via the
+# `just build-test-fixtures` recipe. Not part of any workspace; the
+# committed `.wasm` artifact next to this file is the canonical test input.
+
+[dependencies]
+wit-bindgen = "0.63"
+
+[lib]
+crate-type = ["cdylib"]
+
+# An empty workspace of its own keeps the root workspace from claiming
+# this crate, as the root `exclude` does not reach below the fixtures
+# directory.
+[workspace]

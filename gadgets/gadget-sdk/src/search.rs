@@ -21,18 +21,18 @@
 //!     type Command = Command;
 //!
 //!     fn search(query: String, _prefix: Option<String>) -> SearchResponse<Command> {
-//!         SearchResponse::Results(vec![ScoredEntry {
-//!             actions: Actions::new()
+//!         SearchResponse::results(vec![
+//!             ui::item("bangs-1", "DuckDuckGo")
 //!                 .primary("Open in Browser", Command::Open(url.clone()))
-//!                 .copy(Action::labeled("Copy URL", Command::CopyUrl(url))),
-//!             ..
-//!         }])
+//!                 .copy(Action::labeled("Copy URL", Command::CopyUrl(url)))
+//!                 .scored(80),
+//!         ])
 //!     }
 //!
-//!     fn execute(command: Command) -> Result<PostAction, String> {
+//!     fn execute(command: Command) -> Result<Cmd<Never>, String> {
 //!         match command {
-//!             Command::Open(url) => { /* ... */ }
-//!             Command::CopyUrl(url) => { /* ... */ }
+//!             Command::Open(url) => { /* ... */ Ok(Cmd::dismiss()) }
+//!             Command::CopyUrl(url) => { /* ... */ Ok(Cmd::dismiss()) }
 //!         }
 //!     }
 //! }
@@ -44,135 +44,39 @@
 //! Cmd+Shift+R, `delete` is Cmd+Backspace, `open_settings` is Cmd+,.
 
 use serde::{Serialize, de::DeserializeOwned};
+pub use torchsnap_gadget_ui::{Action, Actions, Slot};
+use torchsnap_gadget_ui::{Cmd, Icon, Never, Scored, SearchResponse};
 
 use crate::exports::torchsnap::gadget::search as wit;
 use crate::torchsnap::gadget::types as wit_types;
-use crate::{EntryIcon, PostAction, SearchGuest, data};
+use crate::wit_ui_types::Effect;
+use crate::{EntryIcon, SearchGuest, data};
 
 // =========================================================
-// Actions
+// Icons
 // =========================================================
 
-/// One action on an entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Action<C> {
-    /// What the launcher shows. `None` shows the slot's default
-    /// label, which exists for every slot but `primary` and
-    /// `secondary`.
-    pub label: Option<String>,
-    /// What running the action does.
-    pub command: C,
-}
-
-impl<C> Action<C> {
-    /// An action shown with its slot's default label.
-    pub fn new(command: C) -> Self {
-        Self {
-            label: None,
-            command,
-        }
-    }
-
-    /// An action with its own label.
-    pub fn labeled(label: impl Into<String>, command: C) -> Self {
-        Self {
-            label: Some(label.into()),
-            command,
+impl From<Icon> for EntryIcon {
+    fn from(icon: Icon) -> Self {
+        match icon {
+            Icon::HeroIcon(name) => EntryIcon::HeroIcon(name),
+            Icon::DataUrl(data) => EntryIcon::DataUrl(data),
+            Icon::AssetIcon(path) => EntryIcon::AssetIcon(path),
+            Icon::Emoji(emoji) => EntryIcon::Emoji(emoji),
+            Icon::AppIcon(identifier) => EntryIcon::AppIcon(identifier),
         }
     }
 }
 
-/// The slots of [`Actions`], in the order the launcher lists them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Slot {
-    Primary,
-    Secondary,
-    Copy,
-    Reveal,
-    Delete,
-    OpenSettings,
-}
-
-/// The actions of an entry, one optional field per slot.
-///
-/// Build it with the struct literal and `..Default::default()`,
-/// where filling a slot twice does not compile, or with the builder
-/// methods, where a second call replaces the first.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Actions<C> {
-    pub primary: Option<Action<C>>,
-    pub secondary: Option<Action<C>>,
-    pub copy: Option<Action<C>>,
-    pub reveal: Option<Action<C>>,
-    pub delete: Option<Action<C>>,
-    pub open_settings: Option<Action<C>>,
-}
-
-// Written out instead of derived: the derive would require
-// `C: Default`, and an empty slot set needs no command at all.
-impl<C> Default for Actions<C> {
-    fn default() -> Self {
-        Self {
-            primary: None,
-            secondary: None,
-            copy: None,
-            reveal: None,
-            delete: None,
-            open_settings: None,
+impl From<EntryIcon> for Icon {
+    fn from(icon: EntryIcon) -> Self {
+        match icon {
+            EntryIcon::HeroIcon(name) => Icon::HeroIcon(name),
+            EntryIcon::DataUrl(data) => Icon::DataUrl(data),
+            EntryIcon::AssetIcon(path) => Icon::AssetIcon(path),
+            EntryIcon::Emoji(emoji) => Icon::Emoji(emoji),
+            EntryIcon::AppIcon(identifier) => Icon::AppIcon(identifier),
         }
-    }
-}
-
-impl<C> Actions<C> {
-    /// No actions.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// The Enter action. The launcher has no default label for it.
-    pub fn primary(mut self, label: impl Into<String>, command: C) -> Self {
-        self.primary = Some(Action::labeled(label, command));
-        self
-    }
-
-    /// The Cmd+Enter action. The launcher has no default label for it.
-    pub fn secondary(mut self, label: impl Into<String>, command: C) -> Self {
-        self.secondary = Some(Action::labeled(label, command));
-        self
-    }
-
-    pub fn copy(mut self, action: Action<C>) -> Self {
-        self.copy = Some(action);
-        self
-    }
-
-    pub fn reveal(mut self, action: Action<C>) -> Self {
-        self.reveal = Some(action);
-        self
-    }
-
-    pub fn delete(mut self, action: Action<C>) -> Self {
-        self.delete = Some(action);
-        self
-    }
-
-    pub fn open_settings(mut self, action: Action<C>) -> Self {
-        self.open_settings = Some(action);
-        self
-    }
-
-    /// The filled slots, in [`Slot`] order.
-    pub fn iter(&self) -> impl Iterator<Item = (Slot, &Action<C>)> {
-        [
-            (Slot::Primary, &self.primary),
-            (Slot::Secondary, &self.secondary),
-            (Slot::Copy, &self.copy),
-            (Slot::Reveal, &self.reveal),
-            (Slot::Delete, &self.delete),
-            (Slot::OpenSettings, &self.open_settings),
-        ]
-        .into_iter()
-        .filter_map(|(slot, action)| action.as_ref().map(|action| (slot, action)))
     }
 }
 
@@ -192,8 +96,10 @@ pub struct CatalogEntry<C> {
     pub actions: Actions<C>,
 }
 
-/// A scored result, returned by [`Search::search`]. The gadget
-/// computes the score and the highlight positions.
+/// A scored result as earlier SDK versions built it. Build rows with
+/// `ui::item(..).scored(..)` instead; the conversion below keeps old
+/// code compiling for one release.
+#[deprecated(note = "build rows with `ui::item(key, title)...scored(score)`")]
 #[derive(Debug, Clone)]
 pub struct ScoredEntry<C> {
     pub id: String,
@@ -208,26 +114,72 @@ pub struct ScoredEntry<C> {
     pub actions: Actions<C>,
 }
 
-/// A custom or inline view. `data` is a JSON-encoded string. The
-/// launcher draws no gadget view and shows only `results` (ADR 0078).
-#[derive(Debug, Clone)]
-pub struct ViewResponse<C> {
-    pub view: String,
-    pub data: Option<String>,
-    pub results: Vec<ScoredEntry<C>>,
+#[allow(deprecated)]
+impl<C> From<ScoredEntry<C>> for Scored<C> {
+    fn from(entry: ScoredEntry<C>) -> Self {
+        let Actions {
+            primary,
+            secondary,
+            copy,
+            reveal,
+            delete,
+            open_settings,
+        } = entry.actions;
+        let mut item = torchsnap_gadget_ui::ui::item(entry.id, entry.title.clone())
+            .title_highlights(entry.title_highlight_positions)
+            .subtitle_highlights(entry.subtitle_highlight_positions);
+        if let Some(subtitle) = entry.subtitle {
+            item = item.subtitle(subtitle);
+        }
+        if let Some(icon) = entry.icon {
+            item = item.icon(icon.into());
+        }
+        // The launcher shows the entry's title for a primary or secondary
+        // action without a label, so the row says the same.
+        if let Some(action) = primary {
+            let label = action.label.unwrap_or_else(|| entry.title.clone());
+            item = item.primary(label, action.command);
+        }
+        if let Some(action) = secondary {
+            let label = action.label.unwrap_or_else(|| entry.title.clone());
+            item = item.secondary(label, action.command);
+        }
+        if let Some(action) = copy {
+            item = item.copy(action);
+        }
+        if let Some(action) = reveal {
+            item = item.reveal(action);
+        }
+        if let Some(action) = delete {
+            item = item.delete(action);
+        }
+        if let Some(action) = open_settings {
+            item = item.open_settings(action);
+        }
+        item.scored(entry.score)
+    }
 }
 
-/// What [`Search::search`] returns.
-#[derive(Debug, Clone)]
-pub enum SearchResponse<C> {
-    /// Nothing to contribute for this query.
+/// What an action answered in earlier SDK versions. Return a [`Cmd`]
+/// instead; the conversion keeps old code compiling for one release.
+#[deprecated(note = "return a `Cmd`: `Cmd::dismiss()`, `Cmd::open_settings()` or `Cmd::none()`")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PostAction {
     Nothing,
-    /// Scored results merged into the host's list.
-    Results(Vec<ScoredEntry<C>>),
-    /// Full custom UI, replacing the result list.
-    CustomUi(ViewResponse<C>),
-    /// Inline UI above the result list.
-    InlineUi(ViewResponse<C>),
+    Dismiss,
+    KeepOpen,
+    OpenSettings,
+}
+
+#[allow(deprecated)]
+impl<M> From<PostAction> for Cmd<M> {
+    fn from(action: PostAction) -> Self {
+        match action {
+            PostAction::Nothing | PostAction::KeepOpen => Cmd::none(),
+            PostAction::Dismiss => Cmd::dismiss(),
+            PostAction::OpenSettings => Cmd::open_settings(),
+        }
+    }
 }
 
 // =========================================================
@@ -252,8 +204,9 @@ pub trait Search {
     /// Gadget-driven search, called on every query keystroke.
     fn search(query: String, matched_prefix: Option<String>) -> SearchResponse<Self::Command>;
 
-    /// Run the command of the action the user triggered.
-    fn execute(command: Self::Command) -> Result<PostAction, String>;
+    /// Run the command of the action the user triggered. The effects
+    /// come back to the launcher the action was run in.
+    fn execute(command: Self::Command) -> Result<Cmd<Never>, String>;
 }
 
 impl<T: Search> SearchGuest for T {
@@ -269,10 +222,10 @@ impl<T: Search> SearchGuest for T {
         response
     }
 
-    fn execute(command: String) -> Result<PostAction, String> {
+    fn execute(command: String) -> Result<Vec<Effect>, String> {
         let command =
             data::decode::<T::Command>(&command).map_err(|e| format!("command decode: {e}"))?;
-        T::execute(command)
+        T::execute(command).map(crate::effects::encode_cmd)
     }
 }
 
@@ -316,16 +269,18 @@ fn encode_actions<C: Serialize>(actions: Actions<C>) -> Result<wit::EntryActions
     })
 }
 
-fn encode_scored_entry<C: Serialize>(entry: ScoredEntry<C>) -> Result<wit::ScoredEntry, String> {
+fn encode_scored<C: Serialize>(scored: Scored<C>) -> Result<wit::ScoredEntry, String> {
+    let score = scored.score;
+    let row = scored.item.into_parts();
     Ok(wit::ScoredEntry {
-        actions: encode_actions(entry.actions)?,
-        id: entry.id,
-        title: entry.title,
-        subtitle: entry.subtitle,
-        icon: entry.icon,
-        score: entry.score,
-        title_highlight_positions: entry.title_highlight_positions,
-        subtitle_highlight_positions: entry.subtitle_highlight_positions,
+        actions: encode_actions(row.actions)?,
+        id: row.key,
+        title: row.title,
+        subtitle: row.subtitle,
+        icon: row.icon.map(EntryIcon::from),
+        score,
+        title_highlight_positions: row.title_highlights,
+        subtitle_highlight_positions: row.subtitle_highlights,
     })
 }
 
@@ -362,34 +317,14 @@ fn encode_catalog_entries<C: Serialize>(
     encode_all(entries, encode_catalog_entry)
 }
 
-fn encode_view<C: Serialize>(view: ViewResponse<C>) -> (wit::ViewResponse, Vec<String>) {
-    let (results, errors) = encode_all(view.results, encode_scored_entry);
-    (
-        wit::ViewResponse {
-            view: view.view,
-            data: view.data,
-            results,
-        },
-        errors,
-    )
-}
-
 fn encode_response<C: Serialize>(
     response: SearchResponse<C>,
 ) -> (wit::SearchResponse, Vec<String>) {
-    match response {
-        SearchResponse::Nothing => (wit::SearchResponse::Nothing, Vec::new()),
-        SearchResponse::Results(results) => {
-            let (results, errors) = encode_all(results, encode_scored_entry);
-            (wit::SearchResponse::Results(results), errors)
-        }
-        SearchResponse::CustomUi(view) => {
-            let (view, errors) = encode_view(view);
-            (wit::SearchResponse::CustomUi(view), errors)
-        }
-        SearchResponse::InlineUi(view) => {
-            let (view, errors) = encode_view(view);
-            (wit::SearchResponse::InlineUi(view), errors)
+    match response.results {
+        None => (wit::SearchResponse::Nothing, Vec::new()),
+        Some(rows) => {
+            let (rows, errors) = encode_all(rows, encode_scored);
+            (wit::SearchResponse::Results(rows), errors)
         }
     }
 }
@@ -397,6 +332,7 @@ fn encode_response<C: Serialize>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::impl_noop_search;
     use serde::{Deserialize, Serializer};
 
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -416,87 +352,21 @@ mod tests {
         }
     }
 
-    fn entry<C>(id: &str, actions: Actions<C>) -> ScoredEntry<C> {
-        ScoredEntry {
-            id: id.to_string(),
-            title: format!("Title {id}"),
-            subtitle: None,
-            icon: None,
-            score: 7,
-            title_highlight_positions: vec![0],
-            subtitle_highlight_positions: vec![],
-            actions,
-        }
-    }
-
-    // ---- Actions ------------------------------------------
-
-    #[test]
-    fn builder_fills_the_named_slots() {
-        let actions = Actions::new()
-            .primary("Join", Command::Open("a".into()))
-            .copy(Action::new(Command::Copy("a".into())));
-
-        assert_eq!(
-            actions.primary,
-            Some(Action::labeled("Join", Command::Open("a".into())))
-        );
-        assert_eq!(actions.copy, Some(Action::new(Command::Copy("a".into()))));
-        assert_eq!(actions.secondary, None);
-        assert_eq!(actions.reveal, None);
-        assert_eq!(actions.delete, None);
-        assert_eq!(actions.open_settings, None);
-    }
-
-    #[test]
-    fn builder_replaces_a_slot_filled_twice() {
-        let actions = Actions::new()
-            .copy(Action::new(Command::Copy("first".into())))
-            .copy(Action::new(Command::Copy("second".into())));
-
-        assert_eq!(
-            actions.copy,
-            Some(Action::new(Command::Copy("second".into())))
-        );
-    }
-
-    #[test]
-    fn iter_lists_filled_slots_in_slot_order() {
-        let actions = Actions::new()
-            .open_settings(Action::new(Command::Open("s".into())))
-            .delete(Action::labeled("Forget", Command::Open("d".into())))
-            .reveal(Action::new(Command::Open("r".into())))
-            .secondary("Leave", Command::Open("2".into()))
-            .primary("Join", Command::Open("1".into()));
-
-        let slots: Vec<Slot> = actions.iter().map(|(slot, _)| slot).collect();
-        assert_eq!(
-            slots,
-            [
-                Slot::Primary,
-                Slot::Secondary,
-                Slot::Reveal,
-                Slot::Delete,
-                Slot::OpenSettings
-            ]
-        );
-    }
-
-    #[test]
-    fn iter_is_empty_without_actions() {
-        assert_eq!(Actions::<Command>::new().iter().count(), 0);
+    /// The start of a row the way a gadget builds it.
+    fn row<C>(id: &str) -> torchsnap_gadget_ui::ui::Item<C> {
+        torchsnap_gadget_ui::ui::item(id, format!("Title {id}")).title_highlights(vec![0])
     }
 
     // ---- Encoding -----------------------------------------
 
     #[test]
     fn commands_are_encoded_as_json_and_decode_back() {
-        let encoded = encode_scored_entry(entry(
-            "a",
-            Actions::new()
+        let encoded = encode_scored(
+            row("a")
                 .primary("Open", Command::Open("https://example.com".into()))
-                .copy(Action::new(Command::Copy("https://example.com".into()))),
-        ))
+                .copy(Action::new(Command::Copy("https://example.com".into())))
+                .scored(7),
+        )
         .expect("encodes");
 
         let primary = encoded.actions.primary.expect("primary kept");
@@ -511,12 +381,22 @@ mod tests {
     }
 
     #[test]
-    fn entry_fields_survive_encoding() {
-        let encoded = encode_scored_entry(entry("a", Actions::<Command>::new())).expect("encodes");
+    fn the_key_of_a_row_becomes_the_id_of_the_entry_with_all_its_fields() {
+        let encoded = encode_scored(
+            row::<Command>("a")
+                .subtitle("Sub")
+                .icon(Icon::Emoji("x".into()))
+                .subtitle_highlights(vec![1, 2])
+                .scored(7),
+        )
+        .expect("encodes");
         assert_eq!(encoded.id, "a");
         assert_eq!(encoded.title, "Title a");
+        assert_eq!(encoded.subtitle.as_deref(), Some("Sub"));
+        assert!(matches!(encoded.icon, Some(EntryIcon::Emoji(ref e)) if e == "x"));
         assert_eq!(encoded.score, 7);
         assert_eq!(encoded.title_highlight_positions, vec![0]);
+        assert_eq!(encoded.subtitle_highlight_positions, vec![1, 2]);
     }
 
     #[test]
@@ -536,9 +416,9 @@ mod tests {
 
     #[test]
     fn entry_with_an_unencodable_command_is_dropped_and_reported() {
-        let (response, errors) = encode_response(SearchResponse::Results(vec![
-            entry("bad", Actions::new().copy(Action::new(Unencodable))),
-            entry("good", Actions::<Unencodable>::new()),
+        let (response, errors) = encode_response(SearchResponse::results(vec![
+            row("bad").copy(Action::new(Unencodable)).scored(1),
+            row::<Unencodable>("good").scored(1),
         ]));
 
         let wit::SearchResponse::Results(results) = response else {
@@ -551,37 +431,112 @@ mod tests {
     }
 
     #[test]
-    fn view_responses_keep_view_and_data_and_encode_their_results() {
-        let view = ViewResponse {
-            view: "history".into(),
-            data: Some("{}".into()),
-            results: vec![entry(
-                "h",
-                Actions::new().copy(Action::new(Command::Copy("2".into()))),
-            )],
+    fn a_response_without_results_encodes_to_nothing() {
+        let (response, errors) = encode_response(SearchResponse::<Command>::nothing());
+        assert!(matches!(response, wit::SearchResponse::Nothing));
+        assert!(errors.is_empty());
+    }
+
+    #[test]
+    fn a_response_with_an_empty_list_encodes_to_empty_results() {
+        let (response, errors) = encode_response(SearchResponse::<Command>::results(vec![]));
+        assert!(matches!(response, wit::SearchResponse::Results(ref rows) if rows.is_empty()));
+        assert!(errors.is_empty());
+    }
+
+    // ---- Deprecated types ---------------------------------
+
+    #[allow(deprecated)]
+    #[test]
+    fn an_old_scored_entry_converts_to_a_scored_row_with_the_same_content() {
+        let old = ScoredEntry {
+            id: "k".into(),
+            title: "T".into(),
+            subtitle: Some("S".into()),
+            icon: Some(EntryIcon::HeroIcon("globe-alt".into())),
+            score: 42,
+            title_highlight_positions: vec![0],
+            subtitle_highlight_positions: vec![1],
+            actions: Actions::new()
+                .primary("Open", Command::Open("o".into()))
+                .copy(Action::new(Command::Copy("c".into()))),
         };
-        for (response, is_custom) in [
-            (SearchResponse::CustomUi(view.clone()), true),
-            (SearchResponse::InlineUi(view), false),
-        ] {
-            let (encoded, errors) = encode_response(response);
-            assert!(errors.is_empty());
-            let view = match (encoded, is_custom) {
-                (wit::SearchResponse::CustomUi(view), true) => view,
-                (wit::SearchResponse::InlineUi(view), false) => view,
-                _ => panic!("the variant is kept"),
-            };
-            assert_eq!(view.view, "history");
-            assert_eq!(view.data.as_deref(), Some("{}"));
-            assert!(view.results[0].actions.copy.is_some());
+
+        let scored: Scored<Command> = old.into();
+
+        assert_eq!(scored.score, 42);
+        let encoded = encode_scored(scored).expect("encodes");
+        assert_eq!(encoded.id, "k");
+        assert_eq!(encoded.subtitle.as_deref(), Some("S"));
+        assert!(matches!(encoded.icon, Some(EntryIcon::HeroIcon(ref n)) if n == "globe-alt"));
+        assert_eq!(encoded.subtitle_highlight_positions, vec![1]);
+        assert_eq!(
+            encoded.actions.primary.expect("primary").label.as_deref(),
+            Some("Open")
+        );
+        assert!(encoded.actions.copy.is_some());
+    }
+
+    #[allow(deprecated)]
+    #[test]
+    fn an_old_primary_action_without_a_label_shows_the_title() {
+        let old = ScoredEntry {
+            id: "k".into(),
+            title: "The Title".into(),
+            subtitle: None,
+            icon: None,
+            score: 1,
+            title_highlight_positions: vec![],
+            subtitle_highlight_positions: vec![],
+            actions: Actions {
+                primary: Some(Action::new(Command::Open("o".into()))),
+                secondary: Some(Action::new(Command::Open("s".into()))),
+                ..Actions::new()
+            },
+        };
+
+        let encoded = encode_scored(Scored::from(old)).expect("encodes");
+
+        assert_eq!(
+            encoded.actions.primary.expect("primary").label.as_deref(),
+            Some("The Title")
+        );
+        assert_eq!(
+            encoded
+                .actions
+                .secondary
+                .expect("secondary")
+                .label
+                .as_deref(),
+            Some("The Title")
+        );
+    }
+
+    #[allow(deprecated)]
+    #[test]
+    fn an_old_post_action_converts_to_the_command_of_the_same_meaning() {
+        let cases = [
+            (PostAction::Nothing, Cmd::<Never>::none()),
+            (PostAction::KeepOpen, Cmd::none()),
+            (PostAction::Dismiss, Cmd::dismiss()),
+            (PostAction::OpenSettings, Cmd::open_settings()),
+        ];
+        for (old, expected) in cases {
+            assert_eq!(Cmd::<Never>::from(old), expected);
         }
     }
 
     #[test]
-    fn nothing_stays_nothing() {
-        let (response, errors) = encode_response(SearchResponse::<Command>::Nothing);
-        assert!(matches!(response, wit::SearchResponse::Nothing));
-        assert!(errors.is_empty());
+    fn an_icon_survives_the_round_trip_through_the_generated_type() {
+        for icon in [
+            Icon::HeroIcon("a".into()),
+            Icon::DataUrl("b".into()),
+            Icon::AssetIcon("c".into()),
+            Icon::Emoji("d".into()),
+            Icon::AppIcon("e".into()),
+        ] {
+            assert_eq!(Icon::from(EntryIcon::from(icon.clone())), icon);
+        }
     }
 
     // ---- Execute ------------------------------------------
@@ -592,32 +547,30 @@ mod tests {
         type Command = Command;
 
         fn search(_: String, _: Option<String>) -> SearchResponse<Command> {
-            SearchResponse::Nothing
+            SearchResponse::nothing()
         }
 
-        fn execute(command: Command) -> Result<PostAction, String> {
+        fn execute(command: Command) -> Result<Cmd<Never>, String> {
             match command {
-                Command::Open(_) => Ok(PostAction::Dismiss),
+                Command::Open(_) => Ok(Cmd::dismiss()),
                 Command::Copy(text) => Err(format!("refused {text}")),
             }
         }
     }
 
     #[test]
-    fn execute_hands_the_decoded_command_to_the_gadget() {
+    fn execute_hands_the_decoded_command_to_the_gadget_and_returns_its_effects() {
         let command = data::encode(&Command::Open("x".into())).expect("encodes");
-        assert_eq!(
-            <TestGadget as SearchGuest>::execute(command),
-            Ok(PostAction::Dismiss)
-        );
+        let effects = <TestGadget as SearchGuest>::execute(command).expect("runs");
+        assert!(matches!(effects.as_slice(), [Effect::Dismiss]));
     }
 
     #[test]
     fn execute_passes_the_gadget_error_through() {
         let command = data::encode(&Command::Copy("y".into())).expect("encodes");
         assert_eq!(
-            <TestGadget as SearchGuest>::execute(command),
-            Err("refused y".to_string())
+            <TestGadget as SearchGuest>::execute(command).err(),
+            Some("refused y".to_string())
         );
     }
 
@@ -631,5 +584,21 @@ mod tests {
     #[test]
     fn entries_default_to_none() {
         assert!(<TestGadget as Search>::entries().is_empty());
+    }
+
+    #[test]
+    fn the_noop_search_stub_answers_nothing_and_refuses_actions() {
+        struct Stub;
+        impl_noop_search!(Stub);
+
+        assert!(<Stub as SearchGuest>::entries().is_empty());
+        assert!(matches!(
+            <Stub as SearchGuest>::search("q".into(), None),
+            wit::SearchResponse::Nothing
+        ));
+        assert_eq!(
+            <Stub as SearchGuest>::execute("c".into()).err(),
+            Some("gadget has no actions to run: c".to_string())
+        );
     }
 }

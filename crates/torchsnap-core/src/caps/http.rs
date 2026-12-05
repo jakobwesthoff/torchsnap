@@ -621,7 +621,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_refused_connection_reaches_the_guest_as_the_outer_message() {
-        use crate::wasm::bindings::torchsnap::gadget::http::HttpError as Wit;
+        use crate::wasm::bindings::torchsnap::host::http_types::HttpError as Wit;
 
         let (cap, request) = refused_request();
 
@@ -677,7 +677,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_streamed_body_over_the_limit_reaches_the_guest_with_the_size_sentence() {
-        use crate::wasm::bindings::torchsnap::gadget::http::HttpError as Wit;
+        use crate::wasm::bindings::torchsnap::host::http_types::HttpError as Wit;
 
         let mut raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n12c\r\n".to_vec();
         raw.extend_from_slice(&[b'x'; 300]);
@@ -700,7 +700,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_body_cut_off_mid_stream_reaches_the_guest_as_a_failed_chunk_read() {
-        use crate::wasm::bindings::torchsnap::gadget::http::HttpError as Wit;
+        use crate::wasm::bindings::torchsnap::host::http_types::HttpError as Wit;
 
         // The chunk header promises 300 bytes, the server closes after 5.
         let mut raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n12c\r\n".to_vec();
@@ -719,7 +719,7 @@ mod tests {
 
     #[test]
     fn an_unparseable_url_reaches_the_guest_with_the_parse_error_and_keeps_it() {
-        use crate::wasm::bindings::torchsnap::gadget::http::HttpError as Wit;
+        use crate::wasm::bindings::torchsnap::host::http_types::HttpError as Wit;
 
         let error =
             check_origin(&["https://example.com".into()], "not-a-url").expect_err("is not a URL");
@@ -738,7 +738,7 @@ mod tests {
 
     #[test]
     fn an_invalid_method_reaches_the_guest_as_other_and_keeps_the_cause() {
-        use crate::wasm::bindings::torchsnap::gadget::http::HttpError as Wit;
+        use crate::wasm::bindings::torchsnap::host::http_types::HttpError as Wit;
 
         let error = to_reqwest_method(HttpMethod::Other("BAD METHOD".into()))
             .expect_err("a space is not a token character");

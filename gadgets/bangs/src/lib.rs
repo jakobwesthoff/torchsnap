@@ -24,9 +24,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use torchsnap_gadget_sdk::http::{HttpMethod, HttpRequest};
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::sql_storage::{SqlHandle, SqlValue, query_all, query_one};
+use torchsnap_gadget_sdk::torchsnap::host::http_types::{HttpMethod, HttpRequest};
 
 /// Score assigned to bang results. High enough to appear
 /// near the top (above mediocre fuzzy matches) but below a
@@ -73,12 +73,6 @@ impl Lifecycle for BangsPlugin {
     fn disable() {
         info!("Bangs disabled");
     }
-
-    fn on_setting_changed(_key: String, _value: String) {
-        // Bangs has no user-tunable settings (other than the
-        // host-managed `enabled.bangs` flag, which the host
-        // handles without notifying the guest).
-    }
 }
 
 // =========================================================
@@ -93,14 +87,13 @@ enum Command {
     CopyUrl(String),
 }
 
-/// Enter opens the resolved URL, Cmd+C copies it.
-fn url_actions(url: &str) -> Actions<Command> {
-    Actions::new()
-        .primary("Open in Browser", Command::OpenUrl(url.to_string()))
-        .copy(Action::labeled(
-            "Copy URL",
-            Command::CopyUrl(url.to_string()),
-        ))
+/// A row for a resolved URL: the URL is its subtitle, Enter opens it
+/// and Cmd+C copies it.
+fn url_row(key: String, title: String, url: String) -> ui::Item<Command> {
+    ui::item(key, title)
+        .subtitle(url.as_str())
+        .primary("Open in Browser", Command::OpenUrl(url.clone()))
+        .copy(Action::labeled("Copy URL", Command::CopyUrl(url)))
 }
 
 // Query-only gadget: `entries()` keeps the trait's empty default.
@@ -109,12 +102,12 @@ impl Search for BangsPlugin {
 
     fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse<Command> {
         let Some((bang_trigger, bang_token_idx)) = find_bang_token(&query) else {
-            return SearchResponse::Nothing;
+            return SearchResponse::nothing();
         };
 
         let db = sql_storage::connection();
         let Ok(Some(bang)) = lookup_bang(&db, bang_trigger) else {
-            return SearchResponse::Nothing;
+            return SearchResponse::nothing();
         };
 
         let clean_query = remove_bang_token(&query, bang_token_idx);
@@ -152,21 +145,15 @@ impl Search for BangsPlugin {
             EntryIcon::HeroIcon("arrow-top-right-on-square".to_string()),
         );
 
-        let entry = ScoredEntry {
-            id: format!("!{bang_trigger}"),
-            title,
-            actions: url_actions(&resolved_url),
-            subtitle: Some(resolved_url),
-            icon: Some(icon),
-            score: BANG_SCORE,
-            title_highlight_positions,
-            subtitle_highlight_positions: Vec::new(),
-        };
+        let entry = url_row(format!("!{bang_trigger}"), title, resolved_url)
+            .icon(icon.into())
+            .title_highlights(title_highlight_positions)
+            .scored(BANG_SCORE);
 
-        SearchResponse::Results(vec![entry])
+        SearchResponse::results(vec![entry])
     }
 
-    fn execute(command: Command) -> Result<PostAction, String> {
+    fn execute(command: Command) -> Result<Cmd<Never>, String> {
         match command {
             Command::OpenUrl(url) => {
                 opener::open_url(&url).map_err(|e| format!("open URL: {e}"))?;
@@ -175,7 +162,7 @@ impl Search for BangsPlugin {
                 clipboard::write_text(&url).map_err(|e| format!("copy URL to clipboard: {e}"))?;
             }
         }
-        Ok(PostAction::Dismiss)
+        Ok(Cmd::dismiss())
     }
 }
 
@@ -622,7 +609,12 @@ mod tests {
 
     #[test]
     fn url_actions_open_on_enter_and_copy_on_cmd_c() {
-        let actions = url_actions("https://duckduckgo.com/?q=rust");
+        let row = url_row(
+            "!ddg".into(),
+            "Open".into(),
+            "https://duckduckgo.com/?q=rust".into(),
+        );
+        let actions = row.actions();
         assert_eq!(
             actions.primary,
             Some(Action::labeled(
@@ -638,6 +630,8 @@ mod tests {
             ))
         );
         assert_eq!(actions.iter().count(), 2);
+        assert_eq!(row.subtitle_text(), Some("https://duckduckgo.com/?q=rust"));
+        assert_eq!(row.key(), "!ddg");
     }
 
     #[test]

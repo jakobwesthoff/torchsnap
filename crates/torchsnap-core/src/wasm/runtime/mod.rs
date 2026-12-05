@@ -51,6 +51,7 @@
 
 pub mod cached_component;
 pub mod engine;
+pub mod exports;
 pub mod host;
 pub mod instance;
 pub mod state;
@@ -419,9 +420,9 @@ mod tests {
         });
 
         let client = crate::network::Http::new();
-        let request = bindings::torchsnap::gadget::http::HttpRequest {
+        let request = bindings::torchsnap::host::http_types::HttpRequest {
             url: server.url("/test"),
-            method: bindings::torchsnap::gadget::http::HttpMethod::Get,
+            method: bindings::torchsnap::host::http_types::HttpMethod::Get,
             headers: vec![("x-custom".into(), "value123".into())],
             body: None,
             timeout_ms: None,
@@ -437,7 +438,7 @@ mod tests {
             ..GadgetState::default_for_test()
         };
 
-        use bindings::torchsnap::gadget::http::Host;
+        use bindings::torchsnap::host::http::Host;
         let resp = state.fetch(request).expect("fetch should succeed");
         assert_eq!(resp.status, 200);
         mock.assert();
@@ -455,9 +456,9 @@ mod tests {
         });
 
         let client = crate::network::Http::new();
-        let request = bindings::torchsnap::gadget::http::HttpRequest {
+        let request = bindings::torchsnap::host::http_types::HttpRequest {
             url: server.url("/data"),
-            method: bindings::torchsnap::gadget::http::HttpMethod::Post,
+            method: bindings::torchsnap::host::http_types::HttpMethod::Post,
             headers: vec![],
             body: Some(b"hello".to_vec()),
             timeout_ms: None,
@@ -473,7 +474,7 @@ mod tests {
             ..GadgetState::default_for_test()
         };
 
-        use bindings::torchsnap::gadget::http::Host;
+        use bindings::torchsnap::host::http::Host;
         let resp = state.fetch(request).expect("fetch should succeed");
         assert_eq!(resp.status, 201);
         mock.assert();
@@ -491,9 +492,9 @@ mod tests {
         });
 
         let client = crate::network::Http::new();
-        let request = bindings::torchsnap::gadget::http::HttpRequest {
+        let request = bindings::torchsnap::host::http_types::HttpRequest {
             url: server.url("/head-test"),
-            method: bindings::torchsnap::gadget::http::HttpMethod::Get,
+            method: bindings::torchsnap::host::http_types::HttpMethod::Get,
             headers: vec![],
             body: None,
             timeout_ms: None,
@@ -509,7 +510,7 @@ mod tests {
             ..GadgetState::default_for_test()
         };
 
-        use bindings::torchsnap::gadget::http::Host;
+        use bindings::torchsnap::host::http::Host;
         let resp = state.fetch(request).expect("fetch should succeed");
         assert_eq!(resp.status, 404);
         let has_header = resp
@@ -531,9 +532,9 @@ mod tests {
         });
 
         let client = crate::network::Http::new();
-        let request = bindings::torchsnap::gadget::http::HttpRequest {
+        let request = bindings::torchsnap::host::http_types::HttpRequest {
             url: server.url("/body"),
-            method: bindings::torchsnap::gadget::http::HttpMethod::Get,
+            method: bindings::torchsnap::host::http_types::HttpMethod::Get,
             headers: vec![],
             body: None,
             timeout_ms: None,
@@ -549,7 +550,7 @@ mod tests {
             ..GadgetState::default_for_test()
         };
 
-        use bindings::torchsnap::gadget::http::Host;
+        use bindings::torchsnap::host::http::Host;
         let resp = state.fetch(request).expect("fetch should succeed");
         assert_eq!(resp.body, b"hello body");
     }
@@ -990,7 +991,7 @@ icon = "heroicons:beaker"
 
     #[test]
     fn a_damaged_archive_reaches_the_guest_with_the_lookup_sentence() {
-        use bindings::torchsnap::gadget::assets::{AssetsError, Host};
+        use bindings::torchsnap::host::assets::{AssetsError, Host};
 
         let (_dir, mut state) = state_with_damaged_archive();
 
@@ -1010,7 +1011,7 @@ icon = "heroicons:beaker"
 
     #[test]
     fn assets_read_returns_bytes_for_existing_file() {
-        use bindings::torchsnap::gadget::assets::Host;
+        use bindings::torchsnap::host::assets::Host;
 
         let (_dir, src) = make_gadget_source_dir();
         let mut state = state_with_source(src);
@@ -1023,7 +1024,7 @@ icon = "heroicons:beaker"
 
     #[test]
     fn assets_read_preserves_binary_content() {
-        use bindings::torchsnap::gadget::assets::Host;
+        use bindings::torchsnap::host::assets::Host;
 
         let (_dir, src) = make_gadget_source_dir();
         let mut state = state_with_source(src);
@@ -1036,8 +1037,8 @@ icon = "heroicons:beaker"
 
     #[test]
     fn assets_read_returns_not_found_for_missing_file() {
-        use bindings::torchsnap::gadget::assets::AssetsError;
-        use bindings::torchsnap::gadget::assets::Host;
+        use bindings::torchsnap::host::assets::AssetsError;
+        use bindings::torchsnap::host::assets::Host;
 
         let (_dir, src) = make_gadget_source_dir();
         let mut state = state_with_source(src);
@@ -1053,8 +1054,8 @@ icon = "heroicons:beaker"
 
     #[test]
     fn assets_read_rejects_traversal_path() {
-        use bindings::torchsnap::gadget::assets::AssetsError;
-        use bindings::torchsnap::gadget::assets::Host;
+        use bindings::torchsnap::host::assets::AssetsError;
+        use bindings::torchsnap::host::assets::Host;
 
         let (_dir, src) = make_gadget_source_dir();
         let mut state = state_with_source(src);
@@ -1073,8 +1074,8 @@ icon = "heroicons:beaker"
 
     #[test]
     fn assets_read_rejects_absolute_path() {
-        use bindings::torchsnap::gadget::assets::AssetsError;
-        use bindings::torchsnap::gadget::assets::Host;
+        use bindings::torchsnap::host::assets::AssetsError;
+        use bindings::torchsnap::host::assets::Host;
 
         let (_dir, src) = make_gadget_source_dir();
         let mut state = state_with_source(src);
@@ -1093,8 +1094,8 @@ icon = "heroicons:beaker"
 
     #[test]
     fn assets_read_rejects_empty_path() {
-        use bindings::torchsnap::gadget::assets::AssetsError;
-        use bindings::torchsnap::gadget::assets::Host;
+        use bindings::torchsnap::host::assets::AssetsError;
+        use bindings::torchsnap::host::assets::Host;
 
         let (_dir, src) = make_gadget_source_dir();
         let mut state = state_with_source(src);
@@ -1105,8 +1106,8 @@ icon = "heroicons:beaker"
 
     #[test]
     fn assets_read_rejects_nul_byte_path() {
-        use bindings::torchsnap::gadget::assets::AssetsError;
-        use bindings::torchsnap::gadget::assets::Host;
+        use bindings::torchsnap::host::assets::AssetsError;
+        use bindings::torchsnap::host::assets::Host;
 
         let (_dir, src) = make_gadget_source_dir();
         let mut state = state_with_source(src);
@@ -1119,8 +1120,8 @@ icon = "heroicons:beaker"
 
     #[test]
     fn assets_read_without_caps_returns_io_error() {
-        use bindings::torchsnap::gadget::assets::AssetsError;
-        use bindings::torchsnap::gadget::assets::Host;
+        use bindings::torchsnap::host::assets::AssetsError;
+        use bindings::torchsnap::host::assets::Host;
 
         // Default state has `caps: None` — mirrors calling
         // an asset import outside an enable lifetime.
@@ -1139,7 +1140,7 @@ icon = "heroicons:beaker"
 
     #[test]
     fn assets_exists_returns_true_when_present() {
-        use bindings::torchsnap::gadget::assets::Host;
+        use bindings::torchsnap::host::assets::Host;
 
         let (_dir, src) = make_gadget_source_dir();
         let mut state = state_with_source(src);
@@ -1153,7 +1154,7 @@ icon = "heroicons:beaker"
 
     #[test]
     fn assets_exists_returns_false_when_absent() {
-        use bindings::torchsnap::gadget::assets::Host;
+        use bindings::torchsnap::host::assets::Host;
 
         let (_dir, src) = make_gadget_source_dir();
         let mut state = state_with_source(src);
@@ -1167,8 +1168,8 @@ icon = "heroicons:beaker"
 
     #[test]
     fn assets_exists_rejects_traversal_path() {
-        use bindings::torchsnap::gadget::assets::AssetsError;
-        use bindings::torchsnap::gadget::assets::Host;
+        use bindings::torchsnap::host::assets::AssetsError;
+        use bindings::torchsnap::host::assets::Host;
 
         let (_dir, src) = make_gadget_source_dir();
         let mut state = state_with_source(src);
@@ -1181,8 +1182,8 @@ icon = "heroicons:beaker"
 
     #[test]
     fn assets_exists_without_gadget_source_returns_io_error() {
-        use bindings::torchsnap::gadget::assets::AssetsError;
-        use bindings::torchsnap::gadget::assets::Host;
+        use bindings::torchsnap::host::assets::AssetsError;
+        use bindings::torchsnap::host::assets::Host;
 
         let mut state = GadgetState::default_for_test();
         let err = state
@@ -1199,7 +1200,7 @@ icon = "heroicons:beaker"
         let err = anyhow::anyhow!("root cause").context("while doing X");
         let mapped = host::assets::into_assets_io_error(err);
         match mapped {
-            bindings::torchsnap::gadget::assets::AssetsError::IoError(msg) => {
+            bindings::torchsnap::host::assets::AssetsError::IoError(msg) => {
                 assert!(msg.contains("while doing X"), "missing context: {msg}");
                 assert!(msg.contains("root cause"), "missing root: {msg}");
             }
