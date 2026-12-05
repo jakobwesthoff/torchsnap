@@ -21,6 +21,7 @@ mod collections;
 mod controls;
 mod facts;
 mod layout;
+mod primitives;
 mod text_blocks;
 
 use super::super::actions::{MoveSelection, ViewSelectionMove};
@@ -31,6 +32,7 @@ use super::*;
 use crate::shared::launcher_parts::mascot::{self, MascotMode, MascotPlacement};
 use crate::test_support::mascot_set::dir_store;
 use crate::test_support::screenshots::{docs_gallery_dir, write_both};
+use crate::views::content_images::{ContentImages, MAX_GADGET_CACHE_BYTES};
 use std::cell::Cell;
 use std::rc::Rc;
 use torchsnap_gadget_ui::encode_tree;
@@ -59,6 +61,30 @@ struct GalleryScene {
     /// The view's placeholders show: the picture is taken after the wait
     /// the host holds them back for.
     loading: bool,
+    /// The pictures the gadget sends with the view, by key.
+    images: fn() -> Vec<(&'static str, Vec<u8>)>,
+    /// Keys pressed after the view opened and its selection moved.
+    keystrokes: &'static [&'static str],
+    /// Where the pointer rests, and whether its button is down.
+    pointer: Option<Pointer>,
+    /// The device pixels a gadget's pictures may take in a second, when
+    /// the scene lowers the limit to show a picture that waits for its
+    /// turn.
+    decode_budget: Option<u64>,
+}
+
+/// A pointer at a place of the card, in points from the card's top left
+/// corner.
+#[derive(Clone, Copy)]
+struct Pointer {
+    x: f32,
+    y: f32,
+    pressed: bool,
+}
+
+/// A view that sends no pictures.
+fn no_images() -> Vec<(&'static str, Vec<u8>)> {
+    Vec::new()
 }
 
 impl GalleryScene {
@@ -76,6 +102,10 @@ impl GalleryScene {
             tree,
             moves: &[],
             loading: false,
+            images: no_images,
+            keystrokes: &[],
+            pointer: None,
+            decode_budget: None,
         }
     }
 
@@ -85,6 +115,17 @@ impl GalleryScene {
             loading: true,
             ..self
         }
+    }
+
+    /// The scene whose gadget sends `images` with the view.
+    const fn with_images(self, images: fn() -> Vec<(&'static str, Vec<u8>)>) -> Self {
+        Self { images, ..self }
+    }
+
+    /// The scene after `keystrokes`, such as Tab to move the focus into
+    /// the view.
+    const fn pressing(self, keystrokes: &'static [&'static str]) -> Self {
+        Self { keystrokes, ..self }
     }
 }
 
@@ -216,6 +257,12 @@ fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
     });
     let in_setup = Arc::clone(&backend);
     let (query, moves, loading) = (scene.query, scene.moves, scene.loading);
+    let (keystrokes, pointer, decode_budget) =
+        (scene.keystrokes, scene.pointer, scene.decode_budget);
+    let images: HashMap<ImageSource, Arc<[u8]>> = (scene.images)()
+        .into_iter()
+        .map(|(key, bytes)| (ImageSource::Key(key.into()), Arc::from(bytes)))
+        .collect();
     let view = checked_with_markdown(&(scene.tree)())
         .unwrap_or_else(|refusal| panic!("scene {}: {refusal}", scene.name));
     let radius = Rc::new(Cell::new(0.0));
@@ -244,6 +291,11 @@ fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
             cx.new(|cx| {
                 let mut launcher = Launcher::new(window, cx);
                 launcher.mascot = Some(shown);
+                if let Some(budget) = decode_budget {
+                    let jobs = super::super::session::session(cx).jobs.clone();
+                    launcher.content_images = cx
+                        .new(|_| ContentImages::with_limits(jobs, MAX_GADGET_CACHE_BYTES, budget));
+                }
                 launcher
             })
         },
@@ -255,7 +307,7 @@ fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
                 })
                 .expect("the window is open");
             cx.run_until_parked();
-            backend.deliver(scene_update(1, Some(view), None, 0));
+            backend.deliver(with_images(scene_update(1, Some(view), None, 0), images));
             // The keys take a grid's columns from a drawn frame.
             draw_frames(cx, handle, 3);
             for &(step, times) in moves {
@@ -268,6 +320,48 @@ fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
                     draw_frames(cx, handle, 1);
                 }
             }
+            for keystroke in keystrokes {
+                // Not through `handle.update`: that holds the launcher's lease,
+                // which the key's own handler takes.
+                cx.update_window((*handle).into(), |_, window, cx| {
+                    window.dispatch_keystroke(
+                        gpui::Keystroke::parse(keystroke).expect("a keystroke that parses"),
+                        cx,
+                    );
+                })
+                .expect("the window is open");
+                draw_frames(cx, handle, 2);
+            }
+            if let Some(pointer) = pointer {
+                let at = point(
+                    px(SHADOW_PADDING + pointer.x),
+                    px(CARD_TOP_OFFSET + pointer.y),
+                );
+                cx.update_window((*handle).into(), |_, window, cx| {
+                    window.dispatch_event(
+                        gpui::InputEvent::to_platform_input(gpui::MouseMoveEvent {
+                            position: at,
+                            pressed_button: None,
+                            modifiers: gpui::Modifiers::none(),
+                        }),
+                        cx,
+                    );
+                    if pointer.pressed {
+                        window.dispatch_event(
+                            gpui::InputEvent::to_platform_input(gpui::MouseDownEvent {
+                                button: gpui::MouseButton::Left,
+                                position: at,
+                                modifiers: gpui::Modifiers::none(),
+                                click_count: 1,
+                                first_mouse: false,
+                            }),
+                            cx,
+                        );
+                    }
+                })
+                .expect("the window is open");
+                draw_frames(cx, handle, 2);
+            }
             if loading {
                 // The placeholders start their wait in the first frame that
                 // draws them and show once it is over.
@@ -278,6 +372,41 @@ fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
         },
     ));
     card_with_snappy(window, radius.get(), &snappy)
+}
+
+/// `update`, a view's update, with `images` as the bytes the gadget sends
+/// under their keys.
+fn with_images(update: ViewMessage, images: HashMap<ImageSource, Arc<[u8]>>) -> ViewMessage {
+    match update {
+        ViewMessage::Update {
+            session,
+            version,
+            tree,
+            refused,
+            failed,
+            covered,
+            effects,
+            stamp,
+            gadget_initiated,
+            entry,
+            subscribes_selection,
+            ..
+        } => ViewMessage::Update {
+            session,
+            version,
+            tree,
+            refused,
+            failed,
+            covered,
+            effects,
+            stamp,
+            gadget_initiated,
+            entry,
+            subscribes_selection,
+            images: Arc::new(images),
+        },
+        other => other,
+    }
 }
 
 // =========================================================
@@ -432,6 +561,17 @@ macro_rules! gallery_tests {
 mod tests;
 
 gallery_tests! {
+    docs_gallery_primitives_div => primitives::DIV,
+    docs_gallery_primitives_div_grid => primitives::DIV_GRID,
+    docs_gallery_primitives_icon => primitives::ICON,
+    docs_gallery_primitives_image => primitives::IMAGE,
+    docs_gallery_primitives_actionable => primitives::ACTIONABLE,
+    docs_gallery_primitives_actionable_pressed => primitives::ACTIONABLE_PRESSED,
+    docs_gallery_primitives_tabgroup => primitives::TABGROUP,
+    docs_gallery_primitives_overlay => primitives::OVERLAY,
+    docs_gallery_primitives_animate => primitives::ANIMATE,
+    docs_gallery_primitives_virtual_list => primitives::VIRTUAL_LIST,
+    docs_gallery_primitives_virtual_grid => primitives::VIRTUAL_GRID,
     docs_gallery_layout_column => layout::COLUMN,
     docs_gallery_layout_group => layout::GROUP,
     docs_gallery_layout_card => layout::CARD,

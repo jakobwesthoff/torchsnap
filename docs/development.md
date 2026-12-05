@@ -792,6 +792,29 @@ else. A scene that shows placeholders calls `.loading()`, which takes the
 picture after the wait the host holds them back for. The docs use pictures
 rendered on macOS, since Linux draws other glyphs and emoji.
 
+The group `primitives` (`docs_gallery/primitives.rs`) shows the primitives
+that no kit component stands for, named `primitives-<name>`. A scene can
+also send pictures with the view (`with_images`, keyed as an `image` node
+names them), press keys before the picture (`pressing`, for the focus ring
+of a tab group) and put the pointer down on a place of the card
+(`pointer`). `decode_budget` lowers the pixels a gadget's pictures may take
+in a second, so a later picture waits for its turn and its `image` shows
+the placeholder of a picture on its way. The pictures cannot show motion:
+`animate` is drawn as the still frame the host draws under Reduce Motion.
+
+The same recipe renders the window samples of the docs
+(`window-settings-general-*` and `window-welcome-*`), each in two framings:
+`plain`, the window as the renderer draws it with the corners of a macOS
+window, and `framed`, with the edge lines, the shadow and the three window
+buttons macOS draws round it. The drawing is in
+`crates/torchsnap-app/src/test_support/docs_window.rs`, outside the
+renderer, and its numbers are measured from two screenshots of a real macOS
+window (the file's documentation names them). Both windows open with a
+transparent title bar, so the frame has no bar of its own. A window's own
+`screenshots.rs` holds its sample as an ignored `docs_gallery_window_*`
+test that gives `write_window_samples` the window's picture and the place
+of its buttons.
+
 ## Test executables and kache
 
 `just test-target`, `just test-unit` and `just test-repeat` build only the

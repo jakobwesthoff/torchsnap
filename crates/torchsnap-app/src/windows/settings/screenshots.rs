@@ -863,3 +863,107 @@ fn settings_install_review_command_limits() {
         settings_install_review,
     );
 }
+
+// =========================================================
+// The docs gallery: the General page as a window sample
+// =========================================================
+
+/// The build line of the docs page's example.
+struct DocsBuild;
+
+impl GeneralHost for DocsBuild {
+    fn build_info(&self) -> Option<BuildInfo> {
+        Some(BuildInfo {
+            version: "0.16.0",
+            git_hash: "abc1234",
+        })
+    }
+
+    fn check_for_updates(&self, _: &mut App) {}
+
+    fn show_welcome(&self, _: &mut App) {}
+}
+
+/// The gadgets of the sidebar in the docs sample: the ones that ship with
+/// the app, by their names and no page of their own.
+fn bundled_gadgets() -> Vec<GadgetDescription> {
+    [
+        ("app-launcher", "App Launcher"),
+        ("system-settings", "System Settings"),
+        ("clipboard", "Clipboard"),
+        ("calculator", "Calculator"),
+        ("emoji-picker", "Emoji Picker"),
+        ("open-url", "Open URL"),
+    ]
+    .into_iter()
+    .map(|(id, name)| GadgetDescription {
+        source: GadgetSourceKind::System,
+        ..native(id, name)
+    })
+    .collect()
+}
+
+/// The General page as the docs describe it, in a window tall enough to
+/// show all five sections and the footer, with the values of a user who
+/// has set the app up: the default shortcut, launch at login and the
+/// daily update check on. The window panics when the page still scrolls.
+fn docs_general_page(appearance: WindowAppearance) -> RgbaImage {
+    const HEIGHT: f32 = 976.0;
+    let store = FakeSettings::new([
+        ("global_shortcut", serde_json::json!("Super+Shift+Space")),
+        ("updates.automatic_checks", serde_json::json!(true)),
+        ("launcher.confirm_destructive", serde_json::json!(true)),
+    ]);
+    let resources = tempfile::tempdir().expect("tempdir");
+    std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
+        .expect("create the acknowledgements file");
+    let resources_path = resources.path().to_owned();
+    capture(Scene::new(
+        size(px(WINDOW_SIZE.0), px(HEIGHT)),
+        appearance,
+        move |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.bind_keys(bindings());
+            let settings = settings_model(store, cx);
+            let gadgets = gadgets_model(FakeGadgets::new(bundled_gadgets()), settings.clone(), cx);
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let fake = Fake::new();
+            fake.state().resource_dir = Some(resources_path);
+            fake.state().login_enabled = true;
+            let mut state = AppState::new(fake.platform());
+            state.models = Some(Models {
+                settings,
+                gadgets,
+                launcher_session,
+            });
+            cx.set_global(state);
+            general::install_host(Rc::new(DocsBuild), cx);
+            developer::install_host(Rc::new(FixedLogFile), cx);
+            crate::shortcuts::init(FakeShortcuts::new([]), cx);
+            crate::test_support::maintenance::install_stores(cx);
+            crate::test_support::app::on_test_executor(cx);
+        },
+        |window: &mut Window, cx: &mut App| {
+            let gadgets = super::gadgets_model(cx);
+            cx.new(|cx| Settings::new(Some("general".to_owned()), gadgets, window, cx))
+        },
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Settings>| {
+            cx.run_until_parked();
+            assert_page_fits(cx, handle, HEIGHT);
+        },
+    ))
+}
+
+/// Writes the General page's window samples for the docs: the window as
+/// rendered and the window in a macOS frame, in both appearances.
+#[test]
+#[ignore = "writes the docs gallery pictures; `just docs-gallery` runs it"]
+fn docs_gallery_window_settings_general() {
+    let (x, y) = super::window::TRAFFIC_LIGHTS;
+    crate::test_support::docs_window::write_window_samples(
+        &crate::test_support::screenshots::docs_gallery_dir(),
+        "window-settings-general",
+        crate::test_support::docs_window::TrafficLights::placed_at(x, y),
+        docs_general_page,
+    );
+}

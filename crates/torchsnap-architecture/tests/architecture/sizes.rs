@@ -335,6 +335,11 @@ const ALLOWED_SIZE_CONSTANTS: &[(&str, &str, &str)] = &[
         "a window's size in points when its options name none",
     ),
     (
+        "torchsnap-app/src/test_support/docs_window.rs",
+        "CORNER_RADIUS",
+        "the corner radius of a macOS window drawn round a docs sample, measured from a screenshot, not a radius of the interface",
+    ),
+    (
         "torchsnap-app/src/windows/console/mod.rs",
         "WINDOW_SIZE",
         "a window's size in points",
@@ -365,6 +370,16 @@ const ALLOWED_SIZE_CONSTANTS: &[(&str, &str, &str)] = &[
         "a count of rows, not a size in points",
     ),
     (
+        "torchsnap-app/src/windows/launcher/screenshots/docs_gallery/primitives.rs",
+        "ROW_HEIGHT",
+        "the row height a docs scene gives its own virtual list, which no entry size states",
+    ),
+    (
+        "torchsnap-app/src/windows/launcher/screenshots/docs_gallery/primitives.rs",
+        "SECTION_HEIGHT",
+        "the section header height a docs scene gives its own virtual list",
+    ),
+    (
         "torchsnap-app/src/windows/settings/install/modal.rs",
         "MAX_BODY_HEIGHT",
         "the most of a dialog's body shown before it scrolls, which no step states",
@@ -383,6 +398,11 @@ const ALLOWED_SIZE_CONSTANTS: &[(&str, &str, &str)] = &[
         "torchsnap-app/src/windows/settings/screenshots.rs",
         "UNLOADED_HEIGHT",
         "the window height of one screenshot scene, not a size of the interface",
+    ),
+    (
+        "torchsnap-app/src/windows/settings/screenshots.rs",
+        "HEIGHT",
+        "the window height of the docs sample of the General page, not a size of the interface",
     ),
     (
         "torchsnap-app/src/windows/update/mod.rs",

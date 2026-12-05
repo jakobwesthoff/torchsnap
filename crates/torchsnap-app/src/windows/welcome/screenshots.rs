@@ -135,3 +135,18 @@ fn welcome_choices_page_with_a_refused_login_change() {
 fn welcome_done_page_with_a_launcher_shortcut_that_does_not_work() {
     check("done-problem", 3, Variant::ShortcutRejected);
 }
+
+/// Writes the first page's window samples for the docs: the window as
+/// rendered and the window in a macOS frame, in both appearances. The
+/// window's close button is disabled, as the window closes only through
+/// its finish.
+#[test]
+#[ignore = "writes the docs gallery pictures; `just docs-gallery` runs it"]
+fn docs_gallery_window_welcome() {
+    crate::test_support::docs_window::write_window_samples(
+        &crate::test_support::screenshots::docs_gallery_dir(),
+        "window-welcome",
+        crate::test_support::docs_window::TrafficLights::standard().with_close_disabled(),
+        |appearance| welcome_image(appearance, 0, Variant::Plain),
+    );
+}

@@ -7,6 +7,8 @@
 
 pub mod app;
 pub mod console;
+#[cfg(test)]
+pub mod docs_window;
 pub mod gadgets;
 pub mod gate;
 pub mod ids;

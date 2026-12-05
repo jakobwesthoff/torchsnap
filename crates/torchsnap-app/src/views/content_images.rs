@@ -177,7 +177,14 @@ impl ContentImages {
         Self::with_limits(jobs, MAX_GADGET_CACHE_BYTES, MAX_GADGET_PIXELS_PER_SECOND)
     }
 
-    fn with_limits(jobs: LauncherJobs, cache_bytes: u64, pixels_per_second: u64) -> Self {
+    /// Pictures with limits of their own, for the tests of the limits and
+    /// the docs gallery, which lowers the pixel budget to show a picture
+    /// that waits for its turn.
+    pub(crate) fn with_limits(
+        jobs: LauncherJobs,
+        cache_bytes: u64,
+        pixels_per_second: u64,
+    ) -> Self {
         let freed = jobs.places_freed();
         Self {
             jobs,
