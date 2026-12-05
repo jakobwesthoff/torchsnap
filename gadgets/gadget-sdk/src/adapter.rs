@@ -7,6 +7,10 @@
 //! `define_gadget!` wires each generated guest trait to these. They turn
 //! what the host sends (strings, WIT records) into the gadget's own types,
 //! call the typed core in [`crate::runtime`] and turn the answer back.
+//!
+//! The entry points of the old exports (`execute`, `shortcut_pressed`,
+//! `on_setting_changed`, `run_task`) never drive tasks: a command of
+//! theirs that starts one drops it with a warn record.
 
 use torchsnap_gadget_ui::Effect;
 
@@ -69,9 +73,9 @@ pub fn search<G: Gadget>(
 pub fn execute<G: Gadget>(command: String) -> Result<Vec<WitEffect>, String> {
     let message =
         data::decode::<G::Msg>(&command).map_err(|error| format!("command decode: {error}"))?;
-    let done = runtime::dispatch::<G>(Entry::Result, GadgetEvent::Msg(message))
+    let done = runtime::dispatch_untasked::<G>(Entry::Result, GadgetEvent::Msg(message))
         .map_err(|why| why.to_string())?;
-    let effects = done.value.into_effects();
+    let effects = effects::effects_without_tasks(done.value);
 
     let failure = effects.iter().find_map(|effect| match effect {
         Effect::ShowMessage(text) => Some(text.clone()),
@@ -94,7 +98,7 @@ pub fn execute<G: Gadget>(command: String) -> Result<Vec<WitEffect>, String> {
 }
 
 pub fn shortcut_pressed<G: Gadget>(id: String) -> Result<Vec<WitEffect>, String> {
-    let done = runtime::dispatch::<G>(Entry::Shortcut, GadgetEvent::Shortcut(id))
+    let done = runtime::dispatch_untasked::<G>(Entry::Shortcut, GadgetEvent::Shortcut(id))
         .map_err(|why| why.to_string())?;
     Ok(effects::encode_cmd(done.value))
 }
@@ -112,12 +116,18 @@ pub fn on_setting_changed<G: Gadget>(key: String, value: String) {
         }
     };
     // A call that cannot reach the gadget has written its own warn.
-    let _ = runtime::dispatch::<G>(Entry::Setting, GadgetEvent::Setting { key, value });
+    if let Ok(done) =
+        runtime::dispatch_untasked::<G>(Entry::Setting, GadgetEvent::Setting { key, value })
+    {
+        effects::effects_without_tasks(done.value);
+    }
 }
 
 pub fn run_task<G: Gadget>(task_id: String) -> Result<(), String> {
-    runtime::dispatch::<G>(Entry::Scheduled, GadgetEvent::Scheduled(task_id))
-        .map(|_| ())
+    runtime::dispatch_untasked::<G>(Entry::Scheduled, GadgetEvent::Scheduled(task_id))
+        .map(|done| {
+            effects::effects_without_tasks(done.value);
+        })
         .map_err(|why| why.to_string())
 }
 
@@ -164,31 +174,40 @@ pub fn gadget_events_update<G: Gadget>(
     let alone = events.len() == 1;
     let mut effects = runtime::take_held_effects();
     let mut more = false;
-    let mut absorb = |driven: runtime::Driven| {
-        more |= driven.more;
-        effects.extend(driven.effects);
-    };
     if events.is_empty() {
-        absorb(runtime::drive::<G>());
+        absorb(&mut effects, &mut more, runtime::drive::<G>());
     }
     for event in events {
-        match event {
-            wit_events::GadgetEvent::Completed(request) => executor::deliver(request),
+        let failed = match event {
+            wit_events::GadgetEvent::Completed(request) => {
+                executor::deliver(request);
+                None
+            }
             event => match decode_event::<G>(event) {
-                Ok(Some((entry, event))) => {
-                    absorb(runtime::Driven {
-                        effects: events_effects::<G>(entry, event),
-                        ..runtime::Driven::default()
-                    });
-                }
-                Ok(None) => {}
-                // A direct event runs alone, and its caller is told. In a
-                // batch the one event is the loss and the rest still run.
-                Err(why) if alone => return Err(why),
-                Err(why) => crate::warn!("Dropped an event of the update: {why}"),
+                Ok(Some((entry, event))) => match events_effects::<G>(entry, event) {
+                    Ok(kept) => {
+                        effects.extend(kept);
+                        None
+                    }
+                    // The call has written its own warn.
+                    Err(why) => Some(why.to_string()),
+                },
+                Ok(None) => None,
+                Err(why) => Some(why),
             },
+        };
+        // A direct event runs alone, and its caller is told. In a batch
+        // the one event is the loss and the rest still run. The effects
+        // already taken wait for the next update.
+        match failed {
+            Some(why) if alone => {
+                runtime::hold(effects);
+                return Err(why);
+            }
+            Some(why) => crate::warn!("Dropped an event of the update: {why}"),
+            None => {}
         }
-        absorb(runtime::drive::<G>());
+        absorb(&mut effects, &mut more, runtime::drive::<G>());
     }
     let subscriptions = runtime::subscriptions::<G>()
         .map(effects::encode_subscriptions)
@@ -200,6 +219,12 @@ pub fn gadget_events_update<G: Gadget>(
         wake_gadget: more,
         props: Vec::new(),
     })
+}
+
+/// Add what one drive of the executor produced to the update's answer.
+fn absorb(effects: &mut Vec<Effect>, more: &mut bool, driven: runtime::Driven) {
+    *more |= driven.more;
+    effects.extend(driven.effects);
 }
 
 /// The gadget's event and the entry point it counts as; `None` for an
@@ -252,15 +277,16 @@ fn decode_event<G: Gadget>(event: wit_events::GadgetEvent) -> Result<Decoded<G::
 
 /// Run one event and return the effects the host may honour. A call that
 /// cannot reach the gadget has written its own warn.
-fn events_effects<G: Gadget>(entry: Entry, event: GadgetEvent<G::Msg>) -> Vec<Effect> {
-    let Ok(done) = runtime::dispatch::<G>(entry, event) else {
-        return Vec::new();
-    };
+fn events_effects<G: Gadget>(
+    entry: Entry,
+    event: GadgetEvent<G::Msg>,
+) -> Result<Vec<Effect>, runtime::Unavailable> {
+    let done = runtime::dispatch::<G>(entry, event)?;
     let effects = done.value.into_effects();
     if entry == Entry::SettingsAction {
-        return one_failure(effects);
+        return Ok(one_failure(effects));
     }
-    effects
+    Ok(effects)
 }
 
 /// What the page shows when the message of a failed settings action is

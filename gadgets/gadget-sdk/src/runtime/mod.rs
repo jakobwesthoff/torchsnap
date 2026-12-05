@@ -357,10 +357,20 @@ pub fn dispatch<G: Gadget>(
     entry: Entry,
     event: GadgetEvent<G::Msg>,
 ) -> Result<Done<Cmd<G::Msg>>, Unavailable> {
+    let mut done = dispatch_untasked::<G>(entry, event)?;
+    executor::spawn_tasks::<G::Msg>(done.value.take_tasks());
+    Ok(done)
+}
+
+/// [`dispatch`] for an entry point that never drives tasks: the answer
+/// keeps its tasks, so the caller can say that it dropped them.
+pub fn dispatch_untasked<G: Gadget>(
+    entry: Entry,
+    event: GadgetEvent<G::Msg>,
+) -> Result<Done<Cmd<G::Msg>>, Unavailable> {
     let mut lease = lease::<G>().inspect_err(|why| warn_unavailable(entry.name(), why))?;
-    let mut cmd = lease.gadget().update(event);
+    let cmd = lease.gadget().update(event);
     drop(lease);
-    executor::spawn_tasks::<G::Msg>(cmd.take_tasks());
     Ok(gate(entry, cmd))
 }
 
