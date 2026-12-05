@@ -168,13 +168,17 @@ impl HostServices for GpuiHostServices {
         self.main_thread.post(crate::app_state::quit);
     }
 
-    // TODO: open the settings, console and gadget-view windows through
-    // `registry::open` once they exist (F6, S1, WC).
+    // TODO: open the settings and gadget-view windows through
+    // `registry::open` once they exist (S1).
     fn show_settings(&self, gadget_id: Option<&str>) {
         log::warn!("settings window requested ({gadget_id:?}), not available");
     }
     fn show_devtools(&self) {
-        log::warn!("developer tools requested, not available");
+        self.main_thread.post(|cx| {
+            // A refusal is logged by the registry: the console opens only
+            // while its setting is on.
+            registry::open(crate::shell::spec::OpenRequest::Console, cx).ok();
+        });
     }
     fn show_launcher_with_gadget_view(
         &self,
@@ -446,6 +450,19 @@ mod tests {
 
         assert_eq!(refused.keys().collect::<Vec<_>>(), ["globalShortcut"]);
         assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 0);
+    }
+
+    #[gpui::test]
+    fn show_devtools_asks_the_main_thread_to_open_the_console(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        let (main_thread, mut recorder) = MainThread::recording();
+        let (services, _events) = services(&fake, main_thread);
+
+        services.show_devtools();
+
+        // No console window is registered here, so the open is refused
+        // and logged; the request itself is what the test pins.
+        assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 1);
     }
 
     #[test]
