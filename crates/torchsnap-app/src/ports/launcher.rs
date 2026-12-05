@@ -264,6 +264,20 @@ pub struct OpenViewRequest {
     /// The view stack went back to the view, which opens again from its
     /// gadget's state.
     pub rebuild: bool,
+    /// The item the view had selected when the stack left it: a long list
+    /// opens around it, so its first window holds the item.
+    pub remembered: Option<String>,
+}
+
+/// The part of a view's long list the launcher needs: items
+/// `start..start + count`, counted over the whole list, a page or so
+/// around the `visible` ones, with the key it has `selected`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ViewWindow {
+    pub start: u32,
+    pub count: u32,
+    pub selected: Option<String>,
+    pub visible: std::ops::Range<u32>,
 }
 
 /// Why the host opened no view.
@@ -460,6 +474,11 @@ pub trait LauncherPort: Send + Sync + 'static {
 
     /// The launcher painted the view's tree `version`.
     fn report_painted(&self, session: &ViewSession, version: u64);
+
+    /// The launcher needs `window` of the view's long list; the host asks
+    /// the view for it on its next call. A port without windowed lists
+    /// ignores it.
+    fn collection_window(&self, _session: &ViewSession, _window: ViewWindow) {}
 
     /// Ends the view's session.
     fn close(&self, session: &ViewSession);

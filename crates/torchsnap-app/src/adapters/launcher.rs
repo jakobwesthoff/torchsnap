@@ -31,7 +31,7 @@ use torchsnap_core::views::{self as core_views, OpenRefused, SessionId, UiEvent}
 use crate::ports::launcher::{
     Action, ActionSlot, EntryIcon, IconBytes, InlineView, LauncherPort, OpenViewRequest,
     PostAction, Route, SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewAsk, ViewEnd,
-    ViewEntry, ViewInput, ViewMessage, ViewRefused, ViewSession, ViewSink, ViewTree,
+    ViewEntry, ViewInput, ViewMessage, ViewRefused, ViewSession, ViewSink, ViewTree, ViewWindow,
 };
 use crate::shared::gadget_icon;
 
@@ -224,6 +224,11 @@ impl LauncherPort for CoreLauncher {
     fn report_painted(&self, session: &ViewSession, version: u64) {
         self.host
             .report_view_painted(&session.gadget, SessionId(session.id), version);
+    }
+
+    fn collection_window(&self, session: &ViewSession, window: ViewWindow) {
+        self.host
+            .want_view_window(&session.gadget, SessionId(session.id), core_window(window));
     }
 
     fn close(&self, session: &ViewSession) {
@@ -539,9 +544,16 @@ fn core_open(request: OpenViewRequest) -> core_views::OpenView {
         query: request.query,
         stamp: request.stamp,
         rebuild: request.rebuild,
-        // TODO: the key the launcher remembered for the view, so a long
-        // list opens around it (step U5, C13).
-        remembered: None,
+        remembered: request.remembered,
+    }
+}
+
+fn core_window(window: ViewWindow) -> core_views::CollectionWindow {
+    core_views::CollectionWindow {
+        start: window.start,
+        count: window.count,
+        selected: window.selected,
+        visible: window.visible,
     }
 }
 
@@ -1835,7 +1847,9 @@ mod tests {
             query: "2+".into(),
             stamp: Some(stamp()),
             rebuild: true,
+            remembered: Some("h7".into()),
         });
+        assert_eq!(open.remembered.as_deref(), Some("h7"));
         assert_eq!(open.view, "calc");
         assert_eq!(open.argument.as_deref(), Some("h1"));
         assert_eq!(open.query, "2+");
@@ -2020,5 +2034,24 @@ mod tests {
             order
         });
         assert_eq!(order, ["update 1", "update 2", "update 3", "ended 3"]);
+    }
+
+    #[test]
+    fn a_window_the_list_needs_reaches_the_host_in_its_terms() {
+        let window = core_window(ViewWindow {
+            start: 100,
+            count: 60,
+            selected: Some("l120".into()),
+            visible: 110..118,
+        });
+        assert_eq!(
+            (
+                window.start,
+                window.count,
+                window.selected.as_deref(),
+                window.visible
+            ),
+            (100, 60, Some("l120"), 110..118)
+        );
     }
 }

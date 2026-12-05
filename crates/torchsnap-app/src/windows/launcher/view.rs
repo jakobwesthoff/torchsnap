@@ -582,6 +582,10 @@ impl Launcher {
             query: query.clone(),
             stamp,
             rebuild,
+            remembered: match &remembered {
+                Some(StopKey::Item(key)) => Some(key.clone()),
+                _ => None,
+            },
         };
         let opened = session::session(cx).port.open_view(
             request,

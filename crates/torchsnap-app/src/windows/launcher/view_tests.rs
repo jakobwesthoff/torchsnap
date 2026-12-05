@@ -23,7 +23,7 @@ use super::*;
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
     Action, ActionSlot, EntryIcon, IconBytes, LauncherPort, PostAction, SearchHandle,
-    SearchMessage, SearchSink, SourcedEntry, ViewEntry, ViewRefused, ViewSink,
+    SearchMessage, SearchSink, SourcedEntry, ViewEntry, ViewRefused, ViewSink, ViewWindow,
 };
 use crate::test_support::mock_launcher::ViewCall;
 
@@ -242,6 +242,12 @@ impl LauncherPort for ViewPort {
         self.state()
             .calls
             .push(ViewCall::Painted(session.clone(), version));
+    }
+
+    fn collection_window(&self, session: &ViewSession, window: ViewWindow) {
+        self.state()
+            .calls
+            .push(ViewCall::Window(session.clone(), window));
     }
 
     fn close(&self, session: &ViewSession) {
@@ -1242,6 +1248,11 @@ fn back_from_a_view_opened_view_rebuilds_the_previous_view_once_without_routing(
     assert_eq!(reopened[0].view, "calc");
     assert!(reopened[0].rebuild);
     assert_eq!(reopened[0].stamp, None);
+    assert_eq!(
+        reopened[0].remembered.as_deref(),
+        Some("banana"),
+        "a long list opens around the remembered item"
+    );
     assert_eq!(port.state().routes_asked, routes, "no route");
     assert_eq!(
         launcher.update(cx, |_, cx| session::interaction(cx).current()),

@@ -23,7 +23,7 @@ use torchsnap_platform::{OpenLimit, Platform};
 use crate::ports::launcher::{
     Action, ActionSlot, EntryIcon, IconBytes, IconFormat, LauncherPort, OpenViewRequest,
     PostAction, Route, SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewInput,
-    ViewMessage, ViewRefused, ViewSession, ViewSink,
+    ViewMessage, ViewRefused, ViewSession, ViewSink, ViewWindow,
 };
 
 /// Folders the app catalog lists, one level deep.
@@ -66,6 +66,8 @@ pub enum ViewCall {
         slot: ActionSlot,
     },
     Painted(ViewSession, u64),
+    /// The launcher asked for a window of the view's long list.
+    Window(ViewSession, ViewWindow),
     Close(ViewSession),
 }
 
@@ -506,6 +508,12 @@ impl LauncherPort for MockLauncher {
             .push(ViewCall::Painted(session.clone(), version));
     }
 
+    fn collection_window(&self, session: &ViewSession, window: ViewWindow) {
+        self.views()
+            .calls
+            .push(ViewCall::Window(session.clone(), window));
+    }
+
     fn close(&self, session: &ViewSession) {
         let mut views = self.views();
         views.calls.push(ViewCall::Close(session.clone()));
@@ -662,6 +670,7 @@ mod tests {
             query: String::new(),
             stamp: None,
             rebuild: false,
+            remembered: None,
         }
     }
 
