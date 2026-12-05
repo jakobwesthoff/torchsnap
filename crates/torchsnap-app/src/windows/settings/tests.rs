@@ -30,9 +30,18 @@ const GENERAL_STOPS: usize = 8;
 
 /// The app state with models over fakes, and the gadget fake to script.
 fn app(cx: &mut TestAppContext, gadgets: &[(&str, &str)]) -> Arc<FakeGadgets> {
+    app_over(cx, gadgets, FakeSettings::new([]))
+}
+
+/// [`app`] over a settings store the test keeps a handle to.
+fn app_over(
+    cx: &mut TestAppContext,
+    gadgets: &[(&str, &str)],
+    store: Arc<FakeSettings>,
+) -> Arc<FakeGadgets> {
     let fake = FakeGadgets::new(gadgets.iter().map(|(id, name)| native(id, name)).collect());
     cx.update(|cx| {
-        let settings = settings_model(FakeSettings::new([]), cx);
+        let settings = settings_model(store, cx);
         let gadgets = gadgets_model(fake.clone(), settings.clone(), cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let mut state = AppState::new(Platform::unsupported());
@@ -444,4 +453,132 @@ fn cmd_w_typed_in_the_open_settings_window_closes_it(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     assert!(!cx.update(|cx| registry::is_open(WindowId::Settings, cx)));
+}
+
+// =========================================================
+// A failed save
+// =========================================================
+
+/// Changes a setting of the General page through the model and lets its
+/// drain run.
+fn change_a_setting(cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        let settings = crate::app_state::models(cx).settings;
+        settings.update(cx, |settings, cx| {
+            settings.set_raw("frecency.enabled", serde_json::json!(false), cx);
+        });
+    });
+    cx.executor()
+        .advance_clock(crate::models::settings::QUIET_PERIOD);
+    cx.run_until_parked();
+}
+
+fn shown_save_failure(
+    handle: WindowHandle<Settings>,
+    cx: &mut VisualTestContext,
+) -> Option<String> {
+    handle
+        .read_with(cx, |settings, _| {
+            settings.save_failure.as_ref().map(ToString::to_string)
+        })
+        .expect("the window is open")
+}
+
+#[gpui::test]
+fn without_a_failure_the_window_shows_no_save_banner(cx: &mut TestAppContext) {
+    app(cx, &[]);
+    let (handle, mut cx) = open_at(cx, None);
+    assert_eq!(shown_save_failure(handle, &mut cx), None);
+    assert!(cx.debug_bounds("save-failure").is_none());
+}
+
+#[gpui::test]
+fn a_failed_save_of_a_general_setting_shows_a_banner_with_the_cause(cx: &mut TestAppContext) {
+    let store = FakeSettings::new([]);
+    app_over(cx, &[], store.clone());
+    let (handle, mut cx) = open_at(cx, None);
+    store.fail_saves();
+
+    change_a_setting(&mut cx);
+
+    assert_eq!(
+        shown_save_failure(handle, &mut cx).as_deref(),
+        Some("Could not save the settings: disk full")
+    );
+    assert!(cx.debug_bounds("save-failure").is_some());
+}
+
+#[gpui::test]
+fn the_banner_stays_above_the_page_on_a_gadget_page(cx: &mut TestAppContext) {
+    let store = FakeSettings::new([]);
+    app_over(cx, &[("calculator", "Calculator")], store.clone());
+    let (handle, mut cx) = open_at(cx, Some("calculator"));
+    store.fail_saves();
+
+    change_a_setting(&mut cx);
+
+    assert!(shown_save_failure(handle, &mut cx).is_some());
+    let banner = cx.debug_bounds("save-failure").expect("the banner shows");
+    let content = cx.debug_bounds("settings-content").expect("the content");
+    assert!(banner.top() >= content.top());
+}
+
+#[gpui::test]
+fn the_banner_clears_after_the_next_successful_save(cx: &mut TestAppContext) {
+    let store = FakeSettings::new([]);
+    app_over(cx, &[], store.clone());
+    let (handle, mut cx) = open_at(cx, None);
+    store.fail_saves();
+    change_a_setting(&mut cx);
+    store.heal_saves();
+
+    cx.update(|_, cx| {
+        let settings = crate::app_state::models(cx).settings;
+        settings.update(cx, |settings, cx| {
+            settings.set_raw("frecency.enabled", serde_json::json!(true), cx);
+        });
+    });
+    cx.executor()
+        .advance_clock(crate::models::settings::QUIET_PERIOD);
+    cx.run_until_parked();
+
+    assert_eq!(shown_save_failure(handle, &mut cx), None);
+    assert!(cx.debug_bounds("save-failure").is_none());
+}
+
+#[gpui::test]
+fn retry_on_the_banner_saves_again(cx: &mut TestAppContext) {
+    let store = FakeSettings::new([]);
+    app_over(cx, &[], store.clone());
+    let (handle, mut cx) = open_at(cx, None);
+    store.fail_saves();
+    change_a_setting(&mut cx);
+    store.heal_saves();
+
+    click(&mut cx, "banner-action");
+    cx.run_until_parked();
+
+    assert_eq!(shown_save_failure(handle, &mut cx), None);
+    assert!(cx.debug_bounds("save-failure").is_none());
+}
+
+#[gpui::test]
+fn a_window_opened_after_the_failure_shows_the_banner_at_once(cx: &mut TestAppContext) {
+    let store = FakeSettings::new([]);
+    app_over(cx, &[], store.clone());
+    store.fail_saves();
+    cx.update(|cx| {
+        let settings = crate::app_state::models(cx).settings;
+        settings.update(cx, |settings, cx| {
+            settings.set_raw("frecency.enabled", serde_json::json!(false), cx);
+        });
+    });
+    cx.executor()
+        .advance_clock(crate::models::settings::QUIET_PERIOD);
+    cx.run_until_parked();
+
+    let (handle, mut cx) = open_at(cx, None);
+
+    assert!(shown_save_failure(handle, &mut cx).is_some());
+    assert!(cx.debug_bounds("save-failure").is_some());
 }

@@ -28,6 +28,8 @@ use torchsnap_ui::theme;
 use crate::app_state;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::install::InstallRequestArrived;
+use crate::models::settings::SettingsModel;
+use crate::ports::PortError;
 use crate::shell::registry;
 
 mod destination;
@@ -76,6 +78,10 @@ pub fn init(cx: &mut App) {
 pub struct Settings {
     destination: Destination,
     gadgets: Entity<GadgetsModel>,
+    settings: Entity<SettingsModel>,
+    /// Why the settings could not be written, while they cannot. Copied
+    /// from the model so the window renders again only when it changes.
+    save_failure: Option<PortError>,
     focus: FocusHandle,
     scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -101,6 +107,17 @@ impl Settings {
             None => Destination::START,
         };
 
+        let settings = app_state::models(cx).settings;
+        let save_failure = settings.read(cx).save_failure().cloned();
+        // Every setting of every page is saved through this model, so a
+        // failed save is shown by the window, not by a page.
+        let on_settings = cx.observe(&settings, |this, settings, cx| {
+            let failure = settings.read(cx).save_failure();
+            if this.save_failure.as_ref() != failure {
+                this.save_failure = failure.cloned();
+                cx.notify();
+            }
+        });
         // Gadgets appear and fail while the window is open.
         let on_gadgets = cx.observe(&gadgets, |_, _, cx| cx.notify());
         let on_appearance = cx.observe_window_appearance(window, |_, window, cx| {
@@ -111,7 +128,7 @@ impl Settings {
         // install review closing.
         let focus = cx.focus_handle();
         let on_focus_lost = keep_focus(&focus, window, cx);
-        let mut subscriptions = vec![on_gadgets, on_appearance, on_focus_lost];
+        let mut subscriptions = vec![on_settings, on_gadgets, on_appearance, on_focus_lost];
         if let Some(installs) = &installs {
             // The Gadgets page lists what installs left pending and the
             // errors of uninstalling.
@@ -130,6 +147,8 @@ impl Settings {
         Self {
             destination,
             gadgets,
+            settings,
+            save_failure,
             focus,
             scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
@@ -195,6 +214,21 @@ impl Settings {
         )
     }
 
+    /// The bar for a settings file that cannot be written. It sits above
+    /// the scrolling page so it stays in view on a long page.
+    fn save_failure_banner(&self) -> Option<Banner> {
+        let error = self.save_failure.as_ref()?;
+        let settings = self.settings.clone();
+        Some(
+            Banner::new("save-failure", BannerKind::Error, error.to_string()).action(
+                "Retry",
+                move |_, cx| {
+                    settings.update(cx, |settings, cx| settings.retry_save(cx));
+                },
+            ),
+        )
+    }
+
     fn move_focus_action(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         move_focus(forward, window, cx);
     }
@@ -230,8 +264,16 @@ impl Render for Settings {
             cx,
         );
         let failure = self.start_failure(&destination, cx);
+        let save_failure = self.save_failure_banner();
         let page = routes::page(&destination, window, cx);
         let (top, right, bottom, left) = PAGE_PADDING;
+        // The banner takes the first line's place below the traffic
+        // lights, so the page starts a gap below it.
+        let page_top = if save_failure.is_some() {
+            PAGE_GAP
+        } else {
+            top
+        };
 
         // A review that waits for the person takes the window over. The
         // sidebar and the page are then out of reach of a screen reader,
@@ -248,22 +290,35 @@ impl Render for Settings {
                     .flex_1()
                     .min_w_0()
                     .h_full()
+                    .flex()
+                    .flex_col()
+                    .children(save_failure.map(|banner| {
+                        div()
+                            .debug_selector(|| "save-failure".into())
+                            .flex_none()
+                            .pt(px(top))
+                            .pr(px(right))
+                            .pl(px(left))
+                            .child(banner)
+                    }))
                     .child(
-                        ScrollView::new("settings-page")
-                            .aria_label("Settings page")
-                            .track(&self.scroll)
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(PAGE_GAP))
-                                    .pt(px(top))
-                                    .pr(px(right))
-                                    .pb(px(bottom))
-                                    .pl(px(left))
-                                    .children(failure)
-                                    .child(page),
-                            ),
+                        div().flex_1().min_h_0().child(
+                            ScrollView::new("settings-page")
+                                .aria_label("Settings page")
+                                .track(&self.scroll)
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(PAGE_GAP))
+                                        .pt(px(page_top))
+                                        .pr(px(right))
+                                        .pb(px(bottom))
+                                        .pl(px(left))
+                                        .children(failure)
+                                        .child(page),
+                                ),
+                        ),
                     ),
             );
         let root = theme::window_root(cx)

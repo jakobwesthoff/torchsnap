@@ -15,6 +15,7 @@ use gpui::{App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, W
 use gpui::{px, size};
 use image::RgbaImage;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use torchsnap_core::control::host::BuildInfo;
 use torchsnap_core::settings::page::{ChoiceOption, Item, Section, SettingsPage};
@@ -164,8 +165,8 @@ fn fixture_gadgets() -> Vec<GadgetDescription> {
 /// The app state over fakes holding the fixture, with the models the
 /// window reads. The fake platform's resource directory holds the
 /// acknowledgements file, so the General page shows its link.
-fn install_fixture(resources: &Path, cx: &mut App) {
-    let settings = settings_model(FakeSettings::new([]), cx);
+fn install_fixture(resources: &Path, store: Arc<FakeSettings>, cx: &mut App) {
+    let settings = settings_model(store, cx);
     let gadgets = gadgets_model(FakeGadgets::new(fixture_gadgets()), settings.clone(), cx);
     let launcher_session = cx.new(|_| LauncherSession::default());
     let fake = Fake::new();
@@ -185,6 +186,19 @@ fn install_fixture(resources: &Path, cx: &mut App) {
 
 /// The window at `height` pixels, in `appearance`, showing `section`.
 fn settings_image(appearance: WindowAppearance, section: &'static str, height: f32) -> RgbaImage {
+    settings_scene(appearance, section, height, false)
+}
+
+/// The window as [`settings_image`], optionally after a change that could
+/// not be saved.
+fn settings_scene(
+    appearance: WindowAppearance,
+    section: &'static str,
+    height: f32,
+    save_fails: bool,
+) -> RgbaImage {
+    let store = FakeSettings::new([]);
+    let setup_store = store.clone();
     let resources = tempfile::tempdir().expect("tempdir");
     std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
         .expect("create the acknowledgements file");
@@ -195,13 +209,25 @@ fn settings_image(appearance: WindowAppearance, section: &'static str, height: f
         setup: |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(bindings());
-            install_fixture(&resources_path, cx);
+            if save_fails {
+                setup_store.fail_saves();
+            }
+            install_fixture(&resources_path, store, cx);
         },
         build: move |window: &mut Window, cx: &mut App| {
             let gadgets = super::gadgets_model(cx);
             cx.new(|cx| Settings::new(Some(section.to_owned()), gadgets, window, cx))
         },
-        drive: |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
+        drive: move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
+            if save_fails {
+                cx.update(|cx| {
+                    let settings = crate::app_state::models(cx).settings;
+                    settings.update(cx, |settings, cx| {
+                        settings.set_raw("frecency.enabled", serde_json::json!(false), cx);
+                        settings.flush(cx);
+                    });
+                });
+            }
             cx.run_until_parked();
         },
         view: std::marker::PhantomData,
@@ -238,6 +264,22 @@ fn settings_general() {
 #[test]
 fn settings_general_footer() {
     check_named("general-footer", "general", WINDOW_SIZE.1 + 360.0);
+}
+
+/// The banner above the page after a change that could not be saved.
+#[test]
+fn settings_save_failed() {
+    for (suffix, appearance) in [
+        ("light", WindowAppearance::Light),
+        ("dark", WindowAppearance::Dark),
+    ] {
+        assert_matches_reference(
+            &references(),
+            &format!("settings-save-failed-{suffix}"),
+            &settings_scene(appearance, "general", WINDOW_SIZE.1, true),
+            Tolerance::EXACT,
+        );
+    }
 }
 
 #[test]

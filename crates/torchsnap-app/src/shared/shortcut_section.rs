@@ -25,7 +25,7 @@ use torchsnap_ui::controls::shortcut_recorder::{
 };
 use torchsnap_ui::theme;
 
-use crate::models::settings::{SettingChanged, SettingsModel, SettingsSaveFailed};
+use crate::models::settings::{SettingChanged, SettingsModel, SettingsSaveFailed, SettingsSaved};
 use crate::models::shortcuts::ShortcutsModel;
 
 /// The wording of every shortcut recorder: what a recording asks for and
@@ -130,6 +130,12 @@ impl ShortcutSection {
                     cx.notify();
                 }
             }),
+            // A later save writes the whole store, this row's combo too.
+            cx.subscribe(&settings, |this, _, _: &SettingsSaved, cx| {
+                if this.save_error.take().is_some() {
+                    cx.notify();
+                }
+            }),
             cx.observe(&shortcuts, |_, _, cx| cx.notify()),
         ];
 
@@ -167,7 +173,7 @@ impl ShortcutSection {
     }
 
     /// Why the last save that carried this row's combo failed, until the
-    /// next recording.
+    /// next recording or a save that succeeds.
     pub fn save_error(&self) -> Option<&str> {
         self.save_error.as_deref()
     }
@@ -518,6 +524,24 @@ mod tests {
         assert!(cx.debug_bounds("clip-save-error-slot").is_some());
 
         rig.record(cx);
+        cx.update(|_, cx| assert_eq!(rig.section.read(cx).save_error(), None));
+        assert!(cx.debug_bounds("clip-save-error-slot").is_none());
+    }
+
+    #[gpui::test]
+    fn the_row_message_ends_when_a_later_save_succeeds(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(&[(KEY, json!("Control+Space"))], &[], cx);
+        rig.settings.fail_saves();
+        rig.record(cx);
+        Rig::settle(cx);
+        cx.update(|_, cx| assert!(rig.section.read(cx).save_error().is_some()));
+        rig.settings.heal_saves();
+
+        rig.settings_model.update(cx, |settings, cx| {
+            settings.set_raw("mascotMode", json!("off"), cx);
+        });
+        Rig::settle(cx);
+
         cx.update(|_, cx| assert_eq!(rig.section.read(cx).save_error(), None));
         assert!(cx.debug_bounds("clip-save-error-slot").is_none());
     }
