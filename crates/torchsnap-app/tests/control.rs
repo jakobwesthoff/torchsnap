@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use torchsnap_platform::macos::single_instance::{
-    CONTROL_PRIVATE_DIR_RESERVE, prepare_socket_dir, socket_path,
+    CONTROL_PRIVATE_DIR_RESERVE, prepare_socket_dir, socket_location,
 };
 
 /// How long an instance may take to answer `status` with `ready: true`.
@@ -100,14 +100,15 @@ impl Instance {
         let uid = std::fs::metadata(profile.path())
             .expect("the profile exists")
             .uid();
-        let socket = socket_path(
+        let location = socket_location(
             Some(profile.path()),
             &app_data,
             uid,
             "control.sock",
             CONTROL_PRIVATE_DIR_RESERVE,
         );
-        prepare_socket_dir(&socket, uid).expect("the socket directory");
+        prepare_socket_dir(&location).expect("the socket directory");
+        let socket = location.path;
         prepare(&socket);
 
         let log = File::create(profile.path().join("app.log")).expect("a log file");

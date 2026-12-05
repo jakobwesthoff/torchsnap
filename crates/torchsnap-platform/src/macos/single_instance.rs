@@ -36,7 +36,10 @@ use std::time::{Duration, Instant};
 use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 
-use crate::{ForwardedLaunch, InstanceRole, PlatformError, PlatformResult, SingleInstance};
+use crate::{
+    ForwardedLaunch, InstanceRole, PlatformError, PlatformResult, SingleInstance, SocketHome,
+    SocketLocation,
+};
 
 /// The bundle identifier, which names the app's data directory.
 const IDENTIFIER: &str = "app.torchsnap";
@@ -112,22 +115,42 @@ const SHORT_DIR_ROOM: usize = 1 + {
 /// choice does not depend on which socket is asked for, so all sockets of
 /// one profile share a directory. Without a usable `user_temp` it is a
 /// directory of the shared `/tmp`, whose name carries the user id.
-fn short_dir(user_temp: Option<&Path>, uid: u32, anchor: &Path) -> PathBuf {
+fn short_dir(user_temp: Option<&Path>, uid: u32, anchor: &Path) -> (PathBuf, SocketHome) {
     let name = short_name(anchor);
     if let Some(user_temp) = user_temp {
         let dir = user_temp.join(&name);
         if dir.as_os_str().len() + SHORT_DIR_ROOM <= MAX_SOCKET_PATH {
-            return dir;
+            return (dir, SocketHome::UserTemp);
         }
     }
-    PathBuf::from(format!("/tmp/torchsnap-{uid}-{:08x}", short_hash(anchor)))
+    (
+        PathBuf::from(format!("/tmp/torchsnap-{uid}-{:08x}", short_hash(anchor))),
+        SocketHome::SharedTmp,
+    )
+}
+
+/// The user id a directory of ours belongs to and a peer must have: the
+/// effective one, since that is the owner of what this process creates and
+/// what the kernel reports for a connecting process.
+fn own_uid() -> u32 {
+    // SAFETY: `geteuid` has no preconditions and cannot fail.
+    unsafe { libc::geteuid() }
 }
 
 /// Where the single-instance endpoint of a profile lives. `profile_override`
 /// is the value of `TORCHSNAP_PROFILE_DIR`; `data_dir` is the app's data
 /// directory. Pure: [`prepare_dir`] creates the directory.
+pub fn endpoint_location(
+    profile_override: Option<&Path>,
+    data_dir: &Path,
+    uid: u32,
+) -> SocketLocation {
+    socket_location(profile_override, data_dir, uid, ENDPOINT_FILE, 0)
+}
+
+/// The path of [`endpoint_location`].
 pub fn endpoint_path(profile_override: Option<&Path>, data_dir: &Path, uid: u32) -> PathBuf {
-    socket_path(profile_override, data_dir, uid, ENDPOINT_FILE, 0)
+    endpoint_location(profile_override, data_dir, uid).path
 }
 
 /// What the control server's private directory adds to its socket path:
@@ -142,14 +165,14 @@ pub const CONTROL_PRIVATE_DIR_RESERVE: usize = "/.control-4294967295.tmp".len();
 /// would not fit a socket address. That second choice is made per socket,
 /// so for a data directory path that fits the endpoint but not the control
 /// socket the two sockets lie in different directories.
-pub fn socket_path(
+pub fn socket_location(
     profile_override: Option<&Path>,
     data_dir: &Path,
     uid: u32,
     file_name: &str,
     reserve: usize,
-) -> PathBuf {
-    socket_path_in(
+) -> SocketLocation {
+    socket_location_in(
         user_temp_dir().as_deref(),
         profile_override,
         data_dir,
@@ -159,65 +182,61 @@ pub fn socket_path(
     )
 }
 
-/// [`socket_path`] with the user's temporary directory given.
-fn socket_path_in(
-    user_temp: Option<&Path>,
+/// The path of [`socket_location`].
+pub fn socket_path(
     profile_override: Option<&Path>,
     data_dir: &Path,
     uid: u32,
     file_name: &str,
     reserve: usize,
 ) -> PathBuf {
-    if let Some(profile) = profile_override {
-        return short_dir(user_temp, uid, profile).join(file_name);
-    }
-    let in_data_dir = data_dir.join(file_name);
-    if in_data_dir.as_os_str().len() + reserve <= MAX_SOCKET_PATH {
-        in_data_dir
+    socket_location(profile_override, data_dir, uid, file_name, reserve).path
+}
+
+/// [`socket_location`] with the user's temporary directory given.
+fn socket_location_in(
+    user_temp: Option<&Path>,
+    profile_override: Option<&Path>,
+    data_dir: &Path,
+    uid: u32,
+    file_name: &str,
+    reserve: usize,
+) -> SocketLocation {
+    let (dir, home) = if let Some(profile) = profile_override {
+        short_dir(user_temp, uid, profile)
+    } else if data_dir.join(file_name).as_os_str().len() + reserve <= MAX_SOCKET_PATH {
+        (data_dir.to_path_buf(), SocketHome::DataDir)
     } else {
-        short_dir(user_temp, uid, data_dir).join(file_name)
+        short_dir(user_temp, uid, data_dir)
+    };
+    SocketLocation {
+        path: dir.join(file_name),
+        home,
     }
 }
 
 /// Creates the directory of the control socket, under the same rules as
 /// the single-instance endpoint's.
-pub fn prepare_socket_dir(socket: &Path, uid: u32) -> PlatformResult<()> {
-    prepare_dir(socket, uid)
+pub fn prepare_socket_dir(location: &SocketLocation) -> PlatformResult<()> {
+    prepare_dir(location, own_uid())
         .map_err(|source| PlatformError::failed("ControlServer::prepare_socket", source))
-}
-
-/// [`prepare_socket_dir`] for the user this process runs as.
-pub fn prepare_own_socket_dir(socket: &Path) -> PlatformResult<()> {
-    // SAFETY: `getuid` has no preconditions and cannot fail.
-    let uid = unsafe { libc::getuid() };
-    prepare_socket_dir(socket, uid)
 }
 
 /// The control socket of this process: in `data_dir`, or in the short
 /// directory of `TORCHSNAP_PROFILE_DIR` or of a data directory that is too
 /// long, with that directory created.
 /// The socket file itself is the control server's to bind.
-pub fn process_control_socket(data_dir: &Path) -> PlatformResult<PathBuf> {
+pub fn process_control_socket(data_dir: &Path) -> PlatformResult<SocketLocation> {
     let profile = std::env::var_os(PROFILE_DIR_ENV).map(PathBuf::from);
-    // SAFETY: `getuid` has no preconditions and cannot fail.
-    let uid = unsafe { libc::getuid() };
-    let socket = socket_path(
+    let location = socket_location(
         profile.as_deref(),
         data_dir,
-        uid,
+        own_uid(),
         CONTROL_FILE,
         CONTROL_PRIVATE_DIR_RESERVE,
     );
-    prepare_socket_dir(&socket, uid)?;
-    Ok(socket)
-}
-
-/// Whether the directory of an endpoint has to be private. The data
-/// directory need not be: it is the user's own and may be a link to
-/// another volume. The short directories lie below `/tmp` or the user's
-/// temporary directory, where the name is predictable.
-fn needs_private_check(dir: &Path, user_temp: Option<&Path>) -> bool {
-    dir.starts_with("/tmp") || user_temp.is_some_and(|user_temp| dir.starts_with(user_temp))
+    prepare_socket_dir(&location)?;
+    Ok(location)
 }
 
 /// Refuses `dir` unless it is a real directory (not a link another user
@@ -242,19 +261,15 @@ fn check_private_dir(dir: &Path, uid: u32) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Creates the directory of an endpoint. A directory that
-/// [`needs_private_check`] is created private (0700) and checked by
-/// [`check_private_dir`] when it exists already.
-fn prepare_dir(endpoint: &Path, uid: u32) -> anyhow::Result<()> {
-    prepare_dir_in(endpoint, uid, user_temp_dir().as_deref())
-}
-
-/// [`prepare_dir`] with the user's temporary directory given.
-fn prepare_dir_in(endpoint: &Path, uid: u32, user_temp: Option<&Path>) -> anyhow::Result<()> {
+/// Creates the directory of an endpoint. Unless it is the data directory
+/// it is created private (0700) and checked by [`check_private_dir`] when
+/// it exists already.
+fn prepare_dir(location: &SocketLocation, uid: u32) -> anyhow::Result<()> {
+    let endpoint = &location.path;
     let dir = endpoint
         .parent()
         .with_context(|| format!("find the directory of the endpoint {}", endpoint.display()))?;
-    let private = needs_private_check(dir, user_temp);
+    let private = location.home != SocketHome::DataDir;
     match fs::DirBuilder::new().mode(0o700).create(dir) {
         Ok(()) => return Ok(()),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -462,6 +477,8 @@ enum Probe {
 
 pub struct MacSingleInstance {
     endpoint: PathBuf,
+    /// The kind of directory the endpoint lies in.
+    home: SocketHome,
     uid: u32,
     timing: Timing,
     shared: Arc<Shared>,
@@ -480,9 +497,8 @@ pub fn process_instance() -> PlatformResult<Arc<MacSingleInstance>> {
         .get_or_init(|| {
             let data_dir = dirs::data_dir()?.join(IDENTIFIER);
             let profile = std::env::var_os(PROFILE_DIR_ENV).map(PathBuf::from);
-            // SAFETY: `getuid` has no preconditions and cannot fail.
-            let uid = unsafe { libc::getuid() };
-            let endpoint = endpoint_path(profile.as_deref(), &data_dir, uid);
+            let uid = own_uid();
+            let endpoint = endpoint_location(profile.as_deref(), &data_dir, uid);
             Some(Arc::new(MacSingleInstance::new(
                 endpoint,
                 uid,
@@ -496,9 +512,10 @@ pub fn process_instance() -> PlatformResult<Arc<MacSingleInstance>> {
 }
 
 impl MacSingleInstance {
-    pub fn new(endpoint: PathBuf, uid: u32, timing: Timing) -> Self {
+    pub fn new(endpoint: SocketLocation, uid: u32, timing: Timing) -> Self {
         Self {
-            endpoint,
+            endpoint: endpoint.path,
+            home: endpoint.home,
             uid,
             timing,
             shared: Arc::new(Shared {
@@ -506,8 +523,7 @@ impl MacSingleInstance {
                 stopped: AtomicBool::new(false),
             }),
             primary: AtomicBool::new(false),
-            // SAFETY: `geteuid` has no preconditions and cannot fail.
-            owner: unsafe { libc::geteuid() },
+            owner: own_uid(),
         }
     }
 
@@ -612,7 +628,11 @@ impl Drop for MacSingleInstance {
 
 impl MacSingleInstance {
     fn acquire_role(&self) -> anyhow::Result<InstanceRole> {
-        prepare_dir(&self.endpoint, self.uid).context("prepare the endpoint directory")?;
+        let location = SocketLocation {
+            path: self.endpoint.clone(),
+            home: self.home,
+        };
+        prepare_dir(&location, self.uid).context("prepare the endpoint directory")?;
         let _lock = self.lock_endpoint()?;
         let deadline = Instant::now() + self.timing.retry_window;
         loop {
@@ -753,8 +773,17 @@ mod tests {
         }
     }
 
+    /// A socket in a directory of the shared `/tmp` kind, which gets the
+    /// private-directory check.
+    fn shared(path: &Path) -> SocketLocation {
+        SocketLocation {
+            path: path.to_owned(),
+            home: SocketHome::SharedTmp,
+        }
+    }
+
     fn instance(endpoint: &Path) -> MacSingleInstance {
-        MacSingleInstance::new(endpoint.to_owned(), uid(), quick())
+        MacSingleInstance::new(shared(endpoint), uid(), quick())
     }
 
     fn launch(args: &[&str]) -> ForwardedLaunch {
@@ -842,6 +871,8 @@ mod tests {
             "control.sock",
             CONTROL_PRIVATE_DIR_RESERVE,
         );
+        let user_temp = user_temp_dir().expect("macOS has a user temp directory");
+        assert!(control.starts_with(&user_temp), "{control:?}");
         assert!(
             control.as_os_str().len() + CONTROL_PRIVATE_DIR_RESERVE <= MAX_SOCKET_PATH,
             "{control:?}"
@@ -849,15 +880,43 @@ mod tests {
     }
 
     #[test]
+    fn the_home_of_a_socket_names_where_its_directory_lies() {
+        let temp = temp_dir_of(30, true);
+        let data = Path::new("/Users/a/Library/Application Support/app.torchsnap");
+        let long_data = PathBuf::from(format!("/Users/{}/x", "y".repeat(90)));
+        let cases = [
+            (
+                Some(temp.as_path()),
+                Some(Path::new("/p/a")),
+                data,
+                SocketHome::UserTemp,
+            ),
+            (None, Some(Path::new("/p/a")), data, SocketHome::SharedTmp),
+            (Some(temp.as_path()), None, data, SocketHome::DataDir),
+            (
+                Some(temp.as_path()),
+                None,
+                long_data.as_path(),
+                SocketHome::UserTemp,
+            ),
+        ];
+        for (user_temp, profile, data_dir, expected) in cases {
+            let location = socket_location_in(user_temp, profile, data_dir, UID, "control.sock", 0);
+            assert_eq!(location.home, expected, "{location:?}");
+        }
+    }
+
+    #[test]
     fn without_a_user_temp_directory_the_short_directory_is_in_tmp() {
-        let path = socket_path_in(
+        let path = socket_location_in(
             None,
             Some(Path::new("/p/a")),
             Path::new("/d"),
             UID,
             "control.sock",
             0,
-        );
+        )
+        .path;
         assert!(
             path.to_string_lossy().starts_with("/tmp/torchsnap-501-"),
             "{path:?}"
@@ -872,14 +931,15 @@ mod tests {
                 ("single-instance.sock", 0),
                 ("control.sock", CONTROL_PRIVATE_DIR_RESERVE),
             ] {
-                let path = socket_path_in(
+                let path = socket_location_in(
                     Some(&temp),
                     Some(Path::new("/p/a")),
                     Path::new("/d"),
                     UID,
                     file,
                     reserve,
-                );
+                )
+                .path;
                 assert!(path.starts_with(&temp), "{len} {slash} {path:?}");
                 assert!(
                     path.as_os_str().len() + reserve <= MAX_SOCKET_PATH,
@@ -897,14 +957,15 @@ mod tests {
                 ("single-instance.sock", 0),
                 ("control.sock", CONTROL_PRIVATE_DIR_RESERVE),
             ] {
-                let path = socket_path_in(
+                let path = socket_location_in(
                     Some(&temp),
                     Some(Path::new("/p/a")),
                     Path::new("/d"),
                     UID,
                     file,
                     reserve,
-                );
+                )
+                .path;
                 assert!(
                     path.to_string_lossy().starts_with("/tmp/torchsnap-501-"),
                     "{len} {slash} {path:?}"
@@ -987,11 +1048,11 @@ mod tests {
 
     #[test]
     fn preparing_a_socket_directory_names_the_operation_that_failed() {
-        let shared = private_tmp();
-        std::fs::set_permissions(shared.path(), Permissions::from_mode(0o755))
+        let open_dir = private_tmp();
+        std::fs::set_permissions(open_dir.path(), Permissions::from_mode(0o755))
             .expect("the test owns the directory");
 
-        let error = prepare_socket_dir(&shared.path().join("control.sock"), uid())
+        let error = prepare_socket_dir(&shared(&open_dir.path().join("control.sock")))
             .expect_err("a directory others can enter is refused");
 
         assert!(
@@ -1160,7 +1221,7 @@ mod tests {
         let file = dir.path().join("a-file");
         fs::write(&file, "not a directory").expect("writes");
 
-        let error = prepare_socket_dir(&file.join("below").join("control.sock"), uid())
+        let error = prepare_socket_dir(&shared(&file.join("below").join("control.sock")))
             .expect_err("a file cannot hold a directory");
 
         assert!(
@@ -1259,11 +1320,11 @@ mod tests {
     #[test]
     fn a_tmp_directory_another_user_could_enter_is_refused() {
         let dir = private_tmp();
-        let shared = dir.path().join("open");
-        fs::create_dir(&shared).expect("creates");
-        fs::set_permissions(&shared, Permissions::from_mode(0o755)).expect("chmod");
+        let open = dir.path().join("open");
+        fs::create_dir(&open).expect("creates");
+        fs::set_permissions(&open, Permissions::from_mode(0o755)).expect("chmod");
         // The tempdir lives under /tmp, so the check applies.
-        let error = prepare_dir(&shared.join("si.sock"), uid()).expect_err("refused");
+        let error = prepare_dir(&shared(&open.join("si.sock")), uid()).expect_err("refused");
         assert!(
             format!("{error:#}").contains("not a private directory"),
             "{error:#}"
@@ -1281,7 +1342,7 @@ mod tests {
         let link = dir.path().join("link");
         std::os::unix::fs::symlink(&target, &link).expect("links");
 
-        let error = prepare_dir(&link.join("si.sock"), uid()).expect_err("refused");
+        let error = prepare_dir(&shared(&link.join("si.sock")), uid()).expect_err("refused");
 
         assert!(format!("{error:#}").contains("symbolic link"), "{error:#}");
     }
@@ -1291,7 +1352,7 @@ mod tests {
         let dir = private_tmp();
         let endpoint = dir.path().join("outer").join("inner").join("si.sock");
 
-        prepare_dir(&endpoint, uid()).expect("creates the chain");
+        prepare_dir(&shared(&endpoint), uid()).expect("creates the chain");
 
         for created in [dir.path().join("outer"), dir.path().join("outer/inner")] {
             let mode = fs::metadata(&created).expect("exists").mode() & 0o777;
@@ -1300,37 +1361,17 @@ mod tests {
     }
 
     #[test]
-    fn the_private_check_applies_below_tmp_and_the_user_temp_directory_only() {
-        let temp = Path::new("/var/folders/ab/cd/T/");
-        let cases = [
-            ("/tmp/x", Some(temp), true),
-            ("/var/folders/ab/cd/T/ts-00000000", Some(temp), true),
-            (
-                "/Users/a/Library/Application Support/app.torchsnap",
-                Some(temp),
-                false,
-            ),
-            ("/tmpfoo/x", Some(temp), false),
-            ("/var/folders/ab/cd/T/x", None, false),
-        ];
-        for (dir, user_temp, expected) in cases {
-            assert_eq!(
-                needs_private_check(Path::new(dir), user_temp),
-                expected,
-                "{dir}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_directory_below_the_user_temp_directory_is_checked_like_one_in_tmp() {
-        let user_temp = tempfile::tempdir().expect("temp dir");
-        let open = user_temp.path().join("open");
+    fn a_directory_of_the_user_temp_kind_is_checked_wherever_it_lies() {
+        let anywhere = tempfile::tempdir().expect("temp dir");
+        let open = anywhere.path().join("open");
         fs::create_dir(&open).expect("creates");
         fs::set_permissions(&open, Permissions::from_mode(0o755)).expect("chmod");
+        let location = SocketLocation {
+            path: open.join("si.sock"),
+            home: SocketHome::UserTemp,
+        };
 
-        let error = prepare_dir_in(&open.join("si.sock"), uid(), Some(user_temp.path()))
-            .expect_err("refused");
+        let error = prepare_dir(&location, uid()).expect_err("refused");
 
         assert!(
             format!("{error:#}").contains("not a private directory"),
@@ -1339,21 +1380,19 @@ mod tests {
     }
 
     #[test]
-    fn a_data_directory_that_is_a_symlink_is_accepted() {
-        let dir = tempfile::tempdir().expect("temp dir");
+    fn a_data_directory_is_not_held_to_the_private_rules() {
+        let dir = private_tmp();
         let target = dir.path().join("volume");
         fs::create_dir(&target).expect("creates");
+        fs::set_permissions(&target, Permissions::from_mode(0o755)).expect("chmod");
         let link = dir.path().join("app.torchsnap");
         std::os::unix::fs::symlink(&target, &link).expect("links");
+        let location = SocketLocation {
+            path: link.join("si.sock"),
+            home: SocketHome::DataDir,
+        };
 
-        // A user temp directory that is not an ancestor of the test
-        // directory, so the data directory rule applies.
-        prepare_dir_in(
-            &link.join("si.sock"),
-            uid(),
-            Some(Path::new("/nonexistent")),
-        )
-        .expect("a linked data directory is the user's own");
+        prepare_dir(&location, uid()).expect("a linked, open data directory is the user's own");
     }
 
     #[test]
@@ -1369,11 +1408,11 @@ mod tests {
     }
 
     #[test]
-    fn the_own_socket_directory_is_made_private_when_it_is_gone() {
+    fn a_socket_directory_that_is_gone_is_made_private_again() {
         let dir = private_tmp();
         let socket = dir.path().join("short").join("control.sock");
 
-        prepare_own_socket_dir(&socket).expect("creates the directory");
+        prepare_socket_dir(&shared(&socket)).expect("creates the directory");
 
         let mode = fs::metadata(socket.parent().expect("has a parent"))
             .expect("exists")

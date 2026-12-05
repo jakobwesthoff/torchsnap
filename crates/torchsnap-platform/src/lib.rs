@@ -196,6 +196,27 @@ pub enum InstanceRole {
     Secondary,
 }
 
+/// Where the directory of a socket lies, which decides how strictly the
+/// directory is checked before the socket is bound in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SocketHome {
+    /// The app's data directory: the user's own, possibly a link to
+    /// another volume, so it is not held to the private rules.
+    DataDir,
+    /// A short directory in the user's own temporary directory.
+    UserTemp,
+    /// A short directory in the shared `/tmp`, whose names anyone can
+    /// predict.
+    SharedTmp,
+}
+
+/// A socket path together with the kind of directory it lies in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SocketLocation {
+    pub path: PathBuf,
+    pub home: SocketHome,
+}
+
 /// One running Torchsnap per user. Runs before GPUI starts, so it needs
 /// no main-thread service.
 pub trait SingleInstance: Send + Sync {

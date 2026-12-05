@@ -16,6 +16,7 @@ use torchsnap_core::control::host::{BuildInfo, ControlHost, HostInfo, StatusRepo
 use torchsnap_core::control::snapshot::LauncherSnapshot;
 
 use torchsnap_core::error::Chain;
+use torchsnap_platform::{SocketHome, SocketLocation};
 
 use crate::bridge::main_thread::{BridgeError, MainThread};
 use crate::shell::registry::{self, LauncherControl};
@@ -70,26 +71,33 @@ pub fn register_command(
 /// The control socket of the profile whose app data directory is
 /// `data_dir`, with its directory made ready for the server to bind in.
 ///
-/// With `TORCHSNAP_PROFILE_DIR` set the socket sits in a short
-/// directory below the user's temporary directory, next to the
-/// single-instance endpoint, since a test profile's
-/// own path is too long for a socket address. A directory that cannot be
-/// made is logged and the path returned anyway: the server then fails to
-/// bind and says so.
-pub fn socket_path(data_dir: &Path) -> PathBuf {
+/// With `TORCHSNAP_PROFILE_DIR` set, or when the data directory path is
+/// too long for a socket address, the socket sits in a short directory
+/// below the user's temporary directory, next to the single-instance
+/// endpoint. A directory that cannot be made or is refused is logged and
+/// the socket falls back to `data_dir`, where the server tries again at
+/// its start and says why it cannot bind if the path is too long.
+pub fn socket_location(data_dir: &Path) -> SocketLocation {
     #[cfg(target_os = "macos")]
     {
         match torchsnap_platform::macos::single_instance::process_control_socket(data_dir) {
-            Ok(socket) => socket,
+            Ok(location) => location,
             Err(error) => {
                 log::error!("control: {}", Chain(&error));
-                data_dir.join("control.sock")
+                in_data_dir(data_dir)
             }
         }
     }
     #[cfg(not(target_os = "macos"))]
     {
-        data_dir.join("control.sock")
+        in_data_dir(data_dir)
+    }
+}
+
+fn in_data_dir(data_dir: &Path) -> SocketLocation {
+    SocketLocation {
+        path: data_dir.join("control.sock"),
+        home: SocketHome::DataDir,
     }
 }
 
@@ -99,7 +107,7 @@ pub fn socket_path(data_dir: &Path) -> PathBuf {
 
 pub struct GpuiControl {
     main_thread: MainThread,
-    socket: PathBuf,
+    socket: SocketLocation,
     data_dir: PathBuf,
     tray_id: TrayId,
     commands: ControlCommands,
@@ -108,7 +116,7 @@ pub struct GpuiControl {
 impl GpuiControl {
     pub fn new(
         main_thread: MainThread,
-        socket: PathBuf,
+        socket: SocketLocation,
         data_dir: PathBuf,
         tray_id: TrayId,
         commands: ControlCommands,
@@ -202,13 +210,13 @@ fn open_request(id: WindowId, params: Option<&Value>) -> Result<OpenRequest, Con
 
 impl ControlHost for GpuiControl {
     fn socket_path(&self) -> PathBuf {
-        self.socket.clone()
+        self.socket.path.clone()
     }
 
     fn prepare_socket_dir(&self) -> std::io::Result<()> {
         #[cfg(target_os = "macos")]
         {
-            torchsnap_platform::macos::single_instance::prepare_own_socket_dir(&self.socket)
+            torchsnap_platform::macos::single_instance::prepare_socket_dir(&self.socket)
                 .map_err(|error| std::io::Error::other(Chain(&error).to_string()))
         }
         #[cfg(not(target_os = "macos"))]
@@ -397,7 +405,10 @@ mod tests {
             let tray_id = tray_id(cx);
             let control = GpuiControl::new(
                 main_thread,
-                PathBuf::from("/tmp/control.sock"),
+                SocketLocation {
+                    path: PathBuf::from("/tmp/control.sock"),
+                    home: SocketHome::DataDir,
+                },
                 PathBuf::from("/data"),
                 tray_id.clone(),
                 commands(cx),
