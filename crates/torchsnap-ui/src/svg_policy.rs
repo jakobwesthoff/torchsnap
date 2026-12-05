@@ -77,10 +77,6 @@ const DEVICE_BOUND: f64 = 500_000.0;
 /// rounded rectangles and `A` commands small.
 const USER_BOUND: f64 = 100_000.0;
 
-/// The size usvg gives an `svg` element that has neither a view box nor a
-/// width and a height.
-const DEFAULT_VIEW: f64 = 100.0;
-
 /// Why an SVG is not drawn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Refusal {
@@ -212,7 +208,6 @@ fn is_structure_or_geometry(name: &str) -> bool {
         "viewBox"
             | "width"
             | "height"
-            | "preserveAspectRatio"
             | "d"
             | "x"
             | "y"
@@ -258,6 +253,7 @@ fn is_inert(name: &str) -> bool {
             | "letter-spacing"
             | "word-spacing"
             | "dominant-baseline"
+            | "preserveAspectRatio"
     ) || ["aria-", "data-", "font-", "text-", "-"]
         .iter()
         .any(|prefix| name.starts_with(prefix))
@@ -472,7 +468,7 @@ fn transform_effect(name: &str, value: &str, limit: f64) -> Result<(f64, f64), R
             ("scale", [s]) => scale *= s.abs().max(1.0),
             ("scale", [x, y]) => scale *= x.abs().max(y.abs()).max(1.0),
             ("rotate", [_]) => {}
-            ("rotate", [_, x, y]) => shift += x.abs() + y.abs(),
+            ("rotate", [_, x, y]) => shift += 2.0 * (x.abs() + y.abs()),
             ("matrix", [a, b, c, d, e, f]) => {
                 scale *= (2.0 * a.abs().max(b.abs()).max(c.abs()).max(d.abs())).max(1.0);
                 shift += e.abs() + f.abs();
@@ -487,49 +483,86 @@ fn transform_effect(name: &str, value: &str, limit: f64) -> Result<(f64, f64), R
     Ok((scale, shift * scale))
 }
 
-/// The view of the root: its view box, else its width and height, else the
-/// size usvg uses.
-fn root_view(root: Node) -> Result<View, Refusal> {
-    let sides = if let Some(view_box) = root.attribute("viewBox") {
-        let mut numbers = Vec::new();
-        let ok = for_each_number(view_box, false, |number, _| {
-            numbers.push(number);
-            numbers.len() <= 4
-        });
+/// The box the root is rebuilt with. usvg takes the scale of the picture from
+/// the size of the root and its view box, and falls back to other values
+/// when it cannot read one of them, so the rebuilt root states both, in the
+/// plainest form, and nothing else.
+#[derive(Clone, Copy)]
+struct RootBox {
+    min_x: f64,
+    min_y: f64,
+    width: f64,
+    height: f64,
+}
+
+impl RootBox {
+    fn view(self) -> View {
+        View {
+            smaller: self.width.min(self.height),
+            larger: self.width.max(self.height),
+        }
+    }
+
+    fn view_box(self) -> String {
+        format!(
+            "{} {} {} {}",
+            self.min_x, self.min_y, self.width, self.height
+        )
+    }
+}
+
+/// A plain number: sign, digits, a point, an exponent, nothing else.
+fn plain_number(text: &str) -> Option<f64> {
+    if text.is_empty()
+        || !text
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '+' | '-' | '.' | 'e' | 'E'))
+    {
+        return None;
+    }
+    text.parse::<f64>().ok().filter(|number| number.is_finite())
+}
+
+/// The box of the root: a `viewBox` of exactly four plain numbers, else the
+/// `width` and `height` as plain numbers or `px` lengths. Anything else
+/// refuses the document.
+fn root_box(root: Node) -> Result<RootBox, Refusal> {
+    let refuse = |name: &str| Refusal::Attribute(name.to_owned());
+    let found = if let Some(view_box) = root.attribute("viewBox") {
+        let tokens: Vec<&str> = view_box
+            .split(|c: char| c.is_ascii_whitespace() || c == ',')
+            .filter(|token| !token.is_empty())
+            .collect();
+        let numbers: Vec<f64> = tokens
+            .iter()
+            .filter_map(|token| plain_number(token))
+            .collect();
         match numbers.as_slice() {
-            [_, _, width, height] if ok => Some((*width, *height)),
-            _ => return Err(Refusal::Attribute("viewBox".to_owned())),
+            [min_x, min_y, width, height] if tokens.len() == 4 => RootBox {
+                min_x: *min_x,
+                min_y: *min_y,
+                width: *width,
+                height: *height,
+            },
+            _ => return Err(refuse("viewBox")),
         }
     } else {
         let side = |name: &str| {
-            let value = root.attribute(name)?;
-            let mut found = None;
-            for_each_number(value, true, |number, unit| {
-                found = match unit {
-                    "%" => None,
-                    other => unit_factor(
-                        other,
-                        View {
-                            smaller: DEFAULT_VIEW,
-                            larger: DEFAULT_VIEW,
-                        },
-                    )
-                    .map(|factor| number * factor),
-                };
-                false
-            });
-            found
+            let value = root.attribute(name)?.trim();
+            plain_number(value.strip_suffix("px").unwrap_or(value))
         };
-        side("width").zip(side("height"))
+        RootBox {
+            min_x: 0.0,
+            min_y: 0.0,
+            width: side("width").ok_or_else(|| refuse("width"))?,
+            height: side("height").ok_or_else(|| refuse("height"))?,
+        }
     };
-    let (width, height) = sides.unwrap_or((DEFAULT_VIEW, DEFAULT_VIEW));
-    if !(width > 0.0 && height > 0.0 && width.is_finite() && height.is_finite()) {
-        return Err(Refusal::Attribute("viewBox".to_owned()));
+    if found.width > 0.0 && found.height > 0.0 {
+        Ok(found)
+    } else {
+        Err(refuse("viewBox"))
     }
-    Ok(View {
-        smaller: width.min(height),
-        larger: width.max(height),
-    })
 }
 
 // =========================================================
@@ -742,6 +775,21 @@ impl Reading<'_> {
     }
 }
 
+/// What an element passes to the elements below it through inheritance and
+/// that has to be bounded where it is used: a stroke width given on a group
+/// is applied in the space of each shape below, which a transform may have
+/// scaled.
+#[derive(Clone, Copy)]
+struct Inherited {
+    /// The stroke width in user units, of the element that set it. The
+    /// initial value is 1.
+    stroke_width: f64,
+}
+
+/// The largest `stroke-miterlimit`; usvg's default is 4. The spike of a
+/// miter join is up to the limit times the stroke width.
+const MAX_MITER_LIMIT: f64 = 10.0;
+
 /// Builds the model of `node` and what is below it. `None` when the element
 /// and its subtree are left out.
 fn build(
@@ -749,9 +797,11 @@ fn build(
     depth: u32,
     opacity_chain: u32,
     space: Space,
-    view: View,
+    inherited: Inherited,
+    root: RootBox,
     counters: &mut Counters,
 ) -> Result<Option<Element>, Refusal> {
+    let view = root.view();
     if node.tag_name().namespace() != Some(SVG_NAMESPACE) {
         return Ok(None);
     }
@@ -783,10 +833,15 @@ fn build(
     reading.read(node)?;
     let Reading {
         geometry_tokens,
-        attributes,
+        mut attributes,
         href_id,
         ..
     } = reading;
+    if depth == 1 {
+        attributes.insert("viewBox".to_owned(), root.view_box());
+        attributes.insert("width".to_owned(), root.width.to_string());
+        attributes.insert("height".to_owned(), root.height.to_string());
+    }
 
     // The element's own values live in the space its `transform` makes; the
     // transform itself is written in the space above.
@@ -805,13 +860,36 @@ fn build(
     if !limit.is_finite() || limit <= 0.0 {
         return Err(Refusal::Number("transform".to_owned()));
     }
+    let mut stroke_width = inherited.stroke_width;
+    if let Some(value) = attributes
+        .get("stroke-width")
+        .filter(|value| value.trim() != "inherit")
+    {
+        let mut widest: Option<f64> = None;
+        for_each_number(value, true, |number, unit| {
+            let size = number.abs() * unit_factor(unit, view).unwrap_or(1.0);
+            widest = Some(widest.map_or(size, |known| known.max(size)));
+            true
+        });
+        stroke_width = widest.unwrap_or(stroke_width);
+    }
+    if is_shape(kept) && stroke_width > limit {
+        return Err(Refusal::Number("stroke-width".to_owned()));
+    }
+    if attributes
+        .get("stroke-miterlimit")
+        .is_some_and(|value| !for_each_number(value, false, |n, _| n.abs() <= MAX_MITER_LIMIT))
+    {
+        return Err(Refusal::Number("stroke-miterlimit".to_owned()));
+    }
     for (name, value) in &attributes {
         match name.as_str() {
             "d" | "points" => check_numbers(name, value, false, true, limit, view)?,
             "viewBox" => check_numbers(name, value, false, false, limit, view)?,
             "width" | "height" | "x" | "y" | "x1" | "y1" | "x2" | "y2" | "cx" | "cy" | "r"
-            | "rx" | "ry" | "fx" | "fy" | "fr" | "offset" | "stroke-width"
-            | "stroke-miterlimit" => check_numbers(name, value, true, false, limit, view)?,
+            | "rx" | "ry" | "fx" | "fy" | "fr" | "offset" | "stroke-width" => {
+                check_numbers(name, value, true, false, limit, view)?
+            }
             _ => {}
         }
     }
@@ -848,7 +926,16 @@ fn build(
 
     let mut children = Vec::new();
     for child in node.children().filter(Node::is_element) {
-        if let Some(child) = build(child, depth + 1, opacity_chain, inner, view, counters)? {
+        let below = Inherited { stroke_width };
+        if let Some(child) = build(
+            child,
+            depth + 1,
+            opacity_chain,
+            inner,
+            below,
+            root,
+            counters,
+        )? {
             children.push(child);
         }
     }
@@ -993,8 +1080,17 @@ pub(crate) fn sanitize(document: &Document) -> Result<String, Refusal> {
         return Err(Refusal::NotSvg);
     }
     let mut counters = Counters::default();
-    let view = root_view(root)?;
-    let model = build(root, 1, 0, Space::ROOT, view, &mut counters)?.ok_or(Refusal::NotSvg)?;
+    let root_box = root_box(root)?;
+    let model = build(
+        root,
+        1,
+        0,
+        Space::ROOT,
+        Inherited { stroke_width: 1.0 },
+        root_box,
+        &mut counters,
+    )?
+    .ok_or(Refusal::NotSvg)?;
 
     let mut gradients = Gradients {
         by_id: HashMap::new(),
@@ -1106,7 +1202,7 @@ mod tests {
         let clean = run(&svg(&body)).expect("allowed");
         assert_eq!(
             clean,
-            r#"<svg xmlns="http://www.w3.org/2000/svg" height="16" width="16"><rect height="16" width="16"></rect></svg>"#
+            r#"<svg xmlns="http://www.w3.org/2000/svg" height="16" viewBox="0 0 16 16" width="16"><rect height="16" width="16"></rect></svg>"#
         );
     }
 
@@ -1170,7 +1266,7 @@ mod tests {
 
     #[test]
     fn attributes_in_a_namespace_are_dropped_except_xlink_href() {
-        let text = r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg" xmlns:x="urn:x" xmlns:xlink="http://www.w3.org/1999/xlink"><linearGradient id="g" xlink:href="#h"><stop x:fill="red" s:fill="red"/></linearGradient><linearGradient id="h"><stop/></linearGradient></svg>"##;
+        let text = r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg" xmlns:x="urn:x" xmlns:xlink="http://www.w3.org/1999/xlink" width="1" height="1"><linearGradient id="g" xlink:href="#h"><stop x:fill="red" s:fill="red"/></linearGradient><linearGradient id="h"><stop/></linearGradient></svg>"##;
         let clean = run(text).expect("allowed");
         assert!(clean.contains(r##"href="#h""##), "{clean}");
         assert!(!clean.contains("fill"), "{clean}");
@@ -1178,7 +1274,7 @@ mod tests {
 
     #[test]
     fn both_href_forms_on_one_gradient_are_refused() {
-        let text = r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><linearGradient id="g" href="#h" xlink:href="#h"/><linearGradient id="h"/></svg>"##;
+        let text = r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1" height="1"><linearGradient id="g" href="#h" xlink:href="#h"/><linearGradient id="h"/></svg>"##;
         assert_eq!(run(text), Err(Refusal::Attribute("href".to_owned())));
     }
 
@@ -1424,7 +1520,7 @@ mod tests {
     // ---------------------------------------------------------
 
     fn bare(body: &str) -> String {
-        format!(r#"<svg xmlns="http://www.w3.org/2000/svg">{body}</svg>"#)
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">{body}</svg>"#)
     }
 
     #[test]
@@ -1450,8 +1546,10 @@ mod tests {
     #[test]
     fn the_attribute_values_may_hold_a_mebibyte() {
         let padded = |bytes: usize| bare(&format!(r#"<g transform="{}"/>"#, " ".repeat(bytes)));
-        assert!(run(&padded(1024 * 1024)).is_ok());
-        assert_eq!(run(&padded(1024 * 1024 + 1)), Err(Refusal::TooManyBytes));
+        // The rebuilt root carries a view box of 11 bytes and a width and a
+        // height of 3 each.
+        assert!(run(&padded(1024 * 1024 - 17)).is_ok());
+        assert_eq!(run(&padded(1024 * 1024 - 16)), Err(Refusal::TooManyBytes));
     }
 
     #[test]
@@ -1716,35 +1814,190 @@ mod tests {
         assert_eq!(radius("0 0 900 1", "977"), number_refusal("r"));
     }
 
+    fn root_of(attributes: &str) -> Result<RootBox, Refusal> {
+        let text = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" {attributes}/>"#);
+        root_box(Document::parse(&text).expect("XML").root_element())
+    }
+
+    fn measured(attributes: &str) -> (f64, f64, f64, f64) {
+        let found = root_of(attributes).expect("a box");
+        (found.min_x, found.min_y, found.width, found.height)
+    }
+
     #[test]
-    fn the_view_comes_from_the_view_box_then_the_size_then_a_default() {
-        let view = |root: &str| root_view(Document::parse(root).expect("XML").root_element());
-        let svg =
-            |attributes: &str| format!(r#"<svg xmlns="http://www.w3.org/2000/svg" {attributes}/>"#);
-        let measured = |attributes: &str| {
-            let view = view(&svg(attributes)).expect("a view");
-            (view.smaller, view.larger)
-        };
-        assert_eq!(measured(r#"viewBox="0 0 24 48""#), (24.0, 48.0));
+    fn the_box_comes_from_a_view_box_of_four_plain_numbers() {
+        assert_eq!(measured(r#"viewBox="0 0 24 48""#), (0.0, 0.0, 24.0, 48.0));
         assert_eq!(
             measured(r#"viewBox="1,2,3,4" width="9" height="9""#),
-            (3.0, 4.0)
+            (1.0, 2.0, 3.0, 4.0)
         );
-        assert_eq!(measured(r#"width="32" height="16px""#), (16.0, 32.0));
-        assert_eq!(measured(r#"width="1in" height="2in""#), (96.0, 192.0));
-        assert_eq!(measured(r#"width="50%" height="50%""#), (100.0, 100.0));
-        assert_eq!(measured(r#"width="32""#), (100.0, 100.0));
-        assert_eq!(measured(""), (100.0, 100.0));
-        for bad in [
-            r#"viewBox="0 0 24""#,
-            r#"viewBox="0 0 0 24""#,
-            r#"viewBox="0 0 -1 1""#,
-            r#"viewBox="0 0 24 24 24""#,
-            r#"viewBox="0 0 1e999 1""#,
-            r#"width="0" height="1""#,
+        assert_eq!(
+            measured(r#"viewBox=" -1 , 2.5 3e1 +4 ""#),
+            (-1.0, 2.5, 30.0, 4.0)
+        );
+    }
+
+    #[test]
+    fn without_a_view_box_the_box_comes_from_a_plain_width_and_height() {
+        assert_eq!(
+            measured(r#"width="32" height="16px""#),
+            (0.0, 0.0, 32.0, 16.0)
+        );
+        assert_eq!(
+            measured(r#"width=" 32px " height="1e1""#),
+            (0.0, 0.0, 32.0, 10.0)
+        );
+    }
+
+    #[test]
+    fn a_root_the_box_cannot_be_read_from_is_refused() {
+        for (attributes, name) in [
+            (r#"viewBox="0 0 24""#, "viewBox"),
+            (r#"viewBox="0 0 0 24""#, "viewBox"),
+            (r#"viewBox="0 0 -1 1""#, "viewBox"),
+            (r#"viewBox="0 0 24 24 24""#, "viewBox"),
+            (r#"viewBox="0 0 1e999 1""#, "viewBox"),
+            (r#"viewBox="0 0 x 64 64""#, "viewBox"),
+            (r#"viewBox="0 0 64px 64""#, "viewBox"),
+            (
+                r#"viewBox="0 0 24 24" width="1" height="1" viewBox2="x""#,
+                "",
+            ),
+            (r#"width="0" height="1""#, "viewBox"),
+            (r#"width="1in" height="2in""#, "width"),
+            (r#"width="50%" height="50%""#, "width"),
+            (r#"width="0.001%" height="0.001%""#, "width"),
+            (r#"width="32""#, "height"),
+            (r#"width="1e-30""#, "height"),
+            (r#"width="px" height="1""#, "width"),
+            ("", "width"),
         ] {
-            assert!(view(&svg(bad)).is_err(), "{bad}");
+            if name.is_empty() {
+                continue;
+            }
+            assert_eq!(
+                root_of(attributes).err(),
+                Some(Refusal::Attribute(name.to_owned())),
+                "{attributes}"
+            );
         }
+    }
+
+    #[test]
+    fn the_rebuilt_root_states_the_box_and_nothing_else_about_the_scale() {
+        let clean = run(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 3 24 48" width="1e-30" height="9" preserveAspectRatio="xMidYMid slice"/>"#,
+        )
+        .expect("allowed");
+        assert_eq!(
+            clean,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" height="48" viewBox="2 3 24 48" width="24"></svg>"#
+        );
+        let clean = run(r#"<svg xmlns="http://www.w3.org/2000/svg" width="16px" height="8"/>"#)
+            .expect("allowed");
+        assert_eq!(
+            clean,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" height="8" viewBox="0 0 16 8" width="16"></svg>"#
+        );
+    }
+
+    #[test]
+    fn the_largest_scale_is_the_one_the_bound_assumes() {
+        // 5e5 pixels over 512 pixels per unit of the smaller side.
+        let circle = |view_box: &str, radius: &str| {
+            run(&sized(view_box, &format!(r#"<circle r="{radius}"/>"#))).err()
+        };
+        assert_eq!(circle("0 0 900 1", "976"), None);
+        assert_eq!(circle("0 0 900 1", "977"), number_refusal("r"));
+        assert_eq!(circle("0 0 1 900", "977"), number_refusal("r"));
+    }
+
+    // ---------------------------------------------------------
+    // Inheritance
+    // ---------------------------------------------------------
+
+    #[test]
+    fn a_stroke_width_inherited_from_a_group_is_bounded_where_it_is_used() {
+        let nested = |outer: &str, scale: &str| {
+            run(&sized(
+                "0 0 64 64",
+                &format!(
+                    r##"<g stroke-width="{outer}"><g transform="scale({scale})"><path d="M0 0L1 1" stroke="#000"/></g></g>"##
+                ),
+            ))
+            .err()
+        };
+        assert_eq!(nested("62500", "1"), None);
+        assert_eq!(nested("62500", "1000"), number_refusal("stroke-width"));
+        assert_eq!(nested("62", "1000"), None, "62 < 62.5");
+        assert_eq!(nested("63", "1000"), number_refusal("stroke-width"));
+    }
+
+    #[test]
+    fn a_stroke_width_is_inherited_through_the_chain_until_something_sets_another() {
+        let svg = sized(
+            "0 0 64 64",
+            r##"<g stroke-width="62500"><g transform="scale(1000)"><g stroke-width="1"><path d="M0 0L1 1"/></g></g></g>"##,
+        );
+        assert_eq!(run(&svg).err(), None, "the inner group sets 1");
+        let inherit = sized(
+            "0 0 64 64",
+            r##"<g stroke-width="62500"><g transform="scale(1000)"><path stroke-width="inherit" d="M0 0L1 1"/></g></g>"##,
+        );
+        assert_eq!(run(&inherit).err(), number_refusal("stroke-width"));
+    }
+
+    #[test]
+    fn a_stroke_width_in_a_unit_counts_in_user_units() {
+        let width = |value: &str| {
+            run(&sized(
+                "0 0 64 64",
+                &format!(r#"<path d="M0 0L1 1" stroke-width="{value}"/>"#),
+            ))
+            .err()
+        };
+        assert_eq!(width("5000em"), None);
+        assert_eq!(width("5209em"), number_refusal("stroke-width"));
+    }
+
+    #[test]
+    fn the_miterlimit_is_a_ratio_of_at_most_10() {
+        let miter = |value: &str| {
+            run(&sized(
+                "0 0 64 64",
+                &format!(r#"<g stroke-miterlimit="{value}"/>"#),
+            ))
+            .err()
+        };
+        assert_eq!(miter("4"), None);
+        assert_eq!(miter("10"), None);
+        assert_eq!(miter("10.01"), number_refusal("stroke-miterlimit"));
+        assert_eq!(miter("1e4"), number_refusal("stroke-miterlimit"));
+        assert_eq!(miter("-11"), number_refusal("stroke-miterlimit"));
+    }
+
+    #[test]
+    fn a_rotation_about_a_point_shifts_by_twice_its_centre() {
+        let rotated = |centre: u32| {
+            run(&sized(
+                "0 0 64 64",
+                &format!(
+                    r#"<g transform="rotate(45 {centre} {centre})"><circle r="{}"/></g>"#,
+                    // What the shift leaves of the bound of 62500.
+                    62_500 - 4 * centre
+                ),
+            ))
+            .err()
+        };
+        assert_eq!(rotated(15_000), None);
+        assert_eq!(
+            run(&sized(
+                "0 0 64 64",
+                r#"<g transform="rotate(45 15000 15000)"><circle r="2501"/></g>"#
+            ))
+            .err(),
+            number_refusal("r")
+        );
     }
 
     #[test]

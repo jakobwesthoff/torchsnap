@@ -1285,4 +1285,85 @@ mod tests {
         let skewed = svg64(r#"<rect width="8" height="8" transform="skewX(30)"/>"#);
         assert!(!draws(&skewed));
     }
+
+    // =========================================================
+    // The root, and what strokes inherit
+    // =========================================================
+
+    #[test]
+    fn a_root_without_a_view_box_needs_a_plain_width_and_height() {
+        let sized = |attributes: &str| {
+            format!(r#"<svg {SVG_HEAD} {attributes}><rect width="16" height="16"/></svg>"#)
+        };
+        assert!(draws(&sized(r#"width="16" height="16""#)));
+        assert!(draws(&sized(r#"width="16px" height="16px""#)));
+        // usvg sizes the picture 0.001 by 0.001 and scales it by 5e5.
+        assert!(!draws(&sized(r#"width="0.001%" height="0.001%""#)));
+        assert!(!draws(&sized(r#"width="1in" height="1in""#)));
+        assert!(!draws(&sized(r#"width="16""#)));
+        assert!(!draws(&sized("")));
+    }
+
+    #[test]
+    fn a_view_box_that_is_not_four_plain_numbers_is_refused() {
+        // usvg refuses these and falls back to the width and height.
+        for view_box in [
+            "0 0 x 64 64",
+            "0 0 64px 64",
+            "0 0 64",
+            "0 0 64 64 64",
+            "0 0 64 -1",
+        ] {
+            let svg = format!(
+                r#"<svg {SVG_HEAD} width="16" height="16" viewBox="{view_box}"><rect width="8" height="8"/></svg>"#
+            );
+            assert!(!draws(&svg), "{view_box}");
+        }
+    }
+
+    #[test]
+    fn the_size_of_the_picture_comes_from_the_view_box_not_from_the_attributes() {
+        // usvg takes the larger scale of a slice, here 64 / 1e-30.
+        let circle = r#"<circle cx="32" cy="32" r="32"/>"#;
+        let sliced = format!(
+            r#"<svg {SVG_HEAD} viewBox="0 0 64 64" width="1e-30" height="64" preserveAspectRatio="xMidYMid slice">{circle}</svg>"#
+        );
+        let plain =
+            format!(r#"<svg {SVG_HEAD} viewBox="0 0 64 64" width="64" height="64">{circle}</svg>"#);
+        let sliced = decode_square(ImageFormat::Svg, sliced.as_bytes(), 32).expect("renders");
+        let plain = decode_square(ImageFormat::Svg, plain.as_bytes(), 32).expect("renders");
+        assert_eq!(sliced.as_bytes(0), plain.as_bytes(0));
+    }
+
+    #[test]
+    fn an_inherited_stroke_width_is_bounded_in_the_space_it_is_used_in() {
+        let svg = svg64(
+            r##"<g stroke-width="62500"><g transform="scale(1000)"><path d="M0 0L1 1" stroke="#000"/></g></g>"##,
+        );
+        assert!(!draws(&svg));
+        let plain = svg64(
+            r##"<g stroke-width="6"><g transform="scale(2)"><path d="M0 0L30 30" stroke="#000"/></g></g>"##,
+        );
+        assert!(draws(&plain));
+    }
+
+    #[test]
+    fn a_miterlimit_above_10_is_refused_also_when_inherited() {
+        let miter = |value: &str| {
+            svg64(&format!(
+                r##"<g stroke-miterlimit="{value}"><path d="M0 0L30 30L60 0" stroke="#000" fill="none"/></g>"##
+            ))
+        };
+        assert!(draws(&miter("10")));
+        assert!(!draws(&miter("10.5")));
+        assert!(!draws(&miter("10000")));
+    }
+
+    #[test]
+    fn the_shift_of_a_rotation_about_a_point_counts_twice() {
+        let svg = svg64(
+            r#"<g transform="rotate(45 15000 15000)"><circle cx="15000" cy="15000" r="22000"/></g>"#,
+        );
+        assert!(!draws(&svg));
+    }
 }
