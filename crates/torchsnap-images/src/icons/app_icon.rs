@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use image::DynamicImage;
 
-use crate::storage::StorageKey;
+use torchsnap_storage::StorageKey;
 
 use super::IconCache;
 

@@ -33,8 +33,8 @@ use std::time::{Duration, Instant};
 
 use tokio::runtime::{Builder, Handle, Runtime};
 
-use crate::gadget_status::{HostNoteKind, HostNotes};
-use crate::runtime::IMAGE_DECODE_THREAD;
+use torchsnap_base::runtime::IMAGE_DECODE_THREAD;
+use torchsnap_host_api::gadget_status::{HostNoteKind, HostNotes};
 
 /// How many jobs of [`ImagePool::shared`] run at once.
 pub const IMAGE_DECODE_THREADS: usize = 3;
@@ -131,7 +131,7 @@ pub type PoolClock = Arc<dyn Fn() -> Instant + Send + Sync>;
 /// pool has no worker thread besides them. A job runs inside the entered
 /// context of that runtime: it must not call `tokio::spawn` or use timers
 /// or I/O of its own, since nothing would ever poll them. Core work goes
-/// through [`spawn`](crate::runtime::spawn) and [`block_on`](crate::runtime::block_on), which use the installed handle and
+/// through [`spawn`](torchsnap_base::runtime::spawn) and [`block_on`](torchsnap_base::runtime::block_on), which use the installed handle and
 /// work inside a job.
 ///
 /// The pool holds at most [`MAX_PENDING`] jobs, running and queued, and
@@ -757,13 +757,16 @@ impl Scheduler {
             // This runs where a job ends, before its waiter gets the
             // output; a panic of a listener must not take that output.
             let noted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                crate::panics::recovering(|| match hung {
+                torchsnap_base::panics::recovering(|| match hung {
                     0 => notes.clear(HostNoteKind::Pictures, PICTURES_HUNG_ENDED),
                     1 => notes.set(HostNoteKind::Pictures, ONE_PICTURE_HANGS),
                     _ => notes.set(HostNoteKind::Pictures, TWO_PICTURES_HANG),
                 });
             }));
-            crate::best_effort::discard(noted, "a note that failed leaves the pool as it is");
+            torchsnap_base::best_effort::discard(
+                noted,
+                "a note that failed leaves the pool as it is",
+            );
         }
     }
 }
@@ -941,8 +944,8 @@ impl ImagePool {
 
     /// Marks job `id` of `source` as hung, for tests of a mark that comes
     /// after the job ended and of what a hang changes.
-    #[cfg(test)]
-    pub(crate) fn mark_job(&self, source: &DecodeSource, id: u64) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn mark_job(&self, source: &DecodeSource, id: u64) {
         let mut after = AfterLock::default();
         let mut shares = self.scheduler.lock();
         self.scheduler.mark(
@@ -957,8 +960,8 @@ impl ImagePool {
     }
 
     /// The ids of the jobs of `source` that hold its places, for tests.
-    #[cfg(test)]
-    pub(crate) fn running_ids(&self, source: &DecodeSource) -> Vec<u64> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn running_ids(&self, source: &DecodeSource) -> Vec<u64> {
         self.scheduler
             .lock()
             .shares
@@ -1013,7 +1016,7 @@ impl ImagePool {
                 let outcome = {
                     let _finish = FinishOnDrop(&runner);
                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        crate::panics::recovering(work)
+                        torchsnap_base::panics::recovering(work)
                     }))
                     .map_err(|_panic| JobEnd::Panicked)
                 };
@@ -1022,7 +1025,10 @@ impl ImagePool {
                 // waiter that has the output sees the pool without this job.
                 drop(slot);
                 drop(end);
-                crate::best_effort::discard(sender.send(outcome), "the waiter may have given up");
+                torchsnap_base::best_effort::discard(
+                    sender.send(outcome),
+                    "the waiter may have given up",
+                );
             }));
         });
         let control: Arc<dyn Control> = cell;
@@ -1078,7 +1084,10 @@ impl ImagePool {
         let (sender, receiver) = std::sync::mpsc::channel();
         let job = self
             .spawn_for(source, move || {
-                crate::best_effort::discard(sender.send(work()), "the waiter may have given up");
+                torchsnap_base::best_effort::discard(
+                    sender.send(work()),
+                    "the waiter may have given up",
+                );
             })
             .map_err(|PoolRefused| ImageDecodeError::Refused)?;
         let probe = job.probe();

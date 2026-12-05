@@ -7,9 +7,9 @@
 //
 // Platform-independent icon caching, processing, and
 // identifier-based resolution. Icon extraction itself is
-// platform-specific and lives in the `platform` module;
-// everything here works with the decoded images those
-// extractors produce.
+// platform-specific and happens behind `AppLookup`, which the
+// embedding application implements; everything here works with
+// the decoded images it produces.
 // =========================================================
 
 mod app_icon;
@@ -18,5 +18,5 @@ mod icon_processing;
 
 pub use app_icon::{AppIconResolver, AppLookup, ResolveAppIcon};
 pub use icon_cache::IconCache;
-pub(crate) use icon_cache::source_mtime;
+pub use icon_cache::source_mtime;
 pub use icon_processing::process_icon;

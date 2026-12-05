@@ -167,27 +167,6 @@ fn resolve_with_different_identifiers_produce_different_files() {
     );
 }
 
-/// End-to-end check against the real macOS platform layer:
-/// resolves Finder's bundle identifier, extracts its real
-/// icon, and caches it through a temp-dir-backed `IconCache`.
-#[cfg(target_os = "macos")]
-#[test]
-fn app_icon_resolver_resolves_finder_via_real_platform_functions() {
-    let tmp = TempDir::new().expect("temp dir");
-    let cache = Arc::new(
-        IconCache::new(tmp.path().to_path_buf())
-            .with_app_lookup(Arc::new(crate::platform::PlatformAppLookup)),
-    );
-    let resolver = AppIconResolver::new(cache);
-
-    let path = resolver
-        .resolve("test-gadget", "com.apple.finder")
-        .expect("Finder icon should resolve on this machine");
-
-    assert!(path.ends_with(".webp"));
-    assert!(std::path::Path::new(&path).exists());
-}
-
 /// Answers one identifier and counts the icon extractions.
 struct FakeLookup {
     extractions: AtomicU32,

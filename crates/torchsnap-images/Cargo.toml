@@ -1,0 +1,30 @@
+[package]
+name = "torchsnap-images"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "Torchsnap's image handling: the decode pool, the icon cache and the application icons"
+
+[features]
+# Handles to mark a decode job as hung and to list the running ones, for the
+# tests of crates that depend on this one. Only dev-dependencies may enable
+# it.
+test-support = []
+
+[dependencies]
+torchsnap-base = { path = "../torchsnap-base" }
+torchsnap-console = { path = "../torchsnap-console" }
+torchsnap-host-api = { path = "../torchsnap-host-api" }
+torchsnap-storage = { path = "../torchsnap-storage" }
+anyhow = "1"
+image = { version = "0.25.10", default-features = false, features = ["webp", "ico", "png"] }
+log = { version = "0.4.35", features = ["kv"] }
+tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "net", "io-util", "process", "rt", "rt-multi-thread", "macros"] }
+
+[dev-dependencies]
+torchsnap-test-support = { path = "../torchsnap-test-support" }
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

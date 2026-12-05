@@ -7524,6 +7524,7 @@ dependencies = [
  "torchsnap-gadget-sql",
  "torchsnap-gadget-ui",
  "torchsnap-host-api",
+ "torchsnap-images",
  "torchsnap-markdown",
  "torchsnap-settings",
  "torchsnap-storage",
@@ -7610,6 +7611,22 @@ dependencies = [
  "unicode-normalization",
  "unicode-security",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "torchsnap-images"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "image",
+ "log",
+ "tempfile",
+ "tokio",
+ "torchsnap-base",
+ "torchsnap-console",
+ "torchsnap-host-api",
+ "torchsnap-storage",
+ "torchsnap-test-support",
 ]
 
 [[package]]

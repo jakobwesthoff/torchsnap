@@ -5,7 +5,7 @@
 use super::*;
 use tokio::task::JoinHandle;
 
-use crate::runtime::{IMAGE_DECODE_THREAD, block_on, spawn_blocking};
+use torchsnap_base::runtime::{IMAGE_DECODE_THREAD, block_on, spawn_blocking};
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -23,16 +23,22 @@ enum Moment {
 /// gate in between.
 fn logged(log: Sender<Moment>, id: u32, gate: Receiver<()>) -> impl FnOnce() + Send + 'static {
     move || {
-        crate::best_effort::discard(log.send(Moment::Entered(id)), "the test may be over");
-        crate::best_effort::discard(gate.recv_timeout(GATE_LIMIT), "an opened or dropped gate");
-        crate::best_effort::discard(log.send(Moment::Left(id)), "the test may be over");
+        torchsnap_base::best_effort::discard(log.send(Moment::Entered(id)), "the test may be over");
+        torchsnap_base::best_effort::discard(
+            gate.recv_timeout(GATE_LIMIT),
+            "an opened or dropped gate",
+        );
+        torchsnap_base::best_effort::discard(log.send(Moment::Left(id)), "the test may be over");
     }
 }
 
 /// A job that waits for its gate.
 fn held(gate: Receiver<()>) -> impl FnOnce() + Send + 'static {
     move || {
-        crate::best_effort::discard(gate.recv_timeout(GATE_LIMIT), "an opened or dropped gate");
+        torchsnap_base::best_effort::discard(
+            gate.recv_timeout(GATE_LIMIT),
+            "an opened or dropped gate",
+        );
     }
 }
 
@@ -232,8 +238,8 @@ fn a_job_that_ran_for_the_grace_when_the_wait_gives_up_is_hung() {
     let outcome = pool.run_blocking_with(
         website("t.example"),
         move || {
-            crate::best_effort::discard(entered.send(()), "the test may be over");
-            crate::best_effort::discard(at.recv_timeout(GATE_LIMIT), "an opened gate");
+            torchsnap_base::best_effort::discard(entered.send(()), "the test may be over");
+            torchsnap_base::best_effort::discard(at.recv_timeout(GATE_LIMIT), "an opened gate");
         },
         |_receiver, _probe| {
             entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
@@ -254,8 +260,8 @@ fn a_job_that_started_a_moment_before_the_wait_gave_up_is_not_hung() {
     let outcome = pool.run_blocking_with(
         website("t.example"),
         move || {
-            crate::best_effort::discard(entered.send(()), "the test may be over");
-            crate::best_effort::discard(at.recv_timeout(GATE_LIMIT), "an opened gate");
+            torchsnap_base::best_effort::discard(entered.send(()), "the test may be over");
+            torchsnap_base::best_effort::discard(at.recv_timeout(GATE_LIMIT), "an opened gate");
         },
         |_receiver, _probe| {
             entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
@@ -448,8 +454,11 @@ fn advance(now: &Mutex<Instant>, by: Duration) {
 /// A job that says when it starts and then waits for its gate.
 fn entering(entered: Sender<()>, gate: Receiver<()>) -> impl FnOnce() + Send + 'static {
     move || {
-        crate::best_effort::discard(entered.send(()), "the test may be over");
-        crate::best_effort::discard(gate.recv_timeout(GATE_LIMIT), "an opened or dropped gate");
+        torchsnap_base::best_effort::discard(entered.send(()), "the test may be over");
+        torchsnap_base::best_effort::discard(
+            gate.recv_timeout(GATE_LIMIT),
+            "an opened or dropped gate",
+        );
     }
 }
 
@@ -1003,7 +1012,7 @@ fn a_waiter_woken_by_the_counter_finds_the_place_free() {
             Ok(_) => "refused after the wake",
             Err(_) => "not woken",
         };
-        crate::best_effort::discard(taken.send(outcome), "the test may be over");
+        torchsnap_base::best_effort::discard(taken.send(outcome), "the test may be over");
     });
 
     drop(first_gate);
@@ -1018,12 +1027,12 @@ fn watched_notes(
     pool: &ImagePool,
     gadget_id: &str,
 ) -> (
-    Arc<crate::gadget_status::ProblemNotes>,
-    crate::console::Collector,
+    Arc<torchsnap_host_api::gadget_status::ProblemNotes>,
+    torchsnap_console::Collector,
 ) {
-    let collector = crate::console::Collector::new(true);
-    let problems = Arc::new(crate::gadget_status::ProblemNotes::default());
-    pool.watch_gadget(crate::gadget_status::HostNotes::new(
+    let collector = torchsnap_console::Collector::new(true);
+    let problems = Arc::new(torchsnap_host_api::gadget_status::ProblemNotes::default());
+    pool.watch_gadget(torchsnap_host_api::gadget_status::HostNotes::new(
         gadget_id,
         Arc::clone(&problems),
         collector.log().for_gadget(gadget_id),
@@ -1031,17 +1040,22 @@ fn watched_notes(
     (problems, collector)
 }
 
-fn pictures_note(problems: &crate::gadget_status::ProblemNotes, gadget_id: &str) -> Option<String> {
+fn pictures_note(
+    problems: &torchsnap_host_api::gadget_status::ProblemNotes,
+    gadget_id: &str,
+) -> Option<String> {
     problems
         .host_notes()
         .remove(gadget_id)
         .unwrap_or_default()
         .into_iter()
-        .find(|note| note.kind == crate::gadget_status::HostNoteKind::Pictures)
+        .find(|note| note.kind == torchsnap_host_api::gadget_status::HostNoteKind::Pictures)
         .map(|note| note.text)
 }
 
-fn host_records(collector: &crate::console::Collector) -> Vec<(crate::console::Level, String)> {
+fn host_records(
+    collector: &torchsnap_console::Collector,
+) -> Vec<(torchsnap_console::Level, String)> {
     collector
         .records()
         .iter()
@@ -1052,7 +1066,7 @@ fn host_records(collector: &crate::console::Collector) -> Vec<(crate::console::L
 
 #[test]
 fn hung_decodes_set_the_pictures_note_by_their_number_and_their_ends_clear_it() {
-    use crate::console::Level;
+    use torchsnap_console::Level;
     let (clock, now) = manual_clock();
     let pool = ImagePool::new(2).with_clock(clock);
     let (problems, collector) = watched_notes(&pool, "g");
@@ -1113,17 +1127,19 @@ fn the_end_of_a_decode_that_hung_before_a_start_leaves_a_later_note() {
 fn a_note_that_calls_into_the_pool_does_not_deadlock_it() {
     let (clock, now) = manual_clock();
     let pool: &'static ImagePool = Box::leak(Box::new(ImagePool::new(2).with_clock(clock)));
-    let problems = Arc::new(crate::gadget_status::ProblemNotes::default());
+    let problems = Arc::new(torchsnap_host_api::gadget_status::ProblemNotes::default());
     let (called, called_at) = channel();
     problems.set_on_change(move || {
         let _ = pool.pending();
         let taken = pool.spawn_for(website("note.example"), || ()).is_ok();
-        crate::best_effort::discard(called.send(taken), "the test may be over");
+        torchsnap_base::best_effort::discard(called.send(taken), "the test may be over");
     });
-    pool.watch_gadget(crate::gadget_status::HostNotes::new(
+    pool.watch_gadget(torchsnap_host_api::gadget_status::HostNotes::new(
         "g",
         Arc::clone(&problems),
-        crate::console::Collector::new(true).log().for_gadget("g"),
+        torchsnap_console::Collector::new(true)
+            .log()
+            .for_gadget("g"),
     ));
     let (entered, entered_at) = channel();
     let (gate, at) = channel();
@@ -1385,8 +1401,8 @@ fn a_gadget_whose_wait_gave_up_after_a_short_run_is_not_refused() {
     let outcome = pool.run_blocking_with(
         gadget("g"),
         move || {
-            crate::best_effort::discard(entered.send(()), "the test may be over");
-            crate::best_effort::discard(at.recv_timeout(GATE_LIMIT), "an opened gate");
+            torchsnap_base::best_effort::discard(entered.send(()), "the test may be over");
+            torchsnap_base::best_effort::discard(at.recv_timeout(GATE_LIMIT), "an opened gate");
         },
         |_receiver, _probe| {
             entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
@@ -1442,7 +1458,7 @@ struct SubmitsOnDrop {
 impl Drop for SubmitsOnDrop {
     fn drop(&mut self) {
         let taken = self.pool.spawn_for(website("drop.example"), || ()).is_ok();
-        crate::best_effort::discard(self.submitted.send(taken), "the test may be over");
+        torchsnap_base::best_effort::discard(self.submitted.send(taken), "the test may be over");
     }
 }
 
@@ -1463,7 +1479,7 @@ fn a_cancelled_jobs_closure_may_submit_to_the_pool_as_it_is_dropped() {
     // test at the timeout instead of hanging it.
     advance(&now, HUNG_AFTER + Duration::from_secs(1));
     std::thread::spawn(move || {
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             pool.spawn_for(gadget("other"), || ()),
             "only the cancellation matters",
         );

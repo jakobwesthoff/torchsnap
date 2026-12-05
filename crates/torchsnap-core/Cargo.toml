@@ -47,6 +47,7 @@ torchsnap-console = { path = "../torchsnap-console" }
 torchsnap-storage = { path = "../torchsnap-storage" }
 torchsnap-settings = { path = "../torchsnap-settings" }
 torchsnap-host-api = { path = "../torchsnap-host-api" }
+torchsnap-images = { path = "../torchsnap-images" }
 torchsnap-gadget-manifest = { version = "0.1.0", path = "../../gadgets/gadget-manifest" }
 torchsnap-gadget-sql = { version = "0.1.0", path = "../../gadgets/gadget-sql" }
 torchsnap-gadget-ui = { version = "0.11.0", path = "../../gadgets/gadget-ui", features = ["send-tasks"] }
@@ -73,6 +74,7 @@ httpmock = "0.9"
 tokio = { version = "1.50.0", features = ["macros", "rt", "test-util"] }
 torchsnap-control = { path = "../torchsnap-control" }
 torchsnap-host-api = { path = "../torchsnap-host-api", features = ["test-support"] }
+torchsnap-images = { path = "../torchsnap-images", features = ["test-support"] }
 torchsnap-settings = { path = "../torchsnap-settings", features = ["test-support"] }
 torchsnap-storage = { path = "../torchsnap-storage", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }

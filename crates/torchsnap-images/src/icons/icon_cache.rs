@@ -28,7 +28,7 @@ use std::time::SystemTime;
 
 use image::DynamicImage;
 
-use crate::storage::{FileStorage, StorageKey};
+use torchsnap_storage::{FileStorage, StorageKey};
 
 use super::AppLookup;
 
@@ -45,7 +45,7 @@ const ICON_EXT: &str = "webp";
 /// `IconCache::ensure_icon`. A source whose time cannot be read gives
 /// `None`, which counts any cached icon as current, so the cause is
 /// logged: it is the only trace of an icon that never refreshes.
-pub(crate) fn source_mtime(path: &Path) -> Option<SystemTime> {
+pub fn source_mtime(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path)
         .and_then(|metadata| metadata.modified())
         .inspect_err(|error| {
