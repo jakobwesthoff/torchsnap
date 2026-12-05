@@ -9,13 +9,21 @@ use crate::sql_storage::LockWait;
 
 const ITEMS: &str = "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL);";
 
+/// The terms of a [`loop_free_statement`] that a short deadline gives up:
+/// the call is given up at most about 450 ms in (a 200 ms deadline plus
+/// the grace), and 80 terms run about 800 ms on the faster of the two
+/// machines above, so the statement still runs then, and the tests that
+/// wait for its end wait about 1.6 s on the slower one.
+const GIVEN_UP_TERMS: usize = 80;
+
 /// Repeated in loops that never end; the progress handler stops them.
 const ENDLESS_COUNT: &str =
     "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) FROM c";
 
 /// One row of a statement without a loop, so SQLite never looks at its
 /// progress handler or an interrupt while it runs: `terms` calls of about
-/// 10 ms each, `randomblob` keeping SQLite from computing one call for all.
+/// 10 ms each on an M4 Pro and about 20 ms on a four-core x86 machine,
+/// `randomblob` keeping SQLite from computing one call for all.
 fn loop_free_statement(terms: usize) -> String {
     format!(
         "SELECT {}",
@@ -116,7 +124,7 @@ fn a_loop_free_statement_ends_the_call_at_its_deadline_and_then_ends_itself() {
     let started = Instant::now();
 
     let result = database.query(
-        loop_free_statement(150),
+        loop_free_statement(GIVEN_UP_TERMS),
         vec![],
         bounds_in(Duration::from_millis(200)),
     );
@@ -142,7 +150,7 @@ fn an_abandoned_database_refuses_the_next_statement_at_once() {
     let database = open_in(&dir);
     database
         .query(
-            loop_free_statement(150),
+            loop_free_statement(GIVEN_UP_TERMS),
             vec![],
             bounds_in(Duration::from_millis(100)),
         )
@@ -164,7 +172,7 @@ fn an_abort_ends_the_call_while_a_statement_runs() {
     let started = Instant::now();
 
     let result = database.query(
-        loop_free_statement(150),
+        loop_free_statement(GIVEN_UP_TERMS),
         vec![],
         StatementBounds {
             abort: Some(Arc::new(AtomicBool::new(true))),
@@ -320,7 +328,7 @@ fn an_abandoned_database_has_nothing_to_roll_back() {
     let database = open_in(&dir);
     database
         .query(
-            loop_free_statement(150),
+            loop_free_statement(GIVEN_UP_TERMS),
             vec![],
             bounds_in(Duration::from_millis(100)),
         )
@@ -392,7 +400,7 @@ fn a_given_up_statement_reports_that_it_runs_and_when_it_ended() {
 
     database
         .query(
-            loop_free_statement(150),
+            loop_free_statement(GIVEN_UP_TERMS),
             vec![],
             bounds_in(Duration::from_millis(100)),
         )
@@ -479,7 +487,7 @@ fn a_look_at_a_database_that_was_given_up_is_an_error_and_not_no() {
     let database = open_with_an_index(&dir);
     database
         .query(
-            loop_free_statement(150),
+            loop_free_statement(GIVEN_UP_TERMS),
             vec![],
             bounds_in(Duration::from_millis(100)),
         )
@@ -791,7 +799,7 @@ fn a_loop_free_migration_is_given_up_and_counted_until_it_ends() {
         &dir.path().join("storage.sqlite3"),
         vec![format!(
             "CREATE TABLE heavy AS {};",
-            loop_free_statement(150)
+            loop_free_statement(GIVEN_UP_TERMS)
         )],
         bounds_in(Duration::from_millis(100)),
         Arc::clone(&given_up),
@@ -2064,9 +2072,12 @@ fn instr_replace_and_trim_are_sqlites_own() {
     }
 }
 
-/// An `instr` of 256 KiB in 512 KiB of `a`, which SQLite's own function
-/// computes in about a second, past a deadline of 100 ms: the call is
-/// given up within the grace, and the worker ends once `instr` returns.
+/// An `instr` of 192 KiB in 384 KiB of `a`, which SQLite's own function
+/// computes in about 1.3 s on a four-core x86 machine. Its cost grows
+/// with the square of the size, and 256 KiB in 512 KiB took about a
+/// second on an M4 Pro, so this one takes about half that there: well
+/// past a deadline of 100 ms either way. The call is given up within the
+/// grace, and the worker ends once `instr` returns.
 #[test]
 fn a_given_up_instr_keeps_its_worker_until_the_call_returns() {
     let dir = tempfile::tempdir().expect("create temp dir");
@@ -2074,8 +2085,8 @@ fn a_given_up_instr_keeps_its_worker_until_the_call_returns() {
     let started = Instant::now();
 
     let result = database.query(
-        "WITH h(s) AS (SELECT printf('%.*c', 524288, 'a')) \
-         SELECT instr(s, substr(s, 1, 262143) || 'b') FROM h"
+        "WITH h(s) AS (SELECT printf('%.*c', 393216, 'a')) \
+         SELECT instr(s, substr(s, 1, 196607) || 'b') FROM h"
             .to_owned(),
         vec![],
         bounds_in(Duration::from_millis(100)),
