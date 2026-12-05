@@ -15,8 +15,12 @@
 pub mod limits;
 
 mod actions;
+#[macro_use]
 mod build;
 mod cmd;
+mod collection;
+#[cfg(test)]
+mod collection_tests;
 mod dump;
 mod encode;
 #[cfg(test)]
@@ -70,18 +74,20 @@ pub mod ui {
         Badge, Divider, Facts, IconBuilder, Progress, Spacer, Stack, Text, Time, badge, divider,
         facts, hstack, icon, progress, spacer, text, time, vstack,
     };
+    pub use crate::collection::{Collection, Empty, Status, empty, list, status};
     pub use crate::dump;
     pub use crate::encode::{
         DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results,
     };
     pub use crate::inline::{Inline, InlineParts, ScoredInline, content, inline};
-    pub use crate::item::{Item, item};
+    pub use crate::item::{Accessory, Item, item};
     pub use crate::layout;
     pub use crate::layout::{Fit, fit};
     pub use crate::link;
     pub use crate::node::{
-        Align, Axis, BadgeNode, Content, FactValue, FactsNode, Gap, IconNode, IconSize, Kind, Node,
-        ProgressNode, StackNode, TextNode, TextStyle, TimeNode, TimeStyle, Tone,
+        Align, Axis, BadgeNode, CollectionNode, Content, EmptyNode, FactValue, FactsNode, Gap,
+        IconNode, IconSize, Kind, Node, ProgressNode, SectionStart, StackNode, StatusNode,
+        TextNode, TextStyle, TimeNode, TimeStyle, Tone,
     };
     pub use crate::report::{Caps, Checked, Diagnostic, DiagnosticKind, Refusal, RefusalKind};
     pub use crate::text::{clean_block_text, clean_text, is_blank};

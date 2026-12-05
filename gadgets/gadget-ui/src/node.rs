@@ -8,7 +8,11 @@
 
 use std::marker::PhantomData;
 
-use crate::Icon;
+use crate::filter::MatcherFilter;
+use crate::inline::Inline;
+use crate::item::Item;
+use crate::ui::Key;
+use crate::{Action, Icon};
 
 /// How far apart the children of a stack sit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,6 +144,52 @@ pub struct TimeNode {
     pub style: TimeStyle,
 }
 
+/// Where a section of a collection starts: it holds the items from
+/// `first` up to the next section's first item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SectionStart {
+    pub title: String,
+    /// An index into [`CollectionNode::items`].
+    pub first: usize,
+}
+
+/// The one list of a view the user moves through.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CollectionNode<M> {
+    /// What a screen reader names the list by.
+    pub label: String,
+    /// The items in the gadget's order.
+    pub items: Vec<Item<M>>,
+    /// In the order of their first items. Items before the first section
+    /// belong to no section.
+    pub sections: Vec<SectionStart>,
+    /// What shows when the list has no item.
+    pub empty: Option<EmptyNode>,
+    /// The empty state's primary action.
+    pub empty_action: Option<Action<M>>,
+    /// The key selected when the view opens or the query changes.
+    pub initial: Option<Key>,
+    /// Set when the host filters the list by the query with the model
+    /// crate's matcher; without it the gadget filters.
+    pub matcher: Option<MatcherFilter>,
+    /// The host shows progress and keeps the items it has.
+    pub loading: bool,
+}
+
+/// A title in the place of content that is not there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EmptyNode {
+    pub title: String,
+    pub description: Option<String>,
+    pub icon: Option<Icon>,
+}
+
+/// A view's status line, which the host announces when it changes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StatusNode {
+    pub text: String,
+}
+
 /// What a node is.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -153,13 +203,19 @@ pub enum Kind<M> {
     Facts(FactsNode),
     Progress(ProgressNode),
     Time(TimeNode),
+    /// An inline view standing in a view, above its collection. Boxed, as
+    /// an inline holds a node itself.
+    Inline(Box<Inline<M>>),
+    Collection(CollectionNode<M>),
+    Empty(EmptyNode),
+    Status(StatusNode),
 }
 
 /// One node of the display tree. `M` is the message type of the actions
-/// a node can hold. No node of this step holds an action, so the
-/// parameter only keeps the types apart: [`Content`] is `Node<Never>`,
-/// and an inline refuses a node of any other message type at compile
-/// time.
+/// a node can hold: the inline, the collection's items and its empty
+/// state hold actions, the display nodes hold none. [`Content`] is
+/// `Node<Never>`, so an inline refuses a node of any other message type
+/// at compile time.
 ///
 /// ```compile_fail
 /// // `Content` is `Node<Never>`, and `Never` has no value, so no

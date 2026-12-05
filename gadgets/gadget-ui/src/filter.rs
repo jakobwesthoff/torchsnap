@@ -9,13 +9,54 @@
 //! It uses `nucleo-matcher` with the configuration core's catalog search
 //! uses, so a list filtered here ranks like the result list.
 
+use std::fmt;
 use std::ops::Range;
 
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::Icon;
 use crate::valid::ValidItem;
+
+/// The matcher as a collection holds it once the gadget asked for it.
+/// A function pointer that only `filter_matcher` sets: a gadget that never
+/// asks for the matcher holds no reference to it, so its build links none
+/// of the matcher's code.
+#[derive(Clone, Copy)]
+pub struct MatcherFilter(MatcherFn);
+
+type MatcherFn = fn(&[Range<usize>], &[ValidItem<Icon>], &str) -> Filtered;
+
+impl MatcherFilter {
+    pub(crate) fn new() -> Self {
+        Self(filter_items::<Icon>)
+    }
+
+    /// Run the matcher, as [`filter_items`] does.
+    pub fn filter(
+        &self,
+        sections: &[Range<usize>],
+        items: &[ValidItem<Icon>],
+        query: &str,
+    ) -> Filtered {
+        (self.0)(sections, items, query)
+    }
+}
+
+impl fmt::Debug for MatcherFilter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("MatcherFilter")
+    }
+}
+
+/// There is one matcher, so any two are equal. Comparing the pointers
+/// would depend on how the compiler merged the code.
+impl PartialEq for MatcherFilter {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
 
 /// What a filtered list shows: the sections that kept an item, in their
 /// order, each with its matching items best first.

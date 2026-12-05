@@ -128,8 +128,17 @@ pub struct KindDef {
 }
 
 /// The kinds that are not display content: the roots and rows of the
-/// search response. A content tree never decodes them as nodes.
-pub(crate) const PLACEMENT_KINDS: &[&str] = &["ts.inline", "ts.results", "ts.item"];
+/// search response, and what only a view places. A content tree never
+/// decodes them as nodes.
+pub(crate) const PLACEMENT_KINDS: &[&str] = &[
+    "ts.inline",
+    "ts.results",
+    "ts.item",
+    "ts.collection",
+    "ts.section",
+    "ts.empty",
+    "ts.status",
+];
 
 /// Kinds a later step adds. An inline that uses one is refused with a
 /// reason that names the step, not dropped as unknown.
@@ -139,6 +148,8 @@ pub(crate) const LATER_KINDS: &[&str] = &["ts.markdown", "ts.code", "ts.image"];
 /// an inline view.
 pub(crate) const NOT_INLINE_KINDS: &[&str] = &[
     "ts.collection",
+    "ts.empty",
+    "ts.status",
     "ts.detail",
     "ts.form",
     "ts.section",
@@ -163,6 +174,8 @@ pub const TIME_STYLES: &[&str] = &["relative", "date", "date-time"];
 pub const ICON_SIZES: &[&str] = &["small", "regular"];
 pub const ICON_KINDS: &[&str] = &["hero-icon", "data-url", "asset-icon", "emoji", "app-icon"];
 pub const FACT_KINDS: &[&str] = &["text", "relative", "date", "date-time"];
+pub const LAYOUTS: &[&str] = &["rows"];
+pub const FILTERS: &[&str] = &["gadget", "matcher"];
 
 pub const KINDS: &[KindDef] = &[
     KindDef {
@@ -251,16 +264,22 @@ pub const KINDS: &[KindDef] = &[
             PropDef::new("score", PropType::Int),
             PropDef::new("action.primary.label", PropType::Text),
             PropDef::new("action.primary.command", PropType::Text),
+            PropDef::new("action.primary.destructive", PropType::Flag),
             PropDef::new("action.secondary.label", PropType::Text),
             PropDef::new("action.secondary.command", PropType::Text),
+            PropDef::new("action.secondary.destructive", PropType::Flag),
             PropDef::new("action.copy.label", PropType::Text),
             PropDef::new("action.copy.command", PropType::Text),
+            PropDef::new("action.copy.destructive", PropType::Flag),
             PropDef::new("action.reveal.label", PropType::Text),
             PropDef::new("action.reveal.command", PropType::Text),
+            PropDef::new("action.reveal.destructive", PropType::Flag),
             PropDef::new("action.delete.label", PropType::Text),
             PropDef::new("action.delete.command", PropType::Text),
+            PropDef::new("action.delete.destructive", PropType::Flag),
             PropDef::new("action.open-settings.label", PropType::Text),
             PropDef::new("action.open-settings.command", PropType::Text),
+            PropDef::new("action.open-settings.destructive", PropType::Flag),
         ],
     },
     KindDef {
@@ -280,19 +299,63 @@ pub const KINDS: &[KindDef] = &[
             PropDef::new("keywords", PropType::Texts),
             PropDef::new("icon-kind", PropType::Text).closed(ICON_KINDS),
             PropDef::new("icon", PropType::Text),
+            PropDef::new("accessories", PropType::Nodes),
             PropDef::new("action.primary.label", PropType::Text),
             PropDef::new("action.primary.command", PropType::Text),
+            PropDef::new("action.primary.destructive", PropType::Flag),
             PropDef::new("action.secondary.label", PropType::Text),
             PropDef::new("action.secondary.command", PropType::Text),
+            PropDef::new("action.secondary.destructive", PropType::Flag),
             PropDef::new("action.copy.label", PropType::Text),
             PropDef::new("action.copy.command", PropType::Text),
+            PropDef::new("action.copy.destructive", PropType::Flag),
             PropDef::new("action.reveal.label", PropType::Text),
             PropDef::new("action.reveal.command", PropType::Text),
+            PropDef::new("action.reveal.destructive", PropType::Flag),
             PropDef::new("action.delete.label", PropType::Text),
             PropDef::new("action.delete.command", PropType::Text),
+            PropDef::new("action.delete.destructive", PropType::Flag),
             PropDef::new("action.open-settings.label", PropType::Text),
             PropDef::new("action.open-settings.command", PropType::Text),
+            PropDef::new("action.open-settings.destructive", PropType::Flag),
         ],
+    },
+    KindDef {
+        kind: "ts.collection",
+        since: 1,
+        props: &[
+            PropDef::new("label", PropType::Text).required().must(),
+            PropDef::new("layout", PropType::Text).one_of("rows", LAYOUTS),
+            PropDef::new("initial", PropType::Text),
+            PropDef::new("filter", PropType::Text)
+                .must()
+                .one_of("gadget", FILTERS),
+            PropDef::new("loading", PropType::Flag),
+            PropDef::new("empty", PropType::Nodes),
+        ],
+    },
+    KindDef {
+        kind: "ts.section",
+        since: 1,
+        props: &[PropDef::new("title", PropType::Text).required().must()],
+    },
+    KindDef {
+        kind: "ts.empty",
+        since: 1,
+        props: &[
+            PropDef::new("title", PropType::Text).required().must(),
+            PropDef::new("description", PropType::Text),
+            PropDef::new("icon-kind", PropType::Text).closed(ICON_KINDS),
+            PropDef::new("icon", PropType::Text),
+            PropDef::new("action.primary.label", PropType::Text),
+            PropDef::new("action.primary.command", PropType::Text),
+            PropDef::new("action.primary.destructive", PropType::Flag),
+        ],
+    },
+    KindDef {
+        kind: "ts.status",
+        since: 1,
+        props: &[PropDef::new("text", PropType::Text).required().must()],
     },
 ];
 

@@ -10,6 +10,8 @@ pub struct Action<C> {
     pub label: Option<String>,
     /// What running the action does.
     pub command: C,
+    /// The host asks the user to confirm before it runs the action.
+    pub destructive: bool,
 }
 
 impl<C> Action<C> {
@@ -18,6 +20,7 @@ impl<C> Action<C> {
         Self {
             label: None,
             command,
+            destructive: false,
         }
     }
 
@@ -26,7 +29,15 @@ impl<C> Action<C> {
         Self {
             label: Some(label.into()),
             command,
+            destructive: false,
         }
+    }
+
+    /// Ask the host for a confirmation before the action runs, for an
+    /// action that deletes or cannot be undone.
+    pub fn destructive(mut self) -> Self {
+        self.destructive = true;
+        self
     }
 }
 

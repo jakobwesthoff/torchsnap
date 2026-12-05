@@ -933,6 +933,24 @@ impl<'a> Walker<'a> {
         Some(actions)
     }
 
+    /// Report what only a view's list draws when it reaches a search
+    /// response: an item's accessories and a slot's destructive flag. The
+    /// result list confirms no action, so the flag is not honoured there
+    /// and the action runs as it would without it.
+    fn ignore_view_only(&mut self, props: &Props<'a>, path: &str) {
+        let found = props.values.iter().any(|(name, value)| {
+            *name == "accessories"
+                || (name.ends_with(".destructive") && **value == Value::Flag(true))
+        });
+        if found {
+            self.diagnostics.push(
+                DiagnosticKind::ViewOnly,
+                path,
+                "accessories and destructive flags take effect only in a view, they are ignored here",
+            );
+        }
+    }
+
     fn offsets(&mut self, props: &Props<'a>, name: &str, text: &str, path: &str) -> Vec<u32> {
         let length = text.encode_utf16().count();
         let given = props.ints(name).unwrap_or_default();
@@ -1046,6 +1064,7 @@ pub fn validate_inline(
             "an inline view needs a title that shows something",
         ));
     }
+    walker.ignore_view_only(&props, path);
     let score = props
         .int("score")
         .map_or(0, |score| score.clamp(0, MAX_INLINE_SCORE));
@@ -1229,6 +1248,7 @@ impl<'a> Walker<'a> {
             );
             return Ok(None);
         }
+        self.ignore_view_only(&props, &path);
         let Some(actions) = self.actions(&props, &path) else {
             self.diagnostics.push(
                 DiagnosticKind::ActionTooLarge,

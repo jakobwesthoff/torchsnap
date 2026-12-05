@@ -7,7 +7,7 @@
 //! for content whose lines are known (`max_lines`, or one line), so
 //! authors and tests can check a view without a window.
 
-use crate::node::{Axis, Content, IconSize, Kind, Node, TextStyle};
+use crate::node::{Axis, Content, EmptyNode, IconSize, Kind, Node, TextStyle};
 use crate::valid::{ValidKind, ValidNode};
 
 /// The inline frame never shrinks below this many points.
@@ -15,6 +15,11 @@ pub const INLINE_MIN_HEIGHT: f32 = 56.0;
 /// The inline frame never grows beyond this many points. Content that
 /// is taller is clipped.
 pub const INLINE_MAX_HEIGHT: f32 = 140.0;
+
+/// The height of one row of a view's list.
+pub const ROW_HEIGHT: f32 = 56.0;
+/// The height of a section's title row in a view's list.
+pub const SECTION_HEADER_HEIGHT: f32 = 28.0;
 
 /// Line heights and fixed sizes in points.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -97,7 +102,33 @@ pub fn estimate_height<M>(node: &Node<M>, metrics: &LayoutMetrics) -> f32 {
         Kind::Facts(facts) => facts.facts.len() as f32 * metrics.fact_row,
         Kind::Progress(_) => metrics.progress_label + metrics.progress_gap + metrics.progress_bar,
         Kind::Time(_) => metrics.text_body,
+        Kind::Inline(inline) => frame_height(inline.content()),
+        Kind::Collection(collection) => match &collection.empty {
+            Some(empty) if collection.items.is_empty() => empty_height(empty, metrics),
+            _ => {
+                collection.items.len() as f32 * ROW_HEIGHT
+                    + collection.sections.len() as f32 * SECTION_HEADER_HEIGHT
+            }
+        },
+        Kind::Empty(empty) => empty_height(empty, metrics),
+        Kind::Status(_) => metrics.text_caption,
     }
+}
+
+/// An empty state: its icon, its title and its description, each on a
+/// line of its own.
+fn empty_height(empty: &EmptyNode, metrics: &LayoutMetrics) -> f32 {
+    let icon = if empty.icon.is_some() {
+        metrics.icon_regular
+    } else {
+        0.0
+    };
+    let description = if empty.description.is_some() {
+        metrics.text_body
+    } else {
+        0.0
+    };
+    icon + metrics.text_title + description
 }
 
 /// The estimated frame height of an inline's content: the content plus

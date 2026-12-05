@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::ScoredInline;
+use crate::node::Tone;
 use crate::ui::Key;
 use crate::{Action, Actions};
 
@@ -35,6 +36,45 @@ impl Icon {
     }
 }
 
+/// What a row of a view's list shows at its right edge. A row shows at
+/// most three; the host drops the rest with a diagnostic. A row of the
+/// result list shows none.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum Accessory {
+    Text(String),
+    /// A point in time, written out relative to now.
+    Time {
+        unix_seconds: i64,
+    },
+    Badge {
+        label: String,
+        tone: Tone,
+    },
+    Icon(Icon),
+}
+
+impl Accessory {
+    pub fn text(text: impl Into<String>) -> Self {
+        Self::Text(text.into())
+    }
+
+    pub fn time(unix_seconds: i64) -> Self {
+        Self::Time { unix_seconds }
+    }
+
+    pub fn badge(label: impl Into<String>, tone: Tone) -> Self {
+        Self::Badge {
+            label: label.into(),
+            tone,
+        }
+    }
+
+    pub fn icon(icon: Icon) -> Self {
+        Self::Icon(icon)
+    }
+}
+
 /// One row of a result list. The fields are private so the row can grow
 /// without a source change in gadgets: they build it with [`item`].
 #[derive(Debug, Clone, PartialEq)]
@@ -46,6 +86,7 @@ pub struct Item<M> {
     keywords: Vec<String>,
     title_highlights: Vec<u32>,
     subtitle_highlights: Vec<u32>,
+    accessories: Vec<Accessory>,
     actions: Actions<M>,
 }
 
@@ -60,6 +101,7 @@ pub fn item<M>(key: impl Into<Key>, title: impl Into<String>) -> Item<M> {
         keywords: Vec::new(),
         title_highlights: Vec::new(),
         subtitle_highlights: Vec::new(),
+        accessories: Vec::new(),
         actions: Actions::new(),
     }
 }
@@ -89,6 +131,12 @@ impl<M> Item<M> {
     /// UTF-16 code unit offsets to highlight in the subtitle.
     pub fn subtitle_highlights(mut self, offsets: Vec<u32>) -> Self {
         self.subtitle_highlights = offsets;
+        self
+    }
+
+    /// Add something to show at the row's right edge, in a view's list.
+    pub fn accessory(mut self, accessory: Accessory) -> Self {
+        self.accessories.push(accessory);
         self
     }
 
@@ -165,6 +213,10 @@ impl<M> Item<M> {
         &self.subtitle_highlights
     }
 
+    pub fn accessory_list(&self) -> &[Accessory] {
+        &self.accessories
+    }
+
     pub fn actions(&self) -> &Actions<M> {
         &self.actions
     }
@@ -179,6 +231,7 @@ impl<M> Item<M> {
             keywords: self.keywords,
             title_highlights: self.title_highlights,
             subtitle_highlights: self.subtitle_highlights,
+            accessories: self.accessories,
             actions: self.actions,
         }
     }
@@ -195,6 +248,7 @@ pub struct ItemParts<M> {
     pub keywords: Vec<String>,
     pub title_highlights: Vec<u32>,
     pub subtitle_highlights: Vec<u32>,
+    pub accessories: Vec<Accessory>,
     pub actions: Actions<M>,
 }
 

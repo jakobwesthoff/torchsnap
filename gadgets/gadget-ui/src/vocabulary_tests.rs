@@ -9,7 +9,7 @@ use serde_json::{Value as Json, json};
 
 use crate::ui::{self, FactValue};
 use crate::vocabulary::{COMMON_PROPS, HOST_LEVEL, KINDS, KindDef, PropDef};
-use crate::{Icon, Never, Value};
+use crate::{Action, Icon, Never, Value};
 
 const FILE: &str = include_str!("../vocabulary.json");
 
@@ -163,6 +163,41 @@ fn every_kind_of_the_table_has_a_builder_and_every_encoded_property_is_listed() 
     wire.nodes.extend(
         ui::encode_results(&rows, |_| unreachable!("no actions"))
             .tree
+            .nodes,
+    );
+    // A view with every node and property only a view has.
+    let destructive = || Action::new("m").destructive();
+    let item = ui::item("k", "t")
+        .accessory(ui::Accessory::text("x"))
+        .primary("Go", "m")
+        .secondary("More", "m")
+        .copy(destructive())
+        .reveal(destructive())
+        .delete(destructive())
+        .open_settings(destructive());
+    let inline = ui::inline("i", "t", ui::text("x"))
+        .primary("Go", "m")
+        .copy(destructive());
+    let view: ui::Node<&str> = ui::vstack()
+        .child(inline)
+        .child(ui::status("x"))
+        .child(
+            ui::list("l")
+                .filter_matcher()
+                .initial("k")
+                .loading(true)
+                .section("s", &[()], |_| "k", |_| item.clone())
+                .empty(
+                    ui::empty("e")
+                        .description("d")
+                        .icon(Icon::Emoji("x".into())),
+                )
+                .empty_action("Go", "m"),
+        )
+        .into();
+    wire.nodes.extend(
+        view.encode_with(|message| Ok(message.to_string()))
+            .expect("encodes")
             .nodes,
     );
     for def in KINDS {

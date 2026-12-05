@@ -364,6 +364,15 @@
           "since": 1
         },
         {
+          "name": "action.primary.destructive",
+          "type": "flag",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
           "name": "action.secondary.label",
           "type": "text",
           "required": false,
@@ -375,6 +384,15 @@
         {
           "name": "action.secondary.command",
           "type": "text",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "action.secondary.destructive",
+          "type": "flag",
           "required": false,
           "default": null,
           "values": [],
@@ -400,6 +418,15 @@
           "since": 1
         },
         {
+          "name": "action.copy.destructive",
+          "type": "flag",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
           "name": "action.reveal.label",
           "type": "text",
           "required": false,
@@ -411,6 +438,15 @@
         {
           "name": "action.reveal.command",
           "type": "text",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "action.reveal.destructive",
+          "type": "flag",
           "required": false,
           "default": null,
           "values": [],
@@ -436,6 +472,15 @@
           "since": 1
         },
         {
+          "name": "action.delete.destructive",
+          "type": "flag",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
           "name": "action.open-settings.label",
           "type": "text",
           "required": false,
@@ -447,6 +492,15 @@
         {
           "name": "action.open-settings.command",
           "type": "text",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "action.open-settings.destructive",
+          "type": "flag",
           "required": false,
           "default": null,
           "values": [],
@@ -543,6 +597,15 @@
           "since": 1
         },
         {
+          "name": "accessories",
+          "type": "nodes",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
           "name": "action.primary.label",
           "type": "text",
           "required": false,
@@ -554,6 +617,15 @@
         {
           "name": "action.primary.command",
           "type": "text",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "action.primary.destructive",
+          "type": "flag",
           "required": false,
           "default": null,
           "values": [],
@@ -579,6 +651,15 @@
           "since": 1
         },
         {
+          "name": "action.secondary.destructive",
+          "type": "flag",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
           "name": "action.copy.label",
           "type": "text",
           "required": false,
@@ -590,6 +671,15 @@
         {
           "name": "action.copy.command",
           "type": "text",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "action.copy.destructive",
+          "type": "flag",
           "required": false,
           "default": null,
           "values": [],
@@ -615,6 +705,15 @@
           "since": 1
         },
         {
+          "name": "action.reveal.destructive",
+          "type": "flag",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
           "name": "action.delete.label",
           "type": "text",
           "required": false,
@@ -626,6 +725,15 @@
         {
           "name": "action.delete.command",
           "type": "text",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "action.delete.destructive",
+          "type": "flag",
           "required": false,
           "default": null,
           "values": [],
@@ -648,6 +756,185 @@
           "default": null,
           "values": [],
           "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "action.open-settings.destructive",
+          "type": "flag",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        }
+      ]
+    },
+    {
+      "kind": "ts.collection",
+      "since": 1,
+      "props": [
+        {
+          "name": "label",
+          "type": "text",
+          "required": true,
+          "default": null,
+          "values": [],
+          "class": "must-understand",
+          "since": 1
+        },
+        {
+          "name": "layout",
+          "type": "text",
+          "required": false,
+          "default": "rows",
+          "values": [
+            "rows"
+          ],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "initial",
+          "type": "text",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "filter",
+          "type": "text",
+          "required": false,
+          "default": "gadget",
+          "values": [
+            "gadget",
+            "matcher"
+          ],
+          "class": "must-understand",
+          "since": 1
+        },
+        {
+          "name": "loading",
+          "type": "flag",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "empty",
+          "type": "nodes",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        }
+      ]
+    },
+    {
+      "kind": "ts.section",
+      "since": 1,
+      "props": [
+        {
+          "name": "title",
+          "type": "text",
+          "required": true,
+          "default": null,
+          "values": [],
+          "class": "must-understand",
+          "since": 1
+        }
+      ]
+    },
+    {
+      "kind": "ts.empty",
+      "since": 1,
+      "props": [
+        {
+          "name": "title",
+          "type": "text",
+          "required": true,
+          "default": null,
+          "values": [],
+          "class": "must-understand",
+          "since": 1
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "icon-kind",
+          "type": "text",
+          "required": false,
+          "default": null,
+          "values": [
+            "hero-icon",
+            "data-url",
+            "asset-icon",
+            "emoji",
+            "app-icon"
+          ],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "icon",
+          "type": "text",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "action.primary.label",
+          "type": "text",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "action.primary.command",
+          "type": "text",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "action.primary.destructive",
+          "type": "flag",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        }
+      ]
+    },
+    {
+      "kind": "ts.status",
+      "since": 1,
+      "props": [
+        {
+          "name": "text",
+          "type": "text",
+          "required": true,
+          "default": null,
+          "values": [],
+          "class": "must-understand",
           "since": 1
         }
       ]

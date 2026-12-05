@@ -128,6 +128,9 @@ pub enum DiagnosticKind {
     /// The estimate puts the content above the tallest frame; what
     /// does not fit is clipped.
     TallerThanFrame,
+    /// A property only a view's list draws, such as an accessory or a
+    /// destructive flag, given outside a view; it is ignored.
+    ViewOnly,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -908,12 +908,49 @@ fn an_icon_kind_without_its_value_is_reported_and_the_item_stays() {
 }
 
 #[test]
-fn accessories_are_not_known_yet_and_are_ignored_with_a_diagnostic() {
-    let mut item = item_node("a", "A");
-    item.props.push(p("accessories", Value::Nodes(vec![])));
-    let checked = results_ok(&rows_wire(vec![item]));
-    assert_eq!(checked.value.items.len(), 1);
-    assert_eq!(kinds(&checked), [DiagnosticKind::UnknownProperty]);
+fn accessories_on_a_result_row_are_ignored_with_a_diagnostic() {
+    let rows = [ui::item::<u8>("a", "A")
+        .accessory(ui::Accessory::text("x"))
+        .scored(1)];
+    let encoded = ui::encode_results(&rows, |_| unreachable!("no actions"));
+    let checked = results_ok(&encoded.tree);
+    assert_eq!(checked.value.items().len(), 1);
+    assert_eq!(kinds(&checked), [DiagnosticKind::ViewOnly]);
+}
+
+#[test]
+fn a_destructive_flag_on_a_result_row_is_ignored_with_a_diagnostic() {
+    let rows = [ui::item("a", "A")
+        .delete(Action::new("remove").destructive())
+        .scored(1)];
+    let encoded = ui::encode_results(&rows, |message: &&str| Ok(message.to_string()));
+    let checked = results_ok(&encoded.tree);
+    let delete = checked.value.items()[0]
+        .actions()
+        .delete
+        .as_ref()
+        .expect("the action stays");
+    assert_eq!(delete.command, "remove");
+    assert!(!delete.destructive);
+    assert_eq!(kinds(&checked), [DiagnosticKind::ViewOnly]);
+}
+
+#[test]
+fn a_destructive_flag_on_a_search_inline_is_ignored_with_a_diagnostic() {
+    let wire = ui::inline("result", "4", ui::text("4"))
+        .copy(Action::new("copy").destructive())
+        .scored(900)
+        .encode_with(|message: &&str| Ok(message.to_string()))
+        .expect("encodes");
+    let checked = inline_ok(&wire);
+    let copy = checked
+        .value
+        .actions()
+        .copy
+        .as_ref()
+        .expect("the action stays");
+    assert!(!copy.destructive);
+    assert_eq!(kinds(&checked), [DiagnosticKind::ViewOnly]);
 }
 
 #[test]

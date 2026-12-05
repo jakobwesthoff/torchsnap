@@ -7,10 +7,10 @@
 use std::fmt;
 
 use crate::inline::{Inline, ScoredInline};
-use crate::item::{Item, Scored};
-use crate::node::{FactValue, Kind, Node};
+use crate::item::{Accessory, Item, Scored};
+use crate::node::{CollectionNode, EmptyNode, FactValue, Kind, Node};
 use crate::wire::{WireNode, WireTree};
-use crate::{Icon, Prop, Slot, Value};
+use crate::{Action, Icon, Never, Prop, Slot, Value};
 
 /// A message of an inline's action that could not be turned into the
 /// command string the host stores.
@@ -37,23 +37,45 @@ fn text_prop(name: &str, value: impl Into<String>) -> Prop {
     Prop::new(name, Value::Text(value.into()))
 }
 
-/// Append `node` and, after it, everything below it. Returns the index
-/// the node got. A parent is always pushed before its children, so every
-/// reference in the table points forward.
-fn push<M>(nodes: &mut Vec<WireNode>, node: &Node<M>) -> u32 {
+/// What turns an action's message into the command string the host
+/// stores.
+type Messages<'a, M> = dyn FnMut(&M) -> Result<String, String> + 'a;
+
+/// Append a node of `kind` with no properties yet and return its index.
+/// A parent is always pushed before its children, so every reference in
+/// the table points forward.
+fn reserve(nodes: &mut Vec<WireNode>, kind: &str, key: Option<&str>) -> u32 {
     let index = nodes.len() as u32;
     nodes.push(WireNode {
-        kind: String::new(),
-        key: node.key().map(str::to_owned),
+        kind: kind.to_owned(),
+        key: key.map(str::to_owned),
         props: Vec::new(),
         children: Vec::new(),
     });
+    index
+}
 
+/// Append `node` and, after it, everything below it. Returns the index
+/// the node got.
+fn push<M>(
+    nodes: &mut Vec<WireNode>,
+    node: &Node<M>,
+    messages: &mut Messages<'_, M>,
+) -> Result<u32, EncodeError> {
+    match node.kind() {
+        Kind::Inline(inline) => return push_inline(nodes, inline, None, messages),
+        Kind::Collection(collection) => {
+            return push_collection(nodes, node.key(), collection, messages);
+        }
+        _ => {}
+    }
+
+    let index = reserve(nodes, "", node.key());
     let mut children = Vec::new();
     let (kind, props) = match node.kind() {
         Kind::Stack(stack) => {
             for child in &stack.children {
-                children.push(push(nodes, child));
+                children.push(push(nodes, child, messages)?);
             }
             (
                 "ts.stack",
@@ -137,12 +159,163 @@ fn push<M>(nodes: &mut Vec<WireNode>, node: &Node<M>) -> u32 {
                 text_prop("style", time.style.wire_name()),
             ],
         ),
+        Kind::Empty(empty) => ("ts.empty", empty_props(empty)),
+        Kind::Status(status) => ("ts.status", vec![text_prop("text", &status.text)]),
+        Kind::Inline(_) | Kind::Collection(_) => unreachable!("pushed above"),
     };
 
     let slot = &mut nodes[index as usize];
     slot.kind = kind.to_owned();
     slot.props = props;
     slot.children = children;
+    Ok(index)
+}
+
+fn empty_props(empty: &EmptyNode) -> Vec<Prop> {
+    let mut props = vec![text_prop("title", &empty.title)];
+    if let Some(description) = &empty.description {
+        props.push(text_prop("description", description));
+    }
+    if let Some(icon) = &empty.icon {
+        props.extend(icon_props(icon));
+    }
+    props
+}
+
+/// A collection: its sections and items as children in the gadget's
+/// order, its empty state as a `nodes` property after them.
+fn push_collection<M>(
+    nodes: &mut Vec<WireNode>,
+    key: Option<&str>,
+    collection: &CollectionNode<M>,
+    messages: &mut Messages<'_, M>,
+) -> Result<u32, EncodeError> {
+    let index = reserve(nodes, "ts.collection", key);
+    let mut props = vec![
+        text_prop("label", &collection.label),
+        text_prop("layout", "rows"),
+    ];
+    if let Some(initial) = &collection.initial {
+        props.push(text_prop("initial", initial));
+    }
+    if collection.matcher.is_some() {
+        props.push(text_prop("filter", "matcher"));
+    }
+    if collection.loading {
+        props.push(Prop::new("loading", Value::Flag(true)));
+    }
+
+    // A section node stands before its first item, so the host reads the
+    // section table off the order of the children.
+    let mut children = Vec::new();
+    let mut sections = collection.sections.iter().peekable();
+    for (position, item) in collection.items.iter().enumerate() {
+        while let Some(section) = sections.next_if(|section| section.first <= position) {
+            children.push(push_section(nodes, &section.title));
+        }
+        children.push(push_item(nodes, item, None, messages)?);
+    }
+    // Sections that start after the last item hold none; they are written
+    // all the same, and the host drops them.
+    for section in sections {
+        children.push(push_section(nodes, &section.title));
+    }
+
+    if let Some(empty) = &collection.empty {
+        let at = reserve(nodes, "ts.empty", None);
+        let mut empty_props = empty_props(empty);
+        if let Some(action) = &collection.empty_action {
+            empty_props.extend(slot_props(Slot::Primary, action, messages)?);
+        }
+        nodes[at as usize].props = empty_props;
+        props.push(Prop::new("empty", Value::Nodes(vec![at])));
+    }
+
+    let slot = &mut nodes[index as usize];
+    slot.props = props;
+    slot.children = children;
+    Ok(index)
+}
+
+fn push_section(nodes: &mut Vec<WireNode>, title: &str) -> u32 {
+    let index = reserve(nodes, "ts.section", None);
+    nodes[index as usize].props = vec![text_prop("title", title)];
+    index
+}
+
+/// A row: a `ts.item` node, then the leaf nodes of its accessories, which
+/// its `accessories` property names.
+fn push_item<M>(
+    nodes: &mut Vec<WireNode>,
+    item: &Item<M>,
+    score: Option<u32>,
+    messages: &mut Messages<'_, M>,
+) -> Result<u32, EncodeError> {
+    let actions = action_props(item.actions(), &mut *messages)?;
+    let mut props = vec![text_prop("title", item.title_text())];
+    if let Some(score) = score {
+        props.push(Prop::new("score", Value::Int(i64::from(score))));
+    }
+    if let Some(subtitle) = item.subtitle_text() {
+        props.push(text_prop("subtitle", subtitle));
+    }
+    for (name, offsets) in [
+        ("title-highlights", item.title_highlight_offsets()),
+        ("subtitle-highlights", item.subtitle_highlight_offsets()),
+    ] {
+        if !offsets.is_empty() {
+            let ints = offsets.iter().map(|&offset| i64::from(offset)).collect();
+            props.push(Prop::new(name, Value::Ints(ints)));
+        }
+    }
+    if !item.keyword_list().is_empty() {
+        props.push(Prop::new(
+            "keywords",
+            Value::Texts(item.keyword_list().to_vec()),
+        ));
+    }
+    if let Some(icon) = item.icon_ref() {
+        props.extend(icon_props(icon));
+    }
+    props.extend(actions);
+
+    let index = reserve(nodes, "ts.item", Some(item.key()));
+    let accessories: Vec<u32> = item
+        .accessory_list()
+        .iter()
+        .map(|accessory| push_accessory(nodes, accessory))
+        .collect();
+    if !accessories.is_empty() {
+        props.push(Prop::new("accessories", Value::Nodes(accessories)));
+    }
+    nodes[index as usize].props = props;
+    Ok(index)
+}
+
+/// An accessory as the leaf node of its kind, with the defaults the host
+/// draws an accessory with.
+fn push_accessory(nodes: &mut Vec<WireNode>, accessory: &Accessory) -> u32 {
+    let (kind, props) = match accessory {
+        Accessory::Text(text) => ("ts.text", vec![text_prop("text", text)]),
+        Accessory::Time { unix_seconds } => (
+            "ts.time",
+            vec![Prop::new("unix-seconds", Value::Int(*unix_seconds))],
+        ),
+        Accessory::Badge { label, tone } => (
+            "ts.badge",
+            vec![
+                text_prop("label", label),
+                text_prop("tone", tone.wire_name()),
+            ],
+        ),
+        Accessory::Icon(icon) => {
+            let mut props = icon_props(icon);
+            props.push(text_prop("size", "small"));
+            ("ts.icon", props)
+        }
+    };
+    let index = reserve(nodes, kind, None);
+    nodes[index as usize].props = props;
     index
 }
 
@@ -159,54 +332,96 @@ pub(crate) fn icon_props(icon: &Icon) -> Vec<Prop> {
 }
 
 impl<M> Node<M> {
-    /// The tree as the table the host receives.
-    pub fn encode(&self) -> WireTree {
+    /// The tree as the table the host receives. `messages` turns an
+    /// action's message into the command string the host keeps; a
+    /// message that does not encode fails the whole tree.
+    pub fn encode_with(
+        &self,
+        mut messages: impl FnMut(&M) -> Result<String, String>,
+    ) -> Result<WireTree, EncodeError> {
         let mut nodes = Vec::new();
-        push(&mut nodes, self);
-        WireTree {
+        push(&mut nodes, self, &mut messages)?;
+        Ok(WireTree {
             root: 0,
             nodes,
             props: Vec::new(),
-        }
+        })
     }
 }
 
-/// The action properties of every filled slot, in slot order. A default
-/// label has no property.
+impl Node<Never> {
+    /// The tree as the table the host receives. Content holds no action,
+    /// so encoding cannot fail.
+    pub fn encode(&self) -> WireTree {
+        self.encode_with(|never| match *never {})
+            .expect("content holds no message to encode")
+    }
+}
+
+/// The properties of one filled slot. A default label has no property, and
+/// neither has an action that is not destructive.
+fn slot_props<M>(
+    slot: Slot,
+    action: &Action<M>,
+    messages: &mut Messages<'_, M>,
+) -> Result<Vec<Prop>, EncodeError> {
+    let command = messages(&action.command).map_err(|reason| EncodeError { slot, reason })?;
+    let name = slot.wire_name();
+    let mut props = Vec::new();
+    if let Some(label) = &action.label {
+        props.push(text_prop(&format!("action.{name}.label"), label));
+    }
+    props.push(text_prop(&format!("action.{name}.command"), command));
+    if action.destructive {
+        props.push(Prop::new(
+            format!("action.{name}.destructive"),
+            Value::Flag(true),
+        ));
+    }
+    Ok(props)
+}
+
+/// The action properties of every filled slot, in slot order.
 pub(crate) fn action_props<M>(
     actions: &crate::Actions<M>,
     mut messages: impl FnMut(&M) -> Result<String, String>,
 ) -> Result<Vec<Prop>, EncodeError> {
     let mut props = Vec::new();
     for (slot, action) in actions.iter() {
-        let command = messages(&action.command).map_err(|reason| EncodeError { slot, reason })?;
-        let name = slot.wire_name();
-        if let Some(label) = &action.label {
-            props.push(text_prop(&format!("action.{name}.label"), label));
-        }
-        props.push(text_prop(&format!("action.{name}.command"), command));
+        props.extend(slot_props(slot, action, &mut messages)?);
     }
     Ok(props)
+}
+
+/// An inline: a `ts.inline` node with its title, score and actions as
+/// properties, and its content as the one child.
+fn push_inline<M>(
+    nodes: &mut Vec<WireNode>,
+    inline: &Inline<M>,
+    score: Option<u32>,
+    messages: &mut Messages<'_, M>,
+) -> Result<u32, EncodeError> {
+    let mut props = vec![text_prop("title", inline.title_text())];
+    if let Some(score) = score {
+        props.push(Prop::new("score", Value::Int(i64::from(score))));
+    }
+    props.extend(action_props(inline.actions(), &mut *messages)?);
+
+    let index = reserve(nodes, "ts.inline", Some(inline.key()));
+    let content = push(nodes, inline.content(), &mut |never| match *never {})?;
+    let slot = &mut nodes[index as usize];
+    slot.props = props;
+    slot.children = vec![content];
+    Ok(index)
 }
 
 fn encode_inline<M>(
     inline: &Inline<M>,
     score: Option<u32>,
-    messages: impl FnMut(&M) -> Result<String, String>,
+    mut messages: impl FnMut(&M) -> Result<String, String>,
 ) -> Result<WireTree, EncodeError> {
-    let mut props = vec![text_prop("title", inline.title_text())];
-    if let Some(score) = score {
-        props.push(Prop::new("score", Value::Int(i64::from(score))));
-    }
-    props.extend(action_props(inline.actions(), messages)?);
-
-    let mut nodes = vec![WireNode {
-        kind: "ts.inline".to_owned(),
-        key: Some(inline.key().to_owned()),
-        props,
-        children: vec![1],
-    }];
-    push(&mut nodes, inline.content());
+    let mut nodes = Vec::new();
+    push_inline(&mut nodes, inline, score, &mut messages)?;
     Ok(WireTree {
         root: 0,
         nodes,
@@ -279,63 +494,25 @@ fn encode_items<'a, M: 'a>(
     mut messages: impl FnMut(&M) -> Result<String, String>,
 ) -> EncodedResults {
     let mut nodes = Vec::new();
+    reserve(&mut nodes, "ts.results", None);
+    let mut rows = Vec::new();
     let mut dropped = Vec::new();
     for (item, score) in items {
-        let actions = match action_props(item.actions(), &mut messages) {
-            Ok(actions) => actions,
-            Err(error) => {
-                dropped.push(DroppedRow {
-                    key: item.key().to_owned(),
-                    error,
-                });
-                continue;
-            }
-        };
-        let mut props = vec![text_prop("title", item.title_text())];
-        if let Some(score) = score {
-            props.push(Prop::new("score", Value::Int(i64::from(score))));
+        // `push_item` fails before it appends anything, so a dropped row
+        // leaves no node behind.
+        match push_item(&mut nodes, item, score, &mut messages) {
+            Ok(index) => rows.push(index),
+            Err(error) => dropped.push(DroppedRow {
+                key: item.key().to_owned(),
+                error,
+            }),
         }
-        if let Some(subtitle) = item.subtitle_text() {
-            props.push(text_prop("subtitle", subtitle));
-        }
-        for (name, offsets) in [
-            ("title-highlights", item.title_highlight_offsets()),
-            ("subtitle-highlights", item.subtitle_highlight_offsets()),
-        ] {
-            if !offsets.is_empty() {
-                let ints = offsets.iter().map(|&offset| i64::from(offset)).collect();
-                props.push(Prop::new(name, Value::Ints(ints)));
-            }
-        }
-        if !item.keyword_list().is_empty() {
-            props.push(Prop::new(
-                "keywords",
-                Value::Texts(item.keyword_list().to_vec()),
-            ));
-        }
-        if let Some(icon) = item.icon_ref() {
-            props.extend(icon_props(icon));
-        }
-        props.extend(actions);
-        nodes.push(WireNode {
-            kind: "ts.item".to_owned(),
-            key: Some(item.key().to_owned()),
-            props,
-            children: Vec::new(),
-        });
     }
-
-    let mut table = vec![WireNode {
-        kind: "ts.results".to_owned(),
-        key: None,
-        props: Vec::new(),
-        children: (1..=nodes.len() as u32).collect(),
-    }];
-    table.extend(nodes);
+    nodes[0].children = rows;
     EncodedResults {
         tree: WireTree {
             root: 0,
-            nodes: table,
+            nodes,
             props: Vec::new(),
         },
         dropped,
@@ -357,7 +534,7 @@ impl<M> ScoredInline<M> {
     }
 }
 
-impl<M> Node<M> {
+impl Node<Never> {
     /// Encode and validate as a content tree with the host's caps.
     pub fn validate(
         &self,
