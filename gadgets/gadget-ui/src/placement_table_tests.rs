@@ -115,7 +115,14 @@ fn key_of(kind: &str) -> Option<&'static str> {
 
 /// The keys the copies of one kind get: each its own, so a second copy is
 /// never dropped for taking the first one's.
-const COPY_KEYS: [&str; 4] = ["k0", "k1", "k2", "k3"];
+const COPY_KEYS: [&str; PROBE_CAP] = ["k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7"];
+
+/// How many copies of a kind and how many children of a container the
+/// probes try. A limit that is not below this reads as "no limit" in the
+/// table, so the cap stays above the largest limit the validator has
+/// (`MAX_ACCESSORIES` and the child counts of the containers) with room
+/// for a new rule.
+const PROBE_CAP: usize = 8;
 
 /// `count` copies of `kind` below `context`'s root, each with `kids` as its
 /// children and its own key when the kind takes one. A kind that only
@@ -252,7 +259,7 @@ const CONTAINERS: [&str; 8] = [
 /// `count` children for `kind`: items for the kinds that hold items, text
 /// leaves for the others.
 fn kids(kind: &str, count: usize) -> Vec<Spec> {
-    const KEYS: [&str; 5] = ["i0", "i1", "i2", "i3", "i4"];
+    const KEYS: [&str; PROBE_CAP] = ["i0", "i1", "i2", "i3", "i4", "i5", "i6", "i7"];
     (0..count)
         .map(|index| match kind {
             "ts.collection" | "ts.results" => spec("ts.item", Some(KEYS[index]), vec![]),
@@ -304,22 +311,22 @@ fn observed(kind: &'static str) -> Json {
                 key_outcomes.push(without);
             }
         }
-        // How many copies fit: up to four are tried.
-        let fit = (1..=4)
+        // How many copies fit: up to `PROBE_CAP` are tried.
+        let fit = (1..=PROBE_CAP)
             .take_while(|count| accepted(context, kind, key, natural(kind), *count))
             .last()
             .unwrap_or(0);
-        if fit < 4 {
+        if fit < PROBE_CAP {
             max_per_tree = Some(max_per_tree.map_or(fit, |known| known.min(fit)));
             max_outcomes.push(outcome(context, kind, key, natural(kind), fit + 1));
         }
         if CONTAINERS.contains(&kind) {
-            let taken: Vec<usize> = (0..=4)
+            let taken: Vec<usize> = (0..=PROBE_CAP)
                 .filter(|count| accepted(context, kind, key, kids(kind, *count), 1))
                 .collect();
             let (low, high) = (taken[0], *taken.last().expect("some count fits"));
             min_children = min_children.max(low);
-            if high < 4 {
+            if high < PROBE_CAP {
                 max_children = Some(max_children.map_or(high, |known| known.min(high)));
                 children_outcomes.push(outcome(context, kind, key, kids(kind, high + 1), 1));
             }

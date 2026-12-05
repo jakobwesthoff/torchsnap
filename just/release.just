@@ -173,7 +173,7 @@ release-build version:
     # refreshed in the release commit, so the copy a later release is
     # checked against says what this one shipped.
     release_api=gadgets/released-api
-    if [ ! -e "$release_api/accepted-breaks.toml" ]; then
+    if [ ! -d "$release_api" ]; then
         echo "release-build: no gadgets/released-api in this tree, skipped its gadget API check"
     else
         # A subshell, so its temporary files go with it whichever way it ends.

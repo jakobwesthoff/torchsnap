@@ -268,24 +268,44 @@ fn extensions(released: &Value, current: &Value, findings: &mut Vec<Finding>) {
 
 /// V4 for the rules, named `refusal/<name>` when the validator refuses the
 /// tree and `diagnostic/<name>` when it accepts the tree and reports. One
-/// that refused may report instead, never the reverse, and none is gone.
+/// that refused may report instead, never the reverse, none is gone, and
+/// none may start to drop more than it did: a notice that repairs is a
+/// finding.
 fn rules(released: &Value, current: &Value, findings: &mut Vec<Finding>) {
-    let live: Vec<&str> = array(&current["rules"])
+    /// How hard a rule hits the tree: it only reports, it drops what it
+    /// cannot keep, or it refuses the tree.
+    fn severity(outcome: &str) -> u8 {
+        match outcome {
+            "notice" => 0,
+            "repair" => 1,
+            _ => 2,
+        }
+    }
+    let live: Vec<(&str, &str)> = array(&current["rules"])
         .iter()
-        .map(|rule| text(&rule["id"]))
+        .map(|rule| (text(&rule["id"]), text(&rule["outcome"])))
         .collect();
+    let find = |id: &str| live.iter().find(|(live_id, _)| *live_id == id);
     for rule in array(&released["rules"]) {
         let id = text(&rule["id"]);
-        let kept = live.contains(&id)
-            || id
-                .strip_prefix("refusal/")
-                .is_some_and(|name| live.contains(&format!("diagnostic/{name}").as_str()));
-        if !kept {
-            findings.push(Finding::new(
+        let kept = find(id).or_else(|| {
+            let name = id.strip_prefix("refusal/")?;
+            find(&format!("diagnostic/{name}"))
+        });
+        match kept {
+            None => findings.push(Finding::new(
                 "V4",
                 format!("rules/{id}"),
                 format!("the rule `{id}` no longer works as the release did"),
-            ));
+            )),
+            Some((_, outcome)) if severity(outcome) > severity(text(&rule["outcome"])) => {
+                findings.push(Finding::new(
+                    "V4",
+                    format!("rules/{id}"),
+                    format!("the rule `{id}` now does more to the tree: {outcome}"),
+                ));
+            }
+            Some(_) => {}
         }
     }
 }
@@ -334,7 +354,8 @@ mod tests {
             "extensions": [{ "kind": "x.chart", "since": 1 }],
             "rules": [
                 { "id": "refusal/empty-table", "outcome": "refuse" },
-                { "id": "diagnostic/text-cut", "outcome": "repair" }
+                { "id": "diagnostic/text-cut", "outcome": "repair" },
+                { "id": "diagnostic/unkeyed-state", "outcome": "notice" }
             ]
         })
     }
@@ -540,9 +561,22 @@ mod tests {
             only(&live),
             [
                 "V4 rules/diagnostic/text-cut",
+                "V4 rules/diagnostic/unkeyed-state",
                 "V4 rules/refusal/empty-table"
             ]
         );
+    }
+
+    #[test]
+    fn a_notice_that_starts_dropping_nodes_is_v4_and_the_reverse_is_not() {
+        let live = changed(|live| {
+            live["rules"][2]["outcome"] = json!("repair");
+        });
+        assert_eq!(only(&live), ["V4 rules/diagnostic/unkeyed-state"]);
+        let live = changed(|live| {
+            live["rules"][1]["outcome"] = json!("notice");
+        });
+        assert_eq!(only(&live), Vec::<String>::new());
     }
 
     #[test]

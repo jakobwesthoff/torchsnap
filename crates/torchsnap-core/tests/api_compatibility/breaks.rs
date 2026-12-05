@@ -73,6 +73,8 @@ fn depth_of(rule: &str, path: &str) -> usize {
         // The vocabulary: `level` alone, the rest a kind, property,
         // record, extension or rule below its section.
         "V1" | "V2" | "V3" | "V4" if path == "level" => 1,
+        // A rule is named by its family and its name: `rules/refusal/x`.
+        "V4" if path.starts_with("rules/") || path == "rules" => 3,
         "V1" | "V2" | "V3" | "V4" => 2,
         _ => 1,
     }
@@ -232,10 +234,14 @@ mod tests {
             "R5 torchsnap:gadget/world/gadget",
             "M4 manifests",
             "V1 kinds",
+            "V4 rules",
+            "V4 rules/refusal",
+            "V4 rules/diagnostic",
         ] {
             let (rule, path) = split(text);
             let entries = [entry(RELEASED, text)];
-            let found = problems(&entries, &[finding(rule, path)]);
+            let deeper = format!("{path}/some-rule");
+            let found = problems(&entries, &[finding(rule, &deeper)]);
             assert!(
                 found.iter().any(|line| line.contains("names more than")),
                 "{text}: {found:?}"

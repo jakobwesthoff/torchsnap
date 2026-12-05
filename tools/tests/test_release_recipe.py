@@ -621,6 +621,13 @@ class BuildGadgetApiTest(ReleaseCase):
         self.assertEqual(len(skips), 1, result.stdout)
         self.assertEqual(self.calls_starting("cargo-api-check"), [])
 
+    def test_a_copy_directory_without_its_list_of_breaks_is_not_skipped(self):
+        git(self.repo, "rm", "-q", "gadgets/released-api/accepted-breaks.toml")
+        self.commit_and_push("the list of accepted breaks is gone")
+        result = self.build()
+        self.assertNotIn("no gadgets/released-api in this tree", result.stdout)
+        self.assertEqual(len(self.calls_starting("cargo-api-check")), 1)
+
 
 class BuildRealArchiveTest(ReleaseCase):
     def downloads(self):
