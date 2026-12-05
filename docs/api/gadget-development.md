@@ -1076,8 +1076,8 @@ fn view(&self) -> ui::Primitive<Msg> {
         return ui::empty_state(ui::EmptyState {
             icon: Some(Icon::HeroIcon("document-text".into())),
             description: Some("Notes you write show up here".into()),
-            actions: Actions::new().primary("New Note", Msg::New),
-            ..ui::EmptyState::new("empty", "No notes")
+            actions: Some(("empty".into(), Actions::new().primary("New Note", Msg::New))),
+            ..ui::EmptyState::new("No notes")
         });
     }
     // Pinned notes first, under a section of their own.
@@ -1149,9 +1149,9 @@ fn row(note: &Note) -> ui::Primitive<Msg> {
   points high above its first row.
 - While there is nothing to list, a view shows `ui::empty_state` in the
   list's place, as the clipboard history does.
-  `ui::EmptyState::new(key, title)` has no icon, hint or actions. With
-  actions, the empty state is an actionable keyed `key`, and a click runs
-  its primary action.
+  `ui::EmptyState::new(title)` has no icon, hint or actions. With
+  `actions: Some((key, actions))`, the empty state is an actionable keyed
+  `key`, and a click runs its primary action.
 - `Cmd::select(key)` selects the actionable keyed `key` in the first stop
   in tree order that holds it. `Cmd::select_in(stop_key_path, key)`
   selects it in the tabgroup, list or grid at that key path, for a key
@@ -1356,9 +1356,13 @@ result list only. A view that ranks its own list adds the score of
 `TwoFifths`, the default, or `Half`) and gives the rest of the width and
 the whole height to the detail of the selected row. The detail pane has the divider
 to the list as its left border and no padding of its own. It clips, and
-it stretches the one tree the view sends as `detail` over its whole
-area, so the view lays the detail out itself. While `detail` is `None`
-the pane shows the detail placeholder, an outline of lines and facts.
+it stretches the one tree the view sends as `detail` across its width.
+The view lays the detail out itself: the pane leaves the root's `grow`
+and `min.height` as the view set them. A detail that fills the pane's
+height sets `grow` to 1, and `min.height` to 0 so that a scroll area
+inside it scrolls instead of the pane cutting it. While `detail` is
+`None` the pane shows the detail placeholder, an outline of lines and
+facts.
 
 A view loads its detail by subscribing to the selection:
 
@@ -1386,8 +1390,9 @@ fn view(&self) -> ui::Primitive<Msg> {
     ))
 }
 
-/// The note's text in a scroll area that Ctrl+D and Ctrl+U scroll from
-/// the search field, and under it, out of the scrolling, its facts.
+/// Over the pane's whole height, the note's text in a scroll area that
+/// Ctrl+D and Ctrl+U scroll from the search field, and under it, out of
+/// the scrolling, its facts.
 fn detail(note: &Note) -> ui::Primitive<Msg> {
     let body = ui::Primitive::from(ui::primitives::MarkdownProps {
         source: ui::Block::sanitized(&note.body),
@@ -1406,11 +1411,16 @@ fn detail(note: &Note) -> ui::Primitive<Msg> {
         }],
         ui::FactsLayout::Cells,
     );
-    ui::column(ui::Column::new(vec![
+    let mut detail = ui::column(ui::Column::new(vec![
         ui::scroll_area(note.id.as_str(), vec![content]),
         ui::horizontal_divider(),
         facts,
-    ]))
+    ]));
+    if let ui::Primitive::Div(div) = &mut detail {
+        div.sizing.grow = 1.0;
+        div.sizing.min.height = ui::Size::Points(0.0);
+    }
+    detail
 }
 ```
 

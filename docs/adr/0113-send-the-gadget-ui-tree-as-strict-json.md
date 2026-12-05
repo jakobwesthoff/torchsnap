@@ -109,11 +109,16 @@ no longer holds. Primitives and fields are the types and fields of the
 serde types, and within a major they only grow.
 
 **The types are the vocabulary.** No table and no generated schema lists the
-kinds and properties. The placement rules (where a kind may stand, how many,
-whether it needs a key, how many children) are in `placement.rs` of
-`torchsnap-gadget-ui-host`. `placement_table_tests` puts each kind into each
-entry point and checks the places and the number per tree that `placement.rs`
-lists against the validator's answer.
+kinds and properties. Whether a kind needs a key is its type's: the key
+field of a list, a grid, a tabgroup and an actionable is no `Option`, and
+a `div`'s is. Where a kind may stand and how many a tree holds is the kit's
+stop walk's (`torchsnap_ui_kit::stops`), and display-only content and the
+caps, children per container among them, are the check's
+(`primitive_check.rs` of `torchsnap-gadget-ui-host`). The kit's
+`stops_cases.json` gives the trees the walk accepts and the ones it refuses;
+the walk's tests, the host check's
+(`every_shared_stop_case_is_accepted_or_refused_as_its_file_says`) and the
+renderer's hold to its verdicts.
 
 **The live corpus is the check.** The hand-written trees of
 `gadgets/gadget-ui-host/corpus/` (a minimal and a maximal tree per kind, one

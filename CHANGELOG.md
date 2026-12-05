@@ -21,9 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ui::Code::new(key, text)` (with `wrap`), `ui::Column::new(children)`
   (with `gap` and `padding` in points, `ui::Edges<f32>`) and
   `ui::ListWithDetail::new(list, detail)`, which holds a `ui::List`;
-  `ui::EmptyState::new(key, title)` and
+  `ui::EmptyState::new(title)` and
   `ui::Dialog::new(key, tone, title, confirm)` start the other two
-  structs. A text input takes anything that converts into a `ui::Line`
+  structs. An empty state's key comes with its actions
+  (`actions: Some((key, actions))`), so one without actions has none. A text input takes anything that converts into a `ui::Line`
   or `ui::Block` (`ui::status_line(text)`, `ui::badge(label, scale)`), an
   optional one an `Option<ui::Line>` (`ui::group`, `ui::progress`).
   `ui::horizontal_divider()` and `ui::vertical_divider()` name the line
@@ -86,9 +87,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at most 32 million pixels a second.
 - Gadget views show a list beside the detail of its selected row
   (`ui::list_with_detail`), the list at a third, two fifths or half of the
-  width. The detail takes the rest of the width and the whole height, and
-  its pane shows a placeholder while the detail is on its way or nothing
-  is selected.
+  width. The detail's pane takes the rest of the width and the whole
+  height, and shows a placeholder while the detail is on its way or
+  nothing is selected. For gadget authors: the pane does not size the
+  detail. It stretches the detail across its width and keeps the
+  detail root's own `grow` and `min.height`, so a detail that fills the
+  pane's height sets `grow` 1 and `min.height` 0 itself, as the clipboard
+  history's does.
 - An inline view, of a search or of a view, can show code, markdown and
   pictures. A search's inline view shows only pictures of the gadget's
   package; the SDK warns about others, which stay a tinted box, and its

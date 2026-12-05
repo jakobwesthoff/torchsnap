@@ -600,13 +600,7 @@ fn a_query_without_matches_shows_the_empty_state() {
     let gadget = started();
     let mut session = picker(&gadget, "");
     let _ = session.query("zzqqxxj");
-    let empty = ui::empty_state(ui::EmptyState {
-        key: "empty".into(),
-        icon: None,
-        title: "No emoji match".into(),
-        description: None,
-        actions: Actions::new(),
-    });
+    let empty = ui::empty_state(ui::EmptyState::new("No emoji match"));
     assert_eq!(parts(session.tree()), [empty], "no grid and no caption");
 }
 

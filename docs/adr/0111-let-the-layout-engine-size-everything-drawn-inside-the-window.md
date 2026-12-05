@@ -35,9 +35,10 @@ code block or a scroll area is a direct child of such a box or of a
 wrapper that is itself a flex item. A virtual list gets no height from a
 percentage of a grown box, so it is laid over the box as an absolute child
 of the box's full size. The detail pane of the kit's list with detail is
-a column that stretches the detail across its width and gives it the
-pane's height with a minimum height of 0, so a scroll area inside the
-detail takes the overflow and the pane does not cut it.
+a column that stretches the detail across its width; the gadget lays out
+the detail. A detail that takes the pane's height grows with a minimum
+height of 0, so a scroll area inside the detail takes the overflow and the
+pane does not cut it.
 
 A gadget view has the height of the view's area, in every case. Its
 display nodes and its inline take their own height and give way to the

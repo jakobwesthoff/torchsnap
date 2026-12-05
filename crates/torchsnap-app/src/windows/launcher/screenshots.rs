@@ -965,11 +965,9 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
         }
         // A gadget shows the empty state in the list's place.
         ViewScene::Empty => empty_state(EmptyState {
-            key: "empty".into(),
             icon: Some(hero("document-text")),
-            title: line("No notes yet"),
             description: Some(line("Notes you write show here.")),
-            actions: Actions::new(),
+            ..EmptyState::new(line("No notes yet"))
         }),
         ViewScene::CalcHint => calculator_hint(),
         ViewScene::CalcError => calculator_error(),
@@ -1069,9 +1067,9 @@ fn list_with_detail_tree(scene: ViewScene) -> Tree {
             ))
         })
         .collect();
-    // The detail as the clipboard history lays it out: the content in a
-    // scroll area, and under it the facts, or without facts the room they
-    // would take below the content.
+    // The detail as the clipboard history lays it out: over the pane's
+    // whole height, the content in a scroll area, and under it the facts,
+    // or without facts the room they would take below the content.
     let padding = |left, right, top, bottom| Edges {
         top,
         right,
@@ -1099,12 +1097,14 @@ fn list_with_detail_tree(scene: ViewScene) -> Tree {
             ])
         }));
     }
+    let mut detail = kit_column(Column::new(parts));
+    if let Primitive::Div(div) = &mut detail {
+        div.sizing.grow = 1.0;
+        div.sizing.min.height = Size::Points(0.0);
+    }
     list_with_detail(ListWithDetail {
         share: Share::TwoFifths,
-        ..ListWithDetail::new(
-            List::new("history", line("History"), rows),
-            Some(kit_column(Column::new(parts))),
-        )
+        ..ListWithDetail::new(List::new("history", line("History"), rows), Some(detail))
     })
 }
 

@@ -1476,13 +1476,7 @@ impl torchsnap_gadget_ui::View for ItemsView {
             })
             .collect();
         if rows.is_empty() {
-            return empty_state(EmptyState {
-                key: "empty".into(),
-                icon: None,
-                title: Line::sanitized("No items"),
-                description: None,
-                actions: torchsnap_ui_kit::Actions::new(),
-            });
+            return empty_state(EmptyState::new(Line::sanitized("No items")));
         }
         list(List::new("items", Line::sanitized("Items"), rows))
     }

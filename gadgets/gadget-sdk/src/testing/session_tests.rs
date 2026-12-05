@@ -157,13 +157,9 @@ impl View for Checklist {
             }
         }
         if self.done.is_empty() {
-            children.push(ui::empty_state(ui::EmptyState {
-                key: "empty".to_owned(),
-                icon: None,
-                title: line("Nothing done yet"),
-                description: None,
-                actions: ui::Actions::new(),
-            }));
+            children.push(ui::empty_state(ui::EmptyState::new(line(
+                "Nothing done yet",
+            ))));
         } else {
             let rows: Vec<_> = self
                 .done

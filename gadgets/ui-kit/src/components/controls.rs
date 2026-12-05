@@ -176,28 +176,27 @@ pub fn button<A>(button: Button<A>) -> Primitive<A> {
 /// and an action that runs on Return.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EmptyState<A> {
-    pub key: Key,
     pub icon: Option<Icon>,
     pub title: Line,
     pub description: Option<Line>,
-    pub actions: Actions<A>,
+    /// The key of the actionable the empty state then is, and its actions.
+    pub actions: Option<(Key, Actions<A>)>,
 }
 
 impl<A> EmptyState<A> {
     /// An empty state reading `title`, without an icon, a hint or actions.
-    pub fn new(key: impl Into<Key>, title: impl Into<Line>) -> Self {
+    pub fn new(title: impl Into<Line>) -> Self {
         Self {
-            key: key.into(),
             icon: None,
             title: title.into(),
             description: None,
-            actions: Actions::new(),
+            actions: None,
         }
     }
 }
 
-/// The tree of `empty`. With actions it is an actionable that marks its
-/// selection as a list entry does.
+/// The tree of `empty`. With `actions` it is an actionable under their
+/// key that marks its selection as a list entry does.
 pub fn empty_state<A>(empty: EmptyState<A>) -> Primitive<A> {
     let mut children = Vec::new();
     if let Some(icon) = empty.icon {
@@ -232,13 +231,13 @@ pub fn empty_state<A>(empty: EmptyState<A>) -> Primitive<A> {
     column.layout.padding = padding(18.0, 20.0, 24.0, 24.0);
     column.look = selection_edge();
     let column = Primitive::from(column);
-    if empty.actions.is_empty() {
+    let Some((key, actions)) = empty.actions else {
         return column;
-    }
+    };
     Primitive::from(ActionableProps {
-        key: empty.key,
+        key,
         label: empty.title,
-        actions: empty.actions,
+        actions,
         disabled: false,
         child: column,
     })

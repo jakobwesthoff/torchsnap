@@ -55,10 +55,13 @@ impl<A> ListWithDetail<A> {
     }
 }
 
-/// The list at its share of the width, and the detail over the rest of
-/// the width and the whole height, behind the divider to the list. The
-/// detail is the gadget's to lay out: the pane adds no padding, clips, and
-/// stretches the detail over its whole area.
+/// The list at its share of the width, and the detail pane over the rest
+/// of the width and the whole height, behind the divider to the list. The
+/// pane adds no padding, clips, and stretches the detail across its width.
+/// The gadget lays the detail out itself: the pane keeps the detail root's
+/// own `grow` and `min.height`, so a detail that fills the pane's height
+/// sets `grow` 1, and `min.height` 0 for a scroll area inside it to get
+/// the overflow instead of the pane cutting it.
 pub fn list_with_detail<A>(view: ListWithDetail<A>) -> Primitive<A> {
     let list_pane = Primitive::from(DivProps {
         sizing: Sizing {
@@ -95,16 +98,13 @@ fn hidden() -> Overflow {
     }
 }
 
-/// The pane right of the list: `detail` over all of it, or the
+/// The pane right of the list: `detail` as the gadget laid it out, or the
 /// placeholder without one, with the divider to the list as its left
 /// border.
 fn detail_pane<A>(detail: Option<Primitive<A>>) -> Primitive<A> {
-    let shown = match detail {
-        Some(detail) => filling(detail),
-        None => placeholder_detail(),
-    };
+    let shown = detail.unwrap_or_else(placeholder_detail);
     // A column whose children stretch across it, so the detail gets the
-    // full width; `filling` gives it the full height.
+    // full width.
     let mut pane = flex(Axis::Vertical, 0.0, vec![shown]);
     pane.layout.align = Align::Stretch;
     pane.sizing.grow = 1.0;
@@ -121,22 +121,4 @@ fn detail_pane<A>(detail: Option<Primitive<A>>) -> Primitive<A> {
         ..Look::default()
     };
     Primitive::from(pane)
-}
-
-/// `detail` taking the pane's whole height. Its own `min.height` of 0 lets
-/// the pane hold it to the pane's height, so a scroll area inside it gets
-/// the overflow instead of the pane cutting it. A detail that is no `div`
-/// stands in a column of its own that does so.
-fn filling<A>(detail: Primitive<A>) -> Primitive<A> {
-    let mut frame = match detail {
-        Primitive::Div(div) => *div,
-        other => {
-            let mut frame = flex(Axis::Vertical, 0.0, vec![other]);
-            frame.layout.align = Align::Stretch;
-            frame
-        }
-    };
-    frame.sizing.grow = 1.0;
-    frame.sizing.min.height = Size::Points(0.0);
-    Primitive::from(frame)
 }

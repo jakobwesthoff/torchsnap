@@ -632,8 +632,10 @@ points.
   and gives the rest of the width and the whole height to the detail of
   the selected row. The detail pane has the divider to the list as its
   left border and no padding of its own. It clips, and it stretches the
-  one primitive the gadget sends as the detail over its whole area. The
-  gadget lays the detail out itself. The clipboard history puts its
+  one primitive the gadget sends as the detail across its width. The
+  gadget lays the detail out itself: the pane keeps the `grow` and
+  `min.height` of the detail's root. The clipboard history's detail
+  takes the pane's whole height (`grow` 1, `min.height` 0). It puts its
   content in a scroll area, `DETAIL_PADDING` from the pane's edges, and
   under it, out of the scrolling, a divider and its facts in cells. Its
   image takes the content's full width and the height of its aspect.

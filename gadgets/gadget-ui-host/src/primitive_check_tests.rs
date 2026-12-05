@@ -359,11 +359,13 @@ mod components {
         passes(
             "empty state",
             empty_state(EmptyState {
-                key: "empty".into(),
                 icon: Some(Icon::HeroIcon("inbox".into())),
-                title: line("No clips yet"),
                 description: Some(line("Copy something to see it here.")),
-                actions: Actions::new().primary("Open settings", "settings".to_owned()),
+                actions: Some((
+                    "empty".into(),
+                    Actions::new().primary("Open settings", "settings".to_owned()),
+                )),
+                ..EmptyState::new(line("No clips yet"))
             }),
         );
         passes(

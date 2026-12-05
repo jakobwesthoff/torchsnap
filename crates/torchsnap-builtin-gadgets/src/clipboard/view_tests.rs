@@ -310,10 +310,11 @@ fn keys(view: &Tree) -> Vec<String> {
     rows(view).into_iter().map(|row| row.key).collect()
 }
 
-/// The parts of the detail the view sends: its scroll area, the padded
-/// content inside it, and the footer under it. `None` while the pane shows
-/// the placeholder.
+/// The parts of the detail the view sends: its root, its scroll area, the
+/// padded content inside it, and the footer under it. `None` while the pane
+/// shows the placeholder.
 struct DetailParts<'t> {
+    root: &'t primitives::DivProps<Tree>,
     area: &'t primitives::DivProps<Tree>,
     content: &'t primitives::DivProps<Tree>,
     footer: &'t primitives::DivProps<Tree>,
@@ -343,6 +344,7 @@ fn detail_parts(view: &Tree) -> Option<DetailParts<'_>> {
         );
     };
     Some(DetailParts {
+        root: shown,
         area,
         content,
         footer,
@@ -356,6 +358,7 @@ fn detail(view: &Tree) -> Option<(String, Vec<String>)> {
         area,
         content,
         footer,
+        ..
     } = detail_parts(view)?;
     assert!(area.scroll_from_field, "the content scrolls from the field");
     let mut lines = Vec::new();
@@ -680,6 +683,26 @@ fn a_text_entry_shows_its_whole_text_wrapped_and_its_facts() {
             "fact Type: Text".into(),
             "fact Copied: <time>".into(),
         ]
+    );
+}
+
+#[test]
+fn the_detail_fills_the_panes_height_and_leaves_the_overflow_to_its_scroll_area() {
+    let rig = rig();
+    rig.store_text("e1", "apple", "2026-11-01T10:00:00.000Z");
+    rig.open("");
+    let view = valid(&rig.select("e1"));
+
+    let root = detail_parts(&view).expect("a detail").root;
+
+    assert_eq!(
+        root.sizing.grow, 1.0,
+        "the facts stand at the pane's bottom"
+    );
+    assert_eq!(
+        root.sizing.min.height,
+        ui::Size::Points(0.0),
+        "the pane holds the detail to its height, so the scroll area scrolls"
     );
 }
 

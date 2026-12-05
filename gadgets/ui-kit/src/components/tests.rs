@@ -697,29 +697,50 @@ fn a_disabled_button_keeps_its_base_look() {
 }
 
 #[test]
-fn an_empty_state_with_an_action_is_selectable() {
+fn an_empty_state_with_actions_is_an_actionable_under_their_key() {
+    let actions = crate::Actions::new().primary("Open settings", "settings".to_owned());
     let with_action: Tree = empty_state(EmptyState {
-        key: "empty".into(),
         icon: Some(Icon::HeroIcon("inbox".into())),
-        title: line("No clips yet"),
         description: Some(line("Copy something to see it here.")),
-        actions: crate::Actions::new().primary("Open settings", "settings".to_owned()),
+        actions: Some(("empty".into(), actions.clone())),
+        ..EmptyState::new(line("No clips yet"))
     });
-    assert!(matches!(with_action, Primitive::Actionable(_)));
+    let Primitive::Actionable(actionable) = &with_action else {
+        panic!("an empty state with actions is an actionable, got {with_action:?}");
+    };
+    assert_eq!(actionable.key, "empty");
+    assert_eq!(actionable.label, line("No clips yet"));
+    assert_eq!(actionable.actions, actions);
+    assert!(!actionable.disabled);
     assert_eq!(
         texts(&with_action),
         ["No clips yet", "Copy something to see it here."]
     );
     assert!(checks_clean(&with_action));
+}
 
-    let bare: Tree = empty_state(EmptyState {
-        key: "empty".into(),
-        icon: None,
-        title: line("No matches"),
-        description: None,
-        actions: crate::Actions::new(),
+#[test]
+fn an_empty_state_without_actions_is_a_plain_div() {
+    let bare: Tree = empty_state(EmptyState::new(line("No matches")));
+    assert!(matches!(bare, Primitive::Div(_)), "got {bare:?}");
+    assert_eq!(texts(&bare), ["No matches"]);
+    assert!(checks_clean(&bare));
+}
+
+#[test]
+fn an_empty_state_with_a_key_and_no_actions_is_still_an_actionable() {
+    // The key asks for the actionable; one without actions shows the
+    // selection and runs nothing.
+    let tree: Tree = empty_state(EmptyState {
+        actions: Some(("empty".into(), crate::Actions::new())),
+        ..EmptyState::new(line("No matches"))
     });
-    assert!(matches!(bare, Primitive::Div(_)));
+    let Primitive::Actionable(actionable) = &tree else {
+        panic!("an empty state with a key is an actionable, got {tree:?}");
+    };
+    assert_eq!(actionable.key, "empty");
+    assert!(actionable.actions.is_empty());
+    assert!(checks_clean(&tree));
 }
 
 #[test]
@@ -1032,12 +1053,12 @@ fn the_detail_pane_takes_the_rest_behind_the_divider_without_padding_and_clips()
 }
 
 #[test]
-fn the_detail_pane_stretches_its_detail_over_its_whole_area() {
+fn the_detail_pane_stretches_its_detail_across_its_width() {
     let detail = column(Column {
         gap: 12.0,
         ..Column::new(vec![text_node("The whole clip")])
     });
-    let tree = list_with_detail_of(Some(detail));
+    let tree = list_with_detail_of(Some(detail.clone()));
     let (_, pane) = panes(&tree);
     assert_eq!(pane.layout.axis, crate::tokens::Axis::Vertical);
     assert_eq!(
@@ -1045,34 +1066,32 @@ fn the_detail_pane_stretches_its_detail_over_its_whole_area() {
         crate::tokens::Align::Stretch,
         "full width"
     );
-    let [Primitive::Div(shown)] = &pane.children[..] else {
-        panic!("the pane holds the detail alone, got {:?}", pane.children);
-    };
-    assert_eq!(shown.sizing.grow, 1.0, "full height");
-    assert_eq!(
-        shown.sizing.min.height,
-        Size::Points(0.0),
-        "a scroll area inside it gets the overflow"
-    );
-    assert_eq!(
-        shown.layout.gap,
-        Space::Points(12.0),
-        "the gadget's own layout"
-    );
-    assert_eq!(texts(&tree)[2..], ["The whole clip"]);
+    assert_eq!(pane.children, [detail], "the pane holds the detail alone");
 }
 
 #[test]
-fn a_detail_that_is_no_div_fills_the_pane_in_a_div_of_its_own() {
+fn a_detail_root_keeps_its_own_grow_and_min_height() {
+    // A detail at its content's height, and one that grows at another
+    // rate with a least height of its own: the gadget's layout either way.
+    let at_content_height = column(Column::new(vec![text_node("The whole clip")]));
+    let mut own_sizing = column(Column::new(vec![text_node("The whole clip")]));
+    let Primitive::Div(div) = &mut own_sizing else {
+        unreachable!("a column is a div");
+    };
+    div.sizing.grow = 0.5;
+    div.sizing.min.height = Size::Points(120.0);
+    for detail in [at_content_height, own_sizing] {
+        let tree = list_with_detail_of(Some(detail.clone()));
+        let (_, pane) = panes(&tree);
+        assert_eq!(pane.children, [detail]);
+    }
+}
+
+#[test]
+fn a_detail_that_is_no_div_stands_in_the_pane_as_it_is() {
     let tree = list_with_detail_of(Some(text_node("The whole clip")));
     let (_, pane) = panes(&tree);
-    let [Primitive::Div(shown)] = &pane.children[..] else {
-        panic!("the pane holds one div, got {:?}", pane.children);
-    };
-    assert_eq!(shown.sizing.grow, 1.0);
-    assert_eq!(shown.sizing.min.height, Size::Points(0.0));
-    assert_eq!(shown.layout.align, crate::tokens::Align::Stretch);
-    assert_eq!(shown.children, [text_node("The whole clip")]);
+    assert_eq!(pane.children, [text_node("The whole clip")]);
 }
 
 #[test]

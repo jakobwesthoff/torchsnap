@@ -166,11 +166,8 @@ fn error_notice(message: &str, expression: &str) -> Tree {
 
 fn empty(title: &str, description: Option<&str>) -> Tree {
     ui::empty_state(ui::EmptyState {
-        key: "empty".into(),
-        icon: None,
-        title: title.into(),
         description: description.map(Into::into),
-        actions: Actions::new(),
+        ..ui::EmptyState::new(title)
     })
 }
 

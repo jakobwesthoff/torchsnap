@@ -32,11 +32,13 @@ and the wire names use it, and the SDK, core and the launcher compute the
 same positions from it.
 
 **`torchsnap-gadget-ui-host`** (`gadgets/gadget-ui-host`) holds the
-validator (`validate`), the validated tree (`valid`, `valid_view`), the
-placement rules (`placement`),
-the report types `Caps`, `Checked`, `Diagnostic` and `Refusal`, and
-`estimate_valid_height`. It depends on `torchsnap-gadget-ui` and on no
-other crate of the workspace. The gadget runtime, the host API and the app
+check of a tree (`decode`, `primitive_check`), which refuses the
+placements the kit's stop walk (`torchsnap_ui_kit::stops`) refuses, the
+index of a checked tree (`index`), the check of rows and the rows it
+passes (`rows`, `valid_rows`), and the report types `Caps`, `Checked`,
+`Diagnostic` and `Refusal`. It depends on `torchsnap-gadget-ui` and
+`torchsnap-ui-kit` and on no other crate of the workspace
+(`UI_HOST_MAY_USE`). The gadget runtime, the host API and the app
 depend on it, the gadget host and the built-in gadgets in their tests,
 and the SDK's `testing` feature.
 
@@ -102,12 +104,12 @@ validator. The boundary between what an author sees and what only the
 host does is a crate boundary, and a gadget cannot name a validator
 type.
 
-Items that the host crate reads from the model crate are `pub`:
-`Icon::from_wire`, `wire_name` and `from_wire_name` of the wire enums,
-`collection::merge_sections`, `text::clean_line`, `text::cut_graphemes`,
-`layout::group_height` and `layout::IMAGE_HEIGHT`. The node enums are
-`#[non_exhaustive]`, so the matches over `Axis`, `IconSize`, `FactValue`
-and `Slot` in the host crate have a wildcard arm each.
+Items that the host crate reads from the model crate and the kit are
+`pub`: `wire::TreeJson`, the `limits`, `model::Item` and
+`model::Results` of the model crate, and the kit's `stops`, `path`,
+`text::clean_text`, `text::cut_graphemes`, `text::is_blank` and
+`Slot::wire_name`. `Icon` and `Slot` are `#[non_exhaustive]`, so the
+matches over them in the host crate have a wildcard arm each.
 
 The tests that call the validator moved with it. The tests that read the
 counters of the excerpt and the matcher, which exist in the test build of

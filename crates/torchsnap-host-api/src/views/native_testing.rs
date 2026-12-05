@@ -276,13 +276,7 @@ impl View for NotesView {
             })
             .collect();
         if rows.is_empty() {
-            return ui::empty_state(ui::EmptyState {
-                key: "empty".to_owned(),
-                icon: None,
-                title: ui::Line::sanitized("No notes"),
-                description: None,
-                actions: ui::Actions::new(),
-            });
+            return ui::empty_state(ui::EmptyState::new(ui::Line::sanitized("No notes")));
         }
         ui::list(ui::List::new("notes", ui::Line::sanitized("Notes"), rows))
     }

@@ -127,13 +127,7 @@ impl View for ListView {
             })
             .collect();
         if rows.is_empty() {
-            return ui::empty_state(ui::EmptyState {
-                key: "empty".into(),
-                icon: None,
-                title: "No notes".into(),
-                description: None,
-                actions: Actions::new(),
-            });
+            return ui::empty_state(ui::EmptyState::new("No notes"));
         }
         ui::list(ui::List::new("notes", "Notes", rows))
     }

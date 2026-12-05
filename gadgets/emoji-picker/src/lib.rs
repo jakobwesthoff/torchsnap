@@ -540,13 +540,7 @@ impl View for PickerView {
     fn view(&self) -> ui::Primitive<PickerMsg> {
         let entries = &self.catalogue.entries;
         let Some(named) = self.captioned() else {
-            return filling_column(vec![ui::empty_state(ui::EmptyState {
-                key: "empty".into(),
-                icon: None,
-                title: "No emoji match".into(),
-                description: None,
-                actions: Actions::new(),
-            })]);
+            return filling_column(vec![ui::empty_state(ui::EmptyState::new("No emoji match"))]);
         };
         // Every match goes in as a source; the SDK asks it for the cells of
         // the excerpt the host asks for. The grid is the view's only stop,

@@ -395,11 +395,9 @@ impl HistoryView {
             ),
         };
         ui::empty_state(ui::EmptyState {
-            key: "empty".into(),
             icon: Some(icon),
-            title: ui::Line::sanitized(title),
             description: description.map(ui::Line::sanitized),
-            actions: Actions::new(),
+            ..ui::EmptyState::new(ui::Line::sanitized(title))
         })
     }
 }
@@ -605,10 +603,18 @@ fn detail_tree(detail: &Detail) -> ui::Primitive<HistoryMsg> {
             ui::facts(facts, ui::FactsLayout::Cells),
         ])
     });
-    ui::column(ui::Column::new(vec![
+    let mut detail = ui::column(ui::Column::new(vec![
         ui::scroll_area(entry.id.as_str(), vec![padded]),
         footer,
-    ]))
+    ]));
+    // The detail fills the pane's height, so the facts stand at its
+    // bottom. Its least height of 0 lets the pane hold it to that height,
+    // so the scroll area gets the overflow instead of the pane cutting it.
+    if let ui::Primitive::Div(div) = &mut detail {
+        div.sizing.grow = 1.0;
+        div.sizing.min.height = ui::Size::Points(0.0);
+    }
+    detail
 }
 
 /// Padding of `left`, `right`, `top` and `bottom` points.

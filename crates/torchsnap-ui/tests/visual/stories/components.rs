@@ -12,7 +12,7 @@ use torchsnap_ui_kit::components::column as kit_column;
 use torchsnap_ui_kit::components::*;
 use torchsnap_ui_kit::primitives::{DivProps, Layout, TextProps};
 use torchsnap_ui_kit::tokens::{Align, Axis, Scale};
-use torchsnap_ui_kit::{Actions, Edges, Icon, Primitive, Space};
+use torchsnap_ui_kit::{Actions, Edges, Icon, Primitive, Size, Space};
 
 use super::Story;
 use super::primitives::{block, drawn, line};
@@ -208,16 +208,14 @@ fn buttons(_: &mut Window, _: &mut App) -> AnyElement {
 
 fn empty(_: &mut Window, _: &mut App) -> AnyElement {
     drawn(empty_state(EmptyState {
-        key: "empty".into(),
         icon: Some(Icon::HeroIcon("inbox".into())),
-        title: line("No clips yet"),
         description: Some(line("Copy something to see it here.")),
-        actions: Actions::new(),
+        ..EmptyState::new(line("No clips yet"))
     }))
 }
 
-/// The detail as the clipboard history lays it out: its content in a
-/// scroll area, and its facts under it.
+/// The detail as the clipboard history lays it out: over the pane's whole
+/// height, its content in a scroll area, and its facts under it.
 fn list_with_detail_story(_: &mut Window, _: &mut App) -> AnyElement {
     let padding = |left, right, top, bottom| Edges {
         top,
@@ -240,10 +238,14 @@ fn list_with_detail_story(_: &mut Window, _: &mut App) -> AnyElement {
             facts(sample_facts(), FactsLayout::Cells),
         ])
     });
-    let detail = kit_column(Column::new(vec![
+    let mut detail = kit_column(Column::new(vec![
         scroll_area("detail-row-2", vec![content]),
         footer,
     ]));
+    if let Primitive::Div(div) = &mut detail {
+        div.sizing.grow = 1.0;
+        div.sizing.min.height = Size::Points(0.0);
+    }
     let rows = vec![
         entry("row-1", "cargo test", EntrySize::Single),
         entry("row-2", "cargo build", EntrySize::Single),

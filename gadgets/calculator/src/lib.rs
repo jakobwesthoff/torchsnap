@@ -641,11 +641,8 @@ fn history_entry(
 /// place.
 fn empty_state(title: &str, description: Option<&str>) -> ui::EmptyState<CalcMsg> {
     ui::EmptyState {
-        key: "empty".into(),
-        icon: None,
-        title: title.into(),
         description: description.map(Into::into),
-        actions: Actions::new(),
+        ..ui::EmptyState::new(title)
     }
 }
 
