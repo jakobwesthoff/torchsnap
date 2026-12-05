@@ -220,7 +220,7 @@ A step outside 1 to 12 does not decode.
 | Fill | `none` or a colour |
 | Border, per side | `none` or a colour |
 | Border width | points, 0 to 4, for every side that has a border; 1 when no look sets one |
-| Radius | `none`, `sm` 4 px, `md` 6 px, `lg` 8 px, `xl` 12 px, `full` |
+| Radius | `none`, `sm` 4 px, `md` 6 px, `lg` 8 px, `xl` 12 px, `2xl` 16 px, `full` |
 
 Lengths (sizes, gaps, padding, border widths) are points or a fraction.
 The steps of the theme (text sizes, icon sizes, radii) take the names of

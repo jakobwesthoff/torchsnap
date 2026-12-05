@@ -212,7 +212,7 @@ fn available_view(
                 .min_h_0()
                 .border_1()
                 .border_color(palette.border)
-                .rounded(px(6.))
+                .rounded(torchsnap_ui::theme::metrics(cx).radius_md)
                 .child(
                     ScrollView::new("update-notes-scroll")
                         .aria_label("Release notes")

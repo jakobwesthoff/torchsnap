@@ -69,7 +69,7 @@ impl RenderOnce for Section {
 
         let mut body = v_flex()
             .overflow_hidden()
-            .rounded(px(10.))
+            .rounded(crate::theme::metrics(cx).radius_xl)
             .border(px(Self::BORDER))
             .border_color(palette.border)
             .bg(palette.surface);

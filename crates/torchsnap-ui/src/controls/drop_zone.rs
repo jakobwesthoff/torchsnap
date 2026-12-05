@@ -86,7 +86,7 @@ impl RenderOnce for DropZone {
             .flex_col()
             .flex_none()
             .p(px(Self::PADDING))
-            .rounded(px(10.))
+            .rounded(crate::theme::metrics(cx).radius_xl)
             .border(px(Self::BORDER))
             .border_dashed()
             .border_color(palette.border)

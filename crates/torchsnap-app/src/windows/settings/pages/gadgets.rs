@@ -442,7 +442,7 @@ fn render_row(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(6.))
+        .rounded(torchsnap_ui::theme::metrics(cx).radius_md)
         .bg(palette.hover)
         .opacity(dim)
         .child(gadget_icon(

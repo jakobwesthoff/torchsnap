@@ -10,7 +10,8 @@ use chrono::{DateTime, FixedOffset, Local};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, Font, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, SharedString, StatefulInteractiveElement, Styled, StyledText, TextRun, div, px,
+    ParentElement, Pixels, SharedString, StatefulInteractiveElement, Styled, StyledText, TextRun,
+    div, px,
 };
 use torchsnap_core::console::{Level, Origin, Record, Row, Source, Value, View, format_duration};
 use torchsnap_ui::a11y::{Accessible, Role};
@@ -344,7 +345,7 @@ const DETAIL_ICON_SIZE: f32 = 12.0;
 /// row shows. It is no field, so it has no `=`; and it is not a control: the
 /// copy button and `c` are the action. The row's label names the details,
 /// so the chip itself is hidden from readers.
-fn detail_chip(seq: u64, name: &str, palette: &Colors) -> impl IntoElement {
+fn detail_chip(seq: u64, name: &str, palette: &Colors, radius: Pixels) -> impl IntoElement {
     let selector = format!("console-detail-{name}-{seq}");
     div()
         .debug_selector(move || selector.clone())
@@ -354,7 +355,7 @@ fn detail_chip(seq: u64, name: &str, palette: &Colors) -> impl IntoElement {
         .gap(px(4.))
         .px(px(6.))
         .h(px(LINE_HEIGHT))
-        .rounded(px(4.))
+        .rounded(radius)
         .border_1()
         .border_color(palette.border)
         .text_color(palette.text_muted)
@@ -544,7 +545,7 @@ fn record_row(
             record
                 .details
                 .iter()
-                .map(|detail| detail_chip(seq, detail.name(), &palette)),
+                .map(|detail| detail_chip(seq, detail.name(), &palette, theme.metrics.radius_sm)),
         );
     let has_detail = !record.fields.is_empty() || !record.details.is_empty();
 

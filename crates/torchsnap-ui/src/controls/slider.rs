@@ -193,7 +193,6 @@ impl Slider {
 }
 
 /// The corner radius of the slider's track, which its focus ring follows.
-const TRACK_RADIUS: f32 = 4.0;
 /// The fixed size of the track's rail, as `h-1.5` of the web build.
 const RAIL_HEIGHT: f32 = 6.0;
 
@@ -255,6 +254,8 @@ fn end_drag(
 impl RenderOnce for Slider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
+        // The focus ring follows the track's corners.
+        let track_radius = crate::theme::metrics(cx).radius_sm;
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| SliderState::default());
         let Slider {
             id,
@@ -295,14 +296,14 @@ impl RenderOnce for Slider {
         let paint_state = state.clone();
         let prepaint_state = state.clone();
         let paint_on_change = on_change.clone();
-        let ring = Ring::kept((id.clone(), "focus"), TRACK_RADIUS, window, cx);
+        let ring = Ring::kept((id.clone(), "focus"), f32::from(track_radius), window, cx);
         let track = div()
             .id(id)
             .debug_selector(|| "slider-track".into())
             .relative()
             .flex_1()
             .h(px(Self::HEIGHT))
-            .rounded(px(TRACK_RADIUS))
+            .rounded(track_radius)
             .aria_numeric_value(value)
             .aria_min_numeric_value(min)
             .aria_max_numeric_value(max)

@@ -677,6 +677,26 @@ fn check_reports_text_lines_highlights_and_blank_labels() {
 }
 
 #[test]
+fn every_radius_has_its_wire_name() {
+    let names = [
+        (Radius::Sm, "sm"),
+        (Radius::Md, "md"),
+        (Radius::Lg, "lg"),
+        (Radius::Xl, "xl"),
+        (Radius::TwoXl, "2xl"),
+        (Radius::Full, "full"),
+    ];
+    for (radius, name) in names {
+        assert_eq!(
+            serde_json::to_value(radius).expect("a radius writes"),
+            json!(name)
+        );
+        let read: Radius = serde_json::from_value(json!(name)).expect("a radius reads");
+        assert_eq!(read, radius);
+    }
+}
+
+#[test]
 fn the_look_tokens_have_their_wire_names() {
     let style = Style {
         fill: Some(Color::Accent(Step::of(10))),

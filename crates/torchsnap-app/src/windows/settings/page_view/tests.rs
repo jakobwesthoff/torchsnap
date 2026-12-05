@@ -596,7 +596,10 @@ fn a_focused_text_field_draws_its_focus_ring_round_its_frame(cx: &mut TestAppCon
     let reach = px(REACH);
     assert_eq!(ring.origin, frame.origin - point(reach, reach));
     assert_eq!(ring.size, frame.size + gpui::size(reach * 2., reach * 2.));
-    assert_eq!(radius, FRAME_RADIUS + REACH);
+    assert_eq!(
+        radius,
+        f32::from(torchsnap_ui::theme::Metrics::standard().radius_md) + REACH
+    );
 }
 
 #[gpui::test]

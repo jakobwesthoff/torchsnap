@@ -257,7 +257,7 @@ impl Launcher {
             tree,
             card: self.card_bounds.get().map(|bounds| ModalArea {
                 bounds,
-                corner_radius: px(Card::CORNER_RADIUS),
+                corner_radius: Card::corner_radius(cx),
             }),
         }
     }

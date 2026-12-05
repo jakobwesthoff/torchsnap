@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- For gadget authors: `ui::tokens::Radius` has a step `TwoXl` (`"2xl"` on
+  the wire), 16 points, above `xl`. A gadget that uses it fails to load on
+  a host from before this change, like every other API change before 1.0.
+
 - For gadget authors: `MIN_KEYWORD_BYTES` (also in the prelude) is the
   fewest bytes of a keyword prefix that address a gadget by name, 3. The
   awake and zerotier gadgets used a copy each.
@@ -590,6 +594,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   local network" for other private addresses.
 
 ### Changed
+
+- A settings section and a file drop zone have corners of 12 points
+  (`xl`), where they had 10, a radius that was on no step of the theme.
 
 - For gadget authors: `ui::Icon`, `ui::Slot`, `Event`, `Surface`,
   `Effect`, `SubEntry`, `TaskWork` and `TaskKind` are no longer

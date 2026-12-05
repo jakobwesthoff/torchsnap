@@ -418,7 +418,10 @@ fn the_filter_draws_its_focus_ring_round_a_frame_with_room_for_the_text(cx: &mut
     let reach = gpui::px(REACH);
     assert_eq!(ring.origin, frame.origin - gpui::point(reach, reach));
     assert_eq!(ring.size, frame.size + gpui::size(reach * 2., reach * 2.));
-    assert_eq!(radius, FILTER_FRAME_RADIUS + REACH);
+    assert_eq!(
+        radius,
+        f32::from(torchsnap_ui::theme::Metrics::standard().radius_md) + REACH
+    );
 }
 
 #[gpui::test]

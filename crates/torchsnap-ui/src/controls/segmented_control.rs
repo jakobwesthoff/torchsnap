@@ -112,12 +112,10 @@ fn segment_accessible(option: &SegmentOption, chosen: bool, disabled: bool) -> A
         .disabled(disabled)
 }
 
-/// The corner radius of a segment, which its focus ring follows.
-const SEGMENT_RADIUS: f32 = 6.0;
-
 impl RenderOnce for SegmentedControl {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
+        let metrics = crate::theme::metrics(cx);
         let SegmentedControl {
             id,
             options,
@@ -165,7 +163,7 @@ impl RenderOnce for SegmentedControl {
                     .justify_center()
                     .h(px(Self::SEGMENT_HEIGHT))
                     .px(px(10.))
-                    .rounded(px(SEGMENT_RADIUS))
+                    .rounded(metrics.radius_md)
                     .text_scale(TextSize::Md, &crate::theme::metrics(cx))
                     .whitespace_nowrap();
                 let segment_accessible = segment_accessible(&option, is_selected, disabled);
@@ -183,7 +181,7 @@ impl RenderOnce for SegmentedControl {
                 };
                 let ring = Ring::new(
                     handles[index].clone().tab_stop(index == shown),
-                    SEGMENT_RADIUS,
+                    f32::from(metrics.radius_md),
                 )
                 .in_group(&ring_group, index);
                 if disabled {
@@ -219,7 +217,7 @@ impl RenderOnce for SegmentedControl {
             .gap(px(2.))
             .h(px(Self::HEIGHT))
             .p(px(2.))
-            .rounded(px(8.))
+            .rounded(metrics.radius_lg)
             .bg(palette.active)
             .children(segments)
             .child(ring_group.ring(cx));

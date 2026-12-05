@@ -92,6 +92,7 @@ fn accessible(label: &SharedString) -> Accessible {
 impl RenderOnce for Disclosure {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
+        let metrics = crate::theme::metrics(cx);
         let default_open = self.default_open;
         let state = window.use_keyed_state(self.id.clone(), cx, move |_, _| default_open);
         let open = *state.read(cx);
@@ -111,7 +112,12 @@ impl RenderOnce for Disclosure {
             }
         });
 
-        let ring = Ring::kept((self.id.clone(), "header-focus"), 6., window, cx);
+        let ring = Ring::kept(
+            (self.id.clone(), "header-focus"),
+            f32::from(metrics.radius_md),
+            window,
+            cx,
+        );
         let header = stop_activation_keys(interactive(
             div().id((self.id.clone(), "header")),
             accessible(&self.label),
@@ -126,7 +132,7 @@ impl RenderOnce for Disclosure {
         .gap(px(6.))
         .h(px(Self::HEIGHT))
         .px(px(6.))
-        .rounded(px(6.))
+        .rounded(metrics.radius_md)
         .text_scale_size(TextSize::Md, &crate::theme::metrics(cx))
         .line_height(px(20.))
         .text_color(palette.text_secondary)

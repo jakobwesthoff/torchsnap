@@ -22,9 +22,6 @@ use torchsnap_ui_kit::tokens::{Color, Scale, Step};
 
 use super::interaction::{Handler, Ring, interactive};
 
-/// The corner radius of every button, which the focus ring follows.
-const CORNER_RADIUS: f32 = 6.;
-
 enum Content {
     Label(SharedString),
     Icon(Icon),
@@ -190,6 +187,8 @@ impl RenderOnce for Button {
 
         let (text, rest, hover, pressed) = kind_colours(self.kind, &theme);
 
+        // Every button has the `md` corner, which its focus ring follows.
+        let corner = theme.metrics.radius_md;
         let mut button = div()
             .id(self.id.clone())
             .flex()
@@ -197,7 +196,7 @@ impl RenderOnce for Button {
             .items_center()
             .justify_center()
             .h(px(height))
-            .rounded(px(CORNER_RADIUS))
+            .rounded(corner)
             .text_size(px(text_size))
             .line_height(px(line_height))
             .font_weight(FontWeight::MEDIUM)
@@ -232,8 +231,8 @@ impl RenderOnce for Button {
         };
         let ring = match self.kind {
             // The outline is the button's own border.
-            ButtonKind::Outline => Ring::new(handle, CORNER_RADIUS).bordered(1.),
-            _ => Ring::new(handle, CORNER_RADIUS),
+            ButtonKind::Outline => Ring::new(handle, f32::from(corner)).bordered(1.),
+            _ => Ring::new(handle, f32::from(corner)),
         };
         let ring = match &self.ring_group {
             Some((group, index)) => ring.in_group(group, *index),

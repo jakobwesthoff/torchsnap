@@ -341,6 +341,9 @@ pub enum Radius {
     Lg,
     /// 12 px.
     Xl,
+    /// 16 px.
+    #[serde(rename = "2xl")]
+    TwoXl,
     /// Half the shorter side: a pill or a circle.
     Full,
 }

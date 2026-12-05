@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Context, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, Pixels, Point, SharedString, Styled, WeakEntity, Window, div, px,
+    ParentElement, Pixels, Point, SharedString, Styled, WeakEntity, Window, div,
 };
 use torchsnap_markdown::Document;
 use torchsnap_ui::actions::{FocusNext, FocusPrev};
@@ -339,7 +339,7 @@ impl Launcher {
             focused: keys.focused(window),
             card: self.card_bounds.get().map(|bounds| ModalArea {
                 bounds,
-                corner_radius: px(Card::CORNER_RADIUS),
+                corner_radius: Card::corner_radius(cx),
             }),
             time_source: self.time_source.clone(),
         };

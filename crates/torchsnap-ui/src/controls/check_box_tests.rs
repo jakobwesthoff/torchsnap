@@ -12,10 +12,12 @@ use crate::test_support::{laid_out_height, probe};
 fn the_box_is_16_points_square_checked_or_not(cx: &mut TestAppContext) {
     for checked in [false, true] {
         let height = laid_out_height(cx, move || {
-            check_box(checked, &Colors::light()).into_any_element()
+            check_box(checked, &Colors::light(), &Metrics::standard()).into_any_element()
         });
         assert_eq!(height, BOX);
-        let width = laid_out_width(cx, move || check_box(checked, &Colors::light()));
+        let width = laid_out_width(cx, move || {
+            check_box(checked, &Colors::light(), &Metrics::standard())
+        });
         assert_eq!(width, BOX);
     }
 }
@@ -26,7 +28,7 @@ fn a_checked_box_is_filled_in_the_accent_and_an_unchecked_one_in_the_surface(
 ) {
     for (checked, expected) in [(true, "accent"), (false, "surface")] {
         let (_, cx) = probe(cx, move || {
-            check_box(checked, &Colors::light()).into_any_element()
+            check_box(checked, &Colors::light(), &Metrics::standard()).into_any_element()
         });
         let palette = Colors::light();
         let fill = if checked {

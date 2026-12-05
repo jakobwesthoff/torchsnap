@@ -461,13 +461,10 @@ impl Shared {
 const CHEVRON_PATH: &str = "heroicons/chevron-up-down.svg";
 const CHECK_PATH: &str = "heroicons/check.svg";
 
-/// The corner radius of the visible box of the trigger, which the focus
-/// ring follows.
-const BOX_RADIUS: f32 = 6.0;
-
 impl RenderOnce for Select {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
+        let metrics = crate::theme::metrics(cx);
         let Select {
             id,
             options,
@@ -558,7 +555,7 @@ impl RenderOnce for Select {
             .h(px(Self::HEIGHT))
             .border(px(Self::RING))
             .border_color(transparent_black())
-            .rounded(px(8.))
+            .rounded(metrics.radius_lg)
             .aria_expanded(open);
         let accessible = match chosen {
             Some(chosen) => accessible.valued(chosen),
@@ -573,7 +570,12 @@ impl RenderOnce for Select {
             trigger
                 .track_focus(&focus)
                 .cursor_pointer()
-                .child(focus_ring(&focus, BOX_RADIUS, Placement::OUTSIDE, cx))
+                .child(focus_ring(
+                    &focus,
+                    f32::from(metrics.radius_md),
+                    Placement::OUTSIDE,
+                    cx,
+                ))
                 .on_click(move |event, window, cx| on_click.on_trigger_click(event, window, cx))
                 .on_key_down(move |event, _, cx| on_key.on_key_down(event, cx))
         };
@@ -585,7 +587,7 @@ impl RenderOnce for Select {
                 .justify_between()
                 .gap(px(8.))
                 .px(px(8.))
-                .rounded(px(BOX_RADIUS))
+                .rounded(metrics.radius_md)
                 .border_1()
                 .border_color(palette.border_input)
                 .bg(palette.surface)
@@ -614,7 +616,7 @@ impl RenderOnce for Select {
                     .gap(px(8.))
                     .h(px(Self::ROW_HEIGHT))
                     .px(px(8.))
-                    .rounded(px(4.))
+                    .rounded(metrics.radius_sm)
                     .text_scale(TextSize::Md, &crate::theme::metrics(cx))
                     .text_color(palette.text)
                     .cursor_pointer()
@@ -624,7 +626,7 @@ impl RenderOnce for Select {
                     .on_click(move |_, window, cx| click.commit(index, window, cx));
                 let row = option_accessible(&label, index, rows).apply(row);
                 let marker = if multi {
-                    check_box(is_selected, &palette).into_any_element()
+                    check_box(is_selected, &palette, &metrics).into_any_element()
                 } else {
                     let slot = div().size(px(14.)).flex_none();
                     if is_selected {
@@ -656,7 +658,7 @@ impl RenderOnce for Select {
             .apply(div().id((id.clone(), "list")))
             .size_full()
             .p(px(Self::LIST_PADDING))
-            .rounded(px(8.))
+            .rounded(metrics.radius_lg)
             .border(px(Self::LIST_BORDER))
             .border_color(palette.border)
             .bg(palette.surface)

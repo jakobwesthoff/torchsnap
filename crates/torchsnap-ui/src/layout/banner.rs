@@ -199,6 +199,7 @@ impl RenderOnce for Banner {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(cx);
         let palette = theme.colors;
+        let metrics = theme.metrics;
         let (ink, tint) = colours(self.kind, &theme);
         let icon = match self.kind {
             BannerKind::Error => ERROR_ICON,
@@ -207,7 +208,12 @@ impl RenderOnce for Banner {
 
         let selector = self.selector;
         let action = self.action.map(|(label, handler)| {
-            let action_ring = Ring::kept((self.id.clone(), "action-focus"), 6., window, cx);
+            let action_ring = Ring::kept(
+                (self.id.clone(), "action-focus"),
+                f32::from(metrics.radius_md),
+                window,
+                cx,
+            );
             stop_activation_keys(interactive(
                 div().id(("action", 0_usize)),
                 Accessible::labelled(Role::Button, label.clone()),
@@ -221,7 +227,7 @@ impl RenderOnce for Banner {
             .px(px(6.))
             .flex()
             .items_center()
-            .rounded(px(6.))
+            .rounded(metrics.radius_md)
             .text_scale(TextSize::Sm, &crate::theme::metrics(cx))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(ink)
@@ -229,7 +235,12 @@ impl RenderOnce for Banner {
             .child(label)
         });
         let dismiss = self.dismiss.map(|(label, handler)| {
-            let dismiss_ring = Ring::kept((self.id.clone(), "dismiss-focus"), 6., window, cx);
+            let dismiss_ring = Ring::kept(
+                (self.id.clone(), "dismiss-focus"),
+                f32::from(metrics.radius_md),
+                window,
+                cx,
+            );
             stop_activation_keys(interactive(
                 div().id(("dismiss", 0_usize)),
                 Accessible::labelled(Role::Button, label),
@@ -243,7 +254,7 @@ impl RenderOnce for Banner {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(6.))
+            .rounded(metrics.radius_md)
             .hover(|style| style.bg(hover_fill(tint)))
             .child(svg().path(DISMISS_ICON).size(px(14.)).text_color(ink))
         });
@@ -282,7 +293,7 @@ impl RenderOnce for Banner {
             .px(px(12.))
             .py(px(7.))
             .min_h(px(Self::HEIGHT))
-            .rounded(px(8.))
+            .rounded(metrics.radius_lg)
             .border(px(1.))
             .border_color(edge(self.kind, tint, &palette))
             .bg(fill(self.kind, tint, &palette))

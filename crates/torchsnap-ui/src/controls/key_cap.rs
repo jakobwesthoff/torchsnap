@@ -66,7 +66,7 @@ impl RenderOnce for KeyCap {
             .flex_none()
             .items_center()
             .justify_center()
-            .rounded(px(4.))
+            .rounded(crate::theme::metrics(cx).radius_sm)
             .border_1()
             .border_color(palette.border)
             .bg(palette.surface_subtle)

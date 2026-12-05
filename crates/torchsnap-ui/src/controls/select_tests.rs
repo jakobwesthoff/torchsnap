@@ -549,7 +549,10 @@ fn the_ring_stands_off_the_visible_box_not_off_the_transparent_slot(cx: &mut Tes
     let reach = px(REACH - Select::RING);
     assert_eq!(ring.origin, trigger.origin - gpui::point(reach, reach));
     assert_eq!(ring.size, trigger.size + gpui::size(reach * 2., reach * 2.));
-    assert_eq!(radius, BOX_RADIUS + REACH);
+    assert_eq!(
+        radius,
+        f32::from(crate::theme::Metrics::standard().radius_md) + REACH
+    );
 }
 
 #[test]

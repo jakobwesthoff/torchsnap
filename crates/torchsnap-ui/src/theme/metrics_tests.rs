@@ -52,8 +52,35 @@ fn radii_and_control_heights_grow() {
     assert!(m.radius_sm < m.radius_md);
     assert!(m.radius_md < m.radius_lg);
     assert!(m.radius_lg < m.radius_xl);
+    assert!(m.radius_xl < m.radius_2xl);
     assert!(m.control_sm < m.control_md);
     assert!(m.control_md < m.control_lg);
+}
+
+#[test]
+fn the_radii_are_4_6_8_12_and_16_points() {
+    let m = Metrics::standard();
+    let radii = [
+        m.radius_sm,
+        m.radius_md,
+        m.radius_lg,
+        m.radius_xl,
+        m.radius_2xl,
+    ];
+    assert_eq!(radii, [px(4.0), px(6.0), px(8.0), px(12.0), px(16.0)]);
+}
+
+#[test]
+fn every_wire_radius_has_its_metrics_step() {
+    use torchsnap_ui_kit::tokens::Radius;
+
+    let m = Metrics::standard();
+    assert_eq!(m.radius(Radius::Sm), Some(m.radius_sm));
+    assert_eq!(m.radius(Radius::Md), Some(m.radius_md));
+    assert_eq!(m.radius(Radius::Lg), Some(m.radius_lg));
+    assert_eq!(m.radius(Radius::Xl), Some(m.radius_xl));
+    assert_eq!(m.radius(Radius::TwoXl), Some(m.radius_2xl));
+    assert_eq!(m.radius(Radius::Full), None, "full follows the box");
 }
 
 #[test]

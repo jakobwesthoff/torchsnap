@@ -401,14 +401,13 @@ fn label_style(selected: bool, palette: &Colors) -> (FontWeight, gpui::Hsla) {
     }
 }
 
-/// The corner radius of a sidebar item, which its focus ring follows.
-const ITEM_RADIUS: f32 = 8.0;
-
 impl RenderOnce for SidebarItem {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let accessible = self.accessible();
         let (label_weight, label_colour) = label_style(self.selected, &palette);
+        // The focus ring follows the item's corners.
+        let item_radius = crate::theme::metrics(cx).radius_lg;
         let selector = format!("sidebar-item-{}", self.id);
         let label_selector = format!("sidebar-item-label-{}", self.id);
         // Without a handler the item still takes focus and shows the ring,
@@ -422,10 +421,15 @@ impl RenderOnce for SidebarItem {
                 roving.handles[roving.index]
                     .clone()
                     .tab_stop(roving.is_stop),
-                ITEM_RADIUS,
+                f32::from(item_radius),
             )
             .in_group(&roving.ring_group, roving.index),
-            None => Ring::kept((self.id.clone(), "focus"), ITEM_RADIUS, window, cx),
+            None => Ring::kept(
+                (self.id.clone(), "focus"),
+                f32::from(item_radius),
+                window,
+                cx,
+            ),
         };
         let button = stop_activation_keys(interactive(
             div().id(self.id),
@@ -465,7 +469,7 @@ impl RenderOnce for SidebarItem {
             .gap(px(8.))
             .h(px(Self::HEIGHT))
             .px(px(8.))
-            .rounded(px(ITEM_RADIUS))
+            .rounded(item_radius)
             .text_scale(TextSize::Base, &crate::theme::metrics(cx))
             .font_weight(label_weight)
             .text_color(label_colour)

@@ -766,5 +766,8 @@ fn the_focus_ring_stands_the_reach_off_the_picture(cx: &mut TestAppContext) {
     assert_eq!(ring.origin.y, picture.origin.y - px(REACH));
     // Concentric with the link's rounded corners, which the ring lies 2 pt
     // beyond.
-    assert_eq!(radius, FOCUS_RADIUS + REACH - FOCUS_PADDING);
+    assert_eq!(
+        radius,
+        f32::from(torchsnap_ui::theme::Metrics::standard().radius_md) + REACH - FOCUS_PADDING
+    );
 }

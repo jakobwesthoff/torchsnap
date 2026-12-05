@@ -7,7 +7,7 @@
 
 use gpui::{Div, InteractiveElement, ParentElement, Styled, div, px, svg};
 
-use crate::theme::Colors;
+use crate::theme::{Colors, Metrics};
 
 /// The Heroicon in the box when it is checked.
 const CHECK_ICON_PATH: &str = "heroicons/check.svg";
@@ -16,7 +16,7 @@ const CHECK_ICON_PATH: &str = "heroicons/check.svg";
 pub(crate) const BOX: f32 = 16.0;
 
 /// The box, checked or not, without a label or any interaction.
-pub(crate) fn check_box(checked: bool, palette: &Colors) -> Div {
+pub(crate) fn check_box(checked: bool, palette: &Colors, metrics: &Metrics) -> Div {
     let check_box = div()
         .debug_selector(|| "checkbox-box".into())
         .size(px(BOX))
@@ -24,7 +24,7 @@ pub(crate) fn check_box(checked: bool, palette: &Colors) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(4.))
+        .rounded(metrics.radius_sm)
         .border_1();
     if checked {
         check_box

@@ -331,12 +331,5 @@ pub const BORDER_WIDTH: f32 = 1.0;
 /// The corner radius of `radius` in the theme, `None` for `full`, which is
 /// half the shorter side.
 pub fn corner_radius(radius: Radius, theme: &Theme) -> Option<Pixels> {
-    let metrics = &theme.metrics;
-    match radius {
-        Radius::Sm => Some(metrics.radius_sm),
-        Radius::Md => Some(metrics.radius_md),
-        Radius::Lg => Some(metrics.radius_lg),
-        Radius::Xl => Some(metrics.radius_xl),
-        Radius::Full => None,
-    }
+    theme.metrics.radius(radius)
 }

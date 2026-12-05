@@ -192,7 +192,6 @@ const MAX_SEGMENTS: usize = 4;
 const GREYED_OPACITY: f32 = 0.5;
 
 /// The corner radius of a text field's frame, which its focus ring follows.
-const FRAME_RADIUS: f32 = 6.0;
 /// The width of the controls that have none of their own.
 const CONTROL_WIDTH: f32 = 220.0;
 const SLIDER_WIDTH: f32 = 260.0;
@@ -992,6 +991,8 @@ impl PageView {
         } else {
             palette.border_input
         };
+        // The focus ring follows the frame's corners.
+        let frame_radius = torchsnap_ui::theme::metrics(cx).radius_md;
         let mut frame = div()
             .debug_selector(|| "settings-field-frame".into())
             .w(px(CONTROL_WIDTH))
@@ -999,7 +1000,7 @@ impl PageView {
             .px(px(8.))
             .flex()
             .items_center()
-            .rounded(px(FRAME_RADIUS))
+            .rounded(frame_radius)
             .border_1()
             .border_color(border)
             .bg(palette.surface)
@@ -1028,7 +1029,7 @@ impl PageView {
         let ring = (!off).then(|| {
             focus_ring(
                 &field.entity.focus_handle(cx),
-                FRAME_RADIUS,
+                f32::from(frame_radius),
                 Placement::bordered(1.),
                 cx,
             )

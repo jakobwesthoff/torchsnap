@@ -146,7 +146,7 @@ impl Render for MascotInfoOverlay {
             .justify_center()
             .px(px(32.))
             // The card's corners; its clip is a rectangle.
-            .rounded(px(16.))
+            .rounded(torchsnap_ui::theme::metrics(cx).radius_2xl)
             .bg(style::tint(palette.surface, BACKDROP_OPACITY))
             // `text-sm`.
             .text_scale(TextSize::Base, &torchsnap_ui::theme::metrics(cx))

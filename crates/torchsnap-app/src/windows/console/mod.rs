@@ -103,11 +103,10 @@ const TOOLBAR_HEIGHT: f32 = 40.0;
 /// The space between the controls of a toolbar row. A focus ring reaches
 /// less far, so no control's fill covers a neighbour's ring.
 const TOOLBAR_GAP: f32 = 8.0;
-/// The filter's frame: its height, the room beside the text and its corner
-/// radius, which the focus ring follows.
+/// The filter's frame: its height and the room beside the text. Its corners
+/// are `md`, which the focus ring follows.
 const FILTER_FRAME_HEIGHT: f32 = 28.0;
 const FILTER_FRAME_PADDING: f32 = 6.0;
-const FILTER_FRAME_RADIUS: f32 = 6.0;
 
 /// The row of column titles above the list.
 const HEADER_HEIGHT: f32 = 28.0;
@@ -839,6 +838,7 @@ impl ConsoleWindow {
     /// The filter field with room around its text, so that its focus ring
     /// stands off the text instead of touching it.
     fn filter_frame(&self, cx: &App) -> impl IntoElement {
+        let radius = torchsnap_ui::theme::metrics(cx).radius_md;
         div()
             .debug_selector(|| "console-filter-frame".into())
             .flex()
@@ -847,11 +847,11 @@ impl ConsoleWindow {
             .min_w_0()
             .h(px(FILTER_FRAME_HEIGHT))
             .px(px(FILTER_FRAME_PADDING))
-            .rounded(px(FILTER_FRAME_RADIUS))
+            .rounded(radius)
             .child(self.filter.clone())
             .child(focus_ring(
                 &self.filter.focus_handle(cx),
-                FILTER_FRAME_RADIUS,
+                f32::from(radius),
                 Placement::OUTSIDE,
                 cx,
             ))

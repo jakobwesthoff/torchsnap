@@ -198,7 +198,7 @@ fn failure(
             div()
                 .px(px(8.))
                 .py(px(6.))
-                .rounded(px(6.))
+                .rounded(torchsnap_ui::theme::metrics(cx).radius_md)
                 .bg(palette.surface_subtle)
                 .text_scale(TextSize::Sm, &torchsnap_ui::theme::metrics(cx))
                 .text_color(palette.text_secondary)

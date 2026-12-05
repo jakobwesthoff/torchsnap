@@ -11,7 +11,7 @@
 //! heights from here, never from measured text.
 
 use gpui::{Pixels, px};
-use torchsnap_ui_kit::tokens::TextSize;
+use torchsnap_ui_kit::tokens::{Radius, TextSize};
 
 /// A font size and the line height that goes with it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -30,11 +30,12 @@ const fn text(size: f32, line_height: f32) -> TextMetrics {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Metrics {
     // Corner radii: Tailwind's `rounded`, `rounded-md`, `rounded-lg`
-    // and `rounded-xl`.
+    // and `rounded-xl`, and a 16 point step for the launcher's card.
     pub radius_sm: Pixels,
     pub radius_md: Pixels,
     pub radius_lg: Pixels,
     pub radius_xl: Pixels,
+    pub radius_2xl: Pixels,
 
     // Heights of controls that sit in a row: Tailwind's `h-6`, `h-7`
     // and `h-8`. `control_md` is the height of the React buttons
@@ -66,6 +67,19 @@ impl Metrics {
         px(steps * 4.0)
     }
 
+    /// The corner radius of `radius`, `None` for `full`, which is half the
+    /// shorter side of the box and so has no fixed size.
+    pub fn radius(&self, radius: Radius) -> Option<Pixels> {
+        match radius {
+            Radius::Sm => Some(self.radius_sm),
+            Radius::Md => Some(self.radius_md),
+            Radius::Lg => Some(self.radius_lg),
+            Radius::Xl => Some(self.radius_xl),
+            Radius::TwoXl => Some(self.radius_2xl),
+            Radius::Full => None,
+        }
+    }
+
     /// The size and line height of `size`.
     pub fn text(&self, size: TextSize) -> TextMetrics {
         match size {
@@ -87,6 +101,7 @@ impl Metrics {
             radius_md: px(6.0),
             radius_lg: px(8.0),
             radius_xl: px(12.0),
+            radius_2xl: px(16.0),
 
             control_sm: px(24.0),
             control_md: px(28.0),

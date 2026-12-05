@@ -10,8 +10,8 @@
 //! usual style and interaction methods; the card adds its look on top.
 
 use gpui::{
-    AnyElement, App, BoxShadow, Div, ElementId, Interactivity, Stateful, StyleRefinement, Window,
-    div, point, prelude::*, px,
+    AnyElement, App, BoxShadow, Div, ElementId, Interactivity, Pixels, Stateful, StyleRefinement,
+    Window, div, point, prelude::*, px,
 };
 
 use crate::theme::{self, Colors};
@@ -23,7 +23,9 @@ pub struct Card {
 
 impl Card {
     /// The radius of the card's corners, for a layer drawn over the card.
-    pub const CORNER_RADIUS: f32 = 16.0;
+    pub fn corner_radius(cx: &App) -> Pixels {
+        crate::theme::metrics(cx).radius_2xl
+    }
 
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self { base: div().id(id) }
@@ -54,7 +56,7 @@ impl RenderOnce for Card {
         self.base
             .flex()
             .flex_col()
-            .rounded(px(Self::CORNER_RADIUS))
+            .rounded(Self::corner_radius(cx))
             .bg(palette.surface)
             .shadow(card_shadow(&palette))
             .overflow_hidden()

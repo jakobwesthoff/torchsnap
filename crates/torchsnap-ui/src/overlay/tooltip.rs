@@ -119,7 +119,7 @@ fn bubble(text: &SharedString, window: &Window, cx: &App) -> Div {
         .max_w(px(max_width))
         .px(px(8.))
         .py(px(4.))
-        .rounded(px(6.))
+        .rounded(crate::theme::metrics(cx).radius_md)
         .bg(palette.text)
         .text_color(palette.surface)
         .text_scale(TextSize::Sm, &crate::theme::metrics(cx))

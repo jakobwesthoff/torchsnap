@@ -62,7 +62,7 @@ impl RenderOnce for ErrorDetails {
             .apply(div().id(ElementId::from(self.id.clone())))
             .debug_selector(move || selector)
             .p(px(12.))
-            .rounded(px(6.))
+            .rounded(crate::theme::metrics(cx).radius_md)
             .bg(palette.surface_subtle)
             .text_scale_size(TextSize::Md, &crate::theme::metrics(cx))
             .text_color(palette.text_secondary)
