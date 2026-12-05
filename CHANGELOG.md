@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Control API: in the GPUI build, `show` before the launcher is ready is
+  queued and runs once the launcher registers, as the keyboard shortcut
+  does, instead of answering error `-1`.
 - A gadget whose manifest names an image file as its icon shows that image
   in the settings sidebar and on the Gadgets page in the GPUI build. A
   file over 1 MiB or 1024 pixels, or one that is no PNG, WebP or ICO
