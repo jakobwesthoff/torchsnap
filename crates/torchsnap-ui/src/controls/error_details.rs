@@ -63,7 +63,7 @@ impl RenderOnce for ErrorDetails {
             .p(px(12.))
             .rounded(px(6.))
             .bg(palette.surface_inset)
-            .text_step_size(TextStep::Control, &crate::theme::metrics(cx))
+            .text_step_size(TextStep::Md, &crate::theme::metrics(cx))
             .text_color(palette.text_secondary)
             .child(self.message);
         v_flex()

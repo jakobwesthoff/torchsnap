@@ -259,7 +259,7 @@ impl RenderOnce for GridCaption {
                 .gap(px(8.))
                 .h(px(Self::HEIGHT))
                 .px(px(12.))
-                .text_step(TextStep::Xs, &crate::theme::metrics(cx))
+                .text_step(TextStep::Sm, &crate::theme::metrics(cx))
                 .child(
                     div()
                         .flex_none()

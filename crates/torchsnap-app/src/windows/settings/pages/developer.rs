@@ -239,7 +239,7 @@ impl Render for Developer {
             .debug_selector(|| "developer-log-path".to_owned())
             .px(px(16.))
             .py(px(8.))
-            .text_step_size(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
+            .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
             .text_color(palette.text_muted)
             .child(self.path_line());
         let log = Section::new("developer-log")

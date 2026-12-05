@@ -182,7 +182,7 @@ mod planted {
 
     #[test]
     fn a_size_taken_from_a_token_is_not_raw() {
-        let token = "fn f() {\n    div().text_size(metrics.text_xs.size).text_step(TextStep::Xs, &metrics);\n}";
+        let token = "fn f() {\n    div().text_size(metrics.text_sm.size).text_step(TextStep::Sm, &metrics);\n}";
         assert_eq!(sites(token), (0, 0));
     }
 

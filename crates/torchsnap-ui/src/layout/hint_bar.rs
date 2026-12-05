@@ -326,9 +326,9 @@ fn hint(
     match label {
         // A label wider than the whole bar is the one case that is cut.
         Label::Cut => row
-            .text_step(TextStep::Xs, metrics)
+            .text_step(TextStep::Sm, metrics)
             .child(div().min_w_0().truncate().child(item.label)),
-        Label::Plain => row.text_step_size(TextStep::Xs, metrics).child(item.label),
+        Label::Plain => row.text_step_size(TextStep::Sm, metrics).child(item.label),
     }
 }
 
@@ -371,7 +371,7 @@ fn line_bar(
         .border_color(palette.border)
         .px(px(20.))
         .py(px(10.))
-        .text_step_size(TextStep::Xs, metrics)
+        .text_step_size(TextStep::Sm, metrics)
         .line_height(px(20.))
         .text_color(text)
         .child(

@@ -85,7 +85,7 @@ impl RenderOnce for Section {
                 title_node(&self.id, title.clone())
                     .h(px(Self::TITLE_BLOCK_HEIGHT))
                     .px(px(4.))
-                    .text_step(TextStep::Xs, &crate::theme::metrics(cx))
+                    .text_step(TextStep::Sm, &crate::theme::metrics(cx))
                     .text_color(palette.text_muted),
             );
         }

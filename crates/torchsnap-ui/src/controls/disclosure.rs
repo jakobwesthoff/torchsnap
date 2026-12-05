@@ -125,7 +125,7 @@ impl RenderOnce for Disclosure {
         .h(px(Self::HEIGHT))
         .px(px(6.))
         .rounded(px(6.))
-        .text_step_size(TextStep::Control, &crate::theme::metrics(cx))
+        .text_step_size(TextStep::Md, &crate::theme::metrics(cx))
         .line_height(px(20.))
         .text_color(palette.text_secondary)
         .hover(|style| style.bg(palette.selection.opacity(0.5)))

@@ -60,7 +60,7 @@ impl RenderOnce for SectionHeader {
             .pl(px(14.))
             .pr(px(20.))
             .pb(px(4.))
-            .text_step(TextStep::Xs, &crate::theme::metrics(cx))
+            .text_step(TextStep::Sm, &crate::theme::metrics(cx))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(palette.text_secondary)
             .truncate()

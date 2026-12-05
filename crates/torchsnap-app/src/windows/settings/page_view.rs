@@ -772,7 +772,7 @@ impl PageView {
                         let accelerator =
                             values::read_text(self.effective(key, is_string, cx).as_ref());
                         div()
-                            .text_step_size(TextStep::Control, &torchsnap_ui::theme::metrics(cx))
+                            .text_step_size(TextStep::Md, &torchsnap_ui::theme::metrics(cx))
                             .text_color(theme::palette(cx).text_secondary)
                             .child(accelerator)
                             .into_any_element()
@@ -827,7 +827,7 @@ impl PageView {
                     .gap(px(4.))
                     .px(px(16.))
                     .py(px(12.))
-                    .text_step_size(TextStep::Control, &torchsnap_ui::theme::metrics(cx))
+                    .text_step_size(TextStep::Md, &torchsnap_ui::theme::metrics(cx))
                     .line_height(px(18.))
                     .text_color(theme::palette(cx).text_secondary)
                     .child(a11y_text::text(
@@ -879,7 +879,7 @@ impl PageView {
             .border_1()
             .border_color(border)
             .bg(palette.surface)
-            .text_step_size(TextStep::Control, &torchsnap_ui::theme::metrics(cx))
+            .text_step_size(TextStep::Md, &torchsnap_ui::theme::metrics(cx))
             .text_color(palette.text_primary);
         if !off {
             frame = frame.on_key_down(move |event, window, cx| {
@@ -1012,7 +1012,7 @@ impl PageView {
         let note = div()
             .px(px(16.))
             .pb(px(10.))
-            .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
+            .text_step(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
             .text_color(color)
             .child(a11y_text::text(
                 &ElementId::from(self.element_id(pos, "message")),

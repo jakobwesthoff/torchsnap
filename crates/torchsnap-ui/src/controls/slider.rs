@@ -413,7 +413,7 @@ impl RenderOnce for Slider {
                     .min_w(px(LABEL_MIN_WIDTH))
                     .flex_none()
                     .text_right()
-                    .text_step(TextStep::Control, &crate::theme::metrics(cx))
+                    .text_step(TextStep::Md, &crate::theme::metrics(cx))
                     .text_color(palette.text_secondary)
                     .whitespace_nowrap()
                     .child(text),

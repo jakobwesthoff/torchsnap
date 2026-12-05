@@ -228,7 +228,7 @@ impl RenderOnce for ListRow {
         let subtitle = self.subtitle.map(|subtitle| {
             let ranges = highlight_ranges(&subtitle, &self.subtitle_matches, highlight);
             let line = div()
-                .text_step(TextStep::Xs, &crate::theme::metrics(cx))
+                .text_step(TextStep::Sm, &crate::theme::metrics(cx))
                 .text_color(palette.text_muted);
             // A single line ends in an ellipsis; a taller class wraps the
             // subtitle and cuts it after its lines.
@@ -273,7 +273,7 @@ impl RenderOnce for ListRow {
                     .flex_col()
                     .child(
                         div()
-                            .text_step(TextStep::Sm, &crate::theme::metrics(cx))
+                            .text_step(TextStep::Base, &crate::theme::metrics(cx))
                             .text_color(if self.muted_title {
                                 palette.text_muted
                             } else {
@@ -291,7 +291,7 @@ impl RenderOnce for ListRow {
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .text_step(TextStep::Xs, &crate::theme::metrics(cx))
+                        .text_step(TextStep::Sm, &crate::theme::metrics(cx))
                         .text_color(palette.text_muted)
                         .children(self.accessories),
                 )

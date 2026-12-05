@@ -165,7 +165,7 @@ impl RenderOnce for SegmentedControl {
                     .h(px(Self::SEGMENT_HEIGHT))
                     .px(px(10.))
                     .rounded(px(SEGMENT_RADIUS))
-                    .text_step(TextStep::Control, &crate::theme::metrics(cx))
+                    .text_step(TextStep::Md, &crate::theme::metrics(cx))
                     .whitespace_nowrap();
                 let segment_accessible = segment_accessible(&option, is_selected, disabled);
                 let segment = segment.child(option.label);

@@ -578,7 +578,7 @@ impl RenderOnce for Select {
                 .border_1()
                 .border_color(palette.border_input)
                 .bg(palette.surface)
-                .text_step(TextStep::Control, &crate::theme::metrics(cx))
+                .text_step(TextStep::Md, &crate::theme::metrics(cx))
                 .text_color(if showing_placeholder {
                     palette.placeholder
                 } else {
@@ -608,7 +608,7 @@ impl RenderOnce for Select {
                     .h(px(Self::ROW_HEIGHT))
                     .px(px(8.))
                     .rounded(px(4.))
-                    .text_step(TextStep::Control, &crate::theme::metrics(cx))
+                    .text_step(TextStep::Md, &crate::theme::metrics(cx))
                     .text_color(palette.text_primary)
                     .cursor_pointer()
                     .aria_selected(is_selected)

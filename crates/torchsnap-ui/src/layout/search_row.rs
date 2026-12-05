@@ -72,7 +72,7 @@ impl RenderOnce for SearchRow {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_step(TextStep::Lg, &crate::theme::metrics(cx))
+                    .text_step(TextStep::Xl, &crate::theme::metrics(cx))
                     .text_color(palette.text_primary)
                     .child(self.input),
             )

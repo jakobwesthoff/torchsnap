@@ -11,15 +11,15 @@ use crate::theme::Colors;
 #[test]
 fn each_step_is_its_metrics_token() {
     let m = Metrics::standard();
-    assert_eq!(TextStep::Micro.of(&m), m.text_micro);
-    assert_eq!(TextStep::Caption.of(&m), m.text_caption);
+    assert_eq!(TextStep::TwoXs.of(&m), m.text_2xs);
     assert_eq!(TextStep::Xs.of(&m), m.text_xs);
-    assert_eq!(TextStep::Control.of(&m), m.text_control);
     assert_eq!(TextStep::Sm.of(&m), m.text_sm);
+    assert_eq!(TextStep::Md.of(&m), m.text_md);
     assert_eq!(TextStep::Base.of(&m), m.text_base);
     assert_eq!(TextStep::Lg.of(&m), m.text_lg);
-    assert_eq!(TextStep::Title.of(&m), m.text_title);
-    assert_eq!(TextStep::Display.of(&m), m.text_display);
+    assert_eq!(TextStep::Xl.of(&m), m.text_xl);
+    assert_eq!(TextStep::TwoXl.of(&m), m.text_2xl);
+    assert_eq!(TextStep::ThreeXl.of(&m), m.text_3xl);
 }
 
 #[test]
@@ -45,7 +45,7 @@ fn a_label_is_named_after_its_owner_and_part() {
 #[gpui::test]
 fn a_label_is_as_high_as_the_line_of_its_step(cx: &mut TestAppContext) {
     let m = Metrics::standard();
-    for step in [TextStep::Xs, TextStep::Sm, TextStep::Title] {
+    for step in [TextStep::Sm, TextStep::Base, TextStep::TwoXl] {
         let height = laid_out_height(cx, move || {
             Label::new("label", "Hello").step(step).into_any_element()
         });
@@ -57,7 +57,7 @@ fn a_label_is_as_high_as_the_line_of_its_step(cx: &mut TestAppContext) {
 fn a_label_takes_layout_from_the_caller(cx: &mut TestAppContext) {
     let height = laid_out_height(cx, || {
         Label::new("label", "Hello")
-            .step(TextStep::Xs)
+            .step(TextStep::Sm)
             .h(px(40.))
             .into_any_element()
     });

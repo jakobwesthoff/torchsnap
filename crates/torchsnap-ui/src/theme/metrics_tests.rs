@@ -6,15 +6,15 @@ use super::*;
 
 fn text_sizes(metrics: &Metrics) -> [TextSize; 9] {
     [
-        metrics.text_micro,
-        metrics.text_caption,
+        metrics.text_2xs,
         metrics.text_xs,
-        metrics.text_control,
         metrics.text_sm,
+        metrics.text_md,
         metrics.text_base,
         metrics.text_lg,
-        metrics.text_title,
-        metrics.text_display,
+        metrics.text_xl,
+        metrics.text_2xl,
+        metrics.text_3xl,
     ]
 }
 
@@ -40,8 +40,8 @@ fn line_heights_are_whole_pixels() {
 }
 
 #[test]
-fn display_text_is_28_on_a_36_point_line() {
-    let display = Metrics::standard().text_display;
+fn the_3xl_step_is_28_on_a_36_point_line() {
+    let display = Metrics::standard().text_3xl;
     assert_eq!(display.size, px(28.0));
     assert_eq!(display.line_height, px(36.0));
 }
@@ -57,11 +57,11 @@ fn radii_and_control_heights_grow() {
 }
 
 #[test]
-fn a_default_button_is_text_xs_with_padding_1_5() {
+fn a_default_button_is_the_sm_step_with_padding_1_5() {
     let m = Metrics::standard();
     assert_eq!(
         m.control_md,
-        m.text_xs.line_height + Metrics::space(1.5) * 2.0
+        m.text_sm.line_height + Metrics::space(1.5) * 2.0
     );
 }
 

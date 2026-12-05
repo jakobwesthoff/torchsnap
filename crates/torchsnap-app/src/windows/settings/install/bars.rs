@@ -90,7 +90,7 @@ pub fn drop_area(installs: &Entity<InstallModel>, cx: &App) -> impl IntoElement 
                 .gap(px(12.))
                 .child(
                     div()
-                        .text_step(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
+                        .text_step(TextStep::Base, &torchsnap_ui::theme::metrics(cx))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(palette.text_secondary)
                         .child(drop_text()),

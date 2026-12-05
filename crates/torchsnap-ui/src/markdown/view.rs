@@ -238,9 +238,9 @@ impl Build {
         match block {
             Block::Heading { level, inlines } => {
                 let size = match level {
-                    1 | 2 => metrics.text_lg,
-                    3 => metrics.text_base,
-                    _ => metrics.text_sm,
+                    1 | 2 => metrics.text_xl,
+                    3 => metrics.text_lg,
+                    _ => metrics.text_base,
                 };
                 let mut base = self.base.clone();
                 base.font_weight = FontWeight::SEMIBOLD;
@@ -257,7 +257,7 @@ impl Build {
                 .debug_selector(|| "markdown-paragraph".into())
                 .child(self.text(
                     inlines,
-                    metrics.text_sm,
+                    metrics.text_base,
                     self.base.clone(),
                     true,
                     window,
@@ -279,8 +279,8 @@ impl Build {
                                 .debug_selector(|| "markdown-list-marker".into())
                                 .w(px(MARKER_WIDTH))
                                 .flex_none()
-                                .text_size(metrics.text_sm.size)
-                                .line_height(metrics.text_sm.line_height)
+                                .text_size(metrics.text_base.size)
+                                .line_height(metrics.text_base.line_height)
                                 .text_color(self.theme.colors.text_secondary)
                                 .child(list_marker(*start, index)),
                         )
@@ -300,8 +300,8 @@ impl Build {
                 .rounded(metrics.radius_md)
                 .bg(self.theme.colors.surface_inset)
                 .font_family(self.theme.fonts.mono)
-                .text_size(metrics.text_xs.size)
-                .line_height(metrics.text_xs.line_height)
+                .text_size(metrics.text_sm.size)
+                .line_height(metrics.text_sm.line_height)
                 .child(SharedString::from(code.clone()))
                 .into_any_element(),
         }

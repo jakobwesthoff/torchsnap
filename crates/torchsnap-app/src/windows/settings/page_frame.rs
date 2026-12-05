@@ -58,7 +58,7 @@ impl ParentElement for SettingsPage {
 /// and that names the page.
 fn heading(id: ElementId, title: SharedString, cx: &App) -> Stateful<Div> {
     a11y_text::heading(id, 1, title)
-        .text_step(TextStep::Title, &theme::metrics(cx))
+        .text_step(TextStep::TwoXl, &theme::metrics(cx))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme::palette(cx).text_primary)
 }

@@ -18,33 +18,43 @@ use gpui::{
 
 use crate::theme::{Metrics, Palette, TextSize, Theme};
 
-/// A step of the type scale, each one a `Metrics.text_*` token.
+/// A step of the type scale, each one a `Metrics.text_*` token. The
+/// steps are the text sizes the layout primitives name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextStep {
-    Micro,
-    Caption,
+    /// 10 px.
+    TwoXs,
+    /// 11 px.
     Xs,
-    Control,
+    /// 12 px.
     Sm,
+    /// 13 px, the text of controls and form fields.
+    Md,
+    /// 14 px, a list title and running text.
     Base,
+    /// 16 px.
     Lg,
-    Title,
-    Display,
+    /// 18 px.
+    Xl,
+    /// 20 px, the title of a page or a welcome screen.
+    TwoXl,
+    /// 28 px, the large figure of an inline view.
+    ThreeXl,
 }
 
 impl TextStep {
     /// The size and line height of the step.
     pub fn of(self, metrics: &Metrics) -> TextSize {
         match self {
-            TextStep::Micro => metrics.text_micro,
-            TextStep::Caption => metrics.text_caption,
+            TextStep::TwoXs => metrics.text_2xs,
             TextStep::Xs => metrics.text_xs,
-            TextStep::Control => metrics.text_control,
             TextStep::Sm => metrics.text_sm,
+            TextStep::Md => metrics.text_md,
             TextStep::Base => metrics.text_base,
             TextStep::Lg => metrics.text_lg,
-            TextStep::Title => metrics.text_title,
-            TextStep::Display => metrics.text_display,
+            TextStep::Xl => metrics.text_xl,
+            TextStep::TwoXl => metrics.text_2xl,
+            TextStep::ThreeXl => metrics.text_3xl,
         }
     }
 }
@@ -117,7 +127,7 @@ impl Label {
         Self {
             id,
             text: text.into(),
-            step: TextStep::Sm,
+            step: TextStep::Base,
             tone: LabelTone::default(),
             weight: None,
             style: StyleRefinement::default(),

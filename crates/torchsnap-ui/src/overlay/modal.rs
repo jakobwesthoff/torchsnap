@@ -286,8 +286,8 @@ impl RenderOnce for Modal {
 
         let title = div()
             .id((self.id.clone(), "title"))
-            .text_size(metrics.text_base.size)
-            .line_height(metrics.text_base.line_height)
+            .text_size(metrics.text_lg.size)
+            .line_height(metrics.text_lg.line_height)
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(palette.text_primary)
             .child(self.title.clone());

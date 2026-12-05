@@ -137,7 +137,7 @@ impl RenderOnce for Badge {
                 .rounded(px(4.))
                 .bg(tint)
                 .text_color(text)
-                .text_step(TextStep::Caption, &metrics)
+                .text_step(TextStep::Xs, &metrics)
                 .font_weight(FontWeight::MEDIUM)
                 .whitespace_nowrap(),
             Look::Outlined => {
@@ -155,14 +155,14 @@ impl RenderOnce for Badge {
                     .border_1()
                     .border_color(outline)
                     .text_color(text)
-                    .text_step(TextStep::Caption, &metrics)
+                    .text_step(TextStep::Xs, &metrics)
                     .whitespace_nowrap()
             }
             Look::Compact(color) => div()
                 .px(px(4.))
                 .rounded(px(4.))
                 .bg(color.opacity(0.15))
-                .text_step(TextStep::Micro, &metrics)
+                .text_step(TextStep::TwoXs, &metrics)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(color),
         };

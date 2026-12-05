@@ -412,7 +412,7 @@ impl Render for ShortcutRecorder {
                         let selector = format!("{}-waiting", self.id);
                         move || selector
                     })
-                    .text_step_size(TextStep::Xs, &crate::theme::metrics(cx))
+                    .text_step_size(TextStep::Sm, &crate::theme::metrics(cx))
                     .italic()
                     .text_color(palette.text_muted)
                     .child(self.waiting_line())
@@ -474,7 +474,7 @@ impl Render for ShortcutRecorder {
                     .id(element_id(&self.id, "hint"))
                     .max_w(px(256.))
                     .text_right()
-                    .text_step(TextStep::Caption, &crate::theme::metrics(cx))
+                    .text_step(TextStep::Xs, &crate::theme::metrics(cx))
                     .text_color(colour)
                     .child(self.hint()),
             )

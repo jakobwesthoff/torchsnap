@@ -190,12 +190,12 @@ pub fn icon_points(size: IconSize) -> f32 {
 /// model's (`HOST`), which a test keeps equal to these.
 pub(super) fn text_size(style: TextStyle, metrics: &Metrics) -> TextSize {
     match style {
-        TextStyle::Display => metrics.text_display,
-        TextStyle::Title => metrics.text_base,
-        TextStyle::Body | TextStyle::Mono => metrics.text_sm,
-        TextStyle::Caption => metrics.text_xs,
+        TextStyle::Display => metrics.text_3xl,
+        TextStyle::Title => metrics.text_lg,
+        TextStyle::Body | TextStyle::Mono => metrics.text_base,
+        TextStyle::Caption => metrics.text_sm,
         // A style the host does not know yet reads as body text.
-        _ => metrics.text_sm,
+        _ => metrics.text_base,
     }
 }
 

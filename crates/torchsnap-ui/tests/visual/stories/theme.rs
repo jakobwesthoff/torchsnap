@@ -58,22 +58,22 @@ fn display_text(_: &mut Window, cx: &mut App) -> AnyElement {
         .gap(px(4.))
         .child(
             div()
-                .text_size(metrics.text_display.size)
-                .line_height(metrics.text_display.line_height)
+                .text_size(metrics.text_3xl.size)
+                .line_height(metrics.text_3xl.line_height)
                 .text_color(palette.text_primary)
                 .child("4"),
         )
         .child(
             div()
-                .text_size(metrics.text_xs.size)
-                .line_height(metrics.text_xs.line_height)
+                .text_size(metrics.text_sm.size)
+                .line_height(metrics.text_sm.line_height)
                 .text_color(palette.text_muted)
                 .child("2+2"),
         )
         .child(
             div()
-                .text_size(metrics.text_sm.size)
-                .line_height(metrics.text_sm.line_height)
+                .text_size(metrics.text_base.size)
+                .line_height(metrics.text_base.line_height)
                 .text_color(palette.success)
                 .child("true"),
         )

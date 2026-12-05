@@ -117,14 +117,14 @@ impl RenderOnce for Row {
             .min_w_0()
             .child(
                 div()
-                    .text_step(TextStep::Sm, &crate::theme::metrics(cx))
+                    .text_step(TextStep::Base, &crate::theme::metrics(cx))
                     .text_color(palette.text_primary)
                     .child(self.label),
             )
             .children(self.description.map(|description| {
                 div()
                     .debug_selector(|| "row-description".into())
-                    .text_step(TextStep::Xs, &crate::theme::metrics(cx))
+                    .text_step(TextStep::Sm, &crate::theme::metrics(cx))
                     .text_color(palette.text_muted)
                     .child(description)
             }));

@@ -121,7 +121,7 @@ fn bubble(text: &SharedString, window: &Window, cx: &App) -> Div {
         .rounded(px(6.))
         .bg(palette.text_primary)
         .text_color(palette.surface)
-        .text_step(TextStep::Xs, &crate::theme::metrics(cx))
+        .text_step(TextStep::Sm, &crate::theme::metrics(cx))
         .child(text.clone())
 }
 

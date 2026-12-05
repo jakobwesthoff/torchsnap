@@ -261,7 +261,7 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
     let list = if rows.is_empty() {
         div()
             .px(px(4.))
-            .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
+            .text_step_size(TextStep::Base, &torchsnap_ui::theme::metrics(cx))
             .text_color(palette.text_muted)
             .child(empty_text())
             .into_any_element()
@@ -443,7 +443,7 @@ fn render_row(
                 &row.id,
                 "name",
                 row.name.clone(),
-                TextStep::Sm,
+                TextStep::Base,
                 LabelTone::Primary,
             )
             .medium()
@@ -452,7 +452,7 @@ fn render_row(
         .children(version_text(row).map(|version| {
             div()
                 .flex_none()
-                .text_step_size(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
+                .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
                 .text_color(palette.text_muted)
                 .child(row_text(&row.id, "version", version))
         }));
@@ -468,7 +468,7 @@ fn render_row(
                 &row.id,
                 "description",
                 row.description.clone(),
-                TextStep::Xs,
+                TextStep::Sm,
                 LabelTone::Muted,
             )
             .truncate()
@@ -480,7 +480,7 @@ fn render_row(
                 &row.id,
                 "change",
                 pending_text(change),
-                TextStep::Xs,
+                TextStep::Sm,
                 LabelTone::Accent,
             )
             .opacity(dim),
@@ -624,7 +624,7 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
 fn permission_line(row: &GadgetRow) -> AnyElement {
     let groups = group_permissions(&row.permissions, &[], Platform::current());
     let quiet = |text: &'static str| {
-        row_label(&row.id, "permissions", text, TextStep::Xs, LabelTone::Muted)
+        row_label(&row.id, "permissions", text, TextStep::Sm, LabelTone::Muted)
             .mt(px(4.))
             .into_any_element()
     };

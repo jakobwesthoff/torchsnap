@@ -76,7 +76,7 @@ impl RenderOnce for StatRow {
             .px(px(Self::PADDING_X))
             .py(px(Self::PADDING_Y))
             .min_h(px(Self::HEIGHT))
-            .text_step(TextStep::Sm, &crate::theme::metrics(cx))
+            .text_step(TextStep::Base, &crate::theme::metrics(cx))
             .child(
                 div()
                     .debug_selector(|| "stat-row-label".into())

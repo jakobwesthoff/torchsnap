@@ -74,7 +74,7 @@ impl RenderOnce for WindowChrome {
                 .child(
                     div()
                         .debug_selector(|| "window-chrome-title".into())
-                        .text_step(TextStep::Control, &crate::theme::metrics(cx))
+                        .text_step(TextStep::Md, &crate::theme::metrics(cx))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(palette.text_secondary)
                         .child(title),

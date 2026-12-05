@@ -25,7 +25,7 @@ fn block(height: f32) -> AnyElement {
 
 /// The height of the title, which is on a line of the title step.
 fn title_height() -> f32 {
-    f32::from(Metrics::standard().text_title.line_height)
+    f32::from(Metrics::standard().text_2xl.line_height)
 }
 
 #[gpui::test]

@@ -47,7 +47,7 @@ fn framed(layout: Entity<ColumnLayout>, cx: &App) -> AnyElement {
     let metrics = theme::Theme::of(cx).metrics;
     div()
         .font_family(MONO_FONT_FAMILY)
-        .text_size(metrics.text_xs.size)
+        .text_size(metrics.text_sm.size)
         .child(ColumnHeader::new(layout, INSETS))
         .into_any_element()
 }

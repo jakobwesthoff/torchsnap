@@ -45,13 +45,13 @@ pub fn header(phase: &Phase) -> impl IntoElement {
         .child(selectable(
             "update-title",
             Label::part(&header_id, "title", words::title(phase))
-                .step(TextStep::Lg)
+                .step(TextStep::Xl)
                 .semibold(),
         ))
         .children(words::subtitle(phase).map(|text| {
             selectable(
                 "update-subtitle",
-                Label::part(&header_id, "subtitle", text).step(TextStep::Control),
+                Label::part(&header_id, "subtitle", text).step(TextStep::Md),
             )
         }))
 }
@@ -127,7 +127,7 @@ pub fn content(window: &UpdateWindow, phase: &Phase, cx: &mut Context<UpdateWind
                             "text",
                             words::download_progress(*downloaded, *total),
                         )
-                        .step(TextStep::Xs),
+                        .step(TextStep::Sm),
                     ),
             )
         }
@@ -155,7 +155,7 @@ fn failed_view(message: &str, detail: &str) -> impl IntoElement {
 /// The heading above the notes of one release, below the window's title.
 pub(super) fn release_heading(index: usize, text: &str, metrics: &Metrics) -> Stateful<Div> {
     a11y_text::heading(("update-release-heading", index), 2, text.to_owned())
-        .text_step_size(TextStep::Sm, metrics)
+        .text_step_size(TextStep::Base, metrics)
         .font_weight(FontWeight::SEMIBOLD)
 }
 
@@ -198,7 +198,7 @@ fn available_view(
             selectable(
                 "update-hint",
                 Label::part(&ElementId::from("update-hint"), "text", text)
-                    .step(TextStep::Xs)
+                    .step(TextStep::Sm)
                     .tone(LabelTone::Secondary),
             )
         }))

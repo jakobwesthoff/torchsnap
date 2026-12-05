@@ -143,7 +143,7 @@ impl RenderOnce for LauncherNotice {
             .px(px(20.))
             .border_b(px(1.))
             .border_color(palette.border)
-            .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
+            .text_step(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
             .text_color(tint)
             .child(svg().path(icon).size(px(16.)).flex_none().text_color(tint))
             .child(

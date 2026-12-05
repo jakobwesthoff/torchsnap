@@ -371,7 +371,7 @@ impl Welcome {
                 .mt(px(20.)),
             )
             .child(
-                prose("intro", pages::INTRO, TextStep::Sm, LabelTone::Secondary)
+                prose("intro", pages::INTRO, TextStep::Base, LabelTone::Secondary)
                     .mt(px(8.))
                     .max_w(px(448.)),
             )
@@ -391,7 +391,7 @@ impl Welcome {
                 prose(
                     "shortcut-intro",
                     pages::SHORTCUT_INTRO,
-                    TextStep::Sm,
+                    TextStep::Base,
                     LabelTone::Secondary,
                 )
                 .mt(px(8.))
@@ -458,7 +458,7 @@ impl Welcome {
                 prose(
                     "choices-note",
                     pages::CHOICES_NOTE,
-                    TextStep::Xs,
+                    TextStep::Sm,
                     LabelTone::Tertiary,
                 )
                 .mt(px(12.)),
@@ -521,7 +521,7 @@ impl Welcome {
                 prose(
                     "done-before-keys",
                     pages::DONE_BEFORE_KEYS,
-                    TextStep::Sm,
+                    TextStep::Base,
                     LabelTone::Secondary,
                 )
                 .mt(px(12.)),
@@ -536,7 +536,7 @@ impl Welcome {
                 prose(
                     "done-after-keys",
                     pages::DONE_AFTER_KEYS,
-                    TextStep::Sm,
+                    TextStep::Base,
                     LabelTone::Secondary,
                 )
                 .mt(px(16.)),
@@ -554,7 +554,7 @@ impl Welcome {
                     .debug_selector(|| "welcome-done-problem".into())
                     .mt(px(12.))
                     .max_w(px(448.))
-                    .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
+                    .text_step_size(TextStep::Base, &torchsnap_ui::theme::metrics(cx))
                     .text_color(theme::palette(cx).error),
             )
             .child(
@@ -576,7 +576,7 @@ impl Welcome {
 /// page number alone keeps the id unique.
 fn heading(page: Page, text: &'static str, metrics: &Metrics) -> Stateful<gpui::Div> {
     a11y_text::heading(("welcome-heading", page.number()), 1, text)
-        .text_step_size(TextStep::Title, metrics)
+        .text_step_size(TextStep::TwoXl, metrics)
         .font_weight(FontWeight::SEMIBOLD)
 }
 
@@ -601,7 +601,7 @@ fn login_error_row(error: String, cx: &App) -> impl IntoElement {
         .debug_selector(|| "welcome-login-error".into())
         .px(px(16.))
         .py(px(10.))
-        .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
+        .text_step(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
         .text_color(theme::palette(cx).error)
 }
 

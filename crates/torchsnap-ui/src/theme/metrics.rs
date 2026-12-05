@@ -42,20 +42,20 @@ pub struct Metrics {
     pub control_md: Pixels,
     pub control_lg: Pixels,
 
-    // The text sizes of the React UI. `micro` and `caption` are its
-    // `text-[10px]` and `text-[11px]` badges and notes.
-    pub text_micro: TextSize,
-    pub text_caption: TextSize,
+    // The nine text steps, `2xs` (10 px) to `3xl` (28 px), with `base` at
+    // 14 px. Gadget UI's text sizes name the same steps.
+    pub text_2xs: TextSize,
     pub text_xs: TextSize,
-    /// The 13 px text of controls and form fields, between `xs` and `sm`.
-    pub text_control: TextSize,
     pub text_sm: TextSize,
+    /// The 13 px text of controls and form fields.
+    pub text_md: TextSize,
     pub text_base: TextSize,
     pub text_lg: TextSize,
+    pub text_xl: TextSize,
     /// The title of a page or a welcome screen.
-    pub text_title: TextSize,
+    pub text_2xl: TextSize,
     /// The large figure of an inline view, such as a calculator's answer.
-    pub text_display: TextSize,
+    pub text_3xl: TextSize,
 }
 
 impl Metrics {
@@ -76,15 +76,15 @@ impl Metrics {
             control_md: px(28.0),
             control_lg: px(32.0),
 
-            text_micro: text(10.0, 14.0),
-            text_caption: text(11.0, 16.0),
-            text_xs: text(12.0, 16.0),
-            text_control: text(13.0, 16.0),
-            text_sm: text(14.0, 20.0),
-            text_base: text(16.0, 24.0),
-            text_lg: text(18.0, 28.0),
-            text_title: text(20.0, 28.0),
-            text_display: text(28.0, 36.0),
+            text_2xs: text(10.0, 14.0),
+            text_xs: text(11.0, 16.0),
+            text_sm: text(12.0, 16.0),
+            text_md: text(13.0, 16.0),
+            text_base: text(14.0, 20.0),
+            text_lg: text(16.0, 24.0),
+            text_xl: text(18.0, 28.0),
+            text_2xl: text(20.0, 28.0),
+            text_3xl: text(28.0, 36.0),
         }
     }
 }

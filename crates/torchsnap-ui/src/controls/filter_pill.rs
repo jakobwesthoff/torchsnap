@@ -147,7 +147,7 @@ impl RenderOnce for FilterPill {
             .px(px(10.))
             .rounded_full()
             .border_1()
-            .text_step(TextStep::Xs, &crate::theme::metrics(cx))
+            .text_step(TextStep::Sm, &crate::theme::metrics(cx))
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
             .aria_toggled(Toggled::from(active));

@@ -93,7 +93,7 @@ impl RenderOnce for EmptyState {
         let accessible = self.accessible();
         let description = self.description.map(|description| {
             div()
-                .text_step(TextStep::Xs, &crate::theme::metrics(cx))
+                .text_step(TextStep::Sm, &crate::theme::metrics(cx))
                 .text_color(palette.text_secondary)
                 .text_center()
                 .child(description)
@@ -120,7 +120,7 @@ impl RenderOnce for EmptyState {
             .children(self.icon)
             .child(
                 div()
-                    .text_step(TextStep::Sm, &crate::theme::metrics(cx))
+                    .text_step(TextStep::Base, &crate::theme::metrics(cx))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(palette.text_primary)
                     .text_center()

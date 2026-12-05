@@ -80,7 +80,7 @@ fn code_line(line: SharedString, wrap: bool, cx: &App) -> AnyElement {
         .w_full()
         .px(px(PADDING_X))
         .font_family(theme.fonts.mono)
-        .text_step_size(TextStep::Xs, &crate::theme::metrics(cx))
+        .text_step_size(TextStep::Sm, &crate::theme::metrics(cx))
         .line_height(px(CODE_LINE_HEIGHT))
         .text_color(theme::palette(cx).text_primary);
     let row = if wrap {

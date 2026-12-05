@@ -67,7 +67,7 @@ pub fn render(id: &str, window: &mut Window, cx: &mut Context<Settings>) -> AnyE
 
     let palette = theme::palette(cx);
     let description = div()
-        .text_step_size(TextStep::Control, &torchsnap_ui::theme::metrics(cx))
+        .text_step_size(TextStep::Md, &torchsnap_ui::theme::metrics(cx))
         .text_color(palette.text_secondary)
         .child(a11y_text::text(
             &ElementId::from(SharedString::from(format!("gadget-page-{id}"))),

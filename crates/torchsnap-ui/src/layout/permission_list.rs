@@ -200,7 +200,7 @@ impl Draw {
             .flex_wrap()
             .items_center()
             .gap(px(4.))
-            .text_step(TextStep::Xs, &self.metrics)
+            .text_step(TextStep::Sm, &self.metrics)
             .text_color(self.palette.text_muted)
             .child(if removed {
                 div().line_through().child(self.text(part, text.clone()))
@@ -238,7 +238,7 @@ impl Draw {
         let part = format!("group-{index}");
         let mut heading = h_flex().items_center().gap(px(6.)).child(
             div()
-                .text_step(TextStep::Xs, &self.metrics)
+                .text_step(TextStep::Sm, &self.metrics)
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(self.palette.text_secondary)
                 .child(self.text(&part, group.title.clone())),
@@ -250,7 +250,7 @@ impl Draw {
         if let Some(note) = &group.note {
             lines = lines.child(
                 div()
-                    .text_step(TextStep::Xs, &self.metrics)
+                    .text_step(TextStep::Sm, &self.metrics)
                     .text_color(self.palette.text_muted)
                     .child(self.text(&format!("{part}-note"), note.clone())),
             );

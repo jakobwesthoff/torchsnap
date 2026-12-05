@@ -147,7 +147,7 @@ impl Render for MascotInfoOverlay {
             .rounded(px(16.))
             .bg(palette.surface.opacity(BACKDROP_OPACITY))
             // `text-sm`.
-            .text_step(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
+            .text_step(TextStep::Base, &torchsnap_ui::theme::metrics(cx))
             .italic()
             .text_color(palette.text_secondary)
             // The overlay swallows presses, so a click on it never

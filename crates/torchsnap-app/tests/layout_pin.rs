@@ -18,15 +18,11 @@ fn points(pixels: gpui::Pixels) -> f32 {
 fn the_models_line_heights_are_the_themes() {
     let metrics = Metrics::standard();
     let pairs = [
-        (
-            "display",
-            HOST.text_display,
-            metrics.text_display.line_height,
-        ),
-        ("title", HOST.text_title, metrics.text_base.line_height),
-        ("body", HOST.text_body, metrics.text_sm.line_height),
-        ("mono", HOST.text_mono, metrics.text_sm.line_height),
-        ("caption", HOST.text_caption, metrics.text_xs.line_height),
+        ("display", HOST.text_display, metrics.text_3xl.line_height),
+        ("title", HOST.text_title, metrics.text_lg.line_height),
+        ("body", HOST.text_body, metrics.text_base.line_height),
+        ("mono", HOST.text_mono, metrics.text_base.line_height),
+        ("caption", HOST.text_caption, metrics.text_sm.line_height),
     ];
     for (name, model, theme) in pairs {
         assert_eq!(model, points(theme), "{name} line height");
@@ -35,7 +31,7 @@ fn the_models_line_heights_are_the_themes() {
 
 #[test]
 fn the_display_text_is_28_points_on_a_36_point_line() {
-    let display = Metrics::standard().text_display;
+    let display = Metrics::standard().text_3xl;
     assert_eq!(points(display.size), 28.0);
     assert_eq!(HOST.text_display, 36.0);
 }

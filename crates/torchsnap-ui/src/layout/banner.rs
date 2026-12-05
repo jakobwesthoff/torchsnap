@@ -177,7 +177,7 @@ impl RenderOnce for Banner {
             .flex()
             .items_center()
             .rounded(px(6.))
-            .text_step(TextStep::Xs, &crate::theme::metrics(cx))
+            .text_step(TextStep::Sm, &crate::theme::metrics(cx))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(tint)
             .hover(|style| style.bg(tint.opacity(0.12)))
@@ -247,7 +247,7 @@ impl RenderOnce for Banner {
                 BannerKind::Notice => palette.surface_inset,
                 _ => tint.opacity(0.1),
             })
-            .text_step(TextStep::Sm, &crate::theme::metrics(cx))
+            .text_step(TextStep::Base, &crate::theme::metrics(cx))
             .text_color(palette.text_primary)
             .child(message)
             .children(action)

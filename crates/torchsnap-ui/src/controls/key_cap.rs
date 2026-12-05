@@ -72,7 +72,7 @@ impl RenderOnce for KeyCap {
             // A one-pixel lower edge makes the cap look raised.
             .shadow(vec![BoxShadow::new(px(0.), px(1.), palette.border)])
             .font_family(MONO_FONT_FAMILY)
-            .text_step(TextStep::Caption, &crate::theme::metrics(cx))
+            .text_step(TextStep::Xs, &crate::theme::metrics(cx))
             .text_color(palette.text_muted)
             .child(self.text);
         match (accessible, self.spoken) {

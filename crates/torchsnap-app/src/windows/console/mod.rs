@@ -665,7 +665,7 @@ impl Render for ConsoleWindow {
                 .apply(div().id(ElementId::NamedInteger("console-copied".into(), copy)))
                 .debug_selector(|| "console-copied".into())
                 .flex_none()
-                .text_step_size(TextStep::Xs, &theme::metrics(cx))
+                .text_step_size(TextStep::Sm, &theme::metrics(cx))
                 .text_color(palette.text_secondary)
                 .child("Copied")
         });
@@ -685,7 +685,7 @@ impl Render for ConsoleWindow {
                     .apply(div().id("console-counter"))
                     .debug_selector(|| "console-counter".into())
                     .flex_none()
-                    .text_step_size(TextStep::Xs, &theme::metrics(cx))
+                    .text_step_size(TextStep::Sm, &theme::metrics(cx))
                     .text_color(palette.text_tertiary)
                     .child(SharedString::from(counter_text(view))),
             );
@@ -699,7 +699,7 @@ impl Render for ConsoleWindow {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_step_size(TextStep::Control, &torchsnap_ui::theme::metrics(cx))
+                .text_step_size(TextStep::Md, &torchsnap_ui::theme::metrics(cx))
                 .text_color(palette.text_tertiary)
                 .child(SharedString::from(text))
         });
