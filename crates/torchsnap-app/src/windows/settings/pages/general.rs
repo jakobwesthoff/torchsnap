@@ -303,13 +303,15 @@ fn escape_texts(mode: EscapeMode) -> EscapeTexts {
             segment: "Clear",
             spoken: "Clear the search field, then close",
             description: "Escape empties the search field. With an empty field it closes the \
-                          launcher. Example: =2+2 \u{2192} (empty) \u{2192} closed",
+                          launcher, or goes back from a view that a result or another view \
+                          opened. Example: =2+2 \u{2192} (empty) \u{2192} closed",
         },
         EscapeMode::Prefix => EscapeTexts {
             segment: "Step back",
             spoken: "Step back through the text after a prefix, then the prefix, then close",
             description: "Escape removes what you typed after a prefix, then the prefix, then \
-                          closes. Example: =2+2 \u{2192} = \u{2192} (empty) \u{2192} closed",
+                          closes, or goes back from a view that a result or another view \
+                          opened. Example: =2+2 \u{2192} = \u{2192} (empty) \u{2192} closed",
         },
         EscapeMode::Close => EscapeTexts {
             segment: "Close",
@@ -1073,13 +1075,15 @@ mod tests {
                     "Clear",
                     "Clear the search field, then close",
                     "Escape empties the search field. With an empty field it closes the \
-                     launcher. Example: =2+2 \u{2192} (empty) \u{2192} closed",
+                     launcher, or goes back from a view that a result or another view \
+                     opened. Example: =2+2 \u{2192} (empty) \u{2192} closed",
                 ),
                 (
                     "Step back",
                     "Step back through the text after a prefix, then the prefix, then close",
                     "Escape removes what you typed after a prefix, then the prefix, then \
-                     closes. Example: =2+2 \u{2192} = \u{2192} (empty) \u{2192} closed",
+                     closes, or goes back from a view that a result or another view \
+                     opened. Example: =2+2 \u{2192} = \u{2192} (empty) \u{2192} closed",
                 ),
                 (
                     "Close",

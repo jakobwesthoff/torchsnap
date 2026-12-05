@@ -187,9 +187,11 @@ setting_key!(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EscapeMode {
-    /// Clears the whole field, a prefix included, then closes.
+    /// Clears the whole field, a prefix included, then closes, or goes
+    /// back from a view a result or another view opened.
     Clear,
-    /// Clears the text after a prefix, then the prefix, then closes.
+    /// Clears the text after a prefix, then the prefix, then closes, or
+    /// goes back from a view a result or another view opened.
     Prefix,
     /// Closes the launcher at once.
     Close,

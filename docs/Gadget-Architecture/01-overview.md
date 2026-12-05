@@ -7,16 +7,16 @@ every capability they reach for, and streams their search results to
 the launcher.
 
 <!-- docs-rewrite: changes with U7 (the WIT's next version) -->
-The WIT is two packages, both at 0.9.0 (ADR 0117). `torchsnap:host`
+The WIT is two packages, both at 0.10.0 (ADR 0117). `torchsnap:host`
 (`wit/deps/host/host.wit`) holds the services a gadget imports and uses
 no gadget type. `torchsnap:gadget` holds the gadget's exports and the
 types they share. Until the packages reach 1.0.0, each change to a
 package's WIT takes its next minor, and the bundled gadgets, the other
 gadgets of the `gadgets/` workspace and the test fixtures are rebuilt
 with it (ADR 0115). `HOST_GADGET_API` (`gadgets/gadget-manifest/src/api.rs`) is the
-`major.minor` both packages share, `"0.9"`. The Rust SDK crate
+`major.minor` both packages share, `"0.10"`. The Rust SDK crate
 `torchsnap-gadget-sdk` and the model crate `torchsnap-gadget-ui` carry
-the same version, 0.9.0 (ADR 0056).
+the same version, 0.10.0 (ADR 0056).
 
 A small number of capabilities (clipboard, app launcher, system
 preferences, system commands) still ship as **Builtin** native Rust

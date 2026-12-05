@@ -143,7 +143,9 @@ did not see. The gadget's calls already run one at a time on its lane
     it and Cancel, Return or Space presses the focused button, and Escape
     or Cancel ends the question with focus back in the field and the text
     as it was. A Return or Space the platform repeats while the key is
-    held presses nothing. A click outside the two buttons does nothing.
+    held presses nothing. A click elsewhere on the card does nothing; a
+    click outside the card closes the launcher, which ends the question
+    unanswered.
   - The dwell is checked when the key asks, not again when the user
     confirms. Confirming runs the action of the tree painted then.
   - A newer tree that changes the stop, a search message after which no

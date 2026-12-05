@@ -1246,9 +1246,9 @@ impl<'a> Walker<'a> {
     /// a command is over the payload cap: the caller decides whether
     /// that refuses the tree or drops the row.
     ///
-    /// `destructive` reads each slot's destructive flag, which only a view
-    /// honours; a search response's flags are reported by
-    /// `ignore_view_only` and left out.
+    /// `destructive` reads each slot's destructive flag, which a view's
+    /// stops and a search response's rows keep; a search's inline view
+    /// passes `false`, and `ignore_view_only` reports its flags.
     fn actions(
         &mut self,
         props: &Props<'a>,
