@@ -97,20 +97,26 @@ fn ensure_within_cap(path: &str, length: u64, cap: u64) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Most bytes reserved before a read starts. A larger file grows its
+/// buffer while it is read.
+const MAX_INITIAL_RESERVATION_BYTES: u64 = 1024 * 1024;
+
 /// How many bytes to reserve before reading an entry that declares
-/// `declared` bytes under a limit of `cap`. One byte past the cap is
-/// room for the sentinel that shows a file is too long, so the buffer
-/// never grows while reading. The declared size is the archive's own
-/// claim and only ever lowers the reservation.
+/// `declared` bytes under a limit of `cap`. The declared size is the
+/// archive's own claim, so it only ever lowers the reservation, and the
+/// reservation stops at [`MAX_INITIAL_RESERVATION_BYTES`] and at one byte
+/// past the cap, the room for the sentinel that shows a file is too long.
+/// A claim of gigabytes over a few real bytes therefore does not leave a
+/// buffer of that size behind.
 fn initial_capacity(declared: u64, cap: u64) -> usize {
-    let limit = cap.saturating_add(1);
+    let limit = cap.saturating_add(1).min(MAX_INITIAL_RESERVATION_BYTES);
     usize::try_from(declared.min(limit)).unwrap_or(usize::MAX)
 }
 
 /// Read `reader` to its end, refusing more than `cap` bytes. The read
 /// stops one byte past the cap, so a deflate bomb never gets to fill
 /// memory. `declared` is the size the archive claims for the file, used
-/// only to reserve the buffer once for an honest entry. A failing read
+/// only to reserve the start of the buffer. A failing read
 /// reports `read_failure` as its context; an over-long file reports the
 /// size limit alone.
 fn read_capped(
@@ -1779,17 +1785,35 @@ mod tests {
     // thousandth of their size.
     // =====================================================
 
+    /// An entry that declares gigabytes and holds ten bytes must not leave a
+    /// buffer sized by the claim behind: the capacity stays with the caller
+    /// for as long as it keeps the bytes.
+    #[test]
+    fn a_lying_entry_keeps_no_buffer_sized_by_its_claim() {
+        let mut ten_bytes: &[u8] = b"0123456789";
+
+        let bytes = read_capped(&mut ten_bytes, "lie.bin", MAX_ASSET_BYTES, u64::MAX, "read")
+            .expect("ten bytes are within the cap");
+
+        assert_eq!(bytes, b"0123456789");
+        assert!(bytes.capacity() <= 1 << 20, "{} bytes", bytes.capacity());
+    }
+
     #[test]
     fn the_initial_capacity_never_trusts_a_declared_size_past_the_cap() {
         assert_eq!(initial_capacity(5, 100), 5);
         assert_eq!(initial_capacity(100, 100), 100);
-        // One byte of room for the sentinel, so reading never grows the buffer.
+        // One byte of room for the sentinel, so reading small files never grows the buffer.
         assert_eq!(initial_capacity(101, 100), 101);
         assert_eq!(initial_capacity(102, 100), 101);
         assert_eq!(initial_capacity(u64::MAX, 100), 101);
+        // A large honest or lying claim is reserved only up to the bound.
+        let bound = MAX_INITIAL_RESERVATION_BYTES as usize;
+        assert_eq!(initial_capacity(1 << 62, MAX_ASSET_BYTES), bound);
+        assert_eq!(initial_capacity(2 * bound as u64, MAX_ASSET_BYTES), bound);
         assert_eq!(
-            initial_capacity(1 << 62, MAX_ASSET_BYTES),
-            MAX_ASSET_BYTES as usize + 1
+            initial_capacity(bound as u64 - 1, MAX_ASSET_BYTES),
+            bound - 1
         );
         // A cap of `u64::MAX` must not overflow the sentinel byte.
         assert_eq!(initial_capacity(7, u64::MAX), 7);
