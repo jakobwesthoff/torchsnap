@@ -14,8 +14,9 @@ types in front of them. When this guide and the WIT disagree, the WIT
 wins.
 
 <!-- docs-rewrite: changes with U3 (WIT 0.6.0) -->
-The gadget API is at version 0.5: both packages are `0.5.0`, and a
-manifest declares `api = "0.5"`. Until the packages reach 1.0.0, every
+The gadget API is at version 0.5: both packages and the SDK crate
+`torchsnap-gadget-sdk` are `0.5.0` (ADR 0056), and a manifest declares
+`api = "0.5"`. Until the packages reach 1.0.0, every
 change to a package's WIT takes its next minor version, and a gadget
 built against the previous minor no longer loads: rebuild it against the
 current SDK (ADR 0115, ADR 0117).
@@ -326,8 +327,9 @@ Turning a gadget off drops the calls that wait for it, stops its timers
 and cancels its open requests. A call that is running gets up to 3
 seconds to end, then the host cuts it: a guest loop stops at the next
 50 ms tick, and a WASI wait or a SQL statement ends. A call that has
-already run for more than 2 seconds is cut at once. A call that ends
-after the turn-off has no effect (ADR 0119).
+already run for more than 2 seconds is cut at once. A gadget whose call
+had to be cut gets no `stop`. A call that ends after the turn-off has no
+effect (ADR 0119).
 
 ### Setting changes
 
