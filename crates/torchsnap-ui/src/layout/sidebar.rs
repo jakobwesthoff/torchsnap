@@ -763,8 +763,6 @@ mod tests {
     const SHORT_WINDOW: f32 = 200.0;
     const LONG_LIST: usize = 12;
 
-    /// A sidebar of `LONG_LIST` items in a window too short to show them
-    /// all, with item `selected` marked as the selection.
     #[gpui::test]
     fn the_ring_stands_off_the_focused_item_with_grown_corners_and_follows_the_arrows(
         cx: &mut TestAppContext,
@@ -802,6 +800,37 @@ mod tests {
         }
     }
 
+    #[gpui::test]
+    fn the_ring_of_an_item_paints_over_the_selected_item_below_it(cx: &mut TestAppContext) {
+        use crate::controls::testing::{fill_order, focus_first_tab_stop, press, ring_order};
+
+        let (_, cx) = probe(cx, || {
+            div()
+                .h(px(400.))
+                .child(
+                    Sidebar::new("nav").group(
+                        SidebarGroup::new()
+                            .item(SidebarItem::new("a", "a"))
+                            .item(SidebarItem::new("b", "b").selected(true)),
+                    ),
+                )
+                .into_any_element()
+        });
+        // Tab reaches the selected item, and Up moves to the one above it,
+        // 2 px away, closer than its ring reaches.
+        focus_first_tab_stop(cx);
+        press(cx, "up");
+        cx.run_until_parked();
+        let ring = ring_order(cx).expect("a ring round the focused item");
+        let selected = fill_order(cx, "sidebar-item-b").expect("the selected item has a fill");
+        assert!(
+            ring > selected,
+            "ring at {ring}, selected fill at {selected}"
+        );
+    }
+
+    /// A sidebar of `LONG_LIST` items in a window too short to show them
+    /// all, with item `selected` marked as the selection.
     fn long_list(selected: Option<usize>, lights: bool) -> impl Fn() -> gpui::AnyElement + 'static {
         move || {
             div()
