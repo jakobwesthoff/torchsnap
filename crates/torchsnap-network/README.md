@@ -30,8 +30,8 @@ metadata is cached in SQLite with a configurable TTL, favicons as files
 memory for 30 minutes.
 
 The `test-support` feature adds the builders that point the service at a test
-server (`with_url_builder`, `with_favicon_store`), make it panic on demand,
-and a `Debug` for `LookupResult`. Only dev-dependencies enable it.
+server (`with_url_builder`, `with_favicon_store`) and a `Debug` for
+`LookupResult`. Only dev-dependencies enable it.
 
 ## Getting started
 

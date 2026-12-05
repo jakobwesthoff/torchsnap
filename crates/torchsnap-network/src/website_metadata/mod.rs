@@ -255,12 +255,6 @@ pub struct WebsiteMetadataService {
     /// Production default builds `https://{domain}{path}`. Tests override
     /// to point at an httpmock server (HTTP-only) via `with_url_builder`.
     url_for_path: UrlBuilder,
-
-    /// Test-only hooks. Lets tests inject a delayed panic into
-    /// `fetch_and_cache_inner` so the leader unwinds while subscribers
-    /// are parked, exercising `LeaderGuard`'s panic-recovery path.
-    #[cfg(any(test, feature = "test-support"))]
-    test_panic_after: Mutex<HashMap<String, Duration>>,
 }
 
 impl WebsiteMetadataService {
@@ -311,20 +305,7 @@ impl WebsiteMetadataService {
             retention_condvar: Arc::new(Condvar::new()),
             retention_shutdown: Arc::new(Mutex::new(false)),
             url_for_path: Box::new(|domain, path| format!("https://{domain}{path}")),
-            #[cfg(any(test, feature = "test-support"))]
-            test_panic_after: Mutex::new(HashMap::new()),
         })
-    }
-
-    /// Configure `fetch_and_cache_inner` to sleep for `after` and then
-    /// panic when invoked for `domain`. Used to exercise leader-panic
-    /// recovery in the coalescing layer.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn set_test_panic_after(&self, domain: &str, after: Duration) {
-        self.test_panic_after
-            .lock()
-            .expect("test_panic_after not poisoned")
-            .insert(domain.to_string(), after);
     }
 
     /// Override the URL builder. Test-only: lets fetches target an
@@ -680,24 +661,6 @@ impl WebsiteMetadataService {
     /// cache. Called exactly once per concurrent burst by the leader in
     /// `fetch_coalesced`.
     fn fetch_and_cache_inner(&self, domain: &str) -> MetadataResult {
-        // Test-only: optionally sleep then panic, to exercise the
-        // `LeaderGuard` panic-recovery path with a window for
-        // subscribers to register before the leader unwinds. The panic is
-        // armed for one fetch: a caller that arrives after the leader
-        // unwound finds `in_flight` empty and fetches for itself.
-        #[cfg(any(test, feature = "test-support"))]
-        {
-            let after = self
-                .test_panic_after
-                .lock()
-                .expect("test_panic_after not poisoned")
-                .remove(domain);
-            if let Some(d) = after {
-                std::thread::sleep(d);
-                panic!("test-induced panic for {domain}");
-            }
-        }
-
         // Build the page URL via the service's URL constructor — production
         // points at https; tests redirect to a mock HTTP server.
         let page_url_string = (self.url_for_path)(domain, "/");

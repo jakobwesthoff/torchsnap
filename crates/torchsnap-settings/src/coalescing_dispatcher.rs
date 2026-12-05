@@ -42,9 +42,6 @@ use serde_json::Value;
 
 pub struct CoalescingDispatcher<K> {
     queue: Mutex<Queue<K>>,
-
-    #[cfg(test)]
-    drained: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 struct Queue<K> {
@@ -71,8 +68,6 @@ impl<K: PartialEq> CoalescingDispatcher<K> {
                 items: Vec::new(),
                 draining: false,
             }),
-            #[cfg(test)]
-            drained: Mutex::new(None),
         }
     }
 
@@ -82,22 +77,6 @@ impl<K: PartialEq> CoalescingDispatcher<K> {
         self.queue
             .lock()
             .expect("queue lock is not held while callbacks run")
-    }
-
-    /// Run `hook` once, on the draining thread, right after the drain
-    /// loop released the queue in the iteration that found it empty.
-    /// Tests use it to enqueue at the moment a drain ends.
-    #[cfg(test)]
-    fn on_drained(&self, hook: impl FnOnce() + Send + 'static) {
-        *self.drained.lock().expect("hook not poisoned") = Some(Box::new(hook));
-    }
-
-    #[cfg(test)]
-    fn run_drained_hook(&self) {
-        let hook = self.drained.lock().expect("hook not poisoned").take();
-        if let Some(hook) = hook {
-            hook();
-        }
     }
 
     /// Add a settings change to the pending queue. If an entry
@@ -161,8 +140,6 @@ impl<K: PartialEq> CoalescingDispatcher<K> {
             };
 
             let Some(batch) = batch else {
-                #[cfg(test)]
-                self.run_drained_hook();
                 return;
             };
 

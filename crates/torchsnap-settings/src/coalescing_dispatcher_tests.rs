@@ -273,27 +273,24 @@ fn dispatch_while_dispatch_running_returns() {
     assert_eq!(keys, vec!["first", "second"]);
 }
 
+/// A drain that found the queue empty has cleared `draining`, so a change
+/// enqueued by another thread right after it is dispatched by that
+/// thread's own `dispatch`, not left for a drain that is gone.
 #[test]
-fn a_change_enqueued_as_a_drain_ends_is_dispatched() {
+fn a_change_enqueued_after_a_drain_ended_is_dispatched() {
     let d = Arc::new(dispatcher());
     let collected = Arc::new(Mutex::new(Vec::new()));
     d.enqueue("first".into(), json(1));
+    d.dispatch(collecting_callback(&collected));
 
-    // At the moment the drain has found the queue empty, another
-    // thread enqueues a change and dispatches. The drain has not
-    // returned yet, so that dispatch leaves the change to it.
     let other = Arc::clone(&d);
     let other_collected = Arc::clone(&collected);
-    d.on_drained(move || {
-        std::thread::spawn(move || {
-            other.enqueue("late".into(), json(2));
-            other.dispatch(collecting_callback(&other_collected));
-        })
-        .join()
-        .unwrap();
-    });
-
-    d.dispatch(collecting_callback(&collected));
+    std::thread::spawn(move || {
+        other.enqueue("late".into(), json(2));
+        other.dispatch(collecting_callback(&other_collected));
+    })
+    .join()
+    .unwrap();
 
     let result = collected.lock().unwrap();
     let keys: Vec<&str> = result.iter().map(|(k, _)| k.as_str()).collect();

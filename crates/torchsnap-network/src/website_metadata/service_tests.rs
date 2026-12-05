@@ -9,7 +9,8 @@
 //! are routed by per-domain path prefixes so multiple domains can
 //! coexist on the same mock server.
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 
 use httpmock::MockServer;
 use httpmock::prelude::*;
@@ -41,6 +42,15 @@ pub(super) struct TestEnv {
 /// `/<domain>/...` on the mock server and the URL builder emits
 /// matching URLs.
 pub(super) fn new_test_env() -> TestEnv {
+    new_test_env_with_urls(|server_base, domain, path| format!("{server_base}/{domain}{path}"))
+}
+
+/// [`new_test_env`] with its own URL builder, which is told the mock
+/// server's base URL. A builder that waits or panics steers the leader of
+/// a fetch from the outside.
+pub(super) fn new_test_env_with_urls(
+    urls: impl Fn(&str, &str, &str) -> String + Send + Sync + 'static,
+) -> TestEnv {
     let server = MockServer::start();
     let tmp = TempDir::new().expect("create test temp dir");
     let notifier = SettingsNotifier::new();
@@ -48,8 +58,7 @@ pub(super) fn new_test_env() -> TestEnv {
     let server_base = server.base_url();
     let service = WebsiteMetadataService::new(tmp.path().to_path_buf(), &notifier, 30)
         .expect("construct service");
-    let service =
-        service.with_url_builder(move |domain, path| format!("{server_base}/{domain}{path}"));
+    let service = service.with_url_builder(move |domain, path| urls(&server_base, domain, path));
 
     TestEnv {
         server,
@@ -352,32 +361,106 @@ async fn cached_lookup_during_in_flight_blocking_coalesces() {
     page_mock.assert_calls(1);
 }
 
+/// How the page URL builder of a test leader behaves on its first call for
+/// one domain.
+struct ArmedLeader {
+    domain: &'static str,
+    /// Told when the leader is inside the builder, so it has registered in
+    /// `in_flight`.
+    entered: Mutex<mpsc::Sender<()>>,
+    /// The leader waits here. A test that fails drops the sender, which
+    /// ends the wait, so the leader ends instead of holding the runtime.
+    gate: Option<Mutex<mpsc::Receiver<()>>>,
+    armed: AtomicBool,
+}
+
+impl ArmedLeader {
+    /// What the page URL builder does: the first page URL of the armed
+    /// domain announces itself, waits for the gate and panics. Every other
+    /// URL points at the mock server.
+    fn urls(self: &Arc<Self>) -> impl Fn(&str, &str, &str) -> String + Send + Sync + 'static {
+        let this = Arc::clone(self);
+        move |server_base, domain, path| {
+            if domain == this.domain && path == "/" && this.armed.swap(false, Ordering::SeqCst) {
+                torchsnap_base::best_effort::discard(
+                    this.entered.lock().expect("not poisoned").send(()),
+                    "a test that stopped listening is already over",
+                );
+                if let Some(gate) = &this.gate {
+                    // An `Err` is the test ending early; the panic below is
+                    // the same either way.
+                    torchsnap_base::best_effort::discard(
+                        gate.lock().expect("not poisoned").recv(),
+                        "a dropped gate is a test that ended early",
+                    );
+                }
+                panic!("test-induced panic for {domain}");
+            }
+            format!("{server_base}/{domain}{path}")
+        }
+    }
+}
+
+/// The in-flight handle of `domain` has been cloned `wanted` times: the
+/// map's entry, the leader's two, and one per subscriber that registered.
+fn wait_for_handles(env: &TestEnv, domain: &str, wanted: usize) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let count = env
+            .service
+            .in_flight
+            .lock()
+            .expect("in_flight not poisoned")
+            .get(domain)
+            .map(Arc::strong_count);
+        if count == Some(wanted) {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the subscribers never registered: {count:?}"
+        );
+        std::thread::yield_now();
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn leader_panic_unblocks_subscribers_with_unreachable() {
-    let env = new_test_env();
     let domain = "boom.test";
-
-    // Sleep 100 ms before panicking — gives subscribers time to
-    // register on the in_flight slot the leader just inserted.
-    env.service
-        .set_test_panic_after(domain, std::time::Duration::from_millis(100));
+    let (entered_tx, entered) = mpsc::channel();
+    let (open_gate, gate) = mpsc::channel::<()>();
+    let leader_rig = Arc::new(ArmedLeader {
+        domain,
+        entered: Mutex::new(entered_tx),
+        gate: Some(Mutex::new(gate)),
+        armed: AtomicBool::new(true),
+    });
+    let env = new_test_env_with_urls(leader_rig.urls());
 
     let svc1 = Arc::clone(&env.service);
     let leader = tokio::task::spawn_blocking(move || {
         svc1.lookup(domain, LookupMode::Blocking).expect("valid")
     });
+    entered
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the leader reaches its fetch");
 
-    // Wait for the leader to register before launching subscribers.
-    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-
-    let svc2 = Arc::clone(&env.service);
-    let svc3 = Arc::clone(&env.service);
-    let sub_a = tokio::task::spawn_blocking(move || {
-        svc2.lookup(domain, LookupMode::Blocking).expect("valid")
-    });
-    let sub_b = tokio::task::spawn_blocking(move || {
-        svc3.lookup(domain, LookupMode::Blocking).expect("valid")
-    });
+    // Subscribers run on threads of their own: one that stays parked must
+    // fail the test by the timeout below, not hold the runtime's drop.
+    let (results_tx, results) = mpsc::channel();
+    for _ in 0..2 {
+        let svc = Arc::clone(&env.service);
+        let results_tx = results_tx.clone();
+        std::thread::spawn(move || {
+            let result = svc.lookup(domain, LookupMode::Blocking).expect("valid");
+            torchsnap_base::best_effort::discard(
+                results_tx.send(result),
+                "a test that failed early stopped listening",
+            );
+        });
+    }
+    wait_for_handles(&env, domain, 5);
+    open_gate.send(()).expect("the leader waits");
 
     // Leader's spawn_blocking task surfaces the panic as a JoinError.
     let leader_outcome = leader.await;
@@ -386,35 +469,29 @@ async fn leader_panic_unblocks_subscribers_with_unreachable() {
         "leader task should have panicked, got {leader_outcome:?}"
     );
 
-    // Subscribers must NOT panic — they receive the LeaderGuard fallback.
-    let sub_a_result = sub_a.await.expect("subscriber a should not panic");
-    let sub_b_result = sub_b.await.expect("subscriber b should not panic");
-
-    // A subscriber that registered in time gets the guard's fallback,
-    // `Unreachable`. One that arrived after the leader unwound fetched for
-    // itself and found nothing at the mock server, `ReachableNoData`; under
-    // load the 20 ms head start can be gone by then.
-    for result in [sub_a_result, sub_b_result] {
-        assert!(
-            matches!(
-                result,
-                LookupResult::Unreachable | LookupResult::ReachableNoData
-            ),
-            "{result:?}"
-        );
+    // Subscribers must NOT panic: they receive the LeaderGuard fallback.
+    for _ in 0..2 {
+        let result = results
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("a subscriber is left parked");
+        assert!(matches!(result, LookupResult::Unreachable), "{result:?}");
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lookup_that_starts_after_the_leader_panicked_does_not_panic_too() {
-    // The induced panic is for the one fetch that was armed. A caller that
-    // arrives after the leader's panic found `in_flight` empty and runs
-    // the fetch itself, which must not panic again: under load a
-    // subscriber of the test above can arrive that late.
-    let env = new_test_env();
+    // The panic is for the one fetch that was armed. A caller that arrives
+    // after the leader's panic found `in_flight` empty and runs the fetch
+    // itself, which must not panic again.
     let domain = "boom-once.test";
-    env.service
-        .set_test_panic_after(domain, std::time::Duration::ZERO);
+    let (entered_tx, _entered) = mpsc::channel();
+    let leader_rig = Arc::new(ArmedLeader {
+        domain,
+        entered: Mutex::new(entered_tx),
+        gate: None,
+        armed: AtomicBool::new(true),
+    });
+    let env = new_test_env_with_urls(leader_rig.urls());
 
     let svc = Arc::clone(&env.service);
     let leader = tokio::task::spawn_blocking(move || {

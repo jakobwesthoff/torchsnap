@@ -7,10 +7,9 @@ publish = false
 description = "Torchsnap's network layer: the guarded HTTP client and the website metadata service"
 
 [features]
-# Builders that point the website metadata service at a test server and
-# make it panic on demand, and a `Debug` for its lookup result, for the
-# tests of crates that depend on this one. Only dev-dependencies may enable
-# it.
+# Builders that point the website metadata service at a test server, and a
+# `Debug` for its lookup result, for the tests of crates that depend on this
+# one. Only dev-dependencies may enable it.
 test-support = []
 
 [dependencies]
