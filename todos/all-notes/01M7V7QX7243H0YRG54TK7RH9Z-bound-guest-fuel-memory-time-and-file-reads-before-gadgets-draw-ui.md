@@ -33,6 +33,8 @@ No builds outside the repository are affected (none exist before U7), and no WIT
 - 2026-11-20: the budget values (48 MiB fuel, 16 MiB read cap) are first values, checked against real gadgets later (architecture 17.2, 17.4).
 - 2026-11-20: the refusal of blocking network and command imports inside UI calls comes with the launcher-views step; the network and command ones go entirely in the async step (Q37).
 
+- 2026-11-20, Jakob: if the spike shows that neither epochs nor fuel bound guest time under Winch, our own views are built anyway and a working time limit becomes a precondition of the third-party readiness step.
+
 ## Open questions
 
 - Epoch deadline or wasm fuel for item 3: the spike's result decides.

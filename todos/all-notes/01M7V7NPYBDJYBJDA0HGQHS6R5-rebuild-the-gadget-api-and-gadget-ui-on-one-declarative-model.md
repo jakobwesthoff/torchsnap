@@ -3,12 +3,11 @@ title: "Rebuild the gadget API and gadget UI on one declarative model"
 kind: plan
 component: gadget-sdk
 origin: discussion
-status: needs-discussion
 tags: [gpui-rewrite, api-design]
 ---
 # Rebuild the gadget API and gadget UI on one declarative model
 
-Coordinates the rebuild of the gadget API and the introduction of gadget-drawn UI in the launcher, as designed in `plans/gadget-ui2/architecture.md` in the GPUI rewrite logbook (sections 1, 2, 14). Each step of section 14 is its own todo that points at this one with a *Part of* line. The order of the steps is still open (O3, below), so this plan stays `needs-discussion`.
+Coordinates the rebuild of the gadget API and the introduction of gadget-drawn UI in the launcher, as designed in `plans/gadget-ui2/architecture.md` in the GPUI rewrite logbook (sections 1, 2, 14). Each step of section 14 is its own todo that points at this one with a *Part of* line. The order of the steps is decided (below).
 
 ## Goal
 
@@ -42,6 +41,6 @@ The recommended order of architecture 14.1, by what each step delivers:
 12. Async tasks in views.
 13. Third-party readiness: both packages 1.0.0.
 
-The order is the maintainer's open point O3 (architecture 16.2). The recommended order puts the API rebuild and the migration of every gadget before the first view, so views are built once on the final shape and the blocking imports are gone before any view exists. The price is that the calculator's `=`, the emoji picker's `:` and the clipboard history behave as today until the view steps. The alternative is "UI first": views on today's API shape, changed again when the state-as-value step lands, with the legacy removal after the 1.0 promise (a 2.0 or a late promise).
+The order is decided (2026-11-20, Jakob; architecture open point O3): the gadget API first, then the views. The steps run in the order of the list above, which is U0, U1, U2, R1, R2, R3, U3 with R5, R4, R6, U4, U5, U6, U7 in the architecture's step names. The API rebuild and the migration of every gadget come before the first view, so views are built once on the final shape and the blocking imports are gone before any view exists. The price: the calculator's `2+2` answers again from step 7, the `=` view from step 10 and the clipboard history from step 11. In the rewrite today the clipboard history cannot be opened at all (the launcher says the view is not available), `2+2` without a prefix shows nothing, `=2+2` lists history rows without the result, and `:` lists emoji as rows; that stays so until those steps.
 
 Panels and forms and a revisit of the gadget chip are later options outside this sequence (architecture 3.4, 9.4).

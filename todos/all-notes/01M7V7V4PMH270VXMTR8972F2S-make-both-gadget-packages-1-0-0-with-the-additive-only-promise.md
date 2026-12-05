@@ -14,6 +14,8 @@ Until this step `torchsnap:host` and `torchsnap:gadget` stay at 0.x minors, each
 
 ## Scope
 
+**Precondition:** if step U0 shows that neither an epoch deadline nor wasm fuel bounds guest time under Winch (9.11 point 2, 6.12), a working time limit for guest calls is built before this step ships.
+
 **Versions and the refusal rule** (10.2, 10.4):
 
 - Both packages 1.0.0. Until now ADR 0093's check is today's exact track (wasmtime matches a `0.4.x` import only to `0.4.x`); from 1.x it becomes "same major and gadget minor at most host minor", with the same user-facing wording.
@@ -42,6 +44,7 @@ No build outside the repository breaks, since none exists before this step; from
 - 2026-11-20, maintainer: within a major only additions, and older gadgets run without a translation layer; translation after a break is decided when one is due; adding a case to a WIT list breaks, so what grows is open by design (Q33).
 - 2026-11-20, maintainer: the vocabulary levels are a public compatibility table in the gadget docs (Q34).
 - 2026-11-20, maintainer: consent for privileged services is a manifest permission in the install review, for everyone, when native gadgets move (Q35; not built here).
+- 2026-11-20, Jakob: if U0 shows that neither an epoch deadline nor wasm fuel bounds guest time under Winch, a working time limit is a precondition of this step, so our own views ship without a gadget being able to hang a call.
 - 2026-11-20, maintainer: no gadget chip and no marker for gadgets from outside the bundle (Q21, Q41); the label question is its own todo.
 
 ## Open questions

@@ -48,6 +48,7 @@ Builds outside the repository stop loading, once; there are none before the thir
 - 2026-11-20: both packages stay at 0.x until U7; each step that changes a package's WIT takes that package's next minor (L3).
 - 2026-11-20: a view the host cannot draw is refused at load with the reason in Settings (Q32); the `level` refusal here is the manifest half of it.
 - 2026-11-19: the gadget API is rebuilt step by step, no scope creep (maintainer's constraint, architecture 2.1).
+- 2026-11-20, Jakob: the `[gadget] prefixes` checking stays until the legacy-removal step removes the field; from the async step on, search prefixes come from code.
 
 ## Open questions
 

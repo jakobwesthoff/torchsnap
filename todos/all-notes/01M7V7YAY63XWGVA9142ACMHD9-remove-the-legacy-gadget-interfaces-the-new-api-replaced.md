@@ -16,6 +16,7 @@ Step R6 of the gadget UI and API plan. R1 to R5 give every gadget the `Gadget` t
 - Host (`crates/torchsnap-core/src/`): remove the calls and conversions for the removed exports (`handle_message`, `execute`, `run_task`, `on-setting-changed`, `shortcut-pressed` in `wasm/bridge.rs`, `wasm/runtime/instance.rs`, `gadget_host.rs`), the 0.3 `scored-entry` conversion R5 kept (`wasm/bindings.rs`), and the interface gate entries for the removed names.
 - SDK (`gadgets/gadget-sdk/src/`): remove the deprecated `Lifecycle`, `Search`, `Messaging` and `TasksGuest` traits and their forwarding, `ScoredEntry`, `PostAction`, `impl_noop_messaging!` and `impl_noop_tasks!` (`lib.rs`, `lifecycle.rs`, `search.rs`, `messaging.rs`).
 - Gadgets: zerotier's `Messaging` impl (`gadgets/zerotier/src/lib.rs`, the handlers for its former views, `forget` and the like) goes, or moves into a view once views exist. The other gadgets already use only the new traits.
+- Manifest: `[gadget] prefixes` is removed (`crates/torchsnap-core/src/wasm/manifest/mod.rs`, the manifest parser and its tests, the gadget manifests under `gadgets/*/manifest.toml`, the template's comments); the host reads prefixes only from `describe` (R3).
 - Fixtures under `crates/torchsnap-core/tests/fixtures/` are rebuilt (`just build-test-fixtures`), except `old-api-gadget`, which stays at 0.3 on purpose as the refusal test (architecture 14.2, U1).
 
 ## Breaks
@@ -24,6 +25,7 @@ Step R6 of the gadget UI and API plan. R1 to R5 give every gadget the `Gadget` t
 
 ## Decisions
 
+- 2026-11-20, Jakob: `[gadget] prefixes` is removed from the manifest; search prefixes come from code (`Gadget::PREFIXES`, reported by R3's `describe`).
 - 2026-11-20, lead: remove the replaced interfaces before views are built and before the 1.0 promise; under the "UI first" order this step would fall after U7 and become a 2.0 (14.1, open point O3).
 - 2026-11-20, lead: both packages stay at 0.x until U7, so this removal is a minor (L3).
 

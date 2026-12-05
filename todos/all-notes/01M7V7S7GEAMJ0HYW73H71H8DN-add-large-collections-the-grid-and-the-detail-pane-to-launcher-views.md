@@ -2,7 +2,7 @@
 title: "Add large collections, the grid and the detail pane to launcher views"
 kind: feature
 component: ui
-status: needs-discussion
+status: blocked
 origin: discussion
 tags: [gpui-rewrite, api-design, performance, accessibility, security, ux]
 ---
@@ -10,7 +10,7 @@ tags: [gpui-rewrite, api-design, performance, accessibility, security, ux]
 
 Step U5 of the gadget UI and API plan.
 
-Launcher views from step U4 hold small lists. This step lets a view show a collection of any size (the emoji picker's roughly 2 000 emoji, a clipboard history of years) without the list size reaching the WASM boundary: the author writes a plain list over the model, the host says with every call which rows it shows, and the SDK builds only those. It also adds the grid layout, the list-and-detail split, the remaining content nodes (`code`, `empty`, `image`, `markdown`) and Tab traversal, and migrates the emoji picker, the clipboard history and Cmd+Shift+V. The design is `plans/gadget-ui2/architecture.md` in the GPUI rewrite logbook (sections 4.2 to 4.5, 6.9, 6.10, 9.7, 9.8, 9.10, 14.2 "U5"). The status is `needs-discussion` because two points the maintainer must settle land in this step: D5 and O1 below.
+Launcher views from step U4 hold small lists. This step lets a view show a collection of any size (the emoji picker's roughly 2 000 emoji, a clipboard history of years) without the list size reaching the WASM boundary: the author writes a plain list over the model, the host says with every call which rows it shows, and the SDK builds only those. It also adds the grid layout, the list-and-detail split, the remaining content nodes (`code`, `empty`, `image`, `markdown`) and Tab traversal, and migrates the emoji picker, the clipboard history and Cmd+Shift+V. The design is `plans/gadget-ui2/architecture.md` in the GPUI rewrite logbook (sections 4.2 to 4.5, 6.9, 6.10, 9.7, 9.8, 9.10, 14.2 "U5"). Two points land in this step and are settled: D5 (a row height class per list) and O1 (the placeholder look is chosen here from renders).
 
 ## Scope
 
@@ -22,7 +22,9 @@ Launcher views from step U4 hold small lists. This step lets a view show a colle
 - Caps: a window holds at most 512 items; the SDK stops at the node budget, the host shows the rest as placeholders and asks for the items after the last one delivered, never twice in a row for a range that came back short; a window that delivered no item shows placeholders and logs a `gadget.ui` cut.
 - Scrolling or arrowing toward the edge of what the host holds marks the session "state changed" in the lane and the next drain calls `update` with the new window; a query change resets the window to the top; a `select` effect names a key and the SDK resolves it in the same render.
 - The window slicer lives in the model crate and is also applied by core's `ViewHost` for native views.
-- Placeholder rows: a very fast scrollbar drag shows stand-ins until the window arrives; their look is open point O1.
+- Placeholder rows: a very fast scrollbar drag shows stand-ins until the window arrives; their look is a design task inside this step (O1): render two or three looks and choose one.
+
+**Row height class** (6.9, D5). A collection has one row height for all its rows, chosen by a class property such as `.rows(ui::RowSize::Double)` with the proposed heights `single` 56, `double` 76 and `triple` 96 points (first values). The host finds an item's position by multiplying by the class height, so the windowing arithmetic stays a multiplication. A per-item class with a table of runs (class, count) is added only if a gadget needs mixed heights; rows are never measured while drawing.
 
 **Matcher filtering** (4.3, Q11, L6). `.filter_matcher()` makes the host (a list sent whole, built in step U4) or the SDK (before it windows) filter with the model crate's `nucleo-matcher` (pinned to core's version, `crates/torchsnap-core/Cargo.toml`), matching title, subtitle and `keywords`, computing highlights, ordering by score inside each section and showing its own "No matches"; gadget highlights on such a collection are dropped as a repair. The other way stays: the gadget filters itself in `update`. The host-side matcher for lists sent whole is step U4's; this step adds the SDK-side matcher before windowing and the L6 feature. The matcher is reachable in the SDK only through `.filter_matcher()`; step U0 measures the size of a built gadget with and without the call, and if the matcher stays linked either way it moves behind an SDK cargo feature `matcher`.
 
@@ -46,23 +48,22 @@ No build breaks, inside or outside the repository (none exists outside before st
 
 ## Decisions
 
-- 2026-11-20, maintainer: windowing is option A, the host says which rows it shows and the SDK builds only those (D1); the look of placeholders needs a design (O1).
+- 2026-11-20, maintainer: windowing is option A, the host says which rows it shows and the SDK builds only those (D1); the look of placeholders is a design task inside this step, chosen from renders of two or three looks (O1, lead).
+- 2026-11-20, Jakob: D5 is decided: one taller row height per list (for example 76 points for a title plus two lines, 96 for three); per-row heights only if a gadget needs them later; never per-row measuring of heights.
 - 2026-11-20, maintainer: the grid is as proposed, one cell box per grid from size class and aspect, the host fits the columns, a caption line (D2).
 - 2026-11-20, maintainer: the launcher's room stays 448 points (Q9); Ctrl+D and Ctrl+U scroll the detail (Q10); both ways of filtering stay (Q11); relative times kept current once a minute (Q14); Tab walks the launcher's stops and comes back to the field (Q17); a focused link's target shows in the footer (Q24).
 - 2026-11-20, lead: the matcher is reachable only through `.filter_matcher()`, measured in U0, a cargo feature if needed (L6).
 
 ## Open questions
 
-Both need the maintainer before the step is built; status stays `needs-discussion` until they are settled, then the todo is rewritten to the outcome.
-
-- **D5: rows taller than one line.** Today a row is 56 points with a title and one subtitle line. A notes gadget wants a title and a two-line excerpt, a mail-like gadget wants sender, subject and a preview line. The host can scroll through 10 000 rows without having them because every row has the same height, so item 71 sits at 71 x 56. Options (6.9): (a) keep one height, longer text goes to the detail pane; (b) a row class per collection, such as `.rows(ui::RowSize::Double)` with proposed `single` 56, `double` 76, `triple` 96 points, and a table of runs (class, count) for mixed heights only if a gadget needs them; (c) each row as tall as its content, measured while drawing, which makes the scrollbar jump as estimates are corrected and PageDown move by a guess, and leaves filter text and highlights without a defined place. The architecture recommends (b) with one class per collection and never (c). Unverified: whether GPUI's `list` estimates unmeasured items at the pinned version. The proposed heights of 76 and 96 points are first values.
-- **O1: what placeholder rows look like** during a very fast scrollbar drag through a long list. Candidates: grey bars where the text will be, empty rows, or rows with only the icon slot. The architecture recommends deciding in this step with renders of two or three looks.
+None block the start. Unverified for D5: whether GPUI's `list` estimates unmeasured items at the pinned version (not needed while rows have one height per list).
 
 Verify during the work (section 17): whether `uniform_list` or `list` fits the grid's whole-row paging and can show placeholders for items not held; scrolling content above a collection together with a windowed list (4.5); the proposed sizes (cell widths, header row 28 points, the 300-item inline budget); the clipboard's 2048-pixel preview under the 8 MiB cap for real screenshots, never tried against a real clipboard history; that a tree near the 2 MiB text cap does not stall GPUI text layout on the main thread; that the linker drops `nucleo-matcher` from a gadget that never calls `.filter_matcher()`.
 
 ## Done when
 
 - Windowing tests: a list of 10 000 items crosses as one window of at most 512 items; a list of 300 items or fewer under 1 000 nodes crosses whole; a window that delivers nothing logs one cut and is not asked for twice; a `select` effect resolves in the same render; a query change resets the window; the matcher filters in the guest before it windows.
+- Row classes: position and page arithmetic for each class height; the chosen placeholder look is rendered and kept as a screenshot test.
 - Grid, split, detail: row and column arithmetic for every size class and aspect; a detail whose `for` key differs from the selection shows the loading placeholder; the Escape and key-routing tables of 9.8 and 9.9 for focus inside content.
 - Images: a 20 KB PNG declaring 30 000 x 30 000 pixels is refused before allocation; every path refusal of 9.7; the per-update and live-byte caps; a gadget that bypasses the SDK meets the host's refusal.
 - App and accessibility: role and label per new component, VoiceOver walks the emoji grid with row and column, the clipboard detail scrolls with the arrows while focused.

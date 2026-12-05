@@ -19,6 +19,7 @@ SDK, `gadgets/gadget-sdk/src/` (`lib.rs`, `lifecycle.rs`, `search.rs`, `messagin
   ```rust
   pub trait Gadget: Sized + 'static {
       type Msg: Serialize + DeserializeOwned + 'static;
+      const PREFIXES: &'static [&'static str] = &[]; // search prefixes, reported by R3's gadget-scope describe
       fn start(ctx: StartContext) -> Result<(Self, Cmd<Self::Msg>), String>;
       fn stop(self) {}
       fn update(&mut self, _event: GadgetEvent<Self::Msg>) -> Cmd<Self::Msg> { Cmd::none() }
@@ -60,6 +61,7 @@ No. No WIT change and the SDK forwards to the same exports, so no built gadget s
 
 ## Decisions
 
+- 2026-11-20, Jakob: search prefixes come from code, as `const PREFIXES: &'static [&'static str] = &[];` on `Gadget`. R3 reports it to the host and R6 removes `[gadget] prefixes` from the manifest.
 - 2026-11-20, maintainer: R1 comes first among the R steps (Q36).
 - 2026-11-20, maintainer: two update levels, the gadget value with `Gadget::update` and a model with `update` per open view (D4).
 - 2026-11-20, lead: `Gadget` is SDK-only; native gadgets keep core's trait (architecture 11.2).
