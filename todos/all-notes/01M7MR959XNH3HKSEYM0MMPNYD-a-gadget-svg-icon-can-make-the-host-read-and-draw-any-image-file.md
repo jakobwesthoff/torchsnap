@@ -26,7 +26,8 @@ Rasterise gadget SVG with host-owned usvg options whose image resolver resolves 
 
 An SVG whose `<image href>` names an absolute path to a test PNG renders without that image (compare against the same SVG without the element); the same for a data-URL SVG icon.
 
+The same kind of read through gadget favicon URLs is closed: the host accepts only cache-shaped favicon URLs from gadgets (50fe388c).
+
 ## Relations
 
-- Relates to: [A gadget's favicon icon URL can crash Torchsnap or read any image on disk](01M7MPXYAVGVN3B5FET7QFHG4F-a-gadgets-favicon-icon-url-can-crash-torchsnap-or-read-any-image-on-disk.md), the same kind of read through another path
 - Part of: [Rewrite every UI in GPUI and remove Tauri](01M7G95CQ6PBYQ202RZGBAPNKK-rewrite-every-ui-in-gpui-and-remove-tauri.md)
