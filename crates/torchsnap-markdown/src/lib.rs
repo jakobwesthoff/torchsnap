@@ -133,7 +133,7 @@ fn collect_blocks<'a>(parent: &'a AstNode<'a>, depth: usize, out: &mut Vec<Block
             }
             // Raw HTML has no place in release notes, and a rule has
             // nothing to say.
-            NodeValue::HtmlBlock(_) | NodeValue::ThematicBreak => {}
+            NodeValue::HtmlBlock(_) | NodeValue::ThematicBreak(_) => {}
             // A quote and any container the subset does not model keep
             // their content as ordinary blocks.
             _ => collect_blocks(node, depth + 1, out),
@@ -166,14 +166,14 @@ fn inlines_of<'a>(parent: &'a AstNode<'a>, style: &Context, depth: usize, out: &
             NodeValue::Code(code) => push_run(out, &code.literal, style, true),
             NodeValue::SoftBreak => push_run(out, " ", style, false),
             NodeValue::LineBreak => push_run(out, "\n", style, false),
-            NodeValue::Emph => {
+            NodeValue::Emph(_) => {
                 let inner = Context {
                     italic: true,
                     ..style.clone()
                 };
                 inlines_of(node, &inner, depth + 1, out);
             }
-            NodeValue::Strong => {
+            NodeValue::Strong(_) => {
                 let inner = Context {
                     bold: true,
                     ..style.clone()

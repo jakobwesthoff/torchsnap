@@ -40,7 +40,7 @@ image = { version = "0.25", default-features = false, features = ["webp", "png",
 libc = "0.2.191"
 log = { version = "0.4", features = ["kv"] }
 percent-encoding = "2"
-rand = "0.9"
+rand = "0.10"
 raw-window-handle = "0.6"
 semver = "1.0.28"
 serde = { version = "1", features = ["derive"] }

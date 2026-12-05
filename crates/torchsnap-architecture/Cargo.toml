@@ -9,7 +9,7 @@ description = "The architecture rules of Torchsnap's workspace, as one integrati
 [dev-dependencies]
 proc-macro2 = { version = "1.0.107", features = ["span-locations"] }
 serde_json = "1"
-syn = { version = "2", features = ["full", "visit"] }
+syn = { version = "3", features = ["full", "visit"] }
 
 [lints]
 workspace = true

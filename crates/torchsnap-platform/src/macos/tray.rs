@@ -52,11 +52,11 @@ impl MacTray {
         on_event: Arc<dyn Fn(TrayEvent) + Send + Sync>,
     ) -> Self {
         let on_menu = on_event.clone();
-        MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+        MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
             on_menu(TrayEvent::MenuItem {
                 id: event.id.0.clone(),
             });
-        }));
+        })));
         TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
             // The button-up half of a left click toggles; the button-down
             // half and right clicks (which open the menu) do not.
@@ -150,10 +150,9 @@ impl MacTray {
         let native_menu = build_menu(&entries).context("build the menu")?;
         let icon = decode_icon(icon_png).context("decode the icon")?;
         let tray_icon = TrayIconBuilder::new()
-            .with_icon(icon)
             // A template image is tinted by the menu bar for light, dark
             // and highlighted states.
-            .with_icon_as_template(true)
+            .with_icon_templated(icon)
             .with_tooltip(TOOLTIP)
             .with_menu(Box::new(native_menu))
             // A left click toggles the launcher; only a right click opens
