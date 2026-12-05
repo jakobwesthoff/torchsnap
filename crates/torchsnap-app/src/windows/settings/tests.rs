@@ -299,7 +299,8 @@ fn tab_reaches_the_retry_button_after_the_sidebar(cx: &mut TestAppContext) {
     let (_, mut cx) = open_at(cx, Some("calculator"));
     cx.run_until_parked();
     let order = testing::tab_order(&mut cx, true);
-    assert_eq!(order.len(), FIXED_ITEMS + 1 + 1);
+    // The sidebar, the Retry button, then the gadget's enable switch.
+    assert_eq!(order.len(), FIXED_ITEMS + 1 + 1 + 1);
 }
 
 #[gpui::test]

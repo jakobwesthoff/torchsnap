@@ -6,19 +6,15 @@
 //!
 //! Every arm is a placeholder until the package that owns the page
 //! replaces it: General (S3), Gadgets (S5), Appearance, Frecency and
-//! Website Metadata (S4). A gadget that declares a settings page shows it
-//! through the page renderer; S7 puts the gadget's header and enable
-//! switch around it.
+//! Website Metadata (S4). A gadget's page is `pages::gadget`.
 //! A replacement is a call to the page's `render` in its module under
 //! `pages/` in place of the `placeholder` call.
 
 use gpui::{AnyElement, Context, FontWeight, IntoElement, ParentElement, Styled, Window, div, px};
-use torchsnap_core::settings::page::SettingsPage;
 use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::theme;
 
-use super::sources::gadget;
 use super::{Destination, Settings, pages};
 
 /// The page `destination` shows.
@@ -33,37 +29,8 @@ pub fn page(
         Destination::Appearance => placeholder("Appearance", cx),
         Destination::Frecency => placeholder("Frecency", cx),
         Destination::WebsiteMetadata => placeholder("Website Metadata", cx),
-        Destination::Gadget(id) => match declared_page(id, cx) {
-            Some(page) => div()
-                .flex()
-                .flex_col()
-                .gap(px(16.))
-                .child(heading(gadget_title(id, cx), cx))
-                .child(gadget::page_view(id, &page, window, cx))
-                .into_any_element(),
-            None => placeholder(&gadget_title(id, cx), cx),
-        },
+        Destination::Gadget(id) => pages::gadget::render(id, window, cx),
     }
-}
-
-/// The page the gadget declares, if it declares one.
-fn declared_page(id: &str, cx: &mut Context<Settings>) -> Option<SettingsPage> {
-    super::gadgets_model(cx)
-        .read(cx)
-        .gadgets()
-        .iter()
-        .find(|gadget| gadget.id == id)
-        .and_then(|gadget| gadget.settings_page.clone())
-}
-
-/// What a gadget's page is called: the gadget's name.
-fn gadget_title(id: &str, cx: &mut Context<Settings>) -> String {
-    super::gadgets_model(cx)
-        .read(cx)
-        .gadgets()
-        .iter()
-        .find(|gadget| gadget.id == id)
-        .map_or_else(|| id.to_owned(), |gadget| gadget.name.clone())
 }
 
 /// The title line of a page.

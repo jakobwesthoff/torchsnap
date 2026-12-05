@@ -271,6 +271,12 @@ enum Request {
     /// Wipe the history table. The settings panel asks for
     /// confirmation before sending this.
     ClearHistory,
+    /// Statistics for the host's settings page: rows of label and
+    /// value text. Answers beside `Stats` until the React panel goes.
+    SettingsStats,
+    /// Wipe the history table for the host's settings page, which asks
+    /// for confirmation first. Answers `{}`.
+    SettingsClearHistory,
 }
 
 impl Messaging for CalculatorPlugin {
@@ -281,6 +287,8 @@ impl Messaging for CalculatorPlugin {
             Request::Copy(payload) => copy_method(payload),
             Request::Stats => stats_method(),
             Request::ClearHistory => clear_history_method(),
+            Request::SettingsStats => history_entry_count().map(settings_stats_reply),
+            Request::SettingsClearHistory => clear_history_method().map(|_| json!({})),
         }
     }
 }
@@ -332,15 +340,19 @@ fn copy_method(req: CopyPayload) -> Result<serde_json::Value, String> {
     Ok(json!({ "copied": true, "saved": saved }))
 }
 
-fn stats_method() -> Result<serde_json::Value, String> {
+fn history_entry_count() -> Result<i64, String> {
     let db = sql_storage::connection();
     let rows = db
         .query("SELECT COUNT(*) FROM calc_history", &[])
         .map_err(|e| format!("count: {e}"))?;
-    let entry_count = match rows.first().and_then(|row| row.first()) {
+    Ok(match rows.first().and_then(|row| row.first()) {
         Some(SqlValue::Integer(n)) => *n,
         _ => 0,
-    };
+    })
+}
+
+fn stats_method() -> Result<serde_json::Value, String> {
+    let entry_count = history_entry_count()?;
 
     // dbSize is reported as 0 for now — the WIT sql
     // interface doesn't expose the file size, and computing
@@ -349,6 +361,11 @@ fn stats_method() -> Result<serde_json::Value, String> {
         "entryCount": entry_count,
         "dbSize": 0,
     }))
+}
+
+/// The rows the host's settings page shows under Statistics.
+fn settings_stats_reply(entry_count: i64) -> serde_json::Value {
+    json!({ "rows": [{ "label": "History entries", "value": entry_count.to_string() }] })
 }
 
 fn clear_history_method() -> Result<serde_json::Value, String> {
@@ -734,6 +751,26 @@ mod tests {
         assert_eq!(
             messaging::decode_request("clear_history", "{}"),
             Ok(Request::ClearHistory)
+        );
+    }
+
+    #[test]
+    fn the_host_settings_page_sends_its_own_prefixed_messages() {
+        assert_eq!(
+            messaging::decode_request("settings_stats", "{}"),
+            Ok(Request::SettingsStats)
+        );
+        assert_eq!(
+            messaging::decode_request("settings_clear_history", "{}"),
+            Ok(Request::SettingsClearHistory)
+        );
+    }
+
+    #[test]
+    fn the_settings_stats_reply_lists_the_history_entries_as_a_row() {
+        assert_eq!(
+            settings_stats_reply(1234),
+            json!({ "rows": [{ "label": "History entries", "value": "1234" }] })
         );
     }
 
