@@ -323,6 +323,7 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
                 );
                 if let Some((installs, path, id)) = uninstallable
                     && !loaded.iter().any(|gadget| gadget.id == id)
+                    && !installs.read(cx).is_uninstalling_unloaded(&path)
                 {
                     banner = banner.selector("load-failure-uninstall").action(
                         "Uninstall",
@@ -1409,6 +1410,40 @@ mod tests {
             rig.install.calls(),
             ["uninstall-unloaded /data/gadgets/weather.torchsnap"]
         );
+    }
+
+    #[gpui::test]
+    fn a_double_click_on_the_uninstall_of_a_failed_load_makes_one_call(cx: &mut TestAppContext) {
+        use crate::test_support::gadgets::load_failure_at;
+        use crate::test_support::install::unloaded_archive;
+        let rig = app(cx, Vec::new(), Vec::new(), Vec::new());
+        let mut cx = open_gadgets(cx);
+        fail_to_load(
+            &rig,
+            &mut cx,
+            vec![load_failure_at(
+                "Weather",
+                Some(&unloaded_archive("weather")),
+                "version is no semver",
+            )],
+        );
+        let button = cx
+            .debug_bounds("load-failure-uninstall-action")
+            .expect("the banner offers Uninstall");
+
+        cx.simulate_click(button.center(), Modifiers::none());
+        cx.simulate_click(button.center(), Modifiers::none());
+        cx.run_until_parked();
+
+        // The restart bar that the first click brings in takes the place
+        // of the banner, so the second click may land on its button.
+        let uninstalls = rig
+            .install
+            .calls()
+            .into_iter()
+            .filter(|call| call.starts_with("uninstall-unloaded"))
+            .count();
+        assert_eq!(uninstalls, 1);
     }
 
     #[gpui::test]

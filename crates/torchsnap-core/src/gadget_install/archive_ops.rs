@@ -17,6 +17,13 @@ use super::store::strip_gadget_settings;
 use crate::settings::store::SettingsStore;
 use crate::wasm::manifest::validate_gadget_id;
 
+/// Whether `path` is an entry on disk, a link whose target is gone
+/// included. Discovery and every move or removal here act on the entry
+/// itself, so a dangling link is as present as a file.
+fn is_entry(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
+}
+
 /// Place `source` at `gadgets/<id>.torchsnap`.
 ///
 /// The copy goes to a dot-prefixed temp file in the same directory
@@ -48,7 +55,7 @@ pub fn publish_fresh(paths: &InstallPaths, source: &Path, gadget_id: &str) -> an
 pub fn publish_replace(paths: &InstallPaths, source: &Path, gadget_id: &str) -> anyhow::Result<()> {
     let archive = paths.archive(gadget_id);
     let backup = paths.backup(gadget_id);
-    if !backup.exists() && archive.exists() {
+    if !is_entry(&backup) && is_entry(&archive) {
         std::fs::rename(&archive, &backup).context("keep the replaced archive as a backup")?;
     }
     publish_fresh(paths, source, gadget_id)
@@ -58,7 +65,7 @@ pub fn publish_replace(paths: &InstallPaths, source: &Path, gadget_id: &str) -> 
 /// false when there is no backup to restore.
 pub fn restore_backup(paths: &InstallPaths, gadget_id: &str) -> anyhow::Result<bool> {
     let backup = paths.backup(gadget_id);
-    if !backup.exists() {
+    if !is_entry(&backup) {
         return Ok(false);
     }
     std::fs::rename(&backup, paths.archive(gadget_id)).context("restore the backed-up archive")?;
@@ -68,7 +75,7 @@ pub fn restore_backup(paths: &InstallPaths, gadget_id: &str) -> anyhow::Result<b
 /// Delete `<id>.torchsnap` if it exists.
 pub fn remove_archive(paths: &InstallPaths, gadget_id: &str) -> anyhow::Result<()> {
     let archive = paths.archive(gadget_id);
-    if archive.exists() {
+    if is_entry(&archive) {
         std::fs::remove_file(&archive).context("remove the installed archive")?;
     }
     Ok(())
@@ -113,15 +120,15 @@ pub fn remove_user_gadget(
 ) -> anyhow::Result<Removal> {
     let archive = paths.archive(gadget_id);
     let backup = paths.backup(gadget_id);
-    let archive_removed = archive.exists();
+    let archive_removed = is_entry(&archive);
     if archive_removed {
-        if registered && !backup.exists() {
+        if registered && !is_entry(&backup) {
             std::fs::rename(&archive, &backup).context("keep the gadget archive for undo")?;
         } else {
             std::fs::remove_file(&archive).context("remove the gadget archive")?;
         }
     }
-    if !registered && backup.exists() {
+    if !registered && is_entry(&backup) {
         std::fs::remove_file(&backup).context("remove the replaced archive's backup")?;
     }
 

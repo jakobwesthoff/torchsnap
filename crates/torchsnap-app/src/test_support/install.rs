@@ -191,8 +191,28 @@ impl InstallPort for FakeInstall {
         InstallPaths::new(Path::new(APP_DATA_DIR)).unloaded_archive_id(path)
     }
 
+    /// Succeeds like core: the gadget is then pending as uninstalled, named
+    /// by its id.
     fn uninstall_unloaded(&self, path: &Path) -> Result<(), PortError> {
-        self.operation("uninstall-unloaded", &path.display().to_string())
+        self.operation("uninstall-unloaded", &path.display().to_string())?;
+        if let Some(id) = self.unloaded_gadget_id(path) {
+            let pending = {
+                let mut state = self.lock();
+                state.pending.insert(
+                    id.clone(),
+                    PendingGadget {
+                        kind: PendingKind::Uninstalled,
+                        name: id,
+                        description: String::new(),
+                        version: None,
+                        previous_version: None,
+                    },
+                );
+                state.pending.clone()
+            };
+            self.announce(InstallChange::Pending(pending));
+        }
+        Ok(())
     }
 
     fn undo(&self, id: &str) -> Result<(), PortError> {

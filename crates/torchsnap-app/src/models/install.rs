@@ -10,7 +10,7 @@
 //! uninstall leaves for the next start: the Gadgets page shows them per
 //! gadget and counts them for the restart prompt.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -51,6 +51,8 @@ pub struct InstallModel {
     arrival: QueueArrival,
     /// Why the last uninstall or undo failed, until dismissed.
     error: Option<PortError>,
+    /// The archives of failed loads whose uninstall runs.
+    unloading: HashSet<PathBuf>,
     restarting: bool,
     pool: BlockingPool,
     _pump: Task<()>,
@@ -82,6 +84,7 @@ impl InstallModel {
             port,
             arrival: QueueArrival::new(),
             error: None,
+            unloading: HashSet::new(),
             restarting: false,
             pool,
             _pump,
@@ -141,14 +144,44 @@ impl InstallModel {
         self.port.unloaded_gadget_id(path)
     }
 
+    /// Whether the uninstall of the failed load at `path` runs. The page
+    /// hides the button meanwhile, and a second call is ignored.
+    pub fn is_uninstalling_unloaded(&self, path: &Path) -> bool {
+        self.unloading.contains(path)
+    }
+
     /// Removes the gadget whose archive at `path` failed to load, at the
     /// next start. The change shows up in `pending` once core has
-    /// recorded it.
+    /// recorded it. A call while the same path is being uninstalled does
+    /// nothing: the second one would only be refused for the change the
+    /// first records.
     pub fn uninstall_unloaded(&mut self, path: &Path, cx: &mut Context<Self>) {
-        let (port, path) = (self.port.clone(), path.to_owned());
-        self.spawn_job("Failed to uninstall the gadget", cx, move || {
-            port.uninstall_unloaded(&path)
-        });
+        if !self.unloading.insert(path.to_owned()) {
+            return;
+        }
+        cx.notify();
+        let (port, call_path) = (self.port.clone(), path.to_owned());
+        let job = self
+            .pool
+            .run(cx, move || port.uninstall_unloaded(&call_path));
+        let path = path.to_owned();
+        cx.spawn(async move |this, cx| {
+            let failure = "Failed to uninstall the gadget";
+            let error = match job.await {
+                Ok(Ok(())) => None,
+                Ok(Err(error)) => Some(error),
+                Err(error) => Some(PortError::caused_by(failure, error)),
+            };
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
+                this.unloading.remove(&path);
+                if let Some(error) = error {
+                    log::warn!("{failure}: {error}");
+                    this.error = Some(error);
+                }
+                cx.notify();
+            }));
+        })
+        .detach();
     }
 
     /// Takes back a change made since start, before it applies.
@@ -479,6 +512,54 @@ mod tests {
             ["uninstall-unloaded /data/gadgets/weather.torchsnap"]
         );
         assert!(rig.model.read_with(cx, |model, _| model.error().is_none()));
+    }
+
+    #[gpui::test]
+    fn a_second_uninstall_of_a_failed_load_while_the_first_runs_makes_no_second_call(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::test_support::install::unloaded_archive;
+        let rig = rig(FakeInstall::new(Vec::new(), []), cx);
+        let path = unloaded_archive("weather");
+
+        let during = rig.model.update(cx, |model, cx| {
+            model.uninstall_unloaded(&path, cx);
+            model.uninstall_unloaded(&path, cx);
+            model.is_uninstalling_unloaded(&path)
+        });
+        cx.run_until_parked();
+
+        assert!(during, "the job is shown as running");
+        assert_eq!(
+            rig.fake.calls(),
+            ["uninstall-unloaded /data/gadgets/weather.torchsnap"]
+        );
+        assert!(
+            !rig.model
+                .read_with(cx, |model, _| model.is_uninstalling_unloaded(&path))
+        );
+    }
+
+    #[gpui::test]
+    fn a_failed_uninstall_of_a_failed_load_can_be_tried_again(cx: &mut TestAppContext) {
+        use crate::test_support::install::unloaded_archive;
+        let rig = rig(FakeInstall::new(Vec::new(), []), cx);
+        let path = unloaded_archive("weather");
+        rig.fake
+            .script_failure("uninstall-unloaded", PortError::new("Busy"));
+        rig.model
+            .update(cx, |model, cx| model.uninstall_unloaded(&path, cx));
+        cx.run_until_parked();
+        assert!(
+            !rig.model
+                .read_with(cx, |model, _| model.is_uninstalling_unloaded(&path))
+        );
+
+        rig.model
+            .update(cx, |model, cx| model.uninstall_unloaded(&path, cx));
+        cx.run_until_parked();
+
+        assert_eq!(rig.fake.calls().len(), 2);
     }
 
     #[gpui::test]
