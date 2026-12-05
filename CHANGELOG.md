@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The install review and the gadget cards show how long a program a
+  gadget may run, how much output it may keep and how much input it may
+  be given, when the gadget's rule limits them. A card lists a program's
+  folder and variables as the review does. An update that raises one of
+  these limits lists the program as new.
+
 - For gadget authors: a view can run tasks. `Cmd::task` and `Cmd::run` in
   a view's `open` and `update` await requests such as `http::fetch_async`
   while the view keeps answering, and closing the view cancels them. The

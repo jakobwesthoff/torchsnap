@@ -10,6 +10,8 @@ Amends [35. Plugin distribution via bundled and user-installable archives](0035-
 
 Amended by [118. Bound what a gadget guest may use](0118-bound-what-a-gadget-guest-may-use.md)
 
+Amended by [128. Show the limits of a command rule in the install review](0128-show-the-limits-of-a-command-rule-in-the-install-review.md)
+
 Amends [36. Plugin trust model and deferred signing](0036-plugin-trust-model-and-deferred-signing.md)
 
 Amended by [66. Bind command grants to what the install review shows](0066-bind-command-grants-to-what-the-install-review-shows.md)

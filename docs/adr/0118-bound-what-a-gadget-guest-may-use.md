@@ -85,8 +85,8 @@ cap per stream is the gadget's own, 4 MiB without one, cut to the rule's
 `max-output-bytes` and to 64 MiB. A call whose stdin is longer than the rule's
 `max-stdin-bytes` is refused as `permission-denied`: stdin cannot be cut
 without the command reading other input than the gadget sent. ADR 51 says the
-host does not enforce these per-rule limits; it does, and the install review
-still does not show them. Writing a command's stdin, waiting for it and
+host does not enforce these per-rule limits; it does, and ADR 128 shows them
+in the install review. Writing a command's stdin, waiting for it and
 draining its stdout and stderr share the command's timeout. When the timeout passes, the
 process group gets a terminate signal and, after up to 250 ms, a kill signal,
 and the pipe readers and the stdin writer are abandoned, so a process that
