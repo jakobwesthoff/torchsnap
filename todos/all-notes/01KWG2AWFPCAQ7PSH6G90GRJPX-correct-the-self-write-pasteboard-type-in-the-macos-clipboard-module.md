@@ -6,7 +6,7 @@ impact: low
 ---
 # Correct the self-write pasteboard type in the macOS clipboard module comment
 
-The module header comment in `src-tauri/src/platform/macos/clipboard.rs`
+The module header comment in `crates/torchsnap-core/src/platform/macos/clipboard.rs`
 names the self-write marker type with the wrong reverse-DNS prefix, so
 anyone searching pasteboard contents for the commented type will not find
 it.

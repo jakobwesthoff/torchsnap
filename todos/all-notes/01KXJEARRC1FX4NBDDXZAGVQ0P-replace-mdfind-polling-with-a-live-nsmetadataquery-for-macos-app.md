@@ -21,12 +21,12 @@ first gathering results.
 ## Problem
 
 macOS app discovery is a one-shot `mdfind` subprocess call
-(`MdfindDiscovery::discover` in `src-tauri/src/platform/macos/app_discovery.rs`, query
+(`MacAppDiscovery::discover` in `crates/torchsnap-platform/src/macos/app_discovery.rs`, query
 `kMDItemContentType == 'com.apple.application-bundle'`), pulled by the
 app-launcher gadget at startup and then at most every 5 minutes,
 triggered only by searches
 (`REFRESH_INTERVAL_SECS` and `maybe_trigger_background_refresh` in
-`src-tauri/src/gadgets/app_launcher.rs`).
+`crates/torchsnap-core/src/gadgets/app_launcher.rs`).
 
 Observed on 2026-07-15 (macOS 26.3.1): the machine booted at 09:46:57,
 torchsnap auto-started at 09:47, and its startup discovery returned
@@ -60,7 +60,7 @@ entirely.
 ## Validated technical grounding (all against the locked dependency set)
 
 `objc2-foundation` 0.3.2 is already a macOS dependency
-(the `objc2-foundation` entry in `src-tauri/Cargo.toml`), and its `NSMetadata` and
+(the `objc2-foundation` entry in `crates/torchsnap-platform/Cargo.toml`), and its `NSMetadata` and
 `NSMetadataAttributes` modules ship everything needed. Currently only the
 `NSString`, `NSData`, `NSGeometry` and `NSURL` features are enabled. The
 following must be added: `NSMetadata`, `NSMetadataAttributes`,
@@ -93,7 +93,7 @@ Verified present in the 0.3.2 bindings
 ## Architectural change: pull to push
 
 The current `AppDiscovery` trait is pull-based
-(the `AppDiscovery` trait in `src-tauri/src/platform/app_discovery.rs`):
+(the `AppDiscovery` trait in `crates/torchsnap-core/src/platform/app_discovery.rs`):
 `fn discover(&self) -> anyhow::Result<Vec<DiscoveredApp>>` plus
 `fn icon(...)`. A live query is push-based, so the platform API must
 change shape rather than being worked around.
@@ -137,12 +137,12 @@ Open for discussion.
 
 Add `NSMetadata`, `NSMetadataAttributes`, `NSPredicate`, `NSArray`,
 `NSNotification`, `NSOperation` and `block2` to the `objc2-foundation`
-feature list in `src-tauri/Cargo.toml`.
+feature list in `crates/torchsnap-platform/Cargo.toml`.
 
 ### 2. `MetadataQueryDiscovery` (new macOS backend)
 
 New file replacing the mdfind backend in
-`src-tauri/src/platform/macos/app_discovery.rs`:
+`crates/torchsnap-platform/src/macos/app_discovery.rs`:
 
 - Build the query on start:
   - `NSPredicate` from
@@ -190,7 +190,7 @@ New file replacing the mdfind backend in
   case?
 - The `icon()` implementation is unchanged (`nsworkspace_icon_for_file`).
 
-### 3. Gadget integration (`src-tauri/src/gadgets/app_launcher.rs`)
+### 3. Gadget integration (`crates/torchsnap-core/src/gadgets/app_launcher.rs`)
 
 - Delete `REFRESH_INTERVAL_SECS`, `RETRY_INTERVAL_SECS`, `last_refresh`,
   `retry_not_before`, `refreshing` and
@@ -210,14 +210,14 @@ New file replacing the mdfind backend in
   today's `enable()` already establishes this pattern.
 - `entries()` just reads the cache, as today.
 
-### 4. Fallback platform (`src-tauri/src/platform/fallback/app_discovery.rs`)
+### 4. Fallback platform (`crates/torchsnap-platform/src/unsupported/app_discovery.rs`)
 
 Implement the new trait: emit `SnapshotComplete` of whatever the current
 `discover()` stub returns (an empty list), and never emit again.
 
 ### 5. Out of scope
 
-The settings-discovery path (`src-tauri/src/platform/settings_discovery.rs`
+The settings-discovery path (`crates/torchsnap-core/src/platform/settings_discovery.rs`
 and its macOS implementation) is a separate trait and keeps its current
 mechanism.
 
@@ -236,7 +236,7 @@ mechanism.
   does not panic.
 - **macOS integration test** (`#[cfg(all(test, target_os = "macos"))]`,
   the same gating as the existing tests in
-  `src-tauri/src/platform/macos/app_resolver.rs`): construct the real
+  `crates/torchsnap-core/src/platform/macos/app_resolver.rs`): construct the real
   query, start it, wait for DidFinishGathering with a timeout, and assert
   at least one result under an Applications directory. Caveat: it depends
   on the host's Spotlight state, like the existing
@@ -248,11 +248,11 @@ mechanism.
 
 ## Documentation updates (to be part of the implementation)
 
-- Rewrite the module header of `src-tauri/src/platform/macos/app_discovery.rs`
+- Rewrite the module header of `crates/torchsnap-platform/src/macos/app_discovery.rs`
   (it currently describes mdfind) and the trait docs in
-  `src-tauri/src/platform/app_discovery.rs` (they document the pull
+  `crates/torchsnap-core/src/platform/app_discovery.rs` (they document the pull
   contract and name mdfind in the module header).
-- Update the app-launcher module header (`src-tauri/src/gadgets/app_launcher.rs`,
+- Update the app-launcher module header (`crates/torchsnap-core/src/gadgets/app_launcher.rs`,
   which currently documents the 5-minute refresh).
 - CHANGELOG entry.
 - Decide whether this warrants an ADR. The project records decisions as

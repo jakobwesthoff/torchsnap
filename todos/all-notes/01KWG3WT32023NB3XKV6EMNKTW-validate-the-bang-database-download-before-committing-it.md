@@ -24,8 +24,8 @@ Add `--fail` to curl and validate before moving into place:
 
 ```
 curl -sSfL 'https://duckduckgo.com/bang.js' -o "$tmp"
-bun -e "JSON.parse(require('fs').readFileSync('$tmp','utf8'))"
+jq -e . "$tmp" >/dev/null
 mv "$tmp" "$dst"
 ```
 
-Any JSON validator available in the toolchain works; `bun` is already a hard dependency.
+Any JSON validator available in the toolchain works; `jq` is already used by `just/bundle.just`.

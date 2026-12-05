@@ -12,7 +12,7 @@ The app bundles every mascot, so the bundle and the update archive grow with the
 
 ## Numbers (Tauri build)
 
-Since ADR 0057 the app ships hundreds of mascots. On 2026-10-21 `public/images/mascot/` held 626 mascots: 1878 WebPs, 38.5 MiB. Per mascot mean 62.9 KiB, median 61.4 KiB, range 33.4 to 103.5 KiB; the 384 px file is 41.4 KiB of that, the 96 px file 6.0 KiB. The roster peaked at 662 mascots; later mascot commits removed some (for example `82df0c9c` and `75ff0eec`). The numbers below were measured with the 189 mascots before ADR 0057.
+Since ADR 0057 the app ships hundreds of mascots. On 2026-10-21 `public/images/mascot/` (now `assets/mascot/`) held 626 mascots: 1878 WebPs, 38.5 MiB. Per mascot mean 62.9 KiB, median 61.4 KiB, range 33.4 to 103.5 KiB; the 384 px file is 41.4 KiB of that, the 96 px file 6.0 KiB. The roster peaked at 662 mascots; later mascot commits removed some (for example `82df0c9c` and `75ff0eec`). The numbers below were measured with the 189 mascots before ADR 0057.
 
 - Bundled cost per mascot (96 + 192 + 384 px WebP): mean 55.2 KiB, median 54.8 KiB, range 33.2 to 81.1 KiB. The 384 px file is 37.1 KiB of that, the 96 px file 5.0 KiB.
 - All 189 mascots: 10.2 MiB in `public/images/mascot/`. Brotli, which Tauri applied to embedded assets, saved 0.5% on them.

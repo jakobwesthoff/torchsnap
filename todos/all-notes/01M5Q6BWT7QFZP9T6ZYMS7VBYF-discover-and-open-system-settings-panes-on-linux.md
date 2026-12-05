@@ -7,7 +7,7 @@ tags: [linux]
 ---
 # Discover and open system settings panes on Linux
 
-The system-preferences gadget lists and opens the system's settings panes on macOS. On Linux it registers but shows nothing: `FallbackSettingsDiscovery::discover` returns an empty list (`src-tauri/src/platform/fallback/settings_discovery.rs`, with a TODO to scan GNOME and KDE settings `.desktop` files), and `FallbackSettingsDiscovery::pane_url` bails with "not implemented on this platform", so opening a pane fails. Found on 2026-10-24 while analysing the warnings of the Linux build.
+The system-preferences gadget lists and opens the system's settings panes on macOS. On Linux it registers but shows nothing: the `Unsupported` backend of `SettingsDiscovery` (`crates/torchsnap-platform/src/unsupported/settings_discovery.rs`) returns `PlatformError::Unsupported` from `panes`, so no pane is listed or opened. Found on 2026-10-24 while analysing the warnings of the Linux build.
 
 ## Proposal
 

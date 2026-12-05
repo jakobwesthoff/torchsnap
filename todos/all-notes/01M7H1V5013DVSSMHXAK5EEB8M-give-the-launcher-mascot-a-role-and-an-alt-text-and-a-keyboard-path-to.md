@@ -12,7 +12,7 @@ The launcher mascot (`crates/torchsnap-app/src/shared/launcher_parts/launcher_ma
 
 ## Problem
 
-- No node for the mascot, although the alt texts exist in `src/derived/mascots.json` (moving to `assets/mascot/`) and in the info overlay.
+- No node for the mascot, although the alt texts exist in `assets/mascot/mascots.json` and in the info overlay.
 - The overlay opens on a double click only. Its text is now readable (`mascot_info_overlay.rs`), but nothing announces it when it opens, and it fades out on its own.
 
 ## Suggested fix

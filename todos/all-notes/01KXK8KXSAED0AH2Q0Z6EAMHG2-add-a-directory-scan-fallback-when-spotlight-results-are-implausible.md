@@ -7,9 +7,9 @@ origin: incident
 
 # Add a directory-scan fallback when Spotlight results are implausible
 
-`MdfindDiscovery::discover()` relies exclusively on
+`MacAppDiscovery::discover()` relies exclusively on
 `mdfind "kMDItemContentType == 'com.apple.application-bundle'"`
-(`MdfindDiscovery::discover` in `src-tauri/src/platform/macos/app_discovery.rs`). There is no
+(`MacAppDiscovery::discover` in `crates/torchsnap-platform/src/macos/app_discovery.rs`). There is no
 filesystem fallback. If Spotlight's metadata store is missing entries,
 `mdfind` still exits 0, and `discover()` returns a successful but
 incomplete result.
@@ -24,7 +24,7 @@ Ghostty.app (installed 2026-03-15). `mdls /Applications/Ghostty.app`
 returned no metadata at all, while `mdutil -s /` reported
 "Indexing enabled." The Data-volume Spotlight store was missing
 user-installed apps without any error surfacing. Every 5-minute background
-refresh (`src-tauri/src/gadgets/app_launcher.rs:82-123`) re-ran the same
+refresh (`crates/torchsnap-core/src/gadgets/app_launcher.rs:82-123`) re-ran the same
 query, got the same incomplete answer, and replaced the cache, so the
 launcher stayed broken indefinitely.
 

@@ -7,7 +7,7 @@ tags: [security, macos]
 ---
 # Check the buffer length product in cgimage_conversion for overflow
 
-Found in the unsafe and fragile patterns audit: a codebase audit for remaining unsafe blocks, fragile pointer patterns, and unrecoverable panics in production code paths. This is one of three items that audit flagged; the other two are filed as separate todos. The audit cited `src-tauri/src/platform/macos/cgimage_conversion.rs:91`; the line number has drifted since.
+Found in the unsafe and fragile patterns audit: a codebase audit for remaining unsafe blocks, fragile pointer patterns, and unrecoverable panics in production code paths. This is one of three items that audit flagged; the other two are filed as separate todos. The audit cited `crates/torchsnap-core/src/platform/macos/cgimage_conversion.rs:91`; the line number has drifted since.
 
 ## Problem
 

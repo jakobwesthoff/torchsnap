@@ -22,11 +22,11 @@ The `power` host service proposed in `docs/research/native-keep-awake.md`
 ## Today
 
 - The tray is built once in `setup()` from the template image
-  `src-tauri/icons/tray-icon-template.png`
-  (`src-tauri/src/platform/macos/tray.rs:68-73`). Nothing changes the
+  `assets/tray-icon/tray-icon-template.png`
+  (`crates/torchsnap-platform/src/macos/tray.rs`). Nothing changes the
   icon, tooltip or menu after that.
 - `Tray::build` returns only the "Check for Updates..." menu item, which
-  the updater relabels (`src-tauri/src/platform/mod.rs:136-153`). There
+  the updater relabels (`crates/torchsnap-core/src/platform/mod.rs:136-153`). There
   is no handle for changing the icon.
 
 ## Discussed shape
