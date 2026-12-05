@@ -236,7 +236,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the packages `torchsnap:host` (the services a gadget calls) and
   `torchsnap:gadget` (what it exports). A gadget needs only the
   `lifecycle` export; `setting-events`, `shortcuts`, `search`,
-  `messaging` and `tasks` are optional. Gadgets built for API 0.3 must
+  `messaging` and `tasks` are optional. A gadget whose manifest declares
+  tasks, shortcuts or prefixes without the matching export fails to
+  enable, and Settings show the missing export. Gadgets built for API 0.3 must
   be rebuilt, and Torchsnap tells the user so. `execute` and shortcut
   presses answer with effects instead of a post action. The manifest's
   `[gadget]` table takes an optional `level`.
