@@ -32,6 +32,7 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::badge::Badge;
 use torchsnap_ui::controls::time_label::{self, TimeSource};
 use torchsnap_ui::layout::empty_state::EmptyState;
+use torchsnap_ui::list::placeholder::{PlaceholderLook, PlaceholderRow};
 use torchsnap_ui::list::{ListIcon, ListRow, RowHeight, SectionHeader};
 use torchsnap_ui::theme::Theme;
 use torchsnap_ui::traits::Selectable as _;
@@ -40,6 +41,8 @@ pub use content::{InlineIcon, caption, icon_points, node_icons};
 pub use inline::{CONTENT_ID, FRAME_ID, InlineFrame};
 pub use status::announced_text;
 
+pub use collection::ListOrder;
+pub(crate) use collection::held;
 use collection::{Built, ShownSection, built, geometry, row_size, shown};
 use content::{Drawer, badge_tone, time_label_entity};
 
@@ -50,13 +53,15 @@ const NO_MATCHES: &str = "No matches";
 const ITEM_NOT_SHOWN: &str = "Item not shown";
 /// Room left of an inert slot's text, where a row's icon starts.
 const INERT_PADDING_X: f32 = 16.0;
+/// What a row shows for an item whose gadget sent no usable title.
+pub const UNTITLED: &str = "Untitled";
 
 /// A place of a view the selection can rest on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SurfaceStop {
     Inline,
-    /// A place of the list by its index in the list the gadget sent; an
-    /// inert slot too.
+    /// A place of the list by its index in the whole list the gadget has:
+    /// a held item, an inert slot or a place the tree does not hold.
     Item(usize),
     /// The empty state, the gadget's or the host's "No matches".
     Empty,
@@ -87,6 +92,12 @@ pub struct ViewSurface<I: Eq + Hash + Clone + 'static> {
     /// Where the list starts below the surface's top, as the last frame
     /// laid it out.
     list_top: f32,
+    /// The list's own scroll and room, when it scrolls apart from the
+    /// surface (in a split's pane); `None` scrolls it with the surface.
+    list_viewport: Option<(f32, f32)>,
+    /// Whether a place of the list the tree does not hold draws its
+    /// stand-in; until then it keeps its room empty.
+    stand_ins: bool,
     on_measure: Option<MeasureHandler>,
     icons: HashMap<I, InlineIcon>,
     time_source: Arc<dyn TimeSource>,
@@ -111,6 +122,8 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
             scroll: 0.0,
             room,
             list_top: 0.0,
+            list_viewport: None,
+            stand_ins: false,
             on_measure: None,
             icons,
             time_source,
@@ -145,6 +158,21 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
     #[must_use]
     pub fn list_top(mut self, list_top: f32) -> Self {
         self.list_top = list_top.max(0.0);
+        self
+    }
+
+    /// The list's own scroll and visible height, for a list that scrolls
+    /// apart from the surface.
+    #[must_use]
+    pub fn list_viewport(mut self, scroll: f32, room: f32) -> Self {
+        self.list_viewport = Some((scroll.max(0.0), room));
+        self
+    }
+
+    /// Draw the stand-ins of the places the tree does not hold.
+    #[must_use]
+    pub fn stand_ins(mut self, shown: bool) -> Self {
+        self.stand_ins = shown;
         self
     }
 
@@ -220,7 +248,7 @@ pub fn view_icons<I>(view: &ValidView<I>) -> Vec<(&I, f32)> {
 /// one's row starts below the list's top and the rows' height: the stops
 /// of the list and the arithmetic the caller pages with.
 pub struct ListLayout {
-    pub order: Vec<usize>,
+    pub order: ListOrder,
     pub geometry: torchsnap_gadget_ui::ui::geometry::CollectionGeometry,
 }
 
@@ -418,18 +446,19 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        // TODO: draw a window of a long list with spacers for the items
-        // the host does not hold (01M7V7S7GEAMJ0HYW73H71H8DN-add-large-collections-the-grid-and-the-detail-pane-to-launcher-views.md);
-        // until then the list is the items held.
         let sections = shown(collection, self.filtered.as_deref());
         if sections.iter().all(|section| section.rows.is_empty()) {
             return self.empty(collection);
         }
         let size = row_size(collection);
         let geometry = geometry(&sections, size);
-        // The list scrolls with the surface: the room shows it from the
-        // surface's scroll less the list's own top.
-        let Built { rows, above, below } = built(&geometry, self.scroll - self.list_top, self.room);
+        // The list scrolls with the surface, unless it has a viewport of
+        // its own: the room shows it from the surface's scroll less the
+        // list's own top.
+        let (scroll, room) = self
+            .list_viewport
+            .unwrap_or((self.scroll - self.list_top, self.room));
+        let Built { rows, above, below } = built(&geometry, scroll, room);
         let mut children: Vec<AnyElement> = vec![div().h(px(above)).flex_none().into_any_element()];
         let mut first = 0u32;
         for (position, section) in sections.iter().enumerate() {
@@ -488,9 +517,12 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         let header = section.title.as_ref().filter(|_| with_header).map(|title| {
             SectionHeader::new(SharedString::from(format!("{id}:header")), title.clone())
         });
-        let built: Vec<AnyElement> = section.rows[rows.clone()]
-            .iter()
-            .map(|row| self.row(collection, row, size, drawer, window, cx))
+        let built: Vec<AnyElement> = rows
+            .clone()
+            .map(|n| {
+                let row = section.rows.row(n, collection);
+                self.row(collection, &row, size, drawer, window, cx)
+            })
             .collect();
         let group = match &section.title {
             Some(title) => SectionHeader::group(title.clone()),
@@ -518,15 +550,18 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         let stop = SurfaceStop::Item(shown.index);
         let selected = self.selected == Some(stop);
         let id = SharedString::from(format!("view-row:{}:{}", collection.path(), shown.index));
-        let Some(item) = collection
-            .items()
-            .get(shown.index)
-            .and_then(|slot| slot.item())
-        else {
-            let place = (shown.index, collection.items().len());
+        let Some(slot) = held(collection, shown.index) else {
+            return self.stand_in(collection, shown.index, size);
+        };
+        let Some(item) = slot.item() else {
+            let place = (shown.index, collection.total() as usize);
             return self.inert(id, stop, place, selected, size, cx);
         };
-        let mut row = ListRow::new(id, item.title().to_owned())
+        let title = match item.title() {
+            "" => UNTITLED,
+            title => title,
+        };
+        let mut row = ListRow::new(id, title.to_owned())
             .title_matches(positions(&shown.title_highlights))
             .icon(list_icon(item.icon().map(|icon| self.icons.get(icon))))
             .height(row_height(size))
@@ -615,6 +650,31 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
             };
         }
         row
+    }
+
+    /// A place of the list the tree does not hold: its row's room, empty
+    /// while the window may arrive within a frame or two, then a stand-in.
+    fn stand_in(
+        &self,
+        collection: &ValidCollection<I>,
+        index: usize,
+        size: torchsnap_gadget_ui::ui::RowSize,
+    ) -> AnyElement {
+        let id = SharedString::from(format!("view-stand-in:{}:{index}", collection.path()));
+        if !self.stand_ins {
+            return div()
+                .id(ElementId::from(id))
+                .w_full()
+                .flex_none()
+                .h(px(size.points()))
+                .into_any_element();
+        }
+        PlaceholderRow::new(
+            ElementId::from(id),
+            PlaceholderLook::Skeleton,
+            size.points(),
+        )
+        .into_any_element()
     }
 
     /// An inert slot: the row's room with a muted "Item not shown", and

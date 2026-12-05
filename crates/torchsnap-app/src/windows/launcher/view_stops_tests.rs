@@ -50,7 +50,7 @@ fn calc_view(fruit: &[String], tools: &[String]) -> Arc<ValidView<EntryIcon>> {
     view_of(node)
 }
 
-fn stops_of(view: &ValidView<EntryIcon>, query: &str) -> (Vec<StopKey>, Option<ListLayout>) {
+fn stops_of(view: &ValidView<EntryIcon>, query: &str) -> (ViewStops, Option<ListLayout>) {
     let collection = view.collection();
     let filtered = collection.and_then(|collection| collection.filter_by(query));
     let layout = collection.map(|collection| list_layout(collection, filtered.as_ref()));
@@ -66,7 +66,7 @@ fn the_inline_comes_first_and_the_items_follow_in_list_order() {
     let view = calc_view(&names(&["apple", "banana"]), &names(&["hammer"]));
     let (stops, _) = stops_of(&view, "");
     assert_eq!(
-        stops,
+        stops.to_vec(),
         [
             StopKey::Inline("result".into()),
             item_stop("apple"),
@@ -81,12 +81,12 @@ fn the_matcher_leaves_only_the_items_that_match_and_an_empty_result_is_a_stop() 
     let view = calc_view(&names(&["apple", "banana"]), &names(&["hammer"]));
     let (stops, _) = stops_of(&view, "ban");
     assert_eq!(
-        stops,
+        stops.to_vec(),
         [StopKey::Inline("result".into()), item_stop("banana")]
     );
     let (stops, _) = stops_of(&view, "zzz");
     assert_eq!(
-        stops,
+        stops.to_vec(),
         [StopKey::Inline("result".into()), StopKey::Empty],
         "No matches"
     );
@@ -100,7 +100,7 @@ fn an_empty_list_with_an_empty_state_has_that_state_as_its_stop() {
         .empty(ui::empty("No notes"))
         .into();
     let view = view_of(node);
-    assert_eq!(stops_of(&view, "").0, [StopKey::Empty]);
+    assert_eq!(stops_of(&view, "").0.to_vec(), [StopKey::Empty]);
 }
 
 #[test]
@@ -110,7 +110,10 @@ fn an_inert_slot_is_a_stop_by_its_place() {
         .item(ui::item("a", "Again"))
         .into();
     let view = view_of(node);
-    assert_eq!(stops_of(&view, "").0, [item_stop("a"), StopKey::Inert(1)]);
+    assert_eq!(
+        stops_of(&view, "").0.to_vec(),
+        [item_stop("a"), StopKey::Inert(1)]
+    );
     assert_eq!(StopKey::Inert(1).selection(), None);
     assert_eq!(item_stop("a").selection().as_deref(), Some("a"));
 }
@@ -143,16 +146,16 @@ fn the_initial_stop_is_the_inline_else_the_named_item_else_the_first() {
 
 #[test]
 fn the_selection_follows_its_key_and_a_gone_key_clamps_by_place() {
-    let stops = vec![item_stop("a"), item_stop("b"), item_stop("c")];
+    let stops = ViewStops::listed(None, &["a", "b", "c"]);
     assert_eq!(follow(&item_stop("b"), 9, &stops), Some(item_stop("b")));
     assert_eq!(follow(&item_stop("x"), 1, &stops), Some(item_stop("b")));
     assert_eq!(follow(&item_stop("x"), 7, &stops), Some(item_stop("c")));
-    assert_eq!(follow(&item_stop("x"), 0, &[]), None);
+    assert_eq!(follow(&item_stop("x"), 0, &ViewStops::default()), None);
 }
 
 #[test]
 fn the_arrows_move_between_the_inline_and_the_items() {
-    let stops = vec![StopKey::Inline("r".into()), item_stop("a"), item_stop("b")];
+    let stops = ViewStops::listed(Some("r"), &["a", "b"]);
     let inline = StopKey::Inline("r".into());
     assert_eq!(step(&stops, Some(&inline), 1), Some(item_stop("a")));
     assert_eq!(
@@ -166,7 +169,7 @@ fn the_arrows_move_between_the_inline_and_the_items() {
 /// The geometry of an inline 60 points tall at the top and a list whose
 /// top is 80 points down.
 fn geometry_of<'a>(
-    stops: &'a [StopKey],
+    stops: &'a ViewStops,
     layout: Option<&'a ListLayout>,
     height: f32,
 ) -> StopGeometry<'a> {
@@ -215,10 +218,10 @@ fn page_down_moves_by_the_room_in_points_over_a_section_header() {
     let geometry = geometry_of(&stops, layout.as_ref(), 5000.0);
     let room = 4.0 * ROW_HEIGHT;
 
-    // From the first fruit, 4 rows of room reach the fourth.
+    // From the first fruit, 4 rows of room move 4 rows (plan 9.6 O20).
     assert_eq!(
         geometry.page_down(&item_stop("f00"), room),
-        Some(item_stop("f03"))
+        Some(item_stop("f04"))
     );
     // From the inline, the room ends inside the first rows.
     let from_inline = geometry.page_down(&StopKey::Inline("result".into()), room);
@@ -369,4 +372,77 @@ fn a_stop_action_says_whether_it_asks_for_a_confirmation() {
     assert!(delete.destructive);
     assert!(!open.destructive);
     assert_eq!(delete.path, open.path, "both run on the same stop");
+}
+
+// ---- a long list ----
+
+/// A list of 10 000 letters of which the tree holds `l5000` to `l5049`.
+fn windowed_view() -> Arc<ValidView<EntryIcon>> {
+    let letters: Vec<String> = (0..10_000).map(|n| format!("l{n}")).collect();
+    let request = torchsnap_gadget_ui::window::WindowRequest {
+        start: 5_000,
+        count: 50,
+        ..torchsnap_gadget_ui::window::WindowRequest::default()
+    };
+    // The list turns into a node inside the scope, as in a view's `view`.
+    torchsnap_gadget_ui::window::scope(request, || {
+        view_of(
+            ui::list("Letters")
+                .items(&letters, |name| name.as_str(), item)
+                .into(),
+        )
+    })
+}
+
+#[test]
+fn a_long_lists_stops_are_its_places_held_or_not() {
+    let view = windowed_view();
+    let (stops, _) = stops_of(&view, "");
+    assert_eq!(stops.len(), 10_000);
+    assert_eq!(stops.get(5_010), Some(item_stop("l5010")));
+    assert_eq!(stops.get(20), Some(StopKey::Pending(20)));
+    assert_eq!(stops.position(&item_stop("l5010")), Some(5_010));
+    assert_eq!(stops.position(&StopKey::Pending(5_010)), None, "it is held");
+}
+
+#[test]
+fn a_held_place_and_its_surface_stop_name_each_other_by_their_place_in_the_whole_list() {
+    let view = windowed_view();
+    assert_eq!(
+        stop_of(SurfaceStop::Item(5_010), &view),
+        Some(item_stop("l5010")),
+        "hover or click on place 5 010 selects the held item there"
+    );
+    assert_eq!(
+        surface_stop(&item_stop("l5010"), &view),
+        Some(SurfaceStop::Item(5_010))
+    );
+    assert_eq!(
+        stop_of(SurfaceStop::Item(20), &view),
+        Some(StopKey::Pending(20))
+    );
+    assert_eq!(stop_of(SurfaceStop::Item(10_000), &view), None);
+}
+
+#[test]
+fn page_down_in_a_long_list_moves_by_a_page_of_places() {
+    let view = windowed_view();
+    let (stops, layout) = stops_of(&view, "");
+    let geometry = StopGeometry {
+        stops: &stops,
+        layout: layout.as_ref(),
+        measure: SurfaceMeasure {
+            list_top: 0.0,
+            inline: None,
+            height: 10_000.0 * ROW_HEIGHT,
+        },
+    };
+    assert_eq!(
+        geometry.page_down(&StopKey::Pending(0), 4.0 * ROW_HEIGHT),
+        Some(StopKey::Pending(4))
+    );
+    assert_eq!(
+        geometry.page_up(&StopKey::Pending(9_999), 4.0 * ROW_HEIGHT),
+        Some(StopKey::Pending(9_995))
+    );
 }

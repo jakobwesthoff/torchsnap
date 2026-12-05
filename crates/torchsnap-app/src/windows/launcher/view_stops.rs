@@ -17,25 +17,167 @@ use torchsnap_gadget_ui::Slot;
 use torchsnap_gadget_ui::filter::Filtered;
 
 use crate::ports::launcher::{Action, ActionSlot, ViewTree};
-use crate::shared::gadget_view::{ListLayout, SurfaceMeasure, SurfaceStop};
+use torchsnap_gadget_ui::ui::geometry::Move;
+
+use crate::shared::gadget_view::{self, ListLayout, ListOrder, SurfaceMeasure, SurfaceStop};
 
 /// A stop by what identifies it across trees.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum StopKey {
     Inline(String),
     Item(String),
-    /// An inert slot has no key; its place in the list stands for it.
+    /// An inert slot has no key; its place in the whole list stands for it.
     Inert(usize),
+    /// A place of a long list the tree does not hold, by its place in the
+    /// whole list: selectable, with nothing to run until a window holds it.
+    Pending(usize),
     Empty,
 }
 
 impl StopKey {
     /// What `selection-changed` tells the view: the key of an item or the
-    /// inline, nothing for the empty state or an inert slot.
+    /// inline, nothing for the empty state, an inert slot or a place not
+    /// held.
     pub(super) fn selection(&self) -> Option<String> {
         match self {
             StopKey::Inline(key) | StopKey::Item(key) => Some(key.clone()),
-            StopKey::Inert(_) | StopKey::Empty => None,
+            StopKey::Inert(_) | StopKey::Pending(_) | StopKey::Empty => None,
+        }
+    }
+}
+
+/// The stops of a tree in order: the inline, the places of the list, the
+/// empty state. A long list's places are read from its order and window
+/// when asked for, so a list of 10 000 places costs no 10 000 stops.
+#[derive(Debug, Clone, Default)]
+pub(super) struct ViewStops {
+    inline: Option<String>,
+    list: Option<ListStops>,
+    empty: bool,
+}
+
+/// The places of the list: their order, and the keys of the held slots by
+/// their place in the window (`None` for an inert slot).
+#[derive(Debug, Clone)]
+struct ListStops {
+    order: ListOrder,
+    offset: usize,
+    keys: Vec<Option<String>>,
+}
+
+impl ListStops {
+    fn get(&self, position: usize) -> Option<StopKey> {
+        let index = self.order.index(position)?;
+        Some(
+            match index
+                .checked_sub(self.offset)
+                .and_then(|local| self.keys.get(local))
+            {
+                Some(Some(key)) => StopKey::Item(key.clone()),
+                Some(None) => StopKey::Inert(index),
+                None => StopKey::Pending(index),
+            },
+        )
+    }
+
+    fn position(&self, stop: &StopKey) -> Option<usize> {
+        let index = match stop {
+            StopKey::Item(key) => {
+                self.keys
+                    .iter()
+                    .position(|held| held.as_deref() == Some(key))?
+                    + self.offset
+            }
+            StopKey::Inert(index) | StopKey::Pending(index) => *index,
+            StopKey::Inline(_) | StopKey::Empty => return None,
+        };
+        self.order.position(index)
+    }
+}
+
+impl ViewStops {
+    fn list_len(&self) -> usize {
+        self.list.as_ref().map_or(0, |list| list.order.len())
+    }
+
+    fn inline_len(&self) -> usize {
+        usize::from(self.inline.is_some())
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.inline_len() + self.list_len() + usize::from(self.empty)
+    }
+
+    /// The stop at `position`.
+    pub(super) fn get(&self, position: usize) -> Option<StopKey> {
+        if let Some(inline) = &self.inline
+            && position == 0
+        {
+            return Some(StopKey::Inline(inline.clone()));
+        }
+        let position = position.checked_sub(self.inline_len())?;
+        if position < self.list_len() {
+            return self.list.as_ref()?.get(position);
+        }
+        (self.empty && position == self.list_len()).then_some(StopKey::Empty)
+    }
+
+    /// Where `stop` stands, when these stops hold it.
+    pub(super) fn position(&self, stop: &StopKey) -> Option<usize> {
+        let position = match stop {
+            StopKey::Inline(key) => return (self.inline.as_ref() == Some(key)).then_some(0),
+            StopKey::Empty => return self.empty.then(|| self.inline_len() + self.list_len()),
+            _ => self.list.as_ref()?.position(stop)?,
+        };
+        // A place that now holds an item is no longer the same stop.
+        let at = self.inline_len() + position;
+        (self.get(at).as_ref() == Some(stop)).then_some(at)
+    }
+
+    pub(super) fn contains(&self, stop: &StopKey) -> bool {
+        self.position(stop).is_some()
+    }
+
+    pub(super) fn first(&self) -> Option<StopKey> {
+        self.get(0)
+    }
+
+    /// The stop whose selection key is `key`: the inline's or an item's.
+    pub(super) fn find_key(&self, key: &str) -> Option<(usize, StopKey)> {
+        [
+            StopKey::Inline(key.to_owned()),
+            StopKey::Item(key.to_owned()),
+        ]
+        .into_iter()
+        .find_map(|stop| self.position(&stop).map(|at| (at, stop)))
+    }
+
+    /// The place of the list at `stop`'s position in the list, the inline
+    /// and the empty state not counted.
+    fn list_position(&self, stop: &StopKey) -> Option<usize> {
+        match stop {
+            StopKey::Inline(_) | StopKey::Empty => None,
+            _ => self.position(stop).map(|at| at - self.inline_len()),
+        }
+    }
+
+    /// Every stop in order; for tests and short lists.
+    #[cfg(test)]
+    pub(super) fn to_vec(&self) -> Vec<StopKey> {
+        (0..self.len()).filter_map(|at| self.get(at)).collect()
+    }
+
+    /// The stops of an inline and a whole list of items `keys`.
+    #[cfg(test)]
+    pub(super) fn listed(inline: Option<&str>, keys: &[&str]) -> Self {
+        Self {
+            inline: inline.map(str::to_owned),
+            list: Some(ListStops {
+                order: ListOrder::Whole(keys.len()),
+                offset: 0,
+                keys: keys.iter().map(|key| Some((*key).to_owned())).collect(),
+            }),
+            empty: false,
         }
     }
 }
@@ -45,37 +187,41 @@ pub(super) fn stops(
     tree: &ViewTree,
     layout: Option<&ListLayout>,
     filtered: Option<&Filtered>,
-) -> Vec<StopKey> {
-    let mut stops: Vec<StopKey> = tree
-        .inline()
-        .map(|inline| StopKey::Inline(inline.key().to_owned()))
-        .into_iter()
-        .collect();
+) -> ViewStops {
+    let inline = tree.inline().map(|inline| inline.key().to_owned());
     let Some(collection) = tree.collection() else {
-        return stops;
+        return ViewStops {
+            inline,
+            ..ViewStops::default()
+        };
     };
-    let order = layout
-        .map(|layout| layout.order.as_slice())
-        .unwrap_or_default();
-    stops.extend(order.iter().map(|&index| {
-        match collection.items().get(index).and_then(|slot| slot.item()) {
-            Some(item) => StopKey::Item(item.key().to_owned()),
-            None => StopKey::Inert(index),
-        }
-    }));
+    let order = layout.map_or(ListOrder::Filtered(Vec::new()), |layout| {
+        layout.order.clone()
+    });
     let no_matches = collection.no_matches() || filtered.is_some_and(Filtered::no_matches);
-    if order.is_empty() && (no_matches || collection.empty().is_some()) {
-        stops.push(StopKey::Empty);
+    let empty = order.is_empty() && (no_matches || collection.empty().is_some());
+    let keys = collection
+        .items()
+        .iter()
+        .map(|slot| slot.item().map(|item| item.key().to_owned()))
+        .collect();
+    ViewStops {
+        inline,
+        list: Some(ListStops {
+            order,
+            offset: collection.offset() as usize,
+            keys,
+        }),
+        empty,
     }
-    stops
 }
 
 /// The stop a view selects on its first tree and on each new query: the
 /// inline, else the item the gadget named, else the first item, else the
 /// empty state.
-pub(super) fn initial_stop(tree: &ViewTree, stops: &[StopKey]) -> Option<StopKey> {
-    if let Some(inline) = stops.iter().find(|stop| matches!(stop, StopKey::Inline(_))) {
-        return Some(inline.clone());
+pub(super) fn initial_stop(tree: &ViewTree, stops: &ViewStops) -> Option<StopKey> {
+    if let Some(inline) = stops.inline.as_ref() {
+        return Some(StopKey::Inline(inline.clone()));
     }
     let named = tree
         .collection()
@@ -84,33 +230,33 @@ pub(super) fn initial_stop(tree: &ViewTree, stops: &[StopKey]) -> Option<StopKey
     if let Some(named) = named.filter(|named| stops.contains(named)) {
         return Some(named);
     }
-    stops.first().cloned()
+    stops.first()
 }
 
 /// Where the selection goes in a new set of stops: the same key when it
 /// is still there, else the stop at its old place, clamped to the end.
-pub(super) fn follow(selected: &StopKey, position: usize, stops: &[StopKey]) -> Option<StopKey> {
+pub(super) fn follow(selected: &StopKey, position: usize, stops: &ViewStops) -> Option<StopKey> {
     if stops.contains(selected) {
         return Some(selected.clone());
     }
     let last = stops.len().checked_sub(1)?;
-    stops.get(position.min(last)).cloned()
+    stops.get(position.min(last))
 }
 
 /// The stop `delta` places from `selected`, clamped to the first and the
 /// last.
-pub(super) fn step(stops: &[StopKey], selected: Option<&StopKey>, delta: isize) -> Option<StopKey> {
+pub(super) fn step(stops: &ViewStops, selected: Option<&StopKey>, delta: isize) -> Option<StopKey> {
     let last = stops.len().checked_sub(1)?;
     let from = selected
-        .and_then(|selected| stops.iter().position(|stop| stop == selected))
+        .and_then(|selected| stops.position(selected))
         .unwrap_or(0);
     let to = from.saturating_add_signed(delta).min(last);
-    stops.get(to).cloned()
+    stops.get(to)
 }
 
 /// Where the stops stand in a view's layout, in points below its top.
 pub(super) struct StopGeometry<'a> {
-    pub(super) stops: &'a [StopKey],
+    pub(super) stops: &'a ViewStops,
     pub(super) layout: Option<&'a ListLayout>,
     pub(super) measure: SurfaceMeasure,
 }
@@ -119,67 +265,90 @@ impl StopGeometry<'_> {
     /// The top and the height of `stop`.
     pub(super) fn span(&self, stop: &StopKey) -> (f32, f32) {
         let list_top = self.measure.list_top;
-        let row = |position: usize| -> (f32, f32) {
-            match self.layout {
-                Some(layout) => (
+        match stop {
+            StopKey::Inline(_) => self.measure.inline.unwrap_or((0.0, 0.0)),
+            StopKey::Empty => (list_top, (self.measure.height - list_top).max(0.0)),
+            _ => match (self.layout, self.stops.list_position(stop)) {
+                (Some(layout), Some(position)) => (
                     list_top
                         + layout
                             .geometry
                             .item_top(u32::try_from(position).unwrap_or(u32::MAX)),
                     layout.geometry.row_height(),
                 ),
-                None => (list_top, 0.0),
-            }
-        };
-        match stop {
-            StopKey::Inline(_) => self.measure.inline.unwrap_or((0.0, 0.0)),
-            StopKey::Item(_) | StopKey::Inert(_) => {
-                let position = self
-                    .stops
-                    .iter()
-                    .filter(|stop| matches!(stop, StopKey::Item(_) | StopKey::Inert(_)))
-                    .position(|candidate| candidate == stop)
-                    .unwrap_or(0);
-                row(position)
-            }
-            StopKey::Empty => (list_top, (self.measure.height - list_top).max(0.0)),
+                _ => (list_top, 0.0),
+            },
         }
     }
 
+    /// The stop at list position `position` of the geometry.
+    fn list_stop(&self, position: u32) -> Option<StopKey> {
+        self.stops.get(self.stops.inline_len() + position as usize)
+    }
+
     /// PageDown from `from`: the last stop that still ends within one room
-    /// below `from`'s top, at least the next stop.
+    /// below `from`'s top, at least the next stop. Within the list the
+    /// geometry pages by rows, crossing section headers by their height.
     pub(super) fn page_down(&self, from: &StopKey, room: f32) -> Option<StopKey> {
-        let (top, _) = self.span(from);
-        let at = self.stops.iter().position(|stop| stop == from)?;
-        let reach = self.stops[at..]
-            .iter()
-            .rposition(|stop| {
-                let (stop_top, height) = self.span(stop);
-                stop_top + height <= top + room
-            })
-            .map_or(at, |offset| at + offset);
-        let to = reach.max(at + 1).min(self.stops.len() - 1);
-        self.stops.get(to).cloned()
+        let at = self.stops.position(from)?;
+        let next = || self.stops.get((at + 1).min(self.stops.len() - 1));
+        let Some(layout) = self.layout else {
+            return next();
+        };
+        match self.stops.list_position(from) {
+            Some(position) => match layout
+                .geometry
+                .page_down(u32::try_from(position).unwrap_or(u32::MAX), room)
+            {
+                Move::To(to) => self.list_stop(to),
+                // At the list's end, PageDown goes to the stop below it.
+                Move::Above | Move::Stay => next(),
+            },
+            None => {
+                // From the inline, the last row that ends within the room
+                // below the inline's top.
+                let (top, _) = self.span(from);
+                let reach = top + room - self.measure.list_top;
+                let rows = layout.geometry.items_in(0.0..reach.max(0.0));
+                let ends_within = |row: u32| {
+                    layout.geometry.item_top(row) + layout.geometry.row_height() <= reach
+                };
+                // The last row the range touches may end past the room.
+                let fits = rows
+                    .end
+                    .checked_sub(1)
+                    .filter(|&last| ends_within(last))
+                    .or_else(|| rows.end.checked_sub(2).filter(|&last| ends_within(last)));
+                fits.and_then(|last| self.list_stop(last))
+                    .filter(|stop| self.stops.position(stop) > Some(at))
+                    .or_else(next)
+            }
+        }
     }
 
     /// PageUp from `from`: the first stop that starts within one room above
     /// `from`'s bottom, at least the previous stop.
     pub(super) fn page_up(&self, from: &StopKey, room: f32) -> Option<StopKey> {
-        let (top, height) = self.span(from);
-        let at = self.stops.iter().position(|stop| stop == from)?;
-        let reach = self.stops[..=at]
-            .iter()
-            .position(|stop| self.span(stop).0 >= top + height - room)
-            .unwrap_or(at);
-        let to = reach.min(at.saturating_sub(1));
-        self.stops.get(to).cloned()
+        let at = self.stops.position(from)?;
+        let previous = || self.stops.get(at.saturating_sub(1));
+        let (Some(layout), Some(position)) = (self.layout, self.stops.list_position(from)) else {
+            return previous();
+        };
+        match layout
+            .geometry
+            .page_up(u32::try_from(position).unwrap_or(u32::MAX), room)
+        {
+            Move::To(to) => self.list_stop(to),
+            Move::Above => self.stops.get(0),
+            Move::Stay => previous(),
+        }
     }
 
     /// The scroll that shows `stop` in a room of `room` points, moving
     /// `scroll` as little as it takes. The first stop shows the view from
     /// its top, so a header above it is in sight too.
     pub(super) fn scroll_to_show(&self, stop: &StopKey, scroll: f32, room: f32) -> f32 {
-        if self.stops.first() == Some(stop) {
+        if self.stops.first().as_ref() == Some(stop) {
             return 0.0;
         }
         let (top, height) = self.span(stop);
@@ -208,9 +377,9 @@ pub(super) fn surface_stop(stop: &StopKey, tree: &ViewTree) -> Option<SurfaceSto
                 .items()
                 .iter()
                 .position(|slot| slot.item().is_some_and(|item| item.key() == key))
-                .map(SurfaceStop::Item)
+                .map(|local| SurfaceStop::Item(collection.offset() as usize + local))
         }),
-        StopKey::Inert(index) => Some(SurfaceStop::Item(*index)),
+        StopKey::Inert(index) | StopKey::Pending(index) => Some(SurfaceStop::Item(*index)),
         StopKey::Empty => Some(SurfaceStop::Empty),
     }
 }
@@ -223,10 +392,16 @@ pub(super) fn stop_of(stop: SurfaceStop, tree: &ViewTree) -> Option<StopKey> {
             .map(|inline| StopKey::Inline(inline.key().to_owned())),
         SurfaceStop::Item(index) => {
             let collection = tree.collection()?;
-            match collection.items().get(index)?.item() {
-                Some(item) => Some(StopKey::Item(item.key().to_owned())),
-                None => Some(StopKey::Inert(index)),
+            if index >= collection.total() as usize {
+                return None;
             }
+            Some(match gadget_view::held(collection, index) {
+                Some(slot) => match slot.item() {
+                    Some(item) => StopKey::Item(item.key().to_owned()),
+                    None => StopKey::Inert(index),
+                },
+                None => StopKey::Pending(index),
+            })
         }
         SurfaceStop::Empty => Some(StopKey::Empty),
     }
@@ -267,7 +442,7 @@ pub(super) fn stop_actions(stop: &StopKey, tree: &ViewTree) -> Option<(Vec<Actio
                 .find(|item| item.key() == key)
                 .map(|item| (filled(item.actions()), item.title().to_owned()))
         }),
-        StopKey::Inert(_) => None,
+        StopKey::Inert(_) | StopKey::Pending(_) => None,
         StopKey::Empty => tree.collection().and_then(|collection| {
             let empty = collection.empty()?;
             let action = empty.action()?;
@@ -318,7 +493,7 @@ pub(super) fn stop_action(stop: &StopKey, tree: &ViewTree, slot: ActionSlot) -> 
                 destructive: destructive(item.actions())?,
             })
         }),
-        StopKey::Inert(_) => None,
+        StopKey::Inert(_) | StopKey::Pending(_) => None,
         StopKey::Empty => tree.collection().and_then(|collection| {
             let action = collection.empty()?.action()?;
             (slot == ActionSlot::Primary).then(|| StopAction {
@@ -346,7 +521,7 @@ pub(super) fn stop_fingerprint(stop: &StopKey, tree: &ViewTree) -> Option<u64> {
                 .find(|item| item.key() == key)
                 .map(|item| item.fingerprint())
         }),
-        StopKey::Inert(_) => None,
+        StopKey::Inert(_) | StopKey::Pending(_) => None,
         StopKey::Empty => tree
             .collection()
             .and_then(|collection| collection.empty())

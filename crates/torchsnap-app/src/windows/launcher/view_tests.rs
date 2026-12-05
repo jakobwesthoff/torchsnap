@@ -852,13 +852,13 @@ fn typing_filters_a_matcher_list_before_the_view_answers(cx: &mut TestAppContext
 
     type_query(&launcher, "=ban", cx);
     let stops = launcher.update(cx, |launcher, _| {
-        launcher.view.as_mut().map(|open| open.stops().0)
+        launcher.view.as_mut().map(|open| open.stops().0.to_vec())
     });
     assert_eq!(stops, Some(vec![inline_stop(), item_stop("banana")]));
 
     type_query(&launcher, "=zzz", cx);
     let stops = launcher.update(cx, |launcher, _| {
-        launcher.view.as_mut().map(|open| open.stops().0)
+        launcher.view.as_mut().map(|open| open.stops().0.to_vec())
     });
     assert_eq!(
         stops,

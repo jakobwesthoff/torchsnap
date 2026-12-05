@@ -26,7 +26,7 @@ use super::announce::VIEW_SPEECH_WINDOW;
 use super::confirm::Confirmation;
 use super::escape::{self, Activation, EscapeOutcome, EscapeState};
 use super::view_stack::{OpenOrigin, RequestedView};
-use super::view_stops::{self, StopGeometry, StopKey};
+use super::view_stops::{self, StopGeometry, StopKey, ViewStops};
 use super::{
     CHANGE_DWELL, CHANGED_NOTICE, FooterLine, Launcher, announce, gadget_effects, session,
 };
@@ -272,12 +272,12 @@ impl OpenedView {
     }
 
     /// The stops of the shown tree, in order.
-    pub(super) fn stops(&mut self) -> (Vec<StopKey>, Option<ListLayout>) {
+    pub(super) fn stops(&mut self) -> (ViewStops, Option<ListLayout>) {
         let filtered = self.filtered();
         let layout = self.layout();
         let stops = match self.shown_tree() {
             Some(tree) => view_stops::stops(tree, layout.as_ref(), filtered.as_deref()),
-            None => Vec::new(),
+            None => ViewStops::default(),
         };
         (stops, layout)
     }
@@ -297,7 +297,7 @@ impl OpenedView {
         };
         self.selected_position = selected
             .as_ref()
-            .and_then(|selected| stops.iter().position(|stop| stop == selected))
+            .and_then(|selected| stops.position(selected))
             .unwrap_or(0);
         self.selected = selected;
     }
@@ -305,7 +305,7 @@ impl OpenedView {
     /// Selects `stop` when the shown tree holds it.
     fn select_if_present(&mut self, stop: StopKey) {
         let (stops, _) = self.stops();
-        if let Some(position) = stops.iter().position(|candidate| *candidate == stop) {
+        if let Some(position) = stops.position(&stop) {
             self.selected_position = position;
             self.selected = Some(stop);
         }
@@ -352,7 +352,7 @@ impl OpenedView {
         let filtered = self.filtered();
         let tree = Arc::clone(self.shown_tree()?);
         let selected = self.selected.as_ref()?;
-        let position = stops.iter().position(|stop| stop == selected)?;
+        let position = stops.position(selected)?;
         let label = match selected {
             StopKey::Inline(_) => {
                 let inline = tree.inline()?;
@@ -371,6 +371,7 @@ impl OpenedView {
                 }
             }
             StopKey::Inert(_) => "Item not shown".to_owned(),
+            StopKey::Pending(_) => "Loading".to_owned(),
             StopKey::Empty => {
                 let collection = tree.collection()?;
                 let no_matches = collection.no_matches()
@@ -803,13 +804,13 @@ impl Launcher {
             (Step::Previous, selected) => view_stops::step(&stops, selected.as_ref(), -1),
             (Step::PageDown, Some(selected)) => geometry.page_down(selected, room),
             (Step::PageUp, Some(selected)) => geometry.page_up(selected, room),
-            (Step::PageDown | Step::PageUp, None) => stops.first().cloned(),
+            (Step::PageDown | Step::PageUp, None) => stops.first(),
         };
         let Some(target) = target else {
             return;
         };
         open.scroll = geometry.scroll_to_show(&target, open.scroll, room);
-        open.selected_position = stops.iter().position(|stop| *stop == target).unwrap_or(0);
+        open.selected_position = stops.position(&target).unwrap_or(0);
         open.selected = Some(target);
         self.tell_view_selection(Some(stamp), cx);
         cx.notify();
@@ -835,10 +836,7 @@ impl Launcher {
         open.user_input(now);
         open.initial_for = None;
         let (stops, _) = open.stops();
-        open.selected_position = stops
-            .iter()
-            .position(|candidate| *candidate == key)
-            .unwrap_or(0);
+        open.selected_position = stops.position(&key).unwrap_or(0);
         open.selected = Some(key);
         let stamp = session::interaction(cx).bump();
         self.tell_view_selection(Some(stamp), cx);
@@ -1160,14 +1158,10 @@ impl Launcher {
             return;
         };
         let (stops, layout) = open.stops();
-        let Some(position) = stops
-            .iter()
-            .position(|stop| stop.selection().as_deref() == Some(key))
-        else {
+        let Some((position, target)) = stops.find_key(key) else {
             log::debug!("a view's select named {key}, which it does not show");
             return;
         };
-        let target = stops[position].clone();
         let geometry = StopGeometry {
             stops: &stops,
             layout: layout.as_ref(),

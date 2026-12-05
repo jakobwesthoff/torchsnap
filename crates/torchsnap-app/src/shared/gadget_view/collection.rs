@@ -17,27 +17,78 @@ use std::ops::Range;
 use torchsnap_gadget_ui::filter::Filtered;
 use torchsnap_gadget_ui::ui::geometry::{CollectionGeometry, LayoutGeometry, SectionSpan};
 use torchsnap_gadget_ui::ui::layout::SECTION_HEADER_HEIGHT;
-use torchsnap_gadget_ui::ui::{CollectionLayout, RowSize, ValidCollection};
+use torchsnap_gadget_ui::ui::{CollectionLayout, RowSize, ValidCollection, ValidSlot};
 
 /// One section of what the list shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ShownSection {
     pub(super) title: Option<String>,
-    pub(super) rows: Vec<ShownRow>,
+    pub(super) rows: ShownRows,
+}
+
+/// The places of one shown section.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum ShownRows {
+    /// The places the host's matcher kept, with its highlights.
+    Listed(Vec<ShownRow>),
+    /// Every place from `first`, counted over the whole list, as a long
+    /// list has them: a row is read from the list only when it is built.
+    Run { first: usize, count: usize },
+}
+
+impl ShownRows {
+    pub(super) fn len(&self) -> usize {
+        match self {
+            ShownRows::Listed(rows) => rows.len(),
+            ShownRows::Run { count, .. } => *count,
+        }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The `n`th place of the section, with the highlights it shows.
+    pub(super) fn row<I>(&self, n: usize, collection: &ValidCollection<I>) -> ShownRow {
+        match self {
+            ShownRows::Listed(rows) => rows[n].clone(),
+            ShownRows::Run { first, .. } => {
+                let index = first + n;
+                let item = held(collection, index).and_then(|slot| slot.item());
+                ShownRow {
+                    index,
+                    title_highlights: item
+                        .map(|item| item.title_highlights().to_vec())
+                        .unwrap_or_default(),
+                    subtitle_highlights: item
+                        .map(|item| item.subtitle_highlights().to_vec())
+                        .unwrap_or_default(),
+                }
+            }
+        }
+    }
 }
 
 /// One place of the list as it shows, with the query's matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ShownRow {
-    /// The place in the list the gadget sent.
+    /// The place in the whole list the gadget has, held or not.
     pub(super) index: usize,
     pub(super) title_highlights: Vec<u32>,
     pub(super) subtitle_highlights: Vec<u32>,
 }
 
-/// The sections and rows `collection` shows: all of them, or the ones the
-/// host's matcher kept for the query (`filtered`). A filtered section
-/// without matches goes, header and all.
+/// The slot the tree holds for place `index` of the whole list: `None` for
+/// a place outside the window it carries.
+pub(crate) fn held<I>(collection: &ValidCollection<I>, index: usize) -> Option<&ValidSlot<I>> {
+    let local = index.checked_sub(collection.offset() as usize)?;
+    collection.items().get(local)
+}
+
+/// The sections and places `collection` shows: all of them, or the ones
+/// the host's matcher kept for the query (`filtered`). A filtered section
+/// without matches goes, header and all. The host filters only a list it
+/// holds whole.
 pub(super) fn shown<I>(
     collection: &ValidCollection<I>,
     filtered: Option<&Filtered>,
@@ -52,38 +103,66 @@ pub(super) fn shown<I>(
                 title: sections
                     .get(section.section)
                     .and_then(|run| run.title().map(str::to_owned)),
-                rows: section
-                    .items
-                    .iter()
-                    .map(|item| ShownRow {
-                        index: item.index,
-                        title_highlights: item.title_highlights.clone(),
-                        subtitle_highlights: item.subtitle_highlights.clone(),
-                    })
-                    .collect(),
+                rows: ShownRows::Listed(
+                    section
+                        .items
+                        .iter()
+                        .map(|item| ShownRow {
+                            index: item.index,
+                            title_highlights: item.title_highlights.clone(),
+                            subtitle_highlights: item.subtitle_highlights.clone(),
+                        })
+                        .collect(),
+                ),
             })
             .collect(),
         None => sections
             .iter()
             .map(|run| ShownSection {
                 title: run.title().map(str::to_owned),
-                rows: run
-                    .items()
-                    .map(|index| {
-                        let item = collection.items().get(index).and_then(|slot| slot.item());
-                        ShownRow {
-                            index,
-                            title_highlights: item
-                                .map(|item| item.title_highlights().to_vec())
-                                .unwrap_or_default(),
-                            subtitle_highlights: item
-                                .map(|item| item.subtitle_highlights().to_vec())
-                                .unwrap_or_default(),
-                        }
-                    })
-                    .collect(),
+                rows: ShownRows::Run {
+                    first: run.items().start,
+                    count: run.items().len(),
+                },
             })
             .collect(),
+    }
+}
+
+/// The order of the places a list shows: the matcher's, or every place of
+/// the whole list in turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ListOrder {
+    Filtered(Vec<usize>),
+    Whole(usize),
+}
+
+impl ListOrder {
+    pub fn len(&self) -> usize {
+        match self {
+            ListOrder::Filtered(order) => order.len(),
+            ListOrder::Whole(total) => *total,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The place at `position` of the order.
+    pub fn index(&self, position: usize) -> Option<usize> {
+        match self {
+            ListOrder::Filtered(order) => order.get(position).copied(),
+            ListOrder::Whole(total) => (position < *total).then_some(position),
+        }
+    }
+
+    /// Where place `index` stands in the order.
+    pub fn position(&self, index: usize) -> Option<usize> {
+        match self {
+            ListOrder::Filtered(order) => order.iter().position(|&place| place == index),
+            ListOrder::Whole(total) => (index < *total).then_some(index),
+        }
     }
 }
 
@@ -158,14 +237,21 @@ fn header_above(geometry: &CollectionGeometry, index: u32) -> f32 {
     }
 }
 
-/// The places of `collection` the list shows, in order: all of them, or
-/// the ones the matcher kept.
+/// The places of `collection` the list shows, in order: the ones the
+/// matcher kept, or every place of the whole list.
 pub(super) fn shown_order<I>(
     collection: &ValidCollection<I>,
     filtered: Option<&Filtered>,
-) -> Vec<usize> {
-    shown(collection, filtered)
-        .into_iter()
-        .flat_map(|section| section.rows.into_iter().map(|row| row.index))
-        .collect()
+) -> ListOrder {
+    match filtered {
+        Some(_) => ListOrder::Filtered(
+            shown(collection, filtered)
+                .iter()
+                .flat_map(|section| {
+                    (0..section.rows.len()).map(move |n| section.rows.row(n, collection).index)
+                })
+                .collect(),
+        ),
+        None => ListOrder::Whole(collection.total() as usize),
+    }
 }

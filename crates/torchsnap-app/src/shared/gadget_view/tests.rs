@@ -18,7 +18,7 @@ use torchsnap_ui::controls::time_label::{Now, SystemClock};
 use torchsnap_ui::list::{ListIcon, RowHeight, SectionHeader};
 use torchsnap_ui::theme::{Colors, Metrics};
 
-use super::collection::{ShownRow, ShownSection, built, geometry, shown};
+use super::collection::{ShownRows, ShownSection, built, geometry, shown};
 use super::content::{Speech, badge_tone, speech, text_size, tone_colour};
 use super::*;
 
@@ -220,13 +220,16 @@ fn a_list_shows_its_sections_with_their_titles_and_rows() {
         )
         .into();
     let view = view_of(node, 50);
-    let shown = shown(view.collection().expect("a list"), None);
+    let collection = view.collection().expect("a list");
+    let shown = shown(collection, None);
     let titles: Vec<(Option<&str>, Vec<usize>)> = shown
         .iter()
         .map(|section| {
             (
                 section.title.as_deref(),
-                section.rows.iter().map(|row| row.index).collect(),
+                (0..section.rows.len())
+                    .map(|n| section.rows.row(n, collection).index)
+                    .collect(),
             )
         })
         .collect();
@@ -266,8 +269,9 @@ fn a_filtered_list_drops_a_section_without_matches_and_keeps_the_highlights() {
     let shown = shown(collection, Some(&filtered));
     assert_eq!(shown.len(), 1, "{shown:?}");
     assert_eq!(shown[0].title.as_deref(), Some("Fruit"));
-    assert_eq!(shown[0].rows[0].index, 1);
-    assert_eq!(shown[0].rows[0].title_highlights, [0, 1, 2]);
+    let first = shown[0].rows.row(0, collection);
+    assert_eq!(first.index, 1);
+    assert_eq!(first.title_highlights, [0, 1, 2]);
 }
 
 /// The fruit and tool list with the model's own icons, which the
@@ -296,13 +300,7 @@ fn view_plain(fruit: &[String], tools: &[String]) -> ValidView<Icon> {
 fn flat(count: usize) -> Vec<ShownSection> {
     vec![ShownSection {
         title: None,
-        rows: (0..count)
-            .map(|index| ShownRow {
-                index,
-                title_highlights: Vec::new(),
-                subtitle_highlights: Vec::new(),
-            })
-            .collect(),
+        rows: ShownRows::Run { first: 0, count },
     }]
 }
 
