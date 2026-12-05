@@ -12,7 +12,7 @@ The hello-world demo gadget claims `!` as an exclusive prefix, so any query star
 
 Two in-tree gadgets claim the same trigger character with incompatible mechanisms:
 
-- hello-world declares `!` in `const PREFIX: Option<&'static str> = Some("!")` on its `Gadget` impl (`gadgets/hello-world/src/lib.rs`), which the host reads through `gadget-events.describe`. Prefix routing is exclusive (ADR 0012): when a gadget's prefix matches the start of the query, only that gadget's `search` runs (`find_prefix_match` in `crates/torchsnap-core/src/gadget_host.rs`).
+- hello-world declares `!` in `const PREFIX: Option<&'static str> = Some("!")` on its `Gadget` impl (`gadgets/hello-world/src/lib.rs`), which the host reads through `gadget-events.describe`. Prefix routing is exclusive (ADR 0012): when a gadget's prefix matches the start of the query, only that gadget's `search` runs (`find_prefix_match` in `crates/torchsnap-gadget-host/src/lib.rs`).
 - The bangs gadget declares no prefix and detects `!bang` tokens anywhere in the query (`find_bang_token` in `gadgets/bangs/src/lib.rs`). Leading-bang syntax is supported and tested: `find_bang_token_leading` asserts that `"!g rust wasm"` resolves the `g` trigger.
 
 With both gadgets enabled, any query beginning with `!` routes exclusively to hello-world, so `!g rust wasm` shows hello-world's petname rows instead of a bang search. The mid-query form (`rust !g wasm`) still works, which makes the breakage look intermittent.

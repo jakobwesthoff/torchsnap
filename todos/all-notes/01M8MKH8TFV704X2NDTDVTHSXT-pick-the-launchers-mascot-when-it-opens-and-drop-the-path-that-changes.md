@@ -35,7 +35,7 @@ Keep `pick` and `remember`. Remove `Plan`, `plan`, `reconcile`, `redraw`, `apply
 
 A show during the fade-out opens a new window (decided 2026-11-30, done), so `revive` is gone and needs no `reconcile`.
 
-What it loses: a control channel test that flips `mascotMode` and expects the open launcher to follow has to hide and show. Turning NSFW mascots off while one shows takes effect at the next show, which is at most one glance later.
+What it loses: a control channel test that flips `mascot_mode` and expects the open launcher to follow has to hide and show. Turning NSFW mascots off while one shows takes effect at the next show, which is at most one glance later.
 
 ## Effort and risk
 

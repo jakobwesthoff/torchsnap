@@ -17,7 +17,7 @@ Jakob decided on 2026-11-17 (asqr 01M7NMTG72R6BRHDB2FFERJPEF): every reference c
 
 ## Scope
 
-- `Tolerance` (`crates/torchsnap-ui/src/test_support/screenshot.rs`) has `channel` and `pixel_fraction` and only the constant `EXACT`. Add a constant for the decided rule (`channel: 1`, `pixel_fraction: 0.0`) and use it in every reference comparison: `crates/torchsnap-ui/tests/visual.rs` (the gallery stories) and the `screenshots.rs` of the launcher, settings, console, welcome and update windows in `crates/torchsnap-app/src/windows/`.
+- `Tolerance` (`crates/torchsnap-ui/src/test_support/screenshot.rs`) has `channel` and `pixel_fraction` and only the constant `EXACT`. Add a constant for the decided rule (`channel: 1`, `pixel_fraction: 0.0`) and use it in every reference comparison: `crates/torchsnap-ui/tests/visual/` (the gallery stories, `main.rs` and `stories/`) and the `screenshots.rs` of the launcher, settings, console, welcome and update windows in `crates/torchsnap-app/src/windows/`.
 - Keep `EXACT` where a test checks the comparison itself: `the_tolerance_admits_a_changed_pixel` and its neighbours in `windows/launcher/screenshots.rs`, and the tests in `screenshot.rs` (`a_channel_tolerance_forgives_small_steps_only` already pins the channel rule).
 - Record the measurement and the rule in `docs/development.md`, next to the paragraph on `just test-visual` that today says the comparison is pixel-exact unless a call gives a `Tolerance`.
 

@@ -18,7 +18,7 @@ Build the source together with the first capability that writes gadget files, so
 
 - Model crate: `ImageRef::file(relative_path)`.
 - Vocabulary: `source-kind: file`. Until this lands the validator refuses it as an unknown value.
-- Core: a resolver that joins the path under `<gadget-data>/files/` after the asset path rule (no `..` segment, no leading slash, no backslash, no drive letter, no `:` before the first `/`). It opens the file with the hardened open of `crates/torchsnap-core/src/fs_read.rs` (`open_regular_file`: regular file only, no symlink in any component, non-blocking), checks containment against the canonical root and reads at most 8 MiB.
+- Core: a resolver that joins the path under `<gadget-data>/files/` after the asset path rule (no `..` segment, no leading slash, no backslash, no drive letter, no `:` before the first `/`). It opens the file with the hardened open of `crates/torchsnap-base/src/fs_read.rs` (`open_regular_file`: regular file only, no symlink in any component, non-blocking), checks containment against the canonical root and reads at most 8 MiB.
 - Session image store: a `StoreKey::File` next to `Bytes` and `Asset`.
 
 ## Tests

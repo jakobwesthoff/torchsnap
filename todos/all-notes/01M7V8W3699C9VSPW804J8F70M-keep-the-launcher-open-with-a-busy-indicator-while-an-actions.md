@@ -34,7 +34,7 @@ Read in R3's worktree on 2026-11-20 (`f10564b5`):
   already shows in the footer with the gadget's name. Once the action
   has dismissed, the effects of the finished task are dropped.
 - A stamp lends itself to the requests it caused for
-  `UserStamp::LIFETIME`, 30 minutes (`crates/torchsnap-core/src/gadgets/mod.rs`).
+  `UserStamp::LIFETIME`, 30 minutes (`crates/torchsnap-builtin-gadgets/src/lib.rs`).
 
 ## Goal
 

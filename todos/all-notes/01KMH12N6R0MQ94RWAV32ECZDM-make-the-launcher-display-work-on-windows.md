@@ -5,7 +5,7 @@ component: platform
 ---
 # Make the launcher display work on Windows
 
-The GPUI app runs on macOS only. `crates/torchsnap-platform/src/unsupported/` answers every window, tray and hotkey call with `PlatformError::Unsupported`, so there is no Windows launcher yet. The launcher is a transparent, non-activating overlay on macOS (an `NSPanel` behind `NativeWindow` in `crates/torchsnap-platform/src/macos/window.rs`); Windows needs its own implementation of the `NativeWindow` trait and of the tray and hotkey traits, and GPUI's Windows backend has to be tried first. Only `torchsnap-core` and `torchsnap-platform` are checked on Windows today (CI's `portable` job, `cargo check`); no todo covers building the app there yet, as the Linux build todo does for Linux.
+The GPUI app runs on macOS only. `crates/torchsnap-platform/src/unsupported/` answers every window, tray and hotkey call with `PlatformError::Unsupported`, so there is no Windows launcher yet. The launcher is a transparent, non-activating overlay on macOS (an `NSPanel` behind `NativeWindow` in `crates/torchsnap-platform/src/macos/window.rs`); Windows needs its own implementation of the `NativeWindow` trait and of the tray and hotkey traits, and GPUI's Windows backend has to be tried first. The 17 portable crates (`torchsnap-base` through `torchsnap-platform`, listed in the `portable` job of `.github/workflows/ci.yml` and in `just check-portable`) are checked on Windows today with `cargo check --tests`; `torchsnap-ui` and `torchsnap-app` are not; no todo covers building the app there yet, as the Linux build todo does for Linux.
 
 ## Proposal
 

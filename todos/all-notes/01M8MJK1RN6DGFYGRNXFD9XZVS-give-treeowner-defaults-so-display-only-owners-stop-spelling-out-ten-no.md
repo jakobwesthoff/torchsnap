@@ -29,7 +29,7 @@ renderer ORs in the node's own flag.
     lines 185 to 228 (only `actionable_state` and `icon_image` carry data);
   - `WaitingOwner`, `crates/torchsnap-app/src/windows/launcher/view_panel.rs`
     lines 100 to 145 (everything empty);
-  - `InlineOwner`, `crates/torchsnap-app/src/windows/launcher/view_owner.rs`
+  - `InlineOwner`, `crates/torchsnap-app/src/views/owner.rs`
     lines 311 to 368 (pictures, markdown and `selected`; the rest empty);
   - `StoryHost`, `crates/torchsnap-ui/tests/visual/stories/primitives.rs`
     lines 45 to 95.

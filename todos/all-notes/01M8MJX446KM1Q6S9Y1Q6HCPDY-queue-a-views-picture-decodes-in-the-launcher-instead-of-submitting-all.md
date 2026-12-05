@@ -12,7 +12,7 @@ The launcher asks the image pool for every picture a frame drew. The pool runs t
 
 ## Finding
 
-`crates/torchsnap-app/src/windows/launcher/content_images.rs` (432 lines):
+`crates/torchsnap-app/src/views/content_images.rs` (432 lines):
 
 - `want` (lines 249 to 285) submits every picture the frame lacks.
 - The pool's bounds: `GADGET_PLACES = 2` running, `MAX_WAITING_PER_SOURCE = 8` waiting (`crates/torchsnap-images/src/image_pool.rs:44, 55`). A frame with 30 thumbnails gets 10 accepted and 20 refused.
