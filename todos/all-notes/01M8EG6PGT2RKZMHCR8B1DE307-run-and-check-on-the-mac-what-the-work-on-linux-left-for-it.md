@@ -38,6 +38,18 @@ own list in the related todo.
   binding in the launcher's context drops the app's `OpenSettings` for
   that key); check that the menu bar's Settings item still shows Cmd+,
   and opens Torchsnap's settings outside the launcher.
+- The round 45b contrast steps (`fb66452e`: muted text gray 11,
+  placeholder gray 10, error text red 11, focus ring accent 10, the light
+  sidebar's selection and hover) changed 184 macOS references: badges,
+  banners, buttons and key caps with focus, column headers, the console,
+  disclosures, the hint bar, every `launcher-*`, rows, selects, every
+  `settings-*`, the shortcut recorder, the sidebar, switches, text
+  fields, theme text and every `welcome-*`. Re-record them all on the Mac
+  and look at a sample; seven changed Linux references have no macOS
+  copy yet (`components-badges`, `launcher-icon-kinds`,
+  `launcher-view-list-end`, `launcher-view-list-with-detail-image-failed`,
+  `launcher-view-placeholder-selected`,
+  `primitives-pictures-that-do-not-come`, `primitives-text-in-a-row`).
 - The macOS references of the launcher scenes that changed on Linux:
   `launcher-view-grid-{light,dark}` (the emoji caption in `base` on a
   28 pt row, `e413b4c2`) and `launcher-view-placeholders-{light,dark}`
