@@ -26,7 +26,7 @@ pub mod snapshot;
 mod unsupported;
 
 #[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 #[cfg(unix)]
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -57,10 +57,6 @@ fn lock_ignoring_poison<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
-
-/// How often a running server checks that its socket file is still there.
-#[cfg(unix)]
-const RECHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Which file a socket path named when a server bound it. The path alone
 /// cannot tell the server's own socket from one another process bound
@@ -94,15 +90,18 @@ fn remove_socket_if(path: &std::path::Path, id: SocketId) -> bool {
     SocketId::of(path) == Some(id) && std::fs::remove_file(path).is_ok()
 }
 
-/// Binds `path`, replacing whatever socket file lies there. The single
-/// instance guard has already decided that this process is the primary,
-/// so a socket file that is still there belongs to a predecessor that is
-/// on its way out, as when an update restarts the app, or is a leftover of
-/// a crash.
+/// Binds `path` and leaves the socket to its owner. The single instance
+/// guard has already decided that this process is the primary, so a socket
+/// file that is still there belongs to a predecessor that is on its way
+/// out, as when an update restarts the app, or is a leftover of a crash.
+/// It is removed before the bind.
 ///
 /// The file's presence alone decides the log line. A connect to ask the
 /// predecessor would block on Linux when its accept queue is full, and the
 /// reactor calls this under the lock that quit waits for.
+///
+/// Between the bind and the chmod the file has the umask's mode. `check_peer`
+/// refuses other users in that window, as it does for every connection.
 #[cfg(unix)]
 fn bind_over(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
     if SocketId::of(path).is_some() {
@@ -110,43 +109,20 @@ fn bind_over(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListene
             "control: a socket file is at {}, taking it over",
             path.display()
         );
+        torchsnap_base::best_effort::remove_file(path);
     }
-    bind_over_with(path, |private, path| std::fs::hard_link(private, path))
-}
-
-/// [`bind_over`] without the log line, with the link step given.
-///
-/// The previous owner's own check for a missing socket file can bind the
-/// path between our removal of it and our link, which then fails with
-/// `AlreadyExists`. This process is the newer instance, so it removes that
-/// socket and binds once more. A second collision is reported.
-#[cfg(unix)]
-fn bind_over_with(
-    path: &std::path::Path,
-    mut link: impl FnMut(&std::path::Path, &std::path::Path) -> std::io::Result<()>,
-) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
-    torchsnap_base::best_effort::remove_file(path);
-    sweep_stale_private_dirs(path, own_uid(), process_runs);
-    match bind_restricted_with(path, restrict_to_owner, &mut link) {
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-            log::info!(
-                "control: {} was bound again during the takeover, replacing it once more",
-                path.display()
-            );
-            torchsnap_base::best_effort::remove_file(path);
-            bind_restricted_with(path, restrict_to_owner, &mut link)
-        }
-        other => other,
+    let listener = tokio::net::UnixListener::bind(path)?;
+    // Read before anything else can replace the file: `stop` removes the
+    // socket by this id, and an id read later could name a successor's.
+    let id = SocketId::of(path)
+        .ok_or_else(|| std::io::Error::other("the socket file is gone right after it was bound"))?;
+    if let Err(e) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)) {
+        log::warn!(
+            "control: cannot restrict {} to its owner: {e}",
+            path.display()
+        );
     }
-}
-
-/// Binds `path` again after its file went missing. Unlike `bind_over` it
-/// removes nothing: a socket that appeared at the path since the caller
-/// looked belongs to a process that took over, and this fails with
-/// `AlreadyExists` instead of replacing it.
-#[cfg(unix)]
-fn rebind(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
-    bind_restricted(path, restrict_to_owner)
+    Ok((listener, id))
 }
 
 /// What the accept loop serves its connections with, and whom.
@@ -161,11 +137,9 @@ struct Service {
 #[cfg(unix)]
 struct ControlServer {
     registry: Arc<HandlerRegistry>,
-    recheck: std::time::Duration,
     shutdown_tx: Option<tokio_watch::Sender<bool>>,
-    /// The socket file the accept loop currently serves. The loop replaces
-    /// it when it binds again.
-    bound: Arc<std::sync::Mutex<Option<(PathBuf, SocketId)>>>,
+    /// The socket file this server bound, which `stop` removes.
+    bound: Option<(PathBuf, SocketId)>,
     /// The effective uid a peer must have to be served.
     owner: u32,
 }
@@ -173,15 +147,10 @@ struct ControlServer {
 #[cfg(unix)]
 impl ControlServer {
     fn new(registry: Arc<HandlerRegistry>) -> Self {
-        Self::with_recheck(registry, RECHECK_INTERVAL)
-    }
-
-    fn with_recheck(registry: Arc<HandlerRegistry>, recheck: std::time::Duration) -> Self {
         Self {
             registry,
-            recheck,
             shutdown_tx: None,
-            bound: Arc::default(),
+            bound: None,
             owner: own_uid(),
         }
     }
@@ -195,18 +164,17 @@ impl ControlServer {
 
         let (shutdown_tx, shutdown_rx) = tokio_watch::channel(false);
         self.shutdown_tx = Some(shutdown_tx);
-        *self.bound.lock().expect("not poisoned") = Some((path.clone(), id));
+        self.bound = Some((path.clone(), id));
 
         torchsnap_base::runtime::spawn(serve(
             listener,
             path,
+            id,
             Service {
                 registry: Arc::clone(&self.registry),
                 host: Arc::clone(host),
                 owner: self.owner,
             },
-            Arc::clone(&self.bound),
-            self.recheck,
             shutdown_rx,
         ));
         Ok(())
@@ -216,37 +184,27 @@ impl ControlServer {
         if let Some(tx) = self.shutdown_tx.take() {
             torchsnap_base::best_effort::discard(tx.send(true), "the receiver may be gone");
         }
-        if let Some((path, id)) = lock_ignoring_poison(&self.bound).take() {
+        if let Some((path, id)) = self.bound.take() {
             remove_socket_if(&path, id);
         }
     }
 }
 
-/// The accept loop. It also checks every `recheck` that its socket file
-/// exists: a predecessor that quits late can unlink the path after this
-/// process bound it, and nothing could connect then. A file that is there
-/// but is not ours was bound by a process that took over, and stays.
+/// The accept loop. A connection whose peer is not `service.owner` is
+/// closed before anything is read from it.
 ///
-/// A connection whose peer is not `service.owner` is closed before
-/// anything is read from it.
+/// It runs until `stop` signals shutdown or the server is dropped, and then
+/// removes the socket file at `path` if it is still the one `id` names.
 #[cfg(unix)]
 async fn serve(
-    mut listener: tokio::net::UnixListener,
+    listener: tokio::net::UnixListener,
     path: PathBuf,
+    id: SocketId,
     service: Service,
-    bound: Arc<std::sync::Mutex<Option<(PathBuf, SocketId)>>>,
-    recheck: std::time::Duration,
     mut shutdown_rx: tokio_watch::Receiver<bool>,
 ) {
-    let mut ticks = tokio::time::interval(recheck);
-    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
-        // `stop` signals shutdown and then removes the socket file. When the
-        // tick and the shutdown are both ready, picking the tick would see
-        // the missing file and bind it again after the stop, so the
-        // shutdown is polled first.
         tokio::select! {
-            biased;
             _ = shutdown_rx.changed() => {
                 break;
             }
@@ -269,46 +227,12 @@ async fn serve(
                     }
                 }
             }
-            _ = ticks.tick() => {
-                // The lock is held from the check to the new entry, so a
-                // `stop` that comes meanwhile waits for the rebind and then
-                // removes the socket it bound. Nothing joins this task at
-                // quit: once `stop` has returned, no file may appear. An
-                // empty entry means `stop` came first.
-                let mut guard = bound.lock().expect("not poisoned");
-                let Some(entry) = guard.as_mut() else {
-                    continue;
-                };
-                if std::fs::symlink_metadata(&path).is_ok() {
-                    continue;
-                }
-                log::warn!("control: {} is gone, binding it again", path.display());
-                // Whoever removed the socket may have removed or replaced
-                // its directory too.
-                if let Err(e) = service.host.prepare_socket_dir() {
-                    log::error!("control: cannot prepare the directory of {}: {e}", path.display());
-                    continue;
-                }
-                match rebind(&path) {
-                    Ok((rebound, id)) => {
-                        listener = rebound;
-                        entry.1 = id;
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => log::info!(
-                        "control: another process bound {} first, leaving it",
-                        path.display()
-                    ),
-                    Err(e) => log::error!("control: cannot bind {} again: {e}", path.display()),
-                }
-            }
         }
     }
 
-    // `stop` has taken the entry out by now in the normal case; this
-    // covers a server dropped without it.
-    if let Some((path, id)) = bound.lock().expect("not poisoned").take() {
-        remove_socket_if(&path, id);
-    }
+    // `stop` has removed the file by now in the normal case; this covers a
+    // server dropped without it.
+    remove_socket_if(&path, id);
 }
 
 // =========================================================
@@ -326,10 +250,11 @@ fn own_uid() -> u32 {
 /// server that serves `owner`. A peer whose credentials cannot be read is
 /// refused. The error is the reason to log.
 ///
-/// The socket's 0600 mode already keeps other users out on both kernels,
-/// but an inheritable ACL entry on a parent directory survives the chmod
-/// on macOS. The peer's uid is checked by the kernel, so it holds then
-/// too.
+/// This check is the protection of the socket. The 0600 mode set after the
+/// bind is a courtesy: the file has the umask's mode until then, and an
+/// inheritable ACL entry on a parent directory survives the chmod on macOS.
+/// The peer's uid is checked by the kernel, so it holds in all of those
+/// cases.
 #[cfg(unix)]
 fn check_peer(peer: std::io::Result<u32>, owner: u32) -> Result<(), String> {
     match peer {
@@ -504,148 +429,6 @@ fn json_rpc_error(id: Value, code: i64, message: &str) -> Value {
         "id": id,
         "error": { "code": code, "message": message },
     })
-}
-
-// =========================================================
-// Socket permissions
-// =========================================================
-
-/// Open the control socket at `path` so that its mode, not the umask,
-/// decides who can connect.
-///
-/// The socket is bound inside a private 0700 directory next to `path`,
-/// given its final mode there by `restrict`, and only then linked to
-/// `path`. Other users cannot reach it inside the directory, and the
-/// link makes it reachable only once it has its final mode. The
-/// directory is removed afterwards, also when a step fails; the link is
-/// the last step, so a failure leaves `path` as it was.
-///
-/// The final step is a hard link and not a rename because `link(2)` fails
-/// with `AlreadyExists` when something is at `path`, where `rename(2)`
-/// would silently replace a socket another process bound there in the
-/// meantime. A caller that wants to replace a file removes it first.
-///
-/// Returns the listener and the identity of the socket file it bound.
-#[cfg(unix)]
-fn bind_restricted(
-    path: &std::path::Path,
-    restrict: impl FnOnce(&std::path::Path) -> std::io::Result<()>,
-) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
-    bind_restricted_with(path, restrict, |private, path| {
-        std::fs::hard_link(private, path)
-    })
-}
-
-/// [`bind_restricted`] with the final link step given, so a test can run
-/// code between the link and whatever follows it.
-#[cfg(unix)]
-fn bind_restricted_with(
-    path: &std::path::Path,
-    restrict: impl FnOnce(&std::path::Path) -> std::io::Result<()>,
-    link: impl FnOnce(&std::path::Path, &std::path::Path) -> std::io::Result<()>,
-) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
-    let private_dir = private_dir(path);
-    // A run that crashed under the same pid may have left it behind.
-    torchsnap_base::best_effort::remove_dir_all(&private_dir);
-    std::fs::DirBuilder::new()
-        .mode(0o700)
-        .create(&private_dir)?;
-    let result = bind_and_move(&private_dir.join("control.sock"), path, restrict, link);
-    torchsnap_base::best_effort::remove_dir_all(&private_dir);
-    result
-}
-
-#[cfg(unix)]
-fn bind_and_move(
-    private: &std::path::Path,
-    path: &std::path::Path,
-    restrict: impl FnOnce(&std::path::Path) -> std::io::Result<()>,
-    link: impl FnOnce(&std::path::Path, &std::path::Path) -> std::io::Result<()>,
-) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
-    let listener = tokio::net::UnixListener::bind(private)?;
-    restrict(private)?;
-    // The link shares the file's device and inode. Read here, the id is
-    // ours: once the file is at `path`, another process may replace it, and
-    // an id read from the path would then name its socket.
-    let id = SocketId::of(private)
-        .ok_or_else(|| std::io::Error::other("the socket file is gone right after it was bound"))?;
-    link(private, path)?;
-    Ok((listener, id))
-}
-
-/// The private directory `bind_restricted` creates the socket in. The
-/// pid keeps it apart from another running instance's.
-#[cfg(unix)]
-fn private_dir(path: &std::path::Path) -> PathBuf {
-    path.with_file_name(format!(".control-{}.tmp", std::process::id()))
-}
-
-/// Removes the private directories that runs under other pids left next to
-/// `path`, so crashes do not pile them up in the data directory.
-///
-/// Only a real directory (a symlink is never followed) named exactly
-/// `.control-<pid>.tmp`, owned by `owner`, whose pid is not our own and
-/// does not run, goes. Everything else next to the socket stays.
-#[cfg(unix)]
-fn sweep_stale_private_dirs(path: &std::path::Path, owner: u32, runs: impl Fn(u32) -> bool) {
-    let Some(data_dir) = path.parent() else {
-        return;
-    };
-    let Ok(entries) = std::fs::read_dir(data_dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(pid) = name
-            .to_str()
-            .and_then(|name| name.strip_prefix(".control-"))
-            .and_then(|rest| rest.strip_suffix(".tmp"))
-            .filter(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
-            .and_then(|digits| digits.parse::<u32>().ok())
-        else {
-            continue;
-        };
-        if pid == std::process::id() || runs(pid) {
-            continue;
-        }
-        // `symlink_metadata` does not follow a link, so a symlink named
-        // like a leftover is neither inspected nor removed.
-        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
-            continue;
-        };
-        if !meta.file_type().is_dir() || meta.uid() != owner {
-            continue;
-        }
-        match std::fs::remove_dir_all(entry.path()) {
-            Ok(()) => log::info!("control: removed leftover {}", entry.path().display()),
-            Err(e) => log::warn!(
-                "control: cannot remove leftover {}: {e}",
-                entry.path().display()
-            ),
-        }
-    }
-}
-
-/// Whether a process with `pid` exists. `kill` with signal 0 only checks:
-/// `ESRCH` means no such process, while `EPERM` means one of another user.
-#[cfg(unix)]
-fn process_runs(pid: u32) -> bool {
-    let Ok(pid) = libc::pid_t::try_from(pid) else {
-        // No process has a pid beyond `pid_t`.
-        return false;
-    };
-    // SAFETY: signal 0 delivers nothing; it only reports whether `pid` exists.
-    let result = unsafe { libc::kill(pid, 0) };
-    result == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
-}
-
-/// Connect needs write permission on the socket file on Linux and
-/// macOS, so mode 0600 leaves the socket to its owner. On macOS an
-/// inherited ACL entry survives the chmod; `check_peer` refuses the
-/// other users such an entry lets connect.
-#[cfg(unix)]
-fn restrict_to_owner(path: &std::path::Path) -> std::io::Result<()> {
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
 }
 
 // =========================================================

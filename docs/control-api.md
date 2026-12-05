@@ -530,15 +530,24 @@ start real windows.
 
 ## Socket takeover
 
-When Torchsnap starts and finds a control socket that still answers, a
-predecessor is on its way out (an update restarts the app). The single
-instance guard has already decided that the new process is the primary,
-so it binds its own socket over the old one. A predecessor that quits
-later removes its socket file only if it is still the file it bound, so
-it leaves the new socket alone. A running instance checks every two
-seconds that its socket file exists and binds it again when a late
-predecessor unlinked it. A file that is there but is not its own stays,
-since another process took over.
+When Torchsnap starts and finds a control socket file, a predecessor is
+on its way out (an update restarts the app) or a crash left the file
+behind. The single instance guard has already decided that the new
+process is the primary, so it removes the file and binds its own socket
+directly at the path, then sets the mode to 0600. A predecessor that
+quits later removes its socket file only if it is still the file it
+bound, so it leaves the new socket alone. Stopping the server removes
+the file it bound.
+
+Who may connect is decided by the kernel-reported user of each
+connecting process: a connection from any user other than the one
+running Torchsnap is closed before a request is read. The 0600 mode
+is not what holds. The file has the default mode between the bind and
+the chmod, and on macOS an inherited ACL entry can survive the chmod.
+
+A running instance does not watch its socket file. If something deletes
+the file, the Control API stays unreachable until the app restarts or
+the `control_channel.enabled` setting is switched off and on.
 
 A socket that cannot be bound is reported as an error in the log, and
 the Control API stays unavailable for that run.

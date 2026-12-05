@@ -641,6 +641,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The control socket server binds its socket directly at its path and
+  sets mode 0600. It no longer binds again when the file is deleted
+  while the app runs: the Control API then stays unreachable until the
+  app restarts or the control channel setting is switched off and on.
+  Connections from other users are still refused by the kernel-reported
+  user of the peer.
 - For gadget authors: a `div` look has one border colour and a set of
   sides, `ui::tokens::Style { border: Option<Color>, border_sides:
   Option<BorderSides>, .. }`, instead of `border: Edges<Option<Color>>`.

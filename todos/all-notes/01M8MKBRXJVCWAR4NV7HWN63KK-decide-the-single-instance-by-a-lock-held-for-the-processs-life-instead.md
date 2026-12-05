@@ -48,5 +48,5 @@ Found by Fable in the review of 2026-11-29 (simplification).
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do for the lifetime lock. The further step (drop the forwarding socket, rely on LaunchServices) is a separate product call and not part of this.
-- Holds. `prepare_socket_dir` is shared with the control socket, so 01M8MK96J3 and this touch one helper; do them one after the other.
+- Holds. `prepare_socket_dir` is shared with the control socket, whose private-directory bind is gone (ADR 0057); `CONTROL_PRIVATE_DIR_RESERVE` in `macos/single_instance.rs` still reserves room for that directory and can go with this change.
 - Mac-only code (`macos/single_instance.rs`) and a real-process test: needs a Mac run. Check the update relaunch order (the new process must wait for the lock briefly).

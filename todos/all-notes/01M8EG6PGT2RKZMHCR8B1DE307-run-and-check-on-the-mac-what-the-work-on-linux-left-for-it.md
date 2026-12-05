@@ -107,6 +107,14 @@ What remains:
   console shows `update:<version>` on the check, download, swap, restart
   and swap-error records. The thread of the `could not touch` warning is
   tested nowhere.
+- Control socket bound directly at its path (ADR 0057, 2026-12-03, built and tested on
+  Linux only): run `just test-control` and the takeover tests on the Mac. The
+  private-directory reserve `CONTROL_PRIVATE_DIR_RESERVE` is still in
+  `macos/single_instance.rs` (`SHORT_DIR_ROOM`, length checks), its tests,
+  `crates/torchsnap-app/tests/control.rs` and `tools/update-rehearsal`; ADR 32
+  states the 103-byte rule with it. Removing it moves the point where the
+  sockets go to the short directory; do it with the Mac tests (todo
+  01M8MKBRXJ touches the same helper).
 
 ## Done when
 
