@@ -509,7 +509,33 @@ fn a_failed_save_of_a_general_setting_shows_a_banner_with_the_cause(cx: &mut Tes
 }
 
 #[gpui::test]
-fn the_banner_stays_above_the_page_on_a_gadget_page(cx: &mut TestAppContext) {
+fn the_banner_sits_above_the_scrolling_page_and_stays_when_it_scrolls(cx: &mut TestAppContext) {
+    let store = FakeSettings::new([]);
+    app_over(cx, &[], store.clone());
+    let (handle, mut cx) = open_at(cx, None);
+    store.fail_saves();
+    change_a_setting(&mut cx);
+
+    let banner = cx.debug_bounds("save-failure").expect("the banner shows");
+    let scroll = cx
+        .debug_bounds("settings-page-scroll")
+        .expect("the page scrolls");
+    assert!(
+        banner.bottom() <= scroll.top(),
+        "the banner is not part of the page"
+    );
+
+    handle
+        .update(&mut cx, |settings, _, _| {
+            settings.scroll.set_offset(point(px(0.), px(-200.)));
+        })
+        .expect("the window is open");
+    cx.run_until_parked();
+    assert_eq!(cx.debug_bounds("save-failure"), Some(banner));
+}
+
+#[gpui::test]
+fn the_banner_shows_on_a_gadget_page_too(cx: &mut TestAppContext) {
     let store = FakeSettings::new([]);
     app_over(cx, &[("calculator", "Calculator")], store.clone());
     let (handle, mut cx) = open_at(cx, Some("calculator"));
@@ -518,9 +544,45 @@ fn the_banner_stays_above_the_page_on_a_gadget_page(cx: &mut TestAppContext) {
     change_a_setting(&mut cx);
 
     assert!(shown_save_failure(handle, &mut cx).is_some());
-    let banner = cx.debug_bounds("save-failure").expect("the banner shows");
-    let content = cx.debug_bounds("settings-content").expect("the content");
-    assert!(banner.top() >= content.top());
+    assert!(cx.debug_bounds("save-failure").is_some());
+}
+
+#[gpui::test]
+fn an_error_without_a_cause_shows_only_the_message(cx: &mut TestAppContext) {
+    let store = FakeSettings::new([]);
+    app_over(cx, &[], store.clone());
+    let (handle, mut cx) = open_at(cx, None);
+    store.fail_saves_without_cause();
+
+    change_a_setting(&mut cx);
+
+    assert_eq!(
+        shown_save_failure(handle, &mut cx).as_deref(),
+        Some("Could not save the settings")
+    );
+}
+
+#[gpui::test]
+fn the_shortcut_row_keeps_its_own_message_while_the_banner_shows(cx: &mut TestAppContext) {
+    let store = FakeSettings::new([]);
+    app_over(cx, &[], store.clone());
+    let (_, mut cx) = open_at(cx, None);
+    store.fail_saves();
+    cx.update(|_, cx| {
+        let settings = crate::app_state::models(cx).settings;
+        settings.update(cx, |settings, cx| {
+            settings.set_raw("globalShortcut", serde_json::json!("Control+K"), cx);
+        });
+    });
+    cx.executor()
+        .advance_clock(crate::models::settings::QUIET_PERIOD);
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("save-failure").is_some());
+    assert!(
+        cx.debug_bounds("general-shortcut-save-error-slot")
+            .is_some()
+    );
 }
 
 #[gpui::test]
@@ -546,6 +608,20 @@ fn the_banner_clears_after_the_next_successful_save(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("save-failure").is_none());
 }
 
+/// Clicks the Retry button of the save banner. The start-failure banner
+/// has a button with the same selector, so the click goes by the save
+/// banner's own bounds.
+fn click_save_retry(cx: &mut VisualTestContext) {
+    let banner = cx.debug_bounds("save-failure").expect("the banner shows");
+    // The bounds include the page's padding above and to the right of
+    // the bar; the button is inside the bar's own padding.
+    let retry = gpui::point(
+        banner.right() - px(PAGE_PADDING.1 + 12. + 20.),
+        banner.bottom() - px(torchsnap_ui::layout::banner::Banner::HEIGHT / 2.),
+    );
+    cx.simulate_click(retry, Modifiers::none());
+}
+
 #[gpui::test]
 fn retry_on_the_banner_saves_again(cx: &mut TestAppContext) {
     let store = FakeSettings::new([]);
@@ -555,11 +631,32 @@ fn retry_on_the_banner_saves_again(cx: &mut TestAppContext) {
     change_a_setting(&mut cx);
     store.heal_saves();
 
-    click(&mut cx, "banner-action");
+    click_save_retry(&mut cx);
     cx.run_until_parked();
 
     assert_eq!(shown_save_failure(handle, &mut cx), None);
     assert!(cx.debug_bounds("save-failure").is_none());
+}
+
+#[gpui::test]
+fn retry_on_the_save_banner_does_not_retry_the_gadget(cx: &mut TestAppContext) {
+    let store = FakeSettings::new([]);
+    let fake = app_over(cx, &[("calculator", "Calculator")], store.clone());
+    fake.set_failures([("calculator", "no memory")]);
+    let (handle, mut cx) = open_at(cx, Some("calculator"));
+    store.fail_saves();
+    change_a_setting(&mut cx);
+    store.heal_saves();
+    assert!(
+        cx.debug_bounds("banner-action").is_some(),
+        "the gadget card shows Retry"
+    );
+
+    click_save_retry(&mut cx);
+    cx.run_until_parked();
+
+    assert_eq!(shown_save_failure(handle, &mut cx), None);
+    assert!(!fake.calls().contains(&"retry_enable calculator".to_owned()));
 }
 
 #[gpui::test]

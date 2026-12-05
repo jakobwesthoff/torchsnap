@@ -34,20 +34,28 @@ pub fn init(settings: Arc<dyn SettingsPort>, gadgets: Arc<dyn GadgetsPort>, cx: 
             session.set_settings_recovery(moved_to, cx)
         });
     }
-    // A successful save ends the failure, so the next one is shown even
-    // to a user who dismissed this one.
-    let session = launcher_session.clone();
-    cx.subscribe(&settings, move |_, _: &settings::SettingsSaved, cx| {
-        session.update(cx, |session, cx| {
-            session.set_save_failure_dismissed(false, cx);
-        });
-    })
-    .detach();
+    reset_dismissal_on_save(&settings, &launcher_session, cx);
     cx.global_mut::<AppState>().models = Some(Models {
         settings,
         gadgets,
         launcher_session,
     });
+}
+
+/// A successful save ends a failure, so the next one is shown even to a
+/// user who dismissed the launcher's notice for this one.
+pub fn reset_dismissal_on_save(
+    settings: &gpui::Entity<settings::SettingsModel>,
+    session: &gpui::Entity<launcher_session::LauncherSession>,
+    cx: &mut App,
+) {
+    let session = session.clone();
+    cx.subscribe(settings, move |_, _: &settings::SettingsSaved, cx| {
+        session.update(cx, |session, cx| {
+            session.set_save_failure_dismissed(false, cx);
+        });
+    })
+    .detach();
 }
 
 #[cfg(test)]

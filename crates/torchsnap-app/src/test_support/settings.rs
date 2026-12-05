@@ -32,6 +32,8 @@ struct State {
     /// Each `write` call's changes, in order.
     writes: Vec<Vec<(String, Value)>>,
     failing_saves: bool,
+    /// The failing save reports no cause.
+    failing_without_cause: bool,
     after_next_write: Option<Hook>,
     before_next_write: Option<Hook>,
     /// The next write is stored but not announced, as an announcement
@@ -87,9 +89,18 @@ impl FakeSettings {
         self.lock().failing_saves = true;
     }
 
+    /// Makes every following save fail with a message and no cause.
+    pub fn fail_saves_without_cause(&self) {
+        let mut state = self.lock();
+        state.failing_saves = true;
+        state.failing_without_cause = true;
+    }
+
     /// Makes the following saves succeed again.
     pub fn heal_saves(&self) {
-        self.lock().failing_saves = false;
+        let mut state = self.lock();
+        state.failing_saves = false;
+        state.failing_without_cause = false;
     }
 
     /// Runs `hook` right after the next write announced its keys, for a
@@ -163,7 +174,9 @@ impl SettingsPort for FakeSettings {
                     state.entries.insert(key.clone(), value.clone());
                 }
             }
-            let result = if state.failing_saves {
+            let result = if state.failing_saves && state.failing_without_cause {
+                Err(PortError::new("Could not save the settings"))
+            } else if state.failing_saves {
                 Err(PortError::caused_by(
                     "Could not save the settings",
                     SharedError::msg("disk full"),

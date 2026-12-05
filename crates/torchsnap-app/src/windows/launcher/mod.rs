@@ -1791,6 +1791,7 @@ mod tests {
                 });
             }
             let settings = crate::test_support::settings::settings_model(store, cx);
+            crate::models::reset_dismissal_on_save(&settings, &launcher_session, cx);
             let gadgets = gadgets_model(handle, settings.clone(), cx);
             cx.set_global(
                 LauncherWindow::new(
@@ -2112,6 +2113,28 @@ mod tests {
         cx.run_until_parked();
         change_a_setting(true, cx);
         again.read_with(cx, |launcher, _| assert_eq!(launcher.save_failure, None));
+    }
+
+    #[gpui::test]
+    fn a_failure_after_a_successful_save_shows_again_although_the_last_was_dismissed(
+        cx: &mut TestAppContext,
+    ) {
+        let (_, store, cx) = failing_launcher(None, &[], cx);
+        store.fail_saves();
+        change_a_setting(false, cx);
+        let dismiss = cx
+            .debug_bounds("save-failure-notice-dismiss")
+            .expect("the button is drawn");
+        cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("save-failure-notice").is_none());
+
+        store.heal_saves();
+        change_a_setting(true, cx);
+        store.fail_saves();
+        change_a_setting(false, cx);
+
+        assert!(cx.debug_bounds("save-failure-notice").is_some());
     }
 
     #[gpui::test]

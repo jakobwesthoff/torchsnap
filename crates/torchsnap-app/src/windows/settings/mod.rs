@@ -302,23 +302,27 @@ impl Render for Settings {
                             .child(banner)
                     }))
                     .child(
-                        div().flex_1().min_h_0().child(
-                            ScrollView::new("settings-page")
-                                .aria_label("Settings page")
-                                .track(&self.scroll)
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(PAGE_GAP))
-                                        .pt(px(page_top))
-                                        .pr(px(right))
-                                        .pb(px(bottom))
-                                        .pl(px(left))
-                                        .children(failure)
-                                        .child(page),
-                                ),
-                        ),
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .debug_selector(|| "settings-page-scroll".into())
+                            .child(
+                                ScrollView::new("settings-page")
+                                    .aria_label("Settings page")
+                                    .track(&self.scroll)
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(PAGE_GAP))
+                                            .pt(px(page_top))
+                                            .pr(px(right))
+                                            .pb(px(bottom))
+                                            .pl(px(left))
+                                            .children(failure)
+                                            .child(page),
+                                    ),
+                            ),
                     ),
             );
         let root = theme::window_root(cx)
