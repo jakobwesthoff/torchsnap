@@ -184,6 +184,16 @@ bound while the migrations run. The WAL is cut back
 to 16 MiB at the first commit after a checkpoint started it over, or to that
 commit's size if it is larger.
 
+The SQL fake of the gadget SDK's `testing` feature puts the same rules on
+its connection, from the crate `torchsnap-gadget-sql` that the host takes
+them from as well: the confinement, the pragma and function allowlists,
+the function replacements, the limits on values, columns, function
+arguments, SQL length, instructions and trigger depth, and the 256 MiB
+bound of the database and of its temporary tables. It has no deadline,
+no memory budget and none of the deadline-checking versions of `instr`,
+`replace`, `trim`, `ltrim`, `rtrim`, `like` and `glob`, and its database
+is in memory, without the WAL limit or the migration headroom.
+
 **Memory.** All linear memories and tables of one store share 256 MiB. A
 store may declare at most 128 instances, 16 memories and 16 tables.
 

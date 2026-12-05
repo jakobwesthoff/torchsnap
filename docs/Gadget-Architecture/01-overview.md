@@ -448,7 +448,9 @@ generated bindings and puts its own types in front of the raw WIT
 interfaces. The model types it shares with the host (`Cmd`, `Effect`,
 `Sub`, `ui::item`, `SearchResponse`, `Actions`) live in the crate
 `gadgets/gadget-ui/`, which `torchsnap-core` takes as a path dependency
-too.
+too. The rules of a gadget's SQL connection (allowlists, function
+replacements, limits, size bound) live in `gadgets/gadget-sql/`, which
+core's gadget connection and the SDK's `testing` SQL fake both call.
 
 - A gadget implements `Gadget` (`gadget.rs`) on the type that holds its
   state: `start`, `stop`, `update`, `subscriptions`, `search`, `stats`

@@ -709,6 +709,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than 256 columns and a result over 16 MiB. Before, such a test passed
   while the host refused the same call. The limits are in
   `torchsnap_gadget_ui::limits`.
+- The SDK's SQL fake holds a gadget's tests to the host's SQL rules. It
+  refuses `ATTACH`, the pragmas and functions a gadget's connection
+  refuses, the `dbstat` table, and a denied function in a default, a
+  CHECK or a trigger with the host's "<name>() is not allowed in a
+  gadget's SQL". A function call takes at most 127 arguments, a statement
+  at most 1 MiB of SQL and 25 000 instructions, and triggers fire each
+  other at most 16 levels deep; migrations are free of the two statement
+  size limits, as on the host. Before, such a test passed while the host
+  refused the statement. The rules are in the crate
+  `torchsnap-gadget-sql`, which the host uses as well.
 - A gadget built for a newer gadget API or level gets "<Gadget> needs a
   newer version of Torchsnap. Update Torchsnap." in Settings and in the
   install review even when its manifest uses something this version does
