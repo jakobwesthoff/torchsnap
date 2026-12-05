@@ -8,7 +8,7 @@ tags: [security, capabilities, linux, windows]
 ---
 # Decide how command confinement works on Linux and Windows
 
-The confinement of gadget command grants (ADR 0066, implemented on macOS) is built from macOS-specific values. Linux and Windows need their own values, or a decision that the command capability is not offered there until they exist. Whether a port is worth doing at all, and how, is open; this todo records what has to be decided. Code comments at each macOS-specific place cite this todo.
+The confinement of gadget command grants (ADR 0066, implemented on macOS) is built from macOS-specific values. Linux and Windows need their own values, or a decision that the command capability is not offered there until they exist. Whether a port is worth doing at all, and how, is open; this todo records what has to be decided. Code comments at each macOS-specific place cite this todo: `crates/torchsnap-core/src/caps/command.rs` (`COMMAND_PATH`, the locale keys, the per-spawn directory), `crates/torchsnap-core/src/wasm/path_safety.rs` and `crates/torchsnap-core/src/wasm/manifest/permissions/command.rs`, and ADR 0066. ADR 0113 adds that a bare binary name is looked up on the fixed `PATH` at every spawn. Checked on R3's branch `rw-r3async` (2026-11-20); R3 moved the command run into a request (`CommandCap::start`) and changed none of these values.
 
 ## What is macOS-specific
 

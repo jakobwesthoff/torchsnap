@@ -9,15 +9,21 @@ tags: [security, capabilities]
 Any gadget with any HTTP grant can turn off TLS certificate validation per request, because `insecure_tls` is not gated by the manifest. Found in a review of the HTTP capability (`HttpCap`, per-gadget); the review's date is not recorded in the original todo. The gadget author controls every request field, and the manifest grants only `origins`, so nothing stops the author from setting the flag.
 
 ## Problem
-`insecure-tls: bool` is a plain per-request WIT field (`wit:286`),
-passed through unchanged (`crates/torchsnap-core/src/wasm/runtime/host/http.rs:46`). It selects a lazily built
-client with `danger_accept_invalid_certs(true)` (`crates/torchsnap-core/src/caps/http.rs:158-171`
-and `crates/torchsnap-core/src/network/http.rs:161-172`). No manifest field gates it, since
-`HttpPermissionsDef` (`crates/torchsnap-core/src/wasm/manifest/permissions/http.rs:24-29`)
-carries only `origins`. The WIT
-comment (`wit:275-278`) frames the legitimate use as local daemons
-with self-signed certs (Docker over TLS, k3s). That is a loopback or private
-scenario, which matters for the fix.
+`insecure-tls: bool` is a plain per-request WIT field (`http-request`
+in `gadgets/gadget-sdk/wit/deps/host/host.wit`, the `torchsnap:host`
+package), passed through unchanged (`From<..::HttpRequest> for HttpRequest`
+in `crates/torchsnap-core/src/wasm/runtime/host/http.rs`). It selects a
+lazily built client (`HttpCap::insecure_client`, `build_insecure_client`
+in `crates/torchsnap-core/src/caps/http.rs`) with
+`danger_accept_invalid_certs(true)` (`HttpBuilder::build` in
+`crates/torchsnap-core/src/network/http.rs`). No manifest field gates it,
+since `HttpPermissionsDef`
+(`crates/torchsnap-core/src/wasm/manifest/permissions/http.rs`) carries
+only `origins`. The WIT comment on `http-request` frames the legitimate
+use as local daemons with self-signed certs (Docker over TLS, k3s). That
+is a loopback or private scenario, which matters for the fix. Checked on
+R3's branch `rw-r3async` (2026-11-20), where requests start through
+`requests.start-http` and still carry the flag.
 
 ## Impact
 Medium. It silently removes a safety property the *user* assumes is on.

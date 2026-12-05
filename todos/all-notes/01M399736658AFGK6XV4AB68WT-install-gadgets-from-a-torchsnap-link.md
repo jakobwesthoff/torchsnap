@@ -29,7 +29,7 @@ double-click steps.
 - The install queue (`crates/torchsnap-core/src/gadget_install/`). The URL
   scheme adds an origin next to `InstallOrigin::OsOpenFile` and a remote
   source; the download replaces the copy in the staging step (same 16 MiB
-  cap).
+  cap, `MAX_ARCHIVE_BYTES` in `gadget_install/staging.rs`).
 - The install review of the settings window
   (`crates/torchsnap-app/src/windows/settings/install/`), shown for every
   install anyway.
@@ -55,6 +55,9 @@ double-click steps.
 The bulk of this work (URL parsing, download, trust) is
 platform-independent. That is why this is one todo with platform notes
 rather than a macOS/Linux split.
+
+Every path and symbol above was checked on the `gpui-rewrite` branch on
+2026-11-20.
 
 ## Decisions (2026-09-24)
 

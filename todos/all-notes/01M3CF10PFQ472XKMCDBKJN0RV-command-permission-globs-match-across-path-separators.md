@@ -9,10 +9,12 @@ tags: [security]
 A `glob` argv constraint in a `[[permissions.command]]` rule accepts more than its pattern suggests. `*` and `?` also match `/`, and globset enables alternation and character classes by default. The argv matcher is the security-critical core of the command capability, so a rule written with single-segment intent is broader than the author meant.
 
 ## Problem
-Read in the code, not reproduced.
+Read in the code, not reproduced; still the same on R3's branch
+`rw-r3async` (2026-11-20).
 
 `compile_constraint` compiles `glob` argv constraints with globset
-defaults (`crates/torchsnap-core/src/wasm/argv_matcher.rs:167-174`):
+defaults (`crates/torchsnap-core/src/wasm/argv_matcher.rs`, the
+`ArgvConstraint::Glob` arm, around line 205):
 
 ```rust
 ArgvConstraint::Glob { pattern } => {
@@ -49,5 +51,8 @@ segment-scoped (shell-like), build with
 `GlobBuilder::new(pattern).literal_separator(true)`. Whatever the
 decision, document the exact matching semantics (separator
 behavior, alternation, character classes) in the manifest
-permission docs, and add matcher tests pinning the behavior
+permission docs (torchsnap-docs: `src/content/docs/development/manifest.mdx`,
+the argv constraint table, whose `glob` row says only "Argument must
+match the glob pattern"; the filesystem `read` row next to it promises
+`*` as a single segment, which makes the argv behaviour more surprising), and add matcher tests pinning the behavior
 (e.g. does `refs/heads/*` accept `refs/heads/a/b`?).

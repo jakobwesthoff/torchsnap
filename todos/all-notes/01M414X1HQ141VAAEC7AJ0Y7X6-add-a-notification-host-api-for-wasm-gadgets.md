@@ -21,44 +21,50 @@ stop or quit.
 
 ## What the gadget runtime offers today
 
-- The world imports `logging`, `clipboard`, `sql-storage`, `frecency`,
-  `settings`, `opener`, `http`, `filesystem`, `assets`, `command`,
-  `platform`, `path-resolver`, `types` and `website-metadata`, and no
-  notification interface (`torchsnap-gadget.wit:936-949`).
+Checked on R3's branch `rw-r3async` (2026-11-20), the async step of the
+GPUI rewrite's gadget plan:
+
+- The world `gadget` (`gadgets/gadget-sdk/wit/torchsnap-gadget.wit`)
+  imports `logging`, `clipboard`, `sql-storage`, `frecency`, `settings`,
+  `opener`, `http-types`, `filesystem`, `assets`, `command-types`,
+  `platform`, `path-resolver`, `website-metadata` and `requests` from
+  the `torchsnap:host` package (`gadgets/gadget-sdk/wit/deps/host/host.wit`),
+  and no notification interface.
 - No `Cargo.toml` of the four host crates has a notification dependency.
-- Gadget code runs only when the host calls one of its exports:
-  `lifecycle`, `search`, `messaging` or `tasks`
-  (`torchsnap-gadget.wit:951-954`). WASM gadgets cannot stream to the
-  frontend (ADR 0030).
+- Gadget code runs when the host calls one of its exports. Since R3 that
+  includes `gadget-events.update`, which the host also calls when a
+  request the gadget started finishes or a timer it subscribed to fires
+  (ADR 0116, ADR 0119). A gadget can wait in a task with
+  `time::sleep(duration)` (`gadgets/gadget-sdk/src/time.rs`) or keep a
+  `Sub::every` timer, and its code runs again when that ends. WASM
+  gadgets still cannot push to the frontend on their own (ADR 0030).
 
 ## The timing problem
 
-Discussed with the user on 2026-10-03. A `notification` import by itself
-is no problem, since a gadget calling a host function is not a push in
-the sense of ADR 0030. The difficulty for the awake use case is when to
-call it: the session deadline fires while none of the gadget's exports
-is running, so the gadget has no code running at that moment to call
-`notify`.
+Discussed with the user on 2026-10-03, before R3. A `notification`
+import by itself is no problem, since a gadget calling a host function
+is not a push in the sense of ADR 0030. The difficulty for the awake use
+case was when to call it: the session deadline fires while none of the
+gadget's exports is running.
 
-Three ways were discussed:
+Three ways were discussed then:
 
-- **(a) Cron poll.** The gadget declares a `[[tasks]]` entry that runs
-  every minute, checks the lock's `is-held`, and calls `notify` when a
-  session it started has ended. Works with the existing task system.
-  Cron schedules are 5-field POSIX, so the finest interval is one minute
-  (ADR 0032) and the notice can arrive up to 60 s late. Fires due while
-  the Mac sleeps are skipped (see the missed-fires todo under Relations),
-  but the next fire after wake still finds the ended session.
+- **(a) Cron poll.** A `[[tasks]]` entry that runs every minute, checks
+  the lock's `is-held` and calls `notify` when a session it started has
+  ended. Up to 60 s late (ADR 0032); fires due while the Mac sleeps are
+  skipped (see the missed-fires todo under Relations).
 - **(b) Host-side notice.** The gadget passes the notice text when it
   acquires the wake lock, and the host's power service posts it when the
   deadline fires. On time, but it couples the power service to
   notifications.
 - **(c) Expiry export.** A new guest export such as `on-lock-expired`.
-  ADR 0032 records that adding a guest export breaks the WIT for every
-  existing gadget, which must then implement it.
 
-Preferred route: a general `notification` import plus (a). Not decided
-beyond that.
+R3 adds a fourth that makes (a) and (c) unnecessary: the gadget starts a
+task that sleeps until the session deadline (or a timer), and its
+`update` then checks the lock and calls `notify`. Whether a sleep that
+spans a system sleep ends on time is not checked. Preferred route now: a
+general `notification` import plus a task or timer. Not decided beyond
+that.
 
 ## Open points
 
@@ -67,7 +73,10 @@ beyond that.
   lists the Notifications permission for its end-of-timer note.
 - Shape of the call: title and body at least; whether a gadget icon,
   sound or click action belongs in it.
-- A new WIT interface needs an ADR (ADR 0036).
+- A new WIT interface needs an ADR (ADR 0036). Since ADR 0117 it would
+  go into the `torchsnap:host` package, and the interface gate
+  (`crates/torchsnap-core/src/wasm/interface_gate.rs`) needs its
+  permission rule.
 
 ## Decisions
 
