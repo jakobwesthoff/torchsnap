@@ -38,6 +38,7 @@ use crate::commands::types::{
 };
 use crate::console::{Collector, Log};
 use crate::entry_store::{EntryStore, SearchGeneration};
+use crate::error::SharedError;
 use crate::frecency::FrecencyStore;
 use crate::gadget_status::{EnableFailures, apply_enabled_setting, enable_gadget, retry_with};
 use crate::gadgets::Gadget;
@@ -356,8 +357,27 @@ pub struct LoadFailure {
     /// The archive or folder the gadget came from; none for a gadget
     /// compiled into the binary.
     pub path: Option<std::path::PathBuf>,
-    /// One line on what went wrong.
-    pub reason: String,
+    /// What went wrong, with the loader steps and the typed cause kept.
+    /// Views word it with [`LoadFailure::reason`].
+    pub error: SharedError,
+}
+
+impl LoadFailure {
+    pub fn new(name: String, path: Option<std::path::PathBuf>, error: anyhow::Error) -> Self {
+        Self {
+            name,
+            path,
+            error: SharedError::from(error),
+        }
+    }
+
+    /// One line on what went wrong: the root cause's first line. The
+    /// context chain names loader steps the user cannot act on, and a
+    /// parser error can span several lines.
+    pub fn reason(&self) -> String {
+        let cause = self.error.root_cause().to_string();
+        cause.lines().next().unwrap_or_default().trim().to_owned()
+    }
 }
 
 pub struct GadgetHost {
@@ -1472,6 +1492,46 @@ pub(super) mod tests {
     use crate::commands::types::{Action, CatalogEntry, EntryActions};
     use crate::gadgets::ErasedSearch;
     use global_hotkey::hotkey::HotKey as Shortcut;
+
+    // ---- LoadFailure -----------------------------------------
+
+    #[test]
+    fn a_load_failure_reason_is_the_root_cause_not_the_loader_steps() {
+        let error = anyhow::anyhow!("manifest.toml is not valid")
+            .context("read the manifest")
+            .context("build the gadget");
+
+        let failure = LoadFailure::new("Weather".to_owned(), None, error);
+
+        assert_eq!(failure.reason(), "manifest.toml is not valid");
+    }
+
+    #[test]
+    fn a_load_failure_reason_is_one_trimmed_line() {
+        let error = anyhow::anyhow!("  TOML parse error at line 1\n  | broken\n");
+
+        let failure = LoadFailure::new("Weather".to_owned(), None, error);
+
+        assert_eq!(failure.reason(), "TOML parse error at line 1");
+    }
+
+    #[test]
+    fn a_load_failure_reason_of_an_empty_message_is_empty() {
+        let failure = LoadFailure::new("Weather".to_owned(), None, anyhow::anyhow!(""));
+
+        assert_eq!(failure.reason(), "");
+    }
+
+    #[test]
+    fn a_load_failure_keeps_the_whole_chain_and_the_typed_cause() {
+        let io = std::io::Error::new(std::io::ErrorKind::NotFound, "no such file");
+        let error = anyhow::Error::new(io).context("open the archive");
+
+        let failure = LoadFailure::new("notes.tsgadget".to_owned(), None, error);
+
+        assert_eq!(failure.error.to_string(), "open the archive: no such file");
+        assert!(crate::error::find_source::<std::io::Error>(&**failure.error).is_some());
+    }
 
     // -------------------------------------------------------
     // Mock Gadget

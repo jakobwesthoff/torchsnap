@@ -116,7 +116,7 @@ pub fn register_builtin_gadgets(
                 source = format!("{:?}", crate::wasm::source::GadgetSourceKind::Builtin);
                 "Could not register the built-in gadget {id}: {error:#}"
             );
-            host.record_load_failure(load_failure(name.to_owned(), None, &error));
+            host.record_load_failure(load_failure(name.to_owned(), None, error));
         }
     }
 }
@@ -181,7 +181,7 @@ pub fn load_wasm_gadgets(
                             |n| n.to_string_lossy().into_owned(),
                         );
                         ctx.host
-                            .record_load_failure(load_failure(name, Some(&path), &e));
+                            .record_load_failure(load_failure(name, Some(&path), e));
                         continue;
                     }
                 };
@@ -231,7 +231,7 @@ pub fn load_wasm_gadgets(
                     loaded_ids.remove(&gadget_id);
                     log_loader_error(console, &path, source_kind, &e);
                     ctx.host
-                        .record_load_failure(load_failure(name, Some(&path), &e));
+                        .record_load_failure(load_failure(name, Some(&path), e));
                 }
             }
         }
@@ -255,20 +255,13 @@ fn open_gadget_source(
     }
 }
 
-/// What the host keeps about a skipped gadget. The reason is the root
-/// cause's first line: the context chain names loader steps the user
-/// cannot act on, and a parser error can span several lines.
+/// What the host keeps about a skipped gadget.
 fn load_failure(
     name: String,
     path: Option<&std::path::Path>,
-    error: &anyhow::Error,
+    error: anyhow::Error,
 ) -> crate::gadget_host::LoadFailure {
-    let cause = error.root_cause().to_string();
-    crate::gadget_host::LoadFailure {
-        name,
-        path: path.map(std::path::Path::to_path_buf),
-        reason: cause.lines().next().unwrap_or_default().trim().to_owned(),
-    }
+    crate::gadget_host::LoadFailure::new(name, path.map(std::path::Path::to_path_buf), error)
 }
 
 /// Write the load-failure record. Used for both source-open and
@@ -524,9 +517,11 @@ mod tests {
             .expect("the clipboard failure is recorded under the name Settings lists");
         assert_eq!(failure.path, None);
         assert!(
-            failure.reason.contains("the profile directory is unknown"),
+            failure
+                .reason()
+                .contains("the profile directory is unknown"),
             "{}",
-            failure.reason
+            failure.reason()
         );
     }
 
@@ -638,8 +633,12 @@ mod tests {
             .collect();
         assert_eq!(failures.len(), 1, "{failures:#?}");
         assert_eq!(failures[0].name, "broken");
-        assert!(!failures[0].reason.is_empty());
-        assert!(!failures[0].reason.contains('\n'), "{}", failures[0].reason);
+        assert!(!failures[0].reason().is_empty());
+        assert!(
+            !failures[0].reason().contains('\n'),
+            "{}",
+            failures[0].reason()
+        );
     }
 
     #[test]
@@ -681,7 +680,59 @@ mod tests {
             .collect();
         assert_eq!(failures.len(), 1, "{failures:#?}");
         assert_eq!(failures[0].name, "Minimal Test Gadget");
-        assert!(!failures[0].reason.contains('\n'));
+        assert!(!failures[0].reason().contains('\n'));
+    }
+
+    /// Loads the minimal gadget with `extra` appended to its manifest and
+    /// returns the one failure the host recorded for it.
+    fn failure_of_minimal_gadget_with(extra: &str) -> crate::gadget_host::LoadFailure {
+        let mut fixture = fixture();
+        install_minimal(fixture.dir.path(), "minimal-gadget");
+        let manifest = fixture
+            .dir
+            .path()
+            .join("gadgets/minimal-gadget/manifest.toml");
+        let mut text = std::fs::read_to_string(&manifest).expect("read manifest");
+        text.push_str(extra);
+        std::fs::write(&manifest, text).expect("write manifest");
+
+        load_wasm_gadgets(
+            &mut fixture.host,
+            &LogContext::test_context(),
+            &new_registry(),
+            fixture.dir.path(),
+            None,
+            &fixture.context,
+        )
+        .expect("scan succeeds");
+
+        let failures = fixture.host.load_failures();
+        assert_eq!(failures.len(), 1, "{failures:#?}");
+        failures[0].clone()
+    }
+
+    #[test]
+    fn a_bad_settings_page_gives_the_located_problem_as_the_reason() {
+        let failure = failure_of_minimal_gadget_with(
+            "\n[settings]\nflag = true\n\n[[settings-page.section]]\ntitle = \"Main\"\n\n\
+             [[settings-page.section.item]]\ntype = \"chart\"\n",
+        );
+
+        assert_eq!(
+            failure.reason(),
+            "invalid settings page: section 1 \"Main\", item 1: unknown item type \"chart\""
+        );
+    }
+
+    #[test]
+    fn a_bad_command_rule_gives_the_rule_and_the_problem_as_the_reason() {
+        let failure =
+            failure_of_minimal_gadget_with("\n[[permissions.command]]\nbinary = \"\"\nargs = []\n");
+
+        assert_eq!(
+            failure.reason(),
+            "`[[permissions.command]]` rule 0 has empty `binary`"
+        );
     }
 
     #[test]

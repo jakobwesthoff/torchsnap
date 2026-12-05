@@ -66,11 +66,11 @@ pub fn native(id: &str, name: &str) -> GadgetDescription {
 
 /// A skipped gadget as `FakeGadgets::set_load_failures` takes it.
 pub fn load_failure(name: &str, reason: &str) -> LoadFailure {
-    LoadFailure {
-        name: name.to_owned(),
-        path: Some(std::path::PathBuf::from(format!("/gadgets/{name}"))),
-        reason: reason.to_owned(),
-    }
+    LoadFailure::new(
+        name.to_owned(),
+        Some(std::path::PathBuf::from(format!("/gadgets/{name}"))),
+        anyhow::anyhow!(reason.to_owned()),
+    )
 }
 
 impl FakeGadgets {
