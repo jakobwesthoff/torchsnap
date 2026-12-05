@@ -916,7 +916,11 @@ impl PageView {
             elements.push(
                 selected_as(
                     format!("stat-{}-{}-{n}", pos.0, pos.1),
-                    StatRow::new(line.label.clone(), line.value.clone()),
+                    StatRow::new(
+                        self.element_id(pos, &format!("stat-{n}")),
+                        line.label.clone(),
+                        line.value.clone(),
+                    ),
                 )
                 .into_any_element(),
             );

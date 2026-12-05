@@ -98,8 +98,8 @@ fn stat_row(_: &mut Window, _: &mut App) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .child(StatRow::new("Gadgets", "14"))
-        .child(StatRow::new("Memory", "182.4 MB"))
+        .child(StatRow::new("gallery-stat-gadgets", "Gadgets", "14"))
+        .child(StatRow::new("gallery-stat-memory", "Memory", "182.4 MB"))
         .into_any_element()
 }
 

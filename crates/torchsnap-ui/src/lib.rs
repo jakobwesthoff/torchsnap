@@ -7,6 +7,7 @@
 //! string as a parameter and read colours and sizes from the theme.
 
 pub mod a11y;
+pub mod a11y_text;
 pub mod actions;
 pub mod assets;
 pub mod controls;

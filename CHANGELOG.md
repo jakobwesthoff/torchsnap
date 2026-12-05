@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shows only the selected record's source, `o` only its operation and
   `c` copies its line with a "Copied" confirmation. The selected row is
   marked and shows its Copy button.
+- Statistics rows in the settings window are read by screen readers,
+  label and value, in the GPUI build.
 - Debug builds of the GPUI app write gadget log records of level info
   and above to stderr as `torchsnap WARN gadget:<id>: <message>`, also
   while the developer console is off. Nothing is collected for the
