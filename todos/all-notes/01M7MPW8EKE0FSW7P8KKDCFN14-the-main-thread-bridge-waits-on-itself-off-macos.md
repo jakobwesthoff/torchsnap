@@ -18,13 +18,22 @@ Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding O1-5, a
 
 The bridge's main guarantee (never wait for yourself) rests on a platform stub off macOS; the Linux and Windows ports inherit silent 2 s freezes that look like performance bugs.
 
+## Decisions
+
+- 2026-11-17, Jakob (chat, after asking why thread handling is platform specific at all): split the two questions. "Is this GPUI's foreground thread?" belongs to the bridge and is answered by a thread id that each `MainThread` records; "is this the AppKit main thread?" stays in the platform crate as a macOS-only check. No generalized function with one process-wide id: `cargo test` runs tests on several threads and every `#[gpui::test]` has its own foreground, so one global id is wrong in all tests but one; the platform crate does not know when GPUI starts, so it would need an init call from the app; and an id comparison cannot stand in for the AppKit check, since AppKit APIs need a `MainThreadMarker`.
+
 ## Suggested fix
 
-Make the bridge independent of the platform crate here: `MainThread::start` (which runs inside GPUI's run closure, on the foreground) records `std::thread::current().id()`, and `is_current`/`ask` compare against it. Keep the test override. The platform function then only serves AppKit marker checks.
+1. **Bridge.** `MainThread::channel` (used by `start`, which runs inside GPUI's run closure on the foreground, and by `recording`) records `std::thread::current().id()` in the instance; `is_current` and the guard in `ask` compare against it. The field `on_main_thread: fn() -> bool` and its default `torchsnap_platform::is_main_thread` go. Keep a test override in place of `claiming_the_main_thread`. Check every test built on `recording()`: the thread that creates it now counts as the foreground, which is right for a `#[gpui::test]` body but changes tests that relied on "a test thread never is" (doc comment of `claiming_the_main_thread`).
+2. **Platform crate.** `is_main_thread()` (`crates/torchsnap-platform/src/lib.rs`, around 126) becomes macOS-only (moved into `src/macos/`, `pub(crate)` if no other crate needs it after step 1), and the stub that returns `false` off macOS goes with its TODO. Its callers are all macOS code today: `macos/bundle.rs`, `macos/app_discovery.rs`, `macos/opener.rs` (checked 2026-11-17 with `rg is_main_thread`).
+
+On macOS both checks pick the same thread, so behaviour there does not change.
 
 ## Test
 
-Bridge unit test: a `MainThread` built by `start()` inside a GPUI test reports `is_current()` true on the test's foreground and false on a spawned thread, independent of the platform function; `ask` from the foreground returns `OnMainThread` immediately (under 100 ms).
+- Bridge: a `MainThread` built by `start()` inside a GPUI test reports `is_current()` true on the test's foreground and false on a spawned thread, without the platform function; `ask` from the foreground returns `OnMainThread` at once (under 100 ms). Red today only off macOS, so on macOS pin it as a characterisation test and show the off-macOS failure by pointing the old field at a function returning `false`.
+- Two `#[gpui::test]`s running in parallel each see their own foreground as current (the reason against a global id).
+- Platform: the crate builds for a non-macOS target without `is_main_thread` (`just check-portable`).
 
 ## Relations
 
