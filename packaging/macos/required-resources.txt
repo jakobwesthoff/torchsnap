@@ -1,0 +1,11 @@
+# Paths below Contents/Resources that the app asks for at run time.
+# tools/verify-bundle checks that each exists in a built bundle.
+# Directories end with a slash and must hold at least one file.
+icon.icns
+Assets.car
+gadget-document.icns
+gadgets/
+mascot/images/
+mascot/derived/mascots.json
+mascot/derived/mascot-groups.json
+mascot/derived/timezone-coordinates.json
