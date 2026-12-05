@@ -357,7 +357,7 @@ fn update(
         covered,
         effects: Vec::new(),
         stamp: None,
-        answers_input: true,
+        gadget_initiated: false,
         entry: ViewEntry::Update,
         subscribes_selection: false,
         images: Default::default(),
@@ -577,7 +577,7 @@ fn with_content(
         covered,
         effects,
         stamp,
-        answers_input,
+        gadget_initiated,
         entry,
         subscribes_selection,
         ..
@@ -594,7 +594,7 @@ fn with_content(
         covered,
         effects,
         stamp,
-        answers_input,
+        gadget_initiated,
         entry,
         subscribes_selection,
         images: Arc::new(
@@ -893,7 +893,7 @@ fn tree_update(
         covered,
         effects,
         stamp,
-        answers_input,
+        gadget_initiated,
         entry,
         ..
     } = update(session, version, None, None, None, covered)
@@ -909,7 +909,7 @@ fn tree_update(
         covered,
         effects,
         stamp,
-        answers_input,
+        gadget_initiated,
         entry,
         subscribes_selection: subscribes,
         images: Default::default(),
@@ -1556,6 +1556,24 @@ fn rebuilding_with_banana_remembered(
 }
 
 #[gpui::test]
+fn the_first_tree_of_a_rebuild_without_the_remembered_stop_takes_enter_at_once(
+    cx: &mut TestAppContext,
+) {
+    let (port, launcher, cx) = rebuilding_with_banana_remembered(cx);
+    let mut rebuilt = tree_update(3, 1, calc_tree(&["apple"], false), 0);
+    if let ViewMessage::Update { entry, .. } = &mut rebuilt {
+        *entry = ViewEntry::Rebuild;
+    }
+    port.deliver(3, rebuilt);
+    cx.run_until_parked();
+    assert_eq!(selected(&launcher, cx), Some(inline_stop()));
+    port.calls();
+
+    press(cx, "enter");
+    assert_eq!(activations(&port.calls()).len(), 1);
+}
+
+#[gpui::test]
 fn typing_during_a_rebuild_overrides_the_remembered_stop(cx: &mut TestAppContext) {
     let (port, launcher, cx) = rebuilding_with_banana_remembered(cx);
 
@@ -1796,15 +1814,34 @@ fn fruit_view(result: &str, fruit: &[&str]) -> Arc<ViewTree> {
     )
 }
 
+/// Who caused the call an update answers, as the host's lane tells it.
+#[derive(Debug, Clone, Copy)]
+enum Origin {
+    /// Events of the user's only: typing, a move, an action.
+    User(UserStamp),
+    /// Only the launcher's own report of where the selection rests.
+    Launcher,
+    /// The gadget on its own: a timer, a `notify`, a setting change, the
+    /// echo of its `set-query`.
+    Gadget,
+    /// The gadget's own events beside the user's in one call.
+    Mixed(UserStamp),
+}
+
 /// An update of session `session` with what a test needs of it.
 fn view_update(
     session: u64,
     version: u64,
     tree: Option<Arc<ViewTree>>,
     effects: Vec<torchsnap_gadget_ui::Effect>,
-    stamp: Option<UserStamp>,
-    answers_input: bool,
+    origin: Origin,
 ) -> ViewMessage {
+    let (stamp, gadget_initiated) = match origin {
+        Origin::User(stamp) => (Some(stamp), false),
+        Origin::Launcher => (None, false),
+        Origin::Gadget => (None, true),
+        Origin::Mixed(stamp) => (Some(stamp), true),
+    };
     ViewMessage::Update {
         session,
         version,
@@ -1814,7 +1851,7 @@ fn view_update(
         covered: 0,
         effects,
         stamp,
-        answers_input,
+        gadget_initiated,
         entry: ViewEntry::Update,
         subscribes_selection: false,
         images: Default::default(),
@@ -1873,7 +1910,13 @@ fn on_fruit_view<'a>(
     type_query(&launcher, "=", cx);
     port.deliver(
         1,
-        view_update(1, 1, Some(fruit_view("4", fruit)), Vec::new(), None, true),
+        view_update(
+            1,
+            1,
+            Some(fruit_view("4", fruit)),
+            Vec::new(),
+            Origin::Launcher,
+        ),
     );
     cx.run_until_parked();
     cx.executor().advance_clock(CHANGE_DWELL);
@@ -1894,12 +1937,11 @@ fn the_launcher_reports_each_tree_it_paints_once(cx: &mut TestAppContext) {
             1,
             Some(fruit_view("4", &["apple"])),
             Vec::new(),
-            None,
-            true,
+            Origin::Launcher,
         ),
     );
     cx.run_until_parked();
-    port.deliver(1, view_update(1, 1, None, Vec::new(), None, true));
+    port.deliver(1, view_update(1, 1, None, Vec::new(), Origin::Launcher));
     cx.run_until_parked();
     port.deliver(
         1,
@@ -1908,8 +1950,7 @@ fn the_launcher_reports_each_tree_it_paints_once(cx: &mut TestAppContext) {
             2,
             Some(fruit_view("5", &["apple"])),
             Vec::new(),
-            None,
-            true,
+            Origin::Launcher,
         ),
     );
     cx.run_until_parked();
@@ -2259,8 +2300,7 @@ fn a_changed_stop_holds_enter_for_the_dwell_then_runs(cx: &mut TestAppContext) {
             2,
             Some(fruit_view("5", &["apple"])),
             Vec::new(),
-            None,
-            false,
+            Origin::Gadget,
         ),
     );
     cx.run_until_parked();
@@ -2293,8 +2333,7 @@ fn a_changed_stop_holds_enter_through_a_later_tree_that_leaves_it_as_it_is(
             2,
             Some(fruit_view("5", &["apple"])),
             Vec::new(),
-            None,
-            false,
+            Origin::Gadget,
         ),
     );
     cx.run_until_parked();
@@ -2307,8 +2346,7 @@ fn a_changed_stop_holds_enter_through_a_later_tree_that_leaves_it_as_it_is(
             3,
             Some(fruit_view("5", &["apple", "banana"])),
             Vec::new(),
-            None,
-            false,
+            Origin::Gadget,
         ),
     );
     cx.run_until_parked();
@@ -2341,8 +2379,7 @@ fn another_item_under_an_unmoved_selection_holds_enter(cx: &mut TestAppContext) 
             2,
             Some(fruit_view("4", &["apple", "cherry"])),
             Vec::new(),
-            None,
-            false,
+            Origin::Gadget,
         ),
     );
     cx.run_until_parked();
@@ -2358,7 +2395,7 @@ fn another_item_under_an_unmoved_selection_holds_enter(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn a_select_of_a_call_that_did_not_answer_the_user_holds_enter(cx: &mut TestAppContext) {
+fn a_select_answering_the_users_move_runs_at_once(cx: &mut TestAppContext) {
     let port = calc();
     let (launcher, cx) = on_fruit_view(&port, &["apple", "cherry"], cx);
     let stamp = stamp_of(&launcher, 0, cx);
@@ -2369,8 +2406,74 @@ fn a_select_of_a_call_that_did_not_answer_the_user_holds_enter(cx: &mut TestAppC
             1,
             None,
             vec![torchsnap_gadget_ui::Effect::Select("cherry".into())],
-            Some(stamp),
-            false,
+            Origin::User(stamp),
+        ),
+    );
+    cx.run_until_parked();
+    assert_eq!(selected(&launcher, cx), Some(item_stop("cherry")));
+    port.calls();
+
+    press(cx, "enter");
+    assert_eq!(activations(&port.calls()).len(), 1);
+}
+
+#[gpui::test]
+fn a_tree_answering_the_users_move_that_changes_the_stop_runs_at_once(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+    let stamp = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            2,
+            Some(fruit_view("5", &["apple"])),
+            Vec::new(),
+            Origin::User(stamp),
+        ),
+    );
+    cx.run_until_parked();
+    port.calls();
+
+    press(cx, "enter");
+    assert_eq!(activations(&port.calls()).len(), 1);
+}
+
+#[gpui::test]
+fn a_tree_of_a_tick_beside_the_users_move_holds_enter(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+    let stamp = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            2,
+            Some(fruit_view("5", &["apple"])),
+            Vec::new(),
+            Origin::Mixed(stamp),
+        ),
+    );
+    cx.run_until_parked();
+    port.calls();
+
+    press(cx, "enter");
+    assert!(activations(&port.calls()).is_empty());
+}
+
+#[gpui::test]
+fn a_select_of_a_call_with_the_gadgets_own_events_holds_enter(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple", "cherry"], cx);
+    let stamp = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            None,
+            vec![torchsnap_gadget_ui::Effect::Select("cherry".into())],
+            Origin::Mixed(stamp),
         ),
     );
     cx.run_until_parked();
@@ -2394,8 +2497,7 @@ fn a_select_in_the_tree_that_answered_the_typing_runs_at_once(cx: &mut TestAppCo
             2,
             Some(fruit_view("5", &["apple", "cherry"])),
             vec![torchsnap_gadget_ui::Effect::Select("cherry".into())],
-            Some(stamp),
-            true,
+            Origin::User(stamp),
         ),
     );
     cx.run_until_parked();
@@ -2425,8 +2527,7 @@ fn the_tree_answering_a_set_query_echo_takes_the_dwell(cx: &mut TestAppContext) 
             1,
             None,
             vec![torchsnap_gadget_ui::Effect::SetQuery("1".into())],
-            Some(stamp),
-            true,
+            Origin::User(stamp),
         ),
     );
     cx.run_until_parked();
@@ -2437,8 +2538,7 @@ fn the_tree_answering_a_set_query_echo_takes_the_dwell(cx: &mut TestAppContext) 
             2,
             Some(fruit_view("1", &["apple"])),
             Vec::new(),
-            None,
-            false,
+            Origin::Gadget,
         ),
     );
     cx.run_until_parked();
@@ -2460,8 +2560,7 @@ fn enter_right_after_the_first_tree_of_a_typed_view_runs(cx: &mut TestAppContext
             1,
             Some(fruit_view("2", &["apple"])),
             Vec::new(),
-            None,
-            true,
+            Origin::Launcher,
         ),
     );
     cx.run_until_parked();
@@ -2484,8 +2583,7 @@ fn enter_after_a_rebuild_lost_the_remembered_stop_is_held(cx: &mut TestAppContex
             1,
             Some(fruit_view("4", &["apple", "banana"])),
             Vec::new(),
-            None,
-            true,
+            Origin::Launcher,
         ),
     );
     cx.run_until_parked();
@@ -2499,8 +2597,7 @@ fn enter_after_a_rebuild_lost_the_remembered_stop_is_held(cx: &mut TestAppContex
             1,
             Some(fruit_view("4", &["apple"])),
             Vec::new(),
-            None,
-            false,
+            Origin::Gadget,
         ),
     );
     cx.run_until_parked();
@@ -2545,8 +2642,7 @@ fn a_set_query_writes_the_field_after_the_prefix_without_routing_or_counting(
             1,
             None,
             vec![Effect::SetQuery("2+".into())],
-            Some(stamp),
-            true,
+            Origin::User(stamp),
         ),
     );
     cx.run_until_parked();
@@ -2579,8 +2675,7 @@ fn a_set_query_then_a_select_of_one_call_both_apply(cx: &mut TestAppContext) {
                 Effect::SetQuery("x".into()),
                 Effect::Select("cherry".into()),
             ],
-            Some(stamp),
-            true,
+            Origin::User(stamp),
         ),
     );
     cx.run_until_parked();
@@ -2607,8 +2702,7 @@ fn a_set_query_or_select_of_an_older_interaction_is_dropped(cx: &mut TestAppCont
                 Effect::SetQuery("x".into()),
                 Effect::Select("cherry".into()),
             ],
-            Some(stale),
-            true,
+            Origin::User(stale),
         ),
     );
     cx.run_until_parked();
@@ -2630,8 +2724,7 @@ fn a_select_of_a_key_the_view_does_not_show_leaves_the_selection(cx: &mut TestAp
             1,
             None,
             vec![Effect::Select("pear".into())],
-            Some(stamp),
-            true,
+            Origin::User(stamp),
         ),
     );
     cx.run_until_parked();
@@ -2643,14 +2736,17 @@ fn a_close_at_a_typed_view_removes_the_prefix_only_with_the_latest_stamp(cx: &mu
     let port = calc();
     let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
 
-    port.deliver(1, view_update(1, 1, None, vec![Effect::Close], None, false));
+    port.deliver(
+        1,
+        view_update(1, 1, None, vec![Effect::Close], Origin::Gadget),
+    );
     cx.run_until_parked();
     assert_eq!(field(&launcher, cx), "=", "an unstamped close stays");
 
     let stamp = stamp_of(&launcher, 0, cx);
     port.deliver(
         1,
-        view_update(1, 1, None, vec![Effect::Close], Some(stamp), true),
+        view_update(1, 1, None, vec![Effect::Close], Origin::User(stamp)),
     );
     cx.run_until_parked();
     assert_eq!(field(&launcher, cx), "");
@@ -2667,7 +2763,7 @@ fn a_close_at_a_typed_view_removes_the_prefix_in(mode: EscapeMode, cx: &mut Test
     let stamp = stamp_of(&launcher, 0, cx);
     port.deliver(
         1,
-        view_update(1, 1, None, vec![Effect::Close], Some(stamp), true),
+        view_update(1, 1, None, vec![Effect::Close], Origin::User(stamp)),
     );
     cx.run_until_parked();
 
@@ -2702,7 +2798,10 @@ fn a_close_in_the_middle_of_the_stack_goes_back_when_escape_closes(cx: &mut Test
     open_from(&launcher, request("other", ""), OpenOrigin::View, cx);
     port.calls();
 
-    port.deliver(2, view_update(2, 1, None, vec![Effect::Close], None, false));
+    port.deliver(
+        2,
+        view_update(2, 1, None, vec![Effect::Close], Origin::Gadget),
+    );
     cx.run_until_parked();
 
     let calls = port.calls();
@@ -2721,7 +2820,10 @@ fn a_close_in_the_middle_of_the_stack_goes_back_without_or_with_a_stale_stamp(
     open_from(&launcher, request("other", ""), OpenOrigin::View, cx);
     port.calls();
 
-    port.deliver(2, view_update(2, 1, None, vec![Effect::Close], None, false));
+    port.deliver(
+        2,
+        view_update(2, 1, None, vec![Effect::Close], Origin::Gadget),
+    );
     cx.run_until_parked();
     let calls = port.calls();
     assert_eq!(calls[0], ViewCall::Close(session(2)));
@@ -2730,7 +2832,7 @@ fn a_close_in_the_middle_of_the_stack_goes_back_without_or_with_a_stale_stamp(
     let stale = stamp_of(&launcher, 1, cx);
     port.deliver(
         3,
-        view_update(3, 1, None, vec![Effect::Close], Some(stale), true),
+        view_update(3, 1, None, vec![Effect::Close], Origin::User(stale)),
     );
     cx.run_until_parked();
     assert_eq!(field(&launcher, cx), "a", "back at the result list");
@@ -2752,8 +2854,7 @@ fn the_effects_after_one_that_replaced_the_view_are_dropped(cx: &mut TestAppCont
             1,
             None,
             vec![Effect::Close, Effect::ShowMessage("late".into())],
-            None,
-            false,
+            Origin::Gadget,
         ),
     );
     cx.run_until_parked();
@@ -2779,8 +2880,7 @@ fn a_message_shows_unless_its_interaction_is_old(cx: &mut TestAppContext) {
             1,
             None,
             vec![Effect::ShowMessage("ticked".into())],
-            None,
-            false,
+            Origin::Gadget,
         ),
     );
     cx.run_until_parked();
@@ -2795,8 +2895,7 @@ fn a_message_shows_unless_its_interaction_is_old(cx: &mut TestAppContext) {
             1,
             None,
             vec![Effect::ShowMessage("old".into())],
-            Some(stale),
-            true,
+            Origin::User(stale),
         ),
     );
     cx.run_until_parked();
@@ -2810,8 +2909,7 @@ fn a_message_shows_unless_its_interaction_is_old(cx: &mut TestAppContext) {
             1,
             None,
             vec![Effect::ShowMessage("saved".into())],
-            Some(stamp),
-            true,
+            Origin::User(stamp),
         ),
     );
     cx.run_until_parked();
@@ -2844,7 +2942,7 @@ fn an_open_settings_opens_the_gadgets_section(cx: &mut TestAppContext) {
     let stale = stamp_of(&launcher, 1, cx);
     port.deliver(
         1,
-        view_update(1, 1, None, vec![Effect::OpenSettings], Some(stale), true),
+        view_update(1, 1, None, vec![Effect::OpenSettings], Origin::User(stale)),
     );
     cx.run_until_parked();
     assert!(opened.borrow().is_empty());
@@ -2852,7 +2950,7 @@ fn an_open_settings_opens_the_gadgets_section(cx: &mut TestAppContext) {
     let stamp = stamp_of(&launcher, 0, cx);
     port.deliver(
         1,
-        view_update(1, 1, None, vec![Effect::OpenSettings], Some(stamp), true),
+        view_update(1, 1, None, vec![Effect::OpenSettings], Origin::User(stamp)),
     );
     cx.run_until_parked();
     assert_eq!(
@@ -3018,7 +3116,7 @@ fn a_close_at_a_shortcut_view_dismisses_only_with_the_latest_stamp(cx: &mut Test
     let stale = stamp_of(&launcher, 1, &mut window);
     port.deliver(
         1,
-        view_update(1, 1, None, vec![Effect::Close], Some(stale), true),
+        view_update(1, 1, None, vec![Effect::Close], Origin::User(stale)),
     );
     window.run_until_parked();
     assert!(
@@ -3034,8 +3132,7 @@ fn a_close_at_a_shortcut_view_dismisses_only_with_the_latest_stamp(cx: &mut Test
             1,
             None,
             vec![Effect::Close, Effect::Dismiss],
-            Some(stamp),
-            true,
+            Origin::User(stamp),
         ),
     );
     window.run_until_parked();
@@ -3053,7 +3150,7 @@ fn a_dismiss_of_the_latest_interaction_hides_the_launcher(cx: &mut TestAppContex
     let stale = stamp_of(&launcher, 1, &mut window);
     port.deliver(
         1,
-        view_update(1, 1, None, vec![Effect::Dismiss], Some(stale), true),
+        view_update(1, 1, None, vec![Effect::Dismiss], Origin::User(stale)),
     );
     window.run_until_parked();
     assert!(cx.update(|cx| session::is_visible(cx)));
@@ -3061,7 +3158,7 @@ fn a_dismiss_of_the_latest_interaction_hides_the_launcher(cx: &mut TestAppContex
     let stamp = stamp_of(&launcher, 0, &mut window);
     port.deliver(
         1,
-        view_update(1, 1, None, vec![Effect::Dismiss], Some(stamp), true),
+        view_update(1, 1, None, vec![Effect::Dismiss], Origin::User(stamp)),
     );
     window.run_until_parked();
     assert!(!cx.update(|cx| session::is_visible(cx)));
@@ -3285,8 +3382,7 @@ fn on_trash<'a>(
             1,
             Some(trash_view(&["dune", "emma"], "paperback")),
             Vec::new(),
-            None,
-            true,
+            Origin::Launcher,
         ),
     );
     cx.run_until_parked();
@@ -3339,8 +3435,7 @@ fn return_runs_the_captured_action_with_a_fresh_stamp(cx: &mut TestAppContext) {
             2,
             Some(trash_view(&["dune", "emma"], "paperback")),
             Vec::new(),
-            None,
-            false,
+            Origin::Gadget,
         ),
     );
     cx.run_until_parked();
@@ -3394,8 +3489,7 @@ fn a_tree_that_takes_the_stop_away_or_changes_it_closes_the_overlay_unanswered(
             2,
             Some(trash_view(&["emma"], "paperback")),
             Vec::new(),
-            None,
-            false,
+            Origin::Gadget,
         ),
     );
     cx.run_until_parked();
@@ -3410,8 +3504,7 @@ fn a_tree_that_takes_the_stop_away_or_changes_it_closes_the_overlay_unanswered(
             3,
             Some(trash_view(&["emma"], "hardcover")),
             Vec::new(),
-            None,
-            false,
+            Origin::Gadget,
         ),
     );
     cx.run_until_parked();
@@ -3431,8 +3524,7 @@ fn a_tick_tree_that_leaves_the_stop_unchanged_keeps_the_overlay(cx: &mut TestApp
             2,
             Some(trash_view(&["dune", "emma", "ulysses"], "paperback")),
             Vec::new(),
-            None,
-            false,
+            Origin::Gadget,
         ),
     );
     cx.run_until_parked();
@@ -3557,8 +3649,7 @@ fn an_item_option_says_its_subtitle_and_no_matches_speaks_at_once(cx: &mut TestA
             1,
             Some(status_view("2 notes", &["milk", "eggs"])),
             Vec::new(),
-            None,
-            true,
+            Origin::Launcher,
         ),
     );
     cx.run_until_parked();
@@ -3584,8 +3675,7 @@ fn the_announcer_speaks_a_change_of_status_at_most_once_in_two_seconds(cx: &mut 
             1,
             Some(status_view("Syncing", &["milk"])),
             Vec::new(),
-            None,
-            true,
+            Origin::Launcher,
         ),
     );
     cx.run_until_parked();
@@ -3599,8 +3689,7 @@ fn the_announcer_speaks_a_change_of_status_at_most_once_in_two_seconds(cx: &mut 
             2,
             Some(status_view("Syncing", &["milk", "eggs"])),
             Vec::new(),
-            None,
-            false,
+            Origin::Gadget,
         ),
     );
     cx.run_until_parked();
@@ -3616,8 +3705,7 @@ fn the_announcer_speaks_a_change_of_status_at_most_once_in_two_seconds(cx: &mut 
             3,
             Some(status_view("Synced", &["milk"])),
             Vec::new(),
-            None,
-            false,
+            Origin::Gadget,
         ),
     );
     cx.run_until_parked();
@@ -3628,8 +3716,7 @@ fn the_announcer_speaks_a_change_of_status_at_most_once_in_two_seconds(cx: &mut 
             4,
             Some(status_view("Synced 2", &["milk"])),
             Vec::new(),
-            None,
-            false,
+            Origin::Gadget,
         ),
     );
     cx.run_until_parked();
@@ -4938,7 +5025,7 @@ fn a_link_waits_out_the_dwell_of_a_change_the_user_did_not_make(cx: &mut TestApp
     port.deliver(
         1,
         with_content(
-            view_update(1, 2, Some(link_view("5")), Vec::new(), None, false),
+            view_update(1, 2, Some(link_view("5")), Vec::new(), Origin::Gadget),
             &[],
             &[("/notes", LINKS)],
         ),

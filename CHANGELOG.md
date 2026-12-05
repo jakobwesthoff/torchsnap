@@ -87,12 +87,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `4` over the expression in a frame of its own above the results, the
   first thing selected. Enter or Cmd+C copies the value and records it in
   the history, `true` and `false` of a comparison stand out in the accent
-  colour, and Down moves on to the results and Up back. A key pressed
-  within 400 ms after the frame changed or took the selection is ignored
-  with "Changed, press again", unless the frame came within 150 ms of the
-  key press that typed the query, so typing `2+2` and Return runs it. The
-  setting "Detect math expressions
-  without prefix" turns it off.
+  colour, and Down moves on to the results and Up back. The frame that
+  answers what you typed takes Return at once, so typing `2+2` and Return
+  runs it. A key pressed within 400 ms after a refresh changed the frame or
+  put it in place of the selected row is ignored with "Changed, press
+  again". The setting "Detect math expressions without prefix" turns it
+  off.
 - Typing `=` opens the calculator in the launcher: the result of what
   follows `=` stands above the history, the newest 512 calculations, which
   narrows as you type, by expression and by result. Enter or Cmd+C copies

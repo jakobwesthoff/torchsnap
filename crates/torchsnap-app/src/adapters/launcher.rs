@@ -642,7 +642,7 @@ fn convert_view_message(message: core_views::ViewMessage) -> ViewMessage {
             effects,
             stamp,
             entry,
-            answers_input,
+            gadget_initiated,
             images,
             markdown,
         } => ViewMessage::Update {
@@ -654,7 +654,7 @@ fn convert_view_message(message: core_views::ViewMessage) -> ViewMessage {
             covered,
             effects,
             stamp,
-            answers_input,
+            gadget_initiated,
             entry: match entry {
                 core_views::UpdateEntry::OpenUser => ViewEntry::OpenUser,
                 core_views::UpdateEntry::Rebuild => ViewEntry::Rebuild,
@@ -1999,7 +1999,7 @@ mod tests {
             effects: vec![torchsnap_gadget_ui::Effect::Dismiss],
             stamp: Some(stamp()),
             entry: core_views::UpdateEntry::Rebuild,
-            answers_input: true,
+            gadget_initiated: true,
             images: Default::default(),
             markdown: Default::default(),
         }
@@ -2014,7 +2014,7 @@ mod tests {
             covered,
             effects,
             stamp,
-            answers_input,
+            gadget_initiated,
             entry,
             subscribes_selection,
             ..
@@ -2025,7 +2025,7 @@ mod tests {
         assert_eq!((session, version, covered), (4, 1, 3));
         assert_eq!(effects, [torchsnap_gadget_ui::Effect::Dismiss]);
         assert_eq!(stamp.map(|stamp| stamp.value), Some(7));
-        assert!(answers_input && subscribes_selection);
+        assert!(gadget_initiated && subscribes_selection);
         assert_eq!(entry, ViewEntry::Rebuild);
         let tree = tree.expect("a tree");
         let item = tree.collection().expect("a list").items()[0]

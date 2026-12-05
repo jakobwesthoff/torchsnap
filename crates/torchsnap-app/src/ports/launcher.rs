@@ -357,8 +357,10 @@ pub enum ViewMessage {
         effects: Vec<torchsnap_gadget_ui::Effect>,
         /// The newest interaction among the call's inputs.
         stamp: Option<UserStamp>,
-        /// The call answered what the user typed or ran.
-        answers_input: bool,
+        /// The gadget made the change on its own, a timer or a `notify`
+        /// say, also beside the user's events; the launcher holds it to
+        /// the dwell.
+        gadget_initiated: bool,
         entry: ViewEntry,
         /// The view wants to hear where the selection rests.
         subscribes_selection: bool,

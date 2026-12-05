@@ -264,18 +264,18 @@ pub(super) struct OpenedView {
     rest: Option<Task<()>>,
     /// The tree the launcher painted last, by its version.
     painted: Option<(u64, Arc<ViewTree>)>,
-    /// The selected stop as it read or ran otherwise in a painted tree
-    /// that did not answer the user, and when that tree arrived. A later
+    /// The selected stop as it read or ran otherwise in a painted tree the
+    /// gadget made on its own, and when that tree arrived. A later
     /// tree that leaves the stop as it is does not end the dwell.
     selected_changed: Option<(StopKey, Instant)>,
     /// When an update last changed what the view shows, by a new tree or
-    /// a `select`, and whether that update answered the user.
+    /// a `select`, and whether the gadget made that change on its own.
     last_change: Option<(Instant, bool)>,
     /// When the user last typed, moved, pointed or ran something here.
     input_at: Option<Instant>,
     /// Something other than the user moved the selection since their last
-    /// input: a `select`, or a tree that did not answer them and took the
-    /// selected key away.
+    /// input: a `select`, or a tree the gadget made on its own that took
+    /// the selected key away.
     host_moved: bool,
     /// The destructive action that waits for the user's confirmation.
     pub(super) confirm: Option<Confirmation>,
@@ -764,9 +764,9 @@ impl OpenedView {
         let shown = (*version, Arc::clone(tree));
         let before = self.painted.replace(shown).map(|(_, tree)| tree);
         // The selected stop is compared with the tree painted just before:
-        // a change counts from the update that brought it, unless that
-        // update answered the user.
-        if let (Some(selected), Some(before), Some((_, painted)), Some((at, false))) =
+        // a change counts from the update that brought it, when the gadget
+        // made it on its own.
+        if let (Some(selected), Some(before), Some((_, painted)), Some((at, true))) =
             (&self.selected, &before, &self.painted, self.last_change)
             && view_stops::stop_fingerprint(selected, before)
                 != view_stops::stop_fingerprint(selected, painted)
@@ -778,8 +778,8 @@ impl OpenedView {
 
     /// Whether running the selected stop at `now` is held back, as what it
     /// shows may have changed under the user's key (R3's dwell). Only a
-    /// change the user did not cause counts: an update that did not answer
-    /// their input, less than [`CHANGE_DWELL`] ago, with no input of
+    /// change the user did not cause counts: an update the gadget made on
+    /// its own, less than [`CHANGE_DWELL`] ago, with no input of
     /// theirs since. It holds while the selected stop reads or runs
     /// otherwise than before such an update, also through later trees that
     /// leave it as it is, or when something other than the user moved the
@@ -792,7 +792,7 @@ impl OpenedView {
         let moved = self.host_moved
             && self
                 .last_change
-                .is_some_and(|(at, answered)| !answered && recent(at));
+                .is_some_and(|(at, gadget)| gadget && recent(at));
         let changed = self
             .selected_changed
             .as_ref()
@@ -1399,7 +1399,7 @@ impl Launcher {
                 subscribes_selection,
                 effects,
                 stamp,
-                answers_input,
+                gadget_initiated,
                 images,
                 markdown,
                 ..
@@ -1418,7 +1418,7 @@ impl Launcher {
                     open.initial_for = None;
                 }
                 if tree.is_some() {
-                    open.last_change = Some((now, answers_input));
+                    open.last_change = Some((now, gadget_initiated));
                 }
                 // Every update carries what the session holds now, so the
                 // images of a tree arrive even with an update that brings
@@ -1431,10 +1431,9 @@ impl Launcher {
                     self.footer_line = Some(FooterLine::error(line));
                 }
                 open.settle_selection(first_tree || answers_newest_query);
-                // A tree the user did not ask for that took the selected
-                // key away moved the selection under them; so did the
-                // first tree of a rebuild that lacks the remembered stop.
-                if !first_tree && !answers_input && open.selected != before {
+                // A tree the gadget made on its own that took the selected
+                // key away moved the selection under the user.
+                if !first_tree && gadget_initiated && open.selected != before {
                     open.host_moved = true;
                 }
                 // A tree that took the stop away or changed what it reads
@@ -1451,7 +1450,10 @@ impl Launcher {
                 }
                 if first_tree && let Some(remembered) = open.remembered.take() {
                     open.select_if_present(remembered.clone());
-                    if !answers_input && open.selected.as_ref() != Some(&remembered) {
+                    // So did a first tree of its own that lacks the
+                    // remembered stop; a rebuild's open answers the user's
+                    // Escape and is no such tree.
+                    if gadget_initiated && open.selected.as_ref() != Some(&remembered) {
                         open.host_moved = true;
                     }
                 }
@@ -1482,7 +1484,7 @@ impl Launcher {
                     self.content_images
                         .update(cx, |images, cx| images.ask_refused_again(cx));
                 }
-                self.apply_view_effects(id, effects, stamp, answers_input, window, cx);
+                self.apply_view_effects(id, effects, stamp, gadget_initiated, window, cx);
             }
             ViewMessage::Failed { reason, .. } => {
                 let back = self
@@ -1523,7 +1525,7 @@ impl Launcher {
         id: u64,
         effects: Vec<torchsnap_gadget_ui::Effect>,
         stamp: Option<UserStamp>,
-        answers_input: bool,
+        gadget_initiated: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1548,7 +1550,9 @@ impl Launcher {
                 // here decides whether it needs the user's latest stamp.
                 Effect::Close => self.close_asked(current, window, cx),
                 Effect::SetQuery(text) if current => self.set_view_query(text, window, cx),
-                Effect::Select(key) if current => self.select_asked(&key, answers_input, cx),
+                Effect::Select(key) if current => {
+                    self.select_asked(&key, gadget_initiated, cx);
+                }
                 Effect::Dismiss if current => cx.defer(session::dismiss),
                 Effect::OpenSettings if current => {
                     cx.defer(move |cx| {
@@ -1645,9 +1649,9 @@ impl Launcher {
     }
 
     /// A view's `select`: the selection moves to the stop with `key` when
-    /// the view shows it, and the move holds the dwell, as the user did
-    /// not make it.
-    fn select_asked(&mut self, key: &str, answers_input: bool, cx: &mut Context<Self>) {
+    /// the view shows it. The move holds the dwell when the gadget's call
+    /// was its own change, not the answer to the user's input.
+    fn select_asked(&mut self, key: &str, gadget_initiated: bool, cx: &mut Context<Self>) {
         let room = self.view_list_room();
         let now = cx.background_executor().now();
         let Some(open) = &mut self.view else {
@@ -1682,7 +1686,7 @@ impl Launcher {
         open.selected_position = position;
         open.selected = Some(target);
         open.host_moved = true;
-        open.last_change = Some((now, answers_input));
+        open.last_change = Some((now, gadget_initiated));
         self.tell_view_selection(None, cx);
         cx.notify();
     }

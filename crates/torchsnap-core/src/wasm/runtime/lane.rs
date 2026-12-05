@@ -3076,16 +3076,10 @@ mod tests {
         ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
 
         assert!(rig.lane.wait_idle(WAIT));
-        let Ok(ViewMessage::Update {
-            effects,
-            answers_input,
-            ..
-        }) = messages.try_recv()
-        else {
+        let Ok(ViewMessage::Update { effects, .. }) = messages.try_recv() else {
             panic!("an update");
         };
         assert_eq!(effects, [Effect::ShowMessage("hi".into())]);
-        assert!(!answers_input, "it answers nothing the user did");
         let warns = rig.fake.warns.lock().unwrap().clone();
         assert_eq!(
             warns,

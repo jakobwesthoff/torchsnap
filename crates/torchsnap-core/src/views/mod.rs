@@ -101,6 +101,9 @@ pub struct UiQueued {
     pub event: UiEvent,
     pub stamp: Option<UserStamp>,
     pub seq: u64,
+    /// No user input caused the event, or one it replaced: a timer, a
+    /// setting change, a `notify`, the echo of the gadget's `set-query`.
+    pub gadget: bool,
 }
 
 /// What a view's call answered with.
@@ -151,11 +154,12 @@ pub enum ViewMessage {
         /// The newest user stamp among the call's events or the open's.
         stamp: Option<UserStamp>,
         entry: UpdateEntry,
-        /// The call answered what the user typed or ran: its batch held a
-        /// stamped query change or action, or it was the open the user
-        /// asked for. A tree that does not answer the user is held to the
-        /// dwell before its actions run.
-        answers_input: bool,
+        /// The gadget made this change on its own: the call's batch held an
+        /// event no user input caused (a timer, a setting change, a
+        /// `notify`, the echo of its own `set-query`), also beside events
+        /// of the user's. The launcher holds such a change to the dwell
+        /// before its actions run. An open, a rebuild included, never is.
+        gadget_initiated: bool,
         /// Every image the session holds now. Bytes can arrive in a call
         /// that sends no tree, so the launcher resolves the images of the
         /// tree it shows on every update.

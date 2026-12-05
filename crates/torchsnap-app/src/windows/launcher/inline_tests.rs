@@ -251,8 +251,7 @@ fn send(port: &InlinePort, message: SearchMessage, cx: &mut VisualTestContext) {
 }
 
 /// A launcher whose search for "a" answered `entries` and then `view`,
-/// 400 ms later: a view that took the selection from the first row has
-/// been there long enough to take keys.
+/// 400 ms later.
 fn answered<'a>(
     port: &Arc<InlinePort>,
     entries: Vec<SourcedEntry>,
@@ -1045,7 +1044,9 @@ fn a_view_the_users_typing_changed_holds_nothing_back(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_view_that_takes_the_selection_from_a_row_takes_no_enter_for_400_ms(cx: &mut TestAppContext) {
+fn a_view_of_the_search_that_takes_the_selection_from_a_row_takes_enter_at_once(
+    cx: &mut TestAppContext,
+) {
     let port = Arc::new(InlinePort::default());
     let (launcher, cx) = answered(&port, rows(2), None, cx);
     assert_eq!(selection(&launcher, cx), Some(0));
@@ -1059,11 +1060,35 @@ fn a_view_that_takes_the_selection_from_a_row_takes_no_enter_for_400_ms(cx: &mut
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 
-    assert!(port.inlines_run().is_empty());
-    assert!(
-        port.rows_run().is_empty(),
-        "the row is not selected any more"
+    // The view answers the key that started the search, however late.
+    assert_eq!(port.inlines_run().len(), 1);
+    assert!(port.rows_run().is_empty());
+    assert_eq!(footer_of(&launcher, cx), None);
+}
+
+#[gpui::test]
+fn a_refreshed_view_that_takes_the_selection_from_a_row_takes_no_enter_for_400_ms(
+    cx: &mut TestAppContext,
+) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(2), None, cx);
+    assert_eq!(selection(&launcher, cx), Some(0));
+
+    send(
+        &port,
+        SearchMessage::Inline(Some(Box::new(refreshed(1, "4")))),
+        cx,
     );
+    assert_eq!(
+        selection(&launcher, cx),
+        None,
+        "the view took the selection"
+    );
+    advance(399, cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    assert!(port.inlines_run().is_empty());
     assert_eq!(
         footer_of(&launcher, cx),
         Some(FooterLine::warning("Changed, press again"))
@@ -1116,19 +1141,17 @@ fn a_view_that_arrives_right_after_the_key_answers_the_typing_and_takes_enter(
 }
 
 #[gpui::test]
-fn a_view_that_arrives_well_after_the_key_still_takes_no_enter_for_400_ms(cx: &mut TestAppContext) {
+fn a_view_that_arrives_well_after_the_key_still_answers_the_typing_and_takes_enter(
+    cx: &mut TestAppContext,
+) {
     let port = Arc::new(InlinePort::default());
     let (launcher, cx) = view_after_typing(&port, 600, cx);
 
-    advance(399, cx);
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 
-    assert!(port.inlines_run().is_empty());
-    assert_eq!(
-        footer_of(&launcher, cx),
-        Some(FooterLine::warning("Changed, press again"))
-    );
+    assert_eq!(port.inlines_run().len(), 1);
+    assert_eq!(footer_of(&launcher, cx), None);
 }
 
 #[gpui::test]

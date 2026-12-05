@@ -525,6 +525,7 @@ impl Sessions {
         }
         slot.next_seq += 1;
         let queued = UiQueued {
+            gadget: caused_by_gadget(&event, stamp),
             event,
             stamp,
             seq: slot.next_seq,
@@ -542,7 +543,14 @@ impl Sessions {
                             (old, None) => old,
                             (_, new) => new,
                         };
-                        *waiting = UiQueued { stamp, ..queued };
+                        // The gadget's echo merged with the user's text
+                        // keeps the call the gadget's own.
+                        let gadget = waiting.gadget || queued.gadget;
+                        *waiting = UiQueued {
+                            stamp,
+                            gadget,
+                            ..queued
+                        };
                         return Some(slot.next_seq);
                     }
                     Some(_) => {}
@@ -886,8 +894,21 @@ impl Sessions {
                         // stamp, answers the user; a rebuild answers nothing
                         // they did.
                         let answers_input = !request.rebuild && request.stamp.is_some();
-                        let (message, judged) =
-                            publish(id, slot, reply, entry, request.stamp, 0, answers_input);
+                        // An open, a rebuild included, answers whoever
+                        // asked for the view; it is no change of the
+                        // gadget's own.
+                        let (message, judged) = publish(
+                            id,
+                            slot,
+                            reply,
+                            entry,
+                            Answered {
+                                stamp: request.stamp,
+                                covered: 0,
+                                answers_input,
+                                gadget_initiated: false,
+                            },
+                        );
                         warnings.extend(judged.dropped);
                         Finished {
                             message: Some((slot.sink.clone(), message)),
@@ -924,6 +945,7 @@ impl Sessions {
                     queued.stamp.is_some()
                         && matches!(queued.event, UiEvent::Query(_) | UiEvent::Action(_))
                 });
+                let gadget_initiated = events.iter().any(|queued| queued.gadget);
                 let mut warnings = Vec::new();
                 // An answered ask is done; a failed call drops it too, so a
                 // failing view is not called again and again, and the same
@@ -952,9 +974,12 @@ impl Sessions {
                             slot,
                             reply,
                             UpdateEntry::Update,
-                            stamp,
-                            covered,
-                            answers_input,
+                            Answered {
+                                stamp,
+                                covered,
+                                answers_input,
+                                gadget_initiated,
+                            },
                         )
                     }
                     // The session stays with its last good tree and its
@@ -972,7 +997,7 @@ impl Sessions {
                             effects: Vec::new(),
                             stamp,
                             entry: UpdateEntry::Update,
-                            answers_input,
+                            gadget_initiated,
                             images: slot.images.snapshot(),
                             markdown: Arc::clone(&slot.markdown),
                         },
@@ -1251,16 +1276,43 @@ fn judge_window(
     ))
 }
 
+/// Whether the gadget, not the user, caused `event`. The launcher's own
+/// report of where the selection rests carries no stamp yet follows the
+/// user's keys, so it is not the gadget's.
+fn caused_by_gadget(event: &UiEvent, stamp: Option<UserStamp>) -> bool {
+    match event {
+        UiEvent::Tick(_) | UiEvent::Setting { .. } | UiEvent::Message(_) => true,
+        UiEvent::Query(_) => stamp.is_none(),
+        UiEvent::Selected(_) | UiEvent::Action(_) => false,
+    }
+}
+
+/// What a finished call's events were, for the message it publishes.
+struct Answered {
+    /// The newest user stamp among them.
+    stamp: Option<UserStamp>,
+    /// The highest `seq` among them.
+    covered: u64,
+    /// They held a stamped query change or action, or the user's open.
+    answers_input: bool,
+    /// They held an event no user input caused.
+    gadget_initiated: bool,
+}
+
 /// The `Update` of a call whose reply arrived for an open session.
 fn publish(
     id: SessionId,
     slot: &mut Slot,
     reply: crate::views::SessionReply,
     entry: UpdateEntry,
-    stamp: Option<UserStamp>,
-    covered: u64,
-    answers_input: bool,
+    answered: Answered,
 ) -> (ViewMessage, Judged) {
+    let Answered {
+        stamp,
+        covered,
+        answers_input,
+        gadget_initiated,
+    } = answered;
     let refused_tree = matches!(reply.tree, TreeReply::Refused(_));
     let kind = CallKind {
         entry,
@@ -1311,7 +1363,7 @@ fn publish(
         effects: judged.ui,
         stamp,
         entry,
-        answers_input,
+        gadget_initiated,
         images: slot.images.snapshot(),
         markdown: Arc::clone(&slot.markdown),
     };
@@ -1804,45 +1856,98 @@ mod tests {
         );
     }
 
-    /// The `answers_input` of the message a finished call publishes.
-    fn answers(sessions: &mut Sessions, events: Vec<(UiEvent, Option<UserStamp>)>) -> bool {
+    /// The `gadget_initiated` of the message a finished call publishes.
+    fn initiated(sessions: &mut Sessions, events: Vec<(UiEvent, Option<UserStamp>)>) -> bool {
         for (event, stamp) in events {
             sessions.send(SessionId(1), event, stamp);
         }
         let work = sessions.take_work(SessionId(1)).expect("an update");
         let finished = sessions.finish(SessionId(1), &work, Ok(Some(valid("a"))), false);
         match finished.message {
-            Some((_, ViewMessage::Update { answers_input, .. })) => answers_input,
+            Some((
+                _,
+                ViewMessage::Update {
+                    gadget_initiated, ..
+                },
+            )) => gadget_initiated,
             other => panic!("an update, got {other:?}"),
         }
     }
 
-    #[test]
-    fn a_call_answers_input_only_for_stamped_queries_and_actions() {
-        let mut sessions = with_tree("a");
-        assert!(answers(&mut sessions, vec![(query("a"), Some(stamp(1)))]));
-        assert!(
-            !answers(&mut sessions, vec![(query("b"), None)]),
-            "a set-query echo"
-        );
-        assert!(!answers(
-            &mut sessions,
-            vec![(UiEvent::Selected(Some("h1".into())), Some(stamp(2)))]
-        ));
-        assert!(answers(
-            &mut sessions,
-            vec![(UiEvent::Action("x".into()), Some(stamp(3)))]
-        ));
-        assert!(!answers(&mut sessions, vec![(tick("t"), None)]));
+    fn selected(key: &str) -> UiEvent {
+        UiEvent::Selected(Some(key.into()))
     }
 
     #[test]
-    fn a_user_open_answers_input_and_a_rebuild_or_an_unstamped_open_does_not() {
-        for (rebuild, stamped, expected) in [
-            (false, true, true),
-            (false, false, false),
-            (true, false, false),
-        ] {
+    fn a_call_is_the_gadgets_own_when_its_batch_holds_an_event_no_user_input_caused() {
+        let mut sessions = with_tree("a");
+        let setting = UiEvent::Setting {
+            key: "units".into(),
+            value: "\"metric\"".into(),
+        };
+        let cases = [
+            (query("a"), Some(stamp(1)), false, "typing"),
+            (query("b"), None, true, "a set-query echo"),
+            (selected("h1"), Some(stamp(2)), false, "the user's move"),
+            (
+                selected("h2"),
+                None,
+                false,
+                "the launcher's report of a move",
+            ),
+            (
+                UiEvent::Action("x".into()),
+                Some(stamp(3)),
+                false,
+                "an action",
+            ),
+            (tick("t"), None, true, "a timer"),
+            (setting, None, true, "a setting change"),
+            (UiEvent::Message("synced".into()), None, true, "a notify"),
+        ];
+        for (event, stamp, expected, what) in cases {
+            assert_eq!(
+                initiated(&mut sessions, vec![(event, stamp)]),
+                expected,
+                "{what}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_batch_that_mixes_the_users_events_with_the_gadgets_is_the_gadgets() {
+        let mut sessions = with_tree("a");
+        assert!(initiated(
+            &mut sessions,
+            vec![(selected("h1"), Some(stamp(1))), (tick("t"), None)]
+        ));
+        assert!(initiated(
+            &mut sessions,
+            vec![
+                (query("a"), Some(stamp(2))),
+                (UiEvent::Message("m".into()), None)
+            ]
+        ));
+    }
+
+    #[test]
+    fn an_echo_that_replaces_the_users_query_makes_the_call_the_gadgets() {
+        let mut sessions = with_tree("a");
+        assert!(initiated(
+            &mut sessions,
+            vec![(query("a"), Some(stamp(1))), (query("b"), None)]
+        ));
+        // The other way round the user's text replaces the echo, which
+        // still came from the gadget.
+        assert!(initiated(
+            &mut sessions,
+            vec![(query("c"), None), (query("d"), Some(stamp(2)))]
+        ));
+    }
+
+    #[test]
+    fn no_open_is_the_gadgets_own_change() {
+        for (rebuild, stamped) in [(false, true), (false, false), (true, false)] {
             let mut sessions = Sessions::default();
             let mut open = request();
             open.rebuild = rebuild;
@@ -1853,7 +1958,7 @@ mod tests {
             let Some((
                 _,
                 ViewMessage::Update {
-                    answers_input,
+                    gadget_initiated,
                     entry,
                     ..
                 },
@@ -1861,10 +1966,7 @@ mod tests {
             else {
                 panic!("an update");
             };
-            assert_eq!(
-                answers_input, expected,
-                "rebuild {rebuild}, stamped {stamped}"
-            );
+            assert!(!gadget_initiated, "rebuild {rebuild}, stamped {stamped}");
             assert_eq!(
                 entry,
                 if rebuild {
@@ -1894,7 +1996,7 @@ mod tests {
                 .collect(),
             stamp: None,
             entry: UpdateEntry::Update,
-            answers_input: false,
+            gadget_initiated: false,
             images: ViewImages::default(),
             markdown: ViewMarkdown::default(),
         }
