@@ -1,0 +1,54 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Assembly of Torchsnap.app from the GPUI binary (ADR 0080). Signing,
+# the DMG and the release recipes use the bundle this file makes.
+
+# Where `bundle` leaves Torchsnap.app.
+BUNDLE_OUT := "target/bundle"
+
+# The release binary is built outside the home directory: the Metal
+# shader compile and the build scripts write their working paths into
+# the binary, and a path below $HOME would reach every download.
+# `--remap-path-prefix` takes the home directory and the checkout out
+# of the paths rustc embeds. `tools/verify-bundle --check-paths` fails
+# on whatever remains, minus `packaging/macos/path-allowlist.txt`.
+# `/private/tmp` is emptied by the system from time to time, and the
+# next release build then compiles everything again.
+
+# Build the release binary and assemble Torchsnap.app (macOS)
+[macos]
+bundle:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    checkout="$PWD"
+    target_dir="${TORCHSNAP_RELEASE_TARGET_DIR:-/private/tmp/torchsnap-release-$(id -u)-$(printf %s "$checkout" | shasum | cut -c1-8)}"
+    case "$target_dir" in
+        "$HOME"/*) echo "TORCHSNAP_RELEASE_TARGET_DIR must be outside \$HOME: $target_dir" >&2; exit 1 ;;
+    esac
+
+    # The checkout lies below $HOME, so its remap comes last: rustc
+    # applies the last matching prefix.
+    export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/home --remap-path-prefix=$checkout=/torchsnap"
+    MACOSX_DEPLOYMENT_TARGET="$(tr -d '[:space:]' < packaging/macos/min-macos)"
+    export MACOSX_DEPLOYMENT_TARGET
+
+    version=$(cargo metadata --no-deps --format-version 1 \
+        | jq -r '.packages[] | select(.name == "torchsnap-app") | .version')
+    [ -n "$version" ] || { echo "no torchsnap-app version in cargo metadata" >&2; exit 1; }
+
+    just stage-bundled-gadgets
+    CARGO_TARGET_DIR="$target_dir" cargo build --release -p torchsnap-app --bin torchsnap
+
+    tools/bundle-app \
+        --binary "$target_dir/release/torchsnap" \
+        --version "$version" \
+        --out "{{ BUNDLE_OUT }}"
+    tools/verify-bundle "{{ BUNDLE_OUT }}/Torchsnap.app" --check-paths
+
+# Check an assembled bundle, for example `just bundle-verify --signed` (macOS)
+[macos]
+bundle-verify *ARGS:
+    tools/verify-bundle "{{ BUNDLE_OUT }}/Torchsnap.app" {{ ARGS }}

@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Check an assembled Torchsnap.app against what the release decides.
+#
+# Always:
+# - Info.plist: identity, executable, icons, `LSUIElement`, and the
+#   registration of `.torchsnap` files (ADR 52) and the app icon
+#   (ADR 60), the checks `tools/verify-bundle-plist` makes for the
+#   Tauri bundle.
+# - The executable exists, is arm64 only, and its `minos` equals
+#   `LSMinimumSystemVersion` and `packaging/macos/min-macos`.
+# - Every path of `packaging/macos/required-resources.txt` exists.
+# - No `._*` file anywhere in the bundle.
+#
+# With `--signed`: the signature verifies deeply and strictly, the
+# hardened runtime flag is set and the two entitlements the gadget
+# runtime needs are present (ADR 0046).
+# With `--stapled`: `stapler validate` accepts the ticket.
+# With `--check-paths`: the executable's strings hold no path below the
+# home directory or the checkout, except paths that start with an entry
+# of `packaging/macos/path-allowlist.txt`. A release binary carries the
+# maintainer's home path into every download otherwise.
+#
+# Usage:
+#   tools/verify-bundle <path/to/Torchsnap.app> [--signed] [--stapled]
+#       [--check-paths [--home DIR] [--checkout DIR] [--allowlist FILE]]
+#       [--min-macos FILE] [--required-resources FILE]
+#
+
+import argparse
+import os
+import pathlib
+import plistlib
+import re
+import subprocess
+import sys
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+PACKAGING = REPO / "packaging/macos"
+EXECUTABLE = "torchsnap"
+ENTITLEMENTS = (
+    "com.apple.security.cs.disable-library-validation",
+    "com.apple.security.cs.allow-unsigned-executable-memory",
+)
+
+failures = []
+
+
+def ok(message):
+    print(f"ok        {message}")
+
+
+def fail(message):
+    print(f"wrong     {message}")
+    failures.append(message)
+
+
+def check(condition, success, failure):
+    if condition:
+        ok(success)
+    else:
+        fail(failure)
+    return condition
+
+
+def dotted(version):
+    """Compare macOS versions numerically: 11.0 and 11.0.0 are equal."""
+    parts = [int(p) for p in version.split(".")]
+    return tuple(parts + [0] * (3 - len(parts)))
+
+
+def run(*command):
+    return subprocess.run(list(map(str, command)), capture_output=True, text=True)
+
+
+def read_list(path):
+    lines = []
+    for raw in pathlib.Path(path).read_text().splitlines():
+        line = raw.strip()
+        if line and not line.startswith("#"):
+            lines.append(line)
+    return lines
+
+
+# =========================================================
+# Info.plist
+# =========================================================
+
+def get_path(value, keys):
+    """Follow dict keys and list indexes; None when the path breaks."""
+    for key in keys:
+        try:
+            value = value[key]
+        except (KeyError, IndexError, TypeError):
+            return None
+    return value
+
+
+def expect(plist, keys, expected):
+    label = ":".join(map(str, keys))
+    actual = get_path(plist, keys)
+    if actual is None:
+        fail(f"{label} is missing (expected {expected!r})")
+    else:
+        check(actual == expected, f"{label} = {expected}", f"{label}: {actual!r} (expected {expected!r})")
+
+
+def check_plist(plist):
+    exported = ["UTExportedTypeDeclarations", 0]
+    expect(plist, exported + ["UTTypeIdentifier"], "app.torchsnap.gadget")
+    expect(plist, exported + ["UTTypeConformsTo"], ["public.data"])
+    tags = exported + ["UTTypeTagSpecification"]
+    expect(plist, tags + ["public.filename-extension"], ["torchsnap"])
+    expect(plist, tags + ["public.mime-type"], ["application/vnd.torchsnap.gadget+zip"])
+    expect(plist, exported + ["UTTypeIconFile"], "gadget-document.icns")
+    document = ["CFBundleDocumentTypes", 0]
+    expect(plist, document + ["CFBundleTypeName"], "Torchsnap Gadget")
+    expect(plist, document + ["CFBundleTypeRole"], "Viewer")
+    expect(plist, document + ["LSHandlerRank"], "Owner")
+    expect(plist, document + ["LSItemContentTypes"], ["app.torchsnap.gadget"])
+    expect(plist, document + ["CFBundleTypeIconFile"], "gadget-document.icns")
+    expect(plist, ["CFBundleIdentifier"], "app.torchsnap")
+    expect(plist, ["CFBundleExecutable"], EXECUTABLE)
+    expect(plist, ["CFBundlePackageType"], "APPL")
+    expect(plist, ["CFBundleIconName"], "AppIcon")
+    expect(plist, ["CFBundleIconFile"], "icon.icns")
+    expect(plist, ["LSUIElement"], True)
+    check(
+        "LSRequiresCarbon" not in plist,
+        "LSRequiresCarbon absent",
+        "LSRequiresCarbon is present; the key is obsolete",
+    )
+
+
+# =========================================================
+# Executable
+# =========================================================
+
+def check_executable(binary, plist, min_macos_file):
+    if not check(binary.is_file(), f"{binary} exists", f"{binary} is missing (Contents/MacOS/{EXECUTABLE})"):
+        return
+    archs = run("lipo", "-archs", binary).stdout.split()
+    check(archs == ["arm64"], "arm64 only", f"architectures are {archs}, expected only arm64")
+
+    build = run("vtool", "-show-build", binary).stdout
+    found = re.search(r"minos\s+(\S+)", build)
+    minos = found.group(1) if found else None
+    file_version = read_list(min_macos_file)[0]
+    declared = plist.get("LSMinimumSystemVersion")
+    if minos is None:
+        fail("vtool shows no minos for the binary")
+        return
+    check(
+        declared is not None and dotted(declared) == dotted(file_version),
+        f"LSMinimumSystemVersion = {file_version}",
+        f"LSMinimumSystemVersion {declared!r} differs from {min_macos_file} ({file_version})",
+    )
+    check(
+        dotted(minos) == dotted(file_version),
+        f"binary minos = {file_version}",
+        f"binary minos {minos} differs from {min_macos_file} ({file_version})",
+    )
+
+
+# =========================================================
+# Resources and stray files
+# =========================================================
+
+def check_resources(app, required_file):
+    resources = app / "Contents/Resources"
+    for entry in read_list(required_file):
+        path = resources / entry
+        if entry.endswith("/"):
+            has_file = path.is_dir() and any(p.is_file() for p in path.rglob("*"))
+            check(has_file, f"{entry} holds files", f"{entry} is missing or holds no file")
+        else:
+            check(path.is_file(), f"{entry} exists", f"{entry} is missing")
+
+
+def check_no_apple_double(app):
+    strays = sorted(str(p.relative_to(app)) for p in app.rglob("._*"))
+    check(not strays, "no ._* files", f"AppleDouble files in the bundle: {strays}")
+
+
+# =========================================================
+# Signature
+# =========================================================
+
+def check_signed(app):
+    verify = run("codesign", "--verify", "--deep", "--strict", app)
+    if not check(
+        verify.returncode == 0,
+        "codesign verifies deep and strict",
+        "codesign --verify --deep --strict failed: " + verify.stderr.strip(),
+    ):
+        return
+    details = run("codesign", "-d", "--verbose=2", app).stderr
+    flags = re.search(r"flags=0x[0-9a-f]+\(([^)]*)\)", details)
+    runtime = bool(flags) and "runtime" in flags.group(1).split(",")
+    check(runtime, "hardened runtime flag set", "hardened runtime flag (runtime) is not set")
+
+    entitlements = run("codesign", "-d", "--entitlements", ":-", app).stdout
+    start = entitlements.find("<?xml")
+    present = {}
+    if start >= 0:
+        try:
+            present = plistlib.loads(entitlements[start:].encode())
+        except Exception:
+            present = {}
+    for key in ENTITLEMENTS:
+        check(present.get(key) is True, f"entitlement {key}", f"entitlement {key} is missing")
+
+
+def check_stapled(app):
+    result = run("xcrun", "stapler", "validate", "-q", app)
+    check(result.returncode == 0, "stapler validates the ticket", "stapler validate failed: " + result.stdout.strip() + result.stderr.strip())
+
+
+# =========================================================
+# Build-machine paths in the binary
+# =========================================================
+
+def check_paths(binary, home, checkout, allowlist):
+    if not binary.is_file():
+        return
+    strings = run("strings", "-a", binary).stdout
+    allowed = read_list(allowlist) if allowlist else []
+    leaks = set()
+    for prefix in {p.rstrip("/") for p in (home, checkout) if p}:
+        for match in re.finditer(re.escape(prefix) + r"[\w./@+~-]*", strings):
+            text = match.group(0)
+            if not any(text.startswith(a) for a in allowed):
+                leaks.add(text[:200])
+    check(
+        not leaks,
+        "no build-machine paths in the binary",
+        "build-machine paths in the binary, remap them or allowlist a prefix: " + ", ".join(sorted(leaks)[:10]) + (f" (and {len(leaks) - 10} more)" if len(leaks) > 10 else ""),
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Verify an assembled Torchsnap.app")
+    parser.add_argument("app")
+    parser.add_argument("--signed", action="store_true")
+    parser.add_argument("--stapled", action="store_true")
+    parser.add_argument("--check-paths", action="store_true")
+    parser.add_argument("--home", default=os.environ.get("HOME"))
+    parser.add_argument("--checkout", default=str(REPO))
+    parser.add_argument("--allowlist", default=str(PACKAGING / "path-allowlist.txt"))
+    parser.add_argument("--min-macos", default=str(PACKAGING / "min-macos"))
+    parser.add_argument("--required-resources", default=str(PACKAGING / "required-resources.txt"))
+    args = parser.parse_args()
+
+    app = pathlib.Path(args.app)
+    plist_path = app / "Contents/Info.plist"
+    if not plist_path.is_file():
+        print(f"no Info.plist at {plist_path}", file=sys.stderr)
+        return 1
+    plist = plistlib.loads(plist_path.read_bytes())
+    binary = app / "Contents/MacOS" / EXECUTABLE
+
+    check_plist(plist)
+    check_executable(binary, plist, args.min_macos)
+    check_resources(app, args.required_resources)
+    check_no_apple_double(app)
+    if args.signed:
+        check_signed(app)
+    if args.stapled:
+        check_stapled(app)
+    if args.check_paths:
+        check_paths(binary, args.home, args.checkout, args.allowlist)
+
+    if failures:
+        print(f"{len(failures)} check(s) failed for {app}", file=sys.stderr)
+        return 1
+    print(f"{app} is assembled as decided")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

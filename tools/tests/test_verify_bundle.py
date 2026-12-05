@@ -1,0 +1,249 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for tools/verify-bundle. Each test assembles a bundle from a
+# stub binary with tools/bundle-app, checks that it passes, or breaks
+# one property and checks that the tool names it.
+
+import os
+import plistlib
+import stat
+import subprocess
+import tempfile
+import pathlib
+
+import bundle_fixtures as fx
+
+ENTITLEMENTS = {
+    "com.apple.security.cs.disable-library-validation": True,
+    "com.apple.security.cs.allow-unsigned-executable-memory": True,
+}
+
+
+class VerifyCase(fx.BundleCase):
+    def verify(self, *args, env=None):
+        return self.run_tool(fx.VERIFY_BUNDLE, self.app, *args, env=env)
+
+    def assert_fails_naming(self, result, text):
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn(text, result.stdout + result.stderr)
+
+    def edit_plist(self, **changes):
+        path = self.app / "Contents/Info.plist"
+        plist = plistlib.loads(path.read_bytes())
+        for key, value in changes.items():
+            if value is None:
+                plist.pop(key, None)
+            else:
+                plist[key] = value
+        path.write_bytes(plistlib.dumps(plist))
+
+    def sign(self, entitlements=ENTITLEMENTS, runtime=True):
+        path = self.scratch / "entitlements.plist"
+        path.write_bytes(plistlib.dumps(entitlements))
+        command = ["codesign", "--force", "--sign", "-", "--entitlements", str(path)]
+        if runtime:
+            command += ["--options", "runtime"]
+        subprocess.run([*command, str(self.app)], check=True, capture_output=True)
+
+
+class StructureTest(VerifyCase):
+    def test_an_assembled_bundle_passes(self):
+        self.assemble_ok()
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_a_missing_executable_fails(self):
+        self.assemble_ok()
+        (self.app / "Contents/MacOS/torchsnap").unlink()
+        self.assert_fails_naming(self.verify(), "Contents/MacOS/torchsnap")
+
+    def test_a_missing_required_resource_fails_and_names_it(self):
+        self.assemble_ok()
+        (self.app / "Contents/Resources/Assets.car").unlink()
+        self.assert_fails_naming(self.verify(), "Assets.car")
+
+    def test_an_empty_required_directory_fails(self):
+        self.assemble_ok()
+        for path in (self.app / "Contents/Resources/gadgets").iterdir():
+            path.unlink()
+        self.assert_fails_naming(self.verify(), "gadgets/")
+
+    def test_an_apple_double_file_fails(self):
+        self.assemble_ok()
+        (self.app / "Contents/Resources/._icon.icns").write_bytes(b"x")
+        self.assert_fails_naming(self.verify(), "._icon.icns")
+
+    def test_a_given_required_resources_file_replaces_the_default(self):
+        self.assemble_ok()
+        extra = self.scratch / "required.txt"
+        extra.write_text("mascot/images/\nnot-there.bin\n")
+        self.assert_fails_naming(self.verify("--required-resources", extra), "not-there.bin")
+
+
+class PlistTest(VerifyCase):
+    def test_wrong_executable_name_fails(self):
+        self.assemble_ok()
+        self.edit_plist(CFBundleExecutable="other")
+        self.assert_fails_naming(self.verify(), "CFBundleExecutable")
+
+    def test_wrong_identifier_fails(self):
+        self.assemble_ok()
+        self.edit_plist(CFBundleIdentifier="app.other")
+        self.assert_fails_naming(self.verify(), "CFBundleIdentifier")
+
+    def test_ui_element_off_fails(self):
+        self.assemble_ok()
+        self.edit_plist(LSUIElement=False)
+        self.assert_fails_naming(self.verify(), "LSUIElement")
+
+    def test_missing_icon_name_fails(self):
+        self.assemble_ok()
+        self.edit_plist(CFBundleIconName=None)
+        self.assert_fails_naming(self.verify(), "CFBundleIconName")
+
+    def test_broken_gadget_registration_fails(self):
+        self.assemble_ok()
+        path = self.app / "Contents/Info.plist"
+        plist = plistlib.loads(path.read_bytes())
+        plist["CFBundleDocumentTypes"][0]["LSHandlerRank"] = "Default"
+        path.write_bytes(plistlib.dumps(plist))
+        self.assert_fails_naming(self.verify(), "LSHandlerRank")
+
+    def test_obsolete_carbon_key_fails(self):
+        self.assemble_ok()
+        self.edit_plist(LSRequiresCarbon=True)
+        self.assert_fails_naming(self.verify(), "LSRequiresCarbon")
+
+
+class MinimumMacosTest(VerifyCase):
+    def test_binary_minos_below_the_plist_fails(self):
+        self.assemble_ok(binary=fx.compile_stub(self.scratch, min_os="11.0"))
+        self.edit_plist(LSMinimumSystemVersion="12.0")
+        self.assert_fails_naming(self.verify(), "minos")
+
+    def test_binary_minos_above_the_file_fails(self):
+        self.assemble_ok(binary=fx.compile_stub(self.scratch, min_os="12.0"))
+        self.assert_fails_naming(self.verify(), "minos")
+
+    def test_plist_and_file_disagreeing_fails(self):
+        self.assemble_ok()
+        other = self.scratch / "min-macos"
+        other.write_text("12.0\n")
+        self.assert_fails_naming(self.verify("--min-macos", other), "LSMinimumSystemVersion")
+
+    def test_a_trailing_zero_is_not_a_difference(self):
+        self.assemble_ok()
+        same = self.scratch / "min-macos"
+        same.write_text("11.0.0\n")
+        self.assertEqual(self.verify("--min-macos", same).returncode, 0)
+
+
+class ArchitectureTest(VerifyCase):
+    def test_an_x86_64_only_binary_fails(self):
+        self.assemble_ok(binary=fx.compile_stub(self.scratch, arch="x86_64", min_os="11.0"))
+        self.assert_fails_naming(self.verify(), "arm64")
+
+
+class SignatureTest(VerifyCase):
+    def test_signed_with_runtime_and_entitlements_passes(self):
+        self.assemble_ok()
+        self.sign()
+        result = self.verify("--signed")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_unsigned_fails_with_signed(self):
+        self.assemble_ok()
+        self.assert_fails_naming(self.verify("--signed"), "codesign")
+
+    def test_signed_without_hardened_runtime_fails(self):
+        self.assemble_ok()
+        self.sign(runtime=False)
+        self.assert_fails_naming(self.verify("--signed"), "runtime")
+
+    def test_signed_without_an_entitlement_fails_and_names_it(self):
+        self.assemble_ok()
+        self.sign(entitlements={"com.apple.security.cs.disable-library-validation": True})
+        self.assert_fails_naming(
+            self.verify("--signed"), "com.apple.security.cs.allow-unsigned-executable-memory"
+        )
+
+    def test_a_signature_broken_after_signing_fails(self):
+        self.assemble_ok()
+        self.sign()
+        (self.app / "Contents/Resources/icon.icns").write_bytes(b"changed")
+        self.assert_fails_naming(self.verify("--signed"), "codesign")
+
+    def test_stapled_asks_stapler_and_fails_when_it_does(self):
+        self.assemble_ok()
+        fake = self.scratch / "bin"
+        fake.mkdir()
+        xcrun = fake / "xcrun"
+        xcrun.write_text("#!/bin/sh\necho \"xcrun $*\" >> \"$XCRUN_LOG\"\nexit ${XCRUN_EXIT:-0}\n")
+        xcrun.chmod(0o755)
+        log = self.scratch / "xcrun.log"
+        env = {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}", "XCRUN_LOG": str(log)}
+        ok = self.verify("--stapled", env=env)
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        self.assertIn("stapler validate", log.read_text())
+        failing = self.verify("--stapled", env={**env, "XCRUN_EXIT": "65"})
+        self.assert_fails_naming(failing, "stapler")
+
+
+class PathLeakTest(VerifyCase):
+    def setUp(self):
+        super().setUp()
+        self.home = self.scratch / "home/builder"
+        self.checkout = self.scratch / "checkout"
+
+    def leak_args(self, *extra):
+        return ["--check-paths", "--home", self.home, "--checkout", self.checkout, *extra]
+
+    def test_a_clean_binary_passes(self):
+        self.assemble_ok()
+        result = self.verify(*self.leak_args())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_the_home_directory_in_the_binary_fails(self):
+        leaked = f"{self.home}/.cargo/registry/src/foo.rs"
+        self.assemble_ok(binary=fx.compile_stub(self.scratch, text=leaked))
+        self.assert_fails_naming(self.verify(*self.leak_args()), str(self.home))
+
+    def test_the_checkout_path_in_the_binary_fails(self):
+        leaked = f"{self.checkout}/crates/app/src/main.rs"
+        self.assemble_ok(binary=fx.compile_stub(self.scratch, text=leaked))
+        self.assert_fails_naming(self.verify(*self.leak_args()), str(self.checkout))
+
+    def test_a_path_that_starts_with_an_allowlist_entry_passes(self):
+        leaked = f"{self.home}/Library/Caches/shaders.metallib"
+        self.assemble_ok(binary=fx.compile_stub(self.scratch, text=leaked))
+        allow = self.scratch / "allow.txt"
+        allow.write_text(f"# why\n{self.home}/Library/Caches/\n")
+        result = self.verify(*self.leak_args("--allowlist", allow))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_an_allowlist_entry_does_not_cover_other_paths(self):
+        leaked = f"{self.home}/.cargo/foo.rs"
+        self.assemble_ok(binary=fx.compile_stub(self.scratch, text=leaked))
+        allow = self.scratch / "allow.txt"
+        allow.write_text(f"{self.home}/Library/Caches/\n")
+        self.assert_fails_naming(self.verify(*self.leak_args("--allowlist", allow)), ".cargo")
+
+    def test_paths_are_ignored_without_the_flag(self):
+        leaked = f"{self.home}/.cargo/foo.rs"
+        self.assemble_ok(binary=fx.compile_stub(self.scratch, text=leaked))
+        self.assertEqual(self.verify().returncode, 0)
+
+    def test_home_defaults_to_the_environment(self):
+        leaked = f"{self.home}/x.rs"
+        self.assemble_ok(binary=fx.compile_stub(self.scratch, text=leaked))
+        env = {**os.environ, "HOME": str(self.home)}
+        result = self.verify("--check-paths", "--checkout", self.checkout, env=env)
+        self.assert_fails_naming(result, str(self.home))
+
+
+if __name__ == "__main__":
+    import unittest
+
+    unittest.main()
