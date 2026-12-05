@@ -1,0 +1,6 @@
+[gadget]
+id = "fixture"
+
+[permissions.opener]
+open-path = true
+reveal-path = true

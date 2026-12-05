@@ -20,11 +20,12 @@ serde_json = "1"
 torchsnap-gadget-ui = { version = "0.4.0", path = "../gadget-ui" }
 rusqlite = { version = "0.40", default-features = false, features = ["bundled"], optional = true }
 toml = { version = "1.2", optional = true }
+url = { version = "2.5.8", optional = true }
 
 [features]
 # Native fakes for every host service, so a gadget's tests run on the
 # host target. Gadgets turn it on in their own `[dev-dependencies]`.
-testing = ["dep:rusqlite", "dep:toml"]
+testing = ["dep:rusqlite", "dep:toml", "dep:url"]
 
 [dev-dependencies]
 # The SDK's own tests run against the same fakes a gadget's tests use.

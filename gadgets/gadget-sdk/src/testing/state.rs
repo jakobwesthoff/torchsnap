@@ -36,7 +36,38 @@ pub enum Opened {
     Reveal(String),
 }
 
+/// What the gadget's manifest grants. The host refuses a gadget that
+/// imports a service its manifest does not grant, and holds each service
+/// to the limits of its grant (schemes, origins, readable paths).
+#[derive(Debug, Default, Clone)]
+pub(crate) struct Permissions {
+    pub opener: Option<OpenerGrant>,
+    /// The origins of `[permissions.http]`.
+    pub http: Option<Vec<String>>,
+    /// The patterns of `[permissions.filesystem] read`.
+    pub filesystem: Option<Vec<String>>,
+    /// Whether any `[[permissions.command]]` rule exists.
+    pub command: bool,
+    pub clipboard: bool,
+    pub settings: bool,
+    pub frecency: bool,
+    pub sql_storage: bool,
+    pub website_metadata: bool,
+    pub path_resolver: bool,
+}
+
+/// The limits of `[permissions.opener]`.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct OpenerGrant {
+    pub schemes: Vec<String>,
+    pub open_path: bool,
+    pub reveal_path: bool,
+}
+
 pub(crate) struct State {
+    /// Set when a manifest is loaded. Without one, nothing is known
+    /// about the gadget and no service is limited.
+    pub permissions: Option<Permissions>,
     pub clipboard: Vec<String>,
     pub clipboard_fails: bool,
     pub opened: Vec<Opened>,
@@ -61,6 +92,7 @@ pub(crate) struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            permissions: None,
             clipboard: Vec::new(),
             clipboard_fails: false,
             opened: Vec::new(),

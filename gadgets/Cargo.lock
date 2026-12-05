@@ -804,6 +804,7 @@ dependencies = [
  "toml",
  "torchsnap-gadget-sdk",
  "torchsnap-gadget-ui",
+ "url",
  "wit-bindgen",
 ]
 

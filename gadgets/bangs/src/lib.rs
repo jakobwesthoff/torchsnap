@@ -604,7 +604,7 @@ mod tests {
 
     use torchsnap_gadget_sdk::logging::Level;
     use torchsnap_gadget_sdk::testing::{self, Fakes, Opened};
-    use torchsnap_gadget_sdk::torchsnap::host::http_types::HttpResponse;
+    use torchsnap_gadget_sdk::torchsnap::host::http_types::{HttpError, HttpResponse};
     use torchsnap_gadget_sdk::torchsnap::host::website_metadata::{CacheEntry, LookupResult};
 
     /// Two bangs in the shape of DuckDuckGo's `bang.js`. The real file
@@ -690,6 +690,30 @@ mod tests {
             row_value(&stats_rows(&mut gadget), "Total bangs").as_deref(),
             Some("2")
         );
+    }
+
+    #[test]
+    fn the_manifest_lets_the_gadget_reach_duckduckgo_and_nothing_else() {
+        let _gadget = testing::start::<BangsPlugin>().expect("bangs starts");
+        let request = |url: &str| HttpRequest {
+            url: url.to_owned(),
+            method: HttpMethod::Get,
+            headers: Vec::new(),
+            body: None,
+            timeout_ms: None,
+            max_body_size: None,
+            insecure_tls: false,
+        };
+        match http::fetch(&request("https://example.com/bang.js")) {
+            Err(HttpError::PermissionDenied(origin)) => assert_eq!(origin, "https://example.com"),
+            other => panic!("expected the origin refusal, got {other:?}"),
+        }
+        match http::fetch(&request("http://duckduckgo.com/bang.js")) {
+            Err(HttpError::PermissionDenied(origin)) => {
+                assert_eq!(origin, "http://duckduckgo.com");
+            }
+            other => panic!("expected the origin refusal, got {other:?}"),
+        }
     }
 
     #[test]

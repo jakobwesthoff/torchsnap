@@ -447,6 +447,22 @@ mod tests {
     }
 
     #[test]
+    fn opening_a_plain_http_url_is_refused_like_on_the_host() {
+        let mut gadget = started();
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Command::OpenUrl("http://example.com".into())),
+        );
+        match cmd.effects() {
+            [Effect::ShowMessage(text)] => {
+                assert!(text.contains("scheme not permitted: http"), "{text}");
+            }
+            other => panic!("expected the refusal, got {other:?}"),
+        }
+        assert!(Fakes::current().opened().is_empty());
+    }
+
+    #[test]
     fn a_failing_opener_shows_the_error_and_writes_no_record_of_its_own() {
         let mut gadget = started();
         Fakes::current().fail_opener(true);

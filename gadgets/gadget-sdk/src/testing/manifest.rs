@@ -3,13 +3,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The parts of a gadget's `manifest.toml` the fakes need: the
-//! `[settings]` defaults the host would hold for the gadget, and the
-//! `[storage.sql]` migrations that give its database its tables.
+//! `[settings]` defaults the host would hold for the gadget, the
+//! `[storage.sql]` migrations that give its database its tables, and the
+//! `[permissions]` that limit what the gadget may call.
 
 use std::path::Path;
 
 use super::host::sql_storage::shared_connection;
-use super::state;
+use super::state::{self, OpenerGrant, Permissions};
 
 /// What the manifest in `dir` declares.
 pub(super) struct Manifest {
@@ -37,6 +38,7 @@ pub(super) fn load(dir: &Path) -> Result<(), String> {
         return Ok(());
     };
     manifest.seed_settings()?;
+    manifest.seed_permissions();
     manifest.apply_migrations(dir)
 }
 
@@ -54,6 +56,59 @@ impl Manifest {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// The `[permissions]` the host would provision. A manifest without
+    /// the table grants nothing.
+    fn seed_permissions(&self) {
+        let table = self
+            .table
+            .get("permissions")
+            .and_then(toml::Value::as_table);
+        let flag = |key: &str| {
+            table
+                .and_then(|permissions| permissions.get(key))
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(false)
+        };
+        let strings = |value: Option<&toml::Value>| -> Vec<String> {
+            value
+                .and_then(toml::Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let section = |key: &str| table.and_then(|permissions| permissions.get(key));
+        let opener = section("opener").map(|opener| OpenerGrant {
+            schemes: strings(opener.get("schemes")),
+            open_path: opener
+                .get("open-path")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(false),
+            reveal_path: opener
+                .get("reveal-path")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(false),
+        });
+        let granted = Permissions {
+            opener,
+            http: section("http").map(|http| strings(http.get("origins"))),
+            filesystem: section("filesystem").map(|fs| strings(fs.get("read"))),
+            command: section("command")
+                .and_then(toml::Value::as_array)
+                .is_some_and(|rules| !rules.is_empty()),
+            clipboard: flag("clipboard"),
+            settings: flag("settings"),
+            frecency: flag("frecency"),
+            sql_storage: flag("sql-storage"),
+            website_metadata: flag("website-metadata"),
+            path_resolver: flag("path-resolver"),
+        };
+        state::with(|s| s.permissions = Some(granted));
     }
 
     /// The `[settings]` table holds each setting's default. The host

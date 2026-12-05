@@ -12,8 +12,94 @@
 //! re-export, so the generated functions, which panic on a non-wasm
 //! target, are never reachable through these modules.
 
+use std::collections::HashMap;
+
 use super::not_faked;
-use super::state::{self, Opened};
+use super::state::{self, Opened, Permissions};
+
+// =========================================================
+// Permissions
+// =========================================================
+//
+// The host refuses to load a gadget that imports a service its manifest
+// does not grant, and limits each granted service to what the grant
+// lists. A test cannot see an import, so a call to an ungranted service
+// is answered with its refusal instead. A thread that loaded no
+// manifest has no grants to hold the calls against: nothing is limited.
+
+/// What a service says when the manifest does not declare it.
+fn not_declared(grant: &str) -> String {
+    format!("gadget manifest does not declare permissions.{grant}")
+}
+
+/// What a boolean grant says when the manifest does not declare it.
+fn not_enabled(grant: &str) -> String {
+    format!("gadget manifest does not declare permissions.{grant} = true")
+}
+
+/// The value `read` makes of the loaded permissions, or `None` when the
+/// thread has no manifest and so no limits.
+fn limited<R>(read: impl FnOnce(&Permissions) -> R) -> Option<R> {
+    state::with(|s| s.permissions.as_ref().map(read))
+}
+
+/// Replace each `${name}` of `template` with the value in `variables`.
+fn substitute(
+    template: &str,
+    variables: &HashMap<String, String>,
+) -> Result<String, crate::torchsnap::host::path_resolver::ResolveError> {
+    use crate::torchsnap::host::path_resolver::ResolveError;
+    let mut resolved = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(start) = rest.find("${") {
+        resolved.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find('}') else {
+            return Err(ResolveError::Unterminated(template.to_owned()));
+        };
+        let name = &after[..end];
+        let value = variables
+            .get(name)
+            .ok_or_else(|| ResolveError::UnknownVariable(name.to_owned()))?;
+        resolved.push_str(value);
+        rest = &after[end + 1..];
+    }
+    resolved.push_str(rest);
+    Ok(resolved)
+}
+
+/// Whether `pattern` covers `path`: `*` matches within one path
+/// segment, a `**` segment matches any number of whole segments, and
+/// everything else matches literally.
+fn glob_matches(pattern: &str, path: &str) -> bool {
+    fn segments(pattern: &[&str], path: &[&str]) -> bool {
+        match pattern.split_first() {
+            None => path.is_empty(),
+            Some((&"**", rest)) => {
+                // A trailing `**` covers what is inside a directory, so it
+                // needs at least one more segment.
+                let least = usize::from(rest.is_empty());
+                (least..=path.len()).any(|skip| segments(rest, &path[skip..]))
+            }
+            Some((first, rest)) => path
+                .split_first()
+                .is_some_and(|(head, tail)| within_segment(first, head) && segments(rest, tail)),
+        }
+    }
+    fn within_segment(pattern: &str, text: &str) -> bool {
+        match pattern.split_once('*') {
+            None => pattern == text,
+            Some((before, after)) => text.strip_prefix(before).is_some_and(|rest| {
+                (0..=rest.len())
+                    .filter(|at| rest.is_char_boundary(*at))
+                    .any(|at| within_segment(after, &rest[at..]))
+            }),
+        }
+    }
+    let pattern: Vec<&str> = pattern.split('/').collect();
+    let path: Vec<&str> = path.split('/').collect();
+    segments(&pattern, &path)
+}
 
 pub mod logging {
     pub use crate::torchsnap::host::logging::*;
@@ -43,6 +129,11 @@ pub mod clipboard {
 
     pub fn write_text(text: &str) -> Result<(), ClipboardError> {
         state::with(|s| {
+            if s.permissions.as_ref().is_some_and(|p| !p.clipboard) {
+                return Err(ClipboardError::BackendFailure(super::not_enabled(
+                    "clipboard",
+                )));
+            }
             if s.clipboard_fails {
                 return Err(ClipboardError::BackendFailure(not_faked(
                     "clipboard.write-text (the test switched it to fail)",
@@ -59,7 +150,12 @@ pub mod settings {
     use super::state;
 
     pub fn get(key: &str) -> Option<String> {
-        state::with(|s| s.settings.get(key).cloned())
+        state::with(|s| {
+            if s.permissions.as_ref().is_some_and(|p| !p.settings) {
+                return None;
+            }
+            s.settings.get(key).cloned()
+        })
     }
 }
 
@@ -69,11 +165,14 @@ pub mod frecency {
     use super::state;
 
     pub fn is_enabled() -> bool {
-        state::with(|s| s.frecency_enabled)
+        state::with(|s| s.frecency_enabled && s.permissions.as_ref().is_none_or(|p| p.frecency))
     }
 
     pub fn top_items(limit: u32) -> Vec<FrecencyItem> {
         state::with(|s| {
+            if s.permissions.as_ref().is_some_and(|p| !p.frecency) {
+                return Vec::new();
+            }
             s.frecency_items
                 .iter()
                 .take(limit as usize)
@@ -86,7 +185,29 @@ pub mod frecency {
 pub mod opener {
     pub use crate::torchsnap::host::opener::*;
 
-    use super::{Opened, state};
+    use super::{Opened, not_declared, state};
+
+    /// The host's checks of a call: the grant is declared, and the call
+    /// is inside it. `check` sees the grant of the manifest.
+    fn permitted(
+        check: impl FnOnce(&super::super::state::OpenerGrant) -> Result<(), OpenerError>,
+    ) -> Result<(), OpenerError> {
+        match super::limited(|p| p.opener.clone()) {
+            None => Ok(()),
+            Some(None) => Err(OpenerError::PermissionDenied(not_declared("opener"))),
+            Some(Some(grant)) => check(&grant),
+        }
+    }
+
+    /// A path call needs an absolute path: a relative one means another
+    /// file to every process that resolves it.
+    fn absolute(path: &str) -> Result<(), OpenerError> {
+        if std::path::Path::new(path).is_absolute() {
+            Ok(())
+        } else {
+            Err(OpenerError::BackendFailure("relative path".to_owned()))
+        }
+    }
 
     fn record(call: Opened) -> Result<(), OpenerError> {
         state::with(|s| {
@@ -101,14 +222,49 @@ pub mod opener {
     }
 
     pub fn open_url(url: &str) -> Result<(), OpenerError> {
+        permitted(|grant| {
+            if grant.schemes.iter().any(|scheme| scheme == "*") {
+                return Ok(());
+            }
+            let parsed =
+                url::Url::parse(url).map_err(|_| OpenerError::InvalidUrl(url.to_owned()))?;
+            let scheme = parsed.scheme();
+            if grant
+                .schemes
+                .iter()
+                .any(|allowed| allowed.eq_ignore_ascii_case(scheme))
+            {
+                Ok(())
+            } else {
+                Err(OpenerError::PermissionDenied(format!(
+                    "scheme not permitted: {scheme}"
+                )))
+            }
+        })?;
         record(Opened::Url(url.to_owned()))
     }
 
     pub fn open_path(path: &str) -> Result<(), OpenerError> {
+        permitted(|grant| {
+            if !grant.open_path {
+                return Err(OpenerError::PermissionDenied(
+                    "open-path not granted".to_owned(),
+                ));
+            }
+            absolute(path)
+        })?;
         record(Opened::Path(path.to_owned()))
     }
 
     pub fn reveal_path(path: &str) -> Result<(), OpenerError> {
+        permitted(|grant| {
+            if !grant.reveal_path {
+                return Err(OpenerError::PermissionDenied(
+                    "reveal-path not granted".to_owned(),
+                ));
+            }
+            absolute(path)
+        })?;
         record(Opened::Reveal(path.to_owned()))
     }
 }
@@ -116,13 +272,35 @@ pub mod opener {
 pub mod http {
     pub use crate::torchsnap::host::http_types::{HttpError, HttpRequest, HttpResponse};
 
-    use super::{not_faked, state};
+    use super::{not_declared, not_faked, state};
+
+    /// The host's origin check: a request goes out only to an origin of
+    /// `[permissions.http] origins`, or to any with `*`.
+    fn permitted(url: &str) -> Result<(), HttpError> {
+        let origins = match super::limited(|p| p.http.clone()) {
+            None => return Ok(()),
+            Some(None) => return Err(HttpError::PermissionDenied(not_declared("http"))),
+            Some(Some(origins)) => origins,
+        };
+        if origins.iter().any(|origin| origin == "*") {
+            return Ok(());
+        }
+        let parsed = url::Url::parse(url)
+            .map_err(|source| HttpError::InvalidUrl(format!("could not parse URL: {source}")))?;
+        let origin = parsed.origin().ascii_serialization();
+        if origins.contains(&origin) {
+            Ok(())
+        } else {
+            Err(HttpError::PermissionDenied(origin))
+        }
+    }
 
     /// Answers with the canned response registered for exactly this URL,
     /// else with the first one whose URL prefix matches, so `/network/{id}`
     /// is not answered with the body prepared for `/network`. A request
     /// nobody prepared an answer for is an `other` error.
     pub fn fetch(request: &HttpRequest) -> Result<HttpResponse, HttpError> {
+        permitted(&request.url)?;
         state::with(|s| {
             s.http_requests.push(request.clone());
             let exact = s.http_responses.iter().find(|(url, _)| *url == request.url);
@@ -144,24 +322,75 @@ pub mod filesystem {
 
     use super::state;
 
+    /// What the host says for a path outside the grant. The message names
+    /// no path, since the one a gadget asked for can come from what a
+    /// person typed and the text reaches the log file.
+    const OUTSIDE: &str = "the path is outside the paths the gadget may use";
+
+    /// The host refuses a path that is not absolute, or that has an empty,
+    /// `.` or `..` segment, before it looks at the disk.
+    fn validate(path: &str) -> Result<(), FsError> {
+        if path.is_empty() {
+            return Err(FsError::InvalidPath("empty".into()));
+        }
+        if path.contains('\0') {
+            return Err(FsError::InvalidPath("contains NUL".into()));
+        }
+        if !std::path::Path::new(path).is_absolute() {
+            return Err(FsError::InvalidPath("must be absolute".into()));
+        }
+        if path.contains("//") {
+            return Err(FsError::InvalidPath("contains `//` segment".into()));
+        }
+        for segment in path.split('/') {
+            if segment == ".." || segment == "." {
+                return Err(FsError::InvalidPath(format!(
+                    "contains `{segment}` traversal segment"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// The bytes of `path` when the path is well formed, exists and is
+    /// inside the grant, in the order the host checks them: a path that
+    /// does not exist is `not-found` even when it lies outside the grant.
+    /// A pattern whose `${name}` the test never set matches nothing.
+    fn resolve(path: &str) -> Result<Vec<u8>, FsError> {
+        validate(path)?;
+        state::with(|s| {
+            let bytes = s.files.get(path).cloned().ok_or(FsError::NotFound)?;
+            let Some(permissions) = s.permissions.as_ref() else {
+                return Ok(bytes);
+            };
+            let Some(patterns) = permissions.filesystem.as_ref() else {
+                return Err(FsError::PermissionDenied(path.to_owned()));
+            };
+            let inside = patterns.iter().any(|pattern| {
+                super::substitute(pattern, &s.path_variables)
+                    .is_ok_and(|resolved| super::glob_matches(&resolved, path))
+            });
+            if inside {
+                Ok(bytes)
+            } else {
+                Err(FsError::PermissionDenied(OUTSIDE.to_owned()))
+            }
+        })
+    }
+
     pub fn read_file(path: &str) -> Result<Vec<u8>, FsError> {
-        state::with(|s| s.files.get(path).cloned().ok_or(FsError::NotFound))
+        resolve(path)
     }
 
     pub fn file_exists(path: &str) -> bool {
-        state::with(|s| s.files.contains_key(path))
+        resolve(path).is_ok()
     }
 
     pub fn metadata(path: &str) -> Result<FileMetadata, FsError> {
-        state::with(|s| {
-            s.files
-                .get(path)
-                .map(|bytes| FileMetadata {
-                    size: bytes.len() as u64,
-                    modified_unix_ms: 0,
-                    is_symlink: false,
-                })
-                .ok_or(FsError::NotFound)
+        resolve(path).map(|bytes| FileMetadata {
+            size: bytes.len() as u64,
+            modified_unix_ms: 0,
+            is_symlink: false,
         })
     }
 }
@@ -191,6 +420,11 @@ pub mod command {
     /// Running a program is never faked: what it prints depends on a
     /// machine the test does not have.
     pub fn run(binary: &str, _options: &CommandOptions) -> Result<CommandResult, CommandError> {
+        if super::limited(|p| !p.command) == Some(true) {
+            return Err(CommandError::PermissionDenied(
+                "no `[[permissions.command]]` rules declared".to_owned(),
+            ));
+        }
         Err(CommandError::SpawnFailed(not_faked(&format!(
             "command.run {binary}"
         ))))
@@ -217,23 +451,17 @@ pub mod path_resolver {
     use super::state;
 
     /// Replaces each `${name}` with the value the test set for it.
+    ///
+    /// The host refuses to load a gadget that imports the service without
+    /// `path-resolver = true`, and the error type has no case for a
+    /// refusal, so a call without the grant panics.
     pub fn resolve(template: &str) -> Result<String, ResolveError> {
-        let mut resolved = String::with_capacity(template.len());
-        let mut rest = template;
-        while let Some(start) = rest.find("${") {
-            resolved.push_str(&rest[..start]);
-            let after = &rest[start + 2..];
-            let Some(end) = after.find('}') else {
-                return Err(ResolveError::Unterminated(template.to_owned()));
-            };
-            let name = &after[..end];
-            let value = state::with(|s| s.path_variables.get(name).cloned())
-                .ok_or_else(|| ResolveError::UnknownVariable(name.to_owned()))?;
-            resolved.push_str(&value);
-            rest = &after[end + 1..];
-        }
-        resolved.push_str(rest);
-        Ok(resolved)
+        assert!(
+            super::limited(|p| p.path_resolver) != Some(false),
+            "gadget imports interfaces without matching permissions: [path-resolver]"
+        );
+        let variables = state::with(|s| s.path_variables.clone());
+        super::substitute(template, &variables)
     }
 }
 
@@ -246,6 +474,11 @@ pub mod website_metadata {
     /// free-form case, so a domain nobody set is `permission-denied`
     /// with the not-faked text.
     pub fn lookup(domain: &str, _mode: LookupMode) -> Result<LookupResult, WebsiteMetadataError> {
+        if super::limited(|p| !p.website_metadata) == Some(true) {
+            return Err(WebsiteMetadataError::PermissionDenied(super::not_enabled(
+                "website-metadata",
+            )));
+        }
         state::with(|s| s.website.get(domain).cloned()).ok_or_else(|| {
             WebsiteMetadataError::PermissionDenied(not_faked(&format!(
                 "website-metadata.lookup {domain}"
@@ -290,8 +523,18 @@ pub mod sql_storage {
         }
     }
 
+    /// The host refuses to load a gadget that imports the service without
+    /// `sql-storage = true`, so a call without the grant is an error.
+    fn granted() -> Result<(), String> {
+        if super::limited(|p| !p.sql_storage) == Some(true) {
+            return Err(super::not_enabled("sql-storage"));
+        }
+        Ok(())
+    }
+
     impl SqlHandle {
         pub fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<u64, String> {
+            granted()?;
             self.connection
                 .execute(
                     sql,
@@ -302,6 +545,7 @@ pub mod sql_storage {
         }
 
         pub fn query(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Vec<SqlValue>>, String> {
+            granted()?;
             let mut statement = self.connection.prepare(sql).map_err(|e| e.to_string())?;
             let columns = statement.column_count();
             let mut rows = statement

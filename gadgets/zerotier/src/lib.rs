@@ -752,6 +752,7 @@ mod tests {
 
     use torchsnap_gadget_sdk::logging::Level;
     use torchsnap_gadget_sdk::testing::{self, Fakes};
+    use torchsnap_gadget_sdk::torchsnap::host::filesystem::FsError;
     use torchsnap_gadget_sdk::torchsnap::host::http_types::{HttpMethod, HttpResponse};
 
     const STATUS_URL: &str = "http://localhost:9993/status";
@@ -876,6 +877,16 @@ mod tests {
         );
         assert!(cmd.effects().is_empty());
         assert_eq!(auth_state_of(&mut gadget), AuthState::Validated);
+    }
+
+    #[test]
+    fn a_file_outside_the_granted_token_paths_is_not_readable() {
+        let _gadget = start_without_token();
+        Fakes::current().put_file("/etc/hosts", b"127.0.0.1 localhost");
+        assert!(matches!(
+            torchsnap_gadget_sdk::filesystem::read_file("/etc/hosts"),
+            Err(FsError::PermissionDenied(_))
+        ));
     }
 
     #[test]

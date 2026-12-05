@@ -516,3 +516,192 @@ fn a_fresh_state_forgets_everything_the_thread_stored() {
     assert_eq!(settings::get::<u32>("k"), None);
     assert!(!filesystem::file_exists("/f"));
 }
+
+// ---- the manifest's permissions ---------------------------
+
+fn narrow() -> Fakes {
+    let fakes = fakes();
+    fakes
+        .load_manifest(&fixture("grants-narrow"))
+        .expect("loads");
+    fakes
+}
+
+#[test]
+fn the_opener_takes_only_the_schemes_the_manifest_lists() {
+    let fakes = narrow();
+    opener::open_url("https://example.com").expect("https is granted");
+    match opener::open_url("http://example.com") {
+        Err(OpenerError::PermissionDenied(text)) => {
+            assert_eq!(text, "scheme not permitted: http");
+        }
+        other => panic!("expected the scheme refusal, got {other:?}"),
+    }
+    match opener::open_url("not a url") {
+        Err(OpenerError::InvalidUrl(url)) => assert_eq!(url, "not a url"),
+        other => panic!("expected an invalid URL, got {other:?}"),
+    }
+    assert_eq!(fakes.opened(), [Opened::Url("https://example.com".into())]);
+}
+
+#[test]
+fn the_opener_path_calls_need_their_own_grant_and_an_absolute_path() {
+    narrow();
+    match opener::open_path("/tmp/x") {
+        Err(OpenerError::PermissionDenied(text)) => assert_eq!(text, "open-path not granted"),
+        other => panic!("expected the open-path refusal, got {other:?}"),
+    }
+    match opener::reveal_path("/tmp/x") {
+        Err(OpenerError::PermissionDenied(text)) => assert_eq!(text, "reveal-path not granted"),
+        other => panic!("expected the reveal-path refusal, got {other:?}"),
+    }
+    let fakes = fakes();
+    fakes
+        .load_manifest(&fixture("grants-paths"))
+        .expect("loads");
+    match opener::open_path("relative/x") {
+        Err(OpenerError::BackendFailure(text)) => assert_eq!(text, "relative path"),
+        other => panic!("expected the relative path refusal, got {other:?}"),
+    }
+    opener::open_path("/tmp/x").expect("granted");
+    opener::reveal_path("/tmp/x").expect("granted");
+}
+
+#[test]
+fn http_reaches_only_the_origins_the_manifest_lists() {
+    let fakes = narrow();
+    fakes.respond_http("https://", response(200, "ok"));
+    http::fetch(&request("https://duckduckgo.com/bang.js")).expect("the origin is granted");
+    match http::fetch(&request("https://example.com/x")) {
+        Err(HttpError::PermissionDenied(origin)) => assert_eq!(origin, "https://example.com"),
+        other => panic!("expected the origin refusal, got {other:?}"),
+    }
+    match http::fetch(&request("http://duckduckgo.com/")) {
+        Err(HttpError::PermissionDenied(origin)) => assert_eq!(origin, "http://duckduckgo.com"),
+        other => panic!("another scheme is another origin, got {other:?}"),
+    }
+    assert!(matches!(
+        http::fetch(&request("::")),
+        Err(HttpError::InvalidUrl(_))
+    ));
+    assert_eq!(
+        fakes.http_urls(),
+        ["https://duckduckgo.com/bang.js"],
+        "a refused request never reaches the network"
+    );
+}
+
+#[test]
+fn a_read_outside_the_granted_paths_is_refused() {
+    let fakes = narrow();
+    fakes.set_path_variable("xdg-config", "/home/u/.config");
+    for path in [
+        "/allowed/info.plist",
+        "/tree/a/b/c",
+        "/flat/a.txt",
+        "/home/u/.config/app/token",
+        "/elsewhere/secret",
+        "/flat/deeper/a.txt",
+        "/allowed/info.plist.bak",
+    ] {
+        fakes.put_file(path, b"x");
+    }
+    for path in [
+        "/allowed/info.plist",
+        "/tree/a/b/c",
+        "/flat/a.txt",
+        "/home/u/.config/app/token",
+    ] {
+        assert_eq!(filesystem::read_file(path).expect(path), b"x", "{path}");
+        assert!(filesystem::file_exists(path), "{path}");
+        assert!(filesystem::metadata(path).is_ok(), "{path}");
+    }
+    for path in [
+        "/elsewhere/secret",
+        "/flat/deeper/a.txt",
+        "/allowed/info.plist.bak",
+    ] {
+        match filesystem::read_file(path) {
+            Err(FsError::PermissionDenied(text)) => {
+                assert_eq!(text, "the path is outside the paths the gadget may use");
+            }
+            other => panic!("{path}: expected the refusal, got {other:?}"),
+        }
+        assert!(!filesystem::file_exists(path), "{path}");
+        assert!(matches!(
+            filesystem::metadata(path),
+            Err(FsError::PermissionDenied(_))
+        ));
+    }
+}
+
+#[test]
+fn a_granted_path_that_does_not_exist_is_not_found_and_a_bad_path_is_invalid() {
+    narrow();
+    assert!(matches!(
+        filesystem::read_file("/tree/missing"),
+        Err(FsError::NotFound)
+    ));
+    assert!(matches!(
+        filesystem::read_file("/elsewhere/missing"),
+        Err(FsError::NotFound)
+    ));
+    for path in ["", "relative", "/tree/../etc", "/tree//x", "/tree/./x"] {
+        assert!(
+            matches!(filesystem::read_file(path), Err(FsError::InvalidPath(_))),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn a_manifest_without_permissions_denies_every_service() {
+    let fakes = fakes();
+    fakes.load_manifest(&fixture("grants-none")).expect("loads");
+    fakes.put_file("/tree/a", b"x");
+    fakes.set_setting("k", "1");
+    fakes.set_frecency(true, vec![frecency_item("a", 1)]);
+
+    assert!(matches!(
+        clipboard::write_text("x"),
+        Err(ClipboardError::BackendFailure(_))
+    ));
+    assert!(matches!(
+        opener::open_url("https://example.com"),
+        Err(OpenerError::PermissionDenied(_))
+    ));
+    assert!(matches!(
+        http::fetch(&request("https://example.com")),
+        Err(HttpError::PermissionDenied(_))
+    ));
+    assert!(matches!(
+        filesystem::read_file("/tree/a"),
+        Err(FsError::PermissionDenied(_))
+    ));
+    assert!(!filesystem::file_exists("/tree/a"));
+    assert!(matches!(
+        command::run("osascript").invoke(),
+        Err(CommandError::PermissionDenied(text)) if text == "no `[[permissions.command]]` rules declared"
+    ));
+    assert!(settings::get::<String>("k").is_none());
+    assert!(!frecency::is_enabled());
+    assert!(frecency::top_items(5).is_empty());
+    assert!(matches!(
+        website_metadata_host::lookup("example.com", website_metadata_host::LookupMode::Blocking),
+        Err(WebsiteMetadataError::PermissionDenied(text))
+            if text == "gadget manifest does not declare permissions.website-metadata = true"
+    ));
+    let sql = sql_storage::connection();
+    assert!(sql.execute("CREATE TABLE t (a INTEGER)", &[]).is_err());
+    assert!(sql.query("SELECT 1", &[]).is_err());
+}
+
+#[test]
+fn a_gadget_without_a_loaded_manifest_is_not_limited() {
+    fakes();
+    opener::open_url("http://example.com").expect("no manifest, no limit");
+    assert!(settings::get::<String>("k").is_none());
+    sql_storage::connection()
+        .execute("CREATE TABLE t (a INTEGER)", &[])
+        .expect("no manifest, no limit");
+}

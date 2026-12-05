@@ -1,0 +1,14 @@
+[gadget]
+id = "fixture"
+
+[permissions]
+clipboard = true
+
+[permissions.opener]
+schemes = ["https"]
+
+[permissions.http]
+origins = ["https://duckduckgo.com"]
+
+[permissions.filesystem]
+read = ["/allowed/info.plist", "/tree/**", "/flat/*.txt", "${xdg-config}/app/token"]
