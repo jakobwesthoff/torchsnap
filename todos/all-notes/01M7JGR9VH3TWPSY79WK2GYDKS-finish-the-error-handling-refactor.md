@@ -3,7 +3,7 @@ title: "Finish the error-handling refactor"
 kind: refactor
 component: backend
 origin: discussion
-tags: [gpui-rewrite, error-handling]
+tags: [gpui-rewrite, rewrite-review, error-handling]
 ---
 # Finish the error-handling refactor
 
@@ -24,6 +24,16 @@ Jakob's binding decision (asqr, 2026-11-16): user-visible error texts (system co
 
 - 2026-11-17, Jakob: the launcher footer keeps the trap reason of a gadget that crashes during an action, an accepted exception to the rule above, in one line: `call the gadget's execute(): wasm trap: wasm \`unreachable\` instruction executed`. The wasm backtrace goes to the console record of the call, as its field `trap`. `trapped` in `wasm/runtime/instance.rs` does this for the eight guest calls other than `enable`, and the `trapping-execute-gadget` fixture pins it. The contexts in `wasm/runtime/instance.rs` and `open a SQL handle` are imperative.
 - 2026-11-17, Jakob: Settings shows only the OS reason for a refused shortcut; the chain stays in logs and copied details.
+
+## Producers that flatten their cause (review 2026-11-17)
+
+Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding O1-11, at `542da996`). Besides the literal `with_detail` sites, real error producers in the app still flatten their cause into `PortError`'s detail string, although `PortError::caused_by` (`crates/torchsnap-app/src/ports/mod.rs`, around 43-52) exists to keep it, and the errors plan reserved `with_detail` for fakes and literal text:
+
+- `adapters/settings.rs` (around 59-61): `PortError::new("Could not save the settings").with_detail(Chain(&error).to_string())` drops `SettingsStoreError::Save` and its `io::Error`.
+- `adapters/gadgets.rs` (around 185-187 `retry_enable`, 210-217 `message`): anyhow errors flattened with `{error:#}`, a `JoinError` too.
+- `models/settings.rs` (around 233-238), `models/install.rs` (around 216-220 and 261), `models/maintenance.rs` (around 101-104): each writes `PortError::new(<text>).with_detail(error.to_string())` for a `BridgeError`, the same mapping four times, against ADR 0095's "no local closure and no ad-hoc helper builds an error".
+
+Why: `SettingsSaveFailed` carries no typed cause, so a view or test cannot tell "disk full" or "read-only volume" (`io::ErrorKind`) from other failures, while `find_source` works elsewhere. Fix: `PortError::caused_by(text, error)` at the anyhow and `SettingsStoreError` sites; one `BridgeError` to `PortError` conversion on the type (`impl From<BridgeError> for SharedError` or `PortError::bridge(text, error)`) used by the four models; the rule "with_detail for literals and fakes only" in `ports/mod.rs`'s doc. Test: a store whose save fails with an `io::Error` (staging path is a directory, as core's store test at `settings/store.rs` around 291 does); `find_source::<std::io::Error>` on the returned `PortError` succeeds (fails today).
 
 ## Relations
 

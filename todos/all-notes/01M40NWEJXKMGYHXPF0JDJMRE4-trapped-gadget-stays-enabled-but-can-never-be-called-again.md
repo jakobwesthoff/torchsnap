@@ -3,7 +3,7 @@ title: "Trapped gadget stays enabled but can never be called again"
 kind: bug
 component: gadget-host
 origin: implementation
-tags: [error-handling]
+tags: [error-handling, gpui-rewrite, rewrite-review]
 ---
 # Trapped gadget stays enabled but can never be called again
 
@@ -92,6 +92,14 @@ and re-enabling gives a working instance.
 ## Update (2026-11-06)
 
 Torchsnap is on wasmtime 49.0.5. The behaviour still holds there, but the line numbers above have moved: `set_trapped` and the `may_enter` check in `component/func.rs`, `may_enter` in `component/store.rs`.
+
+## Prerequisite: keep the trap type in the error (review 2026-11-17)
+
+Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding O3-7, at `542da996`). The suggested detection above ("downcast to `wasmtime::Trap`") no longer works as written. The trapline change flattens every guest-call failure outside enable into a fresh error: `trapped(op, step, trap)` in `crates/torchsnap-core/src/wasm/runtime/instance.rs` (around lines 510-520) does `anyhow::anyhow!(trap.root_cause().to_string()).context(step)`, so `downcast_ref::<wasmtime::Trap>()` or `find_source` on what search, execute, handle_message, run_task, shortcut_pressed and on_setting_changed return is always None. The enable path (`guest_trapped`, around 526-531) keeps the chain, so the two paths differ. That also breaks ADR 0095 ("a cause is never flattened into a String on the way"). With the console off the `trap` field is not written either (see the host log mirror todo), so the original error exists nowhere.
+
+Fix, landing with this todo: return a typed error, for example `#[derive(thiserror::Error)] #[error("{step}: {root_cause}")] struct GuestCallFailed { step: &'static str, root_cause: String, trap: Option<wasmtime::Trap> }` with an `is_trap()` accessor. The Display stays the one-line footer Jakob decided on 2026-11-17 10:39 (the step and the trap cause), and the backtrace is not exposed as `source()`. Detection of a poisoned instance goes through this type, not a string match on "wasm trap:".
+
+Test: with the trapping-execute fixture, `execute()` returns an error whose `find_source::<GuestCallFailed>()` has `trap == Some(Trap::UnreachableCodeReached)`, while `format!("{e:#}")` stays the one-line footer text.
 
 ## Relations
 

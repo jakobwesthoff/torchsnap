@@ -2,7 +2,7 @@
 title: "Cap the decompressed size of files read from gadget archives"
 kind: bug
 component: gadget-host
-tags: [security]
+tags: [security, gpui-rewrite, rewrite-review]
 ---
 # Cap the decompressed size of files read from gadget archives
 
@@ -211,3 +211,9 @@ serving).
 ## Update (2026-11-06)
 
 Torchsnap is on `zip` 9.4.1. `read_file` in `crates/torchsnap-core/src/wasm/source.rs` is still uncapped. No decompression limit option was found in `zip-9.4.1/src/read/config.rs`; check that again when working on this.
+
+## GPUI app: two new read sites, and a panic aborts there (review 2026-11-17)
+
+Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding O4-6, at `542da996`). The read sites and the "unwinds" reasoning above describe the Tauri build. In the GPUI app `ArchiveSource::read_file` is also reached from two new places, both in GPUI background tasks: `crates/torchsnap-app/src/adapters/launcher.rs` `gadget_asset_bytes` (around lines 166-180, called from `icon_bytes_of`, run in `cx.background_spawn` at `windows/launcher/mod.rs` around 853-859) and `adapters/gadgets.rs` `icon_bytes` (around 121-139, the manifest icon on the Gadgets page). GPUI's mac dispatcher runs those tasks through `extern "C" fn trampoline` (Zed `faf8f0b6`, `crates/gpui_apple/src/dispatcher.rs` around 192-200) with no catch, so a panic there aborts the process. `source.rs` still does `Vec::with_capacity(entry.size() as usize)` without `take()` (around line 446); `checked_icon`'s size cap (`gadget_icon.rs`, around 106) runs only after the whole entry is read.
+
+Consequence: a crafted user gadget whose icon entry declares a huge size (a lying zip64 size or an allocation failure) kills the app whenever the Gadgets page or one of its launcher rows shows. Fix in addition to the general cap: icon reads use a per-call cap, for example `read_file_capped(path, gadget_icon::MAX_FILE_BYTES)`. Extra test: `icon_bytes_of` on an `ArchiveSource` whose icon entry declares size 2^62 returns None without panicking.
