@@ -26,7 +26,6 @@
 // they open the picker with just ":".
 // =========================================================
 
-use std::cell::OnceCell;
 use std::collections::HashMap;
 
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
@@ -34,8 +33,14 @@ use nucleo_matcher::{Config, Matcher, Utf32Str};
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::prelude::*;
 
-struct EmojiPickerPlugin;
-define_legacy_gadget!(EmojiPickerPlugin);
+/// The parsed catalogue the picker searches. It is parsed again at every
+/// start: the host releases the component when the gadget is switched
+/// off, so nothing carries over to keep.
+struct EmojiPickerPlugin {
+    entries: Vec<EmojiData>,
+}
+
+define_gadget!(EmojiPickerPlugin);
 
 // =========================================================
 // Tunables
@@ -109,11 +114,8 @@ impl ShortcodeValue {
 // =========================================================
 // Processed catalogue row
 //
-// What we actually query against at search time — parsed
-// once during `enable()` and kept in a thread-local
-// `OnceCell`. WASM is single-threaded, so no locking is
-// needed; `thread_local!` is just the ergonomic way to get
-// interior mutability without hand-rolling `unsafe`.
+// What the picker queries against at search time, parsed once
+// when the gadget starts.
 // =========================================================
 
 struct EmojiData {
@@ -127,13 +129,6 @@ struct EmojiData {
     tags: Vec<String>,
     group: Option<u32>,
     order: Option<u32>,
-}
-
-thread_local! {
-    /// Populated by `enable()` before any search can land.
-    /// `search()` accesses it through a shared borrow, so
-    /// this cell is written exactly once.
-    static ENTRIES: OnceCell<Vec<EmojiData>> = const { OnceCell::new() };
 }
 
 // =========================================================
@@ -480,85 +475,159 @@ enum Command {
 }
 
 // =========================================================
-// Lifecycle
+// The gadget
+//
+// Prefix-only: it contributes no catalog entries, so typing a
+// plain word like "grinning" won't surface emoji in the
+// always-on catalog.
 // =========================================================
 
-impl Lifecycle for EmojiPickerPlugin {
-    fn enable() -> Result<(), String> {
-        // Parse the emojibase catalogue lazily — the data
-        // never changes within a process lifetime, so a
-        // re-enable after a disable cycle keeps reusing the
-        // already-populated cell.
-        ENTRIES.with(|cell| {
-            if cell.get().is_none() {
-                let data = parse_emoji_data();
-                let _ = cell.set(data);
-            }
-        });
+impl Gadget for EmojiPickerPlugin {
+    type Msg = Command;
+    const PREFIXES: &'static [&'static str] = &[":"];
 
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
+        let entries = parse_emoji_data();
         info!("Emoji picker enabled");
-        Ok(())
+        Ok((EmojiPickerPlugin { entries }, Cmd::none()))
     }
 
-    fn disable() {
+    fn stop(self) {
         info!("Emoji picker disabled");
     }
-}
 
-// =========================================================
-// Search
-// =========================================================
+    fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
+        // The host has already recorded the frecency selection
+        // by the time this runs.
+        let GadgetEvent::Msg(Command::Copy(emoji)) = event else {
+            return Cmd::none();
+        };
+        match clipboard::write_text(&emoji) {
+            Ok(()) => Cmd::dismiss(),
+            Err(error) => Cmd::show_message(format!("write emoji to clipboard: {error}")),
+        }
+    }
 
-// Prefix-only gadget: `entries()` keeps the trait's empty
-// default, so typing a plain word like "grinning" won't surface
-// emoji in the always-on catalog.
-impl Search for EmojiPickerPlugin {
-    type Command = Command;
-
-    fn search(query: String, matched_prefix: Option<String>) -> SearchResponse<Command> {
+    fn search(
+        &self,
+        query: &str,
+        matched_prefix: Option<&str>,
+    ) -> (SearchResponse<Command>, Cmd<Command>) {
         // Outside prefix mode we have nothing to contribute;
         // returning `nothing()` lets the host route the query
         // to other always-on gadgets.
         if matched_prefix.is_none() {
-            return SearchResponse::nothing();
+            return (SearchResponse::nothing(), Cmd::none());
         }
 
-        ENTRIES.with(|cell| {
-            let Some(entries) = cell.get() else {
-                // `enable()` hasn't populated the cell yet —
-                // answer with no rows.
-                return SearchResponse::results(Vec::new());
-            };
-
-            let results = if query.is_empty() {
-                empty_query_results(entries)
-            } else {
-                search_entries(&query, entries)
-            };
-
-            SearchResponse::results(results)
-        })
-    }
-
-    fn execute(command: Command) -> Result<Cmd<Never>, String> {
-        // The host has already recorded the frecency selection
-        // by the time this runs.
-        let Command::Copy(emoji) = command;
-        clipboard::write_text(&emoji).map_err(|e| format!("write emoji to clipboard: {e}"))?;
-        Ok(Cmd::dismiss())
+        let results = if query.is_empty() {
+            empty_query_results(&self.entries)
+        } else {
+            search_entries(query, &self.entries)
+        };
+        (SearchResponse::results(results), Cmd::none())
     }
 }
-
-// Emoji picker is prefix-only with no messages
-// and no scheduled tasks. The SDK noop macros provide the
-// mandatory WIT exports; misrouted calls still surface in
-// host logs as the macro stubs return an error.
-impl_noop_messaging!(EmojiPickerPlugin);
-impl_noop_tasks!(EmojiPickerPlugin);
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ----- the gadget against the fakes ----------------------
+
+    use torchsnap_gadget_sdk::testing::{self, Fakes};
+    use torchsnap_gadget_sdk::torchsnap::host::frecency::FrecencyItem;
+
+    fn started() -> testing::TestGadget<EmojiPickerPlugin> {
+        testing::start::<EmojiPickerPlugin>().expect("the emoji picker starts")
+    }
+
+    fn keys(response: &SearchResponse<Command>) -> Vec<String> {
+        response
+            .rows()
+            .iter()
+            .map(|row| row.item.key().to_owned())
+            .collect()
+    }
+
+    fn used(emoji: &str, score: u32) -> FrecencyItem {
+        FrecencyItem {
+            item_id: emoji.to_owned(),
+            score,
+        }
+    }
+
+    #[test]
+    fn start_parses_the_embedded_catalogue() {
+        let mut gadget = started();
+        let count = testing::with_gadget(&mut gadget, |picker| picker.entries.len());
+        assert!(count > 1_000, "{count} entries");
+    }
+
+    #[test]
+    fn a_shortcode_behind_the_prefix_finds_its_emoji() {
+        let gadget = started();
+        let (response, _) = testing::search_with_prefix(&gadget, ":", "crab");
+        assert!(keys(&response).contains(&"🦀".to_owned()));
+    }
+
+    #[test]
+    fn a_query_without_the_prefix_takes_no_part() {
+        let gadget = started();
+        assert!(testing::search(&gadget, "crab").0.is_nothing());
+    }
+
+    #[test]
+    fn the_empty_query_lists_the_recent_emoji_in_frecency_order() {
+        let gadget = started();
+        Fakes::current().set_frecency(true, vec![used("🚀", 9), used("🦀", 5)]);
+        let (response, _) = testing::search_with_prefix(&gadget, ":", "");
+        assert_eq!(keys(&response), ["🚀", "🦀"]);
+    }
+
+    #[test]
+    fn too_little_frecency_history_falls_back_to_the_browse_order() {
+        let gadget = started();
+        Fakes::current().set_frecency(true, vec![used("🚀", 9)]);
+        let (response, _) = testing::search_with_prefix(&gadget, ":", "");
+        assert!(response.rows().len() > 1_000);
+        assert_ne!(keys(&response), ["🚀"]);
+    }
+
+    #[test]
+    fn a_host_without_frecency_gets_the_browse_order() {
+        let gadget = started();
+        Fakes::current().set_frecency(false, vec![used("🚀", 9), used("🦀", 5)]);
+        let (response, _) = testing::search_with_prefix(&gadget, ":", "");
+        assert!(response.rows().len() > 1_000);
+    }
+
+    #[test]
+    fn copying_an_emoji_writes_the_clipboard_and_dismisses() {
+        let mut gadget = started();
+        let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Command::Copy("🦀".into())));
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        assert_eq!(testing::clipboard_text().as_deref(), Some("🦀"));
+    }
+
+    #[test]
+    fn a_failing_clipboard_shows_the_error_and_writes_no_record_of_its_own() {
+        let mut gadget = started();
+        Fakes::current().fail_clipboard(true);
+        let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Command::Copy("🦀".into())));
+        match cmd.effects() {
+            [Effect::ShowMessage(text)] => {
+                assert!(text.starts_with("write emoji to clipboard: "), "{text}")
+            }
+            other => panic!("expected the failure message, got {other:?}"),
+        }
+        let errors = Fakes::current()
+            .take_logs()
+            .into_iter()
+            .filter(|record| matches!(record.level, torchsnap_gadget_sdk::logging::Level::Error))
+            .count();
+        assert_eq!(errors, 0);
+    }
 
     #[test]
     fn emoji_rows_copy_the_emoji() {
@@ -581,21 +650,6 @@ mod tests {
             ))
         );
         assert_eq!(actions.iter().count(), 1);
-    }
-
-    #[test]
-    fn a_query_outside_prefix_mode_takes_no_part() {
-        assert!(
-            <EmojiPickerPlugin as Search>::search("crab".into(), None)
-                .results
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn a_prefix_query_answers_rows() {
-        let response = <EmojiPickerPlugin as Search>::search("crab".into(), Some(":".into()));
-        assert!(response.results.is_some());
     }
 
     fn shortcodes_for(data: &[EmojiData], label: &str) -> Vec<String> {
