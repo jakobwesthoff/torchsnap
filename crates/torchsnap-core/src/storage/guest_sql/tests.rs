@@ -407,6 +407,62 @@ fn a_statement_stopped_within_its_grace_reports_nothing() {
 }
 
 // =========================================================
+// The look at an FTS5 rebuild
+// =========================================================
+
+fn open_with_an_index(dir: &tempfile::TempDir) -> GuestDatabase {
+    GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        vec![
+            ITEMS.to_owned(),
+            "CREATE VIRTUAL TABLE notes USING fts5(body); CREATE TABLE trig (trig TEXT);"
+                .to_owned(),
+        ],
+        bounds_in(Duration::from_secs(10)),
+        Arc::default(),
+        DatabaseLimits::GADGET,
+    )
+    .expect("open the database")
+}
+
+#[test]
+fn an_fts5_rebuild_of_the_database_is_known_for_one() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_with_an_index(&dir);
+    let look = |sql: &str| database.is_an_fts5_rebuild(sql, bounds_in(Duration::from_secs(10)));
+
+    assert!(look("INSERT INTO notes(notes) VALUES('rebuild')").expect("the look answers"));
+    assert!(!look("INSERT INTO trig(trig) VALUES('rebuild')").expect("the look answers"));
+    assert!(!look("INSERT INTO missing(missing) VALUES('rebuild')").expect("the look answers"));
+    assert!(!look("INSERT INTO notes(notes) VALUES('optimize')").expect("the look answers"));
+    assert!(!look("SELECT 1").expect("the look answers"));
+}
+
+/// A look that was given up has ended the worker, so `false` would send the
+/// statement on to a database that cannot answer; the statement's caller
+/// ends the call as for any given-up statement.
+#[test]
+fn a_look_at_a_database_that_was_given_up_is_an_error_and_not_no() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_with_an_index(&dir);
+    database
+        .query(
+            loop_free_statement(150),
+            vec![],
+            bounds_in(Duration::from_millis(100)),
+        )
+        .expect_err("the statement is given up");
+
+    let look = database.is_an_fts5_rebuild(
+        "INSERT INTO notes(notes) VALUES('rebuild')",
+        bounds_in(Duration::from_secs(10)),
+    );
+
+    assert!(matches!(look, Err(GuestSqlError::Unusable)), "{look:?}");
+    assert!(database.wait_exited(Duration::from_secs(60)));
+}
+
+// =========================================================
 // VACUUM
 // =========================================================
 

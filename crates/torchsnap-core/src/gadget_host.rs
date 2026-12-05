@@ -1034,7 +1034,7 @@ thread_local! {
 /// cuts them between statements and inside a statement that loops, so this
 /// holds nothing the user cannot stop, and a rebuild of a large database
 /// gets its time.
-const MIGRATION_TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(300);
+const MIGRATION_TIME_LIMIT: std::time::Duration = crate::storage::LONG_SQL_TIME;
 
 /// How long a gadget's database migrations may run, or a test's own limit.
 fn migration_time_limit() -> std::time::Duration {
@@ -6564,6 +6564,10 @@ mod host_services_tests {
         assert_eq!(
             super::MIGRATION_TIME_LIMIT,
             std::time::Duration::from_secs(300)
+        );
+        assert_eq!(
+            super::MIGRATION_TIME_LIMIT,
+            crate::wasm::runtime::limits::GuestLimits::default().rebuild
         );
     }
 

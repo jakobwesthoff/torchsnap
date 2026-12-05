@@ -47,6 +47,9 @@ pub struct GuestLimits {
     /// compute, since a call waiting on the network or a command is
     /// not computing; this bounds the waiting.
     pub host_allowance: Duration,
+    /// How long the FTS5 rebuilds of one call may take in all, outside its
+    /// time limit and its ceiling. See [`GuestLimits::rebuild_for`].
+    pub rebuild: Duration,
 }
 
 impl Default for GuestLimits {
@@ -61,6 +64,7 @@ impl Default for GuestLimits {
             long_slow: Duration::from_secs(10),
             tick: Duration::from_millis(50),
             host_allowance: Duration::from_secs(30),
+            rebuild: crate::storage::LONG_SQL_TIME,
         }
     }
 }
@@ -72,6 +76,18 @@ impl GuestLimits {
             CallClass::Quick => self.quick,
             CallClass::Long => self.long,
             CallClass::Teardown => self.teardown,
+        }
+    }
+
+    /// The time a call of `class` may spend in FTS5 rebuilds on top of its
+    /// limit. Only the calls that nobody waits for in front of the launcher
+    /// get it: `search` and the calls of the `ui` export hold the lane
+    /// while the user types or looks at a view, and a teardown call is
+    /// waited for by a turn-off or a quit.
+    pub fn rebuild_for(&self, class: CallClass) -> Duration {
+        match class {
+            CallClass::Long => self.rebuild,
+            CallClass::Quick | CallClass::Teardown => Duration::ZERO,
         }
     }
 
@@ -311,6 +327,30 @@ mod tests {
         assert_eq!(limits.limit(CallClass::Long), Duration::from_secs(120));
         assert_eq!(limits.tick, Duration::from_millis(50));
         assert_eq!(limits.host_allowance, Duration::from_secs(30));
+    }
+
+    #[test]
+    fn only_a_long_call_may_spend_5_minutes_on_fts5_rebuilds() {
+        let limits = GuestLimits::default();
+
+        assert_eq!(limits.rebuild, Duration::from_secs(300));
+        assert_eq!(
+            limits.rebuild_for(CallClass::Long),
+            Duration::from_secs(300)
+        );
+        assert_eq!(limits.rebuild_for(CallClass::Quick), Duration::ZERO);
+        assert_eq!(limits.rebuild_for(CallClass::Teardown), Duration::ZERO);
+    }
+
+    #[test]
+    fn the_time_for_rebuilds_is_the_one_a_call_of_the_limits_chooses() {
+        let limits = GuestLimits {
+            rebuild: Duration::from_secs(7),
+            ..GuestLimits::default()
+        };
+
+        assert_eq!(limits.rebuild_for(CallClass::Long), Duration::from_secs(7));
+        assert_eq!(limits.rebuild_for(CallClass::Quick), Duration::ZERO);
     }
 
     #[test]

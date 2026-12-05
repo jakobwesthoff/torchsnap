@@ -35,8 +35,8 @@ pub(crate) enum Ended {
 /// the other, never at once, and `ended` only after `slow`.
 pub(crate) trait SlowCallReport: Send + Sync {
     /// The call `call` has run for `slow_after` and goes on; `stop_at` is
-    /// its limit.
-    fn slow(&self, call: &'static str, slow_after: Duration, stop_at: Duration);
+    /// its limit, not counting up to `rebuilds` more for FTS5 rebuilds.
+    fn slow(&self, call: &'static str, slow_after: Duration, stop_at: Duration, rebuilds: Duration);
 
     /// The call reported slow ended after `took`.
     fn ended(&self, call: &'static str, took: Duration, how: Ended);
@@ -53,6 +53,7 @@ struct Watched {
     started: Instant,
     slow_after: Duration,
     stop_at: Duration,
+    rebuilds: Duration,
     call: &'static str,
     report: Arc<dyn SlowCallReport>,
     state: Mutex<WatchState>,
@@ -95,6 +96,7 @@ impl SlowWatch {
         started: Instant,
         slow_after: Duration,
         stop_at: Duration,
+        rebuilds: Duration,
         call: &'static str,
         report: Arc<dyn SlowCallReport>,
     ) -> Watching {
@@ -102,6 +104,7 @@ impl SlowWatch {
             started,
             slow_after,
             stop_at,
+            rebuilds,
             call,
             report,
             state: Mutex::default(),
@@ -135,7 +138,7 @@ impl SlowWatch {
             contained(|| {
                 entry
                     .report
-                    .slow(entry.call, entry.slow_after, entry.stop_at)
+                    .slow(entry.call, entry.slow_after, entry.stop_at, entry.rebuilds)
             });
         }
     }
@@ -206,7 +209,7 @@ mod tests {
     /// What a report heard, in order.
     #[derive(Debug, PartialEq)]
     enum Heard {
-        Slow(&'static str, Duration, Duration),
+        Slow(&'static str, Duration, Duration, Duration),
         Ended(&'static str, Duration, Ended),
     }
 
@@ -220,8 +223,14 @@ mod tests {
     }
 
     impl SlowCallReport for Recording {
-        fn slow(&self, call: &'static str, slow_after: Duration, stop_at: Duration) {
-            lock(&self.0).push(Heard::Slow(call, slow_after, stop_at));
+        fn slow(
+            &self,
+            call: &'static str,
+            slow_after: Duration,
+            stop_at: Duration,
+            rebuilds: Duration,
+        ) {
+            lock(&self.0).push(Heard::Slow(call, slow_after, stop_at, rebuilds));
         }
 
         fn ended(&self, call: &'static str, took: Duration, how: Ended) {
@@ -241,7 +250,14 @@ mod tests {
         let watch = Arc::new(SlowWatch::default());
         let report = Arc::new(Recording::default());
         let t0 = Instant::now();
-        let call = watch.watch(t0, SLOW, STOP, "search", Arc::clone(&report) as _);
+        let call = watch.watch(
+            t0,
+            SLOW,
+            STOP,
+            Duration::ZERO,
+            "search",
+            Arc::clone(&report) as _,
+        );
         (watch, report, call, t0)
     }
 
@@ -260,6 +276,23 @@ mod tests {
     }
 
     #[test]
+    fn the_time_a_call_has_for_rebuilds_reaches_its_report() {
+        let watch = Arc::new(SlowWatch::default());
+        let report = Arc::new(Recording::default());
+        let t0 = Instant::now();
+        let rebuilds = Duration::from_secs(300);
+        let call = watch.watch(t0, SLOW, STOP, rebuilds, "update", Arc::clone(&report) as _);
+
+        watch.look(after(t0, 100));
+        call.end_at(after(t0, 200));
+
+        assert_eq!(
+            report.heard()[0],
+            Heard::Slow("update", SLOW, STOP, rebuilds)
+        );
+    }
+
+    #[test]
     fn a_slow_call_is_reported_once_and_again_when_it_ends() {
         let (watch, report, call, t0) = watching();
 
@@ -271,7 +304,7 @@ mod tests {
         assert_eq!(
             report.heard(),
             [
-                Heard::Slow("search", SLOW, STOP),
+                Heard::Slow("search", SLOW, STOP, Duration::ZERO),
                 Heard::Ended("search", Duration::from_millis(4_200), Ended::Returned),
             ]
         );
@@ -325,12 +358,18 @@ mod tests {
             heard: Recording,
         }
         impl SlowCallReport for Blocking {
-            fn slow(&self, call: &'static str, slow_after: Duration, stop_at: Duration) {
+            fn slow(
+                &self,
+                call: &'static str,
+                slow_after: Duration,
+                stop_at: Duration,
+                rebuilds: Duration,
+            ) {
                 lock(&self.entered).send(()).expect("the test listens");
                 lock(&self.release)
                     .recv_timeout(Duration::from_secs(10))
                     .expect("the test releases the report");
-                self.heard.slow(call, slow_after, stop_at);
+                self.heard.slow(call, slow_after, stop_at, rebuilds);
             }
 
             fn ended(&self, call: &'static str, took: Duration, how: Ended) {
@@ -346,7 +385,14 @@ mod tests {
         });
         let watch = Arc::new(SlowWatch::default());
         let t0 = Instant::now();
-        let call = watch.watch(t0, SLOW, STOP, "update", Arc::clone(&report) as _);
+        let call = watch.watch(
+            t0,
+            SLOW,
+            STOP,
+            Duration::ZERO,
+            "update",
+            Arc::clone(&report) as _,
+        );
         let looking = {
             let watch = Arc::clone(&watch);
             std::thread::spawn(move || watch.look(after(t0, 200)))
@@ -376,7 +422,7 @@ mod tests {
         assert_eq!(
             report.heard.heard(),
             [
-                Heard::Slow("update", SLOW, STOP),
+                Heard::Slow("update", SLOW, STOP, Duration::ZERO),
                 Heard::Ended("update", Duration::from_millis(300), Ended::Returned),
             ]
         );
@@ -388,7 +434,7 @@ mod tests {
     fn a_panicking_report_is_contained() {
         struct Panicking;
         impl SlowCallReport for Panicking {
-            fn slow(&self, _: &'static str, _: Duration, _: Duration) {
+            fn slow(&self, _: &'static str, _: Duration, _: Duration, _: Duration) {
                 panic!("a report bug");
             }
 
@@ -398,9 +444,23 @@ mod tests {
         }
         let watch = Arc::new(SlowWatch::default());
         let t0 = Instant::now();
-        let failing = watch.watch(t0, SLOW, STOP, "search", Arc::new(Panicking));
+        let failing = watch.watch(
+            t0,
+            SLOW,
+            STOP,
+            Duration::ZERO,
+            "search",
+            Arc::new(Panicking),
+        );
         let report = Arc::new(Recording::default());
-        let other = watch.watch(t0, SLOW, STOP, "update", Arc::clone(&report) as _);
+        let other = watch.watch(
+            t0,
+            SLOW,
+            STOP,
+            Duration::ZERO,
+            "update",
+            Arc::clone(&report) as _,
+        );
 
         watch.look(after(t0, 200));
         failing.end_at(after(t0, 300));
@@ -410,7 +470,7 @@ mod tests {
         assert_eq!(
             report.heard(),
             [
-                Heard::Slow("update", SLOW, STOP),
+                Heard::Slow("update", SLOW, STOP, Duration::ZERO),
                 Heard::Ended("update", Duration::from_millis(500), Ended::Returned),
             ],
             "the other call is still reported"

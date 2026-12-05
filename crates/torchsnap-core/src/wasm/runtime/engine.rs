@@ -248,12 +248,9 @@ impl WasmRuntime {
         // instance exists yet to put a note on the card, so a slow start is
         // reported in the console only.
         let console = log_ctx.console.for_gadget(gadget_id);
-        let mut running = self.timing.begin(
-            &mut store,
-            CallClass::Long,
-            "start",
-            Arc::new(SlowReport::new(console.clone())),
-        );
+        let mut running = self
+            .timing
+            .begin_instantiation(&mut store, Arc::new(SlowReport::new(console.clone())));
 
         // `Gadget::instantiate` would demand every export of the world, so
         // the exports are loaded one interface at a time below.

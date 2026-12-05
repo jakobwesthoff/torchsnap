@@ -110,6 +110,14 @@ pub(crate) struct CallBudget {
     /// Set from outside when the call must end now, so the epoch callback
     /// stops it at its next look.
     abort: Option<Arc<AbortSignal>>,
+    /// What the running call may spend on FTS5 rebuilds in all.
+    rebuild_total: Duration,
+    /// What is left of it.
+    rebuild_left: Duration,
+    /// What the call's rebuilds spent, which counts neither as guest time
+    /// nor against the ceiling.
+    rebuild_credit: Duration,
+    rebuild_ran_out: bool,
 }
 
 impl CallBudget {
@@ -122,6 +130,10 @@ impl CallBudget {
             waits: Arc::default(),
             stopped_at_ceiling: false,
             abort: None,
+            rebuild_total: Duration::ZERO,
+            rebuild_left: Duration::ZERO,
+            rebuild_credit: Duration::ZERO,
+            rebuild_ran_out: false,
         }
     }
 
@@ -167,6 +179,10 @@ impl CallBudget {
         self.ceiling = limit + allowance;
         *self.waits() = HostWaits::default();
         self.stopped_at_ceiling = false;
+        self.rebuild_total = Duration::ZERO;
+        self.rebuild_left = Duration::ZERO;
+        self.rebuild_credit = Duration::ZERO;
+        self.rebuild_ran_out = false;
     }
 
     /// The import that calls this waits for something outside the guest
@@ -205,7 +221,8 @@ impl CallBudget {
             return Verdict::Stop;
         }
         let elapsed = now.saturating_duration_since(started);
-        if elapsed >= self.ceiling {
+        let ceiling = self.ceiling + self.rebuild_credit;
+        if elapsed >= ceiling {
             self.stopped_at_ceiling = true;
             return Verdict::Stop;
         }
@@ -215,12 +232,49 @@ impl CallBudget {
         }
         // The epoch may move right after the deadline is set, so one more
         // tick than the wait needs keeps the next look from coming early.
-        let mut wait = (self.limit - guest).min(self.ceiling - elapsed);
+        let mut wait = (self.limit - guest).min(ceiling - elapsed);
         if self.abort.is_some() {
             wait = wait.min(self.tick);
         }
         let tick = self.tick.as_nanos().max(1);
         Verdict::Continue(u64::try_from(wait.as_nanos().div_ceil(tick) + 1).unwrap_or(u64::MAX))
+    }
+
+    /// The running call may spend `time` on FTS5 rebuilds in all.
+    pub(crate) fn allow_rebuilds(&mut self, time: Duration) {
+        self.rebuild_total = time;
+        self.rebuild_left = time;
+    }
+
+    /// What the running call may still spend on FTS5 rebuilds.
+    pub(crate) fn rebuild_time_left(&self) -> Duration {
+        self.rebuild_left
+    }
+
+    /// The most the running call may spend on FTS5 rebuilds in all.
+    pub(crate) fn rebuild_total(&self) -> Duration {
+        self.rebuild_total
+    }
+
+    /// An FTS5 rebuild of the running call ran for `ran`. What it ran of
+    /// the call's time for rebuilds is not the guest's compute and does not
+    /// count against the ceiling; what it ran past that time does, as time
+    /// in a statement always does.
+    pub(crate) fn rebuild_ran(&mut self, ran: Duration) {
+        let credited = ran.min(self.rebuild_left);
+        self.rebuild_left -= credited;
+        self.rebuild_credit += credited;
+        self.waits().time += credited;
+    }
+
+    /// An FTS5 rebuild of the call was given up at the end of its time.
+    pub(crate) fn mark_rebuild_ran_out(&mut self) {
+        self.rebuild_ran_out = true;
+    }
+
+    /// Whether the call ended in an FTS5 rebuild that used up its time.
+    pub(crate) fn rebuild_ran_out(&self) -> bool {
+        self.rebuild_ran_out
     }
 
     /// The call ran into its ceiling outside the epoch deadline, in a wait
@@ -253,7 +307,8 @@ impl CallBudget {
     /// first call; after a call ends, the ceiling of that call, since host
     /// imports run only inside a call.
     pub(crate) fn ceiling_deadline(&self) -> Option<Instant> {
-        self.started.map(|started| started + self.ceiling)
+        self.started
+            .map(|started| started + self.ceiling + self.rebuild_credit)
     }
 
     /// How long the running call may still take in all, host time included.
@@ -261,7 +316,7 @@ impl CallBudget {
     pub(crate) fn remaining_ceiling(&self, now: Instant) -> Option<Duration> {
         let started = self.started?;
         Some(
-            self.ceiling
+            (self.ceiling + self.rebuild_credit)
                 .saturating_sub(now.saturating_duration_since(started)),
         )
     }
@@ -327,10 +382,37 @@ impl CallTiming {
     /// before every call and before instantiating: a store that is idle
     /// has no standing deadline. A call of a class that has a slow time is
     /// reported to `report` under the name `call` once it runs past it.
+    ///
+    /// The call gets the time for FTS5 rebuilds that its class has
+    /// (`GuestLimits::rebuild_for`).
     pub(crate) fn begin(
         &self,
         store: &mut Store<GadgetState>,
         class: CallClass,
+        call: &'static str,
+        report: Arc<dyn SlowCallReport>,
+    ) -> RunningCall {
+        self.begin_with(store, class, self.limits.rebuild_for(class), call, report)
+    }
+
+    /// [`CallTiming::begin`] for the instantiation of a component, a long
+    /// call that has no time for FTS5 rebuilds: no export of the gadget runs
+    /// yet, and what runs is the component's own start.
+    pub(crate) fn begin_instantiation(
+        &self,
+        store: &mut Store<GadgetState>,
+        report: Arc<dyn SlowCallReport>,
+    ) -> RunningCall {
+        self.begin_with(store, CallClass::Long, Duration::ZERO, "start", report)
+    }
+
+    /// Prepares `store` for a call of `class` with `rebuilds` of time for
+    /// FTS5 rebuilds on top of its limit.
+    fn begin_with(
+        &self,
+        store: &mut Store<GadgetState>,
+        class: CallClass,
+        rebuilds: Duration,
         call: &'static str,
         report: Arc<dyn SlowCallReport>,
     ) -> RunningCall {
@@ -340,6 +422,7 @@ impl CallTiming {
                 Instant::now(),
                 slow_after,
                 self.limits.limit(class),
+                rebuilds,
                 call,
                 report,
             ));
@@ -349,6 +432,7 @@ impl CallTiming {
             self.limits.limit(class),
             self.limits.host_allowance,
         );
+        store.data_mut().budget.allow_rebuilds(rebuilds);
         // A call that can be aborted is looked at after its first tick, and
         // the budget asks for the next look one tick on, so the abort flag
         // is read often. The look is cheap: it compares two instants.
@@ -572,6 +656,178 @@ mod tests {
 
     fn after(t0: Instant, millis: u64) -> Instant {
         t0 + Duration::from_millis(millis)
+    }
+
+    // ---- FTS5 rebuilds ------------------------------------------
+
+    const REBUILD: Duration = Duration::from_millis(10_000);
+
+    #[test]
+    fn a_rebuild_is_not_guest_time_and_lifts_the_ceiling_by_what_it_ran() {
+        let (mut budget, t0) = budget();
+        budget.allow_rebuilds(REBUILD);
+
+        budget.rebuild_ran(Duration::from_millis(5_000));
+
+        assert_eq!(budget.rebuild_time_left(), Duration::from_millis(5_000));
+        // 5 050 ms after the start: far past the limit and the ceiling of
+        // 1 100 ms, but 5 000 of them were the rebuild's.
+        let now = after(t0, 5_050);
+        assert!(matches!(budget.verdict(now), Verdict::Continue(_)));
+        assert_eq!(budget.guest_time_left(now), Some(Duration::from_millis(50)));
+        assert_eq!(
+            budget.remaining_ceiling(now),
+            Some(Duration::from_millis(1_050))
+        );
+        assert_eq!(budget.ceiling_deadline(), Some(after(t0, 6_100)));
+    }
+
+    #[test]
+    fn a_call_still_stops_at_its_ceiling_after_a_rebuild() {
+        let (mut budget, t0) = budget();
+        budget.allow_rebuilds(REBUILD);
+        budget.rebuild_ran(Duration::from_millis(5_000));
+
+        assert_eq!(budget.verdict(after(t0, 6_100)), Verdict::Stop);
+
+        assert!(budget.stopped_at_ceiling());
+    }
+
+    #[test]
+    fn a_rebuild_that_ran_past_its_time_credits_only_the_time_it_had() {
+        let (mut budget, t0) = budget();
+        budget.allow_rebuilds(Duration::from_millis(1_000));
+
+        budget.rebuild_ran(Duration::from_millis(1_250));
+
+        assert_eq!(budget.rebuild_time_left(), Duration::ZERO);
+        assert_eq!(budget.ceiling_deadline(), Some(after(t0, 2_100)));
+        // Nothing is left to credit, so a second rebuild adds nothing.
+        budget.rebuild_ran(Duration::from_millis(500));
+        assert_eq!(budget.ceiling_deadline(), Some(after(t0, 2_100)));
+    }
+
+    #[test]
+    fn the_ceiling_a_stop_names_does_not_count_the_rebuild_time() {
+        let (mut budget, _t0) = budget();
+        budget.allow_rebuilds(REBUILD);
+
+        budget.rebuild_ran(Duration::from_millis(5_000));
+
+        assert_eq!(budget.ceiling(), LIMIT + ALLOWANCE);
+    }
+
+    #[test]
+    fn a_call_that_may_not_rebuild_credits_nothing() {
+        let (mut budget, t0) = budget();
+
+        budget.rebuild_ran(Duration::from_millis(500));
+
+        assert_eq!(budget.rebuild_time_left(), Duration::ZERO);
+        assert_eq!(budget.ceiling_deadline(), Some(after(t0, 1_100)));
+    }
+
+    #[test]
+    fn the_time_for_rebuilds_belongs_to_one_call() {
+        let (mut budget, t0) = budget();
+        budget.allow_rebuilds(REBUILD);
+        budget.rebuild_ran(Duration::from_millis(500));
+        budget.mark_rebuild_ran_out();
+        assert_eq!(budget.rebuild_total(), REBUILD);
+        assert!(budget.rebuild_ran_out());
+
+        budget.start(after(t0, 100), LIMIT, ALLOWANCE);
+
+        assert_eq!(budget.rebuild_time_left(), Duration::ZERO);
+        assert!(!budget.rebuild_ran_out());
+        assert_eq!(budget.ceiling_deadline(), Some(after(t0, 1_200)));
+    }
+
+    // ---- the time for rebuilds a call begins with -------------
+
+    /// Hears the slow report of a call and keeps the time for rebuilds it
+    /// was told.
+    #[derive(Default)]
+    struct HeardRebuilds(Mutex<Vec<Duration>>);
+
+    impl SlowCallReport for HeardRebuilds {
+        fn slow(&self, _: &'static str, _: Duration, _: Duration, rebuilds: Duration) {
+            self.0.lock().expect("not poisoned").push(rebuilds);
+        }
+
+        fn ended(&self, _: &'static str, _: Duration, _: super::super::slow::Ended) {}
+    }
+
+    fn timing() -> CallTiming {
+        let ticker = EpochTicker::start(TICK, || true).expect("the ticker thread starts");
+        CallTiming::new(ticker, GuestLimits::default(), Arc::default())
+    }
+
+    fn store() -> Store<GadgetState> {
+        Store::new(
+            &wasmtime::Engine::default(),
+            GadgetState::default_for_test(),
+        )
+    }
+
+    #[test]
+    fn a_call_begins_with_the_time_for_rebuilds_of_its_class() {
+        let timing = timing();
+        for (class, rebuilds) in [
+            (CallClass::Long, Duration::from_secs(300)),
+            (CallClass::Quick, Duration::ZERO),
+            (CallClass::Teardown, Duration::ZERO),
+        ] {
+            let mut store = store();
+
+            let _running = timing.begin(
+                &mut store,
+                class,
+                "update",
+                Arc::new(HeardRebuilds::default()),
+            );
+
+            let budget = &store.data().budget;
+            assert_eq!(budget.rebuild_time_left(), rebuilds, "{class:?}");
+            assert_eq!(budget.rebuild_total(), rebuilds, "{class:?}");
+        }
+        timing.ticker.close_and_join();
+    }
+
+    #[test]
+    fn the_instantiation_of_a_component_has_no_time_for_rebuilds() {
+        let timing = timing();
+        let mut store = store();
+
+        let _running = timing.begin_instantiation(&mut store, Arc::new(HeardRebuilds::default()));
+
+        assert_eq!(store.data().budget.rebuild_time_left(), Duration::ZERO);
+        assert_eq!(
+            store.data().budget.ceiling(),
+            GuestLimits::default().long + GuestLimits::default().host_allowance
+        );
+        timing.ticker.close_and_join();
+    }
+
+    #[test]
+    fn the_slow_report_of_a_call_hears_its_time_for_rebuilds() {
+        let timing = timing();
+        for (rebuilds, instantiation) in [(Duration::from_secs(300), false), (Duration::ZERO, true)]
+        {
+            let heard = Arc::new(HeardRebuilds::default());
+            let mut store = store();
+            let running = if instantiation {
+                timing.begin_instantiation(&mut store, heard.clone())
+            } else {
+                timing.begin(&mut store, CallClass::Long, "update", heard.clone())
+            };
+
+            timing.watch.look(Instant::now() + Duration::from_secs(11));
+            drop(running);
+
+            assert_eq!(*heard.0.lock().expect("not poisoned"), [rebuilds]);
+        }
+        timing.ticker.close_and_join();
     }
 
     #[test]

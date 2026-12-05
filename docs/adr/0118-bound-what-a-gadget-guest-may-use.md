@@ -53,7 +53,8 @@ them.
 **Slow calls.** A call of `search` or of the `ui` export that has run for
 2 seconds, and any other call except a teardown one that has run for 10
 seconds, is reported slow: a note on the gadget's card and one warn record in
-its console name the call, the time it ran and its limit, and when it ends
+its console name the call, the time it ran and its limit, with the time its
+FTS5 rebuilds may take beyond it where it has such time, and when it ends
 the note goes with one record that says after how long it ended or was
 stopped. A turn-off or a crash takes the note of a call that still runs. The
 call goes on. The time is wall time from
@@ -69,7 +70,7 @@ record of a call that waits behind another.
 without charging their time to the limit, since the guest is not computing.
 Every other host call counts as
 guest compute: a copy of a large argument, and a SQL statement, which runs on
-the host's CPU for the guest. The waiting time is charged to a ceiling of the
+the host's CPU for the guest, except an FTS5 rebuild (see SQL). The waiting time is charged to a ceiling of the
 limit plus 30 seconds, and a call that reaches the ceiling stops. The WASI
 `poll` and `pollable.block` calls are replaced by versions that end at the
 ceiling. An `opener` call waits for `/usr/bin/open` at most until the ceiling:
@@ -137,6 +138,42 @@ own and closes it when the instance ends. Time a statement spends waiting
 for a lock counts as guest time; the wait ends at the statement's deadline,
 when the gadget is turned off, or after 5 seconds. The host's own stores
 are not under these limits.
+
+**FTS5 rebuilds.** In a call of `enable`, `describe`, `update` or `stats`, the
+statement `INSERT INTO t(t) VALUES('rebuild')` runs on a time of its own: 5
+minutes in all for the rebuilds of the call, the time a migration gets, in
+place of the guest time the call has left. `search`, the calls of the `ui`
+export, the teardown calls and the instantiation of the component have none:
+the first two hold the lane while the user types or looks at a view, a
+turn-off or a quit waits for the teardown calls, and no export of the gadget
+runs yet when it is instantiated. The host grants the time only to that text,
+with the same name twice, `'rebuild'` in any case and no bound parameter,
+schema prefix or second statement, and only when the name stands for an FTS5
+virtual table of the temp or else the main schema that no foreign key of
+another table names a shadow table of, and whose content is its own,
+`content=''` or a plain table of the same schema without a VIRTUAL generated
+column. FTS5 reads any non-empty prefix of `content` as that option, so the
+host does too. What the host asks for is what the rebuild runs: a plain table
+or a view with a column of its own name can carry a trigger that runs any SQL
+for the same text, and SQLite allows no trigger on a virtual table; a view or
+a virtual table as content runs its own SQL for each row, and a VIRTUAL
+generated column is computed on each read; and the rebuild empties the shadow
+tables, where the foreign key of another table with `ON DELETE CASCADE` runs
+the triggers of its table when a gadget has turned `foreign_keys` on. A name
+that is anything else, a text the host cannot read with certainty, an FTS3 or
+FTS4 table and the other FTS5 commands, `'optimize'` and `'integrity-check'`,
+run under the limits of any statement, so an FTS3 or FTS4 rebuild of a very
+large database can outlast the call. The time a rebuild runs, up to what is
+left of the 5 minutes, is not charged to the call's limit, and the call's
+ceiling grows by it. The host chooses one deadline when the statement starts:
+the end of the 5 minutes that are left, or, when the call has more guest time
+left than that, the statement runs as any statement on the guest time. A
+rebuild that runs to the end of the 5 minutes is stopped there. SQLite stops
+it at its next look at the deadline, and the statement fails with "the FTS5
+rebuild used up the 300 s a call has for rebuilds"; a rebuild SQLite does not
+stop is given up like any statement, and the call stops with "an FTS5 rebuild
+ran longer than the 300 s a call has for rebuilds". A turn-off ends a rebuild
+as it ends any statement.
 
 SQLite looks at its progress handler and at an interrupt only at the end of
 a loop and when it returns a row, so a statement without a loop, or one long
@@ -426,9 +463,10 @@ migrations ran, its bound again for its temporary tables, and its WAL,
 which an FTS5 `'rebuild'` at the 256 MiB bound grew to 100 MB.
 An FTS5 `'rebuild'` through a gadget's connection, in a release build on
 an Apple M4 Pro, took 4.9 seconds over a database filled to 256 MiB, 10.2
-seconds at 512 MiB and 25.5 seconds at 1 GiB, so from 512 MiB on one
-`'rebuild'` outlasts the 10 seconds of a call; extrapolated from those
-three, a database of 4 GiB takes about 100 to 160 seconds for it.
+seconds at 512 MiB and 25.5 seconds at 1 GiB; extrapolated from those
+three, a database of 4 GiB takes about 100 to 160 seconds for it, which is
+more than the 120 seconds of the longest call and fits the 5 minutes of its
+rebuilds.
 FTS5 parses a `MATCH` query in one step whose time grows with the square of
 its `AND` and `OR` terms, and no deadline reaches into that step. The
 memory its database may use ends it at about 200 000 terms, after about 16

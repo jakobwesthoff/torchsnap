@@ -79,11 +79,21 @@ pub(crate) const MAX_RESULT_BYTES: usize = torchsnap_gadget_ui::limits::SQL_RESU
 /// cannot reach.
 const NO_CALL_STATEMENT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// The limits of one statement, and whether its deadline is the call's
-/// ceiling rather than the guest time the call has left.
+/// How long the host's look at what a statement is may take: a query of the
+/// schema, which runs in microseconds.
+const CHECK_STATEMENT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// What a statement says that SQLite stopped at its deadline.
+const DEADLINE_TEXT: &str = "ran past the call's time limit";
+
+/// The limits of one statement, whether its deadline is the call's ceiling
+/// rather than the guest time the call has left, and whether it is an FTS5
+/// rebuild that runs on the time the call has for rebuilds.
+#[derive(Clone)]
 struct CallStatement {
     bounds: StatementBounds,
     ends_at_ceiling: bool,
+    rebuild: bool,
 }
 
 impl GadgetState {
@@ -105,6 +115,57 @@ impl GadgetState {
                 abort: self.budget.abort_flag(),
             },
             ends_at_ceiling,
+            rebuild: false,
+        }
+    }
+
+    /// The limits of `sql`: an FTS5 rebuild runs on the time the call has
+    /// for rebuilds (`rebuild_statement`), any other statement under
+    /// `ordinary`. A call with no rebuild time left asks nothing of the
+    /// database, so an ordinary statement pays for no look at it.
+    fn statement_for(
+        &self,
+        storage: &GuestDatabase,
+        sql: &str,
+        ordinary: CallStatement,
+    ) -> Result<CallStatement, GuestSqlError> {
+        if self.budget.rebuild_time_left().is_zero() {
+            return Ok(ordinary);
+        }
+        let check = StatementBounds {
+            deadline: std::time::Instant::now() + CHECK_STATEMENT,
+            max_result_bytes: MAX_RESULT_BYTES,
+            abort: self.budget.abort_flag(),
+        };
+        if storage.is_an_fts5_rebuild(sql, check)? {
+            Ok(self.rebuild_statement(ordinary))
+        } else {
+            Ok(ordinary)
+        }
+    }
+
+    /// An FTS5 rebuild may run for the time the call has left for rebuilds,
+    /// or, when that is less, for what any statement of the call may use.
+    fn rebuild_statement(&self, ordinary: CallStatement) -> CallStatement {
+        let own = std::time::Instant::now() + self.budget.rebuild_time_left();
+        if own <= ordinary.bounds.deadline {
+            return ordinary;
+        }
+        CallStatement {
+            bounds: StatementBounds {
+                deadline: own,
+                ..ordinary.bounds
+            },
+            ends_at_ceiling: false,
+            rebuild: true,
+        }
+    }
+
+    /// Takes the running time of `statement`, begun at `started`, from the
+    /// call's time for rebuilds when it was a rebuild.
+    fn statement_ended(&mut self, statement: &CallStatement, started: std::time::Instant) {
+        if statement.rebuild {
+            self.budget.rebuild_ran(started.elapsed());
         }
     }
 
@@ -120,12 +181,23 @@ impl GadgetState {
         statement: &CallStatement,
         error: GuestSqlError,
     ) -> wasmtime::Result<Result<T, String>> {
-        let message = format!("{call}: {error}");
+        let mut message = format!("{call}: {error}");
+        if statement.rebuild
+            && self.budget.rebuild_time_left().is_zero()
+            && matches!(&error, GuestSqlError::Failed(failed) if format!("{failed:#}").contains(DEADLINE_TEXT))
+        {
+            message = format!(
+                "{call}: the FTS5 rebuild used up the {} a call has for rebuilds",
+                super::super::instance::describe_duration(self.budget.rebuild_total())
+            );
+        }
         self.log_cap_error("gadget.cap.sql", call, &message);
         match error {
             GuestSqlError::Abandoned { turned_off } => {
                 if !turned_off && statement.ends_at_ceiling {
                     self.budget.mark_ceiling_reached();
+                } else if !turned_off && statement.rebuild {
+                    self.budget.mark_rebuild_ran_out();
                 }
                 Err(wasmtime::Trap::Interrupt.into())
             }
@@ -159,8 +231,15 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
             }
         };
         let native_params: Vec<HostSqlValue> = params.into_iter().map(Into::into).collect();
-        let statement = self.statement_bounds();
-        match storage.execute(sql, native_params, statement.bounds.clone()) {
+        let ordinary = self.statement_bounds();
+        let statement = match self.statement_for(&storage, &sql, ordinary.clone()) {
+            Ok(statement) => statement,
+            Err(error) => return self.sql_failure("execute", &ordinary, error),
+        };
+        let started = std::time::Instant::now();
+        let executed = storage.execute(sql, native_params, statement.bounds.clone());
+        self.statement_ended(&statement, started);
+        match executed {
             Ok(n) => Ok(Ok(n as u64)),
             Err(error) => self.sql_failure("execute", &statement, error),
         }
@@ -182,8 +261,15 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
             }
         };
         let native_params: Vec<HostSqlValue> = params.into_iter().map(Into::into).collect();
-        let statement = self.statement_bounds();
-        match storage.query(sql, native_params, statement.bounds.clone()) {
+        let ordinary = self.statement_bounds();
+        let statement = match self.statement_for(&storage, &sql, ordinary.clone()) {
+            Ok(statement) => statement,
+            Err(error) => return self.sql_failure("query", &ordinary, error),
+        };
+        let started = std::time::Instant::now();
+        let queried = storage.query(sql, native_params, statement.bounds.clone());
+        self.statement_ended(&statement, started);
+        match queried {
             Ok(rows) => Ok(Ok(rows
                 .into_iter()
                 .map(|row| row.into_iter().map(Into::into).collect())
@@ -741,5 +827,365 @@ mod tests {
             message.contains("the result is larger than 16777216 bytes"),
             "{message}"
         );
+    }
+
+    // ─── FTS5 rebuilds run on the call's time for rebuilds ──
+
+    use std::time::{Duration, Instant};
+
+    /// The unending read that a trigger runs for the tests that must stop
+    /// it by a deadline.
+    const ENDLESS: &str = "INSERT INTO items (name) SELECT count(*) FROM \
+        (WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT x FROM c)";
+
+    /// A database with 3 000 documents, enough for a rebuild to run past
+    /// SQLite's first look at a deadline, FTS5 tables over them and the
+    /// objects a gadget can name like one.
+    fn rebuild_storage(dir: &tempfile::TempDir) -> Arc<GuestDatabase> {
+        let migrations = vec![
+            "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL);".to_owned(),
+            "CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT);
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000)
+             INSERT INTO docs (body) SELECT 'word' || i FROM n;
+             CREATE VIRTUAL TABLE notes USING fts5(body, content='docs', content_rowid='id');
+             CREATE VIRTUAL TABLE own USING fts5(body);
+             CREATE VIRTUAL TABLE old USING fts4(body);
+             CREATE TABLE trig (trig TEXT);"
+                .to_owned(),
+            format!(
+                "CREATE TRIGGER trig_loop AFTER INSERT ON trig BEGIN {ENDLESS}; END;
+                 CREATE TABLE src (n);
+                 CREATE VIEW vw AS SELECT n AS vw FROM src;
+                 CREATE TRIGGER vw_loop INSTEAD OF INSERT ON vw BEGIN {ENDLESS}; END;
+                 CREATE VIEW viewdocs AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c)
+                   SELECT x AS id, 'w' AS body FROM c;
+                 CREATE VIRTUAL TABLE viewed USING fts5(body, content='viewdocs', content_rowid='id');
+                 CREATE TABLE computed (id INTEGER PRIMARY KEY,
+                   body TEXT GENERATED ALWAYS AS (hex(zeroblob(1000))) VIRTUAL);
+                 CREATE VIRTUAL TABLE computing USING fts5(body, content='computed', content_rowid='id');
+                 CREATE VIRTUAL TABLE cascading USING fts5(body);
+                 CREATE TABLE child (id REFERENCES cascading_data(id) ON DELETE CASCADE);
+                 CREATE TRIGGER child_loop AFTER DELETE ON child BEGIN {ENDLESS}; END;"
+            ),
+        ];
+        Arc::new(
+            GuestDatabase::open(
+                &dir.path().join("storage.sqlite3"),
+                migrations,
+                StatementBounds {
+                    deadline: Instant::now() + Duration::from_secs(60),
+                    max_result_bytes: MAX_RESULT_BYTES,
+                    abort: None,
+                },
+                Arc::default(),
+                crate::storage::DatabaseLimits::GADGET,
+            )
+            .expect("open database"),
+        )
+    }
+
+    fn rebuild_of(table: &str) -> String {
+        format!("INSERT INTO {table}({table}) VALUES('rebuild')")
+    }
+
+    /// A call whose guest time is spent: it began a second ago with 100 ms
+    /// of guest time and 10 s of ceiling, and may spend `rebuild` on FTS5
+    /// rebuilds. An ordinary statement has no time left in it.
+    fn in_a_call_with_no_guest_time_left(state: &mut GadgetState, rebuild: Duration) {
+        state.budget.start(
+            Instant::now() - Duration::from_secs(1),
+            Duration::from_millis(100),
+            Duration::from_secs(10),
+        );
+        state.budget.allow_rebuilds(rebuild);
+    }
+
+    #[test]
+    fn a_rebuild_runs_in_a_call_whose_guest_time_is_spent() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(rebuild_storage(&dir));
+        let rep = state.connection().expect("a handle").rep();
+        in_a_call_with_no_guest_time_left(&mut state, Duration::from_secs(60));
+
+        state
+            .execute_ok(handle(rep), rebuild_of("notes"), vec![])
+            .expect("the rebuild runs on the time for rebuilds");
+        state
+            .query_ok(handle(rep), rebuild_of("own"), vec![])
+            .expect("a query of the statement runs on it as well");
+
+        let left = state.budget.rebuild_time_left();
+        assert!(
+            left < Duration::from_secs(60),
+            "{left:?}: nothing was taken"
+        );
+        assert!(left > Duration::from_secs(30), "{left:?}");
+    }
+
+    #[test]
+    fn the_same_statement_in_a_call_without_time_for_rebuilds_runs_out_of_time() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(rebuild_storage(&dir));
+        let rep = state.connection().expect("a handle").rep();
+        in_a_call_with_no_guest_time_left(&mut state, Duration::ZERO);
+
+        let message = state
+            .execute_ok(handle(rep), rebuild_of("notes"), vec![])
+            .expect_err("a search call has no time for a rebuild");
+
+        assert!(message.contains(DEADLINE_TEXT), "{message}");
+    }
+
+    #[test]
+    fn what_is_not_an_fts5_rebuild_of_the_database_gets_the_ordinary_bounds() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(rebuild_storage(&dir));
+        let storage = Arc::clone(state.sql_storage.as_ref().expect("a database"));
+        in_a_call_with_no_guest_time_left(&mut state, Duration::from_secs(60));
+
+        for table in [
+            "trig",
+            "vw",
+            "old",
+            "viewed",
+            "computing",
+            "docs",
+            "missing",
+        ] {
+            let ordinary = state.statement_bounds();
+            let statement = state
+                .statement_for(&storage, &rebuild_of(table), ordinary.clone())
+                .expect("the look at the table answers");
+            assert!(!statement.rebuild, "{table}");
+            assert_eq!(
+                statement.bounds.deadline, ordinary.bounds.deadline,
+                "{table}"
+            );
+        }
+        for text in [
+            "SELECT 1",
+            "INSERT INTO notes(notes) VALUES(?1)",
+            "INSERT INTO notes(notes) VALUES('optimize')",
+            "INSERT INTO notes(notes) VALUES('integrity-check')",
+        ] {
+            let ordinary = state.statement_bounds();
+            let statement = state
+                .statement_for(&storage, text, ordinary)
+                .expect("the look answers");
+            assert!(!statement.rebuild, "{text}");
+        }
+        for table in ["notes", "own"] {
+            let ordinary = state.statement_bounds();
+            let statement = state
+                .statement_for(&storage, &rebuild_of(table), ordinary)
+                .expect("the look answers");
+            assert!(statement.rebuild, "{table}");
+        }
+    }
+
+    #[test]
+    fn a_trigger_cannot_run_on_the_time_for_rebuilds() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(rebuild_storage(&dir));
+        let rep = state.connection().expect("a handle").rep();
+        in_a_call_with_no_guest_time_left(&mut state, Duration::from_secs(60));
+
+        for table in ["trig", "vw"] {
+            let message = state
+                .execute_ok(handle(rep), rebuild_of(table), vec![])
+                .expect_err("the trigger's loop is stopped by the spent call");
+            assert!(message.contains(DEADLINE_TEXT), "{table}: {message}");
+        }
+
+        assert_eq!(state.budget.rebuild_time_left(), Duration::from_secs(60));
+    }
+
+    /// With foreign keys on, the rebuild's own delete of a shadow table
+    /// cascades into a child, whose trigger runs any SQL.
+    #[test]
+    fn a_cascade_from_a_shadow_table_cannot_run_on_the_time_for_rebuilds() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(rebuild_storage(&dir));
+        let rep = state.connection().expect("a handle").rep();
+        state
+            .execute_ok(handle(rep), "PRAGMA foreign_keys = ON".to_string(), vec![])
+            .expect("a gadget may turn foreign keys on");
+        state
+            .execute_ok(
+                handle(rep),
+                "INSERT INTO child VALUES (10)".to_string(),
+                vec![],
+            )
+            .expect("the structure record of the index is row 10 of its data table");
+        in_a_call_with_no_guest_time_left(&mut state, Duration::from_millis(300));
+
+        let message = state
+            .execute_ok(handle(rep), rebuild_of("cascading"), vec![])
+            .expect_err("the trigger's loop is stopped by the spent call");
+
+        assert!(message.contains(DEADLINE_TEXT), "{message}");
+        assert_eq!(state.budget.rebuild_time_left(), Duration::from_millis(300));
+    }
+
+    /// The state of a call that has run a rebuild statement into the end of
+    /// its bounds, which `sql_failure` ends.
+    fn state_after_a_given_up(
+        rebuild: bool,
+        ends_at_ceiling: bool,
+        turned_off: bool,
+    ) -> GadgetState {
+        let mut state = GadgetState::default_for_test();
+        state.budget.start(
+            Instant::now(),
+            Duration::from_secs(10),
+            Duration::from_secs(10),
+        );
+        state.budget.allow_rebuilds(Duration::from_secs(60));
+        let statement = CallStatement {
+            rebuild,
+            ends_at_ceiling,
+            ..state.statement_bounds()
+        };
+
+        let ended = state
+            .sql_failure::<()>(
+                "execute",
+                &statement,
+                GuestSqlError::Abandoned { turned_off },
+            )
+            .expect_err("a given-up statement ends the call");
+
+        assert!(
+            matches!(
+                ended.downcast_ref::<wasmtime::Trap>(),
+                Some(wasmtime::Trap::Interrupt)
+            ),
+            "{ended:?}"
+        );
+        state
+    }
+
+    #[test]
+    fn a_rebuild_given_up_at_the_end_of_its_time_ends_the_call_with_that_mark() {
+        let state = state_after_a_given_up(true, false, false);
+
+        assert!(state.budget.rebuild_ran_out());
+        assert!(!state.budget.stopped_at_ceiling());
+    }
+
+    #[test]
+    fn a_given_up_statement_marks_only_what_ended_it() {
+        // An ordinary statement at its ceiling, an ordinary one at the guest
+        // time, and a rebuild a turn-off ended.
+        let at_ceiling = state_after_a_given_up(false, true, false);
+        assert!(at_ceiling.budget.stopped_at_ceiling());
+        assert!(!at_ceiling.budget.rebuild_ran_out());
+
+        let at_guest_time = state_after_a_given_up(false, false, false);
+        assert!(!at_guest_time.budget.stopped_at_ceiling());
+        assert!(!at_guest_time.budget.rebuild_ran_out());
+
+        let turned_off = state_after_a_given_up(true, false, true);
+        assert!(!turned_off.budget.rebuild_ran_out());
+    }
+
+    #[test]
+    fn a_rebuild_left_with_little_time_may_use_the_calls_own() {
+        let mut state = GadgetState::default_for_test();
+        let now = Instant::now();
+        state
+            .budget
+            .start(now, Duration::from_secs(10), Duration::from_secs(10));
+        state.budget.allow_rebuilds(Duration::from_millis(300));
+        state.budget.rebuild_ran(Duration::from_millis(299));
+        let ordinary = state.statement_bounds();
+
+        let statement = state.rebuild_statement(ordinary.clone());
+
+        assert!(!statement.rebuild);
+        assert_eq!(statement.bounds.deadline, ordinary.bounds.deadline);
+        assert_eq!(statement.ends_at_ceiling, ordinary.ends_at_ceiling);
+    }
+
+    #[test]
+    fn a_rebuild_with_its_time_left_runs_to_the_end_of_it() {
+        let mut state = GadgetState::default_for_test();
+        let now = Instant::now();
+        state
+            .budget
+            .start(now, Duration::from_millis(100), Duration::from_secs(1));
+        state.budget.allow_rebuilds(Duration::from_secs(300));
+        let ordinary = state.statement_bounds();
+
+        let statement = state.rebuild_statement(ordinary.clone());
+
+        assert!(statement.rebuild);
+        assert!(!statement.ends_at_ceiling);
+        assert!(statement.bounds.deadline > ordinary.bounds.deadline + Duration::from_secs(250));
+        assert!(statement.bounds.deadline < now + Duration::from_secs(301));
+    }
+
+    #[test]
+    fn a_rebuild_takes_its_time_from_the_time_for_rebuilds_and_not_from_the_calls() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(rebuild_storage(&dir));
+        let rep = state.connection().expect("a handle").rep();
+        state.budget.start(
+            Instant::now(),
+            Duration::from_secs(60),
+            Duration::from_secs(30),
+        );
+        state.budget.allow_rebuilds(Duration::from_secs(60));
+        let before = state
+            .budget
+            .guest_time_left(Instant::now())
+            .expect("a call runs");
+
+        state
+            .execute_ok(handle(rep), rebuild_of("notes"), vec![])
+            .expect("the rebuild runs");
+
+        let left = state
+            .budget
+            .guest_time_left(Instant::now())
+            .expect("a call runs");
+        assert!(
+            before - left < Duration::from_millis(50),
+            "the rebuild was charged to the call: {before:?} then {left:?}"
+        );
+        assert!(state.budget.rebuild_time_left() < Duration::from_secs(60));
+    }
+
+    #[test]
+    fn a_rebuild_that_runs_out_of_its_time_fails_with_its_own_text() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(rebuild_storage(&dir));
+        let rep = state.connection().expect("a handle").rep();
+        in_a_call_with_no_guest_time_left(&mut state, Duration::from_nanos(1));
+
+        let message = state
+            .execute_ok(handle(rep), rebuild_of("notes"), vec![])
+            .expect_err("a rebuild of 3 000 documents takes longer than a nanosecond");
+
+        assert_eq!(
+            message,
+            "execute: the FTS5 rebuild used up the 0 s a call has for rebuilds"
+        );
+        assert_eq!(state.budget.rebuild_time_left(), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_turn_off_ends_a_rebuild() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(rebuild_storage(&dir));
+        let rep = state.connection().expect("a handle").rep();
+        in_a_call_with_no_guest_time_left(&mut state, Duration::from_secs(60));
+        state.budget.abort_handle().set();
+
+        let message = state
+            .execute_ok(handle(rep), rebuild_of("notes"), vec![])
+            .expect_err("the gadget is turned off");
+
+        assert!(message.contains("turned off"), "{message}");
     }
 }
