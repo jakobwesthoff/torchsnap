@@ -774,6 +774,25 @@ mod tests {
         assert_eq!(r.result_type, "number");
     }
 
+    // The pinned evalexpr release parses hex literals but not binary or
+    // octal ones. These tests pin that set, so a dependency change that
+    // alters it fails here.
+    #[test]
+    fn hex_literals_evaluate() {
+        let r = evaluate("0xff + 1").unwrap();
+        assert_eq!(r.value, "256");
+    }
+
+    #[test]
+    fn binary_literals_are_rejected() {
+        assert!(evaluate("0b101").is_err());
+    }
+
+    #[test]
+    fn octal_literals_are_rejected() {
+        assert!(evaluate("0o17").is_err());
+    }
+
     #[test]
     fn float_division() {
         let r = evaluate("1 / 2").unwrap();

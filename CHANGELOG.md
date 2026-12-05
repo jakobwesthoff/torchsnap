@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The calculator uses evalexpr 11.3.1, the last MIT-licensed release,
+  because evalexpr 12.0.0 and later are AGPL-3.0-only. Binary (`0b101`)
+  and octal (`0o17`) literals, which evalexpr 13 added, are not
+  supported. Hexadecimal literals (`0xff`) work as before.
+
 ## [0.16.0] - 2026-11-06
 
 ### Added
