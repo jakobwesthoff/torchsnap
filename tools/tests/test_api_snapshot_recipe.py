@@ -21,6 +21,9 @@ GADGETS_JUST = REPO / "just/gadgets.just"
 CARGO_STUB = """\
 #!/usr/bin/env bash
 echo "cargo $*" >> "$STUB_LOG"
+echo "env released=${TORCHSNAP_RELEASED_API-unset}" >> "$STUB_LOG"
+echo "running ${STUB_TESTS_RUN:-1} tests"
+echo "test result: ok. ${STUB_TESTS_RUN:-1} passed; 0 failed; 0 ignored; 0 measured; 90 filtered out"
 exit "${STUB_CHECK_EXIT:-0}"
 """
 
@@ -108,12 +111,21 @@ class ApiSnapshotTest(unittest.TestCase):
     def test_the_check_is_the_repository_test_against_the_current_copy(self):
         self.assertEqual(self.snapshot().returncode, 0)
         self.assertEqual(
-            self.log.read_text().splitlines(),
-            [
-                "cargo test -p torchsnap-core --test api_compatibility "
-                "the_contract_is_compatible_with_the_released_copy"
-            ],
+            self.log.read_text().splitlines()[0],
+            "cargo test -p torchsnap-core --test api_compatibility -- --exact "
+            "tests::the_contract_is_compatible_with_the_released_copy",
         )
+
+    def test_a_check_that_ran_no_test_refuses_and_leaves_the_copy_untouched(self):
+        released_before = tree(self.release)
+        result = self.snapshot(STUB_TESTS_RUN="0")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("exactly one test", result.stdout + result.stderr)
+        self.assertEqual(tree(self.release), released_before)
+
+    def test_a_released_copy_named_in_the_environment_does_not_redirect_the_check(self):
+        self.assertEqual(self.snapshot(TORCHSNAP_RELEASED_API="/elsewhere").returncode, 0)
+        self.assertIn("env released=unset", self.log.read_text().splitlines())
 
     def test_the_live_contract_replaces_the_wit_both_json_files_and_the_corpus(self):
         result = self.snapshot()

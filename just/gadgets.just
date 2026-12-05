@@ -310,11 +310,23 @@ api-snapshot:
     release=gadgets/released-api
 
     # A change the list of accepted breaks does not cover stops here, with
-    # both sides as they were.
-    cargo test -p torchsnap-core --test api_compatibility the_contract_is_compatible_with_the_released_copy
-
+    # both sides as they were. The test is named exactly and must be the one
+    # that ran, and a released copy named in the environment (the release
+    # guard's) does not stand in for the one in the tree.
     stage=$(mktemp -d "$release.stage.XXXXXX")
-    trap 'rm -rf "$stage"' EXIT
+    log=$(mktemp)
+    trap 'rm -rf "$stage" "$log"' EXIT
+    if ! env -u TORCHSNAP_RELEASED_API cargo test -p torchsnap-core --test api_compatibility -- --exact \
+        tests::the_contract_is_compatible_with_the_released_copy >"$log" 2>&1; then
+        cat "$log" >&2
+        exit 1
+    fi
+    if ! grep -q 'test result: ok. 1 passed' "$log"; then
+        cat "$log" >&2
+        echo "api-snapshot: the check did not run exactly one test" >&2
+        exit 1
+    fi
+
     just api-live-set "$stage"
 
     # Only the contract changes: the list of accepted breaks and the

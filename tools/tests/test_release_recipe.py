@@ -596,15 +596,28 @@ class BuildGadgetApiTest(ReleaseCase):
 
     def test_a_failing_check_stops_the_build_before_anything_builds(self):
         result = self.build(STUB_API_CHECK_EXIT="1")
-        self.assert_build_fails(result, "the gadget API breaks the copy released with")
+        self.assert_build_fails(result, "the gadget API breaks the copy of the first commit that held it")
         self.assertEqual(self.calls_starting("fullcycle"), [])
+
+    def test_a_failing_check_names_the_tag_whose_copy_it_used(self):
+        git(self.repo, "tag", "v0.16.0")
+        result = self.build(STUB_API_CHECK_EXIT="1")
+        self.assert_build_fails(result, "the gadget API breaks the copy of v0.16.0")
+
+    def test_a_failed_gadget_api_step_leaves_no_temporary_directory(self):
+        self.build(STUB_API_CHECK_EXIT="1")
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), [])
+        self.write_contract(vocabulary='{"level": 2}')
+        self.commit_and_push("a vocabulary the copy does not have")
+        self.build()
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), [])
 
     def test_a_tree_without_a_released_copy_skips_the_check_with_one_line(self):
         git(self.repo, "rm", "-q", "-r", "gadgets/released-api")
         self.commit_and_push("the copy is gone")
         result = self.build()
         self.assertEqual(result.returncode, 0, result.stderr)
-        skips = [line for line in result.stdout.splitlines() if "skipped its check" in line]
+        skips = [line for line in result.stdout.splitlines() if "no gadgets/released-api in this tree" in line]
         self.assertEqual(len(skips), 1, result.stdout)
         self.assertEqual(self.calls_starting("cargo-api-check"), [])
 
