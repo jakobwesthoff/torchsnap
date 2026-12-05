@@ -16,4 +16,6 @@ Rare. Pasting such an entry can paste the text of one copy and the image or file
 
 ## Suggested fix
 
-Read the pasteboard's `changeCount` before and after the capture loop and discard (or retry once) a capture whose count changed. Test it with the fake clipboard the formats tests already use, changing the content between two format reads.
+Read the pasteboard's `changeCount` before and after the capture loop and discard (or retry once) a capture whose count changed. `clipboard_rs::Clipboard` does not expose the count (its macOS watcher polls `NSPasteboard.changeCount` internally), so it comes through the gadget's own platform trait: add a `change_count() -> Option<u64>` to `ClipboardPlatform` (`crates/torchsnap-core/src/platform/clipboard.rs`), implemented with `NSPasteboard.changeCount` on macOS and `None` (no check) elsewhere.
+
+Test it with the `FakeClipboard` of the formats tests (`crates/torchsnap-core/src/gadgets/clipboard/formats.rs`), which already queues different values per read (`with_files`), plus a fake platform whose count changes between two format reads. Still as described at base `93d8336a` on 2026-11-20.

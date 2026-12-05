@@ -17,11 +17,13 @@ trustworthy discovery from a partial one, is still to be decided.
 ## Problem
 
 The app-launcher gadget holds the discovered application list only in
-memory (`cache: Arc<RwLock<Vec<DiscoveredApp>>>`,
-`crates/torchsnap-core/src/gadgets/app_launcher.rs:48`). Every app start re-runs
+memory (`cache: Arc<RwLock<Vec<DiscoveredApp>>>` on `AppLauncherGadget`,
+`crates/torchsnap-core/src/gadgets/app_launcher.rs`). Every app start re-runs
 Spotlight discovery from scratch via
 `mdfind "kMDItemContentType == 'com.apple.application-bundle'"`
-(`MacAppDiscovery::discover` in `crates/torchsnap-platform/src/macos/app_discovery.rs`).
+(`MacAppDiscovery`'s `AppDiscovery::applications` and `discover_from` in
+`crates/torchsnap-platform/src/macos/app_discovery.rs`, reaching core's
+`AppDiscovery::discover` through `crates/torchsnap-app/src/adapters/discovery.rs`).
 
 When torchsnap auto-starts right after login, Spotlight's Data-volume
 index may not be serving complete results yet. Observed on 2026-07-15
@@ -41,10 +43,13 @@ Consequences of the partial result:
   orphans. They were re-extracted on the healing refresh (cache churn,
   self-repairing).
 - Recovery requires the 5-minute staleness window to elapse AND a search
-  to trigger the refresh (`app_launcher.rs:82-123`). The refresh is
+  to trigger the refresh (`maybe_trigger_background_refresh` in
+  `app_launcher.rs`). The refresh is
   asynchronous, so the triggering search still shows the bad list.
-- The discovery error path (`Err`) keeps the old cache, but a partial
-  `Ok` result is indistinguishable from a complete one and replaces it.
+- The discovery error path (`Err`) keeps the old cache, and since 0.16.0
+  an empty Spotlight result is an `Err` too (`discover_from`). A partial
+  `Ok` result is still indistinguishable from a complete one and replaces
+  it.
 
 ## Proposal to evaluate
 
@@ -85,7 +90,7 @@ persisted list.
   heuristic and needs no filesystem cross-check.
 - Replace one-shot `mdfind` subprocess calls with a live
   `NSMetadataQuery` (available through the objc2 crates already used
-  in `platform/macos/`). The initial gathering completes with a
+  in `crates/torchsnap-platform/src/macos/`). The initial gathering completes with a
   did-finish-gathering notification, and later index updates stream in
   live. This would also replace the 5-minute polling refresh.
 
@@ -93,7 +98,3 @@ These are alternatives or complements to persistence. With a persisted
 last-known-good list, startup readiness mostly stops being user-visible.
 Without one, a readiness gate is needed to avoid publishing partial
 results.
-
-## Update (2026-11-06)
-
-An empty Spotlight result no longer wipes the list: `discover_from` returns `Err`, which keeps the cache (0.16.0). Partial results still do, so the question stands.

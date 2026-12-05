@@ -34,4 +34,4 @@ Log a dropped row in `expect_text`'s caller the same way.
 
 The SDK `testing` harness runs the gadget against an in-memory SQLite database, as `a_clear_that_fails_returns_its_reason_as_a_message_and_logs_no_error` does: drop `calc_history`, search behind `=`, assert an empty answer and one warn record naming the history query.
 
-The comment above `mod tests` ("Tests — pure compute paths only ... integration test fixture (still pending)") is stale since the harness came with step R1: the module now holds storage and settings tests. Correct it in the same change.
+The comment above `mod tests` says the storage and settings tests wait for an integration test fixture that is "still pending". It is stale since the harness came with step R1, and the module now holds storage and settings tests. Correct it in the same change.

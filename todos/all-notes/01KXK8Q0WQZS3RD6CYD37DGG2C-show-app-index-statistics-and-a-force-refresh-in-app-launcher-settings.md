@@ -16,12 +16,11 @@ described in the directory-scan fallback todo.
 
 - Index statistics (e.g. number of discovered applications).
 - A "last indexed" time display. The gadget already tracks this as
-  `last_refresh: Arc<AtomicI64>`
-  (`crates/torchsnap-core/src/gadgets/app_launcher.rs:49`). It only needs to be
+  `last_refresh: Arc<AtomicI64>` on `AppLauncherGadget`
+  (`crates/torchsnap-core/src/gadgets/app_launcher.rs`). It only needs to be
   exposed.
 - A button to force a re-read of the index, bypassing the 5-minute refresh
-  interval (`REFRESH_INTERVAL_SECS = 300`,
-  `crates/torchsnap-core/src/gadgets/app_launcher.rs:44`).
+  interval (`REFRESH_INTERVAL_SECS = 300` in the same file).
 - Help text describing how to repair a damaged Spotlight index when the
   numbers look implausible. Discovery uses `mdfind`, and
   `sudo mdutil -E /` erases and rebuilds the volume's Spotlight index.
@@ -85,9 +84,21 @@ corrupt (bad-checksum reads, zero query results). No unclean shutdown or
 kernel panic was involved. Useful context for the help text: an OS update
 alone can silently break the index that app discovery depends on.
 
-## Update (2026-11-06)
+## Where it goes
 
-A force-refresh must also clear `retry_not_before`, the 30 s hold after a failed refresh in `maybe_trigger_background_refresh`, or the button does nothing in that window.
+Settings pages are data (ADR 0077). A native gadget declares its page in
+`Gadget::settings_page`, as the clipboard gadget does
+(`crates/torchsnap-core/src/gadgets/clipboard/settings_page.rs`), and
+answers its `stats` and `action` items through `handle_message`, which the
+default `Gadget::stats` and `Gadget::settings_action` call with
+`{"kind":"stats"}` or `{"kind":"action"}` (`crates/torchsnap-core/src/gadgets/mod.rs`
+on the R3 branch `rw-r3async`). A `note` item carries the help text.
+
+The force refresh must bypass `refresh_is_due` and clear
+`retry_not_before`, the 30 s hold after a failed refresh, or the button does
+nothing in that window. While a refresh runs (`refreshing` set), the button
+starts none and says so. The refresh is otherwise only started from
+`entries()` during a search (`maybe_trigger_background_refresh`).
 
 ## Relations
 

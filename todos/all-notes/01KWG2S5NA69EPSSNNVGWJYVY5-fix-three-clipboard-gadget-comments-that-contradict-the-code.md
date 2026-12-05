@@ -58,4 +58,11 @@ Three places where comments describe behavior the code does not have:
 Align each comment with the code (or vice versa) as described
 above. Item 3 can shrink state: dropping `app_shutting_down`
 simplifies `WatcherLifecycle` to `running` +
-`watcher_shutdown`.
+`watcher_shutdown`. If the flag keeps its documented meaning, the
+app-exit path to set it from is `Gadget::begin_shutdown`, which the R3
+branch (`rw-r3async`) adds to the native `Gadget` trait in
+`crates/torchsnap-core/src/gadgets/mod.rs` ("The app is quitting: stop
+taking new work"); the clipboard gadget does not override it yet.
+
+All three were still as described at base `93d8336a` on 2026-11-20;
+R3 does not touch the clipboard gadget.

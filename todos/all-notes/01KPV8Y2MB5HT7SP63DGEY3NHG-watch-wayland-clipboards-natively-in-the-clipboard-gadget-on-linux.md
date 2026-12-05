@@ -2,19 +2,20 @@
 title: "Watch Wayland clipboards natively in the clipboard gadget on Linux"
 kind: improvement
 component: gadgets
+status: blocked
 ---
 
 # Watch Wayland clipboards natively in the clipboard gadget on Linux
 
-The clipboard gadget watches the clipboard through `clipboard-rs` 0.3.3,
-which on Linux speaks X11 only. On a Wayland session it works through the
+The clipboard gadget watches the clipboard through `clipboard-rs` 0.3
+(`Cargo.lock` resolves 0.3.5), which on Linux speaks X11 only. On a Wayland session it works through the
 XWayland bridge, which is lossy at the edges. The fix is to read the
 Wayland data-control protocol directly when it is available, and fall back
 to X11 otherwise.
 
 ## Context
 
-`crates/torchsnap-core/Cargo.toml` pins `clipboard-rs = "0.3.3"`. On Linux this crate
+`crates/torchsnap-core/Cargo.toml` asks for `clipboard-rs = "0.3.3"`, and `Cargo.lock` resolves 0.3.5. On Linux this crate
 uses **X11 only**: its Linux backend speaks `xcb` against the X server and
 knows nothing about Wayland data-device protocols. On a Wayland session the
 crate works today because GNOME Mutter's XWayland bridge mirrors most
@@ -34,8 +35,10 @@ This works well enough most of the time but is lossy at the edges:
 - Wayland-only sessions (no XWayland) would see zero clipboard activity.
   GNOME on ARM servers and some minimal Fedora spins are the nearest current
   examples.
-- Setup failures (broken Xauth, absent XWayland, headless session) return an
-  error and disable the gadget for the session rather than crashing the app.
+- Setup failures (broken Xauth, absent XWayland, headless session) make
+  `open_system_clipboard` fail, so `enable` returns "start the clipboard
+  watcher" and the gadget stays off for the session rather than crashing
+  the app.
 
 ## Proposal
 
@@ -78,16 +81,20 @@ quality as native GTK or Qt apps, and it has no process-management hazards.
   macOS or Windows.
 - Feature detection and backend selection at gadget startup.
 - Testing on GNOME Wayland (Mutter 45+), KDE Wayland, sway, labwc and
-  classic X11 (e.g. `GDK_BACKEND=x11 just start` or an Xfce session). The
-  claim above that Mutter ships `wlr-data-control` is not verified in this
+  classic X11 (an Xfce session, for example). The claim above that Mutter ships `wlr-data-control` is not verified in this
   project; check which data-control protocol each compositor advertises
   (for example with `wayland-info`) before relying on it.
 
 ## Pointers
 
-- `crates/torchsnap-core/src/gadgets/clipboard/mod.rs`: watcher thread. Setup points are
-  at lines 159 to 167, the active-query read at line 502.
-- `crates/torchsnap-core/Cargo.toml`: `clipboard-rs = "0.3.3"` dependency.
+- `crates/torchsnap-core/src/gadgets/clipboard/mod.rs`: `open_system_clipboard`
+  creates the `ClipboardWatcherContext` and the `ClipboardContext` the
+  watcher reads with (behind the `open_clipboard` field, which tests replace);
+  `start_watcher` runs the watcher thread; the paste-back path creates its own
+  `ClipboardContext` in a spawned thread.
+- `crates/torchsnap-core/src/gadgets/clipboard/watcher.rs`: `WatcherHandler`
+  implements `clipboard_rs::ClipboardHandler`.
+- `crates/torchsnap-core/Cargo.toml`: the `clipboard-rs` dependency.
 - `wl-clipboard-rs` on crates.io: <https://crates.io/crates/wl-clipboard-rs>
 - `wlr-data-control` protocol: <https://wayland.app/protocols/wlr-data-control-unstable-v1>
 
@@ -95,3 +102,7 @@ quality as native GTK or Qt apps, and it has no process-management hazards.
 
 - Replacing `clipboard-rs` on macOS or Windows. Both platforms have
   first-class support in that crate and no reason to switch.
+
+## Relations
+
+- Depends on: [Build the GPUI app on Linux](01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md), which brings the Linux build these sessions are tested on
