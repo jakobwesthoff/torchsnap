@@ -1453,7 +1453,9 @@ roll back a transaction itself: `BEGIN`, `COMMIT`, `END` and `ROLLBACK`
 fail with "not authorized". `SAVEPOINT`, `RELEASE` and `ROLLBACK TO`
 work. A database whose `user_version` is larger than the number of
 listed migrations does not open, so a gadget's own statements should
-leave `user_version` alone. The SDK's `testing` fake runs the
+leave `user_version` alone. A migration file that holds a NUL byte is
+refused before any migration runs, since SQLite would end the text
+there; so is a statement of a call. The SDK's `testing` fake runs the
 migrations the same way.
 
 ### `[[tasks]]`

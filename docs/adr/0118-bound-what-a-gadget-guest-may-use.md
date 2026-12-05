@@ -92,7 +92,9 @@ none of them again. A migration that fails rolls back every
 migration of that open, so the next start runs them again from the same
 database. A migration cannot begin, commit, end or roll back a
 transaction of its own: those statements fail with "not authorized", and
-savepoints work. A database whose `user_version` is negative or larger
+savepoints work. A migration file or a call's statement that holds a NUL
+byte is refused, since SQLite would end the text there and drop the rest
+unseen. A database whose `user_version` is negative or larger
 than the number of the gadget's migrations does not open. A gadget may
 declare no migration. Each instance opens a connection of its
 own and closes it when the instance ends. Time a statement spends waiting

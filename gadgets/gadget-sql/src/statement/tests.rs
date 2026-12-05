@@ -68,3 +68,17 @@ fn many_statements_are_refused_on_a_small_stack() {
         "{refused:?}"
     );
 }
+
+/// SQLite ends a text at a NUL byte, so what follows it would be dropped
+/// unseen.
+#[test]
+fn a_text_with_a_nul_byte_is_refused() {
+    let conn = conn();
+
+    let refused = prepare_one(&conn, "SELECT 1\0; SELECT 2").map(|_| ());
+
+    assert!(
+        matches!(&refused, Err(rusqlite::Error::NulError(nul)) if nul.nul_position() == 8),
+        "{refused:?}"
+    );
+}

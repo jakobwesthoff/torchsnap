@@ -489,6 +489,30 @@ fn a_migration_cannot_begin_a_transaction() {
     assert_transaction_control_refused("BEGIN");
 }
 
+/// SQLite ends a text at a NUL byte; the host refuses such a text rather
+/// than drop what follows it.
+#[test]
+fn a_nul_byte_in_a_migration_or_a_statement_is_refused() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+
+    let error = open_error(&dir, &["CREATE TABLE early (x);\0CREATE TABLE late (y);"]);
+    let database = open_in(&dir);
+    let refused = run(&database, "SELECT 1\0; DROP TABLE items");
+
+    assert!(
+        error.contains("migration 1 holds a NUL byte at byte 23"),
+        "{error}"
+    );
+    assert!(!has_table(&dir, "early"));
+    match refused {
+        Err(GuestSqlError::Failed(error)) => {
+            assert!(format!("{error:#}").contains("nul byte found"), "{error:#}")
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(count(&database), [[SqlValue::Integer(0)]]);
+}
+
 #[test]
 fn a_migration_may_use_savepoints() {
     let dir = tempfile::tempdir().expect("create temp dir");

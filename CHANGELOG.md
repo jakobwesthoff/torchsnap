@@ -127,7 +127,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   needs more memory than SQLite could get". The migrations a start runs share
   one transaction, so one that fails leaves the database as it was, and a
   migration that begins, commits, ends or rolls back a transaction fails
-  with "not authorized".
+  with "not authorized". A migration file or a statement that holds a NUL
+  byte is refused.
   A gadget's database may grow to 256 MiB, and its temporary tables to
   256 MiB more. A write past that fails with "database or disk is full"
   and can end the gadget's open transaction; the gadget stays on. A

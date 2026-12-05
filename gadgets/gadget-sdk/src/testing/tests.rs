@@ -918,6 +918,25 @@ fn a_migration_statement_longer_than_the_largest_file_the_host_reads_is_refused(
     assert!(table_names().is_empty(), "{:?}", table_names());
 }
 
+/// SQLite ends a text at a NUL byte; the host refuses such a text rather
+/// than drop what follows it.
+#[test]
+fn a_nul_byte_in_a_migration_or_a_statement_is_refused() {
+    let error = load_migrations("nul", &["CREATE TABLE early (x);\0CREATE TABLE late (y);"])
+        .expect_err("the migration is refused");
+    assert!(
+        error.contains("migration migrations/001.sql holds a NUL byte at byte 23"),
+        "{error}"
+    );
+    assert!(table_names().is_empty(), "{:?}", table_names());
+
+    let db = sql_storage::connection();
+    let refused = db
+        .execute("CREATE TABLE named (x)\0; DROP TABLE named", &[])
+        .expect_err("the statement is refused");
+    assert!(refused.contains("nul byte found"), "{refused}");
+}
+
 /// The host runs a gadget's migrations in a transaction of its own, which
 /// a migration may not end.
 #[test]

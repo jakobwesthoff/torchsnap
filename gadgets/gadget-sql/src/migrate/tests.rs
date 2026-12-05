@@ -509,3 +509,24 @@ fn a_connection_runs_no_migration_another_committed_while_it_waited() {
     migrated.expect("the second connection's open succeeds");
     assert_eq!(seeded, 1, "the seed ran twice");
 }
+
+/// SQLite ends a text at a NUL byte, so the rest of the file would never
+/// run while the file counted as run.
+#[test]
+fn a_migration_with_a_nul_byte_is_refused_before_it_runs() {
+    let conn = gadget_connection();
+
+    let error = run(
+        &conn,
+        &[("a.sql", "CREATE TABLE early (x);\0CREATE TABLE late (y);")],
+    )
+    .expect_err("refused");
+
+    assert!(
+        format!("{error:#}").contains("migration a.sql holds a NUL byte at byte 23"),
+        "{error:#}"
+    );
+    assert!(tables(&conn).is_empty(), "{:?}", tables(&conn));
+    assert_eq!(user_version(&conn), 0);
+    assert_gadget_rules_are_back(&conn);
+}

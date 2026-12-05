@@ -39,8 +39,16 @@ pub fn run(
 ) -> anyhow::Result<()> {
     // A look without the write lock, so an open of a database that is up
     // to date takes none.
-    if applied(conn, migrations.len())? == migrations.len() {
+    let applied = applied(conn, migrations.len())?;
+    if applied == migrations.len() {
         return Ok(());
+    }
+    // SQLite ends a text at a NUL byte: the rest of the file would never
+    // run, and the file would count as run.
+    for (name, sql) in &migrations[applied..] {
+        if let Some(at) = sql.find('\0') {
+            anyhow::bail!("migration {name} holds a NUL byte at byte {at}");
+        }
     }
     let previous = set_limits(conn, &MIGRATION_SIZE_LIMITS)?;
     let migrated = migrate(conn, migrations, stop);
