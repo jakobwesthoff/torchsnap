@@ -96,8 +96,6 @@ again before acting on one.
 - `ui`: the GPUI side: the component crate `crates/torchsnap-ui` and the
   windows of `crates/torchsnap-app` (launcher, settings, console,
   welcome, update), shared UI infrastructure
-- `frontend`: the React side that the Tauri build carried, gone with the
-  rewrite. Todos that still carry it are moved to `ui` or deleted
 - `gadgets`: work on a single gadget, WASM (`gadgets/<id>/`) or built-in
   (`crates/torchsnap-core/src/gadgets/`), and ideas for gadgets that do
   not exist yet; the gadget is named in the title
