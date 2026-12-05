@@ -330,12 +330,16 @@ struct CalcView {
     /// `None` while the query is empty.
     outcome: Option<Result<EvalResult, String>>,
     history: Vec<HistoryRow>,
+    /// The history was on at the last reload; the empty list says why it
+    /// is empty.
+    history_enabled: bool,
 }
 
 impl CalcView {
     /// The SQL query is local and synchronous: it blocks only this
     /// gadget's lane, never the launcher.
     fn reload_history(&mut self, calculator: &CalculatorPlugin) -> Cmd<CalcMsg> {
+        self.history_enabled = calculator.history_enabled;
         if !calculator.history_enabled {
             self.history.clear();
             return Cmd::none();
@@ -375,6 +379,7 @@ impl View for CalcView {
             query: String::new(),
             outcome: None,
             history: Vec::new(),
+            history_enabled: true,
         };
         view.take_query(request.query);
         let cmd = view.reload_history(calculator);
@@ -422,7 +427,7 @@ impl View for CalcView {
         let history = ui::list("History")
             .items(&self.history, |row| row.id.as_str(), history_item)
             .filter_matcher()
-            .empty(ui::empty("No calculations yet").description("Copied results show up here"));
+            .empty(history_empty(self.history_enabled));
         ui::vstack()
             .gap(ui::Gap::Small)
             .when_some(current, |stack, inline| stack.child(inline))
@@ -439,6 +444,17 @@ impl View for CalcView {
 
     fn subscriptions(&self) -> Sub<CalcMsg> {
         Sub::setting("historyEnabled")
+    }
+}
+
+/// What the empty history list says: where copied results go, or, with
+/// the history switched off, why none show and where to turn it on.
+fn history_empty(history_enabled: bool) -> ui::Empty {
+    if history_enabled {
+        ui::empty("No calculations yet").description("Copied results show up here")
+    } else {
+        ui::empty("History is off")
+            .description("Turn it on in the calculator's settings to keep copied results.")
     }
 }
 
@@ -1829,5 +1845,63 @@ mod tests {
         let _ = session.setting("historyEnabled", json!(false));
 
         assert!(session.item_keys().is_empty());
+    }
+
+    /// The empty list's title and description, as the view draws them.
+    fn empty_state(session: &testing::TestSession<CalcView>) -> (String, Option<String>) {
+        let empty = session
+            .tree()
+            .collection()
+            .and_then(|collection| collection.empty())
+            .expect("the history list has an empty state");
+        (
+            empty.title().to_owned(),
+            empty.description().map(str::to_owned),
+        )
+    }
+
+    #[test]
+    fn an_empty_history_says_where_copied_results_go() {
+        let gadget = started();
+        let session = calc_view(&gadget, "");
+        assert_eq!(
+            empty_state(&session),
+            (
+                "No calculations yet".to_owned(),
+                Some("Copied results show up here".to_owned())
+            )
+        );
+    }
+
+    #[test]
+    fn with_history_off_the_empty_list_says_so_and_where_to_turn_it_on() {
+        let gadget = testing::start_with::<CalculatorPlugin>(|fakes| {
+            fakes.set_setting("historyEnabled", "false");
+        })
+        .expect("starts");
+        let session = calc_view(&gadget, "");
+        assert_eq!(
+            empty_state(&session),
+            (
+                "History is off".to_owned(),
+                Some("Turn it on in the calculator's settings to keep copied results.".to_owned())
+            )
+        );
+    }
+
+    #[test]
+    fn switching_the_history_off_in_an_open_view_changes_its_empty_state() {
+        let mut gadget = started();
+        let mut session = calc_view(&gadget, "");
+        let _ = testing::update(
+            &mut gadget,
+            GadgetEvent::SettingChanged {
+                key: "historyEnabled".into(),
+                value: json!(false),
+            },
+        );
+        let _ = session.setting("historyEnabled", json!(false));
+
+        assert_eq!(empty_state(&session).0, "History is off");
     }
 }

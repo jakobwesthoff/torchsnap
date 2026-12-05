@@ -98,7 +98,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   narrows as you type, by expression and by result. Enter or Cmd+C copies
   a result, Cmd+Return on a history row opens it with its details and
   "Remove from History", and Escape goes back. "Open in Calculator"
-  (Cmd+Return) on the answer above the results continues there.
+  (Cmd+Return) on the answer above the results continues there. With the
+  history switched off, the empty list says "History is off" and where to
+  turn it on.
 - Settings, General, "Confirm destructive actions" makes the launcher ask
   before it runs an action a gadget's view marks as one that cannot be
   undone. It is off by default, and then such an action runs at once.
