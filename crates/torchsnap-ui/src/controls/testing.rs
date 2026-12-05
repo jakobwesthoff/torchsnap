@@ -104,7 +104,10 @@ pub(crate) fn ring_clip(cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
         window
             .painted_quads()
             .into_iter()
-            .find(|quad| quad.border_color == ring && quad.border_widths.top.0 > 0.0)
+            .find(|quad| {
+                crate::test_support::ring::is_ring(quad.border_color, ring)
+                    && quad.border_widths.top.0 > 0.0
+            })
             .map(|quad| logical(quad.content_mask.bounds, scale))
     })
 }
@@ -115,10 +118,10 @@ pub(crate) fn ring_clip(cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
 pub(crate) fn ring_order(cx: &mut VisualTestContext) -> Option<usize> {
     cx.update(|window, cx| {
         let ring = crate::theme::palette(cx).focus_ring;
-        window
-            .painted_quads()
-            .iter()
-            .rposition(|quad| quad.border_color == ring && quad.border_widths.top.0 > 0.0)
+        window.painted_quads().iter().rposition(|quad| {
+            crate::test_support::ring::is_ring(quad.border_color, ring)
+                && quad.border_widths.top.0 > 0.0
+        })
     })
 }
 

@@ -9,20 +9,19 @@
 //! A box shadow cannot do either: it keeps the corner radius of the
 //! element and is a solid fill that shows through a translucent control.
 //!
-//! The ring is a child of the control that GPUI paints without laying it
-//! out in the flow. It decides in paint whether to show, with the
-//! condition of GPUI's own `focus_visible` (the control's handle has focus
-//! and the last input was the keyboard), so a mouse press removes it
-//! without the control rendering again.
+//! The ring is an absolutely positioned child of the control, painted in
+//! the normal paint phase. It therefore has the opacity and the clip of
+//! the control's ancestors, and a modal's scrim or a popover's panel,
+//! which GPUI paints after the window, covers it. It paints only while the
+//! control's handle has focus and the last input was the keyboard, the
+//! condition of GPUI's own `focus_visible`.
 //!
 //! # Where the ring goes
 //!
-//! The ring is painted after the rest of the frame, so a later sibling
-//! (the selected segment of a segmented control, the next pill of a row)
-//! cannot cover it, and it keeps the clip of the control's ancestors, so a
-//! scroll view or a rounded card still cuts it off. A control therefore
-//! needs [`REACH`] of free room inside every clipping ancestor. The call
-//! site decides from its layout:
+//! A ring reaches [`REACH`] beyond its control, so the control needs that
+//! much free room inside every clipping ancestor, and a later sibling with
+//! a fill within [`REACH`] paints over it. The call site decides from its
+//! layout:
 //!
 //! - [`Placement::OUTSIDE`] for a control in a padded row, card, section
 //!   or sidebar. The sidebar's items sit `Sidebar::PADDING` (8 px) inside
@@ -30,12 +29,16 @@
 //! - [`Placement::Inside`] for a control that runs edge to edge inside a
 //!   clipping container: the console's record list fills its bordered
 //!   panel. The ring then follows the control's own edge.
+//! - A [`RingGroup`] for controls closer than [`REACH`] to a sibling that
+//!   has a fill (the segments of a segmented control, the items of the
+//!   sidebar). The group's container draws the ring of its focused member
+//!   as its last child, over every member.
 
-use std::cell::Cell;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, BorderStyle, Bounds, Canvas, Element, FocusHandle, GlobalElementId,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Styled, Window, canvas, px, quad,
+    App, BorderStyle, Bounds, Canvas, FocusHandle, Hsla, Pixels, Styled, Window, canvas, px, quad,
     transparent_black,
 };
 
@@ -82,202 +85,149 @@ impl Placement {
     }
 }
 
+/// Paints the ring on `bounds`, the carrier's padding box, when `handle`
+/// has keyboard focus.
+fn paint_ring(
+    handle: &FocusHandle,
+    colour: Hsla,
+    bounds: Bounds<Pixels>,
+    radius: f32,
+    placement: Placement,
+    window: &mut Window,
+) {
+    if !(handle.is_focused(window) && window.last_input_was_keyboard()) {
+        return;
+    }
+    let (reach, outer_radius) = placement.outer_edge(radius);
+    window.paint_quad(quad(
+        bounds.dilate(px(reach)),
+        px(outer_radius),
+        transparent_black(),
+        px(WIDTH),
+        colour,
+        BorderStyle::Solid,
+    ));
+}
+
 /// The ring for a control whose corners have `radius`, shown while
-/// `handle` has keyboard focus. Add it as the last child of the control.
-/// The control must be a positioned element (every GPUI `div` is).
-pub fn focus_ring(handle: &FocusHandle, radius: f32, placement: Placement, cx: &App) -> FocusRing {
+/// `handle` has keyboard focus. Add it as a child of the control; the
+/// control must be a positioned element (every GPUI `div` is).
+pub fn focus_ring(handle: &FocusHandle, radius: f32, placement: Placement, cx: &App) -> Canvas<()> {
     let handle = handle.clone();
     let colour = theme::palette(cx).focus_ring;
-    let (reach, outer_radius) = placement.outer_edge(radius);
-    let ring: Canvas<()> = canvas(
+    canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
-            if handle.is_focused(window) && window.last_input_was_keyboard() {
-                window.paint_quad(quad(
-                    bounds,
-                    px(outer_radius),
-                    transparent_black(),
-                    px(WIDTH),
-                    colour,
-                    BorderStyle::Solid,
-                ));
-            }
+            paint_ring(&handle, colour, bounds, radius, placement, window);
         },
     )
     .absolute()
-    .top(px(-reach))
-    .right(px(-reach))
-    .bottom(px(-reach))
-    .left(px(-reach));
-    FocusRing {
-        child: Some(ring.into_any_element()),
-    }
+    .inset_0()
 }
 
-thread_local! {
-    /// The priority the rings under the element being prepainted draw at.
-    static LAYER: Cell<usize> = const { Cell::new(0) };
+/// What a [`RingGroup`] knows about one member.
+struct Member {
+    handle: FocusHandle,
+    radius: f32,
+    placement: Placement,
+    /// The member's padding box in the last frame.
+    bounds: Option<Bounds<Pixels>>,
 }
 
-/// Marks `child` as content of a deferred layer that draws at `priority`,
-/// so that the rings of the controls inside it draw above that layer's
-/// own background. A deferred layer at the default priority needs no
-/// mark: GPUI draws the ring, deferred while that layer prepaints, after
-/// the layer. A layer at a higher priority, such as a popover, would
-/// cover it. The wrapper takes no room of its own.
-pub fn layer(child: impl IntoElement, priority: usize) -> Layer {
-    Layer {
-        child: child.into_any_element(),
-        priority,
-    }
+/// The rings of controls that sit closer together than [`REACH`], drawn
+/// by their container. Each member registers while it renders and reports
+/// its bounds while the frame is prepared. The container adds [`ring`] as
+/// its last child, which paints the focused member's ring after every
+/// member, so a neighbour's fill cannot cover it.
+///
+/// [`ring`]: RingGroup::ring
+#[derive(Clone, Default)]
+pub struct RingGroup {
+    members: Rc<RefCell<Vec<Option<Member>>>>,
 }
 
-/// See [`layer`].
-pub struct Layer {
-    child: AnyElement,
-    priority: usize,
-}
-
-impl Element for Layer {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<gpui::ElementId> {
-        None
+impl RingGroup {
+    pub fn new() -> Self {
+        Self::default()
     }
 
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
+    /// Registers member `index` and returns the child that reports its
+    /// bounds. Add it to the member in place of [`focus_ring`].
+    pub fn member(
+        &self,
+        index: usize,
+        handle: &FocusHandle,
+        radius: f32,
+        placement: Placement,
+    ) -> Canvas<()> {
+        let mut members = self.members.borrow_mut();
+        if members.len() <= index {
+            members.resize_with(index + 1, || None);
+        }
+        members[index] = Some(Member {
+            handle: handle.clone(),
+            radius,
+            placement,
+            bounds: None,
+        });
+        drop(members);
+        let members = self.members.clone();
+        canvas(
+            move |bounds, _, _| {
+                if let Some(Some(member)) = members.borrow_mut().get_mut(index) {
+                    member.bounds = Some(bounds);
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .inset_0()
     }
 
-    fn request_layout(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, ()) {
-        (self.child.request_layout(window, cx), ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let outer = LAYER.with(|layer| layer.replace(self.priority));
-        self.child.prepaint(window, cx);
-        LAYER.with(|layer| layer.set(outer));
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.child.paint(window, cx);
-    }
-}
-
-impl IntoElement for Layer {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
-/// An element that lays its child out in its parent and paints it after
-/// the rest of the frame, within the clip its parent has. GPUI's own
-/// `deferred` paints without any clip.
-pub struct FocusRing {
-    child: Option<AnyElement>,
-}
-
-impl Element for FocusRing {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<gpui::ElementId> {
-        None
-    }
-
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, ()) {
-        let child = self.child.as_mut().expect("the ring lays out once");
-        (child.request_layout(window, cx), ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        window: &mut Window,
-        _: &mut App,
-    ) {
-        let child = self.child.take().expect("the ring prepaints once");
-        let offset = window.element_offset();
-        let priority = LAYER.with(Cell::get);
-        window.defer_draw(child, offset, priority, Some(window.content_mask()));
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        _: &mut (),
-        _: &mut Window,
-        _: &mut App,
-    ) {
-    }
-}
-
-impl IntoElement for FocusRing {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
+    /// The child that paints the ring of the focused member. Add it to
+    /// the container after every member.
+    pub fn ring(&self, cx: &App) -> Canvas<()> {
+        let members = self.members.clone();
+        let colour = theme::palette(cx).focus_ring;
+        canvas(
+            |_, _, _| (),
+            move |_, (), window, _| {
+                for member in members.borrow().iter().flatten() {
+                    if let Some(bounds) = member.bounds {
+                        paint_ring(
+                            &member.handle,
+                            colour,
+                            bounds,
+                            member.radius,
+                            member.placement,
+                            window,
+                        );
+                    }
+                }
+            },
+        )
+        .absolute()
+        .size(px(0.))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use gpui::div;
     use gpui::{
         Context, FocusHandle, InteractiveElement, ParentElement, Render, TestAppContext,
         VisualTestContext,
     };
+    use gpui::{IntoElement, Window, div};
 
     use super::*;
     use crate::controls::testing::{
         fill_order, keyboard_input, ring_clip, ring_order, ring_quad, solid_order,
     };
-    use crate::controls::{Button, FilterPill, SegmentOption, SegmentedControl};
+    use crate::controls::{Button, SegmentOption, SegmentedControl};
     use crate::overlay::modal::Modal;
     use crate::overlay::popover::Popover;
     use crate::test_support::probe;
+    use crate::test_support::ring::ring_alpha;
     use crate::theme;
 
     // =========================================================
@@ -403,6 +353,37 @@ mod tests {
         );
     }
 
+    /// A box inside an ancestor at `opacity`, with the ring at full colour.
+    struct Faded {
+        handle: FocusHandle,
+        opacity: f32,
+    }
+
+    impl Render for Faded {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div().p(px(30.)).opacity(self.opacity).child(
+                div()
+                    .id("faded")
+                    .track_focus(&self.handle)
+                    .w(px(80.))
+                    .h(px(24.))
+                    .child(focus_ring(&self.handle, 6., Placement::OUTSIDE, cx)),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn a_ring_under_a_faded_ancestor_is_painted_faded(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, cx| Faded {
+            handle: cx.focus_handle().tab_stop(true),
+            opacity: 0.3,
+        });
+        cx.run_until_parked();
+        focus_boxed(cx);
+        let alpha = ring_alpha(cx).expect("a ring");
+        assert!((alpha - 0.3).abs() < 0.01, "the ring is painted at {alpha}");
+    }
+
     #[gpui::test]
     fn the_ring_is_gone_without_keyboard_focus(cx: &mut TestAppContext) {
         let cx = boxed(cx, 6., Placement::OUTSIDE, false, 0.);
@@ -441,26 +422,6 @@ mod tests {
             ring > selected,
             "ring at {ring}, selected fill at {selected}"
         );
-    }
-
-    #[gpui::test]
-    fn the_ring_of_a_pill_paints_over_the_filled_pill_next_to_it(cx: &mut TestAppContext) {
-        let (_, cx) = probe(cx, || {
-            div()
-                .flex()
-                .gap(px(2.))
-                .child(FilterPill::new("one", "Errors", false))
-                .child(
-                    div()
-                        .debug_selector(|| "second".into())
-                        .child(FilterPill::new("two", "Warnings", true).tint(gpui::red())),
-                )
-                .into_any_element()
-        });
-        crate::controls::testing::focus_first_tab_stop(cx);
-        let ring = ring_order(cx).expect("the first pill shows a ring");
-        let second = fill_order(cx, "second").expect("the second pill has a fill");
-        assert!(ring > second, "ring at {ring}, second fill at {second}");
     }
 
     // =========================================================

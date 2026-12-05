@@ -30,7 +30,6 @@ use gpui::{
     div, point, px,
 };
 
-use crate::focus_ring;
 use crate::layout::Handler;
 use crate::scroll::child_id;
 
@@ -94,9 +93,6 @@ impl Popover {
     pub const GAP: f32 = 4.0;
     /// The space kept free between the content and the window's edges.
     pub const WINDOW_MARGIN: f32 = 8.0;
-    /// The priority the content draws at, above the default of a modal's
-    /// scrim and of the focus rings behind it.
-    const LAYER_PRIORITY: usize = 1;
 
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
@@ -221,11 +217,7 @@ impl RenderOnce for Popover {
                             dismiss(window, cx);
                         }
                     })
-                    .children(
-                        self.content
-                            .into_iter()
-                            .map(|content| focus_ring::layer(content, Self::LAYER_PRIORITY)),
-                    );
+                    .children(self.content);
                 Some(
                     deferred(
                         anchored()
@@ -234,7 +226,7 @@ impl RenderOnce for Popover {
                             .snap_to_window_with_margin(px(Self::WINDOW_MARGIN))
                             .child(panel),
                     )
-                    .with_priority(Self::LAYER_PRIORITY),
+                    .with_priority(1),
                 )
             }
             None => None,

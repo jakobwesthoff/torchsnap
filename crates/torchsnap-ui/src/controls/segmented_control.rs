@@ -17,6 +17,7 @@ use crate::theme;
 use crate::traits::Disableable;
 
 use super::interaction::{Handler, Ring, interactive};
+use crate::focus_ring::RingGroup;
 
 type ChangeHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
 
@@ -120,6 +121,9 @@ impl RenderOnce for SegmentedControl {
         let values: Rc<Vec<SharedString>> =
             Rc::new(options.iter().map(|option| option.value.clone()).collect());
 
+        // The segments are 2 px apart, closer than a ring reaches, so the
+        // track draws the ring of the focused one over its neighbours.
+        let ring_group = RingGroup::new();
         let segments: Vec<_> = options
             .into_iter()
             .enumerate()
@@ -164,7 +168,8 @@ impl RenderOnce for SegmentedControl {
                 let ring = Ring::new(
                     handles[index].clone().tab_stop(index == shown),
                     SEGMENT_RADIUS,
-                );
+                )
+                .in_group(&ring_group, index);
                 if disabled {
                     return interactive(segment, segment_accessible, None, ring, cx);
                 }
@@ -200,7 +205,8 @@ impl RenderOnce for SegmentedControl {
             .p(px(2.))
             .rounded(px(8.))
             .bg(palette.surface_active)
-            .children(segments);
+            .children(segments)
+            .child(ring_group.ring(cx));
         accessible.apply(track)
     }
 }

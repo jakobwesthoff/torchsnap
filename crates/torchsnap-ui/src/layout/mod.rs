@@ -30,7 +30,6 @@ use gpui::{
 };
 
 use crate::controls::Ring;
-use crate::focus_ring::focus_ring;
 
 /// A callback a component runs on activation. It sits in an `Rc` so a
 /// component can hand it to several event listeners.
@@ -57,7 +56,7 @@ pub(crate) fn tab_stop_button(
         .track_focus(&ring.handle)
         .focusable()
         .cursor_pointer()
-        .child(focus_ring(&ring.handle, ring.radius, ring.placement, cx))
+        .child(ring.element(cx))
         // GPUI turns Enter or Space into a click on the key up, so the
         // key down only has to keep ancestors from reacting to the same
         // press. Running the handler here too would run it twice.

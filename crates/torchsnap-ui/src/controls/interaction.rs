@@ -10,12 +10,12 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, Div, ElementId, FocusHandle, InteractiveElement, ParentElement, Stateful,
+    App, Canvas, Div, ElementId, FocusHandle, InteractiveElement, ParentElement, Stateful,
     StatefulInteractiveElement, Styled, Window,
 };
 
 use crate::a11y::Accessible;
-use crate::focus_ring::{Placement, focus_ring};
+use crate::focus_ring::{Placement, RingGroup, focus_ring};
 
 /// The callback of a control that reports an activation without a value.
 pub(crate) type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -33,6 +33,8 @@ pub(crate) struct Ring {
     pub radius: f32,
     /// Where the ring sits relative to the element that carries it.
     pub placement: Placement,
+    /// The group that draws the ring, with this control's index in it.
+    group: Option<(RingGroup, usize)>,
 }
 
 impl Ring {
@@ -41,14 +43,8 @@ impl Ring {
             handle,
             radius,
             placement: Placement::OUTSIDE,
+            group: None,
         }
-    }
-
-    /// The ring of a control whose own border, `width` wide, is part of
-    /// the element that carries the ring.
-    pub(crate) fn bordered(mut self, width: f32) -> Self {
-        self.placement = Placement::bordered(width);
-        self
     }
 
     /// The ring of a control that keeps its own tab-stop handle in window
@@ -64,6 +60,29 @@ impl Ring {
             .read(cx)
             .clone();
         Self::new(handle, radius)
+    }
+
+    /// The ring of a control whose own border, `width` wide, is part of
+    /// the element that carries the ring.
+    pub(crate) fn bordered(mut self, width: f32) -> Self {
+        self.placement = Placement::bordered(width);
+        self
+    }
+
+    /// Leaves the drawing of the ring to `group`, whose container draws it
+    /// over the neighbours of this control.
+    pub(crate) fn in_group(mut self, group: &RingGroup, index: usize) -> Self {
+        self.group = Some((group.clone(), index));
+        self
+    }
+
+    /// The child of the control that draws the ring, or reports the
+    /// control's bounds to the group that does.
+    pub(crate) fn element(&self, cx: &App) -> Canvas<()> {
+        match &self.group {
+            Some((group, index)) => group.member(*index, &self.handle, self.radius, self.placement),
+            None => focus_ring(&self.handle, self.radius, self.placement, cx),
+        }
     }
 }
 
@@ -87,7 +106,7 @@ pub(crate) fn interactive(
         .track_focus(&ring.handle)
         .focusable()
         .cursor_pointer()
-        .child(focus_ring(&ring.handle, ring.radius, ring.placement, cx));
+        .child(ring.element(cx));
     match on_activate {
         Some(handler) => element.on_click(move |_, window, cx| handler(window, cx)),
         None => element,

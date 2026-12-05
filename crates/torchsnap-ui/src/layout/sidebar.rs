@@ -18,6 +18,7 @@ use super::{Handler, tab_stop_button};
 use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
 use crate::controls::Ring;
+use crate::focus_ring::RingGroup;
 use crate::icon::Icon;
 use crate::overlay::tooltip::Tooltip;
 use crate::roving::{self, Arrows};
@@ -151,6 +152,9 @@ struct Roving {
     /// among its children, so that focus can scroll an item into view.
     scroll: ScrollHandle,
     child_of_item: Rc<Vec<usize>>,
+    /// Draws the rings of the items, which sit 2 px apart, closer than a
+    /// ring reaches.
+    ring_group: RingGroup,
 }
 
 impl SidebarItem {
@@ -247,7 +251,8 @@ impl RenderOnce for Sidebar {
         }
         let child_of_item = Rc::new(child_of_item);
 
-        let mut children: Vec<AnyElement> = Vec::with_capacity(children_so_far + 1);
+        let ring_group = RingGroup::new();
+        let mut children: Vec<AnyElement> = Vec::with_capacity(children_so_far + 2);
         let mut index = 0;
         for (position, mut group) in self.groups.into_iter().enumerate() {
             group.place = Some((self.id.clone(), position));
@@ -261,6 +266,7 @@ impl RenderOnce for Sidebar {
                     handles: handles.clone(),
                     scroll: scroll.clone(),
                     child_of_item: child_of_item.clone(),
+                    ring_group: ring_group.clone(),
                 });
                 index += 1;
                 item.into_any_element()
@@ -281,6 +287,7 @@ impl RenderOnce for Sidebar {
             }
         }
         children.push(div().h(px(Self::PADDING)).into_any_element());
+        children.push(ring_group.ring(cx).into_any_element());
 
         // A selection that moved is brought into view once. Doing it on
         // every frame would undo the person's own scrolling.
@@ -377,7 +384,8 @@ impl RenderOnce for SidebarItem {
                     .clone()
                     .tab_stop(roving.is_stop),
                 ITEM_RADIUS,
-            ),
+            )
+            .in_group(&roving.ring_group, roving.index),
             None => Ring::kept((self.id.clone(), "focus"), ITEM_RADIUS, window, cx),
         };
         let button = tab_stop_button(self.id, handler, ring, cx);
