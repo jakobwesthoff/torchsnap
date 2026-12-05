@@ -61,6 +61,25 @@ const CRATES: &[&str] = &[
     "torchsnap-app",
 ];
 
+/// The crates the app is built from that live in the gadgets workspace and
+/// keep the source rules all the same, by their directory below the
+/// workspace root: the SQL rules of a gadget's connection, which core
+/// links.
+const GADGET_WORKSPACE_CRATES: &[&str] = &["gadgets/gadget-sql"];
+
+/// The directories of the [`CRATES`] and the [`GADGET_WORKSPACE_CRATES`].
+fn source_crate_dirs() -> Vec<PathBuf> {
+    CRATES
+        .iter()
+        .map(|name| crate_dir(name))
+        .chain(
+            GADGET_WORKSPACE_CRATES
+                .iter()
+                .map(|dir| workspace_root().join(dir)),
+        )
+        .collect()
+}
+
 // =========================================================
 // Rule 1: dependency direction (`cargo metadata`)
 // =========================================================
@@ -194,7 +213,7 @@ const CRATE_RULES: &[CrateRule] = &[
         direct_bans: &[],
     },
     // The other `torchsnap-*` crates by name, because the ui crate may use
-    // the ones in `UI_MAY_USE`. `ui_rule_gaps` fails on a crate in
+    // the ones in `UI_MAY_USE`. `rule_gaps` fails on a crate in
     // neither list.
     CrateRule {
         name: "torchsnap-ui",
@@ -220,7 +239,9 @@ const CRATE_RULES: &[CrateRule] = &[
         direct_bans: &[],
     },
     // The SQL rules of a gadget's connection, which the SDK's fake takes
-    // as well, so it may use only the model crate's limits.
+    // as well, so it may use only the model crate's limits: every other
+    // `torchsnap-*` crate by name, and `rule_gaps` fails on a crate the
+    // list does not name.
     CrateRule {
         name: "torchsnap-gadget-sql",
         transitive_bans: &[
@@ -271,27 +292,55 @@ fn dependency_violations(graph: &Graph, rules: &[CrateRule]) -> Vec<String> {
 /// crates free of GPUI and of the product's domain.
 const UI_MAY_USE: &[&str] = &["torchsnap-markdown"];
 
-/// The `torchsnap-*` crates of `graph` that the ui crate's rule neither
-/// bans nor allows. Every crate of the workspace counts, used by the ui
-/// crate or not, so a new crate is sorted into one of the two lists when
-/// it is added.
-fn ui_rule_gaps(graph: &Graph, rules: &[CrateRule]) -> Vec<String> {
-    let ui = rules
+/// The `torchsnap-*` crates that the SQL rules crate may depend on: the
+/// model crate, whose limits it shares.
+const SQL_RULES_MAY_USE: &[&str] = &["torchsnap-gadget-ui"];
+
+/// The `torchsnap-*` crates of `graph` that the rule of `crate_name`
+/// neither bans nor allows (`may_use`, named `list` in the message). Every
+/// crate of the workspace counts, used by that crate or not, so a new
+/// crate is sorted into one of the two lists when it is added.
+fn rule_gaps(
+    graph: &Graph,
+    rules: &[CrateRule],
+    crate_name: &str,
+    may_use: &[&str],
+    list: &str,
+) -> Vec<String> {
+    let rule = rules
         .iter()
-        .find(|rule| rule.name == "torchsnap-ui")
-        .expect("the table has a rule for the ui crate");
+        .find(|rule| rule.name == crate_name)
+        .expect("the table has a rule for the crate");
     graph
         .keys()
-        .filter(|name| name.starts_with("torchsnap-") && *name != ui.name)
-        .filter(|name| !UI_MAY_USE.contains(&name.as_str()))
-        .filter(|name| !ui.transitive_bans.iter().any(|ban| matches_ban(name, ban)))
-        .map(|name| format!("{name} is neither banned for torchsnap-ui nor in UI_MAY_USE"))
+        .filter(|name| name.starts_with("torchsnap-") && *name != rule.name)
+        .filter(|name| !may_use.contains(&name.as_str()))
+        .filter(|name| {
+            !rule
+                .transitive_bans
+                .iter()
+                .any(|ban| matches_ban(name, ban))
+        })
+        .map(|name| format!("{name} is neither banned for {crate_name} nor in {list}"))
         .collect()
 }
 
 fn crate_rule_violations(graph: &Graph) -> Vec<String> {
     let mut violations = dependency_violations(graph, CRATE_RULES);
-    violations.extend(ui_rule_gaps(graph, CRATE_RULES));
+    violations.extend(rule_gaps(
+        graph,
+        CRATE_RULES,
+        "torchsnap-ui",
+        UI_MAY_USE,
+        "UI_MAY_USE",
+    ));
+    violations.extend(rule_gaps(
+        graph,
+        CRATE_RULES,
+        "torchsnap-gadget-sql",
+        SQL_RULES_MAY_USE,
+        "SQL_RULES_MAY_USE",
+    ));
     violations
 }
 
@@ -355,9 +404,10 @@ fn test_support_violations(crate_name: &str, manifest: &str) -> Vec<String> {
 
 #[test]
 fn no_default_build_enables_test_support() {
-    for name in CRATES {
-        let manifest = read(&crate_dir(name).join("Cargo.toml"));
-        let violations = test_support_violations(name, &manifest);
+    for dir in source_crate_dirs() {
+        let manifest = read(&dir.join("Cargo.toml"));
+        let name = dir.file_name().expect("a crate directory has a name");
+        let violations = test_support_violations(&name.to_string_lossy(), &manifest);
         assert!(violations.is_empty(), "{violations:#?}");
     }
 }
@@ -551,12 +601,12 @@ fn prints_to_a_terminal(text: &str) -> bool {
 /// its one `report` helper writes to stderr directly.
 const PRE_LOGGER_PATHS: &[&str] = &["src/single_instance.rs"];
 
-/// The Rust files of the [`CRATES`]: sources, tests, examples, build
-/// scripts and the core fixture crates.
+/// The Rust files of the [`source_crate_dirs`]: sources, tests, examples,
+/// build scripts and the core fixture crates.
 fn all_crate_files() -> Vec<PathBuf> {
-    CRATES
+    source_crate_dirs()
         .iter()
-        .flat_map(|name| rust_files(&crate_dir(name)))
+        .flat_map(|dir| rust_files(dir))
         .collect()
 }
 
@@ -659,9 +709,9 @@ fn no_source_prints_to_a_terminal() {
     let offenders: Vec<PathBuf> = all_crate_files()
         .into_iter()
         .filter(|file| {
-            let in_src = CRATES
+            let in_src = source_crate_dirs()
                 .iter()
-                .any(|name| file.starts_with(crate_dir(name).join("src")));
+                .any(|dir| file.starts_with(dir.join("src")));
             let pre_logger = PRE_LOGGER_PATHS.iter().any(|path| *file == app.join(path));
             in_src && !pre_logger
         })
@@ -1182,15 +1232,32 @@ mod planted {
     /// `UI_MAY_USE`, whether the ui crate uses it or not.
     #[test]
     fn a_new_torchsnap_crate_fails_until_the_ui_rule_names_it() {
-        let used_by_ui = graph(&[("torchsnap-ui", "torchsnap-foo")]);
+        // The rule of the SQL rules crate names its bans too.
+        let gaps = [
+            "torchsnap-foo is neither banned for torchsnap-gadget-sql nor in SQL_RULES_MAY_USE",
+            "torchsnap-foo is neither banned for torchsnap-ui nor in UI_MAY_USE",
+        ];
+        for user in ["torchsnap-ui", "torchsnap-app"] {
+            let mut violations = crate_rule_violations(&graph(&[(user, "torchsnap-foo")]));
+            violations.sort();
+            assert_eq!(violations, gaps, "used by {user}");
+        }
+    }
+
+    /// The rule of the SQL rules crate names its bans as well, so a new
+    /// `torchsnap-*` crate fails until it is banned there or put into
+    /// `SQL_RULES_MAY_USE`.
+    #[test]
+    fn a_new_torchsnap_crate_fails_until_the_sql_rules_crate_s_rule_names_it() {
+        let graph = graph(&[("torchsnap-core", "torchsnap-foo")]);
+        let mut violations = crate_rule_violations(&graph);
+        violations.sort();
         assert_eq!(
-            crate_rule_violations(&used_by_ui),
-            ["torchsnap-foo is neither banned for torchsnap-ui nor in UI_MAY_USE"]
-        );
-        let used_by_app = graph(&[("torchsnap-app", "torchsnap-foo")]);
-        assert_eq!(
-            crate_rule_violations(&used_by_app),
-            ["torchsnap-foo is neither banned for torchsnap-ui nor in UI_MAY_USE"]
+            violations,
+            [
+                "torchsnap-foo is neither banned for torchsnap-gadget-sql nor in SQL_RULES_MAY_USE",
+                "torchsnap-foo is neither banned for torchsnap-ui nor in UI_MAY_USE",
+            ]
         );
     }
 

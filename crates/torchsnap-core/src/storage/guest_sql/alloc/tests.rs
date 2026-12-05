@@ -216,17 +216,22 @@ fn the_probe_sees_an_option_this_build_has() {
     assert!(compile_option_used(c"ENABLE_FTS5"));
 }
 
-/// Every connection in the app opens through `open_confined`, which
-/// installs the memory bound before SQLite initializes. A connection opened
-/// elsewhere could initialize SQLite first, and gadget databases would no
-/// longer open.
-#[test]
-fn every_connection_opens_through_the_storage() {
-    let opener = ["Connection::", "open"].concat();
-    let in_memory = ["open_in", "_memory"].concat();
+// =========================================================
+// Source scans
+//
+// The scans read core's sources and tests and the sources of
+// `torchsnap-gadget-sql`, which core builds into the same binary. That
+// crate's own tests (its `tests.rs` files) run in the gadgets workspace,
+// in a test binary of their own, so they are left out.
+// =========================================================
+
+/// Each Rust file the scans read, by its path below core's directory, with
+/// its text.
+fn scanned_sources() -> Vec<(std::path::PathBuf, String)> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut found = Vec::new();
-    let mut pending = vec![root.join("src"), root.join("tests")];
+    let sql_rules = root.join("../../gadgets/gadget-sql/src");
+    let mut sources = Vec::new();
+    let mut pending = vec![root.join("src"), root.join("tests"), sql_rules.clone()];
     while let Some(dir) = pending.pop() {
         for entry in std::fs::read_dir(&dir).expect("read the source directory") {
             let path = entry.expect("read a directory entry").path();
@@ -236,13 +241,42 @@ fn every_connection_opens_through_the_storage() {
                 }
                 pending.push(path);
             } else if path.extension().is_some_and(|ext| ext == "rs") {
-                let text = std::fs::read_to_string(&path).expect("read a source file");
-                if text.contains(&opener) || text.contains(&in_memory) {
-                    found.push(path.strip_prefix(root).expect("below the root").to_owned());
+                let own_test = path.starts_with(&sql_rules)
+                    && path.file_name().is_some_and(|name| name == "tests.rs");
+                if own_test {
+                    continue;
                 }
+                let text = std::fs::read_to_string(&path).expect("read a source file");
+                sources.push((
+                    path.strip_prefix(root).expect("below the root").to_owned(),
+                    text,
+                ));
             }
         }
     }
+    sources
+}
+
+/// `text` up to its inline test module, which follows the code in each
+/// file.
+fn without_test_module(text: &str) -> &str {
+    text.find("#[cfg(test)]\nmod tests {")
+        .map_or(text, |start| &text[..start])
+}
+
+/// Every connection in the app opens through `open_confined`, which
+/// installs the memory bound before SQLite initializes. A connection opened
+/// elsewhere could initialize SQLite first, and gadget databases would no
+/// longer open.
+#[test]
+fn every_connection_opens_through_the_storage() {
+    let opener = ["Connection::", "open"].concat();
+    let in_memory = ["open_in", "_memory"].concat();
+    let mut found: Vec<std::path::PathBuf> = scanned_sources()
+        .into_iter()
+        .filter(|(_, text)| text.contains(&opener) || text.contains(&in_memory))
+        .map(|(path, _)| path)
+        .collect();
 
     found.sort();
     // The memory test opens SQLite without the bound on purpose, in a
@@ -263,7 +297,8 @@ fn every_connection_opens_through_the_storage() {
 /// Nothing frees SQLite's memory from outside a connection: with SQLite's
 /// page caches apart, a call that frees another connection's pages is
 /// gone from the build, and a soft heap limit would make SQLite free them
-/// on its own.
+/// on its own. Test modules are left out, so a test that names a pragma
+/// does not count.
 #[test]
 fn nothing_asks_sqlite_to_free_memory_of_other_connections() {
     let calls = [
@@ -271,34 +306,22 @@ fn nothing_asks_sqlite_to_free_memory_of_other_connections() {
         ["sqlite3_db_", "release_memory"].concat(),
         ["soft_heap", "_limit"].concat(),
     ];
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut found = Vec::new();
-    let mut pending = vec![root.join("src"), root.join("tests")];
-    while let Some(dir) = pending.pop() {
-        for entry in std::fs::read_dir(&dir).expect("read the source directory") {
-            let path = entry.expect("read a directory entry").path();
-            if path.is_dir() {
-                pending.push(path);
-            } else if path.extension().is_some_and(|ext| ext == "rs") {
-                let text = std::fs::read_to_string(&path).expect("read a source file");
-                for call in &calls {
-                    if text.contains(call.as_str()) {
-                        found.push((
-                            path.strip_prefix(root).expect("below the root").to_owned(),
-                            call.clone(),
-                        ));
-                    }
-                }
+    for (path, text) in scanned_sources() {
+        let code = without_test_module(&text);
+        for call in &calls {
+            if code.contains(call.as_str()) {
+                found.push((path.clone(), call.clone()));
             }
         }
     }
 
     found.sort();
-    // The authorizer names the pragma to refuse it.
+    // The confinement names the pragma to refuse it.
     assert_eq!(
         found,
         [(
-            std::path::PathBuf::from("src/storage/sql_storage.rs"),
+            std::path::PathBuf::from("../../gadgets/gadget-sql/src/confine.rs"),
             ["soft_heap", "_limit"].concat()
         )],
         "SQLite frees no memory on request; see `alloc.rs`"

@@ -21,7 +21,7 @@ At quit, `disable_slots_within` (`crates/torchsnap-core/src/gadget_host.rs`) sha
 4. **`GuestDatabase::rollback_open_transaction`** (`crates/torchsnap-core/src/storage/guest_sql/mod.rs`) runs only when the gadget left a transaction open, bounded by `HOST_STATEMENT` (2 s) plus `GRACE` (250 ms).
 5. **The drop of `GuestDatabase` waits up to `CLOSE_WAIT`, 500 ms,** for its worker to close the connection; a database that was given up is not waited for.
 
-Measured for steps 4 and 5 on a C build of the bundled SQLite 3.53.2 with the connection settings of a gadget database (WAL, `synchronous=normal`, `cache_size=-2000`) on an Apple M4 Pro, 2026-11-21: closing took 16 ms after a 1 GB commit, 63 ms after rolling back a 1 GB transaction and at most 1 ms after a 100 MiB commit. Only a WAL that nobody checkpointed reached the wait: 0.73 s for 1 GB with `wal_autocheckpoint=0`, which a gadget cannot set (it is not among the settable pragmas in `storage/guest_sql/policy.rs`), and every commit checkpoints. So in practice steps 4 and 5 add tens of milliseconds per gadget, and steps 1 and 2 dominate.
+Measured for steps 4 and 5 on a C build of the bundled SQLite 3.53.2 with the connection settings of a gadget database (WAL, `synchronous=normal`, `cache_size=-2000`) on an Apple M4 Pro, 2026-11-21: closing took 16 ms after a 1 GB commit, 63 ms after rolling back a 1 GB transaction and at most 1 ms after a 100 MiB commit. Only a WAL that nobody checkpointed reached the wait: 0.73 s for 1 GB with `wal_autocheckpoint=0`, which a gadget cannot set (it is not among the settable pragmas in `gadgets/gadget-sql/src/policy.rs`), and every commit checkpoints. So in practice steps 4 and 5 add tens of milliseconds per gadget, and steps 1 and 2 dominate.
 
 ## Goal
 
