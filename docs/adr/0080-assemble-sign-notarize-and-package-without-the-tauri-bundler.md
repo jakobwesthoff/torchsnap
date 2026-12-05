@@ -53,9 +53,8 @@ The template carries the identifier `app.torchsnap`, the executable name
 version of the `torchsnap-app` crate, which the `bundle` recipe passes on.
 
 The manifest lists one `source destination` line per runtime file. The mascot
-images and the derived JSON files are read from `public/images/mascot` and
-`src/derived/` until the mascot set moves. The tracked document icon is
-`assets/document-icon/gadget-document.icns` (ADR 61).
+images and the derived JSON files come from `assets/mascot/` (ADR 81). The
+tracked document icon is `assets/document-icon/gadget-document.icns` (ADR 61).
 `packaging/macos/required-resources.txt` lists every path the app asks the
 resource resolver for, and `tools/verify-bundle` checks each of them in a built
 bundle.
@@ -75,9 +74,16 @@ a path below either, except for a prefix listed in
 (ADR 89).
 
 Signing is a separate step with the hardened runtime and the entitlements of
-ADR 46, then notarization of the app, stapling, and the DMG built from the
-stapled app (R2 and R3 of the release plan write these recipes). Without
-`--sign` the bundle stays unsigned (ADR 47).
+ADR 46 (`just sign-bundle`), then notarization of the app and stapling
+(`just notarize-app`), and the DMG built from the stapled app. `just bundle`
+leaves the bundle unsigned (ADR 47).
+
+`just fullcycle` ends with `just bundle-smoke`. It stages the gadgets of
+`gadgets/bundled.toml`, builds the debug binary, assembles an unsigned bundle
+in `target/bundle-smoke/` and runs `tools/verify-bundle` on it without
+`--signed` and `--check-paths`, since the debug binary carries the paths of
+the checkout. `target/bundle/` stays the release bundle of the last
+`just bundle`.
 
 ## Consequences
 
@@ -85,7 +91,5 @@ stapled app (R2 and R3 of the release plan write these recipes). Without
   Tauri bundler used to add must be added to the template.
 - A runtime file that is not in the manifest is not in the bundle. A path the
   code asks for and that is not in `required-resources.txt` is not checked.
-- `src-tauri/Info.plist` and the template both exist until the removal of
-  `src-tauri`, and a test keeps their document-type keys equal.
 - The release build writes into `/private/tmp`, which the system empties from
   time to time. The next release build then compiles everything again.
