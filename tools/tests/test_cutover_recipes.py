@@ -194,10 +194,17 @@ class CiWorkflowTest(unittest.TestCase):
     def test_the_job_uses_no_secrets(self):
         self.assertNotRegex(self.source, r"\$\{\{\s*secrets\.")
 
-    def test_the_only_job_runs_fullcycle_on_one_macos_runner(self):
-        self.assertEqual(len(re.findall(r"^  [a-z-]+:\n    (?:#.*\n    )*(?:if|runs-on)", self.source, re.MULTILINE)), 1)
-        self.assertIn("runs-on: macos-latest", self.source)
-        self.assertIn("- run: just fullcycle", self.source)
+    def test_fullcycle_runs_in_one_job_on_one_macos_runner(self):
+        self.assertEqual(self.source.count("runs-on: macos-latest"), 1)
+        self.assertEqual(self.source.count("- run: just fullcycle"), 1)
+
+    def test_the_jobs_are_fullcycle_and_the_cross_platform_check(self):
+        jobs = re.findall(r"^  ([a-z-]+):\n    (?:#.*\n    )*(?:if|runs-on|strategy)", self.source, re.MULTILINE)
+        self.assertEqual(jobs, ["fullcycle", "xplat"])
+
+    def test_the_cross_platform_check_compiles_core_and_platform_on_linux_and_windows(self):
+        self.assertRegex(self.source, r"os: \[ubuntu-latest, windows-latest\]")
+        self.assertIn("cargo check --locked -p torchsnap-core -p torchsnap-platform", self.source)
 
     def test_it_installs_what_the_recipes_call(self):
         self.assertRegex(self.source, r"brew install .*imagemagick")

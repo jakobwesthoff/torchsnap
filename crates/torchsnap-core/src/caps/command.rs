@@ -758,13 +758,17 @@ impl Drop for SpawnDirs {
 }
 
 fn private_dir_builder() -> std::fs::DirBuilder {
-    let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
+        let mut builder = std::fs::DirBuilder::new();
         builder.mode(0o700);
+        builder
     }
-    builder
+    #[cfg(not(unix))]
+    {
+        std::fs::DirBuilder::new()
+    }
 }
 
 /// Give the owner full access to every directory below `root`,
