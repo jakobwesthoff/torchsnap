@@ -173,6 +173,13 @@ impl Block {
     }
 }
 
+/// A line is a block of one line: whatever fits a line fits a block.
+impl From<Line> for Block {
+    fn from(line: Line) -> Block {
+        Block(line.0)
+    }
+}
+
 /// `Deref`, `AsRef`, `Display` and a comparison with `str` for a text
 /// type, so code that reads one treats it as the `str` it holds.
 macro_rules! reads_as_str {

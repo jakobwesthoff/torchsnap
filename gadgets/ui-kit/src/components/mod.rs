@@ -1,0 +1,87 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The shared components: functions that return a tree of primitives, which
+//! the host and the gadgets call alike, so both look the same through the
+//! same code (`docs/spec/gadget-ui.md`, "Shared components"). Their sizes
+//! are the host's of API 0.11, so a view looks as it did; the heights a
+//! gadget lays out by are constants here.
+
+mod badge;
+mod facts;
+mod frames;
+mod list_entry;
+
+pub use badge::{BADGE_HEIGHT, badge};
+pub use facts::{
+    FACT_CELL_HEIGHT, FACT_CELL_WIDTH, FACT_COLUMN_GAP, FACT_ROW_GAP, FACT_ROW_HEIGHT, Fact,
+    FactValue, FactsLayout, facts, status_line,
+};
+pub use frames::{
+    CARD_MAX_HEIGHT, CARD_MIN_HEIGHT, GROUP_TITLE_HEIGHT, card, divider, group, spacer,
+};
+pub use list_entry::{Accessory, ENTRY_ICON_BOX, EntrySize, ListEntry, list_entry};
+
+use crate::primitives::{DivProps, Layout, Sizing, TextProps};
+use crate::text::{Block, Line};
+use crate::tokens::{Align, Axis, Family, TextSize, Tone, Weight};
+use crate::{Dimensions, Edges, Primitive, Size, Space};
+
+// =========================================================
+// Building blocks
+// =========================================================
+
+// The components build their trees from these few shapes, so each file
+// reads as the layout it draws rather than as struct literals.
+
+/// A flex `div` along `axis` with `children`, its cross axis centred.
+fn flex<A>(axis: Axis, gap: f32, children: Vec<Primitive<A>>) -> DivProps<Primitive<A>> {
+    DivProps {
+        layout: Layout {
+            axis,
+            align: Align::Center,
+            gap: Space::Points(gap),
+            ..Layout::default()
+        },
+        children,
+        ..DivProps::default()
+    }
+}
+
+/// Padding of `left`, `right`, `top` and `bottom` points.
+fn padding(left: f32, right: f32, top: f32, bottom: f32) -> Edges<Space> {
+    Edges {
+        top: Space::Points(top),
+        right: Space::Points(right),
+        bottom: Space::Points(bottom),
+        left: Space::Points(left),
+    }
+}
+
+/// A fixed size of `width` by `height` points that neither grows nor
+/// shrinks.
+fn fixed(width: Size, height: Size) -> Sizing {
+    Sizing {
+        size: Dimensions { width, height },
+        shrink: 0.0,
+        ..Sizing::default()
+    }
+}
+
+/// A line of text in `size` and `tone`, cut to one line.
+fn line_text<A>(text: &Line, size: TextSize, weight: Weight, tone: Tone) -> Primitive<A> {
+    Primitive::from(TextProps {
+        text: Block::from(text.clone()),
+        size,
+        weight,
+        family: Family::Sans,
+        tone,
+        max_lines: Some(1),
+        ..TextProps::default()
+    })
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;
