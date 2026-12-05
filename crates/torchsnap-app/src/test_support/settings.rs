@@ -15,7 +15,11 @@ use futures::stream::BoxStream;
 use serde_json::Value;
 use torchsnap_core::settings::SettingChange;
 
+use gpui::{App, AppContext as _, Entity};
+
+use crate::bridge::call::BlockingPool;
 use crate::bridge::pump::Broadcast;
+use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
 use crate::ports::settings::SettingsPort;
 
@@ -160,4 +164,11 @@ impl SettingsPort for FakeSettings {
         self.lock().subscribers.push(sender);
         receiver.boxed()
     }
+}
+
+/// A settings model over `fake`, its writes on GPUI's test executor, for
+/// tests of views that read settings.
+pub fn settings_model(fake: Arc<FakeSettings>, cx: &mut App) -> Entity<SettingsModel> {
+    let port: Arc<dyn SettingsPort> = fake;
+    cx.new(|cx| SettingsModel::with_pool(port, BlockingPool::TestExecutor, cx))
 }

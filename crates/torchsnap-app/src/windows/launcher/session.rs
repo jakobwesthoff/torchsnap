@@ -39,9 +39,11 @@ use torchsnap_ui::theme;
 use super::placement;
 use super::{CARD_TOP_OFFSET, Launcher, WINDOW_WIDTH};
 use crate::models::launcher_session::{LauncherSession, PreparedMascot};
+use crate::models::settings::SettingsModel;
 use crate::ports::launcher::LauncherPort;
 use crate::shared::launcher_parts::mascot::{self, MascotCatalog, MascotMode};
 use crate::shell::registry;
+use torchsnap_core::settings::keys;
 
 /// The launcher window's handles: its port, its window while one exists,
 /// and the process-wide session it reads and writes.
@@ -49,6 +51,7 @@ pub struct LauncherWindow {
     pub port: Arc<dyn LauncherPort>,
     pub hero_icons: Arc<HeroIconAssets>,
     pub session: Entity<LauncherSession>,
+    pub settings: Entity<SettingsModel>,
     window: Option<WindowHandle<Launcher>>,
     visible: bool,
     repo_root: PathBuf,
@@ -63,6 +66,7 @@ impl LauncherWindow {
         hero_icons: Arc<HeroIconAssets>,
         repo_root: PathBuf,
         session: Entity<LauncherSession>,
+        settings: Entity<SettingsModel>,
     ) -> Self {
         let mascots = match MascotCatalog::load(&repo_root) {
             Ok(catalog) => Some(Arc::new(catalog)),
@@ -75,6 +79,7 @@ impl LauncherWindow {
             port,
             hero_icons,
             session,
+            settings,
             window: None,
             visible: false,
             repo_root,
@@ -334,14 +339,12 @@ pub fn snapshot(cx: &mut App) -> LauncherSnapshot {
 /// one mascot's pixels are held at a time.
 pub fn prepare_next_mascot(cx: &mut App) {
     let session = session(cx);
-    let setting = |key: &str| session.port.setting(key);
-    let mode = MascotMode::from_setting(setting("mascotMode").as_ref().and_then(|v| v.as_str()));
-    let random_mascots = setting("randomMascots")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true);
-    let allow_nsfw = setting("showNsfwMascots")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true);
+    // The settings model, not the store: a switch flipped a moment ago is
+    // in the model at once and in the store only after the quiet period.
+    let settings = session.settings.read(cx);
+    let mode = MascotMode::from_setting(Some(&settings.get::<keys::MascotMode>()));
+    let random_mascots = settings.get::<keys::RandomMascots>();
+    let allow_nsfw = settings.get::<keys::ShowNsfwMascots>();
 
     let Some(catalog) = session.mascots.clone() else {
         return;
@@ -394,4 +397,60 @@ fn replace_mascot(next: Option<PreparedMascot>, cx: &mut App) {
         cx.drop_image(previous.image, None);
     }
     cx.refresh_windows();
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+    use serde_json::json;
+
+    use super::*;
+    use crate::ports::launcher::{
+        ActionSlot, EntryIcon, IconBytes, PostAction, SearchHandle, SearchSink,
+    };
+    use crate::test_support::settings::{FakeSettings, settings_model};
+
+    /// A port whose own settings read says the mascot is centred, so a
+    /// mascot drawn by this port's reading would appear.
+    struct CentredPort;
+
+    impl LauncherPort for CentredPort {
+        fn search(&self, _query: String, _sink: SearchSink) -> SearchHandle {
+            SearchHandle::new(|| {})
+        }
+        fn execute(&self, _: &str, _: &str, _: ActionSlot) -> Result<PostAction, String> {
+            Ok(PostAction::KeepOpen)
+        }
+        fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+            None
+        }
+        fn setting(&self, key: &str) -> Option<serde_json::Value> {
+            (key == "mascotMode").then(|| json!("center"))
+        }
+    }
+
+    #[gpui::test]
+    fn the_mascot_follows_the_settings_model_before_the_change_is_saved(cx: &mut TestAppContext) {
+        let store = FakeSettings::new([("mascotMode", json!("center"))]);
+        let session = cx.update(|cx| {
+            let settings = settings_model(store.clone(), cx);
+            let session = cx.new(|_| LauncherSession::default());
+            cx.set_global(LauncherWindow::new(
+                Arc::new(CentredPort),
+                Arc::new(HeroIconAssets::new(torchsnap_ui::assets::assets_dir())),
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."),
+                session.clone(),
+                settings.clone(),
+            ));
+            settings.update(cx, |settings, cx| {
+                settings.set::<keys::MascotMode>("off".to_owned(), cx);
+            });
+            prepare_next_mascot(cx);
+            session
+        });
+        cx.run_until_parked();
+
+        assert!(store.writes().is_empty(), "the change is not saved yet");
+        assert!(session.read_with(cx, |session, _| session.mascot().is_none()));
+    }
 }

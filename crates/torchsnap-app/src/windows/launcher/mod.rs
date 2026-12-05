@@ -26,6 +26,7 @@ use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
 use torchsnap_ui::assets::{HeroIconAssets, assets_dir};
 
 use crate::models::launcher_session::LauncherSession;
+use crate::models::settings::SettingsModel;
 use crate::ports::launcher::{
     ActionSlot, EntryIcon, LauncherPort, PostAction, SearchHandle, SearchMessage, SourcedEntry,
 };
@@ -593,12 +594,18 @@ impl Launcher {
 /// Environment, for screenshots and benchmarks without a key press:
 /// `TORCHSNAP_GPUI_SHOW=1` shows the launcher once the first mascot is
 /// decoded, `TORCHSNAP_GPUI_QUERY=<text>` types `<text>` into it.
-pub fn init(port: Arc<dyn LauncherPort>, launcher_session: Entity<LauncherSession>, cx: &mut App) {
+pub fn init(
+    port: Arc<dyn LauncherPort>,
+    launcher_session: Entity<LauncherSession>,
+    settings: Entity<SettingsModel>,
+    cx: &mut App,
+) {
     cx.set_global(session::LauncherWindow::new(
         port,
         Arc::new(HeroIconAssets::new(assets_dir())),
         crate::start::repo_root(),
         launcher_session,
+        settings,
     ));
     session::prepare_next_mascot(cx);
     registry::register_opener(
@@ -745,14 +752,23 @@ mod tests {
         cx.update(|cx| {
             bind_keys(cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = test_settings(cx);
             cx.set_global(LauncherWindow::new(
                 backend,
                 Arc::new(HeroIconAssets::new(assets_dir())),
                 crate_dir.join("../.."),
                 launcher_session,
+                settings,
             ));
         });
         cx.add_window_view(Launcher::new)
+    }
+
+    /// A settings model over an empty fake store: every key at its
+    /// default.
+    pub(super) fn test_settings(cx: &mut App) -> Entity<SettingsModel> {
+        use crate::test_support::settings::{FakeSettings, settings_model};
+        settings_model(FakeSettings::new([]), cx)
     }
 
     fn backend(entries: Vec<SourcedEntry>) -> Arc<TestBackend> {

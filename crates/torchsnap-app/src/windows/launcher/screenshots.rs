@@ -90,11 +90,13 @@ fn launcher_image(appearance: WindowAppearance) -> RgbaImage {
         setup: |cx: &mut App| {
             bind_keys(cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = super::tests::test_settings(cx);
             cx.set_global(LauncherWindow::new(
                 Arc::new(FixtureBackend(fixture_entries())),
                 Arc::new(HeroIconAssets::new(assets_dir())),
                 crate_dir.join("../.."),
                 launcher_session,
+                settings,
             ));
         },
         build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),

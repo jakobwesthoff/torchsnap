@@ -147,8 +147,8 @@ impl StartSteps for AppStart {
 
     fn windows(&mut self, cx: &mut App) {
         if let Some(launcher) = self.launcher.clone() {
-            let session = app_state::models(cx).launcher_session;
-            windows::launcher::init(launcher, session, cx);
+            let models = app_state::models(cx);
+            windows::launcher::init(launcher, models.launcher_session, models.settings, cx);
         }
     }
 
