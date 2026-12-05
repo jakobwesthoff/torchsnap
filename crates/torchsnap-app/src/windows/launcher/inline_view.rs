@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The inline view of a search: the one gadget-drawn view above the rows
-//! (ADR 0078). The renderer draws it as the kit's card around the view's
+//! (ADR 0035). The renderer draws it as the kit's card around the view's
 //! content, inside an actionable that marks the card's selection; what the
 //! frame says, its option key and its height are the launcher's.
 //!

@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for the evalexpr pin of ADR 0082. evalexpr 12.0.0 changed its
+# Tests for the evalexpr pin of ADR 0036. evalexpr 12.0.0 changed its
 # licence from MIT to AGPL-3.0-only, which an MPL-2.0 app cannot ship.
 # A `cargo update` or a loosened requirement in the calculator gadget
 # would pull a later release into `gadgets/Cargo.lock` without any
@@ -61,7 +61,7 @@ class EvalexprPinTest(unittest.TestCase):
     def test_lock_file_holds_exactly_the_pinned_version(self):
         self.assertEqual(
             locked_versions(LOCK.read_text(), "evalexpr"), [PINNED_VERSION],
-            "evalexpr 12.0.0 and later are AGPL-3.0-only (ADR 0082)")
+            "evalexpr 12.0.0 and later are AGPL-3.0-only (ADR 0036)")
 
     def test_cargo_reports_the_mit_licence_for_it(self):
         self.assertEqual(

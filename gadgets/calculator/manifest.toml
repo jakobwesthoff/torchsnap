@@ -27,7 +27,7 @@ migrations = [
 [schedules.retention-cleanup]
 cron = "*/30 * * * *"
 
-# The settings page the host draws (ADR 77).
+# The settings page the host draws (ADR 15).
 [[settings-page.section]]
 [[settings-page.section.item]]
 type = "toggle"

@@ -4,7 +4,7 @@
 
 //! `ConsoleModel`: what the console window shows, fed by a stream of
 //! batches from the port. It lives with the window and ends with it, so
-//! the subscription in core closes when the window does (ADR 0084).
+//! the subscription in core closes when the window does (ADR 0037).
 //!
 //! The pure state (rows, filters, counts, copy texts) is core's
 //! `console::View`. The model adds what the window needs around it: the

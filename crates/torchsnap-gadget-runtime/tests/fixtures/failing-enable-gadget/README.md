@@ -2,7 +2,7 @@
 
 Test-only WASM gadget whose guest `lifecycle::enable` returns `Err`. Used by
 the bridge test suite in `src-tauri/src/wasm/bridge.rs` to drive the
-"guest enable() failed → bridge drops the instance" path (see ADR 0033).
+"guest enable() failed → bridge drops the instance" path (see ADR 0017).
 
 ## How the failure surfaces
 

@@ -66,7 +66,7 @@ Chains that raise it to code execution (then **high**):
 `check_scheme` returns `Ok(())` on `"*"` before `url::Url::parse`
 (`check_scheme` in `opener.rs`), so:
 - `file:///...` opens an arbitrary existing local file. This is the exact
-  vector ADR 0037 explicitly rejected ("An unrestricted opener lets
+  vector ADR 0020 explicitly rejected ("An unrestricted opener lets
   any installed plugin open arbitrary URLs, including `file://`,
   `javascript:`, or deep-link schemes", `0037...md:79-83`). The `*` silently
   re-enables it.
@@ -91,7 +91,7 @@ it, which is information disclosure at most. Do not conflate it with `open_path`
 
 ### Severity framing
 Both `open_path` and `open_url` are explicit install-time grants. The user can see `open-path` or `schemes=["*"]` in the manifest. But
-"consent" here is manifest audit, not an interactive dialog (ADR 0037:
+"consent" here is manifest audit, not an interactive dialog (ADR 0020:
 "no runtime prompts... audit... from the manifest alone", `:100-102`). The
 mitigation therefore depends on the user actually reading the manifest. That is
 weaker than an interactive per-permission prompt.
@@ -105,7 +105,7 @@ paragraph on opener-class binaries in `docs/api/gadget-development.md`). The san
 therefore applies **no root constraint at all**. Meanwhile `command` itself offers a
 `path-under` argv constraint that canonicalizes an argument under a
 declared root. The safe path is less constrained than the thing it
-replaced. ADR 0037 also promised that `reveal-path` would get "Path
+replaced. ADR 0020 also promised that `reveal-path` would get "Path
 validation (no traversal, confined to safe roots)... its own design
 pass" (`0037...md:64-72`). It shipped as a bare boolean with none of
 that, so the ADR's own commitment is unmet.
@@ -129,7 +129,7 @@ anything" tier is genuinely wanted, keep `open-path = true` as an
 explicit dangerous tier whose consent surface is framed as "can launch
 any installed application and open any file on your system." Stop the docs implying that it is a benign "open with the registered
 application." Apply the same root list to `reveal_path` to honour ADR
-0037's unmet promise (lower priority, given its low ceiling).
+0020's unmet promise (lower priority, given its low ceiling).
 
 **`open_url`: remove the pre-parse short-circuit and constrain `*`.**
 - Always `Url::parse` first (reject unparseable input), then check the
@@ -140,7 +140,7 @@ application." Apply the same root list to `reveal_path` to honour ADR
   and ideally `javascript:` and `data:` too. Better still, drop `*` for
   `open_url` entirely and require explicit scheme enumeration. An
   opener author knows which schemes it opens, and `*` provides little
-  legitimate value while silently defeating the allowlist ADR 0037
+  legitimate value while silently defeating the allowlist ADR 0020
   designed.
 - Manifest parsing already validates the scheme grammar (RFC 3986)
   and lowercases schemes, so the runtime check can be a plain equality.
@@ -180,7 +180,7 @@ model.
 - `gadgets/gadget-manifest/src/permissions/command.rs`
   (opener-binary ban in the module doc and the parser, `path-under`
   primitive)
-- `docs/adr/0037-wasm-plugin-opener-api.md:79-83,64-72,100-102`
+- `docs/adr/0020-gate-opener-and-http-calls-by-manifest-allowlists-and-leave-a-gadget-s-own-assets-ungated.md:79-83,64-72,100-102`
   (rejected `file://` and deep-links; unmet reveal-path root-validation
   promise)
 - `docs/api/gadget-development.md` (the `[permissions.opener]` examples
@@ -193,6 +193,6 @@ Added in the simplification review of 2026-11-29, as a simpler way to close the 
 
 No WASM gadget of the repository calls `open-path` or `reveal-path`, and no manifest grants them (`rg 'open_path|reveal_path' gadgets/<each gadget>/src` and `rg 'open-path|reveal' gadgets/*/manifest.toml` find nothing, 2026-11-29). The only caller is the native app launcher (`crates/torchsnap-builtin-gadgets/src/app_launcher.rs:509-514`), which opens the applications it discovered itself and is trusted code.
 
-So the missing root constraint is a hole in a door nobody walks through. Instead of designing roots for it, take `open-path` and `reveal-path` out of the WIT `opener` interface, the SDK and the manifest's `[permissions.opener]` (a hard cut before 1.0, ADR 96). `OpenerCap` keeps both functions for native gadgets. When a WASM gadget needs to open or reveal a file, the constraint can be designed for that gadget's real paths.
+So the missing root constraint is a hole in a door nobody walks through. Instead of designing roots for it, take `open-path` and `reveal-path` out of the WIT `opener` interface, the SDK and the manifest's `[permissions.opener]` (a hard cut before 1.0, ADR 26). `OpenerCap` keeps both functions for native gadgets. When a WASM gadget needs to open or reveal a file, the constraint can be designed for that gadget's real paths.
 
 What would be lost: a third-party gadget cannot open or reveal a path until then. The `open-url` half of this todo is untouched by this.

@@ -43,7 +43,7 @@ double-click steps.
 
 - **macOS.** The scheme is registered by `CFBundleURLTypes` in
   `packaging/macos/Info.plist.in` (today the file only declares
-  `CFBundleDocumentTypes`, ADR 0052). Registration cannot happen at
+  `CFBundleDocumentTypes`, ADR 0018). Registration cannot happen at
   runtime, so a link works only for the bundled app in `/Applications`. How
   the URL reaches a GPUI app (an open-URL event of the application
   delegate, as the open-file event does for archives) is not checked yet.
@@ -81,10 +81,10 @@ Every path and symbol above was checked on the `gpui-rewrite` branch on
 
 ## Trust and security points for the ADR
 
-- **ADR 0036 asks for this.** It defers signing and names "a
+- **ADR 0019 asks for this.** It defers signing and names "a
   distribution channel beyond direct download" as a revisit trigger.
   Its other trigger, network and filesystem imports, has already
-  fired: the HTTP (ADR 0038) and command (ADR 0040) APIs exist. The
+  fired: the HTTP (ADR 0020) and command (ADR 0021) APIs exist. The
   ADR for this feature has to revisit 0036, not route around it.
 - **Any web page can fire the link.** Browsers ask the first time,
   and many offer "always allow" for the site. After that, a page can

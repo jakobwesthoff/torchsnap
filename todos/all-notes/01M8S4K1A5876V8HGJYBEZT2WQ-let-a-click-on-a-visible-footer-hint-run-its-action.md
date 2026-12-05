@@ -8,7 +8,7 @@ tags: [ux, gpui-rewrite]
 ---
 # Let a click on a visible footer hint run its action
 
-The one-line launcher footer (ADR 0114, 2026-12-01) gives every hint the action its key runs (`HintAction`, `HintItem.action` in `crates/torchsnap-ui/src/layout/hint_bar.rs`), and a click on a hidden hint in the "… N more" popover runs it. The hints shown in the bar itself stay plain text and do nothing on a click. With the action already on each hint, they could run it on a click too.
+The one-line launcher footer (ADR 0006, 2026-12-01) gives every hint the action its key runs (`HintAction`, `HintItem.action` in `crates/torchsnap-ui/src/layout/hint_bar.rs`), and a click on a hidden hint in the "… N more" popover runs it. The hints shown in the bar itself stay plain text and do nothing on a click. With the action already on each hint, they could run it on a click too.
 
 ## Decided
 

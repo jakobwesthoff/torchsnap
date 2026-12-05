@@ -32,7 +32,7 @@ migrations = [
 [schedules.heartbeat]
 cron = "*/5 * * * *"
 
-# The settings page the host draws from these tables (ADR 77). Each
+# The settings page the host draws from these tables (ADR 15). Each
 # item that stores a value names a key of `[settings]` above; the
 # `stats` item names the message the gadget answers with the rows
 # to show (see `Gadget::stats` in `src/lib.rs`).

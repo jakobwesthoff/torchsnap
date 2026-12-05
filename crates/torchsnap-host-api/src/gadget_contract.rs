@@ -9,7 +9,7 @@
 // native gadgets live in `gadgets`, the WASM bridge implements the
 // same traits.
 //
-// Search covers both modes (ADR 0012):
+// Search covers both modes (ADR 0008):
 //
 // - Catalog gadgets override `entries()` to provide a finite
 //   entry list that the host filters with nucleo.
@@ -19,7 +19,7 @@
 // - Hybrid gadgets override both — the host calls both paths
 //   unconditionally.
 //
-// Search lives in two traits (ADR 55). `ErasedSearch` is what
+// Search lives in two traits (ADR 6). `ErasedSearch` is what
 // the host calls: every action's command is an opaque string.
 // `Search` is what native gadgets implement, with their own
 // command type; a blanket impl provides `ErasedSearch` by
@@ -279,7 +279,7 @@ pub trait Gadget: ErasedSearch {
         anyhow::bail!("the gadget has no action \"{item}\"")
     }
 
-    /// The page Settings draw for this gadget (ADR 77). Without one
+    /// The page Settings draw for this gadget (ADR 15). Without one
     /// the gadget gets the generic header with its enable switch.
     fn settings_page(&self) -> Option<torchsnap_settings::page::SettingsPage> {
         None

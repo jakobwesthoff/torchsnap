@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The console's keys in one table (ADR 0075). The window's bindings and
+//! The console's keys in one table (ADR 0034). The window's bindings and
 //! the hint strip under the list both come from it, so a key shown is a
 //! key bound.
 

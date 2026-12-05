@@ -14,7 +14,7 @@ Found in the simplification review of 2026-11-29. The image pool protects the ap
 
 - `crates/torchsnap-images/src/image_pool.rs` (1116 lines) and `image_pool_tests.rs` (1499 lines): `GADGET_PLACES` (2), `MAX_WAITING_PER_SOURCE` (8), `MAX_PENDING` (64), `MAX_HUNG` (6), `HUNG_AFTER` (15 s), `START_GRACE` (2 s), `DecodeSource` with per-source queues, `ImageDecodeError::TimedOut { hung }`, the replacement threads, `check_overdue`, `places_freed`, `watch_gadget` with the `Pictures` notes `ONE_PICTURE_HANGS`, `TWO_PICTURES_HANG`, `PICTURES_HUNG_ENDED`, and a `PoolClock` for tests.
 - Callers that carry the model further: `crates/torchsnap-app/src/bridge/call.rs` (around 251-293: `places_freed`, `check_overdue`), `models/decode_job.rs` (`JobProbe`), `models/launcher_jobs.rs`, `models/gadgets.rs`, `test_support/gate.rs` (holds `MAX_PENDING` jobs), `crates/torchsnap-network/src/website_metadata/favicon_store.rs` (its own `DECODE_TIMEOUT` and stall handling, "never decoded again in the process"), `crates/torchsnap-builtin-gadgets/src/clipboard/preview.rs` (sleeps `HUNG_AFTER`), `crates/torchsnap-gadget-host/src/lib.rs:575` and `lifecycle.rs:102` (the pool is handed into the start records).
-- ADR 0092 (run gadget, untrusted-input and opener calls on core's blocking pools), "The image pool" and the icon and favicon paragraphs (lines 84-147) and Consequences (153-175): roughly 90 lines that describe the shares, the grace, the replacements and the two notes.
+- ADR 0039 (run gadget, untrusted-input and opener calls on core's blocking pools), "The image pool" and the icon and favicon paragraphs (lines 84-147) and Consequences (153-175): roughly 90 lines that describe the shares, the grace, the replacements and the two notes.
 
 ## Why it is worth less than it costs
 
@@ -30,7 +30,7 @@ What is lost: a gadget with one bad picture shows no pictures at all until it re
 
 ## Effort and risk
 
-Medium: the pool's tests are large and pin the current states. Check the launcher's and Settings' icon paths and the favicon store, the `Pictures` host note, and ADR 0092 (run gadget, untrusted-input and opener calls on core's blocking pools; amend with a new ADR). The app-side queue in the related todo should be decided together, since both change what a refusal means.
+Medium: the pool's tests are large and pin the current states. Check the launcher's and Settings' icon paths and the favicon store, the `Pictures` host note, and ADR 0039 (run gadget, untrusted-input and opener calls on core's blocking pools; amend with a new ADR). The app-side queue in the related todo should be decided together, since both change what a refusal means.
 
 ## To assess
 

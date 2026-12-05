@@ -35,7 +35,7 @@ Run the `disable_by` of each slot on its own scoped thread in `disable_slots_wit
 
 ## Done when
 
-Tests beside `quit_cuts_every_stuck_gadget_at_the_deadline_without_waiting_for_the_others` (`crates/torchsnap-gadget-host/src/lib.rs`) with several fake gadgets show the quit ends within the deadline plus one abort window and one release wait when their `disable_by` ignores the cut, and within the deadline plus one `disable()` limit when each gadget's `disable()` is slow. ADR 0097's sentence on the quit bound states the result.
+Tests beside `quit_cuts_every_stuck_gadget_at_the_deadline_without_waiting_for_the_others` (`crates/torchsnap-gadget-host/src/lib.rs`) with several fake gadgets show the quit ends within the deadline plus one abort window and one release wait when their `disable_by` ignores the cut, and within the deadline plus one `disable()` limit when each gadget's `disable()` is slow. ADR 0044's sentence on the quit bound states the result.
 
 ## Decisions
 

@@ -36,7 +36,7 @@ read = ["/Applications/Amphetamine.app/Contents/Info.plist"]
 # option record's shape (`{duration:N, interval:minutes|0,
 # displaySleepAllowed:true|false}`) with `{`/`}` escaped. The
 # constraints shape the invocation surface as defense-in-depth
-# (ADR 0040); they are not a soundness boundary. The
+# (ADR 0021); they are not a soundness boundary. The
 # `manifest` tests in `backend/amphetamine.rs` assert this
 # pattern accepts exactly the scripts that module emits.
 [[permissions.command]]

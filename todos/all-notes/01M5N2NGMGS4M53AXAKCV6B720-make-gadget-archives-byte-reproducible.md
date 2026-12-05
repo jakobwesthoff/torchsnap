@@ -15,7 +15,7 @@ The cause found on 2026-10-23 is fixed in the packer. `package-gadget` (`just/ga
 
 What remains is to make sure every bundled gadget goes through this tool and to check the result per gadget.
 
-Staging works around it: `tools/stage-bundled-archives` compares entry names and decompressed bytes and keeps an unchanged staged archive (ADR 0068).
+Staging works around it: `tools/stage-bundled-archives` compares entry names and decompressed bytes and keeps an unchanged staged archive (ADR 0031).
 
 ## Impact
 

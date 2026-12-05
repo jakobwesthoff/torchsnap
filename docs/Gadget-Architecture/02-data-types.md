@@ -41,8 +41,8 @@ effects, the events of `gadget-events`, and ancillary settings shapes.
 ## Trees (`tree` interface)
 
 Rows, a catalog, an inline view, a view and a stats item cross the
-boundary as trees (ADR 0078). In WIT a tree is `type tree = string`:
-the JSON text of the tree (ADR 0106). The rows of a search answer and of
+boundary as trees (ADR 0035). In WIT a tree is `type tree = string`:
+the JSON text of the tree (ADR 0050). The rows of a search answer and of
 a catalog are a tree of their own shape (see [Rows](#rows)). A view, a
 stats item and the content of an inline view are a tree of primitives
 (`Primitive` of `torchsnap-ui-kit`): a node is an object with the
@@ -66,9 +66,9 @@ Props left out take their defaults; a prop without one, such as the
 specification](../spec/gadget-ui.md) lists the primitives and their
 props. The SDK writes the text; a gadget in another language writes it
 by the serde types of `torchsnap-ui-kit` and `torchsnap-gadget-ui` (ADR
-0106).
+0050).
 
-The host decodes strictly (ADR 0106, `gadgets/gadget-ui-host/src/decode.rs`).
+The host decodes strictly (ADR 0050, `gadgets/gadget-ui-host/src/decode.rs`).
 Text that is not JSON, a wrong type, a number outside the width of its
 field, a missing required field, a value outside a closed set and an
 unknown primitive refuse the tree, and the gadget's console shows the
@@ -140,7 +140,7 @@ such as a macOS bundle id), with the value as a string. The SDK's `Icon` has
 the same five cases, and the host uses the kit's `Icon` itself. A favicon
 reference is a `torchsnap-favicon://` URL or a path the host serves:
 `website-metadata.cache-entry.favicon` is an `option<string>`, since
-`torchsnap:host` may not use a `torchsnap:gadget` type (ADR 0096).
+`torchsnap:host` may not use a `torchsnap:gadget` type (ADR 0026).
 `app_icon` requires the `app-icons` permission in the manifest; the
 host resolves it to an `asset_icon` pointing at the cached image, or
 drops the icon if the application cannot be found or the permission is
@@ -187,7 +187,7 @@ slot order, without the command.
 
 A WASM gadget publishes its catalog with the imported, ungated
 `catalog.publish(entries: tree)`: a tree `{"items": [...]}`, the whole list, which replaces the one published before; an
-empty tree clears it (ADR 0099). The host validates the tree like the
+empty tree clears it (ADR 0046). The host validates the tree like the
 rows of a search answer, keeps the entries per instance in a
 `PublishedCatalog` and drops them when the gadget stops. A refused tree
 leaves the previous entries in place and writes a `gadget.catalog` warn
@@ -312,13 +312,13 @@ adapter turns the kept effects into its `PostAction`
 (`convert_effects`): `dismiss` hides the launcher, and `open-view` opens
 the gadget's view in the result list's place, or says
 `<gadget>: this view is not available` for one the gadget does not list
-(ADR 0101). A `show-message` is the action's failure: the launcher shows
+(ADR 0005). A `show-message` is the action's failure: the launcher shows
 `<entry title> failed: <text>` in its footer. The table of every entry
 point is in the author guide,
 [Effects](../api/gadget-development.md#effects).
 
 `view-request` carries `view`, `argument` and `query`; the
-launcher opens the view with the argument and the query (ADR 0101).
+launcher opens the view with the argument and the query (ADR 0005).
 
 A failure of the call itself (an `err` from `update`, a trap, a call
 that does not answer in time) reaches the launcher as the error of the
@@ -393,7 +393,7 @@ typed case does not cover. An `extension-arg` is a `name` and a `value`
 (`text`, `int`, `float`, `flag`, `texts`, `ints`, `floats`, `data`). No
 record carries a property list: before 1.0, new data takes a typed field
 of its own, and the records that may grow gain a `props` list in the
-release that freezes the API (ADR 0096). The host drops an extension
+release that freezes the API (ADR 0026). The host drops an extension
 subscription with a warn record; the SDK drops an extension event with a
 warn record (`adapter.rs` `decode_event`).
 
@@ -403,7 +403,7 @@ for a failure no other case names.
 ## Views (`ui` export)
 
 The `ui` export of `torchsnap-gadget.wit` carries a gadget's views (ADR
-0101). `ui-host.notify` is its import.
+0005). `ui-host.notify` is its import.
 
 ```wit
 describe: func() -> list<view-info>;
@@ -621,14 +621,14 @@ enum SearchMessage {
 The launcher keys its batches by `source`, replaces that source's
 batch on each new `SearchResults`, and stops when `Done` arrives.
 `matched_prefix` is set when a prefix-routed query exclusively reached
-this gadget (ADR 0012). `Inline` carries the inline view that wins, or
+this gadget (ADR 0008). `Inline` carries the inline view that wins, or
 `None` when no gadget offers one; the first one of a search is
 definitive, and the launcher keeps the previous search's view, marked
 stale, until it arrives or `Done` does. `Note` is a line for the footer
 about something the host refused, such as an inline view, naming the
 gadget. `Refreshed` is a gadget's answer to its own `rerun-query`:
 its entries replace the ones the launcher holds for that gadget
-(ADR 0097). `Inline` is not serialized, since an inline view's
+(ADR 0044). `Inline` is not serialized, since an inline view's
 commands never reach the launcher, and `Note` is not either.
 
 ## Settings

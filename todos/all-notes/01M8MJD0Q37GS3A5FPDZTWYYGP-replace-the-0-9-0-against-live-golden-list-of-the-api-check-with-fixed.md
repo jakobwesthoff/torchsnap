@@ -44,7 +44,7 @@ live on every run). The 57-id list adds no rule the small tests miss; when
 it fails, nobody checks the 57 ids one by one against the rules, the new
 list is pasted in. Cost: one edit per WIT change (11 so far on this
 branch), the `fixtures/wit-0.9.0/` tree kept only for this test, and a
-red test on unrelated WIT work. Since ADR 96 the 0.9 to live comparison
+red test on unrelated WIT work. Since ADR 26 the 0.9 to live comparison
 is a hard cut anyway and no longer what the release check does.
 
 ## Proposal

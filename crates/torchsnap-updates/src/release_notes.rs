@@ -5,7 +5,7 @@
 //! The release notes the update window shows.
 //!
 //! The feed carries a `releases` array next to the fields the updater
-//! reads (ADR 0053, 0079): version, date and Markdown notes of every stable
+//! reads (ADR 0025): version, date and Markdown notes of every stable
 //! release. Only the downloaded archive is signed, not the feed, so
 //! this input is untrusted: entries that do not parse are skipped, and
 //! the number of entries and the length of each text are capped.

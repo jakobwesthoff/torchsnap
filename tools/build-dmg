@@ -9,7 +9,7 @@
 # ///
 
 #
-# Build the styled DMG of an app bundle (ADR 0080).
+# Build the styled DMG of an app bundle (ADR 0024).
 #
 # The window layout (size, icon positions, background picture) comes
 # from `packaging/macos/dmg-settings.py`. dmgbuild writes it into the

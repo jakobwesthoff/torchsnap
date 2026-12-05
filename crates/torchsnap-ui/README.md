@@ -104,4 +104,4 @@ Windows compose these before they reach for a bare `div()`.
   screenshot harness. The render harness of the visual tests is
   `tests/visual/harness.rs`.
 - `docs/development.md`, "Visual tests".
-- ADR 0073: which crates this one may depend on.
+- ADR 0033: which crates this one may depend on.

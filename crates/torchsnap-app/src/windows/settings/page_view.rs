@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The `SettingsPage` renderer (ADR 77, architecture section 8.4).
+//! The `SettingsPage` renderer (ADR 15, architecture section 8.4).
 //!
 //! [`PageView`] draws one page against a [`PageSource`] and owns the
 //! behaviour every page shares: which items are enabled, when a value is

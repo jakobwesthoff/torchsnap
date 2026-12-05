@@ -1,6 +1,6 @@
 # torchsnap-architecture
 
-The rules of ADR 0073 that the compiler does not enforce: which crate may
+The rules of ADR 0033 that the compiler does not enforce: which crate may
 depend on which, which module of the app may name which, and a few
 source-wide bans. The crate has no code of its own. The rules are the
 integration test `tests/architecture/`, which reads the workspace's

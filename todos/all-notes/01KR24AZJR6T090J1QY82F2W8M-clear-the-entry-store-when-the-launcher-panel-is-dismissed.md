@@ -18,7 +18,7 @@ does not survive a dismiss.
 What remains is in the core host. `EntryStore`
 (`crates/torchsnap-host-api/src/entry_store.rs`) holds the most recent search
 session's `ScoredEntry` values in a host-side map, so `execute()` can
-pass the full entry back to the gadget. After ADR 0055 it serves the same
+pass the full entry back to the gadget. After ADR 0006 it serves the same
 purpose for the per-slot commands: the host takes the chosen slot's
 command from the stored entry. `GadgetHost` owns it in the `entry_store`
 field (`crates/torchsnap-gadget-host/src/lib.rs`) and clears it only at
@@ -48,6 +48,6 @@ actions.
 
 ## Related
 
-- ADR 0055 (`docs/adr/0055-dispatch-entry-actions-through-gadget-commands-in-fixed-slots.md`):
+- ADR 0006 (`docs/adr/0006-dispatch-entry-actions-through-gadget-commands-in-fixed-slots.md`):
   per-slot commands on each entry's actions, stored in the entry
   store.

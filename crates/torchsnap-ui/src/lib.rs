@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Torchsnap's GPUI components and theme. Imports no other Torchsnap
-//! crate but the Markdown parser `torchsnap_markdown` (ADR 0073).
+//! crate but the Markdown parser `torchsnap_markdown` (ADR 0033).
 //! Components are controlled, take every user-facing string as a
 //! parameter and read colours and sizes from the theme.
 

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The thread key: what ties the records of one long-lived thing together
-//! across the calls that wrote them (ADR 0120).
+//! across the calls that wrote them (ADR 0037).
 //!
 //! An operation number names one call. A thread names the thing that many
 //! calls belong to: a request, a view session, an install. A record can be

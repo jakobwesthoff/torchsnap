@@ -5,7 +5,7 @@
 # Quality gates of the root Cargo workspace: the host crates split out of
 # `torchsnap-core`, `torchsnap-core` itself, `torchsnap-platform`,
 # `torchsnap-markdown`, `torchsnap-ui` and `torchsnap-app`, the GPUI build
-# of Torchsnap (ADR 0073). `quality.just`
+# of Torchsnap (ADR 0033). `quality.just`
 # hangs each recipe into its aggregate, so `just fullcycle` runs them
 # next to the gadget gates.
 
@@ -18,7 +18,7 @@
 # the tests' skip of a gadget without a build into a failure, so a build
 # step that left nothing behind cannot pass as a run that loaded no gadget.
 
-# The workspace's tests run under cargo-nextest (ADR 0107), which runs
+# The workspace's tests run under cargo-nextest (ADR 0051), which runs
 # the tests of all test executables side by side instead of one
 # executable after another. `tools/nextest` leaves kache's test runner out
 # for it. nextest runs no doctests, so cargo runs those after it. Every

@@ -371,14 +371,14 @@ list lid, power button and Start menu. For logind's `sleep` inhibitor in
 | # | Compartment | What it needs | Platform-specific | Can a WASM gadget do it today? |
 |---|---|---|---|---|
 | C1 | Wake lock | Acquire and release a "system" or "display" level with a reason string | Yes (section 3, 5) | No host API |
-| C2 | Session timer | End a lock after a duration; report remaining time; behavior across sleep (sections 3.5, 9) | macOS can delegate to the OS; Windows and Linux cannot | Cron tasks only, minimum 1 minute, no one-shot tasks (ADR 0032) |
-| C3 | Lifetime and cleanup | Release on stop, gadget disable, app quit, crash, guest trap | Crash covered by the OS on macOS (section 3.2) | Guest state dies with the instance on disable (ADR 0033); host must own release |
+| C2 | Session timer | End a lock after a duration; report remaining time; behavior across sleep (sections 3.5, 9) | macOS can delegate to the OS; Windows and Linux cannot | Cron tasks only, minimum 1 minute, no one-shot tasks (ADR 0016) |
+| C3 | Lifetime and cleanup | Release on stop, gadget disable, app quit, crash, guest trap | Crash covered by the OS on macOS (section 3.2) | Guest state dies with the instance on disable (ADR 0017); host must own release |
 | C4 | Status | Active, level, remaining, kind | Partly (OS-timed remaining time on macOS) | Only through a host API |
 | C5 | Mode change | Switch display level inside a running session | Release and re-acquire, or two locks | Through C1 |
 | C6 | Activity simulation (jiggle) | Idle detection, periodic synthetic input, the OS permission flow | Yes (section 4) | No host API; no sub-minute timers |
 | C7 | Foreign sessions | Wake requests not held by this gadget: other Torchsnap gadgets (from the host's lock table, by gadget id) and other processes such as Amphetamine or `caffeinate`; today's `SessionKind::External` | Other processes on macOS: `IOPMCopyAssertionsByProcess` | No host API |
 | C8 | Launcher UI | Query parsing, entries, titles, icons | No | Yes, but titles ("Keep Mac awake"), the error title ("Amphetamine error"), the `External` wording, the manifest description and the "amphetamine" keyword are Amphetamine or macOS specific, and tests pin them |
-| C9 | Ambient indicator and end notice | Tray state while a lock is held; notice when a timed session ends | Tray is platform code (`Tray` trait) | WASM gadgets cannot push (ADR 0030) |
+| C9 | Ambient indicator and end notice | Tray state while a lock is held; notice when a timed session ends | Tray is platform code (`Tray` trait) | WASM gadgets cannot push |
 | C10 | Triggers and conditions | Auto start or stop on external display, app running, power source, battery level, screen lock, Wi-Fi, fullscreen, media | Yes, each its own event source | No |
 | C11 | Closed-lid mode | `pmset disablesleep`, admin rights or a sudoers rule, a persisted marker and launch-time recovery | macOS only | No; needs a privileged host path |
 
@@ -400,24 +400,24 @@ does not block them later.
   one touches the WIT file, `wasm/runtime/host/`, `caps/`, the manifest
   permission parser, `wasm/bridge.rs`, `crates/torchsnap-gadget-host/src/lib.rs`,
   `wasm/interface_gate.rs`, the SDK, test fixtures,
-  `docs/api/gadget-development.md` and an ADR (ADR 0036 calls each new WIT
+  `docs/api/gadget-development.md` and an ADR (ADR 0019 calls each new WIT
   interface "an ADR-worthy decision"). A WIT `resource` with host-side
   state also needs a `with:` mapping in `wasm/bindings.rs` and, if its
   handles are tracked, a list on `GadgetState` in `wasm/runtime/state.rs`
   (as `sql_handle_reps`). New interfaces are gated by default.
 - A WASM instance lives from `enable()` to `disable()`. Disable drops the
-  store and all guest state (ADR 0033, `bridge.rs` disable path).
+  store and all guest state (ADR 0017, `bridge.rs` disable path).
 - A failed guest call poisons the component: wasmtime 49 marks the store as
   trapped, and every later call fails with `Trap::CannotEnterComponent`.
   The bridge tears the instance down at once and the host turns the gadget
-  off (ADR 0094); the guest's `disable()` does not run on that instance.
+  off (ADR 0012); the guest's `disable()` does not run on that instance.
 - `clear_caps` (`wasm/runtime/instance.rs`) is the only cleanup hook that
   runs synchronously at disable before the store is freed, and it only
   knows SQL handles. The host's resource `drop` (when the guest drops a
   handle) and dropping the store's `ResourceTable` also release resource
   entries. The only WIT `resource` today is `sql-storage.sql-handle`.
 - WASM gadgets have no timers below one minute and cannot push to the UI
-  (ADR 0030, ADR 0032).
+  (ADR 0016).
 - App quit runs `GadgetHost::disable_all()` from `RunEvent::Exit`.
 - The strategy document's decision log (2026-04-05) keeps gadgets native
   when they need "deep platform APIs or host operations", and plans to
@@ -639,7 +639,7 @@ Still open:
 
 - Torchsnap at `82df0c9`: `gadgets/awake/`, `src-tauri/src/wasm/`,
   `src-tauri/src/caps/`, `src-tauri/src/platform/`,
-  `src-tauri/Entitlements.plist`, ADRs 0002, 0030, 0032, 0033, 0036,
+  `src-tauri/Entitlements.plist`, ADRs 0002, 0016, 0017, 0019,
   `docs/strategy/Selfcontained-Gadget-System.md`, todo
   `01kwfz4kkaq7spwnm2ncket1gk-scheduler-missed-fires`.
 - wasmtime 49.0.0 sources (`src/runtime/component/func.rs`,

@@ -12,7 +12,7 @@ The hello-world demo gadget claims `!` as an exclusive prefix, so any query star
 
 Two in-tree gadgets claim the same trigger character with incompatible mechanisms:
 
-- hello-world declares `!` in `const PREFIX: Option<&'static str> = Some("!")` on its `Gadget` impl (`gadgets/hello-world/src/lib.rs`), which the host reads through `gadget-events.describe`. Prefix routing is exclusive (ADR 0012): when a gadget's prefix matches the start of the query, only that gadget's `search` runs (`find_prefix_match` in `crates/torchsnap-gadget-host/src/lib.rs`).
+- hello-world declares `!` in `const PREFIX: Option<&'static str> = Some("!")` on its `Gadget` impl (`gadgets/hello-world/src/lib.rs`), which the host reads through `gadget-events.describe`. Prefix routing is exclusive (ADR 0008): when a gadget's prefix matches the start of the query, only that gadget's `search` runs (`find_prefix_match` in `crates/torchsnap-gadget-host/src/lib.rs`).
 - The bangs gadget declares no prefix and detects `!bang` tokens anywhere in the query (`find_bang_token` in `gadgets/bangs/src/lib.rs`). Leading-bang syntax is supported and tested: `find_bang_token_leading` asserts that `"!g rust wasm"` resolves the `g` trigger.
 
 With both gadgets enabled, any query beginning with `!` routes exclusively to hello-world, so `!g rust wasm` shows hello-world's petname rows instead of a bang search. The mid-query form (`rust !g wasm`) still works, which makes the breakage look intermittent.
@@ -22,7 +22,7 @@ The prefix rules (`prefix_owners` in `gadget_host.rs`) only settle collisions be
 ## Impact
 
 - Release bundles are unaffected: `gadgets/bundled.toml` ships calculator, emoji-picker, bangs, open-url and awake, not hello-world.
-- Every debug build is affected: the dev discovery root loads every directory under `gadgets/` (ADR 0035), so hello-world is present, and if enabled it starves bangs of its primary syntax.
+- Every debug build is affected: the dev discovery root loads every directory under `gadgets/` (ADR 0018), so hello-world is present, and if enabled it starves bangs of its primary syntax.
 - A user who installs hello-world as a `.torchsnap` archive gets the conflict in a release build.
 
 ## Suggested fix

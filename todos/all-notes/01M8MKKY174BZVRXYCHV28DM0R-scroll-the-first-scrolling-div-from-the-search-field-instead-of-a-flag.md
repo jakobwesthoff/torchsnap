@@ -43,5 +43,5 @@ Found by Fable in the review of 2026-11-29 (rendering).
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small. Wire change of 0.12.
-- More places than listed change: `gadget-ui-host/src/primitive_check.rs:528`, `ui-kit/src/commands.rs:64`, `docs/spec/gadget-ui.md` (444, 548, 649), ADR 0102 line 98, `docs/Gadget-Architecture/02-data-types.md:480`, `docs/spec/gadget-ui-plan.md:143`.
+- More places than listed change: `gadget-ui-host/src/primitive_check.rs:528`, `ui-kit/src/commands.rs:64`, `docs/spec/gadget-ui.md` (444, 548, 649), ADR 0048 line 98, `docs/Gadget-Architecture/02-data-types.md:480`, `docs/spec/gadget-ui-plan.md:143`.
 - Batch with the other tree wire changes.

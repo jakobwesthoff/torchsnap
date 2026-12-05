@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The mascot set behind one interface: the shipped pack `mascots.pack`
-//! (ADR 0081) or a plain directory such as `assets/mascot/`.
+//! (ADR 0027) or a plain directory such as `assets/mascot/`.
 //!
 //! A pack is a zip whose entries are stored uncompressed. It is mapped
 //! into memory and every entry is a slice of that map, so showing one

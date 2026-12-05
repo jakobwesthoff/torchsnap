@@ -74,7 +74,7 @@ impl WindowId {
 
 /// How a window comes to the front. The launcher is a panel: it becomes
 /// key without activating the app, so the app the user came from stays
-/// active (ADR 0072). Every other window activates the app.
+/// active (ADR 0011). Every other window activates the app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Presentation {
     Activate,

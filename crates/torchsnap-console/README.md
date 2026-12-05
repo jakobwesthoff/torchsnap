@@ -2,13 +2,13 @@
 
 The records of the dev console and the log file: how host code writes a
 record, how the collector holds it and how the console shows it. A
-collector holds records only while the console setting is on (ADR 0084).
+collector holds records only while the console setting is on (ADR 0037).
 
 ## How it works
 
 Host code writes through a `Log`, a cheap clone of the collector's entry
 that carries the gadget, the operation and the threads its records are
-about (`with_thread`, ADR 0120). The
+about (`with_thread`, ADR 0037). The
 `record!` macro formats a record only when the console or the log file
 takes it. `Operation` writes one record for something that takes time,
 with its steps, its duration and, on failure, the failed step.

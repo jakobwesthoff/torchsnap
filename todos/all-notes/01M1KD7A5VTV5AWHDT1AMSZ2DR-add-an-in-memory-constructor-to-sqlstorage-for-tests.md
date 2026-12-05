@@ -68,7 +68,7 @@ different build:
 
 - `configure_connection` (`crates/torchsnap-storage/src/sql_storage.rs`) ran **unchanged**
   against an in-memory connection and returned `Ok(())`. No branch was
-  needed for the pragma block. This was probed before ADR 0065; the
+  needed for the pragma block. This was probed before ADR 0010; the
   file-backed `open` now also calls `open_confined(&db_path)`, which
   applies the confinement rules of `torchsnap_gadget_sql::confine`
   (denied `ATTACH`/`DETACH`/`VACUUM`, process-wide pragmas, defensive

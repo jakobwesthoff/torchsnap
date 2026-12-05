@@ -28,7 +28,7 @@ The grouping also gives authors a rule to learn ("a command is dropped with ever
 
 ## Proposal
 
-Keep the `extension` case in the WIT variants: ADR 96 wants it as the place where effects grow after 1.0. Change what happens to one the host does not know:
+Keep the `extension` case in the WIT variants: ADR 26 wants it as the place where effects grow after 1.0. Change what happens to one the host does not know:
 
 - `effects: list<effect>` in both answers; `Cmd.effects: Vec<Effect>`; `from_groups`, `effect_groups`, `retain_commands` go, `into_effects` returns the flat list.
 - The host drops an unknown extension alone and writes one warn record per call with the count and the first kind. No `optional` flag, no `required_extension`, no per-kind table.
@@ -42,7 +42,7 @@ Related, same file: the SDK sends a view's `to_gadget` messages through `Effect:
 
 ## Effort and risk
 
-Medium. The WIT changes (both answers), so gadget API 0.12 changes before its release: the bundled gadgets and fixtures rebuild, `gadgets/released-api` is unaffected until the release snapshot. Check: the SDK runtime and views, the test driver, `bindings_tests.rs`, `cmd_tests.rs`, ADR 96 and ADR 104 (both state the per-command rule and need an amending ADR), `docs/api/gadget-development.md`, torchsnap-docs.
+Medium. The WIT changes (both answers), so gadget API 0.12 changes before its release: the bundled gadgets and fixtures rebuild, `gadgets/released-api` is unaffected until the release snapshot. Check: the SDK runtime and views, the test driver, `bindings_tests.rs`, `cmd_tests.rs`, ADR 26 and ADR 16 (both state the per-command rule and need an amending ADR), `docs/api/gadget-development.md`, torchsnap-docs.
 
 ## To assess
 
@@ -57,4 +57,4 @@ Found by Fable in the review of 2026-11-29 (simplification).
 - Verdict: do. Effort: medium. WIT change of 0.12.
 - Holds (`list<list<effect>>` at both answers, `required_extension`, the per-kind aggregation in `outcome_of`, the SDK special cases, `judge` in api.rs).
 - Of the two variants I prefer dropping the unknown effect alone with one warn record, over refusing the whole answer: it keeps the other effects of a call and is the smaller rule. The `to_gadget` tunnel can stay an SDK-internal extension on a flat list.
-- Batch with the other WIT changes before the 0.12 snapshot (01M8MM1567; the props lists and the N7b WIT step of the naming plan already landed). Amending ADR for ADR 96 and ADR 104.
+- Batch with the other WIT changes before the 0.12 snapshot (01M8MM1567; the props lists and the N7b WIT step of the naming plan already landed). Amending ADR for ADR 26 and ADR 16.

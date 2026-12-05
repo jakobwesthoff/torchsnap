@@ -5,7 +5,7 @@
 //! The gadget runtime of core writes its records through the console's
 //! handle, never through the `log` crate and never to the terminal, so
 //! that its records are readable in core's own tests and carry the
-//! gadget they are about (ADR 0084). The rest of core uses `log`.
+//! gadget they are about (ADR 0037). The rest of core uses `log`.
 
 use std::path::{Path, PathBuf};
 

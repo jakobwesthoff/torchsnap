@@ -18,7 +18,7 @@ allocator makes no attempt to reuse memory across disable/re-enable cycles:
 every `instantiate()` allocates fresh, and `disable()` frees everything back to
 the OS (which may or may not actually reclaim it due to allocator fragmentation).
 
-After the Winch + compile cache changes (ADR 0043, `CachedComponent`), the
+After the Winch + compile cache changes (ADR 0017, `CachedComponent`), the
 `torchsnap` process idle RSS is ~52 MB, only ~7 MB above the pre-WASM
 baseline. The remaining overhead is primarily per-instance Store allocations,
 not compiled code. The pooling allocator would reduce this further but the
@@ -52,7 +52,7 @@ pool.table_elements(10_000);
 The exact numbers need empirical tuning against the current gadget set.
 They also have to agree with the per-store memory budget step U2 added
 (`GuestLimiter` and `memory_bytes`, 256 MiB by default, in
-`crates/torchsnap-gadget-runtime/src/runtime/limits.rs`, ADR 0098): a pool
+`crates/torchsnap-gadget-runtime/src/runtime/limits.rs`, ADR 0045): a pool
 whose `max_memory_size` is below the budget refuses growth the limiter
 would allow, and the bounds tests (`crates/torchsnap-gadget-runtime/src/runtime/bounds_tests.rs`) pin
 the limiter's numbers.
@@ -64,7 +64,7 @@ the limiter's numbers.
   when configured on the `Engine`.
 - `WasmGadgetBridge::disable_by()`: dropping the `Store` returns the instance
   slot to the pool instead of freeing to the OS. Re-enabling reuses a slot.
-  A store left behind by a call that ignored the cut (R3, ADR 0097) keeps its
+  A store left behind by a call that ignored the cut (R3, ADR 0044) keeps its
   slot until that call ends.
 - The pooling allocator uses `mmap` + `mprotect` to reserve virtual address
   space up front. On macOS this is cheap (virtual != physical).

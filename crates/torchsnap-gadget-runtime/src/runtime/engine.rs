@@ -85,7 +85,7 @@ impl WasmRuntime {
         config.wasm_component_model(true);
         // Winch is a single-pass compiler that produces ~60% less
         // compiled code than Cranelift, cutting idle RSS from ~242 MB
-        // to ~110 MB with 7 gadgets loaded. See ADR 0043.
+        // to ~110 MB with 7 gadgets loaded. See ADR 0017.
         config.strategy(Strategy::Winch);
         // Gadget code may use the wide-arithmetic proposal's 128-bit integer
         // instructions, as the 0.16.0 release promised; Winch leaves the

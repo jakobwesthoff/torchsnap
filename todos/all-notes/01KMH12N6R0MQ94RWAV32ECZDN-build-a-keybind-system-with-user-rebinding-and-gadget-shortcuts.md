@@ -9,7 +9,7 @@ Extend the in-app key bindings into a general-purpose keybind system that suppor
 
 ## What exists
 
-- One in-app binding table: `crates/torchsnap-app/src/keymap.rs` installs every binding from `bindings()` functions, the shared `app` keys and one function per window module (ADR 0075). A key the UI shows is drawn from the same constants.
+- One in-app binding table: `crates/torchsnap-app/src/keymap.rs` installs every binding from `bindings()` functions, the shared `app` keys and one function per window module (ADR 0034). A key the UI shows is drawn from the same constants.
 - The shortcut recorder (`crates/torchsnap-ui/src/controls/shortcut_recorder.rs`) and the shortcut sections of the settings pages: the global launcher shortcut on General, and the shortcut items a gadget declares on its own page (`crates/torchsnap-app/src/windows/settings/pages/gadget.rs`).
 - Global OS shortcuts in `crates/torchsnap-host-api/src/shortcuts.rs` and `crates/torchsnap-app/src/shortcuts.rs`, registered through the `Hotkeys` trait of `crates/torchsnap-platform`.
 
@@ -40,7 +40,7 @@ What remains is user overrides for the in-app keys, the conflict rules for gadge
   settings, or a separate config file?
 - How do gadgets declare their default keybinds in their manifest?
 - Should modifier keys on result rows be part of this system or the
-  action model? ADR 0055 fixes them per action slot (`primary` Enter,
+  action model? ADR 0006 fixes them per action slot (`primary` Enter,
   `secondary` Cmd+Enter, `copy` Cmd+C, `reveal` Cmd+Shift+R, `delete`
   Cmd+Backspace, `open-settings` Cmd+,), in one table of the launcher
   window (`bindings()` in `crates/torchsnap-app/src/windows/launcher/actions.rs`,
@@ -50,7 +50,7 @@ What remains is user overrides for the in-app keys, the conflict rules for gadge
 
 ## Gadget-defined actions with their own bindings
 
-ADR 0055 defers these. The gadget UI design decided one part for
+ADR 0006 defers these. The gadget UI design decided one part for
 gadget views: shortcuts on a view's gadget actions come only from an
 allowlist (Cmd, Ctrl or Alt held, not a host key, at most 16 per
 surface; Q18 in `plans/gadget-ui2/architecture.md` of the GPUI rewrite
@@ -64,7 +64,7 @@ decided:
   (`gadgets/ui-kit/src/actions.rs`), for example as a `custom` list
   whose items carry a label, a command and a requested binding.
 - A requested binding can collide with the slot keys, with launcher
-  keys (Esc, arrows, Tab, Cmd+K) and with other custom actions. ADR 0009
+  keys (Esc, arrows, Tab, Cmd+K) and with other custom actions. ADR 0006
   makes the host responsible for shortcut assignment, so a gadget can
   only request a binding.
 - User rebinding needs a stable name per custom action, for example

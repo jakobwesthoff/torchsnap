@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The launcher as a window of the registry: a panel that becomes key
-//! without activating the app (ADR 0072).
+//! without activating the app (ADR 0011).
 
 use std::time::Duration;
 

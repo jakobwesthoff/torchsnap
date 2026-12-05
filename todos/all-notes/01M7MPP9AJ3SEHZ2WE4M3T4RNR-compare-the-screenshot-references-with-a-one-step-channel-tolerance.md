@@ -7,7 +7,7 @@ tags: [gpui-rewrite, rewrite-review, testing, ci]
 ---
 # Compare the screenshot references with a one-step channel tolerance
 
-Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding S4-2 at `542da996`). The pixel-exact references were meant to depend only on embedded fonts (Inter, Geist Mono, ADR 0076) and GPUI's rasteriser, but the doc comment of `Tolerance` in `crates/torchsnap-ui/src/test_support/screenshot.rs` says glyph antialiasing differs between macOS versions and GPUs. A measurement on a second Mac confirmed a small difference, and Jakob decided the rule. It is not built yet: every comparison still passes `Tolerance::EXACT` (read 2026-11-20).
+Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding S4-2 at `542da996`). The pixel-exact references were meant to depend only on embedded fonts (Inter, Geist Mono, ADR 0014) and GPUI's rasteriser, but the doc comment of `Tolerance` in `crates/torchsnap-ui/src/test_support/screenshot.rs` says glyph antialiasing differs between macOS versions and GPUs. A measurement on a second Mac confirmed a small difference, and Jakob decided the rule. It is not built yet: every comparison still passes `Tolerance::EXACT` (read 2026-11-20).
 
 ## Measured and decided
 

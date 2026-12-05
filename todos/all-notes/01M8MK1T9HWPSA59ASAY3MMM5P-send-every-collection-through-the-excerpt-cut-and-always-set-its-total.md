@@ -71,7 +71,7 @@ budget instead of 50 items); the node and text caps still bound it.
 
 ## Effort and risk
 
-Small to medium. A wire change of gadget API 0.12 (ADR 96 (evolve the gadget interfaces additively: a new minor before 1.0 is a hard cut): before 1.0
+Small to medium. A wire change of gadget API 0.12 (ADR 26 (evolve the gadget interfaces additively: a new minor before 1.0 is a hard cut): before 1.0
 no compatibility). Tests in `excerpt_tests.rs` that pin the whole mode
 (six name `WHOLE_*` or `total: None`), the kit's `wire_tests.rs`, the
 screenshot trees that build lists by hand. The docs: spec "Virtual

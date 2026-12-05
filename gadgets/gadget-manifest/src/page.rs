@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Settings pages as data (ADR 77).
+//! Settings pages as data (ADR 15).
 //!
 //! A [`SettingsPage`] describes what a settings page shows; one
 //! renderer draws every page from it. Host pages are built in Rust,

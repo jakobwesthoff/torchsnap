@@ -182,7 +182,7 @@ impl From<torchsnap_console::Level> for FileLevel {
 }
 
 setting_key!(
-    /// What the log file records (ADR 0087, ADR 0088).
+    /// What the log file records (ADR 0040, ADR 0026).
     LogFileLevel,
     "log_file.level",
     FileLevel,

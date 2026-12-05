@@ -57,7 +57,7 @@ Every capability audited:
   `sql-storage` interface of `gadgets/gadget-sdk/wit/deps/host/host.wit`, implemented in
   `crates/torchsnap-storage/src/sql_storage.rs`). It used to allow `ATTACH DATABASE` to create a
   file at an arbitrary path. ATTACH, DETACH and VACUUM are now denied and
-  defensive mode is on (ADR 0065), so SQL no longer writes outside the
+  defensive mode is on (ADR 0010), so SQL no longer writes outside the
   gadget's own database file. It was never a code-exec planting primitive,
   since ATTACH only produces SQLite-format files.
 - **icon_cache / website_metadata / settings / frecency / clipboard /
@@ -66,7 +66,7 @@ Every capability audited:
 - **command** is the gadget-reachable write vector. `CommandCap::start`
   spawns a native subprocess as the user, outside the sandbox
   (`run_child_with_caps` in `crates/torchsnap-caps/src/command.rs`), gated only by the
-  `[[permissions.command]]` matcher. Since ADR 0066 the host keeps the
+  `[[permissions.command]]` matcher. Since ADR 0021 the host keeps the
   working directory and path arguments out of the app data directory
   (`WritableAreas` in `crates/torchsnap-caps/src/command.rs`), so a call cannot name
   `compile-cache/` itself. That does not stop a granted program that
@@ -160,7 +160,7 @@ generally also *read* same-user files. Therefore:
 Stop persisting compiled artifacts and recompile from the trusted
 source WASM on each cold acquire. This removes the `unsafe` deserialize
 and the poisoning surface entirely. The engine already uses Winch
-(single-pass, chosen for low RSS per ADR 0043), so compile latency is
+(single-pass, chosen for low RSS per ADR 0017), so compile latency is
 comparatively cheap. The cost is losing the file-backed, mmap'd
 residency benefit the cache exists to provide. This is the only option
 that removes the RCE trust boundary rather than authenticating across
@@ -186,7 +186,7 @@ Every symbol was checked on R3's branch `rw-r3async` (2026-11-20); the paths are
 - `crates/torchsnap-caps/src/filesystem.rs`: read-only fs cap (no write path).
 - `crates/torchsnap-storage/src/sql_storage.rs` and the `sql-storage` interface in
   `gadgets/gadget-sdk/wit/deps/host/host.wit`: arbitrary SQL, confined to the gadget's own
-  database file by ADR 0065.
+  database file by ADR 0010.
 - `Cargo.toml` of the crate that holds the cache code (`crates/torchsnap-gadget-runtime/Cargo.toml`): blake3 already present (keyed mode is a MAC, no new
   dependency).
 

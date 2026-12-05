@@ -2,7 +2,7 @@
 
 Candidates for Torchsnap's app icon, made from the Snappy emblem
 (`assets/snappy-emblem-feathered.svg`). `aurora-rise` is the app icon
-(ADR 60), named by `app_icon` in `just/assets.just`; the others are
+(ADR 29), named by `app_icon` in `just/assets.just`; the others are
 kept as options.
 
 | Candidate | Default · ClearLight · TintedLight (top), Dark · ClearDark · TintedDark (bottom) |

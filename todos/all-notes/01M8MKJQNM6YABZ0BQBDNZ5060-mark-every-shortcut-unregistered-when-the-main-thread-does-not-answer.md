@@ -30,7 +30,7 @@ What is lost: an unchanged key briefly shows "may not be registered" after a han
 
 ## Effort and risk
 
-Small. Check the reactor tests in `host_services_tests.rs` that pin the carry-over; no WIT or docs change beyond the ADR that describes the reactor, if one does (search ADR 0097 (run a gadget's calls on a lane) and `docs/Gadget-Architecture/` for "unanswered").
+Small. Check the reactor tests in `host_services_tests.rs` that pin the carry-over; no WIT or docs change beyond the ADR that describes the reactor, if one does (search ADR 0044 (run a gadget's calls on a lane) and `docs/Gadget-Architecture/` for "unanswered").
 
 ## To assess
 

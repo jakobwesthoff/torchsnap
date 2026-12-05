@@ -46,7 +46,7 @@ The cost of the second model is the one-frame lag (a redraw per focus change, a 
 What it loses:
 
 - A click on a scroll area or a link no longer moves the focus there. The click can set `current` instead.
-- Assistive technology sees the field focused with an active descendant, not the focused element itself. For buttons and links that is weaker than real focus if the accessibility tree does not carry "active descendant" for them; ADR 85 (accessibility is best effort) applies, but this is the point to check before deciding.
+- Assistive technology sees the field focused with an active descendant, not the focused element itself. For buttons and links that is weaker than real focus if the accessibility tree does not carry "active descendant" for them; ADR 38 (accessibility is best effort) applies, but this is the point to check before deciding.
 - The host's own windows (settings, console) keep real focus and GPUI's Tab; this is only for trees drawn in the launcher.
 
 Alternative, smaller: keep real focus but make the launcher its only mover (handle `FocusNext`/`FocusPrev` itself over `Keyboard::stops()` and call `focus()` on the reported handle). That fixes the two-authorities problem and the overlay bug, and keeps the lag and the `Option<&Window>`.

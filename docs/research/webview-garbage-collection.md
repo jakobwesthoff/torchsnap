@@ -1,12 +1,12 @@
 # Forcing Garbage Collection in a Tauri Webview
 
-> Historical. Torchsnap has no webview any more (ADR 0073). This research
+> Historical. Torchsnap has no webview any more (ADR 0033). This research
 > is kept as written.
 
 > **Status as of 2026-04-30 — superseded by a non-GC fix on macOS**
 >
 > The macOS-specific memory problem that motivated this research was
-> resolved without forcing GC. ADR 0020 ("Size launcher webview to
+> resolved without forcing GC. ADR 0011 ("Size launcher webview to
 > content and shrink on hide") sized the launcher window to its content
 > bounds (~808×830) instead of the full monitor, then shrinks it to 1×1
 > after hide. This turned the WebContent memory profile from a staircase
@@ -31,7 +31,7 @@
 >   non-production.
 >
 > The "destroy-on-hide / navigate-to-blank / DOM cleanup" alternatives
-> noted in ADR 0020's consequences section remain available if the
+> noted in ADR 0011's consequences section remain available if the
 > residual ~39 MB idle footprint ever becomes a concern.
 
 ## Motivation

@@ -18,7 +18,7 @@
 //! system are set aside, so the list shows what the gadget can actually
 //! reach here.
 //!
-//! The wording is the binding half of ADR 0066: the review describes a
+//! The wording is the binding half of ADR 0021: the review describes a
 //! command rule's working directory and variables as written, so what a
 //! person reads bounds what the rule allows.
 

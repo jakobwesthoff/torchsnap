@@ -30,7 +30,7 @@ Move the rule to `crates/torchsnap-architecture` as a `syn` visitor: for every p
 
 Alternative that removes the scan: make the property hold by construction. If the modules of the generated bindings were not nameable from outside the crate except through the hidden `adapter` path the macros use, a leak would have to be a re-export, and the only thing to check is the list of `pub use` lines in `lib.rs`. Whether `wit_bindgen::generate!` allows that (`pub_export_macro`, the module's visibility) has to be tried.
 
-Alternative that drops it: before 1.0 a WIT change is a hard cut anyway (ADR 96), every bundled gadget is rebuilt with it, and a leaked type would show as a compile error in a gadget the first time the WIT changes. That loses the early warning for authors outside the repository.
+Alternative that drops it: before 1.0 a WIT change is a hard cut anyway (ADR 26), every bundled gadget is rebuilt with it, and a leaked type would show as a compile error in a gadget the first time the WIT changes. That loses the early warning for authors outside the repository.
 
 What would be lost with the `syn` rule: nothing of the protection. The architecture tests run in the root workspace, so `just test-gadgets` alone would no longer check the rule.
 

@@ -110,7 +110,7 @@ pub struct Manifest {
     /// entirely means no capability is available (deny by default).
     pub permissions: Option<PermissionsDef>,
 
-    /// The gadget's settings page from `[settings-page]` (ADR 77),
+    /// The gadget's settings page from `[settings-page]` (ADR 15),
     /// checked against `[settings]` and `[shortcuts]` by `parse`.
     #[serde(skip)]
     pub settings_page: Option<crate::page::SettingsPage>,

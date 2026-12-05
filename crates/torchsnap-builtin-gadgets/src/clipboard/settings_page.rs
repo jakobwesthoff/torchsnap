@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The clipboard manager's settings page (ADR 77) and the rows its
+//! The clipboard manager's settings page (ADR 15) and the rows its
 //! statistics block shows.
 
 use super::schema::ClipboardStats;

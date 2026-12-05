@@ -38,7 +38,7 @@ code outside `clipboard-rs`:
 - Store the bundle ID with the entry in the clipboard's `SqlStorage`
   database (a migration after `MIGRATION_001` in `schema.rs`).
 - Show it with the `EntryIcon::AppIcon(bundle_id)` variant
-  (`crates/torchsnap-host-api/src/commands/types.rs`, ADR 0045), which the
+  (`crates/torchsnap-host-api/src/commands/types.rs`, ADR 0014), which the
   host already resolves to the app's icon through the icon cache; no
   path resolution or icon extraction of its own is needed.
 - Fall back to the content-type icon when no bundle ID was captured.

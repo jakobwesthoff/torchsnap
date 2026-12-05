@@ -20,7 +20,7 @@
 //! before 1.0. An entry that accepts nothing is stale and fails, and from
 //! major 1 on a break is a new major and no entry is allowed.
 //!
-//! Before 1.0 a new minor is a hard cut (ADR 96): from a release at 0.x
+//! Before 1.0 a new minor is a hard cut (ADR 26): from a release at 0.x
 //! to a live contract of another `major.minor`, structural breaks need no
 //! entry and an entry against that release fails, `R6 major` aside. The
 //! entries count within one minor, for a patch release, and from 1.0 on.

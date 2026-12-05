@@ -20,7 +20,7 @@ Three effects stay without an unattended check, because each shows something on 
 
 ## Dock and menu bar effects (Show in Dock)
 
-The "Show in Dock" setting (ADR 0090) has effects no unattended check can see, because they need the real system. Run each by hand with the switch in Settings > General:
+The "Show in Dock" setting (ADR 0004) has effects no unattended check can see, because they need the real system. Run each by hand with the switch in Settings > General:
 
 - **Menu bar after switch-on.** With Settings in front, turn the switch on. The menu bar shows Torchsnap, Launcher, Edit and Window, and the Settings window stays the key window. The app deactivates and activates again a timer tick later (`dock::reactivate`); if the menu bar stays empty, that sequence needs a longer gap.
 - **Menu bar after a launch with the switch on.** Start Torchsnap from Finder with `showInDock` on in `settings.json`: the menu bar shows. Start it at login (not active): the focus stays where it was.

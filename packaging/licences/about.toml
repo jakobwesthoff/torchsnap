@@ -1,5 +1,5 @@
 # Configuration of cargo-about for the Rust crates shipped in the app
-# bundle (ADR 0091). `tools/generate-licences` fails when a crate in the
+# bundle (ADR 0042). `tools/generate-licences` fails when a crate in the
 # shipped dependency graph offers no licence from this list.
 #
 # The list follows the licence rule of CLAUDE.md: permissive licences

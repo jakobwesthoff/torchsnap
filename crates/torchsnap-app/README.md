@@ -53,4 +53,4 @@ core thread reaches the UI through `bridge::main_thread::MainThread`.
 - `src/bridge/`: the two crossings between core's threads and the GPUI
   foreground.
 - `docs/development.md`, "Threads, ports and adapters".
-- ADR 0073: the split of the host into crates.
+- ADR 0033: the split of the host into crates.

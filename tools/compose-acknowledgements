@@ -5,7 +5,7 @@
 
 #
 # Join the notices and licence texts of the bundle into one text file
-# (ADR 0091): the file the "Acknowledgements" row in Settings, About opens
+# (ADR 0042): the file the "Acknowledgements" row in Settings, About opens
 # in the default text viewer. A reader of one file finds everything the
 # app owes to others without a folder to browse.
 #

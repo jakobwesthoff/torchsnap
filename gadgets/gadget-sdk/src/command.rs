@@ -23,7 +23,7 @@
 //! `[[permissions.command]]` rule in the gadget's
 //! `manifest.toml`. A refused start is a [`RequestError::Rejected`]
 //! holding a [`StartError`](crate::StartError);
-//! see ADR 0040 for the trust model and constraint vocabulary.
+//! see ADR 0021 for the trust model and constraint vocabulary.
 
 use std::time::Duration;
 

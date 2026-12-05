@@ -3329,7 +3329,7 @@ fn an_action_that_works_names_its_command_in_the_file_at_level_debug() {
     assert_eq!(events, "\"action secret-command\"");
 }
 
-/// ADR 0087: with the console off, the trap's backtrace still reaches
+/// ADR 0040: with the console off, the trap's backtrace still reaches
 /// the log file, together with the events the call took.
 #[test]
 fn a_trap_with_the_console_off_reaches_the_file_with_its_backtrace_and_its_events() {

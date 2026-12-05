@@ -86,7 +86,7 @@ What remains:
   scene); `shared-states-disabled-*` again (drop zone pair gone, story
   shorter), and delete the macOS pair of `drop-zone-disabled-*`. Check on the Mac that the key caps' symbols now come
   from Inter, as on Linux.
-- One update from a folder the user may not write (ADR 0111), which must
+- One update from a folder the user may not write (ADR 0025), which must
   show the download offer instead of the swap. Jakob skipped it on
   2026-12-01 as too much effort for now.
 - The console's thread scene (2026-12-02, `da6ff4be`): create the macOS

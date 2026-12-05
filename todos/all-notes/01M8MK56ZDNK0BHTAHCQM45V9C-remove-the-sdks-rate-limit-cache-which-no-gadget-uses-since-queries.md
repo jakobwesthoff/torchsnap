@@ -40,8 +40,8 @@ Found by Fable in the review of 2026-11-29 (simplification).
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- Holds. zerotier's tests use `DEFAULT_TTL` in six places, and ADR 0041 and `docs/research/native-keep-awake.md` name the type; adjust those.
+- Holds. zerotier's tests use `DEFAULT_TTL` in six places, and ADR 0022 and `docs/research/native-keep-awake.md` name the type; adjust those.
 
 ## Found in the check of 2026-11-29 (verify batch 02)
 
-`gadgets/zerotier/src/tests.rs` uses `DEFAULT_TTL` in 6 places, and ADR 0041 and `docs/research/native-keep-awake.md` name the type too.
+`gadgets/zerotier/src/tests.rs` uses `DEFAULT_TTL` in 6 places, and ADR 0022 and `docs/research/native-keep-awake.md` name the type too.

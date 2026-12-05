@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! `ConsolePort`, the console window's way into core's collector
-//! (ADR 0084).
+//! (ADR 0037).
 
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;

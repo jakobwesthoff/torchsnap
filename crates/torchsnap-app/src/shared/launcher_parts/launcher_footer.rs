@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The footer under the result list: the selected entry's key hints, or
-//! one error line in their place while an action has failed (ADR 0062).
+//! one error line in their place while an action has failed (ADR 0006).
 //! Both forms have the same height. The drawing is the ui crate's
 //! `HintBar`; this file maps the launcher's footer state onto it.
 

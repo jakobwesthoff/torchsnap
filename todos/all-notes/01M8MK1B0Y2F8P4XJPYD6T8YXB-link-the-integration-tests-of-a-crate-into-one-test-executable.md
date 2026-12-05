@@ -8,7 +8,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, performance, to
 ---
 # Link the integration tests of a crate into one test executable
 
-`torchsnap-app` has ten files under `tests/`, and cargo links each into an executable of its own against the whole app, core and wasmtime. Four of them come out at 192 MB each and hold one, one, three and twelve tests. Several say they are separate files because "the process holds one test", which nextest gives every test anyway since ADR 0107. One `tests/integration/main.rs` with the files as modules would link once.
+`torchsnap-app` has ten files under `tests/`, and cargo links each into an executable of its own against the whole app, core and wasmtime. Four of them come out at 192 MB each and hold one, one, three and twelve tests. Several say they are separate files because "the process holds one test", which nextest gives every test anyway since ADR 0051. One `tests/integration/main.rs` with the files as modules would link once.
 
 ## Finding
 

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The handle host code writes records through, and the operation that
-//! writes one record for something that takes time (ADR 0084).
+//! writes one record for something that takes time (ADR 0037).
 
 use std::fmt::Display;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -93,7 +93,7 @@ impl Log {
     }
 
     /// Whether a record of `level` is taken: by the console while it
-    /// collects, by the log file for warn and above (ADR 0087).
+    /// collects, by the log file for warn and above (ADR 0040).
     pub fn wants(&self, level: Level) -> bool {
         self.collector.wants(level)
     }
@@ -273,7 +273,7 @@ struct Cold {
 /// While the console is off the operation is inert: no clock is read and
 /// no id is taken. If the log file takes the record (a warn or an error)
 /// the end still writes it, to the file only, whatever the console says at
-/// that moment (ADR 0087).
+/// that moment (ADR 0040).
 pub struct Operation {
     log: Log,
     target: &'static str,

@@ -33,14 +33,14 @@ A rule may carry `timeout-ms-max`, `max-output-bytes` and `max-stdin-bytes` (`Ru
 - A rule's `timeout-ms-max` and `max-output-bytes` lower the maxima for calls matching that rule. A call asking for more is clamped, not refused.
 - `max-stdin-bytes` refuses a call whose stdin is larger. Stdin cannot be cut, as the program would read other input than the gadget sent. Without it the rule sets no stdin ceiling of its own.
 - A zero value is refused at manifest parse time.
-- The install review shows each limit to the user (ADR 0095).
+- The install review shows each limit to the user (ADR 0021).
 
 So a rule's limits are written by the gadget's author to bound the same author's calls, and the user reads them in the review. The host's own caps apply with or without them. Awake sets none and relies on the 10 s default.
 
 ## Open questions
 
 - Is a third-party gadget with commands expected soon (a git or Homebrew gadget, the "gadget-bundled executables" todo)? Would it need a path argument bound to a root, or would a fixed directory in `cwd` do?
-- Is a path argument checked against a root worth the writable-area rules it drags in, or should a gadget that needs it ask for the feature when it exists? Nothing is released (ADR 0096), so the feature can come back with its own decision.
+- Is a path argument checked against a root worth the writable-area rules it drags in, or should a gadget that needs it ask for the feature when it exists? Nothing is released (ADR 0026), so the feature can come back with its own decision.
 - Do the per-rule limits earn their review lines, or are the host's caps and the call's own options enough?
 - If `path-under` goes, the WIT's `path-resolver` interface (made to build argv strings that satisfy it) needs a second look.
 

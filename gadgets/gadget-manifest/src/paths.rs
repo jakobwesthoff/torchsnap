@@ -20,7 +20,7 @@ use crate::gadget_path::validate_gadget_path;
 ///   not a path and is skipped).
 /// - Every entry in `storage.sql.migrations`.
 ///
-/// `[frontend]` tables are not read (ADR 78), so the paths they
+/// `[frontend]` tables are not read (ADR 35), so the paths they
 /// name are not checked either.
 pub(super) fn validate_manifest_paths(manifest: &Manifest) -> Result<(), ManifestError> {
     validate_gadget_path(&manifest.gadget.wasm)

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! One trait per model through which it reaches core (ADR 0073). Ports
+//! One trait per model through which it reaches core (ADR 0033). Ports
 //! take and return plain data and core data types, never a GPUI type, so
 //! adapters and fakes need no `App`.
 

@@ -7,7 +7,7 @@ root. Setting up a checkout and the common recipes are in the
 
 ## The crates
 
-The host is split into the crates below (ADR 0073).
+The host is split into the crates below (ADR 0033).
 `gadgets/` is a second workspace with its own lockfile. The fixture
 crates in `crates/torchsnap-gadget-runtime/tests/fixtures` are standalone wasm
 crates, each with a `[workspace]` of its own. The root workspace has two
@@ -104,7 +104,7 @@ ban is on direct dependencies only.
 
 The crates of the core family depend directly only on the crates of their row
 in `CORE_FAMILY_LAYERS` (`crates/torchsnap-architecture/tests/architecture/dependencies.rs`), which is the
-layering of ADR 0073: `base` at the bottom, `torchsnap-core` on top, and
+layering of ADR 0033: `base` at the bottom, `torchsnap-core` on top, and
 `updates`, `control` and `install` as leaves. A new dependency between them
 fails the test until its row names it.
 
@@ -118,7 +118,7 @@ workspace fails the test until it is added to one of the two lists of each.
 
 Other rules the test checks:
 
-- No gadget depends on `torchsnap-gadget-ui-host` (ADR 0106). The graph
+- No gadget depends on `torchsnap-gadget-ui-host` (ADR 0050). The graph
   above holds no gadget, so `tests/architecture/manifests.rs` reads the
   `Cargo.toml` of every crate in `gadgets/`. Only `gadget-sdk` may name it,
   as an optional dependency that its `testing` feature alone turns on.
@@ -154,7 +154,7 @@ Other rules the test checks:
   `TextSize` in a wire `Color`, and `.text_scale(size, &metrics)` sets a size
   on a container. `torchsnap-ui` has a ceiling of its own for the glyph
   sizes of icons.
-- The layout engine sizes everything drawn inside a window (ADR 0105). Four
+- The layout engine sizes everything drawn inside a window (ADR 0049). Four
   source rules in `tests/architecture/geometry.rs` ban a `room` name, a
   sum of `*HEIGHT` constants, arithmetic in a size call and a measured
   value written back into one. What stays is on the list
@@ -221,7 +221,7 @@ a scan for colour literals, then the test-support check, then
   `best_effort::remove_file` or `remove_dir_all` (leftovers), or
   `torchsnap_ui::released::ignore_released` (an update of a view that may
   be gone). The lints do not see an `Option` dropped with `.ok()`; a
-  reviewer checks those. Errors follow ADR 0089: thiserror types at crate
+  reviewer checks those. Errors follow ADR 0041: thiserror types at crate
   boundaries, `anyhow` with a `.context()` before every `?` inside.
 - A justified exception is an `#[expect(lint, reason = "...")]`, never an
   `#[allow]`.
@@ -245,7 +245,7 @@ a scan for colour literals, then the test-support check, then
 
 ## Errors
 
-ADR 0089 sets the structure. These points belong to it.
+ADR 0041 sets the structure. These points belong to it.
 
 - The texts a user or a gadget reads keep their wording: the system
   commands footer, the install review, the WIT errors a gadget receives
@@ -327,10 +327,10 @@ kind. The variants that mirror the WIT keep the WIT's names (`Denied`,
 
 ## The log file
 
-ADR 0087 set what reaches `torchsnap.log`. Code that
+ADR 0040 set what reaches `torchsnap.log`. Code that
 writes records follows these points.
 
-- The level `off` of `log_file.level` (ADR 0117) writes nothing: the
+- The level `off` of `log_file.level` (ADR 0040) writes nothing: the
   collector's `file_level()` and the logger's chosen level are `None`, and
   `Collector::wants` and the `log` macros take no record for the file.
   Ask `wants` or `enabled` before you format, as before; do not read the
@@ -343,11 +343,11 @@ writes records follows these points.
   text rule.
 - Every variable part of a line goes through `console::file_text`, which
   escapes control characters and cuts to a cap. It leaves URLs as they are
-  (ADR 0116). A new place that writes to the file takes its text from
+  (ADR 0040). A new place that writes to the file takes its text from
   there.
 - A record's fields and duration reach the file as the console shows
   them (`console::file_fields`). Every value is written as it is, the
-  value of `query`, `command` and `argv` too (ADR 0116). Keys are cleaned
+  value of `query`, `command` and `argv` too (ADR 0040). Keys are cleaned
   to `[A-Za-z0-9_.-]` and a record shows every field.
 - A host import that starts a request goes through
   `GadgetState::start_request`. It notes the id, and the record of the
@@ -409,7 +409,7 @@ writes records follows these points.
   of a view call's effects and `native.warnings`. A warning about the lane
   as a whole (a notify that dropped messages for several sessions, a
   runaway of wakes) goes through `warn` and is in no thread.
-- A record can be in threads (ADR 0120): the records of one thing across
+- A record can be in threads (ADR 0037): the records of one thing across
   calls, such as a request or an install, where an operation is one call.
   Code that knows the console writes through `Log::with_thread(key)` or
   `Operation::with_thread(key)` with a `ThreadKey` of a `ThreadKind`. A
@@ -491,7 +491,7 @@ in three places:
    a manifest destination and a required path.
 
 The mascot set is the exception to the one-file-per-line rule: the
-bundle holds it as the single file `mascots.pack` (ADR 81). `just
+bundle holds it as the single file `mascots.pack` (ADR 27). `just
 stage-mascot-pack` builds it from `assets/mascot/` with
 `tools/build-mascot-pack` into `target/mascot/mascots.pack`, and `just
 bundle` and `just bundle-smoke` run that recipe first. The pack holds
@@ -508,7 +508,7 @@ no pack build there.
 after their builds. It calls `tools/generate-licences`, which runs
 cargo-about for the app crate and the `gadgets/` workspace and writes
 `target/licences/rust-crates.txt`, shipped as
-`licenses/Rust-crates.txt` (ADR 91). `just install` installs the pinned
+`licenses/Rust-crates.txt` (ADR 42). `just install` installs the pinned
 cargo-about, as does `just install-cargo-about` alone; the version is in
 `packaging/licences/cargo-about-version`. The allow-list is
 `packaging/licences/about.toml`. A crate whose licence is not on it fails
@@ -755,7 +755,7 @@ efficiently](../README.md#building-and-testing-efficiently) has the
 measurements.
 
 `just test-workspace` and `just test-affected` run the tests under
-cargo-nextest through `tools/nextest` (ADR 0107). nextest starts each
+cargo-nextest through `tools/nextest` (ADR 0051). nextest starts each
 test as a process of its own, so a test cannot rely on state another
 test of the same executable left behind, and a lock that keeps two tests
 apart works only inside one process. `tools/nextest` leaves kache's test
@@ -824,7 +824,7 @@ socket that `info.socket_path` reports.
 
 ## Accessibility
 
-The goal is best effort (ADR 0085). The rules below are what the code
+The goal is best effort (ADR 0038). The rules below are what the code
 does today.
 
 - GPUI reports an element to the screen reader only when it has an id and

@@ -83,7 +83,7 @@ well:
   in the card's column (flex grow, minimum height 0, as a view's
   `virtual_list` does) needs no measurement: the inline frame takes its
   height and the list shows what fits under it, in the same frame. That
-  is the direction ADR 105 (let the layout engine size
+  is the direction ADR 49 (let the layout engine size
   everything drawn inside the window) already took for views.
 - So the inline view's place in the walk, which the todo names as the
   open design question, has a second reason to be settled: it decides

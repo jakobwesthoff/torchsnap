@@ -1,7 +1,7 @@
 # Self-Contained Gadget System — Strategy Document
 
 > Historical. This document was written for the Tauri host and the React
-> gadget frontends, which are gone (ADR 0073, ADR 0078). Its frontend
+> gadget frontends, which are gone (ADR 0033, ADR 0035). Its frontend
 > sections describe a design that no longer exists. For the current
 > gadget model read `docs/Gadget-Architecture/` and
 > `docs/api/gadget-development.md`.
@@ -64,22 +64,22 @@ interface name (which informed the as-built name) and the status:
 | Capability | Used by | WIT interface | Status |
 |---|---|---|---|
 | Logging + spans | all | `logging` | Done |
-| SQL storage | calculator, bangs, clipboard | `sql` | Done (ADR 0031) |
-| Per-gadget asset reads | template, bangs, emoji-picker | `assets` | Done (ADR 0039) |
+| SQL storage | calculator, bangs, clipboard | `sql` | Done (ADR 0010) |
+| Per-gadget asset reads | template, bangs, emoji-picker | `assets` | Done (ADR 0020) |
 | Clipboard write | calculator, emoji, bangs, open-url, clipboard | `clipboard` | Done (write-only; read deliberately omitted) |
-| Open URL / path / reveal | bangs, open-url, zerotier | `opener` | Done (ADR 0037) |
-| HTTP fetch | bangs, zerotier | `http` | Done (ADR 0038) |
+| Open URL / path / reveal | bangs, open-url, zerotier | `opener` | Done (ADR 0020) |
+| HTTP fetch | bangs, zerotier | `http` | Done (ADR 0020) |
 | Filesystem reads (manifest-gated) | zerotier, future gadgets | `fs` | Done |
-| Subprocess execution (manifest-gated) | zerotier, future gadgets | `command` | Done (ADR 0040) |
+| Subprocess execution (manifest-gated) | zerotier, future gadgets | `command` | Done (ADR 0021) |
 | Platform/arch detection | zerotier | `platform` | Done |
 | Manifest path resolution | zerotier | `paths` | Done |
 | Website metadata (title, favicon) | bangs, open-url | `website-metadata` | Done |
-| Settings read | all with settings | `settings` | Done (ADR 0029) |
-| Settings reactivity | calculator, clipboard, bangs | `lifecycle::on-setting-changed` | Done (callback, ADR 0026/0029) |
+| Settings read | all with settings | `settings` | Done (ADR 0015) |
+| Settings reactivity | calculator, clipboard, bangs | `lifecycle::on-setting-changed` | Done (callback, ADR 0013/0029) |
 | Frecency read | emoji-picker | `frecency` | Done (read-only — host records writes automatically) |
-| Scheduled background tasks | clipboard retention, future | `tasks` (cron) | Done (ADR 0032) |
-| Custom RPC frontend↔gadget | clipboard, calculator UI | `messaging::handle-message` | Done (request/response only, ADR 0030) |
-| Blob (large binary) storage | clipboard | `storage/blob` | Not yet — sibling dirs under `gadget-home/<id>/` planned (ADR 0018/0035) |
+| Scheduled background tasks | clipboard retention, future | `tasks` (cron) | Done (ADR 0016) |
+| Custom RPC frontend↔gadget | clipboard, calculator UI | `messaging::handle-message` | Replaced by view sessions and `gadget-events` (ADR 0047) |
+| Blob (large binary) storage | clipboard | `storage/blob` | Not yet — sibling dirs under `gadget-home/<id>/` planned (ADR 0010/0035) |
 | App discovery + launch | app-launcher | — | Stays native (see §11.4) |
 | System preferences discovery | system-preferences | — | Stays native |
 | App exit / show settings window | `commands` built-in | — | Stays native |
@@ -278,11 +278,11 @@ Both yield the same `Manifest` struct and provide access to the WASM binary and
 frontend assets. The `GadgetHost` (and `WasmGadget` adapter) are agnostic to
 which source loaded the gadget.
 
-> **Superseded by ADR 0035.** The discovery and layout details below
+> **Superseded by ADR 0018.** The discovery and layout details below
 > have been finalized as three precedence-ordered search roots
 > (`<resource_dir>/gadgets/` for bundled System gadgets,
 > `<CARGO_MANIFEST_DIR>/../gadgets/` for Dev gadgets in debug builds,
-> `<app_data_dir>/gadgets/` for user-installed gadgets). See ADR 0035
+> `<app_data_dir>/gadgets/` for user-installed gadgets). See ADR 0018
 > for the authoritative rules; this paragraph is preserved for
 > historical design context.
 
@@ -298,7 +298,7 @@ archives and `<app_data_dir>/gadgets/` for user-installed ones.
 - Can be read in-memory without extracting to disk (though extraction to a
   cache dir is fine for frontend assets that the WebView needs to load via URL)
 - The frontend JS files need to be accessible via a URL for dynamic `import()`.
-  The ADR-0035 install flow keeps archives intact on disk; frontend
+  The ADR-0018 install flow keeps archives intact on disk; frontend
   assets are served via a custom `torchsnap-gadget://` protocol
   handler that streams them straight out of the zip.
 
@@ -369,21 +369,21 @@ interface search {
 >   `sql::connection()` once; the host pre-creates the database file
 >   under `<app_data_dir>/gadget-home/<id>/sql/storage.sqlite3` and
 >   applies migrations declared in `[storage.sql]` before `enable()`
->   runs (ADR 0031).
+>   runs (ADR 0010).
 > - `frecency` is **read-only** — `is-enabled()` and `top-items(limit)`.
 >   The host records selections automatically before dispatching
 >   `execute()`, so gadgets never call `record()`. Score-bonus
 >   application happens host-side after `search()` returns.
 > - `opener` exposes `open-url`, `open-path`, and `reveal-path`, gated
 >   by per-capability declarations under `[permissions.opener]`
->   (ADR 0037).
+>   (ADR 0020).
 > - `http` is `fetch(http-request) -> result<http-response, http-error>`
 >   with method/headers/body/timeout/max-body-size/insecure-tls,
->   gated by `[permissions.http] origins = […]` (ADR 0038).
+>   gated by `[permissions.http] origins = […]` (ADR 0020).
 > - `logging::log` carries structured metadata and an optional span
 >   handle; spans are opened/closed via `span-start`/`span-end`.
 > - `settings::get` takes a key relative to the gadget's namespace and
->   returns a JSON-encoded string (ADR 0029). Reactivity is a guest
+>   returns a JSON-encoded string (ADR 0015). Reactivity is a guest
 >   export (`lifecycle::on-setting-changed`), not a host import.
 >
 > The original sketches are retained below for design context.
@@ -500,8 +500,8 @@ gadgets; WASM gadgets use the search-response route instead.
 
 1. **Settings reactivity (resolved):** The host calls the guest export
    `lifecycle::on-setting-changed(key, value)` whenever any of the gadget's
-   settings change (ADR 0029). Coalescing happens host-side via
-   `CoalescingDispatcher` (ADR 0026) so rapid writes deduplicate to the
+   settings change (ADR 0015). Coalescing happens host-side via
+   `CoalescingDispatcher` (ADR 0013) so rapid writes deduplicate to the
    most recent value.
 
 2. **Cancellation in `search()` (resolved):** Stale `search()` calls are
@@ -519,7 +519,7 @@ gadgets; WASM gadgets use the search-response route instead.
    passes base64 strings; `entry-icon::asset-icon` passes paths relative
    to the gadget archive root, served via the `torchsnap-gadget://`
    protocol. Large in-archive blobs are reachable through the `assets`
-   interface (ADR 0039). Mutable per-gadget blob storage (large clipboard
+   interface (ADR 0020). Mutable per-gadget blob storage (large clipboard
    images, etc.) — a sibling directory to `gadget-home/<id>/sql/` — is
    still TODO.
 
@@ -753,7 +753,7 @@ if the contract is violated.
 
 ### 6.1 Gadget Discovery
 
-> **Superseded by ADR 0035.** The final discovery scheme uses three
+> **Superseded by ADR 0018.** The final discovery scheme uses three
 > precedence-ordered roots. The single-directory sketch below is
 > preserved as design history.
 
@@ -1096,37 +1096,37 @@ WASM debugging is harder than native Rust. Gadget authors will need:
 |---|---|---|
 | WIT contract | `gadgets/gadget-sdk/wit/torchsnap-gadget.wit` | Full surface — see §3.2 table for the per-interface map |
 | WASM runtime | `src-tauri/src/wasm/runtime/` | `WasmRuntime` (shared `Engine` + compiled-`Component` cache) + per-instance `Mutex<Store>` |
-| WasmGadgetBridge | `src-tauri/src/wasm/bridge.rs` | Compile-at-load / instantiate-on-enable lifecycle (ADR 0033); implements the native `Gadget` trait |
+| WasmGadgetBridge | `src-tauri/src/wasm/bridge.rs` | Compile-at-load / instantiate-on-enable lifecycle (ADR 0017); implements the native `Gadget` trait |
 | Gadget sources | `src-tauri/src/wasm/source.rs` | `DirectorySource` (dev) + `ArchiveSource` (production) |
-| Gadget discovery | `src-tauri/src/wasm/discovery.rs` | Three roots: bundled System, repo-relative Dev (debug), user-installed User (ADR 0035) |
+| Gadget discovery | `src-tauri/src/wasm/discovery.rs` | Three roots: bundled System, repo-relative Dev (debug), user-installed User (ADR 0018) |
 | Path safety | `src-tauri/src/wasm/path_safety.rs` | `validate-gadget-path` guard for assets/protocol/archive reads |
 | Asset protocol | `src-tauri/src/wasm/protocol.rs` | `torchsnap-gadget://localhost/<id>/<path>` streams from archive, CORS + content-type |
 | Manifest parsing | `src-tauri/src/wasm/manifest.rs` | Full `manifest.toml` validation incl. permission tables |
 | Structured logging + spans | `src-tauri/src/wasm/logging/` | Channel, spans, ring-buffer storage, DevTools commands |
 | Type conversions | `src-tauri/src/wasm/bindings.rs` | WIT ↔ native type `From` impls |
-| SQL storage | WIT `sql` interface | ADR 0031. DB at `<app_data_dir>/gadget-home/<id>/sql/storage.sqlite3`; migrations applied before `enable()` |
-| Settings read + reactivity | WIT `settings` + `lifecycle::on-setting-changed` | ADR 0029 |
-| Custom RPC | WIT `messaging::handle-message` | ADR 0030 (request/response only; no streaming) |
-| Scheduled tasks | WIT `tasks::run-task` + manifest cron | ADR 0032 |
-| Opener (URL/path/reveal) | WIT `opener` interface | ADR 0037 |
-| HTTP fetch | WIT `http` interface | ADR 0038 |
-| Per-gadget asset reads | WIT `assets` interface | ADR 0039 |
-| Subprocess execution | WIT `command` interface | ADR 0040 |
+| SQL storage | WIT `sql` interface | ADR 0010. DB at `<app_data_dir>/gadget-home/<id>/sql/storage.sqlite3`; migrations applied before `enable()` |
+| Settings read + reactivity | WIT `settings` + `lifecycle::on-setting-changed` | ADR 0015 |
+| Custom RPC | WIT `messaging::handle-message` | Removed with the 0.7 interfaces (ADR 0047) |
+| Scheduled tasks | WIT `tasks::run-task` + manifest cron | ADR 0016 |
+| Opener (URL/path/reveal) | WIT `opener` interface | ADR 0020 |
+| HTTP fetch | WIT `http` interface | ADR 0020 |
+| Per-gadget asset reads | WIT `assets` interface | ADR 0020 |
+| Subprocess execution | WIT `command` interface | ADR 0021 |
 | Filesystem reads (manifest-gated) | WIT `fs` interface | Glob allowlist + canonicalization |
 | Frecency (read-only) | WIT `frecency` interface | Host records writes automatically; `top-items`/`is-enabled` for UI |
 | Website metadata service | WIT `website-metadata` interface | Shared cross-gadget cache; `cached`/`blocking` lookup modes |
 | Platform/arch + path resolution | WIT `platform` + `paths` | Informational, no permission required |
-| Distribution | `gadgets/bundled.toml` + `stage-bundled-gadgets` recipe | ADR 0035; `target/bundled-gadgets/` consumed by Tauri `resources` |
-| Trust model | — | ADR 0036 (deferred signing) |
+| Distribution | `gadgets/bundled.toml` + `stage-bundled-gadgets` recipe | ADR 0018; `target/bundled-gadgets/` consumed by Tauri `resources` |
+| Trust model | — | ADR 0019 (deferred signing) |
 | Hello-world gadget | `gadgets/hello-world/` | Catalog + query search + custom frontend view + spans |
 | Calculator gadget | `gadgets/calculator/` | Migrated — exercises SQL + clipboard + settings + custom UI |
 | Open-url gadget | `gadgets/open-url/` | Migrated — exercises HTTP + opener + website-metadata |
 | Bangs gadget | `gadgets/bangs/` | Migrated — exercises HTTP + SQL + opener + assets |
 | Emoji-picker gadget | `gadgets/emoji-picker/` | Migrated — exercises frecency-read + assets |
-| Zerotier gadget | `gadgets/zerotier/` | Migrated — exercises command + http + fs + paths (ADR 0041); see todos for known issues |
+| Zerotier gadget | `gadgets/zerotier/` | Migrated — exercises command + http + fs + paths (ADR 0022); see todos for known issues |
 | Build tooling | `just/gadgets.just` | `build-gadget`, `check-gadget`, `package-gadget`, `check-wit`, `fmt-wit`, `stage-bundled-gadgets` |
 | Gadget trait refactor | `src-tauri/src/gadgets/mod.rs` | `enable()`/`disable()`/`setting_changed()` lifecycle |
-| Host-managed lifecycle | `src-tauri/src/gadget_host.rs` | `GadgetSlot` with `AtomicBool` + `CoalescingDispatcher` (ADR 0026) |
+| Host-managed lifecycle | `src-tauri/src/gadget_host.rs` | `GadgetSlot` with `AtomicBool` + `CoalescingDispatcher` (ADR 0013) |
 | Frontend dynamic loading | `src/gadgets/wasmGadgetLoader.ts` | `initGadgetSdk()`, manifest-driven registration, CSS scoping |
 | Gadget template | `gadgets/template/` | Reusable starting point with Vite + TSX + Tailwind frontend |
 
@@ -1139,13 +1139,13 @@ WASM debugging is harder than native Rust. Gadget authors will need:
 - **Clipboard gadget migration** — biggest remaining migration; blocked
   primarily on blob storage.
 - **`api-version` field** — deferred until 1.0.0 stability.
-- **Gadget signing / trust UX** — deferred per ADR 0036.
+- **Gadget signing / trust UX** — deferred per ADR 0019.
 
 ### What Stays Native
 
 - **`commands`** — calls `app.exit()`, window management (host operations)
 - **`system_commands`** — subprocess execution that pre-dates the `command`
-  WIT interface; may be migratable now via ADR 0040
+  WIT interface; may be migratable now via ADR 0021
 - **`app_launcher`** — AppKit app discovery + icon extraction (deep macOS API)
 - **`system_preferences`** — plist parsing, macOS System Settings integration
 

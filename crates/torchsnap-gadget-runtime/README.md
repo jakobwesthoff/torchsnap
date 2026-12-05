@@ -3,7 +3,7 @@
 The runtime for WASM gadgets: loading a gadget's component, the wasmtime
 host, the host API the guest calls and the rules that keep a guest inside
 its permissions. A gadget carries a WASM component as its backend and has
-no frontend (ADR 0078). It loads from a `.torchsnap` archive or, in
+no frontend (ADR 0035). It loads from a `.torchsnap` archive or, in
 development, from a plain directory.
 
 ## How it works

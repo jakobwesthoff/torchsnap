@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! What the console window shows, without any UI toolkit: the rows, the
-//! filters, the counts and the copy texts (ADR 0084). The window's
+//! filters, the counts and the copy texts (ADR 0037). The window's
 //! model feeds it batches and mirrors what it answers.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};

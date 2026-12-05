@@ -178,7 +178,7 @@ fn has_mpl_header(text: &str) -> bool {
 }
 
 /// Finds the macros that write to a terminal. Output goes through the
-/// `log` crate (ADR 0073, D19) so the console and the logger's level
+/// `log` crate (ADR 0033, D19) so the console and the logger's level
 /// rules see it. The macro is named by the last segment of its path, so
 /// `std::println!` counts and `my_println!` does not.
 ///

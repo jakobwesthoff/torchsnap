@@ -8,7 +8,7 @@
 // Self-contained gadget modules loaded at runtime from
 // `.torchsnap` zip archives or plain directories (during
 // development). Each gadget carries a WASM component
-// (backend). Gadgets have no frontend (ADR 0078).
+// (backend). Gadgets have no frontend (ADR 0035).
 //
 // This crate provides:
 // - `runtime`     — the wasmtime host: compile, instantiate, host API

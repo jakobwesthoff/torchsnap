@@ -18,8 +18,8 @@ A manifest may leave out `[gadget] api`, the version of the gadget API the compo
   - `crates/torchsnap-gadget-runtime/src/interface_gate.rs:97-103` runs it over each import name, with a comment on why only exact package names may reach it ("finds a package name anywhere in a message").
   - `crates/torchsnap-gadget-runtime/src/runtime/exports.rs:59-71` (`foreign_api_export`) runs it over export names.
 - Two fixture gadgets exist for the path: `crates/torchsnap-gadget-runtime/tests/fixtures/old-api-gadget` ("built for gadget API 0.1 that declares no api") and `newer-api-gadget` ("imports a gadget API newer than this host's and declares no api"). `api_tests.rs` names the linker path about 20 times.
-- `api.rs` also carries the rules of a future 1.0 (`judge`: "from 1.0 on a minor adds to the one before", and the third message form "this Torchsnap runs 1.0 to 1.4"), while both packages are 0.12 and ADR 96 makes every minor a hard cut until then.
-- ADR 0088 records the optional field and the fallback (lines 25-29, 53-58).
+- `api.rs` also carries the rules of a future 1.0 (`judge`: "from 1.0 on a minor adds to the one before", and the third message form "this Torchsnap runs 1.0 to 1.4"), while both packages are 0.12 and ADR 26 makes every minor a hard cut until then.
+- ADR 0026 records the optional field and the fallback (lines 25-29, 53-58).
 
 ## Why it is worth less than it costs
 
@@ -37,7 +37,7 @@ What would be lost: the friendly message for an archive without `api`, and for a
 
 ## Effort and risk
 
-Small to medium. `gadget-manifest` (`api.rs`, the `GadgetDef` field, error texts), the three runtime sites, two fixtures, `tools/gadget-tool` (its stamp already writes the field), ADR 0088 (amendment), `docs/api/gadget-development.md`, the manifest fixtures in `gadgets/released-api/manifests/`. The API check against the released copy may flag the manifest rule as a break; ADR 96 allows it before 1.0.
+Small to medium. `gadget-manifest` (`api.rs`, the `GadgetDef` field, error texts), the three runtime sites, two fixtures, `tools/gadget-tool` (its stamp already writes the field), ADR 0026 (amendment), `docs/api/gadget-development.md`, the manifest fixtures in `gadgets/released-api/manifests/`. The API check against the released copy may flag the manifest rule as a break; ADR 26 allows it before 1.0.
 
 ## To assess
 
@@ -51,7 +51,7 @@ Found by Fable in the review of 2026-11-29 (simplification).
 - Verdict: do. Effort: small to medium.
 - Holds, with one cost the todo misses: none of the 37 fixture manifests under `crates/torchsnap-gadget-runtime/tests/fixtures/` declares `api` (`minimal-gadget` included), so all of them gain the line, plus the `torchsnap-gadget-source` test helpers. Effort is medium for that reason, still mechanical.
 - Leave the 1.0 rules out of `judge` until 1.0, as proposed. Removes the fixtures `old-api-gadget` and `newer-api-gadget`, which also helps 01M8MJKY64.
-- Check the minimal manifests of `torchsnap-gadget-source::test_helpers` and the released-api manifest fixtures: all need the line. Amend ADR 0088.
+- Check the minimal manifests of `torchsnap-gadget-source::test_helpers` and the released-api manifest fixtures: all need the line. Amend ADR 0026.
 
 ## Found in the check of 2026-11-29 (verify batch 02)
 

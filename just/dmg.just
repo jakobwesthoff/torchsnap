@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# The styled DMG of an app bundle (ADR 0080). The layout is in
+# The styled DMG of an app bundle (ADR 0024). The layout is in
 # `packaging/macos/dmg-settings.py`; `tools/build-dmg` runs dmgbuild
 # through uv. The image is not signed or notarized here.
 

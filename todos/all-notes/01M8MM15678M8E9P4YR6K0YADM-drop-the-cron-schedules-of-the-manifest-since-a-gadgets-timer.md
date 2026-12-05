@@ -35,7 +35,7 @@ What would be lost: declaring periodic work in the manifest, where an install re
 
 ## Effort and risk
 
-Medium. A WIT change (a hard cut before 1.0, ADR 0096 [evolve the gadget interfaces additively; before 1.0 a new minor is a hard cut]), `gadget-manifest`, `bridge.rs` and its tests, the SDK and its harness, two gadgets, the developer guide, the released API copy. To check first: that a gadget-scope timer keeps firing while no view is open and the launcher is hidden, and what the longest interval is that the timer set accepts.
+Medium. A WIT change (a hard cut before 1.0, ADR 0026 [evolve the gadget interfaces additively; before 1.0 a new minor is a hard cut]), `gadget-manifest`, `bridge.rs` and its tests, the SDK and its harness, two gadgets, the developer guide, the released API copy. To check first: that a gadget-scope timer keeps firing while no view is open and the launcher is hidden, and what the longest interval is that the timer set accepts.
 
 ## To assess
 

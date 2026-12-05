@@ -1,4 +1,4 @@
-# Lints of ADR 0073 for this crate. Clippy reads the clippy.toml next to
+# Lints of ADR 0033 for this crate. Clippy reads the clippy.toml next to
 # the manifest of the crate it checks, also when run from the workspace
 # root.
 disallowed-methods = [
@@ -12,7 +12,7 @@ disallowed-methods = [
 ]
 
 disallowed-macros = [
-    { path = "std::println", reason = "log through the `log` crate (ADR 0073, D19)" },
-    { path = "std::eprintln", reason = "log through the `log` crate (ADR 0073, D19)" },
+    { path = "std::println", reason = "log through the `log` crate (ADR 0033, D19)" },
+    { path = "std::eprintln", reason = "log through the `log` crate (ADR 0033, D19)" },
     { path = "std::dbg", reason = "debug output does not ship" },
 ]

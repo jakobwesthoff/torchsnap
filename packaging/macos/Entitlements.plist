@@ -6,10 +6,10 @@
   whenever the bundle is code signed, which enables the hardened runtime.
 
   Gadget code is mapped executable straight from the compile-cache files
-  (ADR 0044). Those files are unsigned, so the hardened runtime refuses the
+  (ADR 0017). Those files are unsigned, so the hardened runtime refuses the
   mapping without `disable-library-validation` and kills the process on
   the first executed instruction without `allow-unsigned-executable-memory`.
-  Both are needed together. See ADR 0046.
+  Both are needed together. See ADR 0017.
 -->
 <plist version="1.0">
 <dict>

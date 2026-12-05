@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! `torchsnap-sign-update --key-file K --version V --file ARCHIVE
-//! --pubkey-file P`: writes `ARCHIVE.sig` (ADR 0080).
+//! --pubkey-file P`: writes `ARCHIVE.sig` (ADR 0024).
 //!
 //! The password comes from the environment only. A flag would show in
 //! the process list and a file would be one more place for it to leak.

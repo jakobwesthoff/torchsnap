@@ -2,7 +2,7 @@
 
 The picture behind the two icons in Torchsnap's DMG window: a winter
 night with an aurora over a snowfield and a campfire between the icons.
-What is tracked here and why: ADR 61.
+What is tracked here and why: ADR 30.
 
 ## Files
 
@@ -54,7 +54,7 @@ The scene and the prompt were made for icons at (170, 260) and
 frame. After the picture was rendered, the icons were moved to (150,
 250) and (490, 250). The inputs stay as they were used.
 
-The repository has no script that calls the model (ADR 61); the steps
+The repository has no script that calls the model (ADR 30); the steps
 above repeat it by hand, though the same picture is not guaranteed.
 
 ## Rebuilding

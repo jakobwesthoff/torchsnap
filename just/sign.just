@@ -3,15 +3,15 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Signing and notarization of the Torchsnap.app that `just bundle` makes
-# (ADR 0080). Without these recipes the bundle stays unsigned, which
-# keeps lldb able to attach (ADR 0047). `APPLE_SIGNING_IDENTITY` defaults
+# (ADR 0024). Without these recipes the bundle stays unsigned, which
+# keeps lldb able to attach (ADR 0024). `APPLE_SIGNING_IDENTITY` defaults
 # to `-`, an ad-hoc signature that Gatekeeper does not trust and Apple
 # does not notarize. Credentials and their variables: `tools/notarize`.
 
 # `BUNDLE_OUT` comes from `just/bundle.just`; `just --set BUNDLE_OUT <dir>`
 # points the recipes at another bundle.
 
-# Sign Torchsnap.app with the hardened runtime and the entitlements of ADR 0046 (macOS)
+# Sign Torchsnap.app with the hardened runtime and the entitlements of ADR 0017 (macOS)
 [macos]
 sign-bundle:
     #!/usr/bin/env bash

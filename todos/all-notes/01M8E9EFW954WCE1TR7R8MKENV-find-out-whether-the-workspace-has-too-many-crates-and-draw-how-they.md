@@ -58,7 +58,7 @@ on the Mac in November 2026; the reports are attached:
 - Which split pays for itself? Measure what a test run of a typical
   change compiles, links and writes, per crate, against a workspace with
   fewer crates. Splitting the core into the core family is described in
-  ADR 73.
+  ADR 33.
 - Which crates could merge without losing a dependency rule that the
   architecture test enforces, and which names should change.
 - Either way: an architecture overview for a reader, a short document

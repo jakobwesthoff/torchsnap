@@ -31,11 +31,11 @@ What is lost: per-producer windows tuned to the case (2 s for footer lines vs 60
 
 ## Effort and risk
 
-Medium. Since `2ecd9c9b` (ADR 119) the console keeps one ring of 50,000 records and 64 MiB for every level (`collector.rs`), so the in-memory console already has an overall bound; a bound per gadget would sit in front of it. Check the tests that pin "one record per window" in `lane_sessions` and `file_limit`, and ADR 0084 (collect flat log records only while the dev console is enabled) and ADR 0087 (write records at the chosen level to a log file) where they describe the bounds.
+Medium. Since `2ecd9c9b` (ADR 37) the console keeps one ring of 50,000 records and 64 MiB for every level (`collector.rs`), so the in-memory console already has an overall bound; a bound per gadget would sit in front of it. Check the tests that pin "one record per window" in `lane_sessions` and `file_limit`, and ADR 0037 (collect flat log records only while the dev console is enabled) and ADR 0040 (write records at the chosen level to a log file) where they describe the bounds.
 
 ## To assess
 
-- Should the in-memory console be bounded per gadget at all, on top of its overall ring of ADR 119, or only the file (the console is a developer tool that is off by default)? If only the file, the producer limiters can simply go and the file limiter already covers it.
+- Should the in-memory console be bounded per gadget at all, on top of its overall ring of ADR 37, or only the file (the console is a developer tool that is off by default)? If only the file, the producer limiters can simply go and the file limiter already covers it.
 
 ## Lead's pre-assessment (2026-11-30)
 

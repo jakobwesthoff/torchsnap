@@ -1,7 +1,7 @@
 # torchsnap-core
 
 The facade and composition root of the Torchsnap host. It has no UI toolkit.
-The host is split into crates (ADR 0073), and this crate is where they come
+The host is split into crates (ADR 0033), and this crate is where they come
 together.
 
 ## How it works
@@ -19,7 +19,7 @@ paths the modules had when they lived here. The app keeps naming them through
 this crate. It names `torchsnap_updates`, `torchsnap_control` and
 `torchsnap_install` directly, and these three do not depend on this crate.
 
-The crates below this one are listed with their layering in ADR 0073 and in
+The crates below this one are listed with their layering in ADR 0033 and in
 `docs/development.md`. A crate that needs something from another crate
 depends on that crate, never on this one.
 

@@ -8,7 +8,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplificatio
 ---
 # Draw the host's badges, progress bars, buttons and dialogs with the kit components they duplicate
 
-ADR 78 (build gadget UI from layout primitives) and the spec say host and gadgets "look the same through the same
+ADR 35 (build gadget UI from layout primitives) and the spec say host and gadgets "look the same through the same
 code". For four components that holds only inside a gadget tree:
 `torchsnap-ui` keeps its own GPUI `Badge`, `ProgressBar`, `Button` and
 `Modal` beside the kit's `badge`, `progress`, `button` and `dialog`, with
@@ -47,7 +47,7 @@ apply: both are display only, so a `TreeElement` with a display-only
 owner (see the `TreeOwner` defaults todo) draws the kit's version with no
 callbacks. What the twins cost: about 900 lines with tests, about 40
 reference pictures per platform (badge 16, button 18, progress 4,
-modal 6), and a look that drifts: the work on ADR 108 (take the colours from the Radix scales) moving the kit's
+modal 6), and a look that drifts: the work on ADR 52 (take the colours from the Radix scales) moving the kit's
 badge to scale steps does not reach the settings page's badge.
 
 ## Proposal
@@ -93,7 +93,7 @@ Drawing a single badge or bar through `TreeElement` costs more than it looks. Ea
 So I would split the rule by size:
 
 - A region that is a whole piece of gadget-style UI (a list, a detail, a dialog, the stats of a settings page) is a tree, and the kit draws it.
-- A single control inside a host layout stays a GPUI element. To keep it from drifting, the element takes its numbers from the kit: `Badge` reads `BADGE_HEIGHT` and resolves `Scale` steps through `primitive::style::colour` instead of `palette.x.opacity(0.15)`, the bar takes the kit's height and track colour. One function per look in `torchsnap-ui` that both the renderer's style and the host element call would be the shared code ADR 78 asks for.
+- A single control inside a host layout stays a GPUI element. To keep it from drifting, the element takes its numbers from the kit: `Badge` reads `BADGE_HEIGHT` and resolves `Scale` steps through `primitive::style::colour` instead of `palette.x.opacity(0.15)`, the bar takes the kit's height and track colour. One function per look in `torchsnap-ui` that both the renderer's style and the host element call would be the shared code ADR 35 asks for.
 
 For the one concrete mismatch a user sees today, the launcher's busy bar over a view against a gadget's progress inside it, I would change the host bar to the kit's look (4 points, slide) and keep it a GPUI element.
 

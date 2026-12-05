@@ -1,5 +1,5 @@
 # The GPUI build of Torchsnap: four crates and the Markdown parser they
-# share, with a fixed dependency direction (ADR 0073). `gadgets/` is a
+# share, with a fixed dependency direction (ADR 0033). `gadgets/` is a
 # workspace of its own with its
 # own lockfile; the core fixture crates are
 # standalone wasm crates, each with an empty `[workspace]` of its own,

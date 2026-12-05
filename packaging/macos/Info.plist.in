@@ -6,7 +6,7 @@
   `@MIN_MACOS@` the content of `packaging/macos/min-macos`.
 
   Registers `.torchsnap` gadget archives as an exported type owned by
-  Torchsnap, so Finder opens them with the app (ADR 52). The exported
+  Torchsnap, so Finder opens them with the app (ADR 18). The exported
   type and the document type carry the same identifier and icon.
 
   `CFBundleIconName` names the app icon in `Assets.car`, the asset

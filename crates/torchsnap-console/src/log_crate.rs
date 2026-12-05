@@ -4,7 +4,7 @@
 
 //! The entry for records that come in through the `log` crate: the app,
 //! ui and platform crates and the code of core outside the gadget
-//! runtime (ADR 0084). The app's logger calls
+//! runtime (ADR 0037). The app's logger calls
 //! [`Collector::record_log`].
 
 use std::cell::Cell;

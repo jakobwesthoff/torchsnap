@@ -3,7 +3,7 @@
 Torchsnap's own updater and the welcome state. It reads the same feed,
 trusts the same minisign key and installs the same `Torchsnap.app.tar.gz`
 as the `tauri-plugin-updater` of the 0.16.x releases, so both generations
-update from one release (ADR 0079).
+update from one release (ADR 0025).
 
 ## How it works
 

@@ -55,7 +55,7 @@ Consequences of the partial result:
 
 Persist the last-known-good application list across restarts (the
 project already has `FileStorage` and SQLite storage primitives, see
-ADR 0018), serve it immediately at startup, and reconcile with live
+ADR 0010), serve it immediately at startup, and reconcile with live
 discovery once results arrive. Possibly attach a lifetime or TTL to the
 persisted list.
 

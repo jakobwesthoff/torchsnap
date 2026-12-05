@@ -16,12 +16,12 @@ use gpui::App;
 use torchsnap_core::error::Chain;
 #[expect(
     clippy::disallowed_types,
-    reason = "start hands core's handles to the maintenance model, which needs no fake (ADR 0086)"
+    reason = "start hands core's handles to the maintenance model, which needs no fake (ADR 0039)"
 )]
 use torchsnap_core::frecency::FrecencyStore;
 #[expect(
     clippy::disallowed_types,
-    reason = "start hands core's handles to the maintenance model, which needs no fake (ADR 0086)"
+    reason = "start hands core's handles to the maintenance model, which needs no fake (ADR 0039)"
 )]
 use torchsnap_core::network::website_metadata::WebsiteMetadataService;
 use torchsnap_platform::{Alert, AlertLevel, Alerts, MainThreadPlatform};
@@ -111,7 +111,7 @@ pub struct AppStart {
     install: Option<Arc<dyn InstallPort>>,
     #[expect(
         clippy::disallowed_types,
-        reason = "start hands core's handles to the maintenance model, which needs no fake (ADR 0086)"
+        reason = "start hands core's handles to the maintenance model, which needs no fake (ADR 0039)"
     )]
     maintenance: Option<(Arc<FrecencyStore>, Arc<WebsiteMetadataService>)>,
 }

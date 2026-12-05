@@ -17,7 +17,7 @@ Deferred while planning step U4 of the gadget UI plan, launcher views with lists
   - The validator accepts only combinations with Cmd, Ctrl or Alt held, the rule of `Modifiers::guards_typing` (`crates/torchsnap-ui/src/keys.rs`, around lines 54-58). Shift alone does not count.
   - Refused: an app key of `crates/torchsnap-app/src/keymap.rs` (the `app` keys, around 23-40: Cmd+Q, Cmd+W, Cmd+M, Cmd+comma, Cmd+H, Alt+Cmd+H), a slot key and a text-field key.
   - At most 16 per surface, active only while the surface shows.
-  - Footer and action menu draw a shortcut from the same validated value (ADR 0075).
+  - Footer and action menu draw a shortcut from the same validated value (ADR 0034).
   - A refused shortcut drops the shortcut, not the action.
 - U4's ADR (number 0124, written with step U4) records that U4 delivers slot keys only.
 

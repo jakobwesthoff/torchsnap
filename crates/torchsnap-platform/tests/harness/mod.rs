@@ -77,7 +77,7 @@ impl Args {
         let mut stdout = std::io::stdout().lock();
         for (name, ignored) in tests {
             if self.selects(name) && (ignored || !self.ignored_only) {
-                // The workspace bans `println!` (ADR 0073); the listing has to
+                // The workspace bans `println!` (ADR 0033); the listing has to
                 // reach stdout all the same.
                 writeln!(stdout, "{name}: test").expect("stdout is open");
             }

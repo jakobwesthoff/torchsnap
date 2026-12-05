@@ -5,7 +5,7 @@
 //! The facade and composition root of the Torchsnap host, without a UI
 //! toolkit.
 //!
-//! The host is split into crates (ADR 0073). This crate keeps what only
+//! The host is split into crates (ADR 0033). This crate keeps what only
 //! composes them: `gadget_loader`, which registers the built-in gadgets and
 //! loads the WASM gadgets into a `GadgetHost`, and `mascot`, the seasonal
 //! mascot draw. It re-exports the modules of the other crates under the

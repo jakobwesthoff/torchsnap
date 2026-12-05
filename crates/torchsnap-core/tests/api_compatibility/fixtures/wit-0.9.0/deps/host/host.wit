@@ -681,7 +681,7 @@ interface website-metadata {
 /// attacks where a gadget with `start-http` would otherwise pull
 /// arbitrary paths from a remote response. They do not make a
 /// determined malicious gadget author safe; that is a
-/// distribution-time problem (see ADR 0036).
+/// distribution-time problem (see ADR 0019).
 ///
 /// No shell. Argv goes directly to `Command::new(binary).args(args)`;
 /// there is no shell tokenization step and no `/bin/sh -c` wrapping.

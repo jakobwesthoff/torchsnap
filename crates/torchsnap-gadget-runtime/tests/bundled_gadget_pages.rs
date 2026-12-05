@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The settings pages of the bundled gadgets that moved off their React
-//! panels (ADR 77). Each manifest is parsed the way the host parses it, so a
+//! panels (ADR 15). Each manifest is parsed the way the host parses it, so a
 //! page that the validation rejects fails here, not when the gadget loads.
 
 use std::path::Path;

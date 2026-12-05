@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The record the console shows: one thing that happened, readable
-//! without any other record (ADR 0084).
+//! without any other record (ADR 0037).
 
 use std::fmt::{self, Write as _};
 use std::time::{Duration, SystemTime};
@@ -51,7 +51,7 @@ impl Level {
     }
 
     /// Warn and Error, which the log file limits of a gadget budget apart
-    /// from the levels below (ADR 0087).
+    /// from the levels below (ADR 0040).
     pub(super) fn is_important(self) -> bool {
         self >= Level::Warn
     }
@@ -224,7 +224,7 @@ pub struct Record {
     /// The operation the record was written under.
     pub op: Option<OpId>,
     /// The threads the record belongs to, in the order they were given
-    /// (ADR 0120). An operation is one call, a thread is the records of one
+    /// (ADR 0037). An operation is one call, a thread is the records of one
     /// thing across calls, so a record is in as many threads as there are
     /// things it belongs to. The count has no cap: only host code sets them.
     pub threads: Vec<ThreadKey>,

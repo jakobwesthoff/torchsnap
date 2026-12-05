@@ -81,7 +81,7 @@ package-gadget name:
 # exactly the listed archives, so a gadget removed from `bundled.toml`
 # is also removed from the next bundle. It keeps a staged archive whose
 # content did not change, with its timestamp, so cargo does not
-# recompile the app for a gadget build that changed nothing (ADR 68).
+# recompile the app for a gadget build that changed nothing (ADR 31).
 
 # Stage whitelisted gadgets into target/bundled-gadgets/ for the app bundle
 stage-bundled-gadgets:
@@ -250,7 +250,7 @@ api-snapshot:
 
     # A change the list of accepted breaks does not cover stops here, with
     # both sides as they were; a new minor before 1.0 is a hard cut that
-    # needs no entries (ADR 96). The test is named exactly and must be the one
+    # needs no entries (ADR 26). The test is named exactly and must be the one
     # that ran, and a released copy named in the environment (the release
     # guard's) does not stand in for the one in the tree.
     stage=$(mktemp -d "$release.stage.XXXXXX")

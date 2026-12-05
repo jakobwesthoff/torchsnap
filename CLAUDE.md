@@ -26,7 +26,7 @@
   `just lint`, `just check`, `just test`. Clippy runs with
   `-D warnings`, so a clippy warning is a failure. Fix it rather than
   silencing it with `#[allow]`.
-- The crates of the root workspace keep their direction (ADR 0073):
+- The crates of the root workspace keep their direction (ADR 0033):
   `crates/torchsnap-architecture/` checks which crate may
   depend on which and which modules of the app may name which.
 - `docs/development.md` lists the lints, the environment variables, how
@@ -90,10 +90,10 @@ config.
 - `wit_bindgen::generate!` lives in `gadgets/gadget-sdk/`. Gadgets use
   `use torchsnap_gadget_sdk::prelude::*;` and `define_gadget!(MyGadget)`.
 - Only ids listed in `gadgets/bundled.toml` ship in the app. Unlisted
-  gadgets under `gadgets/<id>/` still load in debug builds (ADR 0035).
-- SQLite files use the `.sqlite3` extension (ADR 0018).
+  gadgets under `gadgets/<id>/` still load in debug builds (ADR 0018).
+- SQLite files use the `.sqlite3` extension (ADR 0010).
 - A gadget has no `frontend/` folder and no TypeScript SDK. The
-  `[frontend]` tables of a manifest are ignored (ADR 0078).
+  `[frontend]` tables of a manifest are ignored (ADR 0035).
 
 ## Mascots
 
@@ -107,7 +107,7 @@ config.
   `zone.tab`.
 - The bundle holds the set as one stored zip, `mascots.pack`, built by
   `just stage-mascot-pack` (`tools/build-mascot-pack`) from
-  `assets/mascot/`; it is a build output and is not tracked (ADR 81).
+  `assets/mascot/`; it is a build output and is not tracked (ADR 27).
   The app reads mascot files through `torchsnap_platform::MascotStore`,
   which opens the pack or, in debug builds outside a bundle, the
   `assets/mascot/` directory. A new mascot file type that the app reads
@@ -117,7 +117,7 @@ config.
   mascot's `group` and `occasions`, the groups' `seasonal` flag and
   `assets/mascot/occasions.json` (order, condition name and share per
   occasion); `selection.rs` draws a character, then one of its
-  variants, by each mascot's `character` (ADR 58, 59, 81). A new
+  variants, by each mascot's `character` (ADR 28, 27). A new
   seasonal group needs an entry in `occasions.json`, a new kind of
   timing a condition in `conditions.rs`. `place` in
   `crates/torchsnap-app/src/shared/launcher_parts/mascot.rs` places a
@@ -126,7 +126,7 @@ config.
 ## App icon
 
 - The app icon is a candidate of `assets/app-icon/` (README there),
-  named by `app_icon` in `just/assets.just` (ADR 60). After changing the
+  named by `app_icon` in `just/assets.just` (ADR 29). After changing the
   candidate or its document, run `just app-icon-compile` (needs Xcode
   with Icon Composer) and commit `assets/app-icon/compiled/`; never edit
   those files or the candidates' generated files by hand.
@@ -136,7 +136,7 @@ config.
 - Outputs of tools whose version the repository pins (`Cargo.lock`)
   are built, not tracked; outputs of unpinned tools (macOS
   built-ins, Xcode, Homebrew tools, image models) are tracked with their
-  sources (ADR 61). A guideline, decided per case.
+  sources (ADR 30). A guideline, decided per case.
 - The DMG background is `assets/dmg-background/` (README there). After
   changing its picture or scene, run `just dmg-background` and commit
   the files it writes. The repository has no script that calls an image
@@ -171,28 +171,28 @@ Record decisions in `docs/adr/`:
 
 - `just bundle` builds the release binary and assembles
   `target/bundle/Torchsnap.app`. The bundle is unsigned until
-  `just sign-bundle` runs, so lldb can attach to it (ADR 0047).
+  `just sign-bundle` runs, so lldb can attach to it (ADR 0024).
 - `just sign-bundle` signs with `APPLE_SIGNING_IDENTITY` (default `-`,
   ad-hoc), the hardened runtime and the entitlements in
-  `packaging/macos/Entitlements.plist` (ADR 0046). `just notarize-app`
+  `packaging/macos/Entitlements.plist` (ADR 0017). `just notarize-app`
   and the DMG notarization of `release-build` go through
   `tools/notarize`; it submits nothing for an ad-hoc identity or
-  without credentials (ADR 0049, 0080). Variables and checks: README,
+  without credentials (ADR 0024). Variables and checks: README,
   "Signing macOS builds".
-- `tools/build-dmg` builds the DMG with dmgbuild (ADR 0080). The layout
+- `tools/build-dmg` builds the DMG with dmgbuild (ADR 0024). The layout
   is `packaging/macos/dmg-settings.py`.
 - `packaging/macos/min-macos` is the one source of the minimum macOS: the
   build's deployment target, `LSMinimumSystemVersion` and the feed's
-  `min_macos` (ADR 0080).
+  `min_macos` (ADR 0024).
 - The release commit runs `just api-snapshot` and commits the gadget API
   copy in `gadgets/released-api/` (its README, "Changing the gadget API");
   `release-build` refuses a copy that differs from the live contract and
   checks the live contract against the copy the previous tag shipped.
 - Each release ships one arm64 DMG uploaded as `Torchsnap.dmg`; the
-  bundle is `Torchsnap.app`, identifier `app.torchsnap` (ADR 0048).
+  bundle is `Torchsnap.app`, identifier `app.torchsnap` (ADR 0024).
 - Releases are made locally with `just release-build <version>` and
   `just release-publish <version>`, never from CI; no signing secrets in
-  GitHub (ADR 0050, README "Releasing"). `release-build` stages in
+  GitHub (ADR 0024, README "Releasing"). `release-build` stages in
   `target/release-dist`.
 - The version of a release lives in `crates/torchsnap-app/Cargo.toml`
   and its `Cargo.lock` entry; `just release-check-version <version>`
@@ -200,8 +200,8 @@ Record decisions in `docs/adr/`:
 - Next to the DMG, a release uploads the update archive
   `Torchsnap.app.tar.gz`, its `.sig` and `release.json`, the update
   feed written by `tools/release-feed`. torchsnap.app serves the latest
-  `release.json` as `/updates/latest.json` (ADR 0053). The archive is
-  signed with `torchsnap-sign-update` (ADR 0080) and checked with the
+  `release.json` as `/updates/latest.json` (ADR 0025). The archive is
+  signed with `torchsnap-sign-update` (ADR 0024) and checked with the
   app's hidden `--verify-update` mode; README, "The update archive and
   the feed", has the commands.
 - Release order (README "Making a release"): version bump and CHANGELOG
@@ -225,7 +225,7 @@ Record decisions in `docs/adr/`:
 - Everyday builds make no update archive. `just rehearse-update` tries
   an update on this Mac with a throwaway key and a feed on 127.0.0.1; it
   needs a build with the `test-update-trust` feature, which no release
-  recipe enables (ADR 0079). `TORCHSNAP_UPDATE_INTERVAL` (seconds)
+  recipe enables (ADR 0025). `TORCHSNAP_UPDATE_INTERVAL` (seconds)
   replaces the 24 hours between automatic update checks.
   `TORCHSNAP_UPDATE_FEED` points an installed
   build at another https feed; start the app with

@@ -16,7 +16,7 @@
 //! the AppleScript shapes constrained in `manifest.toml` are
 //! exactly the strings emitted here, verified by the
 //! `manifest` consistency tests below. The constraints shape
-//! the invocation surface as defense-in-depth (ADR 0040); they
+//! the invocation surface as defense-in-depth (ADR 0021); they
 //! are not a soundness boundary.
 
 use std::time::Duration;

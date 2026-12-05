@@ -4,7 +4,7 @@
 
 //! The reply to a `stats` item of a gadget's settings page.
 //!
-//! A `stats` item asks for rows of label and value (ADR 77). The gadget
+//! A `stats` item asks for rows of label and value (ADR 15). The gadget
 //! answers in [`Gadget::stats`](crate::Gadget::stats), by the item's
 //! `id` from the manifest, and the SDK sends the rows as the display-only
 //! tree of the kit's `facts` that the host shows:

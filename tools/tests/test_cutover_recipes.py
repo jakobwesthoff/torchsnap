@@ -297,13 +297,13 @@ class RemovedToolsTest(unittest.TestCase):
         self.assertFalse((REPO / "tools/verify-bundle-plist").exists())
 
     def test_nothing_names_it(self):
-        for relative in ("tools/verify-bundle", "docs/adr/0052-register-torchsnap-archives-as-an-exported-file-type.md"):
+        for relative in ("tools/verify-bundle", "docs/adr/0018-distribute-gadgets-as-archives-bundled-or-installed-through-a-review-queue.md"):
             with self.subTest(file=relative):
                 self.assertNotIn("verify-bundle-plist", text(relative))
 
     @unittest.skipUnless(sys.platform == "darwin", MACOS_RECIPES)
-    def test_adr_52_names_the_recipe_that_exists(self):
-        adr = text("docs/adr/0052-register-torchsnap-archives-as-an-exported-file-type.md")
+    def test_adr_18_names_the_recipe_that_exists(self):
+        adr = text("docs/adr/0018-distribute-gadgets-as-archives-bundled-or-installed-through-a-review-queue.md")
         self.assertNotIn("just verify-bundle", adr)
         self.assertIn("bundle-verify", just_summary())
 
@@ -493,7 +493,7 @@ class BenchmarkToolsTest(unittest.TestCase):
         self.assertNotRegex(source, r"(?i)tauri|\bbun\b|src-tauri")
 
     def test_bench_memory_has_no_stage_gadgets_flag_since_the_build_stages(self):
-        # `just bundle` always stages the bundled gadgets (ADR 68).
+        # `just bundle` always stages the bundled gadgets (ADR 31).
         self.assertNotIn("--stage-gadgets", text("tools/bench-memory"))
 
     def test_the_gadget_phase_queries_a_bundled_wasm_gadget(self):

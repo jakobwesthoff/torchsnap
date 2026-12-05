@@ -876,7 +876,7 @@ fn describes_every_argument_constraint() {
     );
 }
 
-/// ADR 0066: what the review shows bounds what a command grant can
+/// ADR 0021: what the review shows bounds what a command grant can
 /// do. A manifest rule with a working directory, a declared variable
 /// and an open argument reaches the screen with all three spelled out
 /// and tagged, whatever the manifest wording.

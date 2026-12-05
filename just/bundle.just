@@ -2,13 +2,13 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Assembly of Torchsnap.app from the GPUI binary (ADR 0080). Signing,
+# Assembly of Torchsnap.app from the GPUI binary (ADR 0024). Signing,
 # the DMG and the release recipes use the bundle this file makes.
 
 # Where `bundle` leaves Torchsnap.app.
 BUNDLE_OUT := "target/bundle"
 
-# The mascot pack `tools/bundle-app` copies into the bundle (ADR 0081).
+# The mascot pack `tools/bundle-app` copies into the bundle (ADR 0027).
 # `packaging/macos/resources.manifest` names the same path.
 MASCOT_PACK := "target/mascot/mascots.pack"
 
@@ -17,7 +17,7 @@ stage-mascot-pack:
     tools/build-mascot-pack assets/mascot "{{ MASCOT_PACK }}"
 
 # The Rust crates' licence texts as one file, shipped as
-# `licenses/Rust-crates.txt` (ADR 0091). `packaging/macos/resources.manifest`
+# `licenses/Rust-crates.txt` (ADR 0042). `packaging/macos/resources.manifest`
 # names the same path.
 RUST_LICENCES := "target/licences/rust-crates.txt"
 
@@ -30,7 +30,7 @@ stage-rust-licences:
     tools/generate-licences --out "{{ RUST_LICENCES }}"
 
 # The notices and licence texts of the bundle as one file, shipped as
-# `ACKNOWLEDGEMENTS.txt` and opened by the Settings link (ADR 0091).
+# `ACKNOWLEDGEMENTS.txt` and opened by the Settings link (ADR 0042).
 # `packaging/macos/resources.manifest` names the same path. The separate
 # licence files ship as well.
 ACKNOWLEDGEMENTS := "target/acknowledgements/ACKNOWLEDGEMENTS.txt"

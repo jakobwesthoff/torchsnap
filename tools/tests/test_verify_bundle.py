@@ -345,7 +345,7 @@ class PathLeakTest(VerifyCase):
 
     def test_the_update_trust_override_in_the_binary_fails(self):
         # The name exists only in builds with the updater's `test-update-trust`
-        # feature (ADR 0079).
+        # feature (ADR 0025).
         self.assemble_ok(binary=fx.compile_stub(self.scratch, text="TORCHSNAP_UPDATE_PUBKEY"))
         self.assert_fails_naming(self.verify(*self.leak_args()), "test-update-trust")
 

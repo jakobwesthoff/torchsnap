@@ -18,7 +18,7 @@
 //! change what the Dock shows, so they additionally need
 //! `TORCHSNAP_MANUAL_WINDOW=1` in the environment.
 
-/// Prints one line. The workspace bans `println!` (ADR 0073); a test
+/// Prints one line. The workspace bans `println!` (ADR 0033); a test
 /// binary without a harness has no other way to report its results.
 #[cfg(target_os = "macos")]
 macro_rules! say {

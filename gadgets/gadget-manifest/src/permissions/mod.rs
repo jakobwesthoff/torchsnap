@@ -24,7 +24,7 @@
 // glob, regex, path-under, any-string, rest). Argv
 // constraints validate the *shape* of invocations; they do
 // not constrain what a binary does once invoked. See ADR
-// 0040 for the full trust-model rationale.
+// 0021 for the full trust-model rationale.
 // =========================================================
 
 use serde::Deserialize;

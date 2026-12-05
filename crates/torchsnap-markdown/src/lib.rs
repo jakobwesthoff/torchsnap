@@ -13,7 +13,7 @@
 //! else becomes plain text.
 //!
 //! The crate knows nothing about GPUI or the product's domain, so core
-//! and the ui crate may both depend on it (ADR 0073). A [`Document`]
+//! and the ui crate may both depend on it (ADR 0033). A [`Document`]
 //! holds plain owned data, so an `Arc<Document>` can cross threads.
 
 use comrak::nodes::{AstNode, ListType, NodeValue};

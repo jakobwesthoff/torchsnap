@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The developer console window (LG1 design section 8, ADR 0084).
+//! The developer console window (LG1 design section 8, ADR 0037).
 //!
 //! A column: two toolbar rows of fixed height, then the list, which takes
 //! the rest. Rows are flat and always fully shown. The window exists only

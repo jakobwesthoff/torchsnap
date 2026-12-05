@@ -98,7 +98,7 @@ Default: enabled. Confirm explicitly that it is on. It copy-on-
 write maps the initial memory image from the precompiled artifact
 on disk, so multiple instances of the same gadget share pages.
 Particularly relevant given the existing on-disk compile cache
-(`CachedComponent`, ADR 0044). Verify:
+(`CachedComponent`, ADR 0017). Verify:
 
 ```rust
 debug_assert!(config.memory_init_cow_enabled()); // pseudo: check actual API
@@ -118,8 +118,8 @@ config.cranelift_opt_level(wasmtime::OptLevel::SpeedAndSize);
 ```
 
 This knob configures the Cranelift backend. `WasmRuntime::new()`
-selects `Strategy::Winch` (ADR 0043), so it does not describe the
-compiler the engine currently uses. ADR 0043 also records that under
+selects `Strategy::Winch` (ADR 0017), so it does not describe the
+compiler the engine currently uses. ADR 0017 also records that under
 Cranelift, dropping to `OptLevel::None` moved idle RSS only from
 242.4 MB to 227.5 MB, while switching backend to Winch took it to
 109.5 MB. Evaluate this knob only if the Winch decision is revisited.
@@ -133,7 +133,7 @@ change without profile data.
 ### `epoch_interruption` / `consume_fuel`
 
 `epoch_interruption` is on and relied on: the call deadline of U2 and
-the cut of a call when a gadget is turned off (R3, ADR 0097) both work
+the cut of a call when a gadget is turned off (R3, ADR 0044) both work
 through the epoch. `consume_fuel` is off (the store's hostcall fuel,
 `set_hostcall_fuel`, is a different setting that bounds what one lift
 copies). Nothing to change here; keep `consume_fuel` off explicitly if
@@ -186,7 +186,7 @@ on `wasm32-wasip2`.
   are worth doing. Order: do the binary-size work first (it
   multiplies through every running instance), then revisit this
   with smaller modules in hand to recompute the RAM floor.
-- ADR 0044: file-backed WASM compile cache, which interacts
+- ADR 0017: file-backed WASM compile cache, which interacts
   with `memory_init_cow`.
 
 ## Relations

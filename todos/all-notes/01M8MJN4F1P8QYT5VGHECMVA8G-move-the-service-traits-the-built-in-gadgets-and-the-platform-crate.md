@@ -22,16 +22,16 @@ The pairs (first the gadget side, then the platform side in `crates/torchsnap-pl
 
 The adapters: `crates/torchsnap-app/src/adapters/discovery.rs` (137 lines: `PlatformApps`, `PlatformPanes`) and `adapters/system.rs` (121 lines: `PasteboardMarks`, `PlatformAppLookup`, `PlatformScripts`), with `discovery_tests.rs` (213 lines) and `system_tests.rs` (189 lines). `PlatformPanes` keeps a `Mutex<HashMap<String, String>>` of pane URLs only because the gadget's `SettingsPane` dropped the `url` field that the platform's `SettingsPane` has, and then asks for it back through `pane_url`. `crates/torchsnap-core/examples/headless.rs:59-95` implements the four gadget traits a third time as `NoDesktop`.
 
-The rule behind it is ADR 73: `CORE_FAMILY_BANS` in `crates/torchsnap-architecture/tests/architecture/dependencies.rs:112-118` lists `torchsnap-platform`, and the ADR says the traits that gadgets and the icon cache need from the system are defined next to their users and `torchsnap-app` implements them over the services of `torchsnap-platform`. The two sides also differ in method names and fields, so the merge is a small redesign and not a rename.
+The rule behind it is ADR 33: `CORE_FAMILY_BANS` in `crates/torchsnap-architecture/tests/architecture/dependencies.rs:112-118` lists `torchsnap-platform`, and the ADR says the traits that gadgets and the icon cache need from the system are defined next to their users and `torchsnap-app` implements them over the services of `torchsnap-platform`. The two sides also differ in method names and fields, so the merge is a small redesign and not a rename.
 
 ## Proposal
 
-A new crate without operating system dependencies and without `torchsnap-*` dependencies beyond what the data structs need. It holds the five traits and the plain structs they pass (one `DiscoveredApp`, one `SettingsPane` with the `url`, and so on). `torchsnap-platform` depends on it and implements the traits over the OS, its `Fake` and `Unsupported` services included; `torchsnap-builtin-gadgets` and `torchsnap-images` depend on it and take the traits directly. The core family still never links `torchsnap-platform`, so the rule of ADR 73 stays and only its list of crates grows by one.
+A new crate without operating system dependencies and without `torchsnap-*` dependencies beyond what the data structs need. It holds the five traits and the plain structs they pass (one `DiscoveredApp`, one `SettingsPane` with the `url`, and so on). `torchsnap-platform` depends on it and implements the traits over the OS, its `Fake` and `Unsupported` services included; `torchsnap-builtin-gadgets` and `torchsnap-images` depend on it and take the traits directly. The core family still never links `torchsnap-platform`, so the rule of ADR 33 stays and only its list of crates grows by one.
 
 - Delete `crates/torchsnap-builtin-gadgets/src/platform/`, `AppLookup` and the adapters `discovery.rs` and `system.rs` with their tests. What the adapters do beyond forwarding moves to the one user: the icon decode (`file_icon`) into the gadgets or the icon cache, the pasteboard type names (`CONCEALED_TYPE`, `SELF_WRITE_TYPE`) into the clipboard gadget, the `id` and `icon_path` fields into a gadget-side struct that wraps the shared `DiscoveredApp`.
 - The gadget tests that use local fakes (5 test implementations of `ClipboardPlatform`, 7 of `AppDiscovery`, 5 of `SettingsDiscovery`) move onto the platform's `Fake` or onto one fake in the trait crate.
 - Keep the long doc comment on `AppDiscovery::discover` about embedded bundles and empty Spotlight answers, as the contract.
-- Name the crate and the traits it holds in a new ADR that amends ADR 73, and add the crate to `torchsnap-architecture`'s rules and to `docs/development.md` where it lists crates.
+- Name the crate and the traits it holds in a new ADR that amends ADR 33, and add the crate to `torchsnap-architecture`'s rules and to `docs/development.md` where it lists crates.
 
 ## Done when
 

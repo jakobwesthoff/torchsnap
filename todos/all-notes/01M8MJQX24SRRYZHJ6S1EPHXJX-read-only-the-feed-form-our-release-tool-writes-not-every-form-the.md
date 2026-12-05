@@ -39,11 +39,11 @@ Small. `feed.rs`, `verify.rs`, their tests, the README of the crate. Check the r
 ## To assess
 
 - The 0.16.0 fixture and `tools/update-rehearsal` use `darwin-aarch64` and a plain version (read 2026-11-29). Is there any other feed in use?
-- Is "accept what the plugin accepts" a recorded decision (ADR 0053 or 0079)? If so the ADR needs an amendment.
+- Is "accept what the plugin accepts" a recorded decision (ADR 0025 or 0079)? If so the ADR needs an amendment.
 
 Found by Fable in the review of 2026-11-29 (simplification).
 
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- Holds. The 0.16.0 fixture and the rehearsal feed must still parse. No ADR records "accept what the plugin accepts" as far as the todo found; check ADR 0079 when amending docs.
+- Holds. The 0.16.0 fixture and the rehearsal feed must still parse. No ADR records "accept what the plugin accepts" as far as the todo found; check ADR 0025 when amending docs.

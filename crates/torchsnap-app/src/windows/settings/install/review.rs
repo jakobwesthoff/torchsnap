@@ -7,7 +7,7 @@
 //! One function turns the request under review into the title, the
 //! lines and the buttons; the modal only draws them. The permission
 //! lines come from core's `group_permissions`, which words every grant
-//! the way ADR 0066 binds it: a command rule's folder and variables as
+//! the way ADR 0021 binds it: a command rule's folder and variables as
 //! written, "Any arguments" and "Any value" tags where the rule leaves a
 //! value to the gadget.
 

@@ -5,7 +5,7 @@
 
 #
 # Collect the licence texts of the Rust crates shipped in the app bundle
-# into one text file (ADR 0091).
+# into one text file (ADR 0042).
 #
 # Two dependency graphs end up in the bundle: the native crates linked
 # into the `torchsnap` binary and the crates compiled into the WASM

@@ -6,7 +6,7 @@
 #
 # Submit a zip or DMG to Apple's notary service, wait for the verdict
 # and optionally staple the ticket. The app and the DMG of a release
-# share this script (ADR 0080).
+# share this script (ADR 0024).
 #
 # Credentials come from the environment, as they did for Tauri: an App
 # Store Connect API key (`APPLE_API_KEY`, `APPLE_API_ISSUER`,

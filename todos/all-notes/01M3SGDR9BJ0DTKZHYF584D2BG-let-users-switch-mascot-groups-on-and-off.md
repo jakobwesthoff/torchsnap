@@ -7,7 +7,7 @@ tags: [ux]
 ---
 # Let users switch mascot groups on and off
 
-Split out of the per-character selection (ADR 0059) on 2026-09-30,
+Split out of the per-character selection (ADR 0028) on 2026-09-30,
 because the user left the settings page out of that work. The pools are
 built by `build_mascot_pools` in `crates/torchsnap-core/src/mascot/pools.rs`;
 leaving a switched-off group's mascots out of its `data` argument is
@@ -18,7 +18,7 @@ the data holds.
 
 A switch per mascot group in the settings. The 23 groups and their
 `label`, `description` and `seasonal` flag arrive in the export's
-`mascot-groups.json` from torchsnap-mascot (ADR 0058), which
+`mascot-groups.json` from torchsnap-mascot (ADR 0028), which
 `parse_groups` in `crates/torchsnap-core/src/mascot/pools.rs` reads; the
 labels and descriptions were written for this page. No per-group settings
 key exists yet (`crates/torchsnap-settings/src/keys.rs`) and the
@@ -32,7 +32,7 @@ has no group switches.
   draw, so its share passes down to the next occasion or the all-year
   pool.
 - A mascot joins an occasion only while its own group is switched on
-  (ADR 0058). Example: with Horror off, Halloween's pool holds only the
+  (ADR 0028). Example: with Horror off, Halloween's pool holds only the
   Halloween group's own characters.
 - "Show Horror all year" needs no setting of its own; it is the Horror
   group's switch.
@@ -41,7 +41,7 @@ has no group switches.
 
 - Page layout: a section of its own ("Snappy", with the existing mascot
   switches moved out of Appearance) or a list inside Appearance. The page
-  is data (ADR 0077), so a list of 23 switches is a page definition, not
+  is data (ADR 0015), so a list of 23 switches is a page definition, not
   a window to build.
 - Storage: suggested is one list setting of the switched-off groups
   (for example `disabled_mascot_groups`, a typed key with default `[]`), so

@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #
-# Write the `release.json` of a release (ADR 0053).
+# Write the `release.json` of a release (ADR 0025).
 #
 # The file is the update feed that installed apps read through
 # torchsnap.app, and at the same time the staging receipt

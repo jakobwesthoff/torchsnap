@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Building the collector at process start from the stored console
-//! setting, and following the setting afterwards (ADR 0084).
+//! setting, and following the setting afterwards (ADR 0037).
 
 use serde_json::json;
 

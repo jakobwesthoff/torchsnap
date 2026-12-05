@@ -20,7 +20,7 @@ use syn::{Expr, ExprCall, ItemUse, Macro, Path as SynPath, UseTree, Visibility};
 ///
 /// syn does not resolve names, so `use crate::windows as w; w::launcher`
 /// hides the second path from a rule. The rules below name paths by the
-/// segments the source writes, and the dependency table in ADR 0073 says
+/// segments the source writes, and the dependency table in ADR 0033 says
 /// the app writes them from `crate::`.
 #[derive(Default)]
 struct Paths(Vec<(usize, Vec<String>)>);

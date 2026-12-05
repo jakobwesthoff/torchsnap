@@ -13,9 +13,9 @@ for non-gadget subsystems, a per-gadget coalescing dispatcher for
 gadget reactivity, and a shortcut-reactor signal for global hotkey
 re-registration.
 
-Change propagation (ADR 0006), per-gadget coalescing (ADR 0026), and the
-WASM `settings` interface (ADR 0029) with the `setting-changed` event of
-`gadget-events` (ADR 0097) are the three load-bearing mechanisms.
+Change propagation (ADR 0003), per-gadget coalescing (ADR 0013), and the
+WASM `settings` interface (ADR 0015) with the `setting-changed` event of
+`gadget-events` (ADR 0044) are the three load-bearing mechanisms.
 
 ## Key Layout
 
@@ -63,7 +63,7 @@ missing (`ensure_start_defaults`). The three update keys,
 `dev_console.enabled`, `log_file.level`, `show_in_dock` and the two `launcher.`
 keys stay unset until the user sets them.
 
-## Writing settings (ADR 0006)
+## Writing settings (ADR 0003)
 
 `SettingsModel` (`crates/torchsnap-app/src/models/settings.rs`) is the
 app's only settings writer. A `set` shows at once in the model, and the
@@ -119,7 +119,7 @@ into the gadget id and a `SlotChange`, the slot with that id is looked
 up, and `GadgetSlot::submit` enqueues the change into the slot's
 `CoalescingDispatcher` and dispatches it. Both kinds of change share the
 queue, and every dispatch of a slot runs the slot's one handler, so
-whichever caller drains handles both kinds (ADR 0067).
+whichever caller drains handles both kinds (ADR 0013).
 
 **`enabled.<gadget-id>` → `SlotChange::Enabled`**
 
@@ -129,10 +129,10 @@ enable/disable toggle. The handler calls `apply_enabled_setting`
 `GadgetSlot::enabled: AtomicBool` and, on a real transition, calls
 `gadget.enable()` or `gadget.disable()`. A failed `enable()` clears the
 flag again and keeps the error for Settings; turning the gadget off
-removes the error (ADR 0063). The `Gadget::enable()`
+removes the error (ADR 0012). The `Gadget::enable()`
 method takes no arguments, since capabilities are available as fields on
 `self` (set during construction). See
-[01-overview.md](01-overview.md#lifecycle-adr-0033-adr-0044-adr-0097) for the
+[01-overview.md](01-overview.md#lifecycle-adr-0017-adr-0044) for the
 full lifecycle sequence. After applying the switch, the handler signals
 shortcut re-registration.
 
@@ -148,7 +148,7 @@ sender itself, so the handler is the same whichever caller drains.
 Changes submitted through a slot never overlap each other; the startup
 `enable()` and `disable_all()` at exit do not go through the slot.
 
-## CoalescingDispatcher (ADR 0026, ADR 0067)
+## CoalescingDispatcher (ADR 0013)
 
 `crates/torchsnap-settings/src/coalescing_dispatcher.rs`. One per gadget slot.
 One mutex holds the queue and a `draining` flag:
@@ -171,7 +171,7 @@ Threading model:
 
 - `enqueue` and `dispatch` run on the caller's thread: the
   `settings-dispatch` thread, or the thread of a Retry
-  (`GadgetHost::retry_enable`, ADR 0064). The dispatch thread applies
+  (`GadgetHost::retry_enable`, ADR 0012). The dispatch thread applies
   changes one at a time, so only a Retry runs at the same time as
   another caller.
 - `dispatch` runs the callback inline on the draining thread, also for
@@ -181,7 +181,7 @@ Threading model:
   queues a setting event on the gadget's lane and returns without
   waiting for the guest (`WasmGadgetBridge::setting_changed`). Turning
   a WASM gadget off on this thread waits for a running call: up to 3
-  seconds, one 50 ms tick and 1 second more (ADR 0097).
+  seconds, one 50 ms tick and 1 second more (ADR 0044).
 
 The queue lock is released before each callback runs, so a callback
 may enqueue. A panicking callback leaves `draining` set, and the
@@ -204,7 +204,7 @@ fill missing keys without overwriting user values.
 `setting_changed` is the runtime hook, called by the dispatcher with
 relative keys.
 
-## WASM Gadget API (ADR 0029)
+## WASM Gadget API (ADR 0015)
 
 ### Bridge wiring
 
@@ -219,7 +219,7 @@ relative keys.
   the instance's capability bundle holds a `GadgetSettings` handle
   (`caps.settings`) and the guest can call `settings::get` from its own
   `enable()`. The `settings` interface needs no permission (the interface
-  gate, ADR 0096).
+  gate, ADR 0026).
 - `setting_changed` re-encodes the `serde_json::Value` to a JSON
   string and queues it on the gadget's lane as a setting event, which
   reaches the guest as `setting-changed(setting-change)` in a
@@ -410,7 +410,7 @@ gadget's section in Settings, `open-view` calls
 `report-problem` and `clear-problem` go to the host as from any call. Every other effect is
 dropped with a `gadget.effect` warn record. A failed call is an error
 record `gadget.shortcut`. The app shows the launcher on the view the
-request names, with its argument and query (ADR 0101).
+request names, with its argument and query (ADR 0005).
 
 ### Shortcut reactor
 
@@ -433,7 +433,7 @@ The signal is sent from two places:
 
 ## Settings window
 
-The Settings window draws each gadget's page from data (ADR 0077): host
+The Settings window draws each gadget's page from data (ADR 0015): host
 pages are built in Rust, native gadgets return theirs from
 `Gadget::settings_page`, and WASM gadgets declare theirs in
 `[settings-page]` of the manifest

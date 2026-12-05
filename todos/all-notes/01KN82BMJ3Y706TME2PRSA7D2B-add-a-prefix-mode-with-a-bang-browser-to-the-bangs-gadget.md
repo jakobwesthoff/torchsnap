@@ -7,7 +7,7 @@ tags: [ux]
 
 # Add a `!` prefix mode with a bang browser to the bangs gadget
 
-Typing `!` alone, or `!` with part of a trigger or service name, should open a bang browser in the bangs gadget: a launcher view that lists and searches the bangs, the way `:` opens the emoji picker. The browser is a launcher view (ADR 0101), like the calculator's view behind `=`.
+Typing `!` alone, or `!` with part of a trigger or service name, should open a bang browser in the bangs gadget: a launcher view that lists and searches the bangs, the way `:` opens the emoji picker. The browser is a launcher view (ADR 0005), like the calculator's view behind `=`.
 
 ## Behaviour
 

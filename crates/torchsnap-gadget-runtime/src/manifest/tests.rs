@@ -521,7 +521,7 @@ fn ignore_unknown_fields_in_gadget_section() {
     assert_eq!(manifest.unknown_keys, ["gadget.author", "gadget.license"]);
 }
 
-/// Gadget views are out of scope (ADR 78), but a manifest written
+/// Gadget views are out of scope (ADR 35), but a manifest written
 /// for them still loads: the host reads none of the `frontend`
 /// tables.
 #[test]
@@ -655,7 +655,7 @@ fn the_template_shows_a_settings_page() {
 
 /// The gadgets in the repository are what authors copy, so none of
 /// them shows the `frontend` tables or folder of the React views
-/// (ADR 78).
+/// (ADR 35).
 #[test]
 fn no_gadget_in_the_repository_has_a_frontend() {
     let gadgets_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gadgets");

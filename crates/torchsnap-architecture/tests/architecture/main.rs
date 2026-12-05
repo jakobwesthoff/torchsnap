@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The rules of ADR 0073 that the compiler does not enforce: which crate
+//! The rules of ADR 0033 that the compiler does not enforce: which crate
 //! may depend on which, which module of the app may name which, and a few
 //! source-wide bans.
 //!

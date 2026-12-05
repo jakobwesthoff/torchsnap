@@ -47,7 +47,7 @@ and a set of sides says exactly what is drawn.
 
 The case served is a gadget author who wants a red top and a blue left
 border. GPUI cannot draw it, so that author gets one colour anyway,
-without an error. This is the pattern ADR 106 (send the gadget UI tree as strict JSON) rules out for trees ("the
+without an error. This is the pattern ADR 50 (send the gadget UI tree as strict JSON) rules out for trees ("the
 host repairs nothing"): a value the host reinterprets instead of
 refusing.
 

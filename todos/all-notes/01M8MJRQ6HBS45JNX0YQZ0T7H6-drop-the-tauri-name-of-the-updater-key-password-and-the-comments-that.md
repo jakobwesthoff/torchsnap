@@ -46,7 +46,7 @@ Small. The release recipe tests must be adjusted with it. Do it outside the wind
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small. Outside a release window.
-- The check found what the todo misses: the fallback is a recorded decision (ADR 0080 line 159: the password comes from `TORCHSNAP_UPDATER_KEY_PASSWORD`, then `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, "so `release.env` stays as it is"; ADR 0053 names it too). So it needs an amending ADR and Jakob renaming the variable in his `release.env` on the Mac first. CLAUDE.md names the old variable in the never-print rule and needs the same edit.
+- The check found what the todo misses: the fallback is a recorded decision (ADR 0024 line 159: the password comes from `TORCHSNAP_UPDATER_KEY_PASSWORD`, then `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, "so `release.env` stays as it is"; ADR 0025 names it too). So it needs an amending ADR and Jakob renaming the variable in his `release.env` on the Mac first. CLAUDE.md names the old variable in the never-print rule and needs the same edit.
 
 Found by Fable in the review of 2026-11-29 (simplification).
 

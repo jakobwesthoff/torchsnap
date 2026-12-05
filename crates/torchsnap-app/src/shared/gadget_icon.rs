@@ -37,7 +37,7 @@ fn picture(icon: &GadgetIconRef) -> Picture<'_> {
         },
         GadgetIconRef::Manifest(GadgetIcon::HeroIcon(name)) => Picture::Hero(name),
         // The manifest parser keeps every icon that is no `heroicons:`
-        // name as a string, so the other ADR 0027 prefixes arrive here.
+        // name as a string, so the other ADR 0014 prefixes arrive here.
         GadgetIconRef::Manifest(GadgetIcon::Asset(value)) => match value.strip_prefix("emoji:") {
             Some("") => Picture::Fallback,
             Some(emoji) => Picture::Emoji(emoji),

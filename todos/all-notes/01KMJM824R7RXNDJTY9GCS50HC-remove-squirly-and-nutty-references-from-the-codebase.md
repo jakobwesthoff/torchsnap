@@ -11,7 +11,7 @@ Comments and documentation used to name squirly and nutty as the origin of porte
 ## Scope (checked 2026-11-20 with `rg -i 'squirly|nutty|acornkit'` outside `todos/`)
 
 - `crates/torchsnap-network/src/website_metadata/html_fields.rs`, module comment: "Adapted from the squirly project's `html_fields.rs`." Decide whether the provenance line stays (an attribution of the project's own earlier code) or goes.
-- `docs/adr/0002-use-platform-abstraction-trait-for-launcher-window-behavior.md`, Context: "A reference implementation (nutty/squirly) used `compile_error!` ...". An ADR records the context of its decision, so this one most likely stays.
+- `docs/adr/0002-open-windows-through-a-registry-that-presents-fades-and-closes-them-by-kind.md`, Context: "A reference implementation (nutty/squirly) used `compile_error!` ...". An ADR records the context of its decision, so this one most likely stays.
 
 The `nutty` match in `gadgets/emoji-picker/src/emojibase/data.json` is emoji data, not a reference.
 

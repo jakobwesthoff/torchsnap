@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# The layout of Torchsnap's DMG window, read by dmgbuild (ADR 0080).
+# The layout of Torchsnap's DMG window, read by dmgbuild (ADR 0024).
 # dmgbuild runs this file with the `-D` values of `tools/build-dmg` in
 # `defines`:
 #

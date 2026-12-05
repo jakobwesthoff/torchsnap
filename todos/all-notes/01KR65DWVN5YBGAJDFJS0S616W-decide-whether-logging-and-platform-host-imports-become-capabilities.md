@@ -18,7 +18,7 @@ As part of the unified capability system, evaluate whether these should
 become proper cap types:
 
 - **Logging**: structured log output. Currently WASM-only (`LogLevel`
-  and fields; spans are gone since ADR 0084). Native gadgets use the
+  and fields; spans are gone since ADR 0037). Native gadgets use the
   `log` crate (`log::warn!` in `crates/torchsnap-builtin-gadgets/src/clipboard/storage.rs`), which
   reaches the log file but not the console's per-gadget records. A
   `LoggingCap` could give native gadgets the same records a WASM gadget

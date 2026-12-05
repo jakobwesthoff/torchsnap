@@ -5,7 +5,7 @@
 
 #
 # Build the DMG window's background in `assets/dmg-background/` (README
-# there, ADR 61).
+# there, ADR 30).
 #
 # The picture is an image model's drawing; this tool makes the two files
 # around it that are reproducible:

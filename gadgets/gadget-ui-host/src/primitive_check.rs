@@ -83,7 +83,7 @@ impl Root {
 /// Reads a tree from the text a gadget sent over the wire, as
 /// `Primitive::from_wire(&tree, Root::View, &caps)`. The types live in the
 /// kit, which every gadget builds, and the checks belong to the host
-/// (ADR 106), so reading is a trait of this crate.
+/// (ADR 50), so reading is a trait of this crate.
 pub trait FromWire: Sized {
     /// Decodes and checks `tree` as the root `root`.
     fn from_wire(tree: &TreeJson, root: Root, caps: &Caps) -> Result<Self, Refusal>;

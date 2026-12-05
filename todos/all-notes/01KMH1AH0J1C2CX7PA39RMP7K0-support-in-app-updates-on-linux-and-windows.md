@@ -8,8 +8,8 @@ origin: implementation
 # Support in-app updates on Linux and Windows
 
 Torchsnap updates itself on macOS through an own client of the feed at
-`https://torchsnap.app/updates/latest.json` (ADR 0079; the feed and its
-format are those of ADR 0053). The feed carries one platform entry,
+`https://torchsnap.app/updates/latest.json` (ADR 0025; the feed and its
+format are those of ADR 0025). The feed carries one platform entry,
 `darwin-aarch64`, and the engine is macOS only: it tries darwin keys in
 `crates/torchsnap-updates/src/feed.rs`, and `crates/torchsnap-platform/src/unsupported/bundle.rs`
 refuses the install. Linux and Windows releases do not exist yet. This todo

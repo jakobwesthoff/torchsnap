@@ -18,7 +18,7 @@ An icon that a gadget or a website supplies may be an SVG. To draw it safely the
 - The module doc names the history: "A design that checked the original document against what usvg would read had to read references exactly as usvg does, and each difference was a way past the check." The file has six commits.
 - Where SVG from outside arrives: a gadget's manifest icon (`shared/gadget_icon.rs:117`, `checked_icon`), an icon in a row or tree as a package file or a `data:` URL (`models/launcher_jobs.rs:268`), and a website's favicon (`crates/torchsnap-network/src/website_metadata/metadata.rs:165, 219, 239`). Of the gadgets in the repository one ships an SVG icon: `gadgets/zerotier/assets/icon.svg` (not in `bundled.toml`).
 - The app's own SVG (the Heroicons, the settings emblem) goes through GPUI's `svg()` or the trusted path and does not need the policy.
-- ADR 0093 (Rasterise untrusted SVG with host-owned options) records the decision to rasterise with the app's own options.
+- ADR 0043 (Rasterise untrusted SVG with host-owned options) records the decision to rasterise with the app's own options.
 
 ## Why it is worth less than it costs
 
@@ -31,7 +31,7 @@ Against that stands the hardest security code in the UI crate. Its safety rests 
 - A picture from outside the app that is an SVG is refused with one console record ("SVG icons are not supported; ship a PNG or WebP, or name a Heroicon") and draws the fallback icon. `svg_policy.rs`, its tests, `rasterise_untrusted_svg`, `MAX_SVG_NODES`, `MAX_UNTRUSTED_RASTER_SIDE` and `looks_like_svg` as a decode path go; `looks_like_svg` stays only to word the refusal.
 - The website metadata fetch prefers a pixel favicon and skips SVG ones.
 - Bundled gadgets are built from this repository; if one wants a vector icon, it names a Heroicon or ships a PNG rendered at build time.
-- The manifest rules and `docs/api/gadget-development.md` say which icon formats a gadget may ship. ADR 0093 (Rasterise untrusted SVG) gets an amending ADR.
+- The manifest rules and `docs/api/gadget-development.md` say which icon formats a gadget may ship. ADR 0043 (Rasterise untrusted SVG) gets an amending ADR.
 
 Alternative that keeps SVG for authors: rasterise an SVG icon to PNG when the gadget is packaged (`just build-gadget`, the SDK's tooling), on the author's machine, so the host only ever sees pixels. The policy then moves out of the app, or is not needed at all, as the author renders their own file.
 

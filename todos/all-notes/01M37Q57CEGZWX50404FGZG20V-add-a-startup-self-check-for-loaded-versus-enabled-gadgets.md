@@ -7,11 +7,11 @@ tags: [error-handling]
 # Add a startup self-check for loaded versus enabled gadgets
 
 Observed on 2026-09-22 with the hardened runtime and none or only some of
-the ADR 0046 entitlements: every bundled gadget failed to load. The
+the ADR 0017 entitlements: every bundled gadget failed to load. The
 process stayed alive, control-socket requests were answered, the launcher
 opened, but no gadget worked. Only `vmmap` showed it: no gadget `.cwasm`
 file was mapped executable (0 of 6, against 6 of 6 without the hardened
-runtime). ADR 0046's entitlements fix that cause. A future cause
+runtime). ADR 0017's entitlements fix that cause. A future cause
 (entitlement change, wasmtime upgrade, disk problem) would show up the
 same way.
 
@@ -21,7 +21,7 @@ A single gadget that fails to load or enable is already visible:
 
 - A load failure reaches the host as an `Err` from `Gadget::enable`. The
   host keeps it per gadget and shows it under the gadget's switch in
-  Settings with a Retry button (ADR 0063, ADR 0064). The launcher shows
+  Settings with a Retry button (ADR 0012). The launcher shows
   a notice under the search row ("Clipboard failed to start", "2 gadgets
   failed to start") with buttons to open the Gadgets page and to dismiss it.
 - A gadget the loader skips is recorded in `GadgetHost::load_failures()`

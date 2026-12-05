@@ -8,8 +8,8 @@
 #
 # Always:
 # - Info.plist: identity, executable, icons, `LSUIElement`, and the
-#   registration of `.torchsnap` files (ADR 52) and the app icon
-#   (ADR 60).
+#   registration of `.torchsnap` files (ADR 18) and the app icon
+#   (ADR 29).
 # - The executable exists, is arm64 only, and its `minos` equals
 #   `LSMinimumSystemVersion` and `packaging/macos/min-macos`.
 # - Every path of `packaging/macos/required-resources.txt` exists.
@@ -23,14 +23,14 @@
 #
 # With `--signed`: the signature verifies deeply and strictly, the
 # hardened runtime flag is set and the two entitlements the gadget
-# runtime needs are present (ADR 0046).
+# runtime needs are present (ADR 0017).
 # With `--stapled`: `stapler validate` accepts the ticket.
 # With `--check-paths`: the executable's strings hold no path below the
 # home directory or the checkout, except paths that start with an entry
 # of `packaging/macos/path-allowlist.txt`. A release binary carries the
 # maintainer's home path into every download otherwise. Nor do they hold
 # `TORCHSNAP_UPDATE_PUBKEY`, which only a build with core's
-# `test-update-trust` feature has (ADR 0079).
+# `test-update-trust` feature has (ADR 0025).
 #
 # Usage:
 #   tools/verify-bundle <path/to/Torchsnap.app> [--signed] [--stapled]

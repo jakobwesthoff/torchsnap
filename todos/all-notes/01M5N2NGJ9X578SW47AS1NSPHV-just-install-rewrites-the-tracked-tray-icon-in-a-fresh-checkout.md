@@ -27,4 +27,4 @@ Every new worktree starts dirty, which trips agents' "status must be clean" chec
 
 ## Suggested fix
 
-Decide by content, not by timestamps, for tracked outputs: skip when the tracked file exists and is committed unchanged, or compare a hash of the source recorded next to the output. ADR 61 says outputs of unpinned tools (ImageMagick) are tracked with their sources; regenerating them belongs to an explicit recipe, not to `just install`.
+Decide by content, not by timestamps, for tracked outputs: skip when the tracked file exists and is committed unchanged, or compare a hash of the source recorded next to the output. ADR 30 says outputs of unpinned tools (ImageMagick) are tracked with their sources; regenerating them belongs to an explicit recipe, not to `just install`.

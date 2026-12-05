@@ -124,7 +124,7 @@ app-icon-compile:
     echo "Compiled {{ app_icon }} into $out."
 
 # The DMG background in `assets/dmg-background/` (see its README, ADR
-# 61) is tracked and not part of `assets`: its picture comes from an
+# 30) is tracked and not part of `assets`: its picture comes from an
 # image model, and `sips` and `tiffutil`, which make the TIFF from it,
 # come with macOS in whatever version it has.
 

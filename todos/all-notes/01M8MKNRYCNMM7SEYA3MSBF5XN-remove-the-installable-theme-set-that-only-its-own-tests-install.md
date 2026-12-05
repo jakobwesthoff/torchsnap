@@ -16,7 +16,7 @@ The theme of `torchsnap-ui` is built for an exchangeable set of colours: `ThemeS
 
 ## Why it is worth less than it costs
 
-The case is a second colour set: a user theme or a high-contrast set. Neither exists or is planned in the todos; ADR 108 fixes the colours to the Radix scales. The cost is small in lines (about 50 with tests) but it shapes the state: the theme is stored twice (the resolved `Theme` and the `set` it came from), and each mutation has to carry the set along.
+The case is a second colour set: a user theme or a high-contrast set. Neither exists or is planned in the todos; ADR 52 fixes the colours to the Radix scales. The cost is small in lines (about 50 with tests) but it shapes the state: the theme is stored twice (the resolved `Theme` and the `set` it came from), and each mutation has to carry the set along.
 
 ## Proposal
 

@@ -8,7 +8,7 @@ tags: [gpui-rewrite, api-design, ux]
 ---
 # Let destructive actions in a gadget settings view ask for confirmation
 
-An action that a gadget's view marks destructive asks for confirmation in the launcher: the launcher builds a dialog from host strings, `<label>: <title>?` with Cancel and the action (`crates/torchsnap-app/src/windows/launcher/confirm.rs`, drawn over the launcher's card). The `view` item on a gadget settings page (built in `e84b17ab`, ADR 0109) asks for no confirmation: a button marked destructive runs at once. ADR 0109 lists it under Consequences. Jakob decided in asqr round 99 (2026-11-30) to record the gap and not build it until a gadget needs it.
+An action that a gadget's view marks destructive asks for confirmation in the launcher: the launcher builds a dialog from host strings, `<label>: <title>?` with Cancel and the action (`crates/torchsnap-app/src/windows/launcher/confirm.rs`, drawn over the launcher's card). The `view` item on a gadget settings page (built in `e84b17ab`, ADR 0015) asks for no confirmation: a button marked destructive runs at once. ADR 0015 lists it under Consequences. Jakob decided in asqr round 99 (2026-11-30) to record the gap and not build it until a gadget needs it.
 
 ## Proposal
 
@@ -17,7 +17,7 @@ Ask in the settings page as the launcher does. The confirmation is the launcher'
 ## Done when
 
 - A destructive action in a settings view asks first, in tests for each answer and key, and a screenshot of the dialog.
-- ADR 0109 and the guide say so.
+- ADR 0015 and the guide say so.
 
 ## Decisions
 

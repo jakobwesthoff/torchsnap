@@ -19,7 +19,7 @@ The log file of a packaged app keeps ten generations: the current file, `.1` as 
 - `compress_pending`, `compress_step`, `step` (lines 299-375) deflate the staging file 64 KiB at a time into a temp file, guard both names against planted links, rename the result to `.2.gz` and clean up after a failure. `open_file` picks up a staging file a previous run left.
 - `Renamer` (line 130) and `CompressionWatcher` (line 145) each have one production implementation and exist as test seams for failing renames and for looking at the compression between steps.
 - The writer loop (`writer_loop`, line 592) calls a compression step whenever its queue is empty.
-- ADR 0087 records the layout (lines 90-100).
+- ADR 0040 records the layout (lines 90-100).
 
 By default the file takes `warn` and `error` only (`crates/torchsnap-app/src/log.rs`, module doc).
 
@@ -39,16 +39,16 @@ Not part of this finding but worth the same look: the stack budget of the same f
 
 ## Effort and risk
 
-Small to medium: `file_log.rs`, its tests, ADR 0087 (amendment), the user docs that name the files. At the first start after the change, old `.gz` generations stay on disk unless a one-time cleanup removes them; decide whether to remove them.
+Small to medium: `file_log.rs`, its tests, ADR 0040 (amendment), the user docs that name the files. At the first start after the change, old `.gz` generations stay on disk unless a one-time cleanup removes them; decide whether to remove them.
 
 ## To assess
 
 - How much log does a real installation write per week at the default level? The maintainer's own `~/Library/Logs/Torchsnap/` answers this.
-- Was the ten-file layout asked for (ADR 0087), or chosen by the implementer?
+- Was the ten-file layout asked for (ADR 0040), or chosen by the implementer?
 
 Found by Fable in the review of 2026-11-29 (simplification).
 
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small to medium.
-- Holds. Add a one-time cleanup of old `.gz` generations. If the ten-file layout was Jakob's wish (ADR 0087), it stays; the ADR text does not say who asked, so mention it when 01M8MJZV33 (call stacks on records) is evaluated.
+- Holds. Add a one-time cleanup of old `.gz` generations. If the ten-file layout was Jakob's wish (ADR 0040), it stays; the ADR text does not say who asked, so mention it when 01M8MJZV33 (call stacks on records) is evaluated.

@@ -91,7 +91,7 @@ alone can silently break the index that app discovery depends on.
 
 ## Where it goes
 
-Settings pages are data (ADR 0077). The page is `settings_page()` in
+Settings pages are data (ADR 0015). The page is `settings_page()` in
 `crates/torchsnap-builtin-gadgets/src/app_launcher.rs`; it holds only the
 rescan `Item::Action` so far. The statistics are an `Item::Stats` that the
 gadget answers in a `stats` method, as the clipboard gadget does

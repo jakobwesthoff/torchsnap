@@ -118,7 +118,7 @@ fn full_page_card(notice: f32, rows: usize) -> f32 {
 }
 
 /// The window's height before it is placed on a screen: room for a card
-/// with a full page of rows, which is the size of ADR 71.
+/// with a full page of rows, which is the size of ADR 11.
 fn unplaced_window_height() -> f32 {
     CARD_TOP_OFFSET + full_page_card(0.0, PAGE_SIZE) + SHADOW_PADDING
 }
@@ -372,7 +372,7 @@ pub struct Launcher {
     search: Option<ActiveSearch>,
     /// The footer's line in place of the hints: an error for the last
     /// action that did not run to an end, `<title> failed: <message>` (ADR
-    /// 0062), a view's trouble, or a gadget's message; a warning for a key press
+    /// 0006), a view's trouble, or a gadget's message; a warning for a key press
     /// that was dropped because what it meant had just changed.
     footer_line: Option<FooterLine>,
     /// When a refresh last changed the row that is selected, so an Enter

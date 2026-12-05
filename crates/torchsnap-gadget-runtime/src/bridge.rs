@@ -1314,7 +1314,7 @@ impl WasmGadgetBridge {
     }
 
     fn start_up(&self) -> anyhow::Result<()> {
-        // Settings show the error under the gadget's switch (ADR 63). The
+        // Settings show the error under the gadget's switch (ADR 12). The
         // user gets what they can do about it, and the versions go to the
         // log for the gadget's developer.
         self.manifest
@@ -1856,7 +1856,7 @@ impl Gadget for WasmGadgetBridge {
     }
 
     fn setting_changed(&self, key: &str, value: serde_json::Value) {
-        // The host's CoalescingDispatcher (ADR 0026) has
+        // The host's CoalescingDispatcher (ADR 0013) has
         // already deduplicated rapid same-key writes by the
         // time we get here. Re-encode the JSON value as a
         // string for the WIT crossing — same encoding as
@@ -1885,7 +1885,7 @@ impl Gadget for WasmGadgetBridge {
         });
     }
 
-    /// Sends the press to the guest's `gadget-events.update` (ADR 77) and
+    /// Sends the press to the guest's `gadget-events.update` (ADR 15) and
     /// returns the effects it answers with.
     fn handle_shortcut(&self, shortcut_id: &str) -> anyhow::Result<NativeOutcome> {
         self.handle_shortcut_stamped(shortcut_id, None)

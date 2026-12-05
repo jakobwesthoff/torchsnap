@@ -108,7 +108,7 @@ impl NativeOutcome {
 // Action Types
 //
 // An entry's actions sit in fixed slots, and the slot alone
-// decides how the user runs an action (ADR 55). Each action
+// decides how the user runs an action (ADR 6). Each action
 // carries a command: a gadget-defined value the host stores
 // with the entry and hands back to the gadget's `execute()`.
 // `C` is the command type. The host holds commands as opaque

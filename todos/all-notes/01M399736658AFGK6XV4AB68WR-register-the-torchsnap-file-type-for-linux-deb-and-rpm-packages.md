@@ -8,7 +8,7 @@ status: blocked
 # Register the .torchsnap file type for Linux deb and rpm packages
 
 Opening a `.torchsnap` file in the file manager should hand it to Torchsnap,
-as it already does on macOS (ADR 0052, `CFBundleDocumentTypes` and the exported
+as it already does on macOS (ADR 0018, `CFBundleDocumentTypes` and the exported
 type in `packaging/macos/Info.plist.in`). On Linux nothing exists yet: there is
 no deb, rpm or AppImage packaging for the GPUI app, and `torchsnap-docs/src/content/docs/start/installation.mdx`
 lists them as planned. This todo is what a Linux package has to carry for the

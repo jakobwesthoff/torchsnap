@@ -18,7 +18,7 @@ Found in the simplification review of 2026-11-29. A gadget's `INSERT INTO t(t) V
 - `runtime/limits.rs`: `GuestLimits::rebuild` and `rebuild_for`; `runtime/instance.rs`: the rebuild arm of `bound_hit` (433) and the rebuild clause of `slow_text` (509-524); `runtime/slow.rs` carries the rebuild time through `SlowCallReport::slow`.
 - WIT and SDK: the error doc in `gadgets/gadget-sdk/wit/deps/host/host.wit:144` and `gadgets/gadget-sdk/src/sql_storage.rs:71`.
 - Tests: about 80 mentions in `runtime/host/sql_tests.rs`, 54 in `rebuild/tests.rs`, 48 in `epoch_tests.rs`, more in `instance_tests.rs`, `lane_tests.rs`, `bridge_tests.rs`, `slow_tests.rs`, `limits_tests.rs`, `storage/src/guest_sql/tests.rs`.
-- Docs: the "FTS5 rebuilds" paragraph of ADR 0098 (bound what a gadget guest may use, lines 140-177 at HEAD) and its mentions in "Slow calls" and "Time in the host"; `docs/api/gadget-development.md`.
+- Docs: the "FTS5 rebuilds" paragraph of ADR 0045 (bound what a gadget guest may use, lines 140-177 at HEAD) and its mentions in "Slow calls" and "Time in the host"; `docs/api/gadget-development.md`.
 - History: `75bba8719` (recognise the rebuild) and `8a3116114` (give it 5 minutes, 1158 lines added), 2026-11-23.
 
 ## Why it is worth less than it costs
@@ -27,7 +27,7 @@ The case: a gadget with an FTS5 table large enough that a rebuild takes longer t
 
 ## Proposal
 
-Remove the grant. A rebuild runs as any statement under the call's limits; when it runs out it fails like any statement past its limit, and the error text can say "run a rebuild of a large index in a migration". The gadget development guide says that once. Delete `rebuild.rs` and its tests, the rebuild fields of `CallBudget`, `GuestLimits::rebuild`/`rebuild_for`, the rebuild arms in `sql.rs`, `instance.rs` and `slow.rs`, and the ADR paragraph (new ADR that amends ADR 0098 (bound what a gadget guest may use)). The WIT doc line about "an FTS5 rebuild that used up its time" goes with the next API minor (ADR 0096 (evolve the gadget interfaces additively): hard cut before 1.0).
+Remove the grant. A rebuild runs as any statement under the call's limits; when it runs out it fails like any statement past its limit, and the error text can say "run a rebuild of a large index in a migration". The gadget development guide says that once. Delete `rebuild.rs` and its tests, the rebuild fields of `CallBudget`, `GuestLimits::rebuild`/`rebuild_for`, the rebuild arms in `sql.rs`, `instance.rs` and `slow.rs`, and the ADR paragraph (new ADR that amends ADR 0045 (bound what a gadget guest may use)). The WIT doc line about "an FTS5 rebuild that used up its time" goes with the next API minor (ADR 0026 (evolve the gadget interfaces additively): hard cut before 1.0).
 
 Keep: the refusal of indexes and triggers on a full-text table's internal tables (`gadgets/gadget-sql/src/internal_index.rs`). It protects the process from a stack overflow that any rebuild, a migration's included, can trigger, so it does not depend on this grant.
 
@@ -35,7 +35,7 @@ What is lost: a gadget can no longer rebuild a very large FTS5 index from `updat
 
 ## Effort and risk
 
-Medium: many files, but all removal. Check the SQL tests of `torchsnap-gadget-runtime` and `torchsnap-storage`, the slow-call texts, the WIT doc change against `gadgets/released-api/` (API check), ADR 0098 (bound what a gadget guest may use) and the gadget development guide.
+Medium: many files, but all removal. Check the SQL tests of `torchsnap-gadget-runtime` and `torchsnap-storage`, the slow-call texts, the WIT doc change against `gadgets/released-api/` (API check), ADR 0045 (bound what a gadget guest may use) and the gadget development guide.
 
 ## To assess
 
@@ -60,4 +60,4 @@ What I add:
 - Verdict: do. Effort: medium (removal across epoch, sql, instance, slow, gadget-sql).
 - Holds against the code (rebuild.rs 495 lines, the `CallBudget` rebuild fields and credit, the WIT doc line). Fable's correction stands: the native clipboard gadget and the emoji picker use FTS, but neither sends `'rebuild'`.
 - Keep `internal_index.rs` as both say. Take Fable's `db.vacuum()` comparison as the documented rule: a rebuild runs under the call's limit like any statement.
-- Order: first of the three `CallBudget` changes (this, then 01M8MJV7J6, then 01M8MM3WS4). The WIT doc line goes with the next WIT batch before the 0.12 snapshot; an amending ADR for ADR 0098.
+- Order: first of the three `CallBudget` changes (this, then 01M8MJV7J6, then 01M8MM3WS4). The WIT doc line goes with the next WIT batch before the 0.12 snapshot; an amending ADR for ADR 0045.

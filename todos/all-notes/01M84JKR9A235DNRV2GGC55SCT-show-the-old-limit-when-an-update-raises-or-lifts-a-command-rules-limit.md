@@ -7,13 +7,13 @@ tags: [capabilities, gpui-rewrite, ux]
 ---
 # Show the old limit when an update raises or lifts a command rule's limit
 
-When a newer version of an installed gadget raises or removes a limit of a command rule (`timeout-ms-max`, `max-output-bytes`, `max-stdin-bytes`), the install review correctly marks the rule New and asks for consent, but it does not say what changed. Found in the opus diff review of the reviewbounds item (ADR 0095) on 2026-11-23; Jakob chose to merge without it and to show the old value later.
+When a newer version of an installed gadget raises or removes a limit of a command rule (`timeout-ms-max`, `max-output-bytes`, `max-stdin-bytes`), the install review correctly marks the rule New and asks for consent, but it does not say what changed. Found in the opus diff review of the reviewbounds item (ADR 0021) on 2026-11-23; Jakob chose to merge without it and to show the old value later.
 
 ## Problem
 
 Read in the code at `b00efa7d` (`rw-reviewbounds`), not reproduced in the app:
 
-- `crates/torchsnap-install/src/review.rs`: a command rule with the same `binary`, `argv`, `cwd` and `env` and a raised limit is Added with no Removed item (`covers`, `same_grant`, `CommandLimits::within`). That is the consent rule ADR 0095 records and it stays.
+- `crates/torchsnap-install/src/review.rs`: a command rule with the same `binary`, `argv`, `cwd` and `env` and a raised limit is Added with no Removed item (`covers`, `same_grant`, `CommandLimits::within`). That is the consent rule ADR 0021 records and it stays.
 - `crates/torchsnap-install/src/permission_groups.rs`: the limits line (around lines 310-323) shows only limits below the host cap ("limited to 1 minute, 1 MiB of output per stream and 4 KiB of input"), and `change_summary` (around lines 459-473) says "Adds git".
 
 Example: installed `git` has `timeout-ms-max = 1000`; the new version sets no limit. The review shows one entry, "git without arguments", tagged New, with no limits line, since the new limits equal the host caps, and nothing Removed. The user consents without seeing that the 1-second limit is gone. A raise from 1 s to 2 s shows "limited to 2 seconds" but never the old value. The database grant has no such gap, since its entry text names its bound.
@@ -29,4 +29,4 @@ The lead's recommendation in asqr 01M84J4PDDCDJDTRZYRT6WYD7Y was the first ("was
 
 ## Relations
 
-- Relates to: ADR 0095 (show the limits of a command rule in the install review), its "known limit" paragraph, and `plans/doc-notes/reviewbounds.md` in the run's logbook.
+- Relates to: ADR 0021 (show the limits of a command rule in the install review), its "known limit" paragraph, and `plans/doc-notes/reviewbounds.md` in the run's logbook.

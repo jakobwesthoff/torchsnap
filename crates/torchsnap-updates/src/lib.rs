@@ -2,11 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Torchsnap's own updater (ADR 0079).
+//! Torchsnap's own updater (ADR 0025).
 //!
 //! It reads the same feed, trusts the same minisign key and installs the
 //! same `Torchsnap.app.tar.gz` as the `tauri-plugin-updater` of 0.16.x
-//! (ADR 0053), so both generations update from one release.
+//! (ADR 0025), so both generations update from one release.
 //!
 //! - [`backend`]: the seam. The state machine and the update window know
 //!   [`backend::UpdateBackend`] and its types, never the engine.

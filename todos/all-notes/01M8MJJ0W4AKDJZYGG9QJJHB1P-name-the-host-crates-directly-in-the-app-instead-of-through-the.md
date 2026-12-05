@@ -12,7 +12,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, api-desi
 
 ## Finding
 
-`crates/torchsnap-core/src/lib.rs:20-36` holds ten `pub use` lines. Some rename on the way: `torchsnap_gadget_runtime` becomes `wasm`, `torchsnap_builtin_gadgets` becomes `gadgets`, `torchsnap_builtin_gadgets::platform` becomes `platform`, `torchsnap_console::record` appears a second time as `record`. The crate doc says why: "so `torchsnap_app` keeps naming them through `torchsnap_core`". ADR 73 records it as "re-exports the modules of the crates below under their former paths".
+`crates/torchsnap-core/src/lib.rs:20-36` holds ten `pub use` lines. Some rename on the way: `torchsnap_gadget_runtime` becomes `wasm`, `torchsnap_builtin_gadgets` becomes `gadgets`, `torchsnap_builtin_gadgets::platform` becomes `platform`, `torchsnap_console::record` appears a second time as `record`. The crate doc says why: "so `torchsnap_app` keeps naming them through `torchsnap_core`". ADR 33 records it as "re-exports the modules of the crates below under their former paths".
 
 Counted on 2026-11-29 with `rg -o 'torchsnap_core::\w+'` over `crates/`: 591 paths, the largest groups `error` 84, `best_effort` 73, `gadgets` 70, `settings` 67, `console` 51, `commands` 33, `gadget_host` 27. The app's `Cargo.toml` already depends directly on `torchsnap-console`, `-control`, `-install`, `-updates`, `-markdown` and `-platform`, and five app files import `torchsnap_console` and friends directly, so both spellings exist side by side.
 
@@ -30,7 +30,7 @@ Replace `torchsnap_core::<module>` in the app by the owning crate's path (`torch
 
 Alternative: keep the facade but make it the only way (remove the app's direct dependencies on console, control, install, updates). That gives one spelling too, at the price of a crate whose content is other crates.
 
-What breaks: nothing at run time. The architecture tests name `torchsnap_core` paths in `imports.rs` and `product_words.rs` and the dependency allowlists in `dependencies.rs`; they need the new paths. ADR 73 gets an amendment.
+What breaks: nothing at run time. The architecture tests name `torchsnap_core` paths in `imports.rs` and `product_words.rs` and the dependency allowlists in `dependencies.rs`; they need the new paths. ADR 33 gets an amendment.
 
 ## Effort and risk
 

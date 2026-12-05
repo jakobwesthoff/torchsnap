@@ -7,7 +7,7 @@
 //!
 //! Auxiliary windows centre on the display under the cursor and activate
 //! the app. The launcher is a panel: it becomes key without activating
-//! the app, so the app the user came from stays active (ADR 0072).
+//! the app, so the app the user came from stays active (ADR 0011).
 
 use gpui::{
     App, Bounds, DisplayId, Pixels, Point, Size, Window, WindowBounds, WindowOptions, point, px,

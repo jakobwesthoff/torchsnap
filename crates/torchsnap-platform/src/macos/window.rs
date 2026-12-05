@@ -70,7 +70,7 @@ impl NativeWindow for MacWindow {
         let window = ns_window(window, "NativeWindow::prepare_panel")?;
         window.setHasShadow(false);
         // AppKit's default animation fades a closed window out over about
-        // 170 ms. The launcher is closed on every hide (ADR 0074), so it
+        // 170 ms. The launcher is closed on every hide (ADR 0002), so it
         // would linger that long after each one.
         window.setAnimationBehavior(NSWindowAnimationBehavior::None);
         window.setHidesOnDeactivate(false);

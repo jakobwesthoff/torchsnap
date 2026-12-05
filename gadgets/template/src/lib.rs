@@ -28,7 +28,7 @@
 // - Reacting to user setting changes via
 //   `GadgetEvent::SettingChanged`
 // - A settings page declared in `manifest.toml`
-//   (`[[settings-page.section]]`, ADR 77) whose statistics
+//   (`[[settings-page.section]]`, ADR 15) whose statistics
 //   block the gadget answers in `Gadget::stats`, by the `id`
 //   value of the manifest's `stats` item
 // - A view on that settings page: a `view` item in the manifest

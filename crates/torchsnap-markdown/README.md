@@ -50,5 +50,5 @@ It is plain owned data, so an `Arc<Document>` can cross threads.
 - `src/lib.rs`: the whole crate, parser and link rule.
 - `src/tests.rs`: the cases the subset covers.
 - `crates/torchsnap-ui/src/markdown/`: the view that draws a `Document`.
-- ADR 0073: the split of the host into crates. `docs/development.md`
+- ADR 0033: the split of the host into crates. `docs/development.md`
   lists which crates this one may depend on (none).

@@ -10,7 +10,7 @@ built with GPUI, and the code is split into four crates:
 `torchsnap-core` (host logic), `torchsnap-platform` (operating system
 services), `torchsnap-ui` (components and theme) and `torchsnap-app`
 (windows and the `torchsnap` binary), plus `torchsnap-markdown`, the
-Markdown parser core and ui share, see ADR 0073. Gadgets are WASM
+Markdown parser core and ui share, see ADR 0033. Gadgets are WASM
 components targeting `wasm32-wasip2`, distributed as single-file
 `.torchsnap` archives. `torchsnap-core` loads them at runtime via
 `wasmtime`, mediates every host capability through a manifest-declared
@@ -158,7 +158,7 @@ file disagree.
 `just stage-bundled-gadgets` keeps a staged archive whose content did
 not change (`tools/stage-bundled-archives`). Cargo compares timestamps,
 so a bundle build in which no bundled gadget changed does not recompile
-the app (ADR 68).
+the app (ADR 31).
 
 ### Building and testing efficiently
 
@@ -179,7 +179,7 @@ runs only the crates a change reaches:
 | Everything, as `just fullcycle` does | `just test` | `cargo nextest run --workspace`, `cargo test --workspace --doc` and the gadget and tool tests |
 
 The workspace's tests run under
-[cargo-nextest](https://nexte.st) (ADR 0107; `just install` installs
+[cargo-nextest](https://nexte.st) (ADR 0051; `just install` installs
 it), which runs the tests of all test executables side by side, where
 `cargo test` runs one executable after the other. On a four-core Linux
 machine (2026-11-26) the whole suite took 67 s instead of 80 s, and the
@@ -274,12 +274,12 @@ build the tests with full debug info anyway, set
 ## Signing macOS builds
 
 `just bundle` leaves `target/bundle/Torchsnap.app` unsigned. Signing is
-a separate step, so a local build stays attachable for lldb (ADR 0047),
+a separate step, so a local build stays attachable for lldb (ADR 0024),
 which cannot attach to a signed bundle.
 
 `just sign-bundle` signs the bundle with the hardened runtime and the
 entitlements in `packaging/macos/Entitlements.plist`, which gadget code
-needs to run under the hardened runtime (ADR 0046). It signs with
+needs to run under the hardened runtime (ADR 0017). It signs with
 `APPLE_SIGNING_IDENTITY`, or ad-hoc (`-`) when that is not set.
 `just notarize-app` then notarizes the app and staples the ticket.
 `just dmg` builds the styled DMG from the bundle with `tools/build-dmg`.
@@ -359,8 +359,8 @@ DMG. `xcrun stapler validate <app or dmg>` confirms the stapled ticket.
 ## Releasing
 
 Releases are built, notarized and published from a Mac, not from CI, so
-no signing credentials are stored in GitHub (ADR 0050). Each release
-carries one Apple silicon DMG named `Torchsnap.dmg` (ADR 0048).
+no signing credentials are stored in GitHub (ADR 0024). Each release
+carries one Apple silicon DMG named `Torchsnap.dmg` (ADR 0024).
 
 ### One-time setup
 
@@ -384,7 +384,7 @@ carries one Apple silicon DMG named `Torchsnap.dmg` (ADR 0048).
   for the steps that need credentials only, and the key travels as a
   path.
 
-- The updater signing key at `TORCHSNAP_UPDATER_KEY_PATH` (ADR 0053).
+- The updater signing key at `TORCHSNAP_UPDATER_KEY_PATH` (ADR 0025).
   Its public key is `packaging/updater/pubkey.txt`, so installed apps
   only accept updates signed with this key. Restore key and password
   from the password manager. A new key pair cuts off every installed
@@ -429,7 +429,7 @@ The steps run in this order; each one checks what the earlier ones left.
    and stages in `target/release-dist/`:
    `Torchsnap.dmg`, the update archive `Torchsnap.app.tar.gz` with its
    `.sig`, and `release.json`, the update feed written by
-   `tools/release-feed` (ADR 0053). It needs network access to Apple's
+   `tools/release-feed` (ADR 0025). It needs network access to Apple's
    timestamp and notarization services. Leave the working tree alone
    while it runs: it refuses to stage a build that changed tracked
    files.

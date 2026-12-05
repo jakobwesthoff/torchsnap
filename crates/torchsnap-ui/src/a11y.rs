@@ -4,7 +4,7 @@
 
 //! Role and label for assistive technology. GPUI reports an element to
 //! AccessKit only when it has an id and a role; a control without a visible
-//! label also needs an `aria_label` (ADR 0085, best effort).
+//! label also needs an `aria_label` (ADR 0038, best effort).
 
 use gpui::{SharedString, StatefulInteractiveElement};
 

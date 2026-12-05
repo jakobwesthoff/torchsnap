@@ -3,10 +3,10 @@
 Torchsnap collects flat log records from three kinds of writers: WASM
 gadgets, host code in `torchsnap-core` and the other crates. One
 collector in `torchsnap-core` takes every record and keeps them in a
-bounded in-memory buffer that the developer console reads (ADR 0084).
-A release build also writes records to a log file (ADR 0087), warn and
+bounded in-memory buffer that the developer console reads (ADR 0037).
+A release build also writes records to a log file (ADR 0040), warn and
 error by default and down to the level the Developer page sets. The page
-can also turn the file off (ADR 0117).
+can also turn the file off (ADR 0040).
 
 The collector holds no buffer and takes no record while the developer
 console is off. The setting `dev_console.enabled` is off by default.
@@ -430,7 +430,7 @@ off. Gadget records are written as well, with the target `gadget:<id>`.
 The level from which records are written is the setting `log_file.level`
 (Settings, Developer): `off`, `error`, `warn`, `info`, `debug` or `trace`,
 `warn` by default. `off` writes nothing and creates no file; a file that
-exists stays, and the setting applies at once in both directions (ADR 0117).
+exists stays, and the setting applies at once in both directions (ADR 0040).
 `crash.log` is a separate report and is written whatever the setting says. Records of Torchsnap's own crates, of the host and of gadgets
 go in down to that level. A record of a dependency goes in at the stricter
 of warn and the chosen level. Debug builds write no file and

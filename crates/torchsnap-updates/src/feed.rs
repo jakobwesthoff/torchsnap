@@ -16,7 +16,7 @@
 //! - Keys are tried as `darwin-<arch>-app`, then `darwin-<arch>`.
 //! - Only a newer release needs an entry for this platform.
 //!
-//! `min_macos` is Torchsnap's own field (ADR 0079): a newer release that
+//! `min_macos` is Torchsnap's own field (ADR 0025): a newer release that
 //! needs a newer macOS is reported, never offered. The plugin ignores
 //! it.
 

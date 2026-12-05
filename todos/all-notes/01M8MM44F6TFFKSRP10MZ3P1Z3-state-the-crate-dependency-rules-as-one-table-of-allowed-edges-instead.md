@@ -31,7 +31,7 @@ The transitive bans add one thing an allowed-edge table does not: they would cat
 
 One table for every crate of both workspaces: crate, the `torchsnap-*` crates it may depend on directly, and whether it may link GPUI. A dependency not in a crate's row fails. Keep the few global bans for outside crates. Delete `CRATE_RULES`' per-crate name lists, the `*_MAY_USE` constants, `rule_gaps`, and the `tauri*` bans. The synthetic-graph tests shrink to one per kind of rule.
 
-What would be lost: nothing that a direct-edge rule over the whole workspace does not also catch. `docs/development.md` and ADR 0073 [build the UI in GPUI and split the host into crates with a fixed layering] print the ban table and would print the edge table instead, which is also the picture Jakob asked for when he said he no longer knows how the crates fit together.
+What would be lost: nothing that a direct-edge rule over the whole workspace does not also catch. `docs/development.md` and ADR 0033 [build the UI in GPUI and split the host into crates with a fixed layering] print the ban table and would print the edge table instead, which is also the picture Jakob asked for when he said he no longer knows how the crates fit together.
 
 ## Effort and risk
 

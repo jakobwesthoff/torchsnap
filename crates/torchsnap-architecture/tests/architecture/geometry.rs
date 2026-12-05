@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The layout engine sizes everything drawn inside a window (ADR 0105).
+//! The layout engine sizes everything drawn inside a window (ADR 0049).
 //!
 //! The rules find the shapes that compute geometry in code, by name and
 //! form, in the production source of the app and the ui crate:

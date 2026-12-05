@@ -6,7 +6,7 @@ status: needs-discussion
 ---
 # Make just start build only stale gadgets and add a gadget watch loop
 
-The day-to-day developer loop still carries too much manual ceremony. Starting the app for development frequently requires remembering which artifacts need rebuilding in which order before `just start` launches something that works end-to-end. The gadget-related additions from ADR 0035 make this worse: bundled gadgets, dev gadgets, and user gadgets all have different build triggers that should "just work" from a single high-level command.
+The day-to-day developer loop still carries too much manual ceremony. Starting the app for development frequently requires remembering which artifacts need rebuilding in which order before `just start` launches something that works end-to-end. The gadget-related additions from ADR 0018 make this worse: bundled gadgets, dev gadgets, and user gadgets all have different build triggers that should "just work" from a single high-level command.
 
 ## Pain points
 

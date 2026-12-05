@@ -34,7 +34,7 @@ Small. Check the app tests that start the binary and call `show` at once (`crate
 
 ## To assess
 
-- Does any test rely on a `show` sent before `ready`? If the isolated test instance of ADR 83 does, keep the behaviour there by waiting in the driver.
+- Does any test rely on a `show` sent before `ready`? If the isolated test instance of ADR 32 does, keep the behaviour there by waiting in the driver.
 
 Found by Fable in the review of 2026-11-29 (rendering).
 

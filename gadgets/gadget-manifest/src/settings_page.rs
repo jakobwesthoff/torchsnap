@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `[settings-page]` in the manifest (ADR 77).
+//! `[settings-page]` in the manifest (ADR 15).
 //!
 //! Items are read one by one from raw TOML tables rather than through
 //! a serde enum. That way an unknown `type` and a field its type does
@@ -412,7 +412,7 @@ fn build_item(
             }
         }
         // An unknown type rejects the whole manifest instead of
-        // dropping the item (ADR 77): a host refuses a gadget that uses
+        // dropping the item (ADR 15): a host refuses a gadget that uses
         // an item type added in a later version.
         unknown => {
             return Err(SettingsPageError::new(

@@ -21,7 +21,7 @@ A user-installed gadget may not yet deliberately shadow a bundled system gadget 
 
 **Security and UX notes:**
 - An overriding gadget inherits the system gadget's SQL storage and settings keys. That is the point of keeping the same ID (the "fork without losing state" case), but it is also the sharp edge that makes silent overrides unacceptable. The explicit opt-in is what keeps this honest.
-- The WIT capability boundary is still the primary sandbox. The exfiltration surface depends on the grants of the overriding copy: HTTP (ADR 0038), commands (ADR 0040) and website lookups exist, so an override that keeps the system gadget's data but asks for different grants has to show them in the install review like any install.
+- The WIT capability boundary is still the primary sandbox. The exfiltration surface depends on the grants of the overriding copy: HTTP (ADR 0020), commands (ADR 0021) and website lookups exist, so an override that keeps the system gadget's data but asks for different grants has to show them in the install review like any install.
 - When a bundled gadget version bumps in a later release, the override continues to shadow it. The gadget list should make that visible ("system: 0.3.0, user override: 0.2.0").
 
 ## Open questions

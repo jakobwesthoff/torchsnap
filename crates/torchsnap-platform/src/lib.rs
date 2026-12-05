@@ -5,7 +5,7 @@
 //! Operating system services for Torchsnap, each behind a trait with a
 //! macOS implementation, a recording fake (`fake`) and an implementation
 //! that refuses every call (`unsupported`). Depends on neither GPUI nor
-//! `torchsnap-core` (ADR 0073).
+//! `torchsnap-core` (ADR 0033).
 //!
 //! The services come in two bundles, by the thread they may run on:
 //!

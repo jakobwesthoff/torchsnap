@@ -4,7 +4,7 @@
 
 //! The collector: every record of the process ends in `push`, which
 //! stores it in a bounded buffer that exists only while the console
-//! setting is on (ADR 0084).
+//! setting is on (ADR 0037).
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Write as _;
@@ -33,7 +33,7 @@ use super::thread::ThreadKey;
 // limit is what makes the count a memory bound: a record has caps on its
 // message, keys and text values but none on its field count, so the ring
 // cuts a record larger than its whole budget before it holds it
-// (`Record::fit_to`, ADR 0118).
+// (`Record::fit_to`, ADR 0037).
 // =========================================================
 
 /// The records the ring holds by default. The console's view keeps as
@@ -96,7 +96,7 @@ fn guest_mirror_line(gadget: &str, level: Level, message: &str) -> Option<String
 }
 
 /// What the log file takes of a record: warn and error, with every
-/// piece of text already through [`file_text`] (ADR 0087), so the app only
+/// piece of text already through [`file_text`] (ADR 0040), so the app only
 /// puts the pieces on a line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileRecord {
@@ -133,7 +133,7 @@ pub(super) struct FileEntry<'a> {
 }
 
 /// Takes the warn and error records of the gadget runtime and of
-/// gadgets. The app writes them into its log file (ADR 0087).
+/// gadgets. The app writes them into its log file (ADR 0040).
 type FileMirror = Box<dyn Fn(&FileRecord) + Send + Sync>;
 
 /// The longest message of a host record in the log file.

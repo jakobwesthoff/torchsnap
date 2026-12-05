@@ -206,7 +206,7 @@ class NotarizeTest(StubbedCase):
 
 
 class EntitlementsTest(unittest.TestCase):
-    def test_the_entitlements_are_the_two_of_adr_0046(self):
+    def test_the_entitlements_are_the_two_of_adr_0017(self):
         import plistlib
 
         plist = plistlib.loads((REPO / "packaging/macos/Entitlements.plist").read_bytes())

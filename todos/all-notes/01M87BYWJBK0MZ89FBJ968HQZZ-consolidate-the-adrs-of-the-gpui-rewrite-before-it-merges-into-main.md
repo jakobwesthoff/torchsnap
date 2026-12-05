@@ -56,16 +56,27 @@ against the merged ADRs and the code. ADR 53 gained its link to the
 merged release ADR 80, ADR 59 lost a duplicate status line, and no other
 change was needed.
 
+## Done on 2026-12-02
+
+All 120 ADRs, the ones from before the rewrite included, were read
+against each other and the code. 11 were dropped (3, 4, 5, 13, 14, 15,
+16, 22, 28, 30 and 34: their decision is gone with Tauri and React and a
+later ADR supersedes it), 55 were merged into others and 54 remain,
+numbered 1 to 54 without gaps. The ADRs of the earlier passes are
+numbered by the old scheme in the sections above. The commit that did it
+carries the map from old to new numbers. Every reference in this
+repository and in the `gpui-rewrite` worktrees of `../torchsnap-docs` and
+`../torchsnap-mascot` was rewritten with it.
+
 ## What remains
 
-- ADRs added after 2026-11-29 get the same treatment before the merge.
-- `../torchsnap-docs` refers to Torchsnap ADRs by number; its
-  `gpui-rewrite` worktree was renumbered with the same map on
-  2026-11-27 and again on 2026-11-29. Its other branches were not.
+- `../torchsnap-web` refers to Torchsnap ADR 53 (now ADR 25) in
+  `web/README.md`, `web/src/release/latest.ts` and
+  `docs/adr/0009-serve-the-update-feed-and-the-latest-version-from-the-latest-release.md`.
+  It has no rewrite branch, so these change when the rewrite is released.
+- Todos that cite a line of an old ADR file (for example `:79-83`) now
+  name the merged file, and the line numbers no longer fit.
 
 ## Done when
 
-- Every ADR added after 2026-11-27 is read against the others and merged
-  or renumbered the same way.
-- No reference to an ADR number names the wrong ADR, in this repository
-  and in `../torchsnap-docs`.
+- `../torchsnap-web` names the new ADR numbers.

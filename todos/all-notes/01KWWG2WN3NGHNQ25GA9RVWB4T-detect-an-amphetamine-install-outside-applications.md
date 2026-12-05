@@ -28,7 +28,7 @@ Host-side, a bundle-identifier-to-path resolution already exists
 (`crates/torchsnap-platform/src/macos/app_discovery_tests.rs`, via LaunchServices),
 but it is not exposed to gadgets as a queryable capability. The
 `app-icon` entry-icon variant added for real Amphetamine icons
-(ADR 0045) deliberately returns no resolution outcome to the guest.
+(ADR 0014) deliberately returns no resolution outcome to the guest.
 A gadget cannot observe whether an application is installed through
 that variant, by design.
 
@@ -47,5 +47,5 @@ resolution path.
   channel, location-independent
 - `crates/torchsnap-platform/src/macos/app_discovery_tests.rs`: existing
   bundle-id to path resolution, not exposed to gadgets
-- `docs/adr/0045-app-icon-entry-icon-variant.md`: `app-icon` entry
+- `docs/adr/0014-embed-the-fonts-and-the-heroicons-resolve-shipped-files-by-name-and-let-gadgets-name-icons-the-host-resolves.md`: `app-icon` entry
   icon variant; resolution outcome is not observable by the guest

@@ -14,7 +14,7 @@ The ids of the bundled gadgets (`gadgets/bundled.toml`) are already reserved: th
 ## Problem
 Read in the code, not reproduced. Rechecked on 2026-12-01: the reserved list holds the bundled ids only, `register_with_caps` still pushes the slot without a duplicate check, and `gadget_sources()` is still a `HashMap` built from the slots.
 
-The install pipeline (ADR 0051) rejects ids of built-in, bundled, and dev gadgets. It installs only from a staged copy, and the startup load re-validates every archive (`ArchiveSource::open` runs the zip parse, `Manifest::parse` with the `GadgetId` charset check, and the path guard). The loader itself does not repeat the id check for native ids, so a file that lands in `<app_data_dir>/gadgets/` without going through the install pipeline is not held to it. Placing a file there by hand is enough. No race is needed.
+The install pipeline (ADR 0018) rejects ids of built-in, bundled, and dev gadgets. It installs only from a staged copy, and the startup load re-validates every archive (`ArchiveSource::open` runs the zip parse, `Manifest::parse` with the `GadgetId` charset check, and the path guard). The loader itself does not repeat the id check for native ids, so a file that lands in `<app_data_dir>/gadgets/` without going through the install pipeline is not held to it. Placing a file there by hand is enough. No race is needed.
 
 ### Native built-in id shadowing
 

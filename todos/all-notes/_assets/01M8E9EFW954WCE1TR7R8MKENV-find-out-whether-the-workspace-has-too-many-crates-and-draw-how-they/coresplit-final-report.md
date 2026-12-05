@@ -1,7 +1,7 @@
 # Splitting the core into crates (2026-11-25)
 
 The core was split into a family of crates with a fixed layering
-(ADR 73). Production lines per crate, approximately:
+(ADR 33). Production lines per crate, approximately:
 
 | Crate | Lines |
 |---|---|

@@ -150,7 +150,7 @@ const MAX_EARLIER_LABEL_BYTES: usize = 256;
 
 /// The earlier panics as lines for a report, one per panic. A panic's
 /// message and its thread name can carry what a gadget or a file path put
-/// into them, so every text goes through the rule of the log file (ADR 87):
+/// into them, so every text goes through the rule of the log file (ADR 40):
 /// one line, control characters escaped, URL queries and credentials gone.
 fn render_recovered(entries: &[PanicEntry]) -> String {
     let mut text = String::new();

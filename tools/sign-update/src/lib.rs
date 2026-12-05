@@ -4,7 +4,7 @@
 
 //! Signs the update archive of a release the way `tauri signer sign`
 //! does, so an installed app checks it with the updater it already has
-//! (ADR 0080).
+//! (ADR 0024).
 //!
 //! The updater downloads `Torchsnap.app.tar.gz`, decodes the feed's
 //! `signature` (base64 of a minisign signature file) and the pinned

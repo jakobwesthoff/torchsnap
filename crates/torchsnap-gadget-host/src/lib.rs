@@ -1507,7 +1507,7 @@ impl GadgetHost {
             .collect()
     }
 
-    /// The settings page of every gadget that declares one (ADR 77), by
+    /// The settings page of every gadget that declares one (ADR 15), by
     /// gadget id. Stable for the process, like `gadget_sources`.
     pub fn settings_pages(
         &self,

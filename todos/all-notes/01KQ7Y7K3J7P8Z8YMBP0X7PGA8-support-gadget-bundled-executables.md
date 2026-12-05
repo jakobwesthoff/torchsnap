@@ -6,7 +6,7 @@ tags: [security, macos, capabilities]
 ---
 # Support gadget-bundled executables
 
-Gadgets cannot yet ship and run their own executables. The v1 `command` host interface supports system binaries only, either absolute paths (`/usr/bin/mdfind`) or bare names resolved against the fixed `PATH` the command capability sets for the child (`mdfind`; the host's own `PATH` is not inherited, ADR 0066). Gadget-bundled binaries (`${gadget-archive}/helper`) are deliberately excluded from v1, because they need more infrastructure than was worth gating the v1 release on. Bundled binaries also need gadgets to know which platform they run on; the `platform` host interface (`current-os`, `current-arch`) provides that.
+Gadgets cannot yet ship and run their own executables. The v1 `command` host interface supports system binaries only, either absolute paths (`/usr/bin/mdfind`) or bare names resolved against the fixed `PATH` the command capability sets for the child (`mdfind`; the host's own `PATH` is not inherited, ADR 0021). Gadget-bundled binaries (`${gadget-archive}/helper`) are deliberately excluded from v1, because they need more infrastructure than was worth gating the v1 release on. Bundled binaries also need gadgets to know which platform they run on; the `platform` host interface (`current-os`, `current-arch`) provides that.
 
 ## Context
 
