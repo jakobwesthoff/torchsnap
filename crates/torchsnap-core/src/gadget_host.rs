@@ -536,6 +536,14 @@ impl GadgetHost {
             .collect()
     }
 
+    /// The settings page of every gadget that declares one (ADR 77), by
+    /// gadget id. Stable for the process, like `gadget_sources`.
+    pub fn settings_pages(
+        &self,
+    ) -> std::collections::HashMap<String, crate::settings::page::SettingsPage> {
+        settings_pages_of(&self.slots)
+    }
+
     // =========================================================
     // Initialization
     // =========================================================
@@ -1340,6 +1348,19 @@ fn find_dispatch_target<'a>(
 // Tests
 // =========================================================
 
+fn settings_pages_of(
+    slots: &[GadgetSlot],
+) -> std::collections::HashMap<String, crate::settings::page::SettingsPage> {
+    slots
+        .iter()
+        .filter_map(|slot| {
+            slot.gadget
+                .settings_page()
+                .map(|page| (slot.gadget.id().to_string(), page))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
@@ -1363,6 +1384,7 @@ pub(super) mod tests {
         catalog_entries: Vec<CatalogEntry>,
         search_response: Option<GadgetResponse>,
         execute_response: PostAction,
+        settings_page: Option<crate::settings::page::SettingsPage>,
     }
 
     impl MockGadget {
@@ -1374,7 +1396,13 @@ pub(super) mod tests {
                 catalog_entries: vec![],
                 search_response: None,
                 execute_response: PostAction::Nothing,
+                settings_page: None,
             }
+        }
+
+        fn with_settings_page(mut self, page: crate::settings::page::SettingsPage) -> Self {
+            self.settings_page = Some(page);
+            self
         }
 
         fn with_prefixes(mut self, prefixes: &[&str]) -> Self {
@@ -1405,6 +1433,10 @@ pub(super) mod tests {
 
         fn search_prefixes(&self) -> &[String] {
             &self.prefixes
+        }
+
+        fn settings_page(&self) -> Option<crate::settings::page::SettingsPage> {
+            self.settings_page.clone()
         }
     }
 
@@ -1945,6 +1977,26 @@ pub(super) mod tests {
     // =======================================================
     // GadgetSourceKind plumbing through the slot
     // =======================================================
+
+    #[test]
+    fn settings_pages_list_only_the_gadgets_that_declare_one() {
+        let page = crate::settings::page::SettingsPage {
+            sections: Vec::new(),
+        };
+        let slots = [
+            test_slot(
+                Arc::new(MockGadget::new("with-page").with_settings_page(page.clone())),
+                GadgetSourceKind::System,
+            ),
+            test_slot(
+                Arc::new(MockGadget::new("without-page")),
+                GadgetSourceKind::Builtin,
+            ),
+        ];
+        let pages = settings_pages_of(&slots);
+        assert_eq!(pages.len(), 1);
+        assert_eq!(pages.get("with-page"), Some(&page));
+    }
 
     #[test]
     fn slot_aggregation_produces_expected_source_map() {
