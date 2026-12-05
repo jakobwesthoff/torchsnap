@@ -97,15 +97,16 @@ impl MainThread {
                 reply.send(f(cx)).ok();
             }))
             .map_err(|_| BridgeError::ShutDown)?;
-        // TODO: name this the one allowed `recv_timeout` once the
-        // disallowed-methods lint is on, and drop a closure whose asker
-        // timed out (F6).
-        answer
-            .recv_timeout(ASK_TIMEOUT)
-            .map_err(|error| match error {
-                std_mpsc::RecvTimeoutError::Timeout => BridgeError::Timeout,
-                std_mpsc::RecvTimeoutError::Disconnected => BridgeError::ShutDown,
-            })
+        // TODO: drop a closure whose asker timed out before it runs (F6).
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "`ask` is the one call that waits for the main thread; it runs off it"
+        )]
+        let answer = answer.recv_timeout(ASK_TIMEOUT);
+        answer.map_err(|error| match error {
+            std_mpsc::RecvTimeoutError::Timeout => BridgeError::Timeout,
+            std_mpsc::RecvTimeoutError::Disconnected => BridgeError::ShutDown,
+        })
     }
 }
 

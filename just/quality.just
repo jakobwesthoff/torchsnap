@@ -7,8 +7,8 @@
 # `fullcycle` recipe runs them all in sequence as a pre-push validation
 # step.
 
-# Run all tests (src-tauri Rust suite + gadget workspace + frontend + tools)
-test: test-crates test-gadgets test-frontend test-tools
+# Run all tests (root workspace + src-tauri + gadget workspace + frontend + tools)
+test: test-workspace test-crates test-gadgets test-frontend test-tools
 
 # Tools under `tools/` that the release depends on carry unittest
 # suites in `tools/tests/`. They use only the Python standard library,
@@ -26,12 +26,13 @@ test-tools:
 test-tools-all:
     PYTHONDONTWRITEBYTECODE=1 uv run --quiet --with skia-pathops --with fonttools python -m unittest discover -s tools/tests -p 'test_*.py'
 
-# Unit tests plus integration tests under `crates/torchsnap-core/tests/` — the
-# latter load the committed `.wasm` fixtures from `tests/fixtures/`,
-# so run `just build-test-fixtures` first if you've edited any
-# fixture source.
+# `torchsnap-core`'s unit and integration tests run in `test-workspace`
+# (`rewrite.just`). The integration tests under
+# `crates/torchsnap-core/tests/` load the committed `.wasm` fixtures from
+# `tests/fixtures/`, so run `just build-test-fixtures` first if you've
+# edited any fixture source.
 
-# Run the Rust test suite of the workspace (torchsnap-core and the Tauri host)
+# Run the Rust test suite of the Tauri host
 test-crates:
     cargo test --manifest-path src-tauri/Cargo.toml --workspace
 
@@ -55,7 +56,8 @@ test-frontend:
 # `lcov.info` per suite for tools that check single lines. They stay
 # out of `fullcycle`. `coverage-crates` needs cargo-llvm-cov and the
 # `llvm-tools` rustup component (`just doctor` checks both); it covers
-# `src-tauri/` only, not the gadget workspace.
+# the Tauri host in `src-tauri/` only, not the root workspace and not
+# the gadget workspace.
 
 # Write test coverage reports for the Rust crate and the frontend
 coverage: coverage-crates coverage-frontend
@@ -72,9 +74,9 @@ coverage-frontend:
     bun run test --coverage
 
 # Check compilation (Rust + WIT + WASM gadgets) and types (TypeScript)
-check: check-crates check-wit check-gadgets check-types
+check: check-workspace check-crates check-wit check-gadgets check-types
 
-# Check the Rust crate compiles
+# Check the Tauri host compiles
 check-crates:
     cargo check --manifest-path src-tauri/Cargo.toml --workspace
 
@@ -83,13 +85,13 @@ check-types:
     bun run tsc --noEmit
 
 # Lint everything (Rust + WASM gadgets + frontend + shell scripts)
-lint: lint-crates lint-gadgets lint-frontend lint-shell
+lint: lint-workspace lint-crates lint-gadgets lint-frontend lint-shell
 
 # Both clippy recipes deny warnings. Every crate in the repo lints
 # clean, so anything new is a regression rather than noise added to a
 # backlog; deliberately kept items carry a targeted `#[allow(...)]`.
 
-# Lint Rust (clippy, including test and bench targets)
+# Lint the Tauri host (clippy, including test and bench targets)
 lint-crates:
     cargo clippy --manifest-path src-tauri/Cargo.toml --workspace --all-targets -- -D warnings
 
@@ -118,9 +120,9 @@ lint-shell:
     tools/lint-shell
 
 # Format everything (Rust + WASM gadgets + WIT + frontend)
-fmt: fmt-crates fmt-gadgets fmt-wit fmt-frontend
+fmt: fmt-workspace fmt-crates fmt-gadgets fmt-wit fmt-frontend
 
-# Format Rust (cargo fmt)
+# Format the Tauri host (cargo fmt)
 fmt-crates:
     cargo fmt --manifest-path src-tauri/Cargo.toml --all
 
@@ -133,9 +135,9 @@ fmt-frontend:
     bun run fmt
 
 # Check formatting without writing (Rust + WASM gadgets + WIT + frontend)
-fmt-check: fmt-check-crates fmt-check-gadgets fmt-check-wit fmt-check-frontend
+fmt-check: fmt-check-workspace fmt-check-crates fmt-check-gadgets fmt-check-wit fmt-check-frontend
 
-# Check Rust formatting
+# Check the Tauri host's formatting
 fmt-check-crates:
     cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
 
@@ -160,16 +162,16 @@ audit:
     just audit-packages || status=1
     exit "$status"
 
-# The host lockfile and the gadget workspace lockfile cover the code
-# that ships. The fixture crates under `crates/torchsnap-core/tests/fixtures/`
+# The root workspace's lockfile, the Tauri host's lockfile and the
+# gadget workspace lockfile cover the code that ships. The fixture crates under `crates/torchsnap-core/tests/fixtures/`
 # only produce test inputs and are not audited.
 
-# Check the host and gadget Cargo lockfiles against the RustSec database
+# Check the root, host and gadget Cargo lockfiles against the RustSec database
 audit-crates:
     #!/usr/bin/env bash
     set -uo pipefail
     status=0
-    for lockfile in src-tauri/Cargo.lock gadgets/Cargo.lock; do
+    for lockfile in Cargo.lock src-tauri/Cargo.lock gadgets/Cargo.lock; do
         echo "== $lockfile"
         cargo audit --file "$lockfile" || status=1
     done

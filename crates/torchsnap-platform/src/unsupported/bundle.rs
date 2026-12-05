@@ -14,7 +14,17 @@ impl BundleInstaller for Unsupported {
             operation: "BundleInstaller::locate",
         })
     }
-    fn install(&self, _staged: &Path, _target: &Path) -> PlatformResult<()> {
+    fn staging_root(&self, _bundle: &Path) -> PlatformResult<PathBuf> {
+        Err(PlatformError::Unsupported {
+            operation: "BundleInstaller::staging_root",
+        })
+    }
+    fn verify_staged(&self, _staged: &Path) -> PlatformResult<()> {
+        Err(PlatformError::Unsupported {
+            operation: "BundleInstaller::verify_staged",
+        })
+    }
+    fn install(&self, _staged: &Path, _bundle: &Path) -> PlatformResult<()> {
         Err(PlatformError::Unsupported {
             operation: "BundleInstaller::install",
         })

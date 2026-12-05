@@ -6,12 +6,20 @@
 //! [`Unsupported`](crate::unsupported::Unsupported); the TODO next to it
 //! names the package that implements it.
 
+pub mod app_discovery;
 pub mod appearance;
+pub mod bundle;
 pub mod clipboard;
 pub mod hotkeys;
 pub mod icons;
+pub mod key_capture;
+pub mod login_item;
 pub mod opener;
+pub mod resources;
+pub mod settings_discovery;
 pub mod single_instance;
+pub mod system;
+pub mod tray;
 pub mod window;
 
 use std::rc::Rc;
@@ -34,8 +42,7 @@ pub fn platform(sinks: &PlatformSinks) -> Platform {
         // TODO: bundle resources (F2b); the app resolves them itself until then.
         resources: unsupported.clone(),
         single_instance: attached_single_instance(sinks, &unsupported),
-        // TODO: bundle swap and relaunch (R7).
-        bundle: unsupported.clone(),
+        bundle: Arc::new(bundle::MacBundleInstaller::new()),
         // TODO: app and settings discovery and system info (F8e).
         app_discovery: unsupported.clone(),
         settings_discovery: unsupported.clone(),
@@ -69,13 +76,10 @@ pub fn main_thread(sinks: &PlatformSinks) -> PlatformResult<MainThreadPlatform> 
     let mtm = MainThreadMarker::new().ok_or(PlatformError::NotMainThread {
         operation: "macos::main_thread",
     })?;
-    let unsupported = Rc::new(Unsupported);
     Ok(MainThreadPlatform {
         window: Rc::new(window::MacWindow::new(mtm)),
         hotkeys: Rc::new(hotkeys::MacHotkeys::new(sinks.on_hotkey.clone())),
-        // TODO: the status item (F8c), reporting to `sinks.on_tray`.
-        tray: unsupported.clone(),
-        // TODO: the key event monitor (F8b).
-        key_capture: unsupported,
+        tray: Rc::new(tray::MacTray::new(mtm, sinks.on_tray.clone())),
+        key_capture: Rc::new(key_capture::MacKeyCapture::new(mtm)),
     })
 }

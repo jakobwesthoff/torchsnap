@@ -6,4 +6,8 @@
 //! declares them and re-exports nothing, so the architecture test can
 //! find every cross-window path by its text.
 
+pub mod console;
 pub mod launcher;
+pub mod settings;
+pub mod update;
+pub mod welcome;

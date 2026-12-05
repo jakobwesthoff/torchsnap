@@ -6,14 +6,13 @@
 # The file is read as text: `tomllib` needs Python 3.11, and the CI
 # runner's `python3` is not pinned.
 
-import json
 import pathlib
 import re
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 CARGO_CONFIG = REPO / ".cargo/config.toml"
-TAURI_CONF = REPO / "src-tauri/tauri.conf.json"
+MIN_MACOS = REPO / "packaging/macos/min-macos"
 
 
 def env_section(text):
@@ -27,11 +26,10 @@ class DeploymentTargetTest(unittest.TestCase):
         self.assertTrue(CARGO_CONFIG.is_file(), ".cargo/config.toml is missing")
         self.env = env_section(CARGO_CONFIG.read_text())
 
-    def test_cargo_pins_the_bundle_minimum_macos_version(self):
+    def test_cargo_pins_the_minimum_macos_version_of_the_release(self):
         match = re.search(r'^MACOSX_DEPLOYMENT_TARGET = "([^"]+)"$', self.env, re.MULTILINE)
         pinned = match.group(1) if match else None
-        conf = json.loads(TAURI_CONF.read_text())
-        self.assertEqual(pinned, conf["bundle"]["macOS"].get("minimumSystemVersion"))
+        self.assertEqual(pinned, MIN_MACOS.read_text().strip())
 
     def test_the_pin_yields_to_the_environment(self):
         # `tauri build` sets the variable itself. A plain string value

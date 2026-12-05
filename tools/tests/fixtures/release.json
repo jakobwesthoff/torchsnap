@@ -1,0 +1,26 @@
+{
+  "version": "0.12.0",
+  "pub_date": "2026-10-02T14:03:00Z",
+  "notes": "### Added\n\n- Updates.\n\n  With a second paragraph.",
+  "platforms": {
+    "darwin-aarch64": {
+      "url": "https://github.com/jakobwesthoff/torchsnap/releases/download/v0.12.0/Torchsnap.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHRlc3QKUldRQkFRRUJBUUVCQVFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUEKdHJ1c3RlZCBjb21tZW50OiB0aW1lc3RhbXA6MQlmaWxlOlRvcmNoc25hcC5hcHAudGFyLmd6CXZlcnNpb246MC4xMi4wCkFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBPT0="
+    }
+  },
+  "releases": [
+    {
+      "version": "0.12.0",
+      "date": "2026-10-02",
+      "notes": "### Added\n\n- Updates.\n\n  With a second paragraph."
+    },
+    {
+      "version": "0.11.1",
+      "date": "2026-09-24",
+      "notes": "### Fixed\n\n- A costume."
+    }
+  ],
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "dmg_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "min_macos": "14.0"
+}

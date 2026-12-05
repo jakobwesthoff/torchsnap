@@ -1,0 +1,25 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Controls, one file per control, each re-exported here by its owner.
+//!
+//! TODO: F3a, F3b and each control's owner fills this module.
+
+pub mod badge;
+pub mod button;
+pub mod checkbox;
+pub mod confirm_button;
+pub mod copy_button;
+pub mod disclosure;
+pub mod drop_zone;
+pub mod filter_pill;
+pub mod key_cap;
+pub mod progress_bar;
+pub mod segmented_control;
+pub mod select;
+pub mod shortcut_keys;
+pub mod shortcut_recorder;
+pub mod slider;
+pub mod switch;
+pub mod tag;

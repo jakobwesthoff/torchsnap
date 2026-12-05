@@ -1,0 +1,18 @@
+# Lints of ADR 0073 for this crate. Clippy reads the clippy.toml next to
+# the manifest of the crate it checks, also when run from the workspace
+# root.
+disallowed-methods = [
+    { path = "std::process::Command::status", reason = "blocks the calling thread; platform code names its exception with #[expect]" },
+    { path = "std::process::Command::output", reason = "blocks the calling thread; platform code names its exception with #[expect]" },
+    { path = "std::process::Command::spawn", reason = "process starts belong in the platform crate, each with #[expect]" },
+    { path = "std::thread::sleep", reason = "blocks a thread; use a GPUI or tokio timer" },
+    { path = "std::sync::mpsc::Receiver::recv", reason = "blocks a thread; MainThread::ask is the one exception" },
+    { path = "std::sync::mpsc::Receiver::recv_timeout", reason = "blocks a thread; MainThread::ask is the one exception" },
+    { path = "tokio::time::sleep", reason = "timers run on GPUI's executor so tests can advance them" },
+]
+
+disallowed-macros = [
+    { path = "std::println", reason = "log through the `log` crate (ADR 0073, D19)" },
+    { path = "std::eprintln", reason = "log through the `log` crate (ADR 0073, D19)" },
+    { path = "std::dbg", reason = "debug output does not ship" },
+]

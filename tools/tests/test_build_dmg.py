@@ -1,0 +1,296 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for tools/build-dmg and packaging/macos/dmg-settings.py (ADR 0087).
+#
+# The layout tests build a real image from a stub app with `hdiutil`,
+# mount it read-only and read the `.DS_Store` dmgbuild wrote, so nothing
+# here needs Finder or a screen. `tools/build-dmg` and the `.DS_Store`
+# reader run through `uv`, which fetches dmgbuild and ds-store; where
+# `uv` or `hdiutil` is missing (any CI runner that is not macOS), the
+# image tests are skipped. The settings tests need neither.
+
+import hashlib
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+TOOL = ROOT / "tools" / "build-dmg"
+SETTINGS = ROOT / "packaging" / "macos" / "dmg-settings.py"
+BACKGROUND = ROOT / "assets" / "dmg-background" / "dmg-background.tiff"
+
+# The window of the DMG Tauri's bundler made, from `bundle.macOS.dmg` in
+# `src-tauri/tauri.conf.json` and `assets/dmg-background/README.md`: a
+# 640 x 500 window whose content, 640 x 468 below Finder's title bar, the
+# background fills, with the two icons centred at these points.
+WINDOW_SIZE = (640, 500)
+APP_POSITION = (150, 250)
+APPLICATIONS_POSITION = (490, 250)
+
+# Versions are pinned in `tools/build-dmg` (ADR 0087); the reader needs
+# the same ds-store and mac-alias to decode what dmgbuild wrote.
+READER_DEPENDENCIES = ["ds-store==1.3.3", "mac-alias==2.2.3"]
+
+# Reads the mounted image: the window and icon view records of its
+# `.DS_Store`, the decoded background alias and the files at the top.
+READER = """
+import hashlib, json, os, sys
+from ds_store import DSStore
+from mac_alias import Alias
+
+mount = sys.argv[1]
+with DSStore.open(os.path.join(mount, ".DS_Store"), "r") as store:
+    root = store["."]
+    alias = Alias.from_bytes(root["icvp"]["backgroundImageAlias"])
+    out = {
+        "bounds": root["bwsp"]["WindowBounds"],
+        "show_toolbar": root["bwsp"]["ShowToolbar"],
+        "show_statusbar": root["bwsp"]["ShowStatusBar"],
+        "show_sidebar": root["bwsp"]["ShowSidebar"],
+        "show_pathbar": root["bwsp"]["ShowPathbar"],
+        "background_type": root["icvp"]["backgroundType"],
+        "icon_size": root["icvp"]["iconSize"],
+        "text_size": root["icvp"]["textSize"],
+        "label_on_bottom": root["icvp"]["labelOnBottom"],
+        "alias_file": alias.target.filename,
+        "alias_volume": alias.volume.name,
+        "locations": {
+            name: list(store[name]["Iloc"])
+            for name in ("Torchsnap.app", "Applications")
+        },
+    }
+out["applications_target"] = os.readlink(os.path.join(mount, "Applications"))
+with open(os.path.join(mount, ".background.tiff"), "rb") as f:
+    out["background_sha256"] = hashlib.sha256(f.read()).hexdigest()
+out["app_files"] = sorted(os.listdir(os.path.join(mount, "Torchsnap.app", "Contents")))
+print(json.dumps(out))
+"""
+
+
+def load_settings(defines):
+    """Run the settings file the way dmgbuild does and return its names."""
+    namespace = {"defines": defines}
+    exec(compile(SETTINGS.read_text(), str(SETTINGS), "exec"), namespace)
+    return namespace
+
+
+def make_stub_app(parent):
+    app = pathlib.Path(parent) / "Torchsnap.app"
+    (app / "Contents" / "MacOS").mkdir(parents=True)
+    (app / "Contents" / "Info.plist").write_text("<plist></plist>")
+    (app / "Contents" / "MacOS" / "torchsnap").write_text("#!/bin/sh\n")
+    return app
+
+
+class SettingsTest(unittest.TestCase):
+    def setUp(self):
+        self.settings = load_settings(
+            {"app": "/somewhere/Torchsnap.app", "background": "/art/bg.tiff"}
+        )
+
+    def test_window_is_640_by_500(self):
+        (_, size) = self.settings["window_rect"]
+        self.assertEqual(tuple(size), WINDOW_SIZE)
+
+    def test_icons_stand_where_tauri_put_them(self):
+        locations = self.settings["icon_locations"]
+        self.assertEqual(locations["Torchsnap.app"], APP_POSITION)
+        self.assertEqual(locations["Applications"], APPLICATIONS_POSITION)
+
+    def test_applications_is_a_symlink_to_the_system_folder(self):
+        self.assertEqual(self.settings["symlinks"], {"Applications": "/Applications"})
+
+    def test_app_and_background_come_from_the_defines(self):
+        self.assertEqual(self.settings["files"], ["/somewhere/Torchsnap.app"])
+        self.assertEqual(self.settings["background"], "/art/bg.tiff")
+
+    def test_icon_names_follow_the_app_bundle_name(self):
+        settings = load_settings({"app": "/x/Other.app", "background": "bg.tiff"})
+        self.assertIn("Other.app", settings["icon_locations"])
+        self.assertNotIn("Torchsnap.app", settings["icon_locations"])
+
+    def test_window_chrome_is_hidden(self):
+        for name in ("show_toolbar", "show_status_bar", "show_pathbar", "show_sidebar"):
+            self.assertFalse(self.settings[name], name)
+
+    def test_icon_view_with_bottom_labels(self):
+        self.assertEqual(self.settings["default_view"], "icon-view")
+        self.assertEqual(self.settings["label_pos"], "bottom")
+        self.assertEqual(self.settings["icon_size"], 128)
+        self.assertEqual(self.settings["text_size"], 16)
+
+    def test_image_is_compressed_hfs_plus(self):
+        self.assertEqual(self.settings["format"], "UDZO")
+        self.assertEqual(self.settings["filesystem"], "HFS+")
+
+    def test_missing_define_names_itself(self):
+        with self.assertRaises(KeyError) as raised:
+            load_settings({"app": "/x/Torchsnap.app"})
+        self.assertIn("background", str(raised.exception))
+
+
+def image_tests_possible():
+    return (
+        sys.platform == "darwin"
+        and shutil.which("uv") is not None
+        and shutil.which("hdiutil") is not None
+    )
+
+
+def run_tool(*args):
+    return subprocess.run(
+        [str(TOOL), *map(str, args)],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+    )
+
+
+@unittest.skipUnless(image_tests_possible(), "needs macOS, uv and hdiutil")
+class BuiltImageTest(unittest.TestCase):
+    """One image is built for all tests: it takes seconds."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.work = tempfile.mkdtemp(prefix="build-dmg-test-")
+        cls.addClassCleanup(shutil.rmtree, cls.work, ignore_errors=True)
+        app = make_stub_app(cls.work)
+        cls.dmg = pathlib.Path(cls.work) / "out" / "Torchsnap.dmg"
+        cls.result = run_tool("--app", app, "--out", cls.dmg)
+        if cls.result.returncode != 0:
+            raise AssertionError(cls.result.stderr)
+        cls.layout = cls.read_layout()
+
+    @classmethod
+    def read_layout(cls):
+        mount = pathlib.Path(cls.work) / "mnt"
+        mount.mkdir()
+        subprocess.run(
+            ["hdiutil", "attach", "-readonly", "-nobrowse", "-noverify",
+             "-mountpoint", str(mount), str(cls.dmg)],
+            check=True, capture_output=True,
+        )  # fmt: skip
+        try:
+            reader = subprocess.run(
+                ["uv", "run", "--quiet"]
+                + [arg for dep in READER_DEPENDENCIES for arg in ("--with", dep)]
+                + ["python", "-I", "-c", READER, str(mount)],
+                check=True, capture_output=True, text=True,
+            )  # fmt: skip
+        finally:
+            subprocess.run(
+                ["hdiutil", "detach", "-force", str(mount)], capture_output=True
+            )
+        return json.loads(reader.stdout)
+
+    def test_output_is_a_compressed_image(self):
+        info = subprocess.run(
+            ["hdiutil", "imageinfo", "-format", str(self.dmg)],
+            capture_output=True, text=True, check=True,
+        )  # fmt: skip
+        self.assertEqual(info.stdout.strip(), "UDZO")
+
+    def test_window_bounds_are_640_by_500(self):
+        # `{{x, y}, {width, height}}`
+        numbers = [int(n) for n in self.layout["bounds"].replace("{", "").replace("}", "").split(",")]
+        self.assertEqual(tuple(numbers[2:]), WINDOW_SIZE)
+
+    def test_icon_positions(self):
+        locations = self.layout["locations"]
+        self.assertEqual(tuple(locations["Torchsnap.app"]), APP_POSITION)
+        self.assertEqual(tuple(locations["Applications"]), APPLICATIONS_POSITION)
+
+    def test_background_is_an_image_alias_to_the_hidden_file(self):
+        self.assertEqual(self.layout["background_type"], 2)
+        self.assertEqual(self.layout["alias_file"], ".background.tiff")
+        self.assertEqual(self.layout["alias_volume"], "Torchsnap")
+
+    def test_background_file_is_the_tracked_tiff_unchanged(self):
+        self.assertEqual(
+            self.layout["background_sha256"],
+            hashlib.sha256(BACKGROUND.read_bytes()).hexdigest(),
+        )
+
+    def test_icon_view_settings(self):
+        self.assertEqual(self.layout["icon_size"], 128)
+        self.assertEqual(self.layout["text_size"], 16)
+        self.assertTrue(self.layout["label_on_bottom"])
+
+    def test_no_window_chrome(self):
+        for name in ("show_toolbar", "show_statusbar", "show_sidebar", "show_pathbar"):
+            self.assertFalse(self.layout[name], name)
+
+    def test_applications_symlink(self):
+        self.assertEqual(self.layout["applications_target"], "/Applications")
+
+    def test_app_is_copied_in(self):
+        self.assertEqual(self.layout["app_files"], ["Info.plist", "MacOS"])
+
+
+@unittest.skipUnless(image_tests_possible(), "needs macOS, uv and hdiutil")
+class ToolArgumentsTest(unittest.TestCase):
+    def setUp(self):
+        self.work = tempfile.mkdtemp(prefix="build-dmg-test-")
+        self.addCleanup(shutil.rmtree, self.work, ignore_errors=True)
+
+    def test_missing_app_fails_without_writing_an_image(self):
+        out = pathlib.Path(self.work) / "x.dmg"
+        result = run_tool("--app", pathlib.Path(self.work) / "None.app", "--out", out)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("None.app", result.stderr)
+        self.assertFalse(out.exists())
+
+    def test_app_must_be_a_bundle_directory(self):
+        not_a_bundle = pathlib.Path(self.work) / "file.txt"
+        not_a_bundle.write_text("x")
+        result = run_tool("--app", not_a_bundle, "--out", pathlib.Path(self.work) / "x.dmg")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("file.txt", result.stderr)
+
+    def test_missing_background_fails_naming_it(self):
+        app = make_stub_app(self.work)
+        result = run_tool(
+            "--app", app, "--out", pathlib.Path(self.work) / "x.dmg",
+            "--background", pathlib.Path(self.work) / "nope.tiff",
+        )  # fmt: skip
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("nope.tiff", result.stderr)
+
+    def test_existing_output_is_replaced(self):
+        app = make_stub_app(self.work)
+        out = pathlib.Path(self.work) / "Torchsnap.dmg"
+        out.write_text("stale")
+        result = run_tool("--app", app, "--out", out)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreater(out.stat().st_size, len("stale"))
+        header = subprocess.run(
+            ["hdiutil", "imageinfo", "-format", str(out)], capture_output=True, text=True
+        )
+        self.assertEqual(header.stdout.strip(), "UDZO")
+
+    def test_volume_name_option(self):
+        app = make_stub_app(self.work)
+        out = pathlib.Path(self.work) / "T.dmg"
+        result = run_tool("--app", app, "--out", out, "--volume-name", "Torchsnap Beta")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # Without `-mountpoint`, Finder's `/Volumes/<volume name>` is where
+        # the volume name shows up.
+        attached = subprocess.run(
+            ["hdiutil", "attach", "-readonly", "-nobrowse", "-noverify", str(out)],
+            capture_output=True, text=True, check=True,
+        )  # fmt: skip
+        subprocess.run(
+            ["hdiutil", "detach", "-force", "/Volumes/Torchsnap Beta"], capture_output=True
+        )
+        self.assertIn("/Volumes/Torchsnap Beta", attached.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

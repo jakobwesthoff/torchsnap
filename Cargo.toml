@@ -10,6 +10,7 @@ members = [
     "crates/torchsnap-platform",
     "crates/torchsnap-ui",
     "crates/torchsnap-app",
+    "tools/sign-update",
 ]
 exclude = ["src-tauri", "gadgets", "crates/torchsnap-core/tests/fixtures"]
 

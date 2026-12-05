@@ -56,6 +56,17 @@ pub enum PlatformError {
         operation: &'static str,
         message: String,
     },
+    /// The user cancelled a prompt the call needed, such as the
+    /// administrator password prompt of an install.
+    Cancelled { operation: &'static str },
+    /// The installed bundle was not replaced. `kept_backup` is set when
+    /// the previous version did not return to its place and says where
+    /// it is instead.
+    NotReplaced {
+        operation: &'static str,
+        message: String,
+        kept_backup: Option<PathBuf>,
+    },
 }
 
 impl PlatformError {
@@ -77,6 +88,21 @@ impl fmt::Display for PlatformError {
                 write!(f, "{operation} must run on the main thread")
             }
             Self::Failed { operation, message } => write!(f, "{operation} failed: {message}"),
+            Self::Cancelled { operation } => write!(f, "{operation} was cancelled"),
+            Self::NotReplaced {
+                operation,
+                message,
+                kept_backup: None,
+            } => write!(f, "{operation} failed: {message}"),
+            Self::NotReplaced {
+                operation,
+                message,
+                kept_backup: Some(backup),
+            } => write!(
+                f,
+                "{operation} failed: {message}; the previous version is kept at {}",
+                backup.display()
+            ),
         }
     }
 }
@@ -165,13 +191,25 @@ pub trait SingleInstance: Send + Sync {
 
 /// Swaps an installed bundle for a staged one and relaunches it. The rules
 /// that decide whether an install is allowed live in core; this trait only
-/// moves files and starts processes.
+/// checks signatures, moves files and starts processes. Core's
+/// `BundleSwap` has the same operations; the app maps one onto the other.
+/// Every call blocks, so callers run it off the main thread.
 pub trait BundleInstaller: Send + Sync {
-    /// The bundle the running binary belongs to.
+    /// The bundle the running binary belongs to. Core's `location.rs`
+    /// decides whether it can replace itself there.
     fn locate(&self) -> PlatformResult<PathBuf>;
-    /// Replaces `target` with `staged`, asking for administrator rights
-    /// when the user cannot write `target`'s parent.
-    fn install(&self, staged: &Path, target: &Path) -> PlatformResult<()>;
+    /// A directory on `bundle`'s volume for the staging directory, as the
+    /// swap is a rename and works only within one volume.
+    fn staging_root(&self, bundle: &Path) -> PlatformResult<PathBuf>;
+    /// Checks the code signature of the staged bundle.
+    fn verify_staged(&self, staged: &Path) -> PlatformResult<()>;
+    /// Replaces `bundle` with `staged`, asking for administrator rights
+    /// when the user cannot write `bundle`'s parent. A cancelled prompt is
+    /// [`PlatformError::Cancelled`]; any other failure is
+    /// [`PlatformError::NotReplaced`], naming the previous version's place
+    /// when it did not return to `bundle`.
+    fn install(&self, staged: &Path, bundle: &Path) -> PlatformResult<()>;
+    /// Starts `bundle` once this process has exited.
     fn relaunch(&self, bundle: &Path) -> PlatformResult<()>;
 }
 
@@ -277,7 +315,13 @@ pub trait Hotkeys {
 /// One entry of the tray menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayMenuItem {
-    Item { id: String, label: String },
+    /// `accelerator` is a key equivalent such as `CmdOrCtrl+Q`, drawn in
+    /// the menu and active while the menu is open.
+    Item {
+        id: String,
+        label: String,
+        accelerator: Option<String>,
+    },
     Separator,
 }
 
@@ -295,6 +339,9 @@ pub trait Tray {
     fn show(&self, icon_png: &[u8], menu: Vec<TrayMenuItem>) -> PlatformResult<()>;
     fn set_label(&self, id: &str, label: &str) -> PlatformResult<()>;
     fn set_visible(&self, id: &str, visible: bool) -> PlatformResult<()>;
+    /// The status item's id as the OS-side library names it, which the
+    /// control channel reports. `None` before `show` and when it failed.
+    fn id(&self) -> Option<String>;
 }
 
 /// The physical key of a key event, which GPUI's `Keystroke` lacks.
@@ -305,7 +352,8 @@ pub struct KeyCode(pub u16);
 pub trait KeyCapture {
     fn begin(&self) -> PlatformResult<()>;
     fn end(&self);
-    /// The key code of the latest key-down event since `begin`.
+    /// The key code of the key event being dispatched while a recording is
+    /// active. Valid only inside a key callback.
     fn current_key(&self) -> Option<KeyCode>;
 }
 

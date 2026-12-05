@@ -1,0 +1,5 @@
+# Build-machine paths that may stay in a release binary.
+# `tools/verify-bundle --check-paths` fails on every occurrence of the
+# home directory or the checkout path in the binary's strings, except
+# for a path that starts with one of the entries below. An entry is a
+# literal path prefix, one per line.

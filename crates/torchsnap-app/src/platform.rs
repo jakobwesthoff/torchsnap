@@ -13,6 +13,7 @@ use crate::adapters::host_services::HotkeyHandlers;
 use crate::app_state::AppState;
 use crate::bridge::main_thread::MainThread;
 use crate::single_instance;
+use crate::tray;
 
 /// The hotkey handlers the press sink runs, shared with the host
 /// services adapter that registers them.
@@ -26,15 +27,21 @@ pub fn init(cx: &mut App) {
     let handlers = Arc::new(HotkeyHandlers::default());
     let press = handlers.clone();
     let main_thread = cx.try_global::<MainThread>().cloned();
-    // TODO: route tray events to the main thread (F8c).
+    let launch_target = main_thread.clone();
     let sinks = PlatformSinks {
         on_hotkey: Arc::new(move |id| press.press(id)),
-        on_launch: Arc::new(move |launch| match &main_thread {
+        on_launch: Arc::new(move |launch| match &launch_target {
             Some(main_thread) => {
                 let action = single_instance::route(&launch);
                 main_thread.post(move |cx| single_instance::deliver(action, cx));
             }
             None => log::warn!("a forwarded launch arrived before the main thread queue"),
+        }),
+        // The status item calls from inside an AppKit callback, so the
+        // click only queues its work for the foreground.
+        on_tray: Arc::new(move |event| match &main_thread {
+            Some(main_thread) => main_thread.post(move |cx| tray::handle(event, cx)),
+            None => log::warn!("a tray event arrived before the main thread queue"),
         }),
         ..PlatformSinks::discard()
     };

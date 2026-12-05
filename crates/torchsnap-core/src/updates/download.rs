@@ -2,6 +2,400 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Downloading update archives with a size cap.
+//! HTTP downloads with a size cap.
 //!
-//! TODO: R6 fills this module.
+//! The engine fetches the feed and the archive through [`Downloader`],
+//! so its tests run on a fake without a network. [`HttpDownloader`] is
+//! the real one: core's `reqwest` (rustls, the macOS certificate store)
+//! driven to completion on core's runtime, redirects followed (GitHub
+//! release downloads redirect to a CDN).
+//!
+//! A body is read into memory, as the Tauri updater does, and the read
+//! stops at a caller-given limit: an announced `Content-Length` above it
+//! fails before anything is read, a longer stream fails once it passes
+//! it.
+
+use std::fmt;
+use std::time::Duration;
+
+use reqwest::header::ACCEPT;
+use reqwest::redirect;
+use url::Url;
+
+use crate::runtime;
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// The longest wait for the next bytes of a response, so a stalled
+/// download fails while a slow one keeps going.
+const READ_TIMEOUT: Duration = Duration::from_secs(60);
+const MAX_REDIRECTS: usize = 10;
+
+/// A successful (2xx) response. 204 arrives here with an empty body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Response {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DownloadError {
+    /// No response: DNS, connection, TLS, a refused plain-http URL, a
+    /// body cut short.
+    Transport(String),
+    /// A response with a status outside 2xx.
+    Status(u16),
+    TooLarge {
+        limit: u64,
+    },
+}
+
+impl fmt::Display for DownloadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Transport(detail) => f.write_str(detail),
+            Self::Status(status) => write!(f, "the server answered with status {status}"),
+            Self::TooLarge { limit } => write!(f, "the response is larger than {limit} bytes"),
+        }
+    }
+}
+
+impl std::error::Error for DownloadError {}
+
+pub trait Downloader: Send + Sync {
+    /// GETs `url` with `Accept: <accept>` and returns at most `limit`
+    /// body bytes. `progress` receives the bytes read so far and the
+    /// announced length. Blocks; must not be called from an async task.
+    fn get(
+        &self,
+        url: &Url,
+        accept: &str,
+        limit: u64,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<Response, DownloadError>;
+}
+
+pub struct HttpDownloader {
+    client: reqwest::Client,
+}
+
+impl HttpDownloader {
+    /// With `https_only`, every request and every redirect target must
+    /// be https.
+    pub fn new(https_only: bool) -> Self {
+        // Without transparent decompression the body is the exact bytes
+        // the server sent, which is what the signature covers.
+        let client = reqwest::Client::builder()
+            .https_only(https_only)
+            .redirect(redirect::Policy::limited(MAX_REDIRECTS))
+            .connect_timeout(CONNECT_TIMEOUT)
+            .read_timeout(READ_TIMEOUT)
+            .no_gzip()
+            .no_brotli()
+            .no_deflate()
+            .no_zstd()
+            .user_agent("Torchsnap updater")
+            .build()
+            .expect("a client with these settings always builds");
+        Self { client }
+    }
+}
+
+impl Downloader for HttpDownloader {
+    fn get(
+        &self,
+        url: &Url,
+        accept: &str,
+        limit: u64,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<Response, DownloadError> {
+        let transport = |error: reqwest::Error| DownloadError::Transport(error.to_string());
+        runtime::block_on(async {
+            let mut response = self
+                .client
+                .get(url.as_str())
+                .header(ACCEPT, accept)
+                .send()
+                .await
+                .map_err(transport)?;
+            let status = response.status().as_u16();
+            if !(200..300).contains(&status) {
+                return Err(DownloadError::Status(status));
+            }
+            let mut body = CappedBody::new(response.content_length(), limit)?;
+            while let Some(chunk) = response.chunk().await.map_err(transport)? {
+                body.push(&chunk, progress)?;
+            }
+            Ok(Response {
+                status,
+                body: body.finish()?,
+            })
+        })
+    }
+}
+
+/// Collects a body chunk by chunk and stops at the limit.
+struct CappedBody {
+    body: Vec<u8>,
+    content_length: Option<u64>,
+    limit: u64,
+}
+
+impl CappedBody {
+    fn new(content_length: Option<u64>, limit: u64) -> Result<Self, DownloadError> {
+        if content_length.is_some_and(|length| length > limit) {
+            return Err(DownloadError::TooLarge { limit });
+        }
+        Ok(Self {
+            body: Vec::new(),
+            content_length,
+            limit,
+        })
+    }
+
+    fn push(
+        &mut self,
+        chunk: &[u8],
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<(), DownloadError> {
+        if self.body.len() as u64 + chunk.len() as u64 > self.limit {
+            return Err(DownloadError::TooLarge { limit: self.limit });
+        }
+        self.body.extend_from_slice(chunk);
+        progress(self.body.len() as u64, self.content_length);
+        Ok(())
+    }
+
+    fn finish(self) -> Result<Vec<u8>, DownloadError> {
+        if let Some(length) = self.content_length
+            && length != self.body.len() as u64
+        {
+            return Err(DownloadError::Transport(format!(
+                "the body ended after {} of {length} bytes",
+                self.body.len()
+            )));
+        }
+        Ok(self.body)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use httpmock::Method::GET;
+    use httpmock::MockServer;
+
+    use super::*;
+
+    type ProgressCall = (u64, Option<u64>);
+
+    /// Feeds `reader` through a [`CappedBody`] in 64 KiB chunks, as the
+    /// network delivers it.
+    fn read_capped(
+        reader: &mut dyn std::io::Read,
+        content_length: Option<u64>,
+        limit: u64,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<Vec<u8>, DownloadError> {
+        let mut body = CappedBody::new(content_length, limit)?;
+        let mut chunk = vec![0_u8; 64 * 1024];
+        loop {
+            let read = reader.read(&mut chunk).unwrap();
+            if read == 0 {
+                return body.finish();
+            }
+            body.push(&chunk[..read], progress)?;
+        }
+    }
+
+    fn get(
+        downloader: &HttpDownloader,
+        url: &str,
+        accept: &str,
+        limit: u64,
+    ) -> (Result<Response, DownloadError>, Vec<ProgressCall>) {
+        let mut seen = Vec::new();
+        let result = downloader.get(
+            &Url::parse(url).unwrap(),
+            accept,
+            limit,
+            &mut |done, total| seen.push((done, total)),
+        );
+        (result, seen)
+    }
+
+    // =========================================================
+    // The capped read
+    // =========================================================
+
+    #[test]
+    fn reads_a_body_within_the_limit_and_reports_progress() {
+        let data = vec![7_u8; 100_000];
+        let mut seen = Vec::new();
+        let body = read_capped(
+            &mut data.as_slice(),
+            Some(100_000),
+            200_000,
+            &mut |done, total| seen.push((done, total)),
+        )
+        .unwrap();
+        assert_eq!(body, data);
+        assert_eq!(seen.last(), Some(&(100_000, Some(100_000))));
+        assert!(seen.windows(2).all(|pair| pair[0].0 < pair[1].0));
+    }
+
+    #[test]
+    fn a_body_of_exactly_the_limit_passes() {
+        let data = vec![1_u8; 4096];
+        let body = read_capped(&mut data.as_slice(), None, 4096, &mut |_, _| {}).unwrap();
+        assert_eq!(body.len(), 4096);
+    }
+
+    #[test]
+    fn a_streamed_body_beyond_the_limit_fails() {
+        let data = vec![1_u8; 4097];
+        assert_eq!(
+            read_capped(&mut data.as_slice(), None, 4096, &mut |_, _| {}),
+            Err(DownloadError::TooLarge { limit: 4096 })
+        );
+    }
+
+    #[test]
+    fn an_announced_length_beyond_the_limit_fails_before_reading() {
+        let mut never_read = std::io::Read::take(std::io::repeat(0), u64::MAX);
+        assert_eq!(
+            read_capped(&mut never_read, Some(5000), 4096, &mut |_, _| {
+                panic!("nothing is read")
+            }),
+            Err(DownloadError::TooLarge { limit: 4096 })
+        );
+    }
+
+    #[test]
+    fn a_body_shorter_than_announced_fails() {
+        let data = vec![1_u8; 10];
+        assert!(matches!(
+            read_capped(&mut data.as_slice(), Some(20), 4096, &mut |_, _| {}),
+            Err(DownloadError::Transport(_))
+        ));
+    }
+
+    // =========================================================
+    // HTTP against a local server
+    // =========================================================
+
+    #[test]
+    fn fetches_a_body_with_the_accept_header() {
+        let server = MockServer::start();
+        let mock = server.mock(|when, then| {
+            when.method(GET)
+                .path("/feed")
+                .header("accept", "application/json");
+            then.status(200).body("{\"version\":\"0.17.0\"}");
+        });
+        let (result, seen) = get(
+            &HttpDownloader::new(false),
+            &server.url("/feed"),
+            "application/json",
+            1024,
+        );
+        mock.assert();
+        let response = result.unwrap();
+        assert_eq!(response.status, 200);
+        assert_eq!(response.body, b"{\"version\":\"0.17.0\"}");
+        assert_eq!(seen.last().map(|(done, _)| *done), Some(20));
+    }
+
+    #[test]
+    fn no_content_is_a_response_not_an_error() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path("/feed");
+            then.status(204);
+        });
+        let (result, _) = get(
+            &HttpDownloader::new(false),
+            &server.url("/feed"),
+            "*/*",
+            1024,
+        );
+        assert_eq!(
+            result,
+            Ok(Response {
+                status: 204,
+                body: Vec::new()
+            })
+        );
+    }
+
+    #[test]
+    fn an_error_status_is_an_error() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path("/feed");
+            then.status(404).body("not here");
+        });
+        let (result, _) = get(
+            &HttpDownloader::new(false),
+            &server.url("/feed"),
+            "*/*",
+            1024,
+        );
+        assert_eq!(result, Err(DownloadError::Status(404)));
+    }
+
+    #[test]
+    fn follows_redirects() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path("/download");
+            then.status(302)
+                .header("location", server.url("/cdn/archive"));
+        });
+        server.mock(|when, then| {
+            when.method(GET).path("/cdn/archive");
+            then.status(200).body("archive");
+        });
+        let (result, _) = get(
+            &HttpDownloader::new(false),
+            &server.url("/download"),
+            "application/octet-stream",
+            1024,
+        );
+        assert_eq!(result.unwrap().body, b"archive");
+    }
+
+    #[test]
+    fn a_response_beyond_the_limit_fails() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path("/archive");
+            then.status(200).body(vec![0_u8; 2048]);
+        });
+        let (result, _) = get(
+            &HttpDownloader::new(false),
+            &server.url("/archive"),
+            "*/*",
+            1024,
+        );
+        assert_eq!(result, Err(DownloadError::TooLarge { limit: 1024 }));
+    }
+
+    #[test]
+    fn https_only_refuses_a_plain_http_url() {
+        let server = MockServer::start();
+        let mock = server.mock(|when, then| {
+            when.method(GET).path("/feed");
+            then.status(200).body("{}");
+        });
+        let (result, _) = get(
+            &HttpDownloader::new(true),
+            &server.url("/feed"),
+            "*/*",
+            1024,
+        );
+        assert!(
+            matches!(result, Err(DownloadError::Transport(_))),
+            "{result:?}"
+        );
+        mock.assert_calls(0);
+    }
+}

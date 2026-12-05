@@ -1,0 +1,119 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Shared setup of the bundle tool tests: a stub arm64 binary and a
+# resource tree that satisfies the repository's real manifest, so the
+# tests exercise `packaging/macos/` as it is tracked.
+
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+REPO = pathlib.Path(__file__).resolve().parent.parent.parent
+BUNDLE_APP = REPO / "tools/bundle-app"
+VERIFY_BUNDLE = REPO / "tools/verify-bundle"
+MANIFEST = REPO / "packaging/macos/resources.manifest"
+MIN_MACOS = REPO / "packaging/macos/min-macos"
+REQUIRED = REPO / "packaging/macos/required-resources.txt"
+
+
+def manifest_entries(path=MANIFEST):
+    """The (source, destination) pairs of a manifest, comments dropped."""
+    entries = []
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            source, destination = line.split()
+            entries.append((source, destination))
+    return entries
+
+
+def populate_source_tree(root, skip=()):
+    """Create a file for every manifest source below `root`.
+
+    A source without a file suffix is a directory with one file in it,
+    a glob gets one match. Sources named in `skip` are left out, to
+    test the failure for a missing one.
+    """
+    required = [
+        l.strip()
+        for l in REQUIRED.read_text().splitlines()
+        if l.strip() and not l.startswith("#")
+    ]
+    for source, destination in manifest_entries():
+        if source in skip:
+            continue
+        if "*" in source:
+            # Name the matches after the required files that land in the
+            # glob's destination, so the bundle can satisfy them.
+            names = [
+                pathlib.PurePosixPath(r).name
+                for r in required
+                if str(pathlib.PurePosixPath(r).parent) == destination
+            ] or ["sample" + source.split("*")[-1]]
+            paths = [root / source.replace("*", "x").rsplit("/", 1)[0] / n for n in names]
+        else:
+            path = root / source
+            paths = [path / "sample.webp" if "." not in path.name else path]
+        for path in paths:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"stub " + source.encode())
+
+
+def compile_stub(directory, min_os="11.0", arch="arm64", text=None):
+    """Compile a tiny Mach-O executable for `arch` with the given minos.
+
+    `text` lands in the binary as a string constant, to give the
+    path-leak check something to find.
+    """
+    source = directory / "stub.c"
+    source.write_text(
+        'const char *marker = "%s";\nint main(void) { return marker[0]; }\n'
+        % (text or "stub")
+    )
+    binary = directory / ("stub-" + arch + "-" + min_os)
+    subprocess.run(
+        ["cc", "-arch", arch, "-mmacosx-version-min=" + min_os, "-o", str(binary), str(source)],
+        check=True,
+        capture_output=True,
+    )
+    return binary
+
+
+class BundleCase(unittest.TestCase):
+    """A scratch directory with a stub binary and a source tree."""
+
+    def setUp(self):
+        if shutil.which("cc") is None:
+            self.skipTest("needs a C compiler for the stub binary")
+        self.scratch = pathlib.Path(tempfile.mkdtemp(prefix="bundle-test-"))
+        self.addCleanup(shutil.rmtree, self.scratch, ignore_errors=True)
+        self.sources = self.scratch / "sources"
+        self.sources.mkdir()
+        populate_source_tree(self.sources)
+        self.out = self.scratch / "out"
+        self.app = self.out / "Torchsnap.app"
+
+    def run_tool(self, tool, *args, env=None):
+        return subprocess.run(
+            [str(tool), *map(str, args)], capture_output=True, text=True, env=env
+        )
+
+    def assemble(self, binary=None, version="1.2.3", extra=()):
+        binary = binary or compile_stub(self.scratch)
+        return self.run_tool(
+            BUNDLE_APP,
+            "--binary", binary,
+            "--version", version,
+            "--out", self.out,
+            "--source-root", self.sources,
+            *extra,
+        )
+
+    def assemble_ok(self, **kwargs):
+        result = self.assemble(**kwargs)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result

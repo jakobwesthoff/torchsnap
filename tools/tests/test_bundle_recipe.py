@@ -1,0 +1,60 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Static checks of just/bundle.just. The recipe builds a release binary,
+# which no unit test does, so the checks read its text and ask `just`
+# whether the Justfile still parses with it.
+
+import pathlib
+import re
+import shutil
+import subprocess
+import unittest
+
+REPO = pathlib.Path(__file__).resolve().parent.parent.parent
+RECIPE = (REPO / "just/bundle.just").read_text()
+
+
+class BundleRecipeTest(unittest.TestCase):
+    def test_the_justfile_imports_the_recipes_optionally(self):
+        self.assertIn("import? 'just/bundle.just'", (REPO / "Justfile").read_text())
+
+    def test_just_lists_both_recipes(self):
+        if shutil.which("just") is None:
+            self.skipTest("just is not installed")
+        summary = subprocess.run(
+            ["just", "--summary"], cwd=REPO, capture_output=True, text=True, check=True
+        ).stdout.split()
+        self.assertIn("bundle", summary)
+        self.assertIn("bundle-verify", summary)
+
+    def test_the_release_target_dir_defaults_below_private_tmp(self):
+        self.assertRegex(RECIPE, r'target_dir="\$\{TORCHSNAP_RELEASE_TARGET_DIR:-/private/tmp/')
+
+    def test_a_target_dir_below_home_is_refused(self):
+        self.assertRegex(RECIPE, r'"\$HOME"/\*\) .*exit 1')
+
+    def test_home_and_checkout_are_remapped_checkout_last(self):
+        home = RECIPE.index("--remap-path-prefix=$HOME=")
+        checkout = RECIPE.index("--remap-path-prefix=$checkout=")
+        self.assertLess(home, checkout)
+
+    def test_the_deployment_target_comes_from_the_min_macos_file(self):
+        self.assertRegex(RECIPE, r"MACOSX_DEPLOYMENT_TARGET=.*packaging/macos/min-macos")
+
+    def test_the_version_comes_from_the_app_crate(self):
+        self.assertRegex(RECIPE, r'select\(\.name == "torchsnap-app"\)')
+
+    def test_the_bundle_is_checked_for_paths_after_assembly(self):
+        assemble = RECIPE.index("\n    tools/bundle-app")
+        verify = RECIPE.index("\n    tools/verify-bundle")
+        self.assertLess(assemble, verify)
+        self.assertRegex(RECIPE[verify:], r"verify-bundle .*--check-paths")
+
+    def test_the_recipe_builds_only_the_torchsnap_binary_in_release(self):
+        self.assertRegex(RECIPE, r"cargo build --release -p torchsnap-app --bin torchsnap")
+
+
+if __name__ == "__main__":
+    unittest.main()

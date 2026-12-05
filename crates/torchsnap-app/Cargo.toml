@@ -40,3 +40,6 @@ gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }
 gpui_apple.workspace = true
 torchsnap-ui = { path = "../torchsnap-ui", features = ["test-support"] }
+
+[lints.clippy]
+unwrap_used = "deny"

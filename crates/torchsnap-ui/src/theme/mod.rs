@@ -8,6 +8,9 @@
 //! appearance; the WebView launcher's own theme preference sits in its
 //! `localStorage`, out of reach for a native build.
 
+pub mod colors;
+pub mod metrics;
+
 use gpui::{App, Global, Hsla, WindowAppearance, rgb, rgba};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -33,6 +36,8 @@ pub struct Palette {
     /// The card's two drop shadows, near and far.
     pub card_shadow_near: Hsla,
     pub card_shadow_far: Hsla,
+    /// The ring around a control focused from the keyboard.
+    pub focus_ring: Hsla,
 }
 
 impl Palette {
@@ -52,6 +57,7 @@ impl Palette {
             card_highlight: rgba(0xffffff0f).into(),
             card_shadow_near: rgba(0x0000001f).into(),
             card_shadow_far: rgba(0x00000029).into(),
+            focus_ring: rgb(0xff6900).into(),
         }
     }
 
@@ -71,6 +77,7 @@ impl Palette {
             card_highlight: rgba(0xffffff0f).into(),
             card_shadow_near: rgba(0x0000001f).into(),
             card_shadow_far: rgba(0x00000029).into(),
+            focus_ring: rgb(0xff6900).into(),
         }
     }
 

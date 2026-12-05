@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Template of the bundle's Info.plist, rendered by `tools/bundle-app`.
+  `@VERSION@` becomes the short version and the build version,
+  `@MIN_MACOS@` the content of `packaging/macos/min-macos`.
+
+  Registers `.torchsnap` gadget archives as an exported type owned by
+  Torchsnap, so Finder opens them with the app (ADR 52). The exported
+  type and the document type carry the same identifier and icon.
+
+  `CFBundleIconName` names the app icon in `Assets.car`, the asset
+  catalog `just app-icon-compile` makes from the Icon Composer document
+  (`assets/app-icon/README.md`). macOS 26 draws the icon from it in every
+  appearance; `CFBundleIconFile` (`icon.icns`) is its fallback.
+
+  `LSUIElement` keeps the Dock icon from appearing while the app starts.
+  The binary runs without a Dock presence on its own; the key only
+  covers the time before it does.
+-->
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>English</string>
+    <key>CFBundleDisplayName</key>
+    <string>Torchsnap</string>
+    <key>CFBundleExecutable</key>
+    <string>torchsnap</string>
+    <key>CFBundleIdentifier</key>
+    <string>app.torchsnap</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Torchsnap</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>CSResourcesFileMapped</key>
+    <true/>
+    <key>LSMinimumSystemVersion</key>
+    <string>@MIN_MACOS@</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>CFBundleIconFile</key>
+    <string>icon.icns</string>
+    <key>CFBundleIconName</key>
+    <string>AppIcon</string>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>app.torchsnap.gadget</string>
+            <key>UTTypeDescription</key>
+            <string>Torchsnap Gadget</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+            </array>
+            <key>UTTypeIconFile</key>
+            <string>gadget-document.icns</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>torchsnap</string>
+                </array>
+                <key>public.mime-type</key>
+                <array>
+                    <string>application/vnd.torchsnap.gadget+zip</string>
+                </array>
+            </dict>
+        </dict>
+    </array>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Torchsnap Gadget</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>app.torchsnap.gadget</string>
+            </array>
+            <key>CFBundleTypeIconFile</key>
+            <string>gadget-document.icns</string>
+        </dict>
+    </array>
+</dict>
+</plist>

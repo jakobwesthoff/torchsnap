@@ -12,6 +12,10 @@ use crate::{Opener, PlatformError, PlatformResult};
 
 pub struct MacOpener;
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "open(1) reports a failure only through its exit status; callers run off the main thread"
+)]
 fn run_open(operation: &'static str, args: &[&str]) -> PlatformResult<()> {
     debug_assert!(
         !crate::is_main_thread(),

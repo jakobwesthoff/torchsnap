@@ -1,17 +1,18 @@
 # =========================================================
 # Host build environment
 #
-# `tauri build` runs cargo with MACOSX_DEPLOYMENT_TARGET set to
-# the bundle's minimum macOS version,
-# `bundle.macOS.minimumSystemVersion` in
-# `src-tauri/tauri.conf.json`. Plain cargo and `tauri dev` run
-# without it. Build scripts that compile C code through `cc`
-# rerun when the variable changes, so every switch between the
-# two recompiled those crates. With the same value set here,
-# all of them build in one environment. A value set in the
-# environment still takes precedence, which is how `tauri
-# build` passes its own; `tools/tests/test_build_environment.py`
-# checks that both values agree.
+# The value is the macOS minimum of the release, the content of
+# `packaging/macos/min-macos`. `tools/verify-bundle` fails when the
+# binary's minos differs from it, and
+# `tools/tests/test_build_environment.py` checks that this file
+# agrees with it.
+#
+# `tauri build` runs cargo with MACOSX_DEPLOYMENT_TARGET set to its
+# own minimum, `bundle.macOS.minimumSystemVersion` in
+# `src-tauri/tauri.conf.json`, and a value set in the environment
+# takes precedence over the one here. Build scripts that compile C
+# code through `cc` rerun when the variable changes, so a switch
+# between a Tauri build and a plain cargo build recompiles them.
 #
 # Cargo reads this file from every directory below the
 # repository root: `src-tauri/`, where the Tauri CLI runs
@@ -21,4 +22,4 @@
 # =========================================================
 
 [env]
-MACOSX_DEPLOYMENT_TARGET = "10.13"
+MACOSX_DEPLOYMENT_TARGET = "11.0"

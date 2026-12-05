@@ -239,6 +239,10 @@ fn web_search_entry(query: &str) -> SourcedEntry {
 // =========================================================
 
 impl LauncherPort for MockLauncher {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the mock's own search thread sleeps to answer with a real gadget's latency"
+    )]
     fn search(&self, query: String, sink: SearchSink) -> SearchHandle {
         let cancelled = Arc::new(AtomicBool::new(false));
         let catalog = self.catalog.clone();
@@ -419,7 +423,12 @@ mod tests {
             "quit".into(),
             Box::new(move |message| sender.send(message).expect("receiver alive")),
         ));
-        assert!(receiver.recv_timeout(Duration::from_millis(300)).is_err());
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the test waits on its own channel for a message that must not come"
+        )]
+        let message = receiver.recv_timeout(Duration::from_millis(300));
+        assert!(message.is_err());
     }
 
     #[test]

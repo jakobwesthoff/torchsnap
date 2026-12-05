@@ -5,4 +5,6 @@
 //! Pieces two windows need. A window may import them; they import no
 //! window.
 
+pub mod gadget_icon;
 pub mod launcher_parts;
+pub mod shortcut_section;

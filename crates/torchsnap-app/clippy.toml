@@ -1,0 +1,32 @@
+# Lints of ADR 0073 for this crate. Clippy reads the clippy.toml next to
+# the manifest of the crate it checks, also when run from the workspace
+# root.
+disallowed-methods = [
+    { path = "std::process::Command::status", reason = "blocks the calling thread; platform code names its exception with #[expect]" },
+    { path = "std::process::Command::output", reason = "blocks the calling thread; platform code names its exception with #[expect]" },
+    { path = "std::process::Command::spawn", reason = "process starts belong in the platform crate, each with #[expect]" },
+    { path = "std::thread::sleep", reason = "blocks a thread; use a GPUI or tokio timer" },
+    { path = "std::sync::mpsc::Receiver::recv", reason = "blocks a thread; MainThread::ask is the one exception" },
+    { path = "std::sync::mpsc::Receiver::recv_timeout", reason = "blocks a thread; MainThread::ask is the one exception" },
+    { path = "tokio::time::sleep", reason = "timers run on GPUI's executor so tests can advance them" },
+    { path = "torchsnap_core::runtime::block_on", reason = "blocks a thread on core's runtime; use bridge::call" },
+]
+
+disallowed-macros = [
+    { path = "std::println", reason = "log through the `log` crate (ADR 0073, D19)" },
+    { path = "std::eprintln", reason = "log through the `log` crate (ADR 0073, D19)" },
+    { path = "std::dbg", reason = "debug output does not ship" },
+]
+
+# Core handle types: anything behind an `Arc` that does work. Only
+# `adapters/` may name them; `adapters/mod.rs` carries the one expect.
+disallowed-types = [
+    { path = "torchsnap_core::gadget_host::GadgetHost", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_core::settings::FileSettingsStore", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_core::settings::notifier::SettingsNotifier", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_core::frecency::FrecencyStore", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_core::icons::IconCache", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_core::network::website_metadata::WebsiteMetadataService", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_core::network::website_metadata::favicon_store::FaviconStore", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_core::wasm::logging::channel::LoggingSystem", reason = "a core handle; only adapters/ may name it" },
+]

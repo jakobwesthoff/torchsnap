@@ -2,7 +2,379 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The update engine: check, download, verify, extract, then hand the
-//! staged bundle to `BundleSwap`.
+//! `FeedBackend`: the update backend over Torchsnap's own feed
+//! (ADR 0079).
 //!
-//! TODO: R6 fills this module.
+//! Check: fetch the feed, parse it, decide with `feed.rs`. Install, in
+//! an order where everything before the swap touches nothing installed:
+//!
+//! 1. Refuse a copy that cannot replace itself (`location.rs`).
+//! 2. Download the archive, capped at [`ARCHIVE_LIMIT`].
+//! 3. Verify it against the release key and the feed's version
+//!    (`verify.rs`).
+//! 4. Unpack it into a staging directory this engine creates inside
+//!    `BundleSwap::staging_root` (`extract.rs`).
+//! 5. Let the platform check the staged code signature, then swap.
+//!
+//! The staging directory is deleted when the install returns, with
+//! whatever the swap left in it (after an atomic swap, the old app),
+//! unless the swap reports a kept backup inside it.
+
+use std::fmt;
+use std::sync::Arc;
+
+use url::Url;
+
+use super::backend::{
+    BundleSwap, CheckContext, CheckError, CheckOutcome, InstallError, Offer, Progress, SwapError,
+    UpdateBackend,
+};
+use super::download::{DownloadError, Downloader, HttpDownloader};
+use super::extract::{self, ExtractError};
+use super::feed::{self, Decision, Target};
+use super::location::{self, LocationProblem};
+use super::verify;
+
+/// The release key's public half, as base64 of the minisign public key
+/// file. `packaging/updater/pubkey.txt` is its only source; a tool test
+/// keeps that file equal to the key the Tauri app trusts.
+pub const RELEASE_PUBLIC_KEY: &str = include_str!("../../../../packaging/updater/pubkey.txt");
+
+/// The feed installed apps read (ADR 0053).
+pub const FEED_URL: &str = "https://torchsnap.app/updates/latest.json";
+
+/// Points the updater at another feed, for testing an update against a
+/// staging feed. Works in every build; only https is accepted, unless
+/// the `test-update-trust` feature allows a local http feed.
+pub const FEED_OVERRIDE_VAR: &str = "TORCHSNAP_UPDATE_FEED";
+
+/// The feed carries the notes of every release; a few hundred KiB at
+/// most.
+pub const FEED_LIMIT: u64 = 4 * 1024 * 1024;
+
+/// The 0.16.0 archive is 57 MiB.
+pub const ARCHIVE_LIMIT: u64 = 512 * 1024 * 1024;
+
+/// The `test-update-trust` override of the release key. The name exists
+/// only in builds with that feature, so a release binary can be checked
+/// for its absence.
+#[cfg(feature = "test-update-trust")]
+const PUBKEY_OVERRIDE_VAR: &str = "TORCHSNAP_UPDATE_PUBKEY";
+
+/// The environment asked for a feed the engine refuses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupError(pub String);
+
+impl fmt::Display for SetupError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for SetupError {}
+
+pub struct FeedBackend {
+    feed_url: Url,
+    public_key: String,
+    allow_local_http: bool,
+    /// `std::env::consts::ARCH` in production; the feed's platform keys
+    /// are `darwin-<arch>`.
+    arch: &'static str,
+    downloader: Arc<dyn Downloader>,
+    swap: Arc<dyn BundleSwap>,
+}
+
+/// What the offer carries for the install: the archive and its
+/// signature, as the feed named them at check time.
+struct FeedToken {
+    target: Target,
+}
+
+// =========================================================
+// Trust: which key, which transports
+// =========================================================
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Trust {
+    public_key: String,
+    allow_local_http: bool,
+}
+
+#[cfg(not(feature = "test-update-trust"))]
+fn trust(_pubkey_override: Option<String>) -> Trust {
+    Trust {
+        public_key: RELEASE_PUBLIC_KEY.to_string(),
+        allow_local_http: false,
+    }
+}
+
+/// With the feature, the rehearsal's throwaway key replaces the release
+/// key, and a feed on 127.0.0.1 over plain http is accepted.
+#[cfg(feature = "test-update-trust")]
+fn trust(pubkey_override: Option<String>) -> Trust {
+    Trust {
+        public_key: pubkey_override
+            .filter(|key| !key.is_empty())
+            .unwrap_or_else(|| RELEASE_PUBLIC_KEY.to_string()),
+        allow_local_http: true,
+    }
+}
+
+fn url_allowed(url: &Url, allow_local_http: bool) -> bool {
+    match url.scheme() {
+        "https" => true,
+        "http" => allow_local_http && url.host_str() == Some("127.0.0.1"),
+        _ => false,
+    }
+}
+
+fn feed_url(override_url: Option<String>, allow_local_http: bool) -> Result<Url, SetupError> {
+    let text = match override_url {
+        Some(text) if !text.is_empty() => text,
+        _ => FEED_URL.to_string(),
+    };
+    let url = Url::parse(&text)
+        .map_err(|error| SetupError(format!("{FEED_OVERRIDE_VAR} {text:?} is no URL: {error}")))?;
+    if !url_allowed(&url, allow_local_http) {
+        return Err(SetupError(format!(
+            "{FEED_OVERRIDE_VAR} {text:?} is not an https URL"
+        )));
+    }
+    Ok(url)
+}
+
+impl FeedBackend {
+    /// The backend the app uses: the feed from [`FEED_OVERRIDE_VAR`] or
+    /// [`FEED_URL`], the embedded release key, the network through
+    /// [`HttpDownloader`].
+    pub fn from_environment(swap: Arc<dyn BundleSwap>) -> Result<Self, SetupError> {
+        #[cfg(feature = "test-update-trust")]
+        let trust = trust(std::env::var(PUBKEY_OVERRIDE_VAR).ok());
+        #[cfg(not(feature = "test-update-trust"))]
+        let trust = trust(None);
+        let feed_url = feed_url(
+            std::env::var(FEED_OVERRIDE_VAR).ok(),
+            trust.allow_local_http,
+        )?;
+        let downloader = Arc::new(HttpDownloader::new(!trust.allow_local_http));
+        Ok(Self::from_parts(
+            feed_url,
+            trust,
+            std::env::consts::ARCH,
+            downloader,
+            swap,
+        ))
+    }
+
+    fn from_parts(
+        feed_url: Url,
+        trust: Trust,
+        arch: &'static str,
+        downloader: Arc<dyn Downloader>,
+        swap: Arc<dyn BundleSwap>,
+    ) -> Self {
+        Self {
+            feed_url,
+            public_key: trust.public_key,
+            allow_local_http: trust.allow_local_http,
+            arch,
+            downloader,
+            swap,
+        }
+    }
+
+    fn location_problem(&self) -> Option<LocationProblem> {
+        match self.swap.locate() {
+            Ok(bundle) => location::install_location_problem(&bundle),
+            Err(_) => Some(LocationProblem::NotInBundle),
+        }
+    }
+}
+
+// =========================================================
+// The backend
+// =========================================================
+
+impl UpdateBackend for FeedBackend {
+    fn check(&self, context: &CheckContext) -> Result<CheckOutcome, CheckError> {
+        let response = self
+            .downloader
+            .get(
+                &self.feed_url,
+                "application/json",
+                FEED_LIMIT,
+                &mut |_, _| {},
+            )
+            .map_err(|error| match error {
+                DownloadError::TooLarge { .. } => CheckError::InvalidFeed {
+                    detail: error.to_string(),
+                },
+                _ => CheckError::Unreachable {
+                    detail: error.to_string(),
+                },
+            })?;
+        if response.status == 204 {
+            return Ok(CheckOutcome::UpToDate);
+        }
+
+        let invalid = |error: feed::FeedError| CheckError::InvalidFeed {
+            detail: error.to_string(),
+        };
+        let feed = feed::parse(&response.body).map_err(invalid)?;
+        let target = match feed
+            .decide(&context.installed, context.os_version, self.arch)
+            .map_err(invalid)?
+        {
+            Decision::UpToDate => return Ok(CheckOutcome::UpToDate),
+            Decision::Unsupported { needs } => {
+                return Ok(CheckOutcome::Unsupported {
+                    version: feed.version,
+                    needs,
+                });
+            }
+            Decision::Available(target) => target.clone(),
+        };
+        if !url_allowed(&target.url, self.allow_local_http) {
+            return Err(CheckError::InvalidFeed {
+                detail: format!("the archive URL {} is not https", target.url),
+            });
+        }
+
+        Ok(CheckOutcome::Available(Offer::new(
+            feed.version,
+            feed.notes,
+            feed.pub_date,
+            feed.raw,
+            self.location_problem(),
+            Arc::new(FeedToken { target }),
+        )))
+    }
+
+    fn install(&self, offer: &Offer, progress: &dyn Fn(Progress)) -> Result<(), InstallError> {
+        let token = offer
+            .token::<FeedToken>()
+            .ok_or_else(|| InstallError::Staging {
+                detail: "the offer was not made by the feed backend".into(),
+            })?;
+        let target = &token.target;
+        let version = offer.version.to_string();
+
+        let bundle = self
+            .swap
+            .locate()
+            .map_err(|_| InstallError::Location(LocationProblem::NotInBundle))?;
+        if let Some(problem) = location::install_location_problem(&bundle) {
+            return Err(InstallError::Location(problem));
+        }
+        if !url_allowed(&target.url, self.allow_local_http) {
+            return Err(InstallError::Verification {
+                detail: format!("the archive URL {} is not https", target.url),
+            });
+        }
+
+        // Download and verify. Nothing on disk changes up to here.
+        progress(Progress::Downloading {
+            downloaded: 0,
+            total: None,
+        });
+        let archive = self
+            .downloader
+            .get(
+                &target.url,
+                "application/octet-stream",
+                ARCHIVE_LIMIT,
+                &mut |downloaded, total| progress(Progress::Downloading { downloaded, total }),
+            )
+            .map_err(|error| match error {
+                DownloadError::TooLarge { .. } => InstallError::Verification {
+                    detail: error.to_string(),
+                },
+                _ => InstallError::Download {
+                    host: target.url.host_str().map(str::to_string),
+                    detail: error.to_string(),
+                },
+            })?
+            .body;
+        progress(Progress::Verifying);
+        verify::verify_archive(&archive, &target.signature, &self.public_key, &version).map_err(
+            |error| InstallError::Verification {
+                detail: error.to_string(),
+            },
+        )?;
+
+        // Stage on the app's volume and let the platform check it.
+        let staging_root = self.swap.staging_root(&bundle).map_err(staging_error)?;
+        let staging = tempfile::Builder::new()
+            .prefix("torchsnap-update-")
+            .tempdir_in(&staging_root)
+            .map_err(|error| InstallError::Staging {
+                detail: format!("{}: {error}", staging_root.display()),
+            })?;
+        let staged =
+            extract::extract(&archive, staging.path(), &version).map_err(|error| match error {
+                ExtractError::Io(_) => InstallError::Staging {
+                    detail: error.to_string(),
+                },
+                _ => InstallError::Verification {
+                    detail: error.to_string(),
+                },
+            })?;
+        self.swap
+            .verify_staged(&staged)
+            .map_err(|error| match error {
+                SwapError::InvalidCodeSignature(_) => InstallError::Verification {
+                    detail: error.to_string(),
+                },
+                _ => staging_error(error),
+            })?;
+
+        // The swap.
+        progress(Progress::Installing);
+        match self.swap.install(&staged, &bundle) {
+            Ok(()) => Ok(()),
+            Err(SwapError::AuthorizationCancelled) => Err(InstallError::AuthorizationCancelled),
+            Err(SwapError::Replace {
+                detail,
+                kept_backup,
+            }) => {
+                if kept_backup
+                    .as_deref()
+                    .is_some_and(|backup| backup.starts_with(staging.path()))
+                {
+                    // Deleting the staging directory would delete the
+                    // previous app.
+                    let _ = staging.keep();
+                }
+                Err(InstallError::Replace {
+                    detail,
+                    kept_backup,
+                })
+            }
+            Err(error) => Err(InstallError::Replace {
+                detail: error.to_string(),
+                kept_backup: None,
+            }),
+        }
+    }
+
+    fn relaunch(&self) -> Result<(), InstallError> {
+        let bundle = self
+            .swap
+            .locate()
+            .map_err(|_| InstallError::Location(LocationProblem::NotInBundle))?;
+        self.swap
+            .relaunch(&bundle)
+            .map_err(|error| InstallError::Relaunch {
+                detail: error.to_string(),
+            })
+    }
+}
+
+fn staging_error(error: SwapError) -> InstallError {
+    InstallError::Staging {
+        detail: error.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests;

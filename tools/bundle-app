@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Assemble Torchsnap.app from a built binary: the executable, the
+# rendered Info.plist and the resources named in
+# `packaging/macos/resources.manifest`. No signing; `just sign-bundle`
+# does that to the result.
+#
+# The bundle is built next to its final place and renamed into it, so a
+# failed assembly never leaves a half-built Torchsnap.app for a later
+# step to pick up. Permissions are set explicitly (0755 for the binary
+# and directories, 0644 for everything else) so the result does not
+# depend on the umask or on the modes of the sources.
+#
+# Usage:
+#   tools/bundle-app --binary <path> --version <semver> --out <dir>
+#                    [--resources <manifest>] [--min-macos <file>]
+#                    [--source-root <dir>]
+#
+
+import argparse
+import glob
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+PACKAGING = REPO / "packaging/macos"
+BUNDLE_NAME = "Torchsnap.app"
+EXECUTABLE = "torchsnap"
+
+SEMVER = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$")
+MACOS_VERSION = re.compile(r"^\d+\.\d+(\.\d+)?$")
+
+
+class AssemblyError(Exception):
+    pass
+
+
+def read_min_macos(path):
+    lines = [l.strip() for l in path.read_text().splitlines() if l.strip()]
+    if len(lines) != 1 or not MACOS_VERSION.match(lines[0]):
+        raise AssemblyError(
+            f"{path} must hold one macOS version such as 11.0, found {lines!r}"
+        )
+    return lines[0]
+
+
+def render_plist(template, version, min_macos):
+    if not SEMVER.match(version):
+        raise AssemblyError(f"version {version!r} is not a semantic version")
+    text = template.read_text()
+    text = text.replace("@VERSION@", version).replace("@MIN_MACOS@", min_macos)
+    # A placeholder the script does not know would ship as literal
+    # text in a key the OS reads.
+    left = re.findall(r"@[A-Z_]+@", text)
+    if left:
+        raise AssemblyError(f"{template} has unfilled placeholders: {sorted(set(left))}")
+    return text
+
+
+def read_manifest(path):
+    entries = []
+    for number, raw in enumerate(path.read_text().splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        fields = line.split()
+        if len(fields) != 2:
+            raise AssemblyError(
+                f"{path}:{number}: expected '<source> <destination>', found {line!r}"
+            )
+        entries.append(tuple(fields))
+    return entries
+
+
+def destination_inside_resources(destination):
+    parts = pathlib.PurePosixPath(destination).parts
+    return bool(parts) and not pathlib.PurePosixPath(destination).is_absolute() and ".." not in parts
+
+
+def set_modes(root):
+    for path in [root, *root.rglob("*")]:
+        path.chmod(0o755 if path.is_dir() else 0o644)
+
+
+def copy_tree(source, destination):
+    """Copy a directory without extended attributes or timestamps."""
+    destination.mkdir(parents=True, exist_ok=True)
+    for child in sorted(source.iterdir()):
+        if child.name == ".DS_Store" or child.name.startswith("._"):
+            continue
+        if child.is_dir():
+            copy_tree(child, destination / child.name)
+        else:
+            shutil.copyfile(child, destination / child.name)
+
+
+def copy_resources(entries, source_root, resources):
+    claimed = {}
+    for source, destination in entries:
+        if not destination_inside_resources(destination):
+            raise AssemblyError(f"destination {destination!r} leaves Contents/Resources")
+        if "*" in source:
+            matches = sorted(glob.glob(str(source_root / source)))
+            if not matches:
+                raise AssemblyError(f"glob {source} matches nothing below {source_root}")
+            pairs = [(pathlib.Path(m), resources / destination / pathlib.Path(m).name) for m in matches]
+            targets = [f"{destination}/{pathlib.Path(m).name}" for m in matches]
+        else:
+            path = source_root / source
+            if not path.exists():
+                raise AssemblyError(f"resource {source} is missing (looked at {path})")
+            pairs = [(path, resources / destination)]
+            targets = [destination]
+        for target in targets:
+            if target in claimed:
+                raise AssemblyError(
+                    f"{target} is the destination of both {claimed[target]} and {source}"
+                )
+            claimed[target] = source
+        for src, dst in pairs:
+            if src.is_dir():
+                copy_tree(src, dst)
+            else:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, dst)
+
+
+def assemble(args):
+    binary = pathlib.Path(args.binary)
+    if not binary.is_file():
+        raise AssemblyError(f"binary {binary} does not exist")
+    source_root = pathlib.Path(args.source_root)
+    min_macos = read_min_macos(pathlib.Path(args.min_macos))
+    plist = render_plist(PACKAGING / "Info.plist.in", args.version, min_macos)
+    entries = read_manifest(pathlib.Path(args.resources))
+
+    out = pathlib.Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    final = out / BUNDLE_NAME
+    partial = out / (BUNDLE_NAME + ".partial")
+    shutil.rmtree(partial, ignore_errors=True)
+    try:
+        macos = partial / "Contents/MacOS"
+        resources = partial / "Contents/Resources"
+        macos.mkdir(parents=True)
+        resources.mkdir(parents=True)
+        shutil.copyfile(binary, macos / EXECUTABLE)
+        (partial / "Contents/Info.plist").write_text(plist)
+        copy_resources(entries, source_root, resources)
+        set_modes(partial)
+        (macos / EXECUTABLE).chmod(0o755)
+        lint = subprocess.run(
+            ["plutil", "-lint", str(partial / "Contents/Info.plist")],
+            capture_output=True,
+            text=True,
+        )
+        if lint.returncode != 0:
+            raise AssemblyError("plutil rejects the Info.plist: " + lint.stdout + lint.stderr)
+    except BaseException:
+        shutil.rmtree(partial, ignore_errors=True)
+        raise
+    shutil.rmtree(final, ignore_errors=True)
+    partial.rename(final)
+    return final
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Assemble Torchsnap.app")
+    parser.add_argument("--binary", required=True)
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--resources", default=str(PACKAGING / "resources.manifest"))
+    parser.add_argument("--min-macos", default=str(PACKAGING / "min-macos"))
+    parser.add_argument(
+        "--source-root",
+        default=str(REPO),
+        help="where the manifest's sources are looked up (default: the repository)",
+    )
+    args = parser.parse_args()
+    try:
+        app = assemble(args)
+    except AssemblyError as error:
+        print(f"bundle-app: {error}", file=sys.stderr)
+        return 1
+    print(app)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

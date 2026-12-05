@@ -5,6 +5,10 @@
 //! The process-wide models (section 5.2 of the architecture). A model
 //! that lives with one window belongs to that window's module.
 
+pub mod gadgets;
+pub mod launcher_session;
+pub mod settings;
+
 use gpui::App;
 
 /// Builds the process-wide models: settings, gadgets, launcher session.

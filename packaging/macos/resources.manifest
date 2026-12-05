@@ -1,0 +1,23 @@
+# Files copied into Contents/Resources by tools/bundle-app.
+#
+# One `<source> <destination>` pair per line, separated by whitespace.
+# The source is relative to the repository root and may be a file, a
+# directory (copied recursively) or a glob. A glob copies its matches
+# into the destination directory. The destination is relative to
+# Contents/Resources. A source that does not exist, or a glob that
+# matches nothing, fails the assembly.
+#
+# Whoever adds a runtime file adds its line here and, when the code
+# looks the file up, its path to required-resources.txt.
+
+assets/app-icon/compiled/AppIcon.icns icon.icns
+assets/app-icon/compiled/Assets.car Assets.car
+assets/document-icon/gadget-document.icns gadget-document.icns
+
+# Staged by `just stage-bundled-gadgets` from gadgets/bundled.toml.
+target/bundled-gadgets/*.torchsnap gadgets
+
+# The mascot images and the derived data are read from the paths the
+# React frontend uses until the removal of src/ moves them.
+public/images/mascot mascot/images
+src/derived/*.json mascot/derived

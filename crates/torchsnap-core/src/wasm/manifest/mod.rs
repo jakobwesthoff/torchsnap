@@ -30,6 +30,8 @@ pub use storage::StorageDef;
 
 mod paths;
 
+pub(crate) mod settings_page;
+
 /// Manifest and `.torchsnap` archive builders for tests. Public with the
 /// `test-support` feature so the Tauri crate's install tests can use them.
 #[cfg(any(test, feature = "test-support"))]
@@ -97,6 +99,12 @@ pub struct Manifest {
     /// or `[[permissions.command]]` arrays. Omitting `[permissions]`
     /// entirely means no capability is available (deny by default).
     pub permissions: Option<PermissionsDef>,
+
+    /// The gadget's settings page from `[settings-page]` (ADR 77),
+    /// checked against `[settings]` and `[shortcuts]` by `parse`.
+    /// Read only by the Rust host, so it is left out of the JSON.
+    #[serde(skip)]
+    pub settings_page: Option<crate::settings::page::SettingsPage>,
 }
 
 // =========================================================
@@ -349,7 +357,16 @@ impl Manifest {
             }
         }
 
-        Ok(manifest)
+        let settings_page = settings_page::parse_settings_page(
+            toml_source,
+            &manifest.settings,
+            &manifest.shortcuts,
+        )?;
+
+        Ok(Manifest {
+            settings_page,
+            ..manifest
+        })
     }
 }
 
