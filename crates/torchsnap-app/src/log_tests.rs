@@ -1044,6 +1044,98 @@ fn a_panic_stack_that_reaches_only_core_panicking_starts_at_the_panicking_code()
     assert_first_frame(&stack, "the_panicking_function (");
 }
 
+// Under an optimised build a closure's body can sit inside the shim that
+// calls it, so the shim is the only frame the closure has.
+
+/// A stack of `log::error!` written from inside `closure`, the shim of the
+/// closure being the frame right below the log API.
+fn log_stack_below_a_shim(closure_frame: &str) -> String {
+    backtrace_of(&[
+        (
+            "capture_for",
+            PathForm::CrateRelative.app("src/log.rs:288:9"),
+        ),
+        (
+            "log<(), log::__private_api::GlobalLogger>",
+            "/registry/log-0.4.35/src/__private_api.rs:96:5".to_owned(),
+        ),
+        (
+            closure_frame,
+            format!("{STD}/core/src/ops/function.rs:250:5"),
+        ),
+        (
+            "the_logging_test",
+            PathForm::CrateRelative.app("tests/stack_lines.rs:33:5"),
+        ),
+        (
+            "std::panicking::catch_unwind::do_call::<(), !>",
+            format!("{STD}/std/src/panicking.rs:576:43"),
+        ),
+    ])
+}
+
+#[test]
+fn a_closure_of_ours_in_its_call_once_shim_starts_the_stack() {
+    let shim = "<torchsnap_app::file_log::tests::a_line_with_a_stack_ends_with_the_text_the_writer_resolved::{closure#0} as core::ops::function::FnOnce<()>>::call_once";
+    let stack = file_stack(&log_stack_below_a_shim(shim));
+    assert_first_frame(&stack, shim);
+}
+
+#[test]
+fn a_closure_of_ours_in_its_call_mut_shim_starts_the_stack() {
+    let shim =
+        "<torchsnap_app::start::run::{closure#0} as core::ops::function::FnMut<(u32,)>>::call_mut";
+    let stack = file_stack(&log_stack_below_a_shim(shim));
+    assert_first_frame(&stack, shim);
+}
+
+#[test]
+fn a_shim_of_std_stays_machinery_below_the_log_anchor() {
+    for shim in [
+        "<fn() -> () as core::ops::function::FnOnce<()>>::call_once",
+        "<alloc::boxed::Box<dyn core::ops::function::FnOnce<()>> as core::ops::function::FnOnce<()>>::call_once",
+        "<core::panic::unwind_safe::AssertUnwindSafe<torchsnap_app::start::run::{closure#0}> as core::ops::function::FnOnce<()>>::call_once",
+    ] {
+        let stack = file_stack(&log_stack_below_a_shim(shim));
+        assert_first_frame(&stack, "the_logging_test (");
+    }
+}
+
+#[test]
+fn a_shim_of_the_hook_closure_stays_machinery_above_the_panicking_code() {
+    let shim = "<torchsnap_app::crash::install::{closure#0} as core::ops::function::Fn<(&std::panic::PanicHookInfo,)>>::call";
+    let stack = file_stack(&backtrace_of(&[
+        (shim, format!("{STD}/core/src/ops/function.rs:79:9")),
+        (
+            "core::panicking::panic_fmt",
+            format!("{STD}/core/src/panicking.rs:80:14"),
+        ),
+        (
+            "the_panicking_function",
+            PathForm::CrateRelative.app("src/lib.rs:7:5"),
+        ),
+    ]));
+    assert_first_frame(&stack, "the_panicking_function (");
+}
+
+#[test]
+fn a_shim_of_ours_above_the_topmost_anchor_is_dropped() {
+    let shim =
+        "<torchsnap_app::start::run::{closure#0} as core::ops::function::FnOnce<()>>::call_once";
+    let stack = file_stack(&backtrace_of(&[
+        (shim, format!("{STD}/core/src/ops/function.rs:250:5")),
+        (
+            "std::panicking::panic_with_hook",
+            format!("{STD}/std/src/panicking.rs:823:13"),
+        ),
+        (
+            "the_panicking_function",
+            PathForm::CrateRelative.app("src/lib.rs:7:5"),
+        ),
+    ]));
+    assert_first_frame(&stack, "the_panicking_function (");
+}
+
 #[test]
 fn a_panic_any_stack_starts_at_the_panicking_code() {
     // `panic_any` reaches the hook through `begin_panic`, a generic that

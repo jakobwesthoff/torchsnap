@@ -1012,7 +1012,10 @@ fn a_line_with_a_stack_ends_with_the_text_the_writer_resolved() {
 
     let text = std::fs::read_to_string(dir.path().join(FILE_NAME)).expect("the file");
     let trimmed = crate::log::file_stack(&stack.text());
-    assert!(!trimmed.is_empty(), "the trimming leaves frames of the harness");
+    assert!(
+        !trimmed.is_empty(),
+        "the trimming leaves frames of the harness"
+    );
     assert_eq!(
         text,
         format!("2026-11-17T21:00:00+01:00 ERROR t: failed stack={trimmed}\n")

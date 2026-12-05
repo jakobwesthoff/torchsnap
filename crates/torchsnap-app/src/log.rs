@@ -163,6 +163,10 @@ const FRAME_SEPARATOR: &str = " | ";
 /// machinery too: by source path in a build with line tables, by symbol
 /// path in a build with only a symbol table.
 ///
+/// `core::ops::function` marks the shims through which std calls closures
+/// and function pointers. A shim whose type is one of ours is not machinery
+/// on that account, see [`is_machinery`].
+///
 /// The path entries start at the crate's directory name so that the path
 /// matches whether std prints it absolute, remapped or relative to the
 /// working directory.
@@ -225,12 +229,29 @@ const ANCHORS: [&str; 7] = [
     "/__private_api.rs",
 ];
 
+/// Whether a frame belongs to the panic and logging machinery.
+///
+/// The shims of `core::ops::function` (`call_once`, `call_mut`, `call`) are
+/// machinery, since std and the panic runtime call everything through them.
+/// An optimised build can also put the body of a closure of ours inside its
+/// shim, so that the shim is the closure's only frame. A frame of the form
+/// `<torchsnap_... as core::ops::function::...>` is therefore judged by the
+/// type before the `as` alone: the shim and its std position do not count,
+/// and the shim of a closure of the machinery itself (the panic hook) stays
+/// machinery through its type.
 fn is_machinery(frame: &str) -> bool {
+    let judged = match frame.split_once(SHIM_SEPARATOR) {
+        Some((own_type, _)) if own_type.starts_with("<torchsnap") => own_type,
+        _ => frame,
+    };
     MACHINERY
         .iter()
         .chain(&ANCHORS)
-        .any(|marker| frame.contains(marker))
+        .any(|marker| judged.contains(marker))
 }
+
+/// What separates the type from the trait in the symbol of a shim.
+const SHIM_SEPARATOR: &str = " as core::ops::function::";
 
 /// One frame of a `Backtrace` in its `Display` form.
 struct Frame {
