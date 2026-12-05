@@ -228,9 +228,15 @@ pub trait AppDiscovery: Send + Sync {
 /// A pane of the system settings app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsPane {
+    /// The pane's own identifier, the `CFBundleIdentifier` of its
+    /// extension on macOS.
+    pub id: String,
+    /// The display name in the user's language.
     pub name: String,
     /// What `Opener::open_url` opens to show the pane.
     pub url: String,
+    /// The bundle the pane's icon is drawn from, which `Icons` renders.
+    pub bundle: PathBuf,
 }
 
 pub trait SettingsDiscovery: Send + Sync {
