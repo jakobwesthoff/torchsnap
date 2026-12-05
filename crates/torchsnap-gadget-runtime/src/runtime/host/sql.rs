@@ -87,21 +87,12 @@ impl bindings::torchsnap::host::sql_storage::Host for GadgetState {
 /// cannot reach.
 const NO_CALL_STATEMENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// How long the host's look at what a statement is may take: a query of the
-/// schema, which runs in microseconds.
-const CHECK_STATEMENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
-
-/// What a statement says that SQLite stopped at its deadline.
-const DEADLINE_TEXT: &str = "ran past the call's time limit";
-
-/// The limits of one statement, whether its deadline is the call's ceiling
-/// rather than the guest time the call has left, and whether it is an FTS5
-/// rebuild that runs on the time the call has for rebuilds.
+/// The limits of one statement, and whether its deadline is the call's
+/// ceiling rather than the guest time the call has left.
 #[derive(Clone)]
 struct CallStatement {
     bounds: StatementBounds,
     ends_at_ceiling: bool,
-    rebuild: bool,
 }
 
 impl GadgetState {
@@ -123,57 +114,6 @@ impl GadgetState {
                 abort: self.budget.abort_flag(),
             },
             ends_at_ceiling,
-            rebuild: false,
-        }
-    }
-
-    /// The limits of `sql`: an FTS5 rebuild runs on the time the call has
-    /// for rebuilds (`rebuild_statement`), any other statement under
-    /// `ordinary`. A call with no rebuild time left asks nothing of the
-    /// database, so an ordinary statement pays for no look at it.
-    fn statement_for(
-        &self,
-        storage: &GuestDatabase,
-        sql: &str,
-        ordinary: CallStatement,
-    ) -> Result<CallStatement, GuestSqlError> {
-        if self.budget.rebuild_time_left().is_zero() {
-            return Ok(ordinary);
-        }
-        let check = StatementBounds {
-            deadline: std::time::Instant::now() + CHECK_STATEMENT_TIMEOUT,
-            max_result_bytes: MAX_SQL_RESULT_BYTES,
-            abort: self.budget.abort_flag(),
-        };
-        if storage.is_an_fts5_rebuild(sql, check)? {
-            Ok(self.rebuild_statement(ordinary))
-        } else {
-            Ok(ordinary)
-        }
-    }
-
-    /// An FTS5 rebuild may run for the time the call has left for rebuilds,
-    /// or, when that is less, for what any statement of the call may use.
-    fn rebuild_statement(&self, ordinary: CallStatement) -> CallStatement {
-        let own = std::time::Instant::now() + self.budget.rebuild_time_left();
-        if own <= ordinary.bounds.deadline {
-            return ordinary;
-        }
-        CallStatement {
-            bounds: StatementBounds {
-                deadline: own,
-                ..ordinary.bounds
-            },
-            ends_at_ceiling: false,
-            rebuild: true,
-        }
-    }
-
-    /// Takes the running time of `statement`, begun at `started`, from the
-    /// call's time for rebuilds when it was a rebuild.
-    fn statement_ended(&mut self, statement: &CallStatement, started: std::time::Instant) {
-        if statement.rebuild {
-            self.budget.rebuild_ran(started.elapsed());
         }
     }
 
@@ -191,23 +131,12 @@ impl GadgetState {
         statement: &CallStatement,
         error: GuestSqlError,
     ) -> wasmtime::Result<Result<T, SqlError>> {
-        let mut message = format!("{call}: {error}");
-        if statement.rebuild
-            && self.budget.rebuild_time_left().is_zero()
-            && matches!(&error, GuestSqlError::Failed(failed) if format!("{failed:#}").contains(DEADLINE_TEXT))
-        {
-            message = format!(
-                "{call}: the FTS5 rebuild used up the {} a call has for rebuilds",
-                super::super::instance::describe_duration(self.budget.rebuild_total())
-            );
-        }
+        let message = format!("{call}: {error}");
         self.log_cap_error("gadget.cap.sql", call, &message);
         match error {
             GuestSqlError::Abandoned { turned_off } => {
                 if !turned_off && statement.ends_at_ceiling {
                     self.budget.mark_ceiling_reached();
-                } else if !turned_off && statement.rebuild {
-                    self.budget.mark_rebuild_ran_out();
                 }
                 Err(wasmtime::Trap::Interrupt.into())
             }
@@ -275,14 +204,8 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
             }
         };
         let native_params: Vec<HostSqlValue> = params.into_iter().map(Into::into).collect();
-        let ordinary = self.statement_bounds();
-        let statement = match self.statement_for(&storage, &sql, ordinary.clone()) {
-            Ok(statement) => statement,
-            Err(error) => return self.sql_failure("execute", &ordinary, error),
-        };
-        let started = std::time::Instant::now();
+        let statement = self.statement_bounds();
         let executed = storage.execute(sql, native_params, statement.bounds.clone());
-        self.statement_ended(&statement, started);
         match executed {
             Ok(n) => Ok(Ok(n as u64)),
             Err(error) => self.sql_failure("execute", &statement, error),
@@ -306,14 +229,8 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
             }
         };
         let native_params: Vec<HostSqlValue> = params.into_iter().map(Into::into).collect();
-        let ordinary = self.statement_bounds();
-        let statement = match self.statement_for(&storage, &sql, ordinary.clone()) {
-            Ok(statement) => statement,
-            Err(error) => return self.sql_failure("query", &ordinary, error),
-        };
-        let started = std::time::Instant::now();
+        let statement = self.statement_bounds();
         let queried = storage.query(sql, native_params, statement.bounds.clone());
-        self.statement_ended(&statement, started);
         match queried {
             Ok(rows) => Ok(Ok(rows
                 .into_iter()

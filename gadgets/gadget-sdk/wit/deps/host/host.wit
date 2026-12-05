@@ -118,9 +118,8 @@ interface sql-storage {
   /// had to give up because it did not stop at its time limit, and a
   /// database that needed more memory than a gadget may use, are no case
   /// of this: they end the call. A statement that stopped at its time
-  /// limit, an FTS5 rebuild that used up its time, and one that was
-  /// stopped because the gadget is being turned off come back as `other`
-  /// with the reason, and the call goes on.
+  /// limit, and one that was stopped because the gadget is being turned
+  /// off, come back as `other` with the reason, and the call goes on.
   variant sql-error {
     /// The database has no room left: the disk is full, or the gadget's
     /// size bound is reached.

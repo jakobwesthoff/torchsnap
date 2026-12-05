@@ -2878,22 +2878,11 @@ seconds to vacuum in a release build on an Apple M4 Pro, so a file at the
 
 `INSERT INTO <table>(<table>) VALUES('rebuild')` rebuilds the index of
 an FTS5 table from its content, in time that grows with the database:
-25.5 seconds at 1 GiB, about 100 to 160 seconds at the 4 GiB bound. In a
-call of `enable`, `query.describe`, `update` or `stats` such a rebuild runs on up
-to 5 minutes in all for the call. The 5 minutes count neither against the
-call's time limit nor against its ceiling, so a call with a rebuild runs longer
-than its limit. A call of `query.answer`, a call of the `ui` export and the
-calls of a turn-off (`disable`, a view's `close`) have no such time, and
-a rebuild there runs like any statement. Write the statement as above, with the
-table's name twice, `'rebuild'` as text in the statement and not as a bound
-parameter, no schema before the name and no second statement. The table
-must be an FTS5 table whose content is its own, `content=''`, or a plain
-table of the database without a VIRTUAL generated column; any other
-text, a view or a virtual table as the content, and the FTS3 and FTS4
-`'rebuild'` run like any statement. So do the FTS5 commands
-`'optimize'` and `'integrity-check'`, which also take time in proportion
-to the database. A rebuild that uses up its 5 minutes fails with "the FTS5
-rebuild used up the 300 s a call has for rebuilds".
+25.5 seconds at 1 GiB, about 100 to 160 seconds at the 4 GiB bound. It
+runs under the call's time limit like any other statement, as do the FTS5
+commands `'optimize'` and `'integrity-check'`. A rebuild that outlasts the
+limit fails like any statement past it (see the bounds below). Do the
+rebuild of a large index in a migration, which runs for up to 5 minutes.
 
 An index on an internal table of a full-text table, such as
 `CREATE INDEX burn ON notes_data(...)` for the FTS5 table `notes`
@@ -2908,7 +2897,7 @@ again after it. A database that holds one does not open, and the gadget's
 console says why.
 
 A statement runs on the host for the gadget and counts as the call's
-own compute (see [Limits](#limits)), except an FTS5 rebuild. Its bounds:
+own compute (see [Limits](#limits)). Its bounds:
 
 - A statement is interrupted when the time the call has left, or the
   call's ceiling, is used up, and fails with "the statement ran past the

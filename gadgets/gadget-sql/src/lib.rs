@@ -9,8 +9,7 @@
 //! limits of its statements, the size bound of its database, the loop
 //! that runs its migrations and the VACUUM the host runs for it. Both sides
 //! call these functions on their own connection, so a gadget's tests meet
-//! the rules the host keeps. Only the host asks `rebuild` whether a
-//! statement is an FTS5 rebuild that gets a time of its own.
+//! the rules the host keeps.
 //!
 //! The crate is empty on WebAssembly: no gadget links SQLite, and its
 //! dependencies are for native targets only (`Cargo.toml`).
@@ -23,7 +22,6 @@ pub mod limits;
 pub mod migrate;
 pub mod overrides;
 pub mod policy;
-pub mod rebuild;
 pub mod size;
 pub mod statement;
 pub mod vacuum;

@@ -10,6 +10,8 @@ Amends [10. Give every gadget its own SQL database and file storage, confined to
 
 Amends [18. Distribute gadgets as archives, bundled or installed through a review queue](0018-distribute-gadgets-as-archives-bundled-or-installed-through-a-review-queue.md)
 
+Amended by [55. Run an FTS5 rebuild in a gadget call under the call's time limit](0055-run-an-fts5-rebuild-in-a-gadget-call-under-the-call-s-time-limit.md)
+
 ## Context
 
 A gadget guest ran with no limit on time, memory or the data the host copies

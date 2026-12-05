@@ -8,7 +8,7 @@ use std::sync::mpsc;
 /// What a report heard, in order.
 #[derive(Debug, PartialEq)]
 enum Heard {
-    Slow(&'static str, Duration, Duration, Duration),
+    Slow(&'static str, Duration, Duration),
     Ended(&'static str, Duration, Ended),
 }
 
@@ -22,14 +22,8 @@ impl Recording {
 }
 
 impl SlowCallReport for Recording {
-    fn slow(
-        &self,
-        call: &'static str,
-        slow_after: Duration,
-        stop_at: Duration,
-        rebuilds: Duration,
-    ) {
-        lock(&self.0).push(Heard::Slow(call, slow_after, stop_at, rebuilds));
+    fn slow(&self, call: &'static str, slow_after: Duration, stop_at: Duration) {
+        lock(&self.0).push(Heard::Slow(call, slow_after, stop_at));
     }
 
     fn ended(&self, call: &'static str, took: Duration, how: Ended) {
@@ -53,7 +47,6 @@ fn watching() -> (Arc<SlowWatch>, Arc<Recording>, Watching, Instant) {
         t0,
         SLOW_THRESHOLD,
         STOP_TIMEOUT,
-        Duration::ZERO,
         "search",
         Arc::clone(&report) as _,
     );
@@ -75,30 +68,6 @@ fn a_call_is_not_reported_before_its_slow_time() {
 }
 
 #[test]
-fn the_time_a_call_has_for_rebuilds_reaches_its_report() {
-    let watch = Arc::new(SlowWatch::default());
-    let report = Arc::new(Recording::default());
-    let t0 = Instant::now();
-    let rebuilds = Duration::from_secs(300);
-    let call = watch.watch(
-        t0,
-        SLOW_THRESHOLD,
-        STOP_TIMEOUT,
-        rebuilds,
-        "update",
-        Arc::clone(&report) as _,
-    );
-
-    watch.look(after(t0, 100));
-    call.end_at(after(t0, 200));
-
-    assert_eq!(
-        report.heard()[0],
-        Heard::Slow("update", SLOW_THRESHOLD, STOP_TIMEOUT, rebuilds)
-    );
-}
-
-#[test]
 fn a_slow_call_is_reported_once_and_again_when_it_ends() {
     let (watch, report, call, t0) = watching();
 
@@ -110,7 +79,7 @@ fn a_slow_call_is_reported_once_and_again_when_it_ends() {
     assert_eq!(
         report.heard(),
         [
-            Heard::Slow("search", SLOW_THRESHOLD, STOP_TIMEOUT, Duration::ZERO),
+            Heard::Slow("search", SLOW_THRESHOLD, STOP_TIMEOUT),
             Heard::Ended("search", Duration::from_millis(4_200), Ended::Returned),
         ]
     );
@@ -164,18 +133,12 @@ fn an_end_during_the_slow_report_is_reported_after_it() {
         heard: Recording,
     }
     impl SlowCallReport for Blocking {
-        fn slow(
-            &self,
-            call: &'static str,
-            slow_after: Duration,
-            stop_at: Duration,
-            rebuilds: Duration,
-        ) {
+        fn slow(&self, call: &'static str, slow_after: Duration, stop_at: Duration) {
             lock(&self.entered).send(()).expect("the test listens");
             lock(&self.release)
                 .recv_timeout(Duration::from_secs(10))
                 .expect("the test releases the report");
-            self.heard.slow(call, slow_after, stop_at, rebuilds);
+            self.heard.slow(call, slow_after, stop_at);
         }
 
         fn ended(&self, call: &'static str, took: Duration, how: Ended) {
@@ -195,7 +158,6 @@ fn an_end_during_the_slow_report_is_reported_after_it() {
         t0,
         SLOW_THRESHOLD,
         STOP_TIMEOUT,
-        Duration::ZERO,
         "update",
         Arc::clone(&report) as _,
     );
@@ -225,7 +187,7 @@ fn an_end_during_the_slow_report_is_reported_after_it() {
     assert_eq!(
         report.heard.heard(),
         [
-            Heard::Slow("update", SLOW_THRESHOLD, STOP_TIMEOUT, Duration::ZERO),
+            Heard::Slow("update", SLOW_THRESHOLD, STOP_TIMEOUT),
             Heard::Ended("update", Duration::from_millis(300), Ended::Returned),
         ]
     );
@@ -237,7 +199,7 @@ fn an_end_during_the_slow_report_is_reported_after_it() {
 fn a_panicking_report_is_contained() {
     struct Panicking;
     impl SlowCallReport for Panicking {
-        fn slow(&self, _: &'static str, _: Duration, _: Duration, _: Duration) {
+        fn slow(&self, _: &'static str, _: Duration, _: Duration) {
             panic!("a report bug");
         }
 
@@ -251,7 +213,6 @@ fn a_panicking_report_is_contained() {
         t0,
         SLOW_THRESHOLD,
         STOP_TIMEOUT,
-        Duration::ZERO,
         "search",
         Arc::new(Panicking),
     );
@@ -260,7 +221,6 @@ fn a_panicking_report_is_contained() {
         t0,
         SLOW_THRESHOLD,
         STOP_TIMEOUT,
-        Duration::ZERO,
         "update",
         Arc::clone(&report) as _,
     );
@@ -273,7 +233,7 @@ fn a_panicking_report_is_contained() {
     assert_eq!(
         report.heard(),
         [
-            Heard::Slow("update", SLOW_THRESHOLD, STOP_TIMEOUT, Duration::ZERO),
+            Heard::Slow("update", SLOW_THRESHOLD, STOP_TIMEOUT),
             Heard::Ended("update", Duration::from_millis(500), Ended::Returned),
         ],
         "the other call is still reported"

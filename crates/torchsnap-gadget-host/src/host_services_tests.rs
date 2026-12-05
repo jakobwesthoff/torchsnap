@@ -631,16 +631,13 @@ fn sql_storage_opens_under_the_app_data_dir_of_the_services_and_not_before() {
 }
 
 /// A turn-off or a quit cuts the migrations, so a long limit holds
-/// nothing the user cannot stop, and a large database gets its rebuild.
+/// nothing the user cannot stop, and a migration that rebuilds a large
+/// database gets its time.
 #[test]
 fn the_migrations_of_a_gadget_get_five_minutes() {
     assert_eq!(
         super::MIGRATION_TIMEOUT,
         std::time::Duration::from_secs(300)
-    );
-    assert_eq!(
-        super::MIGRATION_TIMEOUT,
-        torchsnap_gadget_runtime::runtime::limits::GuestLimits::default().rebuild
     );
 }
 

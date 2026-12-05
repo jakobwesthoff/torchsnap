@@ -1107,11 +1107,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   query on screen once that call or the start ended; a turn-off or quit
   cuts a search that has run for more than 2 seconds at once, as it did a
   background call.
-- For gadget authors: an FTS5 `'rebuild'`, written `INSERT INTO
-  <table>(<table>) VALUES('rebuild')`, runs on up to 5 minutes in all
-  for the call in `enable`, `describe`, `update` and `stats`, outside the
-  call's time limit, where it used to end at the limit. A database near
-  the 4 GiB bound needs about 100 to 160 seconds for it.
 - For gadget authors: `testing::start` and `Fakes::load_manifest` read
   the manifest with Torchsnap's own rules, so a gadget's test fails where
   Torchsnap would refuse the gadget: a bad cron schedule or task id, a

@@ -60,102 +60,13 @@ fn after(t0: Instant, millis: u64) -> Instant {
     t0 + Duration::from_millis(millis)
 }
 
-// ---- FTS5 rebuilds ------------------------------------------
+// ---- the limits a call begins with ------------------------
 
-const REBUILD_DURATION: Duration = Duration::from_millis(10_000);
+/// A slow report that nobody reads.
+struct Unheard;
 
-#[test]
-fn a_rebuild_is_not_guest_time_and_lifts_the_ceiling_by_what_it_ran() {
-    let (mut budget, t0) = budget();
-    budget.allow_rebuilds(REBUILD_DURATION);
-
-    budget.rebuild_ran(Duration::from_millis(5_000));
-
-    assert_eq!(budget.rebuild_time_left(), Duration::from_millis(5_000));
-    // 5 050 ms after the start: far past the limit and the ceiling of
-    // 1 100 ms, but 5 000 of them were the rebuild's.
-    let now = after(t0, 5_050);
-    assert!(matches!(budget.verdict(now), Verdict::Continue(_)));
-    assert_eq!(budget.guest_time_left(now), Some(Duration::from_millis(50)));
-    assert_eq!(
-        budget.remaining_ceiling(now),
-        Some(Duration::from_millis(1_050))
-    );
-    assert_eq!(budget.ceiling_deadline(), Some(after(t0, 6_100)));
-}
-
-#[test]
-fn a_call_still_stops_at_its_ceiling_after_a_rebuild() {
-    let (mut budget, t0) = budget();
-    budget.allow_rebuilds(REBUILD_DURATION);
-    budget.rebuild_ran(Duration::from_millis(5_000));
-
-    assert_eq!(budget.verdict(after(t0, 6_100)), Verdict::Stop);
-
-    assert!(budget.stopped_at_ceiling());
-}
-
-#[test]
-fn a_rebuild_that_ran_past_its_time_credits_only_the_time_it_had() {
-    let (mut budget, t0) = budget();
-    budget.allow_rebuilds(Duration::from_millis(1_000));
-
-    budget.rebuild_ran(Duration::from_millis(1_250));
-
-    assert_eq!(budget.rebuild_time_left(), Duration::ZERO);
-    assert_eq!(budget.ceiling_deadline(), Some(after(t0, 2_100)));
-    // Nothing is left to credit, so a second rebuild adds nothing.
-    budget.rebuild_ran(Duration::from_millis(500));
-    assert_eq!(budget.ceiling_deadline(), Some(after(t0, 2_100)));
-}
-
-#[test]
-fn the_ceiling_a_stop_names_does_not_count_the_rebuild_time() {
-    let (mut budget, _t0) = budget();
-    budget.allow_rebuilds(REBUILD_DURATION);
-
-    budget.rebuild_ran(Duration::from_millis(5_000));
-
-    assert_eq!(budget.ceiling(), CALL_TIMEOUT + CALL_GRACE);
-}
-
-#[test]
-fn a_call_that_may_not_rebuild_credits_nothing() {
-    let (mut budget, t0) = budget();
-
-    budget.rebuild_ran(Duration::from_millis(500));
-
-    assert_eq!(budget.rebuild_time_left(), Duration::ZERO);
-    assert_eq!(budget.ceiling_deadline(), Some(after(t0, 1_100)));
-}
-
-#[test]
-fn the_time_for_rebuilds_belongs_to_one_call() {
-    let (mut budget, t0) = budget();
-    budget.allow_rebuilds(REBUILD_DURATION);
-    budget.rebuild_ran(Duration::from_millis(500));
-    budget.mark_rebuild_ran_out();
-    assert_eq!(budget.rebuild_total(), REBUILD_DURATION);
-    assert!(budget.rebuild_ran_out());
-
-    budget.start(after(t0, 100), CALL_TIMEOUT, CALL_GRACE);
-
-    assert_eq!(budget.rebuild_time_left(), Duration::ZERO);
-    assert!(!budget.rebuild_ran_out());
-    assert_eq!(budget.ceiling_deadline(), Some(after(t0, 1_200)));
-}
-
-// ---- the time for rebuilds a call begins with -------------
-
-/// Hears the slow report of a call and keeps the time for rebuilds it
-/// was told.
-#[derive(Default)]
-struct HeardRebuilds(Mutex<Vec<Duration>>);
-
-impl SlowCallReport for HeardRebuilds {
-    fn slow(&self, _: &'static str, _: Duration, _: Duration, rebuilds: Duration) {
-        self.0.lock().expect("not poisoned").push(rebuilds);
-    }
+impl SlowCallReport for Unheard {
+    fn slow(&self, _: &'static str, _: Duration, _: Duration) {}
 
     fn ended(&self, _: &'static str, _: Duration, _: super::super::slow::Ended) {}
 }
@@ -184,61 +95,34 @@ fn store() -> Store<GadgetState> {
 }
 
 #[test]
-fn a_call_begins_with_the_time_for_rebuilds_of_its_class() {
+fn a_call_begins_with_the_limit_and_ceiling_of_its_class() {
     let (timing, thread) = timing();
-    for (class, rebuilds) in [
-        (CallClass::Long, Duration::from_secs(300)),
-        (CallClass::Quick, Duration::ZERO),
-        (CallClass::Teardown, Duration::ZERO),
-    ] {
+    let limits = GuestLimits::default();
+    for class in [CallClass::Long, CallClass::Quick, CallClass::Teardown] {
         let mut store = store();
 
-        let _running = timing.begin(
-            &mut store,
-            class,
-            "update",
-            Arc::new(HeardRebuilds::default()),
-        );
+        let _running = timing.begin(&mut store, class, "update", Arc::new(Unheard));
 
-        let budget = &store.data().budget;
-        assert_eq!(budget.rebuild_time_left(), rebuilds, "{class:?}");
-        assert_eq!(budget.rebuild_total(), rebuilds, "{class:?}");
+        assert_eq!(
+            store.data().budget.ceiling(),
+            limits.limit(class) + limits.host_allowance,
+            "{class:?}"
+        );
     }
     close_and_join(&timing, thread);
 }
 
 #[test]
-fn the_instantiation_of_a_component_has_no_time_for_rebuilds() {
+fn the_instantiation_of_a_component_begins_as_a_long_call() {
     let (timing, thread) = timing();
     let mut store = store();
 
-    let _running = timing.begin_instantiation(&mut store, Arc::new(HeardRebuilds::default()));
+    let _running = timing.begin_instantiation(&mut store, Arc::new(Unheard));
 
-    assert_eq!(store.data().budget.rebuild_time_left(), Duration::ZERO);
     assert_eq!(
         store.data().budget.ceiling(),
         GuestLimits::default().long + GuestLimits::default().host_allowance
     );
-    close_and_join(&timing, thread);
-}
-
-#[test]
-fn the_slow_report_of_a_call_hears_its_time_for_rebuilds() {
-    let (timing, thread) = timing();
-    for (rebuilds, instantiation) in [(Duration::from_secs(300), false), (Duration::ZERO, true)] {
-        let heard = Arc::new(HeardRebuilds::default());
-        let mut store = store();
-        let running = if instantiation {
-            timing.begin_instantiation(&mut store, heard.clone())
-        } else {
-            timing.begin(&mut store, CallClass::Long, "update", heard.clone())
-        };
-
-        timing.watch.look(Instant::now() + Duration::from_secs(11));
-        drop(running);
-
-        assert_eq!(*heard.0.lock().expect("not poisoned"), [rebuilds]);
-    }
     close_and_join(&timing, thread);
 }
 

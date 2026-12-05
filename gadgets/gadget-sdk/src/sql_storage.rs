@@ -68,9 +68,9 @@ wit_error! {
     /// Why a statement or a connection failed. A statement the host had to give
     /// up because it did not stop at its time limit, and a database that needed
     /// more memory than a gadget may use, are no case of this: they end the call.
-    /// A statement that stopped at its time limit, an FTS5 rebuild that used up
-    /// its time and one stopped because the gadget is being turned off come back
-    /// as `Other` with the reason, and the call goes on. A text is cut to 4 KiB.
+    /// A statement that stopped at its time limit and one stopped because the
+    /// gadget is being turned off come back as `Other` with the reason, and the
+    /// call goes on. A text is cut to 4 KiB.
     #[non_exhaustive]
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum SqlError {

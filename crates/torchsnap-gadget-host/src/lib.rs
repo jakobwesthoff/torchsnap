@@ -1058,8 +1058,8 @@ async fn run_shortcut_reactor(
 
 /// How long a gadget's database migrations may run. A turn-off or a quit
 /// cuts them between statements and inside a statement that loops, so this
-/// holds nothing the user cannot stop, and a rebuild of a large database
-/// gets its time.
+/// holds nothing the user cannot stop, and a migration that rebuilds a
+/// large database gets its time.
 pub const MIGRATION_TIMEOUT: std::time::Duration = torchsnap_storage::LONG_SQL_TIMEOUT;
 
 impl GadgetHost {

@@ -437,7 +437,7 @@ fn a_statement_stopped_within_its_grace_reports_nothing() {
 }
 
 // =========================================================
-// The look at an FTS5 rebuild
+// A database with a full-text table
 // =========================================================
 
 fn open_with_an_index(dir: &tempfile::TempDir) -> GuestDatabase {
@@ -453,41 +453,6 @@ fn open_with_an_index(dir: &tempfile::TempDir) -> GuestDatabase {
         DatabaseLimits::GADGET,
     )
     .expect("open the database")
-}
-
-#[test]
-fn an_fts5_rebuild_of_the_database_is_known_for_one() {
-    let dir = tempfile::tempdir().expect("create temp dir");
-    let database = open_with_an_index(&dir);
-    let look = |sql: &str| database.is_an_fts5_rebuild(sql, bounds_in(Duration::from_secs(10)));
-
-    assert!(look("INSERT INTO notes(notes) VALUES('rebuild')").expect("the look answers"));
-    assert!(!look("INSERT INTO trig(trig) VALUES('rebuild')").expect("the look answers"));
-    assert!(!look("INSERT INTO missing(missing) VALUES('rebuild')").expect("the look answers"));
-    assert!(!look("INSERT INTO notes(notes) VALUES('optimize')").expect("the look answers"));
-    assert!(!look("SELECT 1").expect("the look answers"));
-}
-
-/// A look that was given up has ended the worker, so `false` would send the
-/// statement on to a database that cannot answer; the statement's caller
-/// ends the call as for any given-up statement.
-#[test]
-fn a_look_at_a_database_that_was_given_up_is_an_error_and_not_no() {
-    let dir = tempfile::tempdir().expect("create temp dir");
-    let database = open_with_an_index(&dir);
-    let (release, held) = mpsc::channel();
-    database
-        .run_held(bounds_in(Duration::from_millis(100)), held)
-        .expect_err("the held job is given up");
-
-    let look = database.is_an_fts5_rebuild(
-        "INSERT INTO notes(notes) VALUES('rebuild')",
-        bounds_in(Duration::from_secs(10)),
-    );
-
-    assert!(matches!(look, Err(GuestSqlError::Unusable)), "{look:?}");
-    drop(release);
-    assert!(database.wait_exited(Duration::from_secs(10)));
 }
 
 // =========================================================
@@ -2484,22 +2449,20 @@ fn giving_up_a_job_of_a_worker_that_ended_unseen_marks_the_database_unusable() {
     assert!(changes.try_recv().is_err());
 }
 
-/// A look at a table that SQLite cannot read the definition of for a
-/// gadget that allows its statements one byte of result: the look fails,
-/// which answers "not known to be a rebuild", and the statement runs as
-/// any other.
+/// A statement that outlasts the call is given up for its time, so its
+/// message tells an author where work that grows with the database goes.
 #[test]
-fn a_look_that_fails_answers_no_and_leaves_the_database_usable() {
-    let dir = tempfile::tempdir().expect("create temp dir");
-    let database = open_with_an_index(&dir);
-    let one_byte = StatementBounds {
-        max_result_bytes: 1,
-        ..bounds_in(Duration::from_secs(10))
-    };
+fn a_statement_given_up_for_its_time_points_to_the_migration() {
+    let text = GuestSqlError::Abandoned { turned_off: false }.to_string();
 
-    let look = database.is_an_fts5_rebuild("INSERT INTO notes(notes) VALUES('rebuild')", one_byte);
+    assert!(text.contains("ran past the call's time limit"), "{text}");
+    assert!(text.contains("migration"), "{text}");
+}
 
-    assert!(matches!(look, Ok(false)), "{look:?}");
-    insert(&database, "after");
-    assert_eq!(count(&database), [[SqlValue::Integer(1)]]);
+/// A turn-off is no reason to mention migrations.
+#[test]
+fn a_statement_stopped_by_a_turn_off_does_not_mention_the_migration() {
+    let text = GuestSqlError::Abandoned { turned_off: true }.to_string();
+
+    assert!(!text.contains("migration"), "{text}");
 }

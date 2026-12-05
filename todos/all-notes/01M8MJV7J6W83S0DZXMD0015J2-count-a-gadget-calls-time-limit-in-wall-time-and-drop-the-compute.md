@@ -14,7 +14,7 @@ Found in the simplification review of 2026-11-29. A guest call has a time limit 
 
 - `crates/torchsnap-gadget-runtime/src/runtime/epoch.rs`, `CallBudget`: `HostWaits` (time, nesting depth, entry instant), `host_wait()` and the `HostWait` guard, `enter_wait`/`leave_wait`, `ceiling`, `stopped_at_ceiling`, `mark_ceiling_reached`, `guest_time_left`, `ceiling_deadline`, `remaining_ceiling`, and `verdict`, which computes guest time as elapsed minus waits and stops at whichever of limit and ceiling comes first.
 - `runtime/limits.rs`: `GuestLimits::host_allowance` (30 s).
-- `runtime/host/sql.rs` (around 100-130 and 210): a statement's deadline is the minimum of guest time left and ceiling left, with `ends_at_ceiling` to pick the message.
+- `runtime/host/sql.rs`: a statement's deadline is the minimum of guest time left and ceiling left, with `ends_at_ceiling` to pick the message.
 - `runtime/host/opener.rs`: `open_limit` takes the ceiling deadline, `opened` tells a ceiling stop from a turn-off, three `host_wait` guards.
 - `runtime/wasi_bounds.rs`: `wait_within_ceiling` with a `host_wait` guard and `mark_ceiling_reached`.
 - `runtime/instance.rs`, `bound_hit`: a separate message "ran longer than {ceiling} in all, time in calls to the host included" beside "ran longer than its time limit".
@@ -29,7 +29,7 @@ The cost: two clocks with a nesting counter shared through an `Arc<Mutex<_>>` be
 
 ## Proposal
 
-One deadline per call: `started + limit(class)`, wall time, read by the epoch callback, the SQL statement deadline, the opener and the WASI waits. Remove `HostWaits`, `HostWait`, `host_allowance`, the ceiling fields and methods and the ceiling message. Keep the per-class limits (60 s, 120 s, 2 s), the abort signal and the slow-call report. Depends on how the FTS5 rebuild grant is decided (its credit extends the ceiling today); without the grant this is a pure removal.
+One deadline per call: `started + limit(class)`, wall time, read by the epoch callback, the SQL statement deadline, the opener and the WASI waits. Remove `HostWaits`, `HostWait`, `host_allowance`, the ceiling fields and methods and the ceiling message. Keep the per-class limits (60 s, 120 s, 2 s), the abort signal and the slow-call report. The FTS5 rebuild grant, whose credit extended the ceiling, is removed (ADR 0055), so this is a pure removal.
 
 Alternative: keep compute time but drop the ceiling by giving the waiting imports a fixed own timeout (open: a few seconds; WASI sleep: refuse sleeps longer than the time left). That keeps more of the model and removes less.
 
@@ -43,17 +43,12 @@ Medium. The epoch and SQL deadline code is subtle; the tests in `epoch_tests.rs`
 
 - Does any bundled gadget sleep inside a call or open several URLs in one call? (A quick `rg 'thread::sleep|std::thread::sleep' gadgets/` before deciding.)
 - Wall time for all classes, or keep compute time only for the Long class?
-- Do it together with the removal of the FTS5 rebuild grant (`01M8MJT3Y688KH5G496MWAFRZJ-remove-the-separate-time-budget-for-an-fts5-rebuild-inside-a-gadget-call.md`), since both touch `CallBudget::verdict`?
 
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: medium (the epoch and SQL deadline tests need rewriting, not only deleting).
 - Holds: `HostWaits`, the guards, `host_allowance` (30 s), `wait_within_ceiling` and the two messages exist as cited; `rg thread::sleep gadgets/` finds nothing, so no bundled gadget sleeps in a call.
-- Depends on 01M8MJT3Y6 (its credit feeds the ceiling); do it right after. 01M8MM3WS4 (NSWorkspace) then removes the opener's wait as well, so do this before that one.
+- 01M8MM3WS4 (NSWorkspace) then removes the opener's wait as well, so do this before that one.
 - Amend ADR 0045 (Time in the host).
-
-## Relations
-
-- Relates to: [Remove the separate time budget for an FTS5 rebuild inside a gadget call](01M8MJT3Y688KH5G496MWAFRZJ-remove-the-separate-time-budget-for-an-fts5-rebuild-inside-a-gadget-call.md), both change `CallBudget`
 
 Found by Opus in the review of 2026-11-29 (simplification).

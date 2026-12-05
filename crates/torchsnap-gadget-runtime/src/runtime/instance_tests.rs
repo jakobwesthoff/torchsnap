@@ -45,12 +45,7 @@ fn a_slow_call_puts_a_note_on_the_card_and_its_end_clears_it() {
     let notes = Arc::new(ProblemNotes::default());
     let (report, _collector) = report_on(&notes);
 
-    report.slow(
-        "search",
-        Duration::from_secs(2),
-        Duration::from_secs(60),
-        Duration::ZERO,
-    );
+    report.slow("search", Duration::from_secs(2), Duration::from_secs(60));
     let shown = slow_note(&notes).expect("the card shows the slow call");
     report.ended("search", Duration::from_millis(3_400), Ended::Returned);
 
@@ -59,30 +54,6 @@ fn a_slow_call_puts_a_note_on_the_card_and_its_end_clears_it() {
         "{shown}"
     );
     assert_eq!(slow_note(&notes), None, "the call is over");
-}
-
-#[test]
-fn a_slow_call_that_may_rebuild_says_that_rebuilds_are_not_counted_in_its_limit() {
-    let notes = Arc::new(ProblemNotes::default());
-    let (report, _collector) = report_on(&notes);
-    let limit = Duration::from_secs(120);
-
-    report.slow("update", Duration::from_secs(10), limit, Duration::ZERO);
-    let without = slow_note(&notes).expect("the card shows the slow call");
-    report.ended("update", Duration::from_secs(11), Ended::Returned);
-    report.slow(
-        "update",
-        Duration::from_secs(10),
-        limit,
-        Duration::from_secs(300),
-    );
-    let with = slow_note(&notes).expect("the card shows the slow call");
-
-    assert!(!without.contains("rebuild"), "{without}");
-    assert!(
-        with.contains("longer than 120 s, not counting up to 300 s for FTS5 rebuilds."),
-        "{with}"
-    );
 }
 
 // ---- what a call that was stopped says ---------------------
@@ -98,50 +69,32 @@ fn bounds_of_a_quick_call() -> CallBounds {
     }
 }
 
-/// A state in a quick call (60 s, 30 s allowance) that may rebuild for
-/// 300 s.
-fn state_in_a_call_that_may_rebuild() -> GadgetState {
+/// A state in a quick call of 60 s with 30 s for time in the host.
+fn state_in_a_quick_call() -> GadgetState {
     let mut state = GadgetState::default_for_test();
     state.budget.start(
         Instant::now(),
         Duration::from_secs(60),
         Duration::from_secs(30),
     );
-    state.budget.allow_rebuilds(Duration::from_secs(300));
     state
 }
 
 #[test]
-fn a_call_stopped_in_a_rebuild_that_used_up_its_time_names_the_rebuild_time() {
-    let mut state = state_in_a_call_that_may_rebuild();
-    state.budget.mark_rebuild_ran_out();
+fn a_call_stopped_at_its_time_limit_names_the_limit() {
+    let state = state_in_a_quick_call();
 
     let hit = bound_hit(&state, &bounds_of_a_quick_call(), &stopped());
 
     assert_eq!(
         hit.as_deref(),
-        Some("an FTS5 rebuild ran longer than the 300 s a call has for rebuilds")
+        Some("ran longer than its time limit of 60 s")
     );
 }
 
 #[test]
-fn a_turn_off_in_a_rebuild_is_still_a_turn_off() {
-    let mut state = state_in_a_call_that_may_rebuild();
-    state.budget.mark_rebuild_ran_out();
-    state.budget.abort_handle().set();
-
-    let hit = bound_hit(&state, &bounds_of_a_quick_call(), &stopped());
-
-    assert_eq!(
-        hit.as_deref(),
-        Some("was stopped because the gadget was turned off")
-    );
-}
-
-#[test]
-fn a_call_at_its_ceiling_after_a_rebuild_names_the_ceiling_without_the_rebuild_time() {
-    let mut state = state_in_a_call_that_may_rebuild();
-    state.budget.rebuild_ran(Duration::from_secs(100));
+fn a_call_at_its_ceiling_names_the_ceiling() {
+    let mut state = state_in_a_quick_call();
     state.budget.mark_ceiling_reached();
 
     let hit = bound_hit(&state, &bounds_of_a_quick_call(), &stopped());
@@ -153,17 +106,16 @@ fn a_call_at_its_ceiling_after_a_rebuild_names_the_ceiling_without_the_rebuild_t
 }
 
 #[test]
-fn a_rebuild_that_used_up_its_time_wins_over_a_ceiling_mark() {
-    let mut state = state_in_a_call_that_may_rebuild();
-    state.budget.mark_rebuild_ran_out();
+fn a_turn_off_wins_over_a_ceiling_mark() {
+    let mut state = state_in_a_quick_call();
     state.budget.mark_ceiling_reached();
+    state.budget.abort_handle().set();
 
     let hit = bound_hit(&state, &bounds_of_a_quick_call(), &stopped());
 
-    assert!(
-        hit.as_deref()
-            .is_some_and(|hit| hit.starts_with("an FTS5 rebuild ran longer")),
-        "{hit:?}"
+    assert_eq!(
+        hit.as_deref(),
+        Some("was stopped because the gadget was turned off")
     );
 }
 
@@ -171,12 +123,7 @@ fn a_rebuild_that_used_up_its_time_wins_over_a_ceiling_mark() {
 fn a_retired_report_takes_the_note_of_a_call_that_never_ends() {
     let notes = Arc::new(ProblemNotes::default());
     let (report, _collector) = report_on(&notes);
-    report.slow(
-        "update",
-        Duration::from_secs(10),
-        Duration::from_secs(120),
-        Duration::ZERO,
-    );
+    report.slow("update", Duration::from_secs(10), Duration::from_secs(120));
 
     report.retire("The gadget was turned off.");
 
@@ -188,27 +135,12 @@ fn an_old_instance_end_does_not_touch_the_new_instance_note() {
     let notes = Arc::new(ProblemNotes::default());
     let (old, _old_records) = report_on(&notes);
     let (new, _new_records) = report_on(&notes);
-    old.slow(
-        "update",
-        Duration::from_secs(10),
-        Duration::from_secs(120),
-        Duration::ZERO,
-    );
+    old.slow("update", Duration::from_secs(10), Duration::from_secs(120));
     old.retire("The gadget was turned off.");
 
-    new.slow(
-        "search",
-        Duration::from_secs(2),
-        Duration::from_secs(60),
-        Duration::ZERO,
-    );
+    new.slow("search", Duration::from_secs(2), Duration::from_secs(60));
     old.ended("update", Duration::from_secs(30), Ended::Returned);
-    old.slow(
-        "update",
-        Duration::from_secs(10),
-        Duration::from_secs(120),
-        Duration::ZERO,
-    );
+    old.slow("update", Duration::from_secs(10), Duration::from_secs(120));
 
     let shown = slow_note(&notes).expect("the new instance's note stays");
     assert!(shown.starts_with("Its search"), "{shown}");
@@ -219,12 +151,7 @@ fn without_notes_a_slow_call_is_recorded_in_the_console_only() {
     let collector = torchsnap_console::Collector::new(true);
     let report = SlowReport::new(collector.log());
 
-    report.slow(
-        "search",
-        Duration::from_secs(2),
-        Duration::from_secs(60),
-        Duration::ZERO,
-    );
+    report.slow("search", Duration::from_secs(2), Duration::from_secs(60));
     report.ended("search", Duration::from_millis(2_500), Ended::Stopped);
 
     let messages: Vec<String> = collector

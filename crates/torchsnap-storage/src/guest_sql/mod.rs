@@ -72,7 +72,7 @@ impl DatabaseLimits {
 
 /// How long work of a gadget's database that grows with the size of the
 /// database may run without a deadline of a call to keep it short: its
-/// migrations when it opens, and its FTS5 rebuilds within a call.
+/// migrations when it opens.
 pub const LONG_SQL_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// How long a caller waits past a statement's deadline, or past the abort,
@@ -133,9 +133,11 @@ impl std::fmt::Display for GuestSqlError {
             Self::Abandoned { turned_off: true } => {
                 f.write_str("the statement was stopped because the gadget was turned off")
             }
-            Self::Abandoned { turned_off: false } => {
-                f.write_str("the statement ran past the call's time limit and was given up")
-            }
+            Self::Abandoned { turned_off: false } => f.write_str(
+                "the statement ran past the call's time limit and was given up; \
+                     work that grows with the database, such as the rebuild of a large \
+                     full-text index, belongs in a migration",
+            ),
             Self::Unusable => f.write_str("the gadget's database is no longer usable"),
             Self::OutOfMemory { budget } => write!(f, "{}", SqlMemoryBound { budget: *budget }),
         }
@@ -484,32 +486,6 @@ impl GuestDatabase {
             };
             Ok(pragma("page_count")?.saturating_mul(pragma("page_size")?))
         })
-    }
-
-    /// Whether `sql` is the rebuild of an FTS5 table of this database that
-    /// a time of its own may go to: the literal rebuild statement, over a
-    /// table whose rebuild runs only work that grows with the database
-    /// (`torchsnap_gadget_sql::rebuild`). A check that fails answers
-    /// `false`, and the statement runs like any other; a check that is given
-    /// up ends the database as any given-up statement does.
-    pub fn is_an_fts5_rebuild(
-        &self,
-        sql: &str,
-        bounds: StatementBounds,
-    ) -> Result<bool, GuestSqlError> {
-        let Some(table) = torchsnap_gadget_sql::rebuild::fts5_rebuild_target(sql) else {
-            return Ok(false);
-        };
-        let looked = self.run(bounds, move |conn, bounds, guest| {
-            let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
-            let bounded = torchsnap_gadget_sql::rebuild::bounded_by_size(conn, &table)
-                .context("look the table up");
-            guard.report(bounded)
-        });
-        match looked {
-            Err(GuestSqlError::Failed(_)) => Ok(false),
-            other => other,
-        }
     }
 
     /// Rolls back a transaction the gadget began with its own `BEGIN` and

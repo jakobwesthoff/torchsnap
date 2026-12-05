@@ -450,10 +450,6 @@ pub(super) fn bound_hit(
         Some(wasmtime::Trap::Interrupt) if state.budget.aborted() => {
             Some("was stopped because the gadget was turned off".to_owned())
         }
-        Some(wasmtime::Trap::Interrupt) if state.budget.rebuild_ran_out() => Some(format!(
-            "an FTS5 rebuild ran longer than the {} a call has for rebuilds",
-            describe_duration(state.budget.rebuild_total())
-        )),
         Some(wasmtime::Trap::Interrupt) if state.budget.stopped_at_ceiling() => Some(format!(
             "ran longer than {} in all, time in calls to the host included",
             describe_duration(state.budget.ceiling())
@@ -526,18 +522,10 @@ impl SlowReport {
 }
 
 /// What a person reads about a call that runs past its slow time.
-fn slow_text(call: &str, slow_after: Duration, stop_at: Duration, rebuilds: Duration) -> String {
-    let rebuild_time = if rebuilds.is_zero() {
-        String::new()
-    } else {
-        format!(
-            ", not counting up to {} for FTS5 rebuilds",
-            describe_duration(rebuilds)
-        )
-    };
+fn slow_text(call: &str, slow_after: Duration, stop_at: Duration) -> String {
     format!(
         "Its {call} has run for more than {}. Searches skip the gadget until the call ends, \
-         and Torchsnap turns the gadget off if the call runs longer than {}{rebuild_time}.",
+         and Torchsnap turns the gadget off if the call runs longer than {}.",
         describe_duration(slow_after),
         describe_duration(stop_at)
     )
@@ -553,18 +541,12 @@ fn ended_text(call: &str, took: Duration, how: Ended) -> String {
 }
 
 impl SlowCallReport for SlowReport {
-    fn slow(
-        &self,
-        call: &'static str,
-        slow_after: Duration,
-        stop_at: Duration,
-        rebuilds: Duration,
-    ) {
+    fn slow(&self, call: &'static str, slow_after: Duration, stop_at: Duration) {
         let live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
         if !*live {
             return;
         }
-        let text = slow_text(call, slow_after, stop_at, rebuilds);
+        let text = slow_text(call, slow_after, stop_at);
         match self.notes.get() {
             // The note writes its own warning record.
             Some(notes) => notes.set(HostNoteKind::SlowCall, text),

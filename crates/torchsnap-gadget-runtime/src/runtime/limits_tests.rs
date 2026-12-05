@@ -36,30 +36,6 @@ fn a_call_is_reported_slow_at_2_or_10_s_and_stopped_at_60_or_120_s() {
 }
 
 #[test]
-fn only_a_long_call_may_spend_5_minutes_on_fts5_rebuilds() {
-    let limits = GuestLimits::default();
-
-    assert_eq!(limits.rebuild, Duration::from_secs(300));
-    assert_eq!(
-        limits.rebuild_for(CallClass::Long),
-        Duration::from_secs(300)
-    );
-    assert_eq!(limits.rebuild_for(CallClass::Quick), Duration::ZERO);
-    assert_eq!(limits.rebuild_for(CallClass::Teardown), Duration::ZERO);
-}
-
-#[test]
-fn the_time_for_rebuilds_is_the_one_a_call_of_the_limits_chooses() {
-    let limits = GuestLimits {
-        rebuild: Duration::from_secs(7),
-        ..GuestLimits::default()
-    };
-
-    assert_eq!(limits.rebuild_for(CallClass::Long), Duration::from_secs(7));
-    assert_eq!(limits.rebuild_for(CallClass::Quick), Duration::ZERO);
-}
-
-#[test]
 fn a_teardown_call_is_stopped_at_2_s_and_never_reported_slow() {
     let limits = GuestLimits::default();
     assert_eq!(limits.limit(CallClass::Teardown), Duration::from_secs(2));

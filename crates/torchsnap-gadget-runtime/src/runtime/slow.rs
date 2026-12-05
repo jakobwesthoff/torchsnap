@@ -35,8 +35,8 @@ pub(crate) enum Ended {
 /// the other, never at once, and `ended` only after `slow`.
 pub(crate) trait SlowCallReport: Send + Sync {
     /// The call `call` has run for `slow_after` and goes on; `stop_at` is
-    /// its limit, not counting up to `rebuilds` more for FTS5 rebuilds.
-    fn slow(&self, call: &'static str, slow_after: Duration, stop_at: Duration, rebuilds: Duration);
+    /// its limit.
+    fn slow(&self, call: &'static str, slow_after: Duration, stop_at: Duration);
 
     /// The call reported slow ended after `took`.
     fn ended(&self, call: &'static str, took: Duration, how: Ended);
@@ -53,7 +53,6 @@ struct Watched {
     started: Instant,
     slow_after: Duration,
     stop_at: Duration,
-    rebuilds: Duration,
     call: &'static str,
     report: Arc<dyn SlowCallReport>,
     state: Mutex<WatchState>,
@@ -98,7 +97,6 @@ impl SlowWatch {
         started: Instant,
         slow_after: Duration,
         stop_at: Duration,
-        rebuilds: Duration,
         call: &'static str,
         report: Arc<dyn SlowCallReport>,
     ) -> Watching {
@@ -106,7 +104,6 @@ impl SlowWatch {
             started,
             slow_after,
             stop_at,
-            rebuilds,
             call,
             report,
             state: Mutex::default(),
@@ -140,7 +137,7 @@ impl SlowWatch {
             contained(|| {
                 entry
                     .report
-                    .slow(entry.call, entry.slow_after, entry.stop_at, entry.rebuilds)
+                    .slow(entry.call, entry.slow_after, entry.stop_at)
             });
         }
     }
