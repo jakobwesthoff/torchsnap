@@ -278,17 +278,25 @@ fn install_fixture_on(
 
 /// The window at `height` pixels, in `appearance`, showing `section`.
 fn settings_image(appearance: WindowAppearance, section: &'static str, height: f32) -> RgbaImage {
-    settings_scene(appearance, section, height, false, false)
+    settings_scene(appearance, section, height, false, false, false)
+}
+
+/// The window as [`settings_image`], which must be tall enough to show
+/// the whole page: the scene panics when the page still scrolls.
+fn whole_page_image(appearance: WindowAppearance, section: &'static str, height: f32) -> RgbaImage {
+    settings_scene(appearance, section, height, false, false, true)
 }
 
 /// The window as [`settings_image`], optionally after a change that could
-/// not be saved, or with the calculator crashed and switched off.
+/// not be saved, or with the calculator crashed and switched off. With
+/// `whole_page` it panics when the page is taller than the window.
 fn settings_scene(
     appearance: WindowAppearance,
     section: &'static str,
     height: f32,
     save_fails: bool,
     calculator_crashed: bool,
+    whole_page: bool,
 ) -> RgbaImage {
     let store = FakeSettings::new(if calculator_crashed {
         vec![("enabled.calculator", serde_json::json!(false))]
@@ -322,7 +330,7 @@ fn settings_scene(
             let gadgets = super::gadgets_model(cx);
             cx.new(|cx| Settings::new(Some(section.to_owned()), gadgets, window, cx))
         },
-        move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Settings>| {
             if save_fails {
                 cx.update(|cx| {
                     let settings = crate::app_state::models(cx).settings;
@@ -333,8 +341,26 @@ fn settings_scene(
                 });
             }
             cx.run_until_parked();
+            if whole_page {
+                assert_page_fits(cx, handle, height);
+            }
         },
     ))
+}
+
+/// Panics when the page of `handle` scrolls in its window of `height`
+/// points, which cuts off whatever lies below the fold.
+fn assert_page_fits(cx: &mut HeadlessAppContext, handle: &WindowHandle<Settings>, height: f32) {
+    // The scroll range comes from the last painted frame.
+    cx.update_window((*handle).into(), |_, window, cx| window.draw(cx).clear(cx))
+        .expect("the window is open");
+    let overflow = handle
+        .read_with(cx, |settings, _| f32::from(settings.scroll.max_offset().y))
+        .expect("the window is open");
+    assert!(
+        overflow <= 0.0,
+        "the page is {overflow} points taller than its window of {height}"
+    );
 }
 
 /// The General page while a Retry of a failed save runs. The held
@@ -543,14 +569,17 @@ fn settings_general() {
 /// below the About section.
 #[test]
 fn settings_general_footer() {
-    check_named("general-footer", "general", WINDOW_SIZE.1 + 360.0);
+    let height = WINDOW_SIZE.1 + 450.0;
+    check_both("settings-general-footer", |appearance| {
+        whole_page_image(appearance, "general", height)
+    });
 }
 
 /// The banner above the page after a change that could not be saved.
 #[test]
 fn settings_save_failed() {
     check_both("settings-save-failed", |appearance| {
-        settings_scene(appearance, "general", WINDOW_SIZE.1, true, false)
+        settings_scene(appearance, "general", WINDOW_SIZE.1, true, false, false)
     });
 }
 
@@ -577,7 +606,7 @@ fn settings_gadgets() {
 #[test]
 fn settings_gadgets_crash() {
     check_both("settings-gadgets-crash", |appearance| {
-        settings_scene(appearance, "gadgets", WINDOW_SIZE.1, false, true)
+        settings_scene(appearance, "gadgets", WINDOW_SIZE.1, false, true, false)
     });
 }
 
@@ -586,7 +615,7 @@ fn settings_gadgets_crash() {
 #[test]
 fn settings_gadget_page_crash() {
     check_both("settings-gadget-page-crash", |appearance| {
-        settings_scene(appearance, "calculator", WINDOW_SIZE.1, false, true)
+        settings_scene(appearance, "calculator", WINDOW_SIZE.1, false, true, false)
     });
 }
 
