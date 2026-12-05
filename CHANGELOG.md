@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Gadget manifests take an optional `api = "0.3"` in `[gadget]`, the
+  gadget API the component was built for. A gadget built for another API
+  fails to start with "built for gadget API 0.2, this Torchsnap needs
+  0.3, rebuild the gadget" in Settings, and the install review refuses
+  it with the same sentence. `just build-gadget` writes the field, and
+  the bundled gadgets carry it.
+- `action` items of a gadget's settings page take an optional `button`,
+  the caption of the button (default "Run"). The calculator's and the
+  bangs' actions and the Clear actions of the host pages use it.
+- The Rust SDK has `StatsReply` and `ActionReply`, which write the JSON
+  replies of the settings page's `stats` and `action` messages. The
+  calculator and the bangs gadget use them.
 - Release builds of the GPUI app write warnings and errors to
   `~/Library/Logs/Torchsnap/torchsnap.log`, also while the developer
   console is off. The file is created at the first record, is rotated at
@@ -118,6 +130,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   something that takes time. `log_info!` and its siblings, `span_start`
   and `span_end` are removed. Gadgets built against 0.2.0 no longer load
   and have to be rebuilt.
+- Gadget API 0.3.0, shortcut presses: a pressed `[shortcuts]` entry
+  calls the new export `lifecycle.shortcut-pressed(id)` instead of
+  sending the message `shortcut_pressed`, and the returned `post-action`
+  is carried out (`open-settings` opens the gadget's settings). The
+  names starting with `shortcut_` are no longer reserved. `post-action`
+  moved to the `types` interface. The Rust SDK's new `Lifecycle` trait
+  replaces `LifecycleGuest` in gadgets and gives `shortcut_pressed` a
+  default, so a gadget without shortcuts adds nothing.
+- Gadget API 0.3.0, logging: `logging.enabled` takes the level of the
+  record. A release build answers yes only for warn and error, so
+  gadgets format no `trace!`, `debug!` or `info!` record there. The SDK
+  macros keep their signatures.
 - The developer console collects records only while it is turned on,
   and then from the start of the process. Host records about a gadget
   carry the gadget's id, and records written while one call into a
