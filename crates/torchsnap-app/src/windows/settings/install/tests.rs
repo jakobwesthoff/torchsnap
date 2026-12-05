@@ -228,6 +228,27 @@ fn the_file_picker_queues_the_chosen_archives_as_a_pick(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn the_file_picker_is_reachable_and_runs_from_the_keyboard(cx: &mut TestAppContext) {
+    let (fake, mut cx) = open_with(cx, Vec::new(), Vec::new());
+    // The page follows the sidebar in the tab order, so one Shift+Tab
+    // from a fresh window lands on the page's last control, which on an
+    // empty Gadgets page is the picker button.
+    cx.run_until_parked();
+    cx.update(|window, cx| window.focus_prev(cx));
+    cx.run_until_parked();
+    press_and_release(&mut cx, "enter");
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.files && !options.directories && options.multiple);
+        Some(vec![PathBuf::from("/d/a.torchsnap")])
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        calls(&fake, "submit"),
+        ["submit SettingsPicker /d/a.torchsnap"]
+    );
+}
+
+#[gpui::test]
 fn a_picked_file_that_is_no_archive_is_rejected_with_the_banner(cx: &mut TestAppContext) {
     let (fake, mut cx) = open_with(cx, Vec::new(), Vec::new());
     let button = cx.debug_bounds("install-pick").expect("the picker button");
