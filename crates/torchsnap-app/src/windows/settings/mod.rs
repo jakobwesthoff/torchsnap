@@ -22,6 +22,7 @@ use gpui::{
 use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
 use torchsnap_ui::scroll::scroll_view::ScrollView;
+use torchsnap_ui::text::text_field;
 use torchsnap_ui::theme;
 
 use crate::app_state;
@@ -66,6 +67,9 @@ pub fn bindings() -> Vec<KeyBinding> {
 
 /// Makes the window known to the registry.
 pub fn init(cx: &mut App) {
+    // The text fields of settings pages take their keys from the app's
+    // keymap like the console's filter field does.
+    cx.bind_keys(text_field::bindings());
     registry::register::<Settings>(cx);
 }
 

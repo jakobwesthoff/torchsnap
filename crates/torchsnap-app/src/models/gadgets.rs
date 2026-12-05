@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures::future;
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Task};
 
 use crate::bridge::call::BlockingPool;
@@ -25,6 +26,10 @@ use crate::ports::gadgets::{GadgetDescription, GadgetsChange, GadgetsPort};
 /// How long "Retrying..." shows at least, so a retry that returns at once
 /// still reads as one instead of a flicker.
 pub const MIN_RETRY_DISPLAY: Duration = Duration::from_millis(600);
+
+/// How long a settings page message may take. The slowest known one is
+/// a list download in the bangs gadget.
+pub const MESSAGE_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct GadgetsModel {
     port: Arc<dyn GadgetsPort>,
@@ -69,6 +74,29 @@ impl GadgetsModel {
             _pump,
             _subscriptions,
         }
+    }
+
+    /// Sends the gadget's settings page message `method` with `payload`
+    /// (JSON text) and returns the answer's JSON text. The gadget gets
+    /// [`MESSAGE_TIMEOUT`] to answer. Dropping the task abandons the
+    /// call.
+    pub fn message(
+        &self,
+        id: &str,
+        method: &str,
+        payload: &str,
+        cx: &App,
+    ) -> Task<Result<String, PortError>> {
+        let answer = self.port.message(id, method, payload.to_owned());
+        let timeout = cx.background_executor().timer(MESSAGE_TIMEOUT);
+        cx.background_executor().spawn(async move {
+            match future::select(answer, timeout).await {
+                future::Either::Left((answer, _)) => answer,
+                future::Either::Right(_) => {
+                    Err(PortError::new("The gadget did not answer in time"))
+                }
+            }
+        })
     }
 
     pub fn gadgets(&self) -> &[GadgetDescription] {
@@ -357,6 +385,58 @@ mod tests {
                 .enable_failure("nonexistent")
                 .map(str::to_owned)),
             Some("unknown gadget source: nonexistent".to_owned())
+        );
+    }
+
+    #[gpui::test]
+    async fn a_message_reaches_the_gadget_and_returns_its_answer(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        rig.gadgets
+            .script_message("app-launcher", "settings_stats", Ok(r#"{"rows":[]}"#));
+        let task = rig.model.read_with(cx, |model, cx| {
+            model.message("app-launcher", "settings_stats", "{}", cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(task.await, Ok(r#"{"rows":[]}"#.to_owned()));
+        assert_eq!(
+            rig.gadgets.calls().last().map(String::as_str),
+            Some("message app-launcher settings_stats {}")
+        );
+    }
+
+    #[gpui::test]
+    async fn a_gadget_error_comes_back_as_the_error(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        rig.gadgets.script_message(
+            "app-launcher",
+            "settings_refresh",
+            Err(PortError::new("The gadget did not answer").with_detail("no network")),
+        );
+        let task = rig.model.read_with(cx, |model, cx| {
+            model.message("app-launcher", "settings_refresh", "{}", cx)
+        });
+        assert_eq!(
+            task.await,
+            Err(PortError::new("The gadget did not answer").with_detail("no network"))
+        );
+    }
+
+    #[gpui::test]
+    async fn a_message_without_an_answer_fails_after_ten_seconds(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        let _held = rig.gadgets.hold_message("app-launcher", "settings_refresh");
+        let task = rig.model.read_with(cx, |model, cx| {
+            model.message("app-launcher", "settings_refresh", "{}", cx)
+        });
+        cx.executor()
+            .advance_clock(MESSAGE_TIMEOUT - Duration::from_millis(1));
+        cx.run_until_parked();
+        assert!(!task.is_ready(), "still waiting just before the limit");
+
+        cx.executor().advance_clock(Duration::from_millis(1));
+        assert_eq!(
+            task.await,
+            Err(PortError::new("The gadget did not answer in time"))
         );
     }
 
