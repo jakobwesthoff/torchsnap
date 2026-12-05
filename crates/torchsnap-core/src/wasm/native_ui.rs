@@ -18,7 +18,9 @@ use std::time::Instant;
 
 use torchsnap_gadget_ui::{Effect, ViewInfo};
 
-use super::guest_lane::{RuntimeTimers, ViewTrees, take_images, view_tree};
+use super::guest_lane::{
+    RuntimeTimers, ViewTrees, open_view_link, take_images, take_markdown, view_tree,
+};
 use super::runtime::clock::{Clock, SystemClock};
 use super::runtime::lane::{GadgetLane, LaneConfig, LaneTarget, Queued};
 use super::runtime::requests::RequestId;
@@ -55,12 +57,15 @@ impl NativeUiTarget {
             };
             let (images, named_images) =
                 take_images(&self.views, &self.console, id, native.images, &tree);
+            let markdown = take_markdown(&self.views, &self.console, id, &tree);
             SessionReply {
                 tree,
                 effects: native.effects,
                 subscriptions: native.subscriptions,
                 images,
                 named_images,
+                markdown: markdown.documents,
+                links: markdown.links,
             }
         });
         SessionOutcome {
@@ -114,8 +119,16 @@ impl LaneTarget for NativeUiTarget {
         self.outcome(id, self.ui.update(id, &events, host))
     }
 
+    fn open_link(
+        &self,
+        link: &torchsnap_gadget_ui::link::ValidLink,
+    ) -> Result<(), crate::views::LinkRefused> {
+        open_view_link(&self.views, &self.console, link)
+    }
+
     fn close_session(&self, id: SessionId) {
         self.views.images.forget(id);
+        self.views.markdown.forget(id);
         self.ui.close(id);
     }
 
@@ -157,6 +170,7 @@ pub(crate) fn native_lane(
     gadget_id: &str,
     console: Log,
     sink: Option<Arc<dyn GadgetEffectSink>>,
+    opener: Option<Arc<crate::caps::OpenerCap>>,
     session_ids: Arc<AtomicU64>,
     timers: Arc<dyn super::runtime::lane::Timers>,
 ) -> Arc<NativeLane> {
@@ -166,6 +180,7 @@ pub(crate) fn native_lane(
         gadget_id: gadget_id.to_owned(),
         views: ViewTrees {
             gadget_id: gadget_id.to_owned(),
+            opener,
             ..ViewTrees::default()
         },
         clock: Arc::clone(&clock),
@@ -202,6 +217,8 @@ pub(crate) struct NativeViews {
     /// The slot's, so the lane of a later start goes on counting.
     session_ids: Arc<AtomicU64>,
     sink: Mutex<Option<Arc<dyn GadgetEffectSink>>>,
+    /// Opens the views' markdown links.
+    opener: Mutex<Option<Arc<crate::caps::OpenerCap>>>,
     lane: Mutex<Option<Arc<NativeLane>>>,
     described: RwLock<Arc<[ViewInfo]>>,
 }
@@ -214,6 +231,7 @@ impl NativeViews {
             console,
             session_ids: Arc::default(),
             sink: Mutex::new(None),
+            opener: Mutex::new(None),
             lane: Mutex::new(None),
             described: RwLock::new(Arc::from([])),
         }
@@ -222,6 +240,21 @@ impl NativeViews {
     /// Where the gadget-wide effects of the views go from the next start on.
     pub(crate) fn set_sink(&self, sink: Arc<dyn GadgetEffectSink>) {
         *self.sink.lock().unwrap_or_else(PoisonError::into_inner) = Some(sink);
+    }
+
+    /// What opens the views' markdown links from the next start on. A
+    /// native gadget is part of the app, so its views may open any link the
+    /// link rule passes, which are `http` and `https` ones.
+    pub(crate) fn set_link_opener(&self, services: Arc<dyn crate::host::HostServices>) {
+        let opener = crate::caps::OpenerCap::from_services(
+            services,
+            crate::caps::OpenerPermissions {
+                schemes: vec!["http".into(), "https".into()],
+                open_path: false,
+                reveal_path: false,
+            },
+        );
+        *self.opener.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(opener));
     }
 
     /// The gadget started: read its views and build their lane. A second
@@ -240,6 +273,10 @@ impl NativeViews {
             &self.gadget_id,
             self.console.clone(),
             self.sink
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
+            self.opener
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone(),

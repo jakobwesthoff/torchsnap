@@ -36,9 +36,10 @@ use super::clock::Clock;
 use super::requests::{RequestId, Stamp};
 use crate::gadget_notes::GadgetNotes;
 use crate::views::{
-    Activated, CollectionWindow, EndReason, HostView, OpenRefused, OpenView, SessionId,
-    SessionOutcome, UiEvent, UiQueued, ViewSessions, ViewSink,
+    Activated, CollectionWindow, EndReason, HostView, LinkRefused, OpenRefused, OpenView,
+    SessionId, SessionOutcome, UiEvent, UiQueued, ViewSessions, ViewSink,
 };
+use torchsnap_gadget_ui::link::ValidLink;
 
 #[path = "lane_sessions.rs"]
 mod sessions;
@@ -121,6 +122,10 @@ pub(crate) trait LaneTarget: Send + Sync + 'static {
 
     /// The view of a session hears that the session ended.
     fn close_session(&self, id: SessionId);
+
+    /// Open a markdown link of a view of the gadget, as its permissions
+    /// allow, off the caller's thread. Runs outside the lane's lock.
+    fn open_link(&self, link: &ValidLink) -> Result<(), LinkRefused>;
 
     /// Gadget-wide effects a view call asked for (`refresh-search`,
     /// `report-problem`, `clear-problem`), carried out as a background
@@ -604,6 +609,26 @@ impl<T: LaneTarget> ViewSessions for GadgetLane<T> {
             self.shared.changed.notify_all();
             self.shared.start_drain(&mut state);
         }
+    }
+
+    fn open_link(
+        &self,
+        session: SessionId,
+        version: u64,
+        path: &str,
+        _stamp: Stamp,
+    ) -> Result<ValidLink, LinkRefused> {
+        let link = {
+            let state = self.shared.lock();
+            if state.closed {
+                return Err(LinkRefused::NotOpen);
+            }
+            state.sessions.link(session, version, path)?
+        };
+        // The open asks the system and may take a while; the launcher's
+        // thread and the lane's lock wait for none of it.
+        self.shared.target.open_link(&link)?;
+        Ok(link)
     }
 
     fn report_painted(&self, session: SessionId, version: u64) {
@@ -1112,6 +1137,8 @@ mod tests {
         settled: Mutex<Vec<Vec<Event>>>,
         gone: Mutex<HashSet<RequestId>>,
         hold: Mutex<Option<Hold>>,
+        /// The markdown links the lane asked the target to open.
+        opened_links: Mutex<Vec<String>>,
         panic_on: Mutex<Option<Event>>,
         panic_in_settle_on: Mutex<Option<Event>>,
         /// How many updates had run when each stats call ran.
@@ -1269,6 +1296,14 @@ mod tests {
 
         fn close_session(&self, id: SessionId) {
             let _ = self.session_call(format!("close:{}", id.0));
+        }
+
+        fn open_link(&self, link: &ValidLink) -> Result<(), LinkRefused> {
+            self.opened_links
+                .lock()
+                .unwrap()
+                .push(link.url().to_owned());
+            Ok(())
         }
 
         fn honour_view_effects(&self, effects: Vec<torchsnap_gadget_ui::Effect>) {
@@ -2149,6 +2184,122 @@ mod tests {
         let (_, events, host) = updates.last().expect("the call the paint started");
         assert!(events.is_empty());
         assert_eq!(host.images_missing, ["k7"]);
+    }
+
+    /// A reply whose valid tree is one markdown node at `/md` with a link
+    /// to `url` at `/md#link0`.
+    fn link_reply(url: &str) -> SessionOutcome {
+        use torchsnap_gadget_ui::ui;
+        let node: ui::Node<String> = ui::markdown(format!("[go]({url})")).key("md").into();
+        let tree = node
+            .validate_view_with(|message| Ok(message.clone()))
+            .expect("a valid view")
+            .value
+            .map_icons(&mut |_| None);
+        SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: TreeReply::Valid(Arc::new(tree)),
+                links: vec![(
+                    "/md#link0".into(),
+                    torchsnap_gadget_ui::link::parse(url).expect("a valid link"),
+                )],
+                ..SessionReply::default()
+            }),
+            wake_gadget: false,
+        }
+    }
+
+    fn user() -> Stamp {
+        Stamp {
+            value: 1,
+            user_event_at: Instant::now(),
+        }
+    }
+
+    #[test]
+    fn a_link_of_a_held_tree_opens_through_the_target() {
+        let rig = rig();
+        rig.fake
+            .answer_sessions_with(link_reply("https://example.com/a"));
+        let (id, _received) = open_session(&rig);
+        let opened =
+            ViewSessions::open_link(&*rig.lane, id, 1, "/md#link0", user()).expect("opens");
+        assert_eq!(opened.host(), "example.com");
+        assert_eq!(
+            *rig.fake.opened_links.lock().unwrap(),
+            ["https://example.com/a"]
+        );
+    }
+
+    #[test]
+    fn a_link_and_an_action_never_answer_each_others_lookup() {
+        let rig = rig();
+        rig.fake
+            .answer_sessions_with(link_reply("https://example.com/a"));
+        let (id, _received) = open_session(&rig);
+        assert_eq!(
+            ViewSessions::activate(
+                &*rig.lane,
+                id,
+                1,
+                "/md#link0",
+                torchsnap_gadget_ui::Slot::Primary,
+                user()
+            ),
+            None,
+            "a link is no action"
+        );
+        assert_eq!(
+            ViewSessions::open_link(&*rig.lane, id, 1, "/md", user()),
+            Err(LinkRefused::NoSuchLink)
+        );
+        assert_eq!(
+            ViewSessions::open_link(&*rig.lane, id, 2, "/md#link0", user()),
+            Err(LinkRefused::NoSuchLink),
+            "a version the session never had"
+        );
+    }
+
+    #[test]
+    fn a_link_of_a_closed_session_or_lane_does_not_open() {
+        let rig = rig();
+        rig.fake
+            .answer_sessions_with(link_reply("https://example.com/a"));
+        let (id, _received) = open_session(&rig);
+        // Escape closed the view while a click on its link still waited.
+        ViewSessions::close(&*rig.lane, id);
+        assert_eq!(
+            ViewSessions::open_link(&*rig.lane, id, 1, "/md#link0", user()),
+            Err(LinkRefused::NotOpen)
+        );
+
+        let other = self::rig();
+        other
+            .fake
+            .answer_sessions_with(link_reply("https://example.com/a"));
+        let (id, _received) = open_session(&other);
+        other.lane.close();
+        assert_eq!(
+            ViewSessions::open_link(&*other.lane, id, 1, "/md#link0", user()),
+            Err(LinkRefused::NotOpen)
+        );
+        assert!(rig.fake.opened_links.lock().unwrap().is_empty());
+        assert!(other.fake.opened_links.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_link_opens_at_once_while_a_view_call_runs() {
+        let rig = rig();
+        rig.fake
+            .answer_sessions_with(link_reply("https://example.com/a"));
+        let (id, _received) = open_session(&rig);
+        let (entered, release) = rig.fake.hold_next_call();
+        ViewSessions::send(&*rig.lane, id, query("x"), None);
+        entered.recv_timeout(WAIT).expect("the call runs");
+        ViewSessions::open_link(&*rig.lane, id, 1, "/md#link0", user())
+            .expect("opens while the call is held");
+        release.send(()).expect("lets go");
+        assert!(rig.lane.wait_idle(WAIT));
     }
 
     #[test]

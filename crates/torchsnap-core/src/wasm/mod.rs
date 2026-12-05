@@ -35,3 +35,4 @@ pub mod source_registry;
 pub(crate) mod timer_set;
 pub(crate) mod ui_tree;
 pub(crate) mod view_images;
+pub(crate) mod view_markdown;

@@ -60,6 +60,11 @@ pub(crate) struct ViewTrees {
     /// Checks the image bytes of the views' calls and reads the package
     /// files their trees name.
     pub(crate) images: super::view_images::ImageIntake,
+    /// Parses the markdown of the views' trees.
+    pub(crate) markdown: super::view_markdown::MarkdownIntake,
+    /// Opens the views' markdown links: the gadget's opener, which holds
+    /// the schemes its manifest grants. `None` opens no link.
+    pub(crate) opener: Option<Arc<crate::caps::OpenerCap>>,
 }
 
 pub(crate) struct GuestTarget {
@@ -206,6 +211,7 @@ impl GuestTarget {
             .map(|image| (image.key, Arc::<[u8]>::from(image.bytes)))
             .collect();
         let (images, named_images) = take_images(&self.views, &self.console, id, sent, &tree);
+        let markdown = take_markdown(&self.views, &self.console, id, &tree);
         SessionOutcome {
             reply: Ok(SessionReply {
                 tree,
@@ -217,6 +223,8 @@ impl GuestTarget {
                     .collect(),
                 images,
                 named_images,
+                markdown: markdown.documents,
+                links: markdown.links,
             }),
             wake_gadget: update.wake_gadget,
         }
@@ -286,6 +294,64 @@ pub(crate) fn take_images(
         console.write(Level::Warn, "gadget.ui", warning, Vec::new(), None);
     }
     taken
+}
+
+/// The parsed markdown of a view call's valid tree; nothing for a call
+/// without one. Native views take the same path.
+pub(crate) fn take_markdown(
+    views: &ViewTrees,
+    console: &Log,
+    id: SessionId,
+    tree: &TreeReply,
+) -> super::view_markdown::ParsedMarkdown {
+    let TreeReply::Valid(view) = tree else {
+        return super::view_markdown::ParsedMarkdown::default();
+    };
+    let mut warnings = Vec::new();
+    let parsed = views.markdown.take(id, view, &mut warnings);
+    for warning in warnings {
+        console.write(Level::Warn, "gadget.ui", warning, Vec::new(), None);
+    }
+    parsed
+}
+
+/// How long the system may take to open a view's link before the host
+/// stops waiting for it. A first value; the open itself goes on.
+const LINK_OPEN_WAIT: Duration = Duration::from_secs(10);
+
+/// Open a view's markdown link through `views`' opener, which checks the
+/// schemes the gadget may open. The scheme is checked here, so a refused
+/// link is refused at once; the open runs on the blocking pool, and its
+/// failure goes to `console`. Native views take the same path.
+pub(crate) fn open_view_link(
+    views: &ViewTrees,
+    console: &Log,
+    link: &torchsnap_gadget_ui::link::ValidLink,
+) -> Result<(), crate::views::LinkRefused> {
+    let opener = views
+        .opener
+        .as_ref()
+        .filter(|opener| opener.permits_url(link.url()))
+        .ok_or(crate::views::LinkRefused::NotPermitted)?;
+    let opener = Arc::clone(opener);
+    let console = console.clone();
+    let url = link.url().to_owned();
+    crate::runtime::spawn_blocking(move || {
+        let limit = crate::host::OpenLimit {
+            deadline: Some(std::time::Instant::now() + LINK_OPEN_WAIT),
+            cancel: None,
+        };
+        if let Err(error) = opener.open_url(&url, &limit) {
+            console.write(
+                Level::Warn,
+                "gadget.ui",
+                format!("A view's link {url} did not open: {error}"),
+                Vec::new(),
+                None,
+            );
+        }
+    });
+    Ok(())
 }
 
 /// The sessions whose tasks woke, which no session has yet.
@@ -428,8 +494,16 @@ impl LaneTarget for GuestTarget {
         }
     }
 
+    fn open_link(
+        &self,
+        link: &torchsnap_gadget_ui::link::ValidLink,
+    ) -> Result<(), crate::views::LinkRefused> {
+        open_view_link(&self.views, &self.console, link)
+    }
+
     fn close_session(&self, id: SessionId) {
         self.views.images.forget(id);
+        self.views.markdown.forget(id);
         if let Err(error) = self.instance.ui_close(id) {
             // A close has no caller to tell; a trap crashed the gadget.
             let _ = self.failure(error);
@@ -561,5 +635,76 @@ mod tests {
         let line = ignored_wake(3).expect("a record");
         assert!(line.contains("3 sessions"), "{line}");
         assert_eq!(ignored_wake(0), None);
+    }
+
+    // ----- markdown links ---------------------------------------------------
+
+    use crate::caps::{OpenerCap, OpenerPermissions};
+    use crate::views::LinkRefused;
+
+    /// Views whose opener takes `schemes` and reports each opened URL.
+    fn opening_views(schemes: &[&str]) -> (ViewTrees, std::sync::mpsc::Receiver<String>) {
+        let (opened, receiver) = std::sync::mpsc::channel();
+        let opened = std::sync::Mutex::new(opened);
+        let opener = OpenerCap::from_closures(
+            OpenerPermissions {
+                schemes: schemes.iter().map(|scheme| (*scheme).to_owned()).collect(),
+                open_path: false,
+                reveal_path: false,
+            },
+            Box::new(move |url, _| {
+                opened.lock().unwrap().send(url.to_owned()).unwrap();
+                Ok(())
+            }),
+            Box::new(|_, _| Ok(())),
+            Box::new(|_, _| Ok(())),
+        );
+        let views = ViewTrees {
+            opener: Some(Arc::new(opener)),
+            ..ViewTrees::default()
+        };
+        (views, receiver)
+    }
+
+    fn link(url: &str) -> torchsnap_gadget_ui::link::ValidLink {
+        torchsnap_gadget_ui::link::parse(url).expect("a valid link")
+    }
+
+    #[test]
+    fn a_link_opens_off_the_caller_s_thread_when_its_scheme_is_granted() {
+        let (views, opened) = opening_views(&["https"]);
+        open_view_link(
+            &views,
+            &crate::console::Collector::new(true).log(),
+            &link("https://example.com"),
+        )
+        .expect("granted");
+        assert_eq!(
+            opened.recv_timeout(Duration::from_secs(10)).expect("opens"),
+            "https://example.com"
+        );
+    }
+
+    #[test]
+    fn a_link_of_a_scheme_not_granted_or_without_an_opener_is_refused() {
+        let (views, opened) = opening_views(&["https"]);
+        assert_eq!(
+            open_view_link(
+                &views,
+                &crate::console::Collector::new(true).log(),
+                &link("http://example.com")
+            ),
+            Err(LinkRefused::NotPermitted)
+        );
+        assert_eq!(
+            open_view_link(
+                &ViewTrees::default(),
+                &crate::console::Collector::new(true).log(),
+                &link("https://example.com")
+            ),
+            Err(LinkRefused::NotPermitted),
+            "a gadget without the opener permission opens no link"
+        );
+        assert!(opened.try_recv().is_err());
     }
 }

@@ -160,6 +160,10 @@ pub enum ViewMessage {
         /// that sends no tree, so the launcher resolves the images of the
         /// tree it shows on every update.
         images: ViewImages,
+        /// The parsed markdown of the newest tree. The `n`th link of a
+        /// document, counting the inlines that keep a target, opens by
+        /// [`ViewSessions::open_link`] at `<node path>#link<n>`.
+        markdown: ViewMarkdown,
     },
     /// The view's open returned an error: nothing opened.
     Failed { session: SessionId, reason: String },
@@ -225,6 +229,18 @@ pub trait ViewSessions: Send + Sync {
     /// The launcher painted the tree `version`, so older ones cannot be
     /// activated any more.
     fn report_painted(&self, session: SessionId, version: u64);
+
+    /// Open the markdown link at `path` (`<node path>#link<n>`) of the
+    /// session's tree `version`, as the user asked at `stamp`. The link
+    /// opens off the caller's thread; the result says what it opens or why
+    /// it does not.
+    fn open_link(
+        &self,
+        session: SessionId,
+        version: u64,
+        path: &str,
+        stamp: UserStamp,
+    ) -> Result<torchsnap_gadget_ui::link::ValidLink, LinkRefused>;
 }
 
 /// An activation the session took.
@@ -263,6 +279,24 @@ pub(crate) struct SessionReply {
     /// What a valid tree names, so the session keeps only those bytes.
     /// `None` when the call sent no valid tree.
     pub(crate) named_images: Option<std::collections::HashSet<StoreKey>>,
+    /// The parsed markdown nodes of a valid tree, by node path.
+    pub(crate) markdown: std::collections::HashMap<String, Arc<torchsnap_markdown::Document>>,
+    /// The links of a valid tree's markdown by `<node path>#link<n>`.
+    pub(crate) links: Vec<(String, torchsnap_gadget_ui::link::ValidLink)>,
+}
+
+/// The parsed markdown of the tree an update carries, by node path.
+pub type ViewMarkdown = Arc<std::collections::HashMap<String, Arc<torchsnap_markdown::Document>>>;
+
+/// Why a markdown link did not open.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LinkRefused {
+    #[error("the view is not open")]
+    NotOpen,
+    #[error("the tree holds no such link")]
+    NoSuchLink,
+    #[error("the gadget may not open links of this scheme")]
+    NotPermitted,
 }
 
 /// Where an image's bytes are kept for a session: bytes a view sent under

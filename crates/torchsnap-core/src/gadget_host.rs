@@ -1507,6 +1507,7 @@ impl GadgetHost {
             });
             if let Some(native) = &slot.native {
                 native.set_sink(Arc::clone(&sink));
+                native.set_link_opener(Arc::clone(&ctx.services));
             }
             slot.gadget.set_effect_sink(sink);
 
@@ -2320,6 +2321,21 @@ impl GadgetHost {
         if let Some(sessions) = self.sessions_of(gadget) {
             sessions.want_window(session, window);
         }
+    }
+
+    /// Open the markdown link at `path` of `gadget`'s session tree
+    /// `version`, as the user asked at `stamp`. What it opens, or why not.
+    pub fn open_view_link(
+        &self,
+        gadget: &str,
+        session: crate::views::SessionId,
+        version: u64,
+        path: &str,
+        stamp: UserStamp,
+    ) -> Result<torchsnap_gadget_ui::link::ValidLink, crate::views::LinkRefused> {
+        self.sessions_of(gadget)
+            .ok_or(crate::views::LinkRefused::NotOpen)?
+            .open_link(session, version, path, stamp)
     }
 
     /// End `gadget`'s session.
@@ -7318,6 +7334,10 @@ mod host_services_tests {
         );
         assert!(!host.activate_view("notes", session, 1, "/x", Slot::Primary, stamp_now()));
         host.report_view_painted("notes", session, 1);
+        assert_eq!(
+            host.open_view_link("notes", session, 1, "/x#link0", stamp_now()),
+            Err(crate::views::LinkRefused::NotOpen)
+        );
         host.want_view_window(
             "notes",
             session,

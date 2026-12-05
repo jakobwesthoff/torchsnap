@@ -340,6 +340,8 @@ impl InstanceSlot {
                 let source = Arc::clone(&self.view_files);
                 Arc::new(move |path: &str, cap: u64| source.read_file_capped(path, cap))
             })),
+            markdown: super::view_markdown::MarkdownIntake::default(),
+            opener: self.caps.opener.clone(),
         });
         let lane = Arc::new(GadgetLane::new_held(
             Arc::new(target),

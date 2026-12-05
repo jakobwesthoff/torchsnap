@@ -7470,6 +7470,7 @@ dependencies = [
  "torchsnap-gadget-manifest",
  "torchsnap-gadget-sql",
  "torchsnap-gadget-ui",
+ "torchsnap-markdown",
  "ulid",
  "unicode-normalization",
  "unicode-security",

@@ -1,0 +1,340 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// =========================================================
+// The markdown of a view's tree
+//
+// The launcher draws markdown from a parsed document and never parses
+// itself. The target parses each markdown node of a valid tree once,
+// right after validation and outside the lane's lock, and keeps the
+// documents of the session's newest tree so an unchanged node is not
+// parsed again. Each link that passes the host's link rule becomes an
+// entry the launcher can open by `<node path>#link<n>`; a link that does
+// not keeps its text and loses its target.
+// =========================================================
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use torchsnap_gadget_ui::link::{self, ValidLink};
+use torchsnap_gadget_ui::ui::{ValidKind, ValidNode, ValidPane, ValidView};
+use torchsnap_markdown::{Block, Document, Inline};
+
+use crate::commands::types::EntryIcon;
+use crate::views::SessionId;
+
+/// The most links one tree opens. Each is a stop of the launcher's Tab
+/// walk, which has room for 256 with the launcher's own; later links keep
+/// their text without a target.
+pub(crate) const MAX_LINKS: usize = 200;
+
+/// The documents of a tree by node path, and its links by their path.
+#[derive(Debug, Default)]
+pub(crate) struct ParsedMarkdown {
+    pub(crate) documents: HashMap<String, Arc<Document>>,
+    pub(crate) links: Vec<(String, ValidLink)>,
+}
+
+/// A parsed node: its source's hash, the document with the targets the
+/// link rule refused removed, and its links in document order.
+struct Parsed {
+    hash: [u8; 32],
+    document: Arc<Document>,
+    links: Vec<ValidLink>,
+}
+
+/// Parses the markdown of a gadget's view calls.
+#[derive(Default)]
+pub(crate) struct MarkdownIntake {
+    /// Per session: the parsed nodes of its newest tree, by path.
+    parsed: Mutex<HashMap<SessionId, HashMap<String, Parsed>>>,
+    #[cfg(test)]
+    parses: std::sync::atomic::AtomicUsize,
+}
+
+impl MarkdownIntake {
+    /// The documents and links of `view`, the newest valid tree of
+    /// `session`.
+    pub(crate) fn take(
+        &self,
+        session: SessionId,
+        view: &ValidView<EntryIcon>,
+        warnings: &mut Vec<String>,
+    ) -> ParsedMarkdown {
+        let mut nodes = Vec::new();
+        markdown_nodes(view, &mut nodes);
+
+        let mut all = self.parsed.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut earlier = all.remove(&session).unwrap_or_default();
+        let mut newest = HashMap::new();
+        let mut parsed = ParsedMarkdown::default();
+        let mut cut = false;
+        for (path, source) in nodes {
+            let hash = *blake3::hash(source.as_bytes()).as_bytes();
+            let node = match earlier.remove(path) {
+                Some(kept) if kept.hash == hash => kept,
+                _ => self.parse(source, hash),
+            };
+            let room = MAX_LINKS.saturating_sub(parsed.links.len());
+            let document = if node.links.len() > room {
+                cut = true;
+                Arc::new(keep_links(&node.document, room))
+            } else {
+                Arc::clone(&node.document)
+            };
+            parsed.links.extend(
+                node.links
+                    .iter()
+                    .take(room)
+                    .enumerate()
+                    .map(|(n, link)| (format!("{path}#link{n}"), link.clone())),
+            );
+            parsed.documents.insert(path.to_owned(), document);
+            newest.insert(path.to_owned(), node);
+        }
+        if cut {
+            warnings.push(format!(
+                "A view's tree has more than {MAX_LINKS} links; the later ones keep their text without a target"
+            ));
+        }
+        all.insert(session, newest);
+        parsed
+    }
+
+    /// The session ended: its documents go.
+    pub(crate) fn forget(&self, session: SessionId) {
+        self.parsed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&session);
+    }
+
+    fn parse(&self, source: &str, hash: [u8; 32]) -> Parsed {
+        #[cfg(test)]
+        self.parses
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let mut document = torchsnap_markdown::parse(source);
+        let mut links = Vec::new();
+        for_each_inline(&mut document.blocks, &mut |inline| {
+            let Some(url) = inline.link.take() else {
+                return;
+            };
+            // The parser's own rule is the same; the host's rule also
+            // gives the host a link shows before it opens.
+            if let Ok(valid) = link::parse(&url) {
+                inline.link = Some(url);
+                links.push(valid);
+            }
+        });
+        Parsed {
+            hash,
+            document: Arc::new(document),
+            links,
+        }
+    }
+}
+
+/// `document` with only its first `keep` links.
+fn keep_links(document: &Document, keep: usize) -> Document {
+    let mut kept = document.clone();
+    let mut seen = 0;
+    for_each_inline(&mut kept.blocks, &mut |inline| {
+        if inline.link.is_some() {
+            if seen >= keep {
+                inline.link = None;
+            }
+            seen += 1;
+        }
+    });
+    kept
+}
+
+/// Visit every inline of `blocks` in document order.
+fn for_each_inline(blocks: &mut [Block], visit: &mut impl FnMut(&mut Inline)) {
+    for block in blocks {
+        match block {
+            Block::Heading { inlines, .. } | Block::Paragraph(inlines) => {
+                inlines.iter_mut().for_each(&mut *visit);
+            }
+            Block::List { items, .. } => {
+                for item in items {
+                    for_each_inline(item, visit);
+                }
+            }
+            Block::CodeBlock(_) => {}
+        }
+    }
+}
+
+/// The markdown nodes of a view in tree order, by path.
+fn markdown_nodes<'v>(view: &'v ValidView<EntryIcon>, nodes: &mut Vec<(&'v str, &'v str)>) {
+    let roots = view
+        .header()
+        .iter()
+        .chain(view.inline().map(|inline| inline.content()))
+        .chain(view.between())
+        .chain(view.footer());
+    for node in roots {
+        collect(node, nodes);
+    }
+    if let Some(split) = view.split() {
+        match split.second() {
+            ValidPane::Detail(detail) => {
+                if let Some(content) = detail.content() {
+                    collect(content, nodes);
+                }
+            }
+            ValidPane::Content(node) => collect(node, nodes),
+            // A pane of a newer model crate holds nothing this host parses.
+            _ => {}
+        }
+    }
+}
+
+fn collect<'v>(node: &'v ValidNode<EntryIcon>, nodes: &mut Vec<(&'v str, &'v str)>) {
+    match node.kind() {
+        ValidKind::Markdown { source, .. } => nodes.push((node.path(), source)),
+        ValidKind::Stack { children, .. } => {
+            for child in children {
+                collect(child, nodes);
+            }
+        }
+        ValidKind::Scroll { child, .. } => collect(child, nodes),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::Ordering;
+
+    use torchsnap_gadget_ui::ui;
+
+    const ONE: SessionId = SessionId(1);
+
+    fn view(node: ui::Node<String>) -> ValidView<EntryIcon> {
+        node.validate_view_with(|message| Ok(message.clone()))
+            .expect("a valid view")
+            .value
+            .map_icons(&mut |_| None)
+    }
+
+    fn markdown_view(sources: &[&str]) -> ValidView<EntryIcon> {
+        let mut stack = ui::vstack::<String>();
+        for (n, source) in sources.iter().enumerate() {
+            stack = stack.child(ui::markdown(*source).key(format!("md{n}")));
+        }
+        view(stack.into())
+    }
+
+    fn links_of(parsed: &ParsedMarkdown) -> Vec<(String, String)> {
+        parsed
+            .links
+            .iter()
+            .map(|(path, link)| (path.clone(), link.url().to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn each_link_is_numbered_in_its_document() {
+        let intake = MarkdownIntake::default();
+        let mut warnings = Vec::new();
+        let parsed = intake.take(
+            ONE,
+            &markdown_view(&[
+                "See [a](https://a.example) and [b](https://b.example).",
+                "[c](https://c.example)",
+            ]),
+            &mut warnings,
+        );
+        assert_eq!(
+            links_of(&parsed),
+            [
+                ("/md0#link0".to_owned(), "https://a.example".to_owned()),
+                ("/md0#link1".to_owned(), "https://b.example".to_owned()),
+                ("/md1#link0".to_owned(), "https://c.example".to_owned()),
+            ]
+        );
+        assert_eq!(parsed.documents.len(), 2);
+        assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn a_link_the_rule_refuses_keeps_its_text_without_a_target() {
+        let intake = MarkdownIntake::default();
+        let mut warnings = Vec::new();
+        let parsed = intake.take(
+            ONE,
+            &markdown_view(&["[apple](https://apple.com@evil.example/) [ok](https://ok.example)"]),
+            &mut warnings,
+        );
+        assert_eq!(
+            links_of(&parsed),
+            [("/md0#link0".to_owned(), "https://ok.example".to_owned())]
+        );
+        let document = &parsed.documents["/md0"];
+        let Block::Paragraph(inlines) = &document.blocks[0] else {
+            panic!("a paragraph");
+        };
+        let apple = inlines
+            .iter()
+            .find(|inline| inline.text.contains("apple"))
+            .expect("the text stays");
+        assert_eq!(apple.link, None);
+    }
+
+    #[test]
+    fn links_past_200_keep_their_text_without_a_target() {
+        let intake = MarkdownIntake::default();
+        let source: String = (0..300)
+            .map(|n| format!("[l{n}](https://l{n}.example) "))
+            .collect();
+        let mut warnings = Vec::new();
+        let parsed = intake.take(ONE, &markdown_view(&[&source]), &mut warnings);
+        assert_eq!(parsed.links.len(), MAX_LINKS);
+        let document = &parsed.documents["/md0"];
+        let Block::Paragraph(inlines) = &document.blocks[0] else {
+            panic!("a paragraph");
+        };
+        let targets = inlines
+            .iter()
+            .filter(|inline| inline.link.is_some())
+            .count();
+        assert_eq!(targets, MAX_LINKS);
+        assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn an_unchanged_node_is_not_parsed_again() {
+        let intake = MarkdownIntake::default();
+        let mut warnings = Vec::new();
+        for _ in 0..5 {
+            intake.take(ONE, &markdown_view(&["# Same"]), &mut warnings);
+        }
+        assert_eq!(intake.parses.load(Ordering::SeqCst), 1);
+        intake.take(ONE, &markdown_view(&["# Other"]), &mut warnings);
+        assert_eq!(intake.parses.load(Ordering::SeqCst), 2);
+        intake.forget(ONE);
+        intake.take(ONE, &markdown_view(&["# Other"]), &mut warnings);
+        assert_eq!(
+            intake.parses.load(Ordering::SeqCst),
+            3,
+            "a closed session forgets"
+        );
+    }
+
+    #[test]
+    fn markdown_in_a_detail_and_a_scroll_is_parsed() {
+        let list = ui::list::<String>("L").item(ui::item("a", "A"));
+        let detail = ui::detail("a", ui::scroll("s", ui::markdown("[d](https://d.example)")));
+        let parsed = MarkdownIntake::default().take(
+            ONE,
+            &view(ui::with_detail(list, Some(detail)).into()),
+            &mut Vec::new(),
+        );
+        assert_eq!(parsed.links.len(), 1);
+        assert!(parsed.links[0].0.ends_with("#link0"));
+    }
+}

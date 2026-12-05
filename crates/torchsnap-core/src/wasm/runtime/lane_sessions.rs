@@ -21,6 +21,7 @@ use std::sync::Arc;
 use torchsnap_gadget_ui::Effect;
 use torchsnap_gadget_ui::Slot as ActionSlot;
 use torchsnap_gadget_ui::limits::LIVE_IMAGE_BYTES;
+use torchsnap_gadget_ui::link::ValidLink;
 use torchsnap_gadget_ui::ui::ValidView;
 
 use crate::commands::types::EntryIcon;
@@ -29,9 +30,9 @@ use crate::gadget_notes::GadgetNotes;
 use super::Timers;
 use crate::gadgets::UserStamp;
 use crate::views::{
-    Activated, CallKind, CollectionWindow, EndReason, HostView, MAX_SESSIONS, OpenRefused,
-    OpenView, SessionId, SessionOutcome, StoreKey, TreeReply, UiEvent, UiQueued, UpdateEntry,
-    ViewImages, ViewMessage, ViewSink, judge_view_effects,
+    Activated, CallKind, CollectionWindow, EndReason, HostView, LinkRefused, MAX_SESSIONS,
+    OpenRefused, OpenView, SessionId, SessionOutcome, StoreKey, TreeReply, UiEvent, UiQueued,
+    UpdateEntry, ViewImages, ViewMarkdown, ViewMessage, ViewSink, judge_view_effects,
 };
 use crate::wasm::timer_set::{Fire, TimerSet};
 
@@ -70,10 +71,12 @@ struct TableAction {
 }
 
 /// The actions of one tree version, by the path of their stop, each with
-/// its slot.
+/// its slot, and the links of its markdown by their path. A link is no
+/// command of the gadget, so the two never answer each other's lookup.
 #[derive(Debug, Default)]
 struct ActionTable {
     actions: HashMap<String, Vec<(ActionSlot, TableAction)>>,
+    links: HashMap<String, ValidLink>,
 }
 
 impl ActionTable {
@@ -108,7 +111,10 @@ impl ActionTable {
                 ));
             }
         }
-        Self { actions }
+        Self {
+            actions,
+            links: HashMap::new(),
+        }
     }
 }
 
@@ -143,6 +149,11 @@ impl ActionTables {
     fn painted(&mut self, version: u64) {
         self.painted = version;
         self.versions.retain(|(held, _)| *held >= version);
+    }
+
+    fn find_link(&self, version: u64, path: &str) -> Option<&ValidLink> {
+        let (_, table) = self.versions.iter().find(|(held, _)| *held == version)?;
+        table.links.get(path)
     }
 
     fn find(&self, version: u64, path: &str, slot: ActionSlot) -> Option<&TableAction> {
@@ -182,6 +193,8 @@ struct Slot {
     resend: bool,
     window: WindowState,
     images: ImageStore,
+    /// The parsed markdown of the newest valid tree.
+    markdown: ViewMarkdown,
 }
 
 /// The image bytes a session holds for the trees the launcher may still
@@ -483,6 +496,7 @@ impl Sessions {
                 resend: false,
                 window: WindowState::default(),
                 images: ImageStore::default(),
+                markdown: ViewMarkdown::default(),
             },
         );
         Ok(())
@@ -581,6 +595,23 @@ impl Sessions {
         slot.window.asks += 1;
         slot.window.asked = true;
         true
+    }
+
+    /// The markdown link at `path` of tree `version` of session `id`.
+    pub(super) fn link(
+        &self,
+        id: SessionId,
+        version: u64,
+        path: &str,
+    ) -> Result<ValidLink, LinkRefused> {
+        let slot = self.slots.get(&id).ok_or(LinkRefused::NotOpen)?;
+        if !matches!(slot.phase, Phase::Open) {
+            return Err(LinkRefused::NotOpen);
+        }
+        slot.tables
+            .find_link(version, path)
+            .cloned()
+            .ok_or(LinkRefused::NoSuchLink)
     }
 
     /// The launcher painted tree `version` of session `id`. `true` when
@@ -942,6 +973,7 @@ impl Sessions {
                             entry: UpdateEntry::Update,
                             answers_input,
                             images: slot.images.snapshot(),
+                            markdown: Arc::clone(&slot.markdown),
                         },
                         Judged {
                             gadget: Vec::new(),
@@ -1027,6 +1059,7 @@ impl Sessions {
                 resend: false,
                 window: WindowState::default(),
                 images: ImageStore::default(),
+                markdown: ViewMarkdown::default(),
             },
         );
     }
@@ -1140,6 +1173,8 @@ fn publish(
     let judged = judge_view_effects(kind, reply.effects);
     let images = reply.images;
     let named = reply.named_images;
+    let markdown = reply.markdown;
+    let links = reply.links;
     let (tree, refused) = match reply.tree {
         TreeReply::Same => {
             slot.resend = false;
@@ -1148,7 +1183,10 @@ fn publish(
         TreeReply::Valid(tree) => {
             slot.version += 1;
             slot.resend = false;
-            slot.tables.push(slot.version, ActionTable::of(&tree));
+            let mut table = ActionTable::of(&tree);
+            table.links = links.into_iter().collect();
+            slot.tables.push(slot.version, table);
+            slot.markdown = Arc::new(markdown);
             (Some(tree), None)
         }
         TreeReply::Refused(reason) => {
@@ -1177,6 +1215,7 @@ fn publish(
         entry,
         answers_input,
         images: slot.images.snapshot(),
+        markdown: Arc::clone(&slot.markdown),
     };
     let dropped = judged
         .dropped
@@ -1759,6 +1798,7 @@ mod tests {
             entry: UpdateEntry::Update,
             answers_input: false,
             images: ViewImages::default(),
+            markdown: ViewMarkdown::default(),
         }
     }
 

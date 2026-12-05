@@ -265,3 +265,21 @@ fn a_view_whose_close_panics_leaves_a_warning_and_the_stop_ends() {
     assert!(rig.notes.take_log().contains(&"close".to_owned()));
     assert!(warned(&rig, "panicked in its close"));
 }
+
+#[test]
+fn a_native_gadget_s_views_may_open_any_link_the_link_rule_passes() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let services = Arc::new(crate::host::testing::RecordingHost::rooted_at(dir.path()));
+    let views = super::NativeViews::new(
+        Arc::new(crate::views::ViewHost::<
+            crate::views::native::tests::NotesView,
+        >::new(crate::views::native::tests::Notes::with(&[]))),
+        "notes",
+        crate::console::Collector::new(true).log(),
+    );
+    views.set_link_opener(services.clone());
+    let opener = views.opener.lock().unwrap().clone().expect("an opener");
+    assert!(opener.permits_url("http://example.com"));
+    assert!(opener.permits_url("https://example.com"));
+    assert!(!opener.permits_url("file:///etc/passwd"));
+}

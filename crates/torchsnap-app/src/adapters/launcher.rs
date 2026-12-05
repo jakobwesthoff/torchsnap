@@ -604,6 +604,9 @@ fn convert_view_message(message: core_views::ViewMessage) -> ViewMessage {
             // TODO: the image bytes of the tree, which the launcher decodes
             // (step U5, C14).
             images: _,
+            // TODO: the parsed markdown of the tree, which the launcher
+            // draws (step U5, C14).
+            markdown: _,
         } => ViewMessage::Update {
             session: session.0,
             version,
@@ -1908,6 +1911,7 @@ mod tests {
             entry: core_views::UpdateEntry::Rebuild,
             answers_input: true,
             images: Default::default(),
+            markdown: Default::default(),
         }
     }
 

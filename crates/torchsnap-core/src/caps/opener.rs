@@ -121,6 +121,11 @@ impl OpenerCap {
         }
     }
 
+    /// Whether `open_url` would take `url`'s scheme.
+    pub fn permits_url(&self, url: &str) -> bool {
+        check_scheme(&self.schemes, url).is_ok()
+    }
+
     pub fn open_url(&self, url: &str, limit: &OpenLimit) -> Result<(), OpenerError> {
         check_scheme(&self.schemes, url)?;
         (self.open_url_fn)(url, limit).map_err(OpenerError::from)
@@ -222,6 +227,15 @@ mod tests {
     }
 
     // ─── Scheme checking ─────────────────────────────────────
+
+    #[test]
+    fn permits_url_follows_the_scheme_allowlist() {
+        let cap = cap_with_schemes(&["https"]);
+        assert!(cap.permits_url("https://example.com"));
+        assert!(!cap.permits_url("http://example.com"));
+        assert!(!cap.permits_url("not a url"));
+        assert!(cap_with_schemes(&["*"]).permits_url("http://example.com"));
+    }
 
     #[test]
     fn open_url_permitted_scheme_passes() {
