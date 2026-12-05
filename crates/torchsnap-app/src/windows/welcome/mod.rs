@@ -91,6 +91,8 @@ pub struct Welcome {
     focus: FocusHandle,
     /// The forward button, which holds focus so Return advances.
     forward_focus: FocusHandle,
+    /// The heading of the last page, which has no forward button.
+    heading_focus: FocusHandle,
     shown_page: Page,
     /// Snappy at the size of the last page, `None` when the export is
     /// missing or does not decode.
@@ -138,7 +140,7 @@ impl Welcome {
                         let change = this.shortcut.read(cx).change_focus(cx);
                         window.focus(&change, cx);
                     } else {
-                        this.focus_forward(window, cx);
+                        this.focus_page_start(window, cx);
                     }
                 }
                 cx.notify();
@@ -156,6 +158,7 @@ impl Welcome {
         // reach.
         let focus = cx.focus_handle();
         let forward_focus = cx.focus_handle();
+        let heading_focus = cx.focus_handle();
         window.focus(&forward_focus, cx);
         let shown_page = model.read(cx).page();
 
@@ -167,6 +170,7 @@ impl Welcome {
             shortcuts: shortcuts_model,
             focus,
             forward_focus,
+            heading_focus,
             shown_page,
             mascot,
             _subscriptions: subscriptions,
@@ -195,13 +199,16 @@ impl Welcome {
         }
     }
 
-    /// Moves focus to the forward button, so Return goes to the next
-    /// page. The last page has none, and the window root takes focus.
-    fn focus_forward(&self, window: &mut Window, cx: &mut App) {
+    /// Moves focus to where a page starts: the forward button, so Return
+    /// goes to the next page. The last page has none, and its heading
+    /// takes focus instead of a button, so that a second Return cannot
+    /// open the launcher and finish the welcome before the shortcut was
+    /// tried.
+    fn focus_page_start(&self, window: &mut Window, cx: &mut App) {
         let handle = if self.shown_page.forward_label().is_some() {
             &self.forward_focus
         } else {
-            &self.focus
+            &self.heading_focus
         };
         window.focus(handle, cx);
     }
@@ -471,7 +478,11 @@ impl Welcome {
                     .debug_selector(|| "welcome-mascot".into())
                     .child(image)
             }))
-            .child(heading(Page::Done).mt(px(8.)))
+            .child(
+                heading(Page::Done)
+                    .track_focus(&self.heading_focus)
+                    .mt(px(8.)),
+            )
             .child(instruction)
             .child(
                 div()

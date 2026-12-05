@@ -345,6 +345,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On the last page of the welcome window keyboard focus starts on the
+  page heading, which Tab skips, so that a second Return does not open
+  the launcher and finish the welcome before the shortcut was tried.
 - The last page of the welcome window no longer asks you to press a
   shortcut that does not work. When the launcher shortcut has a problem
   or none is set, the page says why and offers "Go back to choose another

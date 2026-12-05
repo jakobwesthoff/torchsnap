@@ -1,0 +1,25 @@
+---
+title: "Check with VoiceOver that the welcome window announces its last page once"
+kind: improvement
+component: ui
+origin: review
+tags: [accessibility, gpui-rewrite]
+---
+# Check with VoiceOver that the welcome window announces its last page once
+
+The welcome window (`crates/torchsnap-app/src/windows/welcome/mod.rs`) moves focus to the forward button when it opens and after each page change on pages 1 to 3. On the last page, which has no forward button, focus goes to the page heading (`heading_focus`). The heading is no tab stop, so Tab from it reaches the page's buttons, and a second Return cannot open the launcher and finish the welcome. Each page also adds a zero-size `Role::Status` node "Page n of 4: heading" (`page_status`), because GPUI at the pinned commit (faf8f0b) has no live region and no `aria_live`.
+
+## Problem
+
+No automated test sees the accessibility focus, and no run with VoiceOver has happened. Two things are open:
+
+- Whether VoiceOver reads a zero-size `Role::Status` node at all.
+- Whether VoiceOver reads the last page twice, once for the heading that takes focus and once for the status node.
+
+## Suggested fix
+
+Walk through the four pages with VoiceOver. If the last page is read twice, drop `page_status` or its text for that page. If a page change on pages 1 to 3 is not read at all, focus the page heading there as well, which VoiceOver announces by focus.
+
+## Relations
+
+- Part of: [Make Torchsnap's GPUI windows accessible](01KMH2C7PEM81PX3TWGQHSZ4TJ-make-torchsnaps-gpui-windows-accessible.md)

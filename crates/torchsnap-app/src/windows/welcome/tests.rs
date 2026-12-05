@@ -73,6 +73,7 @@ fn app(
         crate::shortcuts::init(shortcuts_port, cx);
         crate::welcome::init(shared_port, cx);
         init(cx);
+        cx.bind_keys(bindings());
         registry::register_launcher_control(
             LauncherControl {
                 show: |_| LAUNCHER_SHOWN.set(LAUNCHER_SHOWN.get() + 1),
@@ -622,6 +623,104 @@ fn no_answer_is_handed_over_before_the_last_page(cx: &mut TestAppContext) {
     let (handle, mut cx) = open(cx);
     go_to(3, handle, &mut cx);
     assert_eq!(rig.port.calls(), []);
+}
+
+// =========================================================
+// Focus on the last page
+// =========================================================
+
+fn heading_focus(handle: WindowHandle<Welcome>, cx: &mut VisualTestContext) -> gpui::FocusHandle {
+    handle
+        .read_with(cx, |welcome, _| welcome.heading_focus.clone())
+        .expect("the window is open")
+}
+
+#[gpui::test]
+fn the_last_page_puts_focus_on_its_heading(cx: &mut TestAppContext) {
+    app(&[(STORED.0, STORED.1())], &[], cx);
+    let (handle, mut visual) = open(cx);
+    for _ in 0..3 {
+        press(&mut visual, "enter");
+    }
+    assert_eq!(page(handle, &mut visual), 4);
+    let heading = heading_focus(handle, &mut visual);
+    assert!(
+        visual.update(|window, _| heading.is_focused(window)),
+        "the heading of the last page holds focus"
+    );
+}
+
+#[gpui::test]
+fn return_on_the_last_page_does_not_finish_the_welcome(cx: &mut TestAppContext) {
+    app(&[(STORED.0, STORED.1())], &[], cx);
+    let (handle, mut visual) = open(cx);
+    go_to(4, handle, &mut visual);
+
+    press(&mut visual, "enter");
+
+    assert_eq!(page(handle, &mut visual), 4);
+    drop(visual);
+    assert!(is_open(cx));
+}
+
+#[gpui::test]
+fn the_heading_is_no_tab_stop(cx: &mut TestAppContext) {
+    app(&[(STORED.0, STORED.1())], &[], cx);
+    let (handle, mut visual) = open(cx);
+    go_to(4, handle, &mut visual);
+    let heading = heading_focus(handle, &mut visual);
+    assert!(
+        !testing::tab_order(&mut visual, true).contains(&heading),
+        "Tab skips the heading"
+    );
+}
+
+#[gpui::test]
+fn tab_from_the_heading_reaches_open_the_launcher(cx: &mut TestAppContext) {
+    app(&[(STORED.0, STORED.1())], &[], cx);
+    let (handle, mut visual) = open(cx);
+    go_to(4, handle, &mut visual);
+
+    press(&mut visual, "tab");
+    press(&mut visual, "enter");
+    drop(visual);
+    cx.run_until_parked();
+
+    assert!(
+        !is_open(cx),
+        "Tab reached the button that opens the launcher"
+    );
+}
+
+#[gpui::test]
+fn tab_from_the_heading_reaches_the_way_back_when_the_shortcut_does_not_work(
+    cx: &mut TestAppContext,
+) {
+    let (_rig, handle, mut visual) = done_with_problem(
+        ShortcutProblem::Rejected {
+            error: torchsnap_core::error::SharedError::msg("taken"),
+        },
+        cx,
+    );
+    press(&mut visual, "tab");
+    press(&mut visual, "enter");
+
+    assert_eq!(page(handle, &mut visual), 2);
+}
+
+#[gpui::test]
+fn going_back_from_the_last_page_by_the_arrow_returns_focus_to_the_forward_button(
+    cx: &mut TestAppContext,
+) {
+    app(&[(STORED.0, STORED.1())], &[], cx);
+    let (handle, mut visual) = open(cx);
+    go_to(4, handle, &mut visual);
+    click(&mut visual, "welcome-back");
+    let forward = handle
+        .read_with(&visual, |welcome, _| welcome.forward_focus.clone())
+        .expect("the window is open");
+    assert_eq!(page(handle, &mut visual), 3);
+    assert!(visual.update(|window, _| forward.is_focused(window)));
 }
 
 // =========================================================
