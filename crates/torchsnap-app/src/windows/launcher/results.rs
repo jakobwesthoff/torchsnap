@@ -14,7 +14,7 @@ use std::ops::Range;
 
 use crate::ports::launcher::SourcedEntry;
 
-/// Rows shown at once, and the step of PageUp/PageDown.
+/// Rows shown at once on a roomy screen, and the most a page ever holds.
 pub const PAGE_SIZE: usize = 8;
 
 /// Score DESC, source ASC, id ASC, strings in code point order. The host's
@@ -81,22 +81,47 @@ impl ResultSet {
 // Selection and the visible window
 // =========================================================
 
-/// Which row is selected and which 8 rows are visible. Every method takes
-/// the current result count, because the list itself lives in `ResultSet`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+/// Which row is selected and which rows are visible: [`PAGE_SIZE`] of
+/// them, or fewer on a work area too small for all (see
+/// [`set_page_size`](Self::set_page_size)). Every method takes the current
+/// result count, because the list itself lives in `ResultSet`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListState {
     selected: usize,
     window_start: usize,
+    page: usize,
+}
+
+impl Default for ListState {
+    fn default() -> Self {
+        Self {
+            selected: 0,
+            window_start: 0,
+            page: PAGE_SIZE,
+        }
+    }
 }
 
 impl ListState {
+    /// Rows shown at once, and the step of PageUp/PageDown.
+    pub fn page_size(&self) -> usize {
+        self.page
+    }
+
+    /// Shows `rows` rows at once, between 1 and [`PAGE_SIZE`]. The rest of
+    /// the list scrolls, and the window moves if the selection fell out.
+    pub fn set_page_size(&mut self, rows: usize, count: usize) {
+        self.page = rows.clamp(1, PAGE_SIZE);
+        self.follow(count);
+    }
+
     pub fn selected(&self) -> usize {
         self.selected
     }
 
     /// The indices of the rows to draw.
     pub fn visible(&self, count: usize) -> Range<usize> {
-        self.window_start..(self.window_start + PAGE_SIZE).min(count)
+        self.window_start..(self.window_start + self.page).min(count)
     }
 
     /// Back to the first row, as for a new query.
@@ -105,7 +130,7 @@ impl ListState {
     }
 
     /// Moves the selection by `delta` rows, clamped to the list without
-    /// wrapping around (arrow keys move by 1, page keys by `PAGE_SIZE`).
+    /// wrapping around (arrow keys move by 1, page keys by a page).
     pub fn move_by(&mut self, delta: isize, count: usize) {
         if count == 0 {
             return;
@@ -134,7 +159,7 @@ impl ListState {
         } else {
             return false;
         };
-        let max_start = count.saturating_sub(PAGE_SIZE) as isize;
+        let max_start = count.saturating_sub(self.page) as isize;
         let new_start = (self.window_start as isize + step).clamp(0, max_start) as usize;
         if new_start == self.window_start {
             return false;
@@ -170,10 +195,10 @@ impl ListState {
     fn follow(&mut self, count: usize) {
         if self.selected < self.window_start {
             self.window_start = self.selected;
-        } else if self.selected >= self.window_start + PAGE_SIZE {
-            self.window_start = self.selected + 1 - PAGE_SIZE;
+        } else if self.selected >= self.window_start + self.page {
+            self.window_start = self.selected + 1 - self.page;
         }
-        self.window_start = self.window_start.min(count.saturating_sub(PAGE_SIZE));
+        self.window_start = self.window_start.min(count.saturating_sub(self.page));
     }
 }
 
@@ -314,6 +339,34 @@ mod tests {
         assert_eq!(list.selected(), 19);
         list.move_by(-(PAGE_SIZE as isize), 20);
         assert_eq!(list.selected(), 11);
+    }
+
+    #[test]
+    fn a_smaller_page_shows_fewer_rows_and_scrolls_the_rest() {
+        let mut list = ListState::default();
+        list.set_page_size(3, 10);
+        assert_eq!(list.visible(10), 0..3);
+        list.move_by(3, 10);
+        assert_eq!((list.selected(), list.visible(10)), (3, 1..4));
+        // A page key moves by the page, not by eight.
+        list.move_by(list.page_size() as isize, 10);
+        assert_eq!((list.selected(), list.visible(10)), (6, 4..7));
+        assert!(list.wheel(1.0, 10));
+        assert_eq!(list.visible(10), 5..8);
+        assert_eq!(list.selected(), 7);
+    }
+
+    #[test]
+    fn shrinking_the_page_keeps_the_selection_visible() {
+        let mut list = ListState::default();
+        list.move_by(7, 20);
+        list.set_page_size(4, 20);
+        assert_eq!((list.selected(), list.visible(20)), (7, 4..8));
+        list.set_page_size(0, 20);
+        assert_eq!(list.page_size(), 1);
+        assert_eq!(list.visible(20), 7..8);
+        list.set_page_size(100, 20);
+        assert_eq!(list.page_size(), PAGE_SIZE);
     }
 
     #[test]

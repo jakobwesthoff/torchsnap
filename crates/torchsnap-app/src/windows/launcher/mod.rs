@@ -114,6 +114,10 @@ pub struct Launcher {
     query: String,
     results: ResultSet,
     list: ListState,
+    /// The tallest card the screen of the last placement has room for.
+    /// `None` until the window is placed, and then the list shows a full
+    /// page.
+    card_room: Option<f64>,
     hover: HoverGate,
     /// A search was started and its `Done` has not arrived.
     searching: bool,
@@ -232,6 +236,7 @@ impl Launcher {
             query: String::new(),
             results: ResultSet::default(),
             list: ListState::default(),
+            card_room: None,
             hover: HoverGate::default(),
             searching: false,
             search: None,
@@ -566,6 +571,36 @@ impl Launcher {
         SearchRow::HEIGHT + notice + 1.0 + rows * ResultRow::HEIGHT + footer
     }
 
+    /// Lets the list show only as many rows as the card has room for on a
+    /// work area of `work_height`. The footer's height is always reserved,
+    /// so a row count does not change when the footer comes and goes.
+    pub(super) fn fit_to_work_height(&mut self, work_height: f64) {
+        self.card_room = Some(placement::max_card_height(
+            work_height,
+            f64::from(CARD_TOP_OFFSET),
+        ));
+        self.apply_card_room();
+    }
+
+    fn apply_card_room(&mut self) {
+        let Some(room) = self.card_room else {
+            return;
+        };
+        let notice = if self.notice.is_some() {
+            LauncherNotice::HEIGHT
+        } else {
+            0.0
+        };
+        let fixed = SearchRow::HEIGHT + notice + 1.0 + LauncherFooter::HEIGHT;
+        let rows = placement::rows_that_fit(
+            room,
+            f64::from(fixed),
+            f64::from(ResultRow::HEIGHT),
+            PAGE_SIZE,
+        );
+        self.list.set_page_size(rows, self.results.len());
+    }
+
     /// The window holds the mascot headroom, the card and the shadow pad.
     pub fn window_height(&self) -> f32 {
         CARD_TOP_OFFSET + self.card_height() + SHADOW_PADDING
@@ -575,6 +610,7 @@ impl Launcher {
     /// the window for a size and never notifies, so the observer that calls
     /// it cannot trigger itself.
     fn sync_window_height(&mut self, window: &mut Window) {
+        self.apply_card_room();
         let height = self.window_height();
         if self.requested_height != Some(height) {
             self.requested_height = Some(height);
@@ -1643,6 +1679,95 @@ mod tests {
 
         type_query(&launcher, "", cx);
         assert_height(window_height(cx), EMPTY_WINDOW);
+    }
+
+    /// Places the launcher on a work area `work_height` high, as the
+    /// registry does before it shows the panel, and returns the frame.
+    fn place_on(
+        launcher: &Entity<Launcher>,
+        work_height: f64,
+        cx: &mut VisualTestContext,
+    ) -> torchsnap_platform::Rect {
+        use crate::shell::spec::WindowSpec;
+        let area = torchsnap_platform::Rect::new(0.0, 0.0, 1440.0, work_height);
+        launcher.update(cx, |launcher, _| launcher.place(area).expect("a frame"))
+    }
+
+    fn visible_rows(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Range<usize> {
+        launcher.read_with(cx, |launcher, _| {
+            launcher.list.visible(launcher.results.len())
+        })
+    }
+
+    #[gpui::test]
+    fn a_small_work_area_caps_the_rows_and_the_rest_scrolls(cx: &mut TestAppContext) {
+        let titles: Vec<String> = (0..12).map(|index| format!("many{index:02}")).collect();
+        let list: Vec<(&str, &[ActionSlot])> = titles
+            .iter()
+            .map(|title| (title.as_str(), &[][..]))
+            .collect();
+        let (launcher, cx) = launcher(backend(entries(&list)), cx);
+
+        // 600 points: 181.9 headroom and 16 margin leave room for 5 rows
+        // next to the search row, the divider and a reserved footer.
+        let frame = place_on(&launcher, 600.0, cx);
+        type_query(&launcher, "many", cx);
+        assert_eq!(visible_rows(&launcher, cx), 0..5);
+        assert_height(window_height(cx), EMPTY_WINDOW + DIVIDER + 5.0 * ROW);
+        // The card ends above the work area's bottom margin.
+        let card_bottom =
+            600.0 - (frame.top() - f64::from(CARD_TOP_OFFSET + 60.0 + 1.0 + 5.0 * 56.0));
+        assert!(card_bottom <= 600.0 - placement::BOTTOM_MARGIN + 1e-6);
+
+        // The rest is reachable: arrows scroll, page keys move by 5.
+        cx.simulate_keystrokes("down down down down down");
+        assert_eq!(selected(&launcher, cx), 5);
+        assert_eq!(visible_rows(&launcher, cx), 1..6);
+        cx.simulate_keystrokes("pagedown");
+        assert_eq!(selected(&launcher, cx), 10);
+        cx.simulate_keystrokes("pagedown");
+        assert_eq!(selected(&launcher, cx), 11);
+        assert_eq!(visible_rows(&launcher, cx), 7..12);
+        assert_height(window_height(cx), EMPTY_WINDOW + DIVIDER + 5.0 * ROW);
+    }
+
+    #[gpui::test]
+    fn a_roomy_work_area_keeps_eight_rows(cx: &mut TestAppContext) {
+        let titles: Vec<String> = (0..12).map(|index| format!("many{index:02}")).collect();
+        let list: Vec<(&str, &[ActionSlot])> = titles
+            .iter()
+            .map(|title| (title.as_str(), &[][..]))
+            .collect();
+        let (launcher, cx) = launcher(backend(entries(&list)), cx);
+        place_on(&launcher, 1080.0, cx);
+        type_query(&launcher, "many", cx);
+        assert_eq!(visible_rows(&launcher, cx), 0..8);
+    }
+
+    #[gpui::test]
+    fn a_work_area_below_one_row_still_shows_one(cx: &mut TestAppContext) {
+        let (launcher, cx) = launcher(backend(entries(&[("one", &[]), ("two", &[])])), cx);
+        place_on(&launcher, 200.0, cx);
+        type_query(&launcher, "o", cx);
+        assert_eq!(visible_rows(&launcher, cx), 0..1);
+    }
+
+    #[gpui::test]
+    fn a_shrinking_work_area_keeps_the_selection_in_view(cx: &mut TestAppContext) {
+        let titles: Vec<String> = (0..12).map(|index| format!("many{index:02}")).collect();
+        let list: Vec<(&str, &[ActionSlot])> = titles
+            .iter()
+            .map(|title| (title.as_str(), &[][..]))
+            .collect();
+        let (launcher, cx) = launcher(backend(entries(&list)), cx);
+        type_query(&launcher, "many", cx);
+        cx.simulate_keystrokes("down down down down down down down");
+        assert_eq!(visible_rows(&launcher, cx), 0..8);
+        place_on(&launcher, 600.0, cx);
+        launcher.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert_eq!(selected(&launcher, cx), 7);
+        assert_eq!(visible_rows(&launcher, cx), 3..8);
     }
 
     #[gpui::test]

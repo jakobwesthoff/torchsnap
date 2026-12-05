@@ -137,7 +137,7 @@ pub trait WindowSpec: Render + Sized + 'static {
     /// The frame of a `Panel` window on the work area of the screen it
     /// opens on, in the platform's global coordinates. `None` leaves the
     /// window where its options put it.
-    fn place(&self, _work_area: Rect) -> Option<Rect> {
+    fn place(&mut self, _work_area: Rect) -> Option<Rect> {
         None
     }
     fn build(params: Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self;
