@@ -297,6 +297,11 @@ interface search {
     nothing,
     /// Standard scored results merged into the host's list.
     results(list<scored-entry>),
+    /// As `nothing`, and gadget-scope tasks are still ready after the
+    /// SDK's round bound: the host calls `gadget-events.update` again.
+    nothing-and-wake,
+    /// As `results`, with the same wake.
+    results-and-wake(list<scored-entry>),
   }
 
   /// Return catalog entries for host-side fuzzy matching.

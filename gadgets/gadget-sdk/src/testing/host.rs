@@ -282,7 +282,7 @@ pub mod http {
 
     /// The host's origin check: a request goes out only to an origin of
     /// `[permissions.http] origins`, or to any with `*`.
-    fn permitted(url: &str) -> Result<(), HttpError> {
+    pub(super) fn permitted(url: &str) -> Result<(), HttpError> {
         let origins = match super::limited(|p| p.http.clone()) {
             None => return Ok(()),
             Some(None) => return Err(HttpError::PermissionDenied(not_declared("http"))),
@@ -319,6 +319,93 @@ pub mod http {
                 .or_else(by_prefix)
                 .map(|(_, response)| response.clone())
                 .ok_or_else(|| HttpError::Other(not_faked(&format!("http.fetch {}", request.url))))
+        })
+    }
+}
+
+/// The `requests` import: a request starts when its grant allows it, and
+/// finishes when the test says so.
+pub mod requests {
+    pub use crate::torchsnap::host::requests::RequestId;
+
+    use crate::torchsnap::host::command_types::{CommandError, CommandOptions, CommandResult};
+    use crate::torchsnap::host::http_types::{HttpError, HttpRequest, HttpResponse};
+    use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
+
+    use super::super::state::{Held, StartedRequest};
+    use super::{not_declared, not_enabled, state};
+
+    /// Mint an id for `request` and remember it.
+    fn start(request: StartedRequest) -> RequestId {
+        state::with(|s| {
+            s.requests.next_id += 1;
+            let id = s.requests.next_id;
+            s.requests.started.push((id, request));
+            id
+        })
+    }
+
+    pub fn start_http(request: &HttpRequest) -> Result<RequestId, String> {
+        super::http::permitted(&request.url).map_err(|error| format!("{error:?}"))?;
+        state::with(|s| s.http_requests.push(request.clone()));
+        Ok(start(StartedRequest::Http(request.clone())))
+    }
+
+    pub fn start_command(binary: &str, options: &CommandOptions) -> Result<RequestId, String> {
+        if super::limited(|p| p.command) == Some(false) {
+            return Err(not_declared("command"));
+        }
+        Ok(start(StartedRequest::Command {
+            binary: binary.to_owned(),
+            options: options.clone(),
+        }))
+    }
+
+    pub fn start_metadata(domain: &str) -> Result<RequestId, String> {
+        if super::limited(|p| p.website_metadata) == Some(false) {
+            return Err(not_enabled("website-metadata"));
+        }
+        Ok(start(StartedRequest::Metadata(domain.to_owned())))
+    }
+
+    pub fn start_sleep(milliseconds: u32) -> Result<RequestId, String> {
+        Ok(start(StartedRequest::Sleep(milliseconds.max(50))))
+    }
+
+    pub fn cancel(request: RequestId) {
+        state::try_with(|s| {
+            s.requests.cancelled.push(request);
+            s.requests.held.remove(&request);
+        });
+    }
+
+    pub fn take_http(request: RequestId) -> Option<Result<HttpResponse, HttpError>> {
+        state::with(|s| match s.requests.held.get(&request) {
+            Some(Held::Http(_)) => match s.requests.held.remove(&request) {
+                Some(Held::Http(outcome)) => Some(outcome),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    pub fn take_command(request: RequestId) -> Option<Result<CommandResult, CommandError>> {
+        state::with(|s| match s.requests.held.get(&request) {
+            Some(Held::Command(_)) => match s.requests.held.remove(&request) {
+                Some(Held::Command(outcome)) => Some(outcome),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    pub fn take_metadata(request: RequestId) -> Option<Result<LookupResult, WebsiteMetadataError>> {
+        state::with(|s| match s.requests.held.get(&request) {
+            Some(Held::Metadata(_)) => match s.requests.held.remove(&request) {
+                Some(Held::Metadata(outcome)) => Some(outcome),
+                _ => None,
+            },
+            _ => None,
         })
     }
 }

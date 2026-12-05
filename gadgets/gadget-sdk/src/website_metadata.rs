@@ -41,6 +41,8 @@
 //! ```
 
 use crate::EntryIcon;
+use crate::executor::{RequestError, awaited, settled};
+use crate::imports::requests;
 use crate::website_metadata_host::{self, LookupMode, LookupResult, WebsiteMetadataError};
 
 pub use crate::website_metadata_host::CacheEntry;
@@ -100,6 +102,18 @@ pub fn lookup_blocking(domain: &str) -> Metadata {
     dispatch(domain, LookupMode::Blocking)
 }
 
+/// Look `domain` up on the host and wait for the answer inside a task.
+///
+/// The host answers from its cache when it can and fetches the page
+/// otherwise, so unlike [`lookup_cached`] this never answers
+/// [`Metadata::Pending`]. A refused grant or a malformed domain is an
+/// error the caller sees, not a folded `Unreachable`.
+pub async fn lookup_async(domain: &str) -> Result<Metadata, RequestError<WebsiteMetadataError>> {
+    let started = requests::start_metadata(domain);
+    let result = settled(awaited::<Result<LookupResult, WebsiteMetadataError>>(started).await)?;
+    Ok(metadata_of(result))
+}
+
 /// Cache-first favicon lookup with caller-supplied fallback.
 ///
 /// Implicitly uses [`LookupMode::Cached`] — never blocks. Returns
@@ -134,12 +148,18 @@ fn icon_of(favicon: Option<String>, fallback: EntryIcon) -> EntryIcon {
 // "the host reached the domain successfully and found
 // nothing," they are "the lookup never produced an answer."
 // =========================================================
+fn metadata_of(result: LookupResult) -> Metadata {
+    match result {
+        LookupResult::Hit(entry) => Metadata::Found(entry),
+        LookupResult::ReachableNoData => Metadata::NoData,
+        LookupResult::Unreachable => Metadata::Unreachable,
+        LookupResult::Pending => Metadata::Pending,
+    }
+}
+
 fn dispatch(domain: &str, mode: LookupMode) -> Metadata {
     match website_metadata_host::lookup(domain, mode) {
-        Ok(LookupResult::Hit(entry)) => Metadata::Found(entry),
-        Ok(LookupResult::ReachableNoData) => Metadata::NoData,
-        Ok(LookupResult::Unreachable) => Metadata::Unreachable,
-        Ok(LookupResult::Pending) => Metadata::Pending,
+        Ok(result) => metadata_of(result),
         Err(WebsiteMetadataError::PermissionDenied(reason)) => {
             crate::error!(
                 domain = domain, reason = reason;

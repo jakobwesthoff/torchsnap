@@ -251,8 +251,11 @@ impl From<wit::ScoredEntry> for native::ScoredEntry {
 impl From<wit::SearchResponse> for native::GadgetResponse {
     fn from(response: wit::SearchResponse) -> Self {
         match response {
-            wit::SearchResponse::Nothing => native::GadgetResponse::Results(vec![]),
-            wit::SearchResponse::Results(entries) => {
+            wit::SearchResponse::Nothing | wit::SearchResponse::NothingAndWake => {
+                native::GadgetResponse::Results(vec![])
+            }
+            wit::SearchResponse::Results(entries)
+            | wit::SearchResponse::ResultsAndWake(entries) => {
                 native::GadgetResponse::Results(entries.into_iter().map(Into::into).collect())
             }
         }
@@ -525,6 +528,25 @@ mod tests {
             }
             other => panic!("expected Results, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_response_with_a_wake_decodes_like_the_one_without() {
+        let ids = |response: wit::SearchResponse| match native::GadgetResponse::from(response) {
+            native::GadgetResponse::Results(entries) => entries
+                .into_iter()
+                .map(|entry| entry.id)
+                .collect::<Vec<_>>(),
+            other => panic!("expected Results, got {other:?}"),
+        };
+
+        assert!(ids(wit::SearchResponse::NothingAndWake).is_empty());
+        assert_eq!(
+            ids(wit::SearchResponse::ResultsAndWake(vec![wit_scored_entry(
+                "a", 1
+            )])),
+            ["a"]
+        );
     }
 
     // =====================================================

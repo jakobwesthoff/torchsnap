@@ -258,6 +258,18 @@ impl<M> Cmd<M> {
         self.effects
     }
 
+    /// Take the tasks out, leaving the effects. A caller that runs tasks
+    /// takes them first and passes the rest on.
+    pub fn take_tasks(&mut self) -> Vec<TaskSpec<M>> {
+        std::mem::take(&mut self.tasks)
+    }
+
+    /// Keep only the effects `keep` accepts. The tasks stay.
+    pub fn retain_effects(mut self, keep: impl FnMut(&Effect) -> bool) -> Self {
+        self.effects.retain(keep);
+        self
+    }
+
     /// The effects and the tasks, in the order they were asked for.
     pub fn into_parts(self) -> (Vec<Effect>, Vec<TaskSpec<M>>) {
         (self.effects, self.tasks)
@@ -516,6 +528,30 @@ mod tests {
 
         assert!(text.contains("Message:poll"), "{text}");
         assert!(text.contains("Cancel:old"), "{text}");
+    }
+
+    #[test]
+    fn take_tasks_leaves_the_effects_and_empties_the_tasks() {
+        let mut cmd = Cmd::batch([Cmd::dismiss(), Cmd::task("k", async { 1_u8 })]);
+
+        let tasks = cmd.take_tasks();
+
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(cmd.task_keys().count(), 0);
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+    }
+
+    #[test]
+    fn retain_effects_filters_the_effects_and_keeps_the_tasks() {
+        let cmd = Cmd::batch([
+            Cmd::dismiss(),
+            Cmd::refresh_search(),
+            Cmd::task("k", async { 1_u8 }),
+        ])
+        .retain_effects(|effect| matches!(effect, Effect::RefreshSearch));
+
+        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        assert_eq!(cmd.task_keys().collect::<Vec<_>>(), ["k"]);
     }
 
     #[test]

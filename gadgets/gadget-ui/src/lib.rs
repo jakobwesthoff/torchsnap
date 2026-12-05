@@ -23,7 +23,7 @@ pub use actions::{Action, Actions, Slot};
 pub use cmd::{Cmd, Effect, Never, TaskKind, TaskSpec, TaskWork, ViewRequest};
 pub use item::{Icon, ItemParts, Scored, SearchResponse};
 pub use prop::{Prop, Value};
-pub use sub::{Sub, SubEntry};
+pub use sub::{Sub, SubEntry, Timer};
 
 /// Builders and helpers for the tree model. The tree itself arrives in a
 /// later step; the names the final API uses are fixed here so gadget

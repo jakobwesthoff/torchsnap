@@ -52,6 +52,11 @@ impl StatsReply {
         Err(format!("gadget has no statistics: {item}"))
     }
 
+    /// The rows, in the order they were added.
+    pub fn into_rows(self) -> Vec<StatRow> {
+        self.rows
+    }
+
     /// Append a row.
     pub fn row(mut self, label: impl Into<String>, value: impl Into<String>) -> Self {
         self.rows.push(StatRow {

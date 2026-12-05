@@ -16,8 +16,9 @@ use std::cell::RefCell;
 use std::fmt;
 use std::marker::PhantomData;
 
-use torchsnap_gadget_ui::{Cmd, Effect, SearchResponse};
+use torchsnap_gadget_ui::{Cmd, Effect, SearchResponse, Sub};
 
+use crate::executor::{self, Owner};
 use crate::{CatalogEntry, Gadget, GadgetEvent, StartContext, StatsReply};
 
 #[cfg(test)]
@@ -43,6 +44,12 @@ pub enum Entry {
     Setting,
     /// A scheduled task is due.
     Scheduled,
+    /// A timer of `Gadget::subscriptions` fired.
+    Tick,
+    /// A task started by a `Cmd` finished, and its message reached
+    /// `update`. The host may have tied it to a user event, so it honours
+    /// more than a tick does.
+    Task,
 }
 
 impl Entry {
@@ -55,26 +62,44 @@ impl Entry {
             Entry::SettingsAction => "settings action",
             Entry::Setting => "setting change",
             Entry::Scheduled => "scheduled task",
+            Entry::Tick => "timer tick",
+            Entry::Task => "task message",
         }
     }
 }
 
-/// Whether the host honours `effect` from `entry`. It mirrors what the
-/// host does with the effects of an executed action and of a shortcut;
-/// the host stays the authority, and the SDK uses this to tell a test
-/// when the host would drop an effect. The other entry points answer
-/// nothing: no launcher shows a result of theirs.
+/// Whether the host honours `effect` from `entry`. It mirrors the host's
+/// table for the effects of a call; the host stays the authority, and the
+/// SDK uses this to tell a test when the host would drop an effect.
+///
+/// A task message (`Entry::Task`) is the widest of the background
+/// entries: the host honours `dismiss` and `show-message` when the task
+/// descends from a user event that is still recent, and drops them
+/// otherwise, so the SDK lets them through.
 pub fn honoured(entry: Entry, effect: &Effect) -> bool {
+    let gadget_wide = matches!(effect, Effect::RefreshSearch | Effect::ReportProblem(_));
     match entry {
-        Entry::Result => matches!(
-            effect,
-            Effect::Dismiss | Effect::OpenView(_) | Effect::OpenSettings | Effect::ShowMessage(_)
-        ),
-        Entry::Shortcut => matches!(effect, Effect::OpenView(_) | Effect::OpenSettings),
+        Entry::Result => {
+            gadget_wide
+                || matches!(
+                    effect,
+                    Effect::Dismiss
+                        | Effect::OpenView(_)
+                        | Effect::OpenSettings
+                        | Effect::ShowMessage(_)
+                )
+        }
+        Entry::Shortcut => {
+            gadget_wide || matches!(effect, Effect::OpenView(_) | Effect::OpenSettings)
+        }
         // The settings page shows the message under the item. It is the
         // window the user is in, so opening it does nothing.
-        Entry::SettingsAction => matches!(effect, Effect::OpenSettings | Effect::ShowMessage(_)),
-        Entry::Start | Entry::Search | Entry::Setting | Entry::Scheduled => false,
+        Entry::SettingsAction => {
+            gadget_wide || matches!(effect, Effect::OpenSettings | Effect::ShowMessage(_))
+        }
+        Entry::Task => gadget_wide || matches!(effect, Effect::Dismiss | Effect::ShowMessage(_)),
+        Entry::Start | Entry::Setting | Entry::Scheduled | Entry::Tick => gadget_wide,
+        Entry::Search => false,
     }
 }
 
@@ -204,15 +229,10 @@ fn gate<M>(entry: Entry, cmd: Cmd<M>) -> Done<Cmd<M>> {
             dropped: Vec::new(),
         };
     }
-    // Nothing leaves the SDK as an effect from a settings action: only the
-    // text of a message crosses, so what the page cannot use is dropped
-    // here and not by the host.
-    let kept_by_settings_action =
-        |effect: &Effect| entry == Entry::SettingsAction && honoured(Entry::SettingsAction, effect);
     let dropped: Vec<Dropped> = cmd
         .effects()
         .iter()
-        .filter(|effect| !kept_by_settings_action(effect))
+        .filter(|effect| !honoured(entry, effect))
         .map(|effect| Dropped {
             effect: effect.name(),
             entry,
@@ -225,16 +245,8 @@ fn gate<M>(entry: Entry, cmd: Cmd<M>) -> Done<Cmd<M>> {
             "Dropped the {effect} effect at the {entry} entry point: nothing there can act on it"
         );
     }
-    let kept = cmd
-        .into_effects()
-        .into_iter()
-        .filter(kept_by_settings_action)
-        .map(|effect| match effect {
-            Effect::ShowMessage(text) => Cmd::show_message(text),
-            _ => Cmd::open_settings(),
-        });
     Done {
-        value: Cmd::batch(kept),
+        value: cmd.retain_effects(|effect| honoured(entry, effect)),
         dropped,
     }
 }
@@ -263,12 +275,29 @@ fn is_busy() -> bool {
     CELL.with(|cell| matches!(*cell.borrow(), Slot::Busy))
 }
 
+thread_local! {
+    /// Effects of a call that has no reply to carry them: the start, a
+    /// search, and the tasks that finish while those run. The next
+    /// `gadget-events.update` returns them.
+    static HELD: RefCell<Vec<Effect>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The effects held for the next `update`, oldest first.
+pub(crate) fn take_held_effects() -> Vec<Effect> {
+    HELD.with(|held| std::mem::take(&mut *held.borrow_mut()))
+}
+
+pub(crate) fn hold(effects: Vec<Effect>) {
+    HELD.with(|held| held.borrow_mut().extend(effects));
+}
+
 /// Start the gadget. A gadget that is still held is stopped first.
 /// `Err` is the text the gadget gave for refusing to start, or says the
 /// gadget is busy: the call that holds the value puts it back when it
 /// ends and would overwrite the new one, which would be dropped without
 /// a `stop`. The `Ok` side lists the effects of the start that were
-/// dropped.
+/// dropped. The tasks the start asked for are spawned; the caller drives
+/// them once the value is held.
 pub fn start<G: Gadget>() -> Result<Vec<Dropped>, String> {
     if is_busy() {
         let why = Unavailable::Busy;
@@ -281,10 +310,13 @@ pub fn start<G: Gadget>() -> Result<Vec<Dropped>, String> {
             gadget = type_name;
             "A gadget is already started ({type_name}); stopping it before the new one starts"
         );
+        executor::drop_owner(Owner::Gadget);
         (held.stop)(held.value);
     }
-    let (value, cmd) = G::start(StartContext::new())?;
+    let (value, mut cmd) = G::start(StartContext::new())?;
+    executor::spawn_tasks::<G::Msg>(cmd.take_tasks());
     let done = gate(Entry::Start, cmd);
+    hold(done.value.into_effects());
     CELL.with(|cell| {
         *cell.borrow_mut() = Slot::Held(Held {
             value: Box::new(value),
@@ -304,32 +336,90 @@ pub fn stop() {
         warn_unavailable("stop", &Unavailable::Busy);
         return;
     }
+    executor::drop_owner(Owner::Gadget);
+    HELD.with(|held| held.borrow_mut().clear());
     if let Some(held) = take_held() {
         (held.stop)(held.value);
     }
 }
 
 /// Deliver `event` to `Gadget::update`. The effects of the answer are
-/// dropped for the entry points that cannot use them.
+/// dropped for the entry points that cannot use them. The tasks of the
+/// answer are spawned, which replaces a running task under the same key.
 pub fn dispatch<G: Gadget>(
     entry: Entry,
     event: GadgetEvent<G::Msg>,
 ) -> Result<Done<Cmd<G::Msg>>, Unavailable> {
     let mut lease = lease::<G>().inspect_err(|why| warn_unavailable(entry.name(), why))?;
-    let cmd = lease.gadget().update(event);
+    let mut cmd = lease.gadget().update(event);
     drop(lease);
+    executor::spawn_tasks::<G::Msg>(cmd.take_tasks());
     Ok(gate(entry, cmd))
 }
 
+/// What one drive of the executor produced.
+#[derive(Debug, Default)]
+pub struct Driven {
+    /// The honoured effects of the task messages, in order.
+    pub effects: Vec<Effect>,
+    pub dropped: Vec<Dropped>,
+    /// Tasks of the gadget are still ready after the round bound, so
+    /// another call must run them.
+    pub more: bool,
+}
+
+/// Run the gadget's tasks that are ready, and feed each finished one's
+/// message to `Gadget::update`, until none is ready or the round bound is
+/// reached. A message can spawn tasks, which run in the next round.
+pub fn drive<G: Gadget>() -> Driven {
+    let mut driven = Driven::default();
+    driven.more = executor::run(Owner::Gadget, |output| {
+        // A `Cmd::run` task ends without a message.
+        let Some(output) = output else { return };
+        let message = *output
+            .downcast::<G::Msg>()
+            .expect("the tasks of this gadget produce its message type");
+        // A call that cannot reach the gadget has written its own warn.
+        if let Ok(done) = dispatch::<G>(Entry::Task, GadgetEvent::Msg(message)) {
+            driven.dropped.extend(done.dropped);
+            driven.effects.extend(done.value.into_effects());
+        }
+    });
+    driven
+}
+
+/// The message the timer `key` of the gadget's current subscriptions
+/// delivers, or `None` when no such timer is subscribed any more.
+pub fn tick_message<G: Gadget>(key: &str) -> Result<Option<G::Msg>, Unavailable> {
+    let mut lease = lease::<G>().inspect_err(|why| warn_unavailable("timer tick", why))?;
+    let subscriptions = lease.gadget().subscriptions();
+    Ok(subscriptions
+        .into_entries()
+        .into_iter()
+        .find_map(|entry| match entry {
+            torchsnap_gadget_ui::SubEntry::Every(timer) if timer.key() == key => {
+                Some(timer.message())
+            }
+            _ => None,
+        }))
+}
+
+/// The gadget's subscriptions now.
+pub fn subscriptions<G: Gadget>() -> Result<Sub<G::Msg>, Unavailable> {
+    let mut lease = lease::<G>().inspect_err(|why| warn_unavailable("subscriptions", why))?;
+    Ok(lease.gadget().subscriptions())
+}
+
 /// Ask `Gadget::search`. The host honours no effect from a search, so
-/// the answer's `Cmd` is dropped.
+/// the answer's effects are dropped. Its tasks are spawned.
 pub fn search<G: Gadget>(
     query: &str,
     matched_prefix: Option<&str>,
 ) -> Result<Done<SearchResponse<G::Msg>>, Unavailable> {
     let mut lease = lease::<G>().inspect_err(|why| warn_unavailable("search", why))?;
-    let (response, cmd) = lease.gadget().search(query, matched_prefix);
+    let (response, mut cmd) = lease.gadget().search(query, matched_prefix);
     drop(lease);
+    executor::spawn_tasks::<G::Msg>(cmd.take_tasks());
     let dropped = gate(Entry::Search, cmd).dropped;
     Ok(Done {
         value: response,

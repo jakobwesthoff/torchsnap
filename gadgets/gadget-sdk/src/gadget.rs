@@ -45,7 +45,7 @@
 //! `start` has a default.
 
 use serde::{Serialize, de::DeserializeOwned};
-use torchsnap_gadget_ui::{Cmd, SearchResponse};
+use torchsnap_gadget_ui::{Cmd, SearchResponse, Sub};
 
 use crate::CatalogEntry;
 use crate::settings_page::StatsReply;
@@ -64,8 +64,10 @@ pub trait Gadget: Sized + 'static {
     /// The host enabled the gadget. Answers at once. `Err` keeps the
     /// gadget off and shows the text in Settings.
     ///
-    /// Effects in the returned [`Cmd`] are dropped: no launcher is open
-    /// when a gadget starts.
+    /// The tasks of the returned [`Cmd`] start at once. Of its effects
+    /// only `refresh_search` and `report_problem` reach the host, with
+    /// the first call after the start; no launcher is open when a gadget
+    /// starts, so the others are dropped with a warn record.
     fn start(ctx: StartContext) -> Result<(Self, Cmd<Self::Msg>), String>;
 
     /// The host disables the gadget.
@@ -74,8 +76,11 @@ pub trait Gadget: Sized + 'static {
     /// Everything gadget-wide that is not a search, see [`GadgetEvent`].
     ///
     /// The effects of the answer are honoured for an action on a result
-    /// (`GadgetEvent::Msg`) and for a shortcut. A setting change and a
-    /// scheduled task cannot ask the host for anything.
+    /// (`GadgetEvent::Msg`) and for a shortcut. A setting change, a
+    /// scheduled task and the message of a timer can ask for
+    /// `refresh_search` and `report_problem` only. The message of a task
+    /// can also `dismiss` and `show_message` while the user action that
+    /// started the task is recent.
     ///
     /// A settings page `action` item (`GadgetEvent::SettingsAction`) takes
     /// two effects. `Cmd::show_message(text)` is the action's failure: the
@@ -87,6 +92,14 @@ pub trait Gadget: Sized + 'static {
     /// `Cmd::none()`.
     fn update(&mut self, _event: GadgetEvent<Self::Msg>) -> Cmd<Self::Msg> {
         Cmd::none()
+    }
+
+    /// What the gadget listens to: the whole list, asked for after every
+    /// call. A timer that stays in the list keeps its phase, one that
+    /// leaves the list stops. The message of a timer reaches `update` as
+    /// `GadgetEvent::Msg`.
+    fn subscriptions(&self) -> Sub<Self::Msg> {
+        Sub::none()
     }
 
     /// Every keystroke without a prefix, and behind one of `PREFIXES`.

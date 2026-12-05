@@ -14,10 +14,11 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::logging::{Field, Level};
+use crate::torchsnap::host::command_types::{CommandError, CommandOptions, CommandResult};
 use crate::torchsnap::host::frecency::FrecencyItem;
-use crate::torchsnap::host::http_types::{HttpRequest, HttpResponse};
+use crate::torchsnap::host::http_types::{HttpError, HttpRequest, HttpResponse};
 use crate::torchsnap::host::platform::{Arch, Os};
-use crate::torchsnap::host::website_metadata::LookupResult;
+use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 
 /// One record a gadget wrote through the logging fake.
 #[derive(Debug, Clone)]
@@ -64,7 +65,41 @@ pub(crate) struct OpenerGrant {
     pub reveal_path: bool,
 }
 
+/// A request the gadget started through the `requests` fake.
+#[derive(Debug, Clone)]
+pub enum StartedRequest {
+    Http(HttpRequest),
+    Command {
+        binary: String,
+        options: CommandOptions,
+    },
+    Metadata(String),
+    Sleep(u32),
+}
+
+/// The outcome the host holds for a finished request.
+#[derive(Debug, Clone)]
+pub(crate) enum Held {
+    Http(Result<HttpResponse, HttpError>),
+    Command(Result<CommandResult, CommandError>),
+    Metadata(Result<LookupResult, WebsiteMetadataError>),
+    Sleep,
+}
+
+/// What the `requests` fake remembers.
+#[derive(Debug, Default)]
+pub(crate) struct Requests {
+    pub next_id: u64,
+    /// Every request the gadget started, oldest first, with its id.
+    pub started: Vec<(u64, StartedRequest)>,
+    /// The ids the gadget cancelled, in order.
+    pub cancelled: Vec<u64>,
+    /// Outcomes the host holds until the gadget takes them.
+    pub held: HashMap<u64, Held>,
+}
+
 pub(crate) struct State {
+    pub requests: Requests,
     /// Set when a manifest is loaded. Without one, nothing is known
     /// about the gadget and no service is limited.
     pub permissions: Option<Permissions>,
@@ -92,6 +127,7 @@ pub(crate) struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            requests: Requests::default(),
             permissions: None,
             clipboard: Vec::new(),
             clipboard_fails: false,
@@ -126,7 +162,16 @@ pub(crate) fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
     STATE.with(|state| f(&mut state.borrow_mut()))
 }
 
+/// Run `f` on the state of this thread unless the thread is ending and the
+/// state is gone. A request future dropped by the end of a thread cancels
+/// into it.
+pub(crate) fn try_with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
+    STATE.try_with(|state| f(&mut state.borrow_mut())).ok()
+}
+
 /// Throw the state of this thread away.
 pub(crate) fn reset() {
+    // The tasks of the previous test wait on its requests; they go first.
+    crate::executor::reset();
     STATE.with(|state| *state.borrow_mut() = State::default());
 }

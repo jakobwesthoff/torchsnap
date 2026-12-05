@@ -32,6 +32,8 @@
 use std::time::Duration;
 
 use crate::command_host::{self, CommandOptions as RawOptions};
+use crate::executor::{RequestError, awaited, settled};
+use crate::imports::requests;
 
 pub use crate::command_host::{CommandError, CommandResult};
 
@@ -42,6 +44,18 @@ pub use crate::command_host::{CommandError, CommandResult};
 /// `Self` so calls chain.
 ///
 /// [`invoke`]: CommandBuilder::invoke
+/// Run `binary` with `options` and wait for the result inside a task.
+/// The host checks the manifest's command rules when the command starts,
+/// so a refused call is a [`RequestError::Rejected`]. Dropping the future
+/// first stops the process.
+pub async fn run_async(
+    binary: &str,
+    options: RawOptions,
+) -> Result<CommandResult, RequestError<CommandError>> {
+    let started = requests::start_command(binary, &options);
+    settled(awaited::<Result<CommandResult, CommandError>>(started).await)
+}
+
 pub fn run(binary: impl Into<String>) -> CommandBuilder {
     CommandBuilder {
         binary: binary.into(),
@@ -143,6 +157,17 @@ impl CommandBuilder {
     /// captured result. Synchronous from the gadget's
     /// perspective; runs to completion before returning.
     pub fn invoke(self) -> Result<CommandResult, CommandError> {
+        let (binary, options) = self.into_parts();
+        command_host::run(&binary, &options)
+    }
+
+    /// Run the command inside a task, see [`run_async`].
+    pub async fn invoke_async(self) -> Result<CommandResult, RequestError<CommandError>> {
+        let (binary, options) = self.into_parts();
+        run_async(&binary, options).await
+    }
+
+    fn into_parts(self) -> (String, RawOptions) {
         let options = RawOptions {
             args: self.args,
             cwd: self.cwd,
@@ -151,6 +176,6 @@ impl CommandBuilder {
             timeout_ms: self.timeout_ms,
             max_output_bytes: self.max_output_bytes,
         };
-        command_host::run(&self.binary, &options)
+        (self.binary, options)
     }
 }

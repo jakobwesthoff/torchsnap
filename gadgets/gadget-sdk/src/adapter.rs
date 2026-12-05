@@ -10,13 +10,19 @@
 
 use torchsnap_gadget_ui::Effect;
 
+use crate::exports::torchsnap::gadget::gadget_events as wit_events;
 use crate::exports::torchsnap::gadget::search as wit_search;
 use crate::runtime::{self, Entry};
 use crate::wit_ui_types::Effect as WitEffect;
-use crate::{Gadget, GadgetEvent, data, effects, search};
+use crate::{Gadget, GadgetEvent, data, effects, executor, search};
 
 pub fn enable<G: Gadget>() -> Result<(), String> {
-    runtime::start::<G>().map(|_| ())
+    runtime::start::<G>()?;
+    // The tasks of `start` run now, so what they ask of the host is ready
+    // for the first `update`.
+    let driven = runtime::drive::<G>();
+    runtime::hold(driven.effects);
+    Ok(())
 }
 
 pub fn disable<G: Gadget>() {
@@ -39,9 +45,21 @@ pub fn search<G: Gadget>(
     let Ok(done) = runtime::search::<G>(&query, matched_prefix.as_deref()) else {
         return wit_search::SearchResponse::Nothing;
     };
+    // Tasks the search started run to their first wait before the answer
+    // leaves. What they ask of the host waits for the next `update`, and
+    // so does a task still ready after the round bound: the answer tells
+    // the host to call it.
+    let driven = runtime::drive::<G>();
+    runtime::hold(driven.effects);
     let (response, errors) = search::encode_response(done.value);
     search::log_dropped_entries(&errors);
-    response
+    match (response, driven.more) {
+        (wit_search::SearchResponse::Nothing, true) => wit_search::SearchResponse::NothingAndWake,
+        (wit_search::SearchResponse::Results(rows), true) => {
+            wit_search::SearchResponse::ResultsAndWake(rows)
+        }
+        (response, _) => response,
+    }
 }
 
 /// Run the action behind `command`. A `show_message` in the answer is the
@@ -195,3 +213,173 @@ fn settings_action<G: Gadget>(item: &str) -> Result<String, String> {
         failure
     })
 }
+
+// =========================================================
+// gadget-events
+//
+// One `update` call carries every event that waited, oldest first. Each
+// event runs the gadget's `update` and then the executor, so a task a
+// handler spawned is polled before the next event, and the message of a
+// task that finished takes the place its completion had in the order.
+// A call with no events runs the executor once, which is how a task that
+// was left ready by an earlier call or woken from outside gets its turn.
+// =========================================================
+
+pub fn describe<G: Gadget>() -> wit_events::GadgetInfo {
+    wit_events::GadgetInfo {
+        prefixes: G::PREFIXES
+            .iter()
+            .map(|prefix| (*prefix).to_owned())
+            .collect(),
+        props: Vec::new(),
+    }
+}
+
+pub fn gadget_events_stats<G: Gadget>(item: String) -> Result<Vec<wit_events::StatRow>, String> {
+    let rows = runtime::stats::<G>(&item)?;
+    Ok(rows
+        .into_rows()
+        .into_iter()
+        .map(|row| wit_events::StatRow {
+            label: row.label,
+            value: row.value,
+        })
+        .collect())
+}
+
+pub fn gadget_events_update<G: Gadget>(
+    events: Vec<wit_events::GadgetEvent>,
+) -> Result<wit_events::GadgetUpdate, String> {
+    let alone = events.len() == 1;
+    let mut effects = runtime::take_held_effects();
+    let mut more = false;
+    let mut absorb = |driven: runtime::Driven| {
+        more |= driven.more;
+        effects.extend(driven.effects);
+    };
+    if events.is_empty() {
+        absorb(runtime::drive::<G>());
+    }
+    for event in events {
+        match event {
+            wit_events::GadgetEvent::Completed(request) => executor::deliver(request),
+            event => match decode_event::<G>(event) {
+                Ok(Some((entry, event))) => {
+                    absorb(runtime::Driven {
+                        effects: events_effects::<G>(entry, event),
+                        ..runtime::Driven::default()
+                    });
+                }
+                Ok(None) => {}
+                // A direct event runs alone, and its caller is told. In a
+                // batch the one event is the loss and the rest still run.
+                Err(why) if alone => return Err(why),
+                Err(why) => crate::warn!("Dropped an event of the update: {why}"),
+            },
+        }
+        absorb(runtime::drive::<G>());
+    }
+    let subscriptions = runtime::subscriptions::<G>()
+        .map(effects::encode_subscriptions)
+        .unwrap_or_default();
+    Ok(wit_events::GadgetUpdate {
+        effects: effects::encode_effects(effects),
+        subscriptions,
+        wake: Vec::new(),
+        wake_gadget: more,
+        props: Vec::new(),
+    })
+}
+
+/// The gadget's event and the entry point it counts as; `None` for an
+/// event that is dropped without being an error.
+type Decoded<M> = Option<(Entry, GadgetEvent<M>)>;
+
+/// Read one event of the batch.
+fn decode_event<G: Gadget>(event: wit_events::GadgetEvent) -> Result<Decoded<G::Msg>, String> {
+    use wit_events::GadgetEvent as Wit;
+    let decoded = match event {
+        Wit::Action(command) => {
+            let message = data::decode::<G::Msg>(&command)
+                .map_err(|error| format!("command decode: {error}"))?;
+            (Entry::Result, GadgetEvent::Msg(message))
+        }
+        Wit::SettingsAction(item) => (Entry::SettingsAction, GadgetEvent::SettingsAction(item)),
+        Wit::SettingChanged(change) => {
+            let value = serde_json::from_str(&change.value).map_err(|error| {
+                format!(
+                    "the change of setting `{}` is dropped: its value is not JSON ({error})",
+                    change.key
+                )
+            })?;
+            (
+                Entry::Setting,
+                GadgetEvent::Setting {
+                    key: change.key,
+                    value,
+                },
+            )
+        }
+        Wit::Shortcut(id) => (Entry::Shortcut, GadgetEvent::Shortcut(id)),
+        Wit::Scheduled(id) => (Entry::Scheduled, GadgetEvent::Scheduled(id)),
+        Wit::Tick(key) => match runtime::tick_message::<G>(&key) {
+            Ok(Some(message)) => (Entry::Tick, GadgetEvent::Msg(message)),
+            // The timer left the subscriptions while its tick waited.
+            Ok(None) => return Ok(None),
+            Err(why) => return Err(why.to_string()),
+        },
+        Wit::Extension(extension) => {
+            let kind = extension.kind;
+            crate::warn!(kind = kind.as_str(); "Dropped the event of kind `{kind}`: this SDK does not know it");
+            return Ok(None);
+        }
+        // Delivered by the caller, which never passes it here.
+        Wit::Completed(_) => return Ok(None),
+    };
+    Ok(Some(decoded))
+}
+
+/// Run one event and return the effects the host may honour. A call that
+/// cannot reach the gadget has written its own warn.
+fn events_effects<G: Gadget>(entry: Entry, event: GadgetEvent<G::Msg>) -> Vec<Effect> {
+    let Ok(done) = runtime::dispatch::<G>(entry, event) else {
+        return Vec::new();
+    };
+    let effects = done.value.into_effects();
+    if entry == Entry::SettingsAction {
+        return one_failure(effects);
+    }
+    effects
+}
+
+/// A settings action shows one message under its item: the first, and a
+/// blank one becomes the generic failure. The other messages are dropped
+/// with a warn record.
+fn one_failure(effects: Vec<Effect>) -> Vec<Effect> {
+    let mut seen = false;
+    effects
+        .into_iter()
+        .filter_map(|effect| match effect {
+            Effect::ShowMessage(_) if seen => {
+                crate::warn!(
+                    effect = "show-message";
+                    "Dropped the show-message effect: a settings action shows one message, and the first one counts"
+                );
+                None
+            }
+            Effect::ShowMessage(text) => {
+                seen = true;
+                Some(Effect::ShowMessage(if text.trim().is_empty() {
+                    BLANK_FAILURE.to_owned()
+                } else {
+                    text
+                }))
+            }
+            other => Some(other),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "adapter_tests.rs"]
+mod tests;

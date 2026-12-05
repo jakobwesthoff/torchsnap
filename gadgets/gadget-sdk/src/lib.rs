@@ -52,7 +52,9 @@ pub mod cache;
 pub mod command;
 mod data;
 mod effects;
+mod executor;
 mod gadget;
+pub mod http;
 pub mod lifecycle;
 pub mod logging;
 pub mod messaging;
@@ -61,6 +63,7 @@ pub mod search;
 pub mod settings;
 pub mod settings_page;
 pub mod sql_storage;
+pub mod time;
 pub mod website_metadata;
 
 #[cfg(feature = "testing")]
@@ -91,6 +94,7 @@ pub use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
 // a search or an action come from the model crate, which the host
 // shares. The generated `EntryIcon` stays for catalog entries.
 // =========================================================
+pub use executor::RequestError;
 pub use exports::torchsnap::gadget::search as wit_search;
 pub use exports::torchsnap::gadget::search::EntryIcon;
 pub use gadget::{Gadget, GadgetEvent, StartContext};
@@ -100,7 +104,7 @@ pub use search::{CatalogEntry, PostAction, ScoredEntry, Search};
 pub use settings_page::StatsReply;
 pub use torchsnap::gadget::ui_types as wit_ui_types;
 pub use torchsnap_gadget_ui::{
-    Action, Actions, Cmd, Effect, Icon, Never, Scored, SearchResponse, Slot, ViewRequest, ui,
+    Action, Actions, Cmd, Effect, Icon, Never, Scored, SearchResponse, Slot, Sub, ViewRequest, ui,
 };
 
 // =========================================================
@@ -127,7 +131,7 @@ pub use imports::command as command_host;
 pub use imports::logging as logging_host;
 pub use imports::settings as settings_host;
 pub use imports::website_metadata as website_metadata_host;
-pub use imports::{assets, clipboard, filesystem, frecency, http, opener, path_resolver, platform};
+pub use imports::{assets, clipboard, filesystem, frecency, opener, path_resolver, platform};
 pub use torchsnap::host::{command_types, http_types};
 
 pub mod prelude {
@@ -149,18 +153,18 @@ pub mod prelude {
     //! crate root directly.
     pub use super::messaging::Messaging;
     pub use super::{
-        Action, Actions, Cmd, Effect, EntryIcon, Icon, Never, Scored, Search, SearchResponse, Slot,
-        ViewRequest, ui,
+        Action, Actions, Cmd, Effect, EntryIcon, Icon, Never, RequestError, Scored, Search,
+        SearchResponse, Slot, Sub, ViewRequest, ui,
     };
     #[allow(deprecated)]
     pub use super::{CatalogEntry, PostAction, ScoredEntry};
     pub use super::{Gadget, GadgetEvent, StartContext, StatsReply};
     pub use super::{Lifecycle, TasksGuest};
     pub use super::{
-        assets, clipboard, filesystem, frecency, http, opener, path_resolver, platform,
+        assets, clipboard, filesystem, frecency, opener, path_resolver, platform,
         website_metadata_host,
     };
-    pub use super::{cache, command, logging, settings, sql_storage, website_metadata};
+    pub use super::{cache, command, http, logging, settings, sql_storage, time, website_metadata};
     pub use super::{debug, error, info, trace, warn};
     // Macros re-exported through the prelude so a single
     // `use torchsnap_gadget_sdk::prelude::*;` is enough to
@@ -217,20 +221,17 @@ macro_rules! wire_gadget {
 
         impl $crate::GadgetEventsGuest for $wiring {
             fn describe() -> $crate::wit_gadget_events::GadgetInfo {
-                $crate::wit_gadget_events::GadgetInfo {
-                    prefixes: Vec::new(),
-                    props: Vec::new(),
-                }
+                $crate::adapter::describe::<$gadget>()
             }
 
             fn update(
-                _events: Vec<$crate::wit_gadget_events::GadgetEvent>,
+                events: Vec<$crate::wit_gadget_events::GadgetEvent>,
             ) -> Result<$crate::wit_gadget_events::GadgetUpdate, String> {
-                Err("gadget events are not wired yet".to_owned())
+                $crate::adapter::gadget_events_update::<$gadget>(events)
             }
 
-            fn stats(_item: String) -> Result<Vec<$crate::wit_gadget_events::StatRow>, String> {
-                Err("gadget events are not wired yet".to_owned())
+            fn stats(item: String) -> Result<Vec<$crate::wit_gadget_events::StatRow>, String> {
+                $crate::adapter::gadget_events_stats::<$gadget>(item)
             }
         }
 

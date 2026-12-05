@@ -4,7 +4,7 @@
 
 //! Encoding of a gadget's [`Cmd`] into the effects of the WIT boundary.
 
-use torchsnap_gadget_ui::{Cmd, Effect, Prop, Value, ViewRequest};
+use torchsnap_gadget_ui::{Cmd, Effect, Prop, Sub, SubEntry, Value, ViewRequest};
 
 use crate::torchsnap::gadget::tree as wit_tree;
 use crate::torchsnap::gadget::ui_types as wit;
@@ -62,6 +62,28 @@ fn encode_effect(effect: Effect) -> wit::Effect {
             args: Vec::new(),
         }),
     }
+}
+
+/// The subscriptions of the gadget, in the order it listed them.
+pub(crate) fn encode_subscriptions<M>(sub: Sub<M>) -> Vec<wit::Subscription> {
+    sub.into_entries()
+        .into_iter()
+        .map(|entry| match entry {
+            SubEntry::Every(timer) => wit::Subscription::Every(wit::Timer {
+                key: timer.key().to_owned(),
+                milliseconds: u32::try_from(timer.interval().as_millis()).unwrap_or(u32::MAX),
+            }),
+            SubEntry::Selection => wit::Subscription::Selection,
+            SubEntry::Setting(key) => wit::Subscription::Setting(key),
+            // A kind a later model crate adds, which this SDK cannot name:
+            // the host drops an extension it does not know, with a warn
+            // record.
+            _ => wit::Subscription::Extension(wit::Extension {
+                kind: "unknown".to_owned(),
+                args: Vec::new(),
+            }),
+        })
+        .collect()
 }
 
 /// The effects of `cmd`, in the order the gadget asked for them.
@@ -128,6 +150,31 @@ mod tests {
         assert!(matches!(encoded[0], wit::Effect::RefreshSearch));
         assert!(matches!(&encoded[1], wit::Effect::ReportProblem(t) if t == "lost the daemon"));
         assert_eq!(encoded.len(), 2);
+    }
+
+    #[test]
+    fn every_subscription_keeps_its_case_key_and_interval() {
+        use std::time::Duration;
+
+        let sub = Sub::batch([
+            Sub::every("clock", Duration::from_millis(1500), 1_u8),
+            Sub::selection(),
+            Sub::setting("units"),
+            Sub::every("slow", Duration::from_secs(u64::MAX / 1000), 2),
+        ]);
+
+        let encoded = encode_subscriptions(sub);
+
+        assert!(matches!(
+            &encoded[0],
+            wit::Subscription::Every(t) if t.key == "clock" && t.milliseconds == 1500
+        ));
+        assert!(matches!(encoded[1], wit::Subscription::Selection));
+        assert!(matches!(&encoded[2], wit::Subscription::Setting(k) if k == "units"));
+        assert!(matches!(
+            &encoded[3],
+            wit::Subscription::Every(t) if t.milliseconds == u32::MAX
+        ));
     }
 
     #[test]

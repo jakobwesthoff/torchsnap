@@ -1271,3 +1271,78 @@ fn a_gadget_without_prefixes_is_not_checked_against_a_manifest_that_has_none() {
     testing::start_from::<Quiet>(&fixture("no-migrations")).expect("starts");
     stop();
 }
+
+// =========================================================
+// The table of honoured effects
+// =========================================================
+
+/// Every entry point against every effect, cell by cell. The host's judge
+/// holds the same table; a change on one side fails here until the other
+/// follows.
+#[test]
+fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
+    use torchsnap_gadget_ui::ViewRequest;
+
+    let effects = [
+        Effect::Dismiss,
+        Effect::Close,
+        Effect::OpenView(ViewRequest::named("v")),
+        Effect::OpenSettings,
+        Effect::ShowMessage("m".into()),
+        Effect::SetQuery("q".into()),
+        Effect::Select("k".into()),
+        Effect::RefreshSearch,
+        Effect::ReportProblem("p".into()),
+    ];
+    let honoured_by = |entry: Entry| -> Vec<&'static str> {
+        effects
+            .iter()
+            .filter(|effect| honoured(entry, effect))
+            .map(Effect::name)
+            .collect()
+    };
+    let wide = ["refresh-search", "report-problem"];
+
+    assert_eq!(
+        honoured_by(Entry::Result),
+        [
+            "dismiss",
+            "open-view",
+            "open-settings",
+            "show-message",
+            "refresh-search",
+            "report-problem"
+        ]
+    );
+    assert_eq!(
+        honoured_by(Entry::Shortcut),
+        [
+            "open-view",
+            "open-settings",
+            "refresh-search",
+            "report-problem"
+        ]
+    );
+    assert_eq!(
+        honoured_by(Entry::SettingsAction),
+        [
+            "open-settings",
+            "show-message",
+            "refresh-search",
+            "report-problem"
+        ]
+    );
+    assert_eq!(
+        honoured_by(Entry::Task),
+        [
+            "dismiss",
+            "show-message",
+            "refresh-search",
+            "report-problem"
+        ]
+    );
+    for entry in [Entry::Start, Entry::Setting, Entry::Scheduled, Entry::Tick] {
+        assert_eq!(honoured_by(entry), wide, "{}", entry.name());
+    }
+    assert!(honoured_by(Entry::Search).is_empty());
+}

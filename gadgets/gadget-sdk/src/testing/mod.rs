@@ -24,10 +24,11 @@
 
 use std::path::Path;
 
+use crate::torchsnap::host::command_types::{CommandError, CommandResult};
 use crate::torchsnap::host::frecency::FrecencyItem;
-use crate::torchsnap::host::http_types::{HttpRequest, HttpResponse};
+use crate::torchsnap::host::http_types::{HttpError, HttpRequest, HttpResponse};
 use crate::torchsnap::host::platform::{Arch, Os};
-use crate::torchsnap::host::website_metadata::LookupResult;
+use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 
 mod driver;
 pub(crate) mod host;
@@ -37,7 +38,8 @@ mod state;
 mod tests;
 
 pub use driver::*;
-pub use state::{LogRecord, Opened};
+use state::Held;
+pub use state::{LogRecord, Opened, StartedRequest};
 
 /// The text of the error a fake returns for a call nobody faked.
 pub(crate) fn not_faked(call: &str) -> String {
@@ -172,6 +174,42 @@ impl Fakes {
     /// What the host knows about `domain`.
     pub fn set_website(&self, domain: &str, result: LookupResult) {
         state::with(|s| s.website.insert(domain.to_owned(), result));
+    }
+
+    // ---- requests -----------------------------------------
+
+    /// Every request the gadget started, oldest first, with the id the
+    /// host minted.
+    pub fn started_requests(&self) -> Vec<(u64, StartedRequest)> {
+        state::with(|s| s.requests.started.clone())
+    }
+
+    /// The ids the gadget cancelled, in order.
+    pub fn cancelled_requests(&self) -> Vec<u64> {
+        state::with(|s| s.requests.cancelled.clone())
+    }
+
+    /// The host finished request `id` with `outcome`. The gadget reads it
+    /// with `take-http` once the `completed` event for `id` reaches it.
+    pub fn finish_http(&self, id: u64, outcome: Result<HttpResponse, HttpError>) {
+        self.hold(id, Held::Http(outcome));
+    }
+
+    pub fn finish_command(&self, id: u64, outcome: Result<CommandResult, CommandError>) {
+        self.hold(id, Held::Command(outcome));
+    }
+
+    pub fn finish_metadata(&self, id: u64, outcome: Result<LookupResult, WebsiteMetadataError>) {
+        self.hold(id, Held::Metadata(outcome));
+    }
+
+    /// The timer of request `id` ran out.
+    pub fn finish_sleep(&self, id: u64) {
+        self.hold(id, Held::Sleep);
+    }
+
+    fn hold(&self, id: u64, outcome: Held) {
+        state::with(|s| s.requests.held.insert(id, outcome));
     }
 
     // ---- logging ------------------------------------------
