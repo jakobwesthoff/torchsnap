@@ -2,16 +2,18 @@
 
 **Light. Find. Launch.**
 
-Strike a key, light the way. A cross-platform, keyboard-driven launcher
-with sandboxed WebAssembly Gadgets.
+Strike a key, light the way. A keyboard-driven launcher with sandboxed
+WebAssembly Gadgets.
 
-Torchsnap is a Tauri 2 desktop application (Rust host, React + Vite
-frontend) with a sandboxed WebAssembly gadget system. Gadgets are
-WASM components targeting `wasm32-wasip2`, distributed as
-single-file `.torchsnap` archives. The host (`src-tauri/`) loads them
-at runtime via `wasmtime`, mediates every host capability through a
-manifest-declared permission model, and streams search results into
-the launcher UI.
+Torchsnap is a desktop application written in Rust. Its windows are
+built with GPUI, and the code is split into four crates:
+`torchsnap-core` (host logic), `torchsnap-platform` (operating system
+services), `torchsnap-ui` (components and theme) and `torchsnap-app`
+(windows and the `torchsnap` binary), see ADR 0073. Gadgets are WASM
+components targeting `wasm32-wasip2`, distributed as single-file
+`.torchsnap` archives. `torchsnap-core` loads them at runtime via
+`wasmtime`, mediates every host capability through a manifest-declared
+permission model, and streams search results to the launcher.
 
 The primary supported platform today is macOS.
 
@@ -19,8 +21,8 @@ The primary supported platform today is macOS.
 
 Third-party gadgets ship as `.torchsnap` files, single-file archives
 you can hand-share. Open one in Torchsnap to install it: double-click
-it in Finder, drop it on **Settings → Gadgets** (or use **Choose a
-file…** there), or pass its path to the binary on the command line.
+it in Finder, drop it on **Settings → Gadgets** (or use **Choose file...**
+there), or pass its path to the binary on the command line.
 Torchsnap then shows a review with the gadget's details and every
 permission it declares. Nothing is installed until you confirm.
 
@@ -48,7 +50,7 @@ for the gadget author guide: the WIT interface, manifest format,
 discovery rules, and packaging instructions.
 
 For the host-side architecture (component model, lifecycle, search
-dispatch, host capabilities, frontend integration), start with
+dispatch, host capabilities, messaging), start with
 [`docs/Gadget-Architecture/01-overview.md`](docs/Gadget-Architecture/01-overview.md).
 Design rationale for individual subsystems lives in
 [`docs/adr/`](docs/adr/).
@@ -314,8 +316,8 @@ If the build must change, fix it on `main` and run `release-build` again.
 ## License
 
 Mozilla Public License Version 2.0 (MPL-2.0). Every source file
-carries the standard MPL header — see `CLAUDE.md` for the per-
-language header formats.
+carries the standard MPL header. `CLAUDE.md` lists the header format
+for each language.
 
 The Snappy mascot illustrations were created with the help of AI image
 generation.
