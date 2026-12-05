@@ -25,8 +25,8 @@ pub struct ScrollView {
     /// Set: the view is as tall as its content up to this many points and
     /// scrolls beyond, instead of filling its parent.
     max_height: Option<f32>,
-    /// Set: the view is as tall as its content, for a parent that takes
-    /// its content's height.
+    /// Set: the view is as tall as its content, and gives way to the
+    /// height its parent has, scrolling the rest.
     natural: bool,
     /// Lays out the content area, whose children are the view's.
     content_style: Option<ContentStyle>,
@@ -95,8 +95,10 @@ impl ScrollView {
         self
     }
 
-    /// Makes the view as tall as its content, for a place whose parent has
-    /// no height of its own to fill.
+    /// Makes the view as tall as its content and, as a flex item, shrinks
+    /// it to the height its parent leaves, so the rest scrolls. The content
+    /// area takes a percentage of the view, which has that height once the
+    /// parent has laid it out.
     #[must_use]
     pub fn natural_height(mut self) -> Self {
         self.natural = true;
@@ -135,13 +137,13 @@ impl RenderOnce for ScrollView {
             // height resolves to nothing, so the content area carries the
             // cap itself.
             Some(max) => content.w_full().max_h(px(max)),
-            None if self.natural => content.w_full(),
+            None if self.natural => content.w_full().max_h_full(),
             None => content.size_full(),
         };
         let outer = div().id(self.id.clone()).relative();
         let outer = match self.max_height {
             Some(max) => outer.w_full().max_h(px(max)),
-            None if self.natural => outer.w_full(),
+            None if self.natural => outer.w_full().flex_shrink(1.0).min_h_0(),
             None => outer.size_full(),
         };
         let mut outer = match &self.label {

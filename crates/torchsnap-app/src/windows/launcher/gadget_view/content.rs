@@ -61,6 +61,18 @@ fn holds_image<I>(node: &ValidNode<I>) -> bool {
     }
 }
 
+/// Whether `node` holds a picture, a code block or a scroll area, which
+/// give way when the view's list needs the height.
+pub(super) fn holds_shrinkable<I>(node: &ValidNode<I>) -> bool {
+    match node.kind() {
+        ValidKind::Image { .. } | ValidKind::Code { .. } | ValidKind::Scroll { .. } => true,
+        ValidKind::Stack { children, .. } | ValidKind::Group { children, .. } => {
+            children.iter().any(holds_shrinkable)
+        }
+        _ => false,
+    }
+}
+
 /// Whether a child of a row that holds an image shares the width the images
 /// leave, instead of keeping the size of its own content.
 fn takes_the_rest<I>(node: &ValidNode<I>) -> bool {
@@ -433,6 +445,11 @@ pub(super) struct Drawer<'a, I> {
     /// stacks, where wrapped code and scroll areas fill the height the
     /// pane leaves.
     pub(super) in_detail_column: bool,
+    /// Whether what the nodes draw gives way to the height its parent has,
+    /// so a picture, a code block or a scroll area in a nested stack takes a
+    /// percentage of a height the layout knows: the view's column. The
+    /// detail's column scrolls instead.
+    pub(super) fits_parent: bool,
     /// The host's parse of each markdown node, by node path.
     pub(super) markdown: &'a HashMap<String, Arc<Document>>,
     /// Opens a markdown link by its address, `<node path>#link<n>`; without
@@ -472,6 +489,7 @@ impl<'a, I: Eq + Hash> Drawer<'a, I> {
             state,
             cap: self.cap,
             in_detail_column: self.in_detail_column,
+            fits_parent: self.fits_parent,
             markdown: self.markdown,
             on_link: self.on_link.clone(),
             link_focus: self.link_focus.clone(),
@@ -682,6 +700,9 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             .when(axis == Axis::Vertical && self.in_detail_column, |stack| {
                 stack.flex_grow(1.0)
             })
+            .when(axis == Axis::Vertical && self.fits_parent, |stack| {
+                stack.flex_shrink(1.0).min_h_0()
+            })
             .children(drawn)
             .into_any_element()
     }
@@ -850,7 +871,10 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                 view.absolute().top_0().left_0().size_full(),
             )
         } else {
-            (area, self.cap.scroll_view(view))
+            (
+                area.flex().flex_col().flex_shrink(1.0).min_h_0(),
+                self.cap.scroll_view(view),
+            )
         };
         if !self.stops {
             return area.child(view).into_any_element();

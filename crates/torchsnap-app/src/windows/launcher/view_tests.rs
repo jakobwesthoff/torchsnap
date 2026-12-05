@@ -6745,6 +6745,221 @@ fn before_its_first_frame_a_view_pages_by_the_whole_card(cx: &mut TestAppContext
 }
 
 // =========================================================
+// A view without a split: the display nodes and the list share the height
+// =========================================================
+
+/// A view of `above` over a list of 30 notes.
+fn on_view_over_list(
+    above: Vec<ui::Node<String>>,
+    cx: &mut TestAppContext,
+) -> (Arc<ViewPort>, Entity<Launcher>, &mut VisualTestContext) {
+    let notes: Vec<String> = (0..30).map(|note| format!("note {note}")).collect();
+    let node: ui::Node<String> = ui::vstack()
+        .children(above)
+        .child(ui::list("Notes").items(
+            &notes,
+            |note| note.as_str(),
+            |note| ui::item(note.as_str(), note.as_str()),
+        ))
+        .into();
+    on_node(node, cx)
+}
+
+#[gpui::test]
+fn a_picture_above_a_list_shrinks_to_leave_the_list_a_row_and_stays_put_while_it_scrolls(
+    cx: &mut TestAppContext,
+) {
+    let picture = ui::image(ui::ImageRef::key("photo"), ui::Alt::text("A photo"))
+        .key("photo")
+        .into();
+    let (_port, _launcher, cx) = on_view_over_list(vec![picture], cx);
+    let (_, area, area_top, area_bottom) = box_of(cx, "gadget-view-room");
+    let (width, height, top, bottom) = box_of(cx, "view-image:/photo");
+    assert!(
+        height < area,
+        "the picture is capped by the area: {height} in {area}"
+    );
+    assert!(
+        (width - height * 4.0 / 3.0).abs() <= 1.0,
+        "the capped box keeps its 4:3 shape: {width} x {height}"
+    );
+    assert!(
+        bottom + ROW_HEIGHT <= area_bottom + 0.5,
+        "the list keeps a row: the picture ends at {bottom}, the area at {area_bottom}"
+    );
+    assert!(top >= area_top);
+    assert!(width <= 680.0, "{width}");
+
+    let list = cx.debug_bounds("view-list-pane").expect("the list's pane");
+    wheel_at(list.center(), cx);
+    let (_, _, scrolled_top, _) = box_of(cx, "view-image:/photo");
+    assert_eq!(
+        scrolled_top, top,
+        "the picture stays while the list scrolls"
+    );
+    let first = cx.debug_bounds("view-row:/#1/note 0");
+    assert!(
+        first.is_none_or(|row| f32::from(row.top()) < f32::from(list.top())),
+        "the list scrolled under its own top"
+    );
+}
+
+#[gpui::test]
+fn display_nodes_above_a_list_take_their_natural_height_and_the_list_the_rest(
+    cx: &mut TestAppContext,
+) {
+    let title = ui::text("Notes of today").key("title").into();
+    let (_port, _launcher, cx) = on_view_over_list(vec![title], cx);
+    let (_, _, area_top, area_bottom) = box_of(cx, "gadget-view-room");
+    let (_, _, _, title_bottom) = box_of(cx, "view-text:/title");
+    let (_, list_height, list_top, list_bottom) = box_of(cx, "view-list-pane");
+    assert!(list_top >= title_bottom, "the list starts under the title");
+    assert_eq!(list_bottom, area_bottom, "the list reaches the area's end");
+    assert!(list_height > ROW_HEIGHT);
+    assert!(
+        title_bottom - area_top < 60.0,
+        "the title keeps its own height"
+    );
+}
+
+#[gpui::test]
+fn a_box_the_view_caps_follows_the_align_of_its_stack(cx: &mut TestAppContext) {
+    for align in [
+        ui::Align::Start,
+        ui::Align::Center,
+        ui::Align::End,
+        ui::Align::Stretch,
+    ] {
+        let column = ui::vstack()
+            .key("col")
+            .align(align)
+            .child(ui::image(ui::ImageRef::key("photo"), ui::Alt::text("A photo")).key("img"))
+            .child(ui::text("A caption").key("cap"));
+        let (_port, _launcher, cx) = on_node(column.into(), cx);
+        let (width, height, _, _) = box_of(cx, "view-image:/col/img");
+        let view_left = f32::from(cx.debug_bounds("view-column").expect("the view").left());
+        let left = f32::from(
+            cx.debug_bounds("view-image:/col/img")
+                .expect("image")
+                .left(),
+        ) - view_left;
+        // The column spans the card less the display nodes' inset on both
+        // sides, and the area's height caps the box at 4:3.
+        let (column_left, column_width) = (16.0, 680.0 - 2.0 * 16.0);
+        assert!(
+            (width - height * 4.0 / 3.0).abs() <= 1.0 && width < column_width,
+            "{align:?}: {width} x {height}"
+        );
+        let expected = match align {
+            ui::Align::Center => column_left + (column_width - width) / 2.0,
+            ui::Align::End => column_left + column_width - width,
+            _ => column_left,
+        };
+        assert!(
+            (left - expected).abs() <= 1.0,
+            "{align:?}: the box starts at {left} and not at {expected}"
+        );
+    }
+}
+
+#[gpui::test]
+fn long_code_in_a_view_without_a_list_takes_the_area_and_scrolls_itself(cx: &mut TestAppContext) {
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::code(long_text(1000)).key("code"))
+        .into();
+    let (_port, _launcher, cx) = on_node(node, cx);
+    let (_, area, _, _) = box_of(cx, "gadget-view-room");
+    let (_, code, _, _) = box_of(cx, "view-code:/code");
+    assert!(code <= area, "{code} in an area of {area}");
+    assert!(
+        code > area / 2.0,
+        "the code takes the area: {code} of {area}"
+    );
+}
+
+/// A view of 40 lines of text, in a scroll area keyed `log` if `scrolling`.
+fn lines_view(scrolling: bool, before: usize) -> ui::Node<String> {
+    let texts: Vec<ui::Node<String>> = (0..40)
+        .map(|line| {
+            ui::text(format!("line {line}"))
+                .key(format!("l{line}"))
+                .into()
+        })
+        .collect();
+    let lines = ui::vstack().key("lines").children(texts);
+    let body: ui::Node<String> = if scrolling {
+        ui::scroll("log", lines).into()
+    } else {
+        lines.into()
+    };
+    ui::vstack()
+        .children((0..before).map(|index| ui::Node::from(ui::text(format!("note {index}")))))
+        .child(body)
+        .into()
+}
+
+/// How far the first line of `lines_view` stands above where it starts.
+fn first_line_top(cx: &mut VisualTestContext, scrolling: bool) -> f32 {
+    let selector = if scrolling {
+        "view-text:/log/lines/l0"
+    } else {
+        "view-text:/lines/l0"
+    };
+    box_of(cx, selector).2
+}
+
+#[gpui::test]
+fn what_does_not_fit_a_view_without_a_list_is_clipped_and_a_scroll_node_scrolls(
+    cx: &mut TestAppContext,
+) {
+    // Forty lines are taller than the area. Bare, the last one lies outside
+    // it and a wheel moves nothing; in a scroll node the area scrolls.
+    let (_port, _launcher, cx) = on_node(lines_view(false, 0), cx);
+    let (_, area, area_top, _) = box_of(cx, "gadget-view-room");
+    let (_, _, _, last_bottom) = box_of(cx, "view-text:/lines/l39");
+    assert!(last_bottom > area_top + area, "the last line is clipped");
+    let top = first_line_top(cx, false);
+    let room = cx.debug_bounds("gadget-view-room").expect("the area");
+    wheel_at(room.center(), cx);
+    assert_eq!(
+        first_line_top(cx, false),
+        top,
+        "the wheel moved a clipped view"
+    );
+
+    let (_port, _launcher, cx) = on_node(lines_view(true, 0), cx);
+    let (_, scroll_height, _, _) = box_of(cx, "view-scroll:/log");
+    let (_, area, _, _) = box_of(cx, "gadget-view-room");
+    assert!(
+        scroll_height <= area,
+        "{scroll_height} in an area of {area}"
+    );
+    let top = first_line_top(cx, true);
+    let scroll = cx
+        .debug_bounds("view-scroll:/log")
+        .expect("the scroll node");
+    wheel_at(scroll.center(), cx);
+    assert!(first_line_top(cx, true) < top, "the scroll node scrolled");
+}
+
+#[gpui::test]
+fn a_scroll_node_keeps_its_offset_when_a_sibling_without_a_key_appears(cx: &mut TestAppContext) {
+    let (port, _launcher, cx) = on_node(lines_view(true, 0), cx);
+    let scroll = cx
+        .debug_bounds("view-scroll:/log")
+        .expect("the scroll node");
+    wheel_at(scroll.center(), cx);
+    let scrolled = box_of(cx, "view-scroll:/log").2 - first_line_top(cx, true);
+    assert!(scrolled > 0.0, "the wheel scrolled the area");
+
+    let node = lines_view(true, 1);
+    port.deliver(1, update(1, 2, Some(validated(node)), None, None, 0));
+    settle_frames(cx);
+    let after = box_of(cx, "view-scroll:/log").2 - first_line_top(cx, true);
+    assert_eq!(after, scrolled);
+}
+
+// =========================================================
 // Keys and windows with nothing to move to
 // =========================================================
 

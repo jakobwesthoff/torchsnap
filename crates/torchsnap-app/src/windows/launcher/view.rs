@@ -1295,17 +1295,12 @@ impl Launcher {
         }
     }
 
-    /// The room the view's list pages in: the whole room, or with a split
-    /// the list's pane below what stands above it. The surface keeps that
-    /// content short enough to leave the pane one row of the list.
+    /// The height the view's list pages in: the area's, below what stands
+    /// above the list. The surface keeps that content short enough to leave
+    /// the list one row.
     pub(super) fn list_window_height(&self) -> f32 {
-        let window_height = self.view_window_height();
-        match &self.view {
-            Some(open) if open.shown_tree().is_some_and(|tree| tree.split().is_some()) => {
-                (window_height - open.measure.above).max(0.0)
-            }
-            _ => window_height,
-        }
+        let above = self.view.as_ref().map_or(0.0, |open| open.measure.above);
+        (self.view_window_height() - above).max(0.0)
     }
 
     /// The height the view's area has: as the last frame laid it out, and

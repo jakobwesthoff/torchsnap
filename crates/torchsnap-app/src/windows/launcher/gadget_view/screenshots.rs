@@ -68,17 +68,20 @@ struct Picture {
 impl Render for Picture {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
         let asked = Rc::clone(&self.asked);
+        // The view stands in an area of `room` points, as the launcher
+        // gives it one.
         theme::window_root(cx).bg(theme::palette(cx).surface).child(
-            ViewSurface::new(
-                Arc::clone(&self.view),
-                HashMap::new(),
-                Arc::new(SystemClock),
-                self.room,
-            )
-            .session(1)
-            .images(Arc::new(self.shown.borrow().clone()))
-            .on_images(move |requests, _, _| asked.borrow_mut().extend(requests))
-            .into_element(),
+            gpui::div().h(gpui::px(self.room)).child(
+                ViewSurface::new(
+                    Arc::clone(&self.view),
+                    HashMap::new(),
+                    Arc::new(SystemClock),
+                    self.room,
+                )
+                .session(1)
+                .images(Arc::new(self.shown.borrow().clone()))
+                .on_images(move |requests, _, _| asked.borrow_mut().extend(requests)),
+            ),
         )
     }
 }

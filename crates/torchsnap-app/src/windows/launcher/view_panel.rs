@@ -14,7 +14,6 @@ use gpui::{
 };
 use torchsnap_ui::controls::progress_bar::ProgressBar;
 use torchsnap_ui::list::ListRow;
-use torchsnap_ui::scroll::Scrollbar;
 use torchsnap_ui::theme;
 
 use super::actions::CONTENT_FOCUS;
@@ -37,9 +36,6 @@ pub(super) type ViewportHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
 #[derive(IntoElement)]
 pub(super) struct ViewPanel {
     pub(super) surface: Option<ViewSurface<EntryIcon>>,
-    /// The view's scrollbar, when the view has no split whose list pane
-    /// holds it.
-    pub(super) scrollbar: Option<Scrollbar>,
     pub(super) busy: Option<ProgressBar>,
     pub(super) caption: Option<AnyElement>,
     pub(super) footer: Option<LauncherFooter>,
@@ -81,7 +77,6 @@ impl RenderOnce for ViewPanel {
                     .overflow_hidden()
                     .on_scroll(move |event, window, cx| on_wheel(event, window, cx))
                     .children(self.surface)
-                    .children(self.scrollbar)
                     .children(self.busy.map(|bar| {
                         div()
                             .absolute()
@@ -119,16 +114,9 @@ impl Launcher {
         let busy = self
             .view_busy(cx)
             .then(|| ProgressBar::new("view-busy", "Working").pulsing());
-        // A split's list scrolls in its pane, which holds its scrollbar;
-        // without one the room does.
-        let split = open.shown_tree().is_some_and(|tree| tree.split().is_some());
+        // The list scrolls in its pane, which holds the scrollbar.
         let scrollbar =
             torchsnap_ui::scroll::Scrollbar::new("gadget-view-scrollbar", open.scrollbar.clone());
-        let (pane_scrollbar, plain_scrollbar) = if split {
-            (Some(scrollbar), None)
-        } else {
-            (None, Some(scrollbar))
-        };
         let surface = open.shown_tree().map(|tree| {
             let icons = gadget_view::view_icons(tree)
                 .into_iter()
@@ -192,14 +180,13 @@ impl Launcher {
                 );
             })
         });
-        // A split's list pages in its pane: its own scroll from the top of
-        // the pane's column, in the pane's room.
+        // The list pages in its pane: its own scroll from the top of the
+        // pane's column, in the pane's height.
         let list_scroll = (open.scroll - open.measure.list_top).max(0.0);
-        let surface = surface.map(|surface| match pane_scrollbar {
-            Some(scrollbar) => surface
+        let surface = surface.map(|surface| {
+            surface
                 .pane_overlay(scrollbar)
-                .list_viewport(list_scroll, list_window),
-            None => surface,
+                .list_viewport(list_scroll, list_window)
         });
         // A grid names its selected cell on a line under the room, which
         // stays in sight however far the grid scrolls.
@@ -229,7 +216,6 @@ impl Launcher {
         };
         ViewPanel {
             surface,
-            scrollbar: plain_scrollbar,
             busy,
             caption: caption.map(IntoElement::into_any_element),
             footer,

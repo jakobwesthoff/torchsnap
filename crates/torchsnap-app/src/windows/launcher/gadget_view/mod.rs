@@ -59,7 +59,7 @@ pub(crate) use collection::held;
 use collection::{
     Built, ShownSection, built, first_row_height, geometry, layout_geometry, row_size, shown,
 };
-use content::{Cap, Drawer, badge_tone, time_label_entity};
+use content::{Cap, Drawer, badge_tone, holds_shrinkable, time_label_entity};
 use detail::split_share;
 
 /// The host's words for a filtered list that kept nothing.
@@ -562,8 +562,46 @@ pub fn inline_label<I>(title: &str, content: &ValidNode<I>) -> String {
     }
 }
 
+/// How much of a view stands above its list at full width.
+struct AboveList {
+    header: usize,
+    inline: bool,
+    between: usize,
+}
+
+/// The parts of a frame the two shapes of a view share.
+struct Assembly {
+    /// The inline's frame with the marker that reports where it stands.
+    inline: Option<gpui::Div>,
+    status: Option<AnyElement>,
+    /// Drawn over the pane the list scrolls in, such as its scrollbar.
+    overlay: Option<AnyElement>,
+    /// Reports the layout after it is made; last, so the parts' markers
+    /// have reported by the time it runs, as GPUI prepaints children in
+    /// order.
+    report: AnyElement,
+    measured: Rc<std::cell::RefCell<SurfaceParts>>,
+}
+
+/// A canvas over its parent that gives the bounds of the parent to `part`
+/// once the layout is made.
+fn marker(
+    measured: &Rc<std::cell::RefCell<SurfaceParts>>,
+    part: fn(&mut SurfaceParts, gpui::Bounds<gpui::Pixels>),
+) -> impl IntoElement {
+    let measured = Rc::clone(measured);
+    canvas(
+        move |bounds, _, _| part(&mut measured.borrow_mut(), bounds),
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .top(px(0.))
+    .left(px(0.))
+    .size_full()
+}
+
 impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(cx);
         // A detail drawn below puts its scroll back.
         if let Some(detail_scroll) = &self.detail_scroll {
@@ -588,8 +626,9 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             spoken: true,
             stops: true,
             state: self.state.clone(),
-            cap: Cap::Points(self.window_height),
+            cap: Cap::Parent,
             in_detail_column: false,
+            fits_parent: true,
             markdown: &self.markdown,
             on_link: self.on_link.clone(),
             link_focus: self.link_focus.clone(),
@@ -598,46 +637,41 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             code_lists: None,
             fact_cells: false,
         };
-        // The display nodes stand inset from the window's edge, where the
-        // inline frame's content and the status line start; the rows and
-        // the inline frame reach the edge themselves, since they draw
-        // their selection across the whole width.
-        let block = |nodes: &[ValidNode<I>], window: &mut Window, cx: &mut App| {
-            (!nodes.is_empty()).then(|| {
-                div()
-                    .w_full()
-                    .px(px(DISPLAY_INSET_X))
-                    .flex()
-                    .flex_col()
-                    .gap(px(HOST.frame_padding_y))
-                    .children(
-                        nodes
-                            .iter()
-                            .map(|node| drawer.node(node, Axis::Vertical, window, cx)),
-                    )
-            })
+        // Where the list and the inline stand comes back from the layout:
+        // a canvas at the list's top, one around the inline, one around the
+        // scrolling column and one over the whole surface report their
+        // bounds after the layout.
+        let measured: Rc<std::cell::RefCell<SurfaceParts>> = Rc::default();
+        let inline = self.inline_frame(&requests).map(|frame| {
+            div()
+                .relative()
+                .w_full()
+                .child(frame)
+                .child(marker(&measured, |parts, bounds| {
+                    parts.inline = Some(bounds)
+                }))
+        });
+        let assembly = Assembly {
+            inline,
+            status: self.view.status().map(status::line),
+            overlay: self.pane_overlay.take(),
+            report: self.report(&requests, &measured).into_any_element(),
+            measured,
         };
-        // With a split, what stands above it at full width is cut from the
-        // header, the inline and the nodes between; the rest of them stand
-        // in the list's pane, which scrolls on its own.
-        let split = self.view.split();
-        let above = split.map(|split| split.above()).unwrap_or_default();
-        let header_nodes = self.view.header();
-        let between_nodes = self.view.between();
-        let (header_above, header_rest) =
-            header_nodes.split_at(above.header.min(header_nodes.len()));
-        let (between_above, between_rest) =
-            between_nodes.split_at(above.between.min(between_nodes.len()));
-        // What stands first keeps the room an inline's content keeps from
-        // the query field.
-        let header_above =
-            block(header_above, window, cx).map(|header| header.pt(px(HOST.frame_padding_y)));
-        let header =
-            block(header_rest, window, cx).map(|header| header.pt(px(HOST.frame_padding_y)));
-        let between_above = block(between_above, window, cx);
-        let between = block(between_rest, window, cx);
-        let footer = block(self.view.footer(), window, cx);
-        let inline = self.view.inline().map(|inline| {
+        match self.view.split() {
+            Some(split) => self.split_view(split, &drawer, assembly, window, cx),
+            None => self.plain_view(&drawer, assembly, window, cx),
+        }
+    }
+}
+
+impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
+    /// The inline's frame, with what hovers and clicks on it.
+    fn inline_frame(
+        &self,
+        requests: &Rc<std::cell::RefCell<Vec<ImageRequest>>>,
+    ) -> Option<InlineFrame<I>> {
+        self.view.inline().map(|inline| {
             let selected = self.selected == Some(SurfaceStop::Inline);
             let accessible = Accessible::labelled(
                 Role::ListBoxOption,
@@ -652,7 +686,7 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             )
             .markdown(Arc::clone(&self.markdown))
             .images(Arc::clone(&self.images))
-            .requests_into(Rc::clone(&requests))
+            .requests_into(Rc::clone(requests))
             .on_link(self.on_link.clone())
             .selected(selected);
             let frame = match &self.link_focus {
@@ -673,57 +707,23 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
                 }
                 None => frame,
             }
-        });
-        // In a split an empty list stands as its empty state in the detail
-        // pane, and the list's pane holds nothing of it.
-        let list = self
-            .view
-            .collection()
-            .filter(|collection| split.is_none() || !self.shows_nothing(collection))
-            .map(|collection| self.list(collection, &drawer, window, cx));
-        let status = self.view.status().map(status::line);
+        })
+    }
 
-        // Where the list and the inline stand comes back from the layout:
-        // a canvas at the list's top, one around the inline, one around the
-        // scrolling column and one over the whole surface report their
-        // bounds after the layout.
-        let measured: Rc<std::cell::RefCell<SurfaceParts>> = Rc::default();
-        let marker = |part: fn(&mut SurfaceParts, gpui::Bounds<gpui::Pixels>)| {
-            let measured = Rc::clone(&measured);
-            canvas(
-                move |bounds, _, _| part(&mut measured.borrow_mut(), bounds),
-                |_, (), _, _| {},
-            )
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .size_full()
-        };
-        let inline = inline.map(|frame| {
-            div()
-                .relative()
-                .w_full()
-                .child(frame)
-                .child(marker(|parts, bounds| parts.inline = Some(bounds)))
-        });
-        let (inline_above, inline) = if above.inline {
-            (inline, None)
-        } else {
-            (None, inline)
-        };
-        let list = list.map(|list| {
-            div()
-                .relative()
-                .w_full()
-                .child(list)
-                .child(marker(|parts, bounds| parts.list = Some(bounds)))
-        });
+    /// The canvas that runs once the frame is laid out: it hands the
+    /// pictures the frame drew on, tells the owner whether the detail
+    /// overflows or a link's host changed, and reports the layout.
+    fn report(
+        &self,
+        requests: &Rc<std::cell::RefCell<Vec<ImageRequest>>>,
+        measured: &Rc<std::cell::RefCell<SurfaceParts>>,
+    ) -> impl IntoElement {
         let on_measure = self.on_measure.clone();
         let on_images = self.on_images.clone();
         let link_focus = self.link_focus.clone();
         let detail_scroll = self.detail_scroll.clone();
-        let (asked, parts) = (Rc::clone(&requests), Rc::clone(&measured));
-        let report = canvas(
+        let (asked, parts) = (Rc::clone(requests), Rc::clone(measured));
+        canvas(
             move |bounds, window, cx| {
                 // The detail now overflows or no longer does: the owner's
                 // keys for it change with the next frame.
@@ -770,9 +770,16 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
                         )
                     }),
                     height: f32::from(column.size.height),
-                    above: parts
-                        .above
-                        .map_or(0.0, |above| f32::from(above.size.height)),
+                    // What stands above a split; without one, all that
+                    // is not the list's pane.
+                    above: parts.above.map_or_else(
+                        || {
+                            parts.pane.map_or(0.0, |pane| {
+                                f32::from(bounds.size.height - pane.size.height)
+                            })
+                        },
+                        |above| f32::from(above.size.height),
+                    ),
                 };
                 if let Some(on_measure) = &on_measure {
                     on_measure(measure, window, cx);
@@ -783,8 +790,90 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
         .absolute()
         .top(px(0.))
         .left(px(0.))
-        .size_full();
+        .size_full()
+    }
 
+    /// A view with a split: what stands above it at full width, then the
+    /// list's pane beside the detail pane.
+    fn split_view(
+        &self,
+        split: &torchsnap_gadget_ui::model::ValidSplit<I>,
+        drawer: &Drawer<'_, I>,
+        assembly: Assembly,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let Assembly {
+            inline,
+            status,
+            overlay,
+            report,
+            measured,
+        } = assembly;
+        let marker = |part| marker(&measured, part);
+        // The display nodes stand inset from the window's edge, where the
+        // inline frame's content and the status line start; the rows and
+        // the inline frame reach the edge themselves, since they draw
+        // their selection across the whole width.
+        let block = |nodes: &[ValidNode<I>], window: &mut Window, cx: &mut App| {
+            (!nodes.is_empty()).then(|| {
+                div()
+                    .w_full()
+                    .max_h_full()
+                    .px(px(DISPLAY_INSET_X))
+                    .flex()
+                    .flex_col()
+                    .gap(px(HOST.frame_padding_y))
+                    .children(
+                        nodes
+                            .iter()
+                            .map(|node| drawer.node(node, Axis::Vertical, window, cx)),
+                    )
+            })
+        };
+        // What stands above the split at full width is cut from the
+        // header, the inline and the nodes between; the rest stand in the
+        // list's pane, which scrolls on its own.
+        let above = split.above();
+        let above = AboveList {
+            header: above.header,
+            inline: above.inline,
+            between: above.between,
+        };
+        let header_nodes = self.view.header();
+        let between_nodes = self.view.between();
+        let (header_above, header_rest) =
+            header_nodes.split_at(above.header.min(header_nodes.len()));
+        let (between_above, between_rest) =
+            between_nodes.split_at(above.between.min(between_nodes.len()));
+        // What stands first keeps the room an inline's content keeps from
+        // the query field.
+        let header_above =
+            block(header_above, window, cx).map(|header| header.pt(px(HOST.frame_padding_y)));
+        let header =
+            block(header_rest, window, cx).map(|header| header.pt(px(HOST.frame_padding_y)));
+        let between_above = block(between_above, window, cx);
+        let between = block(between_rest, window, cx);
+        let footer = block(self.view.footer(), window, cx);
+        // In a split an empty list stands as its empty state in the detail
+        // pane, and the list's pane holds nothing of it.
+        let list = self
+            .view
+            .collection()
+            .filter(|collection| !self.shows_nothing(collection))
+            .map(|collection| self.list(collection, drawer, window, cx));
+        let (inline_above, inline) = if above.inline {
+            (inline, None)
+        } else {
+            (None, inline)
+        };
+        let list = list.map(|list| {
+            div()
+                .relative()
+                .w_full()
+                .child(list)
+                .child(marker(|parts, bounds| parts.list = Some(bounds)))
+        });
         let column = div()
             .relative()
             .w_full()
@@ -798,14 +887,7 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             .children(list)
             .children(footer)
             .children(status);
-        let Some(split) = split else {
-            return column
-                .id("gadget-view")
-                // Last, so the parts' markers have reported by the time it
-                // runs: GPUI prepaints children in order.
-                .child(report)
-                .into_any_element();
-        };
+
         let column = column
             .id("gadget-view-column")
             .child(marker(|parts, bounds| parts.column = Some(bounds)));
@@ -814,11 +896,13 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             || between_above.is_some())
         .then(|| {
             // What stands above gives way to the list's pane, which keeps
-            // at least one of its rows.
+            // at least one of its rows. The pictures, code and scroll
+            // areas in it take a percentage of the height it has left.
             div()
                 .debug_selector(|| "view-split-above".into())
                 .relative()
                 .w_full()
+                .max_h_full()
                 .flex_shrink(1.0)
                 .min_h_0()
                 .overflow_hidden()
@@ -834,8 +918,10 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
         let pane_floor = self.view.collection().map_or(HOST.text_body, |collection| {
             first_row_height(layout_geometry(collection, self.list_width_or_card()))
         });
-        let second = self.second_pane(split, &drawer, window, cx);
-        let panes = SplitPane::new(
+        let second = self.second_pane(split, drawer, window, cx);
+        // The list's pane: the column scrolls inside it, the pane's
+        // overlay (the scrollbar) lies over it.
+        let body = SplitPane::new(
             SharedString::from(format!("view-split:{}", split.path())),
             split_share(split.share()),
             div()
@@ -844,7 +930,7 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
                 .size_full()
                 .overflow_hidden()
                 .child(column)
-                .children(self.pane_overlay),
+                .children(overlay),
             div()
                 .debug_selector(|| "view-split-second".into())
                 .size_full()
@@ -860,7 +946,117 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             .flex()
             .flex_col()
             .children(above_part)
-            .child(div().flex_1().min_h(px(pane_floor)).w_full().child(panes))
+            .child(div().flex_1().min_h(px(pane_floor)).w_full().child(body))
+            .child(report)
+            .into_any_element()
+    }
+
+    /// A view without a split: a column of the display nodes, the inline
+    /// and the list, which has the view's height. The nodes keep their
+    /// height and what does not fit is clipped; a picture, a code block or
+    /// a scroll area gives way to the height the list needs, which keeps
+    /// at least one row. Only the list and the scroll nodes scroll.
+    fn plain_view(
+        &self,
+        drawer: &Drawer<'_, I>,
+        assembly: Assembly,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let Assembly {
+            inline,
+            status,
+            overlay,
+            report,
+            measured,
+        } = assembly;
+        let list = self
+            .view
+            .collection()
+            .map(|collection| self.list(collection, drawer, window, cx));
+        // The display nodes stand inset from the window's edge, where the
+        // inline frame's content and the status line start; the rows and
+        // the inline frame reach the edge themselves, since they draw
+        // their selection across the whole width. Each node stands in the
+        // column itself, so what it takes a percentage of is the view's
+        // height.
+        let display = |nodes: &[ValidNode<I>], first: bool, window: &mut Window, cx: &mut App| {
+            nodes
+                .iter()
+                .enumerate()
+                .map(|(index, node)| {
+                    let gives_way = holds_shrinkable(node);
+                    div()
+                        .debug_selector(move || format!("view-display-{index}"))
+                        .w_full()
+                        .px(px(DISPLAY_INSET_X))
+                        // What stands first keeps the room an inline's
+                        // content keeps from the query field.
+                        .when(first && index == 0, |node| {
+                            node.pt(px(HOST.frame_padding_y))
+                        })
+                        .flex()
+                        .flex_col()
+                        .when(gives_way, |node| {
+                            node.flex_shrink(1.0).min_h_0().overflow_hidden()
+                        })
+                        .when(!gives_way, |node| node.flex_none())
+                        .child(drawer.node(node, Axis::Vertical, window, cx))
+                        .into_any_element()
+                })
+                .collect::<Vec<_>>()
+        };
+        let header = display(self.view.header(), true, window, cx);
+        let between = display(self.view.between(), false, window, cx);
+        let footer = display(self.view.footer(), false, window, cx);
+        // The list scrolls in a pane of its own that takes the height the
+        // rest leaves, and at least one row.
+        let pane = list.map(|list| {
+            let pane_floor = self.view.collection().map_or(HOST.text_body, |collection| {
+                first_row_height(layout_geometry(collection, self.list_width_or_card()))
+            });
+            let column = div()
+                .id("gadget-view-column")
+                .relative()
+                .w_full()
+                .mt(px(-self.scroll))
+                .child(
+                    div()
+                        .relative()
+                        .w_full()
+                        .child(list)
+                        .child(marker(&measured, |parts, bounds| parts.list = Some(bounds))),
+                )
+                .child(marker(&measured, |parts, bounds| {
+                    parts.column = Some(bounds)
+                }));
+            div()
+                .debug_selector(|| "view-list-pane".into())
+                .relative()
+                .flex_1()
+                .min_h(px(pane_floor))
+                .w_full()
+                .overflow_hidden()
+                .child(column)
+                .children(overlay)
+                .child(marker(&measured, |parts, bounds| parts.pane = Some(bounds)))
+                .into_any_element()
+        });
+        div()
+            .id("gadget-view")
+            .debug_selector(|| "view-column".into())
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .gap(px(HOST.frame_padding_y))
+            .children(header)
+            .children(inline.map(|inline| inline.flex_none()))
+            .children(between)
+            .children(pane)
+            .children(footer)
+            .children(status.map(|status| div().flex_none().child(status)))
             .child(report)
             .into_any_element()
     }
@@ -1359,6 +1555,8 @@ struct SectionPart<'a, I> {
 /// The bounds the markers of one layout reported.
 #[derive(Default)]
 struct SurfaceParts {
+    /// The list's pane of a view without a split.
+    pane: Option<gpui::Bounds<gpui::Pixels>>,
     list: Option<gpui::Bounds<gpui::Pixels>>,
     inline: Option<gpui::Bounds<gpui::Pixels>>,
     /// A split's list pane's column, which scrolls.

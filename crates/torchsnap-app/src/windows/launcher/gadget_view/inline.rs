@@ -194,6 +194,7 @@ impl<I: Eq + Hash + 'static> RenderOnce for InlineFrame<I> {
             state: SharedString::new_static("inline"),
             cap: Cap::Points(INLINE_MAX_HEIGHT),
             in_detail_column: false,
+            fits_parent: false,
             markdown: &self.markdown,
             on_link: self.on_link.clone(),
             link_focus: self.link_focus.clone(),

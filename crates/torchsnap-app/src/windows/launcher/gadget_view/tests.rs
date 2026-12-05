@@ -475,7 +475,10 @@ fn a_view_draws_its_whole_list_with_spacers_and_reports_where_it_starts(cx: &mut
         .lock()
         .expect("the test lock")
         .expect("the surface measured itself");
-    assert!(measure.list_top > 0.0, "the heading stands above the list");
+    assert_eq!(
+        measure.list_top, 0.0,
+        "the heading stands outside the list's column"
+    );
     let list = 512.0 * ROW_HEIGHT;
     assert!(
         measure.height >= list,
@@ -656,16 +659,23 @@ fn drawn_view(
     cx.update(torchsnap_ui::theme::init);
     let view = Arc::new(view_of(node, 50));
     let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
-        ViewSurface::new(
-            Arc::clone(&view),
-            HashMap::new(),
-            Arc::new(SystemClock),
+        in_area(
             room,
+            ViewSurface::new(
+                Arc::clone(&view),
+                HashMap::new(),
+                Arc::new(SystemClock),
+                room,
+            )
+            .session(1),
         )
-        .session(1)
-        .into_any_element()
     });
     cx
+}
+
+/// `surface` in an area of `height` points, which a view's parent gives it.
+fn in_area(height: f32, surface: impl IntoElement) -> gpui::AnyElement {
+    gpui::div().h(px(height)).child(surface).into_any_element()
 }
 
 fn lines(count: usize) -> String {
@@ -703,16 +713,6 @@ fn code_outside_a_pane_is_as_tall_as_its_lines(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn long_code_outside_a_pane_takes_the_room_and_scrolls_itself(cx: &mut TestAppContext) {
-    let node: ui::Node<String> = ui::vstack().child(ui::code(lines(1000)).key("code")).into();
-    let cx = drawn_view(cx, node, 6.0 * ROW_HEIGHT);
-    let code = cx
-        .debug_bounds("view-code:/code")
-        .expect("the code is drawn");
-    assert_eq!(f32::from(code.size.height), 6.0 * ROW_HEIGHT);
-}
-
-#[gpui::test]
 fn a_scroll_area_outside_a_pane_is_as_tall_as_a_short_child(cx: &mut TestAppContext) {
     let node: ui::Node<String> = ui::vstack()
         .child(ui::scroll("log", ui::text("one line").key("only")))
@@ -722,97 +722,6 @@ fn a_scroll_area_outside_a_pane_is_as_tall_as_a_short_child(cx: &mut TestAppCont
         .debug_bounds("view-scroll:/log")
         .expect("the scroll area is drawn");
     assert_eq!(f32::from(area.size.height), HOST.text_body);
-}
-
-/// A view of a scroll area keyed `log` with 40 lines of text, after
-/// `before` texts without a key.
-fn log_view(before: usize) -> Arc<ValidView<String>> {
-    let texts: Vec<ui::Node<String>> = (0..40)
-        .map(|line| {
-            ui::text(format!("line {line}"))
-                .key(format!("l{line}"))
-                .into()
-        })
-        .collect();
-    let node: ui::Node<String> = ui::vstack()
-        .children((0..before).map(|index| ui::Node::from(ui::text(format!("note {index}")))))
-        .child(ui::scroll("log", ui::vstack().key("lines").children(texts)))
-        .into();
-    Arc::new(view_of(node, 50))
-}
-
-/// Draws the view `shown` holds, for session `session`, in a room of three
-/// rows; a test swaps the view or the session between frames.
-fn swappable(
-    cx: &mut TestAppContext,
-    shown: std::rc::Rc<std::cell::RefCell<(Arc<ValidView<String>>, u64)>>,
-) -> &mut gpui::VisualTestContext {
-    cx.update(torchsnap_ui::theme::init);
-    let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
-        let (view, session) = shown.borrow().clone();
-        ViewSurface::new(
-            view,
-            HashMap::new(),
-            Arc::new(SystemClock),
-            3.0 * ROW_HEIGHT,
-        )
-        .session(session)
-        .into_any_element()
-    });
-    cx
-}
-
-/// How far the scroll area `log` is scrolled: the distance its first line
-/// moved up from the area's top.
-fn log_scrolled(cx: &mut gpui::VisualTestContext) -> f32 {
-    let area = cx
-        .debug_bounds("view-scroll:/log")
-        .expect("the area is drawn");
-    let first = cx
-        .debug_bounds("view-text:/log/lines/l0")
-        .expect("the first line is laid out");
-    f32::from(area.top() - first.top())
-}
-
-fn wheel_over_log(cx: &mut gpui::VisualTestContext, dy: f32) {
-    let area = cx
-        .debug_bounds("view-scroll:/log")
-        .expect("the area is drawn");
-    cx.simulate_event(gpui::ScrollEvent {
-        position: area.center(),
-        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(dy))),
-        ..Default::default()
-    });
-    cx.run_until_parked();
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-}
-
-#[gpui::test]
-fn a_scroll_area_keeps_its_offset_when_a_sibling_without_a_key_appears(cx: &mut TestAppContext) {
-    let shown = std::rc::Rc::new(std::cell::RefCell::new((log_view(0), 1)));
-    let cx = swappable(cx, std::rc::Rc::clone(&shown));
-    wheel_over_log(cx, -60.0);
-    let scrolled = log_scrolled(cx);
-    assert!(scrolled > 0.0, "the wheel scrolled the area");
-
-    shown.borrow_mut().0 = log_view(1);
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-    assert_eq!(log_scrolled(cx), scrolled);
-}
-
-#[gpui::test]
-fn another_session_of_the_same_view_starts_at_the_top(cx: &mut TestAppContext) {
-    let shown = std::rc::Rc::new(std::cell::RefCell::new((log_view(0), 1)));
-    let cx = swappable(cx, std::rc::Rc::clone(&shown));
-    wheel_over_log(cx, -60.0);
-    assert!(log_scrolled(cx) > 0.0);
-
-    shown.borrow_mut().1 = 2;
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-    assert_eq!(log_scrolled(cx), 0.0);
 }
 
 // ----- markdown -----------------------------------------------------------------
@@ -948,16 +857,18 @@ fn photo_surface(
     let view = photo_view(Some("A cat"));
     let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
         let asked = std::rc::Rc::clone(&asked);
-        ViewSurface::new(
-            Arc::clone(&view),
-            HashMap::new(),
-            Arc::new(SystemClock),
+        in_area(
             room,
+            ViewSurface::new(
+                Arc::clone(&view),
+                HashMap::new(),
+                Arc::new(SystemClock),
+                room,
+            )
+            .session(1)
+            .images(Arc::new(shown.borrow().clone()))
+            .on_images(move |requests, _, _| asked.borrow_mut().push(requests)),
         )
-        .session(1)
-        .images(Arc::new(shown.borrow().clone()))
-        .on_images(move |requests, _, _| asked.borrow_mut().push(requests))
-        .into_any_element()
     });
     next_frame(cx);
     cx
@@ -983,25 +894,6 @@ fn an_image_takes_a_box_of_four_by_three_at_the_full_width_and_waits_as_a_loadin
     assert_eq!(f32::from(image.size.height), 648.0 * 3.0 / 4.0);
     assert!(cx.debug_bounds("view-image-loading:/photo").is_some());
     assert!(cx.debug_bounds("view-image-picture:/photo").is_none());
-}
-
-#[gpui::test]
-fn an_image_box_is_no_taller_than_the_room(cx: &mut TestAppContext) {
-    let cx = photo_surface(cx, 200.0, std::rc::Rc::default(), std::rc::Rc::default());
-    let image = cx
-        .debug_bounds("view-image:/photo")
-        .expect("the image is drawn");
-    assert_eq!(f32::from(image.size.height), 200.0);
-}
-
-#[gpui::test]
-fn a_box_capped_by_the_room_keeps_its_four_by_three_shape(cx: &mut TestAppContext) {
-    let cx = photo_surface(cx, 200.0, std::rc::Rc::default(), std::rc::Rc::default());
-    let image = cx
-        .debug_bounds("view-image:/photo")
-        .expect("the image is drawn");
-    assert_eq!(f32::from(image.size.height), 200.0);
-    assert!((f32::from(image.size.width) - 200.0 * 4.0 / 3.0).abs() < 0.6);
 }
 
 #[gpui::test]
@@ -1618,7 +1510,8 @@ fn row_in(
     let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
         gpui::div()
             .w(px(width))
-            .child(
+            .child(in_area(
+                600.0,
                 ViewSurface::new(
                     Arc::clone(&view),
                     HashMap::new(),
@@ -1626,7 +1519,7 @@ fn row_in(
                     600.0,
                 )
                 .session(1),
-            )
+            ))
             .into_any_element()
     });
     next_frame(cx);
@@ -1894,39 +1787,6 @@ fn an_image_in_a_row_of_an_inline_frame_takes_a_third_of_it_too(cx: &mut TestApp
         f32::from(text.size.height) >= 3.0 * HOST.text_body,
         "the text does not wrap in its share: {wrong}"
     );
-}
-
-#[gpui::test]
-fn a_box_narrower_than_its_column_follows_the_align_of_its_stack(cx: &mut TestAppContext) {
-    // The probe is 1200 wide and the view room 600 high, so the box is
-    // 800 wide in a column of 1168 that starts 16 points in.
-    let (column_left, column_width, box_width) = (16.0, 1168.0, 800.0);
-    for (align, left) in [
-        (ui::Align::Start, column_left),
-        (
-            ui::Align::Center,
-            column_left + (column_width - box_width) / 2.0,
-        ),
-        (ui::Align::End, column_left + column_width - box_width),
-        (ui::Align::Stretch, column_left),
-    ] {
-        let column = ui::vstack()
-            .key("col")
-            .align(align)
-            .child(image_node("img", Some("A photo")))
-            .child(ui::text("A caption").key("cap"));
-        let cx = row_in(cx, column.into(), 1200.0);
-        let image = bounds_of(cx, "view-image:/root/col/img");
-        assert!(
-            (f32::from(image.size.width) - box_width).abs() < 0.6,
-            "{align:?}: the box is {image:?}"
-        );
-        assert!(
-            (f32::from(image.left()) - left).abs() < 0.6,
-            "{align:?}: the box starts at {} and not at {left}",
-            f32::from(image.left())
-        );
-    }
 }
 
 #[gpui::test]

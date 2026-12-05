@@ -34,16 +34,20 @@ size, as a grown box is no definite height for a percentage height. The
 children of a detail's stack stand in the detail pane's scrolled area
 itself, so the area is their parent.
 
+A gadget view has the height of the view's area, in every case. Its
+display nodes and its inline keep their own height; a picture, a code
+block or a scroll node gives way to the height the list needs, which keeps
+at least one row. Only the list, when there is one, and `ts.scroll` nodes
+scroll. What does not fit is clipped: a gadget that wants content larger
+than the area to scroll puts it in a `ts.scroll` node.
+
 Two numbers stay computed in code:
 
 - The list window: which entries the host asks a gadget for must be known
   before render, so a virtual list takes its row count and its viewport
   height for paging. The viewport height is the height its area was laid
   out at, read after layout. It decides which rows are asked for and
-  built. In a list that scrolls by windowing, no ancestor of a row has a
-  definite height, so the window height also caps one row's picture, code
-  block or scroll area. It is passed on from the windowing code as one
-  named value. The result list's page size, the whole rows of the
+  built. The result list's page size, the whole rows of the
   window's card height minus the card's fixed parts, and a grid's columns
   and cell height, from the card's width and the split's share of it, are
   part of the window too.
