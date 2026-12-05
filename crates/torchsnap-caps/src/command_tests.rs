@@ -2199,22 +2199,54 @@ async fn a_child_that_never_reads_stdin_is_stopped_at_the_timeout() {
     );
 }
 
+/// Runs `script` in a shell that first notes its pid on a fifo, and
+/// returns the call's result. The clock is paused, and the call is
+/// polled once and then left alone until the shell has exited, so the
+/// readers find all of the shell's output in the pipes when the call goes
+/// on. The drain grace then passes on the paused clock instead of half a
+/// second of real time.
+#[cfg(unix)]
+async fn run_after_the_shell_exited(script: &str) -> Result<CommandResult, CommandCapError> {
+    let scratch = tempfile::TempDir::new().expect("tempdir");
+    let fifo = scratch.path().join("talk");
+    make_fifo(&fifo);
+    let fifo_arg = fifo.to_string_lossy().into_owned();
+    let noted = format!("exec 3> \"$1\"; echo $$ >&3; exec 3>&-; {script}");
+    let mut call = std::pin::pin!(run_child_with_caps(
+        raw_call(
+            "/bin/sh",
+            &["-c", &noted, "sh", &fifo_arg],
+            None,
+            10_000,
+            1024
+        ),
+        tokio::sync::oneshot::channel().1,
+    ));
+
+    poll_once(call.as_mut()).await;
+    let listener = listen(fifo);
+    let pid = hear_pid(&listener).await;
+    assert_eq!(
+        exited_unreaped(pid).await,
+        ChildEnd {
+            code: libc::CLD_EXITED,
+            status: 0
+        },
+        "the shell exits by itself"
+    );
+    call.await
+}
+
 /// A process the command started still holds the pipes when the drain
 /// grace ends. The command's own status and the output it wrote are
 /// the result; the call does not report a timeout for a command that
 /// exited.
 #[cfg(unix)]
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_background_process_holding_stdout_does_not_hold_the_call() {
-    let result = run_raw(
-        "/bin/sh",
-        &["-c", "sleep 20 & echo done"],
-        None,
-        10_000,
-        1024,
-    )
-    .await
-    .expect("the shell exited, so its status is the result");
+    let result = run_after_the_shell_exited("sleep 20 & echo done")
+        .await
+        .expect("the shell exited, so its status is the result");
 
     assert_eq!(result.exit_code, Some(0));
     assert_eq!(result.stdout, b"done\n");
@@ -2222,17 +2254,11 @@ async fn a_background_process_holding_stdout_does_not_hold_the_call() {
 }
 
 #[cfg(unix)]
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_background_process_holding_only_stderr_keeps_what_both_pipes_delivered() {
-    let result = run_raw(
-        "/bin/sh",
-        &["-c", "echo out; echo err >&2; sleep 20 >/dev/null &"],
-        None,
-        10_000,
-        1024,
-    )
-    .await
-    .expect("the shell exited, so its status is the result");
+    let result = run_after_the_shell_exited("echo out; echo err >&2; sleep 20 >/dev/null &")
+        .await
+        .expect("the shell exited, so its status is the result");
 
     assert_eq!(result.exit_code, Some(0));
     assert_eq!(result.stdout, b"out\n");
@@ -2244,16 +2270,9 @@ async fn a_background_process_holding_only_stderr_keeps_what_both_pipes_delivere
 /// its pipe stays open, so the overflow is known while the stderr
 /// reader still waits for the background process.
 #[cfg(unix)]
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn too_much_output_while_a_background_process_holds_a_pipe_is_output_too_large() {
-    let result = run_raw(
-        "/bin/sh",
-        &["-c", "head -c 2000 /dev/zero; sleep 20 >/dev/null &"],
-        None,
-        10_000,
-        1024,
-    )
-    .await;
+    let result = run_after_the_shell_exited("head -c 2000 /dev/zero; sleep 20 >/dev/null &").await;
 
     assert!(
         matches!(result, Err(CommandCapError::OutputTooLarge(..))),
