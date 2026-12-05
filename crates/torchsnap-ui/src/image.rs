@@ -116,8 +116,9 @@ fn decode_raster(format: ImageFormat, bytes: &[u8], pixel_size: u32) -> Option<R
 pub const MAX_DECODE_SIDE: u32 = 4096;
 
 /// The most the decoder may allocate for one picture: a picture at the
-/// side limit in RGBA. The RGBA copy made afterwards for drawing is at most
-/// as large again.
+/// side limit in RGBA. In [`decode_box`] no later step allocates more at
+/// once: the RGBA copy for drawing and the picture scaled into its box are
+/// each at most one such frame.
 pub const MAX_DECODE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Why a picture was not decoded.
@@ -177,7 +178,9 @@ fn decode_bounded(
 /// picture smaller than the box keeps its size; the element scales it.
 /// Runs on a background thread.
 ///
-/// A downscale by more than half uses the Triangle filter.
+/// A raster picture is scaled down by averaging the source pixels each
+/// output pixel covers, which allocates nothing but the output. It is
+/// softer than a windowed filter near 1:1, and fine edges can step there.
 pub fn decode_box(
     format: ImageFormat,
     bytes: &[u8],
@@ -221,8 +224,9 @@ pub fn decode_box(
             let scaled = if (width, height) == decoded.dimensions() {
                 decoded
             } else {
-                let filter = downscale_filter(decoded.dimensions(), (width, height));
-                image::imageops::resize(&decoded, width, height, filter)
+                // Averaging allocates only the output, so the scaled copy
+                // stays within `MAX_DECODE_BYTES`.
+                image::imageops::thumbnail(&decoded, width, height)
             };
             crop_to_box(scaled, box_px, fit)
         }
@@ -263,16 +267,6 @@ fn fitted_size(
         ((source_width * scale).round() as u32).max(1),
         ((source_height * scale).round() as u32).max(1),
     )
-}
-
-/// Triangle for a downscale by more than half on either side, Lanczos3
-/// otherwise.
-fn downscale_filter(from: (u32, u32), to: (u32, u32)) -> image::imageops::FilterType {
-    if from.0 > to.0.saturating_mul(2) || from.1 > to.1.saturating_mul(2) {
-        image::imageops::FilterType::Triangle
-    } else {
-        image::imageops::FilterType::Lanczos3
-    }
 }
 
 /// For [`Fit::Cover`], the centre of `image` at most `box_px` large; for
@@ -706,15 +700,90 @@ mod tests {
         );
     }
 
+    /// 400 by 400 pixels: on top a black left half and a white right half,
+    /// below one pixel wide black and white stripes on the left and a grey
+    /// ramp on the right.
+    fn test_pattern() -> RgbaImage {
+        RgbaImage::from_fn(400, 400, |x, y| {
+            let value = match (y < 200, x < 200) {
+                (true, true) => 0,
+                (true, false) => 255,
+                (false, true) => {
+                    if x % 2 == 0 {
+                        0
+                    } else {
+                        255
+                    }
+                }
+                (false, false) => ((x - 200) * 255 / 199) as u8,
+            };
+            image::Rgba([value, value, value, 255])
+        })
+    }
+
+    fn mean_of(image: &RgbaImage, xs: std::ops::Range<u32>, ys: std::ops::Range<u32>) -> f64 {
+        let mut sum = 0.0;
+        let mut count = 0.0;
+        for y in ys {
+            for x in xs.clone() {
+                sum += f64::from(image.get_pixel(x, y).0[0]);
+                count += 1.0;
+            }
+        }
+        sum / count
+    }
+
+    /// The pattern scaled to `side` square through a box decode.
+    fn pattern_scaled_to(side: u32) -> RgbaImage {
+        let mut bytes = Vec::new();
+        image::DynamicImage::ImageRgba8(test_pattern())
+            .write_to(
+                &mut std::io::Cursor::new(&mut bytes),
+                image::ImageFormat::Png,
+            )
+            .expect("encoding to memory cannot fail");
+        let image = decode_box(ImageFormat::Png, &bytes, (side, side), Fit::Contain)
+            .expect("the pattern decodes");
+        let rgba = rgba_from_render_image(&image).expect("a frame");
+        assert_eq!(rgba.dimensions(), (side, side));
+        rgba
+    }
+
     #[test]
-    fn a_large_downscale_uses_the_triangle_filter() {
-        use image::imageops::FilterType;
-        assert_eq!(downscale_filter((401, 10), (200, 10)), FilterType::Triangle);
-        assert_eq!(downscale_filter((10, 401), (10, 200)), FilterType::Triangle);
-        assert_eq!(
-            downscale_filter((400, 400), (200, 200)),
-            FilterType::Lanczos3
-        );
+    fn a_downscale_by_half_keeps_edges_in_place_and_averages_fine_stripes() {
+        let scaled = pattern_scaled_to(200);
+        // The edge between black and white falls between columns 99 and
+        // 100 and stays sharp.
+        for y in 0..100 {
+            assert_eq!(scaled.get_pixel(99, y).0[0], 0, "row {y}");
+            assert_eq!(scaled.get_pixel(100, y).0[0], 255, "row {y}");
+        }
+        // Each output pixel covers one black and one white stripe, so the
+        // stripes turn into an even grey rather than a pattern of their own.
+        for y in 100..200 {
+            for x in 0..100 {
+                let value = scaled.get_pixel(x, y).0[0];
+                assert!((126..=129).contains(&value), "({x}, {y}) is {value}");
+            }
+        }
+        let ramp = mean_of(&test_pattern(), 200..400, 200..400);
+        assert!((mean_of(&scaled, 100..200, 100..200) - ramp).abs() < 2.0);
+    }
+
+    #[test]
+    fn a_downscale_by_two_percent_keeps_edges_in_place_and_the_tones_of_each_region() {
+        let scaled = pattern_scaled_to(392);
+        // 200 source columns are 196 output columns; the edge may take one
+        // pixel on either side of it.
+        for y in 0..190 {
+            assert!(scaled.get_pixel(194, y).0[0] <= 5, "row {y}");
+            assert!(scaled.get_pixel(197, y).0[0] >= 250, "row {y}");
+        }
+        let source = test_pattern();
+        let stripes = mean_of(&source, 0..200, 200..400);
+        assert!((mean_of(&scaled, 0..196, 200..392) - stripes).abs() < 4.0);
+        let ramp = mean_of(&source, 200..400, 200..400);
+        assert!((mean_of(&scaled, 197..392, 200..392) - ramp).abs() < 2.0);
     }
 
     #[test]

@@ -104,6 +104,55 @@ fn a_20_kb_png_declaring_30_000_square_pixels_is_refused_before_allocation() {
     );
 }
 
+/// A real PNG of `side` square pixels in RGBA, encoded before the
+/// measurement starts.
+fn png_of_side(side: u32) -> Vec<u8> {
+    let picture = image::RgbaImage::from_fn(side, side, |x, y| {
+        image::Rgba([(x % 256) as u8, (y % 256) as u8, ((x + y) % 256) as u8, 255])
+    });
+    let mut bytes = Vec::new();
+    image::DynamicImage::ImageRgba8(picture)
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .expect("encoding to memory cannot fail");
+    bytes
+}
+
+/// A picture at the side limit decodes into a box without any single
+/// allocation above the decode bound: the decoded frame itself is the
+/// largest, and scaling it into the box adds none larger. A large
+/// downscale (Cover into 1600) and one of a few percent (Contain into 4096
+/// by 4000) are both measured.
+#[test]
+fn a_picture_at_the_side_limit_scales_into_a_box_within_the_decode_bound() {
+    let _turn = SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let bytes = png_of_side(4096);
+
+    for (box_px, fit, expected) in [
+        ((1600, 1600), Fit::Cover, (1600, 1600)),
+        ((4096, 4000), Fit::Contain, (4000, 4000)),
+    ] {
+        LARGEST.store(0, Ordering::SeqCst);
+        let image = decode_box(ImageFormat::Png, &bytes, box_px, fit).expect("the picture decodes");
+        let largest = LARGEST.load(Ordering::SeqCst);
+
+        let size = image.size(0);
+        assert_eq!(
+            (size.width.0, size.height.0),
+            expected,
+            "{fit:?} into {box_px:?}"
+        );
+        assert!(
+            (largest as u64) <= MAX_DECODE_BYTES,
+            "{fit:?} into {box_px:?}: the largest allocation was {largest} bytes"
+        );
+    }
+}
+
 #[test]
 fn a_png_of_11_000_square_pixels_never_reaches_a_large_allocation() {
     let _turn = SERIAL
