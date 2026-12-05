@@ -27,6 +27,7 @@
 mod formats;
 mod schema;
 mod search;
+mod settings_page;
 mod storage;
 mod watcher;
 
@@ -343,6 +344,10 @@ impl Gadget for ClipboardGadget {
         }]
     }
 
+    fn settings_page(&self) -> Option<crate::settings::page::SettingsPage> {
+        Some(settings_page::page())
+    }
+
     fn handle_shortcut(&self, _shortcut_id: &str) -> anyhow::Result<PostAction> {
         Ok(PostAction::ShowCustomUI {
             view: "history".into(),
@@ -569,6 +574,18 @@ impl Gadget for ClipboardGadget {
                 Ok(serde_json::Value::Null)
             }
 
+            // -----------------------------------------------
+            // The same two calls under the names the host's
+            // settings page sends (ADR 77). The unprefixed ones
+            // stay until the React panel is removed.
+            // -----------------------------------------------
+            "settings_stats" => Ok(settings_page::stats_reply(&state.stats()?)),
+            "settings_clear_history" => {
+                state.clear_all()?;
+                state.refresh_active_query();
+                Ok(serde_json::json!({}))
+            }
+
             other => anyhow::bail!("unknown clipboard message method: {other}"),
         }
     }
@@ -737,6 +754,80 @@ mod tests {
 
         let error = gadget
             .handle_message("stats", serde_json::Value::Null, discarding_channel())
+            .expect_err("no state before enable");
+
+        assert!(format!("{error:#}").contains("not enabled"));
+    }
+
+    #[test]
+    fn the_gadget_returns_its_settings_page() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let gadget = gadget_with_data_dir(dir.path());
+
+        assert_eq!(gadget.settings_page(), Some(settings_page::page()));
+    }
+
+    #[test]
+    fn settings_stats_answers_the_rows_of_the_statistics_block() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let gadget = gadget_with_data_dir(dir.path());
+        *gadget.state.lock().expect("state not poisoned") = Some(opened_state(dir.path()));
+
+        let reply = gadget
+            .handle_message(
+                "settings_stats",
+                serde_json::Value::Null,
+                discarding_channel(),
+            )
+            .expect("an enabled gadget answers");
+
+        assert_eq!(reply["rows"][0]["label"], "Total entries");
+        assert_eq!(reply["rows"][0]["value"], "0");
+        let last = reply["rows"].as_array().expect("rows").last().cloned();
+        assert_eq!(last.expect("a storage row")["label"], "Storage used");
+    }
+
+    #[test]
+    fn settings_clear_history_answers_an_empty_object() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let gadget = gadget_with_data_dir(dir.path());
+        *gadget.state.lock().expect("state not poisoned") = Some(opened_state(dir.path()));
+
+        let reply = gadget
+            .handle_message(
+                "settings_clear_history",
+                serde_json::Value::Null,
+                discarding_channel(),
+            )
+            .expect("an enabled gadget answers");
+
+        assert_eq!(reply, serde_json::json!({}));
+    }
+
+    #[test]
+    fn the_old_stats_message_still_answers_beside_the_prefixed_one() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let gadget = gadget_with_data_dir(dir.path());
+        *gadget.state.lock().expect("state not poisoned") = Some(opened_state(dir.path()));
+
+        let reply = gadget
+            .handle_message("stats", serde_json::Value::Null, discarding_channel())
+            .expect("the React panel's message works");
+
+        assert_eq!(reply["totalEntries"], 0);
+    }
+
+    #[test]
+    fn settings_messages_before_enable_fail_like_the_old_ones() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let gadget = gadget_with_data_dir(dir.path());
+
+        let error = gadget
+            .handle_message(
+                "settings_stats",
+                serde_json::Value::Null,
+                discarding_channel(),
+            )
             .expect_err("no state before enable");
 
         assert!(format!("{error:#}").contains("not enabled"));
