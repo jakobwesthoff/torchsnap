@@ -14,6 +14,7 @@ use gpui::{
 };
 
 use super::ResultIcon;
+use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::theme;
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -97,12 +98,23 @@ impl ResultRow {
         self.on_mouse_move = Some(Box::new(handler));
         self
     }
+
+    /// An option of the results list. The text children are not part of
+    /// what assistive technology reads, so the label spells out both lines.
+    fn accessible(&self) -> Accessible {
+        let label = match &self.subtitle {
+            Some(subtitle) => format!("{}, {subtitle}", self.title),
+            None => self.title.to_string(),
+        };
+        Accessible::labelled(Role::ListBoxOption, label)
+    }
 }
 
 impl RenderOnce for ResultRow {
     /// `flex items-center gap-3 pl-3 pr-5 py-2.5`.
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
+        let accessible = self.accessible();
         let highlight = HighlightStyle {
             color: Some(palette.accent),
             font_weight: Some(FontWeight::SEMIBOLD),
@@ -123,8 +135,11 @@ impl RenderOnce for ResultRow {
                 .child(StyledText::new(subtitle).with_highlights(ranges))
         });
 
-        div()
-            .id(self.id)
+        let selected = self.selected;
+        let row = div().id(self.id.clone());
+        accessible
+            .apply(row)
+            .aria_selected(selected)
             .flex()
             .items_center()
             .gap(px(12.))
@@ -199,7 +214,22 @@ mod tests {
     use gpui::{Modifiers, TestAppContext, point};
 
     use super::*;
+    use torchsnap_ui::a11y::{Accessible, Role};
     use torchsnap_ui::test_support::{laid_out_height, probe};
+
+    #[test]
+    fn a_row_is_a_list_option_named_by_its_title_and_subtitle() {
+        let row = ResultRow::new("row", "Safari").subtitle("/Applications/Safari.app");
+        assert_eq!(
+            row.accessible(),
+            Accessible::labelled(Role::ListBoxOption, "Safari, /Applications/Safari.app")
+        );
+        let plain = ResultRow::new("row", "Safari");
+        assert_eq!(
+            plain.accessible(),
+            Accessible::labelled(Role::ListBoxOption, "Safari")
+        );
+    }
 
     #[gpui::test]
     fn a_row_is_as_high_with_and_without_subtitle(cx: &mut TestAppContext) {

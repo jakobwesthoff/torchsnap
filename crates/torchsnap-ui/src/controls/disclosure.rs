@@ -78,8 +78,8 @@ fn chevron(open: bool) -> &'static str {
 
 /// The header is a button named by its label; the open state is announced
 /// separately as `expanded`.
-fn accessible() -> Accessible {
-    Accessible::new(Role::Button)
+fn accessible(label: &SharedString) -> Accessible {
+    Accessible::labelled(Role::Button, label.clone())
 }
 
 impl RenderOnce for Disclosure {
@@ -104,7 +104,7 @@ impl RenderOnce for Disclosure {
             }
         });
 
-        let header = accessible().apply(
+        let header = accessible(&self.label).apply(
             tab_stop_button((self.id.clone(), "header"), toggle, cx)
                 .debug_selector(|| "disclosure-header".into())
                 .aria_expanded(open)
@@ -162,8 +162,11 @@ mod tests {
     }
 
     #[test]
-    fn the_header_is_a_button() {
-        assert_eq!(accessible().role, Role::Button);
+    fn the_header_is_a_button_named_by_its_label() {
+        assert_eq!(
+            accessible(&"Permissions".into()),
+            Accessible::labelled(Role::Button, "Permissions")
+        );
     }
 
     #[gpui::test]

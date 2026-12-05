@@ -39,11 +39,12 @@ impl Checkbox {
     /// A checkbox whose visible `label` names it. A click on the label
     /// toggles it too.
     pub fn new(id: impl Into<ElementId>, checked: bool, label: impl Into<SharedString>) -> Self {
+        let label = label.into();
         Self {
             id: id.into(),
             checked,
-            label: label.into(),
-            accessible: Accessible::new(Role::CheckBox),
+            accessible: Accessible::labelled(Role::CheckBox, label.clone()),
+            label,
             disabled: false,
             on_change: None,
         }
@@ -231,7 +232,7 @@ mod tests {
     fn the_checkbox_has_the_checkbox_role_and_is_named_by_its_text() {
         assert_eq!(
             Checkbox::new("c", true, "Warnings").accessible(),
-            &Accessible::new(Role::CheckBox)
+            &Accessible::labelled(Role::CheckBox, "Warnings")
         );
     }
 }

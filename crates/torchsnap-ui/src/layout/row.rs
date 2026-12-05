@@ -13,6 +13,7 @@ use gpui::{
 };
 
 use super::Handler;
+use crate::a11y::{Accessible, Role};
 use crate::theme;
 
 #[derive(IntoElement)]
@@ -68,6 +69,16 @@ impl Row {
     }
 }
 
+/// The label and description are string children, which GPUI draws as
+/// text that assistive technology does not see. The group that holds them
+/// carries both as its name.
+fn text_accessible(label: &SharedString, description: Option<&SharedString>) -> Accessible {
+    match description {
+        Some(description) => Accessible::labelled(Role::Group, format!("{label}, {description}")),
+        None => Accessible::labelled(Role::Group, label.clone()),
+    }
+}
+
 impl RenderOnce for Row {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
@@ -80,8 +91,9 @@ impl RenderOnce for Row {
         // The label and description form one click target. The control
         // sits beside it, not inside, so a click on the control never
         // reaches the label's handler.
-        let mut text = div()
-            .id((self.id.clone(), "label"))
+        let text_name = text_accessible(&self.label, self.description.as_ref());
+        let mut text = text_name
+            .apply(div().id((self.id.clone(), "label")))
             .flex()
             .flex_col()
             .flex_1()
@@ -131,6 +143,23 @@ mod tests {
 
     use super::*;
     use crate::test_support::{laid_out_height, probe};
+
+    #[test]
+    fn the_label_group_is_named_by_the_label_and_the_description() {
+        let label: SharedString = "Launch at login".into();
+        let description: SharedString = "Starts Torchsnap with the Mac".into();
+        assert_eq!(
+            text_accessible(&label, None),
+            Accessible::labelled(Role::Group, "Launch at login")
+        );
+        assert_eq!(
+            text_accessible(&label, Some(&description)),
+            Accessible::labelled(
+                Role::Group,
+                "Launch at login, Starts Torchsnap with the Mac"
+            )
+        );
+    }
 
     fn control_stub() -> gpui::AnyElement {
         div().w(px(40.)).h(px(20.)).into_any_element()

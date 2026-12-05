@@ -69,12 +69,15 @@ impl Button {
         }
     }
 
-    /// A button whose visible `label` names it.
+    /// A button whose visible `label` names it. GPUI draws a string child
+    /// as text assistive technology does not see, so the label is also the
+    /// accessible name.
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        let label = label.into();
         Self::build(
             id.into(),
-            Content::Label(label.into()),
-            Accessible::new(Role::Button),
+            Content::Label(label.clone()),
+            Accessible::labelled(Role::Button, label),
         )
     }
 
@@ -88,6 +91,14 @@ impl Button {
             Content::Icon(icon),
             Accessible::labelled(Role::Button, aria_label),
         )
+    }
+
+    /// Names the button for assistive technology in place of its visible
+    /// text, for a label such as "Uninstall" that repeats on a page and
+    /// needs the thing it acts on.
+    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessible = Accessible::labelled(self.accessible.role, label);
+        self
     }
 
     fn build(id: ElementId, content: Content, accessible: Accessible) -> Self {
@@ -349,9 +360,21 @@ mod tests {
     }
 
     #[test]
+    fn an_aria_label_replaces_the_visible_text_as_the_name() {
+        let uninstall = Button::new("u", "Uninstall").aria_label("Uninstall Bangs");
+        assert_eq!(
+            uninstall.accessible(),
+            &Accessible::labelled(Role::Button, "Uninstall Bangs")
+        );
+    }
+
+    #[test]
     fn a_text_button_is_named_by_its_text_and_an_icon_button_by_its_label() {
         let text = Button::new("save", "Save");
-        assert_eq!(text.accessible(), &Accessible::new(Role::Button));
+        assert_eq!(
+            text.accessible(),
+            &Accessible::labelled(Role::Button, "Save")
+        );
         let icon = Button::icon("close", Icon::emoji("x"), "Close");
         assert_eq!(
             icon.accessible(),

@@ -120,6 +120,32 @@ pub(crate) fn trigger_text(
     }
 }
 
+/// What the trigger shows for a choice, or nothing while the placeholder
+/// shows: the value assistive technology reads after the label.
+pub(crate) fn chosen_text(
+    options: &[SelectOption],
+    selected: &[SharedString],
+) -> Option<SharedString> {
+    let any = options
+        .iter()
+        .any(|option| selected.contains(&option.value));
+    any.then(|| trigger_text(options, selected, &SharedString::default()))
+}
+
+/// The open list carries the select's own name, so a reader announces
+/// which control it belongs to.
+fn list_accessible(label: Option<&SharedString>) -> Accessible {
+    match label {
+        Some(label) => Accessible::labelled(Role::ListBox, label.clone()),
+        None => Accessible::new(Role::ListBox),
+    }
+}
+
+/// A row of the open list, named by its text.
+fn option_accessible(label: &SharedString) -> Accessible {
+    Accessible::labelled(Role::ListBoxOption, label.clone())
+}
+
 /// The row highlighted when the list opens: the first selected one, or
 /// the first row.
 pub(crate) fn initial_highlight(options: &[SelectOption], selected: &[SharedString]) -> usize {
@@ -430,6 +456,7 @@ impl RenderOnce for Select {
         let highlighted = highlighted.min(rows.saturating_sub(1));
 
         let text = trigger_text(&options, &selected, &placeholder);
+        let chosen = chosen_text(&options, &selected);
         let showing_placeholder = !options
             .iter()
             .any(|option| selected.contains(&option.value));
@@ -463,6 +490,10 @@ impl RenderOnce for Select {
             .border_color(transparent_black())
             .rounded(px(8.))
             .aria_expanded(open);
+        let accessible = match chosen {
+            Some(chosen) => accessible.valued(chosen),
+            None => accessible,
+        };
         trigger = accessible.apply(trigger);
         trigger = if disabled {
             trigger.opacity(DISABLED_OPACITY).cursor_not_allowed()
@@ -522,11 +553,11 @@ impl RenderOnce for Select {
                 .line_height(px(16.))
                 .text_color(palette.text_primary)
                 .cursor_pointer()
-                .role(Role::ListBoxOption)
                 .aria_selected(is_selected)
                 .when(index == highlighted, |row| row.bg(palette.selection))
                 .on_mouse_move(move |_, _, cx| hover.highlight(index, cx))
                 .on_click(move |_, window, cx| click.commit(index, window, cx));
+            let row = option_accessible(&label).apply(row);
             let marker = if multi {
                 check_box(is_selected, &palette).into_any_element()
             } else {
@@ -547,8 +578,8 @@ impl RenderOnce for Select {
                 .child(div().flex_1().truncate().child(label))
         });
 
-        let list = div()
-            .id((id.clone(), "list"))
+        let list = list_accessible(accessible.label.as_ref())
+            .apply(div().id((id.clone(), "list")))
             .size_full()
             .p(px(Self::LIST_PADDING))
             .rounded(px(8.))
@@ -556,7 +587,6 @@ impl RenderOnce for Select {
             .border_color(palette.border)
             .bg(palette.surface)
             .shadow_md()
-            .role(Role::ListBox)
             .child(
                 ScrollView::new(child_id(&id, "scroll"))
                     .track(&scroll)
@@ -1067,6 +1097,31 @@ mod tests {
             select.accessible(),
             &Accessible::labelled(Role::ComboBox, "Level")
         );
+    }
+
+    #[test]
+    fn the_open_list_is_a_list_box_named_like_the_select() {
+        assert_eq!(
+            list_accessible(Some(&"Level".into())),
+            Accessible::labelled(Role::ListBox, "Level")
+        );
+        assert_eq!(list_accessible(None), Accessible::new(Role::ListBox));
+    }
+
+    #[test]
+    fn an_option_is_a_list_box_option_named_by_its_label() {
+        assert_eq!(
+            option_accessible(&"Warnings".into()),
+            Accessible::labelled(Role::ListBoxOption, "Warnings")
+        );
+    }
+
+    #[test]
+    fn a_chosen_option_is_the_value_of_the_select_and_no_choice_has_none() {
+        let options = options(3);
+        let chosen = chosen_text(&options, &["v1".into()]);
+        assert_eq!(chosen.as_deref(), Some("Option 1"));
+        assert_eq!(chosen_text(&options, &[]), None);
     }
 
     /// A window whose select can change its id, to see keyed state go.

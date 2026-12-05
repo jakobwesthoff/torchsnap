@@ -84,11 +84,14 @@ impl Banner {
 }
 
 /// An error interrupts a screen reader; the other kinds wait their turn.
-fn accessible(kind: BannerKind) -> Accessible {
-    match kind {
-        BannerKind::Error => Accessible::new(Role::Alert),
-        BannerKind::Info | BannerKind::Notice => Accessible::new(Role::Status),
-    }
+/// The message is a string child, which assistive technology does not
+/// see, so the node carries it as its label.
+fn accessible(kind: BannerKind, message: &SharedString) -> Accessible {
+    let role = match kind {
+        BannerKind::Error => Role::Alert,
+        BannerKind::Info | BannerKind::Notice => Role::Status,
+    };
+    Accessible::labelled(role, message.clone())
 }
 
 impl RenderOnce for Banner {
@@ -101,7 +104,8 @@ impl RenderOnce for Banner {
         };
 
         let action = self.action.map(|(label, handler)| {
-            tab_stop_button(("action", 0_usize), handler, cx)
+            Accessible::labelled(Role::Button, label.clone())
+                .apply(tab_stop_button(("action", 0_usize), handler, cx))
                 .debug_selector(|| "banner-action".into())
                 .flex_none()
                 .h(px(Self::BUTTON_SIZE))
@@ -131,7 +135,7 @@ impl RenderOnce for Banner {
             )
         });
 
-        accessible(self.kind).apply(
+        accessible(self.kind, &self.message).apply(
             div()
                 .id(self.id)
                 .flex()
@@ -193,10 +197,20 @@ mod tests {
     }
 
     #[test]
-    fn an_error_is_an_alert_and_the_rest_are_status() {
-        assert_eq!(accessible(BannerKind::Error).role, Role::Alert);
-        assert_eq!(accessible(BannerKind::Info).role, Role::Status);
-        assert_eq!(accessible(BannerKind::Notice).role, Role::Status);
+    fn an_error_is_an_alert_and_the_rest_are_status_and_each_carries_its_message() {
+        let message: SharedString = "No network".into();
+        assert_eq!(
+            accessible(BannerKind::Error, &message),
+            Accessible::labelled(Role::Alert, "No network")
+        );
+        assert_eq!(
+            accessible(BannerKind::Info, &message),
+            Accessible::labelled(Role::Status, "No network")
+        );
+        assert_eq!(
+            accessible(BannerKind::Notice, &message),
+            Accessible::labelled(Role::Status, "No network")
+        );
     }
 
     /// A banner with a counting action and dismiss button.

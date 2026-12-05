@@ -235,15 +235,14 @@ impl TextField {
         &self.state
     }
 
-    /// A masked field reports the password role, which assistive
-    /// technology reads without announcing the text.
+    /// A masked field reports the password role and no value, so assistive
+    /// technology never reads the secret out.
     pub fn accessible(&self) -> Accessible {
-        let role = if self.masked {
-            Role::PasswordInput
-        } else {
-            Role::TextInput
-        };
-        Accessible::labelled(role, self.aria_label.clone())
+        if self.masked {
+            return Accessible::labelled(Role::PasswordInput, self.aria_label.clone());
+        }
+        Accessible::labelled(Role::TextInput, self.aria_label.clone())
+            .valued(self.text().to_owned())
     }
 
     /// The text shown in a muted colour while the field is empty.
@@ -1570,8 +1569,17 @@ mod tests {
         field.read_with(cx, |field, _| {
             assert_eq!(
                 field.accessible(),
-                Accessible::labelled(Role::TextInput, "Search")
+                Accessible::labelled(Role::TextInput, "Search").valued("")
             );
+        });
+    }
+
+    #[gpui::test]
+    fn the_field_exposes_what_was_typed_as_its_value(cx: &mut TestAppContext) {
+        let (_, field, cx) = host(cx);
+        cx.simulate_input("torch");
+        field.read_with(cx, |field, _| {
+            assert_eq!(field.accessible().value.as_deref(), Some("torch"));
         });
     }
 

@@ -64,13 +64,19 @@ struct ConsolePortGlobal(Arc<dyn ConsolePort>);
 
 impl Global for ConsolePortGlobal {}
 
-pub fn bind_keys(cx: &mut App) {
-    cx.bind_keys(text_field::bindings());
-    cx.bind_keys(focus_bindings(CONTEXT));
-    cx.bind_keys([
+/// The window's own bindings, without the text field's.
+fn bindings() -> Vec<KeyBinding> {
+    let mut bindings = focus_bindings(CONTEXT);
+    bindings.extend([
         KeyBinding::new("cmd-k", Clear, Some(CONTEXT)),
         KeyBinding::new("cmd-f", FocusFilter, Some(CONTEXT)),
     ]);
+    bindings
+}
+
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys(text_field::bindings());
+    cx.bind_keys(bindings());
 }
 
 /// Registers the window and its keys. The window opens only while the

@@ -937,6 +937,58 @@ fn a_note_link_opens_its_url(cx: &mut TestAppContext) {
 }
 
 // =========================================================
+// Keyboard
+// =========================================================
+
+fn one_of_every_control() -> Vec<Section> {
+    let note = Item::Note {
+        text: "Lists come from the project.".to_owned(),
+        link: Some(Link {
+            label: "Project page".to_owned(),
+            url: "https://example.com/bangs".to_owned(),
+        }),
+    };
+    vec![section(vec![
+        toggle("on", vec![]),
+        slider("size", 0.0, 10.0, true),
+        number("days", None, None, true),
+        text("name"),
+        secret("token"),
+        choice("mode", &["a", "b"]),
+        action("clean", None),
+        action("wipe", Some("Really?")),
+        note,
+    ])]
+}
+
+#[gpui::test]
+fn tab_reaches_every_control_of_a_page_once_and_walks_back_the_same_way(cx: &mut TestAppContext) {
+    let mut rig = rig(one_of_every_control(), &[], cx);
+    let forward = crate::shell::testing::tab_order(&mut rig.cx, true);
+    // Toggle, slider, number, text, secret, both segments of the choice
+    // (each segment is a stop, there are no arrow keys inside the group),
+    // both actions and the note's link.
+    assert_eq!(forward.len(), 10);
+    let mut backward = crate::shell::testing::tab_order(&mut rig.cx, false);
+    backward.reverse();
+    assert_eq!(forward, backward);
+}
+
+#[gpui::test]
+fn a_control_whose_condition_fails_is_no_tab_stop(cx: &mut TestAppContext) {
+    let mut rig = rig(
+        vec![section(vec![
+            toggle("on", vec![]),
+            toggle("dependent", vec![is("mode", json!("full"))]),
+            text("name"),
+        ])],
+        &[],
+        cx,
+    );
+    assert_eq!(crate::shell::testing::tab_order(&mut rig.cx, true).len(), 2);
+}
+
+// =========================================================
 // Leaving the page
 // =========================================================
 
