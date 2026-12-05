@@ -2317,17 +2317,22 @@ mod tests {
         do_mode(&bridge, "fast-timer:0");
         let lane = bridge.lane().expect("an enabled gadget has a lane");
         assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
-        // A tick that was already queued may still arrive.
+
+        assert_no_more_ticks(&receiver);
+        assert_eq!(lane.target().running_timers(), 0);
+    }
+
+    /// Takes the ticks that were already on their way, then expects
+    /// silence. A timer that still ticks never lets the receiver rest, so
+    /// the wait is bounded and the test fails and does not hang.
+    fn assert_no_more_ticks(receiver: &std::sync::mpsc::Receiver<Applied>) {
+        let give_up = std::time::Instant::now() + std::time::Duration::from_secs(1);
         while receiver
             .recv_timeout(std::time::Duration::from_millis(200))
             .is_ok()
-        {}
-        assert!(
-            receiver
-                .recv_timeout(std::time::Duration::from_millis(300))
-                .is_err(),
-            "the stopped timer ticks no more"
-        );
+        {
+            assert!(std::time::Instant::now() < give_up, "the timer still ticks");
+        }
     }
 
     #[test]
@@ -2338,19 +2343,14 @@ mod tests {
         receiver
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("a tick arrives");
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
 
         Gadget::disable(&bridge);
 
-        while receiver
-            .recv_timeout(std::time::Duration::from_millis(200))
-            .is_ok()
-        {}
-        assert!(
-            receiver
-                .recv_timeout(std::time::Duration::from_millis(300))
-                .is_err(),
-            "a closed lane takes no tick"
-        );
+        // The lane's own check would end a timer on its next fire as well,
+        // so the set itself is asked.
+        assert_eq!(lane.target().running_timers(), 0);
+        assert_no_more_ticks(&receiver);
     }
 
     #[test]

@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::bindings::torchsnap::gadget::ui_types::Subscription;
-use super::runtime::lane::Timers;
+use super::runtime::lane::{TimerCancel, Timers};
 
 /// The shortest period a gadget can ask for.
 pub(crate) const MIN_INTERVAL: Duration = Duration::from_millis(50);
@@ -35,6 +35,23 @@ struct Running {
     /// Set when the timer is replaced or removed, so a fire already
     /// scheduled does nothing and does not arm the next one.
     stopped: Arc<AtomicBool>,
+    /// Ends the armed fire, so its task does not sleep out the rest of the
+    /// old interval. Each fire arms the next and leaves its handle here.
+    armed: Arc<Mutex<Option<TimerCancel>>>,
+}
+
+impl Running {
+    fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        if let Some(armed) = self
+            .armed
+            .lock()
+            .expect("the timer lock is never poisoned")
+            .take()
+        {
+            armed.cancel();
+        }
+    }
 }
 
 pub(crate) struct TimerSet {
@@ -130,7 +147,7 @@ impl TimerSet {
         running.retain(|key, timer| {
             let keep = wanted.get(key) == Some(&timer.interval);
             if !keep {
-                timer.stopped.store(true, Ordering::SeqCst);
+                timer.stop();
             }
             keep
         });
@@ -138,15 +155,19 @@ impl TimerSet {
             if running.contains_key(&key) {
                 continue;
             }
-            let stopped = Arc::new(AtomicBool::new(false));
+            let timer = Running {
+                interval,
+                stopped: Arc::new(AtomicBool::new(false)),
+                armed: Arc::new(Mutex::new(None)),
+            };
             arm(
                 Arc::clone(&self.timers),
                 key.clone(),
                 interval,
-                Arc::clone(&stopped),
+                (Arc::clone(&timer.stopped), Arc::clone(&timer.armed)),
                 Arc::clone(fire),
             );
-            running.insert(key, Running { interval, stopped });
+            running.insert(key, timer);
         }
         warnings
     }
@@ -159,14 +180,14 @@ impl TimerSet {
             .expect("the timer lock is never poisoned");
         self.closed.store(true, Ordering::SeqCst);
         for timer in running.values() {
-            timer.stopped.store(true, Ordering::SeqCst);
+            timer.stop();
         }
         running.clear();
     }
 
     /// The keys of the running timers, for tests.
     #[cfg(test)]
-    fn keys(&self) -> Vec<String> {
+    pub(crate) fn keys(&self) -> Vec<String> {
         self.running
             .lock()
             .expect("the timer lock is never poisoned")
@@ -177,26 +198,40 @@ impl TimerSet {
 }
 
 /// Arms the next fire of a timer. A fire that finds its timer stopped does
-/// nothing, and one that nobody listens to ends the timer.
+/// nothing, and one that nobody listens to ends the timer. `control` is the
+/// stop flag and the slot for the handle of the armed fire.
 fn arm(
     timers: Arc<dyn Timers>,
     key: String,
     interval: Duration,
-    stopped: Arc<AtomicBool>,
+    control: (Arc<AtomicBool>, Arc<Mutex<Option<TimerCancel>>>),
     fire: Fire,
 ) {
     let again = Arc::clone(&timers);
-    timers.after(
-        interval,
+    let (stopped, armed) = control;
+    let handle = timers.after(interval, {
+        let stopped = Arc::clone(&stopped);
+        let armed = Arc::clone(&armed);
         Box::new(move || {
             if stopped.load(Ordering::SeqCst) {
                 return;
             }
             if fire(&key) {
-                arm(again, key, interval, stopped, fire);
+                arm(again, key, interval, (stopped, armed), fire);
             }
-        }),
-    );
+        })
+    });
+    *armed.lock().expect("the timer lock is never poisoned") = Some(handle);
+    // A stop that came between arming and storing the handle found none to
+    // cancel.
+    if stopped.load(Ordering::SeqCst)
+        && let Some(late) = armed
+            .lock()
+            .expect("the timer lock is never poisoned")
+            .take()
+    {
+        late.cancel();
+    }
 }
 
 impl Drop for TimerSet {
@@ -207,7 +242,7 @@ impl Drop for TimerSet {
             .expect("the timer lock is never poisoned")
             .values()
         {
-            running.stopped.store(true, Ordering::SeqCst);
+            running.stop();
         }
     }
 }
@@ -223,14 +258,23 @@ mod tests {
     #[derive(Default)]
     struct ManualTimers {
         jobs: Mutex<Vec<Job>>,
+        /// One flag per job ever armed, in arming order: set when the job's
+        /// handle was cancelled.
+        cancelled: Mutex<Vec<Arc<AtomicBool>>>,
     }
 
     impl Timers for ManualTimers {
-        fn after(&self, delay: Duration, job: Box<dyn FnOnce() + Send>) {
+        fn after(&self, delay: Duration, job: Box<dyn FnOnce() + Send>) -> TimerCancel {
             self.jobs
                 .lock()
                 .expect("the test lock is never poisoned")
                 .push((delay, job));
+            let flag = Arc::new(AtomicBool::new(false));
+            self.cancelled
+                .lock()
+                .expect("the test lock is never poisoned")
+                .push(Arc::clone(&flag));
+            TimerCancel::new(move || flag.store(true, Ordering::SeqCst))
         }
     }
 
@@ -248,6 +292,16 @@ mod tests {
                 job();
             }
             delays
+        }
+
+        /// Which of the jobs armed so far were cancelled, in arming order.
+        fn cancelled(&self) -> Vec<bool> {
+            self.cancelled
+                .lock()
+                .expect("the test lock is never poisoned")
+                .iter()
+                .map(|flag| flag.load(Ordering::SeqCst))
+                .collect()
         }
 
         fn armed(&self) -> usize {
@@ -270,6 +324,70 @@ mod tests {
 
         assert_eq!(rig.timers.armed(), armed_before, "nothing new is armed");
         assert!(rig.set.keys().is_empty());
+    }
+
+    #[test]
+    fn a_fire_recorded_before_stop_all_arms_and_fires_nothing() {
+        let rig = rig();
+        rig.set.apply(&[every("tick", 1000)], &rig.fire);
+        rig.set.stop_all();
+
+        rig.timers.fire_all();
+
+        assert!(rig.fired().is_empty(), "the timer still ticks");
+        assert_eq!(rig.timers.armed(), 0, "and arms its next fire");
+    }
+
+    #[test]
+    fn a_replaced_timer_ends_its_armed_fire() {
+        let rig = rig();
+        rig.set.apply(&[every("poll", 3_600_000)], &rig.fire);
+        rig.set.apply(&[every("poll", 7_200_000)], &rig.fire);
+
+        assert_eq!(rig.timers.cancelled(), vec![true, false]);
+    }
+
+    #[test]
+    fn a_removed_timer_ends_its_armed_fire() {
+        let rig = rig();
+        rig.set.apply(&[every("poll", 3_600_000)], &rig.fire);
+
+        rig.set.apply(&[], &rig.fire);
+
+        assert_eq!(rig.timers.cancelled(), vec![true]);
+    }
+
+    #[test]
+    fn stop_all_ends_every_armed_fire() {
+        let rig = rig();
+        rig.set
+            .apply(&[every("a", 3_600_000), every("b", 3_600_000)], &rig.fire);
+
+        rig.set.stop_all();
+
+        assert_eq!(rig.timers.cancelled(), vec![true, true]);
+    }
+
+    #[test]
+    fn dropping_the_set_ends_every_armed_fire() {
+        let rig = rig();
+        rig.set.apply(&[every("a", 3_600_000)], &rig.fire);
+        let timers = Arc::clone(&rig.timers);
+
+        drop(rig);
+
+        assert_eq!(timers.cancelled(), vec![true]);
+    }
+
+    #[test]
+    fn a_fire_that_arms_the_next_leaves_that_one_to_cancel() {
+        let rig = rig();
+        rig.set.apply(&[every("poll", 500)], &rig.fire);
+        rig.timers.fire_all();
+
+        rig.set.stop_all();
+
+        assert_eq!(rig.timers.cancelled(), vec![false, true], "the next fire");
     }
 
     fn every(key: &str, milliseconds: u32) -> Subscription {

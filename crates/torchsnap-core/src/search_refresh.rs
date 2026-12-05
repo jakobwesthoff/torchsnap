@@ -298,6 +298,7 @@ mod tests {
 
     use super::*;
     use crate::wasm::runtime::clock::FakeClock;
+    use crate::wasm::runtime::lane::TimerCancel;
 
     type TimerJob = Box<dyn FnOnce() + Send>;
 
@@ -308,8 +309,9 @@ mod tests {
     }
 
     impl Timers for ManualTimers {
-        fn after(&self, delay: Duration, job: Box<dyn FnOnce() + Send>) {
+        fn after(&self, delay: Duration, job: Box<dyn FnOnce() + Send>) -> TimerCancel {
             self.jobs.lock().expect("not poisoned").push((delay, job));
+            TimerCancel::none()
         }
     }
 
