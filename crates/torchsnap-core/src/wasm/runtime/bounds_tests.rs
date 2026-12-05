@@ -286,12 +286,14 @@ fn another_thread_gets_its_own_deadline() {
 
     // Two threads call the same instance: the second waits for the mutex
     // behind the loop and then finds the poisoned store, not an expired
-    // deadline of the first call.
+    // deadline of the first call. The second call is no search: a search
+    // that finds a newer one registered answers at once without running,
+    // which would leave the loop with nothing to stop.
     let looping = Arc::clone(&instance);
     let first = std::thread::spawn(move || search(&looping, "loop"));
     let second = {
         let instance = Arc::clone(&instance);
-        std::thread::spawn(move || search(&instance, "grow-ok"))
+        std::thread::spawn(move || instance.handle_message("quiet", "{}").map(|_| ()))
     };
 
     let first = answers_within_ten_seconds(move || first.join().expect("thread ends"));
