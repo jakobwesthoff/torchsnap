@@ -175,22 +175,29 @@ fn what_the_host_refuses_stops_the_build_before_cargo_runs() {
         ),
         ("text that is no TOML", "[gadget\nid = ".to_owned()),
     ];
-    for (what, manifest) in refused {
-        let project = Project::current(&manifest);
-        let before = project.manifest();
-        let error = build(&project.dir, &project.options());
-        assert!(error.is_err(), "{what}: the build passed");
-        assert!(
-            recorded_calls(&project.sandbox.root).is_empty(),
-            "{what}: cargo ran"
-        );
-        assert_eq!(project.manifest(), before, "{what}: the manifest changed");
-        assert!(!project.archive().exists(), "{what}: an archive appeared");
-        assert!(
-            !project.dir.join("demo_gadget.wasm").exists(),
-            "{what}: a component appeared"
-        );
-    }
+    // Each case reads the SDK's API with a real `cargo metadata` before the
+    // manifest is checked, about a third of a second, and each has a
+    // sandbox of its own, so the cases run side by side.
+    std::thread::scope(|scope| {
+        for (what, manifest) in &refused {
+            scope.spawn(move || {
+                let project = Project::current(manifest);
+                let before = project.manifest();
+                let error = build(&project.dir, &project.options());
+                assert!(error.is_err(), "{what}: the build passed");
+                assert!(
+                    recorded_calls(&project.sandbox.root).is_empty(),
+                    "{what}: cargo ran"
+                );
+                assert_eq!(project.manifest(), before, "{what}: the manifest changed");
+                assert!(!project.archive().exists(), "{what}: an archive appeared");
+                assert!(
+                    !project.dir.join("demo_gadget.wasm").exists(),
+                    "{what}: a component appeared"
+                );
+            });
+        }
+    });
 }
 
 #[test]
