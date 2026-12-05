@@ -201,11 +201,14 @@ const MACHINERY: [&str; 24] = [
 /// is skipped even when no [`MACHINERY`] marker matches it (a `log_impl`
 /// instantiated with a logger of its own prints no `log::__private_api`).
 ///
-/// Limit: a capture on a thread that unwinds a panic, through no `log`
-/// frame, lies above the `panic_with_hook` of that panic, so its stack
-/// starts at the panic's site. The app captures only in the panic hook,
-/// through the `log` macros and through core's `console::Log`, whose
-/// capture function [`LOG_STACK_ANCHOR`] names.
+/// The app captures in the panic hook, through the `log` macros and through
+/// core's `console::Log`, whose capture function [`LOG_STACK_ANCHOR`] names.
+///
+/// A record that a `Drop` writes while a panic unwinds, in a scope below a
+/// `catch_unwind`, carries none of the panic runtime's frames on macOS
+/// aarch64 (rustc 1.98.1): its stack starts at the logging code and the
+/// scopes that own the guard follow, so it needs no entry here. The
+/// integration test `tests/unwind_log_stack.rs` pins that for both writers.
 const ANCHORS: [&str; 7] = [
     LOG_STACK_ANCHOR,
     "std::panicking::panic_with_hook",
@@ -2204,12 +2207,12 @@ mod tests {
         assert_first_frame(&stack, "the_capturing_function (");
     }
 
-    // A limit, not a wish: a capture on an unwinding thread that goes
-    // through no `log` crate frame sits above the `panic_with_hook` of the
-    // panic being unwound, so the stack starts at that panic's site.
-    // Production captures only in the hook and through the log macros.
+    // A shape `file_stack` handles if a platform keeps the panic's frames
+    // below a capture taken in a `Drop` during unwinding: the stack then
+    // starts at the panicking function. macOS aarch64 does not produce it
+    // (`tests/unwind_log_stack.rs`).
     #[test]
-    fn a_capture_while_unwinding_starts_at_the_original_panic_site_which_is_a_known_limit() {
+    fn a_capture_above_the_panic_with_hook_of_an_unwound_panic_starts_at_the_panic_site() {
         let stack = file_stack(&backtrace_of(&[
             (
                 "torchsnap_core::console::stack::Stack::capture_unbudgeted",
