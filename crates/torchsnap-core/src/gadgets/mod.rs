@@ -41,8 +41,9 @@ use crate::commands::types::{CatalogEntry, GadgetResponse, PostAction, ScoredEnt
 use crate::settings::SettingsInit;
 
 /// Called by a gadget that tore itself down after a crash, with the
-/// one-line cause. It may run on any thread and must not block.
-pub type CrashHook = std::sync::Arc<dyn Fn(String) + Send + Sync>;
+/// one-line cause. It answers whether the host turned the gadget off. It
+/// may run on any thread and must not block.
+pub type CrashHook = std::sync::Arc<dyn Fn(String) -> bool + Send + Sync>;
 
 // =========================================================
 // GadgetMetadata: how Settings presents a native gadget

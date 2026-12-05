@@ -96,23 +96,6 @@ pub struct WasmGadgetBridge {
     /// alongside their ids ready to be consumed by the
     /// scheduler loop in `enable()`.
     parsed_tasks: Vec<ParsedTask>,
-    /// Tokio handle for the running scheduler loop. `None`
-    /// while the gadget is disabled or when the gadget has
-    /// no `[[tasks]]` declared. The `Mutex` covers the
-    /// `enable()` / `disable()` swap, not the loop itself.
-    scheduler_handle: Mutex<Option<JoinHandle<()>>>,
-    /// Co-operative shutdown flag the scheduler loop
-    /// checks before each `run_task` invocation.
-    /// `tokio::JoinHandle::abort()` only takes effect at
-    /// the next `await` point — for the scheduler that
-    /// is the next `tokio::time::sleep`. Without this
-    /// flag, an in-flight `run_task` would still finish
-    /// against a half-disabled gadget between
-    /// `stop_scheduler()` and the actual abort. Setting
-    /// the flag in `stop_scheduler` and checking it both
-    /// before and after every guest call closes the
-    /// window.
-    scheduler_shutdown: Arc<AtomicBool>,
 }
 
 // =========================================================
@@ -144,6 +127,23 @@ struct InstanceSlot {
     /// built. Calls that find the slot empty while it is set are the
     /// expected tail of the crash.
     crashed: AtomicBool,
+    /// Tokio handle for the running scheduler loop. `None`
+    /// while the gadget is disabled or when the gadget has
+    /// no `[[tasks]]` declared. The `Mutex` covers the
+    /// `enable()` / `disable()` swap, not the loop itself.
+    scheduler_handle: Mutex<Option<JoinHandle<()>>>,
+    /// Co-operative shutdown flag the scheduler loop
+    /// checks before each `run_task` invocation.
+    /// `tokio::JoinHandle::abort()` only takes effect at
+    /// the next `await` point — for the scheduler that
+    /// is the next `tokio::time::sleep`. Without this
+    /// flag, an in-flight `run_task` would still finish
+    /// against a half-disabled gadget between
+    /// `stop_scheduler()` and the actual abort. Setting
+    /// the flag in `stop_scheduler` and checking it both
+    /// before and after every guest call closes the
+    /// window.
+    scheduler_shutdown: Arc<AtomicBool>,
     /// Where the host wants to hear about a crash.
     crash_hook: std::sync::OnceLock<crate::gadgets::CrashHook>,
 }
@@ -204,6 +204,20 @@ impl InstanceSlot {
     /// The guest's own `disable()` is not called: it would fail on the
     /// poisoned store.
     fn quarantine(&self, failed: &Arc<WasmGadgetInstance>, error: &anyhow::Error) -> bool {
+        let failed_call = error
+            .chain()
+            .find_map(|link| link.downcast_ref::<GuestCallFailed>());
+
+        // A call that only found the store poisoned by an earlier failure
+        // is not the crash. The call that poisoned it owns the failure: a
+        // trap in `enable()`, for one, is a failed start that `enable()`
+        // reports itself, and the search that waited behind it must not
+        // turn it into a crash.
+        if failed_call.is_some_and(|call| call.trap() == Some(wasmtime::Trap::CannotEnterComponent))
+        {
+            return false;
+        }
+
         {
             let mut stored = self.instance.lock().expect("instance slot not poisoned");
             if !stored
@@ -214,34 +228,63 @@ impl InstanceSlot {
             }
             *stored = None;
             self.crashed.store(true, Ordering::Relaxed);
+
+            // Stopped while the instance lock is held, so a new scheduler
+            // that a re-enable spawns afterwards is not stopped with it.
+            self.stop_scheduler();
         }
 
         failed.clear_caps();
         self.release_component();
 
-        let (cause, trap) = match error
-            .chain()
-            .find_map(|link| link.downcast_ref::<GuestCallFailed>())
-        {
+        let (cause, trap) = match failed_call {
             Some(failed_call) => (
                 failed_call.to_string(),
                 format!("{:#}", failed_call.cause()),
             ),
             None => (format!("{error:#}"), format!("{error:?}")),
         };
-        crate::record!(
-            self.console,
-            Error,
-            "gadget.crash",
-            cause = cause,
-            trap = trap;
-            "{} crashed and was turned off",
-            self.gadget_name
-        );
-        if let Some(hook) = self.crash_hook.get() {
-            hook(cause);
+        let turned_off = self
+            .crash_hook
+            .get()
+            .is_some_and(|hook| hook(cause.clone()));
+        if turned_off {
+            crate::record!(
+                self.console,
+                Error,
+                "gadget.crash",
+                cause = cause,
+                trap = trap;
+                "{} crashed and was turned off",
+                self.gadget_name
+            );
+        } else {
+            crate::record!(
+                self.console,
+                Error,
+                "gadget.crash",
+                cause = cause,
+                trap = trap;
+                "{} crashed",
+                self.gadget_name
+            );
         }
         true
+    }
+
+    /// Signal the running scheduler to stop and abort its tokio task.
+    ///
+    /// `JoinHandle::abort()` only takes effect at the next `await` point,
+    /// which for the scheduler is the next `tokio::time::sleep`. The
+    /// shutdown flag is the co-operative early exit: the loop checks it at
+    /// the top of every iteration and right before each `run_task`, so a
+    /// guest call in flight finishes and the next one is suppressed even
+    /// before `abort()` takes hold.
+    fn stop_scheduler(&self) {
+        self.scheduler_shutdown.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.scheduler_handle.lock().expect("not poisoned").take() {
+            handle.abort();
+        }
     }
 }
 
@@ -406,6 +449,8 @@ impl WasmGadgetBridge {
             caps: Arc::clone(&caps),
             console: console.clone(),
             crashed: AtomicBool::new(false),
+            scheduler_handle: Mutex::new(None),
+            scheduler_shutdown: Arc::new(AtomicBool::new(false)),
             crash_hook: std::sync::OnceLock::new(),
         });
 
@@ -418,8 +463,6 @@ impl WasmGadgetBridge {
             app_icon_resolver,
             console,
             parsed_tasks,
-            scheduler_handle: Mutex::new(None),
-            scheduler_shutdown: Arc::new(AtomicBool::new(false)),
         })
     }
 
@@ -478,14 +521,14 @@ impl WasmGadgetBridge {
         // cycle would have set it to true. Without this
         // reset, the freshly-spawned scheduler would exit
         // immediately on its first iteration.
-        self.scheduler_shutdown.store(false, Ordering::Relaxed);
+        self.slot.scheduler_shutdown.store(false, Ordering::Relaxed);
 
         // Snapshot what the scheduler loop needs into Send
         // clones — the parsed schedules, the log sender,
         // the shutdown flag, and a gadget id for log
         // tagging. The `instance` clone is already held by
         // the caller and handed to us by value.
-        let shutdown = Arc::clone(&self.scheduler_shutdown);
+        let shutdown = Arc::clone(&self.slot.scheduler_shutdown);
         let schedules: Vec<(String, Schedule)> = self
             .parsed_tasks
             .iter()
@@ -497,7 +540,7 @@ impl WasmGadgetBridge {
             scheduler_loop(slot_for_task, instance, schedules, shutdown).await;
         });
 
-        let mut slot = self.scheduler_handle.lock().expect("not poisoned");
+        let mut slot = self.slot.scheduler_handle.lock().expect("not poisoned");
         // If a previous scheduler is somehow still running
         // (re-enable without disable in between), abort it
         // before installing the new one to avoid duplicate
@@ -522,10 +565,7 @@ impl WasmGadgetBridge {
     /// invocation is suppressed even if `abort()` hasn't
     /// taken hold yet.
     fn stop_scheduler(&self) {
-        self.scheduler_shutdown.store(true, Ordering::Relaxed);
-        if let Some(handle) = self.scheduler_handle.lock().expect("not poisoned").take() {
-            handle.abort();
-        }
+        self.slot.stop_scheduler();
     }
 }
 
@@ -695,9 +735,9 @@ impl WasmGadgetBridge {
 
     /// Tear the gadget down when `result` is the failure of a guest call.
     /// Wasmtime poisons the store on such a failure, so the instance
-    /// could not be entered again. The scheduler stops only when this
-    /// call tore the instance down: `stop_scheduler` is not scoped to one
-    /// instance, and a stale call must not stop a newer instance's tasks.
+    /// could not be entered again. `InstanceSlot::quarantine` tears down
+    /// only the instance the slot still holds, so a stale call does not
+    /// touch a newer instance or its scheduler.
     fn guest_result<T>(
         &self,
         instance: &Arc<WasmGadgetInstance>,
@@ -705,9 +745,8 @@ impl WasmGadgetBridge {
     ) -> anyhow::Result<T> {
         if let Err(error) = &result
             && is_guest_call_failure(error)
-            && self.slot.quarantine(instance, error)
         {
-            self.stop_scheduler();
+            self.slot.quarantine(instance, error);
         }
         result
     }
@@ -1804,6 +1843,7 @@ migrations = ["migrations/001_init.sql"]
         let sink = Arc::clone(&causes);
         bridge.set_crash_hook(Arc::new(move |cause| {
             sink.lock().expect("not poisoned").push(cause);
+            true
         }));
         (bridge, causes)
     }
@@ -1820,6 +1860,7 @@ migrations = ["migrations/001_init.sql"]
         assert!(causes[0].contains("unreachable"), "{}", causes[0]);
         assert!(
             bridge
+                .slot
                 .scheduler_handle
                 .lock()
                 .expect("not poisoned")
@@ -1926,6 +1967,91 @@ migrations = ["migrations/001_init.sql"]
     }
 
     #[test]
+    fn a_search_that_waits_behind_a_trapping_enable_leaves_the_failure_to_enable() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("trapping-calls-gadget", tmp.path()).expect("bridge");
+        let causes = Causes::default();
+        let sink = Arc::clone(&causes);
+        bridge.set_crash_hook(Arc::new(move |cause| {
+            sink.lock().expect("not poisoned").push(cause);
+            true
+        }));
+        // `enable()` stores the instance before the guest's `enable()` runs.
+        // The guest traps there, which poisons the store, and a search that
+        // waited for the store then enters the poisoned instance.
+        let instance = bridge.ensure_instance().expect("instantiate");
+        instance.execute("trap").expect_err("the guest traps");
+
+        assert!(bridge.search("anything", None).is_none());
+
+        assert!(
+            causes.lock().expect("not poisoned").is_empty(),
+            "the failed enable owns the failure, not the search that came after it"
+        );
+        assert!(
+            bridge.instance_is_some(),
+            "enable() takes the instance down itself"
+        );
+    }
+
+    #[test]
+    fn a_re_enable_between_the_teardown_and_the_hook_keeps_its_scheduler() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = Arc::new(test_bridge("trapping-calls-gadget", tmp.path()).expect("bridge"));
+        let in_hook = Arc::downgrade(&bridge);
+        bridge.set_crash_hook(Arc::new(move |_cause| {
+            if let Some(bridge) = in_hook.upgrade() {
+                bridge.enable().expect("the gadget enables again");
+            }
+            true
+        }));
+        bridge.enable().expect("the fixture enables");
+
+        assert!(bridge.search("trap", None).is_none());
+
+        assert!(
+            bridge
+                .slot
+                .scheduler_handle
+                .lock()
+                .expect("not poisoned")
+                .is_some(),
+            "the scheduler of the new instance runs"
+        );
+        assert!(!bridge.slot.scheduler_shutdown.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_crash_the_host_declines_is_written_without_saying_it_was_turned_off() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("trapping-calls-gadget");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+        let manifest = source.manifest().clone();
+        let (context, collector) = LogContext::test_context_collecting();
+        let bridge = WasmGadgetBridge::new(
+            manifest,
+            test_runtime(),
+            context,
+            source,
+            tmp.path(),
+            test_caps(),
+        )
+        .expect("bridge");
+        bridge.set_crash_hook(Arc::new(|_cause| false));
+        bridge.enable().expect("the fixture enables");
+
+        assert!(bridge.search("trap", None).is_none());
+
+        let record = collector
+            .records()
+            .into_iter()
+            .find(|record| record.target == "gadget.crash")
+            .expect("the crash is written");
+        assert_eq!(record.message, "Trapping-Calls Test Gadget crashed");
+    }
+
+    #[test]
     fn a_crash_writes_one_record_with_the_cause_and_the_backtrace() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("trapping-calls-gadget");
@@ -1942,6 +2068,7 @@ migrations = ["migrations/001_init.sql"]
             test_caps(),
         )
         .expect("bridge");
+        bridge.set_crash_hook(Arc::new(|_cause| true));
         bridge.enable().expect("the fixture enables");
 
         assert!(bridge.search("trap", None).is_none());
@@ -2038,13 +2165,14 @@ migrations = ["migrations/001_init.sql"]
         assert_eq!(causes.lock().expect("not poisoned").len(), 1);
         assert!(
             bridge
+                .slot
                 .scheduler_handle
                 .lock()
                 .expect("not poisoned")
                 .is_some(),
             "the new instance keeps its scheduler"
         );
-        assert!(!bridge.scheduler_shutdown.load(Ordering::Relaxed));
+        assert!(!bridge.slot.scheduler_shutdown.load(Ordering::Relaxed));
     }
 
     #[test]
@@ -2060,6 +2188,7 @@ migrations = ["migrations/001_init.sql"]
 
         assert!(
             bridge
+                .slot
                 .scheduler_handle
                 .lock()
                 .expect("not poisoned")
@@ -2070,7 +2199,7 @@ migrations = ["migrations/001_init.sql"]
 
     #[test]
     fn a_crash_and_a_disable_at_once_tear_down_at_most_once() {
-        for _ in 0..20 {
+        for _ in 0..50 {
             let tmp = tempfile::tempdir().expect("tempdir");
             let (bridge, causes) = crashing_bridge(tmp.path());
 
@@ -2082,7 +2211,8 @@ migrations = ["migrations/001_init.sql"]
             });
 
             assert!(!bridge.instance_is_some());
-            assert!(causes.lock().expect("not poisoned").len() <= 1);
+            let heard = causes.lock().expect("not poisoned").len();
+            assert!(heard <= 1, "the host heard of the crash {heard} times");
         }
     }
 

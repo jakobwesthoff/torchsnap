@@ -444,20 +444,23 @@ fn crash_hook(
     Arc::new(move |cause| {
         // The app is exiting: the switch stays as the user left it.
         if state.shutting_down.load(Ordering::SeqCst) {
-            return;
+            return false;
         }
         if state
             .enabled
             .compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
-            return;
+            return false;
         }
         state.running.store(false, Ordering::SeqCst);
         crashes.record(&id, cause);
 
         // A failed save leaves the switch in memory only, which keeps the
-        // gadget off for this run, so it is a warning.
+        // gadget off for this run, so it is a warning. The save runs on the
+        // thread that saw the crash, once per crash: for a scheduled task
+        // that is a runtime worker whose guest call blocked it just the
+        // same.
         let key = format!("enabled.{id}");
         store.set(&key, serde_json::Value::Bool(false));
         if let Err(error) = store.save() {
@@ -476,6 +479,7 @@ fn crash_hook(
             shortcut_signal.try_send(()),
             "a full or closed channel means the signal is pending or moot",
         );
+        true
     })
 }
 
@@ -3114,6 +3118,18 @@ pub(super) mod tests {
                 hook(cause.to_string());
             }
 
+            /// Like `crash`, with the answer of the hook.
+            fn crash_answer(&self, cause: &str) -> bool {
+                let hook = self
+                    .gadget
+                    .crash_hook
+                    .lock()
+                    .expect("not poisoned")
+                    .clone()
+                    .expect("the host installed a crash hook");
+                hook(cause.to_string())
+            }
+
             /// How many shortcut signals arrived since the last call.
             fn take_shortcut_signals(&mut self) -> usize {
                 std::iter::from_fn(|| self.shortcut_signals.try_recv().ok()).count()
@@ -3742,6 +3758,23 @@ pub(super) mod tests {
                 Some("call the gadget's search(): wasm trap: unreachable")
             );
             assert_eq!(f.take_shortcut_signals(), 1, "its shortcuts are dropped");
+        }
+
+        #[test]
+        fn the_hook_answers_whether_it_turned_the_gadget_off() {
+            let f = fixture(RecordingGadget::default(), true);
+
+            assert!(
+                f.crash_answer("unreachable"),
+                "the first crash turns it off"
+            );
+            assert!(!f.crash_answer("unreachable"), "it is already off");
+            let quitting = fixture(RecordingGadget::default(), true);
+            disable_slots(std::slice::from_ref(&*quitting.slot));
+            assert!(
+                !quitting.crash_answer("unreachable"),
+                "quit leaves the switch"
+            );
         }
 
         #[test]
