@@ -24,6 +24,9 @@ wit_bindgen::generate!({
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
 use exports::torchsnap::gadget::search::{CatalogEntry, Guest as SearchGuest, SearchResponse};
+use exports::torchsnap::gadget::gadget_events::{
+    GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
+};
 use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
 use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
 use torchsnap::gadget::ui_types::Effect;
@@ -116,5 +119,22 @@ fn format_result(r: LookupResult) -> String {
         LookupResult::ReachableNoData => "reachable-no-data".to_string(),
         LookupResult::Unreachable => "unreachable".to_string(),
         LookupResult::Pending => "pending".to_string(),
+    }
+}
+
+impl GadgetEventsGuest for WebsiteMetadataPlugin {
+    fn describe() -> GadgetInfo {
+        GadgetInfo {
+            prefixes: Vec::new(),
+            props: Vec::new(),
+        }
+    }
+
+    fn update(_events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
+        Err("gadget events are not wired yet".to_owned())
+    }
+
+    fn stats(_item: String) -> Result<Vec<StatRow>, String> {
+        Err("gadget events are not wired yet".to_owned())
     }
 }

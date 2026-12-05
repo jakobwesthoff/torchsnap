@@ -5,6 +5,6 @@ package test:shortcuts-only;
 
 /// A gadget that exports `lifecycle` and `shortcuts`.
 world shortcuts-only {
-  export torchsnap:gadget/lifecycle@0.4.0;
-  export torchsnap:gadget/shortcuts@0.4.0;
+  export torchsnap:gadget/lifecycle@0.5.0;
+  export torchsnap:gadget/shortcuts@0.5.0;
 }

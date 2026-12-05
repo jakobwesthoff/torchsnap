@@ -75,6 +75,8 @@ pub mod testing;
 // re-export them flatly so gadgets only need a single
 // `use torchsnap_gadget_sdk::prelude::*;`.
 // =========================================================
+pub use exports::torchsnap::gadget::gadget_events as wit_gadget_events;
+pub use exports::torchsnap::gadget::gadget_events::Guest as GadgetEventsGuest;
 pub use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 pub use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
 pub use exports::torchsnap::gadget::search::Guest as SearchGuest;
@@ -210,6 +212,25 @@ macro_rules! wire_gadget {
 
             fn disable() {
                 $crate::adapter::disable::<$gadget>()
+            }
+        }
+
+        impl $crate::GadgetEventsGuest for $wiring {
+            fn describe() -> $crate::wit_gadget_events::GadgetInfo {
+                $crate::wit_gadget_events::GadgetInfo {
+                    prefixes: Vec::new(),
+                    props: Vec::new(),
+                }
+            }
+
+            fn update(
+                _events: Vec<$crate::wit_gadget_events::GadgetEvent>,
+            ) -> Result<$crate::wit_gadget_events::GadgetUpdate, String> {
+                Err("gadget events are not wired yet".to_owned())
+            }
+
+            fn stats(_item: String) -> Result<Vec<$crate::wit_gadget_events::StatRow>, String> {
+                Err("gadget events are not wired yet".to_owned())
             }
         }
 

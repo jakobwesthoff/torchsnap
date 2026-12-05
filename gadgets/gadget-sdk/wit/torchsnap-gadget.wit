@@ -6,7 +6,7 @@
 /// types both sides share. The services a gadget calls live in the
 /// package `torchsnap:host` (`deps/host/host.wit`). Only `lifecycle` is
 /// required; the host treats every other export as optional.
-package torchsnap:gadget@0.4.0;
+package torchsnap:gadget@0.5.0;
 
 /// The generic property list the UI model builds on.
 interface tree {
@@ -32,10 +32,19 @@ interface tree {
 interface ui-types {
   use tree.{prop};
 
+  /// Minted by the host per gadget, never reused while the process runs.
+  type session-id = u64;
+
   /// A kind this interface has no case for, with its arguments.
   record extension {
     kind: string,
     args: list<prop>,
+  }
+
+  /// `value` is JSON, as in `settings.get`.
+  record setting-change {
+    key: string,
+    value: string,
   }
 
   /// A view of the calling gadget, by name.
@@ -61,6 +70,26 @@ interface ui-types {
     set-query(string),
     /// Key of an item or the inline.
     select(string),
+    /// Ask this gadget's `search` again for the query still on screen.
+    refresh-search,
+    /// A failure after `enable` that Settings shows on the gadget's card.
+    report-problem(string),
+    extension(extension),
+  }
+
+  record timer {
+    key: string,
+    milliseconds: u32,
+  }
+
+  /// What a gadget listens to; the host replaces the whole list with
+  /// every `gadget-update`.
+  variant subscription {
+    every(timer),
+    /// The view's selection stops.
+    selection,
+    /// Key of one of the gadget's own settings.
+    setting(string),
     extension(extension),
   }
 }
@@ -144,7 +173,70 @@ interface lifecycle {
   disable: func();
 }
 
-/// Optional. Without it the gadget hears of no setting change.
+/// Optional on the host side. Everything gadget-wide that is not a search:
+/// actions, settings actions, setting changes, shortcuts, scheduled tasks,
+/// finished requests and timers all arrive through `update`.
+interface gadget-events {
+  use ui-types.{effect, extension, setting-change, subscription, session-id};
+  use tree.{prop};
+
+  /// What the gadget says about itself, from constants in its code.
+  record gadget-info {
+    /// The prefixes the gadget answers to; `search` gets a query behind
+    /// one of them with `matched-prefix` set.
+    prefixes: list<string>,
+    props: list<prop>,
+  }
+
+  variant gadget-event {
+    /// The `command` of an action on one of this gadget's results.
+    action(string),
+    /// A settings page `action` item ran; its `message` value.
+    settings-action(string),
+    setting-changed(setting-change),
+    /// A shortcut id from `[[shortcuts]]`.
+    shortcut(string),
+    /// A task id from `[[tasks]]` is due.
+    scheduled(string),
+    /// A request a gadget-scope task started is done; read it with
+    /// `requests.take-*`.
+    completed(u64),
+    /// Key of a gadget-scope timer that fired.
+    tick(string),
+    extension(extension),
+  }
+
+  record gadget-update {
+    effects: list<effect>,
+    /// The gadget's subscriptions from now on.
+    subscriptions: list<subscription>,
+    /// Sessions of this gadget whose tasks were woken in this call.
+    wake: list<session-id>,
+    /// Gadget-scope tasks are still ready after the SDK's round bound;
+    /// the host calls `update` again.
+    wake-gadget: bool,
+    props: list<prop>,
+  }
+
+  record stat-row {
+    label: string,
+    value: string,
+  }
+
+  /// Called once right after `enable`; the host keeps the answer until
+  /// the gadget is disabled.
+  describe: func() -> gadget-info;
+
+  /// Every event that waited, oldest first. The host calls it once with
+  /// no events right after `describe`, for the first subscription list.
+  update: func(events: list<gadget-event>) -> result<gadget-update, string>;
+
+  /// Rows for a settings page `stats` item, by its `message` value.
+  stats: func(item: string) -> result<list<stat-row>, string>;
+}
+
+/// Optional. Without it the gadget hears of no setting change. The host
+/// calls `gadget-events` instead.
 interface setting-events {
   /// Called by the host whenever a setting in this gadget's
   /// namespace changes. `key` is relative (matching the
@@ -283,26 +375,28 @@ interface tasks {
 
 /// ─── The gadget world ───────────────────────────────────
 world gadget {
-  import torchsnap:host/logging@0.4.0;
-  import torchsnap:host/clipboard@0.4.0;
-  import torchsnap:host/sql-storage@0.4.0;
-  import torchsnap:host/frecency@0.4.0;
-  import torchsnap:host/settings@0.4.0;
-  import torchsnap:host/opener@0.4.0;
-  import torchsnap:host/http-types@0.4.0;
-  import torchsnap:host/http@0.4.0;
-  import torchsnap:host/filesystem@0.4.0;
-  import torchsnap:host/assets@0.4.0;
-  import torchsnap:host/command-types@0.4.0;
-  import torchsnap:host/command@0.4.0;
-  import torchsnap:host/platform@0.4.0;
-  import torchsnap:host/path-resolver@0.4.0;
-  import torchsnap:host/website-metadata@0.4.0;
+  import torchsnap:host/logging@0.5.0;
+  import torchsnap:host/clipboard@0.5.0;
+  import torchsnap:host/sql-storage@0.5.0;
+  import torchsnap:host/frecency@0.5.0;
+  import torchsnap:host/settings@0.5.0;
+  import torchsnap:host/opener@0.5.0;
+  import torchsnap:host/http-types@0.5.0;
+  import torchsnap:host/http@0.5.0;
+  import torchsnap:host/filesystem@0.5.0;
+  import torchsnap:host/assets@0.5.0;
+  import torchsnap:host/command-types@0.5.0;
+  import torchsnap:host/command@0.5.0;
+  import torchsnap:host/platform@0.5.0;
+  import torchsnap:host/path-resolver@0.5.0;
+  import torchsnap:host/website-metadata@0.5.0;
+  import torchsnap:host/requests@0.5.0;
   import types;
   import tree;
   import ui-types;
 
   export lifecycle;
+  export gadget-events;
   export setting-events;
   export shortcuts;
   export search;

@@ -5,7 +5,7 @@
 /// Torchsnap host services: what the host provides to gadgets, each one
 /// gated by the gadget's manifest except the type-only interfaces and
 /// `logging`, `platform` and `assets`.
-package torchsnap:host@0.4.0;
+package torchsnap:host@0.5.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
 interface logging {
@@ -729,5 +729,41 @@ interface website-metadata {
   /// Look up metadata for a registrable domain. `domain` must be
   /// a bare host string — no scheme, path, port, or query.
   lookup: func(domain: string, mode: lookup-mode) -> result<lookup-result, website-metadata-error>;
+}
+
+/// Start a capability call without waiting for it. Each start checks the
+/// same manifest grant as the capability's blocking import. Ungated: the
+/// check happens when a request starts.
+interface requests {
+  use http-types.{http-request, http-response, http-error};
+  use command-types.{command-options, command-result, command-error};
+  use website-metadata.{lookup-result, website-metadata-error};
+
+  /// Minted by the host per gadget when a request starts, never reused
+  /// while the process runs. Every function below looks an id up by
+  /// (calling gadget, id); a foreign id behaves like an unknown one.
+  type request-id = u64;
+
+  /// `err` means the host did not start the request; the text says why.
+  start-http: func(request: http-request) -> result<request-id, string>;
+
+  start-command: func(binary: string, options: command-options) -> result<request-id, string>;
+
+  start-metadata: func(domain: string) -> result<request-id, string>;
+
+  /// Milliseconds, once; clamped to at least 50.
+  start-sleep: func(milliseconds: u32) -> result<request-id, string>;
+
+  /// Stop the work. No `completed` event follows. Unknown ids are ignored.
+  cancel: func(request: request-id);
+
+  /// The outcome of a request whose `completed` event arrived. `none` when
+  /// the host holds none: already taken, or the call that delivered the
+  /// event has returned.
+  take-http: func(request: request-id) -> option<result<http-response, http-error>>;
+
+  take-command: func(request: request-id) -> option<result<command-result, command-error>>;
+
+  take-metadata: func(request: request-id) -> option<result<lookup-result, website-metadata-error>>;
 }
 

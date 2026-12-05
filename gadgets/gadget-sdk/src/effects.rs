@@ -48,6 +48,8 @@ fn encode_effect(effect: Effect) -> wit::Effect {
         Effect::ShowMessage(text) => wit::Effect::ShowMessage(text),
         Effect::SetQuery(text) => wit::Effect::SetQuery(text),
         Effect::Select(key) => wit::Effect::Select(key),
+        Effect::RefreshSearch => wit::Effect::RefreshSearch,
+        Effect::ReportProblem(text) => wit::Effect::ReportProblem(text),
         Effect::Extension { kind, args } => wit::Effect::Extension(wit::Extension {
             kind,
             args: args.into_iter().map(encode_prop).collect(),
@@ -114,6 +116,18 @@ mod tests {
                     && matches!(e.args.as_slice(), [p] if p.name == "n" && matches!(p.value, wit_tree::Value::Int(3)))
         ));
         assert_eq!(encoded.len(), 8);
+    }
+
+    #[test]
+    fn the_gadget_scope_effects_keep_their_case_and_content() {
+        let encoded = encode_effects(vec![
+            Effect::RefreshSearch,
+            Effect::ReportProblem("lost the daemon".into()),
+        ]);
+
+        assert!(matches!(encoded[0], wit::Effect::RefreshSearch));
+        assert!(matches!(&encoded[1], wit::Effect::ReportProblem(t) if t == "lost the daemon"));
+        assert_eq!(encoded.len(), 2);
     }
 
     #[test]

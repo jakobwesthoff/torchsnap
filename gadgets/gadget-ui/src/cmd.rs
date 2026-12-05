@@ -57,6 +57,11 @@ pub enum Effect {
     ShowMessage(String),
     SetQuery(String),
     Select(Key),
+    /// Gadget scope: ask the gadget's `search` again for the query on screen.
+    RefreshSearch,
+    /// Gadget scope: a failure after `enable`, shown on the gadget's card
+    /// in Settings.
+    ReportProblem(String),
     /// A kind the typed cases do not cover.
     Extension {
         kind: String,
@@ -76,6 +81,8 @@ impl Effect {
             Effect::ShowMessage(_) => "show-message",
             Effect::SetQuery(_) => "set-query",
             Effect::Select(_) => "select",
+            Effect::RefreshSearch => "refresh-search",
+            Effect::ReportProblem(_) => "report-problem",
             Effect::Extension { .. } => "extension",
         }
     }
@@ -195,6 +202,8 @@ mod tests {
             (Effect::ShowMessage("m".into()), "show-message"),
             (Effect::SetQuery("q".into()), "set-query"),
             (Effect::Select("k".into()), "select"),
+            (Effect::RefreshSearch, "refresh-search"),
+            (Effect::ReportProblem("p".into()), "report-problem"),
             (
                 Effect::Extension {
                     kind: "k".into(),

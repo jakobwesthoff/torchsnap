@@ -6,7 +6,7 @@ version = "0.1.0"
 wasm = "hello_world_gadget.wasm"
 icon = "heroicons:hand-raised"
 prefixes = ["!"]
-api = "0.4"
+api = "0.5"
 level = 1
 
 [permissions]
