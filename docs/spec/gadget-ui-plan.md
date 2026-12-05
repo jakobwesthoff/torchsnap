@@ -38,8 +38,7 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
 ### 1.2 The crate `torchsnap-ui-kit`
 
 - The props types of every primitive, each implementing `Primitive`:
-  serde, schemars, `Default`, `deny_unknown_fields`, the wire name, the
-  key and `check`.
+  serde, `deny_unknown_fields`, the wire name, the key and `check`.
 - The `Ui` trait and the SDK backend, whose `Node` is the wire node.
 - Tests: every primitive round-trips through JSON in the
   `{"div": {…}}` format; an unknown field and an unknown primitive are
@@ -65,7 +64,8 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
   strict decode, the limits of `Caps::HOST`, `check` of each type, the
   `tabgroup` rules (an empty one is a diagnostic, a nested one is
   refused) and `spin` only around an icon.
-- The bridge `render_node` in the launcher, one match arm per primitive.
+- The bridge in the launcher, which hands a checked tree to the GPUI
+  backend through `Node::build`.
 - Tests: the placement rules, the diagnostics, and one rendered tree per
   primitive through the bridge.
 
