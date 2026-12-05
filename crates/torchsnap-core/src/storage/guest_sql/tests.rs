@@ -519,6 +519,146 @@ fn a_migration_that_asks_for_wal_and_foreign_keys_runs() {
 }
 
 // =========================================================
+// Triggers
+//
+// Each trigger program a statement fires has its own instruction limit,
+// and SQLite enters it without looking at the interrupt, so the work of a
+// given-up statement grows with the trigger programs it fires.
+// =========================================================
+
+/// Tables `chain_0` to `chain_{links}`, where an insert into one inserts
+/// into the next.
+fn trigger_chain(database: &GuestDatabase, links: usize) {
+    for link in 0..=links {
+        run(database, &format!("CREATE TABLE chain_{link} (n)")).expect("create a link");
+    }
+    for link in 0..links {
+        run(
+            database,
+            &format!(
+                "CREATE TRIGGER chain_{link}_fires AFTER INSERT ON chain_{link} \
+                 BEGIN INSERT INTO chain_{next} VALUES (1); END",
+                next = link + 1
+            ),
+        )
+        .expect("create a trigger");
+    }
+}
+
+#[test]
+fn a_gadget_connection_refuses_setting_recursive_triggers() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    assert_refused(&open_in(&dir), "PRAGMA recursive_triggers = ON");
+}
+
+#[test]
+fn a_gadget_connection_reads_recursive_triggers() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+
+    let recursive = run(&open_in(&dir), "PRAGMA recursive_triggers").expect("read");
+
+    assert_eq!(recursive, [[SqlValue::Integer(0)]]);
+}
+
+#[test]
+fn a_trigger_chain_deeper_than_16_fails() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    trigger_chain(&database, 17);
+
+    let inserted = run(&database, "INSERT INTO chain_0 VALUES (1)");
+
+    match inserted {
+        Err(GuestSqlError::Failed(error)) => assert!(
+            format!("{error:#}").contains("too many levels of trigger recursion"),
+            "{error:#}"
+        ),
+        other => panic!("the chain ran: {other:?}"),
+    }
+}
+
+#[test]
+fn a_trigger_chain_of_16_runs() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    trigger_chain(&database, 16);
+
+    run(&database, "INSERT INTO chain_0 VALUES (1)").expect("the chain runs");
+
+    assert_eq!(
+        run(&database, "SELECT count(*) FROM chain_16").expect("count"),
+        [[SqlValue::Integer(1)]]
+    );
+}
+
+/// Links of the chain that `link_entered` saw run.
+static LINKS_ENTERED: AtomicUsize = AtomicUsize::new(0);
+
+unsafe extern "C" fn link_entered(
+    ctx: *mut rusqlite::ffi::sqlite3_context,
+    _argc: std::ffi::c_int,
+    _argv: *mut *mut rusqlite::ffi::sqlite3_value,
+) {
+    LINKS_ENTERED.fetch_add(1, Ordering::SeqCst);
+    // SAFETY: the context of the running call.
+    unsafe { rusqlite::ffi::sqlite3_result_int(ctx, 0) };
+}
+
+/// The bound of a given-up statement rests on this: SQLite looks at the
+/// interrupt and, once 1000 instructions have run since its last look, the
+/// progress handler each time it enters a trigger program. Each link here
+/// runs more than 1000 instructions and no loop, and a handler that stops
+/// the statement at its first call ends the chain when it enters the
+/// second link, not at its end.
+#[test]
+fn a_chain_of_loop_free_triggers_stops_when_it_enters_the_next_trigger() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let conn = crate::storage::raw_connection(&dir.path().join("plain.sqlite3"));
+    // SAFETY: the open connection, no data, a callback that only counts.
+    let registered = unsafe {
+        rusqlite::ffi::sqlite3_create_function_v2(
+            conn.handle(),
+            c"link_entered".as_ptr(),
+            0,
+            rusqlite::ffi::SQLITE_UTF8,
+            std::ptr::null_mut(),
+            Some(link_entered),
+            None,
+            None,
+            None,
+        )
+    };
+    assert_eq!(registered, rusqlite::ffi::SQLITE_OK);
+    let work = vec!["length(hex(randomblob(10)))"; 250].join(" + ");
+    for link in 0..=16 {
+        conn.execute_batch(&format!("CREATE TABLE chain_{link} (n);"))
+            .expect("create a link");
+    }
+    for link in 0..16 {
+        conn.execute_batch(&format!(
+            "CREATE TRIGGER chain_{link}_fires AFTER INSERT ON chain_{link} \
+             BEGIN INSERT INTO chain_{next} VALUES (link_entered() + {work}); END;",
+            next = link + 1
+        ))
+        .expect("create a trigger");
+    }
+    conn.progress_handler(1000, Some(|| true))
+        .expect("install the progress handler");
+
+    let inserted = conn.execute("INSERT INTO chain_0 VALUES (1)", []);
+
+    assert_eq!(
+        inserted.map_err(|error| error.sqlite_error_code()),
+        Err(Some(rusqlite::ErrorCode::OperationInterrupted))
+    );
+    assert_eq!(LINKS_ENTERED.load(Ordering::SeqCst), 1);
+    conn.progress_handler(1000, None::<fn() -> bool>)
+        .expect("remove the progress handler");
+    conn.execute("INSERT INTO chain_15 VALUES (1)", [])
+        .expect("the connection goes on");
+}
+
+// =========================================================
 // Functions and tables
 // =========================================================
 

@@ -57,6 +57,12 @@ const POLL: Duration = Duration::from_millis(10);
 /// transaction the gadget left open) may run.
 const HOST_STATEMENT: Duration = Duration::from_secs(2);
 
+/// How deeply the trigger programs of one statement, and the actions of
+/// foreign keys, may fire each other. Each program that has fired another
+/// keeps its registers until that one returns, and each has an instruction
+/// limit of its own.
+const TRIGGER_DEPTH: i32 = 16;
+
 /// How long dropping a database waits for its worker to close the
 /// connection.
 const CLOSE_WAIT: Duration = Duration::from_millis(500);
@@ -554,6 +560,11 @@ fn open_and_migrate(
     overrides::install(&conn).context("replace the functions a gadget may not call")?;
     conn.authorizer(Some(policy::authorize_guest))
         .context("install the gadget's SQL allowlists")?;
+    conn.set_limit(
+        rusqlite::limits::Limit::SQLITE_LIMIT_TRIGGER_DEPTH,
+        TRIGGER_DEPTH,
+    )
+    .context("limit the depth of triggers")?;
     functions::register(&conn, clock).context("register the gadget's SQL functions")?;
     // The connection holds a pointer to `clock` from here; the worker drops
     // the connection before its `clock`.

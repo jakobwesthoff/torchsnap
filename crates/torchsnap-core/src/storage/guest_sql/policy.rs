@@ -26,7 +26,6 @@ const SETTABLE_PRAGMAS: &[&str] = &[
     "application_id",
     "foreign_keys",
     "defer_foreign_keys",
-    "recursive_triggers",
     "query_only",
 ];
 
@@ -59,6 +58,9 @@ const READ_ONLY_PRAGMAS: &[&str] = &[
     "schema_version",
     "data_version",
     "collation_list",
+    // Off: a trigger that fires itself would run its program again and
+    // again within one statement, each run with its own instruction limit.
+    "recursive_triggers",
 ];
 
 fn listed(list: &[&str], name: &str) -> bool {
