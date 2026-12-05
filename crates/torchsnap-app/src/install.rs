@@ -88,7 +88,7 @@ pub fn attach_intake(cx: &mut App) {
     };
     let port = model.read(cx).port();
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
-    attach_to(
+    attach_intake_to(
         open_intake::intake(),
         port,
         std::env::args().skip(1).collect(),
@@ -96,7 +96,9 @@ pub fn attach_intake(cx: &mut App) {
     );
 }
 
-fn attach_to(
+/// [`attach_intake`] over an intake, a port and the launch's arguments,
+/// for tests that run the pieces without GPUI.
+pub fn attach_intake_to(
     intake: &OpenIntake,
     port: Arc<dyn InstallPort>,
     command_line: Vec<String>,
@@ -168,7 +170,7 @@ mod tests {
         intake.push(vec![PathBuf::from("/d/b.torchsnap")]);
         let fake = FakeInstall::new(Vec::new(), []);
 
-        attach_to(&intake, fake.clone(), Vec::new(), PathBuf::from("/w"));
+        attach_intake_to(&intake, fake.clone(), Vec::new(), PathBuf::from("/w"));
 
         assert_eq!(
             submits(&fake),
@@ -180,7 +182,7 @@ mod tests {
     fn paths_that_arrive_after_the_attach_reach_the_queue_at_once() {
         let intake = OpenIntake::default();
         let fake = FakeInstall::new(Vec::new(), []);
-        attach_to(&intake, fake.clone(), Vec::new(), PathBuf::from("/w"));
+        attach_intake_to(&intake, fake.clone(), Vec::new(), PathBuf::from("/w"));
         assert!(submits(&fake).is_empty());
 
         intake.push(vec![PathBuf::from("/d/c.torchsnap")]);
@@ -193,7 +195,7 @@ mod tests {
         let intake = OpenIntake::default();
         let fake = FakeInstall::new(Vec::new(), []);
 
-        attach_to(
+        attach_intake_to(
             &intake,
             fake.clone(),
             vec!["--flag".to_owned(), "weather.torchsnap".to_owned()],
@@ -210,7 +212,7 @@ mod tests {
     fn a_launch_without_files_queues_nothing() {
         let intake = OpenIntake::default();
         let fake = FakeInstall::new(Vec::new(), []);
-        attach_to(
+        attach_intake_to(
             &intake,
             fake.clone(),
             vec!["-psn_0_1".to_owned()],
