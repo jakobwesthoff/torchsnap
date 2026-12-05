@@ -192,6 +192,12 @@ enum Request {
     Stats,
     /// Re-import the bang database from the network.
     Refresh,
+    /// Statistics for the host's settings page: rows of label and
+    /// value text. Answers beside `Stats` until the React panel goes.
+    SettingsStats,
+    /// Refresh for the host's settings page. A failed download is the
+    /// message's error, which the page shows under the button.
+    SettingsRefresh,
 }
 
 impl Messaging for BangsPlugin {
@@ -211,6 +217,8 @@ impl Messaging for BangsPlugin {
                     Err(e) => Ok(json!({ "error": e })),
                 }
             }
+            Request::SettingsStats => query_stats(&db).map(|stats| settings_stats_reply(&stats)),
+            Request::SettingsRefresh => try_import_from_network(&db).map(|()| json!({})),
         }
     }
 }
@@ -547,6 +555,57 @@ struct BangStats {
     domain_count: Option<i64>,
 }
 
+/// The rows of the host's settings page: only the figures the
+/// database holds, in the order the React panel showed them.
+fn settings_stats_reply(stats: &BangStats) -> serde_json::Value {
+    let mut rows = Vec::new();
+    let mut row = |label: &str, value: String| rows.push(json!({ "label": label, "value": value }));
+    if let Some(count) = stats.bang_count {
+        row("Total bangs", group_thousands(count));
+    }
+    if let Some(count) = stats.domain_count {
+        row("Unique services", group_thousands(count));
+    }
+    if let Some(source) = &stats.source {
+        let text = if source == "network" {
+            "Downloaded from DuckDuckGo"
+        } else {
+            "Built-in fallback"
+        };
+        row("Source", text.to_owned());
+    }
+    if let Some(date) = &stats.import_date {
+        row("Imported", import_date_text(date));
+    }
+    json!({ "rows": rows })
+}
+
+/// `1234567` as `1,234,567`.
+fn group_thousands(count: i64) -> String {
+    let digits = count.unsigned_abs().to_string();
+    let mut grouped = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    if count < 0 {
+        grouped.insert(0, '-');
+    }
+    grouped
+}
+
+/// `2026-11-15T10:30:00Z` as `2026-11-15 10:30`. The gadget has no
+/// time zone database, so the date shows in UTC as stored. Text of
+/// another shape shows unchanged.
+fn import_date_text(stored: &str) -> String {
+    match stored.get(..16) {
+        Some(head) if head.as_bytes().get(10) == Some(&b'T') => head.replacen('T', " ", 1),
+        _ => stored.to_owned(),
+    }
+}
+
 fn query_stats(db: &SqlHandle) -> Result<BangStats, String> {
     let rows = query_all(db, "SELECT key, value FROM metadata", &[])
         .map_err(|e| format!("query metadata: {e}"))?;
@@ -607,6 +666,84 @@ mod tests {
             messaging::decode_request("refresh", "{}"),
             Ok(Request::Refresh)
         );
+    }
+
+    #[test]
+    fn the_host_settings_page_sends_its_own_prefixed_messages() {
+        assert_eq!(
+            messaging::decode_request("settings_stats", "{}"),
+            Ok(Request::SettingsStats)
+        );
+        assert_eq!(
+            messaging::decode_request("settings_refresh", "{}"),
+            Ok(Request::SettingsRefresh)
+        );
+    }
+
+    fn stats(source: Option<&str>) -> BangStats {
+        BangStats {
+            import_date: Some("2026-11-15T10:30:00Z".into()),
+            source: source.map(str::to_owned),
+            bang_count: Some(1_234_567),
+            domain_count: Some(980),
+        }
+    }
+
+    fn rows_of(reply: serde_json::Value) -> Vec<(String, String)> {
+        reply["rows"]
+            .as_array()
+            .expect("rows is a list")
+            .iter()
+            .map(|row| {
+                (
+                    row["label"].as_str().expect("label").to_owned(),
+                    row["value"].as_str().expect("value").to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_settings_stats_rows_read_as_the_react_panel_did() {
+        assert_eq!(
+            rows_of(settings_stats_reply(&stats(Some("network")))),
+            [
+                ("Total bangs".to_owned(), "1,234,567".to_owned()),
+                ("Unique services".to_owned(), "980".to_owned()),
+                ("Source".to_owned(), "Downloaded from DuckDuckGo".to_owned()),
+                ("Imported".to_owned(), "2026-11-15 10:30".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_source_other_than_the_network_is_the_built_in_fallback() {
+        let rows = rows_of(settings_stats_reply(&stats(Some("bundled"))));
+        assert_eq!(rows[2].1, "Built-in fallback");
+    }
+
+    #[test]
+    fn stats_the_database_does_not_know_leave_their_rows_out() {
+        let empty = BangStats {
+            import_date: None,
+            source: None,
+            bang_count: None,
+            domain_count: None,
+        };
+        assert_eq!(rows_of(settings_stats_reply(&empty)), []);
+    }
+
+    #[test]
+    fn counts_get_thousands_separators() {
+        assert_eq!(group_thousands(0), "0");
+        assert_eq!(group_thousands(999), "999");
+        assert_eq!(group_thousands(1000), "1,000");
+        assert_eq!(group_thousands(1_234_567), "1,234,567");
+    }
+
+    #[test]
+    fn an_import_date_that_is_no_timestamp_shows_as_it_is() {
+        assert_eq!(import_date_text("yesterday"), "yesterday");
     }
 
     #[test]

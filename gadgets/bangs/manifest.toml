@@ -28,3 +28,25 @@ settings-css = "frontend/dist/settings.css"
 
 [frontend.settings]
 component = "BangsSettings"
+
+# The settings page the host draws (ADR 77). The `[frontend.settings]`
+# panel above stays until the React settings window is removed.
+[[settings-page.section]]
+title = "Database"
+[[settings-page.section.item]]
+type = "stats"
+message = "settings_stats"
+refresh = true
+
+[[settings-page.section]]
+[[settings-page.section.item]]
+type = "action"
+label = "Refresh bang database"
+description = "Download the latest bang definitions from DuckDuckGo"
+message = "settings_refresh"
+
+[[settings-page.section]]
+[[settings-page.section.item]]
+type = "note"
+text = "Bang definitions are provided by DuckDuckGo. A huge thank you to DuckDuckGo and the community of contributors who submit and maintain these bang shortcuts. If you don't already, give DuckDuckGo a try. They are awesome."
+link = { label = "duckduckgo.com/bangs", url = "https://duckduckgo.com/bangs" }

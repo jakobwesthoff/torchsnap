@@ -52,3 +52,45 @@ result = "CalculatorInline"
 
 [frontend.settings]
 component = "CalculatorSettings"
+
+# The settings page the host draws (ADR 77). The `[frontend.settings]`
+# panel above stays until the React settings window is removed.
+[[settings-page.section]]
+[[settings-page.section.item]]
+type = "toggle"
+key = "heuristicEnabled"
+label = "Detect math expressions without prefix"
+
+[[settings-page.section]]
+[[settings-page.section.item]]
+type = "toggle"
+key = "historyEnabled"
+label = "Save calculation history"
+
+[[settings-page.section]]
+title = "Retention"
+[[settings-page.section.item]]
+type = "slider"
+key = "retentionDays"
+label = "Keep entries for"
+min = 1
+max = 365
+step = 1
+format = { unit = "day", plural = "days", labels = { "365" = "1 year" } }
+enabled-when = { key = "historyEnabled", is = true }
+
+[[settings-page.section]]
+title = "Statistics"
+[[settings-page.section.item]]
+type = "stats"
+message = "settings_stats"
+refresh = true
+
+[[settings-page.section]]
+[[settings-page.section.item]]
+type = "action"
+label = "Clear history"
+description = "Permanently delete all calculation history"
+message = "settings_clear_history"
+style = "destructive"
+confirm = "Delete all calculation history?"
