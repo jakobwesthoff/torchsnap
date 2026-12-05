@@ -976,7 +976,8 @@ fn every_sqlite_function_is_allowed_or_denied_for_gadgets() {
         )
         .expect("SQLite lists its functions");
 
-    let undecided = policy::undecided_functions(&conn).expect("SQLite lists its functions");
+    let undecided = torchsnap_gadget_sql::policy::undecided_functions(&conn)
+        .expect("SQLite lists its functions");
 
     assert!(listed > 100, "{listed} functions");
     assert!(

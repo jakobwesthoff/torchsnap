@@ -25,8 +25,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use rusqlite::Connection;
-use torchsnap_gadget_sql::limits::{TOO_LARGE, TRIGGER_DEPTH};
-use torchsnap_gadget_sql::{overrides, policy};
+use torchsnap_gadget_sql::limits::TOO_LARGE;
 
 use super::SqlValue;
 use super::sql_storage::{
@@ -643,16 +642,7 @@ fn open_and_migrate(
     size::limit_wal(&conn, limits.wal_limit).context("limit the size of the WAL")?;
     size::bound_for_migrations(&conn, limits.max_bytes, limits.migration_headroom)
         .context("bound the database's size for its migrations")?;
-    // Before the allowlists, which refuse `pragma_function_list`, and after
-    // the open, when FTS and R*Tree have registered their functions.
-    overrides::install(&conn).context("replace the functions a gadget may not call")?;
-    conn.authorizer(Some(policy::authorize_guest))
-        .context("install the gadget's SQL allowlists")?;
-    conn.set_limit(
-        rusqlite::limits::Limit::SQLITE_LIMIT_TRIGGER_DEPTH,
-        TRIGGER_DEPTH,
-    )
-    .context("limit the depth of triggers")?;
+    torchsnap_gadget_sql::restrict(&conn)?;
     functions::register(&conn, clock).context("register the gadget's SQL functions")?;
     // The connection holds a pointer to `clock` from here; the worker drops
     // the connection before its `clock`.

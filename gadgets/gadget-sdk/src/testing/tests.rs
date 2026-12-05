@@ -399,22 +399,24 @@ fn the_sql_fake_runs_statements_and_hands_back_typed_rows() {
     assert!(row.is_null(4));
 }
 
-/// Filling 256 MiB would make a slow test, so the bound is read instead.
+/// Filling 256 MiB would make a slow test, so the bound is read instead,
+/// past the allowlists, which refuse `max_page_count` to a gadget.
 #[test]
 fn the_database_and_its_temporary_tables_have_the_host_s_size_bound() {
     fakes();
-    let db = sql_storage::connection();
-    let pages = |schema: &str| {
-        sql_storage::query_one(&db, &format!("PRAGMA {schema}.max_page_count"), &[])
-            .expect("reads the bound")
-            .expect("one row")
-            .integer(0)
+    let connection = host::sql_storage::shared_connection();
+    let pages = |schema: &str| -> i64 {
+        torchsnap_gadget_sql::size::as_host(&connection, |connection| {
+            Ok(connection.pragma_query_value(Some(schema), "max_page_count", |row| row.get(0))?)
+        })
+        .expect("reads the bound")
     };
     let expected =
         i64::try_from(torchsnap_gadget_ui::limits::SQL_DATABASE_BYTES / 4096).expect("fits an i64");
 
-    assert_eq!(pages("main"), Some(expected));
-    assert_eq!(pages("temp"), Some(expected));
+    assert_eq!(pages("main"), expected);
+    assert_eq!(pages("temp"), expected);
+    assert_not_authorized("PRAGMA main.max_page_count");
 }
 
 #[test]
@@ -526,6 +528,234 @@ fn a_fresh_state_has_an_empty_database() {
         .execute("INSERT INTO t VALUES (1)", &[])
         .expect_err("the table is gone with the old state");
     assert!(error.contains("no such table"), "{error}");
+}
+
+// ---- the host's SQL rules ---------------------------------
+
+/// The fake refuses what the host's allowlists refuse, with SQLite's
+/// "not authorized" as on the host.
+#[track_caller]
+fn assert_not_authorized(sql: &str) {
+    let error = refused(sql_storage::query_all(&sql_storage::connection(), sql, &[]));
+    assert!(error.contains("not authorized"), "{sql}: {error}");
+}
+
+#[test]
+fn a_pragma_the_host_refuses_is_refused() {
+    fakes();
+    assert_not_authorized("PRAGMA temp_store = MEMORY");
+    assert_not_authorized("PRAGMA cache_size = 100000");
+    assert_not_authorized("PRAGMA journal_mode = OFF");
+}
+
+#[test]
+fn recursive_triggers_can_be_read_but_not_set() {
+    fakes();
+    let db = sql_storage::connection();
+    let row = sql_storage::query_one(&db, "PRAGMA recursive_triggers", &[])
+        .expect("reads the setting")
+        .expect("one row");
+    assert_eq!(row.integer(0), Some(0));
+    assert_not_authorized("PRAGMA recursive_triggers = ON");
+}
+
+#[test]
+fn a_process_wide_pragma_is_refused() {
+    fakes();
+    assert_not_authorized("PRAGMA hard_heap_limit");
+}
+
+#[test]
+fn a_function_the_host_refuses_is_refused() {
+    fakes();
+    assert_not_authorized("SELECT json_patch('{}', '{}')");
+    assert_not_authorized("SELECT sqlite_compileoption_get(0)");
+}
+
+#[test]
+fn the_dbstat_table_is_refused() {
+    fakes();
+    assert_not_authorized("SELECT count(*) FROM dbstat");
+}
+
+/// SQLite computes a default without asking the authorizer, so only the
+/// host's replacement of the function stops it.
+#[test]
+fn a_default_that_calls_a_refused_function_fails_with_the_hosts_text() {
+    fakes();
+    let db = sql_storage::connection();
+    db.execute("CREATE TABLE defaults (a, b DEFAULT (unhex('00')))", &[])
+        .expect("SQLite accepts any function in a default");
+    let error = db
+        .execute("INSERT INTO defaults (a) VALUES (1)", &[])
+        .expect_err("the default calls unhex");
+    assert!(
+        error.contains("unhex() is not allowed in a gadget's SQL"),
+        "{error}"
+    );
+}
+
+#[test]
+fn attach_is_refused() {
+    fakes();
+    let error = sql_storage::connection()
+        .execute("ATTACH ':memory:' AS other", &[])
+        .expect_err("the host refuses attaches");
+    assert!(error.contains("not authorized"), "{error}");
+}
+
+/// A call with `count` arguments.
+fn coalesce_of(count: usize) -> String {
+    format!("SELECT coalesce({})", vec!["1"; count].join(", "))
+}
+
+#[test]
+fn a_function_takes_at_most_127_arguments() {
+    fakes();
+    let db = sql_storage::connection();
+    sql_storage::query_all(&db, &coalesce_of(127), &[]).expect("127 arguments");
+    let error = refused(sql_storage::query_all(&db, &coalesce_of(128), &[]));
+    assert!(error.contains("too many arguments"), "{error}");
+}
+
+#[test]
+fn a_statement_takes_at_most_one_mib_of_sql() {
+    fakes();
+    let padding = " ".repeat(1024 * 1024);
+    let error = refused(sql_storage::query_all(
+        &sql_storage::connection(),
+        &format!("SELECT 1{padding}"),
+        &[],
+    ));
+    assert!(error.contains("too long"), "{error}");
+}
+
+/// A VALUES clause of `rows` rows, which SQLite compiles to a few
+/// instructions a row: 20 000 rows take well over 25 000.
+fn values(rows: usize) -> String {
+    let rows = (0..rows)
+        .map(|row| format!("({row})"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("VALUES {rows}")
+}
+
+#[test]
+fn a_statement_of_more_than_25_000_instructions_fails_with_the_hosts_text() {
+    fakes();
+    let db = sql_storage::connection();
+    let count = |rows| format!("SELECT count(*) FROM ({})", values(rows));
+    sql_storage::query_all(&db, &count(100), &[]).expect("a short query");
+    let error = refused(sql_storage::query_all(&db, &count(20_000), &[]));
+    assert!(
+        error.contains(torchsnap_gadget_sql::limits::TOO_LARGE),
+        "{error}"
+    );
+}
+
+/// Tables `chain_0` to `chain_<links>`, each insert firing the next.
+fn trigger_chain(links: usize) {
+    let db = sql_storage::connection();
+    for link in 0..=links {
+        db.execute(&format!("CREATE TABLE chain_{link} (n)"), &[])
+            .expect("creates a link");
+    }
+    for link in 0..links {
+        db.execute(
+            &format!(
+                "CREATE TRIGGER chain_{link}_fires AFTER INSERT ON chain_{link} \
+                 BEGIN INSERT INTO chain_{next} VALUES (1); END",
+                next = link + 1
+            ),
+            &[],
+        )
+        .expect("creates a trigger");
+    }
+}
+
+#[test]
+fn triggers_fire_each_other_at_most_16_deep() {
+    fakes();
+    trigger_chain(16);
+    sql_storage::connection()
+        .execute("INSERT INTO chain_0 VALUES (1)", &[])
+        .expect("16 levels");
+
+    fakes();
+    trigger_chain(17);
+    let error = sql_storage::connection()
+        .execute("INSERT INTO chain_0 VALUES (1)", &[])
+        .expect_err("17 levels");
+    assert!(
+        error.contains("too many levels of trigger recursion"),
+        "{error}"
+    );
+}
+
+/// A gadget directory under the system's temporary directory whose one
+/// migration is `sql`, for a migration too large to keep as a fixture.
+fn gadget_with_migration(name: &str, sql: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("torchsnap-sdk-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("migrations")).expect("creates the gadget directory");
+    std::fs::write(
+        dir.join("manifest.toml"),
+        "[gadget]\nid = \"fixture\"\n\n[storage.sql]\nmigrations = [\"migrations/001.sql\"]\n\n\
+         [permissions]\nsql-storage = true\n",
+    )
+    .expect("writes the manifest");
+    std::fs::write(dir.join("migrations/001.sql"), sql).expect("writes the migration");
+    dir
+}
+
+/// The host runs a gadget's migrations without the limits on the size of
+/// one statement, so a seed that a call could not send still applies.
+#[test]
+fn a_migration_is_free_of_the_statement_size_limits() {
+    let seed = format!("INSERT INTO log (n) {}", values(20_000));
+    let dir = gadget_with_migration(
+        "large-seed",
+        &format!("CREATE TABLE log (n INTEGER);\n{seed};\n"),
+    );
+
+    let loaded = fakes().load_manifest(&dir);
+    std::fs::remove_dir_all(&dir).expect("removes the gadget directory");
+
+    loaded.expect("the seed applies");
+    let db = sql_storage::connection();
+    let row = sql_storage::query_one(&db, "SELECT count(*) FROM log", &[])
+        .expect("counts")
+        .expect("one row");
+    assert_eq!(row.integer(0), Some(20_000));
+    let error = db.execute(&seed, &[]).expect_err("too large for a call");
+    assert!(
+        error.contains(torchsnap_gadget_sql::limits::TOO_LARGE),
+        "{error}"
+    );
+}
+
+#[test]
+fn the_pragmas_and_functions_the_host_allows_still_work() {
+    fakes();
+    let db = sql_storage::connection();
+    db.execute("PRAGMA user_version = 3", &[])
+        .expect("sets user_version");
+    let version = sql_storage::query_one(&db, "PRAGMA user_version", &[])
+        .expect("reads user_version")
+        .expect("one row");
+    assert_eq!(version.integer(0), Some(3));
+    sql_storage::query_all(&db, "PRAGMA journal_mode = wal", &[]).expect("asks for WAL");
+    sql_storage::query_all(&db, "PRAGMA table_info(sqlite_master)", &[]).expect("reads the schema");
+    let row = sql_storage::query_one(
+        &db,
+        "SELECT json_extract('{\"a\": 2}', '$.a'), \
+         row_number() OVER (ORDER BY 1), upper('x') LIKE 'X'",
+        &[],
+    )
+    .expect("calls allowed functions")
+    .expect("one row");
+    assert_eq!(row.integer(0), Some(2));
+    assert_eq!(row.integer(1), Some(1));
+    assert_eq!(row.integer(2), Some(1));
 }
 
 // ---- the manifest -----------------------------------------

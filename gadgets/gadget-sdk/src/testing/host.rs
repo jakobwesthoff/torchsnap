@@ -661,28 +661,69 @@ pub mod sql_storage {
         Ok(())
     }
 
+    /// The error text the host gives a gadget for a statement that failed
+    /// in `step` of `call`. SQLite reports a statement past its instruction
+    /// limit as out of memory, and the host names that limit in front.
+    fn failed(call: &str, step: &str, error: &rusqlite::Error) -> String {
+        if error.sqlite_error_code() == Some(rusqlite::ErrorCode::OutOfMemory) {
+            let too_large = torchsnap_gadget_sql::limits::TOO_LARGE;
+            return format!("{call}: {too_large}: {step}: {error}");
+        }
+        format!("{call}: {step}: {error}")
+    }
+
+    /// Runs `statement` with the host's limits on the size of one statement
+    /// of a call, which the migrations of `load_manifest` run without.
+    fn sized<T>(connection: &rusqlite::Connection, statement: impl FnOnce() -> T) -> T {
+        use rusqlite::limits::Limit;
+        use torchsnap_gadget_sql::limits::{MAX_GUEST_INSTRUCTIONS, MAX_GUEST_SQL_BYTES};
+        let limits = [
+            (Limit::SQLITE_LIMIT_VDBE_OP, MAX_GUEST_INSTRUCTIONS),
+            (Limit::SQLITE_LIMIT_SQL_LENGTH, MAX_GUEST_SQL_BYTES),
+        ];
+        let previous = limits.map(|(limit, value)| {
+            let old = connection
+                .set_limit(limit, value)
+                .expect("an open connection takes a limit");
+            (limit, old)
+        });
+        let result = statement();
+        for (limit, value) in previous {
+            connection
+                .set_limit(limit, value)
+                .expect("an open connection takes a limit back");
+        }
+        result
+    }
+
     impl SqlHandle {
         pub fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<u64, String> {
             granted()?;
-            self.connection
-                .execute(
-                    sql,
-                    rusqlite::params_from_iter(params.iter().map(to_sqlite)),
-                )
-                .map(|changed| changed as u64)
-                .map_err(|e| format!("execute: execute SQL statement: {e}"))
+            sized(&self.connection, || {
+                self.connection
+                    .execute(
+                        sql,
+                        rusqlite::params_from_iter(params.iter().map(to_sqlite)),
+                    )
+                    .map(|changed| changed as u64)
+                    .map_err(|e| failed("execute", "execute SQL statement", &e))
+            })
         }
 
         pub fn query(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Vec<SqlValue>>, String> {
             granted()?;
+            sized(&self.connection, || self.collect(sql, params))
+        }
+
+        fn collect(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Vec<SqlValue>>, String> {
             let mut statement = self
                 .connection
                 .prepare(sql)
-                .map_err(|e| format!("query: prepare SQL query: {e}"))?;
+                .map_err(|e| failed("query", "prepare SQL query", &e))?;
             let columns = statement.column_count();
             let mut rows = statement
                 .query(rusqlite::params_from_iter(params.iter().map(to_sqlite)))
-                .map_err(|e| format!("query: execute SQL query: {e}"))?;
+                .map_err(|e| failed("query", "execute SQL query", &e))?;
             // The host adds up what each row holds in memory and refuses
             // the row that takes the result over the cap before it copies
             // the row.
@@ -691,13 +732,13 @@ pub mod sql_storage {
             let mut collected = Vec::new();
             while let Some(row) = rows
                 .next()
-                .map_err(|e| format!("query: read result row: {e}"))?
+                .map_err(|e| failed("query", "read result row", &e))?
             {
                 size = size.saturating_add(ROW_OVERHEAD);
                 for index in 0..columns {
                     let value = row
                         .get_ref(index)
-                        .map_err(|e| format!("query: read result row: {e}"))?;
+                        .map_err(|e| failed("query", "read result row", &e))?;
                     size = size.saturating_add(cell_cost(value));
                 }
                 if size > cap {
@@ -709,7 +750,7 @@ pub mod sql_storage {
                 for index in 0..columns {
                     let value = row
                         .get_ref(index)
-                        .map_err(|e| format!("query: read result row: {e}"))?;
+                        .map_err(|e| failed("query", "read result row", &e))?;
                     values.push(from_sqlite(value));
                 }
                 collected.push(values);
@@ -725,12 +766,15 @@ pub mod sql_storage {
     }
 
     /// The database of this thread, opened on first use with foreign keys
-    /// enforced, a gadget statement's limits on the length of a value and
-    /// the number of columns, and the size bound of a gadget's database
-    /// and of its temporary tables, as on the host.
+    /// enforced and the rules the host puts on a gadget's connection:
+    /// its confinement, the limits on a value, the columns and the
+    /// arguments of a function, the size bound of the database and of its
+    /// temporary tables, and the allowlists. Each statement of a call adds
+    /// the limits on its own size (`sized`).
     pub(in crate::testing) fn shared_connection() -> Rc<rusqlite::Connection> {
         use rusqlite::limits::Limit;
-        use torchsnap_gadget_ui::limits::{SQL_COLUMNS, SQL_DATABASE_BYTES, SQL_RESULT_BYTES};
+        use torchsnap_gadget_sql::limits::{MAX_GUEST_COLUMNS, MAX_GUEST_FUNCTION_ARGS};
+        use torchsnap_gadget_ui::limits::{SQL_DATABASE_BYTES, SQL_RESULT_BYTES};
         state::with(|s| {
             s.sql
                 .get_or_insert_with(|| {
@@ -739,30 +783,25 @@ pub mod sql_storage {
                     connection
                         .pragma_update(None, "foreign_keys", true)
                         .expect("foreign_keys is a plain pragma");
-                    connection
-                        .set_limit(
+                    torchsnap_gadget_sql::confine::confine_connection(&connection)
+                        .expect("an in-memory connection takes the confinement");
+                    let limits = [
+                        (
                             Limit::SQLITE_LIMIT_LENGTH,
                             i32::try_from(SQL_RESULT_BYTES).expect("16 MiB fits an i32"),
-                        )
-                        .expect("an open connection takes a limit");
-                    connection
-                        .set_limit(
-                            Limit::SQLITE_LIMIT_COLUMN,
-                            i32::try_from(SQL_COLUMNS).expect("256 fits an i32"),
-                        )
-                        .expect("an open connection takes a limit");
-                    for schema in ["main", "temp"] {
-                        let page_size: i64 = connection
-                            .pragma_query_value(Some(schema), "page_size", |row| row.get(0))
-                            .expect("every schema has a page size");
-                        let pages = i64::try_from(SQL_DATABASE_BYTES).expect("256 MiB fits an i64")
-                            / page_size;
+                        ),
+                        (Limit::SQLITE_LIMIT_COLUMN, MAX_GUEST_COLUMNS),
+                        (Limit::SQLITE_LIMIT_FUNCTION_ARG, MAX_GUEST_FUNCTION_ARGS),
+                    ];
+                    for (limit, value) in limits {
                         connection
-                            .pragma_update_and_check(Some(schema), "max_page_count", pages, |_| {
-                                Ok(())
-                            })
-                            .expect("an open connection takes a page count");
+                            .set_limit(limit, value)
+                            .expect("an open connection takes a limit");
                     }
+                    torchsnap_gadget_sql::size::bound(&connection, SQL_DATABASE_BYTES)
+                        .expect("an open connection takes a page count");
+                    torchsnap_gadget_sql::restrict(&connection)
+                        .expect("an in-memory connection takes the gadget's rules");
                     Rc::new(connection)
                 })
                 .clone()

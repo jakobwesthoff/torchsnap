@@ -15,3 +15,22 @@ pub mod limits;
 pub mod overrides;
 pub mod policy;
 pub mod size;
+
+use anyhow::Context as _;
+use rusqlite::Connection;
+use rusqlite::limits::Limit;
+
+/// Puts the rules of a gadget's connection on `conn`: the replacements of
+/// the functions it may not call, the allowlists and the depth of
+/// triggers. It comes after the pragmas the host sets itself, which the
+/// allowlists refuse.
+pub fn restrict(conn: &Connection) -> anyhow::Result<()> {
+    // Before the allowlists, which refuse `pragma_function_list`, and after
+    // the open, when FTS and R*Tree have registered their functions.
+    overrides::install(conn).context("replace the functions a gadget may not call")?;
+    conn.authorizer(Some(policy::authorize_guest))
+        .context("install the gadget's SQL allowlists")?;
+    conn.set_limit(Limit::SQLITE_LIMIT_TRIGGER_DEPTH, limits::TRIGGER_DEPTH)
+        .context("limit the depth of triggers")?;
+    Ok(())
+}
