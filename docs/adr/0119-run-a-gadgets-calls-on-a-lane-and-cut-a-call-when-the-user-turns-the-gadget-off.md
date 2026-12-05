@@ -28,9 +28,10 @@ All values are first values.
 `stats`) run one at a time on its lane. An action, a settings action, a
 shortcut press and a scheduled task each run alone in their own `update`
 call. Ticks, setting changes and request completions that wait together run
-in one `update` call, oldest first. A completion ends a batch: events after
-it run in the next call. `search` and `entries` are direct calls and do not
-go through the lane.
+in one `update` call, oldest first. A completion bounds coalescing: a tick or
+setting change after it does not replace one of the same key before it. Both
+run in the same call, in arrival order. `search` and `entries` are direct
+calls and do not go through the lane.
 
 A caller that waits for a lane call waits at most 3 seconds for the call to
 start; a call that has not started by then is removed and never runs. Once it
@@ -45,25 +46,28 @@ host writes one warn record.
 limit of ADR 118. A looping action handler is therefore cut at 10 seconds,
 not at the 2 seconds `execute` had.
 
-**Stamps.** Every event a user caused (an action, a settings action, a
-shortcut press) carries the number of that interaction. A request starts with
-the stamp of the call that starts it, and its completion carries the stamp
-until 10 seconds after the interaction. A sleep's completion, a tick, a
+**Stamps.** Every event a user caused in the launcher or by a shortcut (an
+action, a shortcut press) carries the number of that interaction. A settings
+action carries none, so the requests it starts have no stamp. A request
+starts with the stamp of the call that starts it, and its completion carries
+the stamp until 10 seconds after the interaction. A sleep's completion, a tick, a
 setting change and a scheduled task carry none. The host checks the
 expiry when a completion is queued, when it is drained and when its effects
 are applied.
 
 A tick batched with a stamped completion runs under that stamp.
 
-**Effects.** The host honours `show-message`, `refresh-search` and
-`report-problem` from a settings action, and drops the others with one
+**Effects.** The host honours the first `show-message`, `refresh-search`
+and `report-problem` from a settings action. `open-settings` is dropped
+silently, and every other effect, a second `show-message` included, with one
 `gadget.effect` warn per kind. A background call without a stamp honours
 `refresh-search` and `report-problem`. With a live stamp it also honours
 `dismiss` and `show-message`. `close`, `set-query` and `select` are always
 dropped at gadget scope, and `open-view` and `open-settings` need a stamp of
-a direct call. The launcher acts on a `dismiss` only while it is shown and
-no interaction happened since the stamp; it shows a `show-message` in its
-footer under the gadget's name.
+a direct call. The launcher acts on a `dismiss` or a `show-message` only while it is
+shown and no interaction happened since the stamp (a show, a new query or the
+reset a hide makes, an action run, a pointer selection). The message shows in
+its footer under the gadget's name.
 
 **Settings action.** The `show-message` effect of a settings action is the
 action's failure: Settings show it as a red error under the item that stays
@@ -77,16 +81,18 @@ answers the last list it returned.
 dropped, timers stop and the open requests are cancelled. The host then waits
 up to 3 seconds for the running call. A call that is still running is cut: an
 abort flag stops a guest loop at the next 50 ms epoch tick, a WASI wait and a
-SQL statement end on it, and the host waits 1 second more. A gadget that did
-not stop in time is turned off with one warn record, and its capabilities are
-released on a thread the host does not wait for. A user disable therefore
-waits at most 3 seconds, one tick and 1 second. A call that has run for more
-than 2 seconds is not waited for: the abort goes out at once, for a user
-disable as for quit. The thread that delivers a settings change is blocked
-for that time.
+SQL statement end on it, and the host waits 1 second more. A gadget that
+still has not stopped gets one warn record, and its capabilities are released
+on a thread the host waits for at most 1 second more. A user disable
+therefore takes at most about 5 seconds. A call that has run for more than 2
+seconds is not waited for: the abort goes out at once, for a user disable as
+for quit. The thread that delivers a settings change is blocked for that
+time.
 
-Quit begins the shutdown of every gadget first, then waits for all of them
-under one shared deadline of 3 seconds.
+Quit begins the shutdown of every gadget first. The 3 second wait is shared;
+the cut and the waits after it run per stuck gadget, one after another.
+`01M7X6VQ9QWJ0ZW5BGDRJWEY5V-abort-every-stuck-gadget-at-once-when-the-app-quits.md`
+plans to abort them all at once.
 
 A call that ends after the lane closed settles nothing and arms no timer.
 
@@ -120,9 +126,10 @@ again". A reported problem shows under the gadget's switch in Settings, as
 text cleaned and cut at 500 characters, until the gadget is turned off,
 crashes or starts again.
 
-**Website metadata.** The blocking `lookup` answers `pending` on a cold cache
-and starts no fetch; `start-metadata` is the only call that fetches. This
-changes the comment on `website-metadata.lookup` in the interface design.
+**Website metadata.** `website-metadata.lookup` reads the cache only: it
+answers `pending` on a cold cache and starts no fetch; `start-metadata` is the
+only call that fetches. The `lookup-mode` argument is gone. The blocking
+`http` and `command` interfaces are removed as well, as ADR 0116 decides.
 
 ## Consequences
 
@@ -131,7 +138,7 @@ shortcut or action waits behind it, and the awaiting caller gives up after 3
 seconds when it has not started.
 
 A user disable of a stuck gadget keeps the thread that delivers settings
-changes busy for up to 3 seconds, one tick and 1 second.
+changes busy for up to about 5 seconds.
 
 `start-metadata` cannot be aborted: a cancelled lookup that has started keeps
 a blocking-pool thread until its fetch ends.
