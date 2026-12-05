@@ -2,7 +2,6 @@
 title: "Make both gadget packages 1.0.0 with the additive-only promise"
 kind: feature
 component: gadget-sdk
-status: blocked
 origin: discussion
 tags: [gpui-rewrite, api-design, security, migration, testing]
 ---
@@ -64,4 +63,3 @@ No build outside the repository breaks, since none exists before this step; from
 ## Relations
 
 - Part of: [Rebuild the gadget API and gadget UI on one declarative model](01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md)
-- Depends on: [Let launcher views run async tasks owned by their session](01M7V7T5YE2ZN2QP09TPMVEACC-let-launcher-views-run-async-tasks-owned-by-their-session.md)

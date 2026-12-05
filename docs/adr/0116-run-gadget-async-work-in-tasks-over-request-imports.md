@@ -52,9 +52,12 @@ a waiting future calls `cancel`.
 - Request ids are minted per gadget. `cancel` and `take-*` look an id up
   by the calling gadget, and a foreign id behaves like an unknown one.
 - A request is owned by the gadget or by the session whose call started
-  it. Closing a session cancels its requests on the host.
-- The host caps requests per gadget (4 running and 32 waiting) and
-  sleeps (16 per session and 16 at gadget scope, at least 50 ms each).
+  it. Closing a session cancels its requests on the host, also when the
+  view's `close` never runs, and a start that a call of an ended session
+  makes is refused.
+- The host caps network requests per gadget across its sessions (4 running
+  and 32 waiting) and sleeps per owner (16 per session and 16 at gadget
+  scope, at least 50 ms each).
   An awaited HTTP request defaults to a 10 s timeout and may ask for up
   to 5 minutes. A sleep is
   one-shot, and something that repeats is a subscription.
@@ -76,11 +79,31 @@ tasks in that step. An action that waited for its work and then dismissed
 now answers at once with `dismiss` and lets a task do the work. The
 launcher closes at Enter, and a failure goes to the gadget's console.
 
-Gadget-scope tasks came with the first of these steps, and session-owned
-tasks come with the step that lets views run tasks,
-`01M7V7T5YE2ZN2QP09TPMVEACC-let-launcher-views-run-async-tasks-owned-by-their-session.md`.
-The step is tracked from
-`01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md`.
+**Tasks of views.** `Cmd::task` and `Cmd::run` in a view's `open` and
+`update` start tasks that belong to the view's session. The SDK polls a
+session's tasks only in calls made for that session, after each event and
+once for a call without events, for at most 64 rounds a call; the message
+of a finished task reaches the view's `update` before the next event of
+its batch. A request a task starts inherits the stamp of the call that
+started it, for 30 minutes, and a sleep never lends one. Tasks started
+through `to_gadget` belong to the gadget scope and start without the
+view's stamp.
+
+A task that wakes a task of another owner makes the host call that owner
+without events. The host reads the first 8 entries of a result's `wake`,
+ignores unknown, foreign and closed sessions, and applies a discarded
+result's `wake` too. Eight such wakes since the last call that carried an
+event run at once and the others wait for a 50 ms floor; a session that
+names itself waits for the floor each time; the console says so at 200.
+Closing a view drops its tasks, which can wake a task of the gadget, so
+the host calls the gadget once after a view's `close` when the component
+exports `gadget-events`.
+
+A native view's tasks run on core's runtime. The model crate asks for
+`Send` futures when its `send-tasks` feature is on, which only core and the
+app turn on. A replaced key, a cancel and a closed session abort a task at
+its next await; its output carries no stamp, and a panic in it ends the
+session as a panic in the view's `update` does.
 
 ## Consequences
 

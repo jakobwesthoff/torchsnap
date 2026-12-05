@@ -176,6 +176,5 @@ did not see. The gadget's calls already run one at a time on its lane
   holds at most 512 items (`limits::LIST_ITEMS`), so the calculator lists
   its newest 512 calculations.
 - A native gadget can have views; the clipboard's history is one.
-- Large collections, the grid and the detail pane are decided in ADR 0125,
-  and tasks a view owns follow in
-  `01M7V7T5YE2ZN2QP09TPMVEACC-let-launcher-views-run-async-tasks-owned-by-their-session.md`.
+- Large collections, the grid and the detail pane are decided in ADR 0125.
+  A view runs tasks that belong to its session, as ADR 0116 describes.

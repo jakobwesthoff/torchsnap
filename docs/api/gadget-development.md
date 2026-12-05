@@ -901,9 +901,35 @@ The host judges the `Cmd` of a view call by what the call was:
 and `select`, which point into a tree the launcher never shows. The
 gadget's console names an effect the host dropped.
 
-A view cannot run tasks. The SDK drops the tasks of a view's `Cmd` with a
-warn record, and a test fails on them. Work that waits starts in the
-gadget, through `to_gadget`.
+A view runs tasks. `Cmd::task(key, future)` and `Cmd::run(key, future)` in
+`open` and `update` start tasks that belong to the view's session, and they
+await `http::fetch_async`, `command::run(..).invoke_async()`,
+`website_metadata::lookup_async` and `time::sleep` while the launcher goes
+on answering. The message of a finished `Cmd::task` reaches `update` as
+`Event::Msg`, before the next event of the same batch. A key is per
+session, and a new task under a running key drops the old one and cancels
+what it waited on. Closing the session cancels every request its tasks
+started, also when the view's `close` never runs. A call runs at most 64
+rounds of tasks; what is still ready runs in the next call, which the host
+makes without events and without a stamp.
+
+A request a task starts inherits the stamp of the call that started it,
+which is the newest stamp among the call's events (a completion's
+included) and the open's stamp for an `open`. The stamp lives 30 minutes
+(`UserStamp::LIFETIME`). A sleep never lends one, so a task that sleeps and
+then asks for `dismiss` is dropped. A task's message is judged like an
+update with a user event, except that `open-settings` needs the user's own
+keystroke. The tree a task's message produces takes the dwell like any tree
+that answers nothing the user typed or ran. A task started through
+`to_gadget` runs in the gadget scope, and its requests carry no stamp of
+the view's.
+
+A task of a view can wake a task of the gadget or of another session, with
+a oneshot, say. The host then makes a call of that owner without events.
+Eight such wakes in a row since the last call that carried an event run at
+once, and every later one waits 50 ms; the console says so at the 200th.
+Closing a view drops its tasks, which can wake a gadget task, so the host
+calls the gadget once more after a view's `close`.
 
 ### Talking to the gadget and to other sessions
 
@@ -1762,8 +1788,8 @@ text the view's `open` refused with. It fails the test when `V` is not
 in the gadget's `define_gadget!` list. Each call of the session checks
 what the host checks: the tree passes the validator with the host's caps
 without a repair (unless the test allows repairs), every effect is one the
-host honours for the call that caused it, the view starts no task, and a
-long list is turned into a node inside `view`. A tree that holds an inert
+host honours for the call that caused it, and a long list is turned into
+a node inside `view`. A tree that holds an inert
 slot fails the test unless it calls
 `Fakes::current().allow_inert_slots(true)`.
 
@@ -1776,6 +1802,10 @@ slot fails the test unless it calls
 | `select(key)` | The selection came to rest on `key` (or on nothing). Later calls carry it as the host's selection. |
 | `scroll_to(start, count)` | Asks for `count` items from `start`, as the launcher does near the edge of what it holds. |
 | `tick(key)`, `notify(&message)`, `setting(key, value)` | Fire a timer, deliver a `notify`, change a setting. |
+| `pending()` | The requests the view's tasks started that nothing answered or cancelled, oldest first. `testing::pending()` lists only the gadget scope's. |
+| `answer_http(pick, outcome)`, `answer_command`, `answer_metadata` | Answer a pending request of the session and run what that wakes. The answer is judged as the answer to a request a user event started when one did, and as a call without a stamp when a timer or a notify did. |
+| `elapse(duration)` | Moves the test's clock from sleep to sleep, finishing those of the session and of the gadget scope in time order, judged without a stamp: a `dismiss` after a sleep fails the test. |
+| `run_woken()` | The call the host makes for a session whose tasks another owner woke, with no events. Does nothing when none is ready. |
 | `close()` | Ends the session. |
 
 Each call returns the `Cmd` the view answered. The readers are `tree()`,

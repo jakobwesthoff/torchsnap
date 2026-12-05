@@ -12,10 +12,12 @@
 // - Query:   generates 50,000 petname entries when it starts
 //            and ranks them with the launcher's matcher
 // - View:    `!` opens the echo view, which shows what is typed
-//            after it and copies it
+//            after it, copies it and fetches https://example.com
+//            in a task to show its status and size
 // =========================================================
 
 use serde::{Deserialize, Serialize};
+use torchsnap_gadget_sdk::http_types::{HttpMethod, HttpRequest};
 use torchsnap_gadget_sdk::prelude::*;
 
 mod petnames;
@@ -103,14 +105,38 @@ impl Gadget for HelloWorld {
 // The echo view, behind `!`
 // =========================================================
 
-/// Shows what is typed after `!` and copies it.
+/// The one page the echo view fetches.
+const FETCHED_URL: &str = "https://example.com/";
+
+/// Shows what is typed after `!`, copies it, and fetches a page in a task.
 struct EchoView {
     query: String,
+    /// What the status line says about the fetch, `None` before one ran.
+    fetch: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum EchoMsg {
     Copy(String),
+    Fetch,
+    Fetched(String),
+}
+
+/// What the status line says of the fetch's outcome.
+async fn fetch_example() -> String {
+    let request = HttpRequest {
+        url: FETCHED_URL.to_owned(),
+        method: HttpMethod::Get,
+        headers: Vec::new(),
+        body: None,
+        timeout_ms: None,
+        max_body_size: None,
+        insecure_tls: false,
+    };
+    match http::fetch_async(request).await {
+        Ok(response) => format!("{}, {} bytes", response.status, response.body.len()),
+        Err(error) => format!("Could not fetch: {error}"),
+    }
 }
 
 impl View for EchoView {
@@ -124,6 +150,7 @@ impl View for EchoView {
         Ok((
             EchoView {
                 query: request.query,
+                fetch: None,
             },
             Cmd::none(),
         ))
@@ -139,6 +166,15 @@ impl View for EchoView {
                 Ok(()) => Cmd::dismiss(),
                 Err(error) => Cmd::show_message(format!("copy to clipboard: {error}")),
             },
+            // A second fetch under the same key replaces the first.
+            Event::Msg(EchoMsg::Fetch) => {
+                self.fetch = Some("Loading".into());
+                Cmd::task("fetch", async { EchoMsg::Fetched(fetch_example().await) })
+            }
+            Event::Msg(EchoMsg::Fetched(status)) => {
+                self.fetch = Some(status);
+                Cmd::none()
+            }
             _ => Cmd::none(),
         }
     }
@@ -156,11 +192,15 @@ impl View for EchoView {
         } else {
             ui::inline("echo", typed, ui::text(typed))
                 .primary("Copy", EchoMsg::Copy(typed.to_owned()))
+                .secondary("Fetch", EchoMsg::Fetch)
         };
-        ui::vstack()
+        let stack = ui::vstack()
             .child(ui::text("Hello from WASM gadget!").title())
-            .child(echo)
-            .into()
+            .child(echo);
+        match &self.fetch {
+            Some(status) => stack.child(ui::status(status)).into(),
+            None => stack.into(),
+        }
     }
 }
 
@@ -250,6 +290,74 @@ mod tests {
     #[test]
     fn the_manifest_asks_for_no_inline_view() {
         assert!(!include_str!("../manifest.toml").contains("inline-view"));
+    }
+
+    #[test]
+    fn the_fetch_slot_loads_example_com_and_shows_what_came_back() {
+        let gadget = started();
+        let mut echo = testing::open::<EchoView>(&gadget, OpenRequest::new("hi")).expect("opens");
+
+        let started_cmd = echo.run_slot("echo", Slot::Secondary);
+
+        assert_eq!(started_cmd.effects(), []);
+        assert_eq!(echo.tree().status(), Some("Loading"));
+        let pending = echo.pending();
+        assert_eq!(pending.len(), 1, "{pending:?}");
+        assert_eq!(pending[0].target, "https://example.com/");
+
+        let answered = echo.answer_http(0, testing::http_ok(vec![b'x'; 1_256]));
+
+        assert_eq!(answered.effects(), []);
+        assert_eq!(echo.tree().status(), Some("200, 1256 bytes"));
+        assert!(echo.pending().is_empty());
+    }
+
+    #[test]
+    fn a_failed_fetch_shows_why() {
+        let gadget = started();
+        let mut echo = testing::open::<EchoView>(&gadget, OpenRequest::new("hi")).expect("opens");
+        let _ = echo.run_slot("echo", Slot::Secondary);
+
+        let _ = echo.answer_http(0, Err(torchsnap_gadget_sdk::http::HttpError::Timeout));
+
+        let status = echo.tree().status().expect("a status");
+        assert!(status.starts_with("Could not fetch: "), "{status}");
+    }
+
+    #[test]
+    fn a_second_fetch_replaces_the_first() {
+        let gadget = started();
+        let mut echo = testing::open::<EchoView>(&gadget, OpenRequest::new("hi")).expect("opens");
+        let _ = echo.run_slot("echo", Slot::Secondary);
+        let first = echo.pending()[0].id;
+
+        let _ = echo.run_slot("echo", Slot::Secondary);
+
+        assert_eq!(Fakes::current().cancelled_requests(), [first]);
+        assert_eq!(echo.pending().len(), 1);
+    }
+
+    #[test]
+    fn an_empty_echo_offers_no_fetch() {
+        let gadget = started();
+        let echo = testing::open::<EchoView>(&gadget, OpenRequest::new("")).expect("opens");
+        assert!(
+            echo.tree()
+                .inline()
+                .expect("the hint")
+                .actions()
+                .secondary
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn the_manifest_grants_the_one_origin_the_fetch_needs() {
+        let manifest = include_str!("../manifest.toml");
+        assert!(
+            manifest.contains("origins = [\"https://example.com\"]"),
+            "{manifest}"
+        );
     }
 
     #[test]

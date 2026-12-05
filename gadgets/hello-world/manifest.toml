@@ -10,3 +10,7 @@ level = 1
 
 [permissions]
 clipboard = true
+
+# The echo view's fetch.
+[permissions.http]
+origins = ["https://example.com"]

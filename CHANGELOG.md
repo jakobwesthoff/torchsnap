@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- For gadget authors: a view can run tasks. `Cmd::task` and `Cmd::run` in
+  a view's `open` and `update` await requests such as `http::fetch_async`
+  while the view keeps answering, and closing the view cancels them. The
+  test harness answers them (`session.pending()`, `answer_http`,
+  `answer_command`, `answer_metadata`, `elapse`). A native view's tasks
+  need `Send` futures and are aborted at their next await.
+
 - Gadget views draw a titled group (`ui::group`) as a bordered section
   in the launcher, and a screen reader says the label of an icon that
   has one, also as a row's accessory.
