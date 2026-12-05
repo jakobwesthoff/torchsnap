@@ -6,6 +6,7 @@
 //! console setting is on (ADR 0084).
 
 mod collector;
+mod file_text;
 mod log;
 mod log_crate;
 mod record;
@@ -13,6 +14,7 @@ mod start;
 mod view;
 
 pub use collector::{Batch, Closed, Collector, Limits, RingLimits, STUCK_AFTER, Subscription};
+pub use file_text::{FILE_PRECUT_BYTES, file_text};
 pub use log::{Log, Operation};
 pub use log_crate::GADGET_KEY;
 pub use record::{
