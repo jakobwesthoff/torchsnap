@@ -321,6 +321,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The shortcut recorder shows punctuation keys as their character (`,`
   instead of `Comma`), as the launcher's key hints do. A screen reader
   says `Escape`, `Page Up`, `Page Down` and `Comma` for those keys.
+- `just doctor` lists ripgrep and git as required tools, which `just lint`
+  needs. A test in `tools/tests/` fails when a tool that `just fullcycle`
+  calls is missing from the doctor list.
 
 ### Removed
 

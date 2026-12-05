@@ -46,6 +46,8 @@ doctor:
     check jq          "read the app version in the bundle and release recipes" "brew install jq"
     check shellcheck  "lint shell scripts in \`just lint\`" "brew install shellcheck"
     check python3     "tool scripts and their tests under tools/" "brew install python"
+    check git         "\`tools/lint-shell\` lists the scripts to lint through git" "xcode-select --install"
+    check rg          "colour-literal scan in \`just lint\`" "brew install ripgrep"
 
     # `tools/toml-get` and `tools/list-bundled-gadgets` read TOML with
     # `tomllib`, which Python has from 3.11.

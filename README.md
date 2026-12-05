@@ -59,9 +59,10 @@ Design rationale for individual subsystems lives in
 
 1. Install [`just`](https://github.com/casey/just), then run
    `just doctor`. It checks the external tools the recipes need,
-   among them rustup, jq, shellcheck, Python 3.11 or newer, Xcode with
-   its Metal toolchain, zip, wasm-tools, ImageMagick, curl and uv, and
-   lists how to install the missing ones.
+   among them rustup, jq, git, ripgrep, shellcheck, cargo-about,
+   Python 3.11 or newer, Xcode with its Metal toolchain, zip,
+   wasm-tools, ImageMagick, curl and uv, and lists how to install the
+   missing ones.
 2. Run `just install`. It generates the gitignored assets the build
    reads (the timezone data and the DuckDuckGo bang database, which it
    downloads), regenerates the tray icon in `assets/tray-icon/` when its
