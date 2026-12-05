@@ -1,0 +1,108 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! AppKit calls GPUI has no API for: preparing, moving and showing a
+//! window after creation, the cursor position, and the screens' work
+//! areas. All of them run on the main thread, which GPUI's foreground
+//! executor is.
+
+use objc2::MainThreadMarker;
+use objc2::rc::Retained;
+use objc2_app_kit::{NSEvent, NSScreen, NSView, NSWindow, NSWindowButton};
+use objc2_foundation::{NSPoint, NSRect, NSSize};
+
+use crate::{NativeWindow, PlatformError, PlatformResult, RawWindowHandle, Rect, Screen};
+
+pub struct MacWindow {
+    mtm: MainThreadMarker,
+}
+
+impl MacWindow {
+    pub fn new(mtm: MainThreadMarker) -> Self {
+        Self { mtm }
+    }
+}
+
+/// The `NSWindow` behind a GPUI window's AppKit handle.
+fn ns_window(
+    handle: RawWindowHandle,
+    operation: &'static str,
+) -> PlatformResult<Retained<NSWindow>> {
+    let RawWindowHandle::AppKit(appkit) = handle else {
+        return Err(PlatformError::failed(
+            operation,
+            "not an AppKit window handle",
+        ));
+    };
+    // SAFETY: GPUI's AppKit handle points at the window's content view,
+    // which lives as long as the window, and the trait runs on the main
+    // thread, where AppKit objects may be touched.
+    let view: &NSView = unsafe { appkit.ns_view.cast::<NSView>().as_ref() };
+    view.window()
+        .ok_or_else(|| PlatformError::failed(operation, "the view has no window"))
+}
+
+fn to_rect(rect: NSRect) -> Rect {
+    Rect::new(
+        rect.origin.x,
+        rect.origin.y,
+        rect.size.width,
+        rect.size.height,
+    )
+}
+
+impl NativeWindow for MacWindow {
+    fn prepare_panel(&self, window: RawWindowHandle) -> PlatformResult<()> {
+        let window = ns_window(window, "NativeWindow::prepare_panel")?;
+        window.setHasShadow(false);
+        window.setHidesOnDeactivate(false);
+        for button in [
+            NSWindowButton::CloseButton,
+            NSWindowButton::MiniaturizeButton,
+            NSWindowButton::ZoomButton,
+        ] {
+            if let Some(button) = window.standardWindowButton(button) {
+                button.setHidden(true);
+            }
+        }
+        Ok(())
+    }
+
+    fn set_frame(&self, window: RawWindowHandle, frame: Rect) -> PlatformResult<()> {
+        let window = ns_window(window, "NativeWindow::set_frame")?;
+        window.setFrame_display(
+            NSRect::new(
+                NSPoint::new(frame.x, frame.y),
+                NSSize::new(frame.width, frame.height),
+            ),
+            true,
+        );
+        Ok(())
+    }
+
+    fn show_without_activation(&self, window: RawWindowHandle) -> PlatformResult<()> {
+        let window = ns_window(window, "NativeWindow::show_without_activation")?;
+        window.makeKeyAndOrderFront(None);
+        Ok(())
+    }
+
+    fn screens(&self) -> Vec<Screen> {
+        NSScreen::screens(self.mtm)
+            .into_iter()
+            .map(|screen| Screen {
+                frame: to_rect(screen.frame()),
+                work_area: to_rect(screen.visibleFrame()),
+            })
+            .collect()
+    }
+
+    fn cursor(&self) -> (f64, f64) {
+        let location = NSEvent::mouseLocation();
+        (location.x, location.y)
+    }
+
+    fn main_screen_scale(&self) -> f64 {
+        NSScreen::mainScreen(self.mtm).map_or(2.0, |screen| screen.backingScaleFactor())
+    }
+}

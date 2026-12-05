@@ -7327,15 +7327,11 @@ version = "0.16.0"
 dependencies = [
  "anyhow",
  "futures",
- "global-hotkey",
  "gpui",
  "gpui_apple",
  "gpui_platform",
  "image",
  "log",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
  "rand 0.9.5",
  "raw-window-handle",
  "serde",
@@ -7343,6 +7339,8 @@ dependencies = [
  "smallvec",
  "tokio",
  "torchsnap-core",
+ "torchsnap-platform",
+ "torchsnap-ui",
 ]
 
 [[package]]
@@ -7412,6 +7410,10 @@ name = "torchsnap-ui"
 version = "0.0.0"
 dependencies = [
  "comrak",
+ "gpui",
+ "gpui_apple",
+ "gpui_platform",
+ "image",
  "log",
 ]
 

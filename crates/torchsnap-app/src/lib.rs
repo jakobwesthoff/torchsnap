@@ -1,0 +1,28 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Torchsnap's windows, models and the bridge to `torchsnap-core`, over
+//! GPUI. `main.rs` holds the steps before GPUI runs; [`start`] the rest of
+//! the start order.
+
+pub mod adapters;
+pub mod app_state;
+pub mod bridge;
+pub mod install;
+pub mod keymap;
+pub mod log;
+pub mod models;
+pub mod platform;
+pub mod ports;
+pub mod shared;
+pub mod shell;
+pub mod shortcuts;
+pub mod single_instance;
+pub mod start;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+pub mod tray;
+pub mod update;
+pub mod welcome;
+pub mod windows;

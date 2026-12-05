@@ -6,6 +6,29 @@ license = "MPL-2.0"
 publish = false
 description = "Torchsnap's GPUI components and theme, free of Torchsnap's domain types"
 
+[features]
+# The layout probe and the screenshot harness for tests of GPUI views, in
+# this crate and in the app crate.
+test-support = [
+    "gpui/test-support",
+    "dep:gpui_platform",
+    "gpui_platform/test-support",
+    "dep:gpui_apple",
+    "dep:image",
+]
+
 [dependencies]
 comrak = { version = "0.59", default-features = false }
+gpui.workspace = true
 log = "0.4"
+# The screenshot harness: the headless renderer, the macOS text system for
+# real glyphs, and PNG files for references.
+gpui_platform = { workspace = true, optional = true }
+gpui_apple = { workspace = true, optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+gpui_platform = { workspace = true, features = ["test-support"] }
+gpui_apple.workspace = true
+image = { version = "0.25", default-features = false, features = ["png"] }

@@ -1,0 +1,238 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! A recording fake of every platform service, one file per trait. All
+//! services share one [`Fake`]: a test scripts its answers through
+//! [`Fake::state`] and reads what the app did from [`Fake::calls`].
+
+mod app_discovery;
+mod appearance;
+mod bundle;
+mod clipboard;
+mod hotkeys;
+mod icons;
+mod key_capture;
+mod login_item;
+mod opener;
+mod resources;
+mod settings_discovery;
+mod single_instance;
+mod system;
+mod tray;
+mod window;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt::Display;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use crate::{
+    DiscoveredApp, HotkeyBinding, InstanceRole, KeyCode, MainThreadPlatform, Platform,
+    PlatformError, PlatformResult, Rect, Screen, SettingsPane, TrayMenuItem,
+};
+
+/// What the fake answers, and what the app left in it.
+#[derive(Debug)]
+pub struct FakeState {
+    /// Every recorded call as `Trait::method` plus its arguments, in order.
+    pub calls: Vec<String>,
+    /// Operations (`Trait::method`) that fail instead of succeeding.
+    pub failing: BTreeSet<&'static str>,
+    pub screens: Vec<Screen>,
+    pub cursor: (f64, f64),
+    pub scale: f64,
+    pub clipboard: Option<String>,
+    pub login_enabled: bool,
+    pub reduce_motion: bool,
+    pub resource_dir: Option<PathBuf>,
+    pub instance_role: InstanceRole,
+    pub bundle_path: Option<PathBuf>,
+    pub apps: Vec<DiscoveredApp>,
+    pub settings_panes: Vec<SettingsPane>,
+    pub file_icons: HashMap<PathBuf, Vec<u8>>,
+    pub locale: Option<String>,
+    pub os_version: String,
+    /// The bindings `Hotkeys::replace` accepted last.
+    pub hotkeys: Vec<HotkeyBinding>,
+    /// Keys `Hotkeys::replace` refuses, with the reason.
+    pub refused_hotkeys: BTreeMap<String, String>,
+    pub hotkeys_paused: bool,
+    pub tray_menu: Vec<TrayMenuItem>,
+    pub hidden_tray_items: BTreeSet<String>,
+    pub capturing: bool,
+    pub captured_key: Option<KeyCode>,
+}
+
+impl Default for FakeState {
+    /// One 1440x900 screen with a menu bar, the cursor in its middle, a
+    /// Retina scale and a first instance.
+    fn default() -> Self {
+        let frame = Rect::new(0.0, 0.0, 1440.0, 900.0);
+        Self {
+            calls: Vec::new(),
+            failing: BTreeSet::new(),
+            screens: vec![Screen {
+                frame,
+                work_area: Rect::new(0.0, 0.0, 1440.0, 875.0),
+            }],
+            cursor: (720.0, 450.0),
+            scale: 2.0,
+            clipboard: None,
+            login_enabled: false,
+            reduce_motion: false,
+            resource_dir: None,
+            instance_role: InstanceRole::Primary,
+            bundle_path: None,
+            apps: Vec::new(),
+            settings_panes: Vec::new(),
+            file_icons: HashMap::new(),
+            locale: Some("en-US".to_owned()),
+            os_version: "15.0".to_owned(),
+            hotkeys: Vec::new(),
+            refused_hotkeys: BTreeMap::new(),
+            hotkeys_paused: false,
+            tray_menu: Vec::new(),
+            hidden_tray_items: BTreeSet::new(),
+            capturing: false,
+            captured_key: None,
+        }
+    }
+}
+
+/// The recording fake. Clones share one state.
+#[derive(Debug, Clone, Default)]
+pub struct Fake {
+    state: Arc<Mutex<FakeState>>,
+}
+
+impl Fake {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The `Send + Sync` services, all backed by this fake.
+    pub fn platform(&self) -> Platform {
+        Platform {
+            opener: Arc::new(self.clone()),
+            clipboard: Arc::new(self.clone()),
+            login_item: Arc::new(self.clone()),
+            appearance: Arc::new(self.clone()),
+            resources: Arc::new(self.clone()),
+            single_instance: Arc::new(self.clone()),
+            bundle: Arc::new(self.clone()),
+            app_discovery: Arc::new(self.clone()),
+            settings_discovery: Arc::new(self.clone()),
+            icons: Arc::new(self.clone()),
+            system: Arc::new(self.clone()),
+        }
+    }
+
+    /// The main-thread services, all backed by this fake.
+    pub fn main_thread(&self) -> MainThreadPlatform {
+        MainThreadPlatform {
+            window: Rc::new(self.clone()),
+            hotkeys: Rc::new(self.clone()),
+            tray: Rc::new(self.clone()),
+            key_capture: Rc::new(self.clone()),
+        }
+    }
+
+    pub fn state(&self) -> MutexGuard<'_, FakeState> {
+        // A test that panicked while holding the lock has failed already;
+        // its state is still the best evidence for the next assertion.
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn calls(&self) -> Vec<String> {
+        self.state().calls.clone()
+    }
+
+    /// Makes `operation` (`Trait::method`) fail from now on.
+    pub fn fail(&self, operation: &'static str) {
+        self.state().failing.insert(operation);
+    }
+
+    fn record(&self, operation: &'static str, detail: impl Display) -> PlatformResult<()> {
+        let mut state = self.state();
+        let detail = detail.to_string();
+        state.calls.push(if detail.is_empty() {
+            operation.to_owned()
+        } else {
+            format!("{operation} {detail}")
+        });
+        if state.failing.contains(operation) {
+            return Err(PlatformError::failed(operation, "set to fail by the test"));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+    use crate::HotKey;
+
+    #[test]
+    fn calls_are_recorded_in_order_with_their_arguments() {
+        let fake = Fake::new();
+        let platform = fake.platform();
+        platform
+            .opener
+            .open_url("https://example.com")
+            .expect("fake opens");
+        platform
+            .opener
+            .reveal_path(Path::new("/tmp/a"))
+            .expect("fake reveals");
+        assert_eq!(
+            fake.calls(),
+            [
+                "Opener::open_url https://example.com",
+                "Opener::reveal_path /tmp/a"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failing_operation_is_recorded_and_returns_its_error() {
+        let fake = Fake::new();
+        fake.fail("LoginItem::set_enabled");
+        let result = fake.platform().login_item.set_enabled(true);
+        assert!(matches!(
+            result,
+            Err(PlatformError::Failed {
+                operation: "LoginItem::set_enabled",
+                ..
+            })
+        ));
+        assert!(!fake.state().login_enabled);
+        assert_eq!(fake.calls(), ["LoginItem::set_enabled true"]);
+    }
+
+    #[test]
+    fn hotkeys_keep_the_accepted_bindings_and_report_refused_ones() {
+        let fake = Fake::new();
+        fake.state()
+            .refused_hotkeys
+            .insert("gadget.b".into(), "taken".into());
+        let binding = |key: &str| HotkeyBinding {
+            key: key.into(),
+            accelerator: "Alt+KeyA".parse::<HotKey>().expect("accelerator parses"),
+        };
+        let refused = fake
+            .main_thread()
+            .hotkeys
+            .replace(vec![binding("gadget.a"), binding("gadget.b")]);
+        assert_eq!(
+            refused,
+            BTreeMap::from([("gadget.b".into(), "taken".into())])
+        );
+        assert_eq!(fake.state().hotkeys, vec![binding("gadget.a")]);
+    }
+}

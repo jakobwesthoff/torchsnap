@@ -8,6 +8,11 @@ license = "MPL-2.0"
 publish = false
 description = "Torchsnap's windows, models and bridge over GPUI, and the `torchsnap` binary"
 
+[features]
+# The fake launcher port and the platform fakes for tests of models and
+# windows.
+test-support = ["torchsnap-ui/test-support"]
+
 # Existing users' LaunchAgent points at `Contents/MacOS/torchsnap`.
 [[bin]]
 name = "torchsnap"
@@ -16,14 +21,10 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"
 futures = "0.3"
-global-hotkey = "0.8"
 gpui.workspace = true
 gpui_platform.workspace = true
 image = { version = "0.25", default-features = false, features = ["webp", "png", "ico"] }
 log = "0.4"
-objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSView", "NSResponder", "NSButton", "NSControl", "NSApplication", "NSRunningApplication", "NSScreen", "NSEvent", "NSGraphics", "NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSPasteboard"] }
-objc2-foundation = "0.3"
 rand = "0.9"
 raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }
@@ -31,8 +32,11 @@ serde_json = "1"
 smallvec = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 torchsnap-core = { version = "0.16.0", path = "../torchsnap-core" }
+torchsnap-platform = { path = "../torchsnap-platform" }
+torchsnap-ui = { path = "../torchsnap-ui" }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }
 gpui_apple.workspace = true
+torchsnap-ui = { path = "../torchsnap-ui", features = ["test-support"] }

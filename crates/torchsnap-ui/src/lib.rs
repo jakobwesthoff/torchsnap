@@ -4,3 +4,8 @@
 
 //! Torchsnap's GPUI components and theme. Imports no other Torchsnap
 //! crate (ADR 0073).
+
+pub mod assets;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+pub mod theme;
