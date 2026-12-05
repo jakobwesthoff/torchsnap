@@ -25,7 +25,7 @@ use chrono::Utc;
 use cron::Schedule;
 use tokio::task::JoinHandle;
 
-use crate::commands::types::{CatalogEntry, GadgetResponse, PostAction};
+use crate::commands::types::{CatalogEntry, GadgetResponse, NativeOutcome};
 use crate::gadgets::{ErasedSearch, Gadget, GadgetShortcut};
 use crate::settings::SettingsInit;
 use crate::settings::page::SHORTCUT_KEY_PREFIX;
@@ -903,7 +903,7 @@ impl Gadget for WasmGadgetBridge {
 
     /// Calls the guest's `shortcut-pressed` export (ADR 77) and returns
     /// the post action it answers with.
-    fn handle_shortcut(&self, shortcut_id: &str) -> anyhow::Result<PostAction> {
+    fn handle_shortcut(&self, shortcut_id: &str) -> anyhow::Result<NativeOutcome> {
         let Some(instance) = self.current_instance() else {
             self.log_dispatched_while_disabled(&format!("handle_shortcut({shortcut_id})"));
             anyhow::bail!("handle_shortcut() called on disabled gadget");
@@ -987,7 +987,7 @@ impl ErasedSearch for WasmGadgetBridge {
         }
     }
 
-    fn execute(&self, command: &str) -> anyhow::Result<PostAction> {
+    fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
         let Some(instance) = self.current_instance() else {
             self.log_dispatched_while_disabled("execute()");
             anyhow::bail!("execute() called on disabled gadget");
@@ -1522,16 +1522,16 @@ mod tests {
     }
 
     #[test]
-    fn a_shortcut_press_reaches_the_gadget_and_returns_its_post_action() {
+    fn a_shortcut_press_reaches_the_gadget_and_returns_its_outcome() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
         bridge.ensure_instance().expect("instantiate");
         assert_eq!(last_press_seen_by_guest(&bridge), "none");
 
-        let post_action =
+        let outcome =
             Gadget::handle_shortcut(&bridge, "open-history").expect("the press is delivered");
 
-        assert!(matches!(post_action, PostAction::OpenSettings));
+        assert_eq!(outcome, NativeOutcome::open_settings());
         assert_eq!(last_press_seen_by_guest(&bridge), "open-history");
     }
 
@@ -1541,10 +1541,10 @@ mod tests {
         let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
         bridge.ensure_instance().expect("instantiate");
 
-        let post_action =
+        let outcome =
             Gadget::handle_shortcut(&bridge, "quick-add").expect("the press is delivered");
 
-        assert!(matches!(post_action, PostAction::Nothing));
+        assert_eq!(outcome, NativeOutcome::none());
         assert_eq!(last_press_seen_by_guest(&bridge), "quick-add");
     }
 

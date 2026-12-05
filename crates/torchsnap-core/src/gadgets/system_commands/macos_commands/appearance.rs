@@ -10,7 +10,7 @@
 // which avoids osascript roundtrips on every keystroke.
 // =========================================================
 
-use crate::commands::types::{CatalogEntry, EntryIcon, PostAction};
+use crate::commands::types::{CatalogEntry, EntryIcon, NativeOutcome};
 use crate::gadgets::system_commands::{RunCommand, SystemCommand, run_on_enter};
 use crate::platform::macos::osascript;
 
@@ -48,10 +48,10 @@ impl SystemCommand for ToggleAppearance {
         }
     }
 
-    fn execute(&self) -> anyhow::Result<PostAction> {
+    fn execute(&self) -> anyhow::Result<NativeOutcome> {
         osascript::run(
             r#"tell application "System Events" to tell appearance preferences to set dark mode to not dark mode"#,
         )?;
-        Ok(PostAction::Dismiss)
+        Ok(NativeOutcome::dismiss())
     }
 }

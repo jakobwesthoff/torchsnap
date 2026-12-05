@@ -13,9 +13,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use torchsnap_core::commands::types::{
-    self as core_types, PostAction as CorePostAction, ResultSource, Slot,
-};
+use torchsnap_core::commands::types::{self as core_types, Effect, ResultSource, Slot};
 use torchsnap_core::error::SharedError;
 use torchsnap_core::gadget_host::GadgetHost;
 use torchsnap_core::host::HostServices;
@@ -94,11 +92,11 @@ impl LauncherPort for CoreLauncher {
         entry_id: &str,
         slot: ActionSlot,
     ) -> Result<PostAction, SharedError> {
-        let post_action = self
+        let effects = self
             .host
             .execute(source, entry_id, core_slot(slot), self.services.as_ref())
             .map_err(SharedError::from)?;
-        Ok(convert_post_action(post_action))
+        Ok(convert_effects(&effects))
     }
 
     fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
@@ -228,20 +226,24 @@ fn ui_slot(slot: Slot) -> ActionSlot {
     }
 }
 
-/// Quit and the settings windows already ran through the host services
-/// when the core hands the action over.
-fn convert_post_action(post_action: CorePostAction) -> PostAction {
-    match post_action {
-        CorePostAction::Dismiss => PostAction::Dismiss,
-        // The launcher has no custom views yet; it tells the user.
-        CorePostAction::ShowCustomUI { .. } => PostAction::ViewUnavailable,
-        CorePostAction::Nothing
-        | CorePostAction::KeepOpen
-        | CorePostAction::Quit
-        | CorePostAction::ShowSettings
-        | CorePostAction::OpenSettings
-        | CorePostAction::ShowDevtools => PostAction::KeepOpen,
+/// Fold the effects the host leaves for the launcher into the one answer
+/// it acts on. Quit and the settings windows already ran through the
+/// host services when the core hands the effects over. A request for a
+/// view wins over `Dismiss`, so the user learns why nothing opened.
+fn convert_effects(effects: &[Effect]) -> PostAction {
+    let mut answer = PostAction::KeepOpen;
+    for effect in effects {
+        match effect {
+            Effect::OpenView(_) => return PostAction::ViewUnavailable,
+            Effect::Dismiss => answer = PostAction::Dismiss,
+            // The launcher has no line to show a message in.
+            other => log::warn!(
+                "Dropped the {} effect: the launcher cannot show it",
+                other.name()
+            ),
+        }
     }
+    answer
 }
 
 fn convert_message(message: core_types::SearchMessage) -> Option<SearchMessage> {
@@ -330,6 +332,7 @@ fn utf16_to_char_indices(text: &str, utf16_offsets: &[u32]) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use torchsnap_core::commands::types::ViewRequest;
 
     #[test]
     fn an_icon_file_that_cannot_be_opened_is_logged_with_the_cause() {
@@ -359,31 +362,35 @@ mod tests {
     }
 
     #[test]
-    fn post_actions_fold_into_what_the_launcher_acts_on() {
-        let view = CorePostAction::ShowCustomUI {
-            view: "history".into(),
-            data: None,
-        };
-        let folded: Vec<PostAction> = [
-            CorePostAction::Dismiss,
-            CorePostAction::Nothing,
-            CorePostAction::KeepOpen,
-            view,
-            CorePostAction::ShowSettings,
-        ]
-        .into_iter()
-        .map(convert_post_action)
-        .collect();
-        assert_eq!(
-            folded,
-            [
+    fn effects_fold_into_what_the_launcher_acts_on() {
+        let view = || Effect::OpenView(ViewRequest::named("history"));
+        let cases: [(Vec<Effect>, PostAction); 8] = [
+            (vec![], PostAction::KeepOpen),
+            (vec![Effect::Dismiss], PostAction::Dismiss),
+            (vec![view()], PostAction::ViewUnavailable),
+            // The user learns why nothing opened, so the view wins.
+            (vec![Effect::Dismiss, view()], PostAction::ViewUnavailable),
+            (vec![view(), Effect::Dismiss], PostAction::ViewUnavailable),
+            // The launcher has no line for a message yet.
+            (
+                vec![Effect::ShowMessage("done".into())],
+                PostAction::KeepOpen,
+            ),
+            (
+                vec![Effect::ShowMessage("done".into()), Effect::Dismiss],
                 PostAction::Dismiss,
+            ),
+            (
+                vec![Effect::Extension {
+                    kind: "x".into(),
+                    args: Vec::new(),
+                }],
                 PostAction::KeepOpen,
-                PostAction::KeepOpen,
-                PostAction::ViewUnavailable,
-                PostAction::KeepOpen,
-            ]
-        );
+            ),
+        ];
+        for (effects, expected) in cases {
+            assert_eq!(convert_effects(&effects), expected, "{effects:?}");
+        }
     }
 
     #[test]
@@ -801,7 +808,7 @@ mod tests {
     // ---- execute ----
 
     use torchsnap_core::app_dirs::AppDirs;
-    use torchsnap_core::commands::types::{Action, CatalogEntry, EntryActions};
+    use torchsnap_core::commands::types::{Action, CatalogEntry, EntryActions, NativeOutcome};
     use torchsnap_core::frecency::FrecencyStore;
     use torchsnap_core::gadget_host::ProvisioningContext;
     use torchsnap_core::gadgets::{ErasedSearch, Gadget};
@@ -834,10 +841,10 @@ mod tests {
                 .collect()
         }
 
-        fn execute(&self, command: &str) -> anyhow::Result<CorePostAction> {
+        fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
             match command {
                 "fail" => Err(anyhow::anyhow!("the socket is closed").context("run the command")),
-                _ => Ok(CorePostAction::Dismiss),
+                _ => Ok(NativeOutcome::dismiss()),
             }
         }
     }

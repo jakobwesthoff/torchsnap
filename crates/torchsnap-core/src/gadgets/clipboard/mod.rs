@@ -43,7 +43,7 @@ use clipboard_rs::{
 };
 
 use crate::caps::{CapRequest, ProvisionedCaps};
-use crate::commands::types::{CatalogEntry, EntryActions, EntryIcon, PostAction};
+use crate::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
 use crate::platform::clipboard::ClipboardPlatform;
 use crate::settings::SettingsInit;
 
@@ -350,11 +350,8 @@ impl Gadget for ClipboardGadget {
         Some(settings_page::page())
     }
 
-    fn handle_shortcut(&self, _shortcut_id: &str) -> anyhow::Result<PostAction> {
-        Ok(PostAction::ShowCustomUI {
-            view: "history".into(),
-            data: None,
-        })
+    fn handle_shortcut(&self, _shortcut_id: &str) -> anyhow::Result<NativeOutcome> {
+        Ok(NativeOutcome::open_view("history"))
     }
 
     fn enable(&self) -> anyhow::Result<()> {
@@ -601,12 +598,9 @@ impl Search for ClipboardGadget {
         }]
     }
 
-    fn execute(&self, command: Command) -> Result<PostAction> {
+    fn execute(&self, command: Command) -> Result<NativeOutcome> {
         match command {
-            Command::ShowHistory => Ok(PostAction::ShowCustomUI {
-                view: "history".into(),
-                data: None,
-            }),
+            Command::ShowHistory => Ok(NativeOutcome::open_view("history")),
         }
     }
 }
@@ -681,11 +675,18 @@ mod tests {
         let primary = entries[0].actions.primary.as_ref().expect("primary action");
         assert_eq!(primary.command, Command::ShowHistory);
 
-        let post_action = Search::execute(&gadget, Command::ShowHistory).expect("runs");
-        assert!(matches!(
-            post_action,
-            PostAction::ShowCustomUI { ref view, data: None } if view == "history"
-        ));
+        let outcome = Search::execute(&gadget, Command::ShowHistory).expect("runs");
+        assert_eq!(outcome, NativeOutcome::open_view("history"));
+    }
+
+    #[test]
+    fn the_shortcut_opens_the_history_view() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let gadget = gadget_with_data_dir(dir.path());
+
+        let outcome = Gadget::handle_shortcut(&gadget, "open-clipboard").expect("runs");
+
+        assert_eq!(outcome, NativeOutcome::open_view("history"));
     }
 
     #[test]

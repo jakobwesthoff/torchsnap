@@ -260,7 +260,10 @@ impl WasmGadgetInstance {
     /// Call the guest's `shortcut-pressed` export for the shortcut `id`
     /// declared in the manifest. A gadget error comes back as `Err`
     /// with the gadget's text.
-    pub fn shortcut_pressed(&self, id: &str) -> anyhow::Result<crate::commands::types::PostAction> {
+    pub fn shortcut_pressed(
+        &self,
+        id: &str,
+    ) -> anyhow::Result<crate::commands::types::NativeOutcome> {
         let op = self.console.op("gadget.shortcut");
         op.field("shortcut", id);
         let mut call = self.begin_call(&op);
@@ -456,7 +459,7 @@ impl WasmGadgetInstance {
 
     /// Call the guest's `execute` export with the command of the
     /// triggered action, exactly as the guest returned it.
-    pub fn execute(&self, command: &str) -> anyhow::Result<crate::commands::types::PostAction> {
+    pub fn execute(&self, command: &str) -> anyhow::Result<crate::commands::types::NativeOutcome> {
         let op = self.console.op("gadget.execute");
         op.field("command", command);
         let mut call = self.begin_call(&op);

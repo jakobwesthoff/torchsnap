@@ -10,7 +10,7 @@
 
 use std::process::Command;
 
-use crate::commands::types::{CatalogEntry, EntryIcon, PostAction};
+use crate::commands::types::{CatalogEntry, EntryIcon, NativeOutcome};
 use crate::gadgets::system_commands::{RunCommand, SystemCommand, run_on_enter};
 use crate::platform::macos::osascript;
 
@@ -47,9 +47,9 @@ impl SystemCommand for EmptyTrash {
         }
     }
 
-    fn execute(&self) -> anyhow::Result<PostAction> {
+    fn execute(&self) -> anyhow::Result<NativeOutcome> {
         osascript::run(r#"tell application "Finder" to empty trash"#)?;
-        Ok(PostAction::Dismiss)
+        Ok(NativeOutcome::dismiss())
     }
 }
 
@@ -79,13 +79,13 @@ impl SystemCommand for StartScreenSaver {
         }
     }
 
-    fn execute(&self) -> anyhow::Result<PostAction> {
+    fn execute(&self) -> anyhow::Result<NativeOutcome> {
         run_tool(
             Command::new("open").args(["-a", "ScreenSaverEngine"]),
             "start screen saver",
         )?;
 
-        Ok(PostAction::Dismiss)
+        Ok(NativeOutcome::dismiss())
     }
 }
 
@@ -120,9 +120,9 @@ impl SystemCommand for EjectDisc {
         }
     }
 
-    fn execute(&self) -> anyhow::Result<PostAction> {
+    fn execute(&self) -> anyhow::Result<NativeOutcome> {
         run_tool(Command::new("drutil").arg("eject"), "eject disc via drutil")?;
 
-        Ok(PostAction::Dismiss)
+        Ok(NativeOutcome::dismiss())
     }
 }

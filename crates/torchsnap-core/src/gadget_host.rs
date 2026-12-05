@@ -34,8 +34,8 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
 use crate::commands::types::{
-    GadgetResponse, GadgetViewRef, PostAction, ResultSource, ScoredEntry, SearchMessage, Slot,
-    SourcedEntry,
+    Effect, GadgetResponse, GadgetViewRef, HostEffect, ResultSource, ScoredEntry, SearchMessage,
+    Slot, SourcedEntry,
 };
 use crate::console::{Collector, Log};
 use crate::entry_store::{EntryStore, SearchGeneration};
@@ -135,15 +135,15 @@ fn dispatch_shortcut(services: &dyn HostServices, console: &Log, target: &Shortc
             shortcut_id,
             owner,
         } => match owner.handle_shortcut(shortcut_id) {
-            Ok(PostAction::ShowCustomUI { view, data }) => {
-                services.show_launcher_with_gadget_view(gadget_id, &view, data);
-            }
-            // No launcher is open to dismiss or keep open, so only the
-            // host's share of the action matters.
-            Ok(post_action) => {
-                if let (Some(effect), _) = split_post_action(post_action) {
-                    apply_host_effect(services, gadget_id, effect);
-                }
+            Ok(outcome) => {
+                apply_host_effect(services, outcome.host);
+                apply_effects(
+                    services,
+                    console,
+                    gadget_id,
+                    EntryPoint::Shortcut,
+                    outcome.effects,
+                );
             }
             Err(e) => {
                 crate::record!(
@@ -159,42 +159,85 @@ fn dispatch_shortcut(services: &dyn HostServices, console: &Log, target: &Shortc
 }
 
 // =========================================================
-// Host-level PostActions
+// What a native gadget's outcome asks of the host
 // =========================================================
 
-/// Work a gadget's `PostAction` asks the host to do outside the
-/// launcher.
-#[derive(Debug, PartialEq, Eq)]
-enum HostEffect {
-    Quit,
-    ShowSettings,
-    OpenGadgetSettings,
-    ShowDevtools,
-}
-
-/// Do the host's share of a gadget's `PostAction` for `gadget_id`.
-fn apply_host_effect(services: &dyn HostServices, gadget_id: &str, effect: HostEffect) {
+/// Do the host's share of a gadget's outcome.
+fn apply_host_effect(services: &dyn HostServices, effect: Option<HostEffect>) {
     match effect {
-        HostEffect::Quit => services.quit(),
-        HostEffect::ShowSettings => services.show_settings(None),
-        // Settings sections are keyed by gadget id.
-        HostEffect::OpenGadgetSettings => services.show_settings(Some(gadget_id)),
-        HostEffect::ShowDevtools => services.show_devtools(),
+        Some(HostEffect::Quit) => services.quit(),
+        Some(HostEffect::ShowSettings) => services.show_settings(None),
+        Some(HostEffect::ShowDevtools) => services.show_devtools(),
+        None => {}
     }
 }
 
-/// Split a gadget's `PostAction` into the host's share and what the
-/// launcher receives. The launcher has no use for host-level
-/// actions, so it gets `Dismiss` in their place.
-fn split_post_action(post_action: PostAction) -> (Option<HostEffect>, PostAction) {
-    let effect = match post_action {
-        PostAction::Quit => HostEffect::Quit,
-        PostAction::ShowSettings => HostEffect::ShowSettings,
-        PostAction::OpenSettings => HostEffect::OpenGadgetSettings,
-        PostAction::ShowDevtools => HostEffect::ShowDevtools,
-        launcher_action => return (None, launcher_action),
-    };
-    (Some(effect), PostAction::Dismiss)
+/// Where a gadget's effects came from. The launcher is open at one of
+/// them and not at the other, so the same effect means something else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EntryPoint {
+    /// The user ran an action of a search result.
+    Result,
+    /// The user pressed a gadget's global shortcut.
+    Shortcut,
+}
+
+impl EntryPoint {
+    fn name(self) -> &'static str {
+        match self {
+            EntryPoint::Result => "result",
+            EntryPoint::Shortcut => "shortcut",
+        }
+    }
+}
+
+/// Hold `effects` against `entry_point` and do what the host does
+/// itself. Returns what the launcher still has to act on: for a result
+/// action the effects it honours, for a shortcut none, since no launcher
+/// is open. Every effect that cannot be honoured is dropped with one
+/// warn about the gadget.
+fn apply_effects(
+    services: &dyn HostServices,
+    console: &Log,
+    gadget_id: &str,
+    entry_point: EntryPoint,
+    effects: Vec<Effect>,
+) -> Vec<Effect> {
+    let mut for_launcher = Vec::new();
+    for effect in effects {
+        match (entry_point, effect) {
+            (EntryPoint::Result, kept @ (Effect::Dismiss | Effect::OpenView(_))) => {
+                for_launcher.push(kept);
+            }
+            (EntryPoint::Result, kept @ Effect::ShowMessage(_)) => for_launcher.push(kept),
+            // Settings sections are keyed by gadget id. Opening Settings
+            // hides the launcher.
+            (EntryPoint::Result, Effect::OpenSettings) => {
+                services.show_settings(Some(gadget_id));
+                for_launcher.push(Effect::Dismiss);
+            }
+            (EntryPoint::Shortcut, Effect::OpenSettings) => {
+                services.show_settings(Some(gadget_id));
+            }
+            // No window draws gadget views yet, and the host answers a
+            // request for one as it always has.
+            (EntryPoint::Shortcut, Effect::OpenView(request)) => {
+                services.show_launcher_with_gadget_view(gadget_id, &request.view, None);
+            }
+            (entry_point, dropped) => {
+                crate::record!(
+                    console.for_gadget(gadget_id),
+                    Warn,
+                    "gadget.effect",
+                    effect = dropped.name();
+                    "Dropped the {} effect of {gadget_id} at a {} entry point: it has no meaning there",
+                    dropped.name(),
+                    entry_point.name()
+                );
+            }
+        }
+    }
+    for_launcher
 }
 
 // =========================================================
@@ -1545,7 +1588,7 @@ impl GadgetHost {
         entry_id: &str,
         slot: Slot,
         services: &dyn HostServices,
-    ) -> anyhow::Result<PostAction> {
+    ) -> anyhow::Result<Vec<Effect>> {
         let command = match resolve_and_record_use(
             &self.entry_store,
             &self.frecency,
@@ -1562,7 +1605,7 @@ impl GadgetHost {
                     entry = entry_id;
                     "Entry '{entry_id}' of {source} is not in the entry store (bug: the UI should only execute entries from the current search)"
                 );
-                return Ok(PostAction::Nothing);
+                return Ok(Vec::new());
             }
             Err(Unresolved::EmptySlot) => {
                 crate::record!(
@@ -1572,16 +1615,20 @@ impl GadgetHost {
                     entry = entry_id;
                     "Entry '{entry_id}' of {source} has no action in slot {slot:?} (bug: the UI should only offer filled slots)"
                 );
-                return Ok(PostAction::Nothing);
+                return Ok(Vec::new());
             }
         };
 
         let gadget_slot = find_dispatch_target(&self.slots, source)?;
-        let (effect, forwarded) = split_post_action(gadget_slot.gadget.execute(&command)?);
-        if let Some(effect) = effect {
-            apply_host_effect(services, source, effect);
-        }
-        Ok(forwarded)
+        let outcome = gadget_slot.gadget.execute(&command)?;
+        apply_host_effect(services, outcome.host);
+        Ok(apply_effects(
+            services,
+            &self.console,
+            source,
+            EntryPoint::Result,
+            outcome.effects,
+        ))
     }
 
     pub fn handle_message(
@@ -1837,7 +1884,7 @@ fn settings_pages_of(
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::commands::types::{Action, CatalogEntry, EntryActions};
+    use crate::commands::types::{Action, CatalogEntry, EntryActions, NativeOutcome};
     use crate::gadget_install::store::MemorySettings;
     use crate::gadgets::ErasedSearch;
     use global_hotkey::hotkey::HotKey as Shortcut;
@@ -1897,7 +1944,7 @@ pub(super) mod tests {
         prefixes: Vec<String>,
         catalog_entries: Vec<CatalogEntry>,
         search_response: Option<GadgetResponse>,
-        execute_response: PostAction,
+        execute_response: NativeOutcome,
         settings_page: Option<crate::settings::page::SettingsPage>,
     }
 
@@ -1909,7 +1956,7 @@ pub(super) mod tests {
                 prefixes: vec![],
                 catalog_entries: vec![],
                 search_response: None,
-                execute_response: PostAction::Nothing,
+                execute_response: NativeOutcome::none(),
                 settings_page: None,
             }
         }
@@ -1934,7 +1981,7 @@ pub(super) mod tests {
             self
         }
 
-        pub(super) fn with_execute_response(mut self, response: PostAction) -> Self {
+        pub(super) fn with_execute_response(mut self, response: NativeOutcome) -> Self {
             self.execute_response = response;
             self
         }
@@ -1963,7 +2010,7 @@ pub(super) mod tests {
             self.search_response.clone()
         }
 
-        fn execute(&self, _command: &str) -> anyhow::Result<PostAction> {
+        fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
             Ok(self.execute_response.clone())
         }
     }
@@ -2492,13 +2539,13 @@ pub(super) mod tests {
         // but we can verify the configured response is used via
         // the trait method through a slot. For now, verify the
         // field default.
-        assert!(matches!(gadget.execute_response, PostAction::Nothing));
+        assert_eq!(gadget.execute_response, NativeOutcome::none());
     }
 
     #[test]
     fn mock_execute_returns_configured_response() {
-        let gadget = MockGadget::new("test").with_execute_response(PostAction::Dismiss);
-        assert!(matches!(gadget.execute_response, PostAction::Dismiss));
+        let gadget = MockGadget::new("test").with_execute_response(NativeOutcome::dismiss());
+        assert_eq!(gadget.execute_response, NativeOutcome::dismiss());
     }
 
     // =======================================================
@@ -2625,38 +2672,6 @@ pub(super) mod tests {
             .try_send(())
             .expect("the slot holds the host's sender");
         assert!(shortcut_signals.try_recv().is_ok());
-    }
-
-    // -------------------------------------------------------
-    // Host-level PostActions
-    // -------------------------------------------------------
-
-    #[test]
-    fn host_level_post_actions_become_host_effects_and_dismiss() {
-        for (post_action, effect) in [
-            (PostAction::Quit, HostEffect::Quit),
-            (PostAction::ShowSettings, HostEffect::ShowSettings),
-            (PostAction::OpenSettings, HostEffect::OpenGadgetSettings),
-            (PostAction::ShowDevtools, HostEffect::ShowDevtools),
-        ] {
-            let (host, forwarded) = split_post_action(post_action);
-            assert_eq!(host, Some(effect));
-            assert!(matches!(forwarded, PostAction::Dismiss));
-        }
-    }
-
-    #[test]
-    fn launcher_post_actions_reach_the_launcher_unchanged() {
-        let (host, forwarded) = split_post_action(PostAction::KeepOpen);
-        assert_eq!(host, None);
-        assert!(matches!(forwarded, PostAction::KeepOpen));
-
-        let (host, forwarded) = split_post_action(PostAction::ShowCustomUI {
-            view: "history".into(),
-            data: None,
-        });
-        assert_eq!(host, None);
-        assert!(matches!(forwarded, PostAction::ShowCustomUI { view, .. } if view == "history"));
     }
 
     // -------------------------------------------------------
@@ -2958,8 +2973,8 @@ pub(super) mod tests {
         }
 
         impl ErasedSearch for RecordingGadget {
-            fn execute(&self, _command: &str) -> anyhow::Result<PostAction> {
-                Ok(PostAction::Nothing)
+            fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+                Ok(NativeOutcome::none())
             }
         }
 
@@ -3896,17 +3911,17 @@ mod host_services_tests {
     use super::tests::{MockGadget, scored_entry};
     use super::*;
     use crate::caps::{CapRequest, OpenerPermissions};
-    use crate::commands::types::{Action, CatalogEntry, EntryActions};
+    use crate::commands::types::{Action, CatalogEntry, EntryActions, NativeOutcome, ViewRequest};
     use crate::gadgets::{ErasedSearch, GadgetShortcut};
     use crate::host::testing::RecordingHost;
     use crate::settings::FileSettingsStore;
     use crate::settings::notifier::SettingsNotifier;
 
     /// A gadget that declares one shortcut and answers its press with a
-    /// fixed `PostAction`.
+    /// fixed `NativeOutcome`.
     struct ShortcutGadget {
         id: &'static str,
-        on_press: Mutex<Option<PostAction>>,
+        on_press: Mutex<Option<NativeOutcome>>,
     }
 
     impl ErasedSearch for ShortcutGadget {
@@ -3918,8 +3933,8 @@ mod host_services_tests {
             None
         }
 
-        fn execute(&self, _command: &str) -> anyhow::Result<PostAction> {
-            Ok(PostAction::Nothing)
+        fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+            Ok(NativeOutcome::none())
         }
     }
 
@@ -3937,7 +3952,7 @@ mod host_services_tests {
             }]
         }
 
-        fn handle_shortcut(&self, _shortcut_id: &str) -> anyhow::Result<PostAction> {
+        fn handle_shortcut(&self, _shortcut_id: &str) -> anyhow::Result<NativeOutcome> {
             self.on_press
                 .lock()
                 .expect("not poisoned")
@@ -4068,8 +4083,8 @@ mod host_services_tests {
     }
 
     impl ErasedSearch for CrashingGadget {
-        fn execute(&self, _command: &str) -> anyhow::Result<PostAction> {
-            Ok(PostAction::Nothing)
+        fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+            Ok(NativeOutcome::none())
         }
     }
 
@@ -4342,12 +4357,17 @@ mod host_services_tests {
     // -------------------------------------------------------
 
     /// Run the primary action of an entry of a gadget that answers
-    /// with `response`.
-    fn execute_with(response: PostAction) -> (Vec<String>, PostAction) {
+    /// with `outcome`. Returns the calls the host services saw, the
+    /// effects the launcher receives and the records written.
+    fn execute_with(
+        outcome: NativeOutcome,
+    ) -> (Vec<String>, Vec<Effect>, Vec<Arc<crate::console::Record>>) {
         let mut fixture = fixture();
         fixture.add_gadget(Arc::new(
-            MockGadget::new("gadget-a").with_execute_response(response),
+            MockGadget::new("gadget-a").with_execute_response(outcome),
         ));
+        let collector = Collector::new(true);
+        fixture.host.set_console(collector.log());
         let generation = fixture.host.entry_store.begin_search();
         let mut entry = scored_entry("e1", 1);
         entry.actions = EntryActions {
@@ -4359,11 +4379,42 @@ mod host_services_tests {
             .entry_store
             .insert(generation, "gadget-a", &[entry]);
 
-        let forwarded = fixture
+        let effects = fixture
             .host
             .execute("gadget-a", "e1", Slot::Primary, &*fixture.services)
             .expect("executes");
-        (fixture.services.calls(), forwarded)
+        // The collector's first record announces the console itself.
+        let records = collector.records().into_iter().skip(1).collect();
+        (fixture.services.calls(), effects, records)
+    }
+
+    fn outcome_of(effects: Vec<Effect>) -> NativeOutcome {
+        NativeOutcome {
+            effects,
+            host: None,
+        }
+    }
+
+    fn open_view(view: &str) -> Effect {
+        Effect::OpenView(ViewRequest::named(view))
+    }
+
+    /// Assert that exactly one warn about `gadget-a` names `effect` and
+    /// `entry_point`.
+    fn assert_one_drop_warn(
+        records: &[Arc<crate::console::Record>],
+        effect: &str,
+        entry_point: &str,
+    ) {
+        assert_eq!(records.len(), 1, "{records:#?}");
+        assert_eq!(records[0].level, crate::console::Level::Warn);
+        assert_eq!(records[0].gadget.as_deref(), Some("gadget-a"));
+        assert_eq!(records[0].target, "gadget.effect");
+        assert!(
+            records[0].message.contains(effect) && records[0].message.contains(entry_point),
+            "{}",
+            records[0].message
+        );
     }
 
     #[test]
@@ -4373,12 +4424,12 @@ mod host_services_tests {
         let collector = Collector::new(true);
         fixture.host.set_console(collector.log());
 
-        let forwarded = fixture
+        let effects = fixture
             .host
             .execute("gadget-a", "missing", Slot::Primary, &*fixture.services)
             .expect("executes");
 
-        assert!(matches!(forwarded, PostAction::Nothing));
+        assert_eq!(effects, []);
         let records: Vec<_> = collector.records().into_iter().skip(1).collect();
         assert_eq!(records.len(), 1, "{records:#?}");
         assert_eq!(records[0].level, crate::console::Level::Error);
@@ -4407,40 +4458,117 @@ mod host_services_tests {
     }
 
     #[test]
-    fn a_quit_action_quits_the_host_and_dismisses_the_launcher() {
-        let (calls, forwarded) = execute_with(PostAction::Quit);
+    fn a_quit_outcome_quits_the_host_and_dismisses_the_launcher() {
+        let (calls, effects, records) = execute_with(NativeOutcome::quit());
 
         assert_eq!(calls, vec!["quit"]);
-        assert!(matches!(forwarded, PostAction::Dismiss));
+        assert_eq!(effects, [Effect::Dismiss]);
+        assert_eq!(records.len(), 0, "{records:#?}");
     }
 
     #[test]
-    fn a_show_settings_action_opens_settings_without_a_section() {
-        let (calls, _) = execute_with(PostAction::ShowSettings);
+    fn a_show_settings_outcome_opens_settings_without_a_section() {
+        let (calls, effects, _) = execute_with(NativeOutcome::show_settings());
 
         assert_eq!(calls, vec!["show_settings None"]);
+        assert_eq!(effects, [Effect::Dismiss]);
     }
 
     #[test]
-    fn an_open_settings_action_opens_the_section_of_the_gadget() {
-        let (calls, _) = execute_with(PostAction::OpenSettings);
-
-        assert_eq!(calls, vec!["show_settings Some(\"gadget-a\")"]);
-    }
-
-    #[test]
-    fn a_show_devtools_action_opens_the_developer_tools() {
-        let (calls, _) = execute_with(PostAction::ShowDevtools);
+    fn a_show_devtools_outcome_opens_the_developer_tools() {
+        let (calls, effects, _) = execute_with(NativeOutcome::show_devtools());
 
         assert_eq!(calls, vec!["show_devtools"]);
+        assert_eq!(effects, [Effect::Dismiss]);
     }
 
     #[test]
-    fn a_launcher_action_asks_nothing_of_the_host() {
-        let (calls, forwarded) = execute_with(PostAction::Dismiss);
+    fn an_open_settings_effect_opens_the_section_of_the_gadget_and_dismisses() {
+        let (calls, effects, records) = execute_with(NativeOutcome::open_settings());
+
+        assert_eq!(calls, vec!["show_settings Some(\"gadget-a\")"]);
+        assert_eq!(effects, [Effect::Dismiss]);
+        assert_eq!(records.len(), 0, "{records:#?}");
+    }
+
+    #[test]
+    fn a_dismiss_outcome_asks_nothing_of_the_host() {
+        let (calls, effects, records) = execute_with(NativeOutcome::dismiss());
 
         assert!(calls.is_empty());
-        assert!(matches!(forwarded, PostAction::Dismiss));
+        assert_eq!(effects, [Effect::Dismiss]);
+        assert_eq!(records.len(), 0, "{records:#?}");
+    }
+
+    #[test]
+    fn an_outcome_without_effects_reaches_the_launcher_as_an_empty_list() {
+        let (calls, effects, records) = execute_with(NativeOutcome::none());
+
+        assert!(calls.is_empty());
+        assert_eq!(effects, []);
+        assert_eq!(records.len(), 0, "{records:#?}");
+    }
+
+    #[test]
+    fn a_result_action_keeps_open_view_and_show_message_for_the_launcher() {
+        let kept = vec![open_view("history"), Effect::ShowMessage("done".into())];
+        let (calls, effects, records) = execute_with(outcome_of(kept.clone()));
+
+        assert!(calls.is_empty());
+        assert_eq!(effects, kept);
+        assert_eq!(records.len(), 0, "{records:#?}");
+    }
+
+    #[test]
+    fn a_result_action_drops_each_effect_it_cannot_honour_with_one_warn() {
+        for effect in [
+            Effect::Close,
+            Effect::SetQuery("q".into()),
+            Effect::Select("k".into()),
+            Effect::Extension {
+                kind: "x".into(),
+                args: Vec::new(),
+            },
+        ] {
+            let name = effect.name();
+            let (calls, effects, records) = execute_with(outcome_of(vec![effect]));
+
+            assert!(calls.is_empty(), "{name}");
+            assert_eq!(effects, [], "{name}");
+            assert_one_drop_warn(&records, name, "result");
+        }
+    }
+
+    #[test]
+    fn a_result_action_keeps_the_order_of_what_it_keeps() {
+        let (_, effects, records) = execute_with(outcome_of(vec![
+            Effect::ShowMessage("a".into()),
+            Effect::Close,
+            Effect::Dismiss,
+            open_view("v"),
+        ]));
+
+        assert_eq!(
+            effects,
+            [
+                Effect::ShowMessage("a".into()),
+                Effect::Dismiss,
+                open_view("v")
+            ]
+        );
+        assert_one_drop_warn(&records, "close", "result");
+    }
+
+    #[test]
+    fn the_host_share_runs_before_the_effects_and_both_reach_their_targets() {
+        let outcome = NativeOutcome {
+            effects: vec![Effect::Dismiss],
+            host: Some(HostEffect::ShowDevtools),
+        };
+        let (calls, effects, _) = execute_with(outcome);
+
+        assert_eq!(calls, vec!["show_devtools"]);
+        assert_eq!(effects, [Effect::Dismiss]);
     }
 
     // -------------------------------------------------------
@@ -4530,77 +4658,99 @@ mod host_services_tests {
         );
     }
 
+    /// Press the shortcut of a gadget that answers with `outcome`.
+    /// Returns the calls the host services saw and the records written.
+    fn press_shortcut_answering(
+        outcome: NativeOutcome,
+    ) -> (Vec<String>, Vec<Arc<crate::console::Record>>) {
+        let mut fixture = fixture();
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        fixture.add_gadget(Arc::new(ShortcutGadget {
+            id: "things",
+            on_press: Mutex::new(Some(outcome)),
+        }));
+        let collector = Collector::new(true);
+        fixture.host.set_console(collector.log());
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        press(&fixture.services, "gadgets.things.openShortcut");
+
+        let records = collector
+            .records()
+            .into_iter()
+            .filter(|record| record.target == "gadget.effect")
+            .collect();
+        (fixture.services.calls(), records)
+    }
+
     #[test]
     fn a_gadget_shortcut_that_asks_for_a_view_shows_the_launcher_on_it() {
-        let mut fixture = fixture();
-        fixture
-            .store
-            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
-        fixture.add_gadget(Arc::new(ShortcutGadget {
-            id: "things",
-            on_press: Mutex::new(Some(PostAction::ShowCustomUI {
-                view: "main".to_string(),
-                data: Some(serde_json::json!({"page": 2})),
-            })),
-        }));
-        fixture.host.register_all_shortcuts(&fixture.services());
-
-        press(&fixture.services, "gadgets.things.openShortcut");
+        let (calls, records) = press_shortcut_answering(outcome_of(vec![open_view("main")]));
 
         assert!(
-            fixture
-                .services
-                .calls()
-                .contains(&"show_view things main Some(Object {\"page\": Number(2)})".to_string())
+            calls.contains(&"show_view things main None".to_string()),
+            "{calls:?}"
         );
+        assert_eq!(records.len(), 0, "{records:#?}");
     }
 
     #[test]
-    fn a_gadget_shortcut_without_a_view_leaves_the_launcher_alone() {
-        let mut fixture = fixture();
-        fixture
-            .store
-            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
-        fixture.add_gadget(Arc::new(ShortcutGadget {
-            id: "things",
-            on_press: Mutex::new(Some(PostAction::Nothing)),
-        }));
-        fixture.host.register_all_shortcuts(&fixture.services());
+    fn a_gadget_shortcut_without_effects_leaves_the_launcher_alone() {
+        let (calls, records) = press_shortcut_answering(NativeOutcome::none());
 
-        press(&fixture.services, "gadgets.things.openShortcut");
-
-        assert_eq!(
-            fixture.services.calls(),
-            vec!["emit ShortcutProblemsChanged"]
-        );
+        assert_eq!(calls, vec!["emit ShortcutProblemsChanged"]);
+        assert_eq!(records.len(), 0, "{records:#?}");
     }
 
     #[test]
-    fn a_gadget_shortcut_carries_out_the_host_effect_its_post_action_asks_for() {
-        for (post_action, effect) in [
-            (PostAction::Quit, "quit"),
-            (PostAction::ShowSettings, "show_settings None"),
-            (PostAction::OpenSettings, "show_settings Some(\"things\")"),
-            (PostAction::ShowDevtools, "show_devtools"),
+    fn a_gadget_shortcut_carries_out_the_host_effect_its_outcome_asks_for() {
+        for (outcome, effect) in [
+            (NativeOutcome::quit(), "quit"),
+            (NativeOutcome::show_settings(), "show_settings None"),
+            (
+                NativeOutcome::open_settings(),
+                "show_settings Some(\"things\")",
+            ),
+            (NativeOutcome::show_devtools(), "show_devtools"),
         ] {
-            let mut fixture = fixture();
-            fixture
-                .store
-                .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
-            fixture.add_gadget(Arc::new(ShortcutGadget {
-                id: "things",
-                on_press: Mutex::new(Some(post_action)),
-            }));
-            fixture.host.register_all_shortcuts(&fixture.services());
-
-            press(&fixture.services, "gadgets.things.openShortcut");
+            let (calls, _) = press_shortcut_answering(outcome);
 
             assert_eq!(
-                fixture.services.calls(),
+                calls,
                 vec![
                     "emit ShortcutProblemsChanged".to_string(),
                     effect.to_string()
                 ],
+            );
+        }
+    }
+
+    #[test]
+    fn a_gadget_shortcut_drops_the_effects_that_need_a_launcher_with_one_warn_each() {
+        for effect in [
+            Effect::Dismiss,
+            Effect::Close,
+            Effect::ShowMessage("m".into()),
+            Effect::SetQuery("q".into()),
+            Effect::Select("k".into()),
+            Effect::Extension {
+                kind: "x".into(),
+                args: Vec::new(),
+            },
+        ] {
+            let name = effect.name();
+            let (calls, records) = press_shortcut_answering(outcome_of(vec![effect]));
+
+            assert_eq!(calls, vec!["emit ShortcutProblemsChanged"], "{name}");
+            assert_eq!(records.len(), 1, "{name}: {records:#?}");
+            assert_eq!(records[0].level, crate::console::Level::Warn);
+            assert_eq!(records[0].gadget.as_deref(), Some("things"));
+            assert!(
+                records[0].message.contains(name) && records[0].message.contains("shortcut"),
+                "{}",
+                records[0].message
             );
         }
     }

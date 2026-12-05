@@ -272,7 +272,7 @@ mod tests {
     const GATE_TIMEOUT: Duration = Duration::from_secs(10);
 
     use super::*;
-    use crate::commands::types::PostAction;
+    use crate::commands::types::NativeOutcome;
     use crate::gadgets::ErasedSearch;
 
     /// A gadget whose `enable()` fails with `enable_error` when set,
@@ -326,8 +326,8 @@ mod tests {
     }
 
     impl ErasedSearch for TestGadget {
-        fn execute(&self, _command: &str) -> anyhow::Result<PostAction> {
-            Ok(PostAction::Nothing)
+        fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+            Ok(NativeOutcome::none())
         }
     }
 

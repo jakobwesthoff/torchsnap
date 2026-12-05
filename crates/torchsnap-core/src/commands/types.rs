@@ -16,42 +16,82 @@ use crate::frecency::FrecencyTarget;
 use crate::unicode::Utf16Positions;
 
 // =========================================================
-// Post-Action Behavior
+// What a native gadget answers to an executed action
 // =========================================================
 
-/// What the launcher should do after executing a gadget action.
-///
-/// Returned by `Gadget::execute()`
-/// to let the gadget control whether the launcher stays open.
-/// The launcher acts on the decision.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "PascalCase")]
-pub enum PostAction {
-    /// Do nothing — no launcher state change.
-    Nothing,
-    /// Hide the launcher (default for most actions).
-    Dismiss,
-    /// Keep the launcher open (e.g., for multi-select workflows).
-    #[allow(dead_code)]
-    KeepOpen,
-    /// Switch to the gadget's custom UI component. No window draws
-    /// gadget views (ADR 0078): `torchsnap-app` answers it with
-    /// `ViewUnavailable`.
-    ShowCustomUI {
-        /// Named view to mount.
-        view: String,
-        /// Optional data payload forwarded to the view component.
-        data: Option<serde_json::Value>,
-    },
-    /// Exit the application. Handled by the host; never forwarded to the launcher.
+pub use torchsnap_gadget_ui::{Effect, ViewRequest};
+
+/// Work a gadget asks the host to do outside the launcher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostEffect {
     Quit,
-    /// Open the settings window. Handled by the host; never forwarded to the launcher.
     ShowSettings,
-    /// Open the settings window on the executing gadget's section. Handled by the
-    /// host; never forwarded to the launcher.
-    OpenSettings,
-    /// Open the developer tools window. Handled by the host; never forwarded to the launcher.
     ShowDevtools,
+}
+
+/// What a native gadget's `execute` and `handle_shortcut` return: the
+/// effects on the gadget's own UI, which the host holds against the
+/// entry point they came from, and the host's own share, which it
+/// carries out first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NativeOutcome {
+    pub effects: Vec<Effect>,
+    pub host: Option<HostEffect>,
+}
+
+impl NativeOutcome {
+    /// Nothing to do: the launcher keeps its state.
+    pub fn none() -> Self {
+        Self {
+            effects: Vec::new(),
+            host: None,
+        }
+    }
+
+    /// Hide the launcher.
+    pub fn dismiss() -> Self {
+        Self {
+            effects: vec![Effect::Dismiss],
+            host: None,
+        }
+    }
+
+    /// Open the executing gadget's section in Settings.
+    pub fn open_settings() -> Self {
+        Self {
+            effects: vec![Effect::OpenSettings],
+            host: None,
+        }
+    }
+
+    /// Open the gadget's view `view`.
+    pub fn open_view(view: &str) -> Self {
+        Self {
+            effects: vec![Effect::OpenView(ViewRequest::named(view))],
+            host: None,
+        }
+    }
+
+    // The host's share leaves the launcher nothing to show, so each of
+    // these also hides it.
+    fn host_effect(host: HostEffect) -> Self {
+        Self {
+            effects: vec![Effect::Dismiss],
+            host: Some(host),
+        }
+    }
+
+    pub fn quit() -> Self {
+        Self::host_effect(HostEffect::Quit)
+    }
+
+    pub fn show_settings() -> Self {
+        Self::host_effect(HostEffect::ShowSettings)
+    }
+
+    pub fn show_devtools() -> Self {
+        Self::host_effect(HostEffect::ShowDevtools)
+    }
 }
 
 // =========================================================
@@ -746,5 +786,47 @@ mod result_source_tests {
             json["id"],
             serde_json::Value::String("my-weird.gadget-id".into())
         );
+    }
+}
+
+#[cfg(test)]
+mod native_outcome_tests {
+    use super::*;
+
+    #[test]
+    fn native_outcome_constructors_set_effects_and_host_share() {
+        let cases = [
+            (NativeOutcome::none(), vec![], None),
+            (NativeOutcome::dismiss(), vec![Effect::Dismiss], None),
+            (
+                NativeOutcome::open_settings(),
+                vec![Effect::OpenSettings],
+                None,
+            ),
+            (
+                NativeOutcome::open_view("history"),
+                vec![Effect::OpenView(ViewRequest::named("history"))],
+                None,
+            ),
+            (
+                NativeOutcome::quit(),
+                vec![Effect::Dismiss],
+                Some(HostEffect::Quit),
+            ),
+            (
+                NativeOutcome::show_settings(),
+                vec![Effect::Dismiss],
+                Some(HostEffect::ShowSettings),
+            ),
+            (
+                NativeOutcome::show_devtools(),
+                vec![Effect::Dismiss],
+                Some(HostEffect::ShowDevtools),
+            ),
+        ];
+        for (outcome, effects, host) in cases {
+            assert_eq!(outcome.effects, effects);
+            assert_eq!(outcome.host, host);
+        }
     }
 }

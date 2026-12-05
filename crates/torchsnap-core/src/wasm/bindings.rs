@@ -148,13 +148,15 @@ impl From<wit::CatalogEntry> for native::CatalogEntry {
     }
 }
 
-impl From<wit::PostAction> for native::PostAction {
+/// Each case becomes the effects of the same meaning. `keep-open` is the
+/// empty list: the launcher keeps its state unless an effect says
+/// otherwise.
+impl From<wit::PostAction> for native::NativeOutcome {
     fn from(action: wit::PostAction) -> Self {
         match action {
-            wit::PostAction::Nothing => native::PostAction::Nothing,
-            wit::PostAction::Dismiss => native::PostAction::Dismiss,
-            wit::PostAction::KeepOpen => native::PostAction::KeepOpen,
-            wit::PostAction::OpenSettings => native::PostAction::OpenSettings,
+            wit::PostAction::Nothing | wit::PostAction::KeepOpen => native::NativeOutcome::none(),
+            wit::PostAction::Dismiss => native::NativeOutcome::dismiss(),
+            wit::PostAction::OpenSettings => native::NativeOutcome::open_settings(),
         }
     }
 }
@@ -693,23 +695,19 @@ mod tests {
     // =====================================================
 
     #[test]
-    fn post_action_all_variants() {
-        assert!(matches!(
-            native::PostAction::from(wit::PostAction::Nothing),
-            native::PostAction::Nothing
-        ));
-        assert!(matches!(
-            native::PostAction::from(wit::PostAction::Dismiss),
-            native::PostAction::Dismiss
-        ));
-        assert!(matches!(
-            native::PostAction::from(wit::PostAction::KeepOpen),
-            native::PostAction::KeepOpen
-        ));
-        assert!(matches!(
-            native::PostAction::from(wit::PostAction::OpenSettings),
-            native::PostAction::OpenSettings
-        ));
+    fn a_wit_post_action_maps_to_the_native_outcome_of_the_same_meaning() {
+        let cases = [
+            (wit::PostAction::Nothing, native::NativeOutcome::none()),
+            (wit::PostAction::Dismiss, native::NativeOutcome::dismiss()),
+            (wit::PostAction::KeepOpen, native::NativeOutcome::none()),
+            (
+                wit::PostAction::OpenSettings,
+                native::NativeOutcome::open_settings(),
+            ),
+        ];
+        for (action, expected) in cases {
+            assert_eq!(native::NativeOutcome::from(action), expected);
+        }
     }
 
     // =====================================================

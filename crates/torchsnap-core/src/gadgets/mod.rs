@@ -37,7 +37,7 @@ pub mod system_preferences;
 use anyhow::Context as _;
 use serde::{Serialize, de::DeserializeOwned};
 
-use crate::commands::types::{CatalogEntry, GadgetResponse, PostAction, ScoredEntry};
+use crate::commands::types::{CatalogEntry, GadgetResponse, NativeOutcome, ScoredEntry};
 use crate::settings::SettingsInit;
 
 /// Called by a gadget that tore itself down after a crash, with the
@@ -165,8 +165,8 @@ pub trait Gadget: ErasedSearch {
         vec![]
     }
 
-    fn handle_shortcut(&self, _shortcut_id: &str) -> anyhow::Result<PostAction> {
-        Ok(PostAction::Nothing)
+    fn handle_shortcut(&self, _shortcut_id: &str) -> anyhow::Result<NativeOutcome> {
+        Ok(NativeOutcome::none())
     }
 
     fn handle_message(
@@ -206,7 +206,7 @@ pub trait ErasedSearch: Send + Sync {
     }
 
     /// Run the command of the action the user triggered.
-    fn execute(&self, command: &str) -> anyhow::Result<PostAction>;
+    fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome>;
 }
 
 /// Search for native gadgets, typed by the gadget's command.
@@ -227,7 +227,7 @@ pub trait Search: Send + Sync {
         None
     }
 
-    fn execute(&self, command: Self::Command) -> anyhow::Result<PostAction>;
+    fn execute(&self, command: Self::Command) -> anyhow::Result<NativeOutcome>;
 }
 
 impl<T: Search> ErasedSearch for T {
@@ -241,7 +241,7 @@ impl<T: Search> ErasedSearch for T {
         Search::search(self, query, matched_prefix).map(encode_response)
     }
 
-    fn execute(&self, command: &str) -> anyhow::Result<PostAction> {
+    fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
         let command = serde_json::from_str::<T::Command>(command).context("command decode")?;
         Search::execute(self, command)
     }
@@ -365,9 +365,9 @@ mod search_tests {
             })
         }
 
-        fn execute(&self, command: Command) -> anyhow::Result<PostAction> {
+        fn execute(&self, command: Command) -> anyhow::Result<NativeOutcome> {
             match command {
-                Command::Open(_) => Ok(PostAction::Dismiss),
+                Command::Open(_) => Ok(NativeOutcome::dismiss()),
                 Command::Fail => anyhow::bail!("refused"),
             }
         }
@@ -394,8 +394,8 @@ mod search_tests {
             ]))
         }
 
-        fn execute(&self, _: Unencodable) -> anyhow::Result<PostAction> {
-            Ok(PostAction::Nothing)
+        fn execute(&self, _: Unencodable) -> anyhow::Result<NativeOutcome> {
+            Ok(NativeOutcome::none())
         }
     }
 
@@ -410,8 +410,8 @@ mod search_tests {
     impl Search for PlainGadget {
         type Command = Command;
 
-        fn execute(&self, _: Command) -> anyhow::Result<PostAction> {
-            Ok(PostAction::Nothing)
+        fn execute(&self, _: Command) -> anyhow::Result<NativeOutcome> {
+            Ok(NativeOutcome::none())
         }
     }
 
@@ -460,8 +460,8 @@ mod search_tests {
     #[test]
     fn execute_decodes_the_command_for_the_gadget() {
         let command = serde_json::to_string(&Command::Open("x".into())).expect("encodes");
-        let post_action = ErasedSearch::execute(&TypedGadget, &command).expect("runs");
-        assert!(matches!(post_action, PostAction::Dismiss));
+        let outcome = ErasedSearch::execute(&TypedGadget, &command).expect("runs");
+        assert_eq!(outcome, NativeOutcome::dismiss());
     }
 
     #[test]

@@ -34,7 +34,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::Context;
 
 use crate::caps::{CapRequest, OpenerPermissions, ProvisionedCaps};
-use crate::commands::types::{CatalogEntry, EntryActions, EntryIcon, PostAction};
+use crate::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
 use crate::icons::IconCache;
 use crate::platform::app_discovery::{AppDiscovery, DiscoveredApp};
 use crate::storage::StorageKey;
@@ -376,7 +376,7 @@ impl Search for AppLauncherGadget {
             .collect()
     }
 
-    fn execute(&self, command: Command) -> anyhow::Result<PostAction> {
+    fn execute(&self, command: Command) -> anyhow::Result<NativeOutcome> {
         let opener = self.caps.opener();
 
         match command {
@@ -390,7 +390,7 @@ impl Search for AppLauncherGadget {
             }
         }
 
-        Ok(PostAction::Dismiss)
+        Ok(NativeOutcome::dismiss())
     }
 }
 

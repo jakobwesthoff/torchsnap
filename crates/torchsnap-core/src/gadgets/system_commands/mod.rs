@@ -17,7 +17,7 @@ use std::sync::Arc;
 use crate::caps::{CapRequest, ProvisionedCaps};
 use serde::{Deserialize, Serialize};
 
-use crate::commands::types::{CatalogEntry, EntryActions, PostAction};
+use crate::commands::types::{CatalogEntry, EntryActions, NativeOutcome};
 use crate::gadgets::{Gadget, Search};
 
 // =========================================================
@@ -49,7 +49,7 @@ pub(crate) trait SystemCommand: Send + Sync {
     }
 
     /// Execute the command and return the post-action (dismiss, keep open, etc.).
-    fn execute(&self) -> anyhow::Result<PostAction>;
+    fn execute(&self) -> anyhow::Result<NativeOutcome>;
 }
 
 // =========================================================
@@ -142,7 +142,7 @@ impl Search for SystemCommandsGadget {
             .collect()
     }
 
-    fn execute(&self, RunCommand(id): RunCommand) -> anyhow::Result<PostAction> {
+    fn execute(&self, RunCommand(id): RunCommand) -> anyhow::Result<NativeOutcome> {
         let cmd = self
             .commands
             .iter()
@@ -182,8 +182,8 @@ mod tests {
             }
         }
 
-        fn execute(&self) -> anyhow::Result<PostAction> {
-            Ok(PostAction::KeepOpen)
+        fn execute(&self) -> anyhow::Result<NativeOutcome> {
+            Ok(NativeOutcome::none())
         }
     }
 
@@ -228,8 +228,8 @@ mod tests {
     #[test]
     fn execute_runs_the_command_with_the_id() {
         let gadget = gadget_with(vec![Box::new(FakeCommand { available: true })]);
-        let post_action = Search::execute(&gadget, RunCommand("fake".into())).expect("runs");
-        assert!(matches!(post_action, PostAction::KeepOpen));
+        let outcome = Search::execute(&gadget, RunCommand("fake".into())).expect("runs");
+        assert_eq!(outcome, NativeOutcome::none());
     }
 
     #[test]

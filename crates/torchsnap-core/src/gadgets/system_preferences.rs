@@ -28,7 +28,7 @@ use std::sync::{Arc, RwLock};
 use anyhow::Context;
 
 use crate::caps::{CapRequest, OpenerPermissions, ProvisionedCaps};
-use crate::commands::types::{CatalogEntry, EntryActions, EntryIcon, PostAction};
+use crate::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
 use crate::icons::IconCache;
 use crate::platform::settings_discovery::{SettingsDiscovery, SettingsPane};
 use crate::storage::StorageKey;
@@ -197,7 +197,7 @@ impl Search for SystemPreferencesGadget {
             .collect()
     }
 
-    fn execute(&self, command: Command) -> anyhow::Result<PostAction> {
+    fn execute(&self, command: Command) -> anyhow::Result<NativeOutcome> {
         let Command::OpenPane(pane_id) = command;
         let url = self
             .discovery
@@ -207,7 +207,7 @@ impl Search for SystemPreferencesGadget {
             .opener()
             .open_url(&url)
             .context("open settings pane")?;
-        Ok(PostAction::Dismiss)
+        Ok(NativeOutcome::dismiss())
     }
 }
 
@@ -306,11 +306,11 @@ mod tests {
     fn executing_opens_the_url_the_platform_names() {
         let (gadget, opened) = gadget_with(FakeDiscovery { opens: true });
 
-        let post_action = gadget
+        let outcome = gadget
             .execute(Command::OpenPane("network".into()))
             .expect("the pane opens");
 
-        assert!(matches!(post_action, PostAction::Dismiss));
+        assert_eq!(outcome, NativeOutcome::dismiss());
         assert_eq!(
             *opened.lock().expect("recorder not poisoned"),
             ["fake:network"]

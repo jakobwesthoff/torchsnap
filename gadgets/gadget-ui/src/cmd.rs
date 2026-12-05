@@ -64,6 +64,23 @@ pub enum Effect {
     },
 }
 
+impl Effect {
+    /// The case's kebab-case name, for the console records that say an
+    /// effect was dropped.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Effect::Dismiss => "dismiss",
+            Effect::Close => "close",
+            Effect::OpenView(_) => "open-view",
+            Effect::OpenSettings => "open-settings",
+            Effect::ShowMessage(_) => "show-message",
+            Effect::SetQuery(_) => "set-query",
+            Effect::Select(_) => "select",
+            Effect::Extension { .. } => "extension",
+        }
+    }
+}
+
 /// What gadget code asks the host to do. A value, so tests assert on it.
 #[must_use]
 pub struct Cmd<M> {
@@ -167,6 +184,29 @@ impl<M> PartialEq for Cmd<M> {
 mod tests {
     use super::*;
     use crate::Value;
+
+    #[test]
+    fn every_effect_has_a_kebab_case_name_for_logs() {
+        let cases = [
+            (Effect::Dismiss, "dismiss"),
+            (Effect::Close, "close"),
+            (Effect::OpenView(ViewRequest::named("v")), "open-view"),
+            (Effect::OpenSettings, "open-settings"),
+            (Effect::ShowMessage("m".into()), "show-message"),
+            (Effect::SetQuery("q".into()), "set-query"),
+            (Effect::Select("k".into()), "select"),
+            (
+                Effect::Extension {
+                    kind: "k".into(),
+                    args: Vec::new(),
+                },
+                "extension",
+            ),
+        ];
+        for (effect, name) in cases {
+            assert_eq!(effect.name(), name);
+        }
+    }
 
     #[test]
     fn none_has_no_effects() {

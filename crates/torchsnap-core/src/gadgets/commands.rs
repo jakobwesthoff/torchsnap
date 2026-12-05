@@ -14,7 +14,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{Gadget, Search};
-use crate::commands::types::{CatalogEntry, EntryActions, EntryIcon, PostAction};
+use crate::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
 
 pub struct BuiltInCommandsGadget;
 
@@ -76,11 +76,11 @@ impl Search for BuiltInCommandsGadget {
         ]
     }
 
-    fn execute(&self, command: Command) -> anyhow::Result<PostAction> {
+    fn execute(&self, command: Command) -> anyhow::Result<NativeOutcome> {
         Ok(match command {
-            Command::Quit => PostAction::Quit,
-            Command::ShowSettings => PostAction::ShowSettings,
-            Command::ShowDevtools => PostAction::ShowDevtools,
+            Command::Quit => NativeOutcome::quit(),
+            Command::ShowSettings => NativeOutcome::show_settings(),
+            Command::ShowDevtools => NativeOutcome::show_devtools(),
         })
     }
 }
@@ -109,19 +109,19 @@ mod tests {
     }
 
     #[test]
-    fn commands_map_to_host_post_actions() {
+    fn commands_map_to_host_outcomes() {
         let gadget = BuiltInCommandsGadget;
-        assert!(matches!(
-            Search::execute(&gadget, Command::Quit),
-            Ok(PostAction::Quit)
-        ));
-        assert!(matches!(
-            Search::execute(&gadget, Command::ShowSettings),
-            Ok(PostAction::ShowSettings)
-        ));
-        assert!(matches!(
-            Search::execute(&gadget, Command::ShowDevtools),
-            Ok(PostAction::ShowDevtools)
-        ));
+        assert_eq!(
+            Search::execute(&gadget, Command::Quit).expect("runs"),
+            NativeOutcome::quit()
+        );
+        assert_eq!(
+            Search::execute(&gadget, Command::ShowSettings).expect("runs"),
+            NativeOutcome::show_settings()
+        );
+        assert_eq!(
+            Search::execute(&gadget, Command::ShowDevtools).expect("runs"),
+            NativeOutcome::show_devtools()
+        );
     }
 }

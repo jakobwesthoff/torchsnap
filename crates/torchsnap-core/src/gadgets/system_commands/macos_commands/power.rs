@@ -10,7 +10,7 @@
 
 use std::process::Command;
 
-use crate::commands::types::{CatalogEntry, EntryIcon, PostAction};
+use crate::commands::types::{CatalogEntry, EntryIcon, NativeOutcome};
 use crate::gadgets::system_commands::{RunCommand, SystemCommand, run_on_enter};
 use crate::platform::macos::osascript;
 
@@ -42,7 +42,7 @@ impl SystemCommand for LockScreen {
         }
     }
 
-    fn execute(&self) -> anyhow::Result<PostAction> {
+    fn execute(&self) -> anyhow::Result<NativeOutcome> {
         // `pmset displaysleepnow` puts the display to sleep, which
         // triggers the lock screen if "require password" is enabled
         // in System Settings (the default on modern macOS).
@@ -51,7 +51,7 @@ impl SystemCommand for LockScreen {
             "lock screen via pmset",
         )?;
 
-        Ok(PostAction::Dismiss)
+        Ok(NativeOutcome::dismiss())
     }
 }
 
@@ -81,9 +81,9 @@ impl SystemCommand for Sleep {
         }
     }
 
-    fn execute(&self) -> anyhow::Result<PostAction> {
+    fn execute(&self) -> anyhow::Result<NativeOutcome> {
         osascript::run(r#"tell application "System Events" to sleep"#)?;
-        Ok(PostAction::Dismiss)
+        Ok(NativeOutcome::dismiss())
     }
 }
 
@@ -113,9 +113,9 @@ impl SystemCommand for Restart {
         }
     }
 
-    fn execute(&self) -> anyhow::Result<PostAction> {
+    fn execute(&self) -> anyhow::Result<NativeOutcome> {
         osascript::run(r#"tell application "System Events" to restart"#)?;
-        Ok(PostAction::Dismiss)
+        Ok(NativeOutcome::dismiss())
     }
 }
 
@@ -145,9 +145,9 @@ impl SystemCommand for Shutdown {
         }
     }
 
-    fn execute(&self) -> anyhow::Result<PostAction> {
+    fn execute(&self) -> anyhow::Result<NativeOutcome> {
         osascript::run(r#"tell application "System Events" to shut down"#)?;
-        Ok(PostAction::Dismiss)
+        Ok(NativeOutcome::dismiss())
     }
 }
 
@@ -177,8 +177,8 @@ impl SystemCommand for LogOut {
         }
     }
 
-    fn execute(&self) -> anyhow::Result<PostAction> {
+    fn execute(&self) -> anyhow::Result<NativeOutcome> {
         osascript::run(r#"tell application "System Events" to log out"#)?;
-        Ok(PostAction::Dismiss)
+        Ok(NativeOutcome::dismiss())
     }
 }
