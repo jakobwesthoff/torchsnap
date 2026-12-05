@@ -62,13 +62,17 @@ pub struct GadgetMetadata {
 // =========================================================
 
 /// A global keyboard shortcut that a gadget wants to register.
+///
+/// Fields are owned because a WASM gadget declares its shortcuts in
+/// a manifest read at run time.
 pub struct GadgetShortcut {
-    pub id: &'static str,
+    pub id: String,
     /// Human-readable shortcut name. Settings shows it when another
     /// shortcut collides with this one.
-    pub label: &'static str,
-    pub default_shortcut: &'static str,
-    pub settings_key: &'static str,
+    pub label: String,
+    pub default_shortcut: String,
+    /// Key below `gadgets.<id>.` that stores the user's combo.
+    pub settings_key: String,
 }
 
 // =========================================================

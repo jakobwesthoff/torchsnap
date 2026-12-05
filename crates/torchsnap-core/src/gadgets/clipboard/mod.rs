@@ -336,10 +336,10 @@ impl Gadget for ClipboardGadget {
 
     fn shortcuts(&self) -> Vec<super::GadgetShortcut> {
         vec![super::GadgetShortcut {
-            id: "open-clipboard",
-            label: "Open Clipboard History",
-            default_shortcut: "CmdOrCtrl+Shift+V",
-            settings_key: "shortcut.open-clipboard",
+            id: "open-clipboard".into(),
+            label: "Open Clipboard History".into(),
+            default_shortcut: "CmdOrCtrl+Shift+V".into(),
+            settings_key: "shortcut.open-clipboard".into(),
         }]
     }
 
