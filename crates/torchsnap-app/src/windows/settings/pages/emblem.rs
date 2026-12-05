@@ -72,9 +72,11 @@ const LIFT: f32 = 0.05;
 /// The width of the emblem on the page, in points.
 const EMBLEM_WIDTH: f32 = 96.;
 
-/// Room round the emblem for the focus ring, which paints inside the
-/// link and would otherwise be covered by the picture.
+/// Empty room between the link's bounds and the picture. The focus ring
+/// stands off the picture by its usual reach, so it lies this much less
+/// beyond the link.
 const FOCUS_PADDING: f32 = 2.;
+/// The corner radius of the link's bounds.
 const FOCUS_RADIUS: f32 = 6.;
 /// Space between the address and the emblem.
 const ADDRESS_GAP: f32 = 16.;
@@ -358,11 +360,11 @@ impl Render for EmblemLink {
             .p(px(FOCUS_PADDING))
             .rounded(px(FOCUS_RADIUS))
             .cursor_pointer()
-            // The padding is empty room between the link's bounds and the
-            // picture, which the ring counts as part of its gap.
+            // The ring is concentric with the link's rounded corners, so the
+            // corners it follows are the link's, inset by the padding.
             .child(focus_ring(
                 &self.focus,
-                FOCUS_RADIUS,
+                FOCUS_RADIUS - FOCUS_PADDING,
                 Placement::Outside {
                     inset: FOCUS_PADDING,
                 },

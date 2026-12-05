@@ -638,7 +638,7 @@ fn the_focus_ring_stands_the_reach_off_the_picture(cx: &mut TestAppContext) {
         window.focus(&focus, cx);
     });
     draw(cx);
-    let (ring, _) = ring_quad(cx).expect("a ring after the keyboard focus");
+    let (ring, radius) = ring_quad(cx).expect("a ring after the keyboard focus");
     // The link's bounds hold the picture and the room for its address,
     // with 2 pt of padding round them, so the ring reaches 2 pt beyond them
     // and stands the full reach off the picture.
@@ -647,4 +647,7 @@ fn the_focus_ring_stands_the_reach_off_the_picture(cx: &mut TestAppContext) {
     assert_eq!(ring.origin, link.origin - gpui::point(beyond, beyond));
     assert_eq!(ring.size, link.size + gpui::size(beyond * 2., beyond * 2.));
     assert_eq!(ring.origin.y, picture.origin.y - px(REACH));
+    // Concentric with the link's rounded corners, which the ring lies 2 pt
+    // beyond.
+    assert_eq!(radius, FOCUS_RADIUS + REACH - FOCUS_PADDING);
 }
