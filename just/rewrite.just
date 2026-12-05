@@ -54,23 +54,31 @@ test-unit crate *args:
 test-repeat runs target-or-crate +names:
     tools/test-repeat "$@"
 
+# The visual tests compile only with the `visual-tests` features, and no
+# code compiles only without them, so one workspace pass with the
+# features on checks both. A separate pass over the two packages would
+# resolve their features alone and build much of the dependency graph a
+# second time.
+
 # Check that the root workspace compiles, tests and examples included
 check-workspace:
-    cargo check --workspace --all-targets
-    cargo check --package torchsnap-app --package torchsnap-ui --all-targets --features torchsnap-app/visual-tests,torchsnap-ui/visual-tests
+    cargo check --workspace --all-targets --features torchsnap-app/visual-tests,torchsnap-ui/visual-tests
 
 # Lint the root workspace (clippy in debug and release, the colour-literal scan, the test-support check, then rustdoc)
 lint-workspace: lint-workspace-clippy lint-workspace-release lint-workspace-colours lint-workspace-test-features lint-workspace-docs
 
 # Lint the root workspace with clippy, including test targets
 lint-workspace-clippy:
-    cargo clippy --workspace --all-targets -- -D warnings
-    cargo clippy --package torchsnap-app --package torchsnap-ui --all-targets --features torchsnap-app/visual-tests,torchsnap-ui/visual-tests -- -D warnings
+    cargo clippy --workspace --all-targets --features torchsnap-app/visual-tests,torchsnap-ui/visual-tests -- -D warnings
 
 # The release profile compiles without `debug_assertions`, so code under
 # `#[cfg(not(debug_assertions))]` is only checked here, and an import used
 # only under `cfg(debug_assertions)` is unused in a release build. Library
 # and binary targets are enough: test targets build in the debug profile.
+# It also lints the libraries without the test features, which the
+# debug pass turns on. It builds the dependency graph in a profile of its
+# own, so a gate that picks steps by the diff may leave it out when no
+# changed file names `debug_assertions`, and run it once per round.
 
 # Lint the library and binary targets of the root workspace in the release profile
 lint-workspace-release:

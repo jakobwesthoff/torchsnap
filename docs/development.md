@@ -163,12 +163,29 @@ Other rules the test checks:
 
 ## Lints
 
-`just lint-workspace` runs `cargo clippy --workspace --all-targets -- -D
-warnings`, then `cargo clippy --workspace --release -- -D warnings` (a
-release build has no `debug_assertions`, so it can warn where a debug
-build does not), then a scan for colour literals, then
+`just lint-workspace` runs `cargo clippy --workspace --all-targets
+--features torchsnap-app/visual-tests,torchsnap-ui/visual-tests -- -D
+warnings`, then `cargo clippy --workspace --release -- -D warnings`, then
+a scan for colour literals, then the test-support check, then
 `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 --document-private-items`.
+
+- The first pass lints the visual tests too, which compile only with
+  the `visual-tests` features. No code compiles only without them, so
+  the one pass covers both. A pass over `--package torchsnap-app
+  --package torchsnap-ui` would resolve the features of those two
+  packages alone and build much of the dependency graph once more; on
+  a Linux machine with four cores that second pass took 60 s.
+- The release pass is there for code under `#[cfg(debug_assertions)]`
+  or `#[cfg(not(debug_assertions))]` and the imports only one of them
+  uses. Three places in the workspace have such code (2026-11-25:
+  `torchsnap-gadget-source/src/discovery.rs`,
+  `torchsnap-platform/src/macos/resources.rs` and its tests). It also
+  lints the libraries without the test features, which the first pass
+  turns on. It checks the whole dependency graph in the release profile,
+  the first time on a machine cold (153 s on that Linux machine). A gate
+  that picks its steps by the diff may leave it out when no changed
+  file names `debug_assertions`, as long as it runs once per round.
 
 - `torchsnap-platform`, `torchsnap-ui` and `torchsnap-app` each have a
   `clippy.toml` next to their manifest. Clippy reads it for that crate
