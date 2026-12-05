@@ -62,6 +62,8 @@ pub struct FakeState {
     pub screens: Vec<Screen>,
     pub cursor: (f64, f64),
     pub scale: f64,
+    /// What `NativeWindow::app_is_active` answers.
+    pub app_active: bool,
     pub clipboard: Option<String>,
     pub login_enabled: bool,
     pub reduce_motion: bool,
@@ -122,6 +124,7 @@ impl Default for FakeState {
             }],
             cursor: (720.0, 450.0),
             scale: 2.0,
+            app_active: false,
             clipboard: None,
             login_enabled: false,
             reduce_motion: false,
@@ -315,6 +318,19 @@ mod tests {
         assert_eq!(window.cursor_display().map(|s| s.display_id), Some(1));
         fake.state().cursor = (-10.0, -10.0);
         assert_eq!(window.cursor_display(), None);
+    }
+
+    #[test]
+    fn unhiding_is_recorded_and_the_active_state_follows_the_test() {
+        let fake = Fake::new();
+        let window = fake.main_thread().window;
+
+        window.unhide_app();
+        assert_eq!(fake.calls(), ["NativeWindow::unhide_app"]);
+
+        assert!(!window.app_is_active());
+        fake.state().app_active = true;
+        assert!(window.app_is_active());
     }
 
     #[test]

@@ -369,6 +369,16 @@ pub trait NativeWindow {
     /// Regular phase and goes back. A no-op where the platform has no such
     /// managers.
     fn set_regular_activation(&self, _regular: bool) {}
+    /// Shows the app again when it is hidden (Cmd+H, or another app's Hide
+    /// Others) without activating it. A window ordered front in a hidden
+    /// app stays invisible, so a pop-up that must show calls this first. A
+    /// no-op where the platform has no hidden apps.
+    fn unhide_app(&self) {}
+    /// Whether the app is the active one, which owns the keyboard focus.
+    /// `false` where the platform has no such state.
+    fn app_is_active(&self) -> bool {
+        false
+    }
     /// The primary screen's backing scale factor.
     fn main_screen_scale(&self) -> f64;
 }

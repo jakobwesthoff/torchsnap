@@ -131,6 +131,14 @@ impl NativeWindow for MacWindow {
         }
     }
 
+    fn unhide_app(&self) {
+        NSApplication::sharedApplication(self.mtm).unhideWithoutActivation();
+    }
+
+    fn app_is_active(&self) -> bool {
+        NSApplication::sharedApplication(self.mtm).isActive()
+    }
+
     fn set_regular_activation(&self, regular: bool) {
         let policy = if regular {
             NSApplicationActivationPolicy::Regular

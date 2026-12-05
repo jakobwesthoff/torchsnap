@@ -27,6 +27,12 @@ impl NativeWindow for Fake {
     fn deactivate_app(&self) {
         self.record_infallible("NativeWindow::deactivate_app", "");
     }
+    fn unhide_app(&self) {
+        self.record_infallible("NativeWindow::unhide_app", "");
+    }
+    fn app_is_active(&self) -> bool {
+        self.state().app_active
+    }
     fn set_regular_activation(&self, regular: bool) {
         self.record_infallible("NativeWindow::set_regular_activation", regular);
     }

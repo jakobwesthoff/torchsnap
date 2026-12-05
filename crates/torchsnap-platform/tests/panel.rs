@@ -131,6 +131,16 @@ mod checks {
             manual: None,
         },
         Check {
+            name: "unhide_app_leaves_a_visible_app_visible_and_inactive",
+            run: unhide_app_leaves_a_visible_app_visible_and_inactive,
+            manual: None,
+        },
+        Check {
+            name: "app_is_active_reads_the_application",
+            run: app_is_active_reads_the_application,
+            manual: None,
+        },
+        Check {
             name: "show_without_activation_orders_front_and_leaves_the_app_inactive",
             run: show_without_activation_orders_front_and_leaves_the_app_inactive,
             manual: Some("orders a window front on screen"),
@@ -635,6 +645,23 @@ mod checks {
         );
         MacWindow::new(mtm).deactivate_app();
         assert!(!app.isActive(), "an inactive app stays inactive");
+    }
+
+    /// Only an app that is not hidden is checked: hiding it first is a
+    /// visible effect.
+    fn unhide_app_leaves_a_visible_app_visible_and_inactive(mtm: MainThreadMarker) {
+        let app = NSApplication::sharedApplication(mtm);
+        assert!(!app.isHidden(), "the test process starts visible");
+
+        MacWindow::new(mtm).unhide_app();
+
+        assert!(!app.isHidden(), "a visible app stays visible");
+        assert!(!app.isActive(), "unhiding does not activate the app");
+    }
+
+    fn app_is_active_reads_the_application(mtm: MainThreadMarker) {
+        let app = NSApplication::sharedApplication(mtm);
+        assert_eq!(MacWindow::new(mtm).app_is_active(), app.isActive());
     }
 
     /// Puts a window on screen. Orders it out again on every path.
