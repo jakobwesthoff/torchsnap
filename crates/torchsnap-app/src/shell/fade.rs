@@ -55,22 +55,20 @@ pub(super) fn revived<W: WindowSpec>(handle: WindowHandle<W>, cx: &mut App) {
     );
 }
 
-/// Closes the window `id` after it fades out, then runs `on_closed`.
-/// `on_closed` runs once however the window ends, and not at all when
-/// the window is opened again before that. A window without a fade, or
-/// under Reduce motion, closes at once.
-pub fn close_faded(id: WindowId, on_closed: impl FnOnce(&mut App) + 'static, cx: &mut App) {
+/// Closes the window `id` after it fades out, unless it is opened again
+/// before that. A window without a fade, or under Reduce motion, closes at
+/// once.
+pub fn close_faded(id: WindowId, cx: &mut App) {
     let Some(handle) = registry::open_handle(id, cx) else {
         return;
     };
     let duration = registry::fade_spec(id, cx).map(|fade| motion::duration(fade.fade_out, cx));
     let Some(duration) = duration.filter(|duration| !duration.is_zero()) else {
         registry::force_close(id, cx);
-        on_closed(cx);
         return;
     };
     fade_out(handle, duration, cx);
-    registry::close_after(id, duration, on_closed, cx);
+    registry::close_after(id, duration, cx);
 }
 
 fn fade_out(handle: AnyWindowHandle, duration: std::time::Duration, cx: &mut App) {

@@ -44,7 +44,6 @@ moves the window from `open` to a closing state and removes it through
 `remove_window` when the timer ends. While it is closing the registry
 reports it as not open. Opening it again cancels the close, presents the
 panel again and calls `WindowSpec::revive`, so the same window comes back.
-The callback given to `close_faded` runs once however the window ends.
 
 During the fade-out the window gives up its keyboard focus and a
 full-size layer takes mouse input, so no action runs twice.

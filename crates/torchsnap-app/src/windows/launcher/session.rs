@@ -165,7 +165,7 @@ fn hide_window(reset: bool, cx: &mut App) -> bool {
             launcher.snapshot(false, window, cx).query
         })
         .ok();
-    fade::close_faded(WindowId::Launcher, |_| {}, cx);
+    fade::close_faded(WindowId::Launcher, cx);
     if !reset && let Some(query) = query {
         let session_model = session(cx).session.clone();
         session_model.update(cx, |session, cx| session.keep_query(query, cx));
