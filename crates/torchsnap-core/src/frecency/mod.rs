@@ -678,15 +678,48 @@ mod tests {
         assert!(store.top_items("p", Some("PICKER"), 10).is_empty());
     }
 
+    /// `n` events of `item` for `gadget`, a millisecond apart, so the item
+    /// scores by its count.
+    fn record_events(store: &FrecencyStore, gadget: &str, item: &str, n: i64) {
+        let now = now_ms();
+        for k in 0..n {
+            crate::best_effort::discard(
+                store.db.execute(
+                    "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
+                     VALUES (?, ?, ?)",
+                    &[
+                        SqlValue::from(gadget),
+                        SqlValue::from(item),
+                        SqlValue::from(now - k),
+                    ],
+                ),
+                "the test looks at the side effect, not at the result",
+            );
+        }
+    }
+
+    /// The rows of the other group score higher, so a limit that cuts the
+    /// list before the scope is applied would leave nothing of the asked
+    /// group; every run sees the same order.
     #[test]
     fn the_limit_counts_after_the_scope_filter() {
         let (store, _dir) = test_store();
-        for id in ["view:o:1", "view:o:2", "view:o:3", "y"] {
-            store.record("q", id);
+        for id in ["view:o:1", "view:o:2", "view:o:3"] {
+            record_events(&store, "q", id, 5);
         }
+        record_events(&store, "q", "y", 1);
+        record_events(&store, "q", "z", 1);
 
-        assert_eq!(ids(store.top_items("q", None, 1)), ["y"]);
-        assert_eq!(store.top_items("q", Some("o"), 2).len(), 2);
+        assert_eq!(store.top_items("q", None, 1).len(), 1);
+        assert_eq!(
+            ids(store.top_items("q", None, 5)),
+            ["y", "z"],
+            "the rows of the view are not the result list's"
+        );
+        let view = store.top_items("q", Some("o"), 2);
+        assert_eq!(view.len(), 2, "{view:?}");
+        let [only] = store.top_items("q", None, 1).try_into().expect("one item");
+        assert!(["y", "z"].contains(&only.item_id.as_str()), "{only:?}");
     }
 
     #[test]

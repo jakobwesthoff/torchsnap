@@ -354,7 +354,6 @@ mod tests {
         let native = CommandResult {
             exit_code: Some(0),
             signal: None,
-            timed_out: false,
             stdout: b"half".to_vec(),
             stderr: Vec::new(),
             output_incomplete: true,
@@ -369,7 +368,6 @@ mod tests {
         let native = CommandResult {
             exit_code: Some(0),
             signal: None,
-            timed_out: false,
             stdout: Vec::new(),
             stderr: Vec::new(),
             output_incomplete: false,

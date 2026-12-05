@@ -219,14 +219,14 @@ pub struct CommandOptions {
     pub max_output_bytes: Option<u64>,
 }
 
-/// Result of a successful `command::run` call. The WIT `command-result`
-/// record is built from every field but `output_incomplete`, which the host
-/// keeps for its own log.
+/// Result of a command that exited. The WIT `command-result` record is
+/// built from every field, `output_incomplete` included, which the host
+/// also keeps for its own log. A command the timeout stopped is
+/// [`CommandCapError::Timeout`], not a result.
 #[derive(Debug)]
 pub struct CommandResult {
     pub exit_code: Option<i32>,
     pub signal: Option<String>,
-    pub timed_out: bool,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
     /// The command exited, but a process it started still held its output
@@ -1483,7 +1483,6 @@ fn finished_call(
     Ok(CommandResult {
         exit_code: status.code(),
         signal,
-        timed_out: false,
         stdout: stdout_bytes,
         stderr: stderr_bytes,
         output_incomplete,

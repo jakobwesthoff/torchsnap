@@ -849,7 +849,6 @@ mod tests {
         let result: command::CommandResult = crate::caps::CommandResult {
             exit_code: Some(0),
             signal: None,
-            timed_out: false,
             stdout: vec![],
             stderr: vec![],
             output_incomplete: false,

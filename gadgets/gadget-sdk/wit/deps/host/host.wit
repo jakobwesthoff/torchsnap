@@ -203,7 +203,9 @@ interface frecency {
   /// when frecency is disabled or no history exists. `none` reads the
   /// items of the result list, `some(name)` the items of the view of the
   /// gadget with that name, each by the key the tree gave it. The name is
-  /// matched byte for byte.
+  /// matched byte for byte. A key that starts with `view:<name>:` belongs to
+  /// the view `name`, so the prefix `view:` is reserved: the result list
+  /// keeps no key that starts with it.
   top-items: func(view: option<string>, limit: u32) -> list<frecency-item>;
 }
 

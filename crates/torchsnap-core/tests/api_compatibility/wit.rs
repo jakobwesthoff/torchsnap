@@ -240,17 +240,14 @@ fn signature(resolve: &Resolve, function: &Function) -> String {
 /// type moves when another type is declared before it, and a method must
 /// not read as changed for that.
 fn kind_name(resolve: &Resolve, kind: &wit_parser::FunctionKind) -> String {
-    use wit_parser::FunctionKind;
-    let named = |label: &str, id: &TypeId| {
-        let name = resolve.types[*id].name.as_deref().unwrap_or("<anonymous>");
-        format!("{label}({name})")
+    let Some(id) = kind.resource() else {
+        return format!("{kind:?}");
     };
-    match kind {
-        FunctionKind::Method(id) => named("Method", id),
-        FunctionKind::Static(id) => named("Static", id),
-        FunctionKind::Constructor(id) => named("Constructor", id),
-        other => format!("{other:?}"),
-    }
+    let resource = resolve.types[id].name.as_deref().unwrap_or("<anonymous>");
+    // `Method(Id { idx: 9 })` becomes `Method(handle)`.
+    let label = format!("{kind:?}");
+    let label = label.split('(').next().unwrap_or("Method");
+    format!("{label}({resource})")
 }
 
 /// A type as another type or a function mentions it: by its name when it
@@ -797,6 +794,29 @@ mod tests {
         );
         let findings = compare(&released(), &live, false);
         assert_eq!(ids(&findings), Vec::<String>::new());
+    }
+
+    /// Every kind of method names its resource by name, the async ones and
+    /// the getters and setters included, so a type declared earlier does not
+    /// make them read as changed.
+    #[test]
+    fn every_kind_of_resource_function_survives_a_shifted_type_id() {
+        let body = |extra: &str| {
+            format!(
+                "{extra}\n resource handle {{\n constructor();\n open: async func() -> u32;\n \
+                 count: func() -> u32;\n make: static func() -> handle;\n \
+                 later: static async func() -> u32;\n }}"
+            )
+        };
+        let released = resolve(&[&host(
+            "0.10.0",
+            &format!("interface things {{ {} }}", body("")),
+        )]);
+        let live = resolve(&[&host(
+            "0.11.0",
+            &format!("interface things {{ {} }}", body("record added { a: u8 }")),
+        )]);
+        assert_eq!(ids(&compare(&released, &live, false)), Vec::<String>::new());
     }
 
     // ----- R3 ----------------------------------------------

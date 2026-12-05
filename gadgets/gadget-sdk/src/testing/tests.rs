@@ -1623,6 +1623,10 @@ fn the_top_frecency_items_read_the_result_list_or_one_view() {
             frecency_item("view:other:b", 3),
             frecency_item("VIEW:picker:z", 2),
             frecency_item("View:x", 1),
+            // Scores above every row asked for, so a limit applied before
+            // the scope is chosen would cut the asked rows away.
+            frecency_item("view:other:big", 99),
+            frecency_item("view:picker:big", 98),
         ],
     );
     let keys = |view: Option<&str>, limit| -> Vec<String> {
@@ -1632,13 +1636,15 @@ fn the_top_frecency_items_read_the_result_list_or_one_view() {
             .collect()
     };
     assert_eq!(keys(None, 10), ["x", "VIEW:picker:z", "View:x"]);
-    assert_eq!(keys(Some("picker"), 10), ["a"]);
+    assert_eq!(keys(Some("picker"), 10), ["big", "a"]);
     assert!(keys(Some("pi_ker"), 10).is_empty());
     assert!(keys(Some("pi%"), 10).is_empty());
     assert!(keys(Some("PICKER"), 10).is_empty());
     // The limit counts after the filter.
     assert_eq!(keys(None, 1), ["x"]);
-    assert_eq!(keys(Some("other"), 5), ["b"]);
+    assert_eq!(keys(Some("other"), 1), ["big"]);
+    assert_eq!(keys(Some("picker"), 1), ["big"]);
+    assert_eq!(keys(Some("other"), 5), ["big", "b"]);
 }
 
 #[test]
