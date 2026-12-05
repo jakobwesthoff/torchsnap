@@ -21,7 +21,7 @@ use torchsnap_gadget_ui::model::{
 };
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::window::DEFAULT_COUNT;
-use torchsnap_gadget_ui::{Cmd, Effect, Icon, OpenRequest, Slot, Sub, View};
+use torchsnap_gadget_ui::{Cmd, Effect, Icon, OpenRequest, Slot, Standing, Sub, View};
 
 use super::Fakes;
 use super::driver::{
@@ -69,22 +69,16 @@ impl Cause {
             Cause::Inherited => "answer to a request a user event started",
         }
     }
-}
 
-/// Whether the host honours `effect` in a view call caused by `cause`.
-/// Opening Settings needs an answer to what the user typed or ran; a call
-/// without a user event can only show a message or go back.
-fn honoured(cause: Cause, effect: &Effect) -> bool {
-    if matches!(
-        effect,
-        Effect::RerunQuery | Effect::ReportProblem(_) | Effect::ClearProblem
-    ) {
-        return true;
-    }
-    match cause {
-        Cause::Open | Cause::Query | Cause::Action => true,
-        Cause::Select | Cause::Inherited => !matches!(effect, Effect::OpenSettings),
-        Cause::Background => matches!(effect, Effect::ShowMessage(_) | Effect::CloseView),
+    /// The standing of a view call with this cause. Opening Settings needs
+    /// an answer to what the user typed or ran; a call without a user
+    /// event can only show a message or go back.
+    fn standing(self) -> Standing {
+        match self {
+            Cause::Open | Cause::Query | Cause::Action => Standing::ViewAnswering,
+            Cause::Select | Cause::Inherited => Standing::ViewUserEvent,
+            Cause::Background => Standing::ViewUnstampedUpdate,
+        }
     }
 }
 
@@ -531,7 +525,7 @@ where
         }
         for effect in answer.effects.iter().flatten() {
             assert!(
-                honoured(cause, effect),
+                effect.honoured_in(cause.standing()),
                 "the host drops the {} effect of the view {} after a {}",
                 effect.name(),
                 V::NAME,
@@ -558,3 +552,7 @@ fn stamped_call<R>(stamped: bool, call: impl FnOnce() -> R) -> R {
     state::with(|s| s.call_stamped = false);
     result
 }
+
+#[cfg(test)]
+#[path = "session_cause_tests.rs"]
+mod cause_tests;

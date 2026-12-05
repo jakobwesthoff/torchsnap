@@ -349,3 +349,153 @@ fn a_never_message_reads_from_nothing() {
         "no JSON stands for a value of a type without values"
     );
 }
+
+// =========================================================
+// The effect table
+// =========================================================
+
+/// One effect of every case, in the order of `names`.
+fn one_of_each_effect() -> Vec<Effect> {
+    vec![
+        Effect::Dismiss,
+        Effect::CloseView,
+        Effect::OpenView(ViewRequest::named("v")),
+        Effect::OpenSettings,
+        Effect::ShowMessage("m".into()),
+        Effect::SetQuery("q".into()),
+        Effect::Select("k".into()),
+        Effect::RerunQuery,
+        Effect::ReportProblem("p".into()),
+        Effect::ClearProblem,
+        Effect::Extension {
+            kind: "k".into(),
+            args: Vec::new(),
+        },
+    ]
+}
+
+/// The names of the effects `standing` honours, in the order of the cases.
+fn honoured_names(standing: Standing) -> Vec<&'static str> {
+    one_of_each_effect()
+        .iter()
+        .filter(|effect| effect.honoured_in(standing))
+        .map(Effect::name)
+        .collect()
+}
+
+const GADGET_WIDE: [&str; 3] = ["rerun-query", "report-problem", "clear-problem"];
+
+#[test]
+fn a_search_honours_no_effect_at_all() {
+    assert_eq!(honoured_names(Standing::Search), Vec::<&str>::new());
+}
+
+#[test]
+fn a_background_call_honours_only_the_effects_about_the_gadget() {
+    assert_eq!(honoured_names(Standing::Background), GADGET_WIDE);
+}
+
+#[test]
+fn a_stamped_task_may_also_dismiss_and_show_a_message() {
+    assert_eq!(
+        honoured_names(Standing::StampedTask),
+        [
+            "dismiss",
+            "show-message",
+            "rerun-query",
+            "report-problem",
+            "clear-problem"
+        ]
+    );
+}
+
+#[test]
+fn a_result_action_may_dismiss_open_a_view_open_settings_and_show_a_message() {
+    assert_eq!(
+        honoured_names(Standing::ResultAction),
+        [
+            "dismiss",
+            "open-view",
+            "open-settings",
+            "show-message",
+            "rerun-query",
+            "report-problem",
+            "clear-problem"
+        ]
+    );
+}
+
+#[test]
+fn a_shortcut_may_open_a_view_or_settings() {
+    assert_eq!(
+        honoured_names(Standing::Shortcut),
+        [
+            "open-view",
+            "open-settings",
+            "rerun-query",
+            "report-problem",
+            "clear-problem"
+        ]
+    );
+}
+
+#[test]
+fn a_settings_action_may_open_settings_and_show_a_message() {
+    assert_eq!(
+        honoured_names(Standing::SettingsAction),
+        [
+            "open-settings",
+            "show-message",
+            "rerun-query",
+            "report-problem",
+            "clear-problem"
+        ]
+    );
+}
+
+#[test]
+fn a_view_call_that_answers_input_honours_every_effect_but_an_extension() {
+    let expected: Vec<&str> = one_of_each_effect()
+        .iter()
+        .map(Effect::name)
+        .filter(|name| *name != "extension")
+        .collect();
+    assert_eq!(honoured_names(Standing::ViewAnswering), expected);
+}
+
+#[test]
+fn a_view_call_with_a_user_event_but_no_input_may_not_open_settings() {
+    let expected: Vec<&str> = one_of_each_effect()
+        .iter()
+        .map(Effect::name)
+        .filter(|name| !matches!(*name, "extension" | "open-settings"))
+        .collect();
+    assert_eq!(honoured_names(Standing::ViewUserEvent), expected);
+}
+
+#[test]
+fn a_view_update_without_a_user_event_may_show_a_message_or_go_back() {
+    assert_eq!(
+        honoured_names(Standing::ViewUnstampedUpdate),
+        [
+            "close-view",
+            "show-message",
+            "rerun-query",
+            "report-problem",
+            "clear-problem"
+        ]
+    );
+}
+
+#[test]
+fn a_view_rebuild_may_only_show_a_message() {
+    assert_eq!(
+        honoured_names(Standing::ViewMessageOnly),
+        [
+            "show-message",
+            "rerun-query",
+            "report-problem",
+            "clear-problem"
+        ]
+    );
+}

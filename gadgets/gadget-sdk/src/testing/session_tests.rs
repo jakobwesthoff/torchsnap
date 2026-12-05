@@ -77,6 +77,8 @@ enum ChecklistMsg {
     Later,
     Spawn,
     Settings,
+    /// An effect kind the host does not know, which it drops.
+    Extend,
     Copy(String),
     Make(Mistake),
     Tick,
@@ -115,6 +117,7 @@ impl View for Checklist {
             Event::Msg(ChecklistMsg::Later) => crate::to_gadget::<Tasks, _>(TasksMsg::Later),
             Event::Msg(ChecklistMsg::Spawn) => Cmd::task("mine", async { ChecklistMsg::Tick }),
             Event::Msg(ChecklistMsg::Settings) => Cmd::open_settings(),
+            Event::Msg(ChecklistMsg::Extend) => Cmd::extension("from-the-future", Vec::new()),
             Event::Msg(ChecklistMsg::Copy(text)) => {
                 crate::clipboard::write_text(&text).ok();
                 Cmd::dismiss()
@@ -316,6 +319,15 @@ fn an_effect_the_host_drops_fails_the_test() {
     let mut checklist = session("");
     let _ = checklist.send(ChecklistMsg::Make(Mistake::SettingsOnTick));
     let _ = checklist.tick("clock");
+}
+
+#[test]
+#[should_panic(
+    expected = "the host drops the extension effect of the view checklist after a user action"
+)]
+fn an_extension_the_host_does_not_know_fails_the_test() {
+    let mut checklist = session("");
+    let _ = checklist.send(ChecklistMsg::Extend);
 }
 
 #[test]

@@ -16,7 +16,7 @@ use std::cell::RefCell;
 use std::fmt;
 use std::marker::PhantomData;
 
-use torchsnap_gadget_ui::{Cmd, Effect, QueryResponse, Sub, ui};
+use torchsnap_gadget_ui::{Cmd, Effect, QueryResponse, Standing, Sub, ui};
 
 use crate::executor::{self, Owner};
 use crate::{Gadget, GadgetEvent, QueryRequest, StartContext, StatsReply, StatsRequest, catalog};
@@ -73,44 +73,31 @@ impl Entry {
     }
 }
 
-/// Whether the host honours `effect` from `entry`. It mirrors the host's
-/// table for the effects of a call; the host stays the authority, and the
-/// SDK uses this to tell a test when the host would drop an effect.
-///
-/// A task message (`Entry::Task`) is the widest of the background
-/// entries: the host honours `dismiss` and `show-message` when the task
-/// descends from a user event that is still recent, and drops them
-/// otherwise, so the SDK lets them through.
-pub fn honoured(entry: Entry, effect: &Effect) -> bool {
-    let gadget_wide = matches!(
-        effect,
-        Effect::RerunQuery | Effect::ReportProblem(_) | Effect::ClearProblem
-    );
-    match entry {
-        Entry::Result => {
-            gadget_wide
-                || matches!(
-                    effect,
-                    Effect::Dismiss
-                        | Effect::OpenView(_)
-                        | Effect::OpenSettings
-                        | Effect::ShowMessage(_)
-                )
+impl Entry {
+    /// The standing of a call from this entry point, which decides the
+    /// effects the host honours. A task message (`Entry::Task`) is the
+    /// widest of the background entries: the host honours `dismiss` and
+    /// `show-message` when the task descends from a user event that is
+    /// still recent, so the SDK lets them through.
+    fn standing(self) -> Standing {
+        match self {
+            Entry::Result => Standing::ResultAction,
+            Entry::Shortcut => Standing::Shortcut,
+            Entry::SettingsAction => Standing::SettingsAction,
+            Entry::Task => Standing::StampedTask,
+            Entry::Start | Entry::Setting | Entry::Scheduled | Entry::Tick | Entry::Unstamped => {
+                Standing::Background
+            }
+            Entry::Search => Standing::Search,
         }
-        Entry::Shortcut => {
-            gadget_wide || matches!(effect, Effect::OpenView(_) | Effect::OpenSettings)
-        }
-        // The settings page shows the message under the item. It is the
-        // window the user is in, so opening it does nothing.
-        Entry::SettingsAction => {
-            gadget_wide || matches!(effect, Effect::OpenSettings | Effect::ShowMessage(_))
-        }
-        Entry::Task => gadget_wide || matches!(effect, Effect::Dismiss | Effect::ShowMessage(_)),
-        Entry::Start | Entry::Setting | Entry::Scheduled | Entry::Tick | Entry::Unstamped => {
-            gadget_wide
-        }
-        Entry::Search => false,
     }
+}
+
+/// Whether the host honours `effect` from `entry`. The host stays the
+/// authority; the SDK uses this to tell a test when the host would drop
+/// an effect.
+pub fn honoured(entry: Entry, effect: &Effect) -> bool {
+    effect.honoured_in(entry.standing())
 }
 
 /// An effect the SDK dropped before it left the gadget.

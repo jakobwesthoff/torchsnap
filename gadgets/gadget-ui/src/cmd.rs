@@ -125,6 +125,100 @@ impl Effect {
     }
 }
 
+/// What stands behind a call into a gadget, and so which of its effects
+/// mean something. The host judges the effects of every answer by this,
+/// and the SDK applies the same table on the guest side to tell an author
+/// when the host would drop an effect. The guest cannot be trusted to
+/// apply it, so the host judges again.
+///
+/// The gadget-scope standings are the entry points of the gadget itself.
+/// The view standings are the calls of an open view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    /// A search. It answers with rows, so no effect counts.
+    Search,
+    /// A call nobody waits for: the start, a setting change, a scheduled
+    /// task, a timer tick, or a task message the host cannot have tied to
+    /// a user event.
+    Background,
+    /// A task message that may descend from a user event that is still
+    /// recent. The host honours `dismiss` and `show-message` when it does
+    /// and drops them otherwise; the guest cannot tell, so it lets them
+    /// through.
+    StampedTask,
+    /// The user ran an action of a result.
+    ResultAction,
+    /// The user pressed a global shortcut.
+    Shortcut,
+    /// The user ran an action of the gadget's settings page. The user is
+    /// in Settings already, so opening it does nothing, and the page shows
+    /// a message under the item.
+    SettingsAction,
+    /// A view call that answers what the user typed or ran: its open, or
+    /// an update with a user event of that kind.
+    ViewAnswering,
+    /// A view call with a user event that is no answer to typed or run
+    /// input, such as a selection change or the answer to a request a
+    /// user event started. Opening Settings needs an answer to input.
+    ViewUserEvent,
+    /// A view update without a user event: a timer, a notification or a
+    /// setting change.
+    ViewUnstampedUpdate,
+    /// A view's rebuild after the stack went back to it, or its open
+    /// without the user's stamp.
+    ViewMessageOnly,
+}
+
+impl Effect {
+    /// Whether the host acts on this effect in a call of the given
+    /// standing. This is the one table of the matrix; every judge maps its
+    /// own call kind to a [`Standing`] and asks it.
+    ///
+    /// The effects that concern the gadget as a whole (`rerun-query`,
+    /// `report-problem`, `clear-problem`) pass from every call but a
+    /// search. An [`Effect::Extension`] never does: the host does not know
+    /// it. A case added later is dropped until this table names it.
+    pub fn honoured_in(&self, standing: Standing) -> bool {
+        let gadget_wide = matches!(
+            self,
+            Effect::RerunQuery | Effect::ReportProblem(_) | Effect::ClearProblem
+        );
+        let message = matches!(self, Effect::ShowMessage(_));
+        // What a user event in a view may ask of the view's own UI, bar
+        // opening Settings and the message every view call may show.
+        let view_ui = matches!(
+            self,
+            Effect::Dismiss
+                | Effect::CloseView
+                | Effect::OpenView(_)
+                | Effect::SetQuery(_)
+                | Effect::Select(_)
+        );
+        let open_settings = matches!(self, Effect::OpenSettings);
+        match standing {
+            Standing::Search => false,
+            Standing::Background => gadget_wide,
+            Standing::StampedTask => gadget_wide || message || matches!(self, Effect::Dismiss),
+            Standing::ResultAction => {
+                gadget_wide
+                    || message
+                    || open_settings
+                    || matches!(self, Effect::Dismiss | Effect::OpenView(_))
+            }
+            Standing::Shortcut => {
+                gadget_wide || open_settings || matches!(self, Effect::OpenView(_))
+            }
+            Standing::SettingsAction => gadget_wide || message || open_settings,
+            Standing::ViewAnswering => gadget_wide || message || open_settings || view_ui,
+            Standing::ViewUserEvent => gadget_wide || message || view_ui,
+            Standing::ViewUnstampedUpdate => {
+                gadget_wide || message || matches!(self, Effect::CloseView)
+            }
+            Standing::ViewMessageOnly => gadget_wide || message,
+        }
+    }
+}
+
 /// Work a task runs. A WASM component has one thread and its executor
 /// never moves a future, so the futures need not be `Send`. With the
 /// `send-tasks` feature, which only the host's own crates turn on, they

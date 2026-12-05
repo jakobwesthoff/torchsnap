@@ -8,12 +8,12 @@
 // A call that no user is waiting for (a timer tick, a setting
 // change, a finished request, a scheduled task) still answers with
 // effects. The host honours the ones that mean something without a
-// caller and drops the rest. The SDK holds the same table on the
-// guest side (`runtime::honoured`), but a guest cannot be trusted to
+// caller and drops the rest. The table is `Effect::honoured_in`. The SDK
+// applies it on the guest side too, but a guest cannot be trusted to
 // apply it, so the host applies it again.
 // =========================================================
 
-use torchsnap_gadget_ui::Effect;
+use torchsnap_gadget_ui::{Effect, Standing};
 
 /// What the host does with the effects of one background call.
 #[derive(Debug, Default, PartialEq)]
@@ -76,15 +76,14 @@ fn note_dropped(dropped: &mut Vec<(&'static str, usize)>, name: &'static str) {
 /// needs a direct stamp, or that a gadget has no business doing at
 /// gadget scope, is dropped.
 pub(crate) fn judge_background(stamped: bool, effects: Vec<Effect>) -> Judged {
+    let standing = if stamped {
+        Standing::StampedTask
+    } else {
+        Standing::Background
+    };
     let mut judged = Judged::default();
     for effect in effects {
-        let honoured = match &effect {
-            Effect::RerunQuery | Effect::ReportProblem(_) | Effect::ClearProblem => true,
-            Effect::Dismiss | Effect::ShowMessage(_) => stamped,
-            // `Effect` is non-exhaustive: a case added later is dropped until
-            // this table names it.
-            _ => false,
-        };
+        let honoured = effect.honoured_in(standing);
         if honoured {
             judged.honoured.push(effect);
             continue;

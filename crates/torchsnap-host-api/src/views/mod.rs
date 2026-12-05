@@ -17,7 +17,7 @@
 use std::sync::Arc;
 
 use torchsnap_gadget_ui::model::ValidView;
-use torchsnap_gadget_ui::{Effect, Slot};
+use torchsnap_gadget_ui::{Effect, Slot, Standing};
 
 use crate::commands::types::EntryIcon;
 use crate::user_stamp::UserStamp;
@@ -401,6 +401,18 @@ impl CallKind {
             (UpdateEntry::Update, false) => "update without a user event",
         }
     }
+
+    /// The standing the call's effects are judged by.
+    fn standing(self) -> Standing {
+        match (self.entry, self.stamped) {
+            (UpdateEntry::OpenUser | UpdateEntry::Update, true) if self.answers_input => {
+                Standing::ViewAnswering
+            }
+            (UpdateEntry::OpenUser | UpdateEntry::Update, true) => Standing::ViewUserEvent,
+            (UpdateEntry::Rebuild, _) | (UpdateEntry::OpenUser, false) => Standing::ViewMessageOnly,
+            (UpdateEntry::Update, false) => Standing::ViewUnstampedUpdate,
+        }
+    }
 }
 
 /// Judge the effects of a view call by what the call was. The user's open
@@ -425,15 +437,7 @@ pub fn judge_view_effects(kind: CallKind, effects: Vec<Effect>) -> JudgedEffects
         }
         let honoured = match &effect {
             Effect::SetQuery(_) | Effect::Select(_) if kind.refused => false,
-            Effect::Extension { .. } => false,
-            Effect::ShowMessage(_) => true,
-            _ => match (kind.entry, kind.stamped) {
-                (UpdateEntry::OpenUser, true) | (UpdateEntry::Update, true) => {
-                    !matches!(effect, Effect::OpenSettings) || kind.answers_input
-                }
-                (UpdateEntry::Rebuild, _) | (UpdateEntry::OpenUser, false) => false,
-                (UpdateEntry::Update, false) => matches!(effect, Effect::CloseView),
-            },
+            _ => effect.honoured_in(kind.standing()),
         };
         if honoured {
             judged.ui.push(effect);
