@@ -135,7 +135,7 @@ impl Colors {
             text_primary: rgb(0xffffff).into(),
             text_secondary: rgba(0xffffffb3).into(),
             text_tertiary: rgba(0xffffff80).into(),
-            text_muted: rgba(0xffffff66).into(),
+            text_muted: rgba(0xffffff73).into(),
             text_label: rgba(0xffffffcc).into(),
             placeholder: rgb(0x818490).into(),
 
@@ -326,6 +326,7 @@ mod tests {
         assert_eq!(light.placeholder, hex(0x6e7787));
         assert_eq!(light.error, hex(0xe7000b));
         assert_eq!(light.focus_ring, hex(0x9c3900));
+        assert_eq!(dark.text_muted, Hsla::from(rgba(0xffffff73)));
         assert_eq!(dark.placeholder, hex(0x818490));
         assert_eq!(dark.focus_ring, hex(0xffb86a));
         assert_eq!(light.sidebar_selection, Hsla::from(rgba(0xff690038)));
@@ -373,14 +374,15 @@ mod tests {
     }
 
     /// The pairs of `required_pairs` that miss their floor, with the ratio
-    /// each has now. A pair is on this list because it was not decided to
-    /// change: the white label on the brand orange stays as it is, and the
-    /// dark theme's muted text and error keep their values. A pair that
+    /// each has now. A pair is on this list because it was decided to
+    /// stay below its floor: the white label on the brand orange stays as it is, the dark
+    /// theme's error keeps its value, and the dark muted text is white at
+    /// 45 %, just under 4.5:1. A pair that
     /// reaches its floor must not be listed, and a listed one must keep
     /// its ratio, so a change to either shows here.
     const KNOWN_MISSES: &[(&str, f32)] = &[
         ("light on_accent on accent", 2.89),
-        ("dark text_muted on surface", 3.79),
+        ("dark text_muted on surface", 4.45),
         ("dark error on surface", 4.47),
         ("dark on_accent on error", 3.81),
         ("dark on_accent on accent", 2.89),
@@ -410,7 +412,7 @@ mod tests {
 
     /// Every text token on every other fill that stays below 4.5:1. The
     /// decided muted and placeholder colours reach 4.5 on the window
-    /// surface only, and the dark muted text misses everywhere, so these
+    /// surface only, and the dark muted text misses on every fill, so these
     /// are the pairs a later palette change can improve.
     const MISSES_ON_OTHER_SURFACES: &[&str] = &[
         "light text_tertiary on surface_sidebar 4.44",
@@ -432,13 +434,13 @@ mod tests {
         "light placeholder on row_hover 4.10",
         "light placeholder on selection 4.04",
         "dark text_tertiary on surface_active 4.18",
-        "dark text_muted on surface_inset 3.55",
-        "dark text_muted on surface_sidebar 3.73",
-        "dark text_muted on surface_group 3.76",
-        "dark text_muted on surface_hover 3.59",
-        "dark text_muted on surface_active 3.24",
-        "dark text_muted on row_hover 3.70",
-        "dark text_muted on selection 3.59",
+        "dark text_muted on surface_inset 4.10",
+        "dark text_muted on surface_sidebar 4.35",
+        "dark text_muted on surface_group 4.41",
+        "dark text_muted on surface_hover 4.16",
+        "dark text_muted on surface_active 3.69",
+        "dark text_muted on row_hover 4.30",
+        "dark text_muted on selection 4.16",
         "dark placeholder on surface_inset 3.74",
         "dark placeholder on surface_sidebar 4.26",
         "dark placeholder on surface_group 4.42",

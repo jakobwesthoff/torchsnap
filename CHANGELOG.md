@@ -231,9 +231,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   strength.
 - Muted text and placeholders in the light theme are #6e7787 (4.51:1 on
   white), the dark theme's placeholder is #818490 (4.57:1) and the light
-  theme's error red is #e7000b (4.77:1 under white text). The white label
-  of the orange primary button and the dark theme's muted text and error
-  colours keep their contrast; the tests in `theme/colors.rs` list the
+  theme's error red is #e7000b (4.77:1 under white text). The dark
+  theme's muted text is white at 45 % (4.45:1 on the window surface). The
+  white label of the orange primary button and the dark theme's error
+  colour keep their contrast; the tests in `theme/colors.rs` list the
   pairs below 4.5:1.
 - Decoding a website's favicon waits at most ten seconds. A favicon that
   takes longer is left out of a gadget's website lookup, which no longer
