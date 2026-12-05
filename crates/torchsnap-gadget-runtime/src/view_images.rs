@@ -61,6 +61,9 @@ struct IntakeState {
     /// intake handed on for it. A native view sends the same allocation on
     /// every call while an image is unchanged; it is not hashed again.
     sent: HashMap<SessionId, HashMap<String, SentImage>>,
+    /// Per session: the keys that came with a second picture and were
+    /// reported already.
+    conflicts: HashMap<SessionId, HashSet<String>>,
     /// Per session: the package files its newest tree names, as handed to
     /// the lane, so a later call serves them without a read.
     held: HashMap<SessionId, BTreeMap<String, Arc<[u8]>>>,
@@ -118,29 +121,48 @@ impl ImageIntake {
                 ));
                 continue;
             }
-            let unchanged = state
+            let held = state
                 .sent
                 .get(&session)
                 .and_then(|sent| sent.get(&key))
-                .filter(|(incoming, _)| {
-                    incoming
+                .and_then(|(incoming, handed)| {
+                    let resent = incoming
                         .upgrade()
-                        .is_some_and(|incoming| Arc::ptr_eq(&incoming, &bytes))
-                })
-                .and_then(|(_, handed)| handed.upgrade());
-            let shared = match unchanged {
-                Some(handed) => handed,
-                None => {
-                    let incoming = Arc::downgrade(&bytes);
-                    let shared = self.shared(&mut state, session, bytes);
-                    state
-                        .sent
+                        .is_some_and(|incoming| Arc::ptr_eq(&incoming, &bytes));
+                    Some((resent, handed.upgrade()?))
+                });
+            if let Some((resent, handed)) = &held {
+                if *resent {
+                    images.push((ImageSource::Key(key), Arc::clone(handed)));
+                    continue;
+                }
+                // A key names one picture for the whole session. Different
+                // bytes under it are the gadget's mistake: the first ones
+                // stay, and the console hears of the key once, as a gadget
+                // that resends its trees would repeat it with every call.
+                // The slice comparison checks the length before the bytes.
+                if **handed != *bytes {
+                    if state
+                        .conflicts
                         .entry(session)
                         .or_default()
-                        .insert(key.clone(), (incoming, Arc::downgrade(&shared)));
-                    shared
+                        .insert(key.clone())
+                    {
+                        warnings.push(format!(
+                            "The image {key:?} of a view came with other bytes than its first picture: a key names one picture for the whole session, so the first stays. Show a new picture under a new key"
+                        ));
+                    }
+                    images.push((ImageSource::Key(key), Arc::clone(handed)));
+                    continue;
                 }
-            };
+            }
+            let incoming = Arc::downgrade(&bytes);
+            let shared = self.shared(&mut state, session, bytes);
+            state
+                .sent
+                .entry(session)
+                .or_default()
+                .insert(key.clone(), (incoming, Arc::downgrade(&shared)));
             images.push((ImageSource::Key(key), shared));
         }
 
@@ -161,6 +183,7 @@ impl ImageIntake {
         let mut state = self.state();
         state.content.remove(&session);
         state.sent.remove(&session);
+        state.conflicts.remove(&session);
         state.held.remove(&session);
     }
 

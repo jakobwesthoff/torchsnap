@@ -1596,6 +1596,10 @@ An `image` (`ui::primitives::ImageProps`) draws a picture from a
 - `ImageSource::Key(key)`: bytes the view gives under a key of its choice.
   The SDK asks `View::image(key)` for the bytes of each key the tree names
   that the host does not hold yet and sends them once per session.
+  A key names one picture for the whole session: to show a new picture,
+  use a new key. If the SDK sends other bytes under a key the host
+  holds, the host keeps the first bytes and writes a `gadget.ui` warn
+  record naming the key, once per key and session.
 
 `alt` is `Alt::Text(line)`, or `Alt::Decorative` for a picture that adds
 nothing the text around it does not say. `fit` is `ImageFit::Contain`

@@ -185,3 +185,110 @@ fn links_past_the_trees_cap_are_a_warning_and_keep_their_text() {
         warned[0].1
     );
 }
+
+// ----- one key, one picture ------------------------------------------------
+
+/// What the lane stores for a call that sent `bytes` under `key`.
+fn take_picture(
+    views: &ViewTrees,
+    collector: &Collector,
+    session: SessionId,
+    key: &str,
+    bytes: &[u8],
+) -> Arc<[u8]> {
+    let sent = vec![(key.to_owned(), Arc::<[u8]>::from(bytes))];
+    let mut taken = take_images(views, &collector.log(), session, sent, &TreeReply::Same);
+    taken.remove(0).1
+}
+
+#[test]
+fn a_second_picture_under_a_known_key_keeps_the_first_and_is_reported_once() {
+    let collector = Collector::new(true);
+    let views = ViewTrees::default();
+    let one = SessionId(1);
+
+    let first = take_picture(&views, &collector, one, "clip-42", b"picture A");
+    assert!(written(&collector, "gadget.ui").is_empty());
+
+    let second = take_picture(&views, &collector, one, "clip-42", b"picture B");
+    assert_eq!(&*second, b"picture A", "the first bytes stay");
+    assert!(Arc::ptr_eq(&first, &second));
+    let reported = written(&collector, "gadget.ui");
+    assert_eq!(reported.len(), 1, "{reported:?}");
+    assert_eq!(reported[0].0, Level::Warn);
+    assert!(reported[0].1.contains("clip-42"), "{}", reported[0].1);
+
+    // A gadget that resends every tree repeats the second picture, in the
+    // same allocation or a new one: neither makes another record.
+    take_picture(&views, &collector, one, "clip-42", b"picture B");
+    take_picture(&views, &collector, one, "clip-42", b"picture B");
+    // The first picture again is the normal resend.
+    let again = take_picture(&views, &collector, one, "clip-42", b"picture A");
+    assert_eq!(&*again, b"picture A");
+    assert_eq!(written(&collector, "gadget.ui").len(), 1);
+}
+
+#[test]
+fn a_changed_picture_is_reported_once_for_each_key() {
+    let collector = Collector::new(true);
+    let views = ViewTrees::default();
+    let one = SessionId(1);
+    let _held: Vec<_> = ["a", "b"]
+        .iter()
+        .map(|key| take_picture(&views, &collector, one, key, b"old"))
+        .collect();
+
+    for key in ["a", "b", "a", "b"] {
+        take_picture(&views, &collector, one, key, b"new");
+    }
+
+    let reported = written(&collector, "gadget.ui");
+    assert_eq!(reported.len(), 2, "{reported:?}");
+    assert!(reported[0].1.contains("\"a\"") && reported[1].1.contains("\"b\""));
+}
+
+#[test]
+fn a_picture_of_the_same_length_but_other_bytes_is_a_second_picture() {
+    let collector = Collector::new(true);
+    let views = ViewTrees::default();
+    let held = take_picture(&views, &collector, SessionId(1), "k", b"aaaa");
+
+    let kept = take_picture(&views, &collector, SessionId(1), "k", b"aaab");
+
+    assert!(Arc::ptr_eq(&held, &kept));
+    assert_eq!(written(&collector, "gadget.ui").len(), 1);
+}
+
+#[test]
+fn a_key_is_one_picture_for_each_session_and_a_new_session_starts_afresh() {
+    let collector = Collector::new(true);
+    let views = ViewTrees::default();
+    let _a = take_picture(&views, &collector, SessionId(1), "k", b"A");
+
+    let other = take_picture(&views, &collector, SessionId(2), "k", b"B");
+    assert_eq!(&*other, b"B");
+    assert!(written(&collector, "gadget.ui").is_empty());
+
+    take_picture(&views, &collector, SessionId(1), "k", b"B");
+    assert_eq!(written(&collector, "gadget.ui").len(), 1);
+    views.images.forget(SessionId(1));
+    let _fresh = take_picture(&views, &collector, SessionId(1), "k", b"A");
+    take_picture(&views, &collector, SessionId(1), "k", b"B");
+    assert_eq!(
+        written(&collector, "gadget.ui").len(),
+        2,
+        "a closed session's report does not outlive it"
+    );
+}
+
+#[test]
+fn a_key_the_lane_let_go_of_takes_new_bytes_without_a_report() {
+    let collector = Collector::new(true);
+    let views = ViewTrees::default();
+    drop(take_picture(&views, &collector, SessionId(1), "k", b"A"));
+
+    let fresh = take_picture(&views, &collector, SessionId(1), "k", b"B");
+
+    assert_eq!(&*fresh, b"B");
+    assert!(written(&collector, "gadget.ui").is_empty());
+}

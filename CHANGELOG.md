@@ -568,6 +568,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- For gadget authors: a view's image key names one picture for the whole
+  session. When a view sends other bytes under a key the host holds, the
+  host keeps the first picture and writes one `gadget.ui` warning naming
+  the key, once per key and session. To show a new picture, use a new
+  key.
+
 - Muted text, hints and captions are darker and read at 5.8:1 on the
   light window; they share the grey of the secondary text. The
   placeholder of an empty text field or select keeps the fainter grey.
