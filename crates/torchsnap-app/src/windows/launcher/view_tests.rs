@@ -7092,6 +7092,28 @@ fn a_short_scroll_area_in_a_detail_is_as_tall_as_its_content(cx: &mut TestAppCon
     );
 }
 
+#[gpui::test]
+fn another_session_of_the_same_view_starts_at_the_top_of_its_scroll_node(cx: &mut TestAppContext) {
+    let (port, launcher, cx) = on_node(lines_view(true, 0), cx);
+    let scroll = cx
+        .debug_bounds("view-scroll:/log")
+        .expect("the scroll node");
+    wheel_at(scroll.center(), cx);
+    let scrolled = box_of(cx, "view-scroll:/log").2 - first_line_top(cx, true);
+    assert!(scrolled > 0.0, "the wheel scrolled the area");
+
+    // The view closes and opens again as a session of its own.
+    type_query(&launcher, "", cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        2,
+        update(2, 1, Some(validated(lines_view(true, 0))), None, None, 0),
+    );
+    settle_frames(cx);
+    let again = box_of(cx, "view-scroll:/log").2 - first_line_top(cx, true);
+    assert_eq!(again, 0.0, "the new session starts at the top");
+}
+
 // =========================================================
 // Keys and windows with nothing to move to
 // =========================================================
