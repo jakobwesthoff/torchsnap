@@ -384,6 +384,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In the GPUI developer console, the `s` and `o` keys keep the selected
+  record in view when the filter leaves a long list. The list had jumped
+  to its end and left the record out of sight.
 - Quitting Torchsnap right after it starts, or while the control channel
   binds a socket that went missing again, no longer leaves the control
   server or its socket file behind. A quit also no longer removes the

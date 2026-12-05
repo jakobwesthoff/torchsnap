@@ -334,7 +334,7 @@ impl ConsoleWindow {
     }
 
     /// Applies a filter chosen from the selected record, then keeps that
-    /// record in view: the list jumps to its end when its rows change.
+    /// record in view.
     fn filter_by_selection(
         &mut self,
         filter: impl FnOnce(&mut ConsoleModel, &Record, &mut Context<ConsoleModel>),
@@ -345,23 +345,14 @@ impl ConsoleWindow {
         };
         self.model
             .update(cx, |model, cx| filter(model, &record, cx));
-        let row = self.model.read(cx).selected_index();
-        if let Some(row) = row {
-            self.list.update(cx, |list, cx| list.scroll_to_row(row, cx));
-        }
+        self.scroll_selection_into_view_after_reset(cx);
     }
 
-    /// Escape in the list. The selected record stays selected, since
-    /// widening the list never hides it. The model announces the new rows
-    /// only after this handler returns, and the list then jumps to its
-    /// end, so the record is scrolled into view in a deferred step that
-    /// runs after that announcement. Without a narrowing the key goes on
-    /// to whatever else binds it.
-    fn clear_narrowing(&mut self, cx: &mut Context<Self>) {
-        if !self.model.update(cx, |model, cx| model.clear_narrowing(cx)) {
-            cx.propagate();
-            return;
-        }
+    /// Scrolls the selected row into view once the list has handled the
+    /// model's `Reset`. The model announces new rows only after the running
+    /// handler returns, and the list then jumps to its end, so a scroll
+    /// issued by the handler itself would be undone.
+    fn scroll_selection_into_view_after_reset(&mut self, cx: &mut Context<Self>) {
         let window = cx.entity();
         cx.defer(move |cx| {
             window.update(cx, |this, cx| {
@@ -370,6 +361,17 @@ impl ConsoleWindow {
                 }
             });
         });
+    }
+
+    /// Escape in the list. The selected record stays selected, since
+    /// widening the list never hides it, and scrolls back into view.
+    /// Without a narrowing the key goes on to whatever else binds it.
+    fn clear_narrowing(&mut self, cx: &mut Context<Self>) {
+        if !self.model.update(cx, |model, cx| model.clear_narrowing(cx)) {
+            cx.propagate();
+            return;
+        }
+        self.scroll_selection_into_view_after_reset(cx);
     }
 
     fn copy_selected(&mut self, cx: &mut Context<Self>) {

@@ -2623,3 +2623,56 @@ fn after_the_front_evicts_the_new_first_row_loses_its_divider_and_the_list_stays
     assert_eq!(first.top(), top, "no space is left where the divider was");
     assert_eq!(second.top(), first.bottom());
 }
+
+#[gpui::test]
+fn o_keeps_a_record_far_from_the_tail_in_view(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    fake.send(
+        (1..=200)
+            .map(|seq| sourced(seq, None, (seq % 3 == 0).then_some(5)))
+            .collect(),
+        0,
+    );
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    focus_list(handle, visual);
+
+    visual.simulate_keystrokes("home down down o");
+    for _ in 0..2 {
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+    }
+
+    assert_eq!(selected(handle, visual), Some(3));
+    assert!(row_in_view(visual, 3), "the list stays at the tail");
+}
+
+#[gpui::test]
+fn s_keeps_a_record_far_from_the_tail_in_view(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    fake.send(
+        (1..=200)
+            .map(|seq| {
+                let gadget = if seq % 3 == 0 { "calc" } else { "clipboard" };
+                sourced(seq, Some(gadget), None)
+            })
+            .collect(),
+        0,
+    );
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    focus_list(handle, visual);
+
+    visual.simulate_keystrokes("home down down s");
+    for _ in 0..2 {
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+    }
+
+    assert_eq!(selected(handle, visual), Some(3));
+    assert!(row_in_view(visual, 3), "the list stays at the tail");
+}
