@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::error::find_source;
-use crate::updates::testkit::{REAL_FEED_0_16_0, TestKey};
+use crate::testkit::{REAL_FEED_0_16_0, TestKey};
+use torchsnap_core::error::find_source;
 
 const DATA: &[u8] = b"pretend this is Torchsnap.app.tar.gz";
 
@@ -52,7 +52,7 @@ fn rejects_a_signature_made_with_another_key() {
         .expect_err("another key's signature must not verify");
     assert!(matches!(error, VerifyError::Invalid(_)), "{error:?}");
     assert_eq!(
-        crate::error::Chain(&error).to_string(),
+        torchsnap_core::error::Chain(&error).to_string(),
         "signature check failed: \
              The signature was created with a different key than the one provided"
     );
@@ -193,13 +193,13 @@ fn real_0_16_0_signature_decodes_and_matches_the_release_key() {
     let error = verify_archive(
         b"",
         &real_signature(),
-        crate::updates::engine::RELEASE_PUBLIC_KEY,
+        crate::engine::RELEASE_PUBLIC_KEY,
         "0.16.0",
     )
     .expect_err("empty data cannot match the real archive");
     assert!(matches!(error, VerifyError::Invalid(_)), "{error:?}");
     assert_eq!(
-        crate::error::Chain(&error).to_string(),
+        torchsnap_core::error::Chain(&error).to_string(),
         "signature check failed: The signature verification failed"
     );
 }
@@ -231,7 +231,7 @@ fn real_0_16_0_archive_verifies_with_the_embedded_key() {
     verify_archive(
         &data,
         &real_signature(),
-        crate::updates::engine::RELEASE_PUBLIC_KEY,
+        crate::engine::RELEASE_PUBLIC_KEY,
         "0.16.0",
     )
     .expect("the real archive verifies");

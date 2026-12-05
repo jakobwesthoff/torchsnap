@@ -14,11 +14,11 @@ use gpui::{
 };
 use image::RgbaImage;
 use torchsnap_core::error::SharedError;
-use torchsnap_core::updates::release_notes::ReleaseNotes;
-use torchsnap_core::updates::state::{Available, FailedStep, Phase};
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 use torchsnap_ui::theme::Theme;
+use torchsnap_updates::release_notes::ReleaseNotes;
+use torchsnap_updates::state::{Available, FailedStep, Phase};
 
 use super::{UpdateWindow, WINDOW_SIZE, bindings, init_with};
 use crate::app_state::AppState;

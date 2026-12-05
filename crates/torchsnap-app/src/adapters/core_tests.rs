@@ -128,7 +128,7 @@ fn a_recovered_profile_does_not_get_the_welcome_again() {
 
     let (store, _) = open_store_in(&dirs, false).expect("the start goes on");
 
-    assert!(!torchsnap_core::welcome::welcome_due(
+    assert!(!torchsnap_updates::welcome::welcome_due(
         store.get(SEEN_REVISION_KEY).as_ref()
     ));
     assert_eq!(
@@ -145,7 +145,7 @@ fn a_new_profile_still_gets_the_welcome_and_reports_no_recovery() {
     let (store, recovered) = open_store_in(&dirs_in(&dir), false).expect("opens");
 
     assert!(recovered.is_none());
-    assert!(torchsnap_core::welcome::welcome_due(
+    assert!(torchsnap_updates::welcome::welcome_due(
         store.get(SEEN_REVISION_KEY).as_ref()
     ));
 }

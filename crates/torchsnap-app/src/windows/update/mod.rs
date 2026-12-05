@@ -31,11 +31,11 @@ use gpui::{
     WindowBounds, WindowOptions, actions, div, px, size,
 };
 use serde_json::json;
-use torchsnap_core::updates::state::Phase;
 use torchsnap_markdown::{Document, parse};
 use torchsnap_platform::Opener;
 use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, keep_focus, move_focus};
 use torchsnap_ui::theme;
+use torchsnap_updates::state::Phase;
 
 use self::words::{
     Choice, choices, download_progress, primary, retry_runs_install, state_name, subtitle, title,

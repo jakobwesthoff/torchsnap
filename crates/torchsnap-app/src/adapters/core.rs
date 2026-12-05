@@ -29,9 +29,9 @@ use torchsnap_core::paths::PlatformPaths;
 use torchsnap_core::settings::keys::{self, SettingKey as _, WebsiteMetadataCacheTtlDays};
 use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_core::settings::{FileSettingsStore, Recovered, SettingsInit, SettingsStore};
-use torchsnap_core::welcome::{SEEN_REVISION_KEY, WELCOME_REVISION};
 use torchsnap_core::{control, gadget_loader, gadget_source, runtime};
 use torchsnap_platform::{Platform, ResourceName, Resources};
+use torchsnap_updates::welcome::{SEEN_REVISION_KEY, WELCOME_REVISION};
 
 use super::console::{ConsoleHandle, CoreConsole, EarlyConsole};
 use super::control_host::{self, GpuiControl};

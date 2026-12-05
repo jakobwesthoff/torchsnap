@@ -351,7 +351,7 @@ def check_paths(binary, home, checkout, allowlist):
     check(
         UPDATE_TRUST_MARKER not in strings,
         "no test-update-trust build",
-        f"the binary holds {UPDATE_TRUST_MARKER}: it was built with core's test-update-trust feature",
+        f"the binary holds {UPDATE_TRUST_MARKER}: it was built with the updater's test-update-trust feature",
     )
     allowed = read_list(allowlist) if allowlist else []
     leaks = set()

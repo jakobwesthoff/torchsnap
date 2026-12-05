@@ -7,9 +7,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use tar::EntryType;
 
 use super::*;
-use crate::updates::testkit::{
-    RawEntry, bundle_archive, bundle_entries, gzip, info_plist, tar_bytes,
-};
+use crate::testkit::{RawEntry, bundle_archive, bundle_entries, gzip, info_plist, tar_bytes};
 
 /// A fresh staging directory inside a scratch directory, so tests can
 /// check that the staging directory itself is gone after a failure
@@ -334,7 +332,7 @@ fn rejects_a_bundle_without_info_plist() {
         matches!(&error, ExtractError::BundleFile { file, .. } if file == "Contents/Info.plist"),
         "{error:?}"
     );
-    assert!(crate::error::find_source::<plist::Error>(&error).is_some());
+    assert!(torchsnap_core::error::find_source::<plist::Error>(&error).is_some());
 }
 
 #[test]
@@ -346,7 +344,8 @@ fn rejects_a_missing_executable() {
         matches!(&error, ExtractError::BundleFile { file, .. } if file == "executable torchsnap"),
         "{error:?}"
     );
-    let io = crate::error::find_source::<io::Error>(&error).expect("the io error is the source");
+    let io = torchsnap_core::error::find_source::<io::Error>(&error)
+        .expect("the io error is the source");
     assert_eq!(io.kind(), io::ErrorKind::NotFound);
 }
 
@@ -515,7 +514,7 @@ fn rejects_a_path_longer_than_the_cap() {
 
 /// Unpacks the real 0.16.0 archive. Run with
 /// `TORCHSNAP_REAL_UPDATE_ARCHIVE=<path to Torchsnap.app.tar.gz>
-/// cargo test -p torchsnap-core real_0_16_0_archive -- --ignored`.
+/// cargo test -p torchsnap-updates real_0_16_0_archive -- --ignored`.
 #[test]
 #[ignore = "needs the real 0.16.0 archive on disk"]
 fn real_0_16_0_archive_unpacks_under_the_allowlist() {

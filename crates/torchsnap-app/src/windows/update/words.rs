@@ -6,7 +6,7 @@
 //! phase. Pure functions of the `Phase`, so the render code and the
 //! snapshot read the same words.
 
-use torchsnap_core::updates::state::{Available, FailedStep, Phase};
+use torchsnap_updates::state::{Available, FailedStep, Phase};
 
 /// A button of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

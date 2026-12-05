@@ -13,9 +13,9 @@ use std::sync::Arc;
 use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
 use serde_json::{Value, json};
 use torchsnap_core::shortcuts::ShortcutProblem;
-use torchsnap_core::welcome::{AUTOMATIC_CHECKS_KEY, SEEN_REVISION_KEY, WELCOME_REVISION};
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::theme::Theme;
+use torchsnap_updates::welcome::{AUTOMATIC_CHECKS_KEY, SEEN_REVISION_KEY, WELCOME_REVISION};
 
 use super::*;
 use crate::app_state::{AppState, Models};

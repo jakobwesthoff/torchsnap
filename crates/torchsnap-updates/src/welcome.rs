@@ -29,7 +29,7 @@ use std::time::Duration;
 use anyhow::Context;
 use serde_json::Value;
 
-use crate::settings::SettingsStore;
+use torchsnap_core::settings::SettingsStore;
 
 /// Bumped when the welcome changes enough to be shown again to
 /// everyone who saw an earlier one.
@@ -40,7 +40,7 @@ pub const SEEN_REVISION_KEY: &str = "welcome.seenRevision";
 
 /// The welcome answers the updater's automatic-check switch for the
 /// user, so it writes the key the update state machine reads.
-pub use crate::updates::state::AUTOMATIC_CHECKS_KEY;
+pub use crate::state::AUTOMATIC_CHECKS_KEY;
 
 /// Pause between finishing the welcome and the first automatic update
 /// check, so an update window does not jump in right as the launcher

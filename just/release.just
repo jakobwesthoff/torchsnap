@@ -107,7 +107,7 @@ release-real-archive-tests:
     # would never end.
     log="$scratch/cargo-test.log"
     if ! TORCHSNAP_REAL_UPDATE_ARCHIVE="$archive" \
-        cargo test -p torchsnap-core real_0_16_0_archive -- --ignored >"$log" 2>&1; then
+        cargo test -p torchsnap-updates real_0_16_0_archive -- --ignored >"$log" 2>&1; then
         cat "$log" >&2
         fail "the real-archive tests failed"
     fi

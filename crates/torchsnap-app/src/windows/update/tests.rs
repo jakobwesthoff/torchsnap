@@ -10,13 +10,13 @@ use std::sync::Arc;
 
 use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
 use torchsnap_core::error::SharedError;
-use torchsnap_core::updates::backend::InstallError;
-use torchsnap_core::updates::download::DownloadError;
-use torchsnap_core::updates::location::LocationProblem;
-use torchsnap_core::updates::release_notes::ReleaseNotes;
-use torchsnap_core::updates::state::{Available, FailedStep, InstallOutcome, Phase};
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::a11y::{Accessible, Role};
+use torchsnap_updates::backend::InstallError;
+use torchsnap_updates::download::DownloadError;
+use torchsnap_updates::location::LocationProblem;
+use torchsnap_updates::release_notes::ReleaseNotes;
+use torchsnap_updates::state::{Available, FailedStep, InstallOutcome, Phase};
 
 use super::*;
 use crate::app_state::AppState;

@@ -14,8 +14,8 @@ use torchsnap_core::error::Chain;
 
 use gpui::{App, Entity, Global};
 use torchsnap_core::settings::keys::DevConsoleEnabled;
-use torchsnap_core::updates::state::Phase;
 use torchsnap_platform::{MainThreadPlatform, Tray, TrayEvent, TrayMenuItem};
+use torchsnap_updates::state::Phase;
 
 use crate::app_state::{self, AppState};
 use crate::keymap;

@@ -18,6 +18,7 @@
 //! - [`state`], [`schedule`], [`release_notes`], [`marker`]: the update
 //!   state machine, the check schedule, the release notes the window shows
 //!   and the "show launcher after update" marker.
+//! - [`welcome`]: the state of the first-run welcome.
 
 pub mod backend;
 pub mod download;
@@ -32,6 +33,7 @@ pub mod state;
 #[cfg(test)]
 mod testkit;
 pub mod verify;
+pub mod welcome;
 
 use backend::{CheckError, InstallError};
 

@@ -19,7 +19,7 @@ A release must not honour a key from the environment or an http feed.
 
 ## Decision
 
-`torchsnap-core` has a Cargo feature `test-update-trust`, off by default
+`torchsnap-updates` has a Cargo feature `test-update-trust`, off by default
 and never enabled by a release recipe. With the feature:
 
 - the engine reads `TORCHSNAP_UPDATE_PUBKEY` (base64 of a minisign public

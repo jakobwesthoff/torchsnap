@@ -3,7 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # `packaging/updater/pubkey.txt` is the key the updater compiles in
-# (`include_str!` in `crates/torchsnap-core/src/updates/engine.rs`).
+# (`include_str!` in `crates/torchsnap-updates/src/engine.rs`).
 
 import base64
 import pathlib

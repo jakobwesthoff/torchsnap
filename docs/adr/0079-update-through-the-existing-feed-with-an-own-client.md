@@ -32,7 +32,7 @@ own.
 ## Decision
 
 The GPUI app updates itself with its own client in
-`torchsnap-core/src/updates/`, reading the same feed, trusting the same
+`crates/torchsnap-updates/`, reading the same feed, trusting the same
 key and installing the same `Torchsnap.app.tar.gz`. Feed format, key
 and archive layout stay as ADR 0053 describes them.
 

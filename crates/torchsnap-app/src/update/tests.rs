@@ -5,7 +5,7 @@
 use std::cell::Cell;
 
 use gpui::TestAppContext;
-use torchsnap_core::updates::state::{Available, InstallOutcome, Phase};
+use torchsnap_updates::state::{Available, InstallOutcome, Phase};
 
 use super::*;
 use crate::test_support::settings::{FakeSettings, settings_model};

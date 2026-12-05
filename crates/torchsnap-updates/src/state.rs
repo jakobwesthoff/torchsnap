@@ -56,13 +56,13 @@ use semver::Version;
 use serde_json::Value;
 
 pub use super::backend::FailedStep;
-use crate::error::SharedError;
+use torchsnap_core::error::SharedError;
 
 use super::backend::{CheckContext, CheckOutcome, Offer, Progress, UpdateBackend};
 use super::location::LocationProblem;
 use super::release_notes::{self, ReleaseNotes};
 use super::{marker, schedule};
-use crate::settings::store::SettingsStore;
+use torchsnap_core::settings::store::SettingsStore;
 
 // =========================================================
 // Settings and fixed values
@@ -855,7 +855,7 @@ impl UpdateMachine {
     fn store(&self, key: &str, value: Value) {
         self.config.settings.set(key, value);
         if let Err(e) = self.config.settings.save() {
-            log::warn!("failed to save {key}: {}", crate::error::Chain(&e));
+            log::warn!("failed to save {key}: {}", torchsnap_core::error::Chain(&e));
         }
         // The settings mirror of the app only hears of a change through
         // the store's announcement.

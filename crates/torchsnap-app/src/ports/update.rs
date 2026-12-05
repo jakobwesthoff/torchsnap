@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use futures::stream::BoxStream;
-use torchsnap_core::updates::state::{InstallOutcome, Phase, Trigger, UpdateEvent};
+use torchsnap_updates::state::{InstallOutcome, Phase, Trigger, UpdateEvent};
 
 /// The calls that block (`check`, `install`, `skip`, `check_if_due`) do
 /// network or disk work, so callers run them off the main thread. The

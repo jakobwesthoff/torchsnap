@@ -15,12 +15,8 @@ license = "MPL-2.0"
 # tests of crates that depend on this one and for this crate's own
 # integration tests. Only dev-dependencies may enable it.
 test-support = []
-# Lets the updater trust `TORCHSNAP_UPDATE_PUBKEY` and an http feed on
-# 127.0.0.1, for the local update rehearsal. Never enabled in a release.
-test-update-trust = []
 
 [dependencies]
-addr = "0.15"
 anyhow = "1"
 base64 = "0.23"
 blake3 = "1.8.3"
@@ -35,7 +31,6 @@ iana-time-zone = "0.1"
 image = { version = "0.25.10", default-features = false, features = ["webp", "ico", "png"] }
 infer = "0.22"
 log = { version = "0.4.35", features = ["kv"] }
-minisign-verify = "0.3.0"
 nucleo-matcher = "0.3.1"
 percent-encoding = "2"
 plist = "1.8.0"
@@ -47,8 +42,6 @@ scraper = "0.29"
 semver = "1.0.28"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
-sys-locale = "0.3"
-tar = { version = "0.4.46", default-features = false }
 tempfile = "3.27.0"
 thiserror = "2"
 tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "net", "io-util", "process", "rt", "rt-multi-thread", "macros"] }
@@ -62,7 +55,6 @@ unicode-normalization = "0.1.26"
 unicode-security = "0.1.3"
 unicode-segmentation = "1.13"
 url = "2"
-urlencoding = "2.1.3"
 wasmtime = { version = "51.0", default-features = false, features = ["async", "component-model", "winch"] }
 wasmtime-wasi = { version = "51.0", default-features = false, features = ["p2"] }
 wasmtime-wasi-io = "51"
@@ -79,7 +71,6 @@ libc = "0.2.186"
 
 [dev-dependencies]
 httpmock = "0.9"
-minisign = "0.10.0"
 tokio = { version = "1.50.0", features = ["macros", "rt", "test-util"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
 wit-parser = "=0.263.0"

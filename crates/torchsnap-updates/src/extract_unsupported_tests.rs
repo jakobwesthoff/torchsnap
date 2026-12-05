@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::updates::testkit::bundle_archive;
+use crate::testkit::bundle_archive;
 
 #[test]
 fn extracting_reports_that_unix_file_modes_are_missing() {

@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use gpui::{App, Global};
 use serde_json::Value;
-use torchsnap_core::welcome::{
+use torchsnap_updates::welcome::{
     AUTOMATIC_CHECKS_KEY, Finish, SEEN_REVISION_KEY, WELCOME_REVISION, welcome_due,
 };
 

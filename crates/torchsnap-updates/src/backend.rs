@@ -28,7 +28,7 @@ use semver::Version;
 
 use super::download::DownloadError;
 use super::location::LocationProblem;
-use crate::error::{Cause, Chain};
+use torchsnap_core::error::{Cause, Chain};
 
 // =========================================================
 // The backend trait and what a check returns

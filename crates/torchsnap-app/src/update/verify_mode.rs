@@ -13,8 +13,8 @@
 use std::path::Path;
 
 use anyhow::Context as _;
-use torchsnap_core::updates::engine::RELEASE_PUBLIC_KEY;
-use torchsnap_core::updates::{extract, verify};
+use torchsnap_updates::engine::RELEASE_PUBLIC_KEY;
+use torchsnap_updates::{extract, verify};
 
 const FLAG: &str = "--verify-update";
 

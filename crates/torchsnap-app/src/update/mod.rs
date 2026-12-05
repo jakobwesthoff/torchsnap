@@ -17,8 +17,8 @@ use std::time::Duration;
 
 use gpui::{App, AppContext as _, Entity, Global};
 use torchsnap_core::error::Chain;
-use torchsnap_core::updates::marker;
-use torchsnap_core::updates::schedule::{
+use torchsnap_updates::marker;
+use torchsnap_updates::schedule::{
     INTERVAL_OVERRIDE_VAR, SCHEDULER_TICK, STARTUP_DELAY, interval_from_env,
 };
 

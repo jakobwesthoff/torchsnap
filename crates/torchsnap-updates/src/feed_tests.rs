@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::updates::testkit::REAL_FEED_0_16_0;
+use crate::testkit::REAL_FEED_0_16_0;
 
 const MACOS_15: MacosVersion = (15, 0, 0);
 

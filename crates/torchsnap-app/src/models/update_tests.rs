@@ -8,7 +8,7 @@ use std::rc::Rc;
 use gpui::{AppContext as _, Subscription, TestAppContext};
 use serde_json::json;
 use torchsnap_core::error::SharedError;
-use torchsnap_core::updates::state::{Available, FailedStep};
+use torchsnap_updates::state::{Available, FailedStep};
 
 use super::*;
 use crate::test_support::settings::{FakeSettings, settings_model};

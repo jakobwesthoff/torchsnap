@@ -10,7 +10,7 @@
 //! `SettingsModel`, the app's only settings writer, so this port holds no
 //! storage.
 
-use torchsnap_core::welcome::Finish;
+use torchsnap_updates::welcome::Finish;
 
 pub trait WelcomePort: Send + Sync + 'static {
     /// The last page shows, with the answer to automatic update checks.

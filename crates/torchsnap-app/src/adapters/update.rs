@@ -14,14 +14,14 @@ use futures::{Stream, StreamExt as _};
 use semver::Version;
 use tokio::sync::broadcast;
 use torchsnap_core::settings::store::SettingsStore;
-use torchsnap_core::updates::backend::{
+use torchsnap_platform::Platform;
+use torchsnap_updates::backend::{
     CheckContext, CheckError, CheckOutcome, InstallError, Offer, Progress, UpdateBackend,
 };
-use torchsnap_core::updates::engine::{FeedBackend, SetupError};
-use torchsnap_core::updates::state::{
+use torchsnap_updates::engine::{FeedBackend, SetupError};
+use torchsnap_updates::state::{
     InstallOutcome, Phase, Trigger, UpdateConfig, UpdateEvent, UpdateMachine,
 };
-use torchsnap_platform::Platform;
 
 use super::bundle_swap::PlatformBundleSwap;
 use crate::bridge::pump::{self, Broadcast};

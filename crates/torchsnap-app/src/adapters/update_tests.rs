@@ -5,10 +5,10 @@
 use serde_json::json;
 use torchsnap_core::error::find_source;
 use torchsnap_core::settings::store::FileSettingsStore;
-use torchsnap_core::updates::download::DownloadError;
-use torchsnap_core::updates::failure_sentence;
-use torchsnap_core::updates::marker;
-use torchsnap_core::updates::state::{Available, FailedStep, SKIPPED_VERSION_KEY};
+use torchsnap_updates::download::DownloadError;
+use torchsnap_updates::failure_sentence;
+use torchsnap_updates::marker;
+use torchsnap_updates::state::{Available, FailedStep, SKIPPED_VERSION_KEY};
 
 use super::*;
 use crate::test_support::update::{FakeBackend, offer};

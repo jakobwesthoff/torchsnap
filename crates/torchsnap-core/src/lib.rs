@@ -45,8 +45,6 @@ pub mod storage;
 #[cfg(test)]
 mod test_support;
 pub mod unicode;
-pub mod updates;
 pub mod user_stamp;
 pub mod views;
 pub mod wasm;
-pub mod welcome;

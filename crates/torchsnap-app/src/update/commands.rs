@@ -12,9 +12,9 @@
 
 use gpui::App;
 use serde_json::{Value, json};
-use torchsnap_core::updates::location::LocationProblem;
-use torchsnap_core::updates::state::Phase;
-use torchsnap_core::updates::{failure_detail, failure_sentence};
+use torchsnap_updates::location::LocationProblem;
+use torchsnap_updates::state::Phase;
+use torchsnap_updates::{failure_detail, failure_sentence};
 
 use super::model;
 use crate::adapters::control_host::register_command;

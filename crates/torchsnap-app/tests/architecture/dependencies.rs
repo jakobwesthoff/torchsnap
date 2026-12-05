@@ -148,6 +148,7 @@ const CRATE_RULES: &[CrateRule] = &[
         transitive_bans: &[
             "tauri*",
             "torchsnap-test-support",
+            "torchsnap-updates",
             "torchsnap-core",
             "torchsnap-platform",
             "torchsnap-app",
@@ -179,6 +180,7 @@ const CRATE_RULES: &[CrateRule] = &[
             "gpui*",
             "tauri*",
             "torchsnap-test-support",
+            "torchsnap-updates",
             "torchsnap-core",
             "torchsnap-platform",
             "torchsnap-ui",
@@ -207,6 +209,7 @@ const CRATE_RULES: &[CrateRule] = &[
             "gpui*",
             "tauri*",
             "torchsnap-test-support",
+            "torchsnap-updates",
             "torchsnap-core",
             "torchsnap-platform",
             "torchsnap-ui",
@@ -228,6 +231,11 @@ const CRATE_RULES: &[CrateRule] = &[
     CrateRule {
         name: "torchsnap-test-support",
         transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
+        direct_bans: &[],
+    },
+    CrateRule {
+        name: "torchsnap-updates",
+        transitive_bans: CORE_FAMILY_BANS,
         direct_bans: &[],
     },
 ];

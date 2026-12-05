@@ -191,11 +191,3 @@ fn the_start_defaults_keep_a_value_the_user_set() {
     ensure_start_defaults(SettingsInit::from_store(&store, "")).apply(&store, "");
     assert_eq!(store.get("mascotMode"), Some(json!("off")));
 }
-
-#[test]
-fn the_update_keys_are_the_update_machines() {
-    use crate::updates::state;
-    assert_eq!(UpdatesAutomaticChecks::KEY, state::AUTOMATIC_CHECKS_KEY);
-    assert_eq!(UpdatesLastCheck::KEY, state::LAST_CHECK_KEY);
-    assert_eq!(UpdatesSkippedVersion::KEY, state::SKIPPED_VERSION_KEY);
-}

@@ -16,7 +16,7 @@ use tar::{EntryType, Header};
 
 /// The real feed of release 0.16.0, as served on torchsnap.app. Its
 /// `signature` is the real `.sig` of `Torchsnap.app.tar.gz`.
-pub const REAL_FEED_0_16_0: &str = include_str!("../../tests/fixtures/updater/release-0.16.0.json");
+pub const REAL_FEED_0_16_0: &str = include_str!("../tests/fixtures/updater/release-0.16.0.json");
 
 pub struct TestKey {
     public: minisign::PublicKey,

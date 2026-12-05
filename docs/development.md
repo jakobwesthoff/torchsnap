@@ -17,7 +17,9 @@ and `cargo torchsnap pack`).
 
 | Crate | Holds |
 |-------|-------|
-| `torchsnap-core` | Host logic: gadget runtime and host, settings, control server, updater engine, logging collector, mascot selection. No UI toolkit. |
+| `torchsnap-core` | Host logic: gadget runtime and host, settings, control server, logging collector, mascot selection. No UI toolkit. |
+| `torchsnap-updates` | The updater (feed, download, signature check, extraction, update state machine) and the welcome state. |
+| `torchsnap-test-support` | Helpers shared by the tests of the crates: a capturing logger and a read-only directory guard. Dev-dependency only. |
 | `torchsnap-platform` | One trait per operating system service, a recording fake, an `Unsupported` implementation and the macOS implementation. |
 | `torchsnap-markdown` | The Markdown subset parsed into blocks, with the link rule. No UI toolkit. |
 | `torchsnap-ui` | GPUI components, theme, text editing, the Markdown view and the gallery of stories. |
@@ -31,6 +33,7 @@ where to start. Gadget authors find one in each gadget directory too.
 - [`torchsnap-platform`](../crates/torchsnap-platform/README.md)
 - [`torchsnap-markdown`](../crates/torchsnap-markdown/README.md)
 - [`torchsnap-test-support`](../crates/torchsnap-test-support/README.md)
+- [`torchsnap-updates`](../crates/torchsnap-updates/README.md)
 - [`torchsnap-gadget-ui`](../gadgets/gadget-ui/README.md)
 - [`torchsnap-gadget-sdk`](../gadgets/gadget-sdk/README.md)
 - [`torchsnap-gadget-manifest`](../gadgets/gadget-manifest/README.md)

@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use torchsnap_core::error::SharedError;
-use torchsnap_core::updates::location::LocationProblem;
-use torchsnap_core::updates::state::Available;
+use torchsnap_updates::location::LocationProblem;
+use torchsnap_updates::state::Available;
 
 use super::*;
 

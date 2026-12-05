@@ -17,8 +17,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use torchsnap_core::error::Chain;
-use torchsnap_core::updates::backend::{BundleSwap, SignaturePolicy as CorePolicy, SwapError};
 use torchsnap_platform::{BundleInstaller, PlatformError, SignaturePolicy};
+use torchsnap_updates::backend::{BundleSwap, SignaturePolicy as CorePolicy, SwapError};
 
 /// The running executable, which `SwapError::NotInBundle` names. An
 /// empty path stands in when the OS cannot say, and the reason is logged.

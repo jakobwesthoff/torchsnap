@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::settings::FileSettingsStore;
 use serde_json::json;
+use torchsnap_core::settings::FileSettingsStore;
 
 fn store_in(dir: &tempfile::TempDir) -> FileSettingsStore {
     FileSettingsStore::open(dir.path().join("settings.json")).expect("empty dir opens")

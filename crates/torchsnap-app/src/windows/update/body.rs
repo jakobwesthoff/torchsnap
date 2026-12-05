@@ -9,14 +9,14 @@ use gpui::{
     AnyElement, App, Context, Div, ElementId, FontWeight, InteractiveElement, IntoElement,
     ParentElement, SharedString, Stateful, Styled, Window, div, px,
 };
-use torchsnap_core::updates::state::{Available, Phase};
-use torchsnap_core::updates::{failure_detail, failure_sentence};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::{Button, ButtonVariant, CopyButton, ErrorDetails, ProgressBar};
 use torchsnap_ui::markdown::view::MarkdownView;
 use torchsnap_ui::scroll::scroll_view::ScrollView;
 use torchsnap_ui::theme;
+use torchsnap_updates::state::{Available, Phase};
+use torchsnap_updates::{failure_detail, failure_sentence};
 
 use super::words::{self, Choice};
 use super::{UpdateWindow, open_url};

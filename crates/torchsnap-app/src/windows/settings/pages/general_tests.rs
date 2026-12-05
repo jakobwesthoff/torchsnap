@@ -17,7 +17,7 @@ use crate::shell::testing::tab_order;
 use crate::test_support::settings::{FakeSettings, settings_model};
 use crate::test_support::shortcuts::{FakeShortcuts, shortcuts_model};
 use crate::test_support::update::{FakeUpdate, install_model};
-use torchsnap_core::updates::state::Phase;
+use torchsnap_updates::state::Phase;
 
 struct NoKeys;
 

@@ -4,7 +4,7 @@
 
 //! `WelcomePort` over core's `WelcomeState`.
 
-use torchsnap_core::welcome::{Finish, WelcomeState};
+use torchsnap_updates::welcome::{Finish, WelcomeState};
 
 use crate::ports::welcome::WelcomePort;
 

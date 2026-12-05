@@ -26,7 +26,7 @@ use semver::Version;
 use serde::Deserialize;
 use url::Url;
 
-use crate::error::Cause;
+use torchsnap_core::error::Cause;
 
 /// A macOS version as (major, minor, patch).
 pub type MacosVersion = (u32, u32, u32);

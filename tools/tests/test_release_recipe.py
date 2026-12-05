@@ -38,7 +38,7 @@ KEY_TEXT = "MADE-UP-KEY-TEXT-5520"
 
 REAL_RECIPE = "release-real-archive-tests"
 REAL_ARCHIVE_URL = "https://github.com/jakobwesthoff/torchsnap/releases/download/v0.16.0/Torchsnap.app.tar.gz"
-REAL_ARCHIVE_FEED = REPO / "crates/torchsnap-core/tests/fixtures/updater/release-0.16.0.json"
+REAL_ARCHIVE_FEED = REPO / "crates/torchsnap-updates/tests/fixtures/updater/release-0.16.0.json"
 
 # What the curl stub serves as the 0.16.0 archive, and its checksum, which
 # the harness hands the recipe in place of the pin of the real archive.
@@ -645,7 +645,7 @@ class BuildRealArchiveTest(ReleaseCase):
 
     def test_the_real_archive_tests_run_with_the_cached_archive(self):
         self.build()
-        self.assertIn("cargo test -p torchsnap-core real_0_16_0_archive -- --ignored", self.calls())
+        self.assertIn("cargo test -p torchsnap-updates real_0_16_0_archive -- --ignored", self.calls())
         [call] = self.calls_starting("cargo-test")
         self.assertTrue(call.startswith(f"cargo-test archive={self.cache_archive} "), call)
 
@@ -1159,7 +1159,7 @@ class RecipeTextTest(unittest.TestCase):
         self.assertIn(f"{filter_name} -- --ignored", recipe_body(REAL_RECIPE))
         found = []
         for source in ("verify_tests.rs", "extract_tests.rs"):
-            text = (REPO / "crates/torchsnap-core/src/updates" / source).read_text()
+            text = (REPO / "crates/torchsnap-updates/src" / source).read_text()
             found += re.findall(rf"#\[ignore[^\n]*\]\n\s*fn ({filter_name}\w*)\(", text)
         self.assertEqual(len(found), 2, found)
 

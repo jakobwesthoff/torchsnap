@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use gpui::{App, Context, Entity, EventEmitter, Task};
 use serde_json::Value;
-use torchsnap_core::updates::state::{
+use torchsnap_updates::state::{
     AUTOMATIC_CHECKS_KEY, InstallOutcome, Phase, Trigger, UpdateEvent, automatic_checks_enabled,
     tray_text,
 };

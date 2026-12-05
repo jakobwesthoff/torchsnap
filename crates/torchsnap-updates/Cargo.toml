@@ -1,0 +1,39 @@
+[package]
+name = "torchsnap-updates"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "Torchsnap's updater: feed, download, verification, extraction and the update and welcome state"
+
+[features]
+# Lets the updater trust `TORCHSNAP_UPDATE_PUBKEY` and an http feed on
+# 127.0.0.1, for the local update rehearsal. Never enabled in a release.
+test-update-trust = []
+
+[dependencies]
+torchsnap-core = { path = "../torchsnap-core" }
+anyhow = "1"
+base64 = "0.23"
+chrono = { version = "0.4.44", default-features = false, features = ["clock"] }
+flate2 = "1.1.11"
+log = { version = "0.4.35", features = ["kv"] }
+minisign-verify = "0.3.0"
+plist = "1.8.0"
+reqwest = { version = "0.13.2", default-features = false, features = ["rustls", "json", "http2", "gzip", "brotli", "deflate", "zstd"] }
+semver = "1.0.28"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+tar = { version = "0.4.46", default-features = false }
+tempfile = "3.27.0"
+thiserror = "2"
+url = "2"
+
+[dev-dependencies]
+torchsnap-test-support = { path = "../torchsnap-test-support" }
+httpmock = "0.9"
+minisign = "0.10.0"
+tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "net", "io-util", "process", "rt", "rt-multi-thread", "macros"] }
+
+[lints]
+workspace = true

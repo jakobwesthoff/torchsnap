@@ -14,10 +14,10 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use futures::stream::BoxStream;
 use semver::Version;
-use torchsnap_core::updates::backend::{
+use torchsnap_updates::backend::{
     CheckContext, CheckError, CheckOutcome, InstallError, Offer, Progress, UpdateBackend,
 };
-use torchsnap_core::updates::state::{InstallOutcome, Phase, Trigger, UpdateEvent};
+use torchsnap_updates::state::{InstallOutcome, Phase, Trigger, UpdateEvent};
 
 use crate::ports::update::UpdatePort;
 

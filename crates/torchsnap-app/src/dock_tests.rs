@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use gpui::{AppContext as _, OwnedMenuItem, TestAppContext};
 use serde_json::json;
-use torchsnap_core::updates::state::{Available, Phase};
 use torchsnap_platform::fake::Fake;
 use torchsnap_platform::{PlatformResult, RawWindowHandle, Rect, Screen};
+use torchsnap_updates::state::{Available, Phase};
 
 use super::*;
 use crate::app_state::{AppState, Models};

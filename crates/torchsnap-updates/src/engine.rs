@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex};
 
 use url::Url;
 
-use crate::error::Chain;
+use torchsnap_core::error::Chain;
 
 use super::backend::{
     BundleSwap, CheckContext, CheckError, CheckOutcome, InstallError, Offer, Progress,
@@ -43,7 +43,7 @@ use super::verify;
 /// The release key's public half, as base64 of the minisign public key
 /// file. `packaging/updater/pubkey.txt` is its only source; a tool test
 /// keeps that file equal to the key the Tauri app trusts.
-pub const RELEASE_PUBLIC_KEY: &str = include_str!("../../../../packaging/updater/pubkey.txt");
+pub const RELEASE_PUBLIC_KEY: &str = include_str!("../../../packaging/updater/pubkey.txt");
 
 /// The feed installed apps read (ADR 0053).
 pub const FEED_URL: &str = "https://torchsnap.app/updates/latest.json";

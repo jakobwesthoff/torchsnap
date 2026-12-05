@@ -11,8 +11,8 @@ use super::*;
 use crate::app_state::AppState;
 use crate::shell::spec::{Presentation, WindowSpec};
 use crate::test_support::update::{FakeUpdate, install_model};
-use torchsnap_core::updates::state::Phase;
 use torchsnap_platform::Platform;
+use torchsnap_updates::state::Phase;
 
 thread_local! {
     static OPENED: RefCell<Vec<OpenRequest>> = const { RefCell::new(Vec::new()) };

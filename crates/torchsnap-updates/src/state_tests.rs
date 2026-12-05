@@ -11,7 +11,7 @@ use super::super::backend::{CheckError, InstallError};
 use super::super::download::DownloadError;
 use super::super::{failure_detail, failure_sentence};
 use super::*;
-use crate::settings::store::FileSettingsStore;
+use torchsnap_core::settings::store::FileSettingsStore;
 
 fn available(version: &str, location_problem: Option<LocationProblem>) -> Phase {
     Phase::Available(Available {
@@ -1297,7 +1297,7 @@ impl SettingsStore for HoldsTheSkippedVersionRead {
         self.store.entries()
     }
 
-    fn save(&self) -> Result<(), crate::settings::store::SettingsStoreError> {
+    fn save(&self) -> Result<(), torchsnap_core::settings::store::SettingsStoreError> {
         self.store.save()
     }
 
@@ -1305,7 +1305,9 @@ impl SettingsStore for HoldsTheSkippedVersionRead {
         self.store.notify(key);
     }
 
-    fn subscribe(&self) -> tokio::sync::broadcast::Receiver<crate::settings::store::SettingChange> {
+    fn subscribe(
+        &self,
+    ) -> tokio::sync::broadcast::Receiver<torchsnap_core::settings::store::SettingChange> {
         self.store.subscribe()
     }
 }
@@ -1821,7 +1823,7 @@ fn a_check_and_a_skip_announce_their_keys() {
     rig.machine.run_check(Trigger::Manual);
     assert_eq!(
         announced.try_recv().expect("lastCheck announced"),
-        crate::settings::store::SettingChange {
+        torchsnap_core::settings::store::SettingChange {
             key: LAST_CHECK_KEY.to_string(),
             value: json!(NOW),
         }
@@ -1830,7 +1832,7 @@ fn a_check_and_a_skip_announce_their_keys() {
     rig.machine.skip("0.12.0");
     assert_eq!(
         announced.try_recv().expect("skippedVersion announced"),
-        crate::settings::store::SettingChange {
+        torchsnap_core::settings::store::SettingChange {
             key: SKIPPED_VERSION_KEY.to_string(),
             value: json!("0.12.0"),
         }
@@ -1910,4 +1912,14 @@ fn a_stored_last_check_postpones_the_first_scheduled_check() {
     rig.settings.set(LAST_CHECK_KEY, json!(NOW - 3600));
     rig.machine.check_if_due(schedule::CHECK_INTERVAL);
     assert_eq!(rig.checks_made(), 0);
+}
+
+#[test]
+fn the_update_keys_are_the_update_machines() {
+    use torchsnap_core::settings::keys::{
+        SettingKey, UpdatesAutomaticChecks, UpdatesLastCheck, UpdatesSkippedVersion,
+    };
+    assert_eq!(UpdatesAutomaticChecks::KEY, AUTOMATIC_CHECKS_KEY);
+    assert_eq!(UpdatesLastCheck::KEY, LAST_CHECK_KEY);
+    assert_eq!(UpdatesSkippedVersion::KEY, SKIPPED_VERSION_KEY);
 }

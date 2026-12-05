@@ -13,9 +13,9 @@ description = "Torchsnap's windows, models and bridge over GPUI, and the `torchs
 # windows.
 test-support = ["torchsnap-ui/test-support"]
 # The updater accepts the rehearsal's throwaway key and a feed on
-# 127.0.0.1 (core's feature of the same name). Never part of a release
+# 127.0.0.1 (the feature of the same name of `torchsnap-updates`). Never part of a release
 # build.
-test-update-trust = ["torchsnap-core/test-update-trust", "torchsnap-platform/test-update-trust"]
+test-update-trust = ["torchsnap-updates/test-update-trust", "torchsnap-platform/test-update-trust"]
 # Lets `window.screenshot` render a live window: GPUI offers that only in
 # its `test-support` build. For the integration test's binary
 # (`just test-control`) and the documentation's screenshots; never in a
@@ -56,6 +56,7 @@ torchsnap-gadget-ui = { path = "../../gadgets/gadget-ui" }
 torchsnap-markdown = { path = "../torchsnap-markdown" }
 torchsnap-platform = { path = "../torchsnap-platform" }
 torchsnap-ui = { path = "../torchsnap-ui" }
+torchsnap-updates = { path = "../torchsnap-updates" }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
