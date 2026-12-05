@@ -212,21 +212,31 @@ fn value_len(value: rusqlite::types::ValueRef<'_>) -> usize {
 #[error("the result is larger than {0} bytes")]
 struct RowTooLarge(usize);
 
+/// How much of a statement's result cap a row may still take.
+#[derive(Clone, Copy)]
+struct ResultRoom {
+    /// The whole cap, which the error names.
+    cap: usize,
+    /// What is left of it after the rows collected so far.
+    left: usize,
+}
+
 /// Materialize a rusqlite `Row` into a `SqlRow` by reading all
-/// columns as generic `Value`s. With `max_bytes`, the lengths of the
-/// columns are added up first and a row over the cap is refused before
-/// any column is copied: `SQLITE_LIMIT_LENGTH` limits one value, so a
-/// row of many columns can still be as large as the columns allow.
-fn materialize_row(row: &rusqlite::Row<'_>, max_bytes: Option<usize>) -> rusqlite::Result<SqlRow> {
+/// columns as generic `Value`s. With a `room`, the lengths of the
+/// columns are added up first and a row over what is left of the cap is
+/// refused before any column is copied: `SQLITE_LIMIT_LENGTH` limits one
+/// value, so a row of many columns can still be as large as the columns
+/// allow.
+fn materialize_row(row: &rusqlite::Row<'_>, room: Option<ResultRoom>) -> rusqlite::Result<SqlRow> {
     let count = row.as_ref().column_count();
 
-    if let Some(max_bytes) = max_bytes {
+    if let Some(room) = room {
         let mut total = ROW_OVERHEAD;
         for i in 0..count {
             total = total.saturating_add(cell_cost(value_len(row.get_ref(i)?)));
-            if total > max_bytes {
+            if total > room.left {
                 return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
-                    RowTooLarge(max_bytes),
+                    RowTooLarge(room.cap),
                 )));
             }
         }
@@ -562,19 +572,25 @@ fn query_map_on<T>(
         .collect();
     let mut stmt = conn.prepare(&expanded_sql).context("prepare SQL query")?;
 
+    // The mapper runs as the loop below pulls each row, so it sees what the
+    // rows before it have already taken.
+    let collected = std::cell::Cell::new(0usize);
     let rows = stmt
         .query_map(param_refs.as_slice(), |row| {
-            materialize_row(row, bounds.map(|b| b.max_result_bytes))
+            let room = bounds.map(|bounds| ResultRoom {
+                cap: bounds.max_result_bytes,
+                left: bounds.max_result_bytes.saturating_sub(collected.get()),
+            });
+            materialize_row(row, room)
         })
         .context("execute SQL query")?;
 
     let mut result = Vec::new();
-    let mut collected_bytes = 0usize;
     for row in rows {
         let sql_row = row.context("read result row")?;
         if let Some(bounds) = bounds {
-            collected_bytes = collected_bytes.saturating_add(sql_row.size_in_bytes());
-            if collected_bytes > bounds.max_result_bytes {
+            collected.set(collected.get().saturating_add(sql_row.size_in_bytes()));
+            if collected.get() > bounds.max_result_bytes {
                 anyhow::bail!(
                     "the result is larger than {} bytes",
                     bounds.max_result_bytes
@@ -1796,11 +1812,47 @@ mod tests {
 
         let materialized = conn
             .query_row(&format!("SELECT {columns}"), [], |row| {
-                Ok(materialize_row(row, Some(16 * 1024 * 1024)).map(|_| ()))
+                Ok(materialize_row(
+                    row,
+                    Some(ResultRoom {
+                        cap: 16 * 1024 * 1024,
+                        left: 16 * 1024 * 1024,
+                    }),
+                )
+                .map(|_| ()))
             })
             .expect("the row is produced");
 
         let error = materialized.expect_err("100 MB in one row is past 16 MiB");
+        assert!(
+            error.to_string().contains("larger than 16777216 bytes"),
+            "{error}"
+        );
+    }
+
+    /// The cap is shared by all rows: a row is measured against what the
+    /// rows before it left, not against the whole cap.
+    #[test]
+    fn a_row_is_refused_against_what_the_earlier_rows_left_of_the_cap() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let storage = items_storage(&dir);
+        let conn = storage.connection();
+        let cap = 16 * 1024 * 1024;
+
+        let materialized = conn
+            .query_row("SELECT randomblob(15000000)", [], |row| {
+                Ok(materialize_row(
+                    row,
+                    Some(ResultRoom {
+                        cap,
+                        left: 1024 * 1024,
+                    }),
+                )
+                .map(|_| ()))
+            })
+            .expect("the row is produced");
+
+        let error = materialized.expect_err("15 MB do not fit into 1 MiB that is left");
         assert!(
             error.to_string().contains("larger than 16777216 bytes"),
             "{error}"
@@ -1815,7 +1867,13 @@ mod tests {
 
         let row = conn
             .query_row("SELECT 1, 'two', randomblob(10)", [], |row| {
-                materialize_row(row, Some(1024))
+                materialize_row(
+                    row,
+                    Some(ResultRoom {
+                        cap: 1024,
+                        left: 1024,
+                    }),
+                )
             })
             .expect("a small row fits");
 
