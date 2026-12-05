@@ -675,13 +675,7 @@ pub mod sql_storage {
     /// Runs `statement` with the host's limits on the size of one statement
     /// of a call, which the migrations of `load_manifest` run without.
     fn sized<T>(connection: &rusqlite::Connection, statement: impl FnOnce() -> T) -> T {
-        use rusqlite::limits::Limit;
-        use torchsnap_gadget_sql::limits::{MAX_GUEST_INSTRUCTIONS, MAX_GUEST_SQL_BYTES};
-        let limits = [
-            (Limit::SQLITE_LIMIT_VDBE_OP, MAX_GUEST_INSTRUCTIONS),
-            (Limit::SQLITE_LIMIT_SQL_LENGTH, MAX_GUEST_SQL_BYTES),
-        ];
-        let previous = limits.map(|(limit, value)| {
+        let previous = torchsnap_gadget_sql::limits::STATEMENT_SIZE_LIMITS.map(|(limit, value)| {
             let old = connection
                 .set_limit(limit, value)
                 .expect("an open connection takes a limit");
@@ -772,8 +766,7 @@ pub mod sql_storage {
     /// temporary tables, and the allowlists. Each statement of a call adds
     /// the limits on its own size (`sized`).
     pub(in crate::testing) fn shared_connection() -> Rc<rusqlite::Connection> {
-        use rusqlite::limits::Limit;
-        use torchsnap_gadget_sql::limits::{MAX_GUEST_COLUMNS, MAX_GUEST_FUNCTION_ARGS};
+        use torchsnap_gadget_sql::limits::value_limits;
         use torchsnap_gadget_ui::limits::{SQL_DATABASE_BYTES, SQL_RESULT_BYTES};
         state::with(|s| {
             s.sql
@@ -785,15 +778,7 @@ pub mod sql_storage {
                         .expect("foreign_keys is a plain pragma");
                     torchsnap_gadget_sql::confine::confine_connection(&connection)
                         .expect("an in-memory connection takes the confinement");
-                    let limits = [
-                        (
-                            Limit::SQLITE_LIMIT_LENGTH,
-                            i32::try_from(SQL_RESULT_BYTES).expect("16 MiB fits an i32"),
-                        ),
-                        (Limit::SQLITE_LIMIT_COLUMN, MAX_GUEST_COLUMNS),
-                        (Limit::SQLITE_LIMIT_FUNCTION_ARG, MAX_GUEST_FUNCTION_ARGS),
-                    ];
-                    for (limit, value) in limits {
+                    for (limit, value) in value_limits(SQL_RESULT_BYTES) {
                         connection
                             .set_limit(limit, value)
                             .expect("an open connection takes a limit");

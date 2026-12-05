@@ -4,6 +4,8 @@
 
 //! The limits SQLite keeps on a gadget's connection and statements.
 
+use rusqlite::limits::Limit;
+
 /// The most columns one statement of a gadget may have. A row's size is
 /// checked column by column, so this keeps that check short.
 pub const MAX_GUEST_COLUMNS: i32 = torchsnap_gadget_ui::limits::SQL_COLUMNS as i32;
@@ -31,3 +33,28 @@ pub const TRIGGER_DEPTH: i32 = 16;
 /// budget did not refuse anything.
 pub const TOO_LARGE: &str = "the statement compiles to more than 25 000 instructions \
                          or needs more memory than SQLite could get";
+
+/// The limits on what one statement of a gadget may hold, a migration's
+/// as well: the longest value (`max_value_bytes`), the columns and the
+/// arguments of one function call.
+pub fn value_limits(max_value_bytes: usize) -> [(Limit, i32); 3] {
+    [
+        (
+            Limit::SQLITE_LIMIT_LENGTH,
+            i32::try_from(max_value_bytes).unwrap_or(i32::MAX),
+        ),
+        (Limit::SQLITE_LIMIT_COLUMN, MAX_GUEST_COLUMNS),
+        (Limit::SQLITE_LIMIT_FUNCTION_ARG, MAX_GUEST_FUNCTION_ARGS),
+    ]
+}
+
+/// The limits on the size of one statement a call sends. Migrations do not
+/// get them: a migration that seeds a table may compile larger than any
+/// statement a call sends.
+pub const STATEMENT_SIZE_LIMITS: [(Limit, i32); 2] = [
+    (Limit::SQLITE_LIMIT_VDBE_OP, MAX_GUEST_INSTRUCTIONS),
+    (Limit::SQLITE_LIMIT_SQL_LENGTH, MAX_GUEST_SQL_BYTES),
+];
+
+#[cfg(test)]
+mod tests;

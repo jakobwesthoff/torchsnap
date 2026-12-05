@@ -26,9 +26,7 @@ use anyhow::{Context, Result};
 use rusqlite::limits::Limit;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use rusqlite_migration::{M, Migrations};
-use torchsnap_gadget_sql::limits::{
-    MAX_GUEST_COLUMNS, MAX_GUEST_FUNCTION_ARGS, MAX_GUEST_INSTRUCTIONS, MAX_GUEST_SQL_BYTES,
-};
+use torchsnap_gadget_sql::limits;
 
 // =========================================================
 // SqlValue — query parameters
@@ -762,15 +760,7 @@ impl InstalledBounds {
         bounds: &StatementBounds,
         guest: Option<GuestStatement<'_>>,
     ) -> Result<Self> {
-        let max_length = i32::try_from(bounds.max_result_bytes).unwrap_or(i32::MAX);
-        let previous_limits = set_limits(
-            conn,
-            &[
-                (Limit::SQLITE_LIMIT_LENGTH, max_length),
-                (Limit::SQLITE_LIMIT_COLUMN, MAX_GUEST_COLUMNS),
-                (Limit::SQLITE_LIMIT_FUNCTION_ARG, MAX_GUEST_FUNCTION_ARGS),
-            ],
-        )?;
+        let previous_limits = set_limits(conn, &limits::value_limits(bounds.max_result_bytes))?;
         let interrupted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let deadline = bounds.deadline;
         let flag = std::sync::Arc::clone(&interrupted);
@@ -861,13 +851,7 @@ impl<'conn> BoundsGuard<'conn> {
         guest: Option<GuestStatement<'_>>,
     ) -> Result<Self> {
         let installed = InstalledBounds::install(conn, bounds, guest)?;
-        let previous_limits = match set_limits(
-            conn,
-            &[
-                (Limit::SQLITE_LIMIT_VDBE_OP, MAX_GUEST_INSTRUCTIONS),
-                (Limit::SQLITE_LIMIT_SQL_LENGTH, MAX_GUEST_SQL_BYTES),
-            ],
-        ) {
+        let previous_limits = match set_limits(conn, &limits::STATEMENT_SIZE_LIMITS) {
             Ok(previous) => previous,
             Err(e) => {
                 installed.remove(conn);
