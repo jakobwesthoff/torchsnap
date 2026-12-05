@@ -24,6 +24,7 @@ use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
 use crate::backend::{
     ActionSlot, EntryIcon, PostAction, SearchHandle, SearchMessage, SourcedEntry,
 };
+use crate::components::{KeyBindingPill, LauncherFooter};
 use crate::icons::{self, IconCache, IconState};
 use crate::mascot;
 use crate::results::{ListState, PAGE_SIZE, ResultSet};
@@ -53,8 +54,6 @@ pub const CARD_TOP_OFFSET: f32 = 192.0 - 10.1;
 const SEARCH_ROW_HEIGHT: f32 = 16.0 + 28.0 + 16.0;
 /// `py-2.5` around a 36 px icon box.
 const ROW_HEIGHT: f32 = 10.0 + 36.0 + 10.0;
-/// `border-t py-2.5` around 20 px key caps.
-const FOOTER_HEIGHT: f32 = 1.0 + 10.0 + 20.0 + 10.0;
 const ICON_BOX: f32 = 36.0;
 
 /// The icon cache holds about four screens of rows.
@@ -361,7 +360,7 @@ impl Launcher {
         }
         let rows = self.list.visible(self.results.len()).len() as f32;
         let footer = if self.has_footer() {
-            FOOTER_HEIGHT
+            LauncherFooter::HEIGHT
         } else {
             0.0
         };
@@ -495,7 +494,10 @@ impl Launcher {
                 div()
                     .flex_none()
                     .when_some(pill_margin, |pill, margin| pill.mr(px(margin)))
-                    .child(key_pill(&["Esc"], palette)),
+                    .child(KeyBindingPill::new(&KeyCombo {
+                        modifiers: Vec::new(),
+                        key: "Escape",
+                    })),
             )
     }
 
@@ -519,10 +521,10 @@ impl Launcher {
             .collect();
 
         let footer = match &self.action_error {
-            Some(error) => Some(render_error_footer(error, palette).into_any_element()),
+            Some(error) => Some(LauncherFooter::error(error.clone())),
             None => {
                 let state = self.footer_state();
-                (!state.is_empty()).then(|| render_footer(&state, palette).into_any_element())
+                (!state.is_empty()).then(|| LauncherFooter::hints(state))
             }
         };
 
@@ -732,101 +734,6 @@ fn render_row(
                 .children(subtitle),
         )
         .into_any_element()
-}
-
-/// `border-t px-5 py-2.5`: primary hint left, the other hints right.
-fn render_footer(state: &FooterState, palette: &Palette) -> impl IntoElement {
-    let hint = |combo: &KeyCombo, label: &str| {
-        div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .text_size(px(12.))
-            .line_height(px(16.))
-            .text_color(palette.text_muted)
-            .child(key_pill(&combo.caps(), palette))
-            .child(SharedString::from(label.to_owned()))
-    };
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .border_t(px(1.))
-        .border_color(palette.border)
-        .px(px(20.))
-        .py(px(10.))
-        .children(
-            state
-                .primary
-                .as_ref()
-                .map(|primary| hint(&primary.combo, &primary.label)),
-        )
-        .when(state.primary.is_none(), |footer| footer.child(div()))
-        .child(
-            div().flex().items_center().gap(px(16.)).children(
-                state
-                    .hints
-                    .iter()
-                    .map(|item| hint(&item.combo, &item.label)),
-            ),
-        )
-}
-
-/// One red line in place of the hints, cut to the footer's width.
-fn render_error_footer(error: &str, palette: &Palette) -> impl IntoElement {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .border_t(px(1.))
-        .border_color(palette.border)
-        .px(px(20.))
-        .py(px(10.))
-        .text_size(px(12.))
-        .line_height(px(20.))
-        .text_color(palette.error)
-        .child(
-            svg()
-                .path("heroicons/exclamation-triangle.svg")
-                .size(px(16.))
-                .flex_none()
-                .text_color(palette.error),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(SharedString::from(error.to_owned())),
-        )
-}
-
-/// Key caps side by side (`KeyBindingPill.tsx`, `KeyCap.tsx`): `h-5 min-w-5
-/// px-1 rounded border bg-surface-inset font-mono text-[11px]`.
-fn key_pill(caps: &[&'static str], palette: &Palette) -> impl IntoElement {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(2.))
-        .children(caps.iter().map(|cap| {
-            div()
-                .h(px(20.))
-                .min_w(px(20.))
-                .px(px(4.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(4.))
-                .border_1()
-                .border_color(palette.border)
-                .bg(palette.surface_inset)
-                .shadow(vec![BoxShadow::new(px(0.), px(1.), palette.border)])
-                .font_family(crate::MONO_FONT_FAMILY)
-                .text_size(px(11.))
-                .line_height(px(16.))
-                .text_color(palette.text_muted)
-                .child(SharedString::from(*cap))
-        }))
 }
 
 /// Turns matched char positions into the sorted, merged byte ranges

@@ -19,6 +19,7 @@
 
 mod backend;
 mod bridge;
+mod components;
 mod core_setup;
 mod hotkey;
 mod icons;
