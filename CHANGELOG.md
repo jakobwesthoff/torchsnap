@@ -643,6 +643,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Gadgets run on wasmtime 51 and may still use the wide-arithmetic
   proposal's 128-bit integer instructions. Installed gadgets are compiled
   again once on the first start.
+- `cargo test` builds the test executables of the workspace crates, except
+  `torchsnap-app`'s, with `split-debuginfo = "off"`, so the rustc wrapper
+  kache runs no `dsymutil` on them. Their backtraces show no file and line
+  for the tested crate's own code.
+  `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=unpacked` brings split debug info
+  back for a build.
 - `just test`, and so `just fullcycle`, builds every gadget and stages the
   bundled ones before the root workspace's tests, and those tests fail
   instead of skipping when a gadget has no build

@@ -23,3 +23,24 @@ exclude = ["gadgets", "crates/torchsnap-core/tests/fixtures"]
 gpui = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a" }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a", features = ["font-kit"] }
 gpui_apple = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a", features = ["font-kit"] }
+
+# Test builds on macOS without dsymutil. kache, the rustc wrapper, runs
+# dsymutil on every test executable it stores whose debug info is split
+# (cargo's macOS default, `unpacked`): up to about 17 s of one core per
+# test binary.
+# `off` skips it; rustc then deletes the crate's own object files after
+# linking, so its test executables show no file and line for the crate's
+# own code. Packages outside the workspace (`"*"`) keep the dev profile's
+# value, so this setting gives them no second build beside `cargo
+# build`'s; the workspace libraries are built once per profile.
+# torchsnap-app keeps `unpacked`: its tests read file and line from their
+# own binary (`tests/console_log_stack.rs`). README, "Debug info in test
+# builds".
+[profile.test]
+split-debuginfo = "off"
+
+[profile.test.package."*"]
+split-debuginfo = "unpacked"
+
+[profile.test.package.torchsnap-app]
+split-debuginfo = "unpacked"

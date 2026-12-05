@@ -158,6 +158,24 @@ not change (`tools/stage-bundled-archives`). Cargo compares timestamps,
 so a bundle build in which no bundled gadget changed does not recompile
 the app (ADR 68).
 
+### Debug info in test builds
+
+`cargo test` builds the test executables of the workspace crates with
+`split-debuginfo = "off"` (root `Cargo.toml`), except those of
+`torchsnap-app`, whose tests read file and line from their own binary.
+kache, when it is the rustc wrapper, runs `dsymutil` on each test
+executable it stores whose debug info is split, up to about 17 seconds
+of one core for each larger test binary; with `off` it skips that.
+rustc then deletes the crate's own object files after linking, so a
+backtrace from such a test shows no file and line for that crate's code,
+and lldb cannot map it to source; frames in dependencies keep them. To
+build the tests with full debug info anyway, set
+`CARGO_PROFILE_TEST_SPLIT_DEBUGINFO` for that build:
+
+    CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=unpacked cargo test -p torchsnap-core
+
+`CARGO_PROFILE_DEV_DEBUG=true` adds variable info (`.cargo/config.toml`).
+
 ## Signing macOS builds
 
 `just bundle` leaves `target/bundle/Torchsnap.app` unsigned. Signing is
