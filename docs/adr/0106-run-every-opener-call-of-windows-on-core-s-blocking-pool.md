@@ -42,6 +42,10 @@ on such a link or path holds another.
   opener ends open(1) and its process group, and the call fails with the
   warning above, whose cause reads "open did not finish in time and was
   stopped". Nothing cancels a call earlier.
+- The built-in gadgets App Launcher (open and reveal an app) and System
+  Settings (open a pane) give their opens the same bound, counted from the
+  open. Their time-out reaches the launcher's footer as the action's
+  failure.
 - `BACKGROUND_ALLOWLIST` in `tests/architecture.rs` has no opener entries.
   The remaining entries are the awaits of model futures and the emblem
   rasteriser.

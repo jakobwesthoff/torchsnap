@@ -35,7 +35,7 @@ use anyhow::Context;
 
 use crate::caps::{CapRequest, OpenerPermissions, ProvisionedCaps};
 use crate::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
-use crate::host::OpenLimit;
+use crate::host::{OPEN_WAIT, OpenLimit};
 use crate::icons::IconCache;
 use crate::platform::app_discovery::{AppDiscovery, DiscoveredApp};
 use crate::storage::StorageKey;
@@ -383,12 +383,12 @@ impl Search for AppLauncherGadget {
         match command {
             Command::Open(id) => {
                 opener
-                    .open_path(&id, &OpenLimit::none())
+                    .open_path(&id, &OpenLimit::within(OPEN_WAIT))
                     .context("open application")?;
             }
             Command::Reveal(id) => {
                 opener
-                    .reveal_path(&id, &OpenLimit::none())
+                    .reveal_path(&id, &OpenLimit::within(OPEN_WAIT))
                     .context("reveal application in file manager")?;
             }
         }
@@ -604,6 +604,76 @@ mod tests {
             format!("{reveal:#}"),
             "reveal application in file manager: backend failure: no such bundle"
         );
+    }
+
+    /// A gadget whose opener keeps the limit of every open and reveal and
+    /// answers `Ok`.
+    fn gadget_keeping_limits() -> (AppLauncherGadget, Arc<Mutex<Vec<OpenLimit>>>) {
+        let limits = Arc::new(Mutex::new(Vec::new()));
+        let keep = |limits: &Arc<Mutex<Vec<OpenLimit>>>| -> Box<_> {
+            let limits = Arc::clone(limits);
+            Box::new(move |_: &str, limit: &OpenLimit| {
+                limits
+                    .lock()
+                    .expect("the limits are not poisoned")
+                    .push(limit.clone());
+                Ok(())
+            })
+        };
+        let opener = OpenerCap::from_closures(
+            OpenerPermissions {
+                schemes: vec![],
+                open_path: true,
+                reveal_path: true,
+            },
+            keep(&limits),
+            keep(&limits),
+            keep(&limits),
+        );
+        let caps = Arc::new(ProvisionedCaps {
+            opener: Some(Arc::new(opener)),
+            http: None,
+            filesystem: None,
+            command: None,
+            clipboard: None,
+            sql_storage: None,
+            website_metadata: None,
+            icon_cache: None,
+            settings: None,
+            frecency: None,
+            path_resolver: None,
+        });
+        let (discovery, _calls) = ScriptedDiscovery::new(vec![]);
+        (AppLauncherGadget::new(caps, discovery), limits)
+    }
+
+    /// Runs `command` and checks that its open waits for the system at
+    /// most `OPEN_WAIT` from the call.
+    fn assert_waits_at_most_open_wait(command: Command) {
+        let (gadget, limits) = gadget_keeping_limits();
+
+        let before = Instant::now();
+        gadget.execute(command).expect("the opener answers");
+        let after = Instant::now();
+
+        let limits = limits.lock().expect("the limits are not poisoned");
+        assert_eq!(limits.len(), 1, "one open reached the opener");
+        assert!(limits[0].cancel.is_none(), "nothing cancels the open");
+        let deadline = limits[0].deadline.expect("the open has a deadline");
+        assert!(
+            before + OPEN_WAIT <= deadline && deadline <= after + OPEN_WAIT,
+            "the deadline is OPEN_WAIT after the call"
+        );
+    }
+
+    #[test]
+    fn an_app_to_open_waits_for_the_system_at_most_open_wait() {
+        assert_waits_at_most_open_wait(Command::Open("/Applications/Safari.app".into()));
+    }
+
+    #[test]
+    fn an_app_to_reveal_waits_for_the_system_at_most_open_wait() {
+        assert_waits_at_most_open_wait(Command::Reveal("/Applications/Safari.app".into()));
     }
 
     #[test]

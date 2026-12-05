@@ -118,6 +118,14 @@ impl OpenLimit {
     pub fn none() -> Self {
         Self::default()
     }
+
+    /// Waits at most `wait` from now, and nothing cancels it.
+    pub fn within(wait: Duration) -> Self {
+        Self {
+            deadline: Some(Instant::now() + wait),
+            cancel: None,
+        }
+    }
 }
 
 pub trait HostServices: Send + Sync + 'static {

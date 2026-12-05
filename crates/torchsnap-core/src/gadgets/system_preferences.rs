@@ -29,7 +29,7 @@ use anyhow::Context;
 
 use crate::caps::{CapRequest, OpenerPermissions, ProvisionedCaps};
 use crate::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
-use crate::host::OpenLimit;
+use crate::host::{OPEN_WAIT, OpenLimit};
 use crate::icons::IconCache;
 use crate::platform::settings_discovery::{SettingsDiscovery, SettingsPane};
 use crate::storage::StorageKey;
@@ -206,7 +206,7 @@ impl Search for SystemPreferencesGadget {
             .context("resolve the settings pane")?;
         self.caps
             .opener()
-            .open_url(&url, &OpenLimit::none())
+            .open_url(&url, &OpenLimit::within(OPEN_WAIT))
             .context("open settings pane")?;
         Ok(NativeOutcome::dismiss())
     }
@@ -218,6 +218,7 @@ mod tests {
     use crate::host::HostError;
     use crate::platform::settings_discovery::SettingsDiscoveryError;
     use std::sync::Mutex;
+    use std::time::Instant;
 
     use crate::caps::OpenerCap;
     use crate::commands::types::Action;
@@ -315,6 +316,56 @@ mod tests {
         assert_eq!(
             *opened.lock().expect("recorder not poisoned"),
             ["fake:network"]
+        );
+    }
+
+    #[test]
+    fn a_pane_waits_for_the_system_at_most_open_wait() {
+        let limits = Arc::new(Mutex::new(Vec::new()));
+        let keep = Arc::clone(&limits);
+        let opener = OpenerCap::from_closures(
+            OpenerPermissions {
+                schemes: vec!["*".into()],
+                open_path: false,
+                reveal_path: false,
+            },
+            Box::new(move |_: &str, limit: &OpenLimit| {
+                keep.lock()
+                    .expect("the limits are not poisoned")
+                    .push(limit.clone());
+                Ok(())
+            }),
+            Box::new(|_, _| Err(HostError::OpenPath("open_path unused".into()))),
+            Box::new(|_, _| Err(HostError::RevealPath("reveal_path unused".into()))),
+        );
+        let caps = ProvisionedCaps {
+            opener: Some(Arc::new(opener)),
+            http: None,
+            filesystem: None,
+            command: None,
+            clipboard: None,
+            sql_storage: None,
+            website_metadata: None,
+            icon_cache: None,
+            settings: None,
+            frecency: None,
+            path_resolver: None,
+        };
+        let gadget = SystemPreferencesGadget::new(Arc::new(caps), FakeDiscovery { opens: true });
+
+        let before = Instant::now();
+        gadget
+            .execute(Command::OpenPane("network".into()))
+            .expect("the pane opens");
+        let after = Instant::now();
+
+        let limits = limits.lock().expect("the limits are not poisoned");
+        assert_eq!(limits.len(), 1, "one open reached the opener");
+        assert!(limits[0].cancel.is_none(), "nothing cancels the open");
+        let deadline = limits[0].deadline.expect("the open has a deadline");
+        assert!(
+            before + OPEN_WAIT <= deadline && deadline <= after + OPEN_WAIT,
+            "the deadline is OPEN_WAIT after the call"
         );
     }
 
