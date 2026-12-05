@@ -17,13 +17,20 @@
 
 mod key_binding_pill;
 mod launcher_footer;
+mod result_icon;
+mod result_row;
 
 pub use key_binding_pill::KeyBindingPill;
 pub use launcher_footer::LauncherFooter;
+pub use result_icon::ResultIcon;
+pub use result_row::ResultRow;
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    use gpui::{AnyElement, Context, TestAppContext, Window, div, prelude::*, px};
+    use gpui::{
+        AnyElement, Bounds, Context, Pixels, TestAppContext, VisualTestContext, Window, div,
+        prelude::*, px,
+    };
 
     /// A window whose only content is one element under a debug selector.
     struct Probe {
@@ -40,19 +47,28 @@ pub(crate) mod test_support {
         }
     }
 
-    /// The height `build`'s element takes when laid out at the card's
-    /// width. Text heights come from the components' fixed line heights,
-    /// so the test platform's fake glyph metrics do not change it.
-    pub fn laid_out_height(
+    /// Draws `build`'s element in a new test window, laid out at the
+    /// card's width, and returns its bounds with the window's context.
+    pub fn probe(
         cx: &mut TestAppContext,
         build: impl Fn() -> AnyElement + 'static,
-    ) -> f32 {
+    ) -> (Bounds<Pixels>, &mut VisualTestContext) {
         let (_, cx) = cx.add_window_view(|_, _| Probe {
             build: Box::new(build),
         });
         let bounds = cx
             .debug_bounds("probe")
             .expect("debug builds record the probe's bounds");
-        f32::from(bounds.size.height)
+        (bounds, cx)
+    }
+
+    /// The height `build`'s element takes. Text heights come from the
+    /// components' fixed line heights, so the test platform's fake glyph
+    /// metrics do not change it.
+    pub fn laid_out_height(
+        cx: &mut TestAppContext,
+        build: impl Fn() -> AnyElement + 'static,
+    ) -> f32 {
+        f32::from(probe(cx, build).0.size.height)
     }
 }

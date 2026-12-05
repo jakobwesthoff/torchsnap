@@ -14,9 +14,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, BoxShadow, Context, Entity, FocusHandle, Focusable, FontWeight,
-    HighlightStyle, ImageSource, KeyContext, MouseButton, ScrollEvent, SharedString, StyledText,
-    Subscription, Task, Window, div, img, point, prelude::*, px, rgba, size, svg,
+    App, BoxShadow, Context, Entity, FocusHandle, Focusable, ImageSource, KeyContext, MouseButton,
+    ScrollEvent, Subscription, Task, Window, div, img, point, prelude::*, px, rgba, size, svg,
 };
 
 use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
@@ -24,7 +23,7 @@ use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
 use crate::backend::{
     ActionSlot, EntryIcon, PostAction, SearchHandle, SearchMessage, SourcedEntry,
 };
-use crate::components::{KeyBindingPill, LauncherFooter};
+use crate::components::{KeyBindingPill, LauncherFooter, ResultIcon, ResultRow};
 use crate::icons::{self, IconCache, IconState};
 use crate::mascot;
 use crate::results::{ListState, PAGE_SIZE, ResultSet};
@@ -52,9 +51,6 @@ pub const WINDOW_WIDTH: f32 = CARD_WIDTH + 2.0 * SHADOW_PADDING;
 pub const CARD_TOP_OFFSET: f32 = 192.0 - 10.1;
 /// `px-5 py-4` around an 18/28 input.
 const SEARCH_ROW_HEIGHT: f32 = 16.0 + 28.0 + 16.0;
-/// `py-2.5` around a 36 px icon box.
-const ROW_HEIGHT: f32 = 10.0 + 36.0 + 10.0;
-const ICON_BOX: f32 = 36.0;
 
 /// The icon cache holds about four screens of rows.
 const ICON_CACHE_CAPACITY: usize = 4 * PAGE_SIZE;
@@ -336,7 +332,7 @@ impl Launcher {
     fn on_scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         // A positive y scrolls the content down, which moves the window of
         // rows up the list.
-        let delta = event.delta.pixel_delta(px(ROW_HEIGHT)).y;
+        let delta = event.delta.pixel_delta(px(ResultRow::HEIGHT)).y;
         if self.list.wheel(-f32::from(delta), self.results.len()) {
             cx.notify();
         }
@@ -364,7 +360,7 @@ impl Launcher {
         } else {
             0.0
         };
-        SEARCH_ROW_HEIGHT + 1.0 + rows * ROW_HEIGHT + footer
+        SEARCH_ROW_HEIGHT + 1.0 + rows * ResultRow::HEIGHT + footer
     }
 
     /// The window holds the mascot headroom, the card and the shadow pad.
@@ -511,12 +507,27 @@ impl Launcher {
         let visible: Range<usize> = self.list.visible(count);
         let selected = self.list.selected();
 
-        let rows: Vec<AnyElement> = visible
-            .clone()
+        let rows: Vec<ResultRow> = visible
             .map(|index| {
-                let entry = self.results.entries()[index].clone();
-                let icon = self.render_icon(entry.icon.as_ref(), palette, cx);
-                render_row(index, &entry, index == selected, icon, palette, cx)
+                let entry = &self.results.entries()[index];
+                let clicked = entry.clone();
+                ResultRow::new(("row", index), entry.title.clone())
+                    .title_matches(entry.title_positions.clone())
+                    .when_some(entry.subtitle.clone(), ResultRow::subtitle)
+                    .subtitle_matches(entry.subtitle_positions.clone())
+                    .icon(self.result_icon(entry.icon.as_ref(), cx))
+                    .selected(index == selected)
+                    // Hover selects only after the mouse moved, so a key
+                    // press never loses its selection to a resting pointer.
+                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                        if this.list.selected() != index {
+                            this.list.select(index, this.results.len());
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.run_entry(clicked.clone(), ActionSlot::Primary, cx);
+                    }))
             })
             .collect();
 
@@ -543,54 +554,28 @@ impl Launcher {
             .children(footer)
     }
 
-    /// The 36 px icon box of a row (`ResultRow.tsx` `EntryIconView`).
-    fn render_icon(
-        &self,
-        icon: Option<&EntryIcon>,
-        palette: &Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let hero = |name: &str, color| {
-            let path = icons::hero_icon_path(&shell::shell(cx).hero_icons, name);
-            svg()
-                .path(path)
-                .size(px(28.))
-                .text_color(color)
-                .into_any_element()
-        };
-        let inner = match icon {
-            None => hero("command-line", palette.text_muted),
-            Some(EntryIcon::HeroIcon(name)) => hero(name, palette.text_secondary),
-            Some(EntryIcon::Emoji(emoji)) => div()
-                .text_size(px(24.))
-                .line_height(px(24.))
-                .child(SharedString::from(emoji.clone()))
-                .into_any_element(),
+    fn result_icon(&self, icon: Option<&EntryIcon>, cx: &App) -> ResultIcon {
+        match icon {
+            None => ResultIcon::fallback(),
+            Some(EntryIcon::HeroIcon(name)) => {
+                ResultIcon::hero(icons::hero_icon_path(&shell::shell(cx).hero_icons, name))
+            }
+            Some(EntryIcon::Emoji(emoji)) => ResultIcon::emoji(emoji.clone()),
             // An icon nobody asked for yet is requested by the next
             // `request_visible_icons`; until then it shows as loading.
             Some(asset @ EntryIcon::AssetIcon(_)) => match self.icons.peek(asset) {
-                Some(IconState::Ready(image)) => img(ImageSource::Render(image.clone()))
-                    .size(px(ICON_BOX))
-                    .into_any_element(),
-                Some(IconState::Failed) => hero("command-line", palette.text_muted),
-                Some(IconState::Loading) | None => div().into_any_element(),
+                Some(IconState::Ready(image)) => ResultIcon::image(image.clone()),
+                Some(IconState::Failed) => ResultIcon::fallback(),
+                Some(IconState::Loading) | None => ResultIcon::pending(),
             },
-        };
-        div()
-            .size(px(ICON_BOX))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(inner)
-            .into_any_element()
+        }
     }
 
     /// Marks the visible rows' asset icons as used, which keeps them in the
     /// cache, and starts a decode for each one not asked for yet, at the
     /// window's pixel size. Starts tasks only and never notifies.
     fn request_visible_icons(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let pixel_size = (ICON_BOX * window.scale_factor()).round() as u32;
+        let pixel_size = (ResultIcon::SIZE * window.scale_factor()).round() as u32;
         let visible = self.list.visible(self.results.len());
         let assets: Vec<EntryIcon> = self.results.entries()[visible]
             .iter()
@@ -655,114 +640,6 @@ fn card_shadow(palette: &Palette) -> Vec<BoxShadow> {
     // GPUI paints the list in order, so the bottom layer goes first.
     layers.reverse();
     layers
-}
-
-/// One result row (`ResultRow.tsx`): `flex items-center gap-3 pl-3 pr-5
-/// py-2.5`, a 2 px left border that turns accent when selected.
-fn render_row(
-    index: usize,
-    entry: &SourcedEntry,
-    selected: bool,
-    icon: AnyElement,
-    palette: &Palette,
-    cx: &mut Context<Launcher>,
-) -> AnyElement {
-    let highlight = HighlightStyle {
-        color: Some(palette.accent),
-        font_weight: Some(FontWeight::SEMIBOLD),
-        ..Default::default()
-    };
-    let title = StyledText::new(SharedString::from(entry.title.clone())).with_highlights(
-        highlight_ranges(&entry.title, &entry.title_positions, highlight),
-    );
-    let subtitle = entry.subtitle.as_ref().map(|subtitle| {
-        div()
-            .text_size(px(12.))
-            .line_height(px(16.))
-            .text_color(palette.text_muted)
-            .truncate()
-            .child(
-                StyledText::new(SharedString::from(subtitle.clone())).with_highlights(
-                    highlight_ranges(subtitle, &entry.subtitle_positions, highlight),
-                ),
-            )
-    });
-
-    let clicked = entry.clone();
-    div()
-        .id(("row", index))
-        .flex()
-        .items_center()
-        .gap(px(12.))
-        .pl(px(12.))
-        .pr(px(20.))
-        .py(px(10.))
-        .border_l(px(2.))
-        .border_color(if selected {
-            palette.accent
-        } else {
-            gpui::transparent_black()
-        })
-        .when(selected, |row| row.bg(palette.selection))
-        // Hover selects only after the mouse moved: GPUI reports no hover
-        // between a key press and the next mouse move, and this listener
-        // only runs for moves over the row.
-        .on_mouse_move(cx.listener(move |this, _, _, cx| {
-            if this.list.selected() != index {
-                this.list.select(index, this.results.len());
-                cx.notify();
-            }
-        }))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.run_entry(clicked.clone(), ActionSlot::Primary, cx);
-        }))
-        .child(icon)
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .text_size(px(14.))
-                        .line_height(px(20.))
-                        .text_color(palette.text_primary)
-                        .truncate()
-                        .child(title),
-                )
-                .children(subtitle),
-        )
-        .into_any_element()
-}
-
-/// Turns matched char positions into the sorted, merged byte ranges
-/// `StyledText::with_highlights` expects. Positions past the end are
-/// ignored.
-pub fn highlight_ranges(
-    text: &str,
-    char_positions: &[usize],
-    style: HighlightStyle,
-) -> Vec<(Range<usize>, HighlightStyle)> {
-    let mut positions = char_positions.to_vec();
-    positions.sort_unstable();
-    positions.dedup();
-    let byte_offsets: Vec<usize> = text.char_indices().map(|(offset, _)| offset).collect();
-    let mut ranges: Vec<Range<usize>> = Vec::new();
-    for position in positions {
-        let Some(&start) = byte_offsets.get(position) else {
-            continue;
-        };
-        let end = byte_offsets
-            .get(position + 1)
-            .copied()
-            .unwrap_or(text.len());
-        match ranges.last_mut() {
-            Some(last) if last.end == start => last.end = end,
-            _ => ranges.push(start..end),
-        }
-    }
-    ranges.into_iter().map(|range| (range, style)).collect()
 }
 
 #[cfg(test)]
@@ -1146,34 +1023,5 @@ mod tests {
             launcher.snapshot(false, window, cx).content_visible
         });
         assert!(!hidden);
-    }
-
-    // ---- highlights ----
-
-    /// The byte ranges as `(start, end)` pairs.
-    fn ranges(text: &str, positions: &[usize]) -> Vec<(usize, usize)> {
-        highlight_ranges(text, positions, HighlightStyle::default())
-            .into_iter()
-            .map(|(range, _)| (range.start, range.end))
-            .collect()
-    }
-
-    #[test]
-    fn adjacent_positions_merge_into_one_range() {
-        assert_eq!(ranges("Safari", &[0, 1, 2]), [(0, 3)]);
-        assert_eq!(ranges("Safari", &[0, 2]), [(0, 1), (2, 3)]);
-    }
-
-    #[test]
-    fn positions_are_chars_and_ranges_are_bytes() {
-        // `ü` and `ß` take two bytes each.
-        assert_eq!(ranges("Grüße", &[2, 3]), [(2, 6)]);
-        assert_eq!(ranges("Grüße", &[4]), [(6, 7)]);
-    }
-
-    #[test]
-    fn unsorted_duplicate_and_out_of_range_positions_are_tolerated() {
-        assert_eq!(ranges("Safari", &[3, 1, 1, 2, 40]), [(1, 4)]);
-        assert!(ranges("", &[0]).is_empty());
     }
 }

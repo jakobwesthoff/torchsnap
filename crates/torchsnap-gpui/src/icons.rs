@@ -82,6 +82,10 @@ impl AssetSource for HeroIconAssets {
     }
 }
 
+/// The icon of an entry without one, of an unknown hero icon name and of
+/// an image that failed to load.
+pub const FALLBACK_ICON_PATH: &str = "heroicons/command-line.svg";
+
 /// The asset path of a hero icon, with the launcher's fallback for names
 /// the set does not have.
 pub fn hero_icon_path(assets: &HeroIconAssets, name: &str) -> SharedString {
@@ -89,7 +93,7 @@ pub fn hero_icon_path(assets: &HeroIconAssets, name: &str) -> SharedString {
     if assets.root.join(&path).exists() {
         path.into()
     } else {
-        "heroicons/command-line.svg".into()
+        FALLBACK_ICON_PATH.into()
     }
 }
 
