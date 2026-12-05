@@ -425,22 +425,11 @@ impl OpenedView {
     /// How many columns the shown list has: a grid's, 1 for rows. It does
     /// not depend on the matcher, so it needs no layout.
     pub(super) fn columns(&self) -> u32 {
-        let Some(collection) = self.shown_tree().and_then(|tree| tree.collection()) else {
-            return 1;
-        };
-        match collection.layout() {
-            torchsnap_gadget_ui::ui::CollectionLayout::Rows(_) => 1,
-            torchsnap_gadget_ui::ui::CollectionLayout::Grid(size, aspect) => {
-                torchsnap_gadget_ui::ui::geometry::GridGeometry::fit(
-                    gadget_view::LIST_WIDTH - 2.0 * torchsnap_gadget_ui::ui::layout::GRID_INSET,
-                    size,
-                    aspect,
-                )
-                .columns
-            }
-            // A layout the host does not know yet reads as a plain list.
-            _ => 1,
-        }
+        self.shown_tree()
+            .and_then(|tree| tree.collection())
+            .map_or(1, |collection| {
+                gadget_view::columns_of(collection, self.list_width())
+            })
     }
 
     /// The view's whole height and the furthest it scrolls in `room`, as

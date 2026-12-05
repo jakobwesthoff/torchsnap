@@ -444,6 +444,16 @@ pub fn view_icons<I>(view: &ValidView<I>) -> Vec<(&I, f32)> {
     display.chain(rows).collect()
 }
 
+/// How many columns a list of `collection` has when it is `width` points
+/// wide: a grid's, 1 for rows. The one place that says how the list's width
+/// makes its columns.
+pub fn columns_of<I>(collection: &ValidCollection<I>, width: f32) -> u32 {
+    match layout_geometry(collection, width) {
+        LayoutGeometry::Grid(grid) => grid.columns,
+        LayoutGeometry::Rows(_) => 1,
+    }
+}
+
 /// The places of the view's list it shows, in order, with where each
 /// one's row starts below the list's top and the rows' height: the stops
 /// of the list and the arithmetic the caller pages with.

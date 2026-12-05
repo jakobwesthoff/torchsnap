@@ -81,13 +81,16 @@ pub fn launcher_preview(mascot: Option<Arc<RenderImage>>, _cx: &App) -> impl Int
                 .selected(index == 0)
         }));
 
+    // The mascot stands above the card; the picture reserves the room it
+    // takes there.
+    let placement = mascot_placement();
     div()
         .debug_selector(|| "welcome-preview".into())
         .relative()
         .w(px(CARD_WIDTH))
-        .mt(px(MASCOT_SIZE - FEET_DEPTH))
+        .mt(px(-placement.top))
         .child(card)
-        .children(mascot.map(|image| LauncherMascot::new(image, mascot_placement(), "", |_, _| {})))
+        .children(mascot.map(|image| LauncherMascot::new(image, placement, "", |_, _| {})))
 }
 
 #[cfg(test)]

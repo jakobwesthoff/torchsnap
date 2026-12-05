@@ -43,7 +43,10 @@ Two numbers stay computed in code:
   built. In a list that scrolls by windowing, no ancestor of a row has a
   definite height, so the window height also caps one row's picture, code
   block or scroll area. It is passed on from the windowing code as one
-  named value.
+  named value. The result list's page size, the whole rows of the
+  window's card height minus the card's fixed parts, and a grid's columns
+  and cell height, from the card's width and the split's share of it, are
+  part of the window too.
 - The size of the launcher's window. GPUI cannot size a window from
   its laid-out content before layout. While a view is open the card has
   the height of the window's card and the view's area takes what the rest

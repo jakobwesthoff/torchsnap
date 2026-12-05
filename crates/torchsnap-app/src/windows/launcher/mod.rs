@@ -20,17 +20,17 @@ use std::sync::Arc;
 
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, KeyContext, MouseButton, ScrollEvent,
-    Subscription, Task, Window, div, prelude::*, px,
+    Subscription, Task, Window, prelude::*, px,
 };
 
 use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry, SnapshotView};
 
+use self::root::LauncherRoot;
 use torchsnap_core::settings::keys;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::layout::{Card, SearchRow};
 use torchsnap_ui::list::{ListIcon, ListRow};
 use torchsnap_ui::motion;
-use torchsnap_ui::overlay::modal::BehindModal;
 
 use crate::app_state::AppState;
 use crate::models::gadgets::{
@@ -77,6 +77,7 @@ mod notice_bar;
 pub mod placement;
 pub mod results;
 mod results_panel;
+mod root;
 #[cfg(test)]
 mod row_confirm_tests;
 #[cfg(all(test, feature = "visual-tests"))]
@@ -1646,23 +1647,20 @@ impl Render for Launcher {
             .track_focus(&self.focus_handle)
             .map(|root| Self::on_actions(root, cx))
             // A click on the transparent area around the card dismisses.
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.defer(session::dismiss))
-            .child(
-                self.trap
-                    .attach(div())
-                    .absolute()
-                    .top(px(CARD_TOP_OFFSET))
-                    .left(px(SHADOW_PADDING))
-                    .w(px(CARD_WIDTH))
-                    // A screen reader stays in the confirmation's dialog
-                    // while it waits, as Tab does.
-                    .child(BehindModal::new("launcher-behind", confirmation.is_some()).child(card))
-                    .children(confirmation)
-                    .children(announcement.as_deref().map(announce::status_node))
-                    .children(view_speech.as_deref().map(announce::view_speech_node))
-                    .children(mascot_element),
-            );
-        motion::window_fade(root, window, cx)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.defer(session::dismiss));
+        LauncherRoot {
+            root,
+            trap: self.trap.clone(),
+            card,
+            confirmation,
+            announcement: announcement
+                .as_deref()
+                .map(|text| announce::status_node(text).into_any_element()),
+            view_speech: view_speech
+                .as_deref()
+                .map(|text| announce::view_speech_node(text).into_any_element()),
+            mascot: mascot_element,
+        }
     }
 }
 

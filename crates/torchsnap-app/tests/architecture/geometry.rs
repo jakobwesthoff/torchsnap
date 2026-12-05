@@ -286,7 +286,6 @@ struct Allowed {
 }
 
 const ALLOWED: &[Allowed] = &[
-    // Waiting for a fix. Each fix of the layout work removes its entries.
     Allowed {
         rule: "G4",
         file: "torchsnap-app/src/windows/launcher/gadget_view/content.rs",
@@ -311,16 +310,16 @@ const ALLOWED: &[Allowed] = &[
     Allowed {
         rule: "G3",
         file: "torchsnap-app/src/windows/launcher/mod.rs",
-        what: "*",
-        reason: "heights of the card and the page are sums of height constants",
-        waits_for: &["V9", "V10"],
+        what: "full_page_card",
+        reason: "the size of the launcher's window: the card of a full page of rows",
+        waits_for: &[],
     },
     Allowed {
-        rule: "G4",
-        file: "torchsnap-app/src/windows/welcome/preview.rs",
-        what: "launcher_preview",
-        reason: "the mascot's offset is the mascot size minus its feet depth",
-        waits_for: &["V18"],
+        rule: "G3",
+        file: "torchsnap-app/src/windows/launcher/mod.rs",
+        what: "page_rows",
+        reason: "the list window: the whole rows a page holds in the window's card, decided before render",
+        waits_for: &[],
     },
     Allowed {
         rule: "G4",
@@ -329,7 +328,6 @@ const ALLOWED: &[Allowed] = &[
         reason: "the emblem picture's zoom is a formula; whether it has a layout equivalent is undecided",
         waits_for: &[],
     },
-    // Accepted: reasons that stay.
     Allowed {
         rule: "G2",
         file: "torchsnap-ui/src/overlay/popover.rs",

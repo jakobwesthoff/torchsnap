@@ -5361,8 +5361,12 @@ fn a_grid_beside_a_detail_fits_its_columns_to_its_pane(cx: &mut TestAppContext) 
             .columns()
     });
     // Two fifths of the card, less the grid's insets, hold three cells of
-    // the small class.
+    // the small class, and the arrow keys' column count is the same.
     assert_eq!(columns, 3);
+    let keys = launcher.read_with(cx, |launcher, _| {
+        launcher.view.as_ref().map(|v| v.columns())
+    });
+    assert_eq!(keys, Some(3));
 }
 
 // =========================================================
