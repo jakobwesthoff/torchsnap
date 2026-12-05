@@ -484,6 +484,91 @@ mod tests {
         );
     }
 
+    /// An opener-http fixture under `limits`, whose opener takes `wait` to
+    /// open a URL.
+    fn opener_http_fixture_with_slow_opener(
+        limits: super::limits::GuestLimits,
+        wait: std::time::Duration,
+    ) -> (Arc<WasmRuntime>, WasmGadgetInstance) {
+        let runtime = WasmRuntime::with_limits(limits).expect("runtime construction succeeds");
+        let component = runtime
+            .compile(OPENER_HTTP_GADGET_WASM)
+            .expect("compile opener-http fixture");
+        let caps = Arc::new(crate::caps::ProvisionedCaps {
+            opener: Some(Arc::new(crate::caps::OpenerCap::from_closures(
+                crate::caps::OpenerPermissions {
+                    schemes: vec!["https".into()],
+                    open_path: false,
+                    reveal_path: false,
+                },
+                Box::new(move |_: &str| {
+                    std::thread::sleep(wait);
+                    Ok(())
+                }),
+                Box::new(|_| Ok(())),
+                Box::new(|_| Ok(())),
+            ))),
+            ..test_caps_inner()
+        });
+        let instance = runtime
+            .instantiate(
+                "opener-http-gadget",
+                &component,
+                &LogContext::test_context(),
+                caps,
+            )
+            .expect("instantiate opener-http fixture");
+        (runtime, instance)
+    }
+
+    /// A message call gets 100 ms of compute and `host_allowance` more for
+    /// time in the host.
+    fn opener_limits(host_allowance: std::time::Duration) -> super::limits::GuestLimits {
+        super::limits::GuestLimits {
+            long: std::time::Duration::from_millis(100),
+            tick: std::time::Duration::from_millis(5),
+            host_allowance,
+            ..super::limits::GuestLimits::default()
+        }
+    }
+
+    /// A browser that takes longer to start than the gadget may compute
+    /// does not make the gadget's call run out of time: the gadget waited
+    /// for open(1) and computed nothing.
+    #[test]
+    fn a_slow_opener_does_not_use_up_the_guests_time_limit() {
+        let (_runtime, instance) = opener_http_fixture_with_slow_opener(
+            opener_limits(std::time::Duration::from_secs(1)),
+            std::time::Duration::from_millis(300),
+        );
+
+        let result = instance
+            .handle_message("opener.open-url", "https://example.com")
+            .expect("300 ms waiting on the opener is no compute");
+
+        assert_eq!(result.as_deref(), Ok("ok"));
+    }
+
+    /// Time on the opener still counts against the ceiling. open(1) is not
+    /// cut there, so the call stops once it returns.
+    #[test]
+    fn an_opener_that_returns_after_the_ceiling_stops_the_call() {
+        let (_runtime, instance) = opener_http_fixture_with_slow_opener(
+            opener_limits(std::time::Duration::from_millis(200)),
+            std::time::Duration::from_millis(400),
+        );
+
+        let error = instance
+            .handle_message("opener.open-url", "https://example.com")
+            .expect_err("400 ms is past the ceiling of 300 ms");
+
+        assert!(
+            format!("{error:#}")
+                .contains("ran longer than 300 ms in all, time in calls to the host included"),
+            "{error:#}"
+        );
+    }
+
     // =========================================================
     // WASM integration tests for the website-metadata host import
     //
