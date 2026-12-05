@@ -2468,6 +2468,9 @@ mod tests {
             "a dependency warning captures nothing"
         );
         write(&logger, Level::Warn, "torchsnap_app::tray", "a warning");
+        // The writer resolves the warning's stack, and a capture declines
+        // while any thread resolves, so the error waits for it.
+        logger.flush();
         write(&logger, Level::Error, "torchsnap_app::tray", "an error");
 
         let text = flushed_file(&logger, &path);
