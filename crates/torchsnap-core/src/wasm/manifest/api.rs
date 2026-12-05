@@ -21,15 +21,14 @@ pub const HOST_GADGET_API: &str = "0.3";
 
 /// A declared `api` is `major.minor`, such as `0.3`.
 pub fn parse(declared: &str) -> Result<(u32, u32), ApiParseError> {
-    let invalid = || ApiParseError {
-        declared: declared.to_string(),
-    };
-    let (major, minor) = declared.split_once('.').ok_or_else(invalid)?;
+    let (major, minor) = declared
+        .split_once('.')
+        .ok_or_else(|| ApiParseError::new(declared))?;
     let number = |part: &str| {
         (!part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
             .then(|| part.parse::<u32>().ok())
             .flatten()
-            .ok_or_else(invalid)
+            .ok_or_else(|| ApiParseError::new(declared))
     };
     Ok((number(major)?, number(minor)?))
 }
@@ -39,6 +38,14 @@ pub fn parse(declared: &str) -> Result<(u32, u32), ApiParseError> {
 #[error("`api` must look like `0.3` (major.minor), found `{declared}`")]
 pub struct ApiParseError {
     pub declared: String,
+}
+
+impl ApiParseError {
+    pub fn new(declared: &str) -> Self {
+        Self {
+            declared: declared.to_owned(),
+        }
+    }
 }
 
 /// Why a gadget cannot run on this host.

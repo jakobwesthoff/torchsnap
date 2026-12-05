@@ -197,6 +197,11 @@ pub enum CheckError {
 }
 
 impl CheckError {
+    /// The feed arrived but cannot be used, for the reason `source` gives.
+    pub fn invalid_feed(source: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self::InvalidFeed(Box::new(source))
+    }
+
     /// The sentence the update window shows.
     pub fn sentence(&self) -> String {
         match self {

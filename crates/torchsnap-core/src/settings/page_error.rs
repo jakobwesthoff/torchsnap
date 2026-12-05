@@ -32,6 +32,17 @@ impl SettingsPageError {
         Self(Box::new(Located { at, problem }))
     }
 
+    /// The page's tables do not have its shape. `message` is the TOML
+    /// parser's own.
+    pub fn unreadable(message: &str) -> Self {
+        Self::new(
+            PageLocation::Page,
+            PageProblem::Unreadable {
+                message: message.to_owned(),
+            },
+        )
+    }
+
     pub fn at(&self) -> &PageLocation {
         &self.0.at
     }

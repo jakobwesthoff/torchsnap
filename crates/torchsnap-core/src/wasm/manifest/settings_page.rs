@@ -208,20 +208,13 @@ pub(crate) fn parse_settings_page(
     settings: &HashMap<String, toml::Value>,
     shortcuts: &HashMap<String, ShortcutDef>,
 ) -> Result<Option<SettingsPage>, ManifestError> {
-    let invalid = |source| ManifestError::InvalidSettingsPage { source };
-    let document: PageDocument = toml::from_str(toml_source).map_err(|e| {
-        invalid(SettingsPageError::new(
-            PageLocation::Page,
-            PageProblem::Unreadable {
-                message: e.message().to_string(),
-            },
-        ))
-    })?;
+    let document: PageDocument = toml::from_str(toml_source)
+        .map_err(|error| SettingsPageError::unreadable(error.message()))?;
     let Some(raw) = document.settings_page else {
         return Ok(None);
     };
 
-    let page = build_page(raw, settings, shortcuts).map_err(invalid)?;
+    let page = build_page(raw, settings, shortcuts)?;
 
     // A `[settings]` value that has no JSON form (a TOML datetime) is
     // left out, so an item on that key reports it as undeclared.
@@ -230,7 +223,7 @@ pub(crate) fn parse_settings_page(
         .filter_map(|(key, value)| Some((key.clone(), toml_to_json(value)?)))
         .collect();
     let namespace = GadgetNamespace::new(defaults, shortcuts.keys().cloned());
-    page.validate(&namespace).map_err(invalid)?;
+    page.validate(&namespace)?;
 
     Ok(Some(page))
 }
@@ -531,6 +524,26 @@ mod tests {
     fn rejection(extra: &str) -> String {
         let error = Manifest::parse(&minimal(extra)).expect_err("page breaks a rule");
         crate::error::Chain(&error).to_string()
+    }
+
+    #[test]
+    fn tables_that_do_not_have_the_pages_shape_are_unreadable_at_the_page() {
+        let error = Manifest::parse(&minimal("[settings-page]\nsection = 5\n"))
+            .expect_err("the page tables have the wrong shape");
+
+        let super::ManifestError::InvalidSettingsPage { source } = &error else {
+            panic!("expected an invalid settings page, got {error:?}");
+        };
+        assert_eq!(source.at(), &super::PageLocation::Page);
+        assert!(
+            matches!(source.problem(), super::PageProblem::Unreadable { .. }),
+            "{source}"
+        );
+        assert!(
+            crate::error::Chain(&error)
+                .to_string()
+                .starts_with("invalid settings page: "),
+        );
     }
 
     /// The only item of a one-section page whose item table body is

@@ -229,18 +229,17 @@ impl UpdateBackend for FeedBackend {
                 &mut |_, _| {},
             )
             .map_err(|error| match error {
-                DownloadError::TooLarge { .. } => CheckError::InvalidFeed(Box::new(error)),
+                DownloadError::TooLarge { .. } => CheckError::invalid_feed(error),
                 _ => CheckError::Unreachable(error),
             })?;
         if response.status == 204 {
             return Ok(CheckOutcome::UpToDate);
         }
 
-        let invalid = |error: feed::FeedError| CheckError::InvalidFeed(Box::new(error));
-        let feed = feed::parse(&response.body).map_err(invalid)?;
+        let feed = feed::parse(&response.body).map_err(CheckError::invalid_feed)?;
         let target = match feed
             .decide(&context.installed, context.os_version, self.arch)
-            .map_err(invalid)?
+            .map_err(CheckError::invalid_feed)?
         {
             Decision::UpToDate => return Ok(CheckOutcome::UpToDate),
             Decision::Unsupported { needs } => {
@@ -252,9 +251,9 @@ impl UpdateBackend for FeedBackend {
             Decision::Available(target) => target.clone(),
         };
         if !url_allowed(&target.url, self.allow_local_http) {
-            return Err(CheckError::InvalidFeed(Box::new(InsecureArchiveUrl(
+            return Err(CheckError::invalid_feed(InsecureArchiveUrl(
                 target.url.clone(),
-            ))));
+            )));
         }
 
         Ok(CheckOutcome::Available(Offer::new(

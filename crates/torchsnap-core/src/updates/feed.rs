@@ -52,6 +52,11 @@ impl FeedError {
         }
     }
 
+    /// A `min_macos` that is not one to three decimal numbers.
+    fn not_a_macos_version(text: &str) -> Self {
+        Self::new(format!("min_macos {text:?} is not a dotted macOS version"))
+    }
+
     /// A problem a parser reported.
     fn caused(
         message: impl Into<String>,
@@ -190,20 +195,21 @@ pub fn parse(bytes: &[u8]) -> Result<Feed, FeedError> {
 /// Reads a dotted macOS version of one to three decimal numbers.
 /// Missing parts count as 0, so `"11"` is 11.0.0.
 pub fn parse_macos_version(text: &str) -> Result<MacosVersion, FeedError> {
-    let invalid = || FeedError::new(format!("min_macos {text:?} is not a dotted macOS version"));
     let mut parts = [0_u32; 3];
     for (index, part) in text.split('.').enumerate() {
         // `u32::from_str` accepts a leading `+`, so digits are checked
         // first.
         if index == parts.len() || part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(invalid());
+            return Err(FeedError::not_a_macos_version(text));
         }
         #[expect(
             clippy::map_err_ignore,
             reason = "only digits reach the parse, so it fails by overflow, which `invalid` words"
         )]
         {
-            parts[index] = part.parse().map_err(|_| invalid())?;
+            parts[index] = part
+                .parse()
+                .map_err(|_| FeedError::not_a_macos_version(text))?;
         }
     }
     Ok((parts[0], parts[1], parts[2]))
@@ -407,6 +413,17 @@ mod tests {
             assert!(
                 parse_macos_version(text).is_err(),
                 "{text:?} must not parse"
+            );
+        }
+    }
+
+    #[test]
+    fn a_version_that_is_not_dotted_numbers_is_worded_with_the_text() {
+        for text in ["Sequoia", "11.0.0.1", "99999999999"] {
+            let error = parse_macos_version(text).expect_err(text);
+            assert_eq!(
+                error.to_string(),
+                format!("min_macos {text:?} is not a dotted macOS version")
             );
         }
     }

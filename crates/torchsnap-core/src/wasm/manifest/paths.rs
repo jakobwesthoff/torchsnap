@@ -23,24 +23,21 @@ use crate::wasm::source::validate_gadget_path;
 /// `[frontend]` tables are not read (ADR 78), so the paths they
 /// name are not checked either.
 pub(super) fn validate_manifest_paths(manifest: &Manifest) -> Result<(), ManifestError> {
-    let invalid = |field: ManifestPath| {
-        move |source: anyhow::Error| ManifestError::InvalidPath {
-            field,
-            source: source.into(),
-        }
-    };
-    validate_gadget_path(&manifest.gadget.wasm).map_err(invalid(ManifestPath::GadgetWasm))?;
+    validate_gadget_path(&manifest.gadget.wasm)
+        .map_err(|source| ManifestError::invalid_path(ManifestPath::GadgetWasm, source))?;
 
     if let GadgetIcon::Asset(ref path) = manifest.gadget.icon {
-        validate_gadget_path(path).map_err(invalid(ManifestPath::GadgetIcon))?;
+        validate_gadget_path(path)
+            .map_err(|source| ManifestError::invalid_path(ManifestPath::GadgetIcon, source))?;
     }
 
     if let Some(ref storage) = manifest.storage
         && let Some(ref sql) = storage.sql
     {
         for path in &sql.migrations {
-            validate_gadget_path(path)
-                .map_err(invalid(ManifestPath::SqlMigration(path.clone())))?;
+            validate_gadget_path(path).map_err(|source| {
+                ManifestError::invalid_path(ManifestPath::SqlMigration(path.clone()), source)
+            })?;
         }
     }
 

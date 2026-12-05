@@ -62,9 +62,19 @@ pub enum ManifestError {
     SqlTableWithoutPermission,
     #[error("invalid settings page")]
     InvalidSettingsPage {
-        #[source]
+        #[from]
         source: SettingsPageError,
     },
+}
+
+impl ManifestError {
+    /// A path field the path guard rejected, with the guard's reason.
+    pub(super) fn invalid_path(field: ManifestPath, source: anyhow::Error) -> Self {
+        Self::InvalidPath {
+            field,
+            source: source.into(),
+        }
+    }
 }
 
 /// A path field of the manifest that the path guard rejects.
