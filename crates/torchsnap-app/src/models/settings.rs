@@ -30,7 +30,10 @@
 //!   of this model succeeds, so a window opened later still shows it. The
 //!   store keeps the values in memory and every save writes the whole file,
 //!   so the next successful save carries the failed values too. A save is
-//!   tried again by the next change, by `retry_save` and at quit.
+//!   tried again by the next change, by `retry_save` and at quit. A window
+//!   announces the failure when it appears, after each failed Retry, and
+//!   after a save that fails again at most once per `REALERT_AFTER`
+//!   (`SaveState::alerts`).
 //! - The quit write repeats the values of the running drain only while
 //!   its job has not written them; a job that wrote leaves them to the
 //!   store, which may hold a newer value of the same key by then.
@@ -52,7 +55,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Subscription, Task};
 use serde_json::Value;
@@ -95,14 +98,21 @@ pub struct SaveState {
     /// A Retry runs: from the press until the write that carries it ends.
     pub retrying: bool,
     /// How many times the failure that shows was announced again: once for
-    /// each Retry that ended in a failure. A window keys its alert by it,
-    /// so assistive technology announces the failure again although the
-    /// message is the same.
+    /// each Retry that ended in a failure, and once for an ordinary save
+    /// that failed again when [`REALERT_AFTER`] has passed since the
+    /// failure appeared or was last announced. A window keys its alert by
+    /// it, so assistive technology announces the failure again although
+    /// the message is the same.
     pub alerts: u64,
 }
 
 /// What a window shows while a Retry of a failed save runs.
 pub const RETRYING_SAVE: &str = "Retrying to save the settings...";
+
+/// The shortest time between two announcements of a failed save that
+/// nobody retried, so a run of changes on a failing disk is announced once
+/// in this time, not with every change.
+pub const REALERT_AFTER: Duration = Duration::from_secs(30);
 
 /// Adds `more` to `batch`; a value replaces one of the same key.
 fn merge_values(batch: &mut Vec<(String, Value)>, more: Vec<(String, Value)>) {
@@ -215,6 +225,10 @@ pub struct SettingsModel {
     retrying: bool,
     /// See [`SaveState::alerts`].
     alerts: u64,
+    /// When the failure that shows was last announced: when it appeared, a
+    /// Retry failed or it was announced again. [`REALERT_AFTER`] counts
+    /// from here. On the executor's clock, so tests can move it.
+    last_alert: Option<Instant>,
     /// The values of a drain whose job was lost (cancelled or panicked),
     /// so it is unknown whether the store got them or announced them.
     /// They are sent again with the next write. Kept apart from `queue`:
@@ -268,6 +282,7 @@ impl SettingsModel {
             retry_requested: false,
             retrying: false,
             alerts: 0,
+            last_alert: None,
             unsent: Vec::new(),
             logged_wrong_types: RefCell::default(),
             _pump,
@@ -427,6 +442,7 @@ impl SettingsModel {
             // The echoes of what the job wrote are still on their way.
             JobOutcome::Saved => {
                 self.save_failure = None;
+                self.last_alert = None;
                 Vec::new()
             }
             JobOutcome::SaveFailed => {
@@ -453,6 +469,11 @@ impl SettingsModel {
         let result = self.port.write(batch);
         drop(state);
         self.save_failure = result.as_ref().err().cloned();
+        // No window draws after the quit write, so its failure is not
+        // announced.
+        if self.save_failure.is_none() {
+            self.last_alert = None;
+        }
         result
     }
 
@@ -648,14 +669,33 @@ impl SettingsModel {
         // one failed, and runs on through it.
         let retry_again = retry && failure.is_some();
         let restart = !self.queue.is_empty() || retry_again;
+        let showed_failure = self.save_failure.is_some();
+        let now = cx.background_executor().now();
         if self.retrying && !retry_again {
             self.retrying = false;
             if failure.is_some() {
+                // Each failed Retry is announced, whatever the interval.
                 self.alerts += 1;
+                self.last_alert = Some(now);
             }
             // The failure may be the one shown before, which notifies
             // nothing below; the end of the Retry changes the window.
             cx.notify();
+        } else if failure.is_some() && !self.retrying {
+            if !showed_failure {
+                // A failure that appears is announced by the window showing
+                // it, and the interval counts from there.
+                self.last_alert = Some(now);
+            } else if self
+                .last_alert
+                .is_none_or(|last| now.saturating_duration_since(last) >= REALERT_AFTER)
+            {
+                self.alerts += 1;
+                self.last_alert = Some(now);
+                // An error without a cause equals the one shown, which
+                // notifies nothing below.
+                cx.notify();
+            }
         }
         match failure {
             Some(error) => {
@@ -672,6 +712,7 @@ impl SettingsModel {
                 cx.emit(SettingsSaveFailed { error, keys });
             }
             None => {
+                self.last_alert = None;
                 if self.save_failure.take().is_some() {
                     cx.emit(SettingsSaved);
                     cx.notify();
@@ -1592,6 +1633,203 @@ mod tests {
         // The failure is the same as before, so only the Retry's own state
         // changes tell a window to draw again.
         assert_eq!(*seen.borrow(), [true, false]);
+    }
+
+    // ---- announcing a failure that shows again ----
+
+    /// Times on the test clock, counted from where the clock stood when the
+    /// test started. The model reads the clock when a drain ends, so a change
+    /// is timed by the end of its drain, a quiet period after the set.
+    struct Clock {
+        start: std::time::Instant,
+    }
+
+    impl Clock {
+        fn start(cx: &mut TestAppContext) -> Self {
+            Self {
+                start: cx.executor().now(),
+            }
+        }
+
+        fn advance_to(&self, at: Duration, cx: &mut TestAppContext) {
+            let now = cx.executor().now();
+            let wait = (self.start + at)
+                .checked_duration_since(now)
+                .expect("the test's times go forward");
+            cx.executor().advance_clock(wait);
+        }
+
+        /// Sets `key` to `value` so that its drain ends at `at`. One set per
+        /// drain: a second set would restart the quiet period.
+        fn change_at(
+            &self,
+            rig: &Rig,
+            at: Duration,
+            key: &str,
+            value: Value,
+            cx: &mut TestAppContext,
+        ) {
+            self.advance_to(at - QUIET_PERIOD, cx);
+            rig.set_raw(key, value, cx);
+            settle(cx);
+        }
+    }
+
+    fn alerts(rig: &Rig, cx: &mut TestAppContext) -> u64 {
+        save_state(rig, cx).alerts
+    }
+
+    /// A rig whose saves fail, and the time its first failure ended.
+    fn failing_from_t0(
+        fake: &Arc<FakeSettings>,
+        clock: &Clock,
+        cx: &mut TestAppContext,
+    ) -> (Rig, Duration) {
+        let rig = rig(fake, cx);
+        fake.fail_saves();
+        let t0 = QUIET_PERIOD;
+        clock.change_at(&rig, t0, "a", json!(1), cx);
+        assert!(rig.failure(cx).is_some());
+        assert_eq!(alerts(&rig, cx), 0, "appearing is the first announcement");
+        (rig, t0)
+    }
+
+    #[gpui::test]
+    fn an_ordinary_save_that_fails_again_after_the_interval_is_announced_again(
+        cx: &mut TestAppContext,
+    ) {
+        let fake = FakeSettings::new([]);
+        let clock = Clock::start(cx);
+        let (rig, t0) = failing_from_t0(&fake, &clock, cx);
+
+        clock.change_at(&rig, t0 + REALERT_AFTER, "b", json!(1), cx);
+
+        assert_eq!(alerts(&rig, cx), 1);
+    }
+
+    #[gpui::test]
+    fn ordinary_saves_that_fail_again_within_the_interval_are_announced_once(
+        cx: &mut TestAppContext,
+    ) {
+        let fake = FakeSettings::new([]);
+        let clock = Clock::start(cx);
+        let (rig, t0) = failing_from_t0(&fake, &clock, cx);
+        let seconds = Duration::from_secs;
+
+        for (step, key) in [(7, "b"), (14, "c"), (21, "d"), (28, "e")] {
+            clock.change_at(&rig, t0 + seconds(step), key, json!(1), cx);
+            assert_eq!(alerts(&rig, cx), 0, "{step} s after the first failure");
+        }
+        clock.change_at(&rig, t0 + seconds(30), "f", json!(1), cx);
+        assert_eq!(alerts(&rig, cx), 1, "30 s after the first failure");
+        for (step, key) in [(31, "g"), (32, "h")] {
+            clock.change_at(&rig, t0 + seconds(step), key, json!(1), cx);
+            assert_eq!(alerts(&rig, cx), 1, "{step} s after the first failure");
+        }
+    }
+
+    #[gpui::test]
+    fn the_interval_starts_at_the_first_failure(cx: &mut TestAppContext) {
+        // Two rigs, since the second change of one rig cannot end a
+        // millisecond after the first: its set starts a quiet period.
+        for (after, expected) in [
+            (REALERT_AFTER - Duration::from_millis(1), 0),
+            (REALERT_AFTER, 1),
+        ] {
+            let fake = FakeSettings::new([]);
+            let clock = Clock::start(cx);
+            let (rig, t0) = failing_from_t0(&fake, &clock, cx);
+
+            clock.change_at(&rig, t0 + after, "b", json!(1), cx);
+
+            assert_eq!(
+                alerts(&rig, cx),
+                expected,
+                "{after:?} after the first failure"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn the_interval_restarts_with_a_failed_retry(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let clock = Clock::start(cx);
+        let (rig, t0) = failing_from_t0(&fake, &clock, cx);
+        let seconds = Duration::from_secs;
+
+        clock.advance_to(t0 + seconds(30), cx);
+        rig.model.update(cx, |model, cx| model.retry_save(cx));
+        cx.run_until_parked();
+        assert_eq!(alerts(&rig, cx), 1, "the failed Retry");
+        clock.change_at(&rig, t0 + seconds(31), "b", json!(1), cx);
+        assert_eq!(alerts(&rig, cx), 1, "1 s after the failed Retry");
+        clock.change_at(&rig, t0 + seconds(60), "c", json!(1), cx);
+        assert_eq!(alerts(&rig, cx), 2, "30 s after the failed Retry");
+    }
+
+    #[gpui::test]
+    fn a_save_that_works_forgets_the_interval(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let clock = Clock::start(cx);
+        let (rig, t0) = failing_from_t0(&fake, &clock, cx);
+        let seconds = Duration::from_secs;
+        fake.heal_saves();
+        clock.change_at(&rig, t0 + seconds(10), "b", json!(1), cx);
+        assert!(rig.failure(cx).is_none());
+        fake.fail_saves();
+
+        // A new first failure, which starts the interval again.
+        clock.change_at(&rig, t0 + seconds(20), "c", json!(1), cx);
+        clock.change_at(&rig, t0 + seconds(35), "d", json!(1), cx);
+        assert_eq!(alerts(&rig, cx), 0, "15 s after the new first failure");
+        clock.change_at(&rig, t0 + seconds(50), "e", json!(1), cx);
+        assert_eq!(alerts(&rig, cx), 1, "30 s after the new first failure");
+    }
+
+    #[gpui::test]
+    fn a_drain_that_fails_while_a_retry_waits_is_not_announced_on_its_own(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = failed_on_deferred(&fake, cx);
+        cx.executor().advance_clock(REALERT_AFTER);
+        rig.model.update(cx, |model, cx| {
+            model.set_raw("b", json!(2), cx);
+            model.flush(cx);
+            model.retry_save(cx);
+        });
+
+        // The running drain fails while the Retry waits for its own attempt.
+        crate::bridge::call::run_deferred_jobs();
+        cx.run_until_parked();
+        let between = save_state(&rig, cx);
+        assert!(between.retrying);
+        assert_eq!(between.alerts, 0, "the Retry's end is announced instead");
+
+        crate::bridge::call::run_deferred_jobs();
+        cx.run_until_parked();
+        assert_eq!(alerts(&rig, cx), 1, "the failed Retry");
+    }
+
+    #[gpui::test]
+    fn an_alert_for_the_same_error_tells_the_observers(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let clock = Clock::start(cx);
+        let rig = rig(&fake, cx);
+        // Without a cause every failed save is the same error, so the
+        // failure itself changes nothing a window would draw again for.
+        fake.fail_saves_without_cause();
+        let t0 = QUIET_PERIOD;
+        clock.change_at(&rig, t0, "a", json!(1), cx);
+        let seen = std::rc::Rc::new(RefCell::new(Vec::new()));
+        let _observer = cx.update(|cx| {
+            let seen = seen.clone();
+            cx.observe(&rig.model, move |model, cx| {
+                seen.borrow_mut().push(model.read(cx).save_state().alerts);
+            })
+        });
+
+        clock.change_at(&rig, t0 + REALERT_AFTER, "b", json!(1), cx);
+
+        assert_eq!(seen.borrow().last(), Some(&1), "seen: {:?}", seen.borrow());
     }
 
     #[gpui::test]

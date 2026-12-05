@@ -556,10 +556,16 @@ fn cmd_w_typed_in_the_open_settings_window_closes_it(cx: &mut TestAppContext) {
 /// Changes a setting of the General page through the model and lets its
 /// drain run.
 fn change_a_setting(cx: &mut VisualTestContext) {
+    change_a_setting_to(false, cx);
+}
+
+/// [`change_a_setting`] to `value`. A value equal to the one the model
+/// holds changes nothing, so a second change takes the other value.
+fn change_a_setting_to(value: bool, cx: &mut VisualTestContext) {
     cx.update(|_, cx| {
         let settings = crate::app_state::models(cx).settings;
         settings.update(cx, |settings, cx| {
-            settings.set_raw("frecency.enabled", serde_json::json!(false), cx);
+            settings.set_raw("frecency.enabled", serde_json::json!(value), cx);
         });
     });
     cx.executor()
@@ -832,4 +838,57 @@ fn a_retry_that_succeeds_removes_the_bar(cx: &mut TestAppContext) {
 
     assert_eq!(shown_save_bar(handle, &mut cx), None);
     assert!(cx.debug_bounds("save-failure").is_none());
+}
+
+#[gpui::test]
+fn an_ordinary_change_that_fails_again_after_the_interval_is_a_new_alert(cx: &mut TestAppContext) {
+    let store = FakeSettings::new([]);
+    app_over(cx, &[], store.clone());
+    let (handle, mut cx) = open_at(cx, None);
+    store.fail_saves();
+    change_a_setting_to(false, &mut cx);
+    let failed = shown_save_bar(handle, &mut cx).expect("the bar shows");
+
+    cx.executor()
+        .advance_clock(crate::models::settings::REALERT_AFTER);
+    change_a_setting_to(true, &mut cx);
+
+    let again = shown_save_bar(handle, &mut cx).expect("the bar shows");
+    assert_eq!(again.id, failed.id);
+    assert_eq!(again.kind, BannerKind::Error);
+    assert_eq!(again.message, failed.message);
+    assert_ne!(
+        again.announcement, failed.announcement,
+        "a new alert, which is announced"
+    );
+}
+
+#[gpui::test]
+fn a_new_alert_keeps_the_focus_on_retry(cx: &mut TestAppContext) {
+    let store = FakeSettings::new([]);
+    app_over_on(cx, &[], store.clone(), settings_model_held);
+    cx.update(|cx| cx.bind_keys(bindings()));
+    let (handle, mut cx) = open_at(cx, None);
+    store.fail_saves();
+    change_a_setting_to(false, &mut cx);
+    run_writes(&mut cx);
+    let failed = shown_save_bar(handle, &mut cx).expect("the bar shows");
+    // The tab stops are the sidebar, then the bar's Retry above the page.
+    cx.simulate_keystrokes("tab tab");
+    cx.run_until_parked();
+
+    cx.executor()
+        .advance_clock(crate::models::settings::REALERT_AFTER);
+    change_a_setting_to(true, &mut cx);
+    run_writes(&mut cx);
+    let again = shown_save_bar(handle, &mut cx).expect("the bar shows");
+    assert_ne!(again.announcement, failed.announcement, "announced again");
+    press_and_release(&mut cx, "enter");
+
+    let running = shown_save_bar(handle, &mut cx).expect("the bar stays");
+    assert_eq!(
+        running.message.as_ref(),
+        RETRYING_SAVE,
+        "Enter reached the Retry button the focus stayed on"
+    );
 }

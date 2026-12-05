@@ -2809,6 +2809,45 @@ mod tests {
         );
     }
 
+    fn shown_alerts(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> u64 {
+        shown_save(launcher, cx).expect("the notice shows").alerts
+    }
+
+    #[gpui::test]
+    fn an_ordinary_change_that_fails_again_after_the_interval_alerts_again(
+        cx: &mut TestAppContext,
+    ) {
+        let (launcher, store, cx) = failing_launcher(None, &[], cx);
+        store.fail_saves();
+        change_a_setting(false, cx);
+        let failed = shown_alerts(&launcher, cx);
+
+        cx.executor()
+            .advance_clock(crate::models::settings::REALERT_AFTER);
+        change_a_setting(true, cx);
+
+        assert_eq!(
+            shown_alerts(&launcher, cx),
+            failed + 1,
+            "the line is a new alert, which is announced"
+        );
+    }
+
+    #[gpui::test]
+    fn changes_that_fail_again_within_the_interval_do_not_alert_again(cx: &mut TestAppContext) {
+        let (launcher, store, cx) = failing_launcher(None, &[], cx);
+        store.fail_saves();
+        change_a_setting(false, cx);
+        let failed = shown_alerts(&launcher, cx);
+
+        for value in [true, false] {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(10));
+            change_a_setting(value, cx);
+            assert_eq!(shown_alerts(&launcher, cx), failed, "set to {value}");
+        }
+    }
+
     #[gpui::test]
     fn settings_that_could_not_be_saved_are_named_in_a_notice(cx: &mut TestAppContext) {
         let (launcher, store, cx) = failing_launcher(None, &[], cx);

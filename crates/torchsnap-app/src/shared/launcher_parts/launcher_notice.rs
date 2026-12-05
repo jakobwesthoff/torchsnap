@@ -59,8 +59,8 @@ impl LauncherNotice {
     }
 
     /// Makes the line a new node for each `count`, so assistive technology
-    /// announces the same message again, such as a Retry that failed with
-    /// the error of the attempt before.
+    /// announces the same message again, such as a save of the settings
+    /// that failed again with the error of the attempt before.
     #[must_use]
     pub fn announcement(mut self, count: u64) -> Self {
         self.announcement = count;
