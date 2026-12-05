@@ -38,6 +38,8 @@ CREATE TABLE website_metadata (
 pub struct CachedEntry {
     pub title: Option<String>,
     pub description: Option<String>,
+    /// Where the favicon was fetched from.
+    pub favicon_url: Option<String>,
     pub favicon_key: Option<String>,
     pub favicon_ext: Option<String>,
     pub reachable: bool,
@@ -59,7 +61,7 @@ pub struct CacheStats {
 /// Returns `None` if no row exists or the row has expired.
 pub fn lookup(db: &SqlStorage, domain: &str, ttl_days: u32) -> Option<CachedEntry> {
     db.query_map(
-        "SELECT title, description, favicon_key, favicon_ext, reachable \
+        "SELECT title, description, favicon_url, favicon_key, favicon_ext, reachable \
          FROM website_metadata \
          WHERE domain = ? \
            AND fetched_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)",
@@ -71,9 +73,10 @@ pub fn lookup(db: &SqlStorage, domain: &str, ttl_days: u32) -> Option<CachedEntr
             Ok(CachedEntry {
                 title: row.get(0).ok(),
                 description: row.get(1).ok(),
-                favicon_key: row.get(2).ok(),
-                favicon_ext: row.get(3).ok(),
-                reachable: row.get::<i64>(4).map(|v| v != 0).unwrap_or(true),
+                favicon_url: row.get(2).ok(),
+                favicon_key: row.get(3).ok(),
+                favicon_ext: row.get(4).ok(),
+                reachable: row.get::<i64>(5).map(|v| v != 0).unwrap_or(true),
             })
         },
     )
@@ -226,6 +229,10 @@ mod tests {
         let entry = lookup(&db, "present.test", 30).expect("entry exists");
         assert_eq!(entry.title.as_deref(), Some("Title"));
         assert_eq!(entry.description.as_deref(), Some("Desc"));
+        assert_eq!(
+            entry.favicon_url.as_deref(),
+            Some("https://example.test/icon.png")
+        );
         assert_eq!(entry.favicon_key.as_deref(), Some("abc123"));
         assert_eq!(entry.favicon_ext.as_deref(), Some("webp"));
         assert!(entry.reachable);
@@ -378,6 +385,7 @@ mod tests {
         let entry = lookup(&db, "sparse.test", 30).expect("row exists");
         assert!(entry.title.is_none());
         assert!(entry.description.is_none());
+        assert!(entry.favicon_url.is_none());
         assert!(entry.favicon_key.is_none());
         assert!(entry.favicon_ext.is_none());
         assert!(entry.reachable);

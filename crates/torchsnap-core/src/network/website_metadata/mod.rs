@@ -535,7 +535,15 @@ impl WebsiteMetadataService {
         // the resolver finds nothing and the launcher shows its
         // fallback icon.
         let favicon = match (&entry.favicon_key, &entry.favicon_ext) {
-            (Some(key), Some(ext)) => EntryIcon::AssetIcon(host_favicon_url(key, ext)),
+            (Some(key), Some(ext)) => {
+                // The favicon may have been stored in an earlier run; the
+                // launcher decodes it in the share of the website it came
+                // from.
+                if let Some(favicon_url) = &entry.favicon_url {
+                    self.favicons.learn_website(key, favicon_url);
+                }
+                EntryIcon::AssetIcon(host_favicon_url(key, ext))
+            }
             _ => EntryIcon::HeroIcon("globe-alt".to_string()),
         };
 

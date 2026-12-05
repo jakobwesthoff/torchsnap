@@ -10,6 +10,7 @@
 //! is chosen at store time and recorded in the metadata DB so
 //! resolution is a direct lookup — no filesystem probing needed.
 
+use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -88,6 +89,10 @@ pub struct FaviconStore {
     /// Their bytes hang the decoder, so they are never decoded again in
     /// this process.
     hung: Mutex<std::collections::HashSet<String>>,
+    /// The share of the image pool each stored favicon's website takes, by
+    /// key, for the launcher's decode of the stored file. Learned when a
+    /// favicon is stored and when the metadata cache names one.
+    websites: Mutex<HashMap<String, DecodeSource>>,
 }
 
 /// Decodes `bytes` of the given `format` and encodes them as WebP; `None`
@@ -114,6 +119,11 @@ const MAX_FAVICON_ALLOC: u64 = 64 * 1024 * 1024;
 /// image pool thread for good, so two of them already stop all decoding,
 /// and a thousand remembered hangs bound the memory of a flood of them.
 const MAX_HUNG_FAVICONS: usize = 1024;
+
+/// How many favicons' websites the store keeps. Past it a favicon's
+/// website is not learned and the launcher decodes the favicon in a share
+/// of its own, which bounds the memory a flood of lookups can take.
+const MAX_KNOWN_WEBSITES: usize = 4096;
 
 fn decode_to_webp(bytes: &[u8], format: image::ImageFormat) -> Option<Vec<u8>> {
     let mut limits = image::Limits::default();
@@ -182,6 +192,7 @@ impl FaviconStore {
             decoder: std::sync::Arc::new(decode_to_webp),
             waiter: None,
             hung: Mutex::new(std::collections::HashSet::new()),
+            websites: Mutex::new(HashMap::new()),
         }
     }
 
@@ -206,6 +217,7 @@ impl FaviconStore {
     /// `resolve()` can find the file later without probing.
     pub fn store(&self, favicon_url: &str, image_bytes: &[u8], content_type: &str) -> StoreOutcome {
         let key = StorageKey::new(favicon_url);
+        self.learn_website(&key, favicon_url);
 
         // Try to decode as a raster image and convert to WebP for
         // consistent sizing and format across all cached favicons.
@@ -221,6 +233,26 @@ impl FaviconStore {
         let ext = ext_from_content_type(content_type);
         self.store_raw(&key, image_bytes, &ext)
             .map_or(StoreOutcome::Unstorable, StoreOutcome::Stored)
+    }
+
+    /// Records that the favicon stored under `key_hex` came from
+    /// `favicon_url`, so its decode takes the share of that website.
+    pub fn learn_website(&self, key_hex: &str, favicon_url: &str) {
+        let mut websites = self.websites.lock().expect("websites not poisoned");
+        if websites.len() < MAX_KNOWN_WEBSITES || websites.contains_key(key_hex) {
+            websites.insert(key_hex.to_owned(), favicon_source(favicon_url));
+        }
+    }
+
+    /// The share of the image pool a decode of the favicon stored under
+    /// `key_hex` takes: its website's, by host. `None` for a favicon this
+    /// store has not learned in this process.
+    pub fn website_of(&self, key_hex: &str) -> Option<DecodeSource> {
+        self.websites
+            .lock()
+            .expect("websites not poisoned")
+            .get(key_hex)
+            .cloned()
     }
 
     /// Resolve a previously stored favicon to its filesystem path.
@@ -256,6 +288,10 @@ impl FaviconStore {
     pub fn cleanup(&self, valid_keys: &[String]) {
         let valid_set: std::collections::HashSet<&str> =
             valid_keys.iter().map(|k| k.as_str()).collect();
+        self.websites
+            .lock()
+            .expect("websites not poisoned")
+            .retain(|key, _| valid_set.contains(key.as_str()));
 
         for (key, ext, _meta) in self.storage.entries() {
             if !valid_set.contains(&*key)
@@ -273,6 +309,7 @@ impl FaviconStore {
             .stalled_until
             .lock()
             .expect("stalled_until not poisoned") = None;
+        self.websites.lock().expect("websites not poisoned").clear();
         for (key, ext, _meta) in self.storage.entries() {
             if let Err(error) = self.storage.delete(&key, &ext) {
                 log::debug!("website metadata: remove a cached favicon: {error:#}");
@@ -467,6 +504,64 @@ mod tests {
             favicon_source("not a url"),
             DecodeSource::Website("not a url".to_owned())
         );
+    }
+
+    fn website(host: &str) -> Option<DecodeSource> {
+        Some(DecodeSource::Website(host.to_owned()))
+    }
+
+    #[test]
+    fn a_stored_favicon_names_its_website_by_its_key() {
+        let tmp = TempDir::new().expect("create temp dir");
+        let store = store(&tmp);
+        for url in [
+            "https://cdn.example.com/a.svg",
+            "https://cdn.example.com/b.svg",
+        ] {
+            let stored = store
+                .store(url, SVG_BYTES, "image/svg+xml")
+                .stored()
+                .expect("an SVG is stored");
+            assert_eq!(
+                store.website_of(&stored.key),
+                website("cdn.example.com"),
+                "{url}"
+            );
+        }
+        let unknown = StorageKey::new("https://other.example/i.svg").to_string();
+        assert_eq!(store.website_of(&unknown), None);
+    }
+
+    #[test]
+    fn a_learned_website_is_forgotten_with_its_favicon_file() {
+        let tmp = TempDir::new().expect("create temp dir");
+        let store = store(&tmp);
+        let (kept, dropped) = ("a".repeat(64), "b".repeat(64));
+        store.learn_website(&kept, "https://kept.example/i.png");
+        store.learn_website(&dropped, "https://dropped.example/i.png");
+
+        store.cleanup(std::slice::from_ref(&kept));
+        assert_eq!(store.website_of(&kept), website("kept.example"));
+        assert_eq!(store.website_of(&dropped), None);
+
+        store.clear();
+        assert_eq!(store.website_of(&kept), None);
+    }
+
+    #[test]
+    fn past_the_cap_no_further_website_is_learned() {
+        let tmp = TempDir::new().expect("create temp dir");
+        let store = store(&tmp);
+        for index in 0..MAX_KNOWN_WEBSITES {
+            store.learn_website(&format!("{index:064x}"), "https://a.example/i.png");
+        }
+
+        store.learn_website("late", "https://b.example/i.png");
+        assert_eq!(store.website_of("late"), None);
+        // A favicon the store knows may still change its website.
+        let first = format!("{:064x}", 0);
+        store.learn_website(&first, "https://c.example/i.png");
+        assert_eq!(store.website_of(&first), website("c.example"));
     }
 
     /// Build a tiny solid-colour PNG at runtime via the `image` crate.

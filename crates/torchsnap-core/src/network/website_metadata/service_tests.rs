@@ -499,6 +499,48 @@ async fn a_cache_only_lookup_returns_hit_when_cached() {
     page_mock.assert_calls(1);
 }
 
+/// A favicon stored in an earlier run reaches the launcher through the
+/// cache. Its row names where it was fetched from, so the store learns
+/// the website whose share the launcher's decode takes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cached_favicon_tells_the_store_its_website() {
+    let env = new_test_env();
+    let domain = "restarted.test";
+    let _page_mock = mock_page_and_icon(&env, domain);
+    assert!(matches!(
+        blocking_lookup(&env.service, domain).await,
+        LookupResult::Hit(_)
+    ));
+
+    // A service of the next run, on the same files.
+    let notifier = SettingsNotifier::new();
+    let restarted = Arc::new(
+        WebsiteMetadataService::new(env._tmp.path().to_path_buf(), &notifier, 30)
+            .expect("construct service"),
+    );
+    let LookupResult::Hit(metadata) = restarted
+        .lookup(domain, LookupMode::CacheOnly)
+        .expect("valid")
+    else {
+        panic!("the cached row was not found");
+    };
+    let crate::commands::types::EntryIcon::AssetIcon(favicon_url) = metadata.favicon else {
+        panic!("the row has no stored favicon");
+    };
+    let (key, _extension) =
+        super::favicon_url::parse_host_favicon_url(&favicon_url).expect("a host favicon URL");
+
+    let host = url::Url::parse(&env.server.base_url())
+        .expect("the mock server has a URL")
+        .host_str()
+        .expect("the mock server has a host")
+        .to_owned();
+    assert_eq!(
+        restarted.favicon_store().website_of(key),
+        Some(crate::runtime::DecodeSource::Website(host))
+    );
+}
+
 // =========================================================
 // Domain validation tests
 //

@@ -123,19 +123,24 @@ impl LauncherPort for CoreLauncher {
     }
 
     fn decode_source(&self, owner: &str, icon: &EntryIcon) -> runtime::DecodeSource {
-        favicon_source(icon).unwrap_or_else(|| runtime::DecodeSource::Gadget(owner.to_owned()))
+        favicon_source(icon, &self.favicons)
+            .unwrap_or_else(|| runtime::DecodeSource::Gadget(owner.to_owned()))
     }
 }
 
-/// A favicon's share of the image pool: the stored favicon it names, so a
-/// website whose icon hangs the decoder holds one turn whichever gadget
-/// shows it. `None` for any other icon.
-fn favicon_source(icon: &EntryIcon) -> Option<runtime::DecodeSource> {
+/// A favicon's share of the image pool: its website's, by host, so a
+/// website whose icons hang the decoder holds one turn however many
+/// favicons it serves and whichever gadget shows them. A favicon the store
+/// has not learned in this process takes the share of its stored file.
+/// `None` for any other icon.
+fn favicon_source(icon: &EntryIcon, favicons: &FaviconStore) -> Option<runtime::DecodeSource> {
     let EntryIcon::AssetIcon(path) = icon else {
         return None;
     };
-    let stored = path.to_str()?.strip_prefix(HOST_FAVICON_SCHEME)?;
-    Some(runtime::DecodeSource::Website(stored.to_owned()))
+    let path = path.to_str()?;
+    let stored = path.strip_prefix(HOST_FAVICON_SCHEME)?;
+    let website = parse_host_favicon_url(path).and_then(|(key, _)| favicons.website_of(key));
+    Some(website.unwrap_or_else(|| runtime::DecodeSource::Website(stored.to_owned())))
 }
 
 /// Whether `path` names something below `root`, judged by its components
@@ -403,19 +408,52 @@ mod tests {
     use torchsnap_core::commands::types::ViewRequest;
 
     #[test]
-    fn a_favicon_decodes_in_its_own_share_and_other_icons_in_their_gadgets() {
+    fn the_favicons_of_one_website_decode_in_that_websites_share() {
+        use torchsnap_core::network::website_metadata::favicon_url::host_favicon_url;
         use torchsnap_core::runtime::DecodeSource;
-        let favicon = EntryIcon::AssetIcon(format!("{HOST_FAVICON_SCHEME}ab12.webp").into());
+        use torchsnap_core::storage::StorageKey;
+        let fixture = fixture(&[]);
+        for url in [
+            "https://cdn.example.com/a.svg",
+            "https://cdn.example.com/b.svg",
+        ] {
+            let key = StorageKey::new(url).to_string();
+            fixture.favicons.learn_website(&key, url);
+            let favicon = asset(&host_favicon_url(&key, "svg"));
+            assert_eq!(
+                favicon_source(&favicon, &fixture.favicons),
+                Some(DecodeSource::Website("cdn.example.com".to_owned())),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_favicon_the_store_does_not_know_decodes_in_the_share_of_its_file() {
+        use torchsnap_core::network::website_metadata::favicon_url::host_favicon_url;
+        use torchsnap_core::runtime::DecodeSource;
+        use torchsnap_core::storage::StorageKey;
+        let fixture = fixture(&[]);
+        let key = StorageKey::new("https://unseen.example/i.svg").to_string();
+        let url = host_favicon_url(&key, "svg");
+        let stored = url
+            .strip_prefix(HOST_FAVICON_SCHEME)
+            .expect("the formatter writes the scheme");
         assert_eq!(
-            favicon_source(&favicon),
-            Some(DecodeSource::Website("ab12.webp".to_owned()))
+            favicon_source(&asset(&url), &fixture.favicons),
+            Some(DecodeSource::Website(stored.to_owned()))
         );
+    }
+
+    #[test]
+    fn icons_that_are_no_favicon_decode_in_their_gadgets_share() {
+        let fixture = fixture(&[]);
         for other in [
             EntryIcon::AssetIcon("torchsnap-gadget://calculator/icon.png".into()),
             EntryIcon::DataUrl("data:image/png;base64,AAAA".to_owned()),
             EntryIcon::HeroIcon("star".to_owned()),
         ] {
-            assert_eq!(favicon_source(&other), None, "{other:?}");
+            assert_eq!(favicon_source(&other, &fixture.favicons), None, "{other:?}");
         }
     }
 
