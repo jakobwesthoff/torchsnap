@@ -588,6 +588,12 @@ pub fn app_log_file(identifier: &str) -> Option<std::path::PathBuf> {
     Some(dirs.log_dir.join(crate::file_log::FILE_NAME))
 }
 
+/// [`app_log_file`] for the running app, so a window does not need the
+/// identifier of the app.
+pub fn log_file_of_the_app() -> Option<std::path::PathBuf> {
+    app_log_file(crate::adapters::core::APP_IDENTIFIER)
+}
+
 /// Tests that capture or resolve a stack take this lock: a resolution in
 /// another test makes every capture decline for as long as it runs.
 #[cfg(test)]

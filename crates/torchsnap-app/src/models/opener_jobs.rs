@@ -72,6 +72,22 @@ impl OpenerJobs {
         self.run(cx, failure, move |opener| opener.reveal_path(&path))
     }
 
+    /// Shows `path` in Finder, or the nearest folder above it that exists
+    /// when `path` does not. `open -R` fails on a path that is missing, and
+    /// the file of a log is created only with its first line.
+    pub fn reveal_nearest(&self, path: &Path, cx: &App) -> Task<Result<(), SharedError>> {
+        let path = path.to_owned();
+        let failure = format!("cannot show {}", path.display());
+        // The lookup touches the disk, so it runs inside the job.
+        self.run(cx, failure, move |opener| {
+            let target = path
+                .ancestors()
+                .find(|candidate| candidate.exists())
+                .unwrap_or(&path);
+            opener.reveal_path(target)
+        })
+    }
+
     /// Runs `call` on the pool. A failure of the call, a panic and a lost
     /// job all end in one warning that starts with `failure`.
     fn run(
@@ -152,6 +168,42 @@ mod tests {
 
         assert_eq!(outcome, Ok(()));
         assert_eq!(fake.calls(), ["Opener::reveal_path /tmp/settings.json"]);
+    }
+
+    #[gpui::test]
+    async fn the_nearest_reveal_shows_the_file_when_it_exists(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let file = dir.path().join("torchsnap.log");
+        std::fs::write(&file, "x").expect("a file");
+        let fake = Fake::new();
+        let jobs = on_test_executor(&fake);
+
+        let outcome = cx.update(|cx| jobs.reveal_nearest(&file, cx)).await;
+
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(
+            fake.calls(),
+            [format!("Opener::reveal_path {}", file.display())]
+        );
+    }
+
+    #[gpui::test]
+    async fn the_nearest_reveal_shows_the_nearest_folder_that_exists(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let folder = dir.path().join("Logs");
+        std::fs::create_dir(&folder).expect("a folder");
+        let fake = Fake::new();
+        let jobs = on_test_executor(&fake);
+
+        let outcome = cx
+            .update(|cx| jobs.reveal_nearest(&folder.join("Torchsnap/torchsnap.log"), cx))
+            .await;
+
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(
+            fake.calls(),
+            [format!("Opener::reveal_path {}", folder.display())]
+        );
     }
 
     #[gpui::test]

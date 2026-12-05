@@ -7,7 +7,7 @@
 //! two switches that open Torchsnap to tools, the Control API and the
 //! developer console.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{
@@ -47,7 +47,7 @@ struct AppHost;
 
 impl DeveloperHost for AppHost {
     fn log_file(&self) -> Option<PathBuf> {
-        crate::log::app_log_file(crate::adapters::core::APP_IDENTIFIER)
+        crate::log::log_file_of_the_app()
     }
 }
 
@@ -125,36 +125,18 @@ const LEVEL_DESCRIPTION: &str = "Records at this level and above are written to 
 /// What the path line says in a build that writes no file.
 const NO_FILE: &str = "Debug builds log to stderr and write no file.";
 
-/// Shows `file` in Finder, if there is one. The search for the nearest path
-/// that exists touches the disk, so it runs off the main thread.
-fn show_in_finder(file: Option<PathBuf>, opener: OpenerJobs, cx: &mut App) {
-    let Some(file) = file else {
-        return;
-    };
-    cx.spawn(async move |cx| {
-        let target = cx
-            .background_executor()
-            .spawn(async move { nearest_existing(&file) })
-            .await;
-        let shown = cx.update(|cx| opener.reveal_path(&target, cx));
-        // The opener job logs a failure.
-        torchsnap_core::best_effort::discard(shown.await, "the opener job logs a failure");
-    })
-    .detach();
+/// Shows `file` in Finder, if there is one. The job looks for the nearest
+/// path that exists and so touches the disk, which is why it runs on the
+/// opener's pool.
+fn show_in_finder(file: Option<PathBuf>, opener: &OpenerJobs, cx: &mut App) {
+    if let Some(file) = file {
+        // A failure is logged by the job.
+        opener.reveal_nearest(&file, cx).detach();
+    }
 }
 
 /// The width of the level select.
 const SELECT_WIDTH: f32 = 160.0;
-
-/// The path to show in Finder: the file, else the first folder above it that
-/// exists. The file and its folder are created with the first warning, so
-/// on a fresh install neither exists, and `open -R` fails on a path that
-/// does not.
-fn nearest_existing(file: &Path) -> PathBuf {
-    file.ancestors()
-        .find(|path| path.exists())
-        .map_or_else(|| file.to_owned(), Path::to_owned)
-}
 
 impl Developer {
     /// The level the select shows.
@@ -243,7 +225,7 @@ impl Render for Developer {
                 .variant(ButtonVariant::Outline)
                 .small()
                 .disabled(log_file.is_none())
-                .on_click(move |_, cx| show_in_finder(file.clone(), opener.clone(), cx)),
+                .on_click(move |_, cx| show_in_finder(file.clone(), &opener, cx)),
         ));
         let path_line = div()
             .id("developer-path")
