@@ -13,27 +13,37 @@
 //!   the same way, and the next window starts with it.
 //!
 //! The mascot types come from the launcher parts in `shared/`, which own
-//! drawing and placing the mascot.
+//! placing the mascot; `windows/launcher/mascot_lifecycle.rs` decides what
+//! this model holds.
 
 use std::sync::Arc;
 
 use gpui::{Context, RenderImage};
 
-use crate::shared::launcher_parts::mascot::{MascotInfo, MascotMode, RecentCharacters};
+use torchsnap_core::mascot::selection::remember_shown;
+
+use crate::shared::launcher_parts::mascot::{MascotInfo, MascotMode};
 
 /// The mascot drawn for the next show, already decoded.
 #[derive(Clone)]
 pub struct PreparedMascot {
     pub mode: MascotMode,
+    pub variant: String,
     pub info: Option<MascotInfo>,
     pub image: Arc<RenderImage>,
+    /// The edge of the WebP file the image was decoded from.
+    pub file_size: u32,
+    /// Whether `randomMascots` was on when the variant was drawn. With it
+    /// off the variant is `original`, which is not a draw to remember.
+    pub random: bool,
 }
 
 #[derive(Default)]
 pub struct LauncherSession {
     query: Option<String>,
     mascot: Option<PreparedMascot>,
-    recent: RecentCharacters,
+    /// Characters shown lately, newest first.
+    recent: Vec<String>,
 }
 
 impl LauncherSession {
@@ -76,13 +86,13 @@ impl LauncherSession {
         std::mem::replace(&mut self.mascot, next)
     }
 
-    pub fn recent_characters(&self) -> &RecentCharacters {
+    pub fn recent_characters(&self) -> &[String] {
         &self.recent
     }
 
-    /// Records that `character` was drawn, so the next draws avoid it.
-    pub fn push_recent_character(&mut self, character: &str) {
-        self.recent.push(character);
+    /// Records that `character` was on screen, so the next draws avoid it.
+    pub fn remember_character(&mut self, character: &str) {
+        self.recent = remember_shown(&self.recent, character);
     }
 }
 

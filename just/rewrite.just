@@ -26,15 +26,17 @@ lint-workspace-clippy:
 # Colours come from `Theme`, so a literal anywhere else in the GPUI
 # crates is a colour the light and dark appearances cannot both get
 # right. Tests are scanned too: a test that needs a colour reads it from
-# the theme. `rg` exits 1 when nothing matches, which is the pass.
+# the theme. A struct literal is matched by its first field, so a
+# function returning `Hsla` does not count as one. `rg` exits 1 when
+# nothing matches, which is the pass.
 
 # Fail on colour literals outside the theme of the GPUI crates
 lint-workspace-colours:
     #!/usr/bin/env bash
     set -uo pipefail
-    rg --line-number \
+    rg --line-number --multiline \
         --glob '!crates/torchsnap-ui/src/theme/**' \
-        '\b(rgba?|hsla?)\(|\b(Hsla|Rgba) \{' \
+        '\b(rgba?|hsla?)\(|\b(Hsla|Rgba)\s*\{\s*[hr]\s*:' \
         crates/torchsnap-app crates/torchsnap-ui crates/torchsnap-platform
     case $? in
         0) echo "colour literals outside crates/torchsnap-ui/src/theme/" >&2; exit 1 ;;

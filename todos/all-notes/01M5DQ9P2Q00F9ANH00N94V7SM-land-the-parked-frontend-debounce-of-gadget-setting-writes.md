@@ -10,6 +10,8 @@ tags: [api-design, concurrency]
 
 The published docs promise that rapid writes to one setting reach a gadget's `on_setting_changed` as one call with the final value, but every write is delivered, so a slider drag calls the gadget once per step. A fix that debounces the writes in the frontend is implemented and reviewed, but parked on 2026-10-22 on local branches, unpushed and unmerged, until it has been tried in a build. Pick it up from those branches; nothing needs to be rewritten.
 
+The GPUI build covers the debounce through its `SettingsModel`, so this todo only concerns the Tauri frontend and closes with the removal of the Tauri build.
+
 ## Where the parked work is
 
 - torchsnap, local branch `parked/debounce-setting-writes`: commit 48c67783 (records the decision in this todo) and 4d41c1b8 "Debounce gadget setting writes in the frontend" on top of 19fa0751. 4d41c1b8 deletes this todo; when landing, rebase onto main and drop the todo edit from 48c67783, since this note supersedes it.

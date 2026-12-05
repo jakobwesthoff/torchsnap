@@ -123,6 +123,11 @@ fn key_label(name: &str) -> String {
 /// Control spellings other than ours (`CmdOrCtrl`) resolve to Cmd, the
 /// way the parser resolves them on macOS.
 pub fn caps_of_accelerator(accelerator: &str) -> Vec<String> {
+    // A shortcut that was never set is stored as nothing; it has no caps
+    // rather than one blank cap.
+    if accelerator.trim().is_empty() {
+        return Vec::new();
+    }
     let mut modifiers = Modifiers::default();
     let mut keys = Vec::new();
     for token in accelerator.split('+') {
@@ -529,6 +534,12 @@ mod tests {
         );
         assert_eq!(caps_of_accelerator("Shift+Super+V"), ["⇧", "⌘", "V"]);
         assert_eq!(caps_of_accelerator("F5"), ["F5"]);
+    }
+
+    #[test]
+    fn an_empty_or_blank_accelerator_has_no_caps() {
+        assert!(caps_of_accelerator("").is_empty());
+        assert!(caps_of_accelerator("  ").is_empty());
     }
 
     #[test]

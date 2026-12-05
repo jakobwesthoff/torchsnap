@@ -12,7 +12,6 @@ use gpui::{
     App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, px, size,
 };
 use image::RgbaImage;
-use torchsnap_platform::macos::resources::MacResources;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 
@@ -23,7 +22,6 @@ use crate::ports::launcher::{
     Action, ActionSlot, EntryIcon, IconBytes, LauncherPort, SearchHandle, SearchMessage,
     SearchSink, SourcedEntry,
 };
-use crate::shared::launcher_parts::mascot::MascotDirs;
 use crate::shared::launcher_parts::slots::ALL_SLOTS;
 
 /// Answers every query with the same fixed entries.
@@ -95,7 +93,6 @@ fn launcher_image(appearance: WindowAppearance) -> RgbaImage {
             cx.set_global(LauncherWindow::new(
                 Arc::new(FixtureBackend(fixture_entries())),
                 Arc::new(HeroIconAssets::new()),
-                MascotDirs::from_resources(&MacResources::new()),
                 launcher_session,
                 settings,
             ));

@@ -21,6 +21,7 @@ mod key_binding_pill;
 mod launcher_footer;
 mod launcher_mascot;
 pub mod mascot;
+pub mod mascot_info_overlay;
 mod result_icon;
 mod result_row;
 mod search_row;

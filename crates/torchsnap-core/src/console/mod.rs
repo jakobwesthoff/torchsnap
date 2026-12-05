@@ -20,4 +20,4 @@ pub use record::{
     Record, ToValue, Value, cut_middle, format_duration,
 };
 pub use start::{SETTING_KEY, start};
-pub use view::{MAX_ROWS, Row, Source, View};
+pub use view::{Applied, MAX_ROWS, Row, Source, View};
