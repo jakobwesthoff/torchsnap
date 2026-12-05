@@ -28,6 +28,7 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::assets::HeroIconAssets;
 
 use crate::app_state::AppState;
+use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::SettingsModel;
 use crate::ports::launcher::{
@@ -38,9 +39,10 @@ use crate::shared::launcher_parts::mascot::{self, MascotDirs};
 use crate::shared::launcher_parts::mascot_info_overlay::MascotInfoOverlay;
 use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shared::launcher_parts::{
-    Card, LauncherFooter, LauncherMascot, ResultIcon, ResultRow, SearchRow,
+    Card, LauncherFooter, LauncherMascot, LauncherNotice, ResultIcon, ResultRow, SearchRow,
 };
 use crate::shell::registry::{self, LauncherControl};
+use crate::shell::spec::OpenRequest;
 use results::{HoverGate, ListState, PAGE_SIZE, ResultSet};
 use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::theme::{self, Palette};
@@ -111,6 +113,14 @@ pub struct Launcher {
     /// `<title> failed: <message>` (ADR 0062), or `<title>: view not
     /// available yet` for an entry that asks for a gadget view.
     action_error: Option<String>,
+    /// The line that names gadgets which failed to start, until the
+    /// user dismisses it. `None` while no gadget has failed.
+    notice: Option<String>,
+    /// Where the failed gadgets come from; absent without the model.
+    gadgets: Option<Entity<GadgetsModel>>,
+    /// The failed gadgets the user dismissed the notice for. A gadget
+    /// that starts again leaves the set, so a later failure shows anew.
+    dismissed_gadgets: Vec<String>,
     icons: IconCache,
     /// Last height asked of the window, to resize only on change.
     requested_height: Option<f32>,
@@ -195,6 +205,13 @@ impl Launcher {
             this.request_visible_icons(window, cx);
         });
 
+        let gadgets = cx
+            .try_global::<session::LauncherWindow>()
+            .and_then(|window| window.gadgets.clone());
+        let gadgets_changed = gadgets
+            .as_ref()
+            .map(|model| cx.observe(model, |this, _, cx| this.refresh_notice(cx)));
+
         window.focus(&input.focus_handle(cx), cx);
 
         let mut launcher = Self {
@@ -207,6 +224,9 @@ impl Launcher {
             searching: false,
             search: None,
             action_error: None,
+            notice: None,
+            gadgets,
+            dismissed_gadgets: Vec::new(),
             icons: IconCache::new(ICON_CACHE_CAPACITY),
             requested_height: None,
             rendered_since_show: false,
@@ -217,8 +237,12 @@ impl Launcher {
                 appearance,
                 keystrokes,
                 content_changed,
-            ],
+            ]
+            .into_iter()
+            .chain(gadgets_changed)
+            .collect(),
         };
+        launcher.refresh_notice(cx);
         // No notify precedes the window's first frame.
         launcher.sync_window_height(window);
         launcher
@@ -435,6 +459,46 @@ impl Launcher {
         }
     }
 
+    // ---- gadget notice ----
+
+    /// Reads the failed gadgets again and shows the notice while one of
+    /// them has not been dismissed. The window is only notified when the
+    /// notice changed, as the gadgets model notifies on every switch.
+    fn refresh_notice(&mut self, cx: &mut Context<Self>) {
+        let Some(model) = &self.gadgets else {
+            return;
+        };
+        let failed = model.read(cx).failed_gadgets();
+        self.dismissed_gadgets
+            .retain(|id| failed.iter().any(|(failed_id, _)| failed_id == id));
+        let undismissed: Vec<&str> = failed
+            .iter()
+            .filter(|(id, _)| !self.dismissed_gadgets.contains(id))
+            .map(|(_, name)| name.as_str())
+            .collect();
+        let notice = match undismissed.as_slice() {
+            [] => None,
+            [name] => Some(format!("{name} failed to start")),
+            names => Some(format!("{} gadgets failed to start", names.len())),
+        };
+        if notice != self.notice {
+            self.notice = notice;
+            cx.notify();
+        }
+    }
+
+    fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
+        if let Some(model) = &self.gadgets {
+            self.dismissed_gadgets = model
+                .read(cx)
+                .failed_gadgets()
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect();
+        }
+        self.refresh_notice(cx);
+    }
+
     // ---- layout ----
 
     fn footer_state(&self) -> FooterState {
@@ -448,8 +512,13 @@ impl Launcher {
     }
 
     fn card_height(&self) -> f32 {
+        let notice = if self.notice.is_some() {
+            LauncherNotice::HEIGHT
+        } else {
+            0.0
+        };
         if self.results.is_empty() {
-            return SearchRow::HEIGHT;
+            return SearchRow::HEIGHT + notice;
         }
         let rows = self.list.visible(self.results.len()).len() as f32;
         let footer = if self.has_footer() {
@@ -457,7 +526,7 @@ impl Launcher {
         } else {
             0.0
         };
-        SearchRow::HEIGHT + 1.0 + rows * ResultRow::HEIGHT + footer
+        SearchRow::HEIGHT + notice + 1.0 + rows * ResultRow::HEIGHT + footer
     }
 
     /// The window holds the mascot headroom, the card and the shadow pad.
@@ -518,6 +587,7 @@ impl Render for Launcher {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(self.mascot_info.clone())
             .child(search_row)
+            .children(self.render_notice(cx))
             .children(content);
 
         let mascot_element = mascot.zip(mascot_placement).map(|(prepared, placement)| {
@@ -553,6 +623,28 @@ impl Render for Launcher {
 }
 
 impl Launcher {
+    fn render_notice(&self, cx: &mut Context<Self>) -> Option<LauncherNotice> {
+        let message = self.notice.clone()?;
+        let launcher = cx.entity();
+        Some(
+            LauncherNotice::new(message)
+                .on_open(|_, cx| {
+                    let request = OpenRequest::Settings {
+                        section: Some("gadgets".to_owned()),
+                    };
+                    if let Err(error) = registry::open(request, cx) {
+                        log::warn!("failed to open the Gadgets settings: {error}");
+                    }
+                    // A Settings window that is already key does not take
+                    // the key from the launcher, so nothing else hides it.
+                    cx.defer(session::dismiss);
+                })
+                .on_dismiss(move |_, cx| {
+                    launcher.update(cx, |this, cx| this.dismiss_notice(cx));
+                }),
+        )
+    }
+
     /// Divider, the visible rows, the footer.
     fn render_content(
         &self,
@@ -699,14 +791,18 @@ pub fn init(
     port: Arc<dyn LauncherPort>,
     launcher_session: Entity<LauncherSession>,
     settings: Entity<SettingsModel>,
+    gadgets: Entity<GadgetsModel>,
     cx: &mut App,
 ) {
-    cx.set_global(session::LauncherWindow::new(
-        port,
-        Arc::new(HeroIconAssets::new()),
-        launcher_session,
-        settings,
-    ));
+    cx.set_global(
+        session::LauncherWindow::new(
+            port,
+            Arc::new(HeroIconAssets::new()),
+            launcher_session,
+            settings,
+        )
+        .with_gadgets(gadgets),
+    );
     mascot_lifecycle::init(
         MascotDirs::from_resources(cx.global::<AppState>().platform.resources.as_ref()),
         cx,
@@ -761,7 +857,6 @@ mod tests {
     use std::rc::Rc;
     use std::sync::Mutex;
 
-    use crate::shell::spec::OpenRequest;
     use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 
     use super::*;
@@ -1248,6 +1343,152 @@ mod tests {
     const DIVIDER: f32 = 1.0;
     const ROW: f32 = 56.0;
     const FOOTER: f32 = 41.0;
+
+    // ---- gadget notice ----
+
+    const NOTICE: f32 = LauncherNotice::HEIGHT;
+
+    /// A launcher whose gadgets model starts with `failures`, over
+    /// gadgets named Clipboard and App Launcher.
+    fn launcher_with_failures<'a>(
+        failures: &[(&'static str, &'static str)],
+        cx: &'a mut TestAppContext,
+    ) -> (
+        Entity<Launcher>,
+        Arc<crate::test_support::gadgets::FakeGadgets>,
+        &'a mut VisualTestContext,
+    ) {
+        use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
+        let fake = FakeGadgets::new(vec![
+            native("clipboard-manager", "Clipboard"),
+            native("app-launcher", "App Launcher"),
+        ]);
+        fake.set_failures(failures.iter().copied());
+        let backend = backend(entries(&[("one", &[])]));
+        let handle = fake.clone();
+        cx.update(|cx| {
+            cx.bind_keys(bindings());
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = test_settings(cx);
+            let gadgets = gadgets_model(handle, settings.clone(), cx);
+            cx.set_global(
+                LauncherWindow::new(
+                    backend,
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .with_gadgets(gadgets),
+            );
+        });
+        let (launcher, cx) = cx.add_window_view(Launcher::new);
+        cx.run_until_parked();
+        (launcher, fake, cx)
+    }
+
+    fn notice(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Option<String> {
+        launcher.read_with(cx, |launcher, _| launcher.notice.clone())
+    }
+
+    #[gpui::test]
+    fn a_gadget_that_failed_to_start_is_named_in_a_notice_at_start(cx: &mut TestAppContext) {
+        let (launcher, _, cx) = launcher_with_failures(&[("clipboard-manager", "broken")], cx);
+        assert_eq!(
+            notice(&launcher, cx).as_deref(),
+            Some("Clipboard failed to start")
+        );
+        assert!(cx.debug_bounds("gadget-notice").is_some());
+        assert_height(window_height(cx), EMPTY_WINDOW + NOTICE);
+    }
+
+    #[gpui::test]
+    fn several_failed_gadgets_are_counted(cx: &mut TestAppContext) {
+        let (launcher, _, cx) =
+            launcher_with_failures(&[("clipboard-manager", "a"), ("app-launcher", "b")], cx);
+        assert_eq!(
+            notice(&launcher, cx).as_deref(),
+            Some("2 gadgets failed to start")
+        );
+    }
+
+    #[gpui::test]
+    fn without_failures_there_is_no_notice(cx: &mut TestAppContext) {
+        let (launcher, _, cx) = launcher_with_failures(&[], cx);
+        assert_eq!(notice(&launcher, cx), None);
+        assert!(cx.debug_bounds("gadget-notice").is_none());
+        assert_height(window_height(cx), EMPTY_WINDOW);
+    }
+
+    #[gpui::test]
+    fn a_failure_after_start_shows_and_its_fix_hides_the_notice(cx: &mut TestAppContext) {
+        let (launcher, fake, cx) = launcher_with_failures(&[], cx);
+        fake.set_failures([("app-launcher", "broken")]);
+        cx.run_until_parked();
+        assert_eq!(
+            notice(&launcher, cx).as_deref(),
+            Some("App Launcher failed to start")
+        );
+        fake.set_failures([]);
+        cx.run_until_parked();
+        assert_eq!(notice(&launcher, cx), None);
+    }
+
+    #[gpui::test]
+    fn the_notice_sits_above_the_results(cx: &mut TestAppContext) {
+        let (launcher, _, cx) = launcher_with_failures(&[("clipboard-manager", "broken")], cx);
+        type_query(&launcher, "one", cx);
+        assert_height(window_height(cx), EMPTY_WINDOW + NOTICE + DIVIDER + ROW);
+    }
+
+    #[gpui::test]
+    fn dismissing_hides_the_notice_until_another_gadget_fails(cx: &mut TestAppContext) {
+        let (launcher, fake, cx) = launcher_with_failures(&[("clipboard-manager", "broken")], cx);
+        let dismiss = cx
+            .debug_bounds("gadget-notice-dismiss")
+            .expect("the button is drawn");
+        cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
+        assert_eq!(notice(&launcher, cx), None);
+        assert_height(window_height(cx), EMPTY_WINDOW);
+
+        // The same failure announced again stays dismissed.
+        fake.set_failures([("clipboard-manager", "still broken")]);
+        cx.run_until_parked();
+        assert_eq!(notice(&launcher, cx), None);
+
+        fake.set_failures([("clipboard-manager", "broken"), ("app-launcher", "b")]);
+        cx.run_until_parked();
+        assert_eq!(
+            notice(&launcher, cx).as_deref(),
+            Some("App Launcher failed to start")
+        );
+    }
+
+    #[gpui::test]
+    fn the_button_opens_the_gadgets_settings_page(cx: &mut TestAppContext) {
+        let opened = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let record = opened.clone();
+        cx.update(|cx| {
+            registry::register_opener(
+                crate::shell::spec::WindowId::Settings,
+                move |request, _| {
+                    record.borrow_mut().push(request);
+                    Ok(())
+                },
+                cx,
+            );
+        });
+        let (_launcher, _, cx) = launcher_with_failures(&[("clipboard-manager", "broken")], cx);
+        let open = cx
+            .debug_bounds("gadget-notice-open")
+            .expect("the button is drawn");
+        cx.simulate_click(open.center(), gpui::Modifiers::none());
+        assert_eq!(
+            *opened.borrow(),
+            [OpenRequest::Settings {
+                section: Some("gadgets".to_owned())
+            }]
+        );
+    }
 
     #[gpui::test]
     fn the_window_height_follows_the_results(cx: &mut TestAppContext) {

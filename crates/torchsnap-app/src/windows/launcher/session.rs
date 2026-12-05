@@ -31,6 +31,7 @@ use torchsnap_ui::assets::HeroIconAssets;
 
 use super::Launcher;
 use super::mascot_lifecycle;
+use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_session::{LauncherSession, PreparedMascot};
 use crate::models::settings::SettingsModel;
 use crate::ports::launcher::LauncherPort;
@@ -44,6 +45,9 @@ pub struct LauncherWindow {
     pub hero_icons: Arc<HeroIconAssets>,
     pub session: Entity<LauncherSession>,
     pub settings: Entity<SettingsModel>,
+    /// Where the launcher reads which gadgets failed to start. Absent
+    /// in tests that do not look at the notice.
+    pub gadgets: Option<Entity<GadgetsModel>>,
 }
 
 impl Global for LauncherWindow {}
@@ -60,7 +64,13 @@ impl LauncherWindow {
             hero_icons,
             session,
             settings,
+            gadgets: None,
         }
+    }
+
+    pub fn with_gadgets(mut self, gadgets: Entity<GadgetsModel>) -> Self {
+        self.gadgets = Some(gadgets);
+        self
     }
 }
 
