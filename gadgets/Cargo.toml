@@ -3,7 +3,7 @@
 #
 # A virtual Cargo workspace that owns every in-tree WASM
 # gadget plus the shared `torchsnap-gadget-sdk` crate. The
-# workspace is deliberately separate from `src-tauri/` —
+# workspace is deliberately separate from the root workspace —
 # gadgets target `wasm32-wasip2`, the host targets the
 # native triple, and the two toolchains should not share a
 # lockfile or build directory.

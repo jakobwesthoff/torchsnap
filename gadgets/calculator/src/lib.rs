@@ -9,17 +9,15 @@
 //
 // Two modes:
 //
-// - Prefix mode (`=`): exclusive routing, full custom UI
-//   with a history list below the inline result. The gadget
-//   returns `CustomUI { view = "history" }` from `search()`
-//   and the frontend's `CalculatorView` component renders
-//   it.
+// - Prefix mode (`=`): exclusive routing. The gadget returns
+//   `CustomUI { view = "history" }` from `search()`, with the
+//   history rows as `results`. The launcher shows the rows
+//   and draws no view (ADR 0078).
 //
 // - Heuristic mode (no prefix): the gadget's `search()`
 //   detects math-looking queries via regex heuristics and
-//   returns `InlineUI { view = "result" }` so the frontend's
-//   `CalculatorInline` component renders an inline result
-//   above the standard search list.
+//   returns `InlineUI { view = "result" }` with no rows. The
+//   launcher draws no view (ADR 0078), so nothing shows.
 //
 // History is persisted to per-gadget SQLite via the WIT
 // `sql` host import. Retention cleanup runs as a scheduled
@@ -178,12 +176,10 @@ impl Search for CalculatorPlugin {
 
 /// Prefix-mode search (`=` typed). Evaluates the expression,
 /// queries history (if enabled), and returns a `CustomUI`
-/// response so the frontend's `CalculatorView` component
-/// takes over the result area.
+/// response whose `results` are the history rows.
 fn prefix_mode_search(query: &str) -> SearchResponse<Command> {
-    // Empty/whitespace queries are not evaluated — the
-    // frontend renders a help screen when `data` has no
-    // result and no error.
+    // Empty/whitespace queries are not evaluated, so `data`
+    // holds neither a result nor an error.
     let data = if query.trim().is_empty() {
         Some(json!({ "expression": query }).to_string())
     } else {
@@ -220,9 +216,8 @@ fn prefix_mode_search(query: &str) -> SearchResponse<Command> {
 }
 
 /// Heuristic-mode search (no prefix). Detects math-looking
-/// queries via regex and returns an `InlineUI` response so
-/// the frontend's `CalculatorInline` component renders an
-/// inline result above the standard search list. Queries
+/// queries via regex and returns an `InlineUI` response with
+/// the evaluated result in `data`. Queries
 /// that fail the heuristic or fail evaluation pass through
 /// silently as `Nothing`.
 fn heuristic_mode_search(query: &str) -> SearchResponse<Command> {
@@ -262,8 +257,7 @@ fn heuristic_mode_search(query: &str) -> SearchResponse<Command> {
 #[serde(tag = "method", content = "payload", rename_all = "snake_case")]
 enum Request {
     /// Copy a result to the clipboard and record it in the
-    /// history. Sent by both views on Enter and when a history
-    /// row is clicked.
+    /// history.
     Copy(CopyPayload),
     /// Statistics for the host's settings page: rows of label and
     /// value text.
@@ -285,8 +279,7 @@ impl Messaging for CalculatorPlugin {
     }
 }
 
-/// Frontend payload for `copy`. Field names match the JSON keys
-/// the `CalculatorView` and `CalculatorInline` components send.
+/// Payload of `copy`. Field names are the JSON keys of the message.
 #[derive(Debug, Deserialize, PartialEq)]
 struct CopyPayload {
     expression: String,
@@ -296,8 +289,7 @@ struct CopyPayload {
 }
 
 /// Anything other than an explicit `"boolean"` flag is rendered
-/// numerically, since the frontend only distinguishes these two
-/// kinds.
+/// numerically, since only these two kinds exist.
 fn result_kind(result_type: &str) -> &'static str {
     if result_type == "boolean" {
         "boolean"
@@ -387,12 +379,11 @@ fn cleanup_expired_history() -> Result<(), String> {
 // Expression evaluator
 // =========================================================
 
-/// The result of evaluating a math expression, ready for
-/// frontend display.
+/// The result of evaluating a math expression, ready to display.
 struct EvalResult {
     /// Formatted display value (`"0.5"`, `"true"`, `"42"`).
     value: String,
-    /// Type tag for frontend styling: `"number"` or
+    /// Type tag of the result: `"number"` or
     /// `"boolean"`.
     result_type: &'static str,
 }

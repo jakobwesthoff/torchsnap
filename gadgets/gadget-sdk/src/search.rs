@@ -208,8 +208,8 @@ pub struct ScoredEntry<C> {
     pub actions: Actions<C>,
 }
 
-/// A custom or inline view. `data` is a JSON-encoded string handed
-/// to the frontend view component as-is.
+/// A custom or inline view. `data` is a JSON-encoded string. The
+/// launcher draws no gadget view and shows only `results` (ADR 0078).
 #[derive(Debug, Clone)]
 pub struct ViewResponse<C> {
     pub view: String,

@@ -220,8 +220,7 @@ fn parse_emoji_data() -> Vec<EmojiData> {
 // `Utf32Str` representation — i.e. char indices. The WIT
 // `scored-entry` record's `title-highlight-positions` and
 // `subtitle-highlight-positions` fields must be UTF-16
-// offsets, because the frontend's `highlightText` helper
-// indexes into JavaScript strings (which are UTF-16). For
+// offsets, which is how the host reports them to the launcher. For
 // ASCII shortcodes this is a pass-through; non-BMP chars
 // in labels (rare but possible) expand to surrogate pairs
 // (`len_utf16() == 2`).
@@ -366,7 +365,7 @@ fn search_entries(query: &str, entries: &[EmojiData]) -> Vec<ScoredEntry<Command
     // ---------------------------------------------------------
     // Pass 2: match against `label + " " + tags` for entries
     // not already matched. Positions that land in the tag
-    // region are discarded — the frontend only renders the
+    // region are discarded — the launcher only renders the
     // label, so highlighting those would point into
     // whitespace the user never sees.
     // ---------------------------------------------------------
@@ -535,8 +534,7 @@ impl Search for EmojiPickerPlugin {
         ENTRIES.with(|cell| {
             let Some(entries) = cell.get() else {
                 // `enable()` hasn't populated the cell yet —
-                // render an empty custom view so the frontend
-                // still mounts the grid scaffolding.
+                // answer with an empty custom view.
                 return SearchResponse::CustomUi(ViewResponse {
                     view: "picker".into(),
                     data: None,
@@ -567,7 +565,7 @@ impl Search for EmojiPickerPlugin {
     }
 }
 
-// Emoji picker is prefix-only with no frontend↔backend RPC
+// Emoji picker is prefix-only with no messages
 // and no scheduled tasks. The SDK noop macros provide the
 // mandatory WIT exports; misrouted calls still surface in
 // host logs as the macro stubs return an error.

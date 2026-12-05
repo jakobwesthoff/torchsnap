@@ -174,7 +174,7 @@ pub fn fuzzy_search(query: &str, names: &[String]) -> Vec<ScoredEntry<Command>> 
 
         if let Some(score) = pattern.indices(haystack, &mut matcher, &mut indices) {
             // nucleo returns UTF-32 indices — convert to UTF-16
-            // offsets for the frontend. For ASCII petnames these
+            // offsets for the host. For ASCII petnames these
             // are identical, but we do it correctly regardless.
             let utf16_positions: Vec<u32> = indices
                 .iter()

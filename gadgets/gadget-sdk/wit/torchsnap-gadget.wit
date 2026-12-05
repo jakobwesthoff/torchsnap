@@ -50,9 +50,8 @@ interface logging {
 
 /// System clipboard write access.
 ///
-/// WASM gadgets have no direct access to host APIs — they
-/// can't reach `tauri_gadget_clipboard_manager` the way
-/// native gadgets do. This interface exposes a single
+/// WASM gadgets have no direct access to host APIs, so the
+/// host exposes the clipboard through this interface. It has a single
 /// write-text operation so gadgets can copy results to the
 /// clipboard from inside `execute()`, `handle-message`, or
 /// any other guest entry point.
@@ -190,7 +189,7 @@ interface settings {
 /// Opens URLs and filesystem paths via the OS default handler chain
 /// (browser, mail client, registered application, file manager).
 ///
-/// WASM gadgets have no direct access to Tauri's opener APIs. This
+/// WASM gadgets have no direct access to the host's opener. This
 /// interface exposes three operations:
 ///
 /// - `open-url`     — open a URL with the registered scheme handler.
@@ -779,8 +778,8 @@ interface search {
 
   /// Payload for custom-ui and inline-ui search responses.
   /// The `data` field carries an optional JSON-encoded string
-  /// (WIT has no opaque JSON type) forwarded to the frontend
-  /// view component as-is.
+  /// (WIT has no opaque JSON type). The launcher draws no gadget
+  /// view and ignores `view` and `data`; it shows `results` (ADR 0078).
   record view-response {
     view: string,
     data: option<string>,
@@ -794,8 +793,8 @@ interface search {
     /// Standard scored results merged into the host's list.
     results(list<scored-entry>),
     /// Gadget requests full custom UI (replaces the result list).
-    /// The host mounts the named view component registered in
-    /// the gadget's frontend manifest.
+    /// The launcher shows the `results` of the response and draws
+    /// no view (ADR 0078).
     custom-ui(view-response),
     /// Gadget requests inline UI (rendered above the result list).
     /// Only one gadget can claim the inline slot per search.
@@ -829,13 +828,12 @@ interface search {
   execute: func(command: string) -> result<post-action, string>;
 }
 
-/// Custom frontend ↔ gadget RPC.
+/// Host ↔ gadget RPC.
 ///
-/// The gadget's React frontend can call
-/// `sendMessage(method, payload)` to invoke the backend on
-/// demand. The host routes the call to this guest export;
-/// the response is returned to the frontend's
-/// `sendMessage` promise.
+/// The host calls this guest export for the messages of a
+/// gadget's settings page (names starting with `settings_`)
+/// and for a pressed shortcut (`shortcut_pressed`, payload
+/// `{"id": "<shortcut id>"}`).
 ///
 /// Both `payload` and the success arm of `result` are
 /// JSON-encoded strings — same encoding convention as the
@@ -843,21 +841,19 @@ interface search {
 /// payload with `serde_json::from_str` on the way in and
 /// serializes the response on the way out.
 ///
-/// Returning `err(string)` propagates as a Tauri command
-/// error to the frontend's `sendMessage` promise (the
-/// frontend sees `"gadget error: <string>"` so bridge-level
-/// failures and gadget-reported failures are
-/// distinguishable in logs).
+/// Returning `err(string)` fails the call with
+/// `"gadget error: <string>"`, so bridge-level failures and
+/// gadget-reported failures are distinguishable in logs.
 ///
 /// **WASM gadgets cannot stream.** This export is
 /// strictly request/response. Native gadgets still get the
-/// full streaming `Channel<Value>` via the underlying
+/// full streaming `MessageSink` via the underlying
 /// `Gadget::handle_message` trait — only the WIT bridge is
 /// limited to one-shot returns. If a future WASM gadget
 /// genuinely needs streaming, a `messaging-stream`
 /// sub-interface can be added without breaking this one.
 interface messaging {
-  /// Handle a custom message from the gadget's frontend.
+  /// Handle a message from the host.
   handle-message: func(method: string, payload: string) -> result<string, string>;
 }
 

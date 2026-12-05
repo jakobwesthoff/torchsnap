@@ -535,7 +535,7 @@ struct BangStats {
 }
 
 /// The rows of the host's settings page: only the figures the
-/// database holds, in the order the React panel showed them.
+/// database holds, in the order the former React panel showed them.
 fn settings_stats_reply(stats: &BangStats) -> serde_json::Value {
     let mut rows = Vec::new();
     let mut row = |label: &str, value: String| rows.push(json!({ "label": label, "value": value }));
@@ -608,7 +608,7 @@ fn query_stats(db: &SqlHandle) -> Result<BangStats, String> {
 //
 // SQL / HTTP / assets paths are exercised by the host's own
 // integration tests through the WASM gadget boundary (see
-// `src-tauri/src/wasm/runtime.rs`). The tests here cover
+// `crates/torchsnap-core/tests/bundled_gadget_wasm.rs`). The tests here cover
 // only the pure token-parsing helpers, which are trivial
 // to exercise in the native `cargo test` pass.
 // =========================================================

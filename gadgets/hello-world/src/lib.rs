@@ -131,7 +131,7 @@ impl Search for HelloWorld {
     }
 }
 
-// Hello-world has no frontend RPC calls and declares no
+// Hello-world receives no messages and declares no
 // scheduled tasks in its manifest; the SDK no-op macros
 // satisfy the mandatory WIT exports without hand-rolled
 // stubs. Any misrouted call surfaces as a clear error in

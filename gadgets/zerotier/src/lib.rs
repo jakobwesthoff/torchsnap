@@ -16,8 +16,8 @@
 //! * `execute()` runs an action's `Command`: join or leave
 //!   (decided from live state), copy the id, forget, or open
 //!   the settings.
-//! * `Messaging::handle()` exposes the frontend RPC contract
-//!   the settings panel needs (refresh, reimport, forget,
+//! * `Messaging::handle()` exposes the messages of the former
+//!   settings panel (refresh, reimport, forget,
 //!   clear-all, validate-token, auth-state, list-known).
 
 use std::cell::RefCell;
@@ -597,10 +597,11 @@ fn lookup_name_hint(runtime: &Runtime, id: &str) -> String {
 }
 
 // =========================================================
-// Frontend RPC
+// Messages
 //
-// The settings panel calls `sendMessage(method, payload)` —
-// the host routes the call here. Method dispatch lives below.
+// The host routes `handle-message` calls here. The manifest
+// declares no settings page, so nothing sends these messages
+// until it does (ADR 0078). Method dispatch lives below.
 // =========================================================
 
 #[derive(Serialize)]
@@ -627,8 +628,7 @@ struct KnownNetwork {
     state: &'static str,
 }
 
-/// Every method the ZeroTier settings panel calls through
-/// `sendMessage`.
+/// Every method the former ZeroTier settings panel called.
 #[derive(Debug, serde::Deserialize, PartialEq)]
 #[serde(tag = "method", content = "payload", rename_all = "snake_case")]
 enum Request {
