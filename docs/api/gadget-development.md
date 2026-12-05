@@ -778,6 +778,10 @@ repeats of a key held down run nothing.
 | `delete`        | Cmd+Backspace                | "Delete"            |
 | `open_settings` | Cmd+,                        | "Open settings"     |
 
+Cmd+, opens Torchsnap's settings in every window. In the launcher it
+runs the `open_settings` slot while the selected row or view entry fills
+it, and opens Torchsnap's settings otherwise.
+
 Outside macOS, Ctrl takes the place of Cmd. The default labels are
 the same English text on every platform. `primary` and `secondary`
 have no default label because their meaning differs per gadget, so
@@ -1099,6 +1103,14 @@ fn row(note: &Note) -> ui::Primitive<Msg> {
 - `ui::ListEntry::new(key, title)` is an entry with a title only; the
   other fields fill in the rest. `key` names the entry among its
   siblings and keeps its selection from tree to tree.
+- A row has one action. A row the user can select is an actionable at
+  the row's root, as a `ui::list_entry` is, and its key is the row's
+  key. Further actions of the row go into its slots (`secondary`,
+  `copy`, `reveal`, `delete`, `open_settings`), which the slot keys and
+  the footer run. An actionable anywhere else in a row, such as two
+  buttons side by side in a `div`, refuses the tree. A row without an actionable
+  shows no selection and runs nothing. A grid's cells follow the same
+  rule.
 - `ui::EntrySize` sets the entry's height and the lines of its subtitle:
   `Single` (56 points, one line, the default), `Double` (76 points, two),
   `Triple` (96 points, three) and `Compact` (44 points, one line). The
@@ -1410,7 +1422,8 @@ is shown, and another note's detail starts at its top.
   the lines in view are drawn and a long text is cut into excerpts like
   any list. Its lines are read, not chosen: the search field's arrows and
   Return pass it by, and Ctrl+D and Ctrl+U scroll it from the field when
-  the view has no scroll area. Wrapped (`wrap: true`), the text is one
+  the view has no scroll area, by half the lines in view: after Ctrl+D
+  the bottom line is whole, after Ctrl+U the top line. Wrapped (`wrap: true`), the text is one
   `text` as tall as its lines, which scrolls with what holds it, such as
   a scroll area.
 - A `markdown` (`ui::primitives::MarkdownProps { source }`) is drawn from

@@ -331,6 +331,18 @@ impl Lines {
         Some((row_bottom - height).min(row_top).min(self.end(height)))
     }
 
+    /// Half the rows a viewport `viewport` high holds whole, rounded down
+    /// and at least one: how many lines Ctrl+D and Ctrl+U move the
+    /// collection. It goes by the row height, so it is the same wherever
+    /// the collection rests, and a move down and one up match.
+    pub(crate) fn half_page(&self, viewport: f32) -> i32 {
+        if self.row_height <= 0.0 {
+            return 1;
+        }
+        let whole = ((f64::from(viewport) + f64::from(SAME_PLACE)) / self.row_height).floor();
+        ((whole / 2.0).floor() as i32).max(1)
+    }
+
     /// The offset `lines` lines from `from` towards the end, or towards
     /// the start when negative, in a viewport `viewport` high.
     ///
@@ -603,8 +615,16 @@ impl<A: Clone + 'static> Collection<'_, A> {
                 },
             );
             // The owner scrolls a list of lines to read from the search
-            // field, as it scrolls a detail pane.
+            // field, by its rows.
             report.scroller_drawn(context.path.clone(), handle.clone());
+            report.rows_drawn(
+                context.path.clone(),
+                RowScroll {
+                    lines: lines.clone(),
+                    handle: handle.clone(),
+                    rest: rest.clone(),
+                },
+            );
         }
         let visible = lines.in_view(scrolled, height);
 
@@ -751,6 +771,36 @@ impl<A: Clone + 'static> Collection<'_, A> {
             None => view,
         };
         view.size_full().child(content).into_any_element()
+    }
+}
+
+/// What moves a list or grid by rows from outside its frame, as the
+/// search field's Ctrl+D and Ctrl+U do: its lines, its scroll handle and
+/// where it rests, as the last frame left them.
+#[derive(Clone)]
+pub(super) struct RowScroll {
+    lines: Rc<Lines>,
+    handle: ScrollHandle,
+    rest: Entity<Option<Rest>>,
+}
+
+impl RowScroll {
+    /// Moves by half the rows in view, down for `down`, through the steps
+    /// the wheel takes, and keeps the offset as the rest: the move counts
+    /// as scrolling that way, so after a move down the bottom row is whole
+    /// and after a move up the top row.
+    pub(super) fn half_page(&self, down: bool, cx: &mut App) {
+        let viewport = f32::from(self.handle.bounds().size.height);
+        let rows = self.lines.half_page(viewport);
+        let from = -f32::from(self.handle.offset().y);
+        let to = self
+            .lines
+            .step(from, if down { rows } else { -rows }, viewport);
+        if (to - from).abs() > SAME_PLACE {
+            self.handle
+                .set_offset(point(self.handle.offset().x, px(-to)));
+            remember_rest(&self.rest, to, viewport, cx);
+        }
     }
 }
 

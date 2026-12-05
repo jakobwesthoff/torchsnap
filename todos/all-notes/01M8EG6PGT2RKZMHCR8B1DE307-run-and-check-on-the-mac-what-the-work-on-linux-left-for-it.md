@@ -33,6 +33,11 @@ own list in the related todo.
   and time an application rescan with a cold icon cache: the settings
   window gives up after 10 seconds ("The gadget did not answer in
   time"), though the rescan goes on.
+- Cmd+, in the launcher (2026-11-29, step 4c): with an entry selected
+  that fills its open-settings slot, Cmd+, runs the slot (a `NoAction`
+  binding in the launcher's context drops the app's `OpenSettings` for
+  that key); check that the menu bar's Settings item still shows Cmd+,
+  and opens Torchsnap's settings outside the launcher.
 - The macOS references of the launcher scenes that changed on Linux:
   `launcher-view-grid-{light,dark}` (the emoji caption in `base` on a
   28 pt row, `e413b4c2`) and `launcher-view-placeholders-{light,dark}`

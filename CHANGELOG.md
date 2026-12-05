@@ -26,7 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   release, `gadgets/released-api/`, which `just test` reads. A break is
   accepted on purpose in `accepted-breaks.toml`, `just api-snapshot` makes
   the live contract the new copy, and `release-build` refuses a copy that
-  differs from it.
+  differs from it. Before 1.0 a new minor is a hard cut: the check asks
+  for no entries across it, only within a minor and from 1.0 on.
 
 - For gadget authors: `cargo torchsnap build [<dir>]` builds a gadget for
   `wasm32-wasip2`, copies the component to the path `gadget.wasm` names,
@@ -571,6 +572,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Their scrollbar shows only while the pointer is at the list's
   right edge, unless the system is set to show scrollbars always. The
   result list has a scrollbar now.
+- Ctrl+D and Ctrl+U move a gadget's code that does not wrap by half the
+  lines in view, at least one, and rest as scrolled that way: after
+  Ctrl+D the bottom line is whole, after Ctrl+U the top line. They moved
+  it by half its height and then to the nearest line top, which could
+  leave the bottom line cut.
 - Every other scroll area shows its scrollbar the same way, only while
   the pointer is at its edge and not while it scrolls: a gadget view's
   scroll areas and detail pane, the settings pages and their sidebar,
@@ -591,15 +597,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for the host and for tests. The enums of the UI model, `Slot`, `Action`
   and `Actions` can grow: match the enums with a wildcard arm and build an
   action with `Action::new` or `Action::labeled`.
-- For gadget authors: the gadget API is 0.12. Views, inline views and
-  the rows of a settings page `stats` item are trees of layout primitives
-  (`div`, `text`, `time`, `icon`, `image`, `markdown`, `virtual_list`,
-  `virtual_grid`, `actionable`, `tabgroup`, `overlay`, `animate`). A
-  gadget builds them with the shared components of the SDK's `ui`
-  module, such as `ui::list_entry`, `ui::card`, `ui::facts` and
-  `ui::list_with_detail`, and `StatsReply` builds the stats tree. The
-  launcher draws these trees and its own result rows with one renderer. A
-  gadget built for API 0.11 is refused at load and must be rebuilt.
+- For gadget authors: the gadget API is 0.12, a new API and a hard cut
+  from every older one. A gadget built for an older API is refused at
+  load and must be rebuilt against the 0.12 SDK. Views, inline views and
+  the rows of a settings page `stats` item are trees of layout
+  primitives, which a gadget builds with the shared components of the
+  SDK's `ui` module, and the launcher draws these trees and its own
+  result rows with one renderer.
 - For gadget authors: the host checks where a view's tab stops stand by
   the same walk the launcher's keyboard uses, and refuses a tree whose
   keys it could not serve: a list, a grid, an overlay or a tabgroup
@@ -607,6 +611,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tabgroup, a scrolling `div`, a list, a grid or an overlay inside an
   actionable or in a row or cell of a list or grid. A link inside an
   actionable or a row opens with a click, and Tab passes it.
+- For gadget authors: a row or cell of a list or grid has one action. A
+  row the user can select is an `actionable` at the row's root, as a
+  `ui::list_entry` is, and the row's further actions go into its slots.
+  The host refuses a tree with an actionable anywhere else in a row or
+  cell, such as two buttons side by side in a row's `div`.
 - For gadget authors: API 0.11 changed the exports. The `search` export is
   now `query`: `describe` reports the prefixes and `answer` takes a
   request record. `gadget-events.update`, `gadget-events.stats` and
@@ -1166,6 +1175,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cmd+, in the launcher runs the selected entry's "Open settings"
+  action when it has one, once per press, as the footer says. It opened
+  Torchsnap's settings instead. Without such an action it still opens
+  Torchsnap's settings.
 - A gadget's list or grid follows its selection only when the selection
   moves by key: resting the pointer on a row the edge cuts selects it
   without scrolling the list, and a new query that leaves the selection

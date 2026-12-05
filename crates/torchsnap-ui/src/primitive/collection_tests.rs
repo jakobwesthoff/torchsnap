@@ -318,6 +318,23 @@ fn a_grid_steps_by_its_rows_in_both_directions() {
     assert_eq!(lines.step(40.0, -1, 60.0), 0.0);
 }
 
+/// Ctrl+D and Ctrl+U move by half the rows the viewport holds whole,
+/// rounded down and at least one; a cut row does not count.
+#[test]
+fn half_a_page_is_half_the_whole_rows_in_view_and_at_least_one() {
+    let list = lines(100, 1, &[], 20.0, 28.0);
+    let halves: Vec<i32> = [0.0, 30.0, 39.0, 40.0, 100.0, 110.0, 120.0]
+        .map(|viewport| list.half_page(viewport))
+        .into();
+    assert_eq!(halves, [1, 1, 1, 1, 2, 2, 3]);
+    // A grid's rows are its cells' height.
+    let grid = lines(90, 3, &[], 40.0, 28.0);
+    assert_eq!(grid.half_page(170.0), 2);
+    // A grid before its layout has rows of no height.
+    let unlaid = lines(0, 1, &[], 0.0, 28.0);
+    assert_eq!(unlaid.half_page(100.0), 1);
+}
+
 #[test]
 fn a_list_that_fits_does_not_step() {
     let short = lines(3, 1, &[], 20.0, 28.0);

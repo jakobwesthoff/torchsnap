@@ -333,6 +333,28 @@ fn an_actionable_in_a_row_is_the_row_and_no_refusal() {
     assert_eq!(Stops::of(&tree, "").refusals, []);
 }
 
+/// One action per row (F11): the row's further actions are its slots.
+#[test]
+fn an_actionable_below_a_row_s_root_is_refused_and_told_to_use_slots() {
+    let below = first_refusal(list(
+        "rows",
+        vec![json!({ "div": { "key": "line", "children": [entry("open"), entry("copy")] } })],
+    ));
+    assert_eq!(below.path, "/rows/line/open");
+    assert_eq!(
+        below.placement,
+        Placement::InLeaf {
+            kind: Kind::Actionable,
+            leaf: Leaf::Item
+        }
+    );
+    let reason = below.placement.to_string();
+    assert!(
+        reason.contains("root") && reason.contains("slots"),
+        "{reason}"
+    );
+}
+
 #[test]
 fn a_second_overlay_and_a_second_marked_div_are_refused() {
     let overlay = json!({ "overlay": { "label": "One", "child": { "text": { "text": "a" } } } });

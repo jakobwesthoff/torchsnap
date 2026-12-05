@@ -4,7 +4,8 @@ This directory holds the gadget API as the last release shipped it. Every
 `just test` compares the live contract with it
 (`crates/torchsnap-core/tests/api_compatibility`), so a change that breaks
 a gadget built for the release is refused, or accepted on purpose in
-`accepted-breaks.toml`.
+`accepted-breaks.toml`. Before 1.0 a new minor is a hard cut, which needs
+no entries (see "A new minor before 1.0").
 
 | Path | What it holds |
 |---|---|
@@ -43,10 +44,23 @@ The check names a finding as `<rule> <path>`, for example
   does not notice, and every manifest of the corpus still parses with the
   current parser.
 
-An addition that passes the check still needs a higher minor. At 0.x every
-minor refuses the gadgets of the previous minor, since the runtime matches
-an import of a 0.x package only to the same minor. The check and the list
-record the structural breaks, not that refusal.
+An addition that passes the check still needs a higher minor.
+
+### A new minor before 1.0
+
+At 0.x the runtime matches an import of a package only to the same minor,
+so every new minor refuses all gadgets of the previous one. Before 1.0 a
+new minor is therefore a hard cut: when the released copy is at 0.x and the
+live contract at another `major.minor`, the check asks for no entries.
+
+- `R1` to `R5` and `M1` to `M4` are not reported across the cut.
+- The version rules (`R6`) still hold, and `R6 major`, the declaration of
+  1.0, still takes its entry.
+- An entry against the release the cut leaves fails, `R6 major` aside:
+  remove it.
+
+Structural breaks need entries within one minor, for a patch release, and
+from 1.0 on.
 
 ### The list of accepted breaks
 
@@ -54,8 +68,8 @@ One entry per item:
 
 ```toml
 [[break]]
-released = "0.10.0"                              # the release the break is made against
-finding = "R2 torchsnap:gadget/search/search"    # one item, as the check names it
+released = "0.12.0"                              # the release the break is made against
+finding = "R2 torchsnap:gadget/query/answer"     # one item, as the check names it
 reason = "why the break is worth it"
 ```
 

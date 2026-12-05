@@ -168,6 +168,36 @@
       "about": "none of them is a stop, and the renderer gives none of them a focus handle (O6)",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"div": {"children": [{"tabgroup": {"key": "g", "child": {"actionable": {"key": "x", "label": "x", "child": {"text": {"text": "x"}}}}}}, {"div": {"key": "pane", "overflow": {"y": "auto"}, "children": [{"text": {"text": "y"}}]}}, {"markdown": {"source": "[docs](https://a.example)"}}]}}], "placeholder": {"text": {"text": ""}}}}]}}, {"actionable": {"key": "done", "label": "done", "child": {"text": {"text": "done"}}}}]}},
       "refused": {"kind": "misplaced_kind", "path": "/r/p/rows/#0/g"}
+    },
+    {
+      "name": "actionables inside a row's div",
+      "about": "a selectable row is an actionable at its root, and its other actions are slots, so the first actionable below the row's div is refused (F11)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"div": {"key": "line", "children": [{"actionable": {"key": "open", "label": "open", "child": {"text": {"text": "open"}}}}, {"actionable": {"key": "copy", "label": "copy", "child": {"text": {"text": "copy"}}}}]}}], "placeholder": {"text": {"text": ""}}}}]}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/p/rows/line/open"}
+    },
+    {
+      "name": "an actionable inside a cell's div",
+      "about": "a cell follows the rule of a row (F11)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_grid": {"key": "cells", "label": "Cells", "min_cell_width": 40.0, "aspect": 1.0, "cells": [{"div": {"key": "tile", "children": [{"actionable": {"key": "pick", "label": "pick", "child": {"text": {"text": "pick"}}}}]}}], "placeholder": {"text": {"text": ""}}}}]}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/p/cells/tile/pick"}
+    },
+    {
+      "name": "an animate around a row's actionable",
+      "about": "the actionable stands below the row's root, so it is refused as in a div (F11)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"animate": {"animation": "pulse", "child": {"actionable": {"key": "row", "label": "row", "child": {"text": {"text": "row"}}}}}}], "placeholder": {"text": {"text": ""}}}}]}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/p/rows/#0/row"}
+    },
+    {
+      "name": "an actionable inside the placeholder's div",
+      "about": "the placeholder stands for a row and follows its rule (F11)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "rows", "label": "Rows", "row_height": 20.0, "rows": [], "placeholder": {"div": {"key": "wait", "children": [{"actionable": {"key": "retry", "label": "retry", "child": {"text": {"text": "retry"}}}}]}}}}]}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/p/rows/wait/retry"}
+    },
+    {
+      "name": "rows of actionables and rows without one",
+      "about": "an actionable at a row's root is the row, and a row without one is accepted (F11)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"actionable": {"key": "one", "label": "one", "child": {"div": {"children": [{"text": {"text": "one"}}, {"text": {"text": "first"}}]}}}}, {"div": {"key": "note", "children": [{"text": {"text": "note"}}]}}], "placeholder": {"text": {"text": ""}}}}]}}]}},
+      "stops": ["/r/p/rows"]
     }
   ]
 }

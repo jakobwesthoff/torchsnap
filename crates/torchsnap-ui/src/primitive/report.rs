@@ -8,7 +8,8 @@
 //! and grid, the box of each image, the focus handle of each tab stop and
 //! the link that has focus. The owner reads it between frames, when a key comes in: the
 //! neighbour search of [`super::stops`] takes the bounds, the index walk
-//! the columns, a page key the rows in view, Ctrl+D and Ctrl+U a handle,
+//! the columns, a page key the rows in view, Ctrl+D and Ctrl+U a list's
+//! rows or a handle,
 //! the image decoder the boxes and Tab the focus handles.
 //!
 //! Every entry is keyed by the node's path, the one [`super::stops`] names
@@ -21,9 +22,12 @@ use std::fmt;
 use std::ops::Range;
 use std::rc::Rc;
 
-use gpui::{Bounds, FocusHandle, Pixels, ScrollHandle, SharedString, Window};
+use gpui::{App, Bounds, FocusHandle, Pixels, ScrollHandle, SharedString, Window};
 use torchsnap_ui_kit::primitives::ImageSource;
 use torchsnap_ui_kit::tokens::ImageFit;
+
+use super::collection::RowScroll;
+use crate::layout::detail_pane;
 
 /// How a virtual list or grid was laid out in the last frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,6 +65,7 @@ struct Frame {
     bounds: HashMap<SharedString, Bounds<Pixels>>,
     collections: HashMap<SharedString, CollectionFrame>,
     scrollers: HashMap<SharedString, ScrollHandle>,
+    rows: HashMap<SharedString, RowScroll>,
     images: Vec<ImageFrame>,
     focus: HashMap<SharedString, FocusHandle>,
     focused_link: Option<(SharedString, usize)>,
@@ -113,6 +118,29 @@ impl FrameReport {
     /// grid then rests at the row nearest to where it was moved.
     pub fn scroll_handle(&self, path: &str) -> Option<ScrollHandle> {
         self.0.borrow().scrollers.get(path).cloned()
+    }
+
+    /// Scrolls the node at `path` by half a page from outside, down for
+    /// `down`, as the search field's Ctrl+D and Ctrl+U do. A list or grid
+    /// moves by half the rows its viewport holds whole, rounded down and
+    /// at least one, and rests as scrolled that way: after a move down with
+    /// its bottom row whole at the bottom, after a move up with its top row
+    /// at the top. A scrolling `div` has no rows and moves by half its
+    /// height. A node the last frame did not draw stays.
+    pub fn scroll_half_page(&self, path: &str, down: bool, cx: &mut App) {
+        let (rows, handle) = {
+            let frame = self.0.borrow();
+            (
+                frame.rows.get(path).cloned(),
+                frame.scrollers.get(path).cloned(),
+            )
+        };
+        if let Some(rows) = rows {
+            rows.half_page(down, cx);
+        } else if let Some(handle) = handle {
+            let half = detail_pane::half_page(&handle);
+            detail_pane::scroll_by(&handle, if down { half } else { -half });
+        }
     }
 
     /// The images drawn, in tree order, each with its box.
@@ -171,6 +199,7 @@ impl FrameReport {
         frame.bounds.clear();
         frame.collections.clear();
         frame.scrollers.clear();
+        frame.rows.clear();
         frame.images.clear();
         frame.focus.clear();
         frame.focused_link = None;
@@ -198,5 +227,9 @@ impl FrameReport {
 
     pub(super) fn scroller_drawn(&self, path: SharedString, handle: ScrollHandle) {
         self.0.borrow_mut().scrollers.insert(path, handle);
+    }
+
+    pub(super) fn rows_drawn(&self, path: SharedString, rows: RowScroll) {
+        self.0.borrow_mut().rows.insert(path, rows);
     }
 }

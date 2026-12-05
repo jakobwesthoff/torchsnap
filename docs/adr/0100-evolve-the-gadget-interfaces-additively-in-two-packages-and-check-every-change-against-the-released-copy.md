@@ -18,6 +18,8 @@ Amended by [112. Split gadget-ui into an author crate and a host crate](0112-spl
 
 Amended by [113. Send the gadget UI tree as strict JSON](0113-send-the-gadget-ui-tree-as-strict-json.md)
 
+Amended by [119. Make a new minor of the gadget API before 1.0 a hard cut](0119-make-a-new-minor-of-the-gadget-api-before-1-0-a-hard-cut.md)
+
 ## Context
 
 The 0.3 WIT was one package, `torchsnap:gadget@0.3.0`, and the package

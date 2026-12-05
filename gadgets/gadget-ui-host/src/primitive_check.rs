@@ -21,8 +21,8 @@
 //! Where a tab stop may stand is the kit's stop walk's to say
 //! (`torchsnap_ui_kit::stops`), which the renderer builds its stops from:
 //! the check refuses the first placement the walk refuses, such as a list
-//! inside a tabgroup, an overlay inside a row, a tabgroup without an
-//! actionable or a second overlay. A tabgroup's `initial` that names none
+//! inside a tabgroup, an overlay inside a row, an actionable below the root
+//! of a row, a tabgroup without an actionable or a second overlay. A tabgroup's `initial` that names none
 //! of its members is a bad value.
 //!
 //! Some content is display only: a stats tree, an inline view's content and

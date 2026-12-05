@@ -356,6 +356,52 @@ fn a_held_slot_key_runs_its_slot_once_per_press(cx: &mut TestAppContext) {
     launcher.read_with(cx, |launcher, _| assert_eq!(launcher.query, "app"));
 }
 
+/// Cmd+, is the app's key for Torchsnap's settings in every window, and
+/// the open-settings slot's key in the launcher. With the app's handler of
+/// `OpenSettings` installed, as the running app has it, the slot wins
+/// while the selected entry fills it, once per press; else the key opens
+/// Torchsnap's settings.
+#[gpui::test]
+fn cmd_comma_runs_the_open_settings_slot_and_else_opens_the_settings(cx: &mut TestAppContext) {
+    let backend = backend(entries(&[
+        ("app", &[ActionSlot::Primary, ActionSlot::OpenSettings]),
+        ("plain", &[ActionSlot::Primary]),
+    ]));
+    let (launcher, cx) = launcher(backend.clone(), cx);
+    let opened: Rc<std::cell::RefCell<Vec<OpenRequest>>> = Rc::default();
+    cx.update(|_, cx| {
+        crate::actions::init(cx);
+        let record = opened.clone();
+        crate::shell::registry::register_opener(
+            crate::shell::spec::WindowId::Settings,
+            move |request, _| {
+                record.borrow_mut().push(request);
+                Ok(())
+            },
+            cx,
+        );
+    });
+
+    type_query(&launcher, "app", cx);
+    for press in 0..2 {
+        key_down(cx, "cmd-,", false);
+        assert!(!key_down(cx, "cmd-,", true), "a repeat of Cmd+, went on");
+        key_up(cx, "cmd-,");
+        assert_eq!(
+            executed(&backend),
+            [("app".to_owned(), ActionSlot::OpenSettings)],
+            "press {press}"
+        );
+    }
+    assert!(opened.borrow().is_empty(), "the slot ran instead");
+
+    type_query(&launcher, "plain", cx);
+    cx.simulate_keystrokes("cmd-,");
+    cx.run_until_parked();
+    assert!(executed(&backend).is_empty());
+    assert_eq!(*opened.borrow(), [OpenRequest::Settings { section: None }]);
+}
+
 /// The search field's keys repeat as before: a held letter, and a held
 /// Backspace while the selected entry has no delete slot.
 #[gpui::test]
@@ -3274,9 +3320,12 @@ fn every_launcher_binding_has_a_handler(cx: &mut TestAppContext) {
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
     launcher.update_in(cx, |launcher, window, cx| {
         let focus = launcher.input.focus_handle(cx);
+        // A `NoAction` runs nothing: it only keeps the bindings it outranks
+        // from the key.
         for binding in bindings()
             .into_iter()
             .chain(crate::keymap::text_field_bindings())
+            .filter(|binding| !binding.action().as_any().is::<gpui::NoAction>())
         {
             assert!(
                 window.is_action_available_in(binding.action(), &focus),

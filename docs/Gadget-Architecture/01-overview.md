@@ -135,7 +135,8 @@ is `gadgets/released-api/`, and every `just test` compares the live
 contract with it (`crates/torchsnap-core/tests/api_compatibility`). The
 rules the check applies are R1 to R6 and M1 to M4, listed in
 `gadgets/released-api/README.md` with the way to accept a break on purpose:
-an entry with a reason in `gadgets/released-api/accepted-breaks.toml`. A
+an entry with a reason in `gadgets/released-api/accepted-breaks.toml`.
+Before 1.0 a new minor is a hard cut that needs no entries (ADR 0119). A
 lint on the live WIT (`lint.rs` of the check, R7 in ADR 0100) has no
 exception: every variant of the host
 package whose name ends in `-error` has a case `other(string)`.

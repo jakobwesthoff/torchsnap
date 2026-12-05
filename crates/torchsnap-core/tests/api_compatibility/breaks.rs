@@ -19,6 +19,11 @@
 //! accepted, except the move to another major (`R6 major`) of a release
 //! before 1.0. An entry that accepts nothing is stale and fails, and from
 //! major 1 on a break is a new major and no entry is allowed.
+//!
+//! Before 1.0 a new minor is a hard cut (ADR 119): from a release at 0.x
+//! to a live contract of another `major.minor`, structural breaks need no
+//! entry and an entry against that release fails, `R6 major` aside. The
+//! entries count within one minor, for a patch release, and from 1.0 on.
 
 use crate::Finding;
 
@@ -87,12 +92,38 @@ fn major(version: &str) -> Option<u64> {
     version.split('.').next()?.parse().ok()
 }
 
+/// The `major.minor` of a version such as `0.10.0`.
+fn track(version: &str) -> Option<(u64, u64)> {
+    let mut parts = version.split('.');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+}
+
+/// Whether the live contract leaves the minor of a release before 1.0: a
+/// hard cut. The runtime matches an import of a 0.x package only to the
+/// same minor, so it refuses every gadget built for that release whatever
+/// changed, and a structural break needs no entry.
+fn hard_cut(released: &str, live: &str) -> bool {
+    match (track(released), track(live)) {
+        (Some(was), Some(now)) => was.0 == 0 && was != now,
+        _ => false,
+    }
+}
+
+/// Whether `finding` is one of the version rules (`R6a` to `R6c` and
+/// `R6 major`), which hold across a hard cut too.
+fn version_rule(finding: &Finding) -> bool {
+    finding.rule.starts_with("R6")
+}
+
 /// Checks `findings` against the entries made against `released`, the
-/// version of the released copy. Returns what is wrong, in words: entries
-/// that may not exist, entries that accept nothing and findings no entry
-/// accepts.
-pub fn apply(released: &str, breaks: &[Break], findings: &[Finding]) -> Vec<String> {
+/// version of the released copy, for the live contract at `live`. Returns
+/// what is wrong, in words: entries that may not exist, entries that
+/// accept nothing and findings no entry accepts. Across a hard cut only
+/// the version rules count, and `R6 major` keeps its entry, the
+/// declaration of 1.0.
+pub fn apply(released: &str, live: &str, breaks: &[Break], findings: &[Finding]) -> Vec<String> {
     let mut problems = Vec::new();
+    let cut = hard_cut(released, live);
 
     for entry in breaks {
         let (rule, path) = split(&entry.finding);
@@ -111,6 +142,14 @@ pub fn apply(released: &str, breaks: &[Break], findings: &[Finding]) -> Vec<Stri
         if matches!(rule, "R6a" | "R6b" | "R6c") {
             problems.push(format!(
                 "`{}`: a version rule is met by a bump, not accepted",
+                entry.finding
+            ));
+            continue;
+        }
+        if cut && rule != "R6" {
+            problems.push(format!(
+                "`{}` is made against {released}, and {live} is a new minor before 1.0: \
+                 that hard cut needs no entry, remove it",
                 entry.finding
             ));
             continue;
@@ -137,6 +176,9 @@ pub fn apply(released: &str, breaks: &[Break], findings: &[Finding]) -> Vec<Stri
     }
 
     for finding in findings {
+        if cut && !version_rule(finding) {
+            continue;
+        }
         let accepted = breaks.iter().any(|entry| {
             let (rule, path) = split(&entry.finding);
             entry.released == released
@@ -176,8 +218,10 @@ mod tests {
 
     const RELEASED: &str = "0.10.0";
 
+    /// The problems of a live contract at the released minor, where every
+    /// structural break needs its entry.
     fn problems(entries: &[Break], findings: &[Finding]) -> Vec<String> {
-        apply(RELEASED, entries, findings)
+        apply(RELEASED, RELEASED, entries, findings)
     }
 
     // ----- what an entry accepts ---------------------------
@@ -258,7 +302,7 @@ mod tests {
         assert_eq!(problems(&entries, &wanted), Vec::<String>::new());
 
         let late = [entry("1.0.0", "R6 major")];
-        let found = apply("1.0.0", &late, &wanted);
+        let found = apply("1.0.0", "2.0.0", &late, &wanted);
         assert!(
             found.iter().any(|line| line.contains("from 1.0 on")),
             "{found:?}"
@@ -289,6 +333,89 @@ mod tests {
         assert!(found[0].starts_with("R2 torchsnap:gadget/search/search: changed"));
         assert!(found[0].contains("accepted-breaks.toml"), "{found:?}");
         assert!(found[0].contains("Changing the gadget API"), "{found:?}");
+    }
+
+    // ----- a new minor before 1.0 is a hard cut -------------
+
+    #[test]
+    fn a_break_across_a_minor_before_1_0_needs_no_entry() {
+        let found = apply(
+            "0.10.0",
+            "0.12.0",
+            &[],
+            &[
+                finding("R2", "torchsnap:gadget/search/search"),
+                finding("R5", "torchsnap:gadget/world/gadget/export/search"),
+                finding("M4", "manifests/gadgets/hello-world.toml"),
+            ],
+        );
+        assert_eq!(found, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_break_within_a_minor_still_needs_its_entry() {
+        let changed = [finding("R2", "torchsnap:gadget/query/answer")];
+        let found = apply("0.12.0", "0.12.0", &[], &changed);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].starts_with("R2 torchsnap:gadget/query/answer"),
+            "{found:?}"
+        );
+        let entries = [entry("0.12.0", "R2 torchsnap:gadget/query/answer")];
+        assert_eq!(
+            apply("0.12.0", "0.12.0", &entries, &changed),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn from_1_0_on_a_new_minor_is_no_hard_cut() {
+        let found = apply(
+            "1.0.0",
+            "1.1.0",
+            &[],
+            &[finding("R2", "torchsnap:gadget/query/answer")],
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+    }
+
+    #[test]
+    fn the_version_rules_hold_across_a_hard_cut() {
+        let found = apply("0.10.0", "0.12.0", &[], &[finding("R6a", "torchsnap:host")]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("R6a torchsnap:host"), "{found:?}");
+    }
+
+    #[test]
+    fn an_entry_a_hard_cut_makes_moot_fails() {
+        let entries = [entry("0.10.0", "R2 torchsnap:gadget/search/search")];
+        let found = apply(
+            "0.10.0",
+            "0.12.0",
+            &entries,
+            &[finding("R2", "torchsnap:gadget/search/search")],
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("hard cut"), "{found:?}");
+    }
+
+    /// The move from 0.x to 1.0 crosses a minor too, so its structural
+    /// breaks need no entry; `R6 major` still does, as the declaration of
+    /// 1.0.
+    #[test]
+    fn the_declaration_of_1_0_still_takes_its_entry() {
+        let changed = [
+            finding("R6", "major"),
+            finding("R2", "torchsnap:gadget/query/answer"),
+        ];
+        let found = apply("0.12.0", "1.0.0", &[], &changed);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("R6 major"), "{found:?}");
+        let declared = [entry("0.12.0", "R6 major")];
+        assert_eq!(
+            apply("0.12.0", "1.0.0", &declared, &changed),
+            Vec::<String>::new()
+        );
     }
 
     // ----- the file ----------------------------------------

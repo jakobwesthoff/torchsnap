@@ -5395,6 +5395,21 @@ fn detail_scrolled(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> f
     })
 }
 
+/// How high the pane of the detail that scrolls from the field is.
+fn detail_viewport(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> f32 {
+    launcher.read_with(cx, |launcher, _| {
+        let open = launcher.view.as_ref().expect("a view");
+        let tree = open.shown_tree().expect("a tree");
+        let path =
+            torchsnap_ui::primitive::stops::scroll_from_field(&tree.tree, open.keyboard.root())
+                .expect("the detail scrolls from the field");
+        open.keyboard
+            .report
+            .scroll_handle(&path)
+            .map_or(0.0, |handle| f32::from(handle.bounds().size.height))
+    })
+}
+
 fn has_scroll_hint(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
     launcher.read_with(cx, |launcher, cx| {
         launcher
@@ -5440,12 +5455,17 @@ fn ctrl_d_and_ctrl_u_scroll_an_overflowing_detail_from_the_field(cx: &mut TestAp
     press(cx, "ctrl-d");
     settle(cx);
     let down = detail_scrolled(&launcher, cx);
-    assert!(down > 0.0, "Ctrl+D scrolled the detail");
+    assert_eq!(
+        down,
+        detail_viewport(&launcher, cx) / 2.0,
+        "Ctrl+D scrolled the detail, which has no rows, by half its height"
+    );
 
     press(cx, "ctrl-u");
     settle(cx);
-    assert!(
-        detail_scrolled(&launcher, cx) < down,
+    assert_eq!(
+        detail_scrolled(&launcher, cx),
+        0.0,
         "Ctrl+U scrolled it back"
     );
     assert_eq!(field(&launcher, cx), text, "Ctrl+U deleted in the field");
@@ -6754,6 +6774,71 @@ fn ctrl_d_and_ctrl_u_scroll_unwrapped_code_from_the_field(cx: &mut TestAppContex
     assert!(
         detail_scrolled(&launcher, cx) < down,
         "Ctrl+U scrolled it back"
+    );
+}
+
+/// Unwrapped code of `lines` lines in a pane `height` points high.
+fn code_in_pane(lines: usize, height: f32) -> Tree {
+    let mut pane = DivProps {
+        key: Some("pane".into()),
+        children: vec![unwrapped_code(lines)],
+        ..DivProps::default()
+    };
+    pane.layout.axis = torchsnap_ui_kit::tokens::Axis::Vertical;
+    pane.layout.align = torchsnap_ui_kit::tokens::Align::Stretch;
+    pane.sizing.size.height = torchsnap_ui_kit::Size::Points(height);
+    pane.sizing.shrink = 0.0;
+    Tree::from(pane)
+}
+
+/// Ctrl+D and Ctrl+U move a list by half the rows in view, through the
+/// list's own steps, and count as scrolling down and up: after Ctrl+D the
+/// bottom row is whole, after Ctrl+U the top row. A pane of 110 points
+/// holds 5 whole lines of 20 points and a cut one, so half is 2 rows, and
+/// a move by rows lands apart from a move by half the pane's points.
+#[gpui::test]
+fn ctrl_d_and_ctrl_u_move_unwrapped_code_by_half_its_rows_as_a_direction(cx: &mut TestAppContext) {
+    let row = torchsnap_ui_kit::components::CODE_LINE_HEIGHT;
+    let (_port, launcher, cx) = on_tree(column(vec![code_in_pane(80, 110.0)]), cx);
+    assert_eq!(detail_viewport(&launcher, cx), 110.0);
+
+    // From the top the first step completes the cut 6th line, the second
+    // brings in the 7th; the next two the 8th and 9th.
+    let mut moves = Vec::new();
+    for key in ["ctrl-d", "ctrl-d", "ctrl-u", "ctrl-u"] {
+        press(cx, key);
+        settle(cx);
+        settle(cx);
+        moves.push((key, detail_scrolled(&launcher, cx)));
+    }
+    assert_eq!(
+        moves,
+        [
+            ("ctrl-d", 7.0 * row - 110.0),
+            ("ctrl-d", 9.0 * row - 110.0),
+            // From 70 the top line (60 to 80) is cut: the first step up
+            // completes it, the second brings in the one above.
+            ("ctrl-u", 2.0 * row),
+            ("ctrl-u", 0.0),
+        ],
+        "the bottom line whole after Ctrl+D, the top line after Ctrl+U"
+    );
+}
+
+/// A pane with less than two whole rows still moves by one.
+#[gpui::test]
+fn ctrl_d_moves_unwrapped_code_by_one_row_at_least(cx: &mut TestAppContext) {
+    let row = torchsnap_ui_kit::components::CODE_LINE_HEIGHT;
+    let (_port, launcher, cx) = on_tree(column(vec![code_in_pane(80, 30.0)]), cx);
+    assert_eq!(detail_viewport(&launcher, cx), 30.0);
+
+    press(cx, "ctrl-d");
+    settle(cx);
+    settle(cx);
+    assert_eq!(
+        detail_scrolled(&launcher, cx),
+        2.0 * row - 30.0,
+        "the cut second line came in whole at the bottom"
     );
 }
 

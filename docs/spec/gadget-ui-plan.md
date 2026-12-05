@@ -178,9 +178,9 @@ Done in `8640c595`.
 1. Remove the API 0.11 node kinds, their builders, their validator rules
    and the launcher code that drew them. Done in `8640c595`.
 2. The released copy in `gadgets/released-api/` reset to the live 0.12
-   contract with an empty `accepted-breaks.toml` and the release check's
-   fallback in `just/release.just` moved to that commit. Open; it goes
-   into the release commit.
+   contract. Dropped: the release commit's `just api-snapshot` refreshes
+   the copy, and before 1.0 a new minor is a hard cut that needs no
+   entries in `accepted-breaks.toml` (ADR 119), which holds none.
 3. The docs: `docs/Gadget-Architecture/`, `docs/api/gadget-development.md`
    and the gadget pages of `../torchsnap-docs`. Open.
 4. Count the code again with the script of step 1.1 and report the

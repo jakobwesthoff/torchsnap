@@ -31,8 +31,10 @@ by key path with the scroll component, the tab stops and the keys of the
 search field, the shared components), phase 2 (the launcher on trees of
 primitives, gadget API 0.12), phase 3 (the host's own UI, the clipboard
 and the bundled gadgets) and step 4.1 (the API 0.11 node kinds removed).
-Open: step 4.2, the reset of the released copy in the release commit;
-step 4.3, the gadget docs; step 4.4, the count of the code.
+Dropped: step 4.2, the reset of the released copy, as the release
+commit's `just api-snapshot` refreshes it and a new minor before 1.0 needs
+no accepted breaks (ADR 119). Open: step 4.3, the gadget docs; step 4.4,
+the count of the code.
 
 ## Code size
 

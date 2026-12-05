@@ -293,8 +293,8 @@ pub struct Style {
   counts as a row. A wheel moves one row per line; a trackpad's motion
   adds up until it makes a row, so a slow swipe still scrolls and a fast
   one moves several rows. Where the list rests depends on the way it
-  moved. Scrolled down, by the wheel, the trackpad, PageDown or a
-  selection moving down, it rests with the bottom row or header whole
+  moved. Scrolled down, by the wheel, the trackpad, PageDown, Ctrl+D or
+  a selection moving down, it rests with the bottom row or header whole
   and flush with the bottom edge; the top one may be cut. Scrolled up, it
   rests with the top row or header whole and flush with the top edge;
   the bottom one may be cut. So the last row ends flush with the bottom
@@ -339,6 +339,13 @@ pub struct Style {
 - When the tree holds more than the 2 000 nodes the host takes, `view`
   runs a second time and the excerpts share what the rest of the tree
   leaves, up to 1 000 nodes each.
+- A row or cell has one action. A selectable row or cell is an
+  `actionable` at its root, and its key is the item's key: selection,
+  `select`, the item remembered for the way back and frecency all go by
+  it. The row's further actions run through its slots (the slot keys and
+  the footer). The host refuses an actionable anywhere else in a row or
+  cell: inside its `div`, behind an `animate` or as a second one. A row
+  without an actionable shows no selection and runs nothing.
 - Both take a `placeholder` tree, drawn for every row or cell the gadget
   has not sent yet. While the selection rests on an item not sent yet,
   its placeholder is drawn in the selected state.
@@ -352,7 +359,9 @@ a title and a subtitle is selected as a whole and has its actions. It
 carries a key, an accessibility label and actions in the slots `Primary`,
 `Secondary`, `Copy`, `Reveal`, `Delete` and `OpenSettings`. The host
 handles click, Return and focus. List rows and buttons are actionables.
-Moving the pointer over an actionable in a group selects it.
+In a list or grid an actionable stands only at the root of a row or cell,
+which it makes selectable (see "Virtual collections"). Moving the pointer
+over an actionable in a group selects it.
 
 A `disabled` actionable runs nothing: the host's tables keep it, but no
 click, Return, slot key or activation runs one of its actions, and the
@@ -383,7 +392,8 @@ there a focus handle. A markdown link in a leaf is opened with the
 pointer or by assistive technology, and Tab passes it. What only works as
 a stop is refused in a leaf: a tabgroup, a scrolling `div` (and so the
 `div` marked `scroll_from_field`), a list, a grid and an overlay; inside
-an actionable, an actionable too.
+an actionable, an actionable too, and in a row or cell every actionable
+but the one at its root.
 
 A lone actionable and a tabgroup are the same kind of stop,
 `TabStop::Group`. Inside a stop the arrows move the selection between its
@@ -483,7 +493,11 @@ view. While the search field has focus, Ctrl+D and Ctrl+U scroll that
 `div` by half its height. The kit's scroll area is such a `div`, and the
 clipboard history's detail scrolls in one. A view without such a `div`
 scrolls its first list marked `reading` from the field instead, such as
-code that does not wrap. While the tree shows an overlay, only such a
+code that does not wrap. Such a list moves by half the rows it holds
+whole, rounded down and at least one, through its own steps by rows, and
+the move counts as scrolling down or up: after Ctrl+D the bottom row is
+whole and flush with the bottom edge, after Ctrl+U the top row with the
+top edge (see "Virtual collections"). While the tree shows an overlay, only such a
 `div` or list inside the overlay counts, as the scrim covers the rest.
 The footer names Ctrl+D and Ctrl+U while what they scroll holds more than
 it shows.
@@ -694,19 +708,17 @@ of a `div` or `child` of an actionable.
 ## Versioning
 
 The primitives are gadget API 0.12: both WIT packages, the SDK and
-`api = "0.12"` in the manifest. The host refuses gadgets for 0.11 at
-load.
+`api = "0.12"` in the manifest. 0.12 is a new API: the host refuses
+gadgets for an older API at load.
 
 The released-API check compares the WIT and the manifest schema with the
 copy of the last release. The tree has no generated vocabulary and no
 check against a released copy.
 
-The copy in `gadgets/released-api/` was never released. When 0.12 is in
-place, the copy becomes the live contract of 0.12 and
-`accepted-breaks.toml` is emptied. The release check in
-`just/release.just`, which falls back to the copy of the commit that
-added the list when no earlier tag carries one, then falls back to the
-commit of that reset instead. Until then no new entries are written.
+Before 1.0 a new minor is a hard cut (ADR 0119): across it the check asks
+for no entries in `accepted-breaks.toml`, which holds none. The copy in
+`gadgets/released-api/` is the contract at 0.10.0 until the release
+commit's `just api-snapshot` makes it the 0.12 contract.
 
 ## Planned after the conversion
 

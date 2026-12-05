@@ -115,10 +115,18 @@ fn version_of(resolve: &Resolve) -> Option<String> {
     })
 }
 
+/// The versions of the gadget package on both sides, such as `0.10.0`
+/// released and `0.12.0` live.
+#[derive(Debug)]
+struct Versions {
+    released: String,
+    live: String,
+}
+
 /// Everything the live contract changed against the released copy in
 /// `released_dir`, before the list of accepted breaks is applied. The
 /// error is a reason the comparison cannot be made.
-fn findings(released_dir: &Path, live: &Contract) -> Result<(String, Vec<Finding>), String> {
+fn findings(released_dir: &Path, live: &Contract) -> Result<(Versions, Vec<Finding>), String> {
     let missing = missing_from(released_dir);
     if !missing.is_empty() {
         return Err(missing.join("\n"));
@@ -136,15 +144,18 @@ fn findings(released_dir: &Path, live: &Contract) -> Result<(String, Vec<Finding
     let mut found = wit::compare(&released_wit, &live_wit, other_changes);
     found.extend(manifest::compare(&released_schema, &live_schema));
     found.extend(manifest::corpus_findings(&released_dir.join("manifests")));
-    let version =
-        version_of(&released_wit).ok_or("the released WIT has no gadget package version")?;
-    Ok((version, found))
+    let versions = Versions {
+        released: version_of(&released_wit)
+            .ok_or("the released WIT has no gadget package version")?,
+        live: version_of(&live_wit).ok_or("the live WIT has no gadget package version")?,
+    };
+    Ok((versions, found))
 }
 
 /// What is wrong with the live contract: the findings no accepted break
 /// covers and the entries that may not stand.
 fn problems(released_dir: &Path, live: &Contract, breaks_file: &Path) -> Vec<String> {
-    let (version, found) = match findings(released_dir, live) {
+    let (versions, found) = match findings(released_dir, live) {
         Ok(result) => result,
         Err(reason) => return vec![reason],
     };
@@ -153,7 +164,7 @@ fn problems(released_dir: &Path, live: &Contract, breaks_file: &Path) -> Vec<Str
         Err(error) => return vec![format!("read {}: {error}", breaks_file.display())],
     };
     match breaks::parse(&text) {
-        Ok(entries) => breaks::apply(&version, &entries, &found),
+        Ok(entries) => breaks::apply(&versions.released, &versions.live, &entries, &found),
         Err(error) => vec![format!("{}: {error}", breaks_file.display())],
     }
 }

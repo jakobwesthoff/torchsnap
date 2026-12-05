@@ -21,7 +21,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{Context, Pixels, Point, Task, Window};
+use gpui::{App, Context, Pixels, Point, Task, Window};
 use torchsnap_core::gadgets::UserStamp;
 use torchsnap_ui::primitive::report::FocusedStop;
 use torchsnap_ui::primitive::stops::TabStop;
@@ -317,9 +317,9 @@ impl OpenedView {
         self.detail_overflowed
     }
 
-    /// Scrolls the shown detail half its height, down for `down`.
-    pub(super) fn scroll_detail(&self, down: bool) {
-        self.keyboard.scroll_detail(down);
+    /// Scrolls the shown detail half a page, down for `down`.
+    pub(super) fn scroll_detail(&self, down: bool, cx: &mut App) {
+        self.keyboard.scroll_detail(down, cx);
     }
 
     /// The selected actionable as the field's active option: its label,

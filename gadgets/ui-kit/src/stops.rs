@@ -14,7 +14,8 @@
 //! overlay. An actionable's child and the rows, cells and placeholder of a
 //! list or grid are leaves: what stands there belongs to the actionable or
 //! the collection, and nothing in a leaf is a stop. The walk still looks
-//! into leaves, to refuse what only works as a stop there. A disabled
+//! into leaves, to refuse what only works as a stop there, and every
+//! actionable but the one at the root of a row or cell. A disabled
 //! actionable runs nothing, so it is no stop and no member of a group; the
 //! rules a tree is refused by still count it, so a tree stays valid while
 //! its buttons turn disabled.
@@ -183,7 +184,8 @@ pub enum Placement {
     /// a stop of its own and cannot be the group's too.
     ScrollingGroupChild,
     /// What only works as a stop, inside a leaf the walk does not take
-    /// stops from; and an actionable inside an actionable.
+    /// stops from; an actionable inside an actionable; and an actionable
+    /// in a row or cell anywhere but at its root.
     InLeaf { kind: Kind, leaf: Leaf },
     /// A tabgroup without an actionable, disabled ones counted.
     EmptyTabgroup,
@@ -250,6 +252,12 @@ impl fmt::Display for Placement {
             } => write!(
                 f,
                 "{kind} inside an actionable: the keyboard takes no stop from inside an actionable"
+            ),
+            Placement::InLeaf {
+                kind: Kind::Actionable,
+                leaf: Leaf::Item,
+            } => f.write_str(
+                "an actionable below the root of a row or cell: a selectable row is an actionable at its root, and its further actions are slots",
             ),
             Placement::InLeaf {
                 kind,
@@ -355,11 +363,12 @@ impl<'t, A> Walk<'t, A> {
         within: &mut Within<'_, 't>,
         group_child: bool,
     ) {
-        // What only works as a stop is refused in a leaf; the walk goes on
-        // below it to find the rest.
+        // What only works as a stop, and an actionable, is refused in a
+        // leaf; the walk goes on below it to find the rest. An actionable at
+        // the root of a row or cell is the row, and `item` takes it before
+        // it gets here.
         if let Within::Leaf(leaf) = *within
             && let Some(kind) = stop_kind(node)
-            && !(kind == Kind::Actionable && leaf == Leaf::Item)
         {
             self.refuse(&path, Placement::InLeaf { kind, leaf });
         }
@@ -541,6 +550,11 @@ impl<'t, A> Walk<'t, A> {
     /// A list or grid: a stop of its own, whose rows, cells and placeholder
     /// are leaves. A row takes its index in the whole collection as its
     /// position, as the renderer names it.
+    ///
+    /// A row has one action (F11): a selectable row is an actionable at
+    /// its root, which selection, the remembered item and frecency all go
+    /// by, and its further actions are its slots. An actionable anywhere
+    /// else in a row is refused; a row without one is no choice.
     fn collection(
         &mut self,
         collection: Collection<'t, A>,
@@ -562,9 +576,28 @@ impl<'t, A> Walk<'t, A> {
         };
         for (index, item) in items.iter().enumerate() {
             let at = path::child(&path, key_of(item), offset + index);
-            self.node(item, at, &mut leaf, false);
+            self.item(item, at, &mut leaf);
         }
-        self.only_child(placeholder, &path, &mut leaf, false);
+        let at = path::child(&path, key_of(placeholder), 0);
+        self.item(placeholder, at, &mut leaf);
+    }
+
+    /// A row, cell or placeholder at `path`: an actionable at its root is
+    /// the row and walks on as an actionable's child does; anything else
+    /// is a leaf node. A collection inside a leaf keeps that leaf's
+    /// refusals, so its root actionables are refused there too.
+    fn item(&mut self, item: &'t Primitive<A>, path: String, leaf: &mut Within<'_, 't>) {
+        match item {
+            Primitive::Actionable(props) if matches!(leaf, Within::Leaf(Leaf::Item)) => {
+                self.only_child(
+                    &props.child,
+                    &path,
+                    &mut Within::Leaf(Leaf::Actionable),
+                    false,
+                );
+            }
+            _ => self.node(item, path, leaf, false),
+        }
     }
 }
 

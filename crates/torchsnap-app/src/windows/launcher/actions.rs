@@ -13,7 +13,9 @@
 //! on the window's root. GPUI runs a keystroke's bindings before any key
 //! listener, and only a key listener sees whether the platform repeats a
 //! key that stays down (`KeyDownEvent::is_held`), so a slot key with a
-//! binding would run on every repeat.
+//! binding would run on every repeat. The keymap holds one `NoAction` for
+//! Cmd+,, which keeps the app's binding of that key from taking it before
+//! the key rule (`open_settings_slot_unbinding`).
 
 use gpui::{Context, InteractiveElement, KeyBinding, KeyDownEvent, Keystroke, Window, actions};
 use torchsnap_ui::actions::{FocusNext, FocusPrev};
@@ -49,8 +51,9 @@ impl Step {
     ];
 }
 
-/// Scrolls the shown detail half its height from the field: down for
-/// `true` (Ctrl+D), up for `false` (Ctrl+U).
+/// Scrolls the shown detail half a page from the field, a list of lines
+/// by half its rows in view: down for `true` (Ctrl+D), up for `false`
+/// (Ctrl+U).
 #[derive(Clone, Copy, Debug, PartialEq, gpui::Action)]
 #[action(namespace = launcher, no_json)]
 pub struct ScrollDetail(pub bool);
@@ -152,7 +155,36 @@ pub fn bindings() -> Vec<KeyBinding> {
     // Tab and Shift+Tab walk the card's controls; its focus trap keeps
     // them inside.
     bindings.extend(torchsnap_ui::actions::focus_bindings(LAUNCHER_CONTEXT));
+    bindings.push(open_settings_slot_unbinding());
     bindings
+}
+
+/// Leaves Cmd+, to the key rule while the selected entry fills its
+/// open-settings slot, so the slot runs and not the app's `OpenSettings`,
+/// which opens Torchsnap's settings in every other case.
+///
+/// The app binds Cmd+, without a context, which GPUI ranks at the depth
+/// of the whole focus path, above every launcher binding with a context;
+/// and it runs a keystroke's bindings before any key listener. So this
+/// `NoAction` must match at that depth too, where it wins as the later
+/// binding (`keymap::all_bindings` installs the window keys after the
+/// app's) and drops the app's binding from the keystroke's matches.
+/// `!!key` holds at the whole path's depth when any context on the path
+/// carries `key`, which only the launcher's root does.
+///
+/// An `OpenSettings` handler on the launcher's root could decide the same,
+/// but an action does not tell whether its key repeats, and a held slot
+/// key runs its slot once per press (`key_rule`).
+fn open_settings_slot_unbinding() -> KeyBinding {
+    let slot = ActionSlot::OpenSettings;
+    let filled = format!("!!{}", slots::slot_context_key(slot));
+    KeyBinding::new(
+        &slots::slot_key(slot)
+            .keystroke()
+            .expect("every slot key has a GPUI name"),
+        gpui::NoAction,
+        Some(&filled),
+    )
 }
 
 /// The slot keys with the key context each requires, in GPUI's binding
@@ -321,7 +353,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         if let Some(open) = &self.view {
-            open.scroll_detail(action.0);
+            open.scroll_detail(action.0, cx);
             cx.notify();
         }
     }

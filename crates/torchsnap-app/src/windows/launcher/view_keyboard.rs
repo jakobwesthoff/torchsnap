@@ -13,7 +13,7 @@
 //! them, the footer, the view's `selection-changed`, the dwell and the item
 //! remembered for the way back.
 
-use gpui::{SharedString, Window};
+use gpui::{App, SharedString, Window};
 use torchsnap_ui::layout::detail_pane;
 use torchsnap_ui::primitive::keyboard::{Current, Keyboard};
 use torchsnap_ui::primitive::report::{FocusedStop, FrameReport};
@@ -149,17 +149,13 @@ impl ViewKeyboard {
             .is_some_and(|handle| detail_pane::overflows(&handle))
     }
 
-    /// Scrolls it by half its height, down for `down`.
-    pub(super) fn scroll_detail(&self, down: bool) {
-        let Some(handle) = self
-            .scroll_from_field
-            .as_ref()
-            .and_then(|path| self.report.scroll_handle(path))
-        else {
-            return;
-        };
-        let half = detail_pane::half_page(&handle);
-        detail_pane::scroll_by(&handle, if down { half } else { -half });
+    /// Scrolls it by half a page, down for `down`: a list of lines by half
+    /// the rows in view, a `div` by half its height
+    /// (`FrameReport::scroll_half_page`).
+    pub(super) fn scroll_detail(&self, down: bool, cx: &mut App) {
+        if let Some(path) = &self.scroll_from_field {
+            self.report.scroll_half_page(path, down, cx);
+        }
     }
 
     /// The scrolling `div` that has the focus, by path.

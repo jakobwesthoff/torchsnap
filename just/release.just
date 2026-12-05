@@ -188,7 +188,8 @@ release-build version:
             fi
 
             # What this release may change is judged against the copy the last
-            # release shipped. A tag from before the copy existed has none: the
+            # release shipped; before 1.0 a new minor is a hard cut that needs
+            # no entries in the list (ADR 119). A tag from before the copy existed has none: the
             # copy of the commit that added it stands in, so a copy overwritten
             # together with a break cannot hide the break.
             previous=$(git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)
