@@ -18,6 +18,15 @@ impl NativeWindow for Fake {
     fn show_without_activation(&self, _window: RawWindowHandle) -> PlatformResult<()> {
         self.record("NativeWindow::show_without_activation", "")
     }
+    fn set_collection_behavior(&self, _window: RawWindowHandle) -> PlatformResult<()> {
+        self.record("NativeWindow::set_collection_behavior", "")
+    }
+    fn set_close_enabled(&self, _window: RawWindowHandle, enabled: bool) -> PlatformResult<()> {
+        self.record("NativeWindow::set_close_enabled", enabled)
+    }
+    fn deactivate_app(&self) {
+        let _ = self.record("NativeWindow::deactivate_app", "");
+    }
     fn screens(&self) -> Vec<Screen> {
         self.state().screens.clone()
     }
