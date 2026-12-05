@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The control socket server removes the `.control-<pid>.tmp` directories
+  that crashed runs under other pids left in the data directory.
 - A gadget whose manifest names an image file as its icon shows that image
   in the settings sidebar and on the Gadgets page in the GPUI build. A
   file over 1 MiB or 1024 pixels, or one that is no PNG, WebP or ICO

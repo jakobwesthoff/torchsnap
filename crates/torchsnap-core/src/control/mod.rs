@@ -23,7 +23,7 @@ mod handlers;
 pub mod host;
 pub mod snapshot;
 
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -90,6 +90,7 @@ fn bind_over(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListene
         );
     }
     let _ = std::fs::remove_file(path);
+    sweep_stale_private_dirs(path, own_uid(), process_runs);
     let listener = bind_restricted(path, restrict_to_owner)?;
     let id = SocketId::of(path)
         .ok_or_else(|| std::io::Error::other("the socket file is gone right after it was bound"))?;
@@ -456,6 +457,63 @@ fn private_dir(path: &std::path::Path) -> PathBuf {
     path.with_file_name(format!(".control-{}.tmp", std::process::id()))
 }
 
+/// Removes the private directories that runs under other pids left next to
+/// `path`, so crashes do not pile them up in the data directory.
+///
+/// Only a real directory (a symlink is never followed) named exactly
+/// `.control-<pid>.tmp`, owned by `owner`, whose pid is not our own and
+/// does not run, goes. Everything else next to the socket stays.
+fn sweep_stale_private_dirs(path: &std::path::Path, owner: u32, runs: impl Fn(u32) -> bool) {
+    let Some(data_dir) = path.parent() else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(data_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(".control-"))
+            .and_then(|rest| rest.strip_suffix(".tmp"))
+            .filter(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|digits| digits.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        if pid == std::process::id() || runs(pid) {
+            continue;
+        }
+        // `symlink_metadata` does not follow a link, so a symlink named
+        // like a leftover is neither inspected nor removed.
+        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
+        if !meta.file_type().is_dir() || meta.uid() != owner {
+            continue;
+        }
+        match std::fs::remove_dir_all(entry.path()) {
+            Ok(()) => log::info!("control: removed leftover {}", entry.path().display()),
+            Err(e) => log::warn!(
+                "control: cannot remove leftover {}: {e}",
+                entry.path().display()
+            ),
+        }
+    }
+}
+
+/// Whether a process with `pid` exists. `kill` with signal 0 only checks:
+/// `ESRCH` means no such process, while `EPERM` means one of another user.
+fn process_runs(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        // No process has a pid beyond `pid_t`.
+        return false;
+    };
+    // SAFETY: signal 0 delivers nothing; it only reports whether `pid` exists.
+    let result = unsafe { libc::kill(pid, 0) };
+    result == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+}
+
 /// Connect needs write permission on the socket file on Linux and
 /// macOS, so mode 0600 leaves the socket to its owner. On macOS an
 /// inherited ACL entry survives the chmod; `check_peer` refuses the
@@ -775,6 +833,122 @@ mod socket_tests {
         let _listener = bind_restricted(&path, restrict_to_owner).expect("socket opens");
 
         assert_eq!(entries(dir.path()), vec!["control.sock"]);
+    }
+
+    /// A pid no process has: above every kernel's pid limit, yet a valid `pid_t`.
+    const NO_SUCH_PID: u32 = i32::MAX as u32;
+
+    fn leftover(dir: &Path, pid: u32) -> PathBuf {
+        let leftover = dir.join(format!(".control-{pid}.tmp"));
+        std::fs::create_dir(&leftover).expect("leftover dir");
+        std::fs::write(leftover.join("control.sock"), "").expect("leftover file");
+        leftover
+    }
+
+    #[test]
+    fn the_sweep_removes_leftovers_of_pids_that_do_not_run() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("control.sock");
+        leftover(dir.path(), NO_SUCH_PID);
+
+        sweep_stale_private_dirs(&path, own_uid(), process_runs);
+
+        assert_eq!(entries(dir.path()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_sweep_keeps_leftovers_of_running_pids_and_our_own() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("control.sock");
+        // SAFETY: getppid has no preconditions.
+        let parent = u32::try_from(unsafe { libc::getppid() }).expect("positive pid");
+        leftover(dir.path(), parent);
+        leftover(dir.path(), std::process::id());
+
+        // Our own pid never counts as stale, whatever `runs` says.
+        sweep_stale_private_dirs(&path, own_uid(), |pid| pid == parent);
+
+        assert_eq!(entries(dir.path()).len(), 2);
+        assert!(process_runs(parent));
+        assert!(process_runs(std::process::id()));
+        assert!(!process_runs(NO_SUCH_PID));
+    }
+
+    #[test]
+    fn the_sweep_keeps_leftovers_of_another_owner() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("control.sock");
+        leftover(dir.path(), NO_SUCH_PID);
+
+        sweep_stale_private_dirs(&path, own_uid().wrapping_add(1), process_runs);
+
+        assert_eq!(
+            entries(dir.path()),
+            vec![format!(".control-{NO_SUCH_PID}.tmp")]
+        );
+    }
+
+    #[test]
+    fn the_sweep_touches_only_directories_named_like_a_leftover() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("control.sock");
+        let outside = tempfile::tempdir().expect("outside dir");
+        std::fs::write(outside.path().join("precious"), "kept").expect("file");
+        let names = [
+            ".control-abc.tmp",
+            ".control-.tmp",
+            ".control--5.tmp",
+            ".control-99999999999.tmp",
+            ".control-123.tmpx",
+            "control-123.tmp",
+            "other",
+        ];
+        for name in names {
+            std::fs::create_dir(dir.path().join(name)).expect("bystander dir");
+        }
+        std::fs::write(
+            dir.path().join(format!(".control-{NO_SUCH_PID}.tmp")),
+            "file",
+        )
+        .expect("a file named like a leftover");
+        let link = dir.path().join(format!(".control-{}.tmp", NO_SUCH_PID - 1));
+        std::os::unix::fs::symlink(outside.path(), &link).expect("symlink");
+        std::fs::write(&path, "socket stand-in").expect("socket path");
+
+        sweep_stale_private_dirs(&path, own_uid(), |_| false);
+
+        assert_eq!(entries(dir.path()).len(), names.len() + 3);
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .expect("link stays")
+                .is_symlink()
+        );
+        assert_eq!(
+            std::fs::read_to_string(outside.path().join("precious")).expect("target intact"),
+            "kept"
+        );
+    }
+
+    #[test]
+    fn the_sweep_tolerates_a_missing_data_dir() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("missing").join("control.sock");
+
+        sweep_stale_private_dirs(&path, own_uid(), |_| false);
+
+        assert_eq!(entries(dir.path()), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn starting_the_server_sweeps_leftovers_of_dead_pids() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("control.sock");
+        leftover(dir.path(), NO_SUCH_PID);
+
+        let (listener, _id) = bind_over(&path).expect("socket opens");
+
+        assert_eq!(entries(dir.path()), vec!["control.sock"]);
+        drop(listener);
     }
 
     #[tokio::test]
