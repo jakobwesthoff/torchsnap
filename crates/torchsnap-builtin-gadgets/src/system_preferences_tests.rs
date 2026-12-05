@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
+use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_host_api::gadget_contract::SettingsActionReply;
 use torchsnap_host_api::host::HostError;
 
@@ -64,7 +65,7 @@ fn gadget_with(discovery: FakeDiscovery) -> (SystemPreferencesGadget, Arc<Mutex<
     let opened = Arc::new(Mutex::new(Vec::new()));
     let recorder = Arc::clone(&opened);
     let opener = OpenerCap::from_closures(
-        OpenerPermissions {
+        OpenerPermissionsDef {
             schemes: vec!["*".into()],
             open_path: false,
             reveal_path: false,
@@ -118,7 +119,7 @@ fn a_pane_waits_for_the_system_at_most_open_wait() {
     let limits = Arc::new(Mutex::new(Vec::new()));
     let keep = Arc::clone(&limits);
     let opener = OpenerCap::from_closures(
-        OpenerPermissions {
+        OpenerPermissionsDef {
             schemes: vec!["*".into()],
             open_path: false,
             reveal_path: false,
@@ -178,7 +179,7 @@ fn a_pane_the_platform_cannot_open_fails_without_opening_anything() {
 #[test]
 fn a_refused_open_names_the_step_and_shows_what_the_host_reported() {
     let opener = OpenerCap::from_closures(
-        OpenerPermissions {
+        OpenerPermissionsDef {
             schemes: vec!["*".into()],
             open_path: false,
             reveal_path: false,

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::sync::{Arc, Mutex};
+use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::test_support::gid;
 
 use wasmtime::component::Component;
@@ -316,7 +317,7 @@ fn opener_permitted_scheme_calls_writer() {
     let (_runtime, instance) =
         compile_opener_http_fixture(Arc::new(torchsnap_caps::ProvisionedCaps {
             opener: Some(Arc::new(torchsnap_caps::OpenerCap::from_closures(
-                torchsnap_caps::OpenerPermissions {
+                torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
                     schemes: vec!["https".into()],
                     open_path: false,
                     reveal_path: false,
@@ -350,7 +351,7 @@ fn opener_forbidden_scheme_returns_error() {
     let (_runtime, instance) =
         compile_opener_http_fixture(Arc::new(torchsnap_caps::ProvisionedCaps {
             opener: Some(Arc::new(torchsnap_caps::OpenerCap::from_closures(
-                torchsnap_caps::OpenerPermissions {
+                torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
                     schemes: vec!["https".into()],
                     open_path: false,
                     reveal_path: false,
@@ -387,7 +388,7 @@ fn opener_http_fixture_with_slow_opener(
         .expect("compile opener-http fixture");
     let caps = Arc::new(torchsnap_caps::ProvisionedCaps {
         opener: Some(Arc::new(torchsnap_caps::OpenerCap::from_closures(
-            torchsnap_caps::OpenerPermissions {
+            torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
                 schemes: vec!["https".into()],
                 open_path: false,
                 reveal_path: false,
@@ -644,7 +645,7 @@ fn test_caps_inner() -> torchsnap_caps::ProvisionedCaps {
     use torchsnap_caps::*;
     ProvisionedCaps {
         opener: Some(Arc::new(OpenerCap::from_closures(
-            OpenerPermissions {
+            OpenerPermissionsDef {
                 schemes: vec![],
                 open_path: false,
                 reveal_path: false,

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::sync::Arc;
+use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::test_support::gid;
 
 use super::*;
@@ -52,7 +53,7 @@ fn full_caps() -> (ProvisionedCaps, tempfile::TempDir) {
     let dir = tempfile::tempdir().expect("create temp dir");
     let caps = ProvisionedCaps {
         opener: Some(Arc::new(OpenerCap::from_closures(
-            OpenerPermissions {
+            OpenerPermissionsDef {
                 schemes: vec![],
                 open_path: false,
                 reveal_path: false,

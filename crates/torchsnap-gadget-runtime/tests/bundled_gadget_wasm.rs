@@ -37,12 +37,13 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::test_support::gid;
 
 use torchsnap_base::paths::ParseTimeResolver;
 use torchsnap_caps::{
-    CapRequest, ClipboardCap, CommandCap, FilesystemCap, HttpCap, OpenerCap, OpenerPermissions,
-    ProvisionedCaps, SqlStorageCap, WebsiteMetadataCap,
+    CapRequest, ClipboardCap, CommandCap, FilesystemCap, HttpCap, OpenerCap, ProvisionedCaps,
+    SqlStorageCap, WebsiteMetadataCap,
 };
 use torchsnap_console::Collector;
 use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
@@ -254,7 +255,7 @@ fn provision(
                     Box::new(|_, _| Err(HostError::OpenUrl("no opener in this test".into())))
                 };
                 caps.opener = Some(Arc::new(OpenerCap::from_closures(
-                    OpenerPermissions {
+                    OpenerPermissionsDef {
                         schemes: permissions.schemes,
                         open_path: permissions.open_path,
                         reveal_path: permissions.reveal_path,
@@ -1300,13 +1301,13 @@ end if";
             match request {
                 CapRequest::Filesystem { permissions } => {
                     caps.filesystem = Some(Arc::new(
-                        FilesystemCap::below_root(&permissions.read_patterns, &paths, root)
+                        FilesystemCap::below_root(&permissions.read, &paths, root)
                             .expect("the manifest's patterns compile below the root"),
                     ));
                 }
                 CapRequest::Command { permissions } => {
                     caps.command = Some(Arc::new(
-                        CommandCap::new(&permissions.rules, &paths, paths.gadget_data.clone())
+                        CommandCap::new(&permissions, &paths, paths.gadget_data.clone())
                             .expect("the manifest's command rule compiles")
                             .with_search_path(programs.to_str().expect("a UTF-8 temporary path")),
                     ));

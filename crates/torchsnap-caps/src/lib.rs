@@ -20,9 +20,12 @@
 
 use std::sync::Arc;
 
+use torchsnap_gadget_manifest::permissions::{
+    CommandPermissionDef, FsPermissionsDef, HttpPermissionsDef, OpenerPermissionsDef,
+};
+
 mod clipboard;
 mod command;
-mod conversions;
 mod filesystem;
 mod frecency;
 mod http;
@@ -115,14 +118,26 @@ impl ProvisionedCaps {
 /// Struct variants use named `permissions` / `config` fields
 /// to maintain an explicit structural division between
 /// security-relevant permission data and non-security
-/// construction data. Unit variants are for caps that need
-/// neither.
+/// construction data. The permissions are the manifest's own
+/// tables, already validated by the manifest parser. Unit
+/// variants are for caps that need neither.
 pub enum CapRequest {
-    Opener { permissions: OpenerPermissions },
-    Http { permissions: HttpPermissions },
-    Filesystem { permissions: FilesystemPermissions },
-    Command { permissions: CommandPermissions },
-    SqlStorage { config: SqlStorageConfig },
+    Opener {
+        permissions: OpenerPermissionsDef,
+    },
+    Http {
+        permissions: HttpPermissionsDef,
+    },
+    Filesystem {
+        permissions: FsPermissionsDef,
+    },
+    /// One rule per `[[permissions.command]]` entry.
+    Command {
+        permissions: Vec<CommandPermissionDef>,
+    },
+    SqlStorage {
+        config: SqlStorageConfig,
+    },
     Clipboard,
     WebsiteMetadata,
     IconCache,

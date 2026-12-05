@@ -86,15 +86,6 @@ pub struct FileMetadata {
 }
 
 // =========================================================
-// FilesystemPermissions
-// =========================================================
-
-/// Permission configuration for constructing a `FilesystemCap`.
-pub struct FilesystemPermissions {
-    pub read_patterns: Vec<String>,
-}
-
-// =========================================================
 // FsAllowlist (internal)
 // =========================================================
 

@@ -16,9 +16,12 @@ gadget requests.
 The capabilities are `OpenerCap` (URLs and paths), `HttpCap`, `FilesystemCap`
 (read-only), `CommandCap`, `ClipboardCap`, `SqlStorageCap`,
 `WebsiteMetadataCap`, `IconCacheCap`, `SettingsCap`, `FrecencyCap` and
-`PathResolverCap`. The permission patterns come from the manifest, and
-`conversions` turns the permission tables of a manifest into the requests
-that build them.
+`PathResolverCap`. The permission tables come from the manifest: a
+`CapRequest` carries the manifest crate's own `OpenerPermissionsDef`,
+`HttpPermissionsDef`, `FsPermissionsDef` and `CommandPermissionDef` rules,
+and the capability builds from them as they are. `SqlStorageConfig` is the
+one request type of its own, since it holds the migration files' contents
+where the manifest names their paths.
 
 `FilesystemCap` expands the `${...}` substitution variables of its patterns,
 compiles them into a glob set and matches the canonical path of a request, so

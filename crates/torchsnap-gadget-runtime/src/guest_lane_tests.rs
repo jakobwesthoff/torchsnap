@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::test_support::gid;
 
 #[test]
@@ -37,7 +38,7 @@ fn an_event_with_a_caller_or_its_own_record_has_no_label() {
 
 // ----- markdown links ---------------------------------------------------
 
-use torchsnap_caps::{OpenerCap, OpenerPermissions};
+use torchsnap_caps::OpenerCap;
 use torchsnap_host_api::views::LinkRefused;
 
 /// Views whose opener takes `schemes` and reports each opened URL.
@@ -45,7 +46,7 @@ fn opening_views(schemes: &[&str]) -> (ViewTrees, std::sync::mpsc::Receiver<Stri
     let (opened, receiver) = std::sync::mpsc::channel();
     let opened = std::sync::Mutex::new(opened);
     let opener = OpenerCap::from_closures(
-        OpenerPermissions {
+        OpenerPermissionsDef {
             schemes: schemes.iter().map(|scheme| (*scheme).to_owned()).collect(),
             open_path: false,
             reveal_path: false,

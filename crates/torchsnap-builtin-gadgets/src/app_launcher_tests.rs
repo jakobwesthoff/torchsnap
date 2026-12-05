@@ -11,6 +11,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 use torchsnap_caps::OpenerCap;
+use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_host_api::commands::types::Action;
 use torchsnap_host_api::host::HostError;
 
@@ -165,7 +166,7 @@ fn gadget_with(icon_dir: &Path, discovery: ScriptedDiscovery) -> AppLauncherGadg
 #[test]
 fn a_refused_open_names_the_step_and_shows_what_the_host_reported() {
     let opener = OpenerCap::from_closures(
-        OpenerPermissions {
+        OpenerPermissionsDef {
             schemes: vec![],
             open_path: true,
             reveal_path: true,
@@ -222,7 +223,7 @@ fn gadget_keeping_limits() -> (AppLauncherGadget, Arc<Mutex<Vec<OpenLimit>>>) {
         })
     };
     let opener = OpenerCap::from_closures(
-        OpenerPermissions {
+        OpenerPermissionsDef {
             schemes: vec![],
             open_path: true,
             reveal_path: true,
@@ -288,7 +289,7 @@ fn a_relative_id_is_refused_before_the_opener_runs() {
         })
     };
     let opener = OpenerCap::from_closures(
-        OpenerPermissions {
+        OpenerPermissionsDef {
             schemes: vec![],
             open_path: true,
             reveal_path: true,

@@ -32,7 +32,9 @@ use torchsnap_storage::{GivenUpChange, GivenUpWorkers, GuestDatabase, StatementB
 
 /// Configuration for constructing a `SqlStorageCap`. Contains
 /// the migration SQL content (already read from the gadget
-/// source). The `db_path` is a provisioning concern computed
+/// source, where the manifest's `SqlStorageDef` names only the
+/// files) and the database bound its `max-size` resolves to.
+/// The `db_path` is a provisioning concern computed
 /// by the host from the gadget ID and app data directory.
 pub struct SqlStorageConfig {
     pub migrations: Vec<String>,

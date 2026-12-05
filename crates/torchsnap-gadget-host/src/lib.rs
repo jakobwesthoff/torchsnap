@@ -1378,11 +1378,7 @@ impl GadgetHost {
                 CapRequest::Opener { permissions } => {
                     caps.opener = Some(Arc::new(OpenerCap::from_services(
                         Arc::clone(&ctx.services),
-                        OpenerPermissions {
-                            schemes: permissions.schemes.clone(),
-                            open_path: permissions.open_path,
-                            reveal_path: permissions.reveal_path,
-                        },
+                        permissions.clone(),
                     )));
                 }
                 CapRequest::Http { permissions } => {
@@ -1392,7 +1388,7 @@ impl GadgetHost {
                     let paths = gadget_paths
                         .as_ref()
                         .expect("GadgetPaths built when Filesystem requested");
-                    let fs_cap = FilesystemCap::new(&permissions.read_patterns, paths)
+                    let fs_cap = FilesystemCap::new(&permissions.read, paths)
                         .context("compile filesystem patterns")?;
                     caps.filesystem = Some(Arc::new(fs_cap));
                 }
@@ -1400,10 +1396,9 @@ impl GadgetHost {
                     let paths = gadget_paths
                         .as_ref()
                         .expect("GadgetPaths built when Command requested");
-                    let cmd_cap =
-                        CommandCap::new(&permissions.rules, paths, paths.gadget_data.clone())
-                            .context("compile command rules")?
-                            .with_console(console.for_gadget(gadget_id.as_str()));
+                    let cmd_cap = CommandCap::new(permissions, paths, paths.gadget_data.clone())
+                        .context("compile command rules")?
+                        .with_console(console.for_gadget(gadget_id.as_str()));
                     caps.command = Some(Arc::new(cmd_cap));
                 }
                 CapRequest::SqlStorage { config } => {

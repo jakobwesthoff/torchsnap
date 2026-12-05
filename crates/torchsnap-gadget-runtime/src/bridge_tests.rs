@@ -186,7 +186,7 @@ fn test_caps_with_sql(
 pub(super) fn test_caps_inner() -> torchsnap_caps::ProvisionedCaps {
     torchsnap_caps::ProvisionedCaps {
         opener: Some(Arc::new(torchsnap_caps::OpenerCap::from_closures(
-            torchsnap_caps::OpenerPermissions {
+            torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
                 schemes: vec![],
                 open_path: false,
                 reveal_path: false,
@@ -1498,7 +1498,7 @@ fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow
     let caps = Arc::new(torchsnap_caps::ProvisionedCaps {
         opener: Some(Arc::new(torchsnap_caps::OpenerCap::from_services(
             Arc::clone(&host) as Arc<dyn torchsnap_host_api::host::HostServices>,
-            torchsnap_caps::OpenerPermissions {
+            torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
                 schemes: vec!["https".into()],
                 open_path: false,
                 reveal_path: false,

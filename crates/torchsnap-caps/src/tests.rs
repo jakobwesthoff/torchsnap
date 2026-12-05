@@ -48,7 +48,7 @@ fn an_accessor_for_a_missing_capability_says_why_the_capability_should_be_there(
 #[test]
 fn cap_request_opener_variant() {
     let req = CapRequest::Opener {
-        permissions: OpenerPermissions {
+        permissions: OpenerPermissionsDef {
             schemes: vec!["https".into()],
             open_path: false,
             reveal_path: true,
@@ -67,9 +67,9 @@ fn cap_request_opener_variant() {
 #[test]
 fn cap_request_http_variant() {
     let req = CapRequest::Http {
-        permissions: HttpPermissions {
+        permissions: HttpPermissionsDef {
             origins: vec!["https://example.com".into()],
-            local_network: vec![],
+            local_network: None,
         },
     };
     match req {
@@ -83,13 +83,13 @@ fn cap_request_http_variant() {
 #[test]
 fn cap_request_filesystem_variant() {
     let req = CapRequest::Filesystem {
-        permissions: FilesystemPermissions {
-            read_patterns: vec!["${home}/*.txt".into()],
+        permissions: FsPermissionsDef {
+            read: vec!["${home}/*.txt".into()],
         },
     };
     match req {
         CapRequest::Filesystem { permissions } => {
-            assert_eq!(permissions.read_patterns.len(), 1);
+            assert_eq!(permissions.read.len(), 1);
         }
         _ => panic!("wrong variant"),
     }
@@ -98,11 +98,11 @@ fn cap_request_filesystem_variant() {
 #[test]
 fn cap_request_command_variant() {
     let req = CapRequest::Command {
-        permissions: CommandPermissions { rules: vec![] },
+        permissions: vec![],
     };
     match req {
         CapRequest::Command { permissions } => {
-            assert!(permissions.rules.is_empty());
+            assert!(permissions.is_empty());
         }
         _ => panic!("wrong variant"),
     }

@@ -600,7 +600,7 @@ fn a_native_gadget_opens_links_through_its_opener_only_for_granted_schemes() {
     let (opened, heard) = std::sync::mpsc::channel();
     let opened = Mutex::new(opened);
     let opener = torchsnap_caps::OpenerCap::from_closures(
-        torchsnap_caps::OpenerPermissions {
+        torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
             schemes: vec!["https".into()],
             open_path: false,
             reveal_path: false,

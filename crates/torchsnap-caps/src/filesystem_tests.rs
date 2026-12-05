@@ -24,24 +24,6 @@ fn ctx_for(tmp: &TempDir) -> GadgetPaths {
     }
 }
 
-// ─── FilesystemPermissions ─────────────────────────────
-
-#[test]
-fn filesystem_permissions_stores_patterns() {
-    let perms = FilesystemPermissions {
-        read_patterns: vec!["${xdg-config}/*.txt".into(), "/etc/hosts".into()],
-    };
-    assert_eq!(perms.read_patterns.len(), 2);
-}
-
-#[test]
-fn filesystem_permissions_empty_patterns() {
-    let perms = FilesystemPermissions {
-        read_patterns: vec![],
-    };
-    assert!(perms.read_patterns.is_empty());
-}
-
 // ─── validate_request_path ─────────────────────────────
 
 #[test]

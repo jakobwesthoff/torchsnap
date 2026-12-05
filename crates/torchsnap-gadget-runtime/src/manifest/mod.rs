@@ -11,8 +11,7 @@
 // module names them where the host's code finds them, and
 // keeps what only the host does with a manifest: the prefix
 // rules for a gadget's code and finding the manifest error
-// in a failed load. The capability requests built from the
-// permission tables live in `caps::conversions`.
+// in a failed load.
 // =========================================================
 
 pub use torchsnap_gadget_manifest::{

@@ -8,15 +8,16 @@ use bindings::torchsnap::host::opener::{Host, OpenerError as Wit};
 
 use super::super::test_support::{OP, edit_caps, failures, state_with_console};
 use super::*;
-use torchsnap_caps::{OpenerCap, OpenerPermissions};
+use torchsnap_caps::OpenerCap;
 use torchsnap_console::Collector;
+use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_host_api::host::HostError;
 
 fn state_with_opener(collector: &Collector, schemes: &[&str]) -> GadgetState {
     let mut state = state_with_console(collector);
     edit_caps(&mut state, |caps| {
         caps.opener = Some(std::sync::Arc::new(OpenerCap::from_closures(
-            OpenerPermissions {
+            OpenerPermissionsDef {
                 schemes: schemes.iter().map(|s| (*s).to_owned()).collect(),
                 open_path: true,
                 reveal_path: true,
@@ -51,7 +52,7 @@ fn state_with_slow_opener(
     };
     edit_caps(&mut state, |caps| {
         caps.opener = Some(std::sync::Arc::new(OpenerCap::from_closures(
-            OpenerPermissions {
+            OpenerPermissionsDef {
                 schemes: vec!["*".to_owned()],
                 open_path: true,
                 reveal_path: true,
@@ -293,7 +294,7 @@ fn state_with_recording_opener(
     };
     edit_caps(&mut state, |caps| {
         caps.opener = Some(std::sync::Arc::new(OpenerCap::from_closures(
-            OpenerPermissions {
+            OpenerPermissionsDef {
                 schemes: vec!["*".to_owned()],
                 open_path: true,
                 reveal_path: true,

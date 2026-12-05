@@ -238,18 +238,6 @@ pub struct CommandResult {
 }
 
 // =========================================================
-// CommandPermissions
-// =========================================================
-
-/// Permission configuration for constructing a `CommandCap`.
-/// Wraps the raw manifest command rules; a domain-specific
-/// type replacing the manifest struct is tracked for a later
-/// todo.
-pub struct CommandPermissions {
-    pub rules: Vec<CommandPermissionDef>,
-}
-
-// =========================================================
 // CommandCap
 // =========================================================
 

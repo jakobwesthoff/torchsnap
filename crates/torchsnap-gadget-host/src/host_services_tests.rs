@@ -3,11 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::sync::{LazyLock, Mutex};
+use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 
 use super::tests::{MockGadget, scored_entry};
 use super::*;
-use torchsnap_caps::{CapRequest, OpenerPermissions};
+use torchsnap_caps::CapRequest;
 use torchsnap_host_api::commands::types::{
     Action, CatalogEntry, EntryActions, InlineAnswer, InlineOffer, NativeOutcome, ViewRequest,
 };
@@ -521,7 +522,7 @@ fn the_opener_cap_opens_through_the_services_within_its_permissions() {
     let caps = GadgetHost::build_provisioned_caps(
         &gid("links"),
         &[CapRequest::Opener {
-            permissions: OpenerPermissions {
+            permissions: OpenerPermissionsDef {
                 schemes: vec!["https".to_string()],
                 open_path: false,
                 reveal_path: true,
@@ -569,7 +570,7 @@ fn the_opener_cap_refuses_a_relative_path_before_the_services_see_it() {
     let caps = GadgetHost::build_provisioned_caps(
         &gid("links"),
         &[CapRequest::Opener {
-            permissions: OpenerPermissions {
+            permissions: OpenerPermissionsDef {
                 schemes: vec![],
                 open_path: true,
                 reveal_path: true,

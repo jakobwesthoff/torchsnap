@@ -255,7 +255,7 @@ impl NativeViews {
     pub fn set_link_opener(&self, services: Arc<dyn torchsnap_host_api::host::HostServices>) {
         let opener = torchsnap_caps::OpenerCap::from_services(
             services,
-            torchsnap_caps::OpenerPermissions {
+            torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
                 schemes: vec!["http".into(), "https".into()],
                 open_path: false,
                 reveal_path: false,

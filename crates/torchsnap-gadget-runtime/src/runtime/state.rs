@@ -150,7 +150,7 @@ impl GadgetState {
         let wasi = WasiCtxBuilder::new().build();
         let caps = Arc::new(ProvisionedCaps {
             opener: Some(Arc::new(torchsnap_caps::OpenerCap::from_closures(
-                torchsnap_caps::OpenerPermissions {
+                torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
                     schemes: Vec::new(),
                     open_path: false,
                     reveal_path: false,

@@ -21,31 +21,6 @@ impl RunForTests for CommandCap {
     }
 }
 
-// ─── CommandPermissions ───────────────────────────────
-
-#[test]
-fn command_permissions_stores_rules() {
-    let perms = CommandPermissions {
-        rules: vec![CommandPermissionDef {
-            binary: "/usr/bin/echo".into(),
-            argv: vec![],
-            cwd: None,
-            timeout_ms_max: None,
-            max_output_bytes: None,
-            max_stdin_bytes: None,
-            env: Default::default(),
-        }],
-    };
-    assert_eq!(perms.rules.len(), 1);
-    assert_eq!(perms.rules[0].binary, "/usr/bin/echo");
-}
-
-#[test]
-fn command_permissions_empty_rules() {
-    let perms = CommandPermissions { rules: vec![] };
-    assert!(perms.rules.is_empty());
-}
-
 // ─── timeout / output clamp arithmetic ────────────────
 
 const NO_RULE_BOUNDS: argv_matcher::RuleBounds = argv_matcher::RuleBounds {

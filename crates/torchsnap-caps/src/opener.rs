@@ -19,6 +19,7 @@
 // =========================================================
 
 use torchsnap_base::error::{Cause, Chain};
+use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_host_api::host::{HostError, OpenLimit};
 
 /// Error type for opener operations.
@@ -63,13 +64,6 @@ impl OpenerCapError {
     }
 }
 
-/// Permission configuration for constructing an `OpenerCap`.
-pub struct OpenerPermissions {
-    pub schemes: Vec<String>,
-    pub open_path: bool,
-    pub reveal_path: bool,
-}
-
 /// Platform opener backend: takes the URL or path to act on and the
 /// limit of the wait for the system, returns the host's error on
 /// failure. Shared shape for `open_url_fn`, `open_path_fn`, and
@@ -90,7 +84,7 @@ impl OpenerCap {
     /// services.
     pub fn from_services(
         services: std::sync::Arc<dyn torchsnap_host_api::host::HostServices>,
-        permissions: OpenerPermissions,
+        permissions: OpenerPermissionsDef,
     ) -> Self {
         let url_services = std::sync::Arc::clone(&services);
         let path_services = std::sync::Arc::clone(&services);
@@ -106,7 +100,7 @@ impl OpenerCap {
 
     /// Construct from permission config and explicit closures.
     pub fn from_closures(
-        permissions: OpenerPermissions,
+        permissions: OpenerPermissionsDef,
         open_url_fn: OpenerBackendFn,
         open_path_fn: OpenerBackendFn,
         reveal_path_fn: OpenerBackendFn,

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::test_support::gid;
 
 use std::sync::Arc;
@@ -14,8 +15,7 @@ use tempfile::TempDir;
 use crate::bindings::torchsnap::host::website_metadata as wit;
 use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
 use torchsnap_caps::{
-    ClipboardCap, HttpCap, OpenerCap, OpenerPermissions, PathResolverCap, ProvisionedCaps,
-    WebsiteMetadataCap,
+    ClipboardCap, HttpCap, OpenerCap, PathResolverCap, ProvisionedCaps, WebsiteMetadataCap,
 };
 use torchsnap_network::website_metadata::WebsiteMetadataService;
 use torchsnap_settings::notifier::SettingsNotifier;
@@ -42,7 +42,7 @@ fn make_env(enabled: bool) -> ShimEnv {
 
     let caps = Arc::new(ProvisionedCaps {
         opener: Some(Arc::new(OpenerCap::from_closures(
-            OpenerPermissions {
+            OpenerPermissionsDef {
                 schemes: Vec::new(),
                 open_path: false,
                 reveal_path: false,

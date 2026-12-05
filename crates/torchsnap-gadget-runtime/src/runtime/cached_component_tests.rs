@@ -4,6 +4,7 @@
 
 use super::*;
 use torchsnap_console::testing::{collecting_console, quiet_console};
+use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 
 fn test_runtime() -> Arc<WasmRuntime> {
     WasmRuntime::new().expect("WasmRuntime::new")
@@ -20,7 +21,7 @@ fn test_caps() -> Arc<torchsnap_caps::ProvisionedCaps> {
     use torchsnap_caps::*;
     Arc::new(ProvisionedCaps {
         opener: Some(Arc::new(OpenerCap::from_closures(
-            OpenerPermissions {
+            OpenerPermissionsDef {
                 schemes: vec![],
                 open_path: false,
                 reveal_path: false,

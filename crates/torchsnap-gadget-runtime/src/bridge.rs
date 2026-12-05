@@ -757,16 +757,24 @@ impl WasmGadgetBridge {
         if let Some(perms) = &manifest.permissions {
             // Parameterized caps — subsection presence = requested.
             if let Some(opener) = &perms.opener {
-                requests.push(opener.clone().into());
+                requests.push(CapRequest::Opener {
+                    permissions: opener.clone(),
+                });
             }
             if let Some(http) = &perms.http {
-                requests.push(http.clone().into());
+                requests.push(CapRequest::Http {
+                    permissions: http.clone(),
+                });
             }
             if let Some(fs) = &perms.filesystem {
-                requests.push(fs.clone().into());
+                requests.push(CapRequest::Filesystem {
+                    permissions: fs.clone(),
+                });
             }
             if !perms.command.is_empty() {
-                requests.push(perms.command.clone().into());
+                requests.push(CapRequest::Command {
+                    permissions: perms.command.clone(),
+                });
             }
 
             // Boolean caps — explicitly opt-in.

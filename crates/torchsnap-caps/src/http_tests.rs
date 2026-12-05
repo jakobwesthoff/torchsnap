@@ -140,36 +140,6 @@ fn error_display_includes_message() {
     assert!(err.guest_message().contains("relative URL"));
 }
 
-// ─── HttpPermissions ───────────────────────────────────
-
-#[test]
-fn http_permissions_stores_origins() {
-    let perms = HttpPermissions {
-        origins: vec!["https://example.com".into(), "https://other.com".into()],
-        local_network: vec![],
-    };
-    assert_eq!(perms.origins.len(), 2);
-    assert_eq!(perms.origins[0], "https://example.com");
-}
-
-#[test]
-fn http_permissions_empty_origins() {
-    let perms = HttpPermissions {
-        origins: vec![],
-        local_network: vec![],
-    };
-    assert!(perms.origins.is_empty());
-}
-
-#[test]
-fn http_permissions_wildcard_origin() {
-    let perms = HttpPermissions {
-        origins: vec!["*".into()],
-        local_network: vec![],
-    };
-    assert_eq!(perms.origins[0], "*");
-}
-
 // ─── HttpCap construction ────────────────────────────────
 
 #[test]
@@ -1522,6 +1492,27 @@ fn the_local_network_grant_names_only_its_domain_hosts() {
     );
 
     assert_eq!(grant.local_names, ["nas.test"]);
+}
+
+#[test]
+fn the_cap_of_a_manifest_without_local_network_grants_no_private_name() {
+    let cap = HttpCap::from_permissions(&HttpPermissionsDef {
+        origins: vec!["https://example.com".into()],
+        local_network: None,
+    });
+
+    assert_eq!(cap.settings.grant.origins, ["https://example.com"]);
+    assert!(cap.settings.grant.local_names.is_empty());
+}
+
+#[test]
+fn the_cap_of_a_manifest_with_local_network_takes_its_names() {
+    let cap = HttpCap::from_permissions(&HttpPermissionsDef {
+        origins: vec!["http://nas.test:8123".into()],
+        local_network: Some(vec!["http://nas.test:8123".into()]),
+    });
+
+    assert_eq!(cap.settings.grant.local_names, ["nas.test"]);
 }
 
 #[test]

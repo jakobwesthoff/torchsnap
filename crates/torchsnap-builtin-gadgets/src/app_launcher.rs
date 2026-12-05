@@ -37,7 +37,8 @@ use anyhow::Context;
 
 use crate::platform::app_discovery::{AppDiscovery, DiscoveredApp};
 use torchsnap_base::time::now_unix_seconds;
-use torchsnap_caps::{CapRequest, OpenerPermissions, ProvisionedCaps};
+use torchsnap_caps::{CapRequest, ProvisionedCaps};
+use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
 use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
 use torchsnap_host_api::host::{OPEN_TIMEOUT, OpenLimit};
@@ -74,7 +75,7 @@ impl AppLauncherGadget {
         vec![
             CapRequest::IconCache,
             CapRequest::Opener {
-                permissions: OpenerPermissions {
+                permissions: OpenerPermissionsDef {
                     schemes: vec!["*".into()],
                     open_path: true,
                     reveal_path: true,

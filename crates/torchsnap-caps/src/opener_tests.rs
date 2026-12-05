@@ -17,7 +17,7 @@ fn noop_closures() -> (OpenerBackendFn, OpenerBackendFn, OpenerBackendFn) {
 fn cap_with_schemes(schemes: &[&str]) -> OpenerCap {
     let (url_fn, path_fn, reveal_fn) = noop_closures();
     OpenerCap::from_closures(
-        OpenerPermissions {
+        OpenerPermissionsDef {
             schemes: schemes.iter().map(|s| s.to_string()).collect(),
             open_path: true,
             reveal_path: true,
@@ -31,7 +31,7 @@ fn cap_with_schemes(schemes: &[&str]) -> OpenerCap {
 fn cap_with_path_permissions(open_path: bool, reveal_path: bool) -> OpenerCap {
     let (url_fn, path_fn, reveal_fn) = noop_closures();
     OpenerCap::from_closures(
-        OpenerPermissions {
+        OpenerPermissionsDef {
             schemes: vec!["*".to_string()],
             open_path,
             reveal_path,
@@ -202,7 +202,7 @@ fn open_url_delegates_to_closure() {
     let call_count = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&call_count);
     let cap = OpenerCap::from_closures(
-        OpenerPermissions {
+        OpenerPermissionsDef {
             schemes: vec!["https".into()],
             open_path: false,
             reveal_path: false,
@@ -223,7 +223,7 @@ fn open_url_delegates_to_closure() {
 #[test]
 fn open_url_propagates_backend_error() {
     let cap = OpenerCap::from_closures(
-        OpenerPermissions {
+        OpenerPermissionsDef {
             schemes: vec!["https".into()],
             open_path: false,
             reveal_path: false,
@@ -244,7 +244,7 @@ fn a_failing_backend_reads_to_a_gadget_as_its_whole_chain() {
     #[error("no handler for the URL")]
     struct NoHandler(#[source] std::io::Error);
     let cap = OpenerCap::from_closures(
-        OpenerPermissions {
+        OpenerPermissionsDef {
             schemes: vec!["*".into()],
             open_path: true,
             reveal_path: true,
@@ -283,7 +283,7 @@ fn open_path_delegates_to_closure() {
     let call_count = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&call_count);
     let cap = OpenerCap::from_closures(
-        OpenerPermissions {
+        OpenerPermissionsDef {
             schemes: vec![],
             open_path: true,
             reveal_path: false,
@@ -306,7 +306,7 @@ fn reveal_path_delegates_to_closure() {
     let call_count = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&call_count);
     let cap = OpenerCap::from_closures(
-        OpenerPermissions {
+        OpenerPermissionsDef {
             schemes: vec![],
             open_path: false,
             reveal_path: true,
@@ -338,7 +338,7 @@ fn every_call_hands_its_limit_to_the_backend() {
         })
     };
     let cap = OpenerCap::from_closures(
-        OpenerPermissions {
+        OpenerPermissionsDef {
             schemes: vec!["*".to_string()],
             open_path: true,
             reveal_path: true,
@@ -383,7 +383,7 @@ fn recording_cap(
         })
     };
     let cap = OpenerCap::from_closures(
-        OpenerPermissions {
+        OpenerPermissionsDef {
             schemes: vec!["*".to_string()],
             open_path,
             reveal_path,
@@ -513,7 +513,7 @@ fn error_display_includes_message() {
 
 fn opener_with(backend: fn() -> HostError) -> OpenerCap {
     OpenerCap::from_closures(
-        OpenerPermissions {
+        OpenerPermissionsDef {
             schemes: vec!["https".into()],
             open_path: true,
             reveal_path: true,

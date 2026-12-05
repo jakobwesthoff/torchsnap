@@ -34,6 +34,7 @@ use std::net::IpAddr;
 use url::{Host, Url};
 
 use torchsnap_base::error::Cause;
+use torchsnap_gadget_manifest::permissions::HttpPermissionsDef;
 use torchsnap_gadget_ui::limits::MAX_HTTP_BODY_BYTES;
 use torchsnap_network::{
     GuardedResolver, Http, Lookup, PrivateAddressRefused, is_private, system_lookup,
@@ -172,18 +173,6 @@ impl HttpCapError {
 
         Self::Other(e.into())
     }
-}
-
-// =========================================================
-// HttpPermissions
-// =========================================================
-
-/// Permission configuration for constructing an `HttpCap`.
-pub struct HttpPermissions {
-    pub origins: Vec<String>,
-    /// The origins whose names may resolve to private addresses
-    /// (`local-network` in the manifest); each is also in `origins`.
-    pub local_network: Vec<String>,
 }
 
 // =========================================================
@@ -450,11 +439,12 @@ impl HttpCap {
     }
 
     /// The cap for a gadget's `[permissions.http]`.
-    pub fn from_permissions(permissions: &HttpPermissions) -> Self {
+    pub fn from_permissions(permissions: &HttpPermissionsDef) -> Self {
         Self::from_settings(ClientSettings {
             grant: Arc::new(Grant::new(
                 permissions.origins.clone(),
-                permissions.local_network.clone(),
+                // An absent `local-network` grants no private address.
+                permissions.local_network.clone().unwrap_or_default(),
                 true,
             )),
             lookup: system_lookup(),
