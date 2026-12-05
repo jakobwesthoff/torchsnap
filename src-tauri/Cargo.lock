@@ -6006,6 +6006,7 @@ dependencies = [
  "chrono",
  "clipboard-rs",
  "cron",
+ "dirs 7.0.0",
  "evalexpr",
  "global-hotkey",
  "globset",

@@ -10,6 +10,7 @@
 //! app, or another launcher binary) supplies windows, shortcuts and
 //! the frontend through the traits this crate defines.
 
+pub mod app_dirs;
 pub mod caps;
 pub mod commands;
 pub mod control;
