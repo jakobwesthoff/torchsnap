@@ -12,11 +12,13 @@
 
 mod shimmer;
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
     App, Context, ElementId, InteractiveElement, IntoElement, ParentElement, Render, RenderOnce,
-    Styled, Task, Window, div, px, relative,
+    Styled, Task, Window, canvas, div, px, relative,
 };
 
 use crate::a11y::{Accessible, Role};
@@ -110,6 +112,9 @@ struct Wait {
     since: Option<std::time::Instant>,
     /// Redraws the view when the debounce ends. Dropped with the view.
     timer: Option<Task<()>>,
+    /// The width the last frame laid the box out at, which the shimmer's
+    /// band is placed by.
+    width: Rc<Cell<f32>>,
 }
 
 #[cfg(test)]
@@ -136,6 +141,7 @@ impl Wait {
             elapsed: Duration::ZERO,
             since: None,
             timer: None,
+            width: Rc::default(),
         }
     }
 }
@@ -145,7 +151,20 @@ impl Render for Wait {
         let now = cx.background_executor().now();
         let since = *self.since.get_or_insert(now);
         let waited = now.saturating_duration_since(since) + self.elapsed;
-        let root = div().id("loading").size_full().relative().overflow_hidden();
+        let measured = Rc::clone(&self.width);
+        let root = div()
+            .id("loading")
+            .size_full()
+            .relative()
+            .overflow_hidden()
+            .child(
+                canvas(
+                    move |bounds, _, _| measured.set(f32::from(bounds.size.width)),
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            );
 
         // The box keeps its room while nothing shows, so the layout does
         // not move when the state appears.
@@ -170,25 +189,33 @@ impl Render for Wait {
             shimmer::phase(waited)
         });
         let highlight = palette.text_primary.opacity(shimmer::HIGHLIGHT_OPACITY);
-        // A shape of the loading state: a tinted box that carries its own
-        // band, so the shimmer never crosses the plain space between the
-        // shapes.
-        let shape = |width: f32, height: f32| {
+        // The band is one for the whole box: its place comes from the box's
+        // width and phase alone, and each shape only clips it, at its own
+        // offset from the box's left, so the shimmer never crosses the plain
+        // space between the shapes.
+        let total = self.width.get();
+        let band = move |offset: f32| {
+            phase.filter(|_| total > 0.0).map(|phase| {
+                let (left, width) = shimmer::sweep(phase, total);
+                shimmer::band(left - offset, width, highlight)
+            })
+        };
+        let shape = |share: f32, height: f32, offset: f32| {
             div()
                 .relative()
                 .overflow_hidden()
-                .w(relative(width))
+                .w(relative(share))
                 .h(px(height))
                 .rounded(px(3.))
                 .bg(tint)
-                .children(phase.map(|phase| shimmer::band(phase, highlight)))
+                .children(band(offset))
         };
         match &self.shape {
             Shape::Block => Accessible::new(Role::Group).hidden().apply(
                 root.debug_selector(|| "loading-block".into())
                     .rounded(px(6.))
                     .bg(tint)
-                    .children(phase.map(|phase| shimmer::band(phase, highlight))),
+                    .children(band(0.0)),
             ),
             Shape::Ghost => {
                 // The outline of a detail: lines of text, and the facts at
@@ -205,15 +232,15 @@ impl Render for Wait {
                                 .flex()
                                 .flex_col()
                                 .gap(px(10.))
-                                .children(lines.map(|width| shape(width, 12.))),
+                                .children(lines.map(|share| shape(share, 12., 0.))),
                         )
                         .child(div().flex().flex_col().gap(px(10.)).children(facts.map(
                             |(label, value)| {
                                 div()
                                     .flex()
                                     .gap(px(12.))
-                                    .child(shape(label, 10.))
-                                    .child(shape(value, 10.))
+                                    .child(shape(label, 10., 0.))
+                                    .child(shape(value, 10., label * total + 12.))
                             },
                         ))),
                 )
@@ -225,7 +252,6 @@ impl Render for Wait {
 #[cfg(test)]
 mod tests {
     use gpui::{Entity, TestAppContext, VisualTestContext, WindowAppearance, px};
-    use std::{cell::Cell, rc::Rc};
 
     use super::*;
 
@@ -424,23 +450,34 @@ mod tests {
         );
     }
 
-    /// The bounds of every quad of the last frame, with whether it is a
-    /// shimmer's (a gradient) or a shape's (a solid tint).
-    fn quads(cx: &mut VisualTestContext) -> Vec<(gpui::Bounds<gpui::Pixels>, bool)> {
+    /// A quad of the last frame in points: where it is laid out, the part
+    /// of it the clip leaves visible, and whether it is a shimmer's (a
+    /// gradient) or a shape's (a solid tint).
+    struct Quad {
+        bounds: gpui::Bounds<gpui::Pixels>,
+        visible: gpui::Bounds<gpui::Pixels>,
+        gradient: bool,
+    }
+
+    fn quads(cx: &mut VisualTestContext) -> Vec<Quad> {
         cx.update(|window, _| {
             let scale = window.scale_factor();
+            let points = |b: gpui::Bounds<gpui::ScaledPixels>| {
+                gpui::Bounds::new(
+                    gpui::point(px(b.origin.x.0 / scale), px(b.origin.y.0 / scale)),
+                    gpui::size(px(b.size.width.0 / scale), px(b.size.height.0 / scale)),
+                )
+            };
             window
                 .painted_quads()
                 .iter()
                 .map(|quad| {
-                    let b = quad.bounds;
-                    (
-                        gpui::Bounds::new(
-                            gpui::point(px(b.origin.x.0 / scale), px(b.origin.y.0 / scale)),
-                            gpui::size(px(b.size.width.0 / scale), px(b.size.height.0 / scale)),
-                        ),
-                        quad.background.as_solid().is_none(),
-                    )
+                    let bounds = points(quad.bounds);
+                    Quad {
+                        bounds,
+                        visible: bounds.intersect(&points(quad.content_mask.bounds)),
+                        gradient: quad.background.as_solid().is_none(),
+                    }
                 })
                 .collect()
         })
@@ -468,8 +505,8 @@ mod tests {
         assert_eq!(ghost, parent);
         let bars: Vec<_> = quads(cx)
             .into_iter()
-            .filter(|(_, gradient)| !gradient)
-            .map(|(bounds, _)| bounds)
+            .filter(|quad| !quad.gradient)
+            .map(|quad| quad.bounds)
             .collect();
         assert!(bars.len() >= 6, "{} bars", bars.len());
         assert!(
@@ -483,8 +520,17 @@ mod tests {
     fn the_ghosts_shimmer_stays_inside_its_bars(cx: &mut TestAppContext) {
         let (_, _, cx) = open(cx, true, MID_SWEEP);
         let all = quads(cx);
-        let bars: Vec<_> = all.iter().filter(|(_, g)| !g).map(|(b, _)| *b).collect();
-        let bands: Vec<_> = all.iter().filter(|(_, g)| *g).map(|(b, _)| *b).collect();
+        let bars: Vec<_> = all
+            .iter()
+            .filter(|q| !q.gradient)
+            .map(|q| q.bounds)
+            .collect();
+        let bands: Vec<_> = all
+            .iter()
+            .filter(|q| q.gradient)
+            .map(|q| q.visible)
+            .filter(|visible| visible.size.width > px(0.))
+            .collect();
         assert!(!bands.is_empty(), "no shimmer at mid sweep");
         for band in bands {
             assert!(
@@ -498,6 +544,21 @@ mod tests {
                 "{band:?} lies outside every bar of {bars:?}"
             );
         }
+    }
+
+    #[gpui::test]
+    fn the_ghost_has_one_band_whose_position_is_the_same_in_every_bar(cx: &mut TestAppContext) {
+        let (_, _, cx) = open(cx, true, MID_SWEEP);
+        let mut edges: Vec<i32> = quads(cx)
+            .into_iter()
+            .filter(|quad| quad.gradient)
+            .map(|quad| (f32::from(quad.bounds.origin.x) * 100.0).round() as i32)
+            .collect();
+        edges.sort_unstable();
+        edges.dedup();
+        // The band is two quads, one fading in and one fading out, whatever
+        // the width of the bar that clips them.
+        assert_eq!(edges.len(), 2, "the bands stand at {edges:?}");
     }
 
     /// 600 ms into the shimmer.
