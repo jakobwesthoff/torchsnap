@@ -84,8 +84,48 @@ start, before the guest's `enable`, and not while the app loads its gadgets.
 A gadget that is off opens no database, and a migration that reaches its
 deadline fails the gadget's start. Each instance opens a connection of its
 own and closes it when the instance ends. Time a statement spends waiting
-for a lock or in `busy_timeout` counts as guest time. The host's own stores
+for a lock counts as guest time; the wait ends at the statement's deadline,
+when the gadget is turned off, or after 5 seconds. The host's own stores
 are not under these limits.
+
+SQLite looks at its progress handler and at an interrupt only at the end of
+a loop and when it returns a row, so a statement without a loop, or one long
+instruction, runs on past any deadline. A gadget's connection therefore
+lives on a thread of its own, and the call waits for a statement until the
+statement's deadline or the gadget's abort, and 250 ms more. A statement
+still running then is given up: the call ends as one past its limit, and the
+gadget is turned off. The given-up statement is interrupted and its
+connection is not used again; the thread ends when the statement does, and
+until then the gadget's database does not open again. The migrations of a
+start run on that thread the same way.
+
+A gadget's connection allows only the pragmas and SQL functions that keep
+to these bounds; every other one fails with "not authorized". A gadget may
+set `user_version`, `application_id`, `foreign_keys`, `defer_foreign_keys`,
+`recursive_triggers` and `query_only`, set `journal_mode` to `wal`, read
+the schema pragmas and read the settings the host chose. It may call the
+functions whose time grows no faster than their arguments; `json_patch`,
+`jsonb_patch`, `json_pretty`, `unhex`, the FTS3 `optimize` function, the
+R*Tree check functions, and every function a later SQLite adds are refused
+until listed, and so is the `dbstat` table. `instr`, `replace`, `trim`,
+`ltrim`, `rtrim`, `like` and `glob`, whose time in SQLite grows with the
+product of their arguments' lengths, are replaced on a gadget's connection
+by versions that answer as SQLite's and stop at the statement's deadline or
+abort. A function takes at most 127 arguments, and a statement at most
+1 MiB of SQL that compiles to at most 25 000 instructions; migrations are
+free of these two size limits.
+
+Every allocation SQLite makes for a gadget's connection is counted against
+that connection, and the connection may hold at most 128 MiB. A statement
+whose allocation would pass that fails, the call ends as one past its
+memory limit, and the gadget is turned off. SQLite has one memory counter
+for the whole process and no limit per connection, so the count sits in an
+allocator around SQLite's own: it is installed before SQLite starts, puts a
+16-byte header in front of each block that names the connection it is
+charged to, and charges everything SQLite allocates on a gadget's thread to
+that gadget. The host's own databases are not counted and not limited. If
+the allocator cannot be installed because SQLite started before, a gadget's
+database does not open.
 
 **Memory.** All linear memories and tables of one store share 256 MiB. A
 store may declare at most 128 instances, 16 memories and 16 tables.
@@ -109,7 +149,7 @@ refused. A refusal reaches the guest as an `io` error that names no path.
 **Asset paths.** An icon path with a `..` segment is dropped with a warning.
 
 A call that a bound stops reports which bound it hit: the time limit, the
-ceiling or the memory limit.
+ceiling, the memory limit or the memory its database may hold.
 
 ## Consequences
 
@@ -120,14 +160,21 @@ A disable or quit that meets a stuck call cuts it, as [119. Run a gadget's
 calls on a lane and cut a call when the user turns the gadget off](0119-run-a-gadgets-calls-on-a-lane-and-cut-a-call-when-the-user-turns-the-gadget-off.md)
 says. A call blocked where no abort reaches it waits at most until its
 ceiling: 32 seconds for a call with the 2 second limit and 40 seconds for one
-with the 10 second limit. Two things this decision does not shorten to the
-ceiling:
+with the 10 second limit. A write to a full stdout or stderr pipe is not
+shortened to the ceiling.
 
-- a write to a full stdout or stderr pipe;
-- one call of a built-in SQLite function (`instr`, `replace`, `like`, `glob`)
-  over values up to 16 MiB, which is a single instruction of SQLite's virtual
-  machine, so neither the progress handler nor an interrupt stops it, and it
-  can hold the store's thread past the ceiling.
+A given-up SQL statement keeps its thread, a core, up to the 128 MiB of its
+connection, and possibly the database's write lock until it ends. A
+statement without a loop ends at the latest after its 25 000 instructions,
+which over values of 16 MiB takes 50 to 370 seconds, and the gadget's
+database does not open meanwhile. `count(*)` and `DROP TABLE` take time in
+proportion to the size of the database, which has no bound of its own.
 
-A result row of up to 256 values of 16 MiB each can be built inside SQLite
-before the host sees the row and refuses it.
+The allocator costs 1 to 2 ns per allocation and release: 10 to 11 ns
+against 9 ns for SQLite's own allocator alone, measured on an Apple Silicon
+Mac. The host's own SQLite use stays far below a gadget's budget: listing a
+clipboard history of 2 000 entries of 128 000 characters took SQLite 25 MiB
+at most.
+
+`like` and `glob` cannot use an index on a gadget's connection, since
+SQLite's LIKE optimization applies only to its own functions.

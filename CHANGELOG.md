@@ -71,7 +71,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compiles to more than 25 000 instructions or needs more memory than
   SQLite could get". `instr`, `replace`, `trim`, `ltrim`, `rtrim`, `like`
   and `glob` stop at the call's time limit like the rest of a statement,
-  also inside one call over long values.
+  also inside one call over long values, and so does a statement that
+  waits for a lock on the gadget's database.
   A gadget's database migrations stop after 10 seconds, and the 16 MiB and
   256-column limits apply to them too.
 - A gadget's memory and tables are limited to 256 MiB together, and the

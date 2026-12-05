@@ -796,3 +796,102 @@ fn a_statement_past_the_instruction_limit_says_it_is_too_large() {
         other => panic!("{other:?}"),
     }
 }
+
+// =========================================================
+// Waiting for a lock
+// =========================================================
+
+/// Another connection to the same file that holds the write lock until it
+/// is dropped or commits.
+fn hold_the_write_lock(dir: &tempfile::TempDir) -> rusqlite::Connection {
+    let other = crate::storage::raw_connection(&dir.path().join("storage.sqlite3"));
+    other
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("take the write lock");
+    other
+}
+
+fn insert_within(
+    database: &GuestDatabase,
+    bounds: StatementBounds,
+) -> Result<usize, GuestSqlError> {
+    database.execute(
+        "INSERT INTO items (name) VALUES ('waiting')".to_owned(),
+        vec![],
+        bounds,
+    )
+}
+
+/// SQLite waits for a lock where nothing else looks at the abort.
+#[test]
+fn a_statement_waiting_for_a_lock_ends_on_the_abort() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    let _lock = hold_the_write_lock(&dir);
+    let started = Instant::now();
+
+    let result = insert_within(
+        &database,
+        StatementBounds {
+            abort: Some(Arc::new(AtomicBool::new(true))),
+            ..bounds_in(Duration::from_secs(10))
+        },
+    );
+
+    match result {
+        Err(GuestSqlError::Failed(error)) => assert!(
+            format!("{error:#}").contains("stopped because the gadget was turned off"),
+            "{error:#}"
+        ),
+        other => panic!("not stopped by its abort: {other:?}"),
+    }
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn a_statement_waiting_for_a_lock_ends_at_its_deadline() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    let _lock = hold_the_write_lock(&dir);
+
+    let result = insert_within(&database, bounds_in(Duration::from_millis(100)));
+
+    match result {
+        Err(GuestSqlError::Failed(error)) => assert!(
+            format!("{error:#}").contains("ran past the call's time limit"),
+            "{error:#}"
+        ),
+        other => panic!("not stopped by its deadline: {other:?}"),
+    }
+}
+
+/// Whether the lock goes before or while the statement waits, the
+/// statement gets it.
+#[test]
+fn a_statement_gets_a_lock_that_is_released() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = Arc::new(open_in(&dir));
+    let lock = hold_the_write_lock(&dir);
+    let waiting = {
+        let database = Arc::clone(&database);
+        std::thread::spawn(move || insert_within(&database, bounds_in(Duration::from_secs(10))))
+    };
+
+    lock.execute_batch("COMMIT").expect("release the lock");
+
+    let inserted = waiting.join().expect("the statement does not panic");
+    assert!(matches!(inserted, Ok(1)), "{inserted:?}");
+}
+
+#[test]
+fn a_gadget_connection_reads_busy_timeout_as_0() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+
+    let timeout = run(&open_in(&dir), "PRAGMA busy_timeout").expect("read");
+
+    assert_eq!(timeout, [[SqlValue::Integer(0)]]);
+}

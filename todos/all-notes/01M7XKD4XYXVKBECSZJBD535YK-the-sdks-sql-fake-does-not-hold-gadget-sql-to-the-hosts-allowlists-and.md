@@ -2,7 +2,6 @@
 title: "The SDK's SQL fake does not hold gadget SQL to the host's allowlists and caps"
 kind: bug
 component: gadget-sdk
-status: blocked
 origin: implementation
 tags: [gpui-rewrite, testing]
 ---
@@ -25,7 +24,3 @@ The SQL bounds work adds more on a gadget's connection that the fake would not m
 Install an authorizer and the same limits on the fake's connection, from one source both sides read, the way `SQL_COLUMNS` and `SQL_RESULT_BYTES` already come from `torchsnap_gadget_ui::limits`. The function and pragma lists then move into a crate both the host and the SDK depend on, or a test compares the two lists.
 
 Tests in the SDK: a pragma, a function and an `ATTACH` the host refuses fail in the fake with the host's message; a statement with 128 function arguments fails; an allowed pragma and function still work.
-
-## Relations
-
-- Depends on: [A gadget's SQL can outrun its time limit and grow host memory without a bound](01M7WE4HCKHV34C2EB2XQ6MPE4-a-gadgets-sql-can-outrun-its-time-limit-and-grow-host-memory-without-a.md)

@@ -33,6 +33,7 @@ use super::sql_storage::{
 };
 
 pub(crate) mod alloc;
+mod busy;
 mod functions;
 mod policy;
 
@@ -550,6 +551,9 @@ fn open_and_migrate(
     conn.authorizer(Some(policy::authorize_guest))
         .context("install the gadget's SQL allowlists")?;
     functions::register(&conn, clock).context("register the gadget's SQL functions")?;
+    // The connection holds a pointer to `clock` from here; the worker drops
+    // the connection before its `clock`.
+    busy::install(&conn, clock).context("install the wait for a lock")?;
     *shared
         .interrupt
         .lock()

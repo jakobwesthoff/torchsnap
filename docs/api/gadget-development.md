@@ -1560,7 +1560,9 @@ own compute (see [Limits](#limits)). Its bounds:
 
 - A statement is interrupted when the time the call has left, or the
   call's ceiling, is used up, and fails with "the statement ran past the
-  call's time limit". Time waiting for a lock counts.
+  call's time limit". Time waiting for a lock counts: the wait ends at
+  the time limit, when the gadget is turned off, or after 5 seconds.
+  `PRAGMA busy_timeout` reads 0 on a gadget's connection.
 - SQLite looks at the clock only at the end of a loop and when it returns
   a row, so a statement without a loop is not interrupted. The host runs
   the statement on a thread of the gadget's own and waits for it at most
