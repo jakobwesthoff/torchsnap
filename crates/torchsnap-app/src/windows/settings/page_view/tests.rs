@@ -600,6 +600,33 @@ fn a_focused_text_field_draws_its_focus_ring_round_its_frame(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn a_focused_text_field_that_becomes_disabled_loses_its_ring(cx: &mut TestAppContext) {
+    use torchsnap_ui::test_support::ring::{keyboard_input, ring_quad};
+
+    let mut item = text("name");
+    if let Item::Text { enabled_when, .. } = &mut item {
+        *enabled_when = vec![is("on", json!(true))];
+    }
+    let mut rig = rig(vec![section(vec![item])], &[("on", json!(true))], cx);
+    rig.type_into((0, 0), "new");
+    keyboard_input(&mut rig.cx);
+    rig.redraw();
+    assert!(
+        ring_quad(&mut rig.cx).is_some(),
+        "the enabled field has a ring"
+    );
+
+    rig.settings.update(&mut rig.cx, |settings, cx| {
+        settings.set_raw("on", json!(false), cx);
+    });
+    rig.redraw();
+    assert!(
+        ring_quad(&mut rig.cx).is_none(),
+        "a disabled field is not a place keys go, so it has no ring"
+    );
+}
+
+#[gpui::test]
 fn a_text_draft_is_written_when_the_field_loses_focus(cx: &mut TestAppContext) {
     let mut rig = rig(
         vec![section(vec![text("name")])],

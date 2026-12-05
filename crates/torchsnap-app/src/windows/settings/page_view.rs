@@ -901,15 +901,19 @@ impl PageView {
                 }
             });
         }
-        let handle = field.entity.focus_handle(cx);
-        frame
-            .child(field.entity.clone())
-            .child(focus_ring(
-                &handle,
+        // A disabled field keeps focus when it was focused as it became
+        // disabled, but it takes no keys, so it shows no ring.
+        let ring = (!off).then(|| {
+            focus_ring(
+                &field.entity.focus_handle(cx),
                 FRAME_RADIUS,
                 Placement::bordered(1.),
                 cx,
-            ))
+            )
+        });
+        frame
+            .child(field.entity.clone())
+            .children(ring)
             .into_any_element()
     }
 
