@@ -1359,6 +1359,13 @@ impl Gadget for WasmGadgetBridge {
         // even when no start runs, since `enable()` resets it before it
         // marks the start as running and a cut in between would be lost;
         // the next `enable()` resets it again.
+        //
+        // A cut that lands after the drain took the start and before
+        // `enable()` resets the flag is lost: the start runs to its end, and
+        // the off queued behind it turns the gadget off then. The reset at
+        // the start is what lets an off for a gadget that does not run, and
+        // an off followed by an on that coalesced over it, leave the next
+        // start alone, so the window stays.
         self.slot.abort_requested.store(true, Ordering::SeqCst);
         if !self.slot.starting.load(Ordering::SeqCst) {
             return;
