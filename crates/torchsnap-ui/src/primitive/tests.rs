@@ -174,6 +174,174 @@ fn a_vertical_div_stacks_its_children(cx: &mut TestAppContext) {
     assert_eq!(second.origin.y - first.origin.y, px(24.0));
 }
 
+// =========================================================
+// Scroll containers
+// =========================================================
+
+/// A 100 by 100 `div` keyed `key` that scrolls by `overflow`, holding a
+/// `div` keyed "tall" of `content_width` by `content_height` that does not
+/// shrink, as a row would squeeze it to the pane's width.
+fn scroller(
+    key: &str,
+    overflow: Overflow,
+    content_width: f32,
+    content_height: f32,
+) -> Primitive<String> {
+    let sized = |width, height| Sizing {
+        size: Dimensions {
+            width: Size::Points(width),
+            height: Size::Points(height),
+        },
+        shrink: 0.0,
+        ..Sizing::default()
+    };
+    let tall = keyed(
+        "tall",
+        sized(content_width, content_height),
+        Overflow::default(),
+        Vec::new(),
+    );
+    keyed(key, sized(100.0, 100.0), overflow, vec![tall])
+}
+
+fn scrolls_y(mode: OverflowMode) -> Overflow {
+    Overflow {
+        x: OverflowMode::Visible,
+        y: mode,
+    }
+}
+
+/// A window that draws the tree in `tree`, which a test swaps for a new
+/// one and then notifies the view.
+struct Swappable {
+    tree: Rc<RefCell<Primitive<String>>>,
+}
+
+impl gpui::Render for Swappable {
+    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        let owner = Rc::new(TestHost::default()) as Rc<dyn TreeOwner<String>>;
+        TreeElement::new("test", Rc::new(self.tree.borrow().clone()), owner)
+    }
+}
+
+fn draw_swappable(
+    cx: &mut TestAppContext,
+    tree: Rc<RefCell<Primitive<String>>>,
+) -> (gpui::Entity<Swappable>, &mut VisualTestContext) {
+    let (view, cx) = cx.add_window_view(move |_, _| Swappable { tree });
+    settle(cx);
+    (view, cx)
+}
+
+/// Draws `view` again after its tree was swapped.
+fn redraw(view: &gpui::Entity<Swappable>, cx: &mut VisualTestContext) {
+    view.update(cx, |_, cx| cx.notify());
+    settle(cx);
+}
+
+/// Delivers the frame the scrollbar asks for once it saw the layout.
+fn settle(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.run_until_parked();
+}
+
+fn wheel_down(cx: &mut VisualTestContext, pixels: f32) {
+    cx.simulate_event(gpui::ScrollEvent {
+        position: gpui::point(px(50.0), px(50.0)),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-pixels))),
+        ..Default::default()
+    });
+    settle(cx);
+}
+
+fn top_of(cx: &mut VisualTestContext, key: &'static str) -> f32 {
+    f32::from(cx.debug_bounds(key).expect("laid out").origin.y)
+}
+
+#[gpui::test]
+fn a_scrolling_div_keeps_its_offset_under_its_key_and_starts_over_under_a_new_one(
+    cx: &mut TestAppContext,
+) {
+    let tree = Rc::new(RefCell::new(scroller(
+        "pane",
+        scrolls_y(OverflowMode::Auto),
+        100.0,
+        400.0,
+    )));
+    let (view, cx) = draw_swappable(cx, tree.clone());
+    let start = top_of(cx, "tall");
+    wheel_down(cx, 40.0);
+    assert_eq!(top_of(cx, "tall"), start - 40.0);
+
+    *tree.borrow_mut() = scroller("pane", scrolls_y(OverflowMode::Auto), 100.0, 400.0);
+    redraw(&view, cx);
+    assert_eq!(top_of(cx, "tall"), start - 40.0, "same key, same offset");
+
+    *tree.borrow_mut() = scroller("other", scrolls_y(OverflowMode::Auto), 100.0, 400.0);
+    redraw(&view, cx);
+    assert_eq!(top_of(cx, "tall"), start, "a new key starts at the top");
+}
+
+#[gpui::test]
+fn a_div_that_scrolls_both_ways_shows_a_bar_per_axis(cx: &mut TestAppContext) {
+    let both = Overflow {
+        x: OverflowMode::Auto,
+        y: OverflowMode::Auto,
+    };
+    let tree = Rc::new(RefCell::new(scroller("pane", both, 400.0, 400.0)));
+    let (_, cx) = draw_swappable(cx, tree);
+    let vertical = cx
+        .debug_bounds(crate::scroll::scrollbar::THUMB_SELECTOR)
+        .expect("400 px in a 100 px pane needs a vertical thumb");
+    let horizontal = cx
+        .debug_bounds(crate::scroll::scrollbar::THUMB_SELECTOR_HORIZONTAL)
+        .expect("400 px in a 100 px pane needs a horizontal thumb");
+    assert_eq!(f32::from(vertical.size.height), 25.0);
+    assert_eq!(f32::from(horizontal.size.width), 25.0);
+    assert!(
+        horizontal.origin.y > vertical.origin.y,
+        "the horizontal bar runs along the bottom"
+    );
+}
+
+#[gpui::test]
+fn scroll_shows_its_track_with_nothing_to_scroll(cx: &mut TestAppContext) {
+    let track = cx.update(|cx| {
+        crate::theme::palette(cx)
+            .text_secondary
+            .opacity(crate::scroll::scrollbar::TRACK_OPACITY)
+    });
+    let short = |mode| Rc::new(RefCell::new(scroller("pane", scrolls_y(mode), 100.0, 40.0)));
+    let (_, cx) = draw_swappable(cx, short(OverflowMode::Scroll));
+    assert!(
+        paints_background(cx, track),
+        "scroll always shows its track"
+    );
+    assert!(
+        cx.debug_bounds(crate::scroll::scrollbar::THUMB_SELECTOR)
+            .is_none(),
+        "nothing to scroll"
+    );
+}
+
+#[gpui::test]
+fn auto_shows_no_track_with_nothing_to_scroll(cx: &mut TestAppContext) {
+    let track = cx.update(|cx| {
+        crate::theme::palette(cx)
+            .text_secondary
+            .opacity(crate::scroll::scrollbar::TRACK_OPACITY)
+    });
+    let tree = Rc::new(RefCell::new(scroller(
+        "pane",
+        scrolls_y(OverflowMode::Auto),
+        100.0,
+        40.0,
+    )));
+    let (_, cx) = draw_swappable(cx, tree);
+    assert!(!paints_background(cx, track));
+}
+
 /// A row keyed "entry" whose inner `div` takes the selection fill while the
 /// actionable is selected.
 fn selectable_entry() -> Primitive<String> {

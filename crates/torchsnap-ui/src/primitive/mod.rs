@@ -103,7 +103,10 @@ impl<A: Clone + 'static> TreeElement<A> {
 
 impl<A: Clone + 'static> RenderOnce for TreeElement<A> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let context = Context::root(self.root);
+        // The root node takes a segment like every other node, so its key
+        // is part of every path below it, as in the host's paths: a new
+        // root key starts the whole tree's state over.
+        let context = Context::root(self.root).child(child_key(&self.tree), 0);
         draw(&self.tree, &context, &self.owner, window, cx)
     }
 }

@@ -74,9 +74,11 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
 
 - Scroll and focus handles through `use_keyed_state`, keyed by the view
   session and the node's key path.
-- `ScrollView` becomes a scroll component with a rule per axis and a bar
-  on each scrolling axis, vertical at the right and horizontal at the
-  bottom; a scrolling `div` draws through it.
+- A scrolling `div` is the scroll component: an outer box that takes the
+  div's sizing and holds a `Scrollbar` per scrolling axis, vertical at
+  the right and horizontal at the bottom, around a content area that
+  carries the layout and the look and scrolls. `scroll` shows its bar
+  always, `auto` when the content is larger.
 - Tests: a scrolling `div` keeps its offset across a new tree with the
   same key and starts at 0 under a new key; both bars show on a `div`
   that scrolls both ways.

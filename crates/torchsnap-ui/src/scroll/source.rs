@@ -8,11 +8,11 @@ use gpui::{ListState, Point, ScrollHandle, UniformListScrollHandle, px};
 
 use super::scrollbar::Metrics;
 
-/// What the scrollbar reads from and writes to a scrolling element. The
-/// axis is vertical: nothing built on this crate scrolls sideways.
+/// What the scrollbar reads from and writes to a scrolling element, on
+/// the vertical axis. [`Horizontal`] reads a handle's horizontal axis.
 pub trait ScrollSource {
-    /// Content height, viewport height and the distance scrolled, measured
-    /// at the last layout.
+    /// Content length, viewport length and the distance scrolled along the
+    /// axis, measured at the last layout.
     fn metrics(&self) -> Metrics;
 
     /// Scrolls to `offset` pixels from the start.
@@ -41,6 +41,26 @@ impl ScrollSource for ScrollHandle {
     fn set_offset(&self, offset: f32) {
         let current = ScrollHandle::offset(self);
         ScrollHandle::set_offset(self, Point::new(current.x, px(-offset)));
+    }
+}
+
+/// The horizontal axis of a scroll handle, for a horizontal scrollbar.
+#[derive(Clone)]
+pub struct Horizontal(pub ScrollHandle);
+
+impl ScrollSource for Horizontal {
+    fn metrics(&self) -> Metrics {
+        let viewport = f32::from(self.0.bounds().size.width);
+        Metrics {
+            content: viewport + f32::from(self.0.max_offset().x),
+            viewport,
+            offset: -f32::from(self.0.offset().x),
+        }
+    }
+
+    fn set_offset(&self, offset: f32) {
+        let current = self.0.offset();
+        self.0.set_offset(Point::new(px(-offset), current.y));
     }
 }
 

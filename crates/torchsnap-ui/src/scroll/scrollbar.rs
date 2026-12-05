@@ -8,8 +8,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, Bounds, DispatchPhase, ElementId, InteractiveElement, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, RenderOnce,
+    App, Axis, Bounds, DispatchPhase, ElementId, InteractiveElement, IntoElement, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, RenderOnce,
     StatefulInteractiveElement, Styled, Window, canvas, div, prelude::FluentBuilder, px,
 };
 
@@ -137,8 +137,14 @@ pub const TRACK_WIDTH: f32 = 12.0;
 const THUMB_WIDTH: f32 = 5.0;
 pub const THUMB_WIDTH_ENGAGED: f32 = 8.0;
 
-/// Debug selector of the thumb, for tests that look up its bounds.
+/// Debug selectors of the thumb of a vertical and of a horizontal bar, for
+/// tests that look up its bounds.
 pub const THUMB_SELECTOR: &str = "scrollbar-thumb";
+pub const THUMB_SELECTOR_HORIZONTAL: &str = "scrollbar-thumb-horizontal";
+
+/// How strongly the track of an always visible bar shows, as the opacity
+/// of the secondary text colour.
+pub(crate) const TRACK_OPACITY: f32 = 0.08;
 
 #[derive(Default)]
 struct ScrollbarState {
@@ -149,9 +155,9 @@ struct ScrollbarState {
     /// How far below the thumb's top edge the pointer grabbed it. `Some`
     /// while a drag is under way.
     grab: Option<f32>,
-    /// Window y of the track's top edge at the last paint, to turn pointer
-    /// positions into track coordinates.
-    track_top: Pixels,
+    /// Window coordinate of the track's start along its axis at the last
+    /// paint, to turn pointer positions into track coordinates.
+    track_start: Pixels,
     /// What the last render drew from. The paint pass compares it with the
     /// source, which only knows its size after layout.
     drawn: Option<Metrics>,
@@ -161,23 +167,53 @@ struct ScrollbarState {
     hide_timer: Option<gpui::Task<()>>,
 }
 
-/// An overlay scrollbar for any [`ScrollSource`]. It draws inside its
-/// parent's right edge, so the parent must be positioned (`relative`) and
-/// have the scrolling element as its content. Fades after a pause on
-/// systems that hide scrollbars, shows on scroll and hover, drags, and
-/// jumps on a track click.
+/// An overlay scrollbar for any [`ScrollSource`]. A vertical bar draws
+/// inside its parent's right edge, a horizontal one inside its bottom
+/// edge, so the parent must be positioned (`relative`) and have the
+/// scrolling element as its content. Fades after a pause on systems that
+/// hide scrollbars, unless it is always visible; shows on scroll and
+/// hover, drags, and jumps on a track click.
 #[derive(IntoElement)]
 pub struct Scrollbar {
     id: ElementId,
     source: Rc<dyn ScrollSource>,
+    axis: Axis,
+    always: bool,
 }
 
 impl Scrollbar {
+    /// A vertical bar over `source`.
     pub fn new(id: impl Into<ElementId>, source: impl ScrollSource + 'static) -> Self {
         Self {
             id: id.into(),
             source: Rc::new(source),
+            axis: Axis::Vertical,
+            always: false,
         }
+    }
+
+    /// Runs along the bottom edge. The source reports the horizontal axis,
+    /// such as [`super::source::Horizontal`].
+    #[must_use]
+    pub fn horizontal(mut self) -> Self {
+        self.axis = Axis::Horizontal;
+        self
+    }
+
+    /// Shows the track even when nothing scrolls, and never fades the
+    /// thumb: CSS's `overflow: scroll`.
+    #[must_use]
+    pub fn always_visible(mut self) -> Self {
+        self.always = true;
+        self
+    }
+}
+
+/// The coordinate of `point` along `axis`.
+fn along(axis: Axis, point: Point<Pixels>) -> Pixels {
+    match axis {
+        Axis::Vertical => point.y,
+        Axis::Horizontal => point.x,
     }
 }
 
@@ -185,7 +221,7 @@ impl RenderOnce for Scrollbar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| ScrollbarState::default());
         let metrics = self.source.metrics();
-        let auto_hide = cx.should_auto_hide_scrollbars();
+        let auto_hide = cx.should_auto_hide_scrollbars() && !self.always;
         let now = Instant::now();
 
         // The source changes its offset behind our back (wheel, keys,
@@ -229,16 +265,21 @@ impl RenderOnce for Scrollbar {
             }
         }
 
-        let track = div()
-            .id(self.id.clone())
-            .absolute()
-            .top_0()
-            .right_0()
-            .bottom_0()
-            .w(px(TRACK_WIDTH));
+        // TODO: with bars on both axes the two tracks overlap in the corner;
+        // a corner square that both leave free comes with the first view
+        // that scrolls both ways.
+        let axis = self.axis;
+        let track = div().id(self.id.clone()).absolute().right_0().bottom_0();
+        let track = match axis {
+            Axis::Vertical => track.top_0().w(px(TRACK_WIDTH)),
+            Axis::Horizontal => track.left_0().h(px(TRACK_WIDTH)),
+        };
         let thumb = thumb_at(metrics);
 
         let palette = palette(cx);
+        let track = track.when(self.always, |track| {
+            track.bg(palette.text_secondary.opacity(TRACK_OPACITY))
+        });
         let width = if engaged {
             THUMB_WIDTH_ENGAGED
         } else {
@@ -268,7 +309,8 @@ impl RenderOnce for Scrollbar {
                 let Some(thumb) = thumb_at(metrics) else {
                     return;
                 };
-                let local = f32::from(event.position.y - down_state.read(cx).track_top);
+                let local =
+                    f32::from(along(axis, event.position) - down_state.read(cx).track_start);
                 // The source freezes its reported height before the first
                 // offset change of a drag.
                 down_source.drag_started();
@@ -293,7 +335,7 @@ impl RenderOnce for Scrollbar {
                     move |bounds: Bounds<Pixels>, window, cx| {
                         let now = prepaint_source.metrics();
                         let stale = prepaint_state.update(cx, |s, _| {
-                            s.track_top = bounds.origin.y;
+                            s.track_start = along(axis, bounds.origin);
                             s.drawn != Some(now)
                         });
                         if stale {
@@ -323,7 +365,8 @@ impl RenderOnce for Scrollbar {
                                 return;
                             }
                             let metrics = source.metrics();
-                            let local = f32::from(event.position.y - state.read(cx).track_top);
+                            let local =
+                                f32::from(along(axis, event.position) - state.read(cx).track_start);
                             source.set_offset(offset_for_drag(
                                 metrics,
                                 metrics.viewport,
@@ -344,26 +387,35 @@ impl RenderOnce for Scrollbar {
                 .size_full(),
             )
             .when_some(thumb.filter(|_| opacity > 0.0), |track, thumb| {
-                track.child(
-                    // The thumb stands in a strip of the track's width, which
-                    // centres it as it widens.
-                    div()
-                        .absolute()
-                        .top(px(thumb.top))
-                        .right_0()
-                        .w(px(TRACK_WIDTH))
-                        .h(px(thumb.len))
-                        .flex()
-                        .justify_center()
-                        .child(
-                            div()
-                                .debug_selector(|| THUMB_SELECTOR.into())
-                                .w(px(width))
-                                .h_full()
-                                .rounded_full()
-                                .bg(colour),
-                        ),
-                )
+                // The thumb stands in a strip of the track's width, which
+                // centres it as it widens.
+                let strip = div().absolute().flex().justify_center();
+                let (strip, bar) = match axis {
+                    Axis::Vertical => (
+                        strip
+                            .top(px(thumb.top))
+                            .right_0()
+                            .w(px(TRACK_WIDTH))
+                            .h(px(thumb.len)),
+                        div()
+                            .debug_selector(|| THUMB_SELECTOR.into())
+                            .w(px(width))
+                            .h_full(),
+                    ),
+                    Axis::Horizontal => (
+                        strip
+                            .flex_col()
+                            .left(px(thumb.top))
+                            .bottom_0()
+                            .h(px(TRACK_WIDTH))
+                            .w(px(thumb.len)),
+                        div()
+                            .debug_selector(|| THUMB_SELECTOR_HORIZONTAL.into())
+                            .h(px(width))
+                            .w_full(),
+                    ),
+                };
+                track.child(strip.child(bar.rounded_full().bg(colour)))
             })
     }
 }
