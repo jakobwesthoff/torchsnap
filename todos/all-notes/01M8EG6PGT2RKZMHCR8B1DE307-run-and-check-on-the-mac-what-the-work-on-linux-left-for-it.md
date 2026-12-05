@@ -41,17 +41,16 @@ Jakob's hand checks on 2026-12-01 (asqr round 104):
   settings entry uses its primary action), so the slot binding only shows
   in the tests that cover it.
 
+The docs site's screenshots of the developer console and the Gadgets page
+were taken on the Mac on 2026-12-01 with a separate test instance and are in
+torchsnap-docs-gpui-rewrite (`65ec424`); the old `devtools-flat-*` pictures
+went, as the rewrite's console has no flat view.
+
 What remains:
 
 - One update from a folder the user may not write (ADR 0111), which must
   show the download offer instead of the swap. Jakob skipped it on
   2026-12-01 as too much effort for now.
-- The docs site's screenshots of the developer console
-  (`development/devtools.mdx`, the unreferenced `devtools-console-*.png`
-  and `devtools-flat-*.png`) and of the Gadgets page
-  (`settings-gadgets-pending-{dark,light}.png`, still with the removed Undo
-  button) in torchsnap-docs-gpui-rewrite: Jakob allowed taking them on the
-  Mac on 2026-12-01; an agent takes them with a separate test instance.
 
 ## Done when
 
