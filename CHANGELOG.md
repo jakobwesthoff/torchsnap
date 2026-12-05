@@ -312,6 +312,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   leave the system opposite to the switch.
 - A gadget action that finishes after the launcher was hidden no longer
   closes the launcher shown next or clears the query a hide kept.
+- A panic in the system call that opens a link or a file, or shows one in
+  Finder, no longer closes Torchsnap. This covers the update window's
+  links, the links of settings pages and the launcher's "Show file" for
+  a damaged settings file. The failure goes to the log. The emblem link
+  and the Acknowledgements button of the General page no longer wait for
+  the system on the main thread.
 - A shortcut change while the app is busy no longer marks every shortcut
   as refused in Settings. When the app does not answer in time, shortcuts
   that did not change keep their state, a changed or new one shows that

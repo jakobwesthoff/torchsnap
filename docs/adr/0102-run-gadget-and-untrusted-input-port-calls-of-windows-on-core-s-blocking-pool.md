@@ -6,6 +6,8 @@ Date: 2026-11-17
 
 Accepted
 
+Amended by [106. Run every opener call of windows on core's blocking pool](0106-run-every-opener-call-of-windows-on-core-s-blocking-pool.md)
+
 Amends [90. Cross threads through a main-thread queue and reach core through one port per model](0090-cross-threads-through-a-main-thread-queue-and-reach-core-through-one-port-per-model.md)
 
 ## Context
