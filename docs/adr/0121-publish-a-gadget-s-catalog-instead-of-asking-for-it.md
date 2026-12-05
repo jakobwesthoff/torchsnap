@@ -6,6 +6,8 @@ Date: 2026-11-21
 
 Accepted
 
+Amended by [130. Give the gadget API 0.11 its shape and the manifest ids and permissions](0130-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+
 Builds on [114. Describe gadget UI as a declarative tree of generic host
 components](0114-describe-gadget-ui-as-a-declarative-tree-of-generic-host-components.md)
 and [120. Show one gadget-drawn inline view above the
@@ -51,13 +53,13 @@ newly published list, not inside the guest call, and again at each read
 while an app icon of the list does not resolve.
 
 **A new list counts from the next keystroke.** A publish does not match
-the query on screen again, and `refresh-search` asks only the gadget's
-`search` again.
+the query on screen again, and `rerun-query` asks only the gadget's
+`query.answer` again.
 
 **In the SDK the catalog is a declaration.** `Gadget::catalog(&self) ->
 Vec<ui::Item<Msg>>` returns the whole list. The SDK asks for it after
 `start` and at the end of every call that can change the gadget's value
-(`enable`, `gadget-events.update`, and `search` when a task it started
+(`enable`, `gadget-events.update`, and `query.answer` when a task it started
 delivered a message to `update`), once per call, and publishes it only when
 the encoded tree differs from the one it published last. A search that
 ran no update asks for nothing. Each instance on the host starts with an

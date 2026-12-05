@@ -6,6 +6,8 @@ Date: 2026-11-20
 
 Accepted
 
+Amended by [130. Give the gadget API 0.11 its shape and the manifest ids and permissions](0130-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+
 ## Context
 
 Gadget code that waits on the network or a command must not block the
@@ -33,23 +35,27 @@ answers now and may start a task. Code that waits runs inside the task.
 starts one whose result lands in a capability, so it produces no message.
 `Cmd::task(key, async { .. })` starts one that ends in a message for
 `update`, for work that changes state. A task awaits awaitable
-capabilities such as `http::fetch_async`. A small executor in the SDK,
+capabilities such as `http::fetch`. A small executor in the SDK,
 about 200 lines, polls tasks only inside a guest call made for their
 owner. Tasks never cross the WIT. A new task under a running key of the
 same owner drops the old one, which cancels what it waited on.
 
 **Requests.** A request is one awaited capability call. The guest starts
-it through the import `torchsnap:host/requests` (`start-http`,
-`start-command`, `start-metadata`, `start-sleep`), which returns at once.
-The host runs the work off the store and queues a `completed(request)`
-event. The SDK then reads the outcome with `take-http`, `take-command` or
-`take-metadata`, and the executor resumes the awaiting future. Dropping
-a waiting future calls `cancel`.
+it through the interface of the capability: `http.start`, `command.start`,
+`website-metadata.start-fetch` or `requests.start-sleep`, each returning
+a request id at once. The host runs the work off the store and queues a
+`completed(request)` event. The SDK then reads the outcome with
+`http.take`, `command.take` or `website-metadata.take-fetch`, and the
+executor resumes the awaiting future. Dropping a waiting future calls
+`requests.cancel`. A gadget that imports `http` or `command` without its
+grant is refused at load, since the interface that starts the work is
+gated.
 
-- A start runs the same grant check as the blocking capability (the HTTP
-  origin check, the command matcher, the `website-metadata` grant). A
-  refused start returns an error at once.
-- Request ids are minted per gadget. `cancel` and `take-*` look an id up
+- A start runs the grant check of its capability (the HTTP origin check,
+  the command matcher). A refused start returns a `start-error` at once:
+  `permission-denied`, `invalid-argument`, `busy`, `not-in-call` or
+  `other`.
+- Request ids are minted per gadget. `cancel` and `take` calls look an id up
   by the calling gadget, and a foreign id behaves like an unknown one.
 - A request is owned by the gadget or by the session whose call started
   it. Closing a session cancels its requests on the host, also when the
@@ -63,14 +69,15 @@ a waiting future calls `cancel`.
   An awaited HTTP request defaults to a 10 s timeout and may ask for up
   to 5 minutes. A sleep is
   one-shot, and something that repeats is a subscription.
-- Errors are values: `RequestError` is `Rejected(String)` or `Failed(E)`.
+- Errors are values: `RequestError` is `Rejected(StartError)`, `Failed(E)`
+  or `Lost`, where the host kept no outcome, and it can grow.
   A panic in a task is a guest trap and takes the crash path of ADR 112.
 
 **Local capabilities stay synchronous.** A settings read, a SQL query or
 statement, a clipboard write, an asset read and a file read are plain
 calls. A synchronous call blocks only the calling gadget's own lane, a
 thread of core's blocking pool, never the UI thread. An awaitable twin
-such as `sql::query_async` is added when a gadget shows a call long
+such as an `_async` function of the SQL module is added when a gadget shows a call long
 enough to need one.
 
 **The blocking network and command imports go with R3.** The blocking

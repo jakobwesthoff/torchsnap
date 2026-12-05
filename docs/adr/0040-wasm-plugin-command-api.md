@@ -14,6 +14,8 @@ Amended by [113. Look up a bare command binary on the fixed PATH at each spawn](
 
 Amended by [123. Refuse an opener as a command's program and run the file that was checked](0123-refuse-an-opener-as-a-commands-program-and-run-the-file-that-was-checked.md)
 
+Amended by [130. Give the gadget API 0.11 its shape and the manifest ids and permissions](0130-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+
 ## Context
 
 ADR 0036 set the trust-model invariant: the WIT capability surface is

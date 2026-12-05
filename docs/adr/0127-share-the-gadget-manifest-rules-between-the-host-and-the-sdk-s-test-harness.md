@@ -6,6 +6,8 @@ Date: 2026-11-21
 
 Accepted
 
+Amended by [130. Give the gadget API 0.11 its shape and the manifest ids and permissions](0130-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+
 Amends [17. Formalize plugin ID as canonical identifier for all
 subsystems](0017-formalize-plugin-id-as-canonical-identifier-for-all-subsystems.md)
 (a refused id names the id to use; reverse-domain ids are written with
@@ -73,6 +75,13 @@ likely meant: accents and ligatures folded to plain letters, lowercase,
 every other character a hyphen, no hyphen at either end (`app.calc` to
 `app-calc`, `plügin` to `plugin`). A reverse-domain id is written with
 hyphens, such as `app-torchsnap-calculator`; a dot stays refused.
+
+**Entry ids and `tasks`.** Schedule, shortcut and settings item ids and
+view names follow one rule, lowercase letters, digits and inner hyphens, and
+the parse refuses an id outside it and two items of one page with one id. The
+SDK's test harness refuses a view name outside the rule when the gadget
+starts. A manifest with `[[tasks]]` is refused like `[gadget] prefixes`,
+with a message that names `[schedules.<id>]` (ADR 130).
 
 ## Consequences
 

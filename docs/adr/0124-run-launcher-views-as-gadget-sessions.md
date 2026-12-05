@@ -77,10 +77,10 @@ did not see. The gadget's calls already run one at a time on its lane
   ask for every UI effect, opening Settings only when the call answered
   typing or an action; a rebuild and an open without the user's stamp may
   only show a message; a call without a user event may only show a
-  message or close. `refresh-search`, `report-problem` and
+  message or close. `rerun-query`, `report-problem` and
   `clear-problem` pass from every call. The launcher then honours a
   stamped effect only while its stamp is the latest interaction, and
-  judges `close` by what Escape would do: going back a level always,
+  judges `close-view` by what Escape would do: going back a level always,
   closing the launcher or the typed prefix only with the latest stamp.
 - **The dwell is the app's, for what the gadget does on its own.** Core
   marks an update gadget-initiated when its call took an event no user

@@ -13,6 +13,8 @@ Amended by [33. WASM plugin bridge owns instance lifecycle with compile-at-load 
 Amended by [122. Take search prefixes from gadget code and remove the 0.7
 gadget interfaces](0122-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
 
+Amended by [130. Give the gadget API 0.11 its shape and the manifest ids and permissions](0130-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+
 ## Context
 
 WASM plugins can't spawn their own background threads — `wasm32-wasip2`

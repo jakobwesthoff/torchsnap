@@ -6,6 +6,8 @@ Date: 2026-11-21
 
 Accepted
 
+Amended by [130. Give the gadget API 0.11 its shape and the manifest ids and permissions](0130-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+
 Amended by [124. Run launcher views as gadget
 sessions](0124-run-launcher-views-as-gadget-sessions.md) (the bundled prefix table lists view prefixes too)
 
@@ -35,12 +37,12 @@ and from what a running bundled gadget described.
 
 **The interfaces go.** Both packages move to 0.8.0. The world imports the
 host services, `tree`, `ui-types` and `catalog`, and exports `lifecycle`
-(required), `gadget-events` and `search`, whose only function is
-`search`. `types`, `setting-events`, `shortcuts`, `messaging`, `tasks`
+(required), `gadget-events` and `search`, whose only function was
+`search`. The 0.11 API renames it `query` (ADR 130). `types`, `setting-events`, `shortcuts`, `messaging`, `tasks`
 and `search.execute` are gone, and the interface gate refuses an import
 of `torchsnap:gadget/types` as an unknown interface. `messaging` has no
-replacement; a `[[tasks]]` entry fires the `scheduled` event, with its
-cron schedule as before. The SDK drops the traits and macros of the old
+replacement; a `[schedules.<id>]` table fires the `scheduled` event, with its
+cron schedule as before, and `[[tasks]]` is refused (ADR 130). The SDK drops the traits and macros of the old
 interfaces and the `Gadget::handle_message` hook, and its `EntryIcon`
 gives way to the model crate's `Icon`. `old-api-gadget` keeps the 0.1
 import refusal under test, and the fixture `previous-api-gadget`, which
@@ -48,11 +50,11 @@ imports nothing and exports the 0.7 interfaces, keeps the export
 refusal with the "made for an older version" wording under test.
 
 **Search prefixes come from code.** A gadget's prefixes are
-`Gadget::PREFIXES`, which `gadget-events.describe` reports. A manifest
+`Gadget::PREFIXES`, which `query.describe` reports. A manifest
 with a `[gadget] prefixes` key is refused when it loads, after the check
 of its API and level, with a message that names `Gadget::PREFIXES`. A
-component without `gadget-events` claims no prefix, and a gadget that
-describes prefixes but exports no `search` fails to enable.
+component without `query` claims no prefix, since `query.describe` is where
+prefixes are reported.
 
 **The bundled prefixes are a table.** `gadgets/bundled.toml` lists the
 prefixes of each bundled gadget in a `[prefixes]` table, which core

@@ -6,6 +6,8 @@ Date: 2026-11-20
 
 Accepted
 
+Amended by [130. Give the gadget API 0.11 its shape and the manifest ids and permissions](0130-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+
 Amended by [124. Run launcher views as gadget
 sessions](0124-run-launcher-views-as-gadget-sessions.md) (view sessions run on the lane)
 
@@ -33,7 +35,7 @@ shortcut press and a scheduled task each run alone in their own `update`
 call. Ticks, setting changes and request completions that wait together run
 in one `update` call, oldest first. A completion bounds coalescing: a tick or
 setting change after it does not replace one of the same key before it. Both
-run in the same call, in arrival order. `search` is a direct call and does
+run in the same call, in arrival order. `query.answer` is a direct call and does
 not go through the lane.
 
 A caller that waits for a lane call waits at most 3 seconds for the call to
@@ -43,14 +45,14 @@ has started, the caller waits 10 seconds plus 2, the slow time of a
 then reads "the gadget is still working on it". A call whose caller gave up
 keeps running. When it answers, its effects are judged as a background call's
 under the call's stamp (`show-message` and `dismiss` while the launcher is
-shown and nothing happened since, `refresh-search` and the problem effects
+shown and nothing happened since, `rerun-query` and the problem effects
 always), and one warn record names the effects applied and dropped.
 
 A gadget that asks to be called again (`wake-gadget`) is called no earlier
 than 50 ms after its last call returned. After 200 such calls in a row the
 host writes one warn record.
 
-**Class of the calls.** `describe`, `update` and `stats` get the 120 second
+**Class of the calls.** `ui.describe`, `update` and `stats` get the 120 second
 limit and the 10 second slow time of ADR 118. A looping action handler is
 therefore reported slow at 10 seconds and cut at 120 seconds; its caller gave
 up after 12.
@@ -71,11 +73,11 @@ are applied.
 
 A tick batched with a stamped completion runs under that stamp.
 
-**Effects.** The host honours the first `show-message`, `refresh-search`,
+**Effects.** The host honours the first `show-message`, `rerun-query`,
 `report-problem` and `clear-problem` from a settings action. `open-settings` is dropped
 silently, and every other effect, a second `show-message` included, with one
 `gadget.effect` warn per kind. A background call without a stamp honours
-`refresh-search`, `report-problem` and `clear-problem`. With a live stamp it also honours
+`rerun-query`, `report-problem` and `clear-problem`. With a live stamp it also honours
 `dismiss` and `show-message`. `close`, `set-query` and `select` are always
 dropped at gadget scope, and `open-view` and `open-settings` need a stamp of
 a direct call. The launcher acts on a `dismiss` or a `show-message` only while it is
@@ -89,13 +91,13 @@ until the next run.
 
 **Busy gadget.** While a call of the gadget, a lane call or a direct one
 such as a search, has held the gadget's store for more than 500 ms,
-`search` of that gadget is skipped, and so is every `search` while the gadget
+`query.answer` of that gadget is skipped, and so is every `query.answer` while the gadget
 starts. Every search that waits behind a call that does not end keeps a
 blocking-pool thread until the call's limit, so only the searches of those
 500 ms wait; a shorter call is waited for, and the query typed last still
 gets the gadget's answer. A skipped search is owed: when the gadget's last
 running call ends, or its start, the host searches the gadget again for the
-query on screen as a `refresh-search` does. The host counts a gadget that
+query on screen as a `rerun-query` does. The host counts a gadget that
 answered nothing as asked, so that refresh runs. The catalog search does not
 call the gadget: it reads the list the gadget published (ADR 121).
 
@@ -138,11 +140,11 @@ covers that remainder.
 
 A call that ends after the lane closed settles nothing and arms no timer.
 
-**Effects of the first calls.** `describe` runs after `enable`, then the
+**Effects of the first calls.** `query.describe` runs after `enable`, then the
 first `update` with no events, and the lane opens after it. Events and
 completions that arrive before it opens wait in the lane. The effects of
 `start` and of tasks that finish while it runs return with that first
-`update`, judged as `start`: only `refresh-search`, `report-problem` and
+`update`, judged as `start`: only `rerun-query`, `report-problem` and
 `clear-problem` stay.
 
 **Prefixes.** The prefixes the host routes by are the ones the gadget
@@ -154,8 +156,8 @@ that does not ship with the app may not claim a prefix that starts with one of
 the bundled gadgets' prefixes (ADR 122). Settings list each prefix of a running
 gadget, with the gadget that owns it when it lost it.
 
-**Refresh and problems.** A gadget that asks for `refresh-search` gets its
-`search` run again with the arguments of its last keystroke batch. A gadget
+**Refresh and problems.** A gadget that asks for `rerun-query` gets its
+`query.answer` run again with the arguments of its last keystroke batch. A gadget
 refreshes at most once per 250 ms; an ask inside the window runs at its end,
 and later asks fold into it. A refresh does not run while that gadget answers
 a keystroke, and it is dropped when a newer search began, the gadget is off
@@ -174,9 +176,11 @@ shipped, so a component built against the earlier 0.5.0 WIT fails the
 host's type check of that variant and has to be rebuilt.
 
 **Website metadata.** `website-metadata.lookup` reads the cache only: it
-answers `pending` on a cold cache and starts no fetch; `start-metadata` is the
+answers `pending` on a cold cache and starts no fetch; `website-metadata.start-fetch` is the
 only call that fetches. The `lookup-mode` argument is gone. The blocking
-`http` and `command` interfaces are removed as well, as ADR 0116 decides.
+`http.fetch` and `command.run` calls are gone as well, and `http` and
+`command` are interfaces of non-blocking `start` and `take` calls, as ADR 0116
+decides.
 
 ## Consequences
 
@@ -187,5 +191,5 @@ seconds when it has not started. Searches skip the gadget meanwhile.
 A user disable of a stuck gadget keeps the thread that delivers settings
 changes busy for up to about 5 seconds.
 
-`start-metadata` cannot be aborted: a cancelled lookup that has started keeps
+`website-metadata.start-fetch` cannot be aborted: a cancelled lookup that has started keeps
 a blocking-pool thread until its fetch ends.

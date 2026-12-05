@@ -10,6 +10,8 @@ Amended by [42. Rename plugins to gadgets](0042-rename-plugins-to-gadgets.md)
 Amends [31. WASM plugin SQL storage API](0031-wasm-plugin-sql-storage-api.md)
 Amends [32. WASM plugin scheduled tasks via host-managed cron scheduler](0032-wasm-plugin-scheduled-tasks.md)
 
+Amended by [130. Give the gadget API 0.11 its shape and the manifest ids and permissions](0130-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+
 ## Context
 
 Before this ADR, the WASM plugin loader worked like this:

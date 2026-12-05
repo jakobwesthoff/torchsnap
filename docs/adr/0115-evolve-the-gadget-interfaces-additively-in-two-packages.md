@@ -6,6 +6,8 @@ Date: 2026-11-20
 
 Accepted
 
+Amended by [126. Check every change of the gadget API against the released copy](0126-check-every-change-of-the-gadget-api-against-the-released-copy.md)
+
 ## Context
 
 The 0.3 WIT is one package, `torchsnap:gadget@0.3.0`, and the package
@@ -16,7 +18,7 @@ them. Four things break a built gadget when the WIT grows:
   flags, or a new field in a record, stops a gadget built before it from
   loading, even within one version line. The 0.3 WIT already has closed
   types that grew (`entry-icon`, `post-action`, `entry-actions`,
-  `search-response`).
+  `query-response`).
 - Every export of the world is required.
 - The host registers one world.
 - The gate in `interface_gate.rs` looks only at the `torchsnap:gadget/`
@@ -59,7 +61,9 @@ wasmtime compares case counts exactly. So:
   case from the first release. A kind added later travels as an
   extension with a kind name and properties, and a gadget receives it
   only when it asked for it.
-- Records that may grow end in `props: list<prop>`.
+- Records that may grow end in `props: list<prop>`. The records of the
+  host package that gadgets receive, such as `http-response` and
+  `frecency-item`, end in `props` too (ADR 130).
 - The closed types that remain are those that never grow: the property
   value kinds, `logging.level` and `sql-value`.
 
@@ -74,11 +78,14 @@ the bundled gadgets, the other gadgets of the `gadgets/` workspace and
 the test fixtures are rebuilt in the same step. Both packages become
 1.0.0 in the readiness step, which is the first compatibility promise.
 
-**The build check.** From the readiness step, a test compares the WIT
-with a copy of the last released WIT kept beside it and fails when an
-interface, function, type, field, case or name of the released major
-changed or vanished. Additions pass. A release copies the WIT into that
-directory.
+**The build check.** A test compares the contract with a copy of the last
+release kept in `gadgets/released-api/` and fails when an interface,
+function, type, field, case or name of the release changed or vanished
+(ADR 126). Additions to an imported interface pass the structural rules,
+and a new function of an exported interface fails, since the host looks up
+every function of an exported interface when it loads a gadget. Growth of
+an export is a new export interface. Any addition still needs a higher
+`major.minor`. A release copies the contract into that directory.
 
 The steps are tracked from
 `01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md`.
@@ -97,10 +104,8 @@ A gadget that calls a host service newer than its host fails to link,
 and the manifest's `api` refusal reports it as needing a newer
 Torchsnap. Gadgets that do not call that service run on both.
 
-The error variants of the services (`clipboard-error`, `opener-error`,
-`http-error`, `fs-error` and the rest) are closed in 0.3. Before the
-readiness step each of them either gets an `other(string)` case or is
-confirmed final.
+Every error variant of the host package ends in `other(string)`, and a lint
+of the check fails a variant that does not (ADR 126).
 
 The package split and the `api` check of the manifest change what ADR 56
 and ADR 93 describe. The step that ships the 0.4.0 packages amends both.

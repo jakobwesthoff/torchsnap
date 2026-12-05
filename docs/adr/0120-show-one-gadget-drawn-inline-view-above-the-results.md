@@ -6,6 +6,8 @@ Date: 2026-11-21
 
 Accepted
 
+Amended by [130. Give the gadget API 0.11 its shape and the manifest ids and permissions](0130-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+
 Amended by [125. Draw large collections, grids, details and images in launcher views](0125-draw-large-collections-grids-details-and-images-in-launcher-views.md)
 
 Amends [78. Custom gadget views are out of scope until their UI is
@@ -26,9 +28,9 @@ limits a tree of gadget UI is held to.
 
 ## Decision
 
-**A search answer is a record of two trees.** `search-response` holds an
-optional rows tree (`results`), an optional inline tree (`inline`) and
-properties; the old list of `scored-entry` records is gone, and both WIT
+**A search answer is a record of two trees.** `query-response` holds an
+optional rows tree (`results`), an optional inline tree (`inline`), the flag
+`wake-gadget` and properties; the old list of `scored-entry` records is gone, and both WIT
 packages are at 0.6.0. A gadget that sends no rows tree takes no part in
 the list: a fresh search shows none of its rows, and a refresh leaves the
 rows it sent before. An empty rows tree removes its rows. `inline: none`

@@ -6,6 +6,8 @@ Date: 2026-07-06
 
 Accepted
 
+Amended by [130. Give the gadget API 0.11 its shape and the manifest ids and permissions](0130-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+
 ## Context
 
 The WIT `entry-icon` variant (`gadgets/gadget-sdk/wit/torchsnap-gadget.wit`)

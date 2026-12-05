@@ -6,6 +6,8 @@ Date: 2026-11-15
 
 Accepted
 
+Amended by [130. Give the gadget API 0.11 its shape and the manifest ids and permissions](0130-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+
 ## Context
 
 A gadget's settings UI is a React component today. The manifest names
@@ -72,13 +74,13 @@ title = "History"
 
   [[settings-page.section.item]]
   type = "stats"
-  message = "settings_stats"
+  id = "stats"
   refresh = true
 
   [[settings-page.section.item]]
   type = "action"
   label = "Clear history"
-  message = "settings_clear_history"
+  id = "clear-history"
   button = "Clear"
   style = "destructive"
   confirm = "Clear the whole history?"
@@ -121,9 +123,8 @@ type:
   condition is `{ key, is = <value> }` or `{ key, is-not = <value> }`.
   The item is enabled when every condition holds against the current
   values; numbers compare by value, so `1` equals `1.0`.
-- In the model the `message` of a stats item is its `source` and the
-  `message` of an action item is its `action`, since host pages name
-  core calls there.
+- In the model the `id` of a stats item is its `source` and the `id` of an
+  action item is its `action`, since host pages name core calls there.
 
 ### Validation at manifest load
 
@@ -151,8 +152,7 @@ rejected, and the message names the section, the item and its type:
 - a string field that is set but empty or only whitespace, which
   covers every label, description, title, text, placeholder, button
   caption, confirm question, message, option value, unit and format
-  label; a `message` that does not start with `settings_` followed by at
-  least one more character; a link whose `url` is not `http` or `https` with a host.
+  label; an item `id` outside the id rule or used twice on the page; a link whose `url` is not `http` or `https` with a host.
 
 An unknown item type rejects the manifest instead of being skipped. An
 older host refuses a gadget that uses a newer item type.
@@ -170,12 +170,13 @@ older host refuses a gadget that uses a newer item type.
   and write it on Enter, when they lose focus and when the page is
   left. An invalid draft shows a note under the field, and Escape
   restores the stored value.
-- Stats and actions go to the gadget by the item's `message`. A stats
-  item calls the gadget's `gadget-events.stats(item)`, which answers rows
-  of label and value, with values the gadget has formatted as strings.
-  An action item delivers the `settings-action(item)` event to
-  `gadget-events.update`. Item names that start with `settings_` are
-  reserved for these calls. The Rust SDK turns the first into
+- Stats and actions go to the gadget by the item's `id`, which is unique
+  on the page and uses lowercase letters, digits and inner hyphens. A
+  stats item calls the gadget's `gadget-events.stats` with a
+  `stats-request` that names the item, and the gadget answers with a
+  `ts.facts` tree of label and value pairs, with values the gadget has
+  formatted as strings. An action item delivers the `settings-action(item)`
+  event to `gadget-events.update`. The Rust SDK turns the first into
   `Gadget::stats` and the second into `GadgetEvent::SettingsAction`.
   Stats load when the page appears, after every action and on refresh.
 - A settings action that worked has no `show-message` effect. The first
@@ -190,7 +191,7 @@ older host refuses a gadget that uses a newer item type.
 
 A press of a shortcut declared in `[shortcuts]` delivers the
 `shortcut(id)` event to `gadget-events.update`, with the shortcut's id.
-The host honours the `open-view`, `open-settings`, `refresh-search`,
+The host honours the `open-view`, `open-settings`, `rerun-query`,
 `report-problem` and `clear-problem` effects of the answer; `open-settings` opens the
 gadget's section in Settings, and the other effects, which need an open
 launcher, are dropped with a warn record. A gadget error is logged. A
@@ -205,7 +206,7 @@ only when a gadget needs a new one.
 ## Consequences
 
 - A gadget describes its settings page in `manifest.toml` and answers
-  the `settings_` items through `Gadget::stats` and
+  the stats and action items through `Gadget::stats` and
   `GadgetEvent::SettingsAction`. It needs no frontend
   bundle for its settings.
 - A mistake in the page fails the manifest load with a message that
