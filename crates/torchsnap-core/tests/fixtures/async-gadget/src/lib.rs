@@ -145,6 +145,8 @@ impl AsyncGadget {
 impl Gadget for AsyncGadget {
     type Msg = Msg;
 
+    const PREFIXES: &'static [&'static str] = &["as:"];
+
     fn start(_context: StartContext) -> Result<(Self, Cmd<Msg>), String> {
         Ok((
             Self {
@@ -152,7 +154,7 @@ impl Gadget for AsyncGadget {
                 timers: 0,
                 fast_ms: 0,
             },
-            Cmd::none(),
+            Cmd::task("boot", async { Msg::Done("booted".into()) }),
         ))
     }
 
@@ -175,6 +177,8 @@ impl Gadget for AsyncGadget {
                 self.log.push(format!("settings action {item}"));
                 Cmd::none()
             }
+            // The boot task is not part of what the tests read from the log.
+            GadgetEvent::Msg(Msg::Done(text)) if text == "booted" => Cmd::refresh_search(),
             GadgetEvent::Msg(Msg::Done(text)) => {
                 self.log.push(text.clone());
                 match text.as_str() {

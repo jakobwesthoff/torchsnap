@@ -23,6 +23,7 @@ Modes:
 - `problem`, `refresh`: answer `report_problem` and `refresh_search`.
 - `timers:<n>`: from now on the gadget subscribes to `n` timers `t0` to
   `t<n-1>` of one hour; each tick is logged.
+- At start the gadget runs a task `boot` whose message `booted` answers `refresh_search`. Its prefix is `as:`.
 - `fast-timer:<ms>`: subscribes to a timer `fast` of that period; each tick
   answers `refresh_search`.
 

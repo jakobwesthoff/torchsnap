@@ -76,6 +76,14 @@ fn rig_with(edit: impl FnOnce(&mut ProvisionedCaps)) -> Rig {
     ));
     instance.set_requests(table);
     instance.enable().expect("the fixture enables");
+    // The first update hands over what `start` and the boot task asked for,
+    // and the boot task's own completion has nothing left to tell.
+    let first = instance
+        .update(&[])
+        .expect("the first call does not trap")
+        .expect("the gadget answers its first update");
+    assert!(matches!(first.effects.as_slice(), [Effect::RefreshSearch]));
+    while completions.try_recv().is_ok() {}
     Rig {
         _runtime: runtime,
         instance,
@@ -154,7 +162,7 @@ fn the_fixture_describes_itself_through_gadget_events() {
 
     let info = rig.instance.describe().expect("describe answers");
 
-    assert!(info.prefixes.is_empty());
+    assert_eq!(info.prefixes, ["as:"]);
 }
 
 #[test]

@@ -40,7 +40,7 @@ use super::bindings::outcome_of;
 use super::guest_lane::{GuestLane, GuestTarget, LaneLink, RuntimeTimers, SlotLinks};
 use super::runtime::clock::SystemClock;
 use super::runtime::instance::{GuestCallFailed, is_guest_call_failure};
-use super::runtime::lane::{Event, GadgetLane, LaneConfig, LaneError, Queued};
+use super::runtime::lane::{Event, GadgetLane, LaneConfig, LaneError, LaneTarget, Queued};
 use super::runtime::requests::RequestTable;
 use super::runtime::{CachedComponent, SqlConfig, WasmGadgetInstance, WasmRuntime};
 use super::source::GadgetSource;
@@ -163,6 +163,9 @@ struct InstanceSlot {
     request_ids: Arc<AtomicU64>,
     /// The lane of the live instance. Built and dropped with it.
     lane: Mutex<Option<Arc<GuestLane>>>,
+    /// The prefixes the running gadget described. Empty while it does not
+    /// run, so the host routes nothing to it.
+    prefixes: std::sync::RwLock<Arc<[String]>>,
 }
 
 impl InstanceSlot {
@@ -197,7 +200,9 @@ impl InstanceSlot {
         instance.set_requests(Arc::clone(&table));
         let arc = Arc::new(instance);
         let links: Arc<dyn SlotLinks> = Arc::clone(self) as Arc<dyn SlotLinks>;
-        let lane = Arc::new(GadgetLane::new(
+        // Held until the gadget has started and answered its first update,
+        // so nothing reaches it half-started.
+        let lane = Arc::new(GadgetLane::new_held(
             Arc::new(GuestTarget::new(
                 Arc::clone(&arc),
                 table,
@@ -227,13 +232,33 @@ impl InstanceSlot {
             .take()
     }
 
-    /// Ends the lane of the instance that leaves: queued jobs are dropped and
-    /// nothing new is accepted. A call that runs finishes.
+    /// Ends everything that belongs to the instance that leaves: queued
+    /// jobs are dropped and nothing new is accepted, the timers stop, the
+    /// requests the gadget started are cancelled and its prefixes no longer
+    /// route. A call that runs finishes.
     fn drop_lane(&self) {
         let lane = self.lane.lock().expect("lane slot not poisoned").take();
         if let Some(lane) = lane {
             lane.close();
+            lane.target().shutdown();
         }
+        *self.prefixes.write().expect("prefixes not poisoned") = Arc::from([]);
+    }
+
+    /// Tears down an instance whose start failed after the slot built it.
+    /// The guest's `disable` runs only when the store is healthy and the
+    /// guest had started, so a gadget that already spawned tasks gets to
+    /// stop them.
+    fn fail_start(&self, instance: Arc<WasmGadgetInstance>, guest_started: bool) {
+        self.stop_scheduler();
+        let _ = self.take_instance();
+        if guest_started {
+            crate::best_effort::discard(
+                instance.disable(),
+                "the instance records its own failures in the console",
+            );
+        }
+        instance.clear_caps();
     }
 
     fn current_instance(&self) -> Option<Arc<WasmGadgetInstance>> {
@@ -370,6 +395,40 @@ impl SlotLinks for InstanceSlot {
             ),
         }
     }
+}
+
+/// Checks the prefixes a gadget describes at start: their shape, and for a
+/// gadget that does not ship with the app that none starts with a prefix
+/// of one that does.
+fn check_described_prefixes(
+    described: &[String],
+    context: Option<&PrefixContext>,
+) -> Result<(), prefix_rules::PrefixProblem> {
+    prefix_rules::check_shape(described)?;
+    if let Some(PrefixContext::Other(bundled)) = context {
+        let bundled = bundled
+            .read()
+            .expect("the loader does not panic holding it");
+        prefix_rules::check_against_bundled(described, &bundled)?;
+    }
+    Ok(())
+}
+
+/// The warning for a gadget whose manifest lists other prefixes than the
+/// gadget describes. The described list is the one the host routes by.
+fn prefix_mismatch(described: &[String], manifest: &[String]) -> Option<String> {
+    let as_set = |list: &[String]| {
+        list.iter()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    if as_set(described) == as_set(manifest) {
+        return None;
+    }
+    Some(format!(
+        "The manifest lists the prefixes {manifest:?} but the gadget describes {described:?}. \
+         The host routes by the described ones"
+    ))
 }
 
 /// A task definition with its cron schedule already parsed.
@@ -547,6 +606,7 @@ impl WasmGadgetBridge {
             effect_sink: std::sync::OnceLock::new(),
             request_ids: Arc::new(AtomicU64::new(0)),
             lane: Mutex::new(None),
+            prefixes: std::sync::RwLock::new(Arc::from([])),
         });
 
         Ok(Self {
@@ -836,6 +896,53 @@ impl WasmGadgetBridge {
             })
     }
 
+    /// What follows the guest's `start`: the gadget describes itself, the
+    /// host checks the prefixes it describes, the gadget answers its first
+    /// update (which carries what `start` and its first tasks asked for),
+    /// and the lane opens for what queued meanwhile.
+    ///
+    /// A component without `gadget-events` cannot describe itself, so its
+    /// manifest's prefixes stand.
+    fn finish_start(&self, instance: &Arc<WasmGadgetInstance>) -> anyhow::Result<()> {
+        let manifest_prefixes = &self.manifest.gadget.prefixes;
+        let described = if instance.exports.gadget_events.is_some() {
+            instance
+                .describe()
+                .context("ask the gadget to describe itself")?
+                .prefixes
+        } else {
+            manifest_prefixes.clone()
+        };
+        check_described_prefixes(&described, self.prefix_context.as_ref())
+            .context("check the prefixes the gadget describes")?;
+        if let Some(warning) = prefix_mismatch(&described, manifest_prefixes) {
+            self.log(Level::Warn, "gadget.enable", warning);
+        }
+        *self.slot.prefixes.write().expect("prefixes not poisoned") = Arc::from(described);
+
+        let mut wake = false;
+        let lane = self.slot.lane();
+        if instance.exports.gadget_events.is_some() {
+            let update = instance
+                .update(&[])
+                .context("ask the gadget for its first update")?
+                .map_err(|message| {
+                    anyhow::anyhow!("the gadget's first update failed: {message}")
+                })?;
+            wake = update.wake_gadget;
+            if let Some(lane) = &lane {
+                lane.target().settle(&[], &Ok(update));
+            }
+        }
+        if let Some(lane) = lane {
+            if wake {
+                lane.request_wake();
+            }
+            lane.open();
+        }
+        Ok(())
+    }
+
     /// Tear the gadget down when `result` is the failure of a guest call.
     /// Wasmtime poisons the store on such a failure, so the instance
     /// could not be entered again. `InstanceSlot::quarantine` tears down
@@ -926,9 +1033,7 @@ impl Gadget for WasmGadgetBridge {
         })?;
 
         if let Err(error) = instance.exports.check_manifest(&self.manifest) {
-            instance.clear_caps();
-            drop(instance);
-            let _ = self.take_instance();
+            self.slot.fail_start(instance, false);
             return Err(error);
         }
 
@@ -937,10 +1042,14 @@ impl Gadget for WasmGadgetBridge {
         // The instance wrote the `gadget.enable` record, an Error
         // when the guest failed.
         if let Err(e) = instance.enable() {
-            instance.clear_caps();
-            drop(instance);
-            let _ = self.take_instance();
+            self.slot.fail_start(instance, false);
             return Err(e);
+        }
+
+        if let Err(error) = self.finish_start(&instance) {
+            let healthy = !is_guest_call_failure(&error);
+            self.slot.fail_start(instance, healthy);
+            return Err(error);
         }
 
         self.spawn_scheduler(instance);
@@ -1016,7 +1125,7 @@ impl Gadget for WasmGadgetBridge {
     }
 
     fn search_prefixes(&self) -> Arc<[String]> {
-        Arc::from(self.manifest.gadget.prefixes.as_slice())
+        Arc::clone(&self.slot.prefixes.read().expect("prefixes not poisoned"))
     }
 
     /// Forward messages from the settings page to the WASM guest's
@@ -1527,31 +1636,12 @@ mod tests {
         dir: &std::path::Path,
         context: LogContext,
     ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
-        // The fixture imports every interface the SDK links, so the gate
-        // wants each of them provisioned.
-        let notifier = crate::settings::notifier::SettingsNotifier::new();
-        let service = crate::network::website_metadata::WebsiteMetadataService::new(
-            dir.join("metadata"),
-            &notifier,
-            30,
-        )
-        .expect("construct the metadata service");
-        let caps = Arc::new(crate::caps::ProvisionedCaps {
-            website_metadata: Some(Arc::new(crate::caps::WebsiteMetadataCap::new(Arc::new(
-                service,
-            )))),
-            ..test_caps_inner()
-        });
-        let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
-            DirectorySource::open(std::path::Path::new(FIXTURE_ROOT).join("async-gadget"))
-                .expect("open the fixture"),
-        );
-        let manifest = source.manifest().clone();
-        let bridge = WasmGadgetBridge::new(manifest, test_runtime(), context, source, dir, caps)
-            .expect("bridge construction");
-        let (sender, receiver) = std::sync::mpsc::channel();
-        Gadget::set_effect_sink(&bridge, Arc::new(RecordingSink(Mutex::new(sender))));
-        Gadget::enable(&bridge).expect("the fixture enables");
+        let (bridge, receiver) = async_bridge_edited(dir, context, |_| {});
+        // The fixture's boot task asks for a refresh with the first update;
+        // a test looks at what comes after it.
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the first update hands over the refresh of the boot task");
         (bridge, receiver)
     }
 
@@ -1610,6 +1700,152 @@ mod tests {
         Gadget::setting_changed(&bridge, "theme", serde_json::json!("dark"));
 
         assert_eq!(log_after_idle(&bridge), vec!["setting theme=\"dark\""]);
+    }
+
+    fn list(prefixes: &[&str]) -> Vec<String> {
+        prefixes.iter().map(|p| (*p).to_owned()).collect()
+    }
+
+    #[test]
+    fn described_prefixes_are_checked_for_shape() {
+        for bad in [
+            &["abc"][..],
+            &["=", "="][..],
+            &[" "][..],
+            &["toolongprefix="][..],
+        ] {
+            assert!(
+                check_described_prefixes(&list(bad), None).is_err(),
+                "{bad:?} is refused"
+            );
+        }
+        check_described_prefixes(&list(&["=", "gh:"]), None).expect("good prefixes pass");
+        check_described_prefixes(&[], None).expect("none is fine");
+    }
+
+    #[test]
+    fn a_described_prefix_under_a_bundled_one_is_refused_for_a_gadget_that_does_not_ship() {
+        let context = PrefixContext::Other(Arc::new(std::sync::RwLock::new(list(&[":"]))));
+
+        let problem = check_described_prefixes(&list(&[":s"]), Some(&context))
+            .expect_err("`:s` starts with the bundled `:`");
+
+        assert!(problem.to_string().contains(":s"), "{problem}");
+        check_described_prefixes(&list(&[":"]), Some(&context)).expect("an equal prefix ties");
+        check_described_prefixes(&list(&[":s"]), Some(&PrefixContext::Bundled))
+            .expect("a bundled gadget is the reference");
+    }
+
+    #[test]
+    fn a_manifest_that_lists_other_prefixes_than_the_gadget_describes_is_a_mismatch() {
+        let warning = prefix_mismatch(&list(&["as:"]), &list(&["other:"])).expect("they differ");
+        assert!(
+            warning.contains("as:") && warning.contains("other:"),
+            "{warning}"
+        );
+
+        assert_eq!(
+            prefix_mismatch(&list(&["a=", "b="]), &list(&["b=", "a="])),
+            None
+        );
+        assert_eq!(prefix_mismatch(&[], &[]), None);
+    }
+
+    /// The bridge over the async fixture, enabled, with `edit` applied to
+    /// its manifest first, and the sink's receiver. Nothing of what the
+    /// gadget did while it started is taken from the receiver.
+    fn async_bridge_edited(
+        dir: &std::path::Path,
+        context: LogContext,
+        edit: impl FnOnce(&mut crate::wasm::manifest::Manifest),
+    ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
+        let notifier = crate::settings::notifier::SettingsNotifier::new();
+        let service = crate::network::website_metadata::WebsiteMetadataService::new(
+            dir.join("metadata"),
+            &notifier,
+            30,
+        )
+        .expect("construct the metadata service");
+        let caps = Arc::new(crate::caps::ProvisionedCaps {
+            website_metadata: Some(Arc::new(crate::caps::WebsiteMetadataCap::new(Arc::new(
+                service,
+            )))),
+            ..test_caps_inner()
+        });
+        let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
+            DirectorySource::open(std::path::Path::new(FIXTURE_ROOT).join("async-gadget"))
+                .expect("open the fixture"),
+        );
+        let mut manifest = source.manifest().clone();
+        edit(&mut manifest);
+        let bridge = WasmGadgetBridge::new(manifest, test_runtime(), context, source, dir, caps)
+            .expect("bridge construction");
+        let (sender, receiver) = std::sync::mpsc::channel();
+        Gadget::set_effect_sink(&bridge, Arc::new(RecordingSink(Mutex::new(sender))));
+        Gadget::enable(&bridge).expect("the fixture enables");
+        (bridge, receiver)
+    }
+
+    #[test]
+    fn the_effects_held_from_start_arrive_with_the_first_update() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (_bridge, receiver) =
+            async_bridge_edited(tmp.path(), LogContext::test_context(), |_| {});
+
+        let (gadget, stamp, effects) = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the refresh of the boot task arrives with the first update");
+
+        assert_eq!(gadget, "async-gadget");
+        assert_eq!(stamp, None);
+        assert_eq!(effects, vec![Effect::RefreshSearch]);
+    }
+
+    #[test]
+    fn the_described_prefixes_route_and_a_different_manifest_list_only_warns() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (context, collector) = LogContext::test_context_collecting();
+        let (bridge, _receiver) = async_bridge_edited(tmp.path(), context, |manifest| {
+            manifest.gadget.prefixes = vec!["other:".to_owned()];
+        });
+
+        assert_eq!(&*Gadget::search_prefixes(&bridge), ["as:"]);
+        let warned = warnings(&collector);
+        assert!(
+            warned
+                .iter()
+                .any(|message| message.contains("as:") && message.contains("other:")),
+            "{warned:?}"
+        );
+    }
+
+    #[test]
+    fn a_failed_start_ends_what_the_gadget_started() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _receiver) = async_bridge(tmp.path());
+        do_mode(&bridge, "sleep-long");
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        assert_eq!(lane.target().open_requests(), 1, "the task's sleep runs");
+        let instance = bridge.current_instance().expect("an enabled gadget lives");
+
+        bridge.slot.fail_start(instance, false);
+
+        assert!(lane.is_closed());
+        assert_eq!(lane.target().open_requests(), 0, "the sleep is cancelled");
+        assert!(bridge.lane().is_none());
+        assert!(bridge.current_instance().is_none());
+        assert!(Gadget::search_prefixes(&bridge).is_empty());
+    }
+
+    #[test]
+    fn the_described_prefixes_stop_routing_when_the_gadget_is_turned_off() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _receiver) = async_bridge(tmp.path());
+        assert_eq!(&*Gadget::search_prefixes(&bridge), ["as:"]);
+
+        Gadget::disable(&bridge);
+
+        assert!(Gadget::search_prefixes(&bridge).is_empty());
     }
 
     /// Runs the fixture's action `mode` and waits for its answer.
@@ -2129,7 +2365,7 @@ mod tests {
     fn a_shortcut_press_reaches_the_gadget_and_returns_its_outcome() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
-        bridge.ensure_instance().expect("instantiate");
+        Gadget::enable(&bridge).expect("the fixture enables");
         assert_eq!(last_press_seen_by_guest(&bridge), "none");
 
         let outcome =
@@ -2143,7 +2379,7 @@ mod tests {
     fn a_press_the_gadget_answers_with_nothing_returns_nothing() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
-        bridge.ensure_instance().expect("instantiate");
+        Gadget::enable(&bridge).expect("the fixture enables");
 
         let outcome =
             Gadget::handle_shortcut(&bridge, "quick-add").expect("the press is delivered");
@@ -2156,7 +2392,7 @@ mod tests {
     fn a_gadget_error_on_a_press_is_returned() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
-        bridge.ensure_instance().expect("instantiate");
+        Gadget::enable(&bridge).expect("the fixture enables");
 
         let error = Gadget::handle_shortcut(&bridge, "refuse")
             .expect_err("the guest refuses this shortcut");

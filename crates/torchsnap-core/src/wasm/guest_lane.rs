@@ -75,6 +75,18 @@ impl GuestTarget {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn open_requests(&self) -> usize {
+        self.table.open_requests()
+    }
+
+    /// Ends what the gadget started: its timers stop and its requests are
+    /// cancelled. The lane is closed separately.
+    pub(crate) fn shutdown(&self) {
+        self.timers.stop_all();
+        self.table.cancel_all();
+    }
+
     /// Makes the subscriptions of an update the running timers. The list is
     /// complete, so every call that answers one replaces the last list.
     fn apply_subscriptions(&self, update: &GadgetUpdate) {

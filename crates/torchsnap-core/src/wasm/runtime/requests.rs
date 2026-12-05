@@ -252,14 +252,13 @@ impl RequestTable {
         state.cancel(id);
     }
 
+    /// How many requests the table still holds.
+    #[cfg(test)]
+    pub(crate) fn open_requests(&self) -> usize {
+        self.shared.lock().entries.len()
+    }
+
     /// Ends every request and refuses new ones.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the bridge builds and drives the table when it wires the lane in"
-        )
-    )]
     pub(crate) fn cancel_all(&self) {
         let mut state = self.shared.lock();
         state.closed = true;

@@ -144,6 +144,18 @@ impl TimerSet {
         warnings
     }
 
+    /// Stops every timer.
+    pub(crate) fn stop_all(&self) {
+        let mut running = self
+            .running
+            .lock()
+            .expect("the timer lock is never poisoned");
+        for timer in running.values() {
+            timer.stopped.store(true, Ordering::SeqCst);
+        }
+        running.clear();
+    }
+
     /// The keys of the running timers, for tests.
     #[cfg(test)]
     fn keys(&self) -> Vec<String> {

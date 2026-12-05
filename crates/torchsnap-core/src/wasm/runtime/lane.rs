@@ -19,14 +19,6 @@
 // setting changes and completions between them batch.
 // =========================================================
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the bridge wires the lane in with the host imports"
-    )
-)]
-
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -43,6 +35,10 @@ pub(crate) enum Event {
     /// The `command` of an action on one of the gadget's results.
     Action(String),
     /// The `message` value of a settings page action item.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the settings action route constructs it")
+    )]
     SettingsAction(String),
     /// A setting of the gadget changed.
     Setting { key: String, value: String },
@@ -192,6 +188,7 @@ enum Job<T: LaneTarget> {
 }
 
 impl<T: LaneTarget> GadgetLane<T> {
+    #[cfg(test)]
     pub(crate) fn new(
         target: Arc<T>,
         clock: Arc<dyn Clock>,
@@ -279,6 +276,10 @@ impl<T: LaneTarget> GadgetLane<T> {
     }
 
     /// Queues a stats call and waits for it.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the stats route of the Settings page uses it")
+    )]
     pub(crate) fn run_stats(&self, item: &str, limit: Duration) -> Result<T::Stats, LaneError> {
         let (awaiter, waiting) = awaiter();
         if !self.shared.push(|state| {
@@ -297,6 +298,10 @@ impl<T: LaneTarget> GadgetLane<T> {
     }
 
     /// How long the running call has run, `None` when none runs.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the search guard for a busy lane uses it")
+    )]
     pub(crate) fn busy_for(&self) -> Option<Duration> {
         let busy_since = self.shared.lock().busy_since?;
         Some(
@@ -327,6 +332,11 @@ impl<T: LaneTarget> GadgetLane<T> {
         self.shared.changed.notify_all();
     }
 
+    /// What the lane drives.
+    pub(crate) fn target(&self) -> &Arc<T> {
+        &self.shared.target
+    }
+
     /// Whether the lane was closed: it takes nothing any more.
     pub(crate) fn is_closed(&self) -> bool {
         self.shared.lock().closed
@@ -346,6 +356,10 @@ impl<T: LaneTarget> GadgetLane<T> {
     }
 
     /// Waits until no call runs. `false` when `timeout` passed first.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the teardown waits for a running call")
+    )]
     pub(crate) fn wait_idle(&self, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
         let mut state = self.shared.lock();

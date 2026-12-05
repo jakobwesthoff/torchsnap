@@ -291,13 +291,6 @@ impl WasmGadgetInstance {
     }
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the bridge uses it once the host routes through gadget-events"
-    )
-)]
 impl WasmGadgetInstance {
     /// The table the gadget's `requests` imports use. Set by the bridge
     /// once the instance is built.
