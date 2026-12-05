@@ -426,6 +426,12 @@ SVG outside the subset shows the default icon. The subset:
   default, show the default icon), `use`, `symbol`, `mask`, `clipPath`,
   `pattern`, `filter`, `marker`, `image`, `text`, `foreignObject`, `switch`,
   an entity declaration, and compressed (`.svgz`) files.
+- The root: a `viewBox` of exactly four plain numbers (no units), or a `width`
+  and a `height` that are both plain numbers or `px` lengths when there is no
+  `viewBox`; anything else refuses the icon. `preserveAspectRatio` is
+  ignored; the picture is stretched to the square it is drawn in.
+- Strokes: a `stroke-width` (also one inherited from a group) is bounded where
+  a shape uses it, and a `stroke-miterlimit` above 10 refuses the icon.
 - Numbers: a length or coordinate (after its unit is converted to user units)
   is at most 100000, and at most as far as 500000 pixels reach at the rendered
   scale of the root's `viewBox` (976 units for a `viewBox` of 1 by 1, 62500

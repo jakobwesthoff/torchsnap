@@ -55,7 +55,7 @@ that a small document can trigger:
   outside the SVG namespace are left out with their content. Any other
   element refuses the document.
 - Attributes: one global list of structure and geometry attributes
-  (`viewBox`, `width`, `height`, `preserveAspectRatio`, `d`, `points`,
+  (`viewBox`, `width`, `height`, `d`, `points`,
   `x`, `y`, `x1`, `y1`, `x2`, `y2`, `cx`, `cy`, `r`, `rx`, `ry`, `fx`, `fy`,
   `fr`, `transform`, `gradientTransform`, `gradientUnits`, `spreadMethod`,
   `offset`) and of presentation properties (`fill`, `fill-opacity`,
@@ -68,7 +68,7 @@ that a small document can trigger:
   `data-*`, `version`, `baseProfile`, `lang`, `overflow`, `clip-rule`,
   `enable-background`, `color-interpolation*`, `image-rendering`,
   `text-rendering`, `font-*`, `text-*`, `letter-spacing`, `word-spacing`,
-  `dominant-baseline` and names starting with `-` are left out without a
+  `dominant-baseline`, `preserveAspectRatio` and names starting with `-` are left out without a
   refusal. The dash and marker properties pass as `none` and refuse any
   other value. Every other attribute refuses the document.
 - A `style` attribute is read with simplecss's declaration tokenizer, as
@@ -91,9 +91,25 @@ that a small document can trigger:
   ancestors, and 16384 tokens in all `d` and `points` values (counted
   generously; a character outside digits, signs, dots, `e`, separators and
   the path commands refuses the document).
+- The root: usvg takes the scale from the size of the root and its view box
+  and falls back to other values (a `width` and `height` in percent, a
+  `preserveAspectRatio` of `slice` that takes the larger scale, a view box it
+  cannot read). The rebuilt root therefore states the box and nothing else
+  about the scale: a `viewBox` of exactly four plain numbers (digits, signs,
+  a point, an exponent; separated by spaces or commas), else a `width` and
+  a `height` that are both plain numbers or `px` lengths, else the document
+  is refused. The rebuilt root has that view box, the same width and height
+  and no `preserveAspectRatio`, so usvg's scale is the one the number bound
+  below assumes.
+- Strokes: a `stroke-width` is inherited and applies in the space of the
+  shape that uses it, which a transform may have scaled. The width is carried
+  down the tree and checked at every shape against the bound of the shape's
+  own space; `inherit` takes the inherited value. A `stroke-miterlimit`
+  above 10 is refused (a ratio: the spike of a miter join is up to the limit
+  times the stroke width; usvg's default is 4).
 - Numbers: the lengths and coordinates of the numeric attributes (`width`,
   `height`, `viewBox`, `x`, `y`, `x1`..`y2`, `cx`, `cy`, `r`, `rx`, `ry`,
-  `fx`, `fy`, `fr`, `offset`, `stroke-width`, `stroke-miterlimit`) and every
+  `fx`, `fy`, `fr`, `offset`, `stroke-width`) and every
   number of `d` and `points` are at most 500000 device pixels at the scale
   the picture is rendered with (512 pixels over the smaller side of the root's
   view, from its `viewBox`, else its `width` and `height`, else 100), and never
@@ -102,7 +118,7 @@ that a small document can trigger:
   larger side of the view); an unknown unit refuses the document. The numbers
   of one `d` or `points` value are also bounded together, because relative
   commands add up. A `transform` or `gradientTransform` may use `translate`,
-  `scale`, `rotate` and `matrix` with their argument counts and no skew, each
+  `scale`, `rotate` and `matrix` with their argument counts and no skew (a rotation about a point counts its centre twice), each
   number within the bound of the space above; the scale and the shift of
   nested transforms are tracked as upper bounds and the bound of the values
   below shrinks with them.
