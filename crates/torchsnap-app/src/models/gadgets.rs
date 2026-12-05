@@ -345,7 +345,9 @@ impl GadgetsModel {
         }
         let port = self.port.clone();
         let gadget = id.to_owned();
-        let job = self.pool.run(cx, move || port.retry_enable(&gadget));
+        let job = self.pool.run_port(cx, "a background task failed", move || {
+            port.retry_enable(&gadget)
+        });
         let gadget = id.to_owned();
         let task = cx.spawn(async move |this, cx| {
             let shown = cx.background_executor().timer(MIN_RETRY_DISPLAY);
@@ -362,16 +364,12 @@ impl GadgetsModel {
     fn retry_finished(
         &mut self,
         id: String,
-        result: Result<Result<(), PortError>, crate::bridge::main_thread::BridgeError>,
+        result: Result<(), PortError>,
         cx: &mut Context<Self>,
     ) {
         self.retrying.remove(&id);
         self.failures = self.port.enable_failures();
-        let error = match result {
-            Ok(Ok(())) => None,
-            Ok(Err(error)) => Some(error.message),
-            Err(error) => Some(error.to_string()),
-        };
+        let error = result.err().map(|error| error.message);
         // The host records why `enable()` failed; an error before that
         // (an unknown gadget, a failed job) is shown in its place.
         if let Some(error) = error {

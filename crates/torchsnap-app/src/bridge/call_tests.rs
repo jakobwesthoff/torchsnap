@@ -195,3 +195,30 @@ async fn dropping_the_task_of_a_queued_image_decode_never_runs_it(cx: &mut TestA
 
     assert!(!ran.load(std::sync::atomic::Ordering::SeqCst));
 }
+
+#[gpui::test]
+async fn run_port_hands_on_the_ports_answer(cx: &mut TestAppContext) {
+    let task = cx.update(|cx| BlockingPool::TestExecutor.run_port(cx, "not used", || Ok(7)));
+    assert_eq!(task.await, Ok(7));
+}
+
+#[gpui::test]
+async fn run_port_keeps_the_ports_own_error(cx: &mut TestAppContext) {
+    let task = cx.update(|cx| {
+        BlockingPool::TestExecutor.run_port(cx, "not used", || {
+            Err::<(), _>(PortError::new("the disk is full"))
+        })
+    });
+    assert_eq!(task.await, Err(PortError::new("the disk is full")));
+}
+
+#[gpui::test]
+async fn run_port_words_a_lost_job_with_the_given_sentence(cx: &mut TestAppContext) {
+    let task = cx.update(|cx| BlockingPool::Failing.run_port(cx, "Could not clear it", || Ok(())));
+    let error = task.await.expect_err("the job was lost");
+    assert_eq!(error.message, "Could not clear it");
+    assert_eq!(
+        error.cause.expect("the loss is the cause").to_string(),
+        BridgeError::TaskFailed.to_string()
+    );
+}

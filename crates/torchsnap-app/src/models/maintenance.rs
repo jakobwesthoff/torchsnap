@@ -57,22 +57,24 @@ impl MaintenanceModel {
     pub fn frecency_stats(&self, cx: &App) -> Task<Result<Vec<Line>, PortError>> {
         let port = self.port.clone();
         let now = (self.clock)();
-        self.call(cx, "Could not read the frecency statistics", move || {
-            port.frecency_usage()
-                .map(|usage| frecency_lines(&usage, now))
-        })
+        self.pool
+            .run_port(cx, "Could not read the frecency statistics", move || {
+                port.frecency_usage()
+                    .map(|usage| frecency_lines(&usage, now))
+            })
     }
 
     pub fn clear_frecency(&self, cx: &App) -> Task<Result<(), PortError>> {
         let port = self.port.clone();
-        self.call(cx, "Could not clear the frecency history", move || {
-            port.clear_frecency()
-        })
+        self.pool
+            .run_port(cx, "Could not clear the frecency history", move || {
+                port.clear_frecency()
+            })
     }
 
     pub fn website_metadata_stats(&self, cx: &App) -> Task<Result<Vec<Line>, PortError>> {
         let port = self.port.clone();
-        self.call(
+        self.pool.run_port(
             cx,
             "Could not read the website metadata statistics",
             move || port.metadata_usage().map(|usage| metadata_lines(&usage)),
@@ -81,28 +83,11 @@ impl MaintenanceModel {
 
     pub fn clear_website_metadata(&self, cx: &App) -> Task<Result<(), PortError>> {
         let port = self.port.clone();
-        self.call(
+        self.pool.run_port(
             cx,
             "Could not clear the website metadata cache",
             move || port.clear_metadata(),
         )
-    }
-
-    /// Runs `work` on the pool. A job that did not finish (a panic, core
-    /// shutting down) becomes an error with `failure` as its sentence.
-    fn call<T: Send + 'static>(
-        &self,
-        cx: &App,
-        failure: &'static str,
-        work: impl FnOnce() -> Result<T, PortError> + Send + 'static,
-    ) -> Task<Result<T, PortError>> {
-        let job = self.pool.run(cx, work);
-        cx.background_executor().spawn(async move {
-            match job.await {
-                Ok(result) => result,
-                Err(error) => Err(PortError::caused_by(failure, error)),
-            }
-        })
     }
 }
 

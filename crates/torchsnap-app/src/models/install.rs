@@ -260,12 +260,13 @@ impl InstallModel {
         self.restarting = true;
         cx.notify();
         let port = self.port.clone();
-        let job = self.pool.run(cx, move || port.restart_to_apply());
+        let job = self
+            .pool
+            .run_port(cx, "Torchsnap did not restart", move || {
+                port.restart_to_apply()
+            });
         cx.spawn(async move |this, cx| {
-            let outcome = match job.await {
-                Ok(outcome) => outcome,
-                Err(error) => Err(PortError::caused_by("Torchsnap did not restart", error)),
-            };
+            let outcome = job.await;
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| match outcome {
                 Ok(()) => cx.emit(RestartStarted),
                 Err(error) => {
@@ -299,13 +300,9 @@ impl InstallModel {
         cx: &mut Context<Self>,
         call: impl FnOnce() -> Result<(), PortError> + Send + 'static,
     ) {
-        let job = self.pool.run(cx, call);
+        let job = self.pool.run_port(cx, failure, call);
         cx.spawn(async move |this, cx| {
-            let error = match job.await {
-                Ok(Ok(())) => return,
-                Ok(Err(error)) => error,
-                Err(error) => PortError::caused_by(failure, error),
-            };
+            let Err(error) = job.await else { return };
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 log::warn!("{failure}: {error}");
                 this.error = Some(error);

@@ -379,6 +379,21 @@ fn a_failed_retry_without_a_host_reason_shows_the_error(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn a_retry_whose_job_is_lost_shows_that_a_background_task_failed(cx: &mut TestAppContext) {
+    let rig = rig_on(BlockingPool::Failing, BlockingPool::TestExecutor, cx);
+    rig.model
+        .update(cx, |model, cx| model.retry_enable("clipboard-manager", cx));
+    cx.executor().advance_clock(MIN_RETRY_DISPLAY);
+    cx.run_until_parked();
+    assert_eq!(
+        rig.model.read_with(cx, |model, _| model
+            .enable_failure("clipboard-manager")
+            .map(str::to_owned)),
+        Some("a background task failed".to_owned())
+    );
+}
+
+#[gpui::test]
 async fn a_stats_call_reaches_the_gadget_and_returns_its_rows(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     let rows = vec![StatLine {

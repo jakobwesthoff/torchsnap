@@ -16,6 +16,7 @@ use tokio::task::JoinHandle;
 use torchsnap_core::image_pool::{DecodeSource, ImagePool, JobProbe, PoolJob, PoolRefused};
 
 use super::main_thread::BridgeError;
+use crate::ports::PortError;
 
 /// Aborts the tokio task when the GPUI task awaiting it is dropped.
 struct AbortOnDrop<T>(JoinHandle<T>);
@@ -289,6 +290,25 @@ impl BlockingPool {
             Self::ImageDecodeOn(PrivatePool(pool)) => call_image_decode(cx, pool, Some(source), f),
             other => DecodeJob::untracked(other.run(cx, f)),
         }
+    }
+
+    /// Runs a port call that can fail on the pool. A job that did not
+    /// finish (a panic, core shutting down) becomes a [`PortError`] with
+    /// `failure` as its sentence, so a model reports the lost job the way
+    /// it reports the port's own error.
+    pub fn run_port<T: Send + 'static>(
+        self,
+        cx: &App,
+        failure: &'static str,
+        work: impl FnOnce() -> Result<T, PortError> + Send + 'static,
+    ) -> Task<Result<T, PortError>> {
+        let job = self.run(cx, work);
+        cx.background_executor().spawn(async move {
+            match job.await {
+                Ok(result) => result,
+                Err(error) => Err(PortError::caused_by(failure, error)),
+            }
+        })
     }
 
     /// The counter of the image pool that goes up when room frees, for a
