@@ -135,6 +135,17 @@ pub(super) fn opened_parts(cx: &App) -> Option<(PathBuf, Arc<dyn SettingsStore>)
     Some((dirs.app_data_dir.clone(), Arc::clone(store)))
 }
 
+/// The data and cache directories and the settings store of the open
+/// store step, for the install start-up that runs before core starts.
+pub(crate) fn opened_install_parts(cx: &App) -> Option<(PathBuf, PathBuf, Arc<dyn SettingsStore>)> {
+    let (dirs, store) = cx.try_global::<OpenedStore>()?.0.as_ref()?.as_ref().ok()?;
+    Some((
+        dirs.app_data_dir.clone(),
+        dirs.app_cache_dir.clone(),
+        Arc::clone(store),
+    ))
+}
+
 /// The runtime built by [`start_runtime`], until `start` takes it.
 struct EarlyRuntime(Option<tokio::runtime::Runtime>);
 
