@@ -693,6 +693,9 @@ impl Launcher {
         open.user_input(now);
         // Typing answers no confirmation: it goes unanswered.
         open.confirm = None;
+        // The new query's answer selects its own initial stop, not the one
+        // a rebuild remembered.
+        open.remembered = None;
         open.query.clone_from(&query);
         // A new query selects its initial stop again.
         open.settle_selection(true);
@@ -780,6 +783,11 @@ impl Launcher {
             return;
         };
         open.user_input(now);
+        // A move before the first tree overrides the stop remembered for it,
+        // and one before the answer to a query the answer's initial stop,
+        // even when no stop shows yet to move to.
+        open.remembered = None;
+        open.initial_for = None;
         let (stops, layout) = open.stops();
         let geometry = StopGeometry {
             stops: &stops,
@@ -797,10 +805,6 @@ impl Launcher {
             return;
         };
         open.scroll = geometry.scroll_to_show(&target, open.scroll, room);
-        // A move before the first tree overrides the stop remembered for it,
-        // and one before the answer to a query the answer's initial stop.
-        open.remembered = None;
-        open.initial_for = None;
         open.selected_position = stops.iter().position(|stop| *stop == target).unwrap_or(0);
         open.selected = Some(target);
         self.tell_view_selection(Some(stamp), cx);
@@ -813,6 +817,8 @@ impl Launcher {
         let Some(open) = self.view.as_mut().filter(|open| open.confirm.is_none()) else {
             return;
         };
+        // The pointer on the view overrides the stop a rebuild remembered.
+        open.remembered = None;
         let Some(key) = open
             .shown_tree()
             .and_then(|tree| view_stops::stop_of(stop, tree))

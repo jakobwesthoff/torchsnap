@@ -1285,6 +1285,76 @@ fn a_remembered_item_the_rebuilt_view_no_longer_has_leaves_the_inline_selected(
     assert_eq!(selected(&launcher, cx), Some(inline_stop()));
 }
 
+/// The `=` view rebuilt after an Escape from a view it opened, with
+/// banana remembered and no tree yet.
+fn rebuilding_with_banana_remembered(
+    cx: &mut TestAppContext,
+) -> (Arc<ViewPort>, Entity<Launcher>, &mut VisualTestContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        tree_update(1, 1, calc_tree(&["apple", "banana"], false), 0),
+    );
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down down");
+    open_from(&launcher, request("entry", ""), OpenOrigin::View, cx);
+    escape(cx);
+    assert!(launcher.read_with(cx, |launcher, _| {
+        launcher
+            .view
+            .as_ref()
+            .is_some_and(|open| open.remembered == Some(item_stop("banana")))
+    }));
+    (port, launcher, cx)
+}
+
+#[gpui::test]
+fn typing_during_a_rebuild_overrides_the_remembered_stop(cx: &mut TestAppContext) {
+    let (port, launcher, cx) = rebuilding_with_banana_remembered(cx);
+
+    // The matcher keeps banana for this query.
+    type_query(&launcher, "=an", cx);
+    port.deliver(
+        3,
+        tree_update(3, 1, calc_tree(&["apple", "banana"], false), 0),
+    );
+    cx.run_until_parked();
+
+    assert_eq!(selected(&launcher, cx), Some(inline_stop()));
+}
+
+#[gpui::test]
+fn a_move_during_a_rebuild_overrides_the_remembered_stop(cx: &mut TestAppContext) {
+    let (port, launcher, cx) = rebuilding_with_banana_remembered(cx);
+
+    press(cx, "down");
+    port.deliver(
+        3,
+        tree_update(3, 1, calc_tree(&["apple", "banana"], false), 0),
+    );
+    cx.run_until_parked();
+
+    assert_eq!(selected(&launcher, cx), Some(inline_stop()));
+}
+
+#[gpui::test]
+fn a_hover_during_a_rebuild_overrides_the_remembered_stop(cx: &mut TestAppContext) {
+    let (port, launcher, cx) = rebuilding_with_banana_remembered(cx);
+
+    launcher.update(cx, |launcher, cx| {
+        launcher.hover_view_stop(SurfaceStop::Item(0), cx);
+    });
+    port.deliver(
+        3,
+        tree_update(3, 1, calc_tree(&["apple", "banana"], false), 0),
+    );
+    cx.run_until_parked();
+
+    assert_eq!(selected(&launcher, cx), Some(inline_stop()));
+}
+
 #[gpui::test]
 fn a_rebuild_that_fails_goes_one_more_level_back_with_the_gadgets_reason(cx: &mut TestAppContext) {
     let port = stack_port();
