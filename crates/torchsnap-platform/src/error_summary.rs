@@ -25,6 +25,15 @@ pub(crate) fn chain(error: &(dyn std::error::Error + 'static)) -> String {
     text
 }
 
+/// The first error of type `T` among `error`'s sources, `error` included.
+#[cfg(target_os = "macos")]
+pub(crate) fn find_source<'a, T: std::error::Error + 'static>(
+    error: &'a (dyn std::error::Error + 'static),
+) -> Option<&'a T> {
+    std::iter::successors(Some(error), |error| error.source())
+        .find_map(|error| error.downcast_ref::<T>())
+}
+
 /// The macOS tests compare errors; no other platform has such a test.
 #[cfg(target_os = "macos")]
 #[derive(Debug, PartialEq, Eq)]

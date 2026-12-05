@@ -13,7 +13,9 @@
 //! and takes the directory as a parameter, which keeps every test away
 //! from the user's real login items.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use anyhow::Context as _;
 
 use crate::{LoginItem, PlatformError, PlatformResult};
 
@@ -94,47 +96,48 @@ impl LoginItem for MacLoginItem {
     fn set_enabled(&self, enabled: bool) -> PlatformResult<()> {
         const OPERATION: &str = "LoginItem::set_enabled";
         let plist = self.plist_path(OPERATION)?;
-        if !enabled {
-            return match std::fs::remove_file(&plist) {
-                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                    Err(PlatformError::failed(
-                        OPERATION,
-                        format!("could not remove {}: {error}", plist.display()),
-                    ))
-                }
-                _ => Ok(()),
-            };
-        }
+        let changed = if enabled {
+            self.write_plist(&plist)
+        } else {
+            remove_plist(&plist)
+        };
+        changed.map_err(|source| PlatformError::failed(OPERATION, source))
+    }
+}
 
+impl MacLoginItem {
+    fn write_plist(&self, plist: &Path) -> anyhow::Result<()> {
         let executable = self
             .executable
             .as_deref()
-            .ok_or_else(|| PlatformError::failed(OPERATION, "the executable path is unknown"))?;
-        if !executable.is_absolute() {
-            return Err(PlatformError::failed(
-                OPERATION,
-                format!("{} is not an absolute path", executable.display()),
-            ));
-        }
+            .ok_or_else(|| anyhow::anyhow!("the executable path is unknown"))?;
+        anyhow::ensure!(
+            executable.is_absolute(),
+            "{} is not an absolute path",
+            executable.display()
+        );
         let agents_dir = plist.parent().expect("the plist path has a directory");
-        std::fs::create_dir_all(agents_dir).map_err(|error| {
-            PlatformError::failed(
-                OPERATION,
-                format!("could not create {}: {error}", agents_dir.display()),
-            )
-        })?;
-        std::fs::write(&plist, launch_agent_plist(&executable.to_string_lossy())).map_err(|error| {
-            PlatformError::failed(
-                OPERATION,
-                format!("could not write {}: {error}", plist.display()),
-            )
-        })
+        std::fs::create_dir_all(agents_dir)
+            .with_context(|| format!("create {}", agents_dir.display()))?;
+        std::fs::write(plist, launch_agent_plist(&executable.to_string_lossy()))
+            .with_context(|| format!("write {}", plist.display()))
+    }
+}
+
+/// A plist that is already gone counts as removed.
+fn remove_plist(plist: &Path) -> anyhow::Result<()> {
+    match std::fs::remove_file(plist) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(error).with_context(|| format!("remove {}", plist.display()))
+        }
+        _ => Ok(()),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error_summary::{chain, find_source};
 
     const EXECUTABLE: &str = "/Applications/Torchsnap.app/Contents/MacOS/torchsnap";
 
@@ -284,5 +287,53 @@ mod tests {
             .set_enabled(true)
             .expect_err("directory is blocked");
         assert!(matches!(error, PlatformError::Failed { .. }));
+        assert!(
+            find_source::<std::io::Error>(&error).is_some(),
+            "the OS error is a source: {}",
+            chain(&error)
+        );
+        assert!(
+            chain(&error).contains("create"),
+            "the step is named: {}",
+            chain(&error)
+        );
+    }
+
+    #[test]
+    fn a_plist_that_cannot_be_removed_keeps_the_os_error_as_its_source() {
+        let dir = tempfile::tempdir().expect("temp dir is creatable");
+        // A non-empty directory where the plist belongs: `remove_file`
+        // refuses it for a reason other than "not found".
+        let plist = dir.path().join("Torchsnap.plist");
+        std::fs::create_dir(&plist).expect("creates");
+        std::fs::write(plist.join("inner"), "x").expect("writes");
+
+        let error = item(dir.path())
+            .set_enabled(false)
+            .expect_err("a directory is not removed as a file");
+
+        assert!(
+            find_source::<std::io::Error>(&error).is_some(),
+            "{}",
+            chain(&error)
+        );
+        assert!(chain(&error).contains("remove"), "{}", chain(&error));
+    }
+
+    #[test]
+    fn a_plist_that_cannot_be_written_keeps_the_os_error_as_its_source() {
+        let dir = tempfile::tempdir().expect("temp dir is creatable");
+        std::fs::create_dir(dir.path().join("Torchsnap.plist")).expect("creates");
+
+        let error = item(dir.path())
+            .set_enabled(true)
+            .expect_err("a directory is not written as a file");
+
+        assert!(
+            find_source::<std::io::Error>(&error).is_some(),
+            "{}",
+            chain(&error)
+        );
+        assert!(chain(&error).contains("write"), "{}", chain(&error));
     }
 }
