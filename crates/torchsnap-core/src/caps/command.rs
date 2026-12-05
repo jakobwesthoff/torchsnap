@@ -319,15 +319,54 @@ impl CommandCap {
         self
     }
 
+    /// Starts a command. Every check runs and the spawn directories are
+    /// made here, so a denial or a missing directory is a start error and
+    /// creates nothing. The returned future runs the child and owns the
+    /// directories: they go when it ends, after the child has exited or
+    /// been killed. Firing the sender kills the child and its group;
+    /// dropping the future kills the child.
+    pub fn start(
+        &self,
+        binary: &str,
+        options: CommandOptions,
+    ) -> Result<
+        (
+            impl Future<Output = Result<CommandResult, CommandCapError>> + Send + 'static,
+            tokio::sync::oneshot::Sender<()>,
+        ),
+        CommandCapError,
+    > {
+        let prepared = self.prepare(binary, options)?;
+        let (kill, killed) = tokio::sync::oneshot::channel();
+        Ok((prepared.execute(killed), kill))
+    }
+
     /// Execute a command if the `(binary, argv)` pair matches
-    /// a compiled permission rule. Handles cwd resolution,
-    /// environment filtering, process spawn, timeout
-    /// enforcement, and output capping.
+    /// a compiled permission rule, blocking the calling thread until it
+    /// ends. Handles cwd resolution, environment filtering, process
+    /// spawn, timeout enforcement, and output capping.
     pub fn run(
         &self,
         binary: &str,
         options: CommandOptions,
     ) -> Result<CommandResult, CommandCapError> {
+        let prepared = self.prepare(binary, options)?;
+        // The sender is dropped at once: nothing can ask a blocking run to
+        // stop, and a dropped sender never fires the receiver.
+        let (_, never_killed) = tokio::sync::oneshot::channel();
+        tokio::task::block_in_place(|| {
+            let runtime_handle = tokio::runtime::Handle::current();
+            runtime_handle.block_on(prepared.execute(never_killed))
+        })
+    }
+
+    /// Every check of a call and the spawn directories, before anything
+    /// runs.
+    fn prepare(
+        &self,
+        binary: &str,
+        options: CommandOptions,
+    ) -> Result<PreparedRun, CommandCapError> {
         let Ok(rule) = argv_matcher::matches(&self.rules, binary, &options.args) else {
             return Err(CommandCapError::denied(format!(
                 "no `[[permissions.command]]` rule accepts `{binary}` with the given argv"
@@ -357,8 +396,6 @@ impl CommandCap {
             _ => None,
         };
 
-        // Lives until `run` returns, after the child has exited or been
-        // killed, so the directories outlast every use by the child.
         let spawn_dirs = SpawnDirs::create(&self.spawn_base)
             .map_err(|e| {
                 CommandCapError::spawn_failed_by(
@@ -377,21 +414,49 @@ impl CommandCap {
 
         let env = build_command_env(std::env::vars_os(), &spawn_dirs, &env_overrides);
 
-        let timeout_ms = resolve_timeout_ms(options.timeout_ms);
-        let max_output_bytes = resolve_max_output_bytes(options.max_output_bytes);
-
-        tokio::task::block_in_place(|| {
-            let runtime_handle = tokio::runtime::Handle::current();
-            runtime_handle.block_on(run_child_with_caps(
-                binary,
-                &options.args,
-                &cwd,
+        Ok(PreparedRun {
+            call: ChildCall {
+                binary: binary.to_owned(),
+                args: options.args,
+                cwd,
                 env,
-                options.stdin,
-                timeout_ms,
-                max_output_bytes,
-            ))
+                stdin: options.stdin,
+                timeout_ms: resolve_timeout_ms(options.timeout_ms),
+                max_output_bytes: resolve_max_output_bytes(options.max_output_bytes),
+            },
+            spawn_dirs,
         })
+    }
+}
+
+/// What a child is started with.
+struct ChildCall {
+    binary: String,
+    args: Vec<String>,
+    cwd: PathBuf,
+    env: Vec<(std::ffi::OsString, std::ffi::OsString)>,
+    stdin: Option<Vec<u8>>,
+    timeout_ms: u64,
+    max_output_bytes: u64,
+}
+
+/// A call that passed every check, with its directories made.
+struct PreparedRun {
+    call: ChildCall,
+    spawn_dirs: SpawnDirs,
+}
+
+impl PreparedRun {
+    /// Runs the child. The directories are held to the end, after the
+    /// child has exited or been killed, so they outlast every use by the
+    /// child.
+    async fn execute(
+        self,
+        killed: tokio::sync::oneshot::Receiver<()>,
+    ) -> Result<CommandResult, CommandCapError> {
+        let outcome = run_child_with_caps(self.call, killed).await;
+        drop(self.spawn_dirs);
+        outcome
     }
 }
 
@@ -1050,21 +1115,35 @@ fn build_command_env(
 // =========================================================
 
 async fn run_child_with_caps(
-    binary: &str,
-    args: &[String],
-    cwd: &std::path::Path,
-    env: Vec<(std::ffi::OsString, std::ffi::OsString)>,
-    stdin_bytes: Option<Vec<u8>>,
-    timeout_ms: u64,
-    max_output_bytes: u64,
+    call: ChildCall,
+    mut killed: tokio::sync::oneshot::Receiver<()>,
 ) -> Result<CommandResult, CommandCapError> {
     use std::process::Stdio;
     use tokio::io::AsyncWriteExt;
+    use tokio::sync::oneshot::error::TryRecvError;
 
-    let mut command = tokio::process::Command::new(binary);
+    let ChildCall {
+        binary,
+        args,
+        cwd,
+        env,
+        stdin: stdin_bytes,
+        timeout_ms,
+        max_output_bytes,
+    } = call;
+
+    // A kill that arrived while the call waited to start ends it before a
+    // child exists. A dropped sender is no kill.
+    let mut killed = match killed.try_recv() {
+        Ok(()) => return Err(cancelled()),
+        Err(TryRecvError::Empty) => Some(killed),
+        Err(TryRecvError::Closed) => None,
+    };
+
+    let mut command = tokio::process::Command::new(&binary);
     command
-        .args(args)
-        .current_dir(cwd)
+        .args(&args)
+        .current_dir(&cwd)
         .env_clear()
         .envs(env)
         .stdin(if stdin_bytes.is_some() {
@@ -1073,7 +1152,10 @@ async fn run_child_with_caps(
             Stdio::null()
         })
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::piped())
+        // A future dropped mid-run ends its child; the group is ended by
+        // the kill path or the tail of this function.
+        .kill_on_drop(true);
 
     #[cfg(unix)]
     command.process_group(0);
@@ -1112,7 +1194,8 @@ async fn run_child_with_caps(
     // outlives the group kill keeps the pipes open, and awaiting a
     // reader would wait for it.
     let timeout = tokio::time::Duration::from_millis(timeout_ms);
-    let finished = tokio::time::timeout(timeout, async {
+    let finished = tokio::select! {
+        finished = tokio::time::timeout(timeout, async {
         let status = loop {
             tokio::select! {
                 status = child.wait() => break status,
@@ -1151,8 +1234,9 @@ async fn run_child_with_caps(
         })
         .await;
         Ok((status, drained.ok()))
-    })
-    .await;
+    }) => Some(finished),
+        () = kill_requested(&mut killed) => None,
+    };
 
     let abort_pipes = |stdin_task: &Option<tokio::task::JoinHandle<std::io::Result<()>>>| {
         stdout_task.abort();
@@ -1163,17 +1247,17 @@ async fn run_child_with_caps(
     };
 
     let outcome = match finished {
-        Ok(Ok((status, Some((stdout_join, stderr_join))))) => {
+        Some(Ok(Ok((status, Some((stdout_join, stderr_join)))))) => {
             abort_pipes(&stdin_task);
             finished_call(status, stdout_join, stderr_join)
         }
-        Ok(Ok((_, None))) => {
+        Some(Ok(Ok((_, None)))) => {
             // The child exited but something it started still holds
             // its pipes, so the output is not complete.
             abort_pipes(&stdin_task);
             Err(CommandCapError::Timeout)
         }
-        Ok(Err(e)) => {
+        Some(Ok(Err(e))) => {
             abort_pipes(&stdin_task);
             crate::best_effort::discard(
                 kill_child_with_grace(&mut child, group).await,
@@ -1181,13 +1265,21 @@ async fn run_child_with_caps(
             );
             Err(e)
         }
-        Err(_elapsed) => {
+        Some(Err(_elapsed)) => {
             abort_pipes(&stdin_task);
             crate::best_effort::discard(
                 kill_child_with_grace(&mut child, group).await,
                 "the timeout is the one reported; the kill is cleanup",
             );
             Err(CommandCapError::Timeout)
+        }
+        None => {
+            abort_pipes(&stdin_task);
+            crate::best_effort::discard(
+                kill_child_with_grace(&mut child, group).await,
+                "the cancellation is the one reported; the kill is cleanup",
+            );
+            Err(cancelled())
         }
     };
 
@@ -1198,6 +1290,23 @@ async fn run_child_with_caps(
     // ago.
     signal_group(group, GroupSignal::Kill);
     outcome
+}
+
+/// Completes when a kill is fired. A dropped sender is no kill: the wait
+/// then never ends, so the call is bounded by its timeout alone.
+async fn kill_requested(killed: &mut Option<tokio::sync::oneshot::Receiver<()>>) {
+    if let Some(receiver) = killed
+        && receiver.await.is_ok()
+    {
+        return;
+    }
+    std::future::pending::<()>().await;
+}
+
+/// The error of a call that was killed on request. Nobody reads it: the
+/// request table has dropped the entry by the time the kill is fired.
+fn cancelled() -> CommandCapError {
+    CommandCapError::spawn_failed("the command was cancelled")
 }
 
 /// The result of a command that exited and let go of its pipes.
@@ -3127,13 +3236,16 @@ end if";
     ) -> Result<CommandResult, CommandCapError> {
         let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
         let call = run_child_with_caps(
-            binary,
-            &args,
-            std::path::Path::new("/"),
-            vec![],
-            stdin,
-            timeout_ms,
-            max_output_bytes,
+            ChildCall {
+                binary: binary.to_owned(),
+                args,
+                cwd: PathBuf::from("/"),
+                env: vec![],
+                stdin,
+                timeout_ms,
+                max_output_bytes,
+            },
+            tokio::sync::oneshot::channel().1,
         );
         tokio::time::timeout(tokio::time::Duration::from_secs(15), call)
             .await
@@ -3269,5 +3381,207 @@ end if";
         let result = result.expect("the shell exits normally");
         assert_eq!(result.exit_code, Some(0));
         assert!(group_ends_soon(group), "the group {group} is still running");
+    }
+
+    // ─── the awaited twin ─────────────────────────────────
+
+    /// Runs `start` to its end.
+    async fn start_and_wait(
+        cap: &CommandCap,
+        binary: &str,
+        opts: CommandOptions,
+    ) -> Result<CommandResult, CommandCapError> {
+        let (future, _kill) = cap.start(binary, opts)?;
+        future.await
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_started_command_is_denied_before_its_spawn_dir_exists() {
+        let root = tempfile::TempDir::new().expect("tempdir");
+        let (cap, base) = cap_with_spawn_base(root.path());
+        let mut guest_cwd = options(&[]);
+        guest_cwd.cwd = Some(root.path().to_string_lossy().into_owned());
+        let mut undeclared_env = options(&[]);
+        undeclared_env.env = vec![("GIT_DIR".into(), "x".into())];
+        let denials = [
+            ("argv no rule accepts", options(&["unexpected-argument"])),
+            ("cwd without a rule cwd", guest_cwd),
+            ("env not declared", undeclared_env),
+        ];
+
+        for (case, opts) in denials {
+            let result = cap.start("/bin/pwd", opts);
+
+            assert!(
+                matches!(result, Err(CommandCapError::PermissionDenied { .. })),
+                "{case}: the start must be refused"
+            );
+            assert_eq!(entries(&base), Vec::<String>::new(), "{case}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_started_command_runs_and_its_spawn_dirs_are_gone_after() {
+        let root = tempfile::TempDir::new().expect("tempdir");
+        let (cap, base) = cap_with_spawn_base(root.path());
+
+        let (future, _kill) = cap.start("/bin/pwd", options(&[])).expect("pwd starts");
+        assert_eq!(
+            entries(&base).len(),
+            1,
+            "the directories exist from the start"
+        );
+        let result = future.await.expect("pwd runs");
+
+        let cwd = stdout_line(&result);
+        assert!(cwd.starts_with(&*base.canonicalize().unwrap().to_string_lossy()));
+        assert!(!std::path::Path::new(&cwd).exists());
+        assert_eq!(entries(&base), Vec::<String>::new());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_started_command_that_times_out_is_a_timeout_and_leaves_no_dirs() {
+        let root = tempfile::TempDir::new().expect("tempdir");
+        let (cap, base) = cap_with_spawn_base(root.path());
+        let mut opts = options(&["-c", "sleep 5"]);
+        opts.timeout_ms = Some(150);
+
+        let result = start_and_wait(&cap, "/bin/sh", opts).await;
+
+        assert!(
+            matches!(result, Err(CommandCapError::Timeout)),
+            "{result:?}"
+        );
+        assert_eq!(entries(&base), Vec::<String>::new());
+    }
+
+    /// A fifo the test reads to learn that the child got as far as the
+    /// script's `echo > fifo`, without sleeping.
+    #[cfg(unix)]
+    fn make_fifo(path: &std::path::Path) {
+        use std::os::unix::ffi::OsStrExt;
+        let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).expect("path has no NUL");
+        // SAFETY: `c_path` is a valid NUL-terminated string.
+        let made = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
+        assert_eq!(made, 0, "mkfifo failed");
+    }
+
+    #[cfg(unix)]
+    async fn read_fifo(path: std::path::PathBuf) -> String {
+        tokio::task::spawn_blocking(move || std::fs::read_to_string(path).expect("read the fifo"))
+            .await
+            .expect("the reader ends")
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn firing_the_kill_ends_the_child_and_keeps_the_dirs_until_it_has_exited() {
+        let scratch = tempfile::TempDir::new().expect("tempdir");
+        let root = tempfile::TempDir::new().expect("tempdir");
+        let (cap, base) = cap_with_spawn_base(root.path());
+        let pid_file = scratch.path().join("pid");
+        let mark_file = scratch.path().join("mark");
+        let gate = scratch.path().join("gate");
+        make_fifo(&gate);
+        let script = format!(
+            "echo $$ > '{pid}'; trap '[ -d \"$PWD\" ] && echo alive > \"{mark}\"; exit 0' TERM; \
+             echo ready > '{gate}'; sleep 30 & wait",
+            pid = pid_file.display(),
+            mark = mark_file.display(),
+            gate = gate.display(),
+        );
+        let mut opts = options(&["-c", &script]);
+        opts.timeout_ms = Some(60_000);
+        let (future, kill) = cap.start("/bin/sh", opts).expect("sh starts");
+        let task = tokio::spawn(future);
+
+        read_fifo(gate).await;
+        assert_eq!(entries(&base).len(), 1, "the dirs exist while it runs");
+        kill.send(()).expect("the future still listens");
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(10), task)
+            .await
+            .expect("the kill ends the future")
+            .expect("the task does not panic");
+
+        assert!(ended.is_err(), "a killed command is no result: {ended:?}");
+        let pid: i32 = std::fs::read_to_string(&pid_file)
+            .expect("the child noted its pid")
+            .trim()
+            .parse()
+            .expect("a process id");
+        // SAFETY: signal 0 only asks whether the process exists.
+        let alive = unsafe { libc::kill(pid, 0) } == 0;
+        assert!(!alive, "the child {pid} outlived the kill");
+        assert_eq!(
+            std::fs::read_to_string(&mark_file)
+                .expect("the trap ran")
+                .trim(),
+            "alive",
+            "the spawn directory existed when the child was told to end"
+        );
+        assert_eq!(entries(&base), Vec::<String>::new());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn dropping_the_future_without_a_kill_ends_the_child() {
+        let scratch = tempfile::TempDir::new().expect("tempdir");
+        let root = tempfile::TempDir::new().expect("tempdir");
+        let (cap, _base) = cap_with_spawn_base(root.path());
+        let fifo = scratch.path().join("alive");
+        make_fifo(&fifo);
+        // `exec` makes `sleep` the child itself, holding the fifo's write
+        // end: the read below sees the end of the file only when it dies.
+        let script = format!("exec 3> '{}'; exec sleep 30", fifo.display());
+        let mut opts = options(&["-c", &script]);
+        opts.timeout_ms = Some(60_000);
+        let (future, _kill) = cap.start("/bin/sh", opts).expect("sh starts");
+        let task = tokio::spawn(future);
+        let (opened_tx, opened_rx) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            use std::io::Read;
+            let mut file = std::fs::File::open(&fifo).expect("open the fifo");
+            opened_tx.send(()).expect("the test listens");
+            let mut sink = Vec::new();
+            file.read_to_end(&mut sink)
+                .expect("read until the writers are gone");
+        });
+        opened_rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the child opened the fifo");
+
+        task.abort();
+        crate::best_effort::discard(task.await, "the aborted task ends with a cancellation");
+
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            reader.join().expect("the reader ends");
+            done_tx.send(()).expect("the test listens");
+        });
+        done_rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the child survived the drop of its future");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_kill_fired_before_the_spawn_starts_no_child() {
+        let scratch = tempfile::TempDir::new().expect("tempdir");
+        let root = tempfile::TempDir::new().expect("tempdir");
+        let (cap, base) = cap_with_spawn_base(root.path());
+        let witness = scratch.path().join("ran");
+        let script = format!("echo ran > '{}'", witness.display());
+        let (future, kill) = cap
+            .start("/bin/sh", options(&["-c", &script]))
+            .expect("sh starts");
+        kill.send(()).expect("the future still listens");
+
+        let result = future.await;
+
+        assert!(result.is_err(), "{result:?}");
+        assert!(!witness.exists(), "a child was spawned after the kill");
+        assert_eq!(entries(&base), Vec::<String>::new());
     }
 }
