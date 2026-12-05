@@ -180,7 +180,7 @@ fn install(tray: Rc<dyn Tray>, cx: &mut App) {
 }
 
 /// The settings model, absent before the app's models exist.
-fn settings_model(cx: &App) -> Option<Entity<SettingsModel>> {
+pub(crate) fn settings_model(cx: &App) -> Option<Entity<SettingsModel>> {
     cx.try_global::<AppState>()?
         .models
         .as_ref()

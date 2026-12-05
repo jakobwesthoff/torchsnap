@@ -83,12 +83,14 @@ const REGULAR_PHASE: Duration = Duration::from_millis(100);
 /// tiling window managers such as yabai only attach to apps they have seen
 /// as Regular. Windows of an app they never attached to stay unmanaged, so
 /// the app is Regular for [`REGULAR_PHASE`] before it drops back to
-/// Accessory.
+/// Accessory. With "Show in Dock" on it stays Regular: the phase ends in
+/// the state `dock::shown` holds, which `dock::init` sets while the phase
+/// runs.
 fn announce_to_window_managers(window: Rc<dyn NativeWindow>, cx: &mut App) {
     window.set_regular_activation(true);
     cx.spawn(async move |cx| {
         cx.background_executor().timer(REGULAR_PHASE).await;
-        window.set_regular_activation(false);
+        cx.update(|cx| window.set_regular_activation(crate::dock::shown(cx)));
     })
     .detach();
 }
@@ -195,6 +197,7 @@ mod tests {
     use torchsnap_ui::theme::Theme;
 
     use super::*;
+    use crate::test_support::settings::{FakeSettings, settings_model};
 
     #[gpui::test]
     fn the_system_setting_reaches_the_theme_and_follows_changes(cx: &mut TestAppContext) {
@@ -281,6 +284,63 @@ mod tests {
                 "NativeWindow::set_regular_activation true",
                 "NativeWindow::set_regular_activation false"
             ]
+        );
+    }
+
+    #[gpui::test]
+    fn the_startup_phase_ends_in_the_switch_on_when_the_dock_is_shown(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        cx.update(|cx| {
+            let settings = settings_model(
+                FakeSettings::new([("showInDock", serde_json::json!(true))]),
+                cx,
+            );
+            announce_to_window_managers(fake.main_thread().window, cx);
+            crate::dock::start(fake.main_thread().window, settings, cx);
+        });
+
+        cx.executor().advance_clock(REGULAR_PHASE);
+
+        assert_eq!(
+            fake.calls(),
+            [
+                "NativeWindow::set_regular_activation true",
+                "NativeWindow::set_regular_activation true",
+                "NativeWindow::set_regular_activation true"
+            ],
+            "the announcement, the Dock setting and the end of the phase; never Accessory"
+        );
+    }
+
+    #[gpui::test]
+    fn switching_the_dock_on_during_the_startup_phase_keeps_the_app_regular(
+        cx: &mut TestAppContext,
+    ) {
+        let fake = Fake::new();
+        let settings = cx.update(|cx| {
+            let settings = settings_model(FakeSettings::new([]), cx);
+            announce_to_window_managers(fake.main_thread().window, cx);
+            crate::dock::start(fake.main_thread().window, settings.clone(), cx);
+            settings
+        });
+        cx.executor().advance_clock(REGULAR_PHASE / 2);
+        cx.update(|cx| {
+            settings.update(cx, |settings, cx| {
+                settings.set::<torchsnap_core::settings::keys::ShowInDock>(true, cx);
+            });
+        });
+        cx.run_until_parked();
+
+        cx.executor().advance_clock(REGULAR_PHASE);
+
+        assert_eq!(
+            fake.calls(),
+            [
+                "NativeWindow::set_regular_activation true",
+                "NativeWindow::set_regular_activation true",
+                "NativeWindow::set_regular_activation true"
+            ],
+            "the announcement, the switch and the end of the phase; never Accessory"
         );
     }
 

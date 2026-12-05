@@ -11,6 +11,7 @@ pub mod adapters;
 pub mod app_state;
 pub mod bridge;
 pub mod crash;
+pub mod dock;
 pub mod file_log;
 pub mod install;
 pub mod keymap;

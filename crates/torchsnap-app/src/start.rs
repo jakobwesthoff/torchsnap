@@ -27,7 +27,7 @@ use crate::ports::maintenance::MaintenancePort;
 use crate::ports::settings::SettingsPort;
 use crate::ports::shortcuts::ShortcutsPort;
 use crate::ports::welcome::WelcomePort;
-use crate::{install, keymap, models, platform, shortcuts, tray, update, welcome, windows};
+use crate::{dock, install, keymap, models, platform, shortcuts, tray, update, welcome, windows};
 
 /// One method per start step, in the order [`run`] calls them.
 pub trait StartSteps {
@@ -51,6 +51,7 @@ pub trait StartSteps {
     fn feature_models(&mut self, cx: &mut App);
     fn keymap(&mut self, cx: &mut App);
     fn tray(&mut self, cx: &mut App);
+    fn dock(&mut self, cx: &mut App);
     fn attach_intake(&mut self, cx: &mut App);
     fn reopen_settings(&mut self, cx: &mut App);
     fn update_marker(&mut self, cx: &mut App);
@@ -77,6 +78,7 @@ pub fn run(steps: &mut impl StartSteps, cx: &mut App) -> bool {
     steps.feature_models(cx);
     steps.keymap(cx);
     steps.tray(cx);
+    steps.dock(cx);
     steps.attach_intake(cx);
     steps.reopen_settings(cx);
     steps.update_marker(cx);
@@ -235,6 +237,10 @@ impl StartSteps for AppStart {
         tray::init(cx);
     }
 
+    fn dock(&mut self, cx: &mut App) {
+        dock::init(cx);
+    }
+
     fn attach_intake(&mut self, cx: &mut App) {
         install::attach_intake(cx);
     }
@@ -389,6 +395,9 @@ mod tests {
         fn tray(&mut self, _: &mut App) {
             self.steps.push("tray");
         }
+        fn dock(&mut self, _: &mut App) {
+            self.steps.push("dock");
+        }
         fn attach_intake(&mut self, _: &mut App) {
             self.steps.push("attach_intake");
         }
@@ -430,6 +439,7 @@ mod tests {
                 "feature_models",
                 "keymap",
                 "tray",
+                "dock",
                 "attach_intake",
                 "reopen_settings",
                 "update_marker",
