@@ -30,6 +30,10 @@ When "Install and Restart" fails, "Try Again" in the update window starts a new 
   - `Base64` (a feed signature that is not valid base64) still shows the generic "Updating failed: <plugin message>"; it belongs with the "could not be verified" text. A test needs a dev-dependency on base64 0.22.1, the plugin's version (src-tauri uses 0.23.1).
   - The "administrator password" wording for `AuthenticationFailed` looks unreachable on macOS: only the plugin's Linux install returns that error, while the macOS install reports a failed admin move as `Io`.
 
+## State in the GPUI rewrite (2026-11-15, branch rw-wu)
+
+The GPUI update window (`crates/torchsnap-app/src/windows/update/`) shows the failure message in its own box with a "Copy details" button, so the wording of a failure can be copied. "Try Again" still starts a new manual check (`UpdateModel::check_now`), because `Phase::Failed` in core carries only `message`. Still open: the failing step in `Phase::Failed`, a retry of the download instead of a new check, and the plugin's full error chain (`{e:#}`) in the detail or the app log.
+
 ## Open questions
 
 - Retry with the kept `Update` handle, or always check again before downloading.

@@ -22,6 +22,10 @@ After an in-app update, Torchsnap restarts into the new version and is meant to 
 - The show happens but is undone at once: the app is not frontmost right after the restart, so the panel may get a `tauri://blur` and the launcher's blur dismiss (`src/launcher/visibility.ts`) hides it again.
 - The queued show never fires, for example because the frontend reports its layout before `setup` queues the show, so `take_pending_show` sees nothing.
 
+## State in the GPUI rewrite (2026-11-15, branch rw-wu)
+
+The GPUI app takes the marker at start step 20 (`update::take_marker`) and shows the launcher through the registry's launcher control; a test covers the marker consumption. Whether the launcher stays visible after a real restart is unverified and needs the rehearsal against R10's local feed.
+
 ## Suggested next step
 
 Reproduce with a test feed (start the installed build with `open --env TORCHSNAP_UPDATE_FEED=<url>`, as the project CLAUDE.md describes), log the marker write and take, the show step and any dismiss with its source, then decide the fix.
