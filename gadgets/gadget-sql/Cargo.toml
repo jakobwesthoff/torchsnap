@@ -1,0 +1,16 @@
+[package]
+name = "torchsnap-gadget-sql"
+version = "0.1.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "What a gadget's SQL may use: the allowlists, the function replacements, the limits and the size bound that the host and the SDK's SQL fake put on a gadget's connection"
+
+# Native only: `torchsnap-core` takes it, and the SDK under its `testing`
+# feature. The bundled SQLite does not build for `wasm32-wasip2` without a
+# WASI C sysroot, so `just check-gadgets` leaves this crate out.
+
+[dependencies]
+anyhow = "1"
+rusqlite = { version = "0.40", default-features = false, features = ["bundled", "hooks", "limits"] }
+torchsnap-gadget-ui = { version = "0.8.0", path = "../gadget-ui" }

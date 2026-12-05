@@ -7467,6 +7467,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "toml 1.2.1+spec-1.1.0",
+ "torchsnap-gadget-sql",
  "torchsnap-gadget-ui",
  "ulid",
  "unicode-normalization",
@@ -7479,6 +7480,15 @@ dependencies = [
  "wasmtime-wasi-io",
  "wit-parser",
  "zip",
+]
+
+[[package]]
+name = "torchsnap-gadget-sql"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rusqlite",
+ "torchsnap-gadget-ui",
 ]
 
 [[package]]

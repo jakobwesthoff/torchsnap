@@ -25,6 +25,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use rusqlite::Connection;
+use torchsnap_gadget_sql::limits::{TOO_LARGE, TRIGGER_DEPTH};
+use torchsnap_gadget_sql::{overrides, policy};
 
 use super::SqlValue;
 use super::sql_storage::{
@@ -35,8 +37,6 @@ use super::sql_storage::{
 pub(crate) mod alloc;
 mod busy;
 mod functions;
-mod overrides;
-mod policy;
 mod size;
 
 pub use alloc::GADGET_BUDGET;
@@ -69,11 +69,6 @@ impl DatabaseLimits {
     };
 }
 
-/// What a gadget reads when SQLite ran out of memory although the gadget's
-/// budget did not refuse anything.
-const TOO_LARGE: &str = "the statement compiles to more than 25 000 instructions \
-                         or needs more memory than SQLite could get";
-
 /// How long a caller waits past a statement's deadline, or past the abort,
 /// for the statement to answer: the progress handler stops a loop at its
 /// next look, which comes well within this.
@@ -85,12 +80,6 @@ const POLL: Duration = Duration::from_millis(10);
 /// How long a statement the host itself sends (the rollback of a
 /// transaction the gadget left open) may run.
 const HOST_STATEMENT: Duration = Duration::from_secs(2);
-
-/// How deeply the trigger programs of one statement, and the actions of
-/// foreign keys, may fire each other. Each program that has fired another
-/// keeps its registers until that one returns, and each has an instruction
-/// limit of its own.
-const TRIGGER_DEPTH: i32 = 16;
 
 /// How long dropping a database waits for its worker to close the
 /// connection.
@@ -704,3 +693,10 @@ fn serve(
 
 #[cfg(test)]
 mod tests;
+
+/// The tests of the function replacements of `torchsnap_gadget_sql` on a
+/// gadget's connection.
+#[cfg(test)]
+mod overrides_on_a_connection {
+    mod tests;
+}

@@ -114,7 +114,7 @@ pub(super) fn denials(listed: &[Listed]) -> Vec<Denial> {
 /// Replaces every function a gadget may not call on `conn`. Fails when
 /// SQLite refuses one replacement, so a connection is never left with
 /// part of them.
-pub(super) fn install(conn: &Connection) -> anyhow::Result<()> {
+pub fn install(conn: &Connection) -> anyhow::Result<()> {
     let listed = list_functions(conn).context("list SQLite's functions")?;
     for denial in denials(&listed) {
         replace(conn, &denial).with_context(|| format!("replace {}()", denial.name))?;

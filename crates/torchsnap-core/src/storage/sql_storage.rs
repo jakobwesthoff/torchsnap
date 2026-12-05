@@ -16,18 +16,19 @@
 // serde-serializable for a future WASM gadget boundary.
 //
 // Gadgets send SQL verbatim, so every connection is confined
-// to its own database file (see `confine_connection`).
+// to its own database file (see `torchsnap_gadget_sql::confine`).
 // =========================================================
 
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context, Result};
-use rusqlite::config::DbConfig;
-use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::limits::Limit;
-use rusqlite::{Connection, Transaction, TransactionBehavior, ffi};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use rusqlite_migration::{M, Migrations};
+use torchsnap_gadget_sql::limits::{
+    MAX_GUEST_COLUMNS, MAX_GUEST_FUNCTION_ARGS, MAX_GUEST_INSTRUCTIONS, MAX_GUEST_SQL_BYTES,
+};
 
 // =========================================================
 // SqlValue — query parameters
@@ -607,7 +608,8 @@ pub(super) fn open_confined(db_path: &std::path::Path) -> Result<Connection> {
     }
     let conn = Connection::open(db_path).with_context(|| format!("open {}", db_path.display()))?;
     configure_connection(&conn).context("configure database connection")?;
-    confine_connection(&conn).context("confine database connection")?;
+    torchsnap_gadget_sql::confine::confine_connection(&conn)
+        .context("confine database connection")?;
     Ok(conn)
 }
 
@@ -708,23 +710,6 @@ pub(super) fn query_map_on<T>(
     }
     Ok(result)
 }
-
-/// The most columns one statement of a gadget may have. A row's size is
-/// checked column by column, so this keeps that check short.
-const MAX_GUEST_COLUMNS: i32 = torchsnap_gadget_ui::limits::SQL_COLUMNS as i32;
-
-/// The most arguments one function call of a gadget may take. A call is one
-/// instruction that nothing interrupts, and a variadic JSON call walks its
-/// document once per path argument. SQLite's own default until 3.48.
-const MAX_GUEST_FUNCTION_ARGS: i32 = 127;
-
-/// The most instructions one statement of a gadget may compile to. A
-/// statement without a loop is never looked at by the progress handler, so
-/// this is what keeps its work finite when its caller gave it up.
-const MAX_GUEST_INSTRUCTIONS: i32 = 25_000;
-
-/// The longest SQL text of one statement of a gadget.
-const MAX_GUEST_SQL_BYTES: i32 = 1024 * 1024;
 
 /// Sets each limit of `limits` on `conn` and returns what it was, to put
 /// back with [`restore_limits`]. A limit that fails to set puts back the
@@ -1022,79 +1007,6 @@ fn configure_connection(conn: &Connection) -> Result<()> {
     conn.pragma_update(None, "cache_size", -2000)
         .context("set cache_size")?;
     Ok(())
-}
-
-// =========================================================
-// Connection Confinement
-//
-// A gadget's `[storage.sql]` grants its own database file and
-// nothing else, but SQLite can open further files from SQL:
-// `ATTACH` reads and writes any SQLite file the user can
-// access and creates new ones, and `VACUUM INTO` writes a copy
-// of the database to any path. Both open the other file
-// through an attach, which plain `VACUUM` uses as well, so
-// plain `VACUUM` is unavailable on these connections.
-//
-// A few pragmas change SQLite state shared by every
-// connection in the process, the host's own stores included.
-//
-// SQLite runs inside the host process and parses the database
-// file there. SQL that writes the structures SQLite parses by
-// hand (the schema table through `writable_schema`, the
-// internal tables of FTS and R*Tree indexes) can feed that
-// parser crafted bytes, which defensive mode refuses.
-// =========================================================
-
-/// Pragmas whose effect reaches beyond the connection that runs
-/// them. `temp_store_directory` (and `data_store_directory`, its
-/// Windows counterpart) picks the directory where every
-/// connection creates its temporary files. `soft_heap_limit` and
-/// `hard_heap_limit` cap the memory of all connections together,
-/// so a tiny limit makes every database in the app fail.
-const PROCESS_WIDE_PRAGMAS: &[&str] = &[
-    "temp_store_directory",
-    "data_store_directory",
-    "soft_heap_limit",
-    "hard_heap_limit",
-];
-
-/// Deny attaches, detaches and process-wide pragmas, allow no
-/// attached database at all as a second barrier should the
-/// authorizer ever be missing, and turn on defensive mode.
-fn confine_connection(conn: &Connection) -> Result<()> {
-    conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)
-        .context("limit attached databases")?;
-    conn.authorizer(Some(authorize))
-        .context("install SQL authorizer")?;
-    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)
-        .context("turn on defensive mode")?;
-    Ok(())
-}
-
-/// SQLite asks this for every action while it prepares a
-/// statement; a denied statement fails to prepare with "not
-/// authorized" and never runs.
-pub(super) fn authorize(ctx: AuthContext<'_>) -> Authorization {
-    match ctx.action {
-        // rusqlite reports an attach or detach whose argument is
-        // not a string literal (`ATTACH ? AS x`, `ATTACH 'a' || 'b'
-        // AS x`) as `Unknown` with the raw action code.
-        AuthAction::Attach { .. }
-        | AuthAction::Detach { .. }
-        | AuthAction::Unknown {
-            code: ffi::SQLITE_ATTACH | ffi::SQLITE_DETACH,
-            ..
-        } => Authorization::Deny,
-        // SQLite passes the pragma name as written in the statement.
-        AuthAction::Pragma { pragma_name, .. }
-            if PROCESS_WIDE_PRAGMAS
-                .iter()
-                .any(|denied| denied.eq_ignore_ascii_case(pragma_name)) =>
-        {
-            Authorization::Deny
-        }
-        _ => Authorization::Allow,
-    }
 }
 
 // =========================================================

@@ -815,6 +815,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "torchsnap-gadget-sql"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rusqlite",
+ "torchsnap-gadget-ui",
+]
+
+[[package]]
 name = "torchsnap-gadget-ui"
 version = "0.8.0"
 dependencies = [

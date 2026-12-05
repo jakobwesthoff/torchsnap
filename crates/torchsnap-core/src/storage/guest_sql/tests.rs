@@ -961,29 +961,27 @@ fn a_gadget_statement_uses_json_and_window_functions() {
     );
 }
 /// SQLite's internal functions do not show in its function list, so the
-/// ones the guest lists name are added by hand.
+/// ones the guest lists name are added by hand. This is the host's SQLite;
+/// the tests of `torchsnap-gadget-sql` check the one of the gadgets
+/// workspace.
 #[test]
 fn every_sqlite_function_is_allowed_or_denied_for_gadgets() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let conn = crate::storage::raw_connection(&dir.path().join("functions.sqlite3"));
-    let mut statement = conn
-        .prepare("SELECT DISTINCT name FROM pragma_function_list")
-        .expect("prepare");
-    let names: Vec<String> = statement
-        .query_map([], |row| row.get(0))
-        .expect("query")
-        .collect::<Result<_, _>>()
-        .expect("rows");
+    let listed: i64 = conn
+        .query_row(
+            "SELECT count(DISTINCT name) FROM pragma_function_list",
+            [],
+            |row| row.get(0),
+        )
+        .expect("SQLite lists its functions");
 
-    let undecided: Vec<&String> = names
-        .iter()
-        .filter(|name| policy::decided_lists(name) != 1)
-        .collect();
+    let undecided = policy::undecided_functions(&conn).expect("SQLite lists its functions");
 
-    assert!(names.len() > 100, "{names:?}");
+    assert!(listed > 100, "{listed} functions");
     assert!(
         undecided.is_empty(),
-        "allow or deny these in `policy.rs`: {undecided:?}"
+        "allow or deny these in `torchsnap-gadget-sql`'s `policy.rs`: {undecided:?}"
     );
 }
 

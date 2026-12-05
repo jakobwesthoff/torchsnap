@@ -17,6 +17,7 @@
 // function that is in neither list.
 // =========================================================
 
+use rusqlite::Connection;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 
 /// Settings a gadget may read and change. Each changes only the gadget's
@@ -239,9 +240,8 @@ const ALLOWED_FUNCTIONS: &[&str] = &[
 ];
 
 /// Functions a gadget may not call, and why. The authorizer refuses every
-/// function that is not allowed; this list lets the test tell a function
-/// refused on purpose from one nobody has looked at.
-#[cfg(test)]
+/// function that is not allowed; this list lets [`undecided_functions`]
+/// tell a function refused on purpose from one nobody has looked at.
 const DENIED_FUNCTIONS: &[(&str, &str)] = &[
     (
         "json_patch",
@@ -279,20 +279,33 @@ const DENIED_FUNCTIONS: &[(&str, &str)] = &[
 ];
 
 /// Whether a gadget may call `function`.
-pub(super) fn function_allowed(function: &str) -> bool {
+pub fn function_allowed(function: &str) -> bool {
     listed(ALLOWED_FUNCTIONS, function)
 }
 
-/// How many of the two lists name `function`, for the test that keeps
-/// every function of SQLite in exactly one.
-#[cfg(test)]
-pub(super) fn decided_lists(function: &str) -> usize {
+/// How many of the two lists name `function`.
+fn decided_lists(function: &str) -> usize {
     usize::from(listed(ALLOWED_FUNCTIONS, function))
         + usize::from(
             DENIED_FUNCTIONS
                 .iter()
                 .any(|(denied, _)| denied.eq_ignore_ascii_case(function)),
         )
+}
+
+/// The functions `conn` lists in `pragma_function_list` that neither list
+/// names, or that both name. The tests of each workspace call it on their
+/// own SQLite, so a function a new SQLite adds fails the test where it
+/// lands.
+pub fn undecided_functions(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut statement = conn.prepare("SELECT DISTINCT name FROM pragma_function_list")?;
+    let names = statement
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(names
+        .into_iter()
+        .filter(|name| decided_lists(name) != 1)
+        .collect())
 }
 
 /// The `dbstat` module walks every page of the database in one instruction
@@ -303,8 +316,8 @@ fn is_dbstat(name: &str) -> bool {
 
 /// The authorizer of a gadget's connection: the host's confinement first,
 /// then the allowlists.
-pub(super) fn authorize_guest(ctx: AuthContext<'_>) -> Authorization {
-    if super::super::sql_storage::authorize(ctx) == Authorization::Deny {
+pub fn authorize_guest(ctx: AuthContext<'_>) -> Authorization {
+    if crate::confine::authorize(ctx) == Authorization::Deny {
         return Authorization::Deny;
     }
     let allowed = match ctx.action {
@@ -323,3 +336,6 @@ pub(super) fn authorize_guest(ctx: AuthContext<'_>) -> Authorization {
         Authorization::Deny
     }
 }
+
+#[cfg(test)]
+mod tests;

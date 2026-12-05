@@ -53,6 +53,7 @@ tempfile = "3.27.0"
 thiserror = "2"
 tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "net", "io-util", "process", "rt", "rt-multi-thread", "macros"] }
 toml = "1.1.2"
+torchsnap-gadget-sql = { version = "0.1.0", path = "../../gadgets/gadget-sql" }
 torchsnap-gadget-ui = { version = "0.8.0", path = "../../gadgets/gadget-ui" }
 ulid = "3.0"
 unicode-normalization = "0.1.26"

@@ -230,13 +230,6 @@ fn a_host_store_has_no_size_bound() {
     assert_eq!(bound("PRAGMA temp.max_page_count"), [NO_BOUND]);
 }
 
-#[test]
-fn a_bound_below_one_page_still_bounds_at_one_page() {
-    assert_eq!(super::pages_for(100, 4096), 1);
-    assert_eq!(super::pages_for(8192, 4096), 2);
-    assert_eq!(super::pages_for(8191, 4096), 1);
-}
-
 // =========================================================
 // A database that is already larger
 // =========================================================

@@ -204,6 +204,7 @@ const CRATE_RULES: &[CrateRule] = &[
             "torchsnap-platform",
             "torchsnap-app",
             "torchsnap-gadget-ui",
+            "torchsnap-gadget-sql",
             "torchsnap-sign-update",
         ],
         direct_bans: &["objc2*"],
@@ -216,6 +217,22 @@ const CRATE_RULES: &[CrateRule] = &[
     CrateRule {
         name: "torchsnap-gadget-ui",
         transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
+        direct_bans: &[],
+    },
+    // The SQL rules of a gadget's connection, which the SDK's fake takes
+    // as well, so it may use only the model crate's limits.
+    CrateRule {
+        name: "torchsnap-gadget-sql",
+        transitive_bans: &[
+            "gpui*",
+            "tauri*",
+            "torchsnap-core",
+            "torchsnap-platform",
+            "torchsnap-ui",
+            "torchsnap-app",
+            "torchsnap-markdown",
+            "torchsnap-sign-update",
+        ],
         direct_bans: &[],
     },
     CrateRule {
@@ -1051,6 +1068,25 @@ mod planted {
             [
                 "torchsnap-gadget-ui depends on gpui (banned: gpui*)",
                 "torchsnap-gadget-ui depends on torchsnap-core (banned: torchsnap-*)",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_sql_rules_crate_depending_on_core_or_gpui_is_caught() {
+        let graph = graph(&[
+            ("torchsnap-gadget-sql", "torchsnap-core"),
+            ("torchsnap-gadget-sql", "torchsnap-gadget-ui"),
+            ("torchsnap-gadget-sql", "helper"),
+            ("helper", "gpui"),
+        ]);
+        let mut violations = dependency_violations(&graph, CRATE_RULES);
+        violations.sort();
+        assert_eq!(
+            violations,
+            [
+                "torchsnap-gadget-sql depends on gpui (banned: gpui*)",
+                "torchsnap-gadget-sql depends on torchsnap-core (banned: torchsnap-core)",
             ]
         );
     }
