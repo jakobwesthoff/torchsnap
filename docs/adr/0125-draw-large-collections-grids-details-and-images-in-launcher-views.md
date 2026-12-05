@@ -91,8 +91,10 @@ Node state:
 Keys and focus:
 
 - Tab and Shift+Tab move among the card's controls: the search field, a
-  notice's or a confirmation's buttons, a view's links (those of its
-  inline first) and its detail pane, kept inside the card.
+  notice's or a confirmation's buttons, a view's links in the order the
+  view shows them (above its inline, in it, then below) and its detail
+  pane, kept inside the card. While a confirmation waits, Tab walks only
+  the field and the confirmation's buttons.
 - While a control other than the field has focus, the arrows, Left,
   Right and Return leave the selection to it. Escape then takes focus
   back to the field and does nothing else, and the Escape hints say

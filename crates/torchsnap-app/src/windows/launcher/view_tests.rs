@@ -4983,10 +4983,15 @@ fn a_long_host_is_cut_from_the_front() {
     assert!(elided.ends_with(".example.com"));
 }
 
-/// A view whose inline holds a link above the [`LINKS`] markdown.
+/// The markdown of the display node above the inline.
+const HEAD: &str = "[head](https://head.example.net/) above";
+
+/// A view with a link in a display node above its inline, a link in the
+/// inline, and the [`LINKS`] markdown below it.
 fn inline_link_view() -> (Arc<ViewTree>, String) {
     const NOTE: &str = "[docs](https://docs.example.org/start) and more";
     let node: ui::Node<String> = ui::vstack()
+        .child(ui::markdown(HEAD).key("head"))
         .child(
             ui::inline("result", "Docs", ui::markdown(NOTE).key("note"))
                 .primary("Copy", "copy".to_owned()),
@@ -5009,7 +5014,7 @@ fn inline_link_view() -> (Arc<ViewTree>, String) {
 }
 
 #[gpui::test]
-fn the_views_inline_links_come_first_in_the_tab_walk_and_open_with_return(cx: &mut TestAppContext) {
+fn the_tab_walk_takes_a_views_links_in_the_order_the_view_shows_them(cx: &mut TestAppContext) {
     const NOTE: &str = "[docs](https://docs.example.org/start) and more";
     let (tree, path) = inline_link_view();
     let port = calc();
@@ -5020,7 +5025,7 @@ fn the_views_inline_links_come_first_in_the_tab_walk_and_open_with_return(cx: &m
         with_content(
             update(1, 1, Some(tree), None, None, 0),
             &[],
-            &[(path.as_str(), NOTE), ("/notes", LINKS)],
+            &[(path.as_str(), NOTE), ("/notes", LINKS), ("/head", HEAD)],
         ),
     );
     cx.run_until_parked();
@@ -5031,8 +5036,14 @@ fn the_views_inline_links_come_first_in_the_tab_walk_and_open_with_return(cx: &m
     tab(cx);
     assert_eq!(
         footer_primary(&launcher, cx).as_deref(),
+        Some("Opens head.example.net"),
+        "the link above the inline comes first"
+    );
+    tab(cx);
+    assert_eq!(
+        footer_primary(&launcher, cx).as_deref(),
         Some("Opens docs.example.org"),
-        "the inline's link comes first"
+        "then the inline's"
     );
     press_and_release(cx, "enter");
     assert_eq!(opened_links(&port.calls()), [(1, format!("{path}#link0"))]);
