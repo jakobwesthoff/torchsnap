@@ -54,7 +54,7 @@ From Jakob (asqr rounds, 2026-11-15 from 19:18):
 - Product and taste questions while Jakob is away: Claude decides and marks them "decided by Claude, for review" in `LOG/for-jakob.md`.
 - Gates are lighter for the rewrite (`LOG/plans/rewrite-test-policy.md`): failing test first and run alone, per commit fmt plus clippy on touched crates plus filtered tests, the full check before delivering a package and after merges.
 
-Decided by Claude for Jakob's review (2026-11-15): launcher footer says "view not available yet" for a custom view; the dev-only mascot debug panel is not ported (todo filed); `mascotMode` becomes one three-way choice (Off, Full, Sidekick) and the settings schema gains `enabled_when` with several conditions; gadget settings actions and stats use the existing gadget message channel with a reserved name prefix, no WIT change; `torchsnap-core` joins the new root workspace while `src-tauri` keeps its own lockfile until removal.
+Decided by Claude for Jakob's review (2026-11-15): launcher footer says "view not available yet" for a custom view; the dev-only mascot debug panel is not ported, each draw is logged as a debug record instead; `mascotMode` becomes one three-way choice (Off, Full, Sidekick) and the settings schema gains `enabled_when` with several conditions; gadget settings actions and stats use the existing gadget message channel with a reserved name prefix, no WIT change; `torchsnap-core` joins the new root workspace while `src-tauri` keeps its own lockfile until removal.
 
 Architecture facts the steps rely on (details in ARCH): core owns truth and models mirror it, views only read models; one port trait per model with a fake; two crossing points between tokio and the GPUI foreground (`pump`, `call`); every window exists only while shown (the `order-out` hide mode is deleted); windows are modules of `torchsnap-app` and never import each other; components are controlled and know nothing about Torchsnap; platform code sits behind traits with fakes; core modules leave `src-tauri` by copy, not move, so the Tauri build on the branch keeps compiling until removal.
 
@@ -71,7 +71,6 @@ Open, as todos that point here with `Part of`:
 - "Finish the ADRs, repository docs and todo sweep after the rewrite": X5 backlinks, X7, R12 and X8.
 - "Assemble, sign and package the GPUI app without the Tauri bundler": R5 final release recipes and R12.
 - "Decide how gadgets provide UI without a WebView": must be settled before a real release.
-- "Port the mascot debug panel of the dev builds to GPUI": parked.
 - The accessibility umbrella (`01KMH2C7PEM81PX3TWGQHSZ4TJ`) with its gap todos, the Linux build of the GPUI app and the Homebrew cask todo, filed during the sweep.
 
 The release itself (version decided later, not 0.17.0 yet) and the sibling docs and website follow once the open steps close. The 43 React and Tauri todos were deleted or converted by the sweep (the Tauri 3 tracking todo went with them).

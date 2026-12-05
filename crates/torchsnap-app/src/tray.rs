@@ -253,15 +253,6 @@ pub fn sync(view: TrayView, cx: &mut App) {
     cx.global_mut::<Shown>().view = view;
 }
 
-/// Starts a manual check. The model asks for its window itself, once
-/// the check is under way, so the tray opens nothing here.
-fn check_for_updates(cx: &mut App) {
-    match crate::update::try_model(cx) {
-        Some(model) => model.update(cx, |model, cx| model.check_now(cx)),
-        None => log::warn!("there is no update model, so the tray cannot check for updates"),
-    }
-}
-
 /// Runs what a tray click or menu choice asks for. Called on the main
 /// thread, from the queue the platform's sink posts to.
 pub fn handle(event: TrayEvent, cx: &mut App) {
@@ -281,7 +272,7 @@ pub fn handle(event: TrayEvent, cx: &mut App) {
 fn run(action: TrayAction, cx: &mut App) {
     let request = match action {
         TrayAction::OpenLauncher => OpenRequest::Launcher,
-        TrayAction::CheckForUpdates => return check_for_updates(cx),
+        TrayAction::CheckForUpdates => return crate::update::check_for_updates(cx),
         TrayAction::OpenSettings => OpenRequest::Settings { section: None },
         TrayAction::OpenConsole => OpenRequest::Console,
         TrayAction::Quit => return app_state::quit(cx),

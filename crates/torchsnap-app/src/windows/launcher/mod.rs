@@ -159,6 +159,7 @@ fn snapshot_icon(icon: &EntryIcon) -> String {
         EntryIcon::HeroIcon(name) => format!("heroicon:{name}"),
         EntryIcon::AssetIcon(path) => format!("asset:{}", path.display()),
         EntryIcon::Emoji(emoji) => format!("emoji:{emoji}"),
+        EntryIcon::DataUrl(url) => url.clone(),
     }
 }
 
@@ -795,7 +796,7 @@ impl Launcher {
             Some(EntryIcon::Emoji(emoji)) => ResultIcon::emoji(emoji.clone()),
             // An icon nobody asked for yet is requested by the next
             // `request_visible_icons`; until then it shows as loading.
-            Some(asset @ EntryIcon::AssetIcon(_)) => {
+            Some(asset @ (EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_))) => {
                 match self.icons.peek(&IconKey::new(asset.clone(), icon_pixels)) {
                     Some(IconState::Ready(image)) => ResultIcon::image(image.clone()),
                     Some(IconState::Failed) => ResultIcon::fallback(),
@@ -814,7 +815,7 @@ impl Launcher {
         let assets: Vec<EntryIcon> = self.results.entries()[visible]
             .iter()
             .filter_map(|entry| entry.icon.clone())
-            .filter(|icon| matches!(icon, EntryIcon::AssetIcon(_)))
+            .filter(|icon| matches!(icon, EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_)))
             .collect();
         for asset in assets {
             let key = IconKey::new(asset, pixel_size);
@@ -1878,6 +1879,25 @@ mod tests {
 
         launcher.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
+        launcher.read_with(cx, |launcher, _| {
+            assert!(launcher.icons.peek(&key).is_some())
+        });
+    }
+
+    #[gpui::test]
+    fn a_data_url_icon_is_requested_like_an_asset_icon(cx: &mut TestAppContext) {
+        let icon = EntryIcon::DataUrl("data:image/png;base64,AAAA".into());
+        let mut with_icon = entry(0, "app", &[]);
+        with_icon.icon = Some(icon.clone());
+        let (launcher, cx) = launcher(backend(Vec::new()), cx);
+        let key = cx.update(|window, _| IconKey::new(icon, icon_pixel_size(window)));
+
+        launcher.update(cx, |launcher, cx| {
+            launcher.results.apply_batch("test".into(), vec![with_icon]);
+            cx.notify();
+        });
+        cx.run_until_parked();
+
         launcher.read_with(cx, |launcher, _| {
             assert!(launcher.icons.peek(&key).is_some())
         });

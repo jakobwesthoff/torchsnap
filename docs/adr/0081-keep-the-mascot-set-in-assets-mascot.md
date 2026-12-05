@@ -39,7 +39,9 @@ The mascot set lives in `assets/mascot/`:
   WebP files and the three data files from `assets/mascot/`.
 
 The debug panel that ADR 59 describes for `tauri dev` builds is not
-ported to the GPUI app.
+ported to the GPUI app. Each draw writes one debug record to the
+developer console instead, with the pool and its share, the character,
+the variant, the conditions that held and the recent list.
 
 ## Consequences
 

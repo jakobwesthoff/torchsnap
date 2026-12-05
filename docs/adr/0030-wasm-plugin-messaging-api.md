@@ -136,10 +136,9 @@ methods.)
   store and frontend already speak JSON.
 - **Streaming via `Channel` exposed to WIT** — out of scope.
   WASM plugins can't trivially hold a Tauri `Channel` (no
-  Tauri runtime in the wasmtime sandbox), and the existing
-  channel-lifecycle todo (see
-  `01KN30TH27X0ARV9A5CEKKWGPW-add-explicit-close-signaling-for-gadget-channels.md`)
-  needs to land first to define the lifecycle semantics. Adding
+  Tauri runtime in the wasmtime sandbox), and an explicit
+  close signal for gadget channels needs to be defined first
+  to settle the lifecycle semantics. Adding
   a `messaging-stream` sub-interface later is purely additive.
 - **A proc macro for dispatching by method name on the plugin
   side** — premature. Plain `match` works fine for the v1

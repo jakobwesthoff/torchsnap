@@ -30,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shows only the selected record's source, `o` only its operation and
   `c` copies its line with a "Copied" confirmation. The selected row is
   marked and shows its Copy button.
+- A strip under the GPUI developer console list shows its keys as key
+  caps with a label each: Up and Down, Page Up and Page Down, Home and
+  End, Command K to clear and Command F to filter. While a record is
+  selected it adds `s`, `o` and `c`. The strip and the key bindings come
+  from one table, and screen readers read each hint as "Command K,
+  Clear".
 - Debug builds of the GPUI app write gadget log records of level info
   and above to stderr as `torchsnap WARN gadget:<id>: <message>`, also
   while the developer console is off. Nothing is collected for the
@@ -78,6 +84,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The GPUI build does not port the dev builds' mascot debug panel. Each
+  mascot draw writes one debug record to the developer console instead,
+  with the time, the chosen pool and its share, the character, the
+  variant, the conditions that held and the recent list.
 - On a small work area the GPUI launcher keeps the card 16 points above
   the bottom of the work area. It shows fewer than 8 result rows when
   they do not fit, scrolls the rest, and PageUp/PageDown move by the
@@ -161,6 +171,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In the GPUI build, gadget icons draw everything the icon protocol
+  allows. A manifest `icon` of `emoji:<character>` shows the character,
+  and a `data:image/...;base64,` icon, also of a result entry, shows
+  the image. A result entry's relative `AssetIcon` path shows the file
+  from the gadget's archive; a path that is absolute or leaves the
+  gadget shows the default icon. Icons, also website favicons, can be
+  PNG, WebP, ICO, JPEG, GIF (first frame) or SVG, at most 1 MiB, and for
+  the pixel formats at most 1024 pixels a side. A `data:` icon may be
+  base64 or percent-encoded. Before, these icons showed the default icon.
+- In the GPUI build, the Check for Updates menu action opened an update
+  window that did not check. It starts a manual check now, and the
+  window comes up with it.
+- In the GPUI build, "Check for Updates" in the settings General page did
+  nothing. It starts a manual check and opens the update window now.
 - In the GPUI build, "Developer Tools..." never showed in the tray menu.
   It shows while the developer console is on, also when the app starts
   with the console on, and hides when it is switched off.
