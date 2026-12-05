@@ -14,6 +14,8 @@ Jakob reported on 2026-11-16 (first test of the rewrite, release binary from `ca
 
 Not reproduced by the lead (2026-11-16). Known from the code: the settings window is opened with `WindowKind::Normal` and a transparent titlebar (`appears_transparent: true`, custom traffic-light position) in `crates/torchsnap-app/src/windows/settings/window.rs` (`options`); the app runs with the Accessory activation policy like the Tauri build, and Jakob's yabai has no rule for Torchsnap. The Tauri build's windows tiled for him (implied by his report).
 
+First observation (2026-11-16 16:10, read-only `yabai -m query --windows` while Jakob's GPUI bundle from torchsnap-rewrite ran, no Torchsnap window visible): yabai lists one window of the app (`app: torchsnap`, empty title, `level: 0`, `layer: normal`, `is-visible: false`) with `has-ax-reference: false`, `role: ""`, `subrole: ""`, `can-resize: false`. A managed window such as Ghostty's shows `role: AXWindow`, `subrole: AXStandardWindow`, `has-ax-reference: true`. yabai manages only windows it can reach through the Accessibility API, so the missing AX reference is the likely cause. Not yet checked: the same query with the Settings window open, and which window this one is.
+
 Hypotheses, unverified: yabai only manages windows whose accessibility role is `AXWindow` with subrole `AXStandardWindow` and that are resizable and on a normal level; the rewrite's own accessibility tree (`torchsnap_ui::a11y`) or GPUI's window setup may give the window a different subrole, or GPUI's style mask or collection behaviour may differ from Tauri's (tao) windows.
 
 ## Suggested fix
