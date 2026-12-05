@@ -2,51 +2,33 @@
 title: "Add a `!` prefix mode with a bang browser to the bangs gadget"
 kind: feature
 component: gadgets
+status: blocked
 tags: [ux]
 ---
 
 # Add a `!` prefix mode with a bang browser to the bangs gadget
 
-Register `!` as a search prefix for the bangs gadget, enabling an
-exclusive browsing and search mode with a dedicated custom UI, similar
-to how `:` activates the emoji picker.
+Typing `!` alone, or `!` with part of a trigger or service name, should open a bang browser in the bangs gadget: a launcher view that lists and searches the bangs, the way `:` opens the emoji picker. The browser is a launcher view, which step U4 of the gadget API plan brings, so this waits for it.
 
 ## Behaviour
 
-- Typing `!` alone activates the bang browser, showing a custom UI with:
-  - Recently/frequently used bangs (frecency-ranked) at the top
-  - A searchable list of all available bangs
-  - Category grouping or filtering (data available in the `category` column)
-  - Service name, trigger, and domain displayed per entry
-- Typing `!` followed by text fuzzy-searches through bang triggers and service
-  names (e.g. `!goo` narrows to Google, Google Maps, etc.)
-- Selecting a bang from the list inserts it into the query or immediately
-  prompts for search terms
+- `!` alone opens the bang browser:
+  - recently and frequently used bangs (frecency-ranked) at the top,
+  - a searchable list of all bangs,
+  - grouping or filtering by category (the `category` column of the `bangs` table, `gadgets/bangs/migrations/001_init.sql`),
+  - service name, trigger and domain per row, with the site's favicon.
+- `!` followed by text narrows the list by trigger and service name (`!goo` shows Google, Google Maps and so on).
+- Choosing a bang inserts it into the query or asks for the search terms.
+- A complete `!g foo bar` still resolves to the single result row the gadget's `search` answers today.
 
-## Relationship to current implementation
+## How it fits the new gadget API
 
-The current bangs gadget participates in general search (no prefix) and detects
-exact `!<trigger>` tokens. The prefix mode would coexist:
+- The browser is a `View` with `const PREFIX: Option<&str> = Some("!")` (architecture section 3.1 and 11.4 in the logbook's `plans/gadget-ui2/architecture.md`). The host routes a view prefix without calling `search`, so the resolution of a complete `!g foo bar` has to come from the view (a row for the resolved URL) or from a rule that hands a query with a known trigger and search terms back to `search`; decide this while building it.
+- `.filter_matcher()` on the list (4.3) gives the nucleo matching on trigger and service name that the emoji picker uses, without the gadget filtering itself.
+- Frecency is in place: the result row's key is `!<trigger>` (`url_row` in `search`, `gadgets/bangs/src/lib.rs`).
+- Favicons: `website_metadata::favicon_or` answers from the host's cache, as the result row does.
+- The demo prefix of hello-world also claims `!`; see the related todo.
 
-- `!` alone or `!` + partial text → prefix mode, custom UI, bang browsing
-- Exact `!g foo bar` in a mixed query → current general search path, single
-  result entry
+## Relations
 
-This requires the gadget to register `!` via `search_prefixes()` while still
-participating in general search. The hybrid routing approach (prefix + general)
-from the original plan discussion.
-
-## Prerequisites
-
-- Frecency tracking is already in place (entry_id is `!<trigger>`)
-- Category data is stored in the `bangs` table
-- Need a frontend custom UI component (like `EmojiGrid` for the emoji picker)
-
-## Notes
-
-- The custom UI should render favicons per entry via the SDK helper
-  (`torchsnap_gadget_sdk::website_metadata::favicon_or`); the host's
-  metadata service and the wrapper are in place, the bangs gadget's
-  general-search path already uses them.
-- The fuzzy search within prefix mode could use nucleo matching on trigger +
-  service_name, similar to how the emoji picker matches on shortcodes + labels
+- Depends on: [Add launcher views with lists driven by gadget sessions](01M7V7QKZ85R1RE17W56QA63AQ-add-launcher-views-with-lists-driven-by-gadget-sessions.md)

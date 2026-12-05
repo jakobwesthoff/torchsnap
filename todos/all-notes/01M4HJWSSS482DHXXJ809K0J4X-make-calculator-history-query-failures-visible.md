@@ -8,35 +8,30 @@ tags: [error-handling, logging]
 ---
 # Make calculator history query failures visible
 
-A polish item from the post-migration validation review of 2026-04-08 (seven parallel review agents covering D1-D6 and the calculator port). The critical and important findings of that review were fixed in 11 follow-up commits. This one was deliberately deferred and does not block current functionality. It keeps the original review section numbers (#29 and #33) so back-references stay intact. The review's #28, a clearer message when a gadget has no `[storage.sql]`, no longer applies: the manifest loader now rejects a manifest that sets `permissions.sql-storage` without a `[storage.sql]` table, and the reverse, with an error that names the fix.
+A polish item from the post-migration validation review of 2026-04-08 (seven parallel review agents covering D1-D6 and the calculator port; items #29 and #33 there). A failed history query in the calculator gadget returns an empty history with no record anywhere, so a broken history table looks like an empty one. Still so on the R3 branch (`rw-r3async`) on 2026-11-20.
 
-## #29 and #33: Visibility for `query_history` errors in calculator
+## Problem
 
-**Where:** `gadgets/calculator/src/lib.rs`, the `query_history` function.
+`query_history` in `gadgets/calculator/src/lib.rs` swallows the error of `db.query(..)` (`Err(_) => return vec![]`). The `filter_map` after it drops a row whose column is not `SqlValue::Text` through `expect_text`, also without a record; that path is unreachable with the current schema.
 
-**Current behaviour:** `db.query(...)` errors are silently swallowed (`Err(_) => return vec![]`), which produces an empty history list with no trace in the dev tools. Still the case on 2026-10-21.
+## Suggested fix
 
-**Fix:** replace the swallow with a `logging::log` call so query failures appear in the host's devtools console:
+Keep the empty list as the fallback (a failed history query must not break the search) and log the failure with the SDK's `warn!` macro, as other gadgets log through `warn!` and `error!`:
 
 ```rust
 let rows = match db.query(&sql_text, &params) {
-    Ok(r) => r,
+    Ok(rows) => rows,
     Err(e) => {
-        logging::log(
-            logging::LogLevel::Warn,
-            &format!("calculator history query failed: {e}"),
-            &[],
-            None,
-        );
+        warn!("calculator history query failed: {e}");
         return vec![];
     }
 };
 ```
 
-The fallback to an empty list is correct (search should not crash on a failed history query). The failure just has to be visible.
+Log a dropped row in `expect_text`'s caller the same way.
 
-The same defensive logging should be added where `expect_text`'s filter_map drops a row with a non-Text column, though that path is currently unreachable given the schema.
+## Tests
 
-## Related review item tracked elsewhere
+The SDK `testing` harness runs the gadget against an in-memory SQLite database, as `a_clear_that_fails_returns_its_reason_as_a_message_and_logs_no_error` does: drop `calc_history`, search behind `=`, assert an empty answer and one warn record naming the history query.
 
-A dedicated `gadgets/test-fixture/` crate for end-to-end WASM bridge integration tests against the wasmtime linker. The migration plan required it for the D1-D4 layered tests, but it was never created. It would unblock the SQL storage tests the calculator port had to skip (`history_save_and_query`, `history_dedup_bumps_timestamp`, `history_filter`), which would also cover the `query_history` path above.
+The comment above `mod tests` ("Tests — pure compute paths only ... integration test fixture (still pending)") is stale since the harness came with step R1: the module now holds storage and settings tests. Correct it in the same change.

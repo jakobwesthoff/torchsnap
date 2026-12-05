@@ -11,20 +11,28 @@ The three largest gadgets are dominated by dependency code rather than their own
 ## Problem
 
 The three largest gadgets in the workspace are dominated by
-dependency code, not their own logic. `.wasm` sizes from
-`gadgets/target/wasm32-wasip2/release/`, measured 2026-10-21 (no
-dependency change has landed since the first measurement):
+dependency code, not their own logic. Release `.wasm` sizes as
+`just build-gadget` copied them into each gadget directory on the
+R3 branch (`rw-r3async`), 2026-11-20; the first measurement of
+2026-10-21 is in brackets:
 
-| gadget         | size     | notable deps                               |
-|----------------|----------|--------------------------------------------|
-| calculator     | 1.73 MB  | regex, evalexpr, blake3, serde_json, ulid  |
-| emoji-picker   | 1.40 MB  | (TBD: audit)                               |
-| open-url       | 1.38 MB  | (TBD: audit)                               |
-| hello-world    |  309 KB  | floor: wit-bindgen + serde_json + SDK      |
+| gadget         | size               | own dependencies besides the SDK     |
+|----------------|--------------------|--------------------------------------|
+| calculator     | 1.77 MB (1.73 MB)  | regex, evalexpr, blake3, serde_json, ulid |
+| open-url       | 1.55 MB (1.38 MB)  | url, addr, serde                     |
+| emoji-picker   | 1.51 MB (1.40 MB)  | nucleo-matcher, serde, serde_json    |
+| zerotier       |  672 KB            | (audit)                              |
+| hello-world    |  400 KB (309 KB)   | nucleo-matcher, serde                |
+| template       |  299 KB            | serde, serde_json                    |
 
-`hello-world` represents the practical floor imposed by
-`wit-bindgen` + the SDK + `serde_json`. Everything above that floor
-is dependency choice, and the calculator alone is **~6×** the floor.
+`template` is now the practical floor imposed by `wit-bindgen`,
+the SDK (with the model crate `gadget-ui` since step U1) and
+`serde_json`; hello-world sits above it because of
+`nucleo-matcher` and its petname generator. Above the floor it
+is mostly dependency choice, and the calculator alone is
+about 6x the floor. The emoji-picker embeds about 1 MB of
+emojibase JSON (`include_str!` in `gadgets/emoji-picker/src/lib.rs`),
+so separate that data from code in its `cargo bloat` output.
 
 Cargo profile tweaks and `wasm-opt` get us a multiplier on whatever
 code is present, but they cannot remove a regex Unicode table that

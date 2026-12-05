@@ -42,22 +42,22 @@ power source, fullscreen, media). They belong to the same evaluation.
 
 ## Constraints from the gadget runtime
 
-- A WASM gadget only runs when the host calls one of its exports and
-  cannot receive pushed events (ADR 0030). It cannot react to a screen
-  lock or a battery change by itself.
-- Its finest periodic hook is a one-minute cron task (ADR 0032), which
-  could poll a host query such as battery level or power source.
-- The alternative is host-side policy: the gadget passes conditions
-  when it acquires the wake lock, and the host's power service watches
-  them and releases the lock.
+Checked against the R3 branch (`rw-r3async`, step R3 of the gadget API plan) on 2026-11-20:
+
+- A WASM gadget runs only when the host calls one of its exports. Since R3 the host also calls `gadget-events.update` for the gadget's subscriptions: `every(timer)` fires a gadget-scope timer (at most 16 per gadget), and a host event source is added as an `extension` subscription kind without breaking the WIT (`subscription` in `gadgets/gadget-sdk/wit/torchsnap-gadget.wit`; architecture section 15 in the logbook's `plans/gadget-ui2/architecture.md` names such host event sources as additive kinds). A screen lock or power-source event can therefore reach the gadget as a new subscription kind instead of being polled.
+- Polling stays possible with an `every` timer and a new host query (battery level, power source, screen lock state); the one-minute `[[tasks]]` cron of ADR 0032 is no longer the finest hook.
+- The alternative is host-side policy: the gadget passes conditions when it acquires the wake lock, and the host's power service watches them and releases the lock.
+- A new privileged host service goes into `torchsnap:host`, gated by a manifest permission shown in the install review (decision Q35 of the gadget API plan).
 
 ## Questions to answer
 
 - Which safeguards are worth having, and which default on.
-- Gadget polling through new query interfaces (`battery`, power source,
-  screen lock state) versus conditions enforced by the power service.
+- A host event source as a subscription kind, gadget polling through new
+  query interfaces (`battery`, power source, screen lock state) on an
+  `every` timer, or conditions enforced by the power service.
 - How a session ended by a safeguard is reported. This ties into the
-  notification host API todo, see Relations.
+  notification host API todo, see Relations; R3's `report-problem`
+  effect only shows text on the gadget's Settings card.
 
 ## Revisit when
 
