@@ -29,6 +29,12 @@ Each question has an answer written into the todo it belongs to or into a new to
 - In the gallery's "Shared states / disabled" story, each disabled control (button, switch, checkbox, filter pill, segmented control, select, slider, drop zone, text field) is announced as disabled.
 - In a segmented control, the chosen segment reads as on (toggled) and the others as off. The test platform builds no accessibility tree, so only the node flags are tested.
 
+## Added 2026-11-17 (focus kept in the window)
+
+- After a phase change in the update window, or at the Retry notice in Settings, keyboard focus goes to the window root, which has no role or label of its own. Check what VoiceOver announces then: the window or nothing useful instead of a control.
+- Closing a modal returns keyboard focus to the control that opened it, also after the install review went from waiting to ready. Check that the VoiceOver cursor lands on that control and not on the window.
+- A Select closes when keyboard focus leaves it. Check that moving on with VO keys instead of Tab closes the list and that it is then read as collapsed.
+
 ## Relations
 
 - Part of: [Make Torchsnap's GPUI windows accessible](01KMH2C7PEM81PX3TWGQHSZ4TJ-make-torchsnaps-gpui-windows-accessible.md)
