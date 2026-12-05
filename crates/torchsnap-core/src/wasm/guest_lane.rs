@@ -253,7 +253,7 @@ pub(crate) fn view_tree(
         views
             .app_icons
             .as_ref()
-            .map(|resolver| resolver as &dyn super::bindings::ResolveAppIcon),
+            .map(|resolver| resolver as &dyn crate::icons::ResolveAppIcon),
     );
     for warning in converted.warnings {
         console.write(Level::Warn, "gadget.lane", warning, Vec::new(), None);

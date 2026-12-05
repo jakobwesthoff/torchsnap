@@ -340,7 +340,10 @@ pub fn start(
     ));
     // The launcher judges which icons the host made against this very
     // cache, the one the gadgets write into.
-    let icon_cache = Arc::new(IconCache::new(cache_dir.join("icons")));
+    let icon_cache = Arc::new(
+        IconCache::new(cache_dir.join("icons"))
+            .with_app_lookup(Arc::new(torchsnap_core::platform::PlatformAppLookup)),
+    );
     let context = ProvisioningContext {
         services: Arc::clone(&services),
         store: Arc::clone(&settings),

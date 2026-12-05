@@ -23,11 +23,14 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use image::DynamicImage;
 
 use crate::storage::{FileStorage, StorageKey};
+
+use super::AppLookup;
 
 use super::icon_processing;
 
@@ -69,13 +72,27 @@ pub(crate) fn source_mtime(path: &Path) -> Option<SystemTime> {
 /// ```
 pub struct IconCache {
     storage: FileStorage,
+    app_lookup: Option<Arc<dyn AppLookup>>,
 }
 
 impl IconCache {
     pub fn new(base_dir: PathBuf) -> Self {
         Self {
             storage: FileStorage::new(base_dir),
+            app_lookup: None,
         }
+    }
+
+    /// Lets gadgets with the `app-icons` permission have application
+    /// identifiers resolved, through `lookup`.
+    #[must_use]
+    pub fn with_app_lookup(mut self, lookup: Arc<dyn AppLookup>) -> Self {
+        self.app_lookup = Some(lookup);
+        self
+    }
+
+    pub(super) fn app_lookup(&self) -> Option<&dyn AppLookup> {
+        self.app_lookup.as_deref()
     }
 
     /// The directory every cached icon lies below. Only the host writes

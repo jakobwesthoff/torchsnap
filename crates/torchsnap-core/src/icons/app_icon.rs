@@ -9,8 +9,8 @@
 // identifier on macOS) into the path of a cached, host-rendered
 // icon file. Sits between the WASM bridge's `ResolveAppIcon`
 // trait and the shared `IconCache`: it looks up the
-// application's on-disk location via the platform layer, then
-// asks the cache for an icon, extracting one only on a cold
+// application's on-disk location through the cache's `AppLookup`,
+// then asks the cache for an icon, extracting one only on a cold
 // miss or after the application has been updated.
 // =========================================================
 
@@ -23,8 +23,29 @@ use crate::storage::StorageKey;
 
 use super::IconCache;
 
+/// Resolves a platform-native application identifier (on macOS a
+/// bundle identifier) to the absolute path of a cached icon file
+/// for that application. Returns `None` when the identifier can't
+/// be resolved to an installed application.
+pub trait ResolveAppIcon {
+    fn resolve(&self, gadget_id: &str, identifier: &str) -> Option<String>;
+}
+
+/// The two platform questions behind an application icon. The embedding
+/// application answers them, so that icon caching needs no platform code.
+pub trait AppLookup: Send + Sync {
+    /// The on-disk location of the application with this identifier, or
+    /// `None` when none is installed.
+    fn path_for_identifier(&self, identifier: &str) -> Option<String>;
+
+    /// The system-composited icon of the application at `path`.
+    fn icon_for_path(&self, path: &str) -> anyhow::Result<Option<DynamicImage>>;
+}
+
 /// Resolves application identifiers to cached icon paths on
 /// behalf of WASM gadgets holding the `app-icons` permission.
+///
+/// Without an [`AppLookup`] on the cache no identifier resolves.
 #[derive(Clone)]
 pub struct AppIconResolver {
     cache: Arc<IconCache>,
@@ -57,14 +78,15 @@ fn resolve_with(
     cache.ensure_icon(gadget_id, &key, mtime, || extract(&path))
 }
 
-impl crate::wasm::bindings::ResolveAppIcon for AppIconResolver {
+impl ResolveAppIcon for AppIconResolver {
     fn resolve(&self, gadget_id: &str, identifier: &str) -> Option<String> {
+        let lookup = self.cache.app_lookup()?;
         resolve_with(
             &self.cache,
             gadget_id,
             identifier,
-            crate::platform::app_path_for_identifier,
-            crate::platform::icon_image_for_path,
+            |identifier| lookup.path_for_identifier(identifier),
+            |path| lookup.icon_for_path(path),
         )
     }
 }

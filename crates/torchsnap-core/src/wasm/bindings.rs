@@ -336,15 +336,8 @@ pub(crate) fn lift_search_response(
 // the icon is dropped and a warning is recorded.
 // =========================================================
 
+use crate::icons::ResolveAppIcon;
 use crate::network::website_metadata::favicon_url::{HOST_FAVICON_SCHEME, parse_host_favicon_url};
-
-/// Resolves a platform-native application identifier (on macOS a
-/// bundle identifier) to the absolute path of a cached icon file
-/// for that application. Returns `None` when the identifier can't
-/// be resolved to an installed application.
-pub trait ResolveAppIcon {
-    fn resolve(&self, gadget_id: &str, identifier: &str) -> Option<String>;
-}
 
 /// Rewrite gadget-relative `AssetIcon` paths and resolve `AppIcon`
 /// entries in catalog entries. Returns warning messages for any rejected

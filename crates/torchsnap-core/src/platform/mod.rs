@@ -36,3 +36,17 @@ pub use fallback::FallbackClipboard as PlatformClipboard;
 pub use fallback::app_path_for_identifier;
 #[cfg(not(target_os = "macos"))]
 pub use fallback::icon_image_for_path;
+
+/// The platform's answers to the two questions behind an application
+/// icon, for [`crate::icons::IconCache::with_app_lookup`].
+pub struct PlatformAppLookup;
+
+impl crate::icons::AppLookup for PlatformAppLookup {
+    fn path_for_identifier(&self, identifier: &str) -> Option<String> {
+        app_path_for_identifier(identifier)
+    }
+
+    fn icon_for_path(&self, path: &str) -> anyhow::Result<Option<image::DynamicImage>> {
+        icon_image_for_path(path)
+    }
+}

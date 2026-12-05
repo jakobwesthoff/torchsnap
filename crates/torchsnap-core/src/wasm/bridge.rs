@@ -1948,7 +1948,7 @@ impl ErasedSearch for WasmGadgetBridge {
         let resolver = self
             .app_icon_resolver
             .as_ref()
-            .map(|r| r as &dyn super::bindings::ResolveAppIcon);
+            .map(|r| r as &dyn crate::icons::ResolveAppIcon);
         catalog
             .snapshot(|entries| {
                 super::bindings::resolve_catalog_entries_asset_icons(
@@ -2024,7 +2024,7 @@ impl ErasedSearch for WasmGadgetBridge {
                     self.inline_permitted(),
                     self.app_icon_resolver
                         .as_ref()
-                        .map(|r| r as &dyn super::bindings::ResolveAppIcon),
+                        .map(|r| r as &dyn crate::icons::ResolveAppIcon),
                 );
                 // The package files of an inline view come through the
                 // intake of the instance's views, so a search and a view

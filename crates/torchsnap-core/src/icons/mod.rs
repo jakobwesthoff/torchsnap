@@ -16,7 +16,7 @@ mod app_icon;
 mod icon_cache;
 mod icon_processing;
 
-pub use app_icon::AppIconResolver;
+pub use app_icon::{AppIconResolver, AppLookup, ResolveAppIcon};
 pub use icon_cache::IconCache;
 pub(crate) use icon_cache::source_mtime;
 pub use icon_processing::process_icon;

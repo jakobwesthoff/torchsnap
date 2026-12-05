@@ -4,6 +4,7 @@
 
 use super::*;
 use std::cell::Cell;
+use std::sync::atomic::{AtomicU32, Ordering};
 use tempfile::TempDir;
 
 fn test_image() -> DynamicImage {
@@ -172,10 +173,11 @@ fn resolve_with_different_identifiers_produce_different_files() {
 #[cfg(target_os = "macos")]
 #[test]
 fn app_icon_resolver_resolves_finder_via_real_platform_functions() {
-    use crate::wasm::bindings::ResolveAppIcon;
-
     let tmp = TempDir::new().expect("temp dir");
-    let cache = Arc::new(IconCache::new(tmp.path().to_path_buf()));
+    let cache = Arc::new(
+        IconCache::new(tmp.path().to_path_buf())
+            .with_app_lookup(Arc::new(crate::platform::PlatformAppLookup)),
+    );
     let resolver = AppIconResolver::new(cache);
 
     let path = resolver
@@ -184,4 +186,48 @@ fn app_icon_resolver_resolves_finder_via_real_platform_functions() {
 
     assert!(path.ends_with(".webp"));
     assert!(std::path::Path::new(&path).exists());
+}
+
+/// Answers one identifier and counts the icon extractions.
+struct FakeLookup {
+    extractions: AtomicU32,
+}
+
+impl AppLookup for FakeLookup {
+    fn path_for_identifier(&self, identifier: &str) -> Option<String> {
+        (identifier == "com.example.known").then(|| "/Applications/Known.app".to_owned())
+    }
+
+    fn icon_for_path(&self, _path: &str) -> anyhow::Result<Option<DynamicImage>> {
+        self.extractions.fetch_add(1, Ordering::SeqCst);
+        Ok(Some(test_image()))
+    }
+}
+
+#[test]
+fn the_resolver_asks_the_lookup_of_the_cache() {
+    let tmp = TempDir::new().expect("temp dir");
+    let lookup = Arc::new(FakeLookup {
+        extractions: AtomicU32::new(0),
+    });
+    let cache = Arc::new(IconCache::new(tmp.path().to_path_buf()).with_app_lookup(lookup.clone()));
+    let resolver = AppIconResolver::new(cache);
+
+    let path = resolver
+        .resolve("test-gadget", "com.example.known")
+        .expect("a known identifier resolves");
+
+    assert!(path.ends_with(".webp"));
+    assert!(std::path::Path::new(&path).exists());
+    assert_eq!(lookup.extractions.load(Ordering::SeqCst), 1);
+    assert_eq!(resolver.resolve("test-gadget", "com.example.unknown"), None);
+}
+
+#[test]
+fn a_cache_without_a_lookup_resolves_nothing() {
+    let tmp = TempDir::new().expect("temp dir");
+    let cache = Arc::new(IconCache::new(tmp.path().to_path_buf()));
+    let resolver = AppIconResolver::new(cache);
+
+    assert_eq!(resolver.resolve("test-gadget", "com.apple.finder"), None);
 }

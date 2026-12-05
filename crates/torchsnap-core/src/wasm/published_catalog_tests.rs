@@ -15,7 +15,8 @@ use torchsnap_gadget_ui::{Action as UiAction, Icon, Prop, Value, ui};
 use super::*;
 use crate::commands::types::{Action, EntryActions, EntryIcon};
 use crate::console::{Collector, Record};
-use crate::wasm::bindings::{ResolveAppIcon, resolve_catalog_entries_asset_icons};
+use crate::icons::ResolveAppIcon;
+use crate::wasm::bindings::resolve_catalog_entries_asset_icons;
 
 // ---- helpers ------------------------------------------------
 

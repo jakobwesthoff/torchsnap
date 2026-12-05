@@ -26,10 +26,11 @@ use torchsnap_gadget_ui::ui::{FactValue, TimeStyle};
 use torchsnap_gadget_ui::wire::WireTree;
 use torchsnap_gadget_ui::{Actions, Icon};
 
-use super::bindings::{ResolveAppIcon, resolve_entry_icon};
+use super::bindings::resolve_entry_icon;
 use crate::commands::types::{
     Action, EntryActions, EntryIcon, GadgetResponse, InlineAnswer, InlineOffer, ScoredEntry,
 };
+use crate::icons::ResolveAppIcon;
 use crate::unicode::Utf16Positions;
 
 /// The tables of one search answer, as lifted from the guest.
