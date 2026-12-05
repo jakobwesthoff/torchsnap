@@ -82,64 +82,6 @@ pub fn stats_tree(lines: &[StatLine]) -> StatsTree {
     facts(facts_of, FactsLayout::Rows)
 }
 
-/// The owner of a stats tree: it only shows. Its markdown is parsed from
-/// the source, and its links open nothing, since a settings page has no
-/// session that could open one.
-struct StatsOwner;
-
-impl torchsnap_ui::primitive::TreeOwner<String> for StatsOwner {
-    fn run(
-        &self,
-        _: &str,
-        _: torchsnap_ui_kit::Slot,
-        _: &torchsnap_ui_kit::Action<String>,
-        _: &mut Window,
-        _: &mut App,
-    ) {
-    }
-
-    fn dismiss(&self, _: &str, _: &String, _: &mut Window, _: &mut App) {}
-
-    fn actionable_state(&self, _: &str) -> torchsnap_ui::primitive::ActionableState {
-        torchsnap_ui::primitive::ActionableState::default()
-    }
-
-    fn selected_index(&self, _: &str) -> Option<u32> {
-        None
-    }
-
-    // A settings page loads no pictures for a stats tree, so each one it
-    // holds stays away.
-    fn image(
-        &self,
-        _: &str,
-        _: &torchsnap_ui_kit::primitives::ImageSource,
-    ) -> torchsnap_ui::primitive::Picture {
-        torchsnap_ui::primitive::Picture::Failed
-    }
-
-    fn icon_image(&self, _: &torchsnap_ui_kit::Icon, _: f32) -> torchsnap_ui::primitive::Picture {
-        torchsnap_ui::primitive::Picture::Failed
-    }
-
-    fn document(
-        &self,
-        _: &str,
-        source: &torchsnap_ui_kit::text::Block,
-    ) -> Option<std::sync::Arc<torchsnap_markdown::Document>> {
-        Some(std::sync::Arc::new(torchsnap_markdown::parse(source)))
-    }
-
-    fn open_link(&self, _: &str, _: usize, _: &str, _: &mut Window, _: &mut App) {}
-
-    fn pointed(&self, _: &str, _: gpui::Point<gpui::Pixels>, _: &mut Window, _: &mut App) {}
-
-    fn now(&self) -> torchsnap_ui::controls::time_label::Now {
-        use torchsnap_ui::controls::time_label::TimeSource as _;
-        torchsnap_ui::controls::time_label::SystemClock.now()
-    }
-}
-
 /// What a finished action reports.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ActionOutcome {
@@ -947,8 +889,6 @@ impl PageView {
                 let mut note = v_flex()
                     .items_start()
                     .gap(px(4.))
-                    .px(px(16.))
-                    .py(px(12.))
                     .text_scale_size(TextSize::Md, &torchsnap_ui::theme::metrics(cx))
                     .line_height(px(18.))
                     .text_color(theme::palette(cx).text_secondary)
@@ -1077,11 +1017,7 @@ impl PageView {
             elements.push(
                 selected_as(
                     format!("stats-{}-{}", pos.0, pos.1),
-                    torchsnap_ui::primitive::TreeElement::new(
-                        root,
-                        Arc::clone(tree),
-                        Rc::new(StatsOwner) as Rc<dyn torchsnap_ui::primitive::TreeOwner<String>>,
-                    ),
+                    torchsnap_ui::primitive::TreeElement::inert(root, Arc::clone(tree)),
                 )
                 .into_any_element(),
             );

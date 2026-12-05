@@ -27,6 +27,7 @@ mod collection;
 mod div;
 mod icon;
 mod image;
+mod inert;
 pub mod keyboard;
 mod look;
 mod markdown;
@@ -223,6 +224,12 @@ impl<A: Clone + 'static> TreeElement<A> {
             on_frame: None,
             stops: true,
         }
+    }
+
+    /// A tree that only shows: nothing in it runs, selects or opens, and
+    /// its pictures stay away.
+    pub fn inert(root: impl Into<SharedString>, tree: Arc<Primitive<A>>) -> Self {
+        Self::new(root, tree, Rc::new(inert::Inert))
     }
 
     /// Draws the tree without tab stops: no element in it takes a focus

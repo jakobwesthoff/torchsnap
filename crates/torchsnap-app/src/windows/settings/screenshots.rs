@@ -182,13 +182,6 @@ fn tools_tree() -> std::sync::Arc<crate::ports::launcher::ViewTree> {
         layout: Layout {
             axis: Axis::Vertical,
             gap: torchsnap_ui_kit::Space::Points(8.0),
-            padding: torchsnap_ui_kit::Edges {
-                top: 12.0,
-                right: 16.0,
-                bottom: 12.0,
-                left: 16.0,
-            }
-            .map(torchsnap_ui_kit::Space::Points),
             ..Layout::default()
         },
         children: vec![
@@ -662,6 +655,89 @@ fn settings_gadget_view_item(appearance: WindowAppearance, message: bool) -> Rgb
             cx.run_until_parked();
         },
     ))
+}
+
+/// A page with two statistics items: one that loaded three facts and one
+/// whose load failed, so its error note stands under its header. The
+/// Notes gadget's page is replaced for the scene, so the other pictures
+/// keep their fixture.
+fn settings_stats(appearance: WindowAppearance) -> RgbaImage {
+    use super::page_view::{StatLine, stats_tree};
+    use crate::ports::PortError;
+    let stats_page = SettingsPage {
+        sections: vec![Section {
+            title: Some("Statistics".to_owned()),
+            items: vec![
+                Item::Stats {
+                    label: Some("Library".to_owned()),
+                    source: "library".to_owned(),
+                    refresh: true,
+                },
+                Item::Stats {
+                    label: Some("Index".to_owned()),
+                    source: "index".to_owned(),
+                    refresh: true,
+                },
+            ],
+        }],
+    };
+    let fact = |label: &str, value: &str| StatLine {
+        label: label.to_owned(),
+        value: value.to_owned(),
+    };
+    let resources = tempfile::tempdir().expect("tempdir");
+    std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
+        .expect("create the acknowledgements file");
+    let resources_path = resources.path().to_owned();
+    let gadgets = FakeGadgets::new(
+        fixture_gadgets()
+            .into_iter()
+            .map(|gadget| match gadget.id.as_str() {
+                "notes" => GadgetDescription {
+                    settings_page: Some(stats_page.clone()),
+                    ..gadget
+                },
+                _ => gadget,
+            })
+            .collect(),
+    );
+    gadgets.script_stats(
+        "notes",
+        "library",
+        Ok(stats_tree(&[
+            fact("Notes", "42"),
+            fact("Tags", "7"),
+            fact("Last compacted", "yesterday"),
+        ])),
+    );
+    gadgets.script_stats(
+        "notes",
+        "index",
+        Err(PortError::new("The gadget did not answer")),
+    );
+    capture(Scene::new(
+        size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
+        appearance,
+        move |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.bind_keys(bindings());
+            install_fixture(&resources_path, FakeSettings::new(Vec::new()), gadgets, cx);
+        },
+        move |window: &mut Window, cx: &mut App| {
+            let gadgets = super::gadgets_model(cx);
+            cx.new(|cx| Settings::new(Some("notes".to_owned()), gadgets, window, cx))
+        },
+        |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
+            cx.run_until_parked();
+        },
+    ))
+}
+
+/// Statistics stand in the rows' inset: the facts line up with the header
+/// row's label, and the error note stands under its header.
+#[test]
+fn settings_stats_page() {
+    check_both("settings-stats", settings_stats);
 }
 
 /// A view item shows its tree among the page's own items.

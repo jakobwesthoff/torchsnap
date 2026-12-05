@@ -602,6 +602,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The gadget rows of the Gadgets page, the note of a settings page, the
+  button line of the updates section and the path line of the Developer
+  page stand in the same frame as a settings row: 16 points from the side
+  and 10 above and below. They used 12 or 8 points above and below.
+- For gadget authors: `ui::status_line` has no padding of its own, like
+  `ui::facts`. A launcher view that wants the line inset pads it itself.
+
 - The cancel button of a dialog (the install review, a gadget's dialog in the
   launcher, the second step of a destructive button) has a border and a fill
   like other buttons. It showed nothing until the pointer was on it.
@@ -1448,6 +1455,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The statistics and a view item on a settings page stand in the same
+  inset as the rows. The status line of a view item lines up with its
+  buttons.
 - The note under a settings row, such as "Found 170 applications" after a
   rescan or a refused value, has the space of a row above and below its
   text. It used to sit right under the divider.

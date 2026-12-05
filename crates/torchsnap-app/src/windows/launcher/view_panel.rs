@@ -10,22 +10,18 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Point,
-    RenderOnce, SharedString, Styled, Window, div, px,
+    AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    SharedString, Styled, Window, div, px,
 };
-use torchsnap_markdown::Document;
 use torchsnap_ui::controls::progress_bar::ProgressBar;
-use torchsnap_ui::controls::time_label::{Now, SystemClock, TimeSource as _};
 use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::layout::Card;
 use torchsnap_ui::primitive::report::FocusedStop;
 use torchsnap_ui::primitive::stops::TabStop;
-use torchsnap_ui::primitive::{ActionableState, ModalArea, Picture, TreeElement, TreeOwner};
+use torchsnap_ui::primitive::{ModalArea, Picture, TreeElement, TreeOwner};
 use torchsnap_ui::theme;
+use torchsnap_ui_kit::Slot;
 use torchsnap_ui_kit::components::{EntrySize, placeholder_rows};
-use torchsnap_ui_kit::primitives::ImageSource;
-use torchsnap_ui_kit::text::Block;
-use torchsnap_ui_kit::{Action, Icon, Slot};
 
 use super::actions::{CONTENT_FOCUS, SCROLLER_FOCUS};
 use super::results::PAGE_SIZE;
@@ -89,52 +85,11 @@ fn waiting_rows(root: &SharedString) -> AnyElement {
     // The card gives a view the height of a page of result rows and the
     // room a footer shorter than its tallest leaves, so a row more than a
     // page fills it; the area clips the rest.
-    let rows = placeholder_rows(EntrySize::Single, PAGE_SIZE + 1);
-    TreeElement::new(
-        format!("{root}:waiting"),
-        Arc::new(rows),
-        Rc::new(WaitingOwner) as Rc<dyn TreeOwner<String>>,
-    )
-    .no_stops()
-    .into_any_element()
-}
-
-/// The owner of the placeholder rows: they hold nothing to run, select,
-/// load or open.
-struct WaitingOwner;
-
-impl TreeOwner<String> for WaitingOwner {
-    fn run(&self, _: &str, _: Slot, _: &Action<String>, _: &mut Window, _: &mut App) {}
-
-    fn dismiss(&self, _: &str, _: &String, _: &mut Window, _: &mut App) {}
-
-    fn actionable_state(&self, _: &str) -> ActionableState {
-        ActionableState::default()
-    }
-
-    fn selected_index(&self, _: &str) -> Option<u32> {
-        None
-    }
-
-    fn image(&self, _: &str, _: &ImageSource) -> Picture {
-        Picture::Failed
-    }
-
-    fn icon_image(&self, _: &Icon, _: f32) -> Picture {
-        Picture::Failed
-    }
-
-    fn document(&self, _: &str, _: &Block) -> Option<Arc<Document>> {
-        None
-    }
-
-    fn open_link(&self, _: &str, _: usize, _: &str, _: &mut Window, _: &mut App) {}
-
-    fn pointed(&self, _: &str, _: Point<Pixels>, _: &mut Window, _: &mut App) {}
-
-    fn now(&self) -> Now {
-        SystemClock.now()
-    }
+    let rows: torchsnap_ui_kit::Primitive<String> =
+        placeholder_rows(EntrySize::Single, PAGE_SIZE + 1);
+    TreeElement::inert(format!("{root}:waiting"), Arc::new(rows))
+        .no_stops()
+        .into_any_element()
 }
 
 impl Launcher {

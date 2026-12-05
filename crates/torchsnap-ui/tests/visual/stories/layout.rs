@@ -90,12 +90,13 @@ fn card_rows(_: &mut Window, cx: &mut App) -> AnyElement {
 
 fn row_note(_: &mut Window, cx: &mut App) -> AnyElement {
     let error = torchsnap_ui::theme::palette(cx).danger_text;
-    RowNote::new(
-        "story-row-note",
-        "The shortcut is taken by another app.",
-        error,
-    )
-    .into_any_element()
+    Section::new("story-row-note-section")
+        .child(RowNote::new(
+            "story-row-note",
+            "The shortcut is taken by another app.",
+            error,
+        ))
+        .into_any_element()
 }
 
 fn section(_: &mut Window, _: &mut App) -> AnyElement {
@@ -119,31 +120,43 @@ fn section(_: &mut Window, _: &mut App) -> AnyElement {
 }
 
 fn row(_: &mut Window, _: &mut App) -> AnyElement {
-    Row::new("story-row", "Launch at login")
-        .description("Starts Torchsnap when you log in.")
-        .control(Switch::new("story-row-switch", true, "Launch at login"))
+    Section::new("story-row-section")
+        .child(
+            Row::new("story-row", "Launch at login")
+                .description("Starts Torchsnap when you log in.")
+                .control(Switch::new("story-row-switch", true, "Launch at login")),
+        )
         .into_any_element()
 }
 
 fn row_wrapping(_: &mut Window, _: &mut App) -> AnyElement {
-    Row::new("story-row-wrapping", "Check for updates automatically")
-        .description(
-            "Once a day, Torchsnap asks torchsnap.app for the newest version. \
-             The request carries your IP address and nothing else about you.",
+    Section::new("story-row-wrapping-section")
+        .child(
+            Row::new("story-row-wrapping", "Check for updates automatically")
+                .description(
+                    "Once a day, Torchsnap asks torchsnap.app for the newest version. \
+                     The request carries your IP address and nothing else about you.",
+                )
+                .control(Switch::new(
+                    "story-row-wrapping-switch",
+                    true,
+                    "Check for updates automatically",
+                )),
         )
-        .control(Switch::new(
-            "story-row-wrapping-switch",
-            true,
-            "Check for updates automatically",
-        ))
         .into_any_element()
 }
 
 fn row_disabled(_: &mut Window, _: &mut App) -> AnyElement {
-    Row::new("story-row-disabled", "Launch at login")
-        .description("Managed by your organisation.")
-        .control(Switch::new("story-row-disabled-switch", true, "Launch at login").disabled(true))
-        .disabled(true)
+    Section::new("story-row-disabled-section")
+        .child(
+            Row::new("story-row-disabled", "Launch at login")
+                .description("Managed by your organisation.")
+                .control(
+                    Switch::new("story-row-disabled-switch", true, "Launch at login")
+                        .disabled(true),
+                )
+                .disabled(true),
+        )
         .into_any_element()
 }
 

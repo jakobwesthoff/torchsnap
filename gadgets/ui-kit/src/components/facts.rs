@@ -4,7 +4,7 @@
 
 //! Facts, label and value pairs, and the status line.
 
-use super::{flex, line_text, padding};
+use super::{flex, line_text};
 use crate::primitives::{Sizing, TimeProps};
 use crate::text::Line;
 use crate::tokens::{Align, Axis, Color, TextSize, TimeStyle, Weight};
@@ -141,9 +141,10 @@ fn fact_cell<A>(fact: Fact) -> Primitive<A> {
 }
 
 /// A line of quiet status text, such as "3 items, updated just now", at
-/// the bottom of a view.
+/// the bottom of a view. Like [`facts`] it has no padding: the container
+/// places it.
 pub fn status_line<A>(text: impl Into<Line>) -> Primitive<A> {
-    let mut row = flex(
+    Primitive::from(flex(
         Axis::Horizontal,
         0.0,
         vec![line_text(
@@ -152,7 +153,5 @@ pub fn status_line<A>(text: impl Into<Line>) -> Primitive<A> {
             Weight::Regular,
             Color::TextSecondary,
         )],
-    );
-    row.layout.padding = padding(16.0, 16.0, 0.0, 0.0);
-    Primitive::from(row)
+    ))
 }

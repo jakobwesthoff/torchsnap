@@ -5,9 +5,10 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui::{Bounds, Modifiers, Pixels, Point, TestAppContext, point, px};
+use gpui::{Bounds, Modifiers, ParentElement as _, Pixels, Point, TestAppContext, point, px};
 
 use super::*;
+use crate::layout::section::Section;
 use crate::test_support::{laid_out_height, probe};
 
 fn at(bounds: Bounds<Pixels>, dx: f32, dy: f32) -> Point<Pixels> {
@@ -47,7 +48,7 @@ fn a_click_on_the_label_asks_for_the_opposite_value(cx: &mut TestAppContext) {
         let asked = asked.clone();
         move || row(true, false, &asked)
     });
-    cx.simulate_click(at(bounds, 24., 22.), Modifiers::none());
+    cx.simulate_click(at(bounds, 24., 12.), Modifiers::none());
     assert_eq!(*asked.borrow(), [false]);
 }
 
@@ -58,7 +59,7 @@ fn a_disabled_row_asks_for_nothing(cx: &mut TestAppContext) {
         let asked = asked.clone();
         move || row(false, true, &asked)
     });
-    cx.simulate_click(at(bounds, 24., 22.), Modifiers::none());
+    cx.simulate_click(at(bounds, 24., 12.), Modifiers::none());
     let switch = cx
         .debug_bounds("the-switch")
         .expect("the switch is wrapped");
@@ -71,21 +72,26 @@ fn a_row_without_a_handler_survives_clicks(cx: &mut TestAppContext) {
     let (bounds, cx) = probe(cx, || {
         SwitchRow::new("r-row", "r-switch", "Name", true).into_any_element()
     });
-    cx.simulate_click(at(bounds, 24., 22.), Modifiers::none());
+    cx.simulate_click(at(bounds, 24., 12.), Modifiers::none());
 }
 
 #[gpui::test]
 fn the_row_is_a_row_in_height_with_and_without_a_description(cx: &mut TestAppContext) {
     let plain = laid_out_height(cx, || {
-        SwitchRow::new("r-row", "r-switch", "Name", true).into_any_element()
-    });
-    assert_eq!(plain, Row::HEIGHT);
-    let described = laid_out_height(cx, || {
-        SwitchRow::new("r-row", "r-switch", "Name", true)
-            .description("What it does")
+        Section::new("s")
+            .child(SwitchRow::new("r-row", "r-switch", "Name", true))
             .into_any_element()
     });
-    assert_eq!(described, Row::HEIGHT_WITH_DESCRIPTION);
+    assert_eq!(plain, Row::HEIGHT + 2.0 * Section::BORDER);
+    let described = laid_out_height(cx, || {
+        Section::new("s")
+            .child(SwitchRow::new("r-row", "r-switch", "Name", true).description("What it does"))
+            .into_any_element()
+    });
+    assert_eq!(
+        described,
+        Row::HEIGHT_WITH_DESCRIPTION + 2.0 * Section::BORDER
+    );
 }
 
 #[gpui::test]

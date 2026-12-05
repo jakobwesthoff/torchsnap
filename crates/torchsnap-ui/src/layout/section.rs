@@ -2,8 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The `Section` layout component: a titled group of rows in a rounded
-//! card, with a hairline between neighbouring rows.
+//! The `Section` layout component: a titled group of children in a rounded
+//! card, with a hairline between neighbouring children. The section owns
+//! the space between the card and what a child draws, so a child brings
+//! no spacing of its own.
 
 use crate::flex::v_flex;
 use crate::text::label::ScaleStyled;
@@ -21,7 +23,7 @@ use crate::theme;
 pub struct Section {
     id: ElementId,
     title: Option<SharedString>,
-    rows: Vec<AnyElement>,
+    children: Vec<AnyElement>,
 }
 
 impl Section {
@@ -29,14 +31,19 @@ impl Section {
     pub const TITLE_BLOCK_HEIGHT: f32 = 22.0;
     /// The border of the card, on each side.
     pub const BORDER: f32 = 1.0;
-    /// The hairline between two rows.
+    /// The hairline between two children.
     pub const HAIRLINE: f32 = 1.0;
+    /// The space between the card's side and a child.
+    pub const INSET_X: f32 = 16.0;
+    /// The space above and below a child, between it and the card's edge
+    /// or the hairline.
+    pub const INSET_Y: f32 = 10.0;
 
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
             title: None,
-            rows: Vec::new(),
+            children: Vec::new(),
         }
     }
 
@@ -49,7 +56,7 @@ impl Section {
 
 impl ParentElement for Section {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
-        self.rows.extend(elements);
+        self.children.extend(elements);
     }
 }
 
@@ -73,11 +80,18 @@ impl RenderOnce for Section {
             .border(px(Self::BORDER))
             .border_color(palette.border)
             .bg(palette.surface);
-        for (index, row) in self.rows.into_iter().enumerate() {
+        for (index, child) in self.children.into_iter().enumerate() {
             if index > 0 {
                 body = body.child(div().flex_none().h(px(Self::HAIRLINE)).bg(palette.border));
             }
-            body = body.child(row);
+            // The hairline stays outside the frame so it spans the card.
+            body = body.child(
+                div()
+                    .flex_none()
+                    .px(px(Self::INSET_X))
+                    .py(px(Self::INSET_Y))
+                    .child(child),
+            );
         }
 
         let mut section = div().id(self.id.clone()).flex().flex_col().flex_none();

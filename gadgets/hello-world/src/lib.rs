@@ -206,7 +206,17 @@ impl View for EchoView {
         };
         let mut parts = vec![greeting, echo];
         if let Some(status) = &self.fetch {
-            parts.push(ui::status_line(ui::Line::sanitized(status)));
+            // The status line has no inset of its own. A launcher view
+            // draws straight into the card, so the view pads the line.
+            parts.push(ui::column(ui::Column {
+                padding: ui::Edges {
+                    top: 0.0,
+                    right: 16.0,
+                    bottom: 0.0,
+                    left: 16.0,
+                },
+                ..ui::Column::new(vec![ui::status_line(ui::Line::sanitized(status))])
+            }));
         }
         ui::column(ui::Column::new(parts))
     }

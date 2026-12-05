@@ -299,6 +299,11 @@ const ALLOWED_SIZE_CONSTANTS: &[(&str, &str, &str)] = &[
         "a settings row's height, which no control step states",
     ),
     (
+        "torchsnap-ui/src/layout/row.rs",
+        "CONTENT_HEIGHT",
+        "the row's own least height in a section, `HEIGHT` less the section's inset, which no control step states",
+    ),
+    (
         "torchsnap-ui/src/layout/row_note.rs",
         "LINE_HEIGHT",
         "a note's line height, which the text step of the note does not state",

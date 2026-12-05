@@ -393,8 +393,6 @@ impl Render for General {
             .children(self.login_error(cx).map(|error| {
                 login_error_line(&error)
                     .debug_selector(|| "general-launch-error".to_owned())
-                    .px(px(16.))
-                    .pb(px(8.))
                     .text_scale_size(TextSize::Sm, &torchsnap_ui::theme::metrics(cx))
                     .text_color(palette.danger_text)
             }));
@@ -403,8 +401,7 @@ impl Render for General {
         // Shortcut
         // =====================================================
 
-        let shortcut = Section::new("general-shortcut-section")
-            .child(div().px(px(16.)).py(px(10.)).child(self.shortcut.clone()));
+        let shortcut = Section::new("general-shortcut-section").child(self.shortcut.clone());
 
         // =====================================================
         // Launcher
@@ -491,8 +488,6 @@ impl Render for General {
         let buttons = h_flex()
             .justify_end()
             .gap(px(8.))
-            .px(px(16.))
-            .py(px(8.))
             .child(selectable(
                 "general-show-welcome",
                 Button::new("general-show-welcome-button", "Show Welcome")

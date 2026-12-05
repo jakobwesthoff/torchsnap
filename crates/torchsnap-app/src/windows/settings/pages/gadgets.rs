@@ -564,8 +564,6 @@ fn render_row(
         .flex_none()
         .items_start()
         .gap(px(12.))
-        .px(px(16.))
-        .py(px(12.))
         .child(tile)
         .child(column)
         .into_any_element()

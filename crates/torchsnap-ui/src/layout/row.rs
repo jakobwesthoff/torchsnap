@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The `Row` layout component: a label with an optional description on
-//! the left, a control on the right.
+//! the left, a control on the right. A row sits in a `Section`, which
+//! frames it with the content inset.
 
 use crate::text::label::ScaleStyled;
 use std::rc::Rc;
@@ -15,6 +16,7 @@ use gpui::{
 };
 
 use super::Handler;
+use super::section::Section;
 use crate::a11y::{Accessible, Role};
 use crate::theme;
 use crate::traits::Disableable;
@@ -30,15 +32,19 @@ pub struct Row {
 }
 
 impl Row {
-    /// The height of a row without a description. It is the least such a
-    /// row takes: a taller control makes the row grow.
+    /// The height of a row without a description in a section, with the
+    /// section's inset. It is the least such a row takes: a taller control
+    /// makes the row grow.
     pub const HEIGHT: f32 = 44.0;
-    /// The height of a row with a one-line description. It is the least
-    /// such a row takes: a description that wraps makes the row grow.
+    /// The height of a row with a one-line description in a section. It is
+    /// the least such a row takes: a description that wraps makes the row
+    /// grow.
     pub const HEIGHT_WITH_DESCRIPTION: f32 = 62.0;
-    /// The space above and below the content. A 24 pt switch with it
-    /// fills `HEIGHT` exactly.
-    pub const PADDING_Y: f32 = 10.0;
+    /// The least height of the row itself, which a 24 pt switch fills.
+    const CONTENT_HEIGHT: f32 = Self::HEIGHT - 2.0 * Section::INSET_Y;
+    /// The least height of the row itself with a one-line description.
+    const CONTENT_HEIGHT_WITH_DESCRIPTION: f32 =
+        Self::HEIGHT_WITH_DESCRIPTION - 2.0 * Section::INSET_Y;
 
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
         Self {
@@ -101,9 +107,9 @@ impl RenderOnce for Row {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let min_height = if self.description.is_some() {
-            Self::HEIGHT_WITH_DESCRIPTION
+            Self::CONTENT_HEIGHT_WITH_DESCRIPTION
         } else {
-            Self::HEIGHT
+            Self::CONTENT_HEIGHT
         };
 
         // The label and description form one click target. The control
@@ -141,8 +147,6 @@ impl RenderOnce for Row {
             .flex_none()
             .items_center()
             .gap(px(16.))
-            .px(px(16.))
-            .py(px(Self::PADDING_Y))
             .min_h(px(min_height))
             .child(text)
             .children(self.control.map(|control| div().flex_none().child(control)))

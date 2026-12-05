@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The `StatRow` layout component: a label on the left, a value in
-//! tabular figures on the right.
+//! tabular figures on the right. The row pads itself, so it stands outside
+//! a `Section`, whose frame would add a second inset.
 
 use crate::text::label::ScaleStyled;
 use std::sync::Arc;

@@ -602,8 +602,6 @@ fn login_error_alert(error: String) -> Stateful<gpui::Div> {
 fn login_error_row(error: String, cx: &App) -> impl IntoElement {
     login_error_alert(error)
         .debug_selector(|| "welcome-login-error".into())
-        .px(px(16.))
-        .py(px(10.))
         .text_scale(TextSize::Sm, &torchsnap_ui::theme::metrics(cx))
         .text_color(theme::palette(cx).danger_text)
 }

@@ -18,6 +18,7 @@ use torchsnap_ui::controls::{
     SelectOption, Slider, Switch,
 };
 use torchsnap_ui::layout::row::Row;
+use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::layout::sidebar::SidebarItem;
 use torchsnap_ui::prelude::*;
 
@@ -99,16 +100,21 @@ fn disabled(_: &mut Window, cx: &mut App) -> AnyElement {
             Slider::new("shared-slider-off", 60.0, 0.0, 100.0, "Volume").disabled(true),
         ))
         .child(pair(
-            Row::new("shared-row", "Launch at login").control(Switch::new(
-                "shared-row-switch",
-                true,
-                "Launch at login",
-            )),
-            Row::new("shared-row-off", "Launch at login")
-                .control(
-                    Switch::new("shared-row-switch-off", true, "Launch at login").disabled(true),
-                )
-                .disabled(true),
+            Section::new("shared-row-section").child(
+                Row::new("shared-row", "Launch at login").control(Switch::new(
+                    "shared-row-switch",
+                    true,
+                    "Launch at login",
+                )),
+            ),
+            Section::new("shared-row-off-section").child(
+                Row::new("shared-row-off", "Launch at login")
+                    .control(
+                        Switch::new("shared-row-switch-off", true, "Launch at login")
+                            .disabled(true),
+                    )
+                    .disabled(true),
+            ),
         ))
         .child(pair(
             zone("shared-zone", cx),

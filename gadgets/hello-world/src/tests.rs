@@ -206,6 +206,22 @@ fn no_status_line_shows_before_a_fetch() {
 }
 
 #[test]
+fn the_status_line_stands_in_the_views_side_padding() {
+    let gadget = started();
+    let mut echo = testing::open::<EchoView>(&gadget, OpenRequest::new("hi")).expect("opens");
+    let _ = echo.run_slot("echo", Slot::Secondary);
+    let ui::Primitive::Div(root) = echo.tree() else {
+        panic!("the view's root is a column");
+    };
+    let ui::Primitive::Div(padded) = root.children.last().expect("the status comes last") else {
+        panic!("the status stands in a padded column");
+    };
+    assert_eq!(padded.layout.padding.left, ui::Space::Points(16.0));
+    assert_eq!(padded.layout.padding.right, ui::Space::Points(16.0));
+    assert!(holds(echo.tree(), &status("Loading")));
+}
+
+#[test]
 fn the_manifest_grants_the_one_origin_the_fetch_needs() {
     let manifest = include_str!("../manifest.toml");
     assert!(

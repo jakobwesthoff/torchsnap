@@ -25,6 +25,7 @@ use crate::models::settings::SettingsModel;
 use crate::test_support::settings::{FakeSettings, settings_model};
 use crate::windows::settings::sources::host::HostSource;
 use crate::windows::settings::sources::host::fake::FakeHostCalls;
+use torchsnap_ui::layout::section::Section as Frame;
 
 // =========================================================
 // Rig
@@ -906,7 +907,7 @@ fn a_returned_message_shows_and_fades_away(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn an_action_message_has_a_rows_padding_above_and_below(cx: &mut TestAppContext) {
+fn an_action_message_stands_in_the_sections_inset(cx: &mut TestAppContext) {
     let mut rig = rig(
         vec![section(vec![action("settings_refresh", None)])],
         &[],
@@ -924,8 +925,44 @@ fn an_action_message_has_a_rows_padding_above_and_below(cx: &mut TestAppContext)
         .cx
         .debug_bounds(RowNote::TEXT_SELECTOR)
         .expect("the note marks its text");
-    assert_eq!(f32::from(text.top() - note.top()), Row::PADDING_Y);
-    assert_eq!(f32::from(note.bottom() - text.bottom()), Row::PADDING_Y);
+    let control = rig
+        .cx
+        .debug_bounds("control-0-0")
+        .expect("the action's button shows");
+    // The note carries no spacing, its frame does.
+    assert_eq!(text.top(), note.top());
+    assert_eq!(text.bottom(), note.bottom());
+    assert_eq!(note.left(), px(Frame::BORDER + Frame::INSET_X));
+    assert_eq!(
+        text.top() - control.bottom(),
+        px(Frame::INSET_Y + Frame::HAIRLINE + Frame::INSET_Y)
+    );
+}
+
+#[gpui::test]
+fn a_stats_tree_stands_in_the_rows_inset(cx: &mut TestAppContext) {
+    let mut rig = rig_scripted(
+        |calls| calls.script_stats(Ok(vec![stat("Entries", "12"), stat("Oldest", "3 days")])),
+        vec![section(vec![stats("settings_stats", true)])],
+        &[],
+        cx,
+    );
+    let tree = rig.cx.debug_bounds("stats-0-0").expect("the tree is drawn");
+    let refresh = rig
+        .cx
+        .debug_bounds("refresh-0-0")
+        .expect("the header row has its button");
+    assert_eq!(tree.left(), px(Frame::BORDER + Frame::INSET_X));
+    assert_eq!(
+        tree.right(),
+        refresh.right(),
+        "the facts end where the header row's control ends"
+    );
+    assert_eq!(
+        tree.top() - refresh.bottom(),
+        px(Frame::INSET_Y + Frame::HAIRLINE + Frame::INSET_Y),
+        "the tree is a child of its own, below the header row"
+    );
 }
 
 #[gpui::test]

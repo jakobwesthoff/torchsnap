@@ -15,7 +15,7 @@ use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
     AnyElement, App, Context, ElementId, Entity, Global, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Text, Window, div, px,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Text, Window, div,
 };
 use torchsnap_core::settings::keys::{
     ControlChannelEnabled, DevConsoleEnabled, FileLevel, LogFileLevel,
@@ -241,8 +241,6 @@ impl Render for Developer {
         let path_line = div()
             .id("developer-path")
             .debug_selector(|| "developer-log-path".to_owned())
-            .px(px(16.))
-            .py(px(8.))
             .text_scale_size(TextSize::Sm, &torchsnap_ui::theme::metrics(cx))
             .text_color(palette.text_muted)
             .child(self.path_line());

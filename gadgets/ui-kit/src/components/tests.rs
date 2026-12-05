@@ -680,6 +680,14 @@ fn a_status_line_is_one_muted_line() {
         _ => None,
     });
     assert_eq!(color, Some((Color::TextSecondary, Some(1))));
+    let Primitive::Div(line) = &tree else {
+        panic!("a status line is a flex div");
+    };
+    assert_eq!(
+        line.layout.padding,
+        Edges::default(),
+        "the container places the line"
+    );
 }
 
 // =========================================================

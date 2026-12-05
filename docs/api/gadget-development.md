@@ -1502,7 +1502,9 @@ is shown, and another note's detail starts at its top.
   line, or `Cells`, cells of a label over its value, as many to a line as
   fit.
 - `ui::status_line(text)` is a line of quiet status text, such as "3
-  items, updated just now".
+  items, updated just now". Like `ui::facts` it has no padding: the view
+  or the container that shows it places it, for example in a
+  `ui::Column` with side padding.
 - `ui::badge(label, scale)` is a short label on a faint fill of a colour
   scale (`ui::tokens::Scale`).
 - `ui::progress(label, fraction)` is a track filled to `fraction`, or
