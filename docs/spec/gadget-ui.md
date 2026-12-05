@@ -8,8 +8,8 @@ the high-level node kinds of API 0.11.
 
 ## Structure
 
-A GPUI-free crate that builds both natively and for WASM holds three
-things:
+A new GPUI-free crate under `gadgets/`, beside `gadget-ui`, builds both
+natively and for WASM and holds three things:
 
 - the props types of the primitives,
 - a trait `Ui` with one method per primitive,
@@ -144,7 +144,7 @@ The theme's 13 px and 18 px sizes stay internal. The text steps of
 | Fill | `none`, `subtle`, `raised`, `accent`, `selection`, a muted fill per tone |
 | Border, per side | `none`, `subtle`, `strong`, `accent` |
 | Radius | `none`, `small`, `medium`, `full` |
-| Gap and padding | the spacing steps |
+| Gap and padding | `none` 0, `xs` 4, `sm` 8, `md` 12, `lg` 16, `xl` 20, `2xl` 24 pt |
 
 ### States
 
@@ -177,7 +177,7 @@ pub struct Style {
 |---|---|
 | `box` | Flex or grid container with layout, look, state variants and overflow per axis |
 | `text` | Text with size, weight, family, tone, a line limit and highlights |
-| `time` | A point in time with a style (relative, date, date and time), which the host formats and keeps current with its clock |
+| `time` | A point in time with a style (relative, date, date and time), which the host formats and keeps current with its clock; it takes the text props size, weight, family and tone |
 | `icon` | An icon |
 | `image` | An image |
 | `markdown` | Markdown with links; each link is a tab stop |
@@ -191,7 +191,8 @@ pub struct Style {
 ### Virtual collections
 
 - A `list` declares `row_height` and `section_height` (the height of a
-  section header) in points, within bounds the validator checks. A row is
+  section header, such as "Today" above the rows of today) in points, each
+  from 16 to 400. A row is
   any tree of primitives, cut to the row height. The host computes the
   place of every row from the two heights and the order of rows and
   section headers, without measuring.
@@ -213,6 +214,7 @@ a title and a subtitle is selected as a whole and has its actions. It
 carries a key, an accessibility label and actions in the slots `Primary`,
 `Secondary`, `Copy`, `Reveal`, `Delete` and `OpenSettings`. The host
 handles click, Return and focus. List rows and buttons are actionables.
+Moving the pointer over an actionable in a group selects it.
 
 ### Tab stops
 
@@ -260,6 +262,10 @@ that group: its arrows, PageUp, PageDown and Return. The field keeps
 everything else, the arrows the group does not take included. A
 character typed while a group has focus goes back to the search field.
 
+A scrolling box can mark itself `scroll_from_field`, at most one per
+view. While the search field has focus, Ctrl+D and Ctrl+U scroll that
+box. The split with detail marks its detail.
+
 ### Overlay
 
 An `overlay` sits on view level. One is open at a time. The host draws the
@@ -278,8 +284,10 @@ with the same overlay component.
 | stats | Label and value pairs, drawn with the shared facts component |
 | content | A tree of primitives |
 
-A view has no inline kind. The SDK's `card` looks like the inline frame,
-and the host draws its inline frame with the same component.
+The inline carries actions in the six slots as a whole and holds no
+actionables of its own. A view has no inline kind. The SDK's `card` looks
+like the inline frame, and the host draws its inline frame with the same
+component.
 
 ## Shared components
 
@@ -294,9 +302,14 @@ placeholders, dialog frame.
   view.
 - **Progress** is a track box with an inner box whose width is a
   fraction. The indeterminate state uses `animate`.
+- **Split with detail** keeps its facts as a footer at the bottom of the
+  detail pane. An image in a row of the detail takes at most a third of
+  the row and at most 240 points.
 - **Placeholders** are boxes with a muted fill in an `animate` `pulse`.
   Before a view's first tree arrives, the host draws the placeholder
-  component through the GPUI backend.
+  component through the GPUI backend. Every placeholder shows after the
+  same wait of 150 ms. Under the system's Reduce Motion setting `animate`
+  stands still.
 - The SDK exposes the heights of its components as constants, such as
   the row height of the list entry.
 
@@ -348,9 +361,14 @@ props as its value. Fields left out take their defaults.
 
 The primitives are gadget API 0.12: both WIT packages, the SDK and
 `api = "0.12"` in the manifest. The host refuses gadgets for 0.11 at
-load. The released-API check compares against the copy of 0.11, and
-`gadgets/released-api/accepted-breaks.toml` lists the breaks of the
-switch.
+load.
+
+The copy in `gadgets/released-api/` was never released. When 0.12 is in
+place, the copy becomes the live contract of 0.12 and
+`accepted-breaks.toml` is emptied. The release check in
+`just/release.just`, which falls back to the copy of the commit that
+added the list when no earlier tag carries one, then falls back to the
+commit of that reset instead. Until then no new entries are written.
 
 ## Planned after the conversion
 
@@ -363,18 +381,8 @@ switch.
 
 ## Not yet decided
 
-- The names of the trait methods, the props types and their fields. The
-  examples above use working names.
-- The names and values of the spacing steps.
-- The bounds of `row_height` and `section_height`.
-- Whether `time` takes text props such as size and tone.
-- The name and place of the GPUI-free crate.
-- Whether hovering a row selects it.
-- How a scrolling box is scrolled while the search field keeps focus.
-  Today Ctrl+D and Ctrl+U scroll the detail pane (ADR 0106).
-- Which looks of the API 0.11 detail pane the shared components keep: its
-  facts as a footer at the bottom of the pane, and images in a stack at
-  most a third of the row and 240 points wide.
-- Whether placeholders wait before they show and follow Reduce Motion, as
-  the loading state of API 0.11 does (150 ms, no shimmer under Reduce
-  Motion).
+- The name of the GPUI-free crate, and the names of the trait methods,
+  the props types and their fields. The examples above use working names.
+- Whether the spacing steps also get a `2xs` below `xs`.
+- The text sizes of the list entry's title and subtitle, which are to be
+  one step smaller than the 14 px and 12 px of today's list rows.

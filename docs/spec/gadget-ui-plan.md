@@ -10,19 +10,10 @@ before it lands.
 
 ## Phase 0: decide what phase 1 needs
 
-The specification lists points as not yet decided. Phase 1 cannot start
-without these four:
-
-- the name and place of the GPUI-free crate;
-- the names of the trait methods, the props types and their fields;
-- the names and values of the spacing steps;
-- the bounds of `row_height` and `section_height`.
-
-The other open points are decided before the step that needs them: the
-text props of `time` (step 1.3), whether hovering a row selects it (step
-1.6), how a scrolling box is scrolled from the search field (step 2.1),
-which looks of the API 0.11 detail pane the shared components keep and
-whether placeholders wait and follow Reduce Motion (step 1.7).
+Phase 1 starts once the points the specification lists as not yet
+decided are settled: the name of the new crate, the names of the trait
+methods, props and fields, a `2xs` spacing step, and the text sizes of
+the list entry.
 
 ## Phase 1: the new layer beside the old kinds
 
@@ -140,8 +131,10 @@ whether placeholders wait and follow Reduce Motion (step 1.7).
 1. Remove the API 0.11 node kinds, their builders, their validator rules
    and the launcher code that draws them.
 2. Gadget API 0.12: both WIT packages, the SDK, `api = "0.12"` in the
-   manifests, the released-API check against 0.11 with the breaks in
-   `gadgets/released-api/accepted-breaks.toml`, and the generated
+   manifests, the released copy in `gadgets/released-api/` reset to the
+   live 0.12 contract with an empty `accepted-breaks.toml` and the release
+   check's fallback in `just/release.just` moved to that commit, and the
+   generated
    vocabulary.
 3. The docs: `docs/Gadget-Architecture/`, `docs/api/gadget-development.md`
    and the gadget pages of `../torchsnap-docs`.
