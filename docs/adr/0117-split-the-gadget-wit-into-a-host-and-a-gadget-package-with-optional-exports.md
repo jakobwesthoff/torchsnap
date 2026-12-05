@@ -8,6 +8,9 @@ Accepted
 
 Amends [56. Version the WIT contract and both gadget SDKs in lockstep](0056-version-the-wit-contract-and-both-gadget-sdks-in-lockstep.md) (two WIT packages, each with its own next minor)
 
+Amended by [122. Take search prefixes from gadget code and remove the 0.7
+gadget interfaces](0122-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
+
 ## Context
 
 The gadget API was one WIT package, `torchsnap:gadget@0.3.0`. Its world

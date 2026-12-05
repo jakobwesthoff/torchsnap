@@ -25,8 +25,7 @@ returned last.
 ungated interface `catalog` with one function, `publish(entries: tree)`,
 which replaces the gadget's whole catalog with a `ts.results` tree of
 `ts.item` nodes. An empty tree clears it. `search.entries` and the
-`catalog-entry` record leave the WIT, and both packages move to 0.7.0. The
-`types` interface stays until the step that removes the old interfaces.
+`catalog-entry` record leave the WIT, and both packages move to 0.7.0.
 Native gadgets keep `entries()`.
 
 **The host keeps the list per instance.** Each instance has its own store,
@@ -58,9 +57,8 @@ the query on screen again, and `refresh-search` asks only the gadget's
 **In the SDK the catalog is a declaration.** `Gadget::catalog(&self) ->
 Vec<ui::Item<Msg>>` returns the whole list. The SDK asks for it after
 `start` and at the end of every call that can change the gadget's value
-(`enable`, `gadget-events.update`, `search` when a task it started
-delivered a message to `update`, and `handle-message`, which runs
-`Gadget::handle_message`), once per call, and publishes it only when
+(`enable`, `gadget-events.update`, and `search` when a task it started
+delivered a message to `update`), once per call, and publishes it only when
 the encoded tree differs from the one it published last. A search that
 ran no update asks for nothing. Each instance on the host starts with an
 empty catalog, so a start publishes again. The test harness ends its calls the same

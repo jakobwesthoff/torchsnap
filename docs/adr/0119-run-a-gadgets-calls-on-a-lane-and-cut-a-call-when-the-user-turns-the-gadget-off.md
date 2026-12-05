@@ -43,8 +43,7 @@ than 50 ms after its last call returned. After 200 such calls in a row the
 host writes one warn record.
 
 **Class of the calls.** `describe`, `update` and `stats` get the 10 second
-limit of ADR 118. A looping action handler is therefore cut at 10 seconds,
-not at the 2 seconds `execute` had.
+limit of ADR 118. A looping action handler is therefore cut at 10 seconds.
 
 **Stamps.** Every event a user caused in the launcher or by a shortcut (an
 action, a shortcut press) carries the number of that interaction. A settings
@@ -117,15 +116,12 @@ completions that arrive before it opens wait in the lane. The effects of
 `clear-problem` stay.
 
 **Prefixes.** The prefixes the host routes by are the ones the gadget
-describes. A prefix list in the manifest that differs from the described one
-writes one warn record. Two running gadgets that claim the same prefix: a
+describes. Two running gadgets that claim the same prefix: a
 bundled gadget owns it, else the one that started first, and the other keeps
 its other prefixes. At launch gadgets rank by the order the loader listed
 them, and a gadget turned on later ranks after every running one. A gadget
-that does not ship with the app may not claim a prefix that starts with one a
-bundled gadget claims in its manifest or has described since the app started.
-A bundled gadget's prefix that only `describe` names, not its manifest, binds
-user gadgets from their next start. Settings list each prefix of a running
+that does not ship with the app may not claim a prefix that starts with one of
+the bundled gadgets' prefixes (ADR 122). Settings list each prefix of a running
 gadget, with the gadget that owns it when it lost it.
 
 **Refresh and problems.** A gadget that asks for `refresh-search` gets its

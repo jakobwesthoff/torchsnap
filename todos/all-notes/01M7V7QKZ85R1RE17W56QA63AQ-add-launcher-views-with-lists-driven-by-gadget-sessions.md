@@ -2,7 +2,6 @@
 title: "Add launcher views with lists driven by gadget sessions"
 kind: feature
 component: ui
-status: blocked
 origin: discussion
 tags: [gpui-rewrite, api-design, security, accessibility, ux]
 ---
@@ -65,7 +64,7 @@ Effects and `view-request` exist since step U1 and `refresh-search` and `report-
 
 **Testing aid**: `testing::open` comes with `session.query(..)` and `session.run_slot(slot)` (which returns the `Cmd`), beside `session.tree()` and `session.outline()`, in the SDK `testing` feature (11.9). `testing::open` is U4's addition to the harness that R1 builds; the feature itself starts in step U3.
 
-**Migrations**: the calculator behind `=` (12.1): `CalcView` with `PREFIX = Some("=")`, the current result as an inline above the history list, `result_inline` shared with the search response, and the history searched over the whole history with the fuzzy matcher over expression and result (today it is a substring match on the expression in SQL over the newest 100); hello-world's view. Remove `=` from the calculator's search prefixes (`Gadget::PREFIXES` in `gadgets/calculator/src/lib.rs` since R3): the view's `PREFIX` takes it, and a prefix the gadget already uses would fail its enable. The manifest's `prefixes = ["="]` goes with R6, which drops `[gadget] prefixes` from the manifest parse. `open-view` stops being answered with today's "view not available" notice (`convert_effects` turns `Effect::OpenView` into `PostAction::ViewUnavailable`, `crates/torchsnap-app/src/adapters/launcher.rs`). The old per-gadget `CustomUi` rows behind prefixes go.
+**Migrations**: the calculator behind `=` (12.1): `CalcView` with `PREFIX = Some("=")`, the current result as an inline above the history list, `result_inline` shared with the search response, and the history searched over the whole history with the fuzzy matcher over expression and result (today it is a substring match on the expression in SQL over the newest 100); hello-world's view. Remove `=` from the calculator's search prefixes (`Gadget::PREFIXES` in `gadgets/calculator/src/lib.rs` since R3): the view's `PREFIX` takes it, and a prefix the gadget already uses would fail its enable. The calculator's entry `calculator = ["="]` in the `[prefixes]` table of `gadgets/bundled.toml` changes with it: the host reserves the bundled prefixes from that table, and core's `bundled_gadget_wasm` test compares it with what each built bundled gadget describes. `open-view` stops being answered with today's "view not available" notice (`convert_effects` turns `Effect::OpenView` into `PostAction::ViewUnavailable`, `crates/torchsnap-app/src/adapters/launcher.rs`). The old per-gadget `CustomUi` rows behind prefixes go.
 
 ## Breaks
 
@@ -105,7 +104,6 @@ Verify during the work (section 17):
 ## Relations
 
 - Part of: [Rebuild the gadget API and gadget UI on one declarative model](01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md)
-- Depends on: [Remove the legacy gadget interfaces the new API replaced](01M7V7YAY63XWGVA9142ACMHD9-remove-the-legacy-gadget-interfaces-the-new-api-replaced.md); it needs the model crate, the validator and the tree interface of step U3 and the guest bounds of step U2, both reached through R6
 - Relates to: ADR 0114, the decision for gadget UI
 - Relates to: [Make Torchsnap's GPUI windows accessible](01KMH2C7PEM81PX3TWGQHSZ4TJ-make-torchsnaps-gpui-windows-accessible.md), the accessibility mapping of 9.10
 - Relates to: [Decide whether gadget views get a host-drawn name label](01M7V5SDASBTPK8KSTXSETVT79-decide-whether-gadget-views-get-a-host-drawn-name-label.md), the chip is out of this step

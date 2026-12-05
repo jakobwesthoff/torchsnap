@@ -37,7 +37,7 @@ increments the engine's epoch every 50 ms while a guest call runs and sleeps
 while none does. Before instantiating and before every export call, on
 whichever thread makes it, the host sets the deadline. A call gets 2 seconds
 for `search` and `disable`, and 10 seconds for `enable`,
-`describe`, `update`, `stats` and `handle-message`.
+`describe`, `update` and `stats`.
 Instantiating a component also gets 10 seconds. A call that has had its limit
 stops, and the gadget is turned off like one that crashed.
 

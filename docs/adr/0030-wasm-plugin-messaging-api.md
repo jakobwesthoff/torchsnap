@@ -8,6 +8,9 @@ Accepted
 
 Amended by [42. Rename plugins to gadgets](0042-rename-plugins-to-gadgets.md)
 
+Amended by [122. Take search prefixes from gadget code and remove the 0.7
+gadget interfaces](0122-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
+
 ## Context
 
 WASM plugins need a way for their React frontends to call back into

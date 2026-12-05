@@ -12,7 +12,7 @@ The WIT `search` interface of `torchsnap:gadget` holds the function `search`, so
 ## Today (checked 2026-11-20 on R3's branch `rw-r3async`, `torchsnap:gadget@0.5.0`)
 
 - `interface search` in `gadgets/gadget-sdk/wit/torchsnap-gadget.wit` holds `entries`, `search` and `execute`, and the records `catalog-entry`, `scored-entry` and the variant `search-response`.
-- The rebuild removes `entries` in step R4 (the published catalog) and `execute` in step R6; R5 with U3 makes `search-response` a record of a results tree and an inline tree. The target world of the architecture (logbook `plans/gadget-ui2/architecture.md`, section 13) keeps `interface search { search: func(query, matched-prefix) -> search-response }` for 1.0.
+- The rebuild removed `entries` in step R4 (the published catalog) and `execute` in step R6; R5 with U3 makes `search-response` a record of a results tree and an inline tree. The target world of the architecture (logbook `plans/gadget-ui2/architecture.md`, section 13) keeps `interface search { search: func(query, matched-prefix) -> search-response }` for 1.0.
 - Gadget authors do not see the name: they implement `Gadget::search` and `define_gadget!` wires the export (`gadgets/gadget-sdk/src/adapter.rs`). The generated `SearchGuest` and the host's bindings in `crates/torchsnap-core/src/wasm/` are what a rename touches.
 
 ## Question for Jakob

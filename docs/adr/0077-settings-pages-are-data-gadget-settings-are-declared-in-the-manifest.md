@@ -161,7 +161,8 @@ older host refuses a gadget that uses a newer item type.
 
 - The host reads and writes the keys of a gadget page under
   `gadgets.<gadget id>.<key>`, and the gadget learns about a change
-  through `on-setting-changed`, as for any other setting.
+  through the `setting-changed` event of `gadget-events.update`, as for
+  any other setting.
 - A stored value of the wrong type reads as the default, and a slider
   writes no value outside its range.
 - Toggles and choices write on every change. A slider writes when it

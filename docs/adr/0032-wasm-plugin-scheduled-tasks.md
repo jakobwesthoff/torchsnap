@@ -10,6 +10,9 @@ Amended by [42. Rename plugins to gadgets](0042-rename-plugins-to-gadgets.md)
 
 Amended by [33. WASM plugin bridge owns instance lifecycle with compile-at-load and instantiate-on-enable](0033-wasm-plugin-bridge-owns-instance-lifecycle-with-compile-at-load-and-instantiate-on-enable.md)
 
+Amended by [122. Take search prefixes from gadget code and remove the 0.7
+gadget interfaces](0122-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
+
 ## Context
 
 WASM plugins can't spawn their own background threads — `wasm32-wasip2`
