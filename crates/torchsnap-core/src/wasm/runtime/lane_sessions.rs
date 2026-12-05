@@ -418,6 +418,9 @@ pub(super) enum SessionWork {
     Open(OpenView),
     Update {
         events: Vec<UiQueued>,
+        /// Another owner woke the session's tasks: the call is wanted
+        /// whatever its events come to.
+        woke: bool,
         host: HostView,
         /// The window ask this call answers, by its count.
         ask: Option<u64>,
@@ -918,9 +921,10 @@ impl Sessions {
                 {
                     slot.window.reset();
                 }
-                slot.woken = false;
+                let woke = std::mem::take(&mut slot.woken);
                 Some(SessionWork::Update {
                     events,
+                    woke,
                     host: HostView {
                         resend: slot.resend,
                         window: slot.window.current.clone(),

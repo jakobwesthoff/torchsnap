@@ -1177,7 +1177,10 @@ impl<T: LaneTarget> Shared<T> {
         // batch of nothing else asks for no call: the view has nothing to
         // hear, and no window or image wants one either.
         if let SessionWork::Update {
-            events, host, ask, ..
+            events,
+            host,
+            ask,
+            woke,
         } = &mut work
         {
             let before = events.len();
@@ -1185,7 +1188,12 @@ impl<T: LaneTarget> Shared<T> {
                 QueuedEvent::Completed(request) => self.target.deliver(request),
                 QueuedEvent::Ui(_) | QueuedEvent::TaskDone(_) => true,
             });
-            if before > 0 && events.is_empty() && ask.is_none() && host.images_missing.is_empty() {
+            if before > 0
+                && events.is_empty()
+                && !*woke
+                && ask.is_none()
+                && host.images_missing.is_empty()
+            {
                 let mut state = self.lock();
                 self.end_turn(&mut state, false);
                 self.changed.notify_all();
@@ -3277,6 +3285,25 @@ mod tests {
         assert!(batches(&rig).is_empty(), "no guest call for nothing");
         assert_eq!(rig.fake.order_so_far(), ["open:1"]);
         assert!(dropped(&rig).is_empty(), "the table already forgot it");
+    }
+
+    #[test]
+    fn a_wake_that_waits_beside_only_stale_completions_still_gets_its_call() {
+        let rig = rig();
+        let (id, _received) = open_session(&rig);
+        rig.fake.gone.lock().unwrap().insert(7);
+        let release = hold_lane(&rig);
+        rig.lane.session_completed(id, 7, None);
+        assert!(rig.lane.shared.lock().sessions.mark_woken(id));
+
+        release.send(()).unwrap();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(
+            batches(&rig),
+            [Vec::<QueuedEvent>::new()],
+            "one call without events: the wake is not lost with the stale completion"
+        );
     }
 
     #[test]
