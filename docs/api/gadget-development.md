@@ -5,30 +5,37 @@ gadget system is built on the WebAssembly Component Model: gadgets are
 sandboxed WASM components, written in Rust against a fixed WIT interface,
 shipped as `.torchsnap` zip archives, and loaded at runtime by the host.
 
-The single source of truth for the gadget contract is the WIT file at
-`gadgets/gadget-sdk/wit/torchsnap-gadget.wit`. The Rust SDK
-(`gadgets/gadget-sdk/`) generates bindings from it and layers
-ergonomic helpers on top. When this guide and the WIT disagree, the
-WIT wins.
+The gadget contract is the WIT in `gadgets/gadget-sdk/wit/`. It is two
+packages: `torchsnap:host` (`deps/host/host.wit`) holds the services a
+gadget calls, and `torchsnap:gadget` (`torchsnap-gadget.wit`) holds what a
+gadget exports and the types the exports share (ADR 0117). The Rust SDK
+(`gadgets/gadget-sdk/`) generates bindings from both and puts its own
+types in front of them. When this guide and the WIT disagree, the WIT
+wins.
 
-The gadget API is at version 0.3.0: the WIT package
-`torchsnap:gadget@0.3.0` and the Rust SDK crate `torchsnap-gadget-sdk`
-share one version number. When either changes incompatibly, both move
-to the same new version (ADR 0056, ADR 0078). Gadgets built against 0.2.0
-need code changes and a rebuild: the `logging` interface changed and
-the host keeps no compatibility layer (ADR 0084).
+<!-- docs-rewrite: changes with U3 (WIT 0.6.0) -->
+The gadget API is at version 0.5: both packages and the SDK crate
+`torchsnap-gadget-sdk` are `0.5.0` (ADR 0056), and a manifest declares
+`api = "0.5"`. Until the packages reach 1.0.0, every
+change to a package's WIT takes its next minor version, and a gadget
+built against the previous minor no longer loads: rebuild it against the
+current SDK (ADR 0115, ADR 0117).
 
 ## Contents
 
 - [Gadget model](#gadget-model)
 - [Building a gadget from scratch](#building-a-gadget-from-scratch)
-- [The four guest traits](#the-four-guest-traits)
-- [Lifecycle and instance management](#lifecycle-and-instance-management)
-- [Search: catalog vs query, prefix routing, response variants](#search-catalog-vs-query-prefix-routing-response-variants)
-- [Actions and execute()](#actions-and-execute)
-- [Messaging](#messaging)
+- [The `Gadget` trait](#the-gadget-trait)
+- [Lifecycle](#lifecycle)
+- [Search](#search)
+- [Actions and messages](#actions-and-messages)
+- [Effects](#effects)
+- [Work that takes time](#work-that-takes-time)
+- [Timers](#timers)
 - [Settings page](#settings-page)
 - [Scheduled tasks](#scheduled-tasks)
+- [Testing a gadget](#testing-a-gadget)
+- [Limits](#limits)
 - [Manifest (`manifest.toml`)](#manifest-manifesttoml)
 - [Host APIs (WIT imports)](#host-apis-wit-imports)
 - [Storage layout on disk](#storage-layout-on-disk)
@@ -40,19 +47,21 @@ the host keeps no compatibility layer (ADR 0084).
 ## Gadget model
 
 A Torchsnap gadget is a WASM **component** built for the
-`wasm32-wasip2` target. It exports four interfaces (`lifecycle`,
-`search`, `messaging`, `tasks`) and imports a fixed set of host
-capabilities (logging, sql-storage, settings, http, …) defined in
-the `world gadget` block of the WIT file
-(`gadgets/gadget-sdk/wit/torchsnap-gadget.wit`).
+`wasm32-wasip2` target. It imports the services of `torchsnap:host`
+(logging, SQL storage, settings, requests and the rest) and exports the
+interfaces of `torchsnap:gadget`. Only `lifecycle` (`enable`, `disable`)
+is required. The host loads every other export when the component has
+it (ADR 0117). A gadget written with the Rust SDK implements one trait,
+[`Gadget`](#the-gadget-trait), and `define_gadget!` answers every export
+of the world from it.
 
 The component is shipped inside a **`.torchsnap` zip archive**
 containing:
 
-- `manifest.toml` — gadget metadata, settings defaults, declared
+- `manifest.toml`: gadget metadata, settings defaults, declared
   permissions, scheduled tasks, the settings page.
 - `<id>_gadget.wasm` (or whatever path `manifest.toml`'s
-  `gadget.wasm` field points at) — the compiled component.
+  `gadget.wasm` field points at): the compiled component.
 - Optional asset files (SQL migration scripts, JSON seed data,
   bundled icon images).
 
@@ -60,15 +69,14 @@ At launcher startup the host scans three roots
 (`<resource_dir>/gadgets/`, the `gadgets/` directory of the checkout
 in debug builds, and `<app_data_dir>/gadgets/`), parses each
 manifest, **compiles** every gadget's component, and stages it.
-Components are **instantiated lazily on enable** — disabled gadgets
+Components are **instantiated lazily on enable**, so disabled gadgets
 do not pay the per-instance memory cost (ADR 0033). Each enable
 produces a fresh wasmtime `Store`; disable drops it.
 
 There is **no `cargo-component`**. Gadget crates depend on the
 `torchsnap-gadget-sdk` crate, which owns the
-`wit_bindgen::generate!` invocation and re-exports the generated
-trait surface. A plain `cargo build --release` from the
-`gadgets/` workspace is all that is needed; the
+`wit_bindgen::generate!` invocation. A plain `cargo build --release`
+from the `gadgets/` workspace is all that is needed; the
 `wasm32-wasip2` target is set as the workspace default via
 `gadgets/.cargo/config.toml`.
 
@@ -76,10 +84,11 @@ trait surface. A plain `cargo build --release` from the
 
 ## Building a gadget from scratch
 
-The fastest path is to copy `gadgets/template/`. It is a
-working, self-documenting starter that exercises every guest
-export, the SQL store, scheduled tasks, settings, messaging,
-and a settings page.
+The fastest path is to copy `gadgets/template/`. It is a working
+starter with one `Gadget` impl: a catalog entry, results behind the
+`tpl:` prefix, actions, a task that waits for the user to stop typing,
+settings, a settings page with a statistics block, SQL storage, a
+scheduled task, and tests that run on the host target.
 
 ### Workspace layout
 
@@ -95,8 +104,10 @@ add a new gadget:
 ### `Cargo.toml`
 
 Gadget crates are `cdylib` libraries that depend on the SDK by
-relative path. The release profile is shared at the workspace
-level (`gadgets/Cargo.toml`, `[profile.release]`):
+relative path. The SDK's `testing` feature, turned on for tests only,
+lets the gadget's tests run on the host target (see
+[Testing a gadget](#testing-a-gadget)). The release profile is shared at
+the workspace level (`gadgets/Cargo.toml`, `[profile.release]`):
 
 ```toml
 [package]
@@ -109,79 +120,80 @@ torchsnap-gadget-sdk = { path = "../gadget-sdk" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+[dev-dependencies]
+torchsnap-gadget-sdk = { path = "../gadget-sdk", features = ["testing"] }
+
 [lib]
 crate-type = ["cdylib"]
 ```
 
 Add any third-party crates you need (`regex`,
-`blake3`, `ulid`, etc.) — they are compiled into the WASM
+`blake3`, `ulid`, etc.). They are compiled into the WASM
 component like any other dependency. The only constraint is that
 they must build for `wasm32-wasip2` (no `mio`, no `tokio`, no
 threads).
 
 ### `src/lib.rs` skeleton
 
-Every gadget opens with a `define_gadget!` macro call and four
-trait implementations. The traits take **no `self` receiver** —
-`wasm32-wasip2` is single-threaded and the component holds its
-state through `thread_local!` `Cell`s, `LazyLock`s, or static
-`OnceCell`s.
+A gadget is one type that holds its state and implements `Gadget`.
+`define_gadget!` registers it as the component:
 
 ```rust
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::prelude::*;
 
 struct MyGadget;
-define_gadget!(MyGadget);
 
-impl LifecycleGuest for MyGadget {
-    fn enable() -> Result<(), String> {
-        info!("gadget enabled");
-        Ok(())
-    }
-    fn disable() {}
-    fn on_setting_changed(_key: String, _value: String) {}
-}
-
-/// What this gadget's actions do. The SDK hands the value an
-/// action carries back to `execute()` when the user runs it.
+/// What the actions on this gadget's rows carry.
 #[derive(Serialize, Deserialize)]
-enum Command {
+enum Msg {
     OpenDocs,
 }
 
-impl Search for MyGadget {
-    type Command = Command;
+impl Gadget for MyGadget {
+    type Msg = Msg;
+    const PREFIXES: &'static [&'static str] = &["my:"];
 
-    fn search(_query: String, _matched_prefix: Option<String>) -> SearchResponse<Command> {
-        SearchResponse::Nothing
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
+        info!("gadget enabled");
+        Ok((MyGadget, Cmd::none()))
     }
 
-    fn execute(command: Command) -> Result<PostAction, String> {
-        match command {
-            Command::OpenDocs => {
-                opener::open_url("https://example.com/docs")
-                    .map_err(|e| format!("open URL: {e}"))?;
-            }
+    fn search(&self, query: &str, matched_prefix: Option<&str>) -> (SearchResponse<Msg>, Cmd<Msg>) {
+        if matched_prefix.is_none() || query.is_empty() {
+            return (SearchResponse::nothing(), Cmd::none());
         }
-        Ok(PostAction::Dismiss)
+        let row = ui::item("docs", "Open the docs")
+            .subtitle(query)
+            .primary("Open", Msg::OpenDocs)
+            .scored(500);
+        (SearchResponse::results(vec![row]), Cmd::none())
+    }
+
+    fn update(&mut self, event: GadgetEvent<Msg>) -> Cmd<Msg> {
+        match event {
+            GadgetEvent::Msg(Msg::OpenDocs) => match opener::open_url("https://example.com/docs") {
+                Ok(()) => Cmd::dismiss(),
+                Err(e) => Cmd::show_message(format!("open URL: {e}")),
+            },
+            _ => Cmd::none(),
+        }
     }
 }
 
-// Gadgets that don't use messaging or scheduled tasks still have
-// to satisfy the WIT contract. The SDK provides one-line stubs.
-impl_noop_messaging!(MyGadget);
-impl_noop_tasks!(MyGadget);
+define_gadget!(MyGadget);
 ```
 
-`define_gadget!(MyGadget)` (`gadgets/gadget-sdk/src/lib.rs`)
-expands to the `wit_bindgen`-generated `export!` macro, wiring
-the type to every component-model FFI shim. `Search` has a default
-`entries()` that returns no catalog entries, so a query-only gadget
-leaves it out. `impl_noop_messaging!`
-and `impl_noop_tasks!` provide the stub implementations of the
-two exports a gadget almost always still has to declare even when
-it does not use them.
+The manifest of this gadget lists the same prefix
+(`prefixes = ["my:"]`) and grants the opener the `https` scheme
+(`[permissions.opener] schemes = ["https"]`, see
+[`[permissions]`](#permissions)).
+
+`define_gadget!(MyGadget)` (`gadgets/gadget-sdk/src/lib.rs`) implements
+every guest trait of the world on a private type that forwards each call
+to the gadget, so a gadget writes nothing for an export it does not use.
+`use torchsnap_gadget_sdk::prelude::*;` brings the trait, its types, the
+service modules and the logging macros into scope.
 
 ### Building
 
@@ -198,51 +210,70 @@ debug-build loader picks it up directly from your source
 directory (see [Discovery](#discovery-bundling-and-distribution));
 for shipping, the `just build-gadget` / `just package-gadget`
 recipes assemble the `.torchsnap` archive. `just build-gadget` first
-writes the gadget API of the WIT package into `manifest.toml` as `api`
+writes the gadget API of the WIT packages into `manifest.toml` as `api`,
+and `level = 1` when the manifest names no level
 (see [`[gadget]`](#gadget-required)).
 
 ---
 
-## The four guest traits
+## The `Gadget` trait
 
-Each of the four WIT exports has one trait a gadget implements. All
-four come from `torchsnap_gadget_sdk::prelude`, so gadget code only
-ever needs `use torchsnap_gadget_sdk::prelude::*;`:
+`Gadget` (`gadgets/gadget-sdk/src/gadget.rs`) is implemented on the type
+that holds the gadget's state. `start` builds the value, the SDK keeps
+it while the host has the gadget enabled and passes it to every call,
+and `stop` takes it back. No `thread_local!` is needed.
 
-| Trait              | WIT export      | Methods                                           |
-|--------------------|-----------------|---------------------------------------------------|
-| `Lifecycle`        | `lifecycle`     | `enable`, `disable`, `on_setting_changed`, `shortcut_pressed` (optional) |
-| `Search`           | `search`        | `entries` (optional), `search`, `execute`; associated type `Command` |
-| `Messaging`        | `messaging`     | `handle`; associated type `Request`               |
-| `TasksGuest`       | `tasks`         | `run_task`                                        |
+| Item | Required | What it is |
+|---|---|---|
+| `type Msg` | yes | What actions on the gadget's rows carry, and what tasks and timers deliver. `Serialize + DeserializeOwned`. |
+| `const PREFIXES` | no | The search prefixes the gadget answers behind. Default: none. |
+| `start(ctx) -> Result<(Self, Cmd<Msg>), String>` | yes | The host enabled the gadget. |
+| `stop(self)` | no | The host disables the gadget. |
+| `update(&mut self, GadgetEvent<Msg>) -> Cmd<Msg>` | no | Everything gadget-wide that is not a search. |
+| `subscriptions(&self) -> Sub<Msg>` | no | The timers the gadget wants, asked for after every call. |
+| `search(&self, query, matched_prefix) -> (SearchResponse<Msg>, Cmd<Msg>)` | no | Every keystroke without a prefix, and behind one of `PREFIXES`. |
+| `stats(&self, item) -> Result<StatsReply, String>` | no | Rows for a `stats` item of the settings page. |
 
-`TasksGuest` is the `wit_bindgen`-generated guest trait. `Lifecycle`,
-`Search` and `Messaging` are typed layers the SDK puts in front of the
-generated `LifecycleGuest`, `SearchGuest` and `MessagingGuest`. A
-gadget without shortcuts leaves `shortcut_pressed` out, since the trait
-has a default that answers with an error. A
-blanket impl provides the generated trait for every type that
-implements the typed one, and converts between the gadget's own types
-and the JSON strings the WIT carries (see
-[Actions and `execute()`](#actions-and-execute) and
-[Messaging](#messaging)).
+`GadgetEvent<Msg>` is what reaches `update`:
 
-`LifecycleGuest`, `SearchGuest` and `MessagingGuest` are exported from
-the crate root, not from the prelude. A gadget may implement one of them by hand
-instead of the typed trait, using the generated entry and response
-types from `torchsnap_gadget_sdk::wit_search`. A type cannot
-implement both `Search` and `SearchGuest`: the two impls conflict and
-the gadget does not compile (E0119). The same holds for `Lifecycle`
-and `LifecycleGuest`. `impl_noop_messaging!` is such
-a hand-written `MessagingGuest`.
+| Variant | When |
+|---|---|
+| `Msg(msg)` | The user ran an action on one of the gadget's rows, a task finished with its message, or a timer fired. |
+| `SettingsAction(id)` | An `action` item of the settings page ran; `id` is the item's `message` value. |
+| `Setting { key, value }` | One of the gadget's settings changed. `key` is relative to the gadget's namespace, `value` the JSON the host holds. |
+| `Shortcut(id)` | A global shortcut of the manifest's `[shortcuts]` was pressed. |
+| `Scheduled(id)` | A task of the manifest's `[[tasks]]` is due. |
 
-All methods are **free associated functions on the implementing
-type** (no `&self`). State is held in `thread_local!`,
-`LazyLock`, or `OnceCell`.
+`GadgetEvent` is `#[non_exhaustive]`, so a `match` on it ends in a `_`
+arm. `StartContext` is empty so far.
+
+`search` takes `&self`. A gadget that changes state while it searches
+keeps that state behind a `RefCell`: the zerotier gadget does for its
+network cache, and open-url for the domain its lookup task runs for.
+
+Every method returns a `Cmd`: the [effects](#effects) the gadget asks
+the host for and the [tasks](#work-that-takes-time) it starts. A `Cmd`
+is a value, so a test asserts on it.
+
+<!-- docs-rewrite: changes with R4 -->
+`Gadget::catalog(&self) -> Vec<CatalogEntry<Msg>>` returns
+[catalog entries](#catalog-entries). It is hidden from the SDK's
+documentation because a published catalog replaces it in a later step.
+
+<!-- docs-rewrite: changes with R6 -->
+The SDK still has the traits a gadget implemented before `Gadget`
+existed (`Lifecycle`, `Search`, `Messaging`), the `define_legacy_gadget!`,
+`impl_noop_messaging!` and `impl_noop_tasks!` macros, the deprecated
+`ScoredEntry` and `PostAction` types and a hidden
+`Gadget::handle_message` for the `messaging` export. A later step
+removes them. The host no longer calls the exports they implement
+(`search.execute`, `shortcuts`, `setting-events`, `tasks` and
+`messaging`): actions, shortcuts, setting changes and scheduled tasks
+arrive through `gadget-events`. Write a `Gadget`.
 
 ---
 
-## Lifecycle and instance management
+## Lifecycle
 
 ADR 0033 specifies the bridge model: the host **compiles**
 every gadget's component once at launcher startup and caches the
@@ -251,144 +282,203 @@ resulting `wasmtime::Component`. **Instantiation** (linker setup,
 lazily, on the first enable, and is repeated on every subsequent
 re-enable after a disable.
 
-### `enable()`
+### `start`
 
-Called every time the gadget transitions from disabled to
-enabled. Signature: `fn enable() -> Result<(), String>`. The host
-has already created the per-gadget SQLite database file and applied
-any declared migrations *before* this runs, so
-`sql_storage::connection()` is immediately usable. Typical work:
+Called every time the gadget goes from disabled to enabled, through the
+`lifecycle.enable` export. The host has already created the per-gadget
+SQLite database file and applied any declared migrations *before* this
+runs, so `sql_storage::connection()` is immediately usable. Typical
+work:
 
-- Read settings via `settings::get_or` / `get_or_else`.
-- Seed in-memory caches from SQL, bundled assets, or HTTP.
-- Update reactive state (`thread_local! { Cell<…> }`) from
-  defaults to the user's configured values.
+- Read settings via `settings::get_or` / `get_or_else` into fields of
+  the value.
+- Seed in-memory caches from SQL or bundled assets.
+- Start a task for work that waits, such as a download (bangs starts its
+  network refresh from `start`).
 
 Returning `Err(string)` signals that initialization failed: the
-host stops dispatching further calls to the gadget and does not
-register its shortcuts. Settings show the gadget as failed to start,
-with the error string as you wrote it, under its switch. The switch
-stays on; the Retry button there calls `enable()` again (ADR 0063,
-ADR 0064).
+gadget stays off and its shortcuts are not registered. Settings show the
+gadget as failed to start, with the error string as you wrote it, under
+its switch. The switch stays on; the Retry button there starts the
+gadget again (ADR 0063, ADR 0064).
 
-### `disable()`
+The tasks of the returned `Cmd` start at once. Of its effects only
+`refresh_search` and `report_problem` reach the host; no launcher is
+open when a gadget starts, so the others are dropped with a warn record.
 
-Called when the user toggles the gadget off, and once on
-application exit. The bridge drops the `Store` after this
-returns, so any state held in linear memory is reclaimed
-automatically — `disable()` only needs to flush anything
-not already persisted (most gadgets do nothing).
+After `start` the host asks the gadget to describe itself (its
+`PREFIXES`) and calls `update` once with no events. That first call
+carries what `start` and the tasks that finished meanwhile asked for.
+Events that arrive before it wait (ADR 0119).
 
-### `on_setting_changed(key, value)`
+A switch that goes off while the gadget starts, and quitting the app
+while a start runs, cut the start at once. The start then ends with the
+error "the gadget was turned off while it started".
 
-Called when a setting under `gadgets.<gadget-id>.*` changes.
-`value` is a JSON-encoded string, same encoding as
-`settings::get`. Rapid same-key writes are coalesced by the
-host's `CoalescingDispatcher` (ADR 0026) before this fires, so
-each invocation already carries the latest value — no debouncing
-needed on the gadget side.
+### `stop`
+
+Called when the user turns the gadget off, and once at quit, through
+the `lifecycle.disable` export. The bridge drops the `Store` after it
+returns, so any state held in linear memory is reclaimed; `stop` only
+needs to flush anything not already persisted. Most gadgets write a
+log line or do nothing.
+
+Turning a gadget off drops the calls that wait for it, stops its timers
+and cancels its open requests. A call that is running gets up to 3
+seconds to end, then the host cuts it: a guest loop stops at the next
+50 ms tick, and a WASI wait or a SQL statement ends. A call that has
+already run for more than 2 seconds is cut at once. A gadget whose call
+had to be cut gets no `stop`. A call that ends after the turn-off has no
+effect (ADR 0119).
+
+### Setting changes
+
+When a setting under `gadgets.<gadget-id>.*` changes, `update` gets
+`GadgetEvent::Setting { key, value }`. `value` is the JSON value the
+host holds. Rapid same-key writes are coalesced by the host's
+`CoalescingDispatcher` (ADR 0026) before this fires, so each event
+already carries the latest value, and no debouncing is needed on the
+gadget side. A gadget keeps the value in a field of its state:
+
+```rust
+GadgetEvent::Setting { key, value } => {
+    if key == "historyEnabled" && let Ok(enabled) = serde_json::from_value(value) {
+        self.history_enabled = enabled;
+    }
+    Cmd::none()
+}
+```
+
+### Crashes
+
+A panic in the gadget, and a call the host answers with a failure that
+wasmtime treats as a trap, turn the gadget off (ADR 0112). So does a
+call that runs past one of its [limits](#limits). The switch goes off
+and stays off after a restart. Settings show "<gadget> crashed and was
+turned off: <cause>" on the Gadgets page and on the gadget's own page,
+and the launcher shows "<gadget> crashed and was turned off" above the
+results. There is no Retry: turning the switch on starts the gadget
+with a fresh instance. The host does not call `stop` on a crashed
+instance. An `Err` that a gadget returns on purpose is not a crash.
 
 ---
 
-## Search: catalog vs query, prefix routing, response variants
+## Search
 
 A gadget can serve any combination of three search modes:
 
-| Mode          | Implements              | When to use                                      |
-|---------------|-------------------------|--------------------------------------------------|
-| Catalog       | `entries()`             | Static/semi-static lists; host fuzzy-matches.    |
-| Query (always)| `search()`              | Dynamic results merged with all other gadgets.   |
-| Query (prefix)| `search()` + manifest `prefixes` | Exclusive routing when the query starts with the prefix. |
+| Mode | Implements | When to use |
+|---|---|---|
+| Catalog | `catalog()` | Static or semi-static lists; the host fuzzy-matches them. |
+| Query (always) | `search()` | Dynamic results merged with all other gadgets. |
+| Query (prefix) | `search()` + `PREFIXES` | Exclusive routing when the query starts with the prefix. |
 
-### `entries()`
+### `search(query, matched_prefix)`
 
-Returns a `Vec<CatalogEntry<Self::Command>>`. The host runs nucleo fuzzy
-matching across `title` and `keywords` and merges the matches
-with the rest of the active result list. Called on every
+Called on every keystroke without a matching prefix, and behind one of
+the gadget's `PREFIXES`. It answers from the gadget's state at once. Work
+that waits (a request, a command, a timer) runs in a
+[task](#work-that-takes-time) that `search` may start in its `Cmd`; the
+host honours no effect from `search`.
+
+The answer is a `SearchResponse<Msg>`:
+
+- `SearchResponse::nothing()`: the gadget takes no part in this query.
+- `SearchResponse::results(rows)`: the gadget's rows for this query.
+  `results(vec![])` is different from `nothing()`: it says the gadget
+  took part and has no rows, which removes its earlier rows from the
+  launcher.
+
+A row is built with `ui::item(key, title)` and ranked with
+`.scored(score)`:
+
+```rust
+let row = ui::item("template-echo", query)
+    .subtitle("Typed after the tpl: prefix")
+    .icon(Icon::HeroIcon("puzzle-piece".into()))
+    .primary("Run demo", Command::Demo)
+    .scored(1000);
+```
+
+`key` identifies the row within its list, `title` is what the user
+reads. The other builders are `subtitle`, `icon`, `keywords`,
+`title_highlights` and `subtitle_highlights` (UTF-16 code unit offsets
+the launcher draws in bold), the action slots (see
+[Slots](#slots)) and `with_actions`, which sets every slot at once. The
+row's fields are private, so a row can grow without a change to gadget
+code.
+
+The gadget is responsible for scoring and for computing the
+highlight offsets. Frecency bonuses are applied **by the
+host** after `search()` returns; gadgets do not need to layer
+them in themselves.
+
+<!-- docs-rewrite: changes with U3 -->
+No gadget draws a view of its own in the launcher yet (ADR 0078). The
+launcher shows a gadget's rows only.
+
+### Prefix routing (ADR 0012, ADR 0119)
+
+`PREFIXES` lists the prefixes the gadget answers behind. When a query
+starts with one, the host strips the prefix and routes the query
+**exclusively** to that gadget: no catalog runs and no other gadget is
+asked. `matched_prefix` is `Some(prefix)` then, and `None` otherwise.
+The longest matching prefix wins.
+
+The host routes by the prefixes the gadget describes, which are
+`PREFIXES`. The manifest's `[gadget] prefixes` must list the same ones:
+the host writes a warn record when they differ, and `testing::start`
+fails.
+
+<!-- docs-rewrite: changes with R6 -->
+A prefix follows these rules. The host checks the shape of the
+manifest's list when the manifest loads, and every rule on the
+described list when the gadget starts. A prefix that breaks one keeps
+the gadget from starting, and Settings show the reason under its
+switch.
+
+- 1 to 8 characters and at most 16 bytes, not blank, and unchanged by
+  the cleaning the launcher applies to text (no control or invisible
+  characters).
+- It does not start and end with a letter or digit, so plain typing
+  never reaches it: `=`, `!g`, `tpl:` and `gh ` pass, `gh` does not.
+- No prefix twice in one gadget.
+- A gadget that does not ship with Torchsnap may not claim a prefix that
+  starts with one a bundled gadget claims (`:s` under `:`).
+
+Two running gadgets that claim the same prefix: a bundled gadget owns
+it, else the one that started first, and the other keeps its other
+prefixes. The gadget's Settings page lists its prefixes, and for one it
+lost, "<gadget> owns this prefix, so this gadget is not asked for it".
+
+### Catalog entries
+
+<!-- docs-rewrite: changes with R4 -->
+`catalog()` returns a `Vec<CatalogEntry<Msg>>`. The host runs nucleo
+fuzzy matching across `title` and `keywords` and merges the matches
+with the rest of the active result list. The host calls it on every
 keystroke, so keep it fast and side-effect free.
 
 ```rust
-fn entries() -> Vec<CatalogEntry<Command>> {
+fn catalog(&self) -> Vec<CatalogEntry<Command>> {
     vec![CatalogEntry {
-        id: "my-action".into(),
-        title: "My Action".into(),
-        subtitle: Some("Does the thing".into()),
-        icon: Some(EntryIcon::HeroIcon("bolt".into())),
-        keywords: vec!["thing".into()],
-        actions: Actions::new().primary("Run", Command::DoTheThing),
+        id: "template-demo".into(),
+        title: "Template Demo".into(),
+        subtitle: Some("Template WASM gadget demo".into()),
+        icon: Some(EntryIcon::HeroIcon("puzzle-piece".into())),
+        keywords: vec!["template".into(), "demo".into()],
+        actions: Actions::new().primary("Open", Command::Demo),
     }]
 }
 ```
 
-### `search(query, matched_prefix)`
+### Icons
 
-Returns a `SearchResponse<Self::Command>` variant (the WIT's
-`search-response`):
-
-| Variant                 | Effect                                                         |
-|-------------------------|----------------------------------------------------------------|
-| `Nothing`               | Gadget contributes nothing this keystroke.                     |
-| `Results(Vec<ScoredEntry<C>>)` | Pre-scored entries merged into the host's list.         |
-| `CustomUi(ViewResponse<C>)`| Placeholder for a gadget view that replaces the result list. The launcher shows the `results` as rows and draws no view. |
-| `InlineUi(ViewResponse<C>)`| Placeholder for a gadget view above the result list. The launcher shows the `results` as rows and draws no view. |
-
-#### Placeholders the host ignores
-
-`custom-ui`, `inline-ui`, `view` and `data` (`CustomUi`, `InlineUi` and
-the `view` and `data` fields of `ViewResponse` in the SDK) are
-placeholders. The host has no gadget views and ignores `view` and
-`data` (ADR 0078). They may change when the gadget UI system is
-designed, so a gadget should not depend on them. Return `Results`.
-
-`ViewResponse { view, data, results }`:
-
-- `view` and `data` are unused by the launcher. `data` is
-  `Option<String>` carrying a JSON-encoded payload (the WIT has no
-  opaque JSON type).
-- `results` are the entries the launcher shows.
-
-### Prefix routing (ADR 0012)
-
-If `manifest.toml` declares `gadget.prefixes = ["="]`, the host
-strips the matched prefix and routes the query **exclusively**
-to that gadget. Other catalog gadgets and prefix-less query
-gadgets are bypassed for the keystroke. The `matched_prefix`
-parameter receives the prefix string when this fires (`Some("=")`),
-and `None` otherwise.
-
-Longest prefix wins when multiple gadgets register prefixes that
-could both match.
-
-### `ScoredEntry`
+A row takes an `Icon`, a catalog entry an `EntryIcon`; both have the
+same five cases:
 
 ```rust
-pub struct ScoredEntry<C> {
-    pub id: String,
-    pub title: String,
-    pub subtitle: Option<String>,
-    pub icon: Option<EntryIcon>,
-    pub score: u32,
-    pub title_highlight_positions: Vec<u32>,    // UTF-16 code unit offsets
-    pub subtitle_highlight_positions: Vec<u32>, // UTF-16 code unit offsets
-    pub actions: Actions<C>,
-}
-```
-
-`CatalogEntry<C>`, `ScoredEntry<C>`, `ViewResponse<C>` and
-`SearchResponse<C>` are the SDK's own types, generic over the
-gadget's command type. The WIT records they map to carry the
-commands as strings.
-
-The gadget is responsible for scoring and for computing the
-highlight offsets that the launcher renders as bold characters
-in the title/subtitle. Frecency bonuses are applied **by the
-host** after `search()` returns — gadgets do not need to layer
-them in themselves.
-
-### `EntryIcon`
-
-```rust
-pub enum EntryIcon {
+pub enum Icon {
     HeroIcon(String),    // Heroicon outline name, e.g. "bolt"
     DataUrl(String),     // Inline base64 data URL (PNG, WebP, ICO, JPEG, GIF or SVG)
     AssetIcon(String),   // Gadget-relative path to a bundled asset
@@ -402,6 +492,7 @@ WebP, ICO, JPEG, GIF or SVG image of at most 1 MiB, and at most 1024
 pixels a side for the pixel formats. Anything else,
 a missing file and an `AssetIcon` path that is absolute or leaves the
 gadget archive show the default icon, and the app logs why.
+An `AssetIcon` path with a `..` segment is dropped with a warning.
 An SVG image is rebuilt from a subset of SVG before it is drawn, and an
 SVG outside the subset shows the default icon. The subset:
 
@@ -445,7 +536,7 @@ SVG outside the subset shows the default icon. The subset:
   at most 65536 for shapes times two times the largest stop count.
 
 An SVG icon is drawn at most 512 pixels square. The favicon
-URLs `website-metadata` returns (`torchsnap-favicon://localhost/...`)
+references `website-metadata` returns (`torchsnap-favicon://localhost/...`)
 are valid as an `AssetIcon` only as returned: a URL with that scheme
 that the host did not issue loses its icon.
 
@@ -458,14 +549,14 @@ shown without an icon.
 
 ---
 
-## Actions and `execute()`
+## Actions and messages
 
-### Commands
+### Messages
 
-Every action carries a **command**: a value of the gadget's own
-`Command` type that says what running the action does. A command
-holds whatever `execute()` needs. The bangs gadget, for example,
-puts the resolved search URL into `Command::OpenUrl(url)`.
+Every action carries a **message**: a value of the gadget's own `Msg`
+type that says what running the action does. A message holds whatever
+`update` needs. The bangs gadget, for example, puts the resolved search
+URL into `Command::OpenUrl(url)`.
 
 ```rust
 #[derive(Serialize, Deserialize)]
@@ -474,49 +565,47 @@ enum Command {
     CopyUrl(String),
 }
 
-impl Search for BangsPlugin {
-    type Command = Command;
+impl Gadget for BangsPlugin {
+    type Msg = Command;
 
-    // search() builds each entry's actions from these commands.
+    // search() builds each row's actions from these messages.
 
-    fn execute(command: Command) -> Result<PostAction, String> {
-        match command {
-            Command::OpenUrl(url) => {
-                opener::open_url(&url).map_err(|e| format!("open URL: {e}"))?;
-            }
-            Command::CopyUrl(url) => {
-                clipboard::write_text(&url).map_err(|e| format!("copy URL to clipboard: {e}"))?;
-            }
+    fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
+        match event {
+            GadgetEvent::Msg(Command::OpenUrl(url)) => match opener::open_url(&url) {
+                Ok(()) => Cmd::dismiss(),
+                Err(e) => Cmd::show_message(format!("open URL: {e}")),
+            },
+            GadgetEvent::Msg(Command::CopyUrl(url)) => match clipboard::write_text(&url) {
+                Ok(()) => Cmd::dismiss(),
+                Err(e) => Cmd::show_message(format!("copy URL to clipboard: {e}")),
+            },
+            _ => Cmd::none(),
         }
-        Ok(PostAction::Dismiss)
     }
 }
 ```
 
-`Command` must implement `Serialize` and `DeserializeOwned`. The
-WIT carries a command as an opaque `string`. The SDK encodes the
-command to JSON when entries leave the gadget, and the host stores
-it with the entry without inspecting it. When the user runs an
-action, the host passes that string back to the WIT `execute`, and
-the SDK decodes it before calling `Search::execute`. `execute()`
-receives only the command of the triggered action, not the entry id
-and not the slot. Commands never reach the launcher.
+The WIT carries a message as an opaque `string`. The SDK encodes the
+message to JSON when rows leave the gadget, and the host stores it with
+the row without inspecting it. When the user runs an action, the host
+hands that string back in an `action` event of `gadget-events.update`,
+and the SDK decodes it before `update` gets `GadgetEvent::Msg`. `update`
+receives only the message of the triggered action, not the row's key
+and not the slot. Messages never reach the launcher.
 
 The SDK handles two failures itself:
 
-- A command that fails to encode in `search()` or `entries()` drops
-  its whole entry, and the SDK logs a warning.
-- A command that fails to decode in `execute()` returns
-  `Err("command decode: …")` without calling `Search::execute`.
-
-A gadget in another language, or one that implements `SearchGuest`
-by hand, chooses its own encoding for the command string.
+- A row whose message fails to encode in `search()` or `catalog()` is
+  dropped as a whole, and the SDK logs a warning.
+- A message that fails to decode fails the action with a
+  `command decode` error without calling `update`.
 
 ### Slots
 
-An entry's actions are an `Actions<C>`: one optional field per
-slot. The slot alone decides the key that runs the action. An empty
-slot has no key and no footer hint.
+A row's actions sit in fixed slots, one optional action per slot. The
+slot alone decides the key that runs the action. An empty slot has no
+key and no footer hint.
 
 | Slot            | Key                          | Label when `None`   |
 |-----------------|------------------------------|---------------------|
@@ -532,17 +621,18 @@ the same English text on every platform. `primary` and `secondary`
 have no default label because their meaning differs per gadget, so
 always give them one.
 
-Each action is an `Action<C> { label: Option<String>, command: C }`.
-`Action::new(command)` leaves the label to the slot default,
-`Action::labeled(label, command)` sets it. Build the slots with the
-builder methods, which take a label for `primary` and `secondary`
-and an `Action` for the other slots:
+Each action is an `Action<Msg> { label: Option<String>, command: Msg }`.
+`Action::new(msg)` leaves the label to the slot default,
+`Action::labeled(label, msg)` sets it, and a bare message converts into
+an action with the default label. The slot builders on `ui::item` (and
+on `Actions`, for a catalog entry) take a label for `primary` and
+`secondary` and an action for the other slots:
 
 ```rust
-/// A network entry's actions: Enter joins or leaves (`label` says
-/// which), Cmd+C copies the id, Cmd+Backspace forgets the network.
-fn network_actions(network_id: &str, label: &str) -> Actions<Command> {
-    Actions::new()
+/// A network row: Enter joins or leaves (`label` says which), Cmd+C
+/// copies the id, Cmd+Backspace forgets the network.
+fn network_row(network_id: &str, name: &str, label: &str) -> ui::Item<Command> {
+    ui::item(network_id, name)
         .primary(label, Command::Toggle(network_id.to_string()))
         .copy(Action::labeled("Copy network id", Command::CopyId(network_id.to_string())))
         .delete(Action::labeled("Forget", Command::Forget(network_id.to_string())))
@@ -551,113 +641,235 @@ fn network_actions(network_id: &str, label: &str) -> Actions<Command> {
 
 A second builder call for the same slot replaces the first.
 `Actions` also has public fields and `Default`, so a struct literal
-with `..Default::default()` works too. In a struct literal, filling
-a slot twice does not compile. `Actions::iter()` yields the filled
-slots as `(Slot, &Action<C>)` in the order of the table above.
+with `..Default::default()` works too. `Actions::iter()` yields the
+filled slots as `(Slot, &Action<C>)` in the order of the table above.
 
-The same command may fill several slots. The calculator's history
+The same message may fill several slots. The calculator's history
 rows put one `Command::Copy { .. }` into both `primary` and `copy`,
 so Enter and Cmd+C both copy the result.
 
-### `execute()` and `PostAction`
+### What an action answers
 
-`Search::execute` returns `Result<PostAction, String>`:
+The `Cmd` that `update` returns for `GadgetEvent::Msg` says what the
+launcher does next:
 
-```rust
-pub enum PostAction { Nothing, Dismiss, KeepOpen, OpenSettings }
-```
+- `Cmd::dismiss()` hides the launcher.
+- `Cmd::none()` keeps it open.
+- `Cmd::open_settings()` hides the launcher and opens the Settings
+  window on this gadget's section, or on the Gadgets page when the
+  gadget has no settings section of its own. ZeroTier's "token not
+  configured" row uses it: its `primary` action, labeled "Open
+  settings", carries `Command::OpenSettings`, and `update` answers that
+  message with `Cmd::open_settings()`.
+- `Cmd::show_message(text)` is the action's failure. The launcher stays
+  open and shows `<entry title> failed: <text>` in its footer until the
+  user's next key press, action, query or selection change (ADR 0062).
+  The host drops every other effect of that answer, so return the
+  message alone.
+- `Cmd::open_view(..)` asks for a view of the gadget.
+  <!-- docs-rewrite: changes with U4 -->
+  No window draws gadget views yet: the launcher stays open and shows
+  `<entry title>: view not available yet` in its footer.
 
-`OpenSettings` hides the launcher and opens the Settings window on
-this gadget's section, or on the Gadgets page when the gadget has no
-settings section of its own. ZeroTier's "token not configured"
-entry uses it: its `primary` action, labeled "Open settings", carries
-`Command::OpenSettings`, and `execute()` answers that command with
-`PostAction::OpenSettings`.
-
-There is no `ShowCustomUI` variant for a WASM gadget.
-
-Returning `Err(string)` makes the host's execute call fail with
-`gadget execute() returned error: <string>`. The launcher stays open
-and shows `<entry title> failed: <message>` in its footer until the
-user's next key press, action, query or selection change (ADR 0062).
+An action that has work to wait for (a request, a command) answers at
+once, usually with `Cmd::dismiss()`, and starts that work as a task in
+the same `Cmd` (see [Work that takes time](#work-that-takes-time)). The
+awake and zerotier gadgets do so: the launcher closes at Enter, and a
+failure goes to the developer console and the log file.
 
 On the host side, the launcher calls `LauncherPort::execute` with the
-entry's source gadget, its id and the slot. The host records the
-selection for frecency, looks up the entry from the current search
-by `(source, id)`, and passes the command in that slot to the
-gadget. If the entry is not in the current search or the slot is
-empty, the host logs it and returns `PostAction::Nothing` without
-calling the gadget.
+entry's source gadget, its id, the slot and the number of the key press.
+The host records the selection for frecency, looks up the entry from the
+current search by `(source, id)`, and sends the message in that slot to
+the gadget as an `action` event that runs alone in its own `update` call
+(ADR 0119). If the entry is not in the current search or the slot is
+empty, the host logs it and keeps the launcher open without calling the
+gadget. The launcher waits at most 3 seconds for the call to start and
+then the call's [time limit](#limits) plus 2 seconds; a call that does
+not answer in that time fails the action with "the gadget did not answer
+in time".
 
 ---
 
-## Messaging
+## Effects
 
-The WIT `messaging::handle-message` export is the single entry
-point the host calls when it needs backend work from a gadget. The
-messages a settings page sends arrive here, with names starting with
-`settings_`. The press of a `[shortcuts]` entry has an export of its
-own (see [`[shortcuts]`](#shortcuts)).
+An effect is something a gadget asks the host to do. The constructors
+on `Cmd` are `dismiss`, `close`, `open_view`, `open_settings`,
+`show_message`, `set_query`, `select`, `refresh_search`,
+`report_problem` and `extension`; `Cmd::batch` joins several commands
+into one. What the host honours depends on where the call came from
+(ADR 0119):
 
-Implement the SDK's `Messaging` trait with one `Request` enum that
-lists every method the host may call. The SDK decodes each call
-into that enum before `handle` runs:
+| Entry point | Effects the host honours |
+|---|---|
+| An action on a row (`GadgetEvent::Msg`) | `dismiss`, `open-view`, `open-settings`, `show-message`, `refresh-search`, `report-problem` |
+| A global shortcut | `open-view`, `open-settings`, `refresh-search`, `report-problem` |
+| A settings page action | `show-message` (the action's failure), `refresh-search`, `report-problem`; `open-settings` does nothing |
+| `start`, a setting change, a scheduled task, a timer | `refresh-search`, `report-problem` |
+| The message of a task | `refresh-search`, `report-problem`, and `dismiss` and `show-message` while the user action the task descends from is recent |
+| `search` | none |
+
+`close`, `set-query`, `select` and `extension` are dropped wherever they
+come from. An effect that its entry point does not honour is dropped
+with one warn record per kind (`gadget.effect`) naming the effect and
+the entry point.
+
+`refresh_search` and `report_problem` are described under
+[Work that takes time](#work-that-takes-time), the settings page action
+under [Settings page](#settings-page).
+
+A shortcut has no open launcher: `open-settings` opens the gadget's
+section in Settings, and `open-view` asks the host to show the launcher
+with the view.
+<!-- docs-rewrite: changes with U4 -->
+No window draws gadget views yet, so a shortcut's `open-view` shows
+nothing; the app logs the request.
+
+---
+
+## Work that takes time
+
+No gadget export waits. Each call answers at once and may start a
+**task**: a future that runs inside the gadget and awaits requests the
+host runs for it (ADR 0116). The pattern for work that takes time is a
+task, a message and a refresh: the task does the work and returns a
+message, `update` stores what the message carries, and
+`Cmd::refresh_search()` asks the launcher to search again, so `search`
+answers from the new state.
 
 ```rust
-/// Every message the calculator answers.
-#[derive(Deserialize)]
-#[serde(tag = "method", content = "payload", rename_all = "snake_case")]
-enum Request {
-    /// Copy a result to the clipboard and record it in the history.
-    Copy(CopyPayload),
-    /// Entry count and database size for the settings page.
-    SettingsStats,
-    /// Wipe the history table.
-    SettingsClearHistory,
+/// The task that waits for `SETTLE_DELAY` and reports `query`.
+fn settle(query: &str) -> Cmd<Command> {
+    let query = query.to_owned();
+    Cmd::task("settle", async move {
+        if let Err(refusal) = time::sleep(SETTLE_DELAY).await {
+            warn!("the settle timer did not run: {refusal:?}");
+        }
+        Command::Settled(query)
+    })
 }
 
-impl Messaging for CalculatorPlugin {
-    type Request = Request;
+// In `update`:
+GadgetEvent::Msg(Command::Settled(query)) => {
+    self.settled = Some(query);
+    Cmd::refresh_search()
+}
+```
 
-    fn handle(request: Request) -> Result<serde_json::Value, String> {
-        match request {
-            Request::Copy(payload) => copy_method(payload),
-            Request::SettingsStats => {
-                history_entry_count().map(|count| settings_stats_reply(count).into())
-            }
-            Request::SettingsClearHistory => {
-                clear_history().map(|()| ActionReply::done().into())
-            }
-        }
+### Starting and stopping tasks
+
+- `Cmd::task(key, future)` runs `future` and delivers its output to
+  `update` as `GadgetEvent::Msg`, in a later call.
+- `Cmd::run(key, future)` runs a future whose output is
+  `Result<(), String>` and delivers no message, for work whose result
+  lands in a service such as rows stored in SQL. An `Err` is a warn
+  record naming `key`.
+- `Cmd::cancel(key)` stops the task under `key`. Nothing happens when
+  none runs.
+
+A task started under the key of a running one replaces it: the old task
+is dropped, which cancels the request it waited on. The template's
+settle task restarts on every keystroke this way, so only the query the
+user stopped at settles. When a task must not restart on every
+keystroke, guard it with a field: open-url keeps the domain its lookup
+runs for in a `RefCell` and starts no second lookup for it.
+
+A task owns what it needs and holds no borrow of the gadget's state:
+move the values in and return a message. Tasks are not `Send`; a
+component has one thread. A task is cancelled when it is dropped: by a
+replacement, by `Cmd::cancel` or when the gadget is turned off. A panic
+in a task is a [crash](#crashes).
+
+### What a task can await
+
+| Function | Waits for | Needs |
+|---|---|---|
+| `http::fetch_async(request)` | An HTTP response | `[permissions.http]` |
+| `command::run(binary)...invoke_async()`, `command::run_async(binary, options)` | A command's result | `[[permissions.command]]` |
+| `website_metadata::lookup_async(domain)` | A site's title, description and favicon, fetched when the cache has none | `[permissions] website-metadata = true` |
+| `time::sleep(duration)` | A timer | nothing |
+
+Each returns `Result<T, RequestError<E>>`. `RequestError::Rejected(text)`
+means the host did not start the request: a grant is missing, a cap is
+reached, or the call was not made for the gadget. `RequestError::Failed(e)`
+carries the service's own error. Dropping the future before it finishes
+cancels the request.
+
+The host caps the requests of one gadget:
+
+- 4 running and 32 waiting HTTP, command and website-metadata requests;
+  a request that waits for a slot and is cancelled ends at once.
+- 16 sleeps; a sleep lasts at least 50 ms and runs once (a timer that
+  repeats is a [subscription](#timers)).
+- An HTTP request without its own timeout gets 10 seconds, and a
+  response is capped at 16 MiB.
+- Outcomes the gadget has not taken yet are capped at 32 MiB.
+
+Local services stay synchronous calls: a settings read, a SQL statement,
+a clipboard write, an asset read and a file read return at once.
+
+### Effects of a task's message
+
+The message of a task reaches `update` like any other, and its `Cmd`
+honours `refresh_search` and `report_problem`. A task that descends from
+a user action (a row action or a shortcut) inherits the number of that
+key press. Until 10 seconds after the key press, the message of such a
+task may also `dismiss` the launcher or `show_message` a line, which the
+launcher shows in its footer headed by the gadget's name. The launcher
+acts on them only while it is shown and the user has done nothing in it
+since (a typed character, a moved selection, another action). A sleep, a
+timer or a setting change breaks that chain: a task after one of them
+can no longer dismiss or show a line (ADR 0119).
+
+### Searching again
+
+`Cmd::refresh_search()` runs the gadget's `search` again with the query
+of its last keystroke, and its rows replace the ones the gadget sent
+before. A gadget refreshes at most once per 250 ms; an ask inside that
+window runs at its end. A refresh does not run while the gadget answers
+a keystroke, and it is dropped when a newer search began, the gadget is
+off or the search ended. When a refresh changes the selected row, an
+Enter or slot key within 400 ms is dropped and the footer says "Changed,
+press again".
+
+### Reporting a problem
+
+`Cmd::report_problem(text)` is for a failure after `start` that the user
+should see, such as a daemon that stopped answering. Settings show it on
+the gadget's card on the Gadgets page and on the gadget's own page as
+"The gadget reported a problem: <text>". The text is cleaned and cut at
+500 characters, and a blank one reads "The gadget did not say what is
+wrong". The note stays until the gadget is turned off, crashes or starts
+again; a gadget cannot clear it itself.
+
+---
+
+## Timers
+
+`subscriptions(&self) -> Sub<Msg>` says what the gadget listens to. The
+SDK asks for the whole list after every call, so a timer runs while it
+is in the list and stops when it leaves it.
+
+```rust
+fn subscriptions(&self) -> Sub<Command> {
+    if self.polling {
+        Sub::every("poll", Duration::from_secs(5), Command::Poll)
+    } else {
+        Sub::none()
     }
 }
 ```
 
-The SDK deserializes `Request` from
-`{"method": <method>, "payload": <payload>}`. With
-`#[serde(tag = "method", content = "payload")]`, the method name
-selects the variant and the payload fills the variant's fields.
-`rename_all` makes the variant names match the method names the
-host sends: `settings_clear_history` reaches
-`Request::SettingsClearHistory`. Methods without arguments are unit
-variants. The host sends `{}` for them, and the SDK accepts that
-payload for a unit variant.
+`Sub::every(key, interval, msg)` delivers a copy of `msg` (so `Msg` is
+`Clone` here) to `update` as `GadgetEvent::Msg` every `interval`. A timer that stays in the list with
+the same interval keeps its phase. A shorter interval than 50 ms runs at
+50 ms, a gadget keeps at most 16 timers (the host drops the rest with a
+warn record), and of two timers with the same key the
+first counts. `Sub::batch` joins several lists. A tick carries no user
+action, so its `Cmd` honours `refresh_search` and `report_problem` only.
 
-The SDK rejects an unknown method, a payload that does not fit its
-variant, or a payload that is not JSON before gadget code runs.
-`handle` returns the JSON value that answers the call, and
-`Err(string)` fails it. `messaging::decode_request::<Request>(method,
-payload)` runs the same decoding, so gadget tests can check their
-request enum against the payloads the host sends.
-
-A gadget can still implement the generated `MessagingGuest` from the
-crate root by hand. `torchsnap_gadget_sdk::messaging::parse_payload`
-and `to_response` cover the JSON for such an impl. Neither is in the
-prelude.
-
-**WASM gadgets cannot stream.** The export is strictly request /
-response. See ADR 0030 for the rationale and the future
-`messaging-stream` sub-interface that would lift the restriction.
+`Sub::selection` and `Sub::setting` have no effect at gadget scope; the
+host drops them with a warn record.
 
 ---
 
@@ -760,16 +972,51 @@ section and the item, for example `section 2 "History", item 1 (slider
   least one more character. The check is case-sensitive, so `stats`,
   `settings_` and `Settings_stats` fail.
 
-`stats` and `action` items name a message of the gadget. The name
-starts with `settings_` and the gadget answers it through
-[Messaging](#messaging). A `stats` message answers
-`{"rows": [{"label": "...", "value": "..."}]}`, an `action` message
-`{}` or `{"message": "..."}`. The SDK writes these shapes: `StatsReply::new().row(label, value)`
-collects the rows and `ActionReply::done()` or `ActionReply::message(text)`
-answers an action. Both convert into the `serde_json::Value` that `handle`
-returns, and the prelude exports them. `Err(string)` shows as the item's error.
-A gadget has 10 seconds to answer a settings page message. After that the
-call fails with "The gadget did not answer in time".
+#### Statistics and actions
+
+A `stats` item's `message` value names the rows the gadget answers in
+`Gadget::stats(&self, item)`. The answer is a `StatsReply`, built row by
+row; the value is text the gadget formats. `Err(text)` shows as the
+item's error. The default answers every item with the error
+`gadget has no statistics: <item>`, and `StatsReply::unknown_item(item)`
+gives a gadget's own fall-through arm the same error:
+
+```rust
+fn stats(&self, item: &str) -> Result<StatsReply, String> {
+    match item {
+        "settings_stats" => Ok(StatsReply::new().row("History entries", count()?.to_string())),
+        other => StatsReply::unknown_item(other),
+    }
+}
+```
+
+An `action` item reaches `update` as `GadgetEvent::SettingsAction(id)`,
+where `id` is the item's `message` value. Where the item sets `confirm`,
+the page asks the question first. An action that worked returns
+`Cmd::none()`. An action that failed returns `Cmd::show_message(text)`:
+the page shows the text as a red error under the item until the action
+runs again. A blank text shows "The settings action failed", and of
+several messages the first counts. A settings action also honours
+`refresh_search` and `report_problem`; `open_settings` does nothing,
+since the user is in Settings. A gadget cannot show a success text on
+the page.
+
+```rust
+GadgetEvent::SettingsAction(action) => match action.as_str() {
+    "settings_clear_history" => match clear_history() {
+        Ok(()) => Cmd::none(),
+        Err(failure) => Cmd::show_message(failure),
+    },
+    other => Cmd::show_message(format!("unknown settings action: {other}")),
+},
+```
+
+An action whose work waits returns at once and runs the work in a task.
+bangs' "Refresh bang database" does: its `Cmd::run` downloads the list,
+and a failure is a warn record, not an error on the page.
+
+The settings window gives a `stats` or `action` call 10 seconds. After
+that the item shows "The gadget did not answer in time".
 
 #### When a change is written
 
@@ -778,7 +1025,7 @@ file after 150 ms in which no setting changed. Changes in that time share
 one write, and a setting that changed several times, such as a slider
 being dragged, is written once with its last value. The write also starts
 when a window closes, and a quit writes what is still waiting before the
-app exits. The gadget's `on_setting_changed` runs after the write.
+app exits. `GadgetEvent::Setting` reaches the gadget after the write.
 
 The settings page is the only gadget UI the host draws. The
 `[frontend]`, `[frontend.views]`, `[frontend.inline-views]` and
@@ -789,8 +1036,9 @@ The settings page is the only gadget UI the host draws. The
 ## Scheduled tasks
 
 WASM has no thread support, so gadgets cannot run their own
-timers. Instead, declare `[[tasks]]` entries in `manifest.toml`
-and implement `TasksGuest::run_task` to dispatch by `task_id`:
+clocks for work on a calendar. Declare `[[tasks]]` entries in
+`manifest.toml`, and each due task reaches `update` as
+`GadgetEvent::Scheduled(id)`:
 
 ```toml
 [[tasks]]
@@ -799,53 +1047,166 @@ schedule = "*/30 * * * *"
 ```
 
 ```rust
-impl TasksGuest for MyGadget {
-    fn run_task(task_id: String) -> Result<(), String> {
-        match task_id.as_str() {
-            "retention-cleanup" => {
-                let db = sql_storage::connection();
-                db.execute(
-                    "DELETE FROM history WHERE created_at < datetime('now', '-30 days')",
-                    &[],
-                ).map_err(|e| format!("delete: {e}"))?;
-                Ok(())
-            }
-            other => Err(format!("unknown task: {other}")),
-        }
+GadgetEvent::Scheduled(task_id) => {
+    let outcome = match task_id.as_str() {
+        "retention-cleanup" => cleanup_expired_history(self.retention_days),
+        other => Err(format!("unknown task: {other}")),
+    };
+    if let Err(failure) = outcome {
+        error!("{failure}");
     }
+    Cmd::none()
 }
 ```
 
 `schedule` is a 5-field POSIX cron expression
 (`minute hour day month weekday`); sub-minute scheduling is not
 supported. The host runs a per-gadget tokio scheduler that walks
-every entry, sleeps until the earliest next fire, and invokes
-`run-task` on the configured cadence (ADR 0032).
+every entry, sleeps until the earliest next fire, and queues the
+due task on the gadget's lane (ADR 0032, ADR 0119). For work that
+repeats at a short interval, use a [timer](#timers).
 
 Semantics:
 
 - **First fire is at the next cron match.** No automatic
   immediate fire on enable. Gadgets that want startup work
-  should do it in `enable()`.
-- **Failures are logged, not fatal.** Returning `Err(string)`
-  is logged at error level and does not auto-disable the
-  gadget.
+  should do it in `start`.
+- **A scheduled task cannot ask the launcher for anything.** Its `Cmd`
+  honours `refresh_search` and `report_problem` only, so the gadget logs
+  a failure itself with `error!`. A failure does not turn the gadget
+  off.
 - **Missed fires across launcher restarts are not made up.**
-- **Sequential execution.** Two tasks scheduled at the same
-  instant run back-to-back in manifest order; the wasmtime
-  store mutex serializes every guest call.
-- **Gadgets without `[[tasks]]` pay zero cost** — the host
-  never spawns the scheduler loop. `impl_noop_tasks!(MyGadget);`
-  is enough to satisfy the WIT contract.
+- **One at a time.** Each due task runs alone in its own `update` call,
+  and the gadget's calls on its lane run one at a time. The scheduler
+  does not wait for the gadget, so a slow task delays nothing but
+  itself.
+- **Gadgets without `[[tasks]]` pay nothing**: the host never spawns
+  the scheduler loop.
+
+---
+
+## Testing a gadget
+
+With the SDK's `testing` feature on (in `[dev-dependencies]`, see
+[`Cargo.toml`](#cargotoml)), a gadget's tests run on the host target
+with `cargo test`. The SDK answers every host service from native fakes,
+and the drivers in `torchsnap_gadget_sdk::testing` call the gadget the
+way the host does. The template's `tests` module shows each of them.
+
+```rust
+use torchsnap_gadget_sdk::testing::{self, Fakes, Opened};
+
+#[test]
+fn opening_a_url_asks_the_opener_and_dismisses() {
+    let mut gadget = testing::start::<TemplatePlugin>().expect("the template starts");
+    let cmd = testing::update(
+        &mut gadget,
+        GadgetEvent::Msg(Command::OpenUrl("https://example.com".into())),
+    );
+    assert_eq!(cmd.effects(), [Effect::Dismiss]);
+    assert_eq!(Fakes::current().opened(), [Opened::Url("https://example.com".into())]);
+}
+```
+
+### Starting
+
+`testing::start::<G>()` starts the gadget on fresh fakes. It reads the
+`manifest.toml` of the crate under test: `[settings]` seeds the settings
+fake, the `[storage.sql]` migrations run in order on an in-memory SQLite
+database, and the manifest's grants limit the fakes as the host would
+(an opener scheme or an HTTP origin the manifest does not grant is
+refused). It fails when `PREFIXES` differs from the manifest's
+`prefixes`. `start_with(|fakes| ..)` seeds the fakes before the gadget
+starts, `start_from(dir)` and `start_from_with(dir, ..)` take another
+manifest directory, and `restart(&mut gadget)` stops the gadget and
+starts a new value on the same fakes. `TestGadget::start_effects()`
+holds the effects the start asked for.
+
+### Driving
+
+| Driver | What it does |
+|---|---|
+| `search(&gadget, query)`, `search_with_prefix(&gadget, prefix, query)` | Calls `search` and returns its response and `Cmd`. |
+| `update(&mut gadget, event)` | Delivers an event and returns the `Cmd` the host would act on, with the effects of the tasks it started that finished without waiting on the host. |
+| `stats(&gadget, item)` | Calls `stats`. |
+| `catalog(&gadget)` | Calls `catalog`. |
+| `subscriptions(&gadget)` | The gadget's subscriptions now. |
+| `tick(&mut gadget, key)` | Fires the timer `key`. |
+| `with_gadget(&mut gadget, \|g\| ..)` | Reads or changes the gadget's value. |
+| `pending()` | The requests the gadget waits on, oldest first, each with its kind and target (URL, binary, domain, or the time of a sleep). |
+| `answer_http`, `answer_command`, `answer_metadata` | Answer a pending request, picked by its position among those of its kind or by its target, and run what that wakes. `http_ok(body)` builds a `200` response. |
+| `elapse(&mut gadget, duration)` | Moves the test's clock from sleep to sleep, so a chain of sleeps that fits ends within one call. |
+
+A driver returns no tasks: a test sees them through `pending()` and
+through the effects their messages ask for. `answer_*` treats the task's
+message as one the host tied to a recent user action, so it may
+`dismiss` or `show_message`; `elapse` and `tick` do not, so a
+`dismiss` after a sleep fails the test.
+
+The drivers fail the test, as the host would fail the call, when:
+
+- the gadget asks for an effect the host drops at that entry point;
+- a message does not encode to JSON and decode again to the same value;
+- an action or a settings action returns `show_message` beside another
+  effect;
+- the gadget keeps asking to be called again: after 100 calls in a row
+  the driver fails with "the gadget keeps waking itself".
+
+### The fakes
+
+`Fakes::current()` reads what the gadget did and sets what the host
+answers: the clipboard (`clipboard_text`, `clipboard_writes`,
+`fail_clipboard`), the opener (`opened`, `fail_opener`), settings
+(`set_setting`), frecency (`set_frecency`), files and assets (`put_file`,
+`put_asset`, `assets_read`), the platform and path variables
+(`set_platform`, `set_path_variable`), HTTP (`http_requests`,
+`http_urls`), website metadata (`set_website`), requests
+(`started_requests`, `cancelled_requests`) and logging (`set_log_level`,
+`take_logs`). SQL runs on the in-memory database, so a test reads and
+writes it through `sql_storage::connection()`. The state of the fakes
+belongs to the test's thread; `testing::start` and `testing::fakes()`
+begin a fresh one.
+
+---
+
+## Limits
+
+The host bounds what a gadget may use (ADR 0118, ADR 0119). A call that
+runs past a bound stops, and the gadget is turned off like one that
+[crashed](#crashes). The cause says which bound it hit: "ran longer than
+its time limit of 2 s", "ran longer than 32 s in all, time in calls to
+the host included" or "grew past its memory limit of 256 MiB".
+
+- **Time.** `search`, `entries` and `disable` get 2 seconds; `enable`,
+  `describe`, `update`, `stats` and `handle-message` get 10 seconds, and
+  so does instantiating the component. An action runs in `update`, so a
+  looping action is cut at 10 seconds.
+- **Time in the host.** The limit counts the guest's own compute. A WASI
+  wait (such as `std::thread::sleep`) is not charged to it, but a call
+  that has waited its limit plus 30 seconds in all is stopped. Every
+  other host call counts as compute, a SQL statement and copying a large
+  argument included. A request a task starts runs outside the call and
+  costs it nothing.
+- **Memory.** All memories and tables of a gadget together are limited
+  to 256 MiB. A component may declare at most 128 instances, 16
+  memories and 16 tables.
+- **Data handed over.** What a gadget hands the host in one call, or
+  returns as one result, is limited to 48 MiB.
+- **A busy gadget.** While a call on the gadget's lane has run for more
+  than 2 seconds, searches skip the gadget. After 250 ms, `entries`
+  answers the last list the gadget returned.
+
+The limits of SQL, files, HTTP and commands are under each service in
+[Host APIs](#host-apis-wit-imports).
 
 ---
 
 ## Manifest (`manifest.toml`)
 
 The full schema is in the `crates/torchsnap-core/src/wasm/manifest/` module
-directory (`mod.rs`, `settings_page.rs`, `permissions/*.rs`,
-`storage.rs`, `tasks.rs`, `paths.rs`). Every table is documented
-inline there.
+directory (`mod.rs`, `api.rs`, `prefix_rules.rs`, `settings_page.rs`,
+`permissions/*.rs`, `storage.rs`, `tasks.rs`, `paths.rs`). Every table is
+documented inline there.
 
 ### `[gadget]` (required)
 
@@ -857,12 +1218,18 @@ description = "Short one-liner"
 version     = "0.1.0"
 wasm        = "mygadget_gadget.wasm" # gadget-relative path to the component
 icon        = "heroicons:bolt"       # or "emoji:🧮", a data URL, or a gadget-relative path to a WebP image
-prefixes    = ["="]                  # optional — exclusive query routing
-api         = "0.3"                  # optional — written by `just build-gadget`
+prefixes    = ["my:"]                # optional; the same list as `Gadget::PREFIXES`
+api         = "0.5"                  # optional; written by `just build-gadget`
+level       = 1                      # optional; written by `just build-gadget`
 ```
 
+<!-- docs-rewrite: changes with R6 -->
+`prefixes` lists the gadget's search prefixes. The host routes by the
+ones the gadget describes in `Gadget::PREFIXES` and writes a warn record
+when the manifest lists others (see [Prefix routing](#prefix-routing-adr-0012-adr-0119)).
+
 `api` is the gadget API the component was built for: `major.minor` of
-the WIT package `torchsnap:gadget`. The host compares it with its own
+the WIT packages. The host compares it with its own
 when the gadget is enabled and when an install is reviewed. A gadget
 built for another API does not start. Settings show the gadget as failed
 to start with "<Gadget> was made for an older version of Torchsnap.
@@ -870,13 +1237,20 @@ Install an updated version of the gadget.", and the install review
 refuses it with the same sentence. A gadget built for a newer API than
 the host's reads "<Gadget> needs a newer version of Torchsnap. Update
 Torchsnap." The log gets a warn record for the gadget's developer with
-the versions: "built for gadget API 0.2, this Torchsnap needs 0.3,
+the versions: "built for gadget API 0.4, this Torchsnap needs 0.5,
 rebuild the gadget against the current SDK". Without `api` the host
-reads the version from the linker error of a component that imports
-`torchsnap:gadget/...@0.1.0`, for example, and shows the same message.
-`just build-gadget` writes the value of the WIT package into
+reads the version from a versioned import of another API, such as
+`torchsnap:gadget/...@0.3.0`, and shows the same message.
+`just build-gadget` writes the value of the WIT packages into
 `manifest.toml` before it packs the archive. A value that is not
 `major.minor` fails the manifest load.
+
+`level` is the UI level the gadget was built for, a positive integer.
+1 is the only level. A gadget that declares a higher one does not
+start, with the same "needs a newer version of Torchsnap" message.
+`just build-gadget` writes `level = 1` when the manifest names none.
+The host checks `api` and `level` before it parses the settings page, so
+a gadget for another API gets the version message and not a page error.
 
 An `icon` is one of four forms: `heroicons:<name>`, `emoji:<character>`
 (the character is drawn as text), a `data:image/<type>` URL, or a path to an image file. It shows in the settings sidebar and on
@@ -887,7 +1261,7 @@ inside the gadget archive. The app decodes PNG, WebP, ICO, JPEG, GIF (first fram
 WebP is the format the manifest names. It scales the picture to a
 square, so a picture that is not square is stretched. A file larger than 1 MiB, a
 picture with a side longer than 1024 pixels, a missing file and a file
-that is none of these formats keep the default icon. An SVG is rebuilt from a subset first, listed at `EntryIcon`. The image is
+that is none of these formats keep the default icon. An SVG is rebuilt from a subset first, listed under [Icons](#icons). The image is
 read and decoded off the main thread, and the default icon shows until it
 is ready.
 
@@ -911,7 +1285,10 @@ retentionDays    = 30
 ### `[storage.sql]`
 
 Per-gadget SQLite database. The host creates the database file
-and applies migrations *before* the guest's `enable()` runs.
+and applies migrations *before* the gadget's `start` runs. The table
+needs the permission `[permissions] sql-storage = true`, and the
+permission needs the table: a manifest with only one of them fails to
+parse.
 
 ```toml
 [storage.sql]
@@ -921,20 +1298,20 @@ migrations = [
 ]
 ```
 
-Each path is gadget-relative. Files are plain SQL — diffable,
-shareable with unit tests via `include_str!`, and `query_one` /
-`query_all` helpers in the SDK consume the host's response rows.
+Each path is gadget-relative. The files are plain SQL, so a unit test
+can share them through `include_str!`.
 Migrations follow the same rules as the gadget's other SQL (see
 "What gadget SQL can reach" under `sql_storage`); a migration
 that the host refuses fails the gadget's enable.
 
 ### `[[tasks]]`
 
-Repeat-table form for scheduled background tasks. Fields:
+Repeat-table form for scheduled background tasks (see
+[Scheduled tasks](#scheduled-tasks)). Fields:
 
-- `id` — must be unique within the manifest; passed back to
-  `run_task`.
-- `schedule` — 5-field POSIX cron expression.
+- `id`: unique within the manifest; delivered as
+  `GadgetEvent::Scheduled(id)`.
+- `schedule`: 5-field POSIX cron expression.
 
 ### `[settings-page]`
 
@@ -949,12 +1326,34 @@ them.
 
 ### `[permissions]`
 
-Capability opt-ins. **Deny by default**: a permission table that
-is omitted entirely means the gadget has no access to that
-interface. Detail tables:
+Capability opt-ins. **Deny by default**: a permission that is omitted
+means the gadget has no access to that service. The host checks every
+import of the component before it starts: a component that imports a
+service its manifest does not grant does not start, with the error
+"gadget `<id>` imports interfaces without matching permissions: [...]".
+Grant the permissions of the services the gadget's code calls:
+
+| Service | Permission |
+|---|---|
+| `clipboard` | `clipboard = true` |
+| `settings` | `settings = true` |
+| `sql-storage` | `sql-storage = true`, with `[storage.sql]` |
+| `frecency` | `frecency = true` |
+| `path-resolver` | `path-resolver = true` |
+| `website-metadata` | `website-metadata = true` |
+| `opener` | `[permissions.opener]` |
+| `filesystem` | `[permissions.filesystem]` |
+| HTTP requests | `[permissions.http]` |
+| Command requests | `[[permissions.command]]` |
+| `AppIcon` icons | `icon-cache = true` |
+
+`logging`, `platform`, `assets` and `requests` need no permission. A
+request checks the grant of the service it uses when it starts (see
+[Work that takes time](#work-that-takes-time)).
 
 ```toml
 [permissions]
+settings = true
 website-metadata = true              # opt into the website metadata cache
 
 [permissions.opener]
@@ -998,13 +1397,11 @@ and `[[permissions.command]]` `path-under` roots / per-rule
 
 A table of shortcut ids to `{ label, default }`. The combo lives under
 the settings key `shortcut.<id>`, which a `shortcut` item of the
-settings page edits. When the user presses the combo, the host calls
-the gadget's `lifecycle::shortcut-pressed` with the shortcut id. In the
-SDK, implement `Lifecycle::shortcut_pressed(id) -> Result<PostAction, String>`.
-`PostAction::OpenSettings` opens the gadget's section in Settings, as
-it does after `execute()`. `Nothing`, `Dismiss` and `KeepOpen` do
-nothing, since a press has no open launcher to change. An `Err` is
-logged as an error record.
+settings page edits. When the user presses the combo, `update` gets
+`GadgetEvent::Shortcut(id)`. No launcher is open then: `open_settings`
+opens the gadget's section in Settings, and the other effects follow the
+[table](#effects). A call that fails is logged as an error record
+(`gadget.shortcut`).
 
 `default` is an accelerator, such as `CmdOrCtrl+Shift+V`. The host parses
 it with the `global-hotkey` crate's `HotKey` parser:
@@ -1031,6 +1428,11 @@ both be registered. The launcher's shortcut is registered first and the
 gadgets follow in their registration order, so the first one keeps the
 combo and the Settings row of the other names the holder.
 
+A manifest that declares `[[tasks]]` or `[shortcuts]` needs the
+`gadget-events` export, and one that declares `prefixes` needs `search`;
+without them the gadget does not start. A gadget written with the SDK
+has both.
+
 ### Path-safety rules
 
 Every gadget-relative path the manifest references (`wasm`,
@@ -1049,28 +1451,23 @@ gadget never loads.
 
 ## Host APIs (WIT imports)
 
-The `world gadget` block in `torchsnap-gadget.wit` imports
-fourteen interfaces: `logging`, `clipboard`, `sql-storage`,
-`frecency`, `settings`, `opener`, `http`, `filesystem`, `assets`,
-`command`, `platform`, `path-resolver`, `types`, and
-`website-metadata`. It exports four: `lifecycle`, `search`,
-`messaging`, `tasks`. `messaging` is a guest export, not an
-import, so it does not appear in the import list above.
+The `world gadget` block in `torchsnap-gadget.wit` imports fourteen
+interfaces of `torchsnap:host`: `logging`, `clipboard`, `sql-storage`,
+`frecency`, `settings`, `opener`, `http-types`, `filesystem`, `assets`,
+`command-types`, `platform`, `path-resolver`, `website-metadata` and
+`requests`, and the type-only `types`, `tree` and `ui-types` of
+`torchsnap:gadget`. `http-types` and `command-types` hold only the
+records of HTTP and command requests; the requests themselves start
+through `requests` (ADR 0116).
 
-The SDK re-exports each import flat under
-`torchsnap_gadget_sdk::prelude::*`. Most keep the WIT interface's
-name (`clipboard`, `frecency`, `opener`, `http`, `filesystem`,
-`assets`, `command`, `platform`); `sql-storage` becomes
-`sql_storage` and `path-resolver` becomes `path_resolver`.
-`logging`, `settings`, `command`, and `website_metadata` also
-resolve to those same flat names, but each points at the SDK's own
-wrapper module rather than the raw WIT bindings; the raw bindings
-stay reachable under a `_host` alias (`logging_host`,
-`settings_host`, `command_host`, `website_metadata_host`) for
-callers that need the unwrapped surface. `types` has no
-gadget-facing module of its own. Its `entry-icon` and
-`entry-actions` shapes surface through the SDK's own `EntryIcon`,
-`Action`, and `Actions` types instead.
+The prelude brings the SDK's modules for the services into scope:
+`settings`, `logging`, `sql_storage`, `http`, `command`, `time`,
+`website_metadata` and `cache`, and the generated modules `assets`,
+`clipboard`, `filesystem`, `frecency`, `opener`, `path_resolver` and
+`platform`. The raw bindings behind the SDK's wrappers stay reachable
+from the crate root as `logging_host`, `settings_host` and
+`website_metadata_host` (the last also in the prelude), and the request
+records as `http_types` and `command_types`.
 
 ### `logging`
 
@@ -1112,27 +1509,25 @@ the component and the host writes the record for it.
 
 A gadget passes no ids. The host adds the gadget's id, marks the record
 as written by the gadget, and links it to the host call that is running
-the gadget (enable, a search, a task, a message), so the console can
-show everything one call wrote. There are no spans and no handles to
-carry around: `log_info!`, its siblings, `span_start` and `span_end`
-are gone in 0.3.0.
+the gadget, so the console can show everything one call wrote. There
+are no spans and no handles to carry around.
 
 ### `clipboard`
 
-Single operation:
+Needs `[permissions] clipboard = true`. Single operation:
 `clipboard::write_text(text) -> Result<(), ClipboardError>`. The
 `ClipboardError` variant is `BackendFailure(String)`: the host
 clipboard backend reported a failure. Read access is intentionally
 not exposed: sandboxed gadgets must not be able to slurp arbitrary
 host clipboard contents (see the doc comment on `interface
-clipboard` in `torchsnap-gadget.wit`).
+clipboard` in `deps/host/host.wit`).
 
 ### `sql_storage` (WIT `sql-storage`): per-gadget SQLite
 
-Available only when the manifest declares `[storage.sql]`.
-`sql_storage::connection()` is **infallible** for gadgets that
-opted in (the host has already initialized the database). The
-SDK's `sql_storage::query_one` / `sql_storage::query_all` collect
+Available only when the manifest declares `[storage.sql]` and
+`sql-storage = true`. `sql_storage::connection()` is **infallible** for
+gadgets that opted in (the host has already initialized the database).
+The SDK's `sql_storage::query_one` / `sql_storage::query_all` collect
 rows into a typed `Row` newtype with `integer` / `text` / `real` /
 `blob` / `is_null` accessors. `From` impls on `SqlValue` cover the
 common parameter types:
@@ -1149,16 +1544,31 @@ db.execute(
 let rows = query_all(&db, "SELECT id, expression FROM history ORDER BY id DESC LIMIT 50", &[])?;
 for row in &rows {
     if let (Some(id), Some(expr)) = (row.integer(0), row.text(1)) {
-        torchsnap_gadget_sdk::log_info!("history row", "id" => id, "expr" => expr);
+        info!(id = id, expr = expr; "history row");
     }
 }
 ```
 
 The WIT `sql-value` variant deliberately omits the host's
-internal `List` variant — gadgets build their own `IN (?, ?, ?)`
+internal `List` variant: gadgets build their own `IN (?, ?, ?)`
 clauses (one `?` per element) before calling `query` / `execute`.
 Transactions are not currently exposed; raise the API gap if a
 gadget needs them.
+
+A statement runs on the host for the gadget and counts as the call's
+own compute (see [Limits](#limits)). Its bounds:
+
+- A statement is interrupted when the time the call has left, or the
+  call's ceiling, is used up, and fails with "the statement ran past the
+  call's time limit". Time waiting for a lock counts.
+- A query whose result would take more than 16 MiB fails ("the result is
+  larger than 16777216 bytes"), and a statement has at most 256 columns.
+- A gadget can neither write nor read a single value over 16 MiB, so a
+  larger value stored in another way cannot be read back.
+- Migrations run under the same bounds with 10 seconds as their
+  deadline, so a table with more than 256 columns no longer opens.
+- One call of a built-in SQLite function (`instr`, `replace`, `like`,
+  `glob`) over a value up to 16 MiB cannot be interrupted.
 
 #### What gadget SQL can reach
 
@@ -1194,10 +1604,10 @@ storage layer and follow the same rules.
 
 ### `frecency`
 
-Read-only. The host already records selections automatically
-before dispatching `execute()` and applies score bonuses to
-`search()` results — neither requires gadget code. The interface
-exposes only:
+Needs `[permissions] frecency = true`. Read-only. The host records a
+selection before the action reaches the gadget and applies score
+bonuses to `search()` results; neither requires gadget code. The
+interface exposes only:
 
 ```rust
 frecency::is_enabled() -> bool
@@ -1206,23 +1616,24 @@ frecency::top_items(limit: u32) -> Vec<FrecencyItem>
 
 Use `top_items` to drive empty-query "most-used first" ordering
 in an empty-query browse mode (e.g. the emoji picker's). There is
-**no `record` operation** in the WIT — gadgets cannot push
+**no `record` operation** in the WIT, so gadgets cannot push
 synthetic frecency events.
 
 ### `settings`
 
-Gadget-namespaced reads only. The raw WIT (`settings::get(key) -> Option<String>`)
-returns JSON-encoded values; the SDK's
-`gadgets/gadget-sdk/src/settings.rs` wraps it:
+Needs `[permissions] settings = true`. Gadget-namespaced reads only.
+The raw WIT (`settings::get(key) -> Option<String>`) returns
+JSON-encoded values; the SDK's `gadgets/gadget-sdk/src/settings.rs`
+wraps it:
 
 ```rust
 let verbose: bool = settings::get_or("verbose", false);
 let greeting: String = settings::get_or_else("greeting", || "(unset)".into());
 ```
 
-Writes from the gadget side are deliberately not exposed — the
-settings window is the single source of mutation. The
-gadget reacts to changes through `LifecycleGuest::on_setting_changed`.
+Writes from the gadget side are not exposed: the settings window is
+the single source of change. The gadget reacts to changes through
+`GadgetEvent::Setting` (see [Setting changes](#setting-changes)).
 
 ### `opener`
 
@@ -1253,7 +1664,8 @@ Errors come back as the `OpenerError` variant
 
 ### `http`
 
-Synchronous HTTP client. Declare allowed origins:
+HTTP requests run in a [task](#work-that-takes-time). Declare the
+allowed origins:
 
 ```toml
 [permissions.http]
@@ -1261,31 +1673,46 @@ origins = ["https://api.duckduckgo.com"]    # or ["*"] for trust-all
 ```
 
 ```rust
-use torchsnap_gadget_sdk::http::{HttpMethod, HttpRequest};
+use torchsnap_gadget_sdk::http::{self, HttpRequest};
+use torchsnap_gadget_sdk::http_types::HttpMethod;
 
-let response = http::fetch(&HttpRequest {
-    url: "https://api.duckduckgo.com/?q=rust&format=json".into(),
-    method: HttpMethod::Get,
-    headers: vec![],
-    body: None,
-    timeout_ms: Some(5_000),
-    max_body_size: None,
-    insecure_tls: false,
-})?;
+async fn instant_answer() -> Result<Vec<u8>, String> {
+    let response = http::fetch_async(HttpRequest {
+        url: "https://api.duckduckgo.com/?q=rust&format=json".into(),
+        method: HttpMethod::Get,
+        headers: vec![],
+        body: None,
+        timeout_ms: Some(5_000),
+        max_body_size: None,
+        insecure_tls: false,
+    })
+    .await
+    .map_err(|e| format!("fetch: {e}"))?;
+    Ok(response.body)
+}
 ```
+
+A gadget starts it with `Cmd::task` or `Cmd::run`. Without
+`[permissions.http]`, or for an origin outside the list, the request is
+refused when it starts (`RequestError::Rejected`).
 
 Origins are normalized (`url::Origin::ascii_serialization`) at
 manifest parse time, so spelling variants (`https://x/`,
 `HTTPS://X`, `https://x:443`) all collapse to the same canonical
-form. HTTP status codes (`4xx`, `5xx`) are **not errors** —
+form. HTTP status codes (`4xx`, `5xx`) are **not errors**:
 `HttpError` covers only transport-level failures
 (`ConnectionRefused`, `Timeout`, `DnsFailed`, `TlsFailed`,
-`InvalidUrl`, `Other`, `PermissionDenied`).
+`InvalidUrl`, `Other`, `PermissionDenied`), which arrive as
+`RequestError::Failed`.
 
-`insecure_tls: true` disables certificate validation — needed
-for self-signed local daemons (Docker over TLS, k3s,
-zerotier-one). The origin allowlist still gates which endpoint
-the gadget can reach.
+A request without `timeout_ms` gets 10 seconds. A response is capped at
+16 MiB; `max_body_size` can lower the cap, never raise it, and a longer
+body is an `HttpError`.
+
+`insecure_tls: true` disables certificate validation, which
+self-signed local daemons (Docker over TLS, k3s, zerotier-one)
+need. The origin allowlist still gates which endpoint the gadget
+can reach.
 
 ### `filesystem`
 
@@ -1314,14 +1741,20 @@ filesystem::metadata(path) -> Result<FileMetadata, FsError>
 
 The host canonicalizes the requested path (resolving symlinks
 to their real target) before matching against the canonicalized
-manifest allowlist — a symlink that points outside the allow
+manifest allowlist. A symlink that points outside the allow
 set is rejected because the resolved real path no longer
 matches.
+
+`read_file` reads regular files of up to 16 MiB. A directory, a FIFO, a
+device or a longer file returns `FsError::Io` ("not a regular file",
+"the file is longer than the 16777216-byte read limit"), and so does a
+path whose directory was swapped for a symlink after the path was
+checked.
 
 ### `assets`
 
 Read files from inside the gadget's own `.torchsnap` archive (or
-development directory). **No manifest opt-in** — every gadget
+development directory). **No manifest opt-in**: every gadget
 can read its own bundled files. Spatial isolation is enforced
 by `validate_gadget_path`.
 
@@ -1357,37 +1790,55 @@ linear memory after the first read.
 
 ### `command`
 
-Run a system process. Gadgets declare repeated
-`[[permissions.command]]` rules; each `run` call must match
-exactly one rule. The SDK's
-`gadgets/gadget-sdk/src/command.rs` provides a builder:
+Run a system process, in a [task](#work-that-takes-time). Gadgets
+declare repeated `[[permissions.command]]` rules; each command must
+match exactly one rule. The SDK's `gadgets/gadget-sdk/src/command.rs`
+provides a builder:
 
 ```rust
 use std::time::Duration;
 use torchsnap_gadget_sdk::command;
 
-let result = command::run("git")
-    .arg("log")
-    .arg("--oneline")
-    .arg("-n").arg("10")
-    .timeout(Duration::from_secs(5))
-    .invoke()?;
-let stdout = String::from_utf8_lossy(&result.stdout);
+async fn recent_commits() -> Result<String, String> {
+    let result = command::run("git")
+        .arg("log")
+        .arg("--oneline")
+        .arg("-n").arg("10")
+        .timeout(Duration::from_secs(5))
+        .invoke_async()
+        .await
+        .map_err(|e| format!("git log: {e}"))?;
+    Ok(String::from_utf8_lossy(&result.stdout).into_owned())
+}
 ```
+
+`command::run_async(binary, options)` takes the raw
+`command_types::CommandOptions` record instead of the builder. A
+command that no rule accepts is refused when it starts
+(`RequestError::Rejected`); the command's own failures (`SpawnFailed`,
+`Timeout`, `OutputTooLarge`) arrive as `RequestError::Failed`.
 
 The matcher is pure and the manifest validator rejects any pair
 of rules whose argv shapes could both accept the same call, so
 permission decisions never silently depend on rule ordering. No
-shell, no PTY, no streaming; the host's store mutex serializes
-calls. See ADR 0040 and ADR 0066 for the trust model.
+shell, no PTY, no streaming. See ADR 0040 and ADR 0066 for the trust
+model.
+
+Writing the command's stdin, waiting for it and reading its output
+share the command's timeout. A process that outlives the command and
+holds its output pipes ends the request with `Timeout` 500 ms after the
+command exits. When the request ends, and when it is cancelled, the
+command's process group is killed, so a background process that stays
+in the group ends with it.
 
 Where the program runs depends on the rule's `cwd`:
 
 - With a rule `cwd`, a call without `.cwd(...)` runs in that root
   (created if missing). A call with `.cwd(path)` must pass an
   absolute path without `..` that resolves to the root or a
-  directory below it; anything else fails with
-  `permission-denied`.
+  directory below it; any other path fails with `permission-denied`,
+  and one inside the root that is no directory fails with
+  `spawn-failed`.
 - Without a rule `cwd`, `.cwd(...)` fails with
   `permission-denied`, and the program runs in an empty directory
   the host creates for that one call and removes afterwards.
@@ -1409,8 +1860,9 @@ own package (`${gadget-archive}`) are off limits:
   those areas. `~`, `~/Library` and `~/Library/Application Support`
   contain the app data directory, so they cannot be used.
 
-The install review says for every command rule that the program runs
-outside the gadget's sandbox with the user's rights, and marks a rule
+The install review says once, for the gadget's command rules, that
+each program runs outside the gadget's sandbox with the user's rights,
+and marks a rule
 "Any arguments" when an argv position (or the `rest` constraint) is
 `any-string`, and "Any value" when a declared env value is.
 
@@ -1450,10 +1902,10 @@ families, and the interpreter, pager, editor, ssh and git hooks
 listed in `REJECTED_ENV_KEYS` in
 `crates/torchsnap-core/src/wasm/manifest/permissions/command.rs`.
 
-`opener`-class binaries (`open`, `xdg-open`, `start`, `cmd /c
-start`) are rejected at manifest parse time — gadgets that want
-"open with the registered application" use
-`[permissions.opener] open-path = true` instead.
+<!-- docs-rewrite: verify after the opener-binary check lands -->
+`opener`-class binaries (`open`, `xdg-open`, `start`) are rejected at
+manifest parse time. A gadget that wants "open with the registered
+application" uses `[permissions.opener] open-path = true` instead.
 
 ### `platform`
 
@@ -1475,13 +1927,15 @@ No permission required.
 
 ### `path_resolver` (WIT `path-resolver`)
 
-Resolve `${...}` substitution variables at runtime. Useful when
-constructing argv strings that must satisfy a `path-under`
-constraint referencing host-resolved paths:
+Needs `[permissions] path-resolver = true`. Resolve `${...}`
+substitution variables at runtime. Useful when constructing argv
+strings that must satisfy a `path-under` constraint referencing
+host-resolved paths:
 
 ```rust
-let helper = path_resolver::resolve("${gadget-archive}/bin/helper")?;
-let result = command::run(&helper).arg("status").invoke()?;
+let helper = path_resolver::resolve("${gadget-archive}/bin/helper")
+    .map_err(|e| format!("resolve the helper: {e:?}"))?;
+let result = command::run(helper).arg("status").invoke_async().await;
 ```
 
 Recognized variables: `gadget-data`, `gadget-archive`, `home`,
@@ -1490,27 +1944,36 @@ Recognized variables: `gadget-data`, `gadget-archive`, `home`,
 ### `website-metadata`
 
 Shared host cache for per-domain title / description /
-favicon. Gate with `[permissions]\nwebsite-metadata = true`.
-The SDK's `gadgets/gadget-sdk/src/website_metadata.rs` flattens
-the WIT's nested `Result<LookupResult, WebsiteMetadataError>`
-into a `Metadata` enum and folds the (programmer-bug) error
-variants into `Unreachable` after logging:
+favicon. Gate with `[permissions] website-metadata = true`.
+The SDK's `gadgets/gadget-sdk/src/website_metadata.rs` answers with a
+`Metadata` enum: `Found(CacheEntry)`, `NoData`, `Unreachable` or
+`Pending`. A `CacheEntry` carries `title`, `description` and `favicon`,
+an `Option<String>` reference to use as an `AssetIcon` (`None` for a
+site without a favicon).
 
-```rust
-let icon = website_metadata::favicon_or(
-    "example.com",
-    EntryIcon::HeroIcon("globe-alt".into()),
-);
-```
+- `website_metadata::lookup_cached(domain)` reads the cache and never
+  waits. A cold cache answers `Pending` and starts no fetch. A missing
+  grant or an invalid domain is logged and folded into `Unreachable`.
+  Use it on per-keystroke paths such as `search`.
+- `website_metadata::favicon_or(domain, fallback)` reads the cached
+  favicon, or returns `fallback` for any other outcome:
 
-`lookup_cached` never blocks; on cold miss it returns
-`Pending` and schedules a background fetch (the next call
-sees the populated cache). `lookup_blocking` waits for the
-fetch (or coalesces with any in-flight request for the same
-domain). Decoding the favicon waits at most ten seconds; a favicon
-that could not be decoded in time is left out of the result and is
-fetched again by a later lookup, at the earliest a minute later. In a
-per-keystroke `search()` loop, prefer `lookup_cached`.
+  ```rust
+  let icon = website_metadata::favicon_or(
+      "example.com",
+      EntryIcon::HeroIcon("globe-alt".into()),
+  );
+  ```
+
+- `website_metadata::lookup_async(domain)` answers from the cache when it
+  can and fetches the site otherwise, inside a task. It never answers
+  `Pending`. A missing grant or an invalid domain is an error the caller
+  sees. open-url looks a typed domain up this way and shows its row
+  once the answer arrives.
+
+Decoding the favicon waits at most ten seconds; a favicon that could
+not be decoded in time is left out of the result and is fetched again
+by a later lookup, at the earliest a minute later.
 
 ---
 
@@ -1528,9 +1991,12 @@ gadget **code** which lives under
 | `<app_data_dir>/gadget-home/<id>/sql/storage.sqlite3`             | Per-gadget SQLite database. |
 | `<resource_dir>/gadgets/`                                         | App-bundle gadgets (read-only). |
 
-Uninstalling a user gadget removes both `gadgets/<id>.torchsnap`
-and `gadget-home/<id>/` on the next start, before any gadget loads.
-Until then the gadget keeps running and the uninstall can be undone.
+Uninstalling a user gadget moves `gadgets/<id>.torchsnap` aside at
+once (to `gadgets/.<id>.torchsnap.prev`, kept for undo) and leaves a
+marker. The gadget keeps running until the next start, and the
+uninstall can be undone until then. The next start deletes
+`gadget-home/<id>/` and the gadget's settings before any gadget loads,
+and removes the kept archive.
 See ADR 0035 (distribution), ADR 0051 (install review) and ADR 0018
 (SQL storage).
 
@@ -1542,12 +2008,12 @@ See ADR 0035 (distribution), ADR 0051 (install review) and ADR 0018
 
 The host scans three roots at startup, in precedence order:
 
-1. **System** — `<resource_dir>/gadgets/`. Shipped inside the
+1. **System**: `<resource_dir>/gadgets/`. Shipped inside the
    app bundle; populated at build time from
    `gadgets/bundled.toml`.
-2. **Dev** — the `gadgets/` directory of the checkout. Debug
+2. **Dev**: the `gadgets/` directory of the checkout. Debug
    builds only; release builds never touch this root.
-3. **User** — `<app_data_dir>/gadgets/`. Where user-installed
+3. **User**: `<app_data_dir>/gadgets/`. Where user-installed
    `.torchsnap` archives land.
 
 A gadget id can only be registered once; the first root to
@@ -1589,9 +2055,10 @@ SQL migrations. An archive with fewer migrations than the
 installed version is refused. The review marks permissions the
 installed version did not have as new.
 
-In a debug build every gadget under `gadgets/` loads as a Dev
-gadget, and installing an archive with a Dev gadget's id is
-refused. Try the install flow in a release build.
+In a debug build a gadget under `gadgets/` whose id no bundled gadget
+has loads as a Dev gadget. Installing an archive with the id of a
+built-in, bundled or Dev gadget is refused. Try the install flow in a
+release build.
 
 ### Trust model (ADR 0036)
 
@@ -1608,33 +2075,43 @@ revisiting.
 
 ## Worked example: the `calculator` gadget
 
-`gadgets/calculator/` exercises the full gadget authoring
-surface in one place: prefix routing, SQL persistence, scheduled
-retention, a settings page and reactive settings.
+`gadgets/calculator/` uses most of the gadget authoring API in one
+place: prefix routing, SQL persistence, scheduled retention, a settings
+page with statistics and an action, and settings that change at run
+time.
 
 ### Manifest
 
 ```toml
 # gadgets/calculator/manifest.toml
 [gadget]
-id          = "calculator"
-name        = "Calculator"
+id = "calculator"
+name = "Calculator"
 description = "Evaluate math expressions with history tracking"
-version     = "0.1.0"
-wasm        = "calculator_gadget.wasm"
-icon        = "heroicons:calculator"
-prefixes    = ["="]                            # exclusive routing on `=`
+version = "0.1.0"
+wasm = "calculator_gadget.wasm"
+icon = "heroicons:calculator"
+prefixes = ["="]                               # exclusive routing on `=`
+api = "0.5"
+level = 1
+
+[permissions]
+clipboard = true
+settings = true
+sql-storage = true
 
 [settings]
 heuristicEnabled = true
-historyEnabled   = true
-retentionDays    = 30
+historyEnabled = true
+retentionDays = 30
 
 [storage.sql]
-migrations = ["migrations/001_init.sql"]
+migrations = [
+    "migrations/001_init.sql",
+]
 
 [[tasks]]
-id       = "retention-cleanup"
+id = "retention-cleanup"
 schedule = "*/30 * * * *"                      # every 30 minutes
 
 [[settings-page.section]]
@@ -1674,115 +2151,128 @@ type = "action"
 label = "Clear history"
 description = "Permanently delete all calculation history"
 message = "settings_clear_history"
+button = "Clear"
 style = "destructive"
 confirm = "Delete all calculation history?"
 ```
 
 ### Gadget code (highlights)
 
-State lives in `thread_local!` `Cell`s — `wasm32-wasip2` is
-single-threaded, so plain interior mutability is sufficient.
-`enable()` seeds them from settings; `on_setting_changed`
-refreshes them when the user toggles the setting:
+The gadget's value holds the three settings it reads on every call.
+`start` seeds them from the settings store, and `GadgetEvent::Setting`
+keeps them current:
 
 ```rust
 // gadgets/calculator/src/lib.rs (excerpt)
 
-thread_local! {
-    static HEURISTIC_ENABLED: Cell<bool> = const { Cell::new(true) };
-    static HISTORY_ENABLED:   Cell<bool> = const { Cell::new(true) };
-    static RETENTION_DAYS:    Cell<u32>  = const { Cell::new(30) };
+struct CalculatorPlugin {
+    heuristic_enabled: bool,
+    history_enabled: bool,
+    retention_days: u32,
 }
 
-impl LifecycleGuest for CalculatorPlugin {
-    fn enable() -> Result<(), String> {
-        HEURISTIC_ENABLED.with(|c| c.set(settings::get_or("heuristicEnabled", true)));
-        HISTORY_ENABLED.with(|c|  c.set(settings::get_or("historyEnabled", true)));
-        RETENTION_DAYS.with(|c|   c.set(settings::get_or("retentionDays", 30u32)));
-        Ok(())
+define_gadget!(CalculatorPlugin);
+
+impl Gadget for CalculatorPlugin {
+    type Msg = Command;
+    const PREFIXES: &'static [&'static str] = &["="];
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
+        let calculator = CalculatorPlugin {
+            heuristic_enabled: settings::get_or("heuristicEnabled", true),
+            history_enabled: settings::get_or("historyEnabled", true),
+            retention_days: settings::get_or::<u32>("retentionDays", 30),
+        };
+        info!("Calculator enabled");
+        Ok((calculator, Cmd::none()))
     }
-    fn disable() {}
-    fn on_setting_changed(key: String, _value: String) {
-        // Re-read from the host store — the value arg is informational.
-        match key.as_str() {
-            "heuristicEnabled" => HEURISTIC_ENABLED.with(|c| c.set(settings::get_or("heuristicEnabled", true))),
-            "historyEnabled"   => HISTORY_ENABLED.with(|c|   c.set(settings::get_or("historyEnabled", true))),
-            "retentionDays"    => RETENTION_DAYS.with(|c|    c.set(settings::get_or("retentionDays", 30u32))),
-            _ => {}
+```
+
+`update` answers the four kinds of event the calculator gets: a copy
+from a history row, a changed setting, the retention task and the
+"Clear history" action of its settings page:
+
+```rust
+    fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
+        match event {
+            GadgetEvent::Msg(Command::Copy { expression, result }) => {
+                let payload = CopyPayload {
+                    expression,
+                    result,
+                    result_type: "number".to_string(),
+                };
+                match copy_method(self.history_enabled, payload) {
+                    Ok(_) => Cmd::dismiss(),
+                    Err(failure) => Cmd::show_message(failure),
+                }
+            }
+            GadgetEvent::Setting { key, value } => {
+                self.apply_setting(&key, value);
+                Cmd::none()
+            }
+            GadgetEvent::Scheduled(task_id) => {
+                let outcome = match task_id.as_str() {
+                    "retention-cleanup" => cleanup_expired_history(self.retention_days),
+                    other => Err(format!("unknown task: {other}")),
+                };
+                if let Err(failure) = outcome {
+                    error!("{failure}");
+                }
+                Cmd::none()
+            }
+            GadgetEvent::SettingsAction(action) => match action.as_str() {
+                "settings_clear_history" => match clear_history() {
+                    Ok(()) => Cmd::none(),
+                    Err(failure) => Cmd::show_message(failure),
+                },
+                other => {
+                    warn!(
+                        "The settings page ran an action the calculator does not declare: {other}"
+                    );
+                    Cmd::show_message(format!("unknown settings action: {other}"))
+                }
+            },
+            _ => Cmd::none(),
         }
     }
-}
+
+    fn stats(&self, item: &str) -> Result<StatsReply, String> {
+        match item {
+            "settings_stats" => history_entry_count().map(settings_stats_reply),
+            other => StatsReply::unknown_item(other),
+        }
+    }
 ```
 
 `search()` dispatches by `matched_prefix`:
 
-- `Some("=")` → answer with the history rows that match the query.
-- `None` and the query looks like math (heuristic regex match) →
-  answer with an `InlineUi` response whose `results` are empty.
-- Otherwise → contribute nothing.
-
-The responses still carry a `view` name and a JSON `data` payload with
-the evaluated expression. The launcher draws no view and shows only
-`results`, so the calculator's computed result is not visible
-(ADR 0078).
+- `Some("=")`: answer with the history rows that match the query, or
+  with no rows when the history is off.
+- `None`: the calculator takes no part in the query.
+  <!-- docs-rewrite: changes with U3 -->
+  It evaluates a math-looking query when `heuristicEnabled` is on, but
+  the launcher has no row to show the result in yet, so it answers
+  `SearchResponse::nothing()`.
 
 ```rust
-fn prefix_mode_search(query: &str) -> SearchResponse<Command> {
-    let data = if query.trim().is_empty() {
-        Some(json!({ "expression": query }).to_string())
-    } else {
-        let payload = match evaluate(query) {
-            Ok(r) => json!({ "expression": query, "result": r.value, "resultType": r.result_type }),
-            Err(error) => json!({ "expression": query, "error": error }),
-        };
-        Some(payload.to_string())
-    };
-    let history = if HISTORY_ENABLED.with(Cell::get) {
-        query_history(&sql_storage::connection(), query)
-    } else {
-        vec![]
-    };
-    SearchResponse::CustomUi(ViewResponse { view: "history".into(), data, results: history })
-}
-```
-
-`evaluate()` returns `Result<EvalResult, String>`, not a value
-`json!` can serialize directly, so the search matches on it and
-builds the payload from the `Ok` and `Err` arms separately.
-
-The history rows in `results` are `ScoredEntry<Command>` values.
-Each one carries `Command::Copy { expression, result }` in its
-`primary` slot, labeled "Copy to Clipboard", and in its `copy` slot.
-`execute()` answers that command by copying the result to the
-clipboard and, with history enabled, recording it in the history
-again.
-
-The retention task piggy-backs on the SQL store and the
-manifest-declared cron schedule:
-
-```rust
-impl TasksGuest for CalculatorPlugin {
-    fn run_task(task_id: String) -> Result<(), String> {
-        match task_id.as_str() {
-            "retention-cleanup" => {
-                let days = RETENTION_DAYS.with(|c| c.get());
-                let db = sql_storage::connection();
-                db.execute(
-                    "DELETE FROM history WHERE created_at < datetime('now', ?)",
-                    &[SqlValue::from(format!("-{days} days"))],
-                ).map_err(|e| format!("delete: {e}"))?;
-                Ok(())
-            }
-            other => Err(format!("unknown task: {other}")),
-        }
+fn prefix_mode_search(history_enabled: bool, query: &str) -> SearchResponse<Command> {
+    if !history_enabled {
+        return SearchResponse::results(vec![]);
     }
+    let db = sql_storage::connection();
+    SearchResponse::results(query_history(&db, query))
 }
 ```
 
-The settings page of the calculator sends `settings_stats` and
-`settings_clear_history`. The Rust `Messaging` impl decodes these calls
-and `copy` into its `Request` enum (`Copy`, `SettingsStats`,
-`SettingsClearHistory`).
+Each history row carries `Command::Copy { expression, result }` in its
+`primary` slot, labeled "Copy to Clipboard", and in its `copy` slot.
+`update` answers that message by copying the result to the clipboard
+and, with history enabled, recording it in the history again.
+
+<!-- docs-rewrite: changes with R6 -->
+The calculator also answers the `messaging` method `copy` of its former
+launcher views through the hidden `Gadget::handle_message`. The host
+does not call it.
 
 The full source is at `gadgets/calculator/src/lib.rs`; reading
 it end-to-end is the fastest way to see every piece in

@@ -1,53 +1,134 @@
-# Gadget Messaging
+# Gadget Messaging and Settings Page Calls
 
 ## Overview
 
-Gadget messaging is the RPC channel between the host and a gadget's
-backend handler. It runs *parallel* to the search pipeline: a search
-query never travels through this path, and a custom message never
-travels through the search path.
+Two channels run *parallel* to the search pipeline: the calls a
+gadget's settings page makes for its `stats` and `action` items, and
+the message channel of native gadgets. A search query never travels
+through either.
 
-One caller exists: the settings page of a gadget sends the messages its
-`stats` and `action` items name, with names starting with `settings_`
-(ADR 0077). A pressed `[shortcuts]` entry has its own export,
-`lifecycle.shortcut-pressed`, and does not use this channel.
+Settings pages are data (ADR 0077). A `stats` item asks the gadget for
+rows by the item's `message` value, and an `action` item runs the
+gadget's action of that `message` value. For a WASM gadget both go
+through the `gadget-events` export; a native gadget answers them through
+`Gadget::handle_message`.
 
-End-to-end shape of a settings page message:
+End-to-end shape of a settings page call:
 
 ```
 settings window
-    │   GadgetsPort::message(id, method, payload)
+    │   GadgetsPort::stats(id, item) / GadgetsPort::settings_action(id, item)
     ▼
 crates/torchsnap-app/src/adapters/gadgets.rs
-    │   runtime::spawn_blocking, payload parsed to serde_json::Value
+    │   torchsnap_core::runtime::spawn_blocking
     ▼
-GadgetHost::handle_message(source, method, payload, sink)
+GadgetHost::stats(source, item) / GadgetHost::settings_action(source, item)
     │   match by gadget id (source)
     ▼
-Gadget::handle_message(method, payload, sink)
+Gadget::stats(item) / Gadget::settings_action(item)
     │
-    ├── native impl  → may use the sink for streaming
-    └── WasmGadgetBridge::handle_message  → discards the sink,
-                                            calls WIT messaging::handle-message
+    ├── native default  → handle_message(item, {"kind":"stats"} / {"kind":"action"})
+    └── WasmGadgetBridge → gadget-events.stats(item) on the lane
+                           / settings-action(item) event of gadget-events.update
 ```
 
-The adapter runs the call on `spawn_blocking` because handlers may
-issue `reqwest` HTTP calls that need a Tokio runtime context. It passes
-a sink that refuses every send (`DiscardSink`), so a settings page
-message gets one answer. A failure reaches the page as a `PortError`
-with the `anyhow` chain as its detail.
+The settings window gives the call 10 seconds (`MESSAGE_TIMEOUT` in
+`crates/torchsnap-app/src/models/gadgets.rs`). After that the item
+shows "The gadget did not answer in time". A failure reaches the page
+as a `PortError` with the `anyhow` chain as its detail.
 
-## Host Routing
+## Host routing
 
-`GadgetHost::handle_message` (`gadget_host.rs`) walks the registered
-`GadgetSlot`s and dispatches to the slot whose `gadget.id() == source`.
-Unknown ids return `anyhow!("unknown gadget source: {source}")`.
+`GadgetHost::stats` and `GadgetHost::settings_action`
+(`gadget_host.rs`) find the slot whose `gadget.id() == source`
+(`find_dispatch_target`) and call the gadget.
 
-The host does no payload validation. Both `payload` and the return
-value are arbitrary `serde_json::Value`; meaning is opaque to the
-host.
+`stats` answers `Vec<StatLine>`, rows of `label` and `value` text.
+`settings_action` answers a `SettingsActionReply { message }`: `None`
+when the action worked, the failure text otherwise. The page shows the
+message as a red error under the item until the action runs again
+(ADR 0119).
 
-## Gadget Trait
+## WASM bridge
+
+`WasmGadgetBridge::stats` (`crates/torchsnap-core/src/wasm/bridge.rs`)
+runs `gadget-events.stats(item)` on the gadget's lane (`run_stats`)
+under the call's time limit and maps each `stat-row` to a `StatLine`.
+
+`WasmGadgetBridge::settings_action` sends the `settings-action(item)`
+event alone in a `gadget-events.update` call (`run_alone`) and judges
+the effects of the answer with `judge_settings_action`
+(`wasm/judge.rs`):
+
+- The text of the first `show-message` is the action's failure. A
+  message that is empty or white space becomes "The settings action
+  failed", since the page shows an error only when there is a text.
+- `refresh-search` and `report-problem` go to the host as the effects
+  of a call without a user stamp.
+- `open-settings` does nothing: the user is in Settings already.
+- Every other effect, a second message included, is dropped with a
+  `gadget.effect` warn record per kind.
+
+A call on a disabled gadget fails with `stats() called on disabled
+gadget` or `settings_action() called on disabled gadget`, and the
+bridge logs it through `log_dispatched_while_disabled`.
+
+### WIT contract
+
+```wit
+// interface gadget-events
+update: func(events: list<gadget-event>) -> result<gadget-update, string>;
+stats: func(item: string) -> result<list<stat-row>, string>;
+
+record stat-row {
+  label: string,
+  value: string,
+}
+```
+
+An `err(string)` from `stats` shows as the item's error.
+
+## Rust SDK
+
+`gadgets/gadget-sdk/src/gadget.rs`: a gadget answers a `stats` item in
+`Gadget::stats(&self, item) -> Result<StatsReply, String>` and an
+`action` item in `Gadget::update` as `GadgetEvent::SettingsAction(item)`:
+
+```rust
+fn stats(&self, item: &str) -> Result<StatsReply, String> {
+    match item {
+        "settings_stats" => history_entry_count().map(settings_stats_reply),
+        other => StatsReply::unknown_item(other),
+    }
+}
+
+fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
+    match event {
+        GadgetEvent::SettingsAction(action) => match action.as_str() {
+            "settings_clear_history" => match clear_history() {
+                Ok(()) => Cmd::none(),
+                Err(failure) => Cmd::show_message(failure),
+            },
+            other => Cmd::show_message(format!("unknown settings action: {other}")),
+        },
+        _ => Cmd::none(),
+    }
+}
+```
+
+`StatsReply` (`settings_page.rs`) collects rows with `.row(label,
+value)`. The default `stats` answers every item with the error
+`gadget has no statistics: <item>`, and `StatsReply::unknown_item(item)`
+gives a gadget's own fall-through arm the same error. The SDK keeps one
+message per settings action as well: of several, the first counts and
+the others are dropped with a warn record, and a blank one becomes "The
+settings action failed" (`one_failure` in `adapter.rs`).
+
+`gadgets/calculator/src/lib.rs` has both: a statistics block fed by
+`settings_stats` and the "Clear history" action
+`settings_clear_history`.
+
+## Native gadgets
 
 `Gadget::handle_message` in `crates/torchsnap-core/src/gadgets/mod.rs`:
 
@@ -65,122 +146,15 @@ fn handle_message(
 The default rejects everything; gadgets opt in by overriding. The
 `sink` (`MessageSink`, `crates/torchsnap-core/src/sinks.rs`) allows
 pushing streamed updates; a send fails with `SinkClosed` once the
-receiving side is gone (native gadgets only).
+receiving side is gone.
 
-## WASM Bridge
+The defaults of `Gadget::stats` and `Gadget::settings_action` call
+`handle_message` with the item's `message` value as the method, a sink
+that refuses every send, and the payload `{"kind":"stats"}` or
+`{"kind":"action"}`. A native gadget answers `{"rows": [...]}` for
+stats, and `{}`, `null` or `{"message": "..."}` for an action.
 
-`WasmGadgetBridge::handle_message` (`crates/torchsnap-core/src/wasm/bridge.rs`)
-re-encodes the `serde_json::Value` payload as a JSON string, calls the
-guest's `messaging::handle-message` export, and parses the JSON-string
-response back to `Value`. The streaming `_sink` is intentionally
-ignored.
-
-Errors split into three categories with explicit identities in logs:
-
-- **Gadget-reported**: inner `err(string)` arm of the WIT `result`.
-- **Bridge-level**: wasmtime trap, payload serialization, malformed
-  response JSON. Wrapped via `anyhow::Context`.
-- **Disabled-gadget guard**: `handle_message()` called while the
-  instance slot is empty. Logged via `log_dispatched_while_disabled`,
-  returns an error.
-
-### WIT contract
-
-```wit
-interface messaging {
-  handle-message: func(method: string, payload: string)
-      -> result<string, string>;
-}
-```
-
-`payload` and the success arm are JSON-encoded strings, the same
-convention as `settings::get`. The guest parses with
-`serde_json::from_str` and serializes the response with
-`serde_json::to_string`.
-
-### Why no streaming for WASM
-
-The WIT `messaging` interface is one call with one JSON answer. The
-bridge drops the sink rather than forwarding it, so gadgets that
-genuinely need streaming must stay native or wait for an additive
-`messaging-stream` sub-interface.
-
-## Rust SDK
-
-`gadgets/gadget-sdk/src/messaging.rs` puts a typed `Messaging` trait
-in front of the generated `MessagingGuest`:
-
-```rust
-pub trait Messaging {
-    type Request: DeserializeOwned;
-
-    fn handle(request: Self::Request) -> Result<serde_json::Value, String>;
-}
-
-impl<T: Messaging> MessagingGuest for T { /* decodes, calls handle, encodes */ }
-```
-
-`Request` is deserialized from `{"method": <method>, "payload":
-<payload>}`. An enum with
-`#[serde(tag = "method", content = "payload")]` maps each method name
-to a variant and the payload to the variant's fields. Methods without
-arguments are unit variants. Unit variants reject any payload but a
-missing one or `null`, while the host sends `{}` for methods
-without arguments. `decode_request` therefore decodes an empty object
-as given first, so struct variants such as `ClearAll {}` keep
-working, and only when that fails decodes again without the payload.
-
-An unknown method, a payload that does not fit its variant, or a
-payload that is not JSON becomes an `Err` before gadget code runs.
-The value `handle` returns is serialized as the response, and
-`Err(string)` fails the call. `decode_request` is public so gadget
-tests can check their request enum against the payloads the host
-sends.
-
-A gadget can still implement `MessagingGuest` by hand. It is exported
-from the crate root, not from the prelude, and a type cannot
-implement both `Messaging` and `MessagingGuest`. For such an impl the
-module keeps two JSON helpers, also outside the prelude:
-
-```rust
-pub fn parse_payload<T: DeserializeOwned>(payload: &str) -> Result<T, String>
-pub fn to_response<T: Serialize>(value: &T) -> Result<String, String>
-```
-
-Gadgets that don't expose RPC implement the noop stub via
-`impl_noop_messaging!(MyGadget)`. The stub returns
-`Err(format!("gadget does not handle messages: {method}"))` so
-misrouted calls still surface in logs.
-
-### Gadget-side example
-
-From the SDK's `messaging` module documentation
-(`gadgets/gadget-sdk/src/messaging.rs`):
-
-```rust
-#[derive(Deserialize)]
-#[serde(tag = "method", content = "payload", rename_all = "snake_case")]
-enum Request {
-    SettingsStats,
-    SettingsClearHistory,
-}
-
-impl Messaging for Calculator {
-    type Request = Request;
-
-    fn handle(request: Request) -> Result<serde_json::Value, String> {
-        match request {
-            Request::SettingsStats => { /* {"rows": [...]} */ }
-            Request::SettingsClearHistory => { /* {} */ }
-        }
-    }
-}
-```
-
-`gadgets/template/src/lib.rs` has a complete example: its settings page
-declares a statistics block fed by `settings_stats`.
-
-## Long-lived subscriptions (native only)
+### Long-lived subscriptions (native only)
 
 The native clipboard gadget keeps the sink of its `"search"` message as
 `ActiveQuery` (`crates/torchsnap-core/src/gadgets/clipboard/storage.rs`).
@@ -188,6 +162,20 @@ When clipboard contents change, the gadget re-runs the stored query and
 pushes results through the stored sink, so one sink covers a session of
 result updates. This pattern depends on holding a `MessageSink` across
 async events and is therefore not available to WASM gadgets.
+
+## The WASM `messaging` export
+
+<!-- docs-rewrite: changes with R6 -->
+The WIT still has `messaging.handle-message(method, payload) ->
+result<string, string>`, and `WasmGadgetBridge::handle_message`
+forwards to it with JSON strings on both sides. The app calls neither
+`GadgetHost::handle_message` nor a WASM gadget's `messaging` export:
+settings page items take the path above. The Rust SDK keeps the
+`Messaging` trait and `impl_noop_messaging!` for gadgets written before
+`Gadget`, and a hidden `Gadget::handle_message` that answers the
+export for a `Gadget` (the calculator answers `copy` there for its
+former launcher views). A later step removes the export and these
+types.
 
 ## Control Channel (out of scope)
 

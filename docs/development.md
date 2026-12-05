@@ -122,7 +122,7 @@ ADR 0095 sets the structure. These points belong to it.
   the wording users saw before the refactor. They are not a violation of
   the imperative-context rule.
 - The launcher footer shows the trap reason of a gadget that crashes
-  during an action, in one line: ``call the gadget's execute(): wasm trap:
+  during an action, in one line: ``call the gadget's update(): wasm trap:
   wasm `unreachable` instruction executed``. The wasm backtrace is the
   `trap` field of the call's record, in the console and in the log file.
   The `trapping-execute-gadget`
