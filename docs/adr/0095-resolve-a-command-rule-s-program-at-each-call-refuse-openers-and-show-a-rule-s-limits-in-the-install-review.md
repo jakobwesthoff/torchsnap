@@ -84,7 +84,7 @@ of a command rule out of the install review because the host does not
 enforce them. The host enforces all three (ADR 98, "Commands"): a call's
 timeout is cut to `timeout-ms-max` and to 30 minutes, its output per
 stream to `max-output-bytes` and to 64 MiB, and a stdin longer than
-`max-stdin-bytes` is refused as `permission-denied`. `cwd` is already
+`max-stdin-bytes` is refused as `denied`. `cwd` is already
 shown.
 
 The install review and the gadget cards of the Gadgets page show these

@@ -66,7 +66,7 @@ gated.
 
 - A start runs the grant check of its capability (the HTTP origin check,
   the command matcher). A refused start returns a `start-error` at once:
-  `permission-denied`, `invalid-argument`, `busy`, `not-in-call` or
+  `denied`, `invalid-argument`, `busy`, `not-in-call` or
   `other`.
 - Request ids are minted per gadget. `cancel` and `take` calls look an id up
   by the calling gadget, and a foreign id behaves like an unknown one.

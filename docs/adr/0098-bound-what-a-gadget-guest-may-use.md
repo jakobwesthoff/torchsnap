@@ -79,7 +79,7 @@ call, over the `requests` imports, and costs the call nothing.
 one, cut to the matched rule's `timeout-ms-max` and to 30 minutes. Its output
 cap per stream is the gadget's own, 4 MiB without one, cut to the rule's
 `max-output-bytes` and to 64 MiB. A call whose stdin is longer than the rule's
-`max-stdin-bytes` is refused as `permission-denied`: stdin cannot be cut
+`max-stdin-bytes` is refused as `denied`: stdin cannot be cut
 without the command reading other input than the gadget sent. ADR 51 says the
 host does not enforce these per-rule limits; it does, and ADR 95 shows them
 in the install review. Writing a command's stdin, waiting for it and

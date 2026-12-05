@@ -14,7 +14,7 @@ Amends [38. WASM plugin HTTP API](0038-wasm-plugin-http-api.md) (`max-body-bytes
 
 Amends [39. WASM plugin assets API](0039-wasm-plugin-assets-api.md) (`io`, `other`)
 
-Amends [40. WASM plugin command API](0040-wasm-plugin-command-api.md) (`timed-out` gone, `output-incomplete`, `command-error` without `permission-denied`, `opener-error` without `backend-failure`)
+Amends [40. WASM plugin command API](0040-wasm-plugin-command-api.md) (`timed-out` gone, `output-incomplete`, `command-error` without `denied`, `opener-error` without `backend-failure`)
 
 Amends [45. App-Icon Entry Icon Variant](0045-app-icon-entry-icon-variant.md) (the permission is `app-icons`)
 
@@ -50,17 +50,17 @@ with their own records and a `start` and a `take` each, and
 `website-metadata` has `start-fetch` and `take-fetch`. A gadget that imports
 `http` without `[permissions.http]` origins, or `command` without a
 `[[permissions.command]]` rule, is refused at load. A start the host refuses
-says why with `start-error`: `permission-denied`, `invalid-argument`, `busy`,
+says why with `start-error`: `denied`, `invalid-argument`, `busy`,
 `not-in-call` or `other`. In the Rust SDK `RequestError` is `Rejected`,
 `Failed` or `Lost` and can grow, and no name ends in `_async`.
 
 **Case names.** Every error variant of the host package ends in
-`other(string)` (ADR 96). `clipboard-error` has `permission-denied` and
+`other(string)` (ADR 96). `clipboard-error` has `denied` and
 `other`, and `opener-error` has `invalid-path` for a relative path and no
 `backend-failure`. `fs-error` has `not-downloaded`, `too-large` and
 `not-a-file` besides its earlier cases, `assets-error.io-error` is `io`, and
 `resolve-error` and `website-metadata-error` gain `other`.
-`website-metadata-error` and `command-error` have no `permission-denied`: the
+`website-metadata-error` and `command-error` have no `denied`: the
 gate refuses the import of a gadget without the grant. A command result has
 `output-incomplete` and no `timed-out`. SQL calls fail with `sql-error`
 (`full`, `too-large`, `busy`, `constraint`, `invalid-statement`, `other`), and
