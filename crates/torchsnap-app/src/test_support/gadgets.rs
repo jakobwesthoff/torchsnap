@@ -4,10 +4,10 @@
 
 //! `FakeGadgets`: a scripted `GadgetsPort` that records its calls.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use futures::channel::mpsc;
+use futures::channel::{mpsc, oneshot};
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
@@ -30,7 +30,15 @@ struct State {
     /// Failures that `retry_enable` of a gadget clears or sets.
     failures_after_retry: BTreeMap<String, Option<String>>,
     calls: Vec<String>,
+    /// What `message` answers per `<id> <method>`, first scripted first.
+    messages: BTreeMap<String, VecDeque<Reply>>,
     subscribers: Vec<mpsc::UnboundedSender<GadgetsChange>>,
+}
+
+/// What a scripted message answers: at once, or when the test sends it.
+enum Reply {
+    Ready(Result<String, PortError>),
+    Held(oneshot::Receiver<Result<String, PortError>>),
 }
 
 #[derive(Default)]
@@ -94,6 +102,33 @@ impl FakeGadgets {
         state
             .failures_after_retry
             .insert(id.to_owned(), failure.map(str::to_owned));
+    }
+
+    /// What the next `message` of `method` to `id` answers; later ones
+    /// answer `null`.
+    pub fn script_message(&self, id: &str, method: &str, answer: Result<&str, PortError>) {
+        let reply = Reply::Ready(answer.map(str::to_owned));
+        self.lock()
+            .messages
+            .entry(format!("{id} {method}"))
+            .or_default()
+            .push_back(reply);
+    }
+
+    /// The next `message` of `method` to `id` waits for the returned
+    /// sender.
+    pub fn hold_message(
+        &self,
+        id: &str,
+        method: &str,
+    ) -> oneshot::Sender<Result<String, PortError>> {
+        let (sender, receiver) = oneshot::channel();
+        self.lock()
+            .messages
+            .entry(format!("{id} {method}"))
+            .or_default()
+            .push_back(Reply::Held(receiver));
+        sender
     }
 
     pub fn announce(&self, change: GadgetsChange) {
@@ -161,9 +196,21 @@ impl GadgetsPort for FakeGadgets {
         method: &str,
         payload: String,
     ) -> BoxFuture<'static, Result<String, PortError>> {
-        self.lock()
-            .calls
-            .push(format!("message {id} {method} {payload}"));
-        async { Ok("null".to_owned()) }.boxed()
+        let mut state = self.lock();
+        state.calls.push(format!("message {id} {method} {payload}"));
+        let reply = state
+            .messages
+            .get_mut(&format!("{id} {method}"))
+            .and_then(VecDeque::pop_front);
+        async move {
+            match reply {
+                None => Ok("null".to_owned()),
+                Some(Reply::Ready(answer)) => answer,
+                Some(Reply::Held(receiver)) => receiver
+                    .await
+                    .unwrap_or_else(|_| Err(PortError::new("the sender went away"))),
+            }
+        }
+        .boxed()
     }
 }
