@@ -472,12 +472,12 @@ impl View for HistoryView {
 }
 
 fn history_row(entry: &ClipboardListEntry) -> ui::Item<HistoryMsg> {
-    // HTML or RTF without text of its own derives no display text, so it
-    // is listed by its format.
-    let title = if entry.display_text.is_empty() {
-        format_label(&entry.primary_format)
-    } else {
-        entry.display_text.clone()
+    // A text that shows nothing is listed by what it holds, and HTML or
+    // RTF without text of its own by its format.
+    let title = match (&entry.blank, entry.display_text.is_empty()) {
+        (Some(blank), _) => blank.title(),
+        (None, true) => format_label(&entry.primary_format),
+        (None, false) => entry.display_text.clone(),
     };
     let mut row = ui::item(entry.id.as_str(), title).icon(format_icon(&entry.primary_format));
     if let Some(seconds) = unix_seconds(&entry.captured_at) {

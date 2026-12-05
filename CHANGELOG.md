@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   entry back, Cmd+Backspace removes it, and typing narrows the history.
   An image shows a preview of at most 2048 pixels on its long side and
   its size in pixels.
+  A row shows its text on one line, and an entry of only spaces, tabs or
+  line breaks is listed by what it holds, such as "2 line breaks".
 - For gadget authors: `just test-gadget <name>` runs the tests of one
   gadget. A plain `cargo test` in `gadgets/` builds them for WebAssembly
   and runs none.

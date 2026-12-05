@@ -34,7 +34,7 @@ use crate::storage::{FileStorage, SqlStorage, SqlTransaction, SqlValue, StorageK
 
 use super::formats::CapturedFormat;
 use super::schema::{
-    ClipboardHistoryEntry, ClipboardListEntry, ClipboardStats, FormatData,
+    BlankText, ClipboardHistoryEntry, ClipboardListEntry, ClipboardStats, FormatData,
     INLINE_STORAGE_MAX_BYTES, LIST_DISPLAY_MAX_CHARS, MIGRATION_001,
 };
 use super::search::build_fts_query;
@@ -180,12 +180,20 @@ impl SharedState {
             .into_iter()
             .map(|(id, captured_at, display_text, formats_csv)| {
                 let primary_format = primary_format_from_csv(formats_csv.as_deref());
-                let truncated = truncate_chars(&display_text, LIST_DISPLAY_MAX_CHARS);
+                let line = list_text(&display_text);
+                // Only a text whose row would show nothing is checked
+                // whole for being blank.
+                let blank = if line.is_empty() {
+                    BlankText::of(&display_text)
+                } else {
+                    None
+                };
                 ClipboardListEntry {
                     id,
                     captured_at,
-                    display_text: truncated,
+                    display_text: line,
                     primary_format: primary_format.to_owned(),
+                    blank,
                 }
             })
             .collect();
@@ -686,6 +694,41 @@ fn primary_format_from_csv(csv: Option<&str>) -> &'static str {
         }
     }
     "text"
+}
+
+/// The text a row shows: one line from the first visible character, with
+/// each run of whitespace, line breaks included, as one space, cut at
+/// [`LIST_DISPLAY_MAX_CHARS`]. The host's cleaning of a title removes
+/// control and invisible characters without a space, so the line is
+/// built from the cleaned text, and joiners, which show nothing on their
+/// own, do not start it. Empty for a text that shows nothing.
+fn list_text(text: &str) -> String {
+    let cleaned = torchsnap_gadget_ui::ui::clean_block_text(text);
+    let shows_nothing =
+        |c: char| c.is_whitespace() || matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe0f}');
+    let mut line = String::new();
+    // One character past the cut is enough to know whether to cut.
+    let mut chars = 0;
+    for word in cleaned.split_whitespace() {
+        let word = if line.is_empty() {
+            word.trim_start_matches(shows_nothing)
+        } else {
+            word
+        };
+        if word.is_empty() {
+            continue;
+        }
+        if !line.is_empty() {
+            line.push(' ');
+            chars += 1;
+        }
+        line.push_str(word);
+        chars += word.chars().count();
+        if chars > LIST_DISPLAY_MAX_CHARS {
+            break;
+        }
+    }
+    truncate_chars(&line, LIST_DISPLAY_MAX_CHARS)
 }
 
 /// Truncate a string to at most `max_chars` Unicode characters, appending

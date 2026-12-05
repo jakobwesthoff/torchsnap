@@ -91,8 +91,7 @@ pub const INLINE_STORAGE_MAX_BYTES: usize = 256 * 1024;
 
 /// Lightweight entry for a row of the history. The detail is loaded
 /// with `load_full_entry` once the selection rests on the row.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct ClipboardListEntry {
     pub id: String,
     pub captured_at: String,
@@ -101,6 +100,54 @@ pub struct ClipboardListEntry {
     /// Highest-priority format for this entry, used to determine
     /// the list icon (e.g. image vs text vs files).
     pub primary_format: String,
+    /// What the entry's text holds when it shows nothing; `None` for a
+    /// text that shows something and for an entry without text.
+    pub blank: Option<BlankText>,
+}
+
+/// A text that shows nothing, by what it holds, so its row gets a title
+/// that says so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlankText {
+    /// Only line breaks; `\r\n` counts once.
+    LineBreaks(usize),
+    Spaces(usize),
+    Tabs(usize),
+    /// Any other mix of whitespace and invisible characters, by its
+    /// character count.
+    Other(usize),
+}
+
+impl BlankText {
+    /// `None` for an empty text and for one that shows something.
+    pub fn of(text: &str) -> Option<Self> {
+        if text.is_empty() || !torchsnap_gadget_ui::ui::is_blank(text) {
+            return None;
+        }
+        if text.chars().all(|c| matches!(c, '\n' | '\r')) {
+            let breaks = text.replace("\r\n", "\n").chars().count();
+            return Some(Self::LineBreaks(breaks));
+        }
+        let count = text.chars().count();
+        if text.chars().all(|c| c == ' ') {
+            return Some(Self::Spaces(count));
+        }
+        if text.chars().all(|c| c == '\t') {
+            return Some(Self::Tabs(count));
+        }
+        Some(Self::Other(count))
+    }
+
+    pub fn title(self) -> String {
+        let counted =
+            |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        match self {
+            Self::LineBreaks(n) => counted(n, "line break", "line breaks"),
+            Self::Spaces(n) => counted(n, "space", "spaces"),
+            Self::Tabs(n) => counted(n, "tab", "tabs"),
+            Self::Other(n) => format!("Blank text ({})", counted(n, "character", "characters")),
+        }
+    }
 }
 
 /// How a format's content is stored for the detail:
@@ -145,4 +192,42 @@ pub struct ClipboardStats {
     pub entries_by_format: HashMap<String, u64>,
     /// Total storage size in bytes (inline blobs + file storage).
     pub total_size_bytes: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::BlankText;
+
+    #[test]
+    fn a_blank_text_is_named_by_what_it_holds_in_its_number() {
+        let titles: Vec<Option<String>> = [
+            "\n",
+            "\r\n\r\n",
+            " ",
+            "\t\t",
+            "\u{00A0}",
+            "\u{00A0}\u{00A0}",
+            "",
+            "x",
+            " x ",
+        ]
+        .into_iter()
+        .map(|text| BlankText::of(text).map(BlankText::title))
+        .collect();
+
+        assert_eq!(
+            titles,
+            [
+                Some("1 line break".to_owned()),
+                Some("2 line breaks".into()),
+                Some("1 space".into()),
+                Some("2 tabs".into()),
+                Some("Blank text (1 character)".into()),
+                Some("Blank text (2 characters)".into()),
+                None,
+                None,
+                None,
+            ]
+        );
+    }
 }

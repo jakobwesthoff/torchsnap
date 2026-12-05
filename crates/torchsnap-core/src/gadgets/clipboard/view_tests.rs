@@ -969,6 +969,93 @@ fn the_book_keeps_the_last_four_previews() {
     assert!(!book.has_ready("f"));
 }
 
+// ----- the titles ---------------------------------------------------------------
+
+/// The titles the list shows, in order.
+fn titles(view: &ValidView<Icon>) -> Vec<String> {
+    view.collection()
+        .expect("a list")
+        .items()
+        .iter()
+        .map(|slot| slot.item().expect("no inert slot").title().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_text_of_whitespace_or_invisible_characters_gets_a_title_of_its_own() {
+    let rig = rig();
+    let texts = [
+        "\n\n",
+        "\r\n",
+        " ",
+        "   ",
+        "\t",
+        "\u{200B}\u{200D}",
+        "\u{00A0} \n",
+    ];
+    for (n, text) in texts.into_iter().enumerate() {
+        rig.store_text(
+            &format!("e{n}"),
+            text,
+            &format!("2026-11-01T10:00:0{n}.000Z"),
+        );
+    }
+
+    // `valid` fails on a blank title's `MissingProperty` diagnostic.
+    let view = valid(&rig.open(""));
+
+    assert_eq!(
+        titles(&view),
+        [
+            "Blank text (3 characters)",
+            "Blank text (2 characters)",
+            "1 tab",
+            "3 spaces",
+            "1 space",
+            "1 line break",
+            "2 line breaks",
+        ]
+    );
+}
+
+#[test]
+fn a_row_shows_its_text_on_one_line_from_the_first_visible_character() {
+    let rig = rig();
+    let texts = [
+        "first\nsecond",
+        "a\tb",
+        "  several   spaces\r\nand a break",
+        &format!("{}hello", " ".repeat(45)),
+        &format!("{}hello", "\u{200B}".repeat(45)),
+        &format!("{}hello", "\u{0001}".repeat(45)),
+        &format!("{}hello", "\u{200D}".repeat(45)),
+        "a text that is longer than the forty characters a row shows",
+    ];
+    for (n, text) in texts.iter().enumerate() {
+        rig.store_text(
+            &format!("e{n}"),
+            text,
+            &format!("2026-11-01T10:00:0{n}.000Z"),
+        );
+    }
+
+    let view = valid(&rig.open(""));
+
+    assert_eq!(
+        titles(&view),
+        [
+            "a text that is longer than the forty cha…",
+            "hello",
+            "hello",
+            "hello",
+            "hello",
+            "several spaces and a break",
+            "a b",
+            "first second",
+        ]
+    );
+}
+
 // ----- the actions ----------------------------------------------------------
 
 #[test]
