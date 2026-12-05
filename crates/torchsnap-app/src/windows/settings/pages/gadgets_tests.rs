@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_support::ids::gid;
 use std::sync::Arc;
 
 use gpui::{AppContext as _, Modifiers, TestAppContext, VisualTestContext};
@@ -23,11 +24,11 @@ use crate::test_support::settings::{FakeSettings, settings_model};
 #[test]
 fn row_texts_are_unique_across_rows_and_parts() {
     let ids: Vec<_> = [
-        row_text("calculator", "name", "Calculator"),
-        row_text("calculator", "description", "Calculator"),
-        row_text("bangs", "name", "Calculator"),
-        row_text("calculator", "group-0", "Network"),
-        row_text("calculator", "group-0-entry-0", "Network"),
+        row_text(&gid("calculator"), "name", "Calculator"),
+        row_text(&gid("calculator"), "description", "Calculator"),
+        row_text(&gid("bangs"), "name", "Calculator"),
+        row_text(&gid("calculator"), "group-0", "Network"),
+        row_text(&gid("calculator"), "group-0-entry-0", "Network"),
     ]
     .iter()
     .map(|text| text.id().cloned())
@@ -51,7 +52,7 @@ fn description(id: &str, name: &str, source: GadgetSourceKind) -> GadgetDescript
 
 fn row(source: GadgetSourceKind, change: Option<PendingGadget>) -> GadgetRow {
     GadgetRow {
-        id: "weather".to_owned(),
+        id: gid("weather"),
         name: "Weather".to_owned(),
         description: String::new(),
         icon: GadgetIconRef::Iconify("heroicons:cube"),
@@ -80,9 +81,9 @@ fn loaded_gadgets_come_first_in_the_hosts_order_and_installs_follow_by_name() {
         description("alpha", "Alpha", GadgetSourceKind::System),
     ];
     let pending = HashMap::from([
-        ("yarn".to_owned(), pending_named("Yarn")),
-        ("bolt".to_owned(), pending_named("bolt")),
-        ("alpha".to_owned(), pending_named("Alpha")),
+        (gid("yarn"), pending_named("Yarn")),
+        (gid("bolt"), pending_named("bolt")),
+        (gid("alpha"), pending_named("Alpha")),
     ]);
 
     let rows = rows(&gadgets, &pending);

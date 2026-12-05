@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use gpui::{AppContext as _, TestAppContext};
+use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
 
 use super::super::mascot_lifecycle::{self, PreparedMascot};
 use super::*;
@@ -28,8 +29,7 @@ impl LauncherPort for EmptyPort {
     }
     fn execute(
         &self,
-        _: &str,
-        _: &str,
+        _: &EntryRef,
         _: ActionSlot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, torchsnap_core::error::SharedError> {
@@ -38,7 +38,7 @@ impl LauncherPort for EmptyPort {
 
     fn execute_inline(
         &self,
-        _: &str,
+        _: &GadgetId,
         _: &str,
         _: u64,
         _: ActionSlot,

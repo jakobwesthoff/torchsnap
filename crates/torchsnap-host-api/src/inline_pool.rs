@@ -16,6 +16,8 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use torchsnap_gadget_manifest::GadgetId;
+
 use crate::commands::types::InlineOffer;
 
 /// The inline offers of the current search, one per gadget. An offer is
@@ -23,15 +25,15 @@ use crate::commands::types::InlineOffer;
 /// without its content being copied.
 #[derive(Debug, Default)]
 pub struct InlinePool {
-    offers: BTreeMap<String, Arc<InlineOffer>>,
+    offers: BTreeMap<GadgetId, Arc<InlineOffer>>,
 }
 
 impl InlinePool {
     /// Set the offer of `gadget`, or take it back with `None`.
-    pub fn offer(&mut self, gadget: &str, offer: Option<InlineOffer>) {
+    pub fn offer(&mut self, gadget: &GadgetId, offer: Option<InlineOffer>) {
         match offer {
             Some(offer) => {
-                self.offers.insert(gadget.to_owned(), Arc::new(offer));
+                self.offers.insert(gadget.clone(), Arc::new(offer));
             }
             None => {
                 self.offers.remove(gadget);
@@ -41,12 +43,12 @@ impl InlinePool {
 
     /// The offer that wins. `is_bundled` says whether a gadget ships with
     /// the app.
-    pub fn winner(&self, is_bundled: impl Fn(&str) -> bool) -> Option<&Arc<InlineOffer>> {
+    pub fn winner(&self, is_bundled: impl Fn(&GadgetId) -> bool) -> Option<&Arc<InlineOffer>> {
         // The map is ordered by gadget id, so the first of equal keys is
         // the lower id.
         self.offers
             .iter()
-            .min_by_key(|(gadget, offer)| (Reverse(offer.score), !is_bundled(gadget.as_str())))
+            .min_by_key(|(gadget, offer)| (Reverse(offer.score), !is_bundled(gadget)))
             .map(|(_, offer)| offer)
     }
 }

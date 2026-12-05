@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Pixels, Point, SharedString, Task, Window};
 use torchsnap_core::gadgets::UserStamp;
+use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_gadget_ui::{SelectTarget, Selection};
 use torchsnap_ui::primitive::report::FocusedStop;
 use torchsnap_ui::primitive::stops::TabStop;
@@ -135,7 +136,7 @@ pub(super) enum ViewTrouble {
 
 /// What opens a view in the launcher.
 pub(super) struct ViewOpening {
-    pub(super) gadget: String,
+    pub(super) gadget: GadgetId,
     pub(super) view: String,
     pub(super) argument: Option<String>,
     pub(super) query: String,
@@ -1309,7 +1310,7 @@ impl Launcher {
                         torchsnap_core::best_effort::discard(
                             registry::open(
                                 OpenRequest::Settings {
-                                    section: Some(gadget),
+                                    section: Some(gadget.to_string()),
                                 },
                                 cx,
                             ),
@@ -1719,7 +1720,7 @@ impl Launcher {
     }
 
     /// Whether the launcher's notice already names `gadget`'s crash.
-    fn crash_noticed(&self, gadget: &str, cx: &Context<Self>) -> bool {
+    fn crash_noticed(&self, gadget: &GadgetId, cx: &Context<Self>) -> bool {
         self.notice.is_some()
             && self.gadgets.as_ref().is_some_and(|model| {
                 model

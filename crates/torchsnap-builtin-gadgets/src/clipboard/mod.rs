@@ -42,6 +42,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clipboard_rs::{ClipboardContext, ClipboardWatcher, ClipboardWatcherContext, WatcherShutdown};
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_ui::View;
 
 use crate::platform::clipboard::ClipboardPlatform;
@@ -326,6 +327,11 @@ fn retention_cleanup_loop(
 // =========================================================
 
 /// How Settings presents this gadget.
+/// The id the host registers the gadget under.
+pub fn gadget_id() -> &'static GadgetId {
+    &schema::ID
+}
+
 pub fn metadata() -> torchsnap_host_api::gadget_contract::GadgetMetadata {
     torchsnap_host_api::gadget_contract::GadgetMetadata {
         id: PLUGIN_ID,
@@ -339,8 +345,8 @@ pub fn metadata() -> torchsnap_host_api::gadget_contract::GadgetMetadata {
 mod metadata_tests;
 
 impl Gadget for ClipboardGadget {
-    fn id(&self) -> &str {
-        PLUGIN_ID
+    fn id(&self) -> &GadgetId {
+        &schema::ID
     }
 
     fn initialize_settings(&self, settings: SettingsInit) -> SettingsInit {

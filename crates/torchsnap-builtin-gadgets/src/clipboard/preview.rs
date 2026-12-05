@@ -32,7 +32,7 @@ use torchsnap_gadget_ui::limits::IMAGE_BYTES;
 
 use torchsnap_images::image_pool::{DecodeSource, ImagePool, PoolJob};
 
-use super::schema::PLUGIN_ID;
+use super::schema::ID;
 
 /// The long sides a preview tries, largest first, until its PNG fits the
 /// byte cap. Each step halves the pixel count.
@@ -193,7 +193,7 @@ impl Previews {
         let decode = Arc::clone(&self.decode);
         let job = self
             .pool
-            .spawn_for(DecodeSource::Gadget(PLUGIN_ID.to_owned()), move || {
+            .spawn_for(DecodeSource::Gadget(ID.clone()), move || {
                 torchsnap_base::best_effort::discard(
                     answer.send(decode(&path)),
                     "the waiter may have stopped",

@@ -5,6 +5,7 @@
 //! Tests of a native gadget's view lane, over the test-only notes view.
 
 use std::time::Duration;
+use torchsnap_gadget_manifest::test_support::gid;
 
 use super::*;
 use torchsnap_console::Collector;
@@ -44,7 +45,7 @@ fn rig() -> Rig {
     let collector = Collector::new(true);
     let views = NativeViews::new(
         Arc::clone(&host) as Arc<dyn ErasedUi>,
-        "notes",
+        &gid("notes"),
         collector.log().for_gadget("notes"),
     );
     views.start();
@@ -286,7 +287,7 @@ fn a_native_gadget_s_views_may_open_any_link_the_link_rule_passes() {
         >::new(
             torchsnap_host_api::views::native::testing::Notes::with(&[]),
         )),
-        "notes",
+        &gid("notes"),
         torchsnap_console::Collector::new(true).log(),
     );
     views.set_link_opener(services.clone());
@@ -446,14 +447,14 @@ struct RecordingSink {
 impl GadgetEffectSink for RecordingSink {
     fn apply(
         &self,
-        gadget_id: &str,
+        gadget_id: &GadgetId,
         stamp: Option<torchsnap_host_api::user_stamp::UserStamp>,
         effects: Vec<Effect>,
     ) {
         self.applied
             .lock()
             .unwrap()
-            .push((gadget_id.to_owned(), stamp, effects));
+            .push((gadget_id.to_string(), stamp, effects));
         self.arrived.lock().unwrap().send(()).unwrap();
     }
 }
@@ -483,10 +484,10 @@ fn target_with(
     let host = Arc::new(ViewHost::<NotesView>::new(Arc::clone(&notes)));
     let target = NativeUiTarget {
         ui: host,
-        gadget_id: "notes".into(),
+        gadget_id: gid("notes"),
         views: ViewTrees {
             opener,
-            ..ViewTrees::default()
+            ..ViewTrees::new(gid("notes"))
         },
         console: collector.log().for_gadget("notes"),
         sink,
@@ -667,7 +668,7 @@ fn a_view_s_gadget_scope_effect_reaches_the_sink_set_before_the_start() {
     let collector = Collector::new(true);
     let views = NativeViews::new(
         Arc::clone(&host) as Arc<dyn ErasedUi>,
-        "notes",
+        &gid("notes"),
         collector.log().for_gadget("notes"),
     );
     let (sink, applied, heard) = recording_sink();

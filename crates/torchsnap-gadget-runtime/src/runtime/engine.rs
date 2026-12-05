@@ -19,6 +19,7 @@
 // =========================================================
 
 use std::sync::Arc;
+use torchsnap_gadget_manifest::GadgetId;
 
 use anyhow::Context as _;
 
@@ -222,7 +223,7 @@ impl WasmRuntime {
     /// handle of a collector that is off.
     pub fn instantiate(
         &self,
-        gadget_id: &str,
+        gadget_id: &GadgetId,
         component: &Component,
         log: &Log,
         caps: Arc<torchsnap_caps::ProvisionedCaps>,
@@ -250,9 +251,9 @@ impl WasmRuntime {
             .build();
 
         let state = GadgetState::new(
-            gadget_id.to_string(),
+            gadget_id.clone(),
             wasi,
-            log.for_gadget(gadget_id),
+            log.for_gadget(gadget_id.as_str()),
             caps,
             &self.limits,
         );
@@ -272,7 +273,7 @@ impl WasmRuntime {
         // Instantiating runs guest code, which the deadline bounds too. No
         // instance exists yet to put a note on the card, so a slow start is
         // reported in the console only.
-        let console = log.for_gadget(gadget_id);
+        let console = log.for_gadget(gadget_id.as_str());
         let mut running = self
             .timing
             .begin_instantiation(&mut store, Arc::new(SlowReport::new(console.clone())));

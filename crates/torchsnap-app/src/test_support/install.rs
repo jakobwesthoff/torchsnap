@@ -15,12 +15,14 @@ use gpui::{App, AppContext as _, Entity};
 use torchsnap_install::InstallPaths;
 use torchsnap_install::pending::PendingKind;
 use torchsnap_install::queue::RequestStateView;
-use torchsnap_install::{InstallOrigin, InstallRequestView, PendingGadget};
+use torchsnap_install::{InstallOrigin, InstallRequestId, InstallRequestView, PendingGadget};
 
 use crate::bridge::call::BlockingPool;
 use crate::models::install::InstallModel;
 use crate::ports::PortError;
 use crate::ports::install::{InstallChange, InstallPort};
+use crate::test_support::ids::gid;
+use torchsnap_core::wasm::manifest::GadgetId;
 
 /// The app data directory the fake's gadgets directory lies in.
 pub const APP_DATA_DIR: &str = "/data";
@@ -28,13 +30,13 @@ pub const APP_DATA_DIR: &str = "/data";
 /// The archive `<APP_DATA_DIR>/gadgets/<id>.torchsnap`, where a gadget
 /// that failed to load lies.
 pub fn unloaded_archive(id: &str) -> PathBuf {
-    InstallPaths::new(Path::new(APP_DATA_DIR)).archive(id)
+    InstallPaths::new(Path::new(APP_DATA_DIR)).archive(&gid(id))
 }
 
 #[derive(Default)]
 struct State {
     queue: Vec<InstallRequestView>,
-    pending: HashMap<String, PendingGadget>,
+    pending: HashMap<GadgetId, PendingGadget>,
     /// What the next call of an operation (`uninstall`, `undo`, `confirm`,
     /// `dismiss`, `restart`) answers
     /// with, once.
@@ -51,7 +53,7 @@ pub struct FakeInstall {
 /// A request in the queue, still staging.
 pub fn request(id: &str) -> InstallRequestView {
     InstallRequestView {
-        id: id.to_owned(),
+        id: InstallRequestId::new(id),
         origin: InstallOrigin::SettingsPicker,
         source_path: format!("/downloads/{id}.torchsnap"),
         state: RequestStateView::Staging,
@@ -86,7 +88,7 @@ impl FakeInstall {
             state.queue = queue;
             state.pending = pending
                 .into_iter()
-                .map(|(id, gadget)| (id.to_owned(), gadget))
+                .map(|(id, gadget)| (gid(id), gadget))
                 .collect();
         }
         Arc::new(fake)
@@ -121,9 +123,9 @@ impl FakeInstall {
 
     /// Replaces the pending changes and announces them.
     pub fn set_pending(&self, pending: impl IntoIterator<Item = (&'static str, PendingGadget)>) {
-        let pending: HashMap<String, PendingGadget> = pending
+        let pending: HashMap<GadgetId, PendingGadget> = pending
             .into_iter()
-            .map(|(id, gadget)| (id.to_owned(), gadget))
+            .map(|(id, gadget)| (gid(id), gadget))
             .collect();
         self.lock().pending = pending.clone();
         self.announce(InstallChange::Pending(pending));
@@ -163,7 +165,7 @@ impl InstallPort for FakeInstall {
         self.lock().queue.clone()
     }
 
-    fn pending(&self) -> HashMap<String, PendingGadget> {
+    fn pending(&self) -> HashMap<GadgetId, PendingGadget> {
         self.lock().pending.clone()
     }
 
@@ -183,11 +185,11 @@ impl InstallPort for FakeInstall {
         receiver.boxed()
     }
 
-    fn uninstall(&self, id: &str) -> Result<(), PortError> {
-        self.operation("uninstall", id)
+    fn uninstall(&self, id: &GadgetId) -> Result<(), PortError> {
+        self.operation("uninstall", id.as_str())
     }
 
-    fn unloaded_gadget_id(&self, path: &Path) -> Option<String> {
+    fn unloaded_gadget_id(&self, path: &Path) -> Option<GadgetId> {
         InstallPaths::new(Path::new(APP_DATA_DIR)).unloaded_archive_id(path)
     }
 
@@ -202,7 +204,7 @@ impl InstallPort for FakeInstall {
                     id.clone(),
                     PendingGadget {
                         kind: PendingKind::Uninstalled,
-                        name: id,
+                        name: id.to_string(),
                         description: String::new(),
                         version: None,
                         previous_version: None,
@@ -215,8 +217,8 @@ impl InstallPort for FakeInstall {
         Ok(())
     }
 
-    fn undo(&self, id: &str) -> Result<(), PortError> {
-        self.operation("undo", id)
+    fn undo(&self, id: &GadgetId) -> Result<(), PortError> {
+        self.operation("undo", id.as_str())
     }
 
     fn submit(&self, paths: &[PathBuf], origin: InstallOrigin) {
@@ -229,12 +231,12 @@ impl InstallPort for FakeInstall {
             .push(format!("submit {origin:?} {}", shown.join(" ")));
     }
 
-    fn confirm(&self, id: &str) -> Result<(), PortError> {
-        self.operation("confirm", id)
+    fn confirm(&self, id: &InstallRequestId) -> Result<(), PortError> {
+        self.operation("confirm", id.as_str())
     }
 
-    fn dismiss(&self, id: &str) -> Result<(), PortError> {
-        self.operation("dismiss", id)
+    fn dismiss(&self, id: &InstallRequestId) -> Result<(), PortError> {
+        self.operation("dismiss", id.as_str())
     }
 
     fn restart_to_apply(&self) -> Result<(), PortError> {

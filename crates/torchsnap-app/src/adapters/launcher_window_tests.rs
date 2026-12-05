@@ -10,6 +10,7 @@
 //! deterministic.
 
 use std::sync::{Arc, Mutex};
+use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
 
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use torchsnap_core::error::SharedError;
@@ -129,17 +130,16 @@ impl LauncherPort for CorePort {
 
     fn execute(
         &self,
-        source: &str,
-        entry_id: &str,
+        entry: &EntryRef,
         slot: ActionSlot,
         stamp: UserStamp,
     ) -> Result<PostAction, SharedError> {
-        self.core.execute(source, entry_id, slot, stamp)
+        self.core.execute(entry, slot, stamp)
     }
 
     fn execute_inline(
         &self,
-        owner: &str,
+        owner: &GadgetId,
         key: &str,
         serial: u64,
         slot: ActionSlot,
@@ -158,7 +158,7 @@ impl LauncherPort for CorePort {
 
     fn decode_source(
         &self,
-        owner: &str,
+        owner: &GadgetId,
         icon: &EntryIcon,
     ) -> torchsnap_core::image_pool::DecodeSource {
         self.core.decode_source(owner, icon)
@@ -168,7 +168,7 @@ impl LauncherPort for CorePort {
         self.core.route(query)
     }
 
-    fn view_prefix(&self, gadget: &str, view: &str) -> Option<String> {
+    fn view_prefix(&self, gadget: &GadgetId, view: &str) -> Option<String> {
         self.core.view_prefix(gadget, view)
     }
 

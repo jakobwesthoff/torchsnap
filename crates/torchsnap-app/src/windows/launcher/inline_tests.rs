@@ -10,9 +10,11 @@
 //! the real one does, so these tests compare heights with each other and
 //! with the frame's bounds, never with the height of a real glyph run.
 
+use crate::test_support::ids::gid;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Mutex;
+use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
 
 use gpui::{Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point};
 use torchsnap_ui_kit::Primitive;
@@ -53,21 +55,20 @@ impl LauncherPort for InlinePort {
 
     fn execute(
         &self,
-        _: &str,
-        entry_id: &str,
+        entry: &EntryRef,
         slot: ActionSlot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, torchsnap_core::error::SharedError> {
         self.rows
             .lock()
             .expect("no test thread panics while holding the lock")
-            .push((entry_id.to_owned(), slot));
+            .push((entry.item.to_string(), slot));
         Ok(PostAction::KeepOpen)
     }
 
     fn execute_inline(
         &self,
-        owner: &str,
+        owner: &GadgetId,
         key: &str,
         serial: u64,
         slot: ActionSlot,
@@ -76,7 +77,7 @@ impl LauncherPort for InlinePort {
         self.inlines
             .lock()
             .expect("no test thread panics while holding the lock")
-            .push((owner.to_owned(), key.to_owned(), serial, slot));
+            .push((owner.to_string(), key.to_owned(), serial, slot));
         if key == "failing" {
             return Err(torchsnap_core::error::SharedError::msg("boom"));
         }
@@ -146,7 +147,7 @@ impl InlinePort {
 /// so the list keeps the given order.
 fn row(index: usize, title: &str, slots: &[ActionSlot]) -> SourcedEntry {
     SourcedEntry {
-        source: "test".into(),
+        source: gid("test"),
         id: title.into(),
         title: title.into(),
         subtitle: None,
@@ -228,7 +229,7 @@ fn value(title: &str, caption: &str) -> Tree {
 /// slots `slots`.
 fn answer(key: &str, serial: u64, slots: &[ActionSlot]) -> InlineView {
     InlineView {
-        owner: "calculator".into(),
+        owner: gid("calculator"),
         key: key.into(),
         serial,
         title: "4".into(),
@@ -1093,7 +1094,7 @@ fn rows_beside(height: Option<f32>, cx: &mut TestAppContext) -> usize {
     let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
     launcher.update(cx, |launcher, _| {
         launcher.inline_measure = height.map(|height| InlineMeasure {
-            owner: "calculator".into(),
+            owner: gid("calculator"),
             key: "result".into(),
             height,
         });
@@ -1608,7 +1609,7 @@ fn a_changed_view_holds_back_none_of_the_rows_keys(cx: &mut TestAppContext) {
 
 fn note(text: &str) -> SearchMessage {
     SearchMessage::Note {
-        gadget: "calculator".into(),
+        gadget: gid("calculator"),
         text: text.into(),
     }
 }
@@ -1680,7 +1681,7 @@ fn the_snapshot_reports_the_view_its_title_and_whether_it_is_selected(cx: &mut T
     let port = Arc::new(InlinePort::default());
     let (launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
     let view = Some(SnapshotView {
-        gadget_id: "calculator".into(),
+        gadget_id: gid("calculator"),
         view: "result".into(),
         title: Some("4".into()),
     });

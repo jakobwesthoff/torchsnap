@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_support::ids::gid;
 use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -127,7 +128,7 @@ fn the_effects_of_a_background_call_go_to_the_main_thread(cx: &mut TestAppContex
     let (services, _received) = services(&Fake::new(), main_thread);
 
     services.apply_gadget_effects(
-        "calc",
+        &gid("calc"),
         None,
         vec![torchsnap_core::commands::types::Effect::Dismiss],
     );
@@ -591,7 +592,7 @@ fn show_settings_opens_the_settings_window_on_the_main_thread(cx: &mut TestAppCo
     let (services, _events) = services(&fake, main_thread);
 
     services.show_settings(None);
-    services.show_settings(Some("calculator"));
+    services.show_settings(Some(&gid("calculator")));
     assert!(opened.borrow().is_empty(), "the call only posts");
     assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 2);
 
@@ -613,7 +614,7 @@ fn a_shortcuts_view_is_shown_from_the_main_thread(cx: &mut TestAppContext) {
     let (services, _events) = services(&fake, main_thread);
 
     services.show_launcher_with_gadget_view(
-        "calculator",
+        &gid("calculator"),
         torchsnap_core::commands::types::ViewRequest::named("calc").query("2"),
     );
 

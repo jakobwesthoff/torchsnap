@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use serde_json::json;
+use torchsnap_gadget_manifest::test_support::gid;
 
 use super::*;
 
@@ -64,7 +65,7 @@ fn gadget_settings_read_only_their_own_namespace() {
     let (_dir, store) = store();
     store.set("gadgets.calculator.precision", json!(4));
     store.set("precision", json!(9));
-    let settings = GadgetSettings::new(Arc::clone(&store), "calculator");
+    let settings = GadgetSettings::new(Arc::clone(&store), &gid("calculator"));
 
     assert_eq!(settings.get::<u32>("precision"), Some(4));
     assert_eq!(settings.get_raw("precision"), Some("4".to_string()));
@@ -76,7 +77,7 @@ fn gadget_settings_read_only_their_own_namespace() {
 fn gadget_settings_ignore_a_value_of_the_wrong_type() {
     let (_dir, store) = store();
     store.set("gadgets.calculator.precision", json!("four"));
-    let settings = GadgetSettings::new(store, "calculator");
+    let settings = GadgetSettings::new(store, &gid("calculator"));
 
     assert_eq!(settings.get::<u32>("precision"), None);
 }

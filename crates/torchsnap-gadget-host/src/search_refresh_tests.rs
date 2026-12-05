@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::sync::Mutex;
+use torchsnap_gadget_manifest::test_support::gid;
 
 use super::*;
 use torchsnap_gadget_runtime::runtime::clock::FakeClock;
@@ -45,7 +46,7 @@ struct Rig {
     gate: Arc<RefreshGate>,
     clock: Arc<FakeClock>,
     timers: Arc<ManualTimers>,
-    runs: Arc<Mutex<Vec<String>>>,
+    runs: Arc<Mutex<Vec<GadgetId>>>,
 }
 
 fn rig() -> Rig {
@@ -68,7 +69,12 @@ fn rig() -> Rig {
 
 impl Rig {
     fn runs(&self) -> Vec<String> {
-        self.runs.lock().expect("not poisoned").clone()
+        self.runs
+            .lock()
+            .expect("not poisoned")
+            .iter()
+            .map(GadgetId::to_string)
+            .collect()
     }
 }
 
@@ -76,7 +82,7 @@ impl Rig {
 fn the_first_ask_runs_at_once() {
     let rig = rig();
 
-    rig.gate.ask("weather");
+    rig.gate.ask(&gid("weather"));
 
     assert_eq!(rig.runs(), ["weather"]);
     assert!(rig.timers.delays().is_empty());
@@ -85,11 +91,11 @@ fn the_first_ask_runs_at_once() {
 #[test]
 fn an_ask_inside_the_window_waits_for_its_end_and_later_asks_fold_into_it() {
     let rig = rig();
-    rig.gate.ask("weather");
+    rig.gate.ask(&gid("weather"));
     rig.clock.advance(Duration::from_millis(100));
 
-    rig.gate.ask("weather");
-    rig.gate.ask("weather");
+    rig.gate.ask(&gid("weather"));
+    rig.gate.ask(&gid("weather"));
 
     assert_eq!(rig.runs(), ["weather"], "nothing runs inside the window");
     assert_eq!(
@@ -107,10 +113,10 @@ fn an_ask_inside_the_window_waits_for_its_end_and_later_asks_fold_into_it() {
 #[test]
 fn an_ask_after_the_window_runs_at_once() {
     let rig = rig();
-    rig.gate.ask("weather");
+    rig.gate.ask(&gid("weather"));
     rig.clock.advance(REFRESH_WINDOW);
 
-    rig.gate.ask("weather");
+    rig.gate.ask(&gid("weather"));
 
     assert_eq!(rig.runs(), ["weather", "weather"]);
 }
@@ -119,8 +125,8 @@ fn an_ask_after_the_window_runs_at_once() {
 fn gadgets_do_not_share_a_window() {
     let rig = rig();
 
-    rig.gate.ask("weather");
-    rig.gate.ask("stocks");
+    rig.gate.ask(&gid("weather"));
+    rig.gate.ask(&gid("stocks"));
 
     assert_eq!(rig.runs(), ["weather", "stocks"]);
 }
@@ -128,9 +134,9 @@ fn gadgets_do_not_share_a_window() {
 #[test]
 fn an_ask_while_the_gadget_answers_a_keystroke_runs_after_the_answer() {
     let rig = rig();
-    let keystroke = rig.gate.keystroke("weather");
+    let keystroke = rig.gate.keystroke(&gid("weather"));
 
-    rig.gate.ask("weather");
+    rig.gate.ask(&gid("weather"));
     assert!(rig.runs().is_empty(), "not while the keystroke search runs");
 
     drop(keystroke);
@@ -140,10 +146,10 @@ fn an_ask_while_the_gadget_answers_a_keystroke_runs_after_the_answer() {
 #[test]
 fn a_held_ask_that_meets_an_open_window_after_the_keystroke_waits_for_the_window() {
     let rig = rig();
-    rig.gate.ask("weather");
+    rig.gate.ask(&gid("weather"));
     rig.clock.advance(Duration::from_millis(50));
-    let keystroke = rig.gate.keystroke("weather");
-    rig.gate.ask("weather");
+    let keystroke = rig.gate.keystroke(&gid("weather"));
+    rig.gate.ask(&gid("weather"));
 
     drop(keystroke);
 
@@ -157,10 +163,10 @@ fn a_held_ask_that_meets_an_open_window_after_the_keystroke_waits_for_the_window
 #[test]
 fn a_window_that_ends_during_a_keystroke_search_waits_for_the_search() {
     let rig = rig();
-    rig.gate.ask("weather");
+    rig.gate.ask(&gid("weather"));
     rig.clock.advance(Duration::from_millis(100));
-    rig.gate.ask("weather");
-    let keystroke = rig.gate.keystroke("weather");
+    rig.gate.ask(&gid("weather"));
+    let keystroke = rig.gate.keystroke(&gid("weather"));
     rig.clock.advance(Duration::from_millis(150));
 
     rig.timers.fire_all();
@@ -174,7 +180,7 @@ fn a_window_that_ends_during_a_keystroke_search_waits_for_the_search() {
 fn a_keystroke_search_without_an_ask_runs_nothing() {
     let rig = rig();
 
-    drop(rig.gate.keystroke("weather"));
+    drop(rig.gate.keystroke(&gid("weather")));
 
     assert!(rig.runs().is_empty());
 }
@@ -184,7 +190,7 @@ fn a_keystroke_search_without_an_ask_runs_nothing() {
 fn a_window_that_ends_for_an_unknown_gadget_runs_nothing() {
     let rig = rig();
 
-    rig.gate.window_ended("nobody");
+    rig.gate.window_ended(&gid("nobody"));
 
     assert!(rig.runs().is_empty());
     assert!(rig.timers.delays().is_empty());
@@ -199,7 +205,7 @@ fn a_keystroke_guard_of_an_unknown_gadget_ends_quietly() {
 
     drop(KeystrokeSearch {
         gate: Arc::clone(&rig.gate),
-        gadget: "nobody".to_owned(),
+        gadget: gid("nobody"),
     });
 
     assert!(rig.runs().is_empty());
@@ -220,11 +226,13 @@ fn an_answer_of_another_search_is_not_recorded() {
     let newer = store.begin_search();
     hub.begin(newer, a_sink());
 
-    hub.record(older, "weather", "paris", None);
-    assert!(hub.ticket("weather").is_none());
+    hub.record(older, &gid("weather"), "paris", None);
+    assert!(hub.ticket(&gid("weather")).is_none());
 
-    hub.record(newer, "weather", "paris", Some("w"));
-    let (_, searched) = hub.ticket("weather").expect("the current search counts");
+    hub.record(newer, &gid("weather"), "paris", Some("w"));
+    let (_, searched) = hub
+        .ticket(&gid("weather"))
+        .expect("the current search counts");
     assert_eq!(
         searched,
         Searched {
@@ -240,9 +248,9 @@ fn an_answer_without_a_search_on_screen_is_not_recorded() {
     let hub = RefreshHub::new();
     let generation = torchsnap_host_api::entry_store::EntryStore::new().begin_search();
 
-    hub.record(generation, "weather", "paris", None);
+    hub.record(generation, &gid("weather"), "paris", None);
 
-    assert!(hub.ticket("weather").is_none());
+    assert!(hub.ticket(&gid("weather")).is_none());
 }
 
 /// A gadget's refresh that has no host to run through, because none
@@ -250,10 +258,10 @@ fn an_answer_without_a_search_on_screen_is_not_recorded() {
 #[test]
 fn a_refresh_without_a_live_host_is_dropped() {
     let unbound = RefreshHub::new();
-    unbound.ask("weather");
+    unbound.ask(&gid("weather"));
     let gone = RefreshHub::new();
     gone.bind(Weak::new());
-    gone.ask("weather");
+    gone.ask(&gid("weather"));
 
     for hub in [&unbound, &gone] {
         let gadgets = hub.gate.lock();

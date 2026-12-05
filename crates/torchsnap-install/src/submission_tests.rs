@@ -6,11 +6,12 @@ use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use torchsnap_gadget_manifest::test_support::gid;
 
 use super::*;
 use crate::GadgetInstaller;
 use crate::paths::InstallPaths;
-use crate::queue::{QueueContext, RequestStateView};
+use crate::queue::{InstallRequestId, QueueContext, RequestStateView};
 use crate::registered::RegisteredGadgets;
 use crate::staging::StagingArea;
 use torchsnap_gadget_source::test_helpers::archive_with_manifest;
@@ -55,7 +56,7 @@ impl TestQueue {
         }
     }
 
-    fn submit_ready(&self, archive: &Path) -> String {
+    fn submit_ready(&self, archive: &Path) -> InstallRequestId {
         submit_picked(
             &self.queue,
             &[archive.display().to_string()],
@@ -93,7 +94,7 @@ fn confirming_installs_the_archive_and_returns_the_outcome() {
 
     assert_eq!(outcome.id, "weather");
     assert!(outcome.requires_restart);
-    assert!(test.paths.archive("weather").exists());
+    assert!(test.paths.archive(&gid("weather")).exists());
     assert!(test.queue.snapshot().is_empty());
 }
 
@@ -103,7 +104,7 @@ fn confirming_an_unknown_request_is_an_error() {
 
     let error = test
         .queue
-        .confirm("01unknown")
+        .confirm(&InstallRequestId::new("01unknown"))
         .expect_err("unknown request");
 
     assert!(format!("{error:#}").contains("unknown install request"));
@@ -118,7 +119,7 @@ fn dismissing_removes_the_request() {
     test.queue.dismiss(&id).expect("dismiss succeeds");
 
     assert!(test.queue.snapshot().is_empty());
-    assert!(!test.paths.archive("weather").exists());
+    assert!(!test.paths.archive(&gid("weather")).exists());
 }
 
 // =========================================================

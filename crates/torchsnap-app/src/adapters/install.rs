@@ -12,10 +12,12 @@ use futures::StreamExt as _;
 use futures::stream::BoxStream;
 use torchsnap_core::paths::PlatformPaths;
 use torchsnap_core::settings::SettingsStore;
+use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_install::{
-    GadgetInstaller, InstallOrigin, InstallPaths, InstallQueue, InstallRequestView, PendingGadget,
-    QueueContext, RegisteredGadgets, StagingArea, process_in_background, process_uninstall_markers,
-    remove_stale_backups, submit_inputs, take_reopen_marker,
+    GadgetInstaller, InstallOrigin, InstallPaths, InstallQueue, InstallRequestId,
+    InstallRequestView, PendingGadget, QueueContext, RegisteredGadgets, StagingArea,
+    process_in_background, process_uninstall_markers, remove_stale_backups, submit_inputs,
+    take_reopen_marker,
 };
 
 use crate::bridge::pump;
@@ -112,7 +114,7 @@ impl InstallPort for CoreInstall {
         self.queue.snapshot()
     }
 
-    fn pending(&self) -> HashMap<String, PendingGadget> {
+    fn pending(&self) -> HashMap<GadgetId, PendingGadget> {
         self.installer.pending_overview()
     }
 
@@ -123,14 +125,14 @@ impl InstallPort for CoreInstall {
         futures::stream::select(queue, pending).boxed()
     }
 
-    fn uninstall(&self, id: &str) -> Result<(), PortError> {
+    fn uninstall(&self, id: &GadgetId) -> Result<(), PortError> {
         self.installer
             .uninstall(id)
             .map(|_| ())
             .map_err(|error| PortError::caused_by("The gadget was not uninstalled", error))
     }
 
-    fn unloaded_gadget_id(&self, path: &Path) -> Option<String> {
+    fn unloaded_gadget_id(&self, path: &Path) -> Option<GadgetId> {
         self.installer.paths().unloaded_archive_id(path)
     }
 
@@ -141,7 +143,7 @@ impl InstallPort for CoreInstall {
             .map_err(|error| PortError::caused_by("The gadget was not uninstalled", error))
     }
 
-    fn undo(&self, id: &str) -> Result<(), PortError> {
+    fn undo(&self, id: &GadgetId) -> Result<(), PortError> {
         self.installer
             .undo(id)
             .map(|_| ())
@@ -154,14 +156,14 @@ impl InstallPort for CoreInstall {
         process_in_background(&self.queue, submission.queued);
     }
 
-    fn confirm(&self, id: &str) -> Result<(), PortError> {
+    fn confirm(&self, id: &InstallRequestId) -> Result<(), PortError> {
         self.queue
             .confirm(id)
             .map(|_| ())
             .map_err(|error| PortError::caused_by("The gadget was not installed", error))
     }
 
-    fn dismiss(&self, id: &str) -> Result<(), PortError> {
+    fn dismiss(&self, id: &InstallRequestId) -> Result<(), PortError> {
         self.queue
             .dismiss(id)
             .map_err(|error| PortError::caused_by("The request was not dismissed", error))

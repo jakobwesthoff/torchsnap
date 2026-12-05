@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_support::ids::gid;
 use std::time::Duration;
 
 use std::path::PathBuf;
@@ -43,9 +44,9 @@ fn started_with(relaunch: Relaunch) -> (CoreInstall, tempfile::TempDir) {
     let paths = InstallPaths::new(&data);
     std::fs::create_dir_all(&paths.gadgets_dir).expect("gadgets dir");
     let (_built, archive) = archive_with_manifest("weather", "1.0.0", "");
-    std::fs::copy(archive, paths.archive("weather")).expect("the archive is in place");
+    std::fs::copy(archive, paths.archive(&gid("weather"))).expect("the archive is in place");
     let registered = RegisteredGadgets::from_entries([(
-        "weather".to_owned(),
+        gid("weather"),
         Registration::User {
             manifest: Box::new(weather()),
             is_directory: false,
@@ -66,13 +67,13 @@ fn nothing_is_queued_or_pending_at_the_start() {
 fn an_uninstall_leaves_a_pending_change_that_undo_takes_back() {
     let (install, _dir) = started();
 
-    install.uninstall("weather").expect("uninstalls");
+    install.uninstall(&gid("weather")).expect("uninstalls");
     assert_eq!(
         install.pending().get("weather").map(|gadget| gadget.kind),
         Some(PendingKind::Uninstalled)
     );
 
-    install.undo("weather").expect("undoes");
+    install.undo(&gid("weather")).expect("undoes");
     assert!(install.pending().is_empty());
 }
 
@@ -81,10 +82,10 @@ fn a_failed_load_is_uninstalled_by_its_archive_path_and_the_undo_restores_it() {
     let (install, dir) = started();
     let paths = InstallPaths::new(&dir.path().join("data"));
     let (_built, broken) = archive_with_manifest("tides", "nightly", "");
-    std::fs::copy(&broken, paths.archive("tides")).expect("the broken archive is in place");
-    let path = paths.archive("tides");
+    std::fs::copy(&broken, paths.archive(&gid("tides"))).expect("the broken archive is in place");
+    let path = paths.archive(&gid("tides"));
 
-    assert_eq!(install.unloaded_gadget_id(&path), Some("tides".to_owned()));
+    assert_eq!(install.unloaded_gadget_id(&path), Some(gid("tides")));
     install.uninstall_unloaded(&path).expect("uninstalls");
     assert_eq!(
         install.pending().get("tides").map(|gadget| gadget.kind),
@@ -92,7 +93,7 @@ fn a_failed_load_is_uninstalled_by_its_archive_path_and_the_undo_restores_it() {
     );
     assert!(!path.exists());
 
-    install.undo("tides").expect("undoes");
+    install.undo(&gid("tides")).expect("undoes");
     assert!(install.pending().is_empty());
     assert!(path.exists());
 }
@@ -100,7 +101,7 @@ fn a_failed_load_is_uninstalled_by_its_archive_path_and_the_undo_restores_it() {
 #[test]
 fn the_archive_of_a_loaded_gadget_is_not_uninstalled_as_a_failed_load() {
     let (install, dir) = started();
-    let path = InstallPaths::new(&dir.path().join("data")).archive("weather");
+    let path = InstallPaths::new(&dir.path().join("data")).archive(&gid("weather"));
 
     let error = install.uninstall_unloaded(&path).expect_err("refused");
 
@@ -123,7 +124,9 @@ fn a_path_outside_the_gadgets_directory_has_no_id() {
 fn a_refused_uninstall_carries_the_reason_as_detail() {
     let (install, _dir) = started();
 
-    let error = install.uninstall("clipboard-manager").expect_err("refused");
+    let error = install
+        .uninstall(&gid("clipboard-manager"))
+        .expect_err("refused");
 
     assert_eq!(error.message, "The gadget was not uninstalled");
     assert!(error.detail().is_some_and(|detail| !detail.is_empty()));
@@ -132,7 +135,7 @@ fn a_refused_uninstall_carries_the_reason_as_detail() {
 #[test]
 fn undoing_a_gadget_without_a_change_is_refused() {
     let (install, _dir) = started();
-    let error = install.undo("weather").expect_err("nothing to undo");
+    let error = install.undo(&gid("weather")).expect_err("nothing to undo");
     assert_eq!(error.message, "The change was not undone");
 }
 
@@ -164,7 +167,7 @@ fn the_changes_start_with_both_current_values_and_follow_later_ones() {
     assert!(first.contains(&Some(InstallChange::Queue(Vec::new()))));
     assert!(first.contains(&Some(InstallChange::Pending(HashMap::new()))));
 
-    install.uninstall("weather").expect("uninstalls");
+    install.uninstall(&gid("weather")).expect("uninstalls");
     let Some(InstallChange::Pending(pending)) = next(&runtime, &mut changes) else {
         panic!("the uninstall is announced as a pending change");
     };
@@ -274,7 +277,9 @@ fn confirming_a_ready_request_installs_it_and_leaves_a_pending_change() {
 #[test]
 fn confirming_an_unknown_request_fails_with_the_reason_as_detail() {
     let (install, _dir) = started();
-    let error = install.confirm("nothing").expect_err("unknown request");
+    let error = install
+        .confirm(&InstallRequestId::new("nothing"))
+        .expect_err("unknown request");
     assert_eq!(error.message, "The gadget was not installed");
     assert!(
         error
@@ -348,10 +353,10 @@ fn leftovers() -> Leftovers {
     let paths = InstallPaths::new(&data);
     std::fs::create_dir_all(&paths.gadgets_dir).expect("gadgets dir");
     // An uninstall of the last session: marker, state tree, settings.
-    std::fs::write(paths.uninstall_marker("weather"), b"").expect("marker");
-    std::fs::create_dir_all(paths.home("weather")).expect("state tree");
+    std::fs::write(paths.uninstall_marker(&gid("weather")), b"").expect("marker");
+    std::fs::create_dir_all(paths.home(&gid("weather"))).expect("state tree");
     // A replace backup and a staged copy nobody can refer to now.
-    std::fs::write(paths.backup("forecast"), b"old").expect("backup");
+    std::fs::write(paths.backup(&gid("forecast")), b"old").expect("backup");
     let staging = cache.join(STAGING_DIR);
     std::fs::create_dir_all(&staging).expect("staging dir");
     std::fs::write(staging.join("one.torchsnap"), b"staged").expect("staged copy");
@@ -372,10 +377,10 @@ fn the_start_finishes_last_sessions_uninstalls_and_sweeps_what_it_left() {
     run_startup(&left.data, &left.cache, left.store.as_ref());
 
     let paths = InstallPaths::new(&left.data);
-    assert!(!paths.uninstall_marker("weather").exists(), "marker");
-    assert!(!paths.home("weather").exists(), "state tree");
+    assert!(!paths.uninstall_marker(&gid("weather")).exists(), "marker");
+    assert!(!paths.home(&gid("weather")).exists(), "state tree");
     assert_eq!(left.store.get("enabled.weather"), None, "settings");
-    assert!(!paths.backup("forecast").exists(), "backup");
+    assert!(!paths.backup(&gid("forecast")).exists(), "backup");
     assert!(!left.cache.join(STAGING_DIR).exists(), "staging");
 }
 

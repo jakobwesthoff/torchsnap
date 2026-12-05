@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_support::ids::gid;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -69,8 +70,8 @@ fn enabled_follows_the_settings_key_and_unset_means_on(cx: &mut TestAppContext) 
         cx.update(|cx| {
             let model = rig.model.read(cx);
             (
-                model.is_enabled("clipboard-manager", cx),
-                model.is_enabled("app-launcher", cx),
+                model.is_enabled(&gid("clipboard-manager"), cx),
+                model.is_enabled(&gid("app-launcher"), cx),
             )
         })
     };
@@ -102,7 +103,7 @@ fn a_failure_announced_by_the_host_shows(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         rig.model.read_with(cx, |model, _| model
-            .enable_failure("clipboard-manager")
+            .enable_failure(&gid("clipboard-manager"))
             .map(str::to_owned)),
         Some("the pasteboard is gone".to_owned())
     );
@@ -119,12 +120,12 @@ fn crashed_gadgets_are_named_by_the_list_and_follow_the_hosts_notes(cx: &mut Tes
         assert_eq!(
             model.crashed_gadgets(),
             [
-                ("clipboard-manager".to_owned(), "Clipboard".to_owned()),
-                ("ghost".to_owned(), "ghost".to_owned()),
+                (gid("clipboard-manager"), "Clipboard".to_owned()),
+                (gid("ghost"), "ghost".to_owned()),
             ]
         );
-        assert_eq!(model.crash("clipboard-manager"), Some("wasm trap"));
-        assert_eq!(model.crash("app-launcher"), None);
+        assert_eq!(model.crash(&gid("clipboard-manager")), Some("wasm trap"));
+        assert_eq!(model.crash(&gid("app-launcher")), None);
     });
 
     rig.gadgets.set_crashes([]);
@@ -141,14 +142,17 @@ fn reported_problems_follow_the_hosts_notes(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     rig.model.read_with(cx, |model, _| {
-        assert_eq!(model.problem("clipboard-manager"), Some("token expired"));
-        assert_eq!(model.problem("app-launcher"), None);
+        assert_eq!(
+            model.problem(&gid("clipboard-manager")),
+            Some("token expired")
+        );
+        assert_eq!(model.problem(&gid("app-launcher")), None);
     });
 
     rig.gadgets.set_problems([]);
     cx.run_until_parked();
     rig.model.read_with(cx, |model, _| {
-        assert_eq!(model.problem("clipboard-manager"), None)
+        assert_eq!(model.problem(&gid("clipboard-manager")), None)
     });
 }
 
@@ -156,7 +160,7 @@ fn reported_problems_follow_the_hosts_notes(cx: &mut TestAppContext) {
 fn host_notes_follow_the_hosts_notes_in_kind_order(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     rig.model.read_with(cx, |model, _| {
-        assert!(model.host_notes("clipboard-manager").is_empty());
+        assert!(model.host_notes(&gid("clipboard-manager")).is_empty());
     });
 
     rig.gadgets.set_host_notes([(
@@ -166,16 +170,16 @@ fn host_notes_follow_the_hosts_notes_in_kind_order(cx: &mut TestAppContext) {
     cx.run_until_parked();
     rig.model.read_with(cx, |model, _| {
         assert_eq!(
-            model.host_notes("clipboard-manager"),
+            model.host_notes(&gid("clipboard-manager")),
             ["pictures are off", "a call ran long"]
         );
-        assert!(model.host_notes("app-launcher").is_empty());
+        assert!(model.host_notes(&gid("app-launcher")).is_empty());
     });
 
     rig.gadgets.set_host_notes([]);
     cx.run_until_parked();
     rig.model.read_with(cx, |model, _| {
-        assert!(model.host_notes("clipboard-manager").is_empty());
+        assert!(model.host_notes(&gid("clipboard-manager")).is_empty());
     });
 }
 
@@ -189,11 +193,11 @@ fn the_prefixes_of_a_gadget_are_what_the_host_says_it_claims(cx: &mut TestAppCon
     cx.run_until_parked();
 
     rig.model.read_with(cx, |model, _| {
-        let claims = model.prefixes("clipboard-manager");
+        let claims = model.prefixes(&gid("clipboard-manager"));
         assert_eq!(claims.len(), 2);
         assert_eq!(claims[1].prefix, "!");
-        assert_eq!(claims[1].lost_to.as_deref(), Some("bangs"));
-        assert!(model.prefixes("app-launcher").is_empty());
+        assert_eq!(claims[1].lost_to, Some(gid("bangs")));
+        assert!(model.prefixes(&gid("app-launcher")).is_empty());
     });
 }
 
@@ -238,8 +242,8 @@ fn failed_gadgets_are_named_by_the_list_and_fall_back_to_the_id(cx: &mut TestApp
     assert_eq!(
         rig.model.read_with(cx, |model, _| model.failed_gadgets()),
         [
-            ("clipboard-manager".to_owned(), "Clipboard".to_owned()),
-            ("ghost".to_owned(), "ghost".to_owned()),
+            (gid("clipboard-manager"), "Clipboard".to_owned()),
+            (gid("ghost"), "ghost".to_owned()),
         ]
     );
 }
@@ -292,11 +296,12 @@ fn retrying_shows_for_at_least_600_ms(cx: &mut TestAppContext) {
     rig.gadgets.script_retry("clipboard-manager", Ok(()), None);
     cx.run_until_parked();
 
-    rig.model
-        .update(cx, |model, cx| model.retry_enable("clipboard-manager", cx));
+    rig.model.update(cx, |model, cx| {
+        model.retry_enable(&gid("clipboard-manager"), cx)
+    });
     let retrying = |cx: &mut TestAppContext| {
         rig.model
-            .read_with(cx, |model, _| model.is_retrying("clipboard-manager"))
+            .read_with(cx, |model, _| model.is_retrying(&gid("clipboard-manager")))
     };
     cx.run_until_parked();
     assert!(retrying(cx), "the host answered at once, the label stays");
@@ -315,7 +320,7 @@ fn retrying_shows_for_at_least_600_ms(cx: &mut TestAppContext) {
     assert!(!retrying(cx));
     assert_eq!(
         rig.model.read_with(cx, |model, _| model
-            .enable_failure("clipboard-manager")
+            .enable_failure(&gid("clipboard-manager"))
             .map(str::to_owned)),
         None
     );
@@ -325,8 +330,8 @@ fn retrying_shows_for_at_least_600_ms(cx: &mut TestAppContext) {
 fn a_second_retry_while_one_runs_does_nothing(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     rig.model.update(cx, |model, cx| {
-        model.retry_enable("app-launcher", cx);
-        model.retry_enable("app-launcher", cx);
+        model.retry_enable(&gid("app-launcher"), cx);
+        model.retry_enable(&gid("app-launcher"), cx);
     });
     cx.executor().advance_clock(MIN_RETRY_DISPLAY);
     cx.run_until_parked();
@@ -347,13 +352,14 @@ fn a_failed_retry_shows_the_hosts_reason(cx: &mut TestAppContext) {
         Err(PortError::new("enable failed")),
         Some("still broken"),
     );
-    rig.model
-        .update(cx, |model, cx| model.retry_enable("clipboard-manager", cx));
+    rig.model.update(cx, |model, cx| {
+        model.retry_enable(&gid("clipboard-manager"), cx)
+    });
     cx.executor().advance_clock(MIN_RETRY_DISPLAY);
     cx.run_until_parked();
     assert_eq!(
         rig.model.read_with(cx, |model, _| model
-            .enable_failure("clipboard-manager")
+            .enable_failure(&gid("clipboard-manager"))
             .map(str::to_owned)),
         Some("still broken".to_owned())
     );
@@ -368,12 +374,12 @@ fn a_failed_retry_without_a_host_reason_shows_the_error(cx: &mut TestAppContext)
         None,
     );
     rig.model
-        .update(cx, |model, cx| model.retry_enable("nonexistent", cx));
+        .update(cx, |model, cx| model.retry_enable(&gid("nonexistent"), cx));
     cx.executor().advance_clock(MIN_RETRY_DISPLAY);
     cx.run_until_parked();
     assert_eq!(
         rig.model.read_with(cx, |model, _| model
-            .enable_failure("nonexistent")
+            .enable_failure(&gid("nonexistent"))
             .map(str::to_owned)),
         Some("unknown gadget source: nonexistent".to_owned())
     );
@@ -382,13 +388,14 @@ fn a_failed_retry_without_a_host_reason_shows_the_error(cx: &mut TestAppContext)
 #[gpui::test]
 fn a_retry_whose_job_is_lost_shows_that_a_background_task_failed(cx: &mut TestAppContext) {
     let rig = rig_on(BlockingPool::FAILING, BlockingPool::TEST_EXECUTOR, cx);
-    rig.model
-        .update(cx, |model, cx| model.retry_enable("clipboard-manager", cx));
+    rig.model.update(cx, |model, cx| {
+        model.retry_enable(&gid("clipboard-manager"), cx)
+    });
     cx.executor().advance_clock(MIN_RETRY_DISPLAY);
     cx.run_until_parked();
     assert_eq!(
         rig.model.read_with(cx, |model, _| model
-            .enable_failure("clipboard-manager")
+            .enable_failure(&gid("clipboard-manager"))
             .map(str::to_owned)),
         Some("a background task failed".to_owned())
     );
@@ -406,7 +413,7 @@ async fn a_stats_call_reaches_the_gadget_and_returns_its_rows(cx: &mut TestAppCo
     rig.gadgets
         .script_stats("app-launcher", "settings_stats", Ok(rows.clone()));
     let task = rig.model.read_with(cx, |model, cx| {
-        model.stats("app-launcher", "settings_stats", cx)
+        model.stats(&gid("app-launcher"), "settings_stats", cx)
     });
     cx.run_until_parked();
     assert_eq!(task.await, Ok(rows));
@@ -426,7 +433,7 @@ async fn an_action_call_reaches_the_gadget_and_returns_its_reply(cx: &mut TestAp
     rig.gadgets
         .script_action("app-launcher", "settings_refresh", Ok(reply.clone()));
     let task = rig.model.read_with(cx, |model, cx| {
-        model.settings_action("app-launcher", "settings_refresh", cx)
+        model.settings_action(&gid("app-launcher"), "settings_refresh", cx)
     });
     cx.run_until_parked();
     assert_eq!(task.await, Ok(reply));
@@ -443,7 +450,7 @@ async fn a_gadget_error_comes_back_as_the_error(cx: &mut TestAppContext) {
     rig.gadgets
         .script_action("app-launcher", "settings_refresh", Err(failure.clone()));
     let task = rig.model.read_with(cx, |model, cx| {
-        model.settings_action("app-launcher", "settings_refresh", cx)
+        model.settings_action(&gid("app-launcher"), "settings_refresh", cx)
     });
     assert_eq!(task.await, Err(failure));
 }
@@ -453,7 +460,7 @@ async fn a_call_without_an_answer_fails_after_ten_seconds(cx: &mut TestAppContex
     let rig = rig(&[], cx);
     let _held = rig.gadgets.hold_action("app-launcher", "settings_refresh");
     let task = rig.model.read_with(cx, |model, cx| {
-        model.settings_action("app-launcher", "settings_refresh", cx)
+        model.settings_action(&gid("app-launcher"), "settings_refresh", cx)
     });
     cx.executor()
         .advance_clock(MESSAGE_TIMEOUT - Duration::from_millis(1));
@@ -472,7 +479,7 @@ async fn a_stats_call_without_an_answer_fails_after_ten_seconds(cx: &mut TestApp
     let rig = rig(&[], cx);
     let _held = rig.gadgets.hold_stats("app-launcher", "settings_stats");
     let task = rig.model.read_with(cx, |model, cx| {
-        model.stats("app-launcher", "settings_stats", cx)
+        model.stats(&gid("app-launcher"), "settings_stats", cx)
     });
     cx.executor().advance_clock(MESSAGE_TIMEOUT);
     assert_eq!(
@@ -522,7 +529,7 @@ fn png(edge: u32) -> Vec<u8> {
 
 fn icon_image(rig: &Rig, id: &str, pixel_size: u32, cx: &mut TestAppContext) -> Option<(u32, u32)> {
     rig.model
-        .update(cx, |model, cx| model.icon_image(id, pixel_size, cx))
+        .update(cx, |model, cx| model.icon_image(&gid(id), pixel_size, cx))
         .map(|image| {
             let size = image.size(0);
             (size.width.0 as u32, size.height.0 as u32)

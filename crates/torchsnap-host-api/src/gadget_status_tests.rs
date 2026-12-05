@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use torchsnap_gadget_manifest::test_support::gid;
 
 use super::*;
 
@@ -20,12 +21,12 @@ fn on_change_runs_only_when_the_failures_change() {
         counter.fetch_add(1, Ordering::SeqCst);
     });
 
-    failures.clear("broken");
-    failures.record("broken", "no clipboard".into());
-    failures.record("broken", "no clipboard".into());
-    failures.record("broken", "no display".into());
-    failures.clear("broken");
-    failures.clear("broken");
+    failures.clear(&gid("broken"));
+    failures.record(&gid("broken"), "no clipboard".into());
+    failures.record(&gid("broken"), "no clipboard".into());
+    failures.record(&gid("broken"), "no display".into());
+    failures.clear(&gid("broken"));
+    failures.clear(&gid("broken"));
 
     assert_eq!(changes.load(Ordering::SeqCst), 3);
 }
@@ -43,12 +44,12 @@ fn on_change_may_read_the_failures() {
         });
     }
 
-    failures.record("broken", "no clipboard".into());
+    failures.record(&gid("broken"), "no clipboard".into());
 
     assert_eq!(
         *seen.lock().expect("not poisoned"),
         [BTreeMap::from([(
-            "broken".to_string(),
+            gid("broken"),
             "no clipboard".to_string()
         )])]
     );
@@ -67,10 +68,10 @@ fn a_crash_note_is_announced_once_per_change() {
         counter.fetch_add(1, Ordering::SeqCst);
     });
 
-    notes.record("broken", "unreachable".into());
-    notes.record("broken", "unreachable".into());
-    notes.clear("broken");
-    notes.clear("broken");
+    notes.record(&gid("broken"), "unreachable".into());
+    notes.record(&gid("broken"), "unreachable".into());
+    notes.clear(&gid("broken"));
+    notes.clear(&gid("broken"));
 
     assert_eq!(changes.load(Ordering::SeqCst), 2);
 }
@@ -88,10 +89,10 @@ fn a_problem_note_is_announced_once_per_change() {
         counter.fetch_add(1, Ordering::SeqCst);
     });
 
-    notes.record("flaky", "token expired".into());
-    notes.record("flaky", "token expired".into());
-    notes.clear("flaky");
-    notes.clear("flaky");
+    notes.record(&gid("flaky"), "token expired".into());
+    notes.record(&gid("flaky"), "token expired".into());
+    notes.clear(&gid("flaky"));
+    notes.clear(&gid("flaky"));
 
     assert_eq!(changes.load(Ordering::SeqCst), 2);
 }
@@ -100,15 +101,15 @@ fn a_problem_note_is_announced_once_per_change() {
 fn a_problem_note_keeps_the_latest_text_per_gadget() {
     let notes = ProblemNotes::default();
 
-    notes.record("flaky", "token expired".into());
-    notes.record("flaky", "service down".into());
-    notes.record("other", "no network".into());
+    notes.record(&gid("flaky"), "token expired".into());
+    notes.record(&gid("flaky"), "service down".into());
+    notes.record(&gid("other"), "no network".into());
 
     assert_eq!(
         notes.snapshot(),
         BTreeMap::from([
-            ("flaky".to_string(), "service down".to_string()),
-            ("other".to_string(), "no network".to_string()),
+            (gid("flaky"), "service down".to_string()),
+            (gid("other"), "no network".to_string()),
         ])
     );
 }
@@ -136,25 +137,25 @@ fn a_host_note_is_kept_by_its_kind_and_written_once_per_text() {
     let notes = ProblemNotes::default();
 
     notes.set_host_note(
-        "things",
+        &gid("things"),
         HostNoteKind::SlowCall,
         "Its calls are slow".into(),
         &console,
     );
     notes.set_host_note(
-        "things",
+        &gid("things"),
         HostNoteKind::SlowCall,
         "Its calls are slow".into(),
         &console,
     );
     notes.set_host_note(
-        "things",
+        &gid("things"),
         HostNoteKind::Pictures,
         "Its pictures are paused".into(),
         &console,
     );
     assert_eq!(
-        notes_of(&notes, "things"),
+        notes_of(&notes, &gid("things")),
         [
             (HostNoteKind::Pictures, "Its pictures are paused".to_owned()),
             (HostNoteKind::SlowCall, "Its calls are slow".to_owned()),
@@ -162,7 +163,7 @@ fn a_host_note_is_kept_by_its_kind_and_written_once_per_text() {
         "in the order of their kind"
     );
     notes.set_host_note(
-        "things",
+        &gid("things"),
         HostNoteKind::SlowCall,
         "Its calls are slower".into(),
         &console,
@@ -184,7 +185,7 @@ fn clearing_a_host_note_writes_its_resolution_only_when_one_was_there() {
     let console = collector.log().for_gadget("things");
     let notes = ProblemNotes::default();
     notes.clear_host_note(
-        "things",
+        &gid("things"),
         HostNoteKind::SlowCall,
         "Its calls are fast again",
         &console,
@@ -192,13 +193,13 @@ fn clearing_a_host_note_writes_its_resolution_only_when_one_was_there() {
     assert!(records(&collector).is_empty());
 
     notes.set_host_note(
-        "things",
+        &gid("things"),
         HostNoteKind::SlowCall,
         "Its calls are slow".into(),
         &console,
     );
     notes.clear_host_note(
-        "things",
+        &gid("things"),
         HostNoteKind::SlowCall,
         "Its calls are fast again",
         &console,
@@ -214,23 +215,23 @@ fn clearing_a_host_note_writes_its_resolution_only_when_one_was_there() {
 fn host_notes_and_the_gadgets_own_problem_never_clear_each_other() {
     let console = Collector::new(true).log().for_gadget("things");
     let notes = ProblemNotes::default();
-    notes.record("things", "token expired".into());
+    notes.record(&gid("things"), "token expired".into());
     notes.set_host_note(
-        "things",
+        &gid("things"),
         HostNoteKind::SlowCall,
         "Its calls are slow".into(),
         &console,
     );
 
-    notes.clear("things");
+    notes.clear(&gid("things"));
     assert_eq!(
-        notes_of(&notes, "things").len(),
+        notes_of(&notes, &gid("things")).len(),
         1,
         "clear-problem keeps it"
     );
 
-    notes.record("things", "token expired".into());
-    notes.clear_host_note("things", HostNoteKind::SlowCall, "fast", &console);
+    notes.record(&gid("things"), "token expired".into());
+    notes.clear_host_note(&gid("things"), HostNoteKind::SlowCall, "fast", &console);
     assert_eq!(
         notes.snapshot().get("things").map(String::as_str),
         Some("token expired")
@@ -242,12 +243,12 @@ fn a_host_note_is_cleaned_and_cut_like_a_problem() {
     let console = Collector::new(true).log().for_gadget("things");
     let notes = ProblemNotes::default();
     notes.set_host_note(
-        "things",
+        &gid("things"),
         HostNoteKind::SlowCall,
         format!("a\u{202e}b{}", "x".repeat(600)),
         &console,
     );
-    let [(_, text)] = &notes_of(&notes, "things")[..] else {
+    let [(_, text)] = &notes_of(&notes, &gid("things"))[..] else {
         panic!("one note");
     };
     assert!(text.starts_with("ab"));
@@ -263,9 +264,19 @@ fn a_change_of_a_host_note_is_announced() {
     notes.set_on_change(move || {
         counted.fetch_add(1, Ordering::SeqCst);
     });
-    notes.set_host_note("things", HostNoteKind::SlowCall, "slow".into(), &console);
-    notes.set_host_note("things", HostNoteKind::SlowCall, "slow".into(), &console);
-    notes.clear_host_note("things", HostNoteKind::SlowCall, "fast", &console);
+    notes.set_host_note(
+        &gid("things"),
+        HostNoteKind::SlowCall,
+        "slow".into(),
+        &console,
+    );
+    notes.set_host_note(
+        &gid("things"),
+        HostNoteKind::SlowCall,
+        "slow".into(),
+        &console,
+    );
+    notes.clear_host_note(&gid("things"), HostNoteKind::SlowCall, "fast", &console);
     assert_eq!(changes.load(Ordering::SeqCst), 2);
 }
 
@@ -274,7 +285,7 @@ fn a_gadgets_host_notes_handle_sets_and_clears_the_notes_of_its_gadget() {
     let collector = Collector::new(true);
     let notes = Arc::new(ProblemNotes::default());
     let handle = HostNotes::new(
-        "things",
+        &gid("things"),
         Arc::clone(&notes),
         collector.log().for_gadget("things"),
     );
@@ -282,7 +293,7 @@ fn a_gadgets_host_notes_handle_sets_and_clears_the_notes_of_its_gadget() {
 
     copy.set(HostNoteKind::SlowCall, "Its calls are slow");
     assert_eq!(
-        notes_of(&notes, "things"),
+        notes_of(&notes, &gid("things")),
         [(HostNoteKind::SlowCall, "Its calls are slow".to_owned())]
     );
     handle.clear(HostNoteKind::SlowCall, "Its calls are fast again");
@@ -302,7 +313,7 @@ fn a_gadgets_host_notes_handle_sets_and_clears_the_notes_of_its_gadget() {
 #[test]
 fn the_debug_form_of_a_host_notes_handle_names_the_gadget_and_nothing_else() {
     let handle = HostNotes::new(
-        "things",
+        &gid("things"),
         Arc::new(ProblemNotes::default()),
         Collector::new(true).log().for_gadget("things"),
     );
@@ -316,11 +327,21 @@ fn the_debug_form_of_a_host_notes_handle_names_the_gadget_and_nothing_else() {
 fn a_start_that_clears_the_last_note_of_a_gadget_drops_the_gadget_from_the_list() {
     let console = Collector::new(true).log().for_gadget("things");
     let notes = ProblemNotes::default();
-    notes.set_host_note("things", HostNoteKind::Pictures, "held".into(), &console);
-    notes.set_host_note("others", HostNoteKind::SlowCall, "slow".into(), &console);
+    notes.set_host_note(
+        &gid("things"),
+        HostNoteKind::Pictures,
+        "held".into(),
+        &console,
+    );
+    notes.set_host_note(
+        &gid("others"),
+        HostNoteKind::SlowCall,
+        "slow".into(),
+        &console,
+    );
 
-    notes.clear_host_notes_on_start("things");
+    notes.clear_host_notes_on_start(&gid("things"));
 
-    let listed: Vec<String> = notes.host_notes().into_keys().collect();
+    let listed: Vec<GadgetId> = notes.host_notes().into_keys().collect();
     assert_eq!(listed, ["others"], "no empty entry stays behind");
 }

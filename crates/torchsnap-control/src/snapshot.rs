@@ -11,6 +11,7 @@
 // =========================================================
 
 use serde::{Deserialize, Serialize};
+use torchsnap_gadget_manifest::{GadgetId, ItemId};
 
 /// What the launcher shows, as the host reports it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -30,8 +31,8 @@ pub struct LauncherSnapshot {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapshotEntry {
-    pub source: String,
-    pub id: String,
+    pub source: GadgetId,
+    pub id: ItemId,
     pub title: String,
     pub subtitle: Option<String>,
     /// The icon as `<kind>:<value>`: `asset:<path>`, `heroicon:<name>` or
@@ -47,7 +48,7 @@ pub struct SnapshotEntry {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapshotView {
-    pub gadget_id: String,
+    pub gadget_id: GadgetId,
     /// The view's name, or for an inline view its key.
     pub view: String,
     /// What the launcher names the view by: an inline view's title. A host

@@ -10,7 +10,7 @@ fn each_entry_runs_its_own_command() {
         .into_iter()
         .map(|entry| {
             let command = entry.actions.primary.expect("primary action").command;
-            (entry.id, command)
+            (String::from(entry.id), command)
         })
         .collect();
     assert_eq!(

@@ -10,6 +10,9 @@
 // =========================================================
 
 use std::collections::HashMap;
+use std::sync::LazyLock;
+
+use torchsnap_gadget_manifest::GadgetId;
 
 use serde::Serialize;
 
@@ -18,6 +21,10 @@ use serde::Serialize;
 // =========================================================
 
 pub const PLUGIN_ID: &str = "clipboard-manager";
+
+/// The id of the gadget, built once from a literal that follows the id rule.
+pub static ID: LazyLock<GadgetId> =
+    LazyLock::new(|| GadgetId::new(PLUGIN_ID).expect("a literal that follows the id rule"));
 
 // =========================================================
 // Database Migration

@@ -34,6 +34,7 @@ use std::time::{Duration, Instant};
 use tokio::runtime::{Builder, Handle, Runtime};
 
 use torchsnap_base::runtime::IMAGE_DECODE_THREAD;
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_host_api::gadget_status::{HostNoteKind, HostNotes};
 
 /// How many jobs of [`ImagePool::shared`] run at once.
@@ -93,7 +94,7 @@ pub enum DecodeSource {
     /// A gadget's icon or picture, by gadget id. A gadget runs
     /// [`GADGET_PLACES`] decodes at once and goes on with the others while
     /// one of them hangs.
-    Gadget(String),
+    Gadget(GadgetId),
     /// A website's favicon, by host. A website whose decode hung waits until
     /// that decode ends.
     Website(String),
@@ -440,7 +441,7 @@ struct Scheduler {
     /// Goes up after every change that frees room in the pool.
     freed: tokio::sync::watch::Sender<u64>,
     /// The host notes of each gadget, by id, for its `Pictures` note.
-    notes: Mutex<HashMap<String, HostNotes>>,
+    notes: Mutex<HashMap<GadgetId, HostNotes>>,
     /// Held while the notes are brought up to date, so two threads' updates
     /// of one gadget do not overtake each other.
     noting: Mutex<()>,
@@ -453,7 +454,7 @@ struct Scheduler {
 struct AfterLock {
     launches: Vec<Launch>,
     dropped: Vec<Waiting>,
-    recheck: Vec<String>,
+    recheck: Vec<GadgetId>,
     freed: bool,
 }
 
@@ -592,11 +593,11 @@ impl Scheduler {
     /// The gadget starts again: its hung jobs leave its places and run on
     /// apart, so its next jobs run at once. Jobs that ran too long are
     /// judged first, as no event may have judged them yet.
-    fn gadget_started(&self, gadget: &str) {
+    fn gadget_started(&self, gadget: &GadgetId) {
         let mut after = AfterLock::default();
         let mut shares = self.lock();
         self.mark_overdue(&mut shares, &mut after);
-        let key = ShareKey::Source(DecodeSource::Gadget(gadget.to_owned()));
+        let key = ShareKey::Source(DecodeSource::Gadget(gadget.clone()));
         let Shares {
             ready,
             shares: by_key,
@@ -732,7 +733,7 @@ impl Scheduler {
     /// shares as they stand, so notes queued by two threads in either order
     /// end on the last state. Notes are written outside the shares' lock:
     /// a note's listeners may call into the pool.
-    fn update_notes(&self, mut gadgets: Vec<String>) {
+    fn update_notes(&self, mut gadgets: Vec<GadgetId>) {
         if gadgets.is_empty() {
             return;
         }
@@ -878,12 +879,12 @@ impl ImagePool {
             .notes
             .lock()
             .expect("notes lock is not poisoned")
-            .insert(notes.gadget_id().to_owned(), notes);
+            .insert(notes.gadget_id().clone(), notes);
     }
 
     /// The gadget starts again: its hung decodes leave its places and run
     /// on apart until they end, so its next pictures decode at once.
-    pub fn gadget_started(&self, gadget: &str) {
+    pub fn gadget_started(&self, gadget: &GadgetId) {
         self.scheduler.gadget_started(gadget);
     }
 

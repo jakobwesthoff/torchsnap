@@ -21,6 +21,7 @@ use std::sync::Arc;
 use gpui::{App, AppContext as _, Entity, Global, Task};
 use torchsnap_core::frecency::FrecencyStore;
 use torchsnap_core::network::website_metadata::WebsiteMetadataService;
+use torchsnap_core::wasm::manifest::GadgetId;
 
 use crate::bridge::call::BlockingPool;
 use crate::ports::PortError;
@@ -45,7 +46,7 @@ struct FrecencyUsage {
     total_events: u64,
     unique_items: u64,
     /// Events per gadget id, most events first; equal counts by id.
-    by_gadget: Vec<(String, u64)>,
+    by_gadget: Vec<(GadgetId, u64)>,
     /// Unix milliseconds of the oldest event. `None` for an empty store.
     oldest_event_ms: Option<i64>,
 }
@@ -96,7 +97,7 @@ impl MaintenanceModel {
                 let stats = store.stats().map_err(|error| {
                     PortError::caused_by("Could not read the frecency statistics", error)
                 })?;
-                let mut by_gadget: Vec<(String, u64)> =
+                let mut by_gadget: Vec<(GadgetId, u64)> =
                     stats.events_by_gadget.into_iter().collect();
                 by_gadget.sort_by(|(a_id, a), (b_id, b)| b.cmp(a).then_with(|| a_id.cmp(b_id)));
                 Ok(frecency_lines(
@@ -188,7 +189,7 @@ fn frecency_lines(usage: &FrecencyUsage, now_ms: i64) -> Vec<Line> {
         usage
             .by_gadget
             .iter()
-            .map(|(gadget, events)| line(gadget.clone(), events.to_string())),
+            .map(|(gadget, events)| line(gadget.to_string(), events.to_string())),
     );
     if let Some(oldest) = usage.oldest_event_ms {
         lines.push(line("Oldest event", format_age(now_ms, oldest)));

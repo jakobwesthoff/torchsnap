@@ -7,6 +7,7 @@
 //! gate and the markdown parse, every link kept.
 
 use std::sync::Arc;
+use torchsnap_gadget_manifest::test_support::gid;
 
 use serde_json::{Value, json};
 use torchsnap_gadget_ui::wire::TreeJson;
@@ -26,7 +27,15 @@ pub(crate) fn tree_json(tree: &Value) -> TreeJson {
 pub(crate) fn view_tree(tree: &Value) -> Arc<ViewTree> {
     let intake = MarkdownIntake::default();
     let mut markdown = |nodes: &[(String, &str)]| intake.take(SessionId(1), nodes, &mut Vec::new());
-    match convert_view(&tree_json(tree), Root::View, "test", None, &mut markdown).tree {
+    match convert_view(
+        &tree_json(tree),
+        Root::View,
+        &gid("test"),
+        None,
+        &mut markdown,
+    )
+    .tree
+    {
         TreeReply::Valid(view) => view,
         other => panic!("the test tree is not taken: {other:?}"),
     }

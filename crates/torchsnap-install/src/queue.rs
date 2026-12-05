@@ -43,7 +43,39 @@ use super::{GadgetInstaller, InstalledGadgetInfo, install_staged};
 use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
 use torchsnap_gadget_manifest::Manifest;
 
-pub type RequestId = String;
+/// Names one request of the install queue, from its submission until it is
+/// confirmed or dismissed.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[serde(transparent)]
+pub struct InstallRequestId(String);
+
+impl InstallRequestId {
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl PartialEq<str> for InstallRequestId {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+impl PartialEq<&str> for InstallRequestId {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
+impl std::fmt::Display for InstallRequestId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
 
 /// Everything processing and confirming need, handed over by `setup`.
 #[derive(Clone)]
@@ -64,7 +96,7 @@ fn decide(
     pending: &PendingChanges,
     manifest: &Manifest,
 ) -> InstallDecision {
-    let gadget_id = manifest.gadget.id.as_str();
+    let gadget_id = &manifest.gadget.id;
     let decision = decide_install(
         context.installer.registered().get(gadget_id),
         pending.get(gadget_id),
@@ -104,7 +136,7 @@ fn command_rule_problem(context: &QueueContext, manifest: &Manifest) -> Option<S
         .as_ref()
         .map(|permissions| &permissions.command)
         .filter(|rules| !rules.is_empty())?;
-    let gadget_id = manifest.gadget.id.as_str();
+    let gadget_id = &manifest.gadget.id;
     let paths = GadgetPaths {
         platform: Arc::clone(platform),
         gadget_data: context.installer.paths().home(gadget_id),
@@ -118,7 +150,7 @@ fn command_rule_problem(context: &QueueContext, manifest: &Manifest) -> Option<S
 #[derive(Debug)]
 pub enum Submitted {
     /// Added to the queue; its archive still needs `process`.
-    Queued(RequestId),
+    Queued(InstallRequestId),
     /// Held until `start`, which queues it.
     Buffered,
     /// Not an archive, or the same file is already queued.
@@ -129,7 +161,7 @@ pub enum Submitted {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallRequestView {
-    pub id: RequestId,
+    pub id: InstallRequestId,
     pub origin: InstallOrigin,
     pub source_path: String,
     pub state: RequestStateView,
@@ -178,7 +210,7 @@ enum RequestState {
 }
 
 struct Request {
-    id: RequestId,
+    id: InstallRequestId,
     origin: InstallOrigin,
     source_path: PathBuf,
     /// Dedup key: the same file reached through different paths
@@ -262,14 +294,14 @@ impl InstallQueue {
 
     /// Hand over the install context and queue everything buffered so
     /// far. Returns the ids that need `process`.
-    pub fn start(&self, context: QueueContext) -> Vec<RequestId> {
+    pub fn start(&self, context: QueueContext) -> Vec<InstallRequestId> {
         let mut state = self.lock();
         let buffered = match &mut *state {
             State::Buffering(buffered) => std::mem::take(buffered),
             State::Running { .. } => return Vec::new(),
         };
         let mut requests = Vec::new();
-        let ids: Vec<RequestId> = buffered
+        let ids: Vec<InstallRequestId> = buffered
             .into_iter()
             .filter_map(|(path, origin)| add_request(&mut requests, path, origin))
             .collect();
@@ -284,13 +316,13 @@ impl InstallQueue {
     /// Stage the archive of request `id` and build its review. A request
     /// that is gone by the time staging finishes (dismissed meanwhile)
     /// has its copy discarded.
-    pub fn process(&self, id: &str) {
+    pub fn process(&self, id: &InstallRequestId) {
         let (context, source_path) = {
             let state = self.lock();
             let State::Running { context, requests } = &*state else {
                 return;
             };
-            match requests.iter().find(|request| request.id == id) {
+            match requests.iter().find(|request| request.id == *id) {
                 Some(request) if matches!(request.state, RequestState::Staging) => {
                     (context.clone(), request.source_path.clone())
                 }
@@ -312,7 +344,7 @@ impl InstallQueue {
         let State::Running { requests, .. } = &mut *state else {
             return;
         };
-        let Some(request) = requests.iter_mut().find(|request| request.id == id) else {
+        let Some(request) = requests.iter_mut().find(|request| request.id == *id) else {
             if let Ok((staged, _, _)) = outcome {
                 staged.discard();
             }
@@ -331,14 +363,14 @@ impl InstallQueue {
     }
 
     /// Install the archive of a ready request.
-    pub fn confirm(&self, id: &str) -> anyhow::Result<InstalledGadgetInfo> {
+    pub fn confirm(&self, id: &InstallRequestId) -> anyhow::Result<InstalledGadgetInfo> {
         let mut state = self.lock();
         let State::Running { context, requests } = &mut *state else {
             anyhow::bail!("unknown install request `{id}`");
         };
         let index = requests
             .iter()
-            .position(|request| request.id == id)
+            .position(|request| request.id == *id)
             .with_context(|| format!("unknown install request `{id}`"))?;
         let RequestState::Ready(ready) = &requests[index].state else {
             anyhow::bail!("install request `{id}` is not ready to be installed");
@@ -349,7 +381,7 @@ impl InstallQueue {
         }
 
         let mut pending = context.installer.lock_pending();
-        let gadget_id = staged.manifest().gadget.id.as_str();
+        let gadget_id = &staged.manifest().gadget.id;
         let current = ReviewedDecision::from(&decide(context, &pending, staged.manifest()));
 
         let result = if current != *reviewed {
@@ -392,14 +424,14 @@ impl InstallQueue {
     }
 
     /// Drop a request without installing it.
-    pub fn dismiss(&self, id: &str) -> anyhow::Result<()> {
+    pub fn dismiss(&self, id: &InstallRequestId) -> anyhow::Result<()> {
         let mut state = self.lock();
         let State::Running { requests, .. } = &mut *state else {
             anyhow::bail!("unknown install request `{id}`");
         };
         let index = requests
             .iter()
-            .position(|request| request.id == id)
+            .position(|request| request.id == *id)
             .with_context(|| format!("unknown install request `{id}`"))?;
         let request = requests.remove(index);
         if let RequestState::Ready(ready) = request.state {
@@ -441,7 +473,7 @@ fn add_request(
     requests: &mut Vec<Request>,
     path: PathBuf,
     origin: InstallOrigin,
-) -> Option<RequestId> {
+) -> Option<InstallRequestId> {
     let canonical_path = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
     if requests
         .iter()
@@ -449,7 +481,7 @@ fn add_request(
     {
         return None;
     }
-    let id = ulid::Ulid::generate().to_string().to_lowercase();
+    let id = InstallRequestId::new(ulid::Ulid::generate().to_string().to_lowercase());
     requests.push(Request {
         id: id.clone(),
         origin,

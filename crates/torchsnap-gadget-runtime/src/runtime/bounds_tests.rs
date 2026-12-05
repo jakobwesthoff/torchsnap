@@ -12,6 +12,7 @@
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use torchsnap_gadget_manifest::test_support::gid;
 
 use torchsnap_console::testing::{collecting_console, quiet_console};
 
@@ -34,7 +35,7 @@ fn instance_under(limits: GuestLimits) -> (Arc<WasmRuntime>, WasmGadgetInstance)
     let component = runtime.compile_shared(BOUNDS_GADGET_WASM);
     let caps = GadgetState::default_for_test().caps().clone();
     let instance = runtime
-        .instantiate("bounds-gadget", &component, &quiet_console(), caps)
+        .instantiate(&gid("bounds-gadget"), &component, &quiet_console(), caps)
         .expect("instantiate the bounds fixture");
     (runtime, instance)
 }
@@ -403,7 +404,7 @@ fn an_instantiation_that_fails_for_no_bound_names_no_bound() {
     let component = runtime.compile_shared(BOUNDS_GADGET_WASM);
     let caps = GadgetState::default_for_test().caps().clone();
 
-    let Err(error) = runtime.instantiate("bounds-gadget", &component, &quiet_console(), caps)
+    let Err(error) = runtime.instantiate(&gid("bounds-gadget"), &component, &quiet_console(), caps)
     else {
         panic!("one page of memory cannot hold the fixture");
     };
@@ -428,7 +429,7 @@ fn a_loop_while_instantiating_is_reported_as_exceeding_the_time_limit() {
 
     let error = answers_within_ten_seconds(move || {
         runtime
-            .instantiate("loop-at-start", &component, &quiet_console(), caps)
+            .instantiate(&gid("loop-at-start"), &component, &quiet_console(), caps)
             .map(|_| ())
     })
     .expect_err("the start function never returns");
@@ -659,7 +660,7 @@ fn instance_recorded_with(
     let component = runtime.compile_shared(BOUNDS_GADGET_WASM);
     let (context, collector) = collecting_console();
     let instance = runtime
-        .instantiate("bounds-gadget", &component, &context, caps)
+        .instantiate(&gid("bounds-gadget"), &component, &context, caps)
         .expect("instantiate the bounds fixture");
     (runtime, instance, collector)
 }
@@ -702,7 +703,7 @@ fn a_search_past_its_slow_time_is_reported_and_so_is_its_end() {
         );
     });
     instance.set_host_notes(torchsnap_host_api::gadget_status::HostNotes::new(
-        "bounds-gadget",
+        &gid("bounds-gadget"),
         Arc::clone(&notes),
         collector.log(),
     ));
@@ -799,7 +800,7 @@ fn a_start_past_its_slow_time_is_reported() {
 
     answers_within_ten_seconds(move || {
         runtime
-            .instantiate("loop-at-start", &component, &context, caps)
+            .instantiate(&gid("loop-at-start"), &component, &context, caps)
             .map(|_| ())
     })
     .expect_err("the start function never returns");

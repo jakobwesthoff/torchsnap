@@ -5,6 +5,7 @@
 use std::sync::Mutex;
 
 use super::*;
+use torchsnap_gadget_manifest::GadgetId;
 
 /// A registered shortcut: its settings key and what its press does.
 pub type Registered = (String, Arc<dyn Fn() + Send + Sync>);
@@ -148,8 +149,11 @@ impl HostServices for RecordingHost {
     fn quit(&self) {
         self.record("quit");
     }
-    fn show_settings(&self, gadget_id: Option<&str>) {
-        self.record(format!("show_settings {gadget_id:?}"));
+    fn show_settings(&self, gadget_id: Option<&GadgetId>) {
+        self.record(format!(
+            "show_settings {:?}",
+            gadget_id.map(GadgetId::as_str)
+        ));
     }
     fn show_devtools(&self) {
         self.record("show_devtools");
@@ -159,7 +163,7 @@ impl HostServices for RecordingHost {
     }
     fn show_launcher_with_gadget_view(
         &self,
-        gadget_id: &str,
+        gadget_id: &GadgetId,
         request: crate::commands::types::ViewRequest,
     ) {
         self.record(format!(
@@ -218,7 +222,7 @@ impl HostServices for RecordingHost {
     }
     fn apply_gadget_effects(
         &self,
-        gadget_id: &str,
+        gadget_id: &GadgetId,
         stamp: Option<UserStamp>,
         effects: Vec<torchsnap_gadget_ui::Effect>,
     ) {

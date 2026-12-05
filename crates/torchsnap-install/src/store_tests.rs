@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_settings::memory::MemorySettings;
 
 #[test]
@@ -15,7 +16,7 @@ fn strips_the_enabled_key_and_the_gadget_prefix() {
         "appearance.theme",
     ]);
 
-    strip_gadget_settings(&settings, "foo").expect("strip should succeed");
+    strip_gadget_settings(&settings, &gid("foo")).expect("strip should succeed");
 
     assert_eq!(settings.keys(), vec!["appearance.theme", "enabled.foobar"]);
     assert_eq!(settings.save_count(), 1);
@@ -32,7 +33,7 @@ fn keeps_the_keys_of_gadgets_whose_id_extends_the_stripped_one() {
         "gadgets.calculator.history",
     ]);
 
-    strip_gadget_settings(&settings, "calc").expect("strip should succeed");
+    strip_gadget_settings(&settings, &gid("calc")).expect("strip should succeed");
 
     assert_eq!(
         settings.keys(),
@@ -44,7 +45,7 @@ fn keeps_the_keys_of_gadgets_whose_id_extends_the_stripped_one() {
 fn saves_even_when_nothing_matched() {
     let settings = MemorySettings::with_keys(&["appearance.theme"]);
 
-    strip_gadget_settings(&settings, "foo").expect("strip should succeed");
+    strip_gadget_settings(&settings, &gid("foo")).expect("strip should succeed");
 
     assert_eq!(settings.keys(), vec!["appearance.theme"]);
     assert_eq!(settings.save_count(), 1);
@@ -54,7 +55,8 @@ fn saves_even_when_nothing_matched() {
 fn propagates_a_failed_save() {
     let settings = MemorySettings::with_keys(&["enabled.foo"]).failing_save();
 
-    let error = strip_gadget_settings(&settings, "foo").expect_err("save failure must surface");
+    let error =
+        strip_gadget_settings(&settings, &gid("foo")).expect_err("save failure must surface");
 
     assert!(format!("{error:#}").contains("disk full"));
 }

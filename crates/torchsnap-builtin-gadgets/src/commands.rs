@@ -11,7 +11,10 @@
 // from other gadgets.
 // =========================================================
 
+use std::sync::LazyLock;
+
 use serde::{Deserialize, Serialize};
+use torchsnap_gadget_manifest::GadgetId;
 
 use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
 use torchsnap_host_api::gadget_contract::{Gadget, Search};
@@ -20,11 +23,21 @@ use torchsnap_host_api::gadget_contract::{Gadget, Search};
 /// Settings, Developer Tools).
 pub const LABEL: &str = "Commands";
 
+/// The id of the gadget, built once from a literal that follows the id rule.
+static ID: LazyLock<GadgetId> = LazyLock::new(|| {
+    GadgetId::new("builtin-commands").expect("a literal that follows the id rule")
+});
+
 pub struct BuiltInCommandsGadget;
 
+/// The id the host registers the gadget under.
+pub fn gadget_id() -> &'static GadgetId {
+    &ID
+}
+
 impl Gadget for BuiltInCommandsGadget {
-    fn id(&self) -> &str {
-        "builtin-commands"
+    fn id(&self) -> &GadgetId {
+        &ID
     }
 
     // `disable()` is the default no-op, so quit does not wait for `enable()`.

@@ -8,7 +8,9 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
 
+use crate::test_support::ids::gid;
 use crate::test_support::screenshots::{check_both, references};
 use gpui::{
     App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, point, px,
@@ -67,8 +69,7 @@ impl LauncherPort for FixtureBackend {
 
     fn execute(
         &self,
-        _: &str,
-        _: &str,
+        _: &EntryRef,
         _: ActionSlot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
@@ -77,7 +78,7 @@ impl LauncherPort for FixtureBackend {
 
     fn execute_inline(
         &self,
-        _: &str,
+        _: &GadgetId,
         _: &str,
         _: u64,
         _: ActionSlot,
@@ -149,8 +150,7 @@ impl LauncherPort for InlineFixtureBackend {
 
     fn execute(
         &self,
-        _: &str,
-        _: &str,
+        _: &EntryRef,
         _: ActionSlot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
@@ -159,7 +159,7 @@ impl LauncherPort for InlineFixtureBackend {
 
     fn execute_inline(
         &self,
-        _: &str,
+        _: &GadgetId,
         _: &str,
         _: u64,
         _: ActionSlot,
@@ -285,7 +285,7 @@ fn checked(tree: Tree) -> Arc<ViewTree> {
 /// An inline view of the calculator showing `content`.
 fn fixture_view(title: &str, content: Tree) -> InlineView {
     InlineView {
-        owner: "calculator".into(),
+        owner: gid("calculator"),
         key: "result".into(),
         serial: 1,
         title: title.into(),
@@ -415,8 +415,7 @@ impl LauncherPort for ViewFixtureBackend {
 
     fn execute(
         &self,
-        _: &str,
-        _: &str,
+        _: &EntryRef,
         _: ActionSlot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
@@ -425,7 +424,7 @@ impl LauncherPort for ViewFixtureBackend {
 
     fn execute_inline(
         &self,
-        _: &str,
+        _: &GadgetId,
         _: &str,
         _: u64,
         _: ActionSlot,
@@ -449,7 +448,7 @@ impl LauncherPort for ViewFixtureBackend {
             return crate::ports::launcher::Route::Plain;
         };
         crate::ports::launcher::Route::View {
-            gadget: gadget.into(),
+            gadget: gid(gadget),
             view: view.into(),
             prefix: prefix.into(),
         }
@@ -1394,7 +1393,7 @@ fn fixture_entries() -> Vec<SourcedEntry> {
     .iter()
     .enumerate()
     .map(|(index, (title, subtitle, icon))| SourcedEntry {
-        source: "fixture".into(),
+        source: gid("fixture"),
         id: (*title).into(),
         title: (*title).into(),
         subtitle: Some((*subtitle).into()),
@@ -1442,7 +1441,7 @@ fn icon_kind_entries() -> Vec<SourcedEntry> {
     rows.into_iter()
         .enumerate()
         .map(|(index, (title, subtitle, icon))| SourcedEntry {
-            source: "fixture".into(),
+            source: gid("fixture"),
             id: title.into(),
             title: title.into(),
             subtitle: Some(subtitle.into()),
@@ -1551,7 +1550,7 @@ fn launcher_row_confirm(appearance: WindowAppearance) -> RgbaImage {
                 settings.set::<torchsnap_core::settings::keys::ConfirmDestructive>(true, cx);
             });
             let empty_trash = SourcedEntry {
-                source: "fixture".into(),
+                source: gid("fixture"),
                 id: "empty-trash".into(),
                 title: "Empty Trash".into(),
                 subtitle: Some("System command".into()),

@@ -6,6 +6,8 @@
 //! gadget, with the ids they carry in `OpenRequest::Settings` and in the
 //! snapshot.
 
+use torchsnap_core::wasm::manifest::GadgetId;
+
 use crate::ports::gadgets::GadgetDescription;
 
 /// One page of the settings window.
@@ -18,7 +20,7 @@ pub enum Destination {
     WebsiteMetadata,
     Developer,
     /// The page of the gadget with this id.
-    Gadget(String),
+    Gadget(GadgetId),
 }
 
 impl Destination {
@@ -48,7 +50,7 @@ impl Destination {
             Self::Frecency => "frecency",
             Self::WebsiteMetadata => "website-metadata",
             Self::Developer => "developer",
-            Self::Gadget(id) => id,
+            Self::Gadget(id) => id.as_str(),
         }
     }
 
@@ -62,7 +64,7 @@ impl Destination {
         }
         gadgets
             .iter()
-            .find(|gadget| gadget.id == id)
+            .find(|gadget| gadget.id.as_str() == id)
             .map_or(Self::FALLBACK, |gadget| Self::Gadget(gadget.id.clone()))
     }
 

@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_support::ids::gid;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -31,7 +32,7 @@ fn stack(children: Vec<Primitive<String>>) -> Primitive<String> {
 
 fn view(content: Primitive<String>) -> InlineView {
     InlineView {
-        owner: "calculator".into(),
+        owner: gid("calculator"),
         key: "result".into(),
         serial: 1,
         title: "4".into(),

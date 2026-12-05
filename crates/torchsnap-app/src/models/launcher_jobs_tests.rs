@@ -2,8 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_support::ids::{address, gid};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
 
 use gpui::TestAppContext;
 use torchsnap_core::image_pool::{DecodeSource, HUNG_AFTER};
@@ -24,8 +26,7 @@ impl LauncherPort for Unreachable {
 
     fn execute(
         &self,
-        _: &str,
-        _: &str,
+        _: &EntryRef,
         _: ActionSlot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
@@ -34,7 +35,7 @@ impl LauncherPort for Unreachable {
 
     fn execute_inline(
         &self,
-        _: &str,
+        _: &GadgetId,
         _: &str,
         _: u64,
         _: ActionSlot,
@@ -84,7 +85,7 @@ impl LauncherPort for Unreachable {
 #[test]
 fn a_port_without_excerpted_lists_ignores_the_excerpt_a_view_asks_for() {
     let session = crate::ports::launcher::ViewSession {
-        gadget: "notes".to_owned(),
+        gadget: gid("notes"),
         id: 1,
     };
     let excerpt = crate::ports::launcher::ViewExcerpt {
@@ -108,8 +109,7 @@ async fn a_lost_action_answers_with_the_failure_the_footer_shows(cx: &mut TestAp
     let outcome = cx
         .update(|cx| {
             lost_jobs().execute(
-                "source",
-                "entry",
+                &address("source", "entry"),
                 ActionSlot::Primary,
                 crate::test_support::interaction::stamp(),
                 cx,
@@ -126,7 +126,7 @@ async fn a_lost_inline_action_answers_with_the_failure_the_footer_shows(cx: &mut
     let outcome = cx
         .update(|cx| {
             lost_jobs().execute_inline(
-                "calculator",
+                &gid("calculator"),
                 "result",
                 1,
                 ActionSlot::Primary,
@@ -152,7 +152,7 @@ async fn an_inline_action_runs_on_the_core_pool_and_answers_with_the_ports_outco
     let outcome = cx
         .update(|cx| {
             jobs.execute_inline(
-                "calculator",
+                &gid("calculator"),
                 "result",
                 1,
                 ActionSlot::Primary,
@@ -171,7 +171,9 @@ async fn an_inline_action_runs_on_the_core_pool_and_answers_with_the_ports_outco
 async fn a_lost_icon_job_answers_with_no_icon(cx: &mut TestAppContext) {
     let icon = EntryIcon::AssetIcon("app.png".into());
 
-    let image = cx.update(|cx| lost_jobs().icon("g", icon, 32, cx)).await;
+    let image = cx
+        .update(|cx| lost_jobs().icon(&gid("g"), icon, 32, cx))
+        .await;
 
     assert!(matches!(image, IconLoad::Failed));
 }
@@ -207,8 +209,7 @@ impl LauncherPort for HungIcons {
 
     fn execute(
         &self,
-        _: &str,
-        _: &str,
+        _: &EntryRef,
         _: ActionSlot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
@@ -219,7 +220,7 @@ impl LauncherPort for HungIcons {
 
     fn execute_inline(
         &self,
-        _: &str,
+        _: &GadgetId,
         _: &str,
         _: u64,
         _: ActionSlot,
@@ -325,12 +326,12 @@ async fn an_icon_decodes_on_the_image_pool_and_an_action_runs_on_the_core_pool(
     let port = HungIcons::new(gate);
     let jobs = LauncherJobs::new(port.clone());
 
-    cx.update(|cx| jobs.icon("g1", request(1), 36, cx)).await;
+    cx.update(|cx| jobs.icon(&gid("g1"), request(1), 36, cx))
+        .await;
     let action = cx
         .update(|cx| {
             jobs.execute(
-                "source",
-                "entry",
+                &address("source", "entry"),
                 ActionSlot::Primary,
                 crate::test_support::interaction::stamp(),
                 cx,
@@ -355,15 +356,14 @@ async fn an_action_still_runs_while_two_icon_decodes_hang(cx: &mut TestAppContex
     let (gate, arrivals) = Gate::new();
     let port = HungIcons::new(gate.clone());
     let jobs = LauncherJobs::with_pools(port, BlockingPool::Core, PrivatePool::new(2).blocking());
-    let first = cx.update(|cx| jobs.icon("g1", request(1), 36, cx));
-    let second = cx.update(|cx| jobs.icon("g2", request(2), 36, cx));
+    let first = cx.update(|cx| jobs.icon(&gid("g1"), request(1), 36, cx));
+    let second = cx.update(|cx| jobs.icon(&gid("g2"), request(2), 36, cx));
     arrivals.wait(2);
 
     let action = cx
         .update(|cx| {
             jobs.execute(
-                "source",
-                "entry",
+                &address("source", "entry"),
                 ActionSlot::Primary,
                 crate::test_support::interaction::stamp(),
                 cx,
@@ -383,12 +383,19 @@ async fn an_installed_app_icon_still_loads_while_two_image_decodes_hang(cx: &mut
     let (gate, arrivals) = Gate::new();
     let port = HungIcons::new(gate.clone());
     let jobs = LauncherJobs::with_pools(port, BlockingPool::Core, PrivatePool::new(2).blocking());
-    let first = cx.update(|cx| jobs.icon("g1", request(1), 36, cx));
-    let second = cx.update(|cx| jobs.icon("g2", request(2), 36, cx));
+    let first = cx.update(|cx| jobs.icon(&gid("g1"), request(1), 36, cx));
+    let second = cx.update(|cx| jobs.icon(&gid("g2"), request(2), 36, cx));
     arrivals.wait(2);
 
     let app_icon = cx
-        .update(|cx| jobs.icon("g", EntryIcon::AssetIcon("host/app.png".into()), 36, cx))
+        .update(|cx| {
+            jobs.icon(
+                &gid("g"),
+                EntryIcon::AssetIcon("host/app.png".into()),
+                36,
+                cx,
+            )
+        })
         .await;
 
     assert!(
@@ -411,10 +418,10 @@ async fn an_icon_queued_behind_hung_decodes_falls_back_at_the_deadline_and_never
     // A deadline real time cannot reach: the test moves the clock.
     let jobs = LauncherJobs::with_pools(port.clone(), BlockingPool::Core, private.blocking())
         .with_icon_deadline(Duration::from_secs(3600));
-    let first = cx.update(|cx| jobs.icon("g1", request(1), 36, cx));
-    let second = cx.update(|cx| jobs.icon("g2", request(2), 36, cx));
+    let first = cx.update(|cx| jobs.icon(&gid("g1"), request(1), 36, cx));
+    let second = cx.update(|cx| jobs.icon(&gid("g2"), request(2), 36, cx));
     arrivals.wait(2);
-    let third = cx.update(|cx| jobs.icon("g3", request(3), 36, cx));
+    let third = cx.update(|cx| jobs.icon(&gid("g3"), request(3), 36, cx));
 
     cx.executor().advance_clock(Duration::from_secs(3601));
 
@@ -440,10 +447,10 @@ async fn dropping_the_task_of_a_queued_icon_cancels_its_decode(cx: &mut TestAppC
     let port = HungIcons::new(gate.clone());
     let private = PrivatePool::new(2);
     let jobs = LauncherJobs::with_pools(port.clone(), BlockingPool::Core, private.blocking());
-    let first = cx.update(|cx| jobs.icon("g1", request(1), 36, cx));
-    let second = cx.update(|cx| jobs.icon("g2", request(2), 36, cx));
+    let first = cx.update(|cx| jobs.icon(&gid("g1"), request(1), 36, cx));
+    let second = cx.update(|cx| jobs.icon(&gid("g2"), request(2), 36, cx));
     arrivals.wait(2);
-    let third = cx.update(|cx| jobs.icon("g3", request(3), 36, cx));
+    let third = cx.update(|cx| jobs.icon(&gid("g3"), request(3), 36, cx));
 
     drop(third);
     // A dropped GPUI task releases its future when the executor next
@@ -467,7 +474,9 @@ async fn a_full_image_pool_answers_with_no_icon_at_once(cx: &mut TestAppContext)
     let held = fill(private, &hold);
     let jobs = LauncherJobs::with_pools(port.clone(), BlockingPool::Core, private.blocking());
 
-    let image = cx.update(|cx| jobs.icon("g1", request(1), 36, cx)).await;
+    let image = cx
+        .update(|cx| jobs.icon(&gid("g1"), request(1), 36, cx))
+        .await;
 
     hold.open();
     for job in held {
@@ -488,7 +497,7 @@ async fn an_icon_that_started_a_moment_before_the_deadline_is_asked_for_again(
     let private = PrivatePool::with_start_grace(2, Duration::from_secs(3600));
     let jobs = LauncherJobs::with_pools(port, BlockingPool::Core, private.blocking())
         .with_icon_deadline(Duration::from_secs(3600));
-    let slow = cx.update(|cx| jobs.icon("g1", request(1), 36, cx));
+    let slow = cx.update(|cx| jobs.icon(&gid("g1"), request(1), 36, cx));
     arrivals.wait(1);
 
     cx.executor().advance_clock(Duration::from_secs(3601));
@@ -520,8 +529,7 @@ impl LauncherPort for SomeHung {
 
     fn execute(
         &self,
-        _: &str,
-        _: &str,
+        _: &EntryRef,
         _: ActionSlot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
@@ -530,7 +538,7 @@ impl LauncherPort for SomeHung {
 
     fn execute_inline(
         &self,
-        _: &str,
+        _: &GadgetId,
         _: &str,
         _: u64,
         _: ActionSlot,
@@ -612,9 +620,9 @@ async fn a_hung_icon_decode_of_one_gadget_does_not_delay_anothers_or_its_next_ic
             .with_icon_deadline(Duration::from_secs(deadline))
     };
     let (jobs_a, jobs_b) = (jobs(10), jobs(3600));
-    let hung = cx.update(|cx| jobs_a.icon("gadget-a", icon("hang/1.png"), 36, cx));
+    let hung = cx.update(|cx| jobs_a.icon(&gid("gadget-a"), icon("hang/1.png"), 36, cx));
     hung_arrivals.wait(1);
-    let other = cx.update(|cx| jobs_b.icon("gadget-b", icon("b.png"), 36, cx));
+    let other = cx.update(|cx| jobs_b.icon(&gid("gadget-b"), icon("b.png"), 36, cx));
 
     clock.advance(HUNG_AFTER + Duration::from_secs(1));
     cx.executor().advance_clock(Duration::from_secs(11));
@@ -625,7 +633,7 @@ async fn a_hung_icon_decode_of_one_gadget_does_not_delay_anothers_or_its_next_ic
     quick_arrivals.wait_within(1, HANDOVER_LIMIT);
     assert!(matches!(other.await, IconLoad::Ready(_)));
     let again = cx
-        .update(|cx| jobs_a.icon("gadget-a", icon("a.png"), 36, cx))
+        .update(|cx| jobs_a.icon(&gid("gadget-a"), icon("a.png"), 36, cx))
         .await;
     assert!(
         matches!(again, IconLoad::Ready(_)),
@@ -658,7 +666,7 @@ async fn an_icon_that_waited_past_its_deadline_hands_on_the_turn_of_a_hung_decod
             .with_icon_deadline(Duration::from_secs(deadline))
     };
     let (jobs_long, jobs_short) = (jobs(3600), jobs(10));
-    let hung = cx.update(|cx| jobs_long.icon("gadget-a", icon("hang/1.png"), 36, cx));
+    let hung = cx.update(|cx| jobs_long.icon(&gid("gadget-a"), icon("hang/1.png"), 36, cx));
     hung_arrivals.wait(1);
     let (next, next_arrivals) = Gate::new();
     next.open();
@@ -668,7 +676,7 @@ async fn an_icon_that_waited_past_its_deadline_hands_on_the_turn_of_a_hung_decod
             next.pass();
         })
         .expect("the pool has room");
-    let waiting = cx.update(|cx| jobs_short.icon("gadget-b", icon("b.png"), 36, cx));
+    let waiting = cx.update(|cx| jobs_short.icon(&gid("gadget-b"), icon("b.png"), 36, cx));
 
     clock.advance(HUNG_AFTER + Duration::from_secs(1));
     cx.executor().advance_clock(Duration::from_secs(11));
@@ -775,7 +783,7 @@ fn a_picture_cut_off_after_its_header_is_refused_as_undecodable() {
 async fn a_lost_picture_job_fails_with_a_warning_naming_the_gadget(cx: &mut TestAppContext) {
     let bytes: Arc<[u8]> = Arc::from(picture(image::ImageFormat::Png, 4));
     let jobs = lost_jobs();
-    let task = cx.update(|cx| jobs.content_image("notes", bytes, (8, 8), Fit::Contain, cx));
+    let task = cx.update(|cx| jobs.content_image(&gid("notes"), bytes, (8, 8), Fit::Contain, cx));
 
     let records = crate::test_support::log_capture::logged_during(|| cx.run_until_parked());
 

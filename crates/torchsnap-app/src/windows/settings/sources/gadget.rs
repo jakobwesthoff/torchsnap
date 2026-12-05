@@ -17,6 +17,7 @@ use gpui::{App, Entity, SharedString, Subscription, Task, Window};
 use serde_json::Value;
 use torchsnap_core::gadgets::SettingsActionReply;
 use torchsnap_core::settings::page::SettingsPage;
+use torchsnap_core::wasm::manifest::GadgetId;
 
 use crate::app_state;
 use crate::models::gadgets::GadgetsModel;
@@ -26,19 +27,19 @@ use crate::ports::gadgets::GadgetsPort;
 use crate::windows::settings::page_view::{ActionOutcome, PageSource, PageView, StatsTree};
 
 pub struct GadgetSource {
-    id: String,
+    id: GadgetId,
     settings: Entity<SettingsModel>,
     gadgets: Entity<GadgetsModel>,
 }
 
 impl GadgetSource {
     pub fn new(
-        id: impl Into<String>,
+        id: GadgetId,
         settings: Entity<SettingsModel>,
         gadgets: Entity<GadgetsModel>,
     ) -> Self {
         Self {
-            id: id.into(),
+            id,
             settings,
             gadgets,
         }
@@ -72,7 +73,7 @@ impl PageSource for GadgetSource {
         cx.spawn(async move |_| outcome_of_settings_action(answer.await?))
     }
 
-    fn views(&self, cx: &App) -> Option<(String, Arc<dyn GadgetsPort>)> {
+    fn views(&self, cx: &App) -> Option<(GadgetId, Arc<dyn GadgetsPort>)> {
         Some((self.id.clone(), Arc::clone(self.gadgets.read(cx).port())))
     }
 
@@ -90,7 +91,7 @@ impl PageSource for GadgetSource {
 /// gadget's id, so it lives while a frame draws it and goes, with its
 /// tasks, in the first frame that does not.
 pub fn page_view(
-    gadget: &str,
+    gadget: &GadgetId,
     page: &SettingsPage,
     window: &mut Window,
     cx: &mut App,
@@ -98,9 +99,12 @@ pub fn page_view(
     let models = app_state::models(cx);
     let key = SharedString::from(format!("gadget-page-{gadget}"));
     window.use_keyed_state(key, cx, |window, cx| {
-        let source: Rc<dyn PageSource> =
-            Rc::new(GadgetSource::new(gadget, models.settings, models.gadgets));
-        PageView::new(gadget.to_owned(), page.clone(), source, window, cx)
+        let source: Rc<dyn PageSource> = Rc::new(GadgetSource::new(
+            gadget.clone(),
+            models.settings,
+            models.gadgets,
+        ));
+        PageView::new(gadget.to_string(), page.clone(), source, window, cx)
     })
 }
 

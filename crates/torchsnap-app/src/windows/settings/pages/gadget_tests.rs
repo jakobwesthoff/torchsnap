@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_support::ids::gid;
 use std::sync::Arc;
 
 use gpui::{AppContext as _, Modifiers, TestAppContext, VisualTestContext};
@@ -184,7 +185,7 @@ fn a_shortcut_item_names_its_recorder_but_draws_no_label() {
         label: "Open".to_owned(),
         description: None,
     };
-    let spec = shortcut_spec("calculator", &item).expect("a shortcut item");
+    let spec = shortcut_spec(&gid("calculator"), &item).expect("a shortcut item");
     assert_eq!(spec.label, "Open");
     assert!(!spec.show_label, "the row already shows the label");
     assert_eq!(spec.settings_key, SHORTCUT_KEY);

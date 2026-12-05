@@ -17,6 +17,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use torchsnap_core::error::SharedError;
+use torchsnap_core::wasm::manifest::{EntryRef, GadgetId, ItemId};
+
+use crate::test_support::ids::gid;
 
 use torchsnap_platform::{OpenLimit, Platform};
 
@@ -90,7 +93,7 @@ pub enum ViewCall {
 #[derive(Default)]
 struct MockViews {
     /// Prefixes that lead to a view, as `(prefix, gadget, view)`.
-    routes: Vec<(String, String, String)>,
+    routes: Vec<(String, GadgetId, String)>,
     calls: Vec<ViewCall>,
     sinks: HashMap<u64, ViewSink>,
     next_id: u64,
@@ -118,7 +121,7 @@ impl MockLauncher {
     pub fn route_to_view(&self, prefix: &str, gadget: &str, view: &str) {
         self.views()
             .routes
-            .push((prefix.to_owned(), gadget.to_owned(), view.to_owned()));
+            .push((prefix.to_owned(), gid(gadget), view.to_owned()));
     }
 
     /// Every view call so far, in order.
@@ -148,10 +151,10 @@ impl MockLauncher {
             .map_err(SharedError::new)
     }
 
-    fn find(&self, source: &str, entry_id: &str) -> Option<&CatalogItem> {
+    fn find(&self, gadget: &str, item_id: &str) -> Option<&CatalogItem> {
         self.catalog
             .iter()
-            .find(|item| item.source == source && item.id == entry_id)
+            .find(|item| item.source == gadget && item.id == item_id)
     }
 }
 
@@ -288,8 +291,8 @@ fn search_catalog(catalog: &[CatalogItem], query: &str) -> Vec<SourcedEntry> {
         .filter_map(|item| {
             let (score, title_positions) = fuzzy_match(query, &item.title)?;
             Some(SourcedEntry {
-                source: item.source.into(),
-                id: item.id.clone(),
+                source: gid(item.source),
+                id: ItemId::new(item.id.clone()),
                 title: item.title.clone(),
                 subtitle: item.subtitle.clone(),
                 icon: Some(item.icon.clone()),
@@ -305,8 +308,8 @@ fn search_catalog(catalog: &[CatalogItem], query: &str) -> Vec<SourcedEntry> {
 /// The slow source: one web search entry for every query.
 fn web_search_entry(query: &str) -> SourcedEntry {
     SourcedEntry {
-        source: "bangs".into(),
-        id: format!("web:{query}"),
+        source: gid("bangs"),
+        id: ItemId::new(format!("web:{query}")),
         title: format!("Search the web for \u{201c}{query}\u{201d}"),
         subtitle: Some("DuckDuckGo".into()),
         icon: Some(EntryIcon::HeroIcon("globe-alt".into())),
@@ -365,12 +368,11 @@ impl LauncherPort for MockLauncher {
 
     fn execute(
         &self,
-        source: &str,
-        entry_id: &str,
+        entry: &EntryRef,
         slot: ActionSlot,
         _stamp: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
-        if let Some(query) = entry_id.strip_prefix("web:") {
+        if let Some(query) = entry.item.as_str().strip_prefix("web:") {
             return match slot {
                 ActionSlot::Primary => {
                     let url = format!("https://duckduckgo.com/?q={}", url_encode(query));
@@ -381,7 +383,7 @@ impl LauncherPort for MockLauncher {
             };
         }
         let item = self
-            .find(source, entry_id)
+            .find(entry.gadget.as_str(), entry.item.as_str())
             .ok_or_else(|| SharedError::msg("the entry is no longer available"))?;
         match (item.source, item.id.as_str(), slot) {
             ("app-launcher", path, ActionSlot::Primary) => self.dismiss_after(
@@ -433,7 +435,7 @@ impl LauncherPort for MockLauncher {
     /// on screen to run.
     fn execute_inline(
         &self,
-        _owner: &str,
+        _owner: &GadgetId,
         _key: &str,
         _serial: u64,
         _slot: ActionSlot,

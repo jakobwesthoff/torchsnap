@@ -2,8 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_support::ids::gid;
 use anyhow::Context as _;
 use torchsnap_core::gadget_source::source::DirectorySource;
+
+use std::sync::LazyLock;
 
 use super::*;
 
@@ -25,18 +28,15 @@ fn manifest(id: &str, name: &str) -> Manifest {
 #[test]
 fn natives_and_wasm_gadgets_are_described_and_internal_ones_left_out() {
     let sources = HashMap::from([
-        ("clipboard-manager".to_owned(), GadgetSourceKind::Builtin),
-        ("commands".to_owned(), GadgetSourceKind::Builtin),
-        ("calculator".to_owned(), GadgetSourceKind::System),
+        (gid("clipboard-manager"), GadgetSourceKind::Builtin),
+        (gid("commands"), GadgetSourceKind::Builtin),
+        (gid("calculator"), GadgetSourceKind::System),
     ]);
-    let manifests = HashMap::from([(
-        "calculator".to_owned(),
-        manifest("calculator", "Calculator"),
-    )]);
+    let manifests = HashMap::from([(gid("calculator"), manifest("calculator", "Calculator"))]);
     let page = SettingsPage {
         sections: Vec::new(),
     };
-    let pages = HashMap::from([("calculator".to_owned(), page.clone())]);
+    let pages = HashMap::from([(gid("calculator"), page.clone())]);
 
     let described = describe(sources, &manifests, pages);
 
@@ -206,12 +206,12 @@ fn the_port_reads_by_gadget_id_and_knows_no_other() {
     registry
         .write()
         .expect("nothing else holds the registry")
-        .insert("pictured".to_owned(), source);
+        .insert(gid("pictured"), source);
     assert_eq!(
-        registry_icon(&registry, "pictured"),
+        registry_icon(&registry, &gid("pictured")),
         Some(b"picture".to_vec())
     );
-    assert_eq!(registry_icon(&registry, "absent"), None);
+    assert_eq!(registry_icon(&registry, &gid("absent")), None);
 }
 
 #[test]
@@ -263,8 +263,9 @@ impl ErasedSearch for ProbeGadget {
 }
 
 impl Gadget for ProbeGadget {
-    fn id(&self) -> &str {
-        "probe"
+    fn id(&self) -> &GadgetId {
+        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("probe"));
+        &ID
     }
 
     fn search_prefixes(&self) -> Arc<[String]> {
@@ -367,7 +368,7 @@ fn host_fixture() -> HostFixture {
     let (sink, notes) = (Arc::clone(&gadget.sink), Arc::clone(&gadget.notes));
     let mut host = GadgetHost::new(store, frecency);
     host.register_with_caps::<ProbeGadget, _>(
-        "probe",
+        &gid("probe"),
         vec![],
         &context,
         None,
@@ -402,7 +403,7 @@ fn a_problem_a_gadget_reports_is_listed_under_its_id() {
         .expect("the host handed the gadget its sink");
 
     sink.apply(
-        "probe",
+        &gid("probe"),
         None,
         vec![torchsnap_gadget_ui::Effect::ReportProblem(
             "the token expired".to_owned(),
@@ -411,7 +412,7 @@ fn a_problem_a_gadget_reports_is_listed_under_its_id() {
 
     assert_eq!(
         fixture.port.problems(),
-        BTreeMap::from([("probe".to_owned(), "the token expired".to_owned())])
+        BTreeMap::from([(gid("probe"), "the token expired".to_owned())])
     );
 }
 
@@ -432,7 +433,7 @@ fn the_host_notes_of_a_gadget_reach_the_port_as_their_texts_in_kind_order() {
     assert_eq!(
         fixture.port.host_notes(),
         BTreeMap::from([(
-            "probe".to_owned(),
+            gid("probe"),
             vec![
                 "pictures are held back".to_owned(),
                 "calls run long".to_owned()
@@ -445,19 +446,19 @@ fn the_host_notes_of_a_gadget_reach_the_port_as_their_texts_in_kind_order() {
 fn the_prefixes_of_a_gadget_come_from_the_host_and_an_unknown_gadget_has_none() {
     let fixture = host_fixture();
 
-    let claims = fixture.port.prefixes("probe");
+    let claims = fixture.port.prefixes(&gid("probe"));
 
     assert_eq!(claims.len(), 1);
     assert_eq!(claims[0].prefix, "pr");
     assert_eq!(claims[0].lost_to, None);
-    assert!(fixture.port.prefixes("absent").is_empty());
+    assert!(fixture.port.prefixes(&gid("absent")).is_empty());
 }
 
 #[test]
 fn a_statistics_item_gives_its_rows() {
     let fixture = host_fixture();
 
-    let tree = futures::executor::block_on(fixture.port.stats("probe", "totals"))
+    let tree = futures::executor::block_on(fixture.port.stats(&gid("probe"), "totals"))
         .expect("the gadget answers");
 
     let mut texts = Vec::new();
@@ -473,7 +474,7 @@ fn a_statistics_item_gives_its_rows() {
 fn a_statistics_item_that_fails_shows_the_sentence_and_the_gadgets_error() {
     let fixture = host_fixture();
 
-    let error = futures::executor::block_on(fixture.port.stats("probe", "fail"))
+    let error = futures::executor::block_on(fixture.port.stats(&gid("probe"), "fail"))
         .expect_err("the gadget fails");
 
     assert_eq!(
@@ -486,7 +487,7 @@ fn a_statistics_item_that_fails_shows_the_sentence_and_the_gadgets_error() {
 fn a_statistics_item_of_a_gadget_the_host_lacks_is_a_failed_answer() {
     let fixture = host_fixture();
 
-    let error = futures::executor::block_on(fixture.port.stats("absent", "totals"))
+    let error = futures::executor::block_on(fixture.port.stats(&gid("absent"), "totals"))
         .expect_err("no gadget answers");
 
     assert_eq!(
@@ -499,7 +500,7 @@ fn a_statistics_item_of_a_gadget_the_host_lacks_is_a_failed_answer() {
 fn a_statistics_item_whose_gadget_panics_is_a_lost_answer() {
     let fixture = host_fixture();
 
-    let error = futures::executor::block_on(fixture.port.stats("probe", "panic"))
+    let error = futures::executor::block_on(fixture.port.stats(&gid("probe"), "panic"))
         .expect_err("the job panicked");
 
     let shown = error.to_string();
@@ -511,7 +512,7 @@ fn a_statistics_item_whose_gadget_panics_is_a_lost_answer() {
 fn a_settings_action_gives_the_gadgets_reply() {
     let fixture = host_fixture();
 
-    let reply = futures::executor::block_on(fixture.port.settings_action("probe", "clear"))
+    let reply = futures::executor::block_on(fixture.port.settings_action(&gid("probe"), "clear"))
         .expect("the gadget answers");
 
     assert_eq!(reply.message.as_deref(), Some("clear done"));
@@ -521,7 +522,7 @@ fn a_settings_action_gives_the_gadgets_reply() {
 fn a_settings_action_that_fails_shows_the_sentence_and_the_gadgets_error() {
     let fixture = host_fixture();
 
-    let error = futures::executor::block_on(fixture.port.settings_action("probe", "fail"))
+    let error = futures::executor::block_on(fixture.port.settings_action(&gid("probe"), "fail"))
         .expect_err("the gadget fails");
 
     assert_eq!(
@@ -534,7 +535,7 @@ fn a_settings_action_that_fails_shows_the_sentence_and_the_gadgets_error() {
 fn a_settings_action_whose_gadget_panics_is_a_lost_answer() {
     let fixture = host_fixture();
 
-    let error = futures::executor::block_on(fixture.port.settings_action("probe", "panic"))
+    let error = futures::executor::block_on(fixture.port.settings_action(&gid("probe"), "panic"))
         .expect_err("the job panicked");
 
     let shown = error.to_string();

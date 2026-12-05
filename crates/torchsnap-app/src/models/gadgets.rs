@@ -19,6 +19,7 @@ use gpui::{App, AppContext as _, Context, Entity, RenderImage, Subscription, Tas
 use torchsnap_core::gadget_host::LoadFailure;
 use torchsnap_core::gadgets::{PrefixClaim, SettingsActionReply};
 use torchsnap_core::image_pool::DecodeSource;
+use torchsnap_core::wasm::manifest::GadgetId;
 
 use crate::bridge::call::BlockingPool;
 use crate::bridge::pump;
@@ -64,12 +65,12 @@ pub struct GadgetsModel {
     port: Arc<dyn GadgetsPort>,
     settings: Entity<SettingsModel>,
     gadgets: Vec<GadgetDescription>,
-    failures: BTreeMap<String, String>,
-    crashes: BTreeMap<String, String>,
-    problems: BTreeMap<String, String>,
-    host_notes: BTreeMap<String, Vec<String>>,
+    failures: BTreeMap<GadgetId, String>,
+    crashes: BTreeMap<GadgetId, String>,
+    problems: BTreeMap<GadgetId, String>,
+    host_notes: BTreeMap<GadgetId, Vec<String>>,
     load_failures: Vec<LoadFailure>,
-    retrying: HashMap<String, Task<()>>,
+    retrying: HashMap<GadgetId, Task<()>>,
     pool: BlockingPool,
     decode_pool: BlockingPool,
     icon_deadline: Duration,
@@ -78,13 +79,13 @@ pub struct GadgetsModel {
     /// is the same at every size, so the others wait until it ends: bytes
     /// that hang the decoder then take one image pool thread and not one
     /// per size.
-    icons_loading: HashSet<String>,
+    icons_loading: HashSet<GadgetId>,
     /// The gadgets whose icon file hung the decoder: not decoded again, at
     /// any size.
-    icons_hung: HashSet<String>,
+    icons_hung: HashSet<GadgetId>,
     /// Decoded icon files by gadget and pixel size. A gadget list is
     /// short and fixed, so nothing is evicted.
-    icons: HashMap<(String, u32), IconState>,
+    icons: HashMap<(GadgetId, u32), IconState>,
     _pump: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -167,7 +168,7 @@ impl GadgetsModel {
         &self.port
     }
 
-    pub fn stats(&self, id: &str, item: &str, cx: &App) -> Task<Result<StatsTree, PortError>> {
+    pub fn stats(&self, id: &GadgetId, item: &str, cx: &App) -> Task<Result<StatsTree, PortError>> {
         within_the_timeout(self.port.stats(id, item), cx)
     }
 
@@ -176,7 +177,7 @@ impl GadgetsModel {
     /// abandons the call.
     pub fn settings_action(
         &self,
-        id: &str,
+        id: &GadgetId,
         item: &str,
         cx: &App,
     ) -> Task<Result<SettingsActionReply, PortError>> {
@@ -187,11 +188,11 @@ impl GadgetsModel {
     /// square, once it is ready.
     pub fn icon_image(
         &mut self,
-        id: &str,
+        id: &GadgetId,
         pixel_size: u32,
         cx: &mut Context<Self>,
     ) -> Option<Arc<RenderImage>> {
-        let key = (id.to_owned(), pixel_size);
+        let key = (id.clone(), pixel_size);
         match self.icons.get(&key) {
             Some(IconState::Ready(image)) => return Some(image.clone()),
             Some(IconState::Loading | IconState::Failed) => return None,
@@ -206,10 +207,10 @@ impl GadgetsModel {
             // notifies, and the view asks again.
             return None;
         }
-        self.icons_loading.insert(id.to_owned());
+        self.icons_loading.insert(id.clone());
         self.icons.insert(key.clone(), IconState::Loading);
         let port = self.port.clone();
-        let gadget = id.to_owned();
+        let gadget = id.clone();
         let source = DecodeSource::Gadget(gadget.clone());
         let job = self.decode_pool.run_decode(cx, source, move || {
             let bytes = port.icon_image(&gadget)?;
@@ -262,7 +263,7 @@ impl GadgetsModel {
 
     /// Whether the gadget is switched on. Unset counts as on, as in the
     /// host.
-    pub fn is_enabled(&self, id: &str, cx: &App) -> bool {
+    pub fn is_enabled(&self, id: &GadgetId, cx: &App) -> bool {
         self.settings
             .read(cx)
             .get_raw(&enabled_key(id))
@@ -271,14 +272,14 @@ impl GadgetsModel {
     }
 
     /// Why the gadget failed to start, while it is switched on and failed.
-    pub fn enable_failure(&self, id: &str) -> Option<&str> {
+    pub fn enable_failure(&self, id: &GadgetId) -> Option<&str> {
         self.failures.get(id).map(String::as_str)
     }
 
     /// The gadgets that are turned on and failed to start, as
     /// `(id, name)` in id order. A failure of a gadget the list does not
     /// know shows under its id.
-    pub fn failed_gadgets(&self) -> Vec<(String, String)> {
+    pub fn failed_gadgets(&self) -> Vec<(GadgetId, String)> {
         self.failures
             .keys()
             .map(|id| {
@@ -286,39 +287,39 @@ impl GadgetsModel {
                     .gadgets
                     .iter()
                     .find(|gadget| &gadget.id == id)
-                    .map_or(id, |gadget| &gadget.name);
-                (id.clone(), name.clone())
+                    .map_or(id.as_str().to_owned(), |gadget| gadget.name.clone());
+                (id.clone(), name)
             })
             .collect()
     }
 
     /// Why the gadget was turned off after a crash, until it is turned on
     /// again.
-    pub fn crash(&self, id: &str) -> Option<&str> {
+    pub fn crash(&self, id: &GadgetId) -> Option<&str> {
         self.crashes.get(id).map(String::as_str)
     }
 
     /// What the running gadget `id` reported as wrong.
-    pub fn problem(&self, id: &str) -> Option<&str> {
+    pub fn problem(&self, id: &GadgetId) -> Option<&str> {
         self.problems.get(id).map(String::as_str)
     }
 
     /// What the host says about the gadget `id`, in the order of the notes'
     /// kinds. Unlike a problem, these also show while the gadget is off.
-    pub fn host_notes(&self, id: &str) -> &[String] {
+    pub fn host_notes(&self, id: &GadgetId) -> &[String] {
         self.host_notes.get(id).map_or(&[], Vec::as_slice)
     }
 
     /// The prefixes the running gadget `id` claims, each with the gadget
     /// that owns it instead when this one lost it.
-    pub fn prefixes(&self, id: &str) -> Vec<PrefixClaim> {
+    pub fn prefixes(&self, id: &GadgetId) -> Vec<PrefixClaim> {
         self.port.prefixes(id)
     }
 
     /// The gadgets that crashed and were turned off, as `(id, name)` in
     /// id order. A crash of a gadget the list does not know shows under
     /// its id.
-    pub fn crashed_gadgets(&self) -> Vec<(String, String)> {
+    pub fn crashed_gadgets(&self) -> Vec<(GadgetId, String)> {
         self.crashes
             .keys()
             .map(|id| {
@@ -326,8 +327,8 @@ impl GadgetsModel {
                     .gadgets
                     .iter()
                     .find(|gadget| &gadget.id == id)
-                    .map_or(id, |gadget| &gadget.name);
-                (id.clone(), name.clone())
+                    .map_or(id.as_str().to_owned(), |gadget| gadget.name.clone());
+                (id.clone(), name)
             })
             .collect()
     }
@@ -337,23 +338,23 @@ impl GadgetsModel {
         &self.load_failures
     }
 
-    pub fn is_retrying(&self, id: &str) -> bool {
+    pub fn is_retrying(&self, id: &GadgetId) -> bool {
         self.retrying.contains_key(id)
     }
 
     /// Starts the gadget again. "Retrying..." shows until the host
     /// answered and at least [`MIN_RETRY_DISPLAY`] passed. A second retry
     /// of the same gadget meanwhile does nothing.
-    pub fn retry_enable(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub fn retry_enable(&mut self, id: &GadgetId, cx: &mut Context<Self>) {
         if self.retrying.contains_key(id) {
             return;
         }
         let port = self.port.clone();
-        let gadget = id.to_owned();
+        let gadget = id.clone();
         let job = self.pool.run_port(cx, "a background task failed", move || {
             port.retry_enable(&gadget)
         });
-        let gadget = id.to_owned();
+        let gadget = id.clone();
         let task = cx.spawn(async move |this, cx| {
             let shown = cx.background_executor().timer(MIN_RETRY_DISPLAY);
             let result = job.await;
@@ -362,13 +363,13 @@ impl GadgetsModel {
                 this.update(cx, |this, cx| this.retry_finished(gadget, result, cx)),
             );
         });
-        self.retrying.insert(id.to_owned(), task);
+        self.retrying.insert(id.clone(), task);
         cx.notify();
     }
 
     fn retry_finished(
         &mut self,
-        id: String,
+        id: GadgetId,
         result: Result<(), PortError>,
         cx: &mut Context<Self>,
     ) {
@@ -431,7 +432,7 @@ pub fn prefix_conflict_text(owner: &str) -> String {
     format!("{owner} owns this prefix, so this gadget is not asked for it")
 }
 
-fn enabled_key(id: &str) -> String {
+fn enabled_key(id: &GadgetId) -> String {
     format!("enabled.{id}")
 }
 

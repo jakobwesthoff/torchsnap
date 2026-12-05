@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use torchsnap_core::error::SharedError;
 use torchsnap_core::gadgets::UserStamp;
+use torchsnap_core::wasm::manifest::GadgetId;
 
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
@@ -203,8 +204,8 @@ impl HostServices for GpuiHostServices {
         self.main_thread.post(crate::app_state::quit);
     }
 
-    fn show_settings(&self, gadget_id: Option<&str>) {
-        let section = gadget_id.map(str::to_owned);
+    fn show_settings(&self, gadget_id: Option<&GadgetId>) {
+        let section = gadget_id.map(GadgetId::to_string);
         self.main_thread.post(move |cx| {
             // `open` logs a failure itself.
             torchsnap_core::best_effort::discard(
@@ -225,10 +226,10 @@ impl HostServices for GpuiHostServices {
     }
     fn show_launcher_with_gadget_view(
         &self,
-        gadget_id: &str,
+        gadget_id: &GadgetId,
         request: torchsnap_core::commands::types::ViewRequest,
     ) {
-        let gadget = gadget_id.to_owned();
+        let gadget = gadget_id.clone();
         self.main_thread.post(move |cx| {
             crate::windows::launcher::show_with_view(gadget, request, cx);
         });
@@ -278,11 +279,11 @@ impl HostServices for GpuiHostServices {
 
     fn apply_gadget_effects(
         &self,
-        gadget_id: &str,
+        gadget_id: &GadgetId,
         stamp: Option<UserStamp>,
         effects: Vec<torchsnap_core::commands::types::Effect>,
     ) {
-        let gadget_id = gadget_id.to_owned();
+        let gadget_id = gadget_id.clone();
         self.main_thread.post(move |cx| {
             crate::windows::launcher::apply_gadget_effects(&gadget_id, stamp, effects, cx);
         });

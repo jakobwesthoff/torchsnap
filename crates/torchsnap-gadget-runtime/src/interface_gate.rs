@@ -19,6 +19,7 @@
 // provisioned.
 // =========================================================
 
+use torchsnap_gadget_manifest::GadgetId;
 use wasmtime::Engine;
 use wasmtime::component::Component;
 
@@ -121,7 +122,7 @@ pub fn validate(
     component: &Component,
     engine: &Engine,
     caps: &ProvisionedCaps,
-    gadget_id: &str,
+    gadget_id: &GadgetId,
 ) -> anyhow::Result<()> {
     let component_type = component.component_type();
     validate_imports(
@@ -134,7 +135,7 @@ pub fn validate(
 fn validate_imports<'a>(
     imports: impl Iterator<Item = &'a str>,
     caps: &ProvisionedCaps,
-    gadget_id: &str,
+    gadget_id: &GadgetId,
 ) -> anyhow::Result<()> {
     let mut missing: Vec<String> = Vec::new();
     let mut unknown: Vec<String> = Vec::new();

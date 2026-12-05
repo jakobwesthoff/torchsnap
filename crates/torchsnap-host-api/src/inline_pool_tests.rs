@@ -4,11 +4,12 @@
 
 use super::*;
 use crate::commands::types::EntryActions;
+use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_ui_kit::components::horizontal_divider;
 
 fn offer(owner: &str, key: &str, score: u32) -> InlineOffer {
     InlineOffer {
-        owner: owner.to_owned(),
+        owner: gid(owner),
         key: key.to_owned(),
         title: key.to_owned(),
         score,
@@ -21,8 +22,8 @@ fn offer(owner: &str, key: &str, score: u32) -> InlineOffer {
 }
 
 fn winner_of(pool: &InlinePool, bundled: &[&str]) -> Option<String> {
-    pool.winner(|id| bundled.contains(&id))
-        .map(|offer| offer.owner.clone())
+    pool.winner(|id| bundled.contains(&id.as_str()))
+        .map(|offer| offer.owner.to_string())
 }
 
 #[test]
@@ -33,17 +34,17 @@ fn an_empty_pool_has_no_winner() {
 #[test]
 fn the_highest_score_wins() {
     let mut pool = InlinePool::default();
-    pool.offer("a", Some(offer("a", "k", 400)));
-    pool.offer("b", Some(offer("b", "k", 900)));
-    pool.offer("c", Some(offer("c", "k", 500)));
+    pool.offer(&gid("a"), Some(offer("a", "k", 400)));
+    pool.offer(&gid("b"), Some(offer("b", "k", 900)));
+    pool.offer(&gid("c"), Some(offer("c", "k", 500)));
     assert_eq!(winner_of(&pool, &[]), Some("b".to_owned()));
 }
 
 #[test]
 fn a_bundled_gadget_wins_a_tie_even_when_its_id_sorts_later() {
     let mut pool = InlinePool::default();
-    pool.offer("aaa", Some(offer("aaa", "k", 1_000)));
-    pool.offer("calculator", Some(offer("calculator", "k", 1_000)));
+    pool.offer(&gid("aaa"), Some(offer("aaa", "k", 1_000)));
+    pool.offer(&gid("calculator"), Some(offer("calculator", "k", 1_000)));
     assert_eq!(
         winner_of(&pool, &["calculator"]),
         Some("calculator".to_owned())
@@ -54,8 +55,8 @@ fn a_bundled_gadget_wins_a_tie_even_when_its_id_sorts_later() {
 #[test]
 fn a_tie_among_gadgets_of_one_kind_goes_to_the_lower_id() {
     let mut pool = InlinePool::default();
-    pool.offer("zz", Some(offer("zz", "k", 700)));
-    pool.offer("mm", Some(offer("mm", "k", 700)));
+    pool.offer(&gid("zz"), Some(offer("zz", "k", 700)));
+    pool.offer(&gid("mm"), Some(offer("mm", "k", 700)));
     assert_eq!(winner_of(&pool, &[]), Some("mm".to_owned()));
     assert_eq!(winner_of(&pool, &["zz", "mm"]), Some("mm".to_owned()));
 }
@@ -63,16 +64,16 @@ fn a_tie_among_gadgets_of_one_kind_goes_to_the_lower_id() {
 #[test]
 fn a_higher_score_beats_a_bundled_gadget() {
     let mut pool = InlinePool::default();
-    pool.offer("calculator", Some(offer("calculator", "k", 500)));
-    pool.offer("other", Some(offer("other", "k", 501)));
+    pool.offer(&gid("calculator"), Some(offer("calculator", "k", 500)));
+    pool.offer(&gid("other"), Some(offer("other", "k", 501)));
     assert_eq!(winner_of(&pool, &["calculator"]), Some("other".to_owned()));
 }
 
 #[test]
 fn a_later_offer_replaces_the_earlier_one_of_the_same_gadget() {
     let mut pool = InlinePool::default();
-    pool.offer("a", Some(offer("a", "first", 100)));
-    pool.offer("a", Some(offer("a", "second", 100)));
+    pool.offer(&gid("a"), Some(offer("a", "first", 100)));
+    pool.offer(&gid("a"), Some(offer("a", "second", 100)));
     let winner = pool.winner(|_| false).expect("a winner");
     assert_eq!(winner.key, "second");
 }
@@ -80,10 +81,10 @@ fn a_later_offer_replaces_the_earlier_one_of_the_same_gadget() {
 #[test]
 fn taking_an_offer_back_lets_the_next_best_win() {
     let mut pool = InlinePool::default();
-    pool.offer("a", Some(offer("a", "k", 900)));
-    pool.offer("b", Some(offer("b", "k", 100)));
-    pool.offer("a", None);
+    pool.offer(&gid("a"), Some(offer("a", "k", 900)));
+    pool.offer(&gid("b"), Some(offer("b", "k", 100)));
+    pool.offer(&gid("a"), None);
     assert_eq!(winner_of(&pool, &[]), Some("b".to_owned()));
-    pool.offer("b", None);
+    pool.offer(&gid("b"), None);
     assert_eq!(winner_of(&pool, &[]), None);
 }

@@ -27,6 +27,7 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use gpui::{Context, Task, Window};
+use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_ui::image::{ImageCache, ImageKey, ImageState};
 
 use crate::models::launcher_jobs::{ContentLoad, LauncherJobs};
@@ -150,22 +151,22 @@ pub(crate) struct ContentImages {
     cache_bytes: u64,
     pixels_per_second: u64,
     /// Per gadget, its decoded pictures.
-    caches: HashMap<String, ImageCache<ContentKey>>,
+    caches: HashMap<GadgetId, ImageCache<ContentKey>>,
     /// The decodes on their way, by gadget and picture.
-    decoding: HashMap<(String, ContentKey), Task<()>>,
+    decoding: HashMap<(GadgetId, ContentKey), Task<()>>,
     /// The decodes the pool refused, asked for again once a place frees.
-    refused: HashSet<(String, ContentKey)>,
+    refused: HashSet<(GadgetId, ContentKey)>,
     /// The pool's count of freed places, marked seen before each submit.
     freed: Option<tokio::sync::watch::Receiver<u64>>,
     /// Waits for a place to free while a decode is refused.
     waiting: Option<Task<()>>,
     /// Per gadget, the start of its current second and the pixels its
     /// decodes took in it.
-    second: HashMap<String, (Instant, u64)>,
+    second: HashMap<GadgetId, (Instant, u64)>,
     /// Asks the frames again once a second whose pixels ran out is over.
     next_second: Option<Task<()>>,
     /// The pictures the last frame drew, with the gadget that drew them.
-    drawn: (String, Vec<ImageRequest>),
+    drawn: Option<(GadgetId, Vec<ImageRequest>)>,
     /// The pictures the session held when the caches were last pruned.
     pruned_for: Option<ViewImages>,
     digests: Digests,
@@ -189,7 +190,7 @@ impl ContentImages {
             waiting: None,
             second: HashMap::new(),
             next_second: None,
-            drawn: (String::new(), Vec::new()),
+            drawn: None,
             pruned_for: None,
             digests: Digests::default(),
         }
@@ -201,10 +202,12 @@ impl ContentImages {
     /// it, so it never arrives.
     pub(crate) fn shown(
         &self,
-        owner: &str,
+        owner: &GadgetId,
         images: &ViewImages,
     ) -> Arc<HashMap<ImageRequest, ShownImage>> {
-        let (drawn_owner, requests) = &self.drawn;
+        let Some((drawn_owner, requests)) = &self.drawn else {
+            return Arc::default();
+        };
         if drawn_owner != owner {
             return Arc::default();
         }
@@ -213,7 +216,12 @@ impl ContentImages {
 
     /// Whether the launcher holds `request` of `owner`'s view, decoded or
     /// failed, whichever frame asks.
-    pub(crate) fn holds(&self, owner: &str, images: &ViewImages, request: &ImageRequest) -> bool {
+    pub(crate) fn holds(
+        &self,
+        owner: &GadgetId,
+        images: &ViewImages,
+        request: &ImageRequest,
+    ) -> bool {
         !self.shown_of(owner, images, [request]).is_empty()
     }
 
@@ -221,7 +229,7 @@ impl ContentImages {
     /// view, as [`ContentImages::shown`] tells them.
     fn shown_of<'r>(
         &self,
-        owner: &str,
+        owner: &GadgetId,
         images: &ViewImages,
         requests: impl IntoIterator<Item = &'r ImageRequest>,
     ) -> HashMap<ImageRequest, ShownImage> {
@@ -246,7 +254,7 @@ impl ContentImages {
     /// decoded, in the frame's order.
     pub(crate) fn want(
         &mut self,
-        owner: &str,
+        owner: &GadgetId,
         images: &ViewImages,
         requests: Vec<ImageRequest>,
         window: &mut Window,
@@ -258,13 +266,13 @@ impl ContentImages {
             let Some(key) = ContentKey::of(request, images, &self.digests) else {
                 continue;
             };
-            let cache = self.caches.entry(owner.to_owned()).or_insert_with(|| {
+            let cache = self.caches.entry(owner.clone()).or_insert_with(|| {
                 // A key holds its source bytes, so they count too.
                 ImageCache::with_budget_and_key_cost(self.cache_bytes, |key: &ContentKey| {
                     key.bytes.bytes.len() as u64
                 })
             });
-            let waiting = (owner.to_owned(), key.clone());
+            let waiting = (owner.clone(), key.clone());
             // Marks the picture as drawn, which keeps it in the cache.
             match cache.get(&key.cached()) {
                 Some(ImageState::Ready(_) | ImageState::Failed) => continue,
@@ -282,7 +290,7 @@ impl ContentImages {
             }
             self.decode(owner, key, window, cx);
         }
-        self.drawn = (owner.to_owned(), requests);
+        self.drawn = Some((owner.clone(), requests));
     }
 
     /// Drops `owner`'s pictures whose bytes `images`, what the session
@@ -290,7 +298,7 @@ impl ContentImages {
     /// images: their keys would keep the bytes alive.
     fn prune(
         &mut self,
-        owner: &str,
+        owner: &GadgetId,
         images: &ViewImages,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -330,12 +338,12 @@ impl ContentImages {
     /// a second's pixels still decodes.
     fn take_pixels(
         &mut self,
-        owner: &str,
+        owner: &GadgetId,
         pixels: u64,
         now: Instant,
         cx: &mut Context<Self>,
     ) -> bool {
-        let (start, used) = self.second.entry(owner.to_owned()).or_insert((now, 0));
+        let (start, used) = self.second.entry(owner.clone()).or_insert((now, 0));
         if now.saturating_duration_since(*start) >= Duration::from_secs(1) {
             *start = now;
             *used = 0;
@@ -360,7 +368,7 @@ impl ContentImages {
 
     fn decode(
         &mut self,
-        owner: &str,
+        owner: &GadgetId,
         key: ContentKey,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -378,7 +386,7 @@ impl ContentImages {
         let job =
             self.jobs
                 .content_image(owner, Arc::clone(&key.bytes.bytes), key.box_px, key.fit, cx);
-        let waiting = (owner.to_owned(), key.clone());
+        let waiting = (owner.clone(), key.clone());
         let task = cx.spawn_in(window, {
             let waiting = waiting.clone();
             async move |this, cx| {

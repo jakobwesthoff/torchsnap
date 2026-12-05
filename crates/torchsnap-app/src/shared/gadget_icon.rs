@@ -5,7 +5,7 @@
 //! A gadget's icon, for the sidebar and the Gadgets page.
 
 use gpui::{App, Entity, RenderImage};
-use torchsnap_core::wasm::manifest::GadgetIcon;
+use torchsnap_core::wasm::manifest::{GadgetIcon, GadgetId};
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::icon::Icon;
 
@@ -159,7 +159,7 @@ pub fn decode_image(bytes: &[u8], pixel_size: u32) -> Option<RenderImage> {
 pub fn gadget_icon(
     assets: &HeroIconAssets,
     gadgets: &Entity<GadgetsModel>,
-    id: &str,
+    id: &GadgetId,
     icon: &GadgetIconRef,
     size: f32,
     scale: f32,

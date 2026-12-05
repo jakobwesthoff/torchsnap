@@ -6,11 +6,11 @@ use std::time::Duration;
 
 use super::*;
 use crate::intake::InstallOrigin;
-use crate::queue::RequestStateView;
+use crate::queue::{InstallRequestId, RequestStateView};
 
 fn request(id: &str) -> InstallRequestView {
     InstallRequestView {
-        id: id.to_string(),
+        id: InstallRequestId::new(id),
         origin: InstallOrigin::OsOpenFile,
         source_path: format!("/tmp/{id}.torchsnap"),
         state: RequestStateView::Staging,

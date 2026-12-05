@@ -24,6 +24,7 @@ thiserror = "2"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
+torchsnap-gadget-manifest = { version = "0.1.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
 tempfile = "3.27.0"
 torchsnap-gadget-sql = { version = "0.1.0", path = "../../gadgets/gadget-sql" }
 torchsnap-test-support = { path = "../torchsnap-test-support" }

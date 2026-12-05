@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_support::ids::{address, gid};
 use torchsnap_platform::fake::Fake;
 
 use super::*;
@@ -67,8 +68,7 @@ fn failing_actions_report_a_message() {
     let backend = MockLauncher::new(Fake::new().platform());
     let error = backend
         .execute(
-            "torchsnap",
-            "settings",
+            &address("torchsnap", "settings"),
             ActionSlot::Primary,
             crate::test_support::interaction::stamp(),
         )
@@ -76,8 +76,7 @@ fn failing_actions_report_a_message() {
     assert!(error.to_string().contains("settings window"));
     assert_eq!(
         backend.execute(
-            "torchsnap",
-            "quit",
+            &address("torchsnap", "quit"),
             ActionSlot::Primary,
             crate::test_support::interaction::stamp()
         ),
@@ -86,8 +85,7 @@ fn failing_actions_report_a_message() {
     assert!(
         backend
             .execute(
-                "nobody",
-                "nothing",
+                &address("nobody", "nothing"),
                 ActionSlot::Primary,
                 crate::test_support::interaction::stamp()
             )
@@ -103,8 +101,7 @@ fn a_failed_action_keeps_the_platform_error_as_its_cause() {
 
     let error = backend
         .execute(
-            "web-search",
-            "web:rust",
+            &address("web-search", "web:rust"),
             ActionSlot::Primary,
             crate::test_support::interaction::stamp(),
         )
@@ -139,7 +136,7 @@ fn url_encoding_escapes_reserved_bytes() {
 
 fn calc_request() -> OpenViewRequest {
     OpenViewRequest {
-        gadget: "calculator".into(),
+        gadget: gid("calculator"),
         view: "calc".into(),
         argument: None,
         query: String::new(),
@@ -158,7 +155,7 @@ fn a_scripted_prefix_routes_to_its_view_and_the_longest_prefix_wins() {
     assert_eq!(
         backend.route("=2"),
         Route::View {
-            gadget: "calculator".into(),
+            gadget: gid("calculator"),
             view: "calc".into(),
             prefix: "=".into()
         }

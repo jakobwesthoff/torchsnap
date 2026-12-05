@@ -13,6 +13,7 @@ use gpui::{
     AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, Text, div, px,
 };
+use torchsnap_install::InstallRequestId;
 use torchsnap_install::permission_groups::{EntryTag, GroupEntry, PermissionGroup};
 use torchsnap_install::review::Change;
 use torchsnap_ui::a11y::{Accessible, Role};
@@ -43,7 +44,7 @@ struct Nodes {
 }
 
 impl Nodes {
-    fn new(request_id: &str) -> Self {
+    fn new(request_id: &InstallRequestId) -> Self {
         let prefix = SharedString::from(format!("install-review-text-{request_id}"));
         Self {
             owner: prefix.clone().into(),
@@ -121,7 +122,7 @@ pub fn review_modal(cx: &App) -> Option<Modal> {
     Some(modal)
 }
 
-fn body(view: &ReviewView, request_id: &str, nodes: &Nodes, cx: &App) -> AnyElement {
+fn body(view: &ReviewView, request_id: &InstallRequestId, nodes: &Nodes, cx: &App) -> AnyElement {
     let palette = theme::palette(cx);
     let text = |text: String| {
         div()
@@ -176,7 +177,7 @@ fn body(view: &ReviewView, request_id: &str, nodes: &Nodes, cx: &App) -> AnyElem
 fn failure(
     reason: &str,
     detail: Option<&str>,
-    request_id: &str,
+    request_id: &InstallRequestId,
     nodes: &Nodes,
     cx: &App,
 ) -> AnyElement {
@@ -231,7 +232,7 @@ fn identity_block(identity: &Identity, nodes: &Nodes, cx: &App) -> AnyElement {
         line(identity.name_and_version.clone(), 14., palette.text_primary)
             .font_weight(FontWeight::MEDIUM),
     );
-    block = block.child(line(identity.id.clone(), 12., palette.text_muted));
+    block = block.child(line(identity.id.to_string(), 12., palette.text_muted));
     if let Some(description) = &identity.description {
         block = block.child(line(description.clone(), 14., palette.text_secondary));
     }

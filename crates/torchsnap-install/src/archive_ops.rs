@@ -14,7 +14,7 @@ use anyhow::Context;
 
 use super::paths::{BACKUP_SUFFIX, InstallPaths, UNINSTALL_MARKER_SUFFIX};
 use super::store::strip_gadget_settings;
-use torchsnap_gadget_manifest::validate_gadget_id;
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_host_api::frecency::FrecencyStore;
 use torchsnap_settings::store::SettingsStore;
 
@@ -26,7 +26,7 @@ fn is_entry(path: &Path) -> bool {
 }
 
 /// Whether a backup of `gadget_id` is waiting to be restored.
-pub fn has_backup(paths: &InstallPaths, gadget_id: &str) -> bool {
+pub fn has_backup(paths: &InstallPaths, gadget_id: &GadgetId) -> bool {
     is_entry(&paths.backup(gadget_id))
 }
 
@@ -37,7 +37,11 @@ pub fn has_backup(paths: &InstallPaths, gadget_id: &str) -> bool {
 /// is atomic, so a crash mid-copy leaves only the temp file, which
 /// startup discovery skips because it is not a plain `*.torchsnap`
 /// entry.
-pub fn publish_fresh(paths: &InstallPaths, source: &Path, gadget_id: &str) -> anyhow::Result<()> {
+pub fn publish_fresh(
+    paths: &InstallPaths,
+    source: &Path,
+    gadget_id: &GadgetId,
+) -> anyhow::Result<()> {
     std::fs::create_dir_all(&paths.gadgets_dir).context("create the user gadgets directory")?;
 
     let tmp_path = paths
@@ -58,7 +62,11 @@ pub fn publish_fresh(paths: &InstallPaths, source: &Path, gadget_id: &str) -> an
 /// current archive is renamed rather than copied, which keeps its
 /// inode, so a running gadget holding it open keeps reading the same
 /// bytes.
-pub fn publish_replace(paths: &InstallPaths, source: &Path, gadget_id: &str) -> anyhow::Result<()> {
+pub fn publish_replace(
+    paths: &InstallPaths,
+    source: &Path,
+    gadget_id: &GadgetId,
+) -> anyhow::Result<()> {
     let archive = paths.archive(gadget_id);
     let backup = paths.backup(gadget_id);
     let backed_up = !is_entry(&backup) && is_entry(&archive);
@@ -76,7 +84,7 @@ pub fn publish_replace(paths: &InstallPaths, source: &Path, gadget_id: &str) -> 
 
 /// Put `.<id>.torchsnap.prev` back as `<id>.torchsnap`. Returns
 /// false when there is no backup to restore.
-pub fn restore_backup(paths: &InstallPaths, gadget_id: &str) -> anyhow::Result<bool> {
+pub fn restore_backup(paths: &InstallPaths, gadget_id: &GadgetId) -> anyhow::Result<bool> {
     let backup = paths.backup(gadget_id);
     if !is_entry(&backup) {
         return Ok(false);
@@ -86,7 +94,7 @@ pub fn restore_backup(paths: &InstallPaths, gadget_id: &str) -> anyhow::Result<b
 }
 
 /// Delete `<id>.torchsnap` if it exists.
-pub fn remove_archive(paths: &InstallPaths, gadget_id: &str) -> anyhow::Result<()> {
+pub fn remove_archive(paths: &InstallPaths, gadget_id: &GadgetId) -> anyhow::Result<()> {
     let archive = paths.archive(gadget_id);
     if is_entry(&archive) {
         std::fs::remove_file(&archive).context("remove the installed archive")?;
@@ -96,7 +104,7 @@ pub fn remove_archive(paths: &InstallPaths, gadget_id: &str) -> anyhow::Result<(
 
 /// Delete the uninstall marker if it exists, cancelling the cleanup
 /// the next startup would do.
-pub fn remove_marker(paths: &InstallPaths, gadget_id: &str) -> anyhow::Result<()> {
+pub fn remove_marker(paths: &InstallPaths, gadget_id: &GadgetId) -> anyhow::Result<()> {
     let marker = paths.uninstall_marker(gadget_id);
     if marker.exists() {
         std::fs::remove_file(&marker).context("remove the uninstall marker")?;
@@ -128,7 +136,7 @@ pub struct Removal {
 /// be restored by undo.
 pub fn remove_user_gadget(
     paths: &InstallPaths,
-    gadget_id: &str,
+    gadget_id: &GadgetId,
     registered: bool,
 ) -> anyhow::Result<Removal> {
     let archive = paths.archive(gadget_id);
@@ -198,18 +206,18 @@ pub fn remove_stale_backups(paths: &InstallPaths) -> anyhow::Result<()> {
         Err(e) => return Err(e).context("read the user gadgets directory"),
     };
     for entry in entries.filter_map(|entry| entry.ok()) {
-        let Some(gadget_id) = entry
-            .file_name()
+        let file_name = entry.file_name();
+        let Some(backed_up) = file_name
             .to_str()
             .and_then(|name| name.strip_prefix('.')?.strip_suffix(BACKUP_SUFFIX))
-            .map(str::to_owned)
         else {
             continue;
         };
-        let interrupted = validate_gadget_id(&gadget_id).is_ok()
-            && !is_entry(&paths.archive(&gadget_id))
-            && !is_entry(&paths.uninstall_marker(&gadget_id));
-        if interrupted {
+        // A backup whose name is no gadget id is stale, whatever it holds.
+        let restorable = GadgetId::new(backed_up).ok().filter(|gadget_id| {
+            !is_entry(&paths.archive(gadget_id)) && !is_entry(&paths.uninstall_marker(gadget_id))
+        });
+        if let Some(gadget_id) = restorable {
             std::fs::rename(entry.path(), paths.archive(&gadget_id))
                 .context("restore the archive an interrupted change left as a backup")?;
         } else {
@@ -232,7 +240,7 @@ pub fn remove_stale_backups(paths: &InstallPaths) -> anyhow::Result<()> {
 pub fn process_uninstall_markers(
     paths: &InstallPaths,
     settings: &dyn SettingsStore,
-) -> anyhow::Result<Vec<String>> {
+) -> anyhow::Result<Vec<GadgetId>> {
     let entries = match std::fs::read_dir(&paths.gadgets_dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -242,15 +250,14 @@ pub fn process_uninstall_markers(
     // Marker names turn into paths under `gadget-home/`, so only names
     // that are valid gadget ids (lowercase, digits, hyphens) are acted
     // on. Anything else, `..` included, is ignored.
-    let mut gadget_ids: Vec<String> = entries
+    let mut gadget_ids: Vec<GadgetId> = entries
         .filter_map(|entry| entry.ok())
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
             let id = name
                 .strip_prefix('.')?
                 .strip_suffix(UNINSTALL_MARKER_SUFFIX)?;
-            validate_gadget_id(id).ok()?;
-            Some(id.to_string())
+            GadgetId::new(id).ok()
         })
         .collect();
     gadget_ids.sort();

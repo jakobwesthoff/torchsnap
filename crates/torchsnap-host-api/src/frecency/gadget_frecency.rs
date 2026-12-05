@@ -13,6 +13,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
+
 use super::{FrecencyItem, FrecencyStore, FrecencyTarget};
 
 /// Gadget-scoped view of the [`FrecencyStore`].
@@ -23,14 +25,14 @@ use super::{FrecencyItem, FrecencyStore, FrecencyTarget};
 #[derive(Clone)]
 pub struct GadgetFrecency {
     store: Arc<FrecencyStore>,
-    gadget_id: String,
+    gadget_id: GadgetId,
 }
 
 impl GadgetFrecency {
-    pub fn new(store: Arc<FrecencyStore>, gadget_id: &str) -> Self {
+    pub fn new(store: Arc<FrecencyStore>, gadget_id: &GadgetId) -> Self {
         Self {
             store,
-            gadget_id: gadget_id.to_string(),
+            gadget_id: gadget_id.clone(),
         }
     }
 
@@ -48,19 +50,21 @@ impl GadgetFrecency {
     // these four directly — the host already records and scores
     // through `FrecencyStore` inside `GadgetHost::execute()`.
     #[allow(dead_code)]
-    pub fn record(&self, item_id: &str) {
-        self.store.record(&self.gadget_id, item_id);
+    pub fn record(&self, item_id: &ItemId) {
+        self.store
+            .record(&EntryRef::new(self.gadget_id.clone(), item_id.clone()));
     }
 
     /// Compute the frecency score for a single item.
     #[allow(dead_code)]
-    pub fn score(&self, item_id: &str) -> u32 {
-        self.store.score(&self.gadget_id, item_id)
+    pub fn score(&self, item_id: &ItemId) -> u32 {
+        self.store
+            .score(&EntryRef::new(self.gadget_id.clone(), item_id.clone()))
     }
 
     /// Batch-compute frecency scores for multiple items.
     #[allow(dead_code)]
-    pub fn scores(&self, item_ids: &[&str]) -> HashMap<String, u32> {
+    pub fn scores(&self, item_ids: &[&ItemId]) -> HashMap<ItemId, u32> {
         self.store.scores(&self.gadget_id, item_ids)
     }
 

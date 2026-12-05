@@ -4,6 +4,7 @@
 
 use super::*;
 use global_hotkey::hotkey::HotKey as Shortcut;
+use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 use torchsnap_host_api::commands::types::{Action, CatalogEntry, EntryActions, NativeOutcome};
 use torchsnap_host_api::gadget_contract::ErasedSearch;
 use torchsnap_settings::memory::MemorySettings;
@@ -58,7 +59,7 @@ fn a_load_failure_keeps_the_whole_chain_and_the_typed_cause() {
 // -------------------------------------------------------
 
 pub(super) struct MockGadget {
-    id: String,
+    id: GadgetId,
     enabled: bool,
     prefixes: Vec<String>,
     views: Vec<torchsnap_gadget_ui::ViewInfo>,
@@ -73,7 +74,7 @@ pub(super) struct MockGadget {
 impl MockGadget {
     pub(super) fn new(id: &str) -> Self {
         Self {
-            id: id.to_string(),
+            id: gid(id),
             enabled: true,
             prefixes: vec![],
             views: vec![],
@@ -136,7 +137,7 @@ impl MockGadget {
 }
 
 impl Gadget for MockGadget {
-    fn id(&self) -> &str {
+    fn id(&self) -> &GadgetId {
         &self.id
     }
 
@@ -175,7 +176,7 @@ impl ErasedSearch for MockGadget {
 /// Helper to build a `ScoredEntry` with minimal boilerplate.
 pub(super) fn scored_entry(id: &str, score: u32) -> ScoredEntry {
     ScoredEntry {
-        id: id.to_string(),
+        id: ItemId::new(id),
         title: id.to_string(),
         subtitle: None,
         icon: None,
@@ -191,7 +192,7 @@ pub(super) fn scored_entry(id: &str, score: u32) -> ScoredEntry {
 /// hello-world's catalog entry, as a native gadget returns it.
 fn greeting_entry() -> CatalogEntry {
     CatalogEntry {
-        id: "greet".to_owned(),
+        id: ItemId::new("greet"),
         title: "Say Hello".to_owned(),
         subtitle: Some("Hello World WASM gadget".to_owned()),
         icon: Some(torchsnap_host_api::commands::types::EntryIcon::HeroIcon(
@@ -254,7 +255,7 @@ fn a_published_wasm_catalog_matches_like_the_same_native_catalog() {
     let wasm = catalog_fixture(tmp.path());
     let wasm: Arc<dyn Gadget> = Arc::new(wasm);
     let (frecency, _dir) = FrecencyStore::for_tests();
-    frecency.record("catalog-gadget", "greet");
+    frecency.record(&address("catalog-gadget", "greet"));
 
     let search = |gadget: &Arc<dyn Gadget>, query: &str| {
         let hits =
@@ -311,7 +312,7 @@ fn store_with_entry(actions: EntryActions) -> EntryStore {
     let generation = store.begin_search();
     let mut entry = scored_entry("e1", 1);
     entry.actions = actions;
-    store.insert(generation, "gadget-a", &[entry]);
+    store.insert(generation, &gid("gadget-a"), &[entry]);
     store
 }
 
@@ -322,11 +323,11 @@ fn resolve_command_returns_the_command_in_the_slot() {
         ..EntryActions::new().primary("Join", "join".to_string())
     });
     assert_eq!(
-        resolve_command(&store, "gadget-a", "e1", Slot::Copy),
+        resolve_command(&store, &address("gadget-a", "e1"), Slot::Copy),
         Ok("copy".to_string())
     );
     assert_eq!(
-        resolve_command(&store, "gadget-a", "e1", Slot::Primary),
+        resolve_command(&store, &address("gadget-a", "e1"), Slot::Primary),
         Ok("join".to_string())
     );
 }
@@ -345,10 +346,11 @@ fn running_an_action_records_a_use() {
     let (frecency, _dir) = FrecencyStore::for_tests();
     let store = store_with_settings_entry();
 
-    let command = resolve_and_record_use(&store, &frecency, "gadget-a", "e1", Slot::Primary);
+    let command =
+        resolve_and_record_use(&store, &frecency, &address("gadget-a", "e1"), Slot::Primary);
 
     assert_eq!(command, Ok("join".to_string()));
-    assert!(frecency.score("gadget-a", "e1") > 0);
+    assert!(frecency.score(&address("gadget-a", "e1")) > 0);
 }
 
 // The prefix `view:` belongs to the items of views, which the host
@@ -361,21 +363,23 @@ fn a_result_row_in_the_prefix_of_the_views_is_not_recorded() {
     let generation = store.begin_search();
     let mut entry = scored_entry("view:picker:a", 1);
     entry.actions = EntryActions::new().primary("Join", "join".to_string());
-    store.insert(generation, "gadget-a", &[entry]);
+    store.insert(generation, &gid("gadget-a"), &[entry]);
 
     let command = resolve_and_record_use(
         &store,
         &frecency,
-        "gadget-a",
-        "view:picker:a",
+        &address("gadget-a", "view:picker:a"),
         Slot::Primary,
     );
 
     assert_eq!(command, Ok("join".to_string()), "the action still runs");
-    assert_eq!(frecency.score("gadget-a", "view:picker:a"), 0);
-    assert!(!records_use("view:picker:a"));
-    assert!(records_use("picker:a"));
-    assert!(records_use("View:a"), "the prefix is matched byte for byte");
+    assert_eq!(frecency.score(&address("gadget-a", "view:picker:a")), 0);
+    assert!(!records_use(&ItemId::new("view:picker:a")));
+    assert!(records_use(&ItemId::new("picker:a")));
+    assert!(
+        records_use(&ItemId::new("View:a")),
+        "the prefix is matched byte for byte"
+    );
 }
 
 // Frecency ranks what the user runs. An id the current search did
@@ -385,13 +389,18 @@ fn an_unresolved_action_records_nothing() {
     let (frecency, _dir) = FrecencyStore::for_tests();
     let store = store_with_settings_entry();
 
-    let unknown = resolve_and_record_use(&store, &frecency, "gadget-a", "ghost", Slot::Primary);
-    let empty = resolve_and_record_use(&store, &frecency, "gadget-a", "e1", Slot::Delete);
+    let unknown = resolve_and_record_use(
+        &store,
+        &frecency,
+        &address("gadget-a", "ghost"),
+        Slot::Primary,
+    );
+    let empty = resolve_and_record_use(&store, &frecency, &address("gadget-a", "e1"), Slot::Delete);
 
     assert_eq!(unknown, Err(Unresolved::UnknownEntry));
     assert_eq!(empty, Err(Unresolved::EmptySlot));
-    assert_eq!(frecency.score("gadget-a", "ghost"), 0);
-    assert_eq!(frecency.score("gadget-a", "e1"), 0);
+    assert_eq!(frecency.score(&address("gadget-a", "ghost")), 0);
+    assert_eq!(frecency.score(&address("gadget-a", "e1")), 0);
 }
 
 // Opening an entry's settings inspects it rather than using it.
@@ -400,17 +409,22 @@ fn opening_settings_records_nothing() {
     let (frecency, _dir) = FrecencyStore::for_tests();
     let store = store_with_settings_entry();
 
-    let command = resolve_and_record_use(&store, &frecency, "gadget-a", "e1", Slot::OpenSettings);
+    let command = resolve_and_record_use(
+        &store,
+        &frecency,
+        &address("gadget-a", "e1"),
+        Slot::OpenSettings,
+    );
 
     assert_eq!(command, Ok("settings".to_string()));
-    assert_eq!(frecency.score("gadget-a", "e1"), 0);
+    assert_eq!(frecency.score(&address("gadget-a", "e1")), 0);
 }
 
 #[test]
 fn resolve_command_reports_an_empty_slot() {
     let store = store_with_entry(EntryActions::new().primary("Join", "join".to_string()));
     assert_eq!(
-        resolve_command(&store, "gadget-a", "e1", Slot::Delete),
+        resolve_command(&store, &address("gadget-a", "e1"), Slot::Delete),
         Err(Unresolved::EmptySlot)
     );
 }
@@ -419,11 +433,11 @@ fn resolve_command_reports_an_empty_slot() {
 fn resolve_command_reports_an_unknown_entry() {
     let store = store_with_entry(EntryActions::new().primary("Join", "join".to_string()));
     assert_eq!(
-        resolve_command(&store, "gadget-a", "missing", Slot::Primary),
+        resolve_command(&store, &address("gadget-a", "missing"), Slot::Primary),
         Err(Unresolved::UnknownEntry)
     );
     assert_eq!(
-        resolve_command(&store, "gadget-b", "e1", Slot::Primary),
+        resolve_command(&store, &address("gadget-b", "e1"), Slot::Primary),
         Err(Unresolved::UnknownEntry)
     );
 }
@@ -632,8 +646,8 @@ fn the_loser_of_a_prefix_keeps_its_other_prefixes() {
     );
 }
 
-fn claims(slots: &[GadgetSlot], id: &str) -> Vec<(String, Option<String>)> {
-    prefix_claims(slots, id)
+fn claims(slots: &[GadgetSlot], id: &str) -> Vec<(String, Option<GadgetId>)> {
+    prefix_claims(slots, &gid(id))
         .into_iter()
         .map(|claim| (claim.prefix, claim.lost_to))
         .collect()
@@ -668,7 +682,7 @@ fn a_view_prefix_claim_carries_what_people_call_the_view() {
         .with_title(Some("Calculator".into()));
     let slots = vec![test_slot(Arc::new(gadget), GadgetSourceKind::System)];
 
-    let claims = prefix_claims(&slots, "calc");
+    let claims = prefix_claims(&slots, &gid("calc"));
 
     assert_eq!(claims[0].view.as_deref(), Some("calc"));
     assert_eq!(claims[0].view_title.as_deref(), Some("Calculator"));
@@ -676,7 +690,7 @@ fn a_view_prefix_claim_carries_what_people_call_the_view() {
 
 fn view_route(gadget: &str, view: &str, prefix: &str) -> Route {
     Route::View {
-        gadget: gadget.to_owned(),
+        gadget: gid(gadget),
         view: view.to_owned(),
         prefix: prefix.to_owned(),
     }
@@ -684,7 +698,7 @@ fn view_route(gadget: &str, view: &str, prefix: &str) -> Route {
 
 fn search_route(gadget: &str, prefix: &str) -> Route {
     Route::Search {
-        gadget: gadget.to_owned(),
+        gadget: gid(gadget),
         prefix: prefix.to_owned(),
     }
 }
@@ -738,17 +752,17 @@ fn two_gadgets_with_one_view_prefix_route_to_the_bundled_one() {
     ];
 
     assert_eq!(route_of(&slots, "=2"), view_route("calc", "calc", "="));
-    let user = prefix_claims(&slots, "user");
+    let user = prefix_claims(&slots, &gid("user"));
     assert_eq!(
         user,
         [PrefixClaim {
             prefix: "=".into(),
-            lost_to: Some("calc".into()),
+            lost_to: Some(gid("calc")),
             view: Some("mine".into()),
             view_title: None,
         }]
     );
-    assert_eq!(prefix_claims(&slots, "calc")[0].lost_to, None);
+    assert_eq!(prefix_claims(&slots, &gid("calc"))[0].lost_to, None);
 }
 
 #[test]
@@ -763,7 +777,7 @@ fn two_gadgets_with_one_view_prefix_route_to_the_one_enabled_first() {
     assert_eq!(route_of(&slots, "!x"), view_route("earlier", "b", "!"));
     assert_eq!(
         claims(&slots, "later"),
-        [("!".into(), Some("earlier".into()))]
+        [("!".into(), Some(gid("earlier")))]
     );
 }
 
@@ -775,7 +789,7 @@ fn a_view_prefix_competes_with_another_gadgets_search_prefix() {
     ];
 
     assert_eq!(route_of(&slots, ":smile"), search_route("emoji", ":"));
-    assert_eq!(claims(&slots, "user"), [(":".into(), Some("emoji".into()))]);
+    assert_eq!(claims(&slots, "user"), [(":".into(), Some(gid("emoji")))]);
 }
 
 #[test]
@@ -787,7 +801,7 @@ fn a_gadget_lists_its_search_prefixes_before_its_view_prefixes() {
         GadgetSourceKind::User,
     )];
 
-    let listed: Vec<(String, Option<String>)> = prefix_claims(&slots, "notes")
+    let listed: Vec<(String, Option<String>)> = prefix_claims(&slots, &gid("notes"))
         .into_iter()
         .map(|claim| (claim.prefix, claim.view))
         .collect();
@@ -821,7 +835,7 @@ fn the_loser_of_a_prefix_lists_it_with_the_gadget_that_owns_it() {
     assert_eq!(
         claims(&slots, "user"),
         [
-            ("!".to_string(), Some("bundled".to_string())),
+            ("!".to_string(), Some(gid("bundled"))),
             ("u:".to_string(), None)
         ]
     );
@@ -901,14 +915,14 @@ fn starting_a_slot_notes_its_place_and_switching_it_off_clears_it() {
 #[test]
 fn dispatch_target_is_the_enabled_gadget_with_that_id() {
     let slots = gadget_slots(vec![MockGadget::new("calc"), MockGadget::new("emoji")]);
-    let slot = find_dispatch_target(&slots, "emoji").expect("emoji is enabled");
+    let slot = find_dispatch_target(&slots, &gid("emoji")).expect("emoji is enabled");
     assert_eq!(slot.gadget.id(), "emoji");
 }
 
 #[test]
 fn dispatch_target_rejects_an_unknown_gadget() {
     let slots = gadget_slots(vec![MockGadget::new("calc")]);
-    let err = find_dispatch_target(&slots, "emoji")
+    let err = find_dispatch_target(&slots, &gid("emoji"))
         .err()
         .expect("no such gadget");
     assert!(err.to_string().contains("unknown gadget source: emoji"));
@@ -921,7 +935,7 @@ fn dispatch_target_rejects_an_unknown_gadget() {
 #[test]
 fn dispatch_target_rejects_a_disabled_gadget() {
     let slots = gadget_slots(vec![MockGadget::new("calc").with_enabled(false)]);
-    let err = find_dispatch_target(&slots, "calc")
+    let err = find_dispatch_target(&slots, &gid("calc"))
         .err()
         .expect("calc is disabled");
     assert!(err.to_string().contains("gadget `calc` is disabled"));
@@ -968,7 +982,7 @@ fn multiple_prefixes_same_gadget() {
 #[test]
 fn results_response_extracts_entries() {
     let response = GadgetResponse::Results(vec![scored_entry("a", 100), scored_entry("b", 50)]);
-    let entries = process_gadget_response(response, "test-gadget");
+    let entries = process_gadget_response(response, &gid("test-gadget"));
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0].inner.id, "a");
     assert_eq!(entries[1].inner.id, "b");
@@ -978,14 +992,14 @@ fn results_response_extracts_entries() {
 #[test]
 fn empty_results_yields_empty_entries() {
     let response = GadgetResponse::Results(vec![]);
-    let entries = process_gadget_response(response, "p");
+    let entries = process_gadget_response(response, &gid("p"));
     assert!(entries.is_empty());
 }
 
 #[test]
 fn source_id_propagated_to_entries() {
     let response = GadgetResponse::Results(vec![scored_entry("x", 1)]);
-    let entries = process_gadget_response(response, "my-gadget");
+    let entries = process_gadget_response(response, &gid("my-gadget"));
     assert_eq!(entries[0].source, "my-gadget");
 }
 
@@ -1396,7 +1410,7 @@ pub(crate) mod setting_dispatch {
     }
 
     struct RecordingGadget {
-        id: &'static str,
+        id: GadgetId,
         fail_enable: bool,
         enables: AtomicUsize,
         disables: AtomicUsize,
@@ -1440,7 +1454,7 @@ pub(crate) mod setting_dispatch {
     impl Default for RecordingGadget {
         fn default() -> Self {
             Self {
-                id: "recorder",
+                id: gid("recorder"),
                 fail_enable: false,
                 enables: AtomicUsize::new(0),
                 disables: AtomicUsize::new(0),
@@ -1537,8 +1551,8 @@ pub(crate) mod setting_dispatch {
     }
 
     impl Gadget for RecordingGadget {
-        fn id(&self) -> &str {
-            self.id
+        fn id(&self) -> &GadgetId {
+            &self.id
         }
 
         fn enable(&self) -> anyhow::Result<()> {
@@ -1797,7 +1811,7 @@ pub(crate) mod setting_dispatch {
     fn an_enabled_key_routes_to_the_gadgets_switch() {
         assert_eq!(
             route_setting_key("enabled.clipboard"),
-            Some(("clipboard", SlotChange::Enabled))
+            Some((gid("clipboard"), SlotChange::Enabled))
         );
     }
 
@@ -1805,7 +1819,7 @@ pub(crate) mod setting_dispatch {
     fn a_gadget_key_routes_to_its_relative_setting() {
         assert_eq!(
             route_setting_key("gadgets.clipboard.retentionDays"),
-            Some(("clipboard", setting("retentionDays")))
+            Some((gid("clipboard"), setting("retentionDays")))
         );
     }
 
@@ -1813,7 +1827,7 @@ pub(crate) mod setting_dispatch {
     fn a_gadget_key_splits_at_the_first_dot_after_the_gadget_id() {
         assert_eq!(
             route_setting_key("gadgets.clipboard.history.limit"),
-            Some(("clipboard", setting("history.limit")))
+            Some((gid("clipboard"), setting("history.limit")))
         );
     }
 
@@ -1828,11 +1842,17 @@ pub(crate) mod setting_dispatch {
     }
 
     #[test]
-    fn an_enabled_key_with_an_empty_id_routes_to_no_real_gadget() {
-        assert_eq!(
-            route_setting_key("enabled."),
-            Some(("", SlotChange::Enabled))
-        );
+    fn a_key_whose_gadget_id_breaks_the_id_rule_routes_nowhere() {
+        for key in [
+            "enabled.",
+            "enabled.Not An Id",
+            "enabled.-edge-",
+            "gadgets..volume",
+            "gadgets.Not An Id.volume",
+            "gadgets.../etc.volume",
+        ] {
+            assert_eq!(route_setting_key(key), None, "{key}");
+        }
     }
 
     // ---------------------------------------------------
@@ -1935,7 +1955,7 @@ pub(crate) mod setting_dispatch {
     fn two_slots() -> (Vec<GadgetSlot>, Arc<RecordingGadget>, Arc<RecordingGadget>) {
         let first = fixture(
             RecordingGadget {
-                id: "first",
+                id: gid("first"),
                 ..RecordingGadget::default()
             },
             true,
@@ -1943,7 +1963,7 @@ pub(crate) mod setting_dispatch {
         .already_running();
         let second = fixture(
             RecordingGadget {
-                id: "second",
+                id: gid("second"),
                 ..RecordingGadget::default()
             },
             true,
@@ -1977,6 +1997,27 @@ pub(crate) mod setting_dispatch {
             *second.setting_changes.lock().expect("not poisoned"),
             [("theme".to_string(), json!("dark"))]
         );
+    }
+
+    #[test]
+    fn a_change_for_a_gadget_id_that_breaks_the_id_rule_is_ignored() {
+        let (slots, first, second) = two_slots();
+
+        deliver_setting_change(&slots, "enabled.First", json!(false));
+        deliver_setting_change(&slots, "gadgets.Not An Id.theme", json!("dark"));
+        deliver_setting_change(&slots, "gadgets..theme", json!("dark"));
+
+        for gadget in [first, second] {
+            assert_eq!(gadget.disables.load(Ordering::SeqCst), 0);
+            assert!(
+                gadget
+                    .setting_changes
+                    .lock()
+                    .expect("not poisoned")
+                    .is_empty()
+            );
+        }
+        assert!(slots.iter().all(GadgetSlot::is_active));
     }
 
     #[test]
@@ -2525,7 +2566,7 @@ pub(crate) mod setting_dispatch {
         let first = fixture(RecordingGadget::default(), true).already_running();
         let second = fixture(
             RecordingGadget {
-                id: "second",
+                id: gid("second"),
                 ..RecordingGadget::default()
             },
             true,
@@ -2608,7 +2649,7 @@ pub(crate) mod setting_dispatch {
         let first = fixture(RecordingGadget::default(), true).already_running();
         let second = fixture(
             RecordingGadget {
-                id: "second",
+                id: gid("second"),
                 ..RecordingGadget::default()
             },
             true,
@@ -2638,7 +2679,7 @@ pub(crate) mod setting_dispatch {
         let off = fixture(RecordingGadget::default().stuck_until_cut(), false);
         let plain = fixture(
             RecordingGadget {
-                id: "plain",
+                id: gid("plain"),
                 ..RecordingGadget::default().without_disable()
             },
             true,
@@ -2646,7 +2687,7 @@ pub(crate) mod setting_dispatch {
         .already_running();
         let busy = fixture(
             RecordingGadget {
-                id: "busy",
+                id: gid("busy"),
                 ..RecordingGadget::default().stuck_until_cut()
             },
             true,
@@ -2688,7 +2729,7 @@ pub(crate) mod setting_dispatch {
         let panicking = fixture(gadget, true).already_running();
         let next = fixture(
             RecordingGadget {
-                id: "next",
+                id: gid("next"),
                 ..RecordingGadget::default()
             },
             true,

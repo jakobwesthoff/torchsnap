@@ -21,6 +21,7 @@ use std::time::Duration;
 use gpui::{App, ImageFormat, RenderImage, Task};
 use torchsnap_core::error::{Chain, SharedError};
 use torchsnap_core::image_pool::DecodeSource;
+use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
 use torchsnap_ui::image::{DecodeRefusal, Fit, decode_box};
 
 use crate::bridge::call::BlockingPool;
@@ -104,21 +105,18 @@ impl LauncherJobs {
         }
     }
 
-    /// Runs `slot` of the entry `source`/`entry_id`. A job that panicked or
-    /// was lost answers with the failure the footer shows.
+    /// Runs `slot` of `entry`. A job that panicked or was lost answers with
+    /// the failure the footer shows.
     pub fn execute(
         &self,
-        source: &str,
-        entry_id: &str,
+        entry: &EntryRef,
         slot: ActionSlot,
         stamp: torchsnap_core::gadgets::UserStamp,
         cx: &App,
     ) -> Task<Result<PostAction, SharedError>> {
         let port = self.port.clone();
-        let (source, entry_id) = (source.to_owned(), entry_id.to_owned());
-        let job = self
-            .pool
-            .run(cx, move || port.execute(&source, &entry_id, slot, stamp));
+        let entry = entry.clone();
+        let job = self.pool.run(cx, move || port.execute(&entry, slot, stamp));
         cx.background_executor().spawn(async move {
             match job.await {
                 Ok(outcome) => outcome,
@@ -131,7 +129,7 @@ impl LauncherJobs {
     /// [`execute`](Self::execute) runs a row's.
     pub fn execute_inline(
         &self,
-        owner: &str,
+        owner: &GadgetId,
         key: &str,
         serial: u64,
         slot: ActionSlot,
@@ -139,7 +137,7 @@ impl LauncherJobs {
         cx: &App,
     ) -> Task<Result<PostAction, SharedError>> {
         let port = self.port.clone();
-        let (owner, key) = (owner.to_owned(), key.to_owned());
+        let (owner, key) = (owner.clone(), key.to_owned());
         let job = self.pool.run(cx, move || {
             port.execute_inline(&owner, &key, serial, slot, stamp)
         });
@@ -157,18 +155,18 @@ impl LauncherJobs {
     /// logged with its gadget.
     pub fn content_image(
         &self,
-        owner: &str,
+        owner: &GadgetId,
         bytes: Arc<[u8]>,
         box_px: (u32, u32),
         fit: Fit,
         cx: &App,
     ) -> Task<ContentLoad> {
         let pool = self.decode_pool;
-        let job = pool.run_decode(cx, DecodeSource::Gadget(owner.to_owned()), move || {
+        let job = pool.run_decode(cx, DecodeSource::Gadget(owner.clone()), move || {
             decode_content(&bytes, box_px, fit)
         });
         let deadline = cx.background_executor().timer(self.icon_deadline);
-        let owner = owner.to_owned();
+        let owner = owner.clone();
         cx.background_executor().spawn(async move {
             let outcome = within(job, deadline).await;
             if matches!(outcome, Decoded::Overran | Decoded::Unavailable) {
@@ -211,7 +209,7 @@ impl LauncherJobs {
     /// port names for it and `owner`, the gadget whose row shows it.
     pub fn icon(
         &self,
-        owner: &str,
+        owner: &GadgetId,
         request: EntryIcon,
         pixel_size: u32,
         cx: &App,

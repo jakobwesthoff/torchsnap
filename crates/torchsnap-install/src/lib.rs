@@ -77,7 +77,7 @@ pub use arrival::QueueArrival;
 pub use intake::InstallOrigin;
 pub use paths::InstallPaths;
 pub use pending::PendingChanges;
-pub use queue::{InstallQueue, InstallRequestView, QueueContext, RequestId};
+pub use queue::{InstallQueue, InstallRequestId, InstallRequestView, QueueContext};
 pub use registered::RegisteredGadgets;
 pub use staging::StagingArea;
 pub use submission::{
@@ -98,7 +98,7 @@ use decision::{
 };
 use pending::PendingChange;
 
-use torchsnap_gadget_manifest::validate_gadget_id;
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_source::source::{ArchiveSource, GadgetSource};
 
 // =========================================================
@@ -114,7 +114,7 @@ use torchsnap_gadget_source::source::{ArchiveSource, GadgetSource};
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstalledGadgetInfo {
-    pub id: String,
+    pub id: GadgetId,
     pub name: String,
     pub version: String,
     pub previous_version: Option<String>,
@@ -169,7 +169,7 @@ pub struct PendingGadget {
 fn pending_overview(
     pending: &PendingChanges,
     registered: &RegisteredGadgets,
-) -> HashMap<String, PendingGadget> {
+) -> HashMap<GadgetId, PendingGadget> {
     pending
         .overview()
         .into_iter()
@@ -190,7 +190,9 @@ fn pending_overview(
                 ),
                 // The archive of an uninstalled gadget that never loaded
                 // has no readable manifest, so only its id names it.
-                None if kind == pending::PendingKind::Uninstalled => (id.clone(), String::new()),
+                None if kind == pending::PendingKind::Uninstalled => {
+                    (id.to_string(), String::new())
+                }
                 None => return None,
             };
             Some((
@@ -223,7 +225,7 @@ pub struct GadgetInstaller {
     paths: InstallPaths,
     registered: RegisteredGadgets,
     pending: Mutex<PendingChanges>,
-    overview: watch::Sender<HashMap<String, PendingGadget>>,
+    overview: watch::Sender<HashMap<GadgetId, PendingGadget>>,
 }
 
 impl GadgetInstaller {
@@ -246,7 +248,7 @@ impl GadgetInstaller {
 
     /// Uninstall a user-installed gadget. Rejects built-in, system and
     /// dev gadgets.
-    pub fn uninstall(&self, gadget_id: &str) -> anyhow::Result<UninstallResult> {
+    pub fn uninstall(&self, gadget_id: &GadgetId) -> anyhow::Result<UninstallResult> {
         let mut pending = self.lock_pending();
         let result = uninstall(&self.paths, &self.registered, &mut pending, gadget_id);
         self.publish(&pending);
@@ -295,7 +297,7 @@ impl GadgetInstaller {
 
     /// Undo the install, replace or uninstall of `gadget_id` made in
     /// this session.
-    pub fn undo(&self, gadget_id: &str) -> anyhow::Result<UndoResult> {
+    pub fn undo(&self, gadget_id: &GadgetId) -> anyhow::Result<UndoResult> {
         let mut pending = self.lock_pending();
         let result = undo(&self.paths, &self.registered, &mut pending, gadget_id);
         self.publish(&pending);
@@ -304,12 +306,12 @@ impl GadgetInstaller {
 
     /// Changes made since startup that wait for a restart, keyed by
     /// gadget id. The restart bar counts its entries.
-    pub fn pending_overview(&self) -> HashMap<String, PendingGadget> {
+    pub fn pending_overview(&self) -> HashMap<GadgetId, PendingGadget> {
         pending_overview(&self.lock_pending(), &self.registered)
     }
 
     /// The pending overview now and after each change to it.
-    pub fn subscribe_pending(&self) -> watch::Receiver<HashMap<String, PendingGadget>> {
+    pub fn subscribe_pending(&self) -> watch::Receiver<HashMap<GadgetId, PendingGadget>> {
         self.overview.subscribe()
     }
 
@@ -354,7 +356,7 @@ fn install_staged(
     staged: &staging::StagedArchive,
 ) -> anyhow::Result<InstalledGadgetInfo> {
     let manifest = staged.manifest().clone();
-    let gadget_id = manifest.gadget.id.as_str().to_string();
+    let gadget_id = manifest.gadget.id.clone();
 
     let decision = decide_install(
         registered.get(&gadget_id),
@@ -417,7 +419,7 @@ fn undo(
     paths: &InstallPaths,
     registered: &RegisteredGadgets,
     pending: &mut PendingChanges,
-    gadget_id: &str,
+    gadget_id: &GadgetId,
 ) -> anyhow::Result<UndoResult> {
     let Some(change) = pending.get(gadget_id).cloned() else {
         anyhow::bail!("nothing to undo for `{gadget_id}` in this session");
@@ -497,7 +499,7 @@ fn undo(
 fn restored_version(
     paths: &InstallPaths,
     registered: &RegisteredGadgets,
-    gadget_id: &str,
+    gadget_id: &GadgetId,
 ) -> Option<String> {
     registered.get(gadget_id)?;
     match manifest_of_archive(&paths.archive(gadget_id)) {
@@ -521,21 +523,18 @@ fn manifest_of_archive(archive: &Path) -> anyhow::Result<torchsnap_gadget_manife
 // =========================================================
 
 /// Whether `gadgets/<id>.torchsnap` is on disk, as a file or as a link to
-/// one. The id is checked first: it becomes a path, and an id that is not
-/// a valid gadget id may climb out of the gadgets directory. A link counts
-/// because discovery loads through links and every operation here moves or
-/// removes the link itself; a directory of that name is not an archive.
-fn archive_present(paths: &InstallPaths, gadget_id: &str) -> bool {
-    validate_gadget_id(gadget_id).is_ok()
-        && std::fs::symlink_metadata(paths.archive(gadget_id))
-            .is_ok_and(|metadata| !metadata.is_dir())
+/// one. A link counts because discovery loads through links and every
+/// operation here moves or removes the link itself; a directory of that
+/// name is not an archive.
+fn archive_present(paths: &InstallPaths, gadget_id: &GadgetId) -> bool {
+    std::fs::symlink_metadata(paths.archive(gadget_id)).is_ok_and(|metadata| !metadata.is_dir())
 }
 
 fn uninstall(
     paths: &InstallPaths,
     registered: &RegisteredGadgets,
     pending: &mut PendingChanges,
-    gadget_id: &str,
+    gadget_id: &GadgetId,
 ) -> anyhow::Result<UninstallResult> {
     uninstall_with(paths, registered, pending, gadget_id, false)
 }
@@ -546,7 +545,7 @@ fn uninstall_with(
     paths: &InstallPaths,
     registered: &RegisteredGadgets,
     pending: &mut PendingChanges,
-    gadget_id: &str,
+    gadget_id: &GadgetId,
     unloaded_ok: bool,
 ) -> anyhow::Result<UninstallResult> {
     let registration = registered.get(gadget_id);
@@ -559,7 +558,7 @@ fn uninstall_with(
     // The marker of an uninstall deletes the data of the id. An archive
     // under a bundled id that nothing registered is not that gadget's,
     // and the data is.
-    if registration.is_none() && registered.bundled_ids().iter().any(|id| id == gadget_id) {
+    if registration.is_none() && registered.bundled_ids().contains(gadget_id) {
         anyhow::bail!(
             "the id `{gadget_id}` is reserved for the gadget of that id that ships with Torchsnap; remove the file by hand"
         );

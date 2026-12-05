@@ -30,6 +30,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use serde::Serialize;
+use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_settings::SettingsStore;
 
 use torchsnap_settings::notifier::{SettingsNotifier, SettingsWatch};
@@ -92,7 +93,7 @@ pub fn is_view_item(item_id: &str) -> bool {
 /// `FrecencyStore::apply_scores` works generically over both.
 pub trait FrecencyTarget {
     /// The item ID used to look up the frecency score.
-    fn item_id(&self) -> &str;
+    fn item_id(&self) -> &ItemId;
     /// Add a bonus to this item's search score.
     fn boost_score(&mut self, bonus: u32);
 }
@@ -105,7 +106,7 @@ pub trait FrecencyTarget {
 /// by `top_items()` for empty-query cases (e.g., emoji picker).
 #[derive(Debug, Clone)]
 pub struct FrecencyItem {
-    pub item_id: String,
+    pub item_id: ItemId,
     pub score: u32,
 }
 
@@ -120,7 +121,7 @@ pub struct FrecencyItem {
 pub struct FrecencyStats {
     pub total_events: u64,
     pub unique_items: u64,
-    pub events_by_gadget: HashMap<String, u64>,
+    pub events_by_gadget: HashMap<GadgetId, u64>,
     /// Millisecond timestamp of the oldest event, or `None` if
     /// the database is empty.
     pub oldest_event: Option<i64>,
@@ -167,7 +168,7 @@ impl FrecencyStore {
     // Public API
     // -------------------------------------------------------
 
-    /// Record a selection event for the given (gadget_id, item_id).
+    /// Record a selection event for `entry`.
     ///
     /// No-op when frecency is disabled. After inserting, prunes
     /// events beyond the per-item cap.
@@ -176,7 +177,7 @@ impl FrecencyStore {
     /// `GadgetHost::execute()`. Gadgets should only call `record()`
     /// directly (via `GadgetFrecency`) for custom UI interactions
     /// that bypass `execute()`.
-    pub fn record(&self, gadget_id: &str, item_id: &str) {
+    pub fn record(&self, entry: &EntryRef) {
         if !self.is_enabled() {
             return;
         }
@@ -189,8 +190,8 @@ impl FrecencyStore {
             "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
              VALUES (?, ?, ?)",
             &[
-                SqlValue::from(gadget_id),
-                SqlValue::from(item_id),
+                SqlValue::from(entry.gadget.as_str()),
+                SqlValue::from(entry.item.as_str()),
                 SqlValue::from(now),
             ],
         ) {
@@ -206,10 +207,10 @@ impl FrecencyStore {
                  ORDER BY timestamp DESC LIMIT ?\
              )",
             &[
-                SqlValue::from(gadget_id),
-                SqlValue::from(item_id),
-                SqlValue::from(gadget_id),
-                SqlValue::from(item_id),
+                SqlValue::from(entry.gadget.as_str()),
+                SqlValue::from(entry.item.as_str()),
+                SqlValue::from(entry.gadget.as_str()),
+                SqlValue::from(entry.item.as_str()),
                 SqlValue::from(MAX_EVENTS_PER_ITEM),
             ],
         ) {
@@ -224,7 +225,7 @@ impl FrecencyStore {
     // `GadgetFrecency::score` for native gadgets scoring one item at
     // a time, which has no in-repo caller.
     #[allow(dead_code)]
-    pub fn score(&self, gadget_id: &str, item_id: &str) -> u32 {
+    pub fn score(&self, entry: &EntryRef) -> u32 {
         if !self.is_enabled() {
             return 0;
         }
@@ -235,7 +236,10 @@ impl FrecencyStore {
             .query_map(
                 "SELECT timestamp FROM frecency_events \
                  WHERE gadget_id = ? AND item_id = ?",
-                &[SqlValue::from(gadget_id), SqlValue::from(item_id)],
+                &[
+                    SqlValue::from(entry.gadget.as_str()),
+                    SqlValue::from(entry.item.as_str()),
+                ],
                 |row| row.get::<i64>(0),
             )
             .unwrap_or_else(|error| {
@@ -252,11 +256,11 @@ impl FrecencyStore {
     /// are omitted from the map, and so are ids in the prefix of the views:
     /// a result row cannot be a view's item, and its bonus would be the
     /// view item's. Chunks the IN clause at 500 items defensively.
-    pub fn scores(&self, gadget_id: &str, item_ids: &[&str]) -> HashMap<String, u32> {
-        let item_ids: Vec<&str> = item_ids
+    pub fn scores(&self, gadget_id: &GadgetId, item_ids: &[&ItemId]) -> HashMap<ItemId, u32> {
+        let item_ids: Vec<&ItemId> = item_ids
             .iter()
             .copied()
-            .filter(|item_id| !is_view_item(item_id))
+            .filter(|item_id| !is_view_item(item_id.as_str()))
             .collect();
         if !self.is_enabled() || item_ids.is_empty() {
             return HashMap::new();
@@ -280,12 +284,12 @@ impl FrecencyStore {
 
     /// Batch-fetch frecency scores and apply them as additive
     /// bonuses to a mutable slice of results.
-    pub fn apply_scores(&self, gadget_id: &str, results: &mut [impl FrecencyTarget]) {
+    pub fn apply_scores(&self, gadget_id: &GadgetId, results: &mut [impl FrecencyTarget]) {
         if !self.is_enabled() || results.is_empty() {
             return;
         }
 
-        let ids: Vec<&str> = results.iter().map(|r| r.item_id()).collect();
+        let ids: Vec<&ItemId> = results.iter().map(|r| r.item_id()).collect();
         let scores = self.scores(gadget_id, &ids);
 
         for result in results.iter_mut() {
@@ -309,7 +313,7 @@ impl FrecencyStore {
     /// limit counts after the filter.
     pub fn top_items(
         &self,
-        gadget_id: &str,
+        gadget_id: &GadgetId,
         view: Option<&str>,
         limit: usize,
     ) -> Vec<FrecencyItem> {
@@ -323,7 +327,7 @@ impl FrecencyStore {
             .db
             .query_map(
                 "SELECT item_id, timestamp FROM frecency_events WHERE gadget_id = ?",
-                &[SqlValue::from(gadget_id)],
+                &[SqlValue::from(gadget_id.as_str())],
                 |row| Ok((row.get::<String>(0)?, row.get::<i64>(1)?)),
             )
             .unwrap_or_else(|error| {
@@ -333,11 +337,11 @@ impl FrecencyStore {
 
         // Group timestamps by item_id.
         let view_prefix = view.map(|name| format!("view:{name}:"));
-        let mut grouped: HashMap<String, Vec<i64>> = HashMap::new();
+        let mut grouped: HashMap<ItemId, Vec<i64>> = HashMap::new();
         for (item_id, ts) in rows {
             let key = match &view_prefix {
-                Some(prefix) => item_id.strip_prefix(prefix.as_str()).map(str::to_owned),
-                None => (!is_view_item(&item_id)).then_some(item_id),
+                Some(prefix) => item_id.strip_prefix(prefix.as_str()).map(ItemId::from),
+                None => (!is_view_item(&item_id)).then(|| ItemId::from(item_id)),
             };
             if let Some(key) = key {
                 grouped.entry(key).or_default().push(ts);
@@ -398,9 +402,17 @@ impl FrecencyStore {
             )
             .context("count events by gadget")?;
 
-        let events_by_gadget: HashMap<String, u64> = gadget_rows
+        // A row whose gadget id breaks the id rule is logged and left out of
+        // the per-gadget counts.
+        let events_by_gadget: HashMap<GadgetId, u64> = gadget_rows
             .into_iter()
-            .map(|(id, count)| (id, count as u64))
+            .filter_map(|(id, count)| match GadgetId::new(&id) {
+                Ok(id) => Some((id, count as u64)),
+                Err(error) => {
+                    log::warn!("frecency: skip the events of the gadget id `{id}`: {error}");
+                    None
+                }
+            })
             .collect();
 
         let oldest_event: Option<i64> = self
@@ -425,7 +437,7 @@ impl FrecencyStore {
     /// under `app_data_dir`, if there is one. It runs when an uninstall
     /// finishes, before the store opens, so a gadget installed later under
     /// the same id starts without the old usage.
-    pub fn forget_gadget(app_data_dir: &Path, gadget_id: &str) -> Result<()> {
+    pub fn forget_gadget(app_data_dir: &Path, gadget_id: &GadgetId) -> Result<()> {
         let db_path = app_data_dir.join("frecency.sqlite3");
         if !db_path.exists() {
             return Ok(());
@@ -433,7 +445,7 @@ impl FrecencyStore {
         let db = SqlStorage::open(db_path, schema::MIGRATIONS).context("open frecency database")?;
         db.execute(
             "DELETE FROM frecency_events WHERE gadget_id = ?",
-            &[SqlValue::from(gadget_id)],
+            &[SqlValue::from(gadget_id.as_str())],
         )
         .context("delete the frecency events of the gadget")?;
         Ok(())
@@ -465,15 +477,22 @@ impl FrecencyStore {
 
     /// Fetch all timestamps for a set of item_ids within a single
     /// gadget, grouped by item_id. Used internally by `scores()`.
-    fn fetch_timestamps(&self, gadget_id: &str, item_ids: &[&str]) -> HashMap<String, Vec<i64>> {
-        let id_list: Vec<SqlValue> = item_ids.iter().map(|id| SqlValue::from(*id)).collect();
+    fn fetch_timestamps(
+        &self,
+        gadget_id: &GadgetId,
+        item_ids: &[&ItemId],
+    ) -> HashMap<ItemId, Vec<i64>> {
+        let id_list: Vec<SqlValue> = item_ids
+            .iter()
+            .map(|id| SqlValue::from(id.as_str()))
+            .collect();
 
         let rows = self
             .db
             .query_map(
                 "SELECT item_id, timestamp FROM frecency_events \
                  WHERE gadget_id = ? AND item_id IN (?)",
-                &[SqlValue::from(gadget_id), SqlValue::List(id_list)],
+                &[SqlValue::from(gadget_id.as_str()), SqlValue::List(id_list)],
                 |row| Ok((row.get::<String>(0)?, row.get::<i64>(1)?)),
             )
             .unwrap_or_else(|error| {
@@ -481,9 +500,9 @@ impl FrecencyStore {
                 Vec::new()
             });
 
-        let mut grouped: HashMap<String, Vec<i64>> = HashMap::new();
+        let mut grouped: HashMap<ItemId, Vec<i64>> = HashMap::new();
         for (item_id, ts) in rows {
-            grouped.entry(item_id).or_default().push(ts);
+            grouped.entry(ItemId::from(item_id)).or_default().push(ts);
         }
         grouped
     }

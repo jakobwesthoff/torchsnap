@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_gadget_manifest::test_support::gid;
 
 fn manifest(version: &str) -> Manifest {
     Manifest::parse(&format!(
@@ -21,7 +22,7 @@ fn manifest(version: &str) -> Manifest {
 
 fn version_on_disk(pending: &PendingChanges) -> Option<String> {
     pending
-        .get("weather")
+        .get(&gid("weather"))
         .and_then(PendingChange::manifest)
         .map(|m| m.gadget.version.clone())
 }
@@ -30,10 +31,10 @@ fn version_on_disk(pending: &PendingChanges) -> Option<String> {
 fn fresh_install_is_recorded_with_its_manifest() {
     let mut pending = PendingChanges::default();
 
-    pending.record_install("weather", manifest("1.0.0"));
+    pending.record_install(&gid("weather"), manifest("1.0.0"));
 
     assert!(matches!(
-        pending.get("weather"),
+        pending.get(&gid("weather")),
         Some(PendingChange::Installed { .. })
     ));
     assert_eq!(version_on_disk(&pending).as_deref(), Some("1.0.0"));
@@ -42,12 +43,12 @@ fn fresh_install_is_recorded_with_its_manifest() {
 #[test]
 fn replacing_a_pending_install_stays_an_install() {
     let mut pending = PendingChanges::default();
-    pending.record_install("weather", manifest("1.0.0"));
+    pending.record_install(&gid("weather"), manifest("1.0.0"));
 
-    pending.record_replace("weather", Some("1.0.0"), manifest("1.1.0"));
+    pending.record_replace(&gid("weather"), Some("1.0.0"), manifest("1.1.0"));
 
     assert!(matches!(
-        pending.get("weather"),
+        pending.get(&gid("weather")),
         Some(PendingChange::Installed { .. })
     ));
     assert_eq!(version_on_disk(&pending).as_deref(), Some("1.1.0"));
@@ -57,10 +58,10 @@ fn replacing_a_pending_install_stays_an_install() {
 fn replacing_a_registered_gadget_remembers_the_running_version() {
     let mut pending = PendingChanges::default();
 
-    pending.record_replace("weather", Some("1.0.0"), manifest("1.1.0"));
+    pending.record_replace(&gid("weather"), Some("1.0.0"), manifest("1.1.0"));
 
     assert!(matches!(
-        pending.get("weather"),
+        pending.get(&gid("weather")),
         Some(PendingChange::Replaced { previous_version, .. }) if previous_version.as_deref() == Some("1.0.0")
     ));
     assert_eq!(version_on_disk(&pending).as_deref(), Some("1.1.0"));
@@ -69,12 +70,12 @@ fn replacing_a_registered_gadget_remembers_the_running_version() {
 #[test]
 fn a_second_replace_keeps_the_running_version() {
     let mut pending = PendingChanges::default();
-    pending.record_replace("weather", Some("1.0.0"), manifest("1.1.0"));
+    pending.record_replace(&gid("weather"), Some("1.0.0"), manifest("1.1.0"));
 
-    pending.record_replace("weather", Some("1.1.0"), manifest("1.2.0"));
+    pending.record_replace(&gid("weather"), Some("1.1.0"), manifest("1.2.0"));
 
     assert!(matches!(
-        pending.get("weather"),
+        pending.get(&gid("weather")),
         Some(PendingChange::Replaced { previous_version, .. }) if previous_version.as_deref() == Some("1.0.0")
     ));
     assert_eq!(version_on_disk(&pending).as_deref(), Some("1.2.0"));
@@ -84,11 +85,11 @@ fn a_second_replace_keeps_the_running_version() {
 fn replacing_an_archive_that_did_not_load_remembers_no_running_version() {
     let mut pending = PendingChanges::default();
 
-    pending.record_replace("weather", None, manifest("1.1.0"));
-    pending.record_replace("weather", None, manifest("1.2.0"));
+    pending.record_replace(&gid("weather"), None, manifest("1.1.0"));
+    pending.record_replace(&gid("weather"), None, manifest("1.2.0"));
 
     assert!(matches!(
-        pending.get("weather"),
+        pending.get(&gid("weather")),
         Some(PendingChange::Replaced {
             previous_version: None,
             ..
@@ -100,21 +101,21 @@ fn replacing_an_archive_that_did_not_load_remembers_no_running_version() {
 #[test]
 fn forgetting_a_replace_removes_the_record() {
     let mut pending = PendingChanges::default();
-    pending.record_replace("weather", Some("1.0.0"), manifest("1.1.0"));
+    pending.record_replace(&gid("weather"), Some("1.0.0"), manifest("1.1.0"));
 
-    pending.forget("weather");
+    pending.forget(&gid("weather"));
 
-    assert!(pending.get("weather").is_none());
+    assert!(pending.get(&gid("weather")).is_none());
 }
 
 #[test]
 fn uninstalling_a_pending_install_removes_the_record() {
     let mut pending = PendingChanges::default();
-    pending.record_install("weather", manifest("1.0.0"));
+    pending.record_install(&gid("weather"), manifest("1.0.0"));
 
-    pending.record_uninstall("weather", false);
+    pending.record_uninstall(&gid("weather"), false);
 
-    assert!(pending.get("weather").is_none());
+    assert!(pending.get(&gid("weather")).is_none());
 }
 
 #[test]
@@ -122,13 +123,13 @@ fn uninstalling_a_registered_gadget_is_remembered() {
     for before in [None, Some("replaced")] {
         let mut pending = PendingChanges::default();
         if before.is_some() {
-            pending.record_replace("weather", Some("1.0.0"), manifest("1.1.0"));
+            pending.record_replace(&gid("weather"), Some("1.0.0"), manifest("1.1.0"));
         }
 
-        pending.record_uninstall("weather", true);
+        pending.record_uninstall(&gid("weather"), true);
 
         assert!(matches!(
-            pending.get("weather"),
+            pending.get(&gid("weather")),
             Some(PendingChange::Uninstalled)
         ));
         assert_eq!(version_on_disk(&pending), None);
@@ -141,12 +142,12 @@ fn uninstalling_a_registered_gadget_is_remembered() {
 #[test]
 fn reinstalling_after_uninstall_is_recorded_as_a_reinstall() {
     let mut pending = PendingChanges::default();
-    pending.record_uninstall("weather", true);
+    pending.record_uninstall(&gid("weather"), true);
 
-    pending.record_install("weather", manifest("1.0.0"));
+    pending.record_install(&gid("weather"), manifest("1.0.0"));
 
     assert!(matches!(
-        pending.get("weather"),
+        pending.get(&gid("weather")),
         Some(PendingChange::Reinstalled { .. })
     ));
     assert_eq!(pending.overview()["weather"], PendingKind::Reinstalled);
@@ -155,13 +156,13 @@ fn reinstalling_after_uninstall_is_recorded_as_a_reinstall() {
 #[test]
 fn replacing_a_reinstall_stays_a_reinstall() {
     let mut pending = PendingChanges::default();
-    pending.record_uninstall("weather", true);
-    pending.record_install("weather", manifest("1.0.0"));
+    pending.record_uninstall(&gid("weather"), true);
+    pending.record_install(&gid("weather"), manifest("1.0.0"));
 
-    pending.record_replace("weather", Some("1.0.0"), manifest("1.1.0"));
+    pending.record_replace(&gid("weather"), Some("1.0.0"), manifest("1.1.0"));
 
     assert!(matches!(
-        pending.get("weather"),
+        pending.get(&gid("weather")),
         Some(PendingChange::Reinstalled { .. })
     ));
     assert_eq!(version_on_disk(&pending).as_deref(), Some("1.1.0"));
@@ -173,13 +174,13 @@ fn replacing_a_reinstall_stays_a_reinstall() {
 #[test]
 fn uninstalling_a_reinstalled_registered_gadget_returns_to_uninstalled() {
     let mut pending = PendingChanges::default();
-    pending.record_uninstall("weather", true);
-    pending.record_install("weather", manifest("1.0.0"));
+    pending.record_uninstall(&gid("weather"), true);
+    pending.record_install(&gid("weather"), manifest("1.0.0"));
 
-    pending.record_uninstall("weather", true);
+    pending.record_uninstall(&gid("weather"), true);
 
     assert!(matches!(
-        pending.get("weather"),
+        pending.get(&gid("weather")),
         Some(PendingChange::Uninstalled)
     ));
 }
@@ -187,9 +188,9 @@ fn uninstalling_a_reinstalled_registered_gadget_returns_to_uninstalled() {
 #[test]
 fn the_overview_reports_each_recorded_kind() {
     let mut pending = PendingChanges::default();
-    pending.record_install("weather", manifest("1.0.0"));
-    pending.record_replace("calendar", Some("1.0.0"), manifest("1.1.0"));
-    pending.record_uninstall("zerotier", true);
+    pending.record_install(&gid("weather"), manifest("1.0.0"));
+    pending.record_replace(&gid("calendar"), Some("1.0.0"), manifest("1.1.0"));
+    pending.record_uninstall(&gid("zerotier"), true);
 
     let overview = pending.overview();
 

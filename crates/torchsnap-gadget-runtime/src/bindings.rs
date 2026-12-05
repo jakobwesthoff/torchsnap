@@ -58,6 +58,7 @@ wasmtime::component::bindgen!({
 // requires every imported interface to have an impl.
 
 use crate::runtime::GadgetState;
+use torchsnap_gadget_manifest::GadgetId;
 
 impl torchsnap::host::props::Host for GadgetState {}
 impl torchsnap::gadget::tree::Host for GadgetState {}
@@ -86,7 +87,7 @@ use torchsnap_host_api::commands::types as native;
 impl From<torchsnap_host_api::frecency::FrecencyItem> for torchsnap::host::frecency::FrecencyItem {
     fn from(item: torchsnap_host_api::frecency::FrecencyItem) -> Self {
         torchsnap::host::frecency::FrecencyItem {
-            key: item.item_id,
+            key: item.item_id.into(),
             score: item.score,
             props: Vec::new(),
         }
@@ -333,7 +334,7 @@ use torchsnap_network::website_metadata::favicon_url::{
 #[must_use = "warnings should be surfaced to the gadget's log"]
 pub fn resolve_catalog_entries_asset_icons(
     entries: &mut [native::CatalogEntry],
-    gadget_id: &str,
+    gadget_id: &GadgetId,
     app_icons: Option<&dyn ResolveAppIcon>,
 ) -> Vec<String> {
     let mut warnings = Vec::new();
@@ -345,7 +346,7 @@ pub fn resolve_catalog_entries_asset_icons(
 
 pub(crate) fn resolve_entry_icon(
     slot: &mut Option<native::EntryIcon>,
-    gadget_id: &str,
+    gadget_id: &GadgetId,
     app_icons: Option<&dyn ResolveAppIcon>,
     warnings: &mut Vec<String>,
 ) {

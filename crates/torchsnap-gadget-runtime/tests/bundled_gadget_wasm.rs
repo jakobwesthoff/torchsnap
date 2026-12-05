@@ -37,6 +37,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use torchsnap_gadget_manifest::test_support::gid;
 
 use torchsnap_base::paths::ParseTimeResolver;
 use torchsnap_caps::{
@@ -270,12 +271,12 @@ fn provision(
                 caps.website_metadata = Some(Arc::new(WebsiteMetadataCap::new(Arc::new(service))));
             }
             CapRequest::Settings => {
-                caps.settings = Some(Arc::new(GadgetSettings::new(Arc::clone(store), id)));
+                caps.settings = Some(Arc::new(GadgetSettings::new(Arc::clone(store), &gid(id))));
             }
             CapRequest::Frecency => {
                 let frecency = FrecencyStore::open(data, &SettingsNotifier::new(), store.as_ref())
                     .expect("the frecency store opens");
-                caps.frecency = Some(Arc::new(GadgetFrecency::new(Arc::new(frecency), id)));
+                caps.frecency = Some(Arc::new(GadgetFrecency::new(Arc::new(frecency), &gid(id))));
             }
             // Awake probes a fixed absolute path on the real disk, so the
             // manifest's pattern would let the test machine's
@@ -1197,6 +1198,7 @@ mod awake_with_a_backend {
     use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
     use torchsnap_caps::CommandCap;
     use torchsnap_console::{Collector, Level, Log};
+    use torchsnap_gadget_manifest::GadgetId;
     use torchsnap_host_api::commands::types::Effect;
     use torchsnap_host_api::gadget_contract::{GadgetEffectSink, UserStamp};
 
@@ -1266,12 +1268,12 @@ end if";
     struct RecordingSink(Mutex<Sender<Applied>>);
 
     impl GadgetEffectSink for RecordingSink {
-        fn apply(&self, gadget_id: &str, _stamp: Option<UserStamp>, effects: Vec<Effect>) {
+        fn apply(&self, gadget_id: &GadgetId, _stamp: Option<UserStamp>, effects: Vec<Effect>) {
             torchsnap_base::best_effort::discard(
                 self.0
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .send((gadget_id.to_owned(), effects)),
+                    .send((gadget_id.to_string(), effects)),
                 "a test that failed has stopped listening",
             );
         }

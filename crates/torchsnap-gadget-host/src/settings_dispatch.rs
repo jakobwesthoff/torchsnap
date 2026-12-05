@@ -108,7 +108,7 @@ fn guarded(what: &str, key: &str, work: impl FnOnce()) {
         // `None` as key-value would read as the gadget "null".
         match super::route_setting_key(key) {
             Some((gadget, _)) => log::error!(
-                gadget = gadget;
+                gadget = gadget.as_str();
                 "settings: {what} panicked while handling `{key}`: {message}"
             ),
             None => log::error!("settings: {what} panicked while handling `{key}`: {message}"),

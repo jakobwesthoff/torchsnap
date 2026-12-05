@@ -16,6 +16,7 @@ use crate::settings::notifier::SettingsNotifier;
 use crate::settings::{Durability, FileSettingsStore, SettingsStore};
 use crate::wasm::manifest::prefix_rules::PrefixContext;
 use torchsnap_console::testing::{collecting_console, quiet_console};
+use torchsnap_gadget_manifest::test_support::gid;
 
 const MINIMAL_FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -151,7 +152,7 @@ fn install_minimal(root: &Path, name: &str) {
 /// `bundled_ids` as the ids of the bundled gadgets.
 fn load_context<'a>(fixture: &'a mut Fixture, bundled_ids: &[&str]) -> GadgetLoadContext<'a> {
     let bundled = BundledGadgets {
-        gadgets: bundled_ids.iter().map(|id| (*id).to_owned()).collect(),
+        gadgets: bundled_ids.iter().map(|id| gid(id)).collect(),
         ..BundledGadgets::embedded()
     };
     GadgetLoadContext::new(
@@ -190,7 +191,7 @@ fn a_system_gadget_is_the_reference() {
     let mut fixture = fixture();
     let ctx = load_context(&mut fixture, &[]);
 
-    let context = prefix_context_for(&ctx, GadgetSourceKind::System, "calc");
+    let context = prefix_context_for(&ctx, GadgetSourceKind::System, &gid("calc"));
 
     assert!(matches!(context, PrefixContext::Bundled));
 }
@@ -200,7 +201,7 @@ fn a_user_gadget_is_checked_against_the_prefixes_of_every_bundled_gadget() {
     let mut fixture = fixture();
     let ctx = load_context(&mut fixture, &[]);
 
-    let context = prefix_context_for(&ctx, GadgetSourceKind::User, "mine");
+    let context = prefix_context_for(&ctx, GadgetSourceKind::User, &gid("mine"));
 
     let PrefixContext::Other(list) = context else {
         panic!("a user gadget is not bundled");
@@ -214,8 +215,8 @@ fn a_dev_gadget_listed_in_bundled_toml_is_bundled_and_an_unlisted_one_is_not() {
     let mut fixture = fixture();
     let ctx = load_context(&mut fixture, &["calculator"]);
 
-    let listed = prefix_context_for(&ctx, GadgetSourceKind::Dev, "calculator");
-    let unlisted = prefix_context_for(&ctx, GadgetSourceKind::Dev, "hello-world");
+    let listed = prefix_context_for(&ctx, GadgetSourceKind::Dev, &gid("calculator"));
+    let unlisted = prefix_context_for(&ctx, GadgetSourceKind::Dev, &gid("hello-world"));
 
     assert!(matches!(listed, PrefixContext::Bundled));
     assert!(matches!(unlisted, PrefixContext::Other(_)));
@@ -226,7 +227,7 @@ fn a_user_gadget_that_takes_a_bundled_id_is_not_bundled() {
     let mut fixture = fixture();
     let ctx = load_context(&mut fixture, &["calculator"]);
 
-    let context = prefix_context_for(&ctx, GadgetSourceKind::User, "calculator");
+    let context = prefix_context_for(&ctx, GadgetSourceKind::User, &gid("calculator"));
 
     assert!(matches!(context, PrefixContext::Other(_)));
 }
@@ -237,9 +238,10 @@ fn a_user_gadget_may_not_claim_a_prefix_under_a_bundled_one_while_the_bundled_ga
     let ctx = load_context(&mut fixture, &[]);
     // The calculator loads from the system root with a manifest that
     // names no prefix, and it never runs.
-    prefix_context_for(&ctx, GadgetSourceKind::System, "calculator");
+    prefix_context_for(&ctx, GadgetSourceKind::System, &gid("calculator"));
 
-    let PrefixContext::Other(bundled) = prefix_context_for(&ctx, GadgetSourceKind::User, "mine")
+    let PrefixContext::Other(bundled) =
+        prefix_context_for(&ctx, GadgetSourceKind::User, &gid("mine"))
     else {
         panic!("a user gadget is not bundled");
     };
@@ -257,6 +259,15 @@ fn the_bundled_ids_are_the_ones_of_the_embedded_list() {
     assert!(!ids.iter().any(|id| id == "hello-world"), "{ids:?}");
 }
 
+/// The list is read into gadget ids, so an id that breaks the id rule
+/// refuses the whole list instead of reserving a name no gadget can take.
+#[test]
+fn a_bundled_list_with_an_invalid_id_is_refused() {
+    let refused = toml::from_str::<BundledGadgets>("gadgets = [\"calculator\", \"Not An Id\"]")
+        .expect_err("an id with capitals and spaces");
+    assert!(refused.to_string().contains("Not An Id"), "{refused}");
+}
+
 #[test]
 fn the_native_gadgets_register_as_builtin() {
     let mut fixture = fixture();
@@ -271,7 +282,7 @@ fn the_native_gadgets_register_as_builtin() {
     );
 
     let sources = fixture.host.gadget_sources();
-    let mut ids: Vec<&str> = sources.keys().map(String::as_str).collect();
+    let mut ids: Vec<&str> = sources.keys().map(GadgetId::as_str).collect();
     ids.sort();
     assert_eq!(
         ids,
@@ -553,7 +564,7 @@ fn a_user_gadget_that_describes_a_prefix_under_a_bundled_one_fails_to_enable() {
 
     fixture
         .host
-        .retry_enable("under-bundled-gadget")
+        .retry_enable(&gid("under-bundled-gadget"))
         .expect("the switch is on");
 
     let failures = fixture.host.enable_failures();
@@ -588,7 +599,7 @@ fn an_enabled_gadget_keeps_its_compiled_file_in_the_compile_cache_of_its_home() 
 
     fixture
         .host
-        .retry_enable("minimal-gadget")
+        .retry_enable(&gid("minimal-gadget"))
         .expect("the switch is on");
 
     let cache = fixture
@@ -639,7 +650,7 @@ fn load_with_minimal_gadget_bundled(
 ) -> anyhow::Result<usize> {
     let resources = fixture.dir.path().join("resources");
     let bundled = BundledGadgets {
-        gadgets: vec!["minimal-gadget".to_owned()],
+        gadgets: vec![gid("minimal-gadget")],
         ..BundledGadgets::embedded()
     };
     load_wasm_gadgets_listing(

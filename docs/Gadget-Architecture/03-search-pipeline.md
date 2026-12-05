@@ -36,7 +36,7 @@ of its source, and an empty batch removes the source
 (`ResultSet::apply_batch`, `windows/launcher/results.rs`). All batches
 are merged and sorted with `compare_entries`.
 
-`GadgetHost::execute(source, entry_id, slot, stamp, services)` runs the
+`GadgetHost::execute(entry, slot, stamp, services)` runs the
 action in `slot` of an entry. Its doc requires callers to invoke it
 from a thread with a current Tokio runtime.
 
@@ -259,7 +259,7 @@ The key `(score DESC, source ASC, id ASC)` is implemented in:
 `EntryStore` (`crates/torchsnap-host-api/src/entry_store.rs`) bridges the gap between
 the search phase and the execute phase. It holds the `ScoredEntry`
 values of the most recent search, keyed by
-`(source_gadget_id, entry_id)`, together with the current search
+`EntryRef` (the gadget's id and the item id), together with the current search
 generation, both under one `RwLock`.
 
 - **During search**, `entry_store.begin_search()` runs at the top of
@@ -270,8 +270,8 @@ generation, both under one `RwLock`.
   cancelling the previous one, so an older search can still deliver
   results. The store drops inserts from any generation but the
   current one.
-- **During execute**, `GadgetHost::execute(source, entry_id, slot)`
-  looks up the entry with `entry_store.get(source, entry_id)` and
+- **During execute**, `GadgetHost::execute(entry, slot)`
+  looks up the entry with `entry_store.get(entry)` and
   takes the command of the action in `slot`
   (`resolve_command` in `crates/torchsnap-gadget-host/src/lib.rs`). That command goes to the
   gadget's `execute_stamped()`, which for a WASM gadget sends it as

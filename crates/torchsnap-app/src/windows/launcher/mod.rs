@@ -29,6 +29,7 @@ use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry, SnapshotView}
 
 use self::root::LauncherRoot;
 use torchsnap_core::settings::keys;
+use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::layout::{Card, SearchRow};
 use torchsnap_ui::motion;
@@ -131,7 +132,7 @@ const DEVELOPER_TOOLS_ID: &str = "devtools";
 /// The "Developer Tools" entry, which has no console to open while the dev
 /// console is off.
 fn is_developer_tools(entry: &SourcedEntry) -> bool {
-    entry.source == DEVELOPER_TOOLS_SOURCE && entry.id == DEVELOPER_TOOLS_ID
+    entry.source.as_str() == DEVELOPER_TOOLS_SOURCE && entry.id.as_str() == DEVELOPER_TOOLS_ID
 }
 
 /// The icon cache holds about four screens of rows.
@@ -209,7 +210,7 @@ enum Stop {
 /// laid out for.
 #[derive(Debug, Clone, PartialEq)]
 struct InlineMeasure {
-    owner: String,
+    owner: GadgetId,
     key: String,
     height: f32,
 }
@@ -219,11 +220,10 @@ struct InlineMeasure {
 #[derive(Debug, Clone)]
 enum Address {
     Row {
-        source: String,
-        id: String,
+        entry: EntryRef,
     },
     Inline {
-        owner: String,
+        owner: GadgetId,
         key: String,
         serial: u64,
     },
@@ -245,8 +245,7 @@ impl Runnable {
     fn row(entry: &SourcedEntry) -> Self {
         Self {
             address: Address::Row {
-                source: entry.source.clone(),
-                id: entry.id.clone(),
+                entry: entry.entry_ref(),
             },
             title: entry.title.clone(),
             actions: entry.actions.clone(),
@@ -349,7 +348,7 @@ pub struct Launcher {
     /// What Escape goes back to from a view an action or a view opened.
     stack: Vec<view_stack::StackLevel>,
     /// The row to select when a Back's search brings it again.
-    remembered_row: Option<(String, String)>,
+    remembered_row: Option<EntryRef>,
     stop: Stop,
     /// The user moved the selection since the query last changed. Until
     /// then the selection follows the best answer: the inline view when
@@ -949,7 +948,7 @@ impl Launcher {
 
     /// Shows the host's note about `gadget` in the footer for
     /// [`NOTE_TIME`], or until the next key.
-    fn show_note(&mut self, gadget: &str, text: &str, cx: &mut Context<Self>) {
+    fn show_note(&mut self, gadget: &GadgetId, text: &str, cx: &mut Context<Self>) {
         let name = gadget_effects::gadget_name(gadget, cx);
         let line = FooterLine::error(format!("{name}: {text}"));
         self.footer_line = Some(line.clone());
@@ -1092,12 +1091,12 @@ impl Launcher {
         // under the pointer drew, so a row that went or changed since then
         // runs nothing.
         let row = match &target.address {
-            Address::Row { source, id } => {
+            Address::Row { entry: address } => {
                 let current = self
                     .results
                     .entries()
                     .iter()
-                    .find(|entry| &entry.source == source && &entry.id == id);
+                    .find(|entry| entry.source == address.gadget && entry.id == address.item);
                 match (current, &target.shown) {
                     (Some(current), Some(shown)) if same_row(shown, current) => {
                         Some(current.clone())
@@ -1173,7 +1172,7 @@ impl Launcher {
         let stamp = session::interaction(cx).bump();
         cx.spawn_in(window, async move |this, cx| {
             let Ok(job) = cx.update(|_, cx| match &target.address {
-                Address::Row { source, id } => jobs.execute(source, id, slot, stamp, cx),
+                Address::Row { entry } => jobs.execute(entry, slot, stamp, cx),
                 Address::Inline { owner, key, serial } => {
                     jobs.execute_inline(owner, key, *serial, slot, stamp, cx)
                 }
@@ -1194,7 +1193,7 @@ impl Launcher {
                 Ok(PostAction::OpenView(ask)) => {
                     // A view an action asks for is its own gadget's.
                     let gadget = match &target.address {
-                        Address::Row { source, .. } => source.clone(),
+                        Address::Row { entry } => entry.gadget.clone(),
                         Address::Inline { owner, .. } => owner.clone(),
                     };
                     let request = view_stack::RequestedView {
@@ -1271,7 +1270,7 @@ impl Launcher {
             .failed_gadgets()
             .into_iter()
             .map(|(id, name)| GadgetProblem {
-                key: id,
+                key: id.to_string(),
                 line: format!("{name} failed to start"),
                 kind: ProblemKind::Start,
             });
@@ -1751,12 +1750,12 @@ impl Launcher {
         let scale = window.scale_factor();
         let tree_assets = |icons: &[(torchsnap_ui_kit::Icon, f32)],
                            entries: &HashMap<torchsnap_ui_kit::Icon, EntryIcon>,
-                           owner: &str| {
+                           owner: &GadgetId| {
             icons
                 .iter()
                 .filter_map(|(icon, side)| {
                     let entry = entries.get(icon)?.clone();
-                    Some((entry, (side * scale).round() as u32, owner.to_owned()))
+                    Some((entry, (side * scale).round() as u32, owner.clone()))
                 })
                 .collect::<Vec<_>>()
         };
@@ -1770,7 +1769,7 @@ impl Launcher {
                 .unwrap_or_default()
         });
         let inline = inline.chain(view);
-        let assets: Vec<(EntryIcon, u32, String)> = inline
+        let assets: Vec<(EntryIcon, u32, GadgetId)> = inline
             .chain(rows)
             .filter(|(icon, _, _)| matches!(icon, EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_)))
             .collect();
@@ -1810,7 +1809,13 @@ impl Launcher {
     /// the task first runs, so a launcher that closes before that never
     /// starts it, and the launcher owns the task. The icon cache drops
     /// evicted textures from the atlas, which needs the window.
-    fn load_icon(&mut self, key: IconKey, owner: String, window: &Window, cx: &mut Context<Self>) {
+    fn load_icon(
+        &mut self,
+        key: IconKey,
+        owner: GadgetId,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         self.icons.mark_loading(key.clone());
         self.start_icon_task(key, owner, window, cx);
     }
@@ -1820,7 +1825,7 @@ impl Launcher {
     fn start_icon_task(
         &mut self,
         key: IconKey,
-        owner: String,
+        owner: GadgetId,
         window: &Window,
         cx: &mut Context<Self>,
     ) {

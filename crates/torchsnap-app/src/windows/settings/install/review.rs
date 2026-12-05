@@ -11,6 +11,7 @@
 //! written, "Any arguments" and "Any value" tags where the rule leaves a
 //! value to the gadget.
 
+use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_install::InstallRequestView;
 use torchsnap_install::decision::VersionRelation;
 use torchsnap_install::permission_groups::{
@@ -56,7 +57,7 @@ pub enum Body {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Identity {
     pub name_and_version: String,
-    pub id: String,
+    pub id: GadgetId,
     pub description: Option<String>,
     pub source_path: String,
     pub provenance: Option<String>,

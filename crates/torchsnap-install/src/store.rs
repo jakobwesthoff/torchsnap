@@ -6,6 +6,7 @@
 
 use anyhow::Context;
 
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_settings::store::SettingsStore;
 
 /// Remove every setting the host writes for a gadget and persist the
@@ -15,7 +16,10 @@ use torchsnap_settings::store::SettingsStore;
 /// and `gadgets.<id>.*`. Matching the exact key plus the prefix with
 /// its trailing dot keeps gadgets whose ids share a text prefix
 /// (`calc` and `calculator`) apart.
-pub fn strip_gadget_settings(settings: &dyn SettingsStore, gadget_id: &str) -> anyhow::Result<()> {
+pub fn strip_gadget_settings(
+    settings: &dyn SettingsStore,
+    gadget_id: &GadgetId,
+) -> anyhow::Result<()> {
     let enabled_key = format!("enabled.{gadget_id}");
     let prefix = format!("gadgets.{gadget_id}.");
     for key in settings.keys() {

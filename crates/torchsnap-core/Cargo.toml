@@ -39,6 +39,7 @@ torchsnap-markdown = { version = "0.0.0", path = "../torchsnap-markdown" }
 [target."cfg(unix)".dependencies]
 
 [dev-dependencies]
+torchsnap-gadget-manifest = { version = "0.1.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
 tokio = { version = "1.50.0", features = ["macros", "rt", "test-util"] }
 torchsnap-control = { path = "../torchsnap-control" }
 torchsnap-caps = { path = "../torchsnap-caps", features = ["test-support"] }

@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use anyhow::Context as _;
+use torchsnap_gadget_manifest::GadgetId;
 
 // =========================================================
 // Built-in gadgets
@@ -30,10 +31,10 @@ pub fn register_builtin_gadgets(
     // The name Settings lists, where the gadget has one.
     let mut outcomes = Vec::new();
     outcomes.push((
-        "builtin-commands",
+        crate::gadgets::commands::gadget_id(),
         "builtin-commands",
         host.register_with_caps::<crate::gadgets::commands::BuiltInCommandsGadget, _>(
-            "builtin-commands",
+            crate::gadgets::commands::gadget_id(),
             vec![],
             prov_ctx,
             None,
@@ -42,10 +43,10 @@ pub fn register_builtin_gadgets(
         ),
     ));
     outcomes.push((
-        "system-commands",
+        crate::gadgets::system_commands::gadget_id(),
         "system-commands",
         host.register_with_caps::<crate::gadgets::system_commands::SystemCommandsGadget, _>(
-            "system-commands",
+            crate::gadgets::system_commands::gadget_id(),
             crate::gadgets::system_commands::SystemCommandsGadget::cap_requests(),
             prov_ctx,
             None,
@@ -58,10 +59,10 @@ pub fn register_builtin_gadgets(
         ),
     ));
     outcomes.push((
-        "app-launcher",
+        crate::gadgets::app_launcher::gadget_id(),
         crate::gadgets::app_launcher::metadata().label,
         host.register_with_caps::<crate::gadgets::app_launcher::AppLauncherGadget, _>(
-            "app-launcher",
+            crate::gadgets::app_launcher::gadget_id(),
             crate::gadgets::app_launcher::AppLauncherGadget::cap_requests(),
             prov_ctx,
             None,
@@ -75,10 +76,10 @@ pub fn register_builtin_gadgets(
         ),
     ));
     outcomes.push((
-        "system-preferences",
+        crate::gadgets::system_preferences::gadget_id(),
         crate::gadgets::system_preferences::metadata().label,
         host.register_with_caps::<crate::gadgets::system_preferences::SystemPreferencesGadget, _>(
-            "system-preferences",
+            crate::gadgets::system_preferences::gadget_id(),
             crate::gadgets::system_preferences::SystemPreferencesGadget::cap_requests(),
             prov_ctx,
             None,
@@ -94,10 +95,10 @@ pub fn register_builtin_gadgets(
         ),
     ));
     outcomes.push((
-        "clipboard-manager",
+        crate::gadgets::clipboard::gadget_id(),
         crate::gadgets::clipboard::metadata().label,
         host.register_with_caps::<crate::gadgets::clipboard::ClipboardGadget, _>(
-            "clipboard-manager",
+            crate::gadgets::clipboard::gadget_id(),
             crate::gadgets::clipboard::ClipboardGadget::cap_requests(),
             prov_ctx,
             None,
@@ -181,7 +182,7 @@ fn load_wasm_gadgets_listing(
 
     let roots = crate::gadget_source::discovery::enumerate_search_roots(resource_dir, app_data_dir);
 
-    let mut loaded_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut loaded_ids: std::collections::HashSet<GadgetId> = std::collections::HashSet::new();
     let mut count: usize = 0;
 
     // Bundled gadgets load first, so their names are protected for the
@@ -218,10 +219,10 @@ fn load_wasm_gadgets_listing(
                     }
                 };
 
-            let id = source.manifest().gadget.id.as_str();
+            let id = &source.manifest().gadget.id;
             let display_name = source.manifest().gadget.name.as_str();
             if source_kind == crate::gadget_source::source::GadgetSourceKind::User
-                && ctx.bundled_ids.iter().any(|bundled| bundled == id)
+                && ctx.bundled_ids.contains(id)
             {
                 let error = anyhow::anyhow!(
                     "the id `{id}` is reserved for the gadget of that id that ships with Torchsnap"
@@ -251,10 +252,10 @@ fn load_wasm_gadgets_listing(
             // Subsequent appearances are skipped with a warning
             // so an install-time collision bug surfaces visibly
             // instead of silently.
-            let gadget_id = source.manifest().gadget.id.as_str().to_string();
+            let gadget_id = source.manifest().gadget.id.clone();
             if !loaded_ids.insert(gadget_id.clone()) {
                 crate::record!(
-                    console.for_gadget(&gadget_id),
+                    console.for_gadget(gadget_id.as_str()),
                     Warn,
                     "gadget.load",
                     path = path,
@@ -277,7 +278,7 @@ fn load_wasm_gadgets_listing(
                 .chain(manifest.max_size_warning())
             {
                 crate::record!(
-                    console.for_gadget(&gadget_id),
+                    console.for_gadget(gadget_id.as_str()),
                     Warn,
                     "gadget.load",
                     path = path;
@@ -297,7 +298,7 @@ fn load_wasm_gadgets_listing(
                         ));
                     }
                     crate::record!(
-                        console.for_gadget(&gadget_id),
+                        console.for_gadget(gadget_id.as_str()),
                         Info,
                         "gadget.load",
                         version = version,
@@ -324,7 +325,7 @@ fn load_wasm_gadgets_listing(
 fn prefix_context_for(
     ctx: &GadgetLoadContext,
     source_kind: crate::gadget_source::source::GadgetSourceKind,
-    gadget_id: &str,
+    gadget_id: &GadgetId,
 ) -> crate::wasm::manifest::prefix_rules::PrefixContext {
     use crate::wasm::manifest::prefix_rules::PrefixContext;
     // The id list names gadgets of the repository. A gadget of the same
@@ -346,9 +347,9 @@ fn prefix_context_for(
 /// describes.
 #[derive(Debug, serde::Deserialize)]
 struct BundledGadgets {
-    gadgets: Vec<String>,
+    gadgets: Vec<GadgetId>,
     #[serde(default)]
-    prefixes: std::collections::BTreeMap<String, Vec<String>>,
+    prefixes: std::collections::BTreeMap<GadgetId, Vec<String>>,
 }
 
 const BUNDLED_TOML: &str = include_str!(concat!(
@@ -369,7 +370,7 @@ impl BundledGadgets {
 
 /// The ids of `gadgets/bundled.toml`. They are reserved: no gadget of the
 /// user's directory loads or installs under one of them.
-pub fn bundled_gadget_ids() -> Vec<String> {
+pub fn bundled_gadget_ids() -> Vec<GadgetId> {
     BundledGadgets::embedded().gadgets
 }
 
@@ -433,7 +434,7 @@ struct GadgetLoadContext<'a> {
     bundled_prefixes: crate::wasm::manifest::prefix_rules::BundledPrefixes,
     /// Ids of the gadgets that ship with the app but load from the repository
     /// in a debug build, where no bundle exists.
-    bundled_ids: Vec<String>,
+    bundled_ids: Vec<GadgetId>,
     runtime: Arc<crate::wasm::runtime::WasmRuntime>,
     host: &'a mut crate::gadget_host::GadgetHost,
     console: &'a crate::console::Log,
@@ -469,8 +470,8 @@ fn load_single_wasm_gadget(
     ctx: &mut GadgetLoadContext,
     source: Arc<dyn crate::gadget_source::source::GadgetSource + Send + Sync>,
     source_kind: crate::gadget_source::source::GadgetSourceKind,
-) -> anyhow::Result<String> {
-    let gadget_id = source.manifest().gadget.id.as_str().to_string();
+) -> anyhow::Result<GadgetId> {
+    let gadget_id = source.manifest().gadget.id.clone();
     let manifest = source.manifest().clone();
     let source_path = source.root_path().to_path_buf();
 
@@ -481,8 +482,9 @@ fn load_single_wasm_gadget(
     let runtime = Arc::clone(&ctx.runtime);
     let console = ctx.console.clone();
     let app_data_dir = ctx.app_data_dir;
-    let compile_cache =
-        crate::wasm::runtime::compile_cache_dir(&app_data_dir.join("gadget-home").join(&gadget_id));
+    let compile_cache = crate::wasm::runtime::compile_cache_dir(
+        &app_data_dir.join("gadget-home").join(gadget_id.as_str()),
+    );
 
     let prefix_context = prefix_context_for(ctx, source_kind, &gadget_id);
 

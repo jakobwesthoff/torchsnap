@@ -6,6 +6,11 @@ license = "MPL-2.0"
 publish = false
 description = "The rules of a gadget's manifest.toml: its schema and every check the host runs when it reads one, shared by the host and the SDK's test harness"
 
+[features]
+# Constructors of ids for the tests of crates that depend on this one
+# (`test_support`). Only dev-dependencies may enable it.
+test-support = []
+
 # Native only: `torchsnap-core` takes it, and the SDK under its `testing`
 # feature. On the gadgets' `wasm32-wasip2` the crate is empty and takes no
 # dependency, so a check of the whole gadgets workspace for that target

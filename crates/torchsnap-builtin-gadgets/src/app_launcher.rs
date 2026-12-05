@@ -29,7 +29,7 @@
 use std::collections::HashSet;
 use std::panic;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError, RwLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -37,6 +37,7 @@ use anyhow::Context;
 
 use crate::platform::app_discovery::{AppDiscovery, DiscoveredApp};
 use torchsnap_caps::{CapRequest, OpenerPermissions, ProvisionedCaps};
+use torchsnap_gadget_manifest::{GadgetId, ItemId};
 use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
 use torchsnap_host_api::host::{OPEN_WAIT, OpenLimit};
 use torchsnap_images::icons::IconCache;
@@ -49,6 +50,10 @@ use torchsnap_settings::page::{ActionStyle, Item, Section, SettingsPage};
 
 /// How long before the cached app list is considered stale and
 /// a background refresh is triggered.
+/// The id of the gadget, built once from a literal that follows the id rule.
+static ID: LazyLock<GadgetId> =
+    LazyLock::new(|| GadgetId::new("app-launcher").expect("a literal that follows the id rule"));
+
 const REFRESH_INTERVAL_SECS: i64 = 300; // 5 minutes
 
 /// How long after a failed refresh searches start no new one.
@@ -200,7 +205,7 @@ fn replace_apps(
 ) -> anyhow::Result<usize> {
     let mut apps = discover_logged(discovery, kind)?;
     let valid_keys = extract_icons(icon_cache, discovery, &mut apps);
-    icon_cache.cleanup("app-launcher", &valid_keys);
+    icon_cache.cleanup(&ID, &valid_keys);
 
     let found = apps.len();
     let mut guard = cache.write().expect("app cache not poisoned");
@@ -369,7 +374,7 @@ fn extract_icons(
 
         let source_mtime = torchsnap_images::icons::source_mtime(&app.path);
 
-        if let Some(path) = icon_cache.ensure_icon("app-launcher", &key, source_mtime, || {
+        if let Some(path) = icon_cache.ensure_icon(&ID, &key, source_mtime, || {
             discovery
                 .icon(app)
                 .context("draw the icon of an application")
@@ -383,6 +388,11 @@ fn extract_icons(
 }
 
 /// How Settings presents this gadget.
+/// The id the host registers the gadget under.
+pub fn gadget_id() -> &'static GadgetId {
+    &ID
+}
+
 pub fn metadata() -> torchsnap_host_api::gadget_contract::GadgetMetadata {
     torchsnap_host_api::gadget_contract::GadgetMetadata {
         id: "app-launcher",
@@ -397,8 +407,8 @@ pub fn metadata() -> torchsnap_host_api::gadget_contract::GadgetMetadata {
 mod metadata_tests;
 
 impl Gadget for AppLauncherGadget {
-    fn id(&self) -> &str {
-        "app-launcher"
+    fn id(&self) -> &GadgetId {
+        &ID
     }
 
     // `disable()` is the default no-op, so quit does not wait for `enable()`.
@@ -433,7 +443,7 @@ impl Gadget for AppLauncherGadget {
                 // Now extract icons (the slow part). Once done,
                 // swap the cache with icon-enriched entries.
                 let valid_keys = extract_icons(icon_cache, &*self.discovery, &mut apps);
-                icon_cache.cleanup("app-launcher", &valid_keys);
+                icon_cache.cleanup(&ID, &valid_keys);
 
                 let mut guard = self.cache.write().expect("app cache not poisoned");
                 *guard = apps;
@@ -485,7 +495,7 @@ impl Search for AppLauncherGadget {
         cache
             .iter()
             .map(|app| CatalogEntry {
-                id: app.id.clone(),
+                id: ItemId::new(app.id.clone()),
                 title: app.name.clone(),
                 subtitle: Some(app.path.to_string_lossy().into_owned()),
                 icon: Some(

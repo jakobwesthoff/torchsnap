@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use torchsnap_gadget_manifest::Manifest;
+use torchsnap_gadget_manifest::{GadgetId, Manifest};
 use torchsnap_gadget_source::source::{GadgetSource, GadgetSourceKind};
 
 /// How a gadget id was registered at startup.
@@ -32,18 +32,18 @@ pub enum Registration {
 
 #[derive(Debug, Clone, Default)]
 pub struct RegisteredGadgets {
-    entries: HashMap<String, Registration>,
+    entries: HashMap<GadgetId, Registration>,
     /// The display name of every gadget with a source at startup, by id:
     /// the user's gadgets and the bundled and development ones.
-    names: HashMap<String, String>,
+    names: HashMap<GadgetId, String>,
     /// The ids of the gadgets that ship with the app, whether or not
     /// they loaded.
-    bundled_ids: Vec<String>,
+    bundled_ids: Vec<GadgetId>,
 }
 
 impl RegisteredGadgets {
-    pub fn from_entries(entries: impl IntoIterator<Item = (String, Registration)>) -> Self {
-        let entries: HashMap<String, Registration> = entries.into_iter().collect();
+    pub fn from_entries(entries: impl IntoIterator<Item = (GadgetId, Registration)>) -> Self {
+        let entries: HashMap<GadgetId, Registration> = entries.into_iter().collect();
         let names = entries
             .iter()
             .filter_map(|(id, registration)| match registration {
@@ -62,7 +62,7 @@ impl RegisteredGadgets {
 
     /// The ids reserved for the gadgets that ship with the app.
     #[must_use]
-    pub fn with_bundled_ids(self, bundled_ids: Vec<String>) -> Self {
+    pub fn with_bundled_ids(self, bundled_ids: Vec<GadgetId>) -> Self {
         Self {
             bundled_ids,
             ..self
@@ -72,15 +72,13 @@ impl RegisteredGadgets {
     /// The ids reserved for the gadgets that ship with the app, also
     /// those of a bundled gadget that failed to load and so has no
     /// registration.
-    pub fn bundled_ids(&self) -> &[String] {
+    pub fn bundled_ids(&self) -> &[GadgetId] {
         &self.bundled_ids
     }
 
     /// The display name of every gadget registered at startup, by id.
-    pub fn names(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.names
-            .iter()
-            .map(|(id, name)| (id.as_str(), name.as_str()))
+    pub fn names(&self) -> impl Iterator<Item = (&GadgetId, &str)> {
+        self.names.iter().map(|(id, name)| (id, name.as_str()))
     }
 
     /// Build the snapshot from the host's source kinds and the loaded
@@ -88,10 +86,10 @@ impl RegisteredGadgets {
     /// one is missing from the source map it did not load, so it is
     /// left out rather than registered without a manifest.
     pub fn from_host(
-        kinds: HashMap<String, GadgetSourceKind>,
-        sources: &HashMap<String, Arc<dyn GadgetSource>>,
+        kinds: HashMap<GadgetId, GadgetSourceKind>,
+        sources: &HashMap<GadgetId, Arc<dyn GadgetSource>>,
     ) -> Self {
-        let names: HashMap<String, String> = kinds
+        let names: HashMap<GadgetId, String> = kinds
             .keys()
             .filter_map(|id| Some((id.clone(), sources.get(id)?.manifest().gadget.name.clone())))
             .collect();
@@ -116,7 +114,7 @@ impl RegisteredGadgets {
         }
     }
 
-    pub fn get(&self, gadget_id: &str) -> Option<&Registration> {
+    pub fn get(&self, gadget_id: &GadgetId) -> Option<&Registration> {
         self.entries.get(gadget_id)
     }
 }

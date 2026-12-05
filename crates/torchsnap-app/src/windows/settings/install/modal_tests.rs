@@ -6,7 +6,7 @@ use super::*;
 
 #[test]
 fn every_string_of_a_review_is_a_node_with_its_own_id() {
-    let nodes = Nodes::new("req-1");
+    let nodes = Nodes::new(&InstallRequestId::new("req-1"));
     let first = nodes.text("Weather 1.0");
     let second = nodes.text("Weather 1.0");
     assert!(first.id().is_some(), "the text has no id");
@@ -16,13 +16,13 @@ fn every_string_of_a_review_is_a_node_with_its_own_id() {
 
 #[test]
 fn two_tags_with_the_same_label_get_different_ids() {
-    let nodes = Nodes::new("req-1");
+    let nodes = Nodes::new(&InstallRequestId::new("req-1"));
     assert_ne!(nodes.tag_id(), nodes.tag_id());
 }
 
 #[test]
 fn the_ids_of_texts_and_tags_come_from_one_counter() {
-    let nodes = Nodes::new("req-1");
+    let nodes = Nodes::new(&InstallRequestId::new("req-1"));
     let text = nodes.text("a");
     let id = nodes.tag_id();
     let next = nodes.text("b");
@@ -39,7 +39,7 @@ fn the_ids_of_texts_and_tags_come_from_one_counter() {
 
 #[test]
 fn two_requests_never_share_an_id() {
-    let a = Nodes::new("req-1").text("x");
-    let b = Nodes::new("req-2").text("x");
+    let a = Nodes::new(&InstallRequestId::new("req-1")).text("x");
+    let b = Nodes::new(&InstallRequestId::new("req-2")).text("x");
     assert_ne!(a.id(), b.id());
 }

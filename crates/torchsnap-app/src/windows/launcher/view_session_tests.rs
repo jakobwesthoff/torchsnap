@@ -15,9 +15,12 @@
 //! the row keyed `apple` of the list keyed `fruit` at the root; the
 //! renderer names it `view:<session>/fruit/apple`.
 
+use crate::test_support::ids::gid;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use torchsnap_core::wasm::manifest::ItemId;
+use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
 
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use torchsnap_core::error::SharedError;
@@ -138,8 +141,7 @@ impl LauncherPort for ViewPort {
 
     fn execute(
         &self,
-        _: &str,
-        _: &str,
+        _: &EntryRef,
         _: ActionSlot,
         _: UserStamp,
     ) -> Result<PostAction, SharedError> {
@@ -148,7 +150,7 @@ impl LauncherPort for ViewPort {
 
     fn execute_inline(
         &self,
-        _: &str,
+        _: &GadgetId,
         _: &str,
         _: u64,
         _: ActionSlot,
@@ -169,7 +171,7 @@ impl LauncherPort for ViewPort {
             .find(|prefix| query.starts_with(prefix.as_str()))
         {
             return Route::Search {
-                gadget: "emoji".into(),
+                gadget: gid("emoji"),
                 prefix: prefix.clone(),
             };
         }
@@ -178,16 +180,16 @@ impl LauncherPort for ViewPort {
             .filter(|(prefix, _, _)| query.starts_with(prefix.as_str()))
             .max_by_key(|(prefix, _, _)| prefix.len())
             .map_or(Route::Plain, |(prefix, gadget, view)| Route::View {
-                gadget: gadget.clone(),
+                gadget: gid(gadget),
                 view: view.clone(),
                 prefix: prefix.clone(),
             })
     }
 
-    fn view_prefix(&self, gadget: &str, view: &str) -> Option<String> {
+    fn view_prefix(&self, gadget: &GadgetId, view: &str) -> Option<String> {
         self.declared
             .iter()
-            .find(|(owner, name, _)| owner == gadget && name == view)
+            .find(|(owner, name, _)| gid(owner) == *gadget && name == view)
             .map(|(_, _, prefix)| prefix.clone())
     }
 
@@ -373,7 +375,7 @@ fn calc() -> Arc<ViewPort> {
 
 fn session(id: u64) -> ViewSession {
     ViewSession {
-        gadget: "calculator".into(),
+        gadget: gid("calculator"),
         id,
     }
 }
@@ -1380,7 +1382,7 @@ fn rows(titles: &[&str]) -> Vec<SourcedEntry> {
         .iter()
         .enumerate()
         .map(|(index, title)| SourcedEntry {
-            source: "test".into(),
+            source: gid("test"),
             id: (*title).into(),
             title: (*title).into(),
             subtitle: None,
@@ -1407,7 +1409,7 @@ fn stack_port() -> Arc<ViewPort> {
 
 fn request(view: &str, query: &str) -> RequestedView {
     RequestedView {
-        gadget: "calculator".into(),
+        gadget: gid("calculator"),
         view: view.into(),
         argument: None,
         query: query.into(),
@@ -1642,7 +1644,7 @@ fn an_action_opened_view_goes_back_to_the_query_the_rows_and_the_row_it_came_fro
     let selected = launcher.read_with(cx, |launcher, _| {
         launcher.selected_entry().map(|entry| entry.id.clone())
     });
-    assert_eq!(selected.as_deref(), Some("gamma"), "the third row again");
+    assert_eq!(selected, Some(ItemId::new("gamma")), "the third row again");
 }
 
 #[gpui::test]
@@ -3304,7 +3306,7 @@ fn a_shortcuts_view_shows_the_launcher_on_it_with_its_argument_and_query(cx: &mu
 
     cx.update(|cx| {
         super::super::show_with_view(
-            "calculator".into(),
+            gid("calculator"),
             torchsnap_gadget_ui::ViewRequest::named("entry")
                 .argument("h7")
                 .query("2"),
@@ -3342,7 +3344,7 @@ fn a_close_at_a_shortcut_view_dismisses_only_with_the_latest_stamp(cx: &mut Test
     let launcher = handle.root(&mut window).expect("the root view");
     cx.update(|cx| {
         super::super::show_with_view(
-            "calculator".into(),
+            gid("calculator"),
             torchsnap_gadget_ui::ViewRequest::named("entry"),
             cx,
         );
@@ -5043,17 +5045,16 @@ impl LauncherPort for DefaultViewHooks {
 
     fn execute(
         &self,
-        source: &str,
-        entry_id: &str,
+        entry: &EntryRef,
         slot: ActionSlot,
         stamp: UserStamp,
     ) -> Result<PostAction, SharedError> {
-        self.0.execute(source, entry_id, slot, stamp)
+        self.0.execute(entry, slot, stamp)
     }
 
     fn execute_inline(
         &self,
-        owner: &str,
+        owner: &GadgetId,
         key: &str,
         serial: u64,
         slot: ActionSlot,
@@ -5070,7 +5071,7 @@ impl LauncherPort for DefaultViewHooks {
         self.0.route(query)
     }
 
-    fn view_prefix(&self, gadget: &str, view: &str) -> Option<String> {
+    fn view_prefix(&self, gadget: &GadgetId, view: &str) -> Option<String> {
         self.0.view_prefix(gadget, view)
     }
 

@@ -20,7 +20,7 @@ use serde::Serialize;
 
 use super::decision::{InstallDecision, VersionRelation};
 use super::provenance::Provenance;
-use torchsnap_gadget_manifest::{ArgvConstraint, Manifest, PermissionsDef};
+use torchsnap_gadget_manifest::{ArgvConstraint, GadgetId, Manifest, PermissionsDef};
 use torchsnap_gadget_source::source::GadgetSource;
 
 // =========================================================
@@ -493,7 +493,7 @@ pub fn installed_gadget_permissions(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GadgetSummary {
-    pub id: String,
+    pub id: GadgetId,
     pub name: String,
     pub description: String,
     pub version: String,
@@ -554,7 +554,7 @@ pub fn build_review(
 
     InstallReview {
         gadget: GadgetSummary {
-            id: incoming.gadget.id.as_str().to_string(),
+            id: incoming.gadget.id.clone(),
             name: incoming.gadget.name.clone(),
             description: incoming.gadget.description.clone(),
             version: incoming.gadget.version.clone(),

@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::test_support::gadgets::native;
+use crate::test_support::ids::gid;
 
 fn gadgets() -> Vec<GadgetDescription> {
     vec![
@@ -31,7 +32,7 @@ fn the_developer_page_is_the_last_fixed_page() {
 fn a_listed_gadget_resolves_to_its_page() {
     assert_eq!(
         Destination::resolve("calculator", &gadgets()),
-        Destination::Gadget("calculator".into())
+        Destination::Gadget(gid("calculator"))
     );
 }
 
@@ -42,6 +43,13 @@ fn an_unknown_id_falls_back_to_the_gadgets_page() {
         Destination::Gadgets
     );
     assert_eq!(Destination::resolve("", &gadgets()), Destination::Gadgets);
+    for text in ["Calculator", "../calculator", "calculator "] {
+        assert_eq!(
+            Destination::resolve(text, &gadgets()),
+            Destination::FALLBACK,
+            "{text:?}"
+        );
+    }
 }
 
 #[test]
@@ -58,7 +66,7 @@ fn fixed_pages_have_a_label_and_an_icon_and_gadget_pages_neither() {
         assert!(page.fixed_label().is_some(), "{page:?}");
         assert!(page.fixed_icon().is_some(), "{page:?}");
     }
-    let gadget = Destination::Gadget("calculator".into());
+    let gadget = Destination::Gadget(gid("calculator"));
     assert_eq!(gadget.fixed_label(), None);
     assert_eq!(gadget.fixed_icon(), None);
     assert_eq!(gadget.id(), "calculator");

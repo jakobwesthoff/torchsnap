@@ -18,10 +18,12 @@ use gpui::{App, Context, Focusable as _, Window};
 use torchsnap_core::commands::types::ViewRequest;
 use torchsnap_core::gadgets::UserStamp;
 use torchsnap_core::settings::keys;
+use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
 
 use super::escape::{self, Activation, EscapeMode, EscapeOutcome, EscapeState};
 use super::view::ViewOpening;
 use super::{Launcher, Stop, session};
+use crate::ports::launcher::SourcedEntry;
 
 /// The most view levels the stack keeps below the view that shows. A
 /// fifth replaces the top one.
@@ -34,12 +36,12 @@ pub(super) enum StackLevel {
     /// that was selected, by source and id, and how the list came about.
     Results {
         query: String,
-        row: Option<(String, String)>,
+        row: Option<EntryRef>,
         activation: Activation,
     },
     /// A view that opened another view.
     View {
-        gadget: String,
+        gadget: GadgetId,
         view: String,
         argument: Option<String>,
         /// The text the field held.
@@ -67,7 +69,7 @@ pub(super) enum OpenOrigin {
 /// A view an `open-view` asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct RequestedView {
-    pub(super) gadget: String,
+    pub(super) gadget: GadgetId,
     pub(super) view: String,
     pub(super) argument: Option<String>,
     pub(super) query: String,
@@ -75,7 +77,7 @@ pub(super) struct RequestedView {
 
 /// Shows the launcher on the view of `gadget` that `request` names, as a
 /// global shortcut asks. Escape at the view dismisses the launcher.
-pub fn show_with_view(gadget: String, request: ViewRequest, cx: &mut gpui::App) {
+pub fn show_with_view(gadget: GadgetId, request: ViewRequest, cx: &mut gpui::App) {
     session::show(cx);
     let Some(handle) = session::launcher_window(cx) else {
         log::warn!(
@@ -382,9 +384,7 @@ impl Launcher {
                 self.stack.push(StackLevel::Results {
                     query: self.query.clone(),
                     activation: self.search_activation.clone(),
-                    row: self
-                        .selected_entry()
-                        .map(|entry| (entry.source.clone(), entry.id.clone())),
+                    row: self.selected_entry().map(SourcedEntry::entry_ref),
                 });
                 Activation::Action
             }
@@ -422,7 +422,7 @@ impl Launcher {
 
     /// The prefix that routes to `gadget`'s view `view`, when the gadget
     /// holds one: `route` of that prefix finds this very view.
-    fn view_prefix(&self, gadget: &str, view: &str, cx: &Context<Self>) -> Option<String> {
+    fn view_prefix(&self, gadget: &GadgetId, view: &str, cx: &Context<Self>) -> Option<String> {
         let port = &session::session(cx).port;
         let prefix = port.view_prefix(gadget, view)?;
         match port.route(&prefix) {
@@ -430,7 +430,7 @@ impl Launcher {
                 gadget: owner,
                 view: routed,
                 ..
-            } if owner == gadget && routed == view => Some(prefix),
+            } if owner == *gadget && routed == view => Some(prefix),
             _ => None,
         }
     }
@@ -452,14 +452,14 @@ impl Launcher {
     /// Selects the row remembered for a way back once its search brings it
     /// again.
     pub(super) fn select_remembered_row(&mut self) {
-        let Some((source, id)) = &self.remembered_row else {
+        let Some(remembered) = &self.remembered_row else {
             return;
         };
         let found = self
             .results
             .entries()
             .iter()
-            .position(|entry| entry.source == *source && entry.id == *id);
+            .position(|entry| entry.source == remembered.gadget && entry.id == remembered.item);
         if let Some(index) = found {
             self.stop = Stop::Row;
             self.user_moved = true;

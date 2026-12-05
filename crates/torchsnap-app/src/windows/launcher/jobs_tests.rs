@@ -12,8 +12,10 @@
 //! only come from a pool thread. The rest run the jobs on GPUI's test
 //! executor, where the order of events is the test's.
 
+use crate::test_support::ids::{address, gid};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::ThreadId;
+use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
 
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
@@ -84,8 +86,7 @@ impl LauncherPort for Probe {
 
     fn execute(
         &self,
-        _: &str,
-        _: &str,
+        _: &EntryRef,
         _: ActionSlot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
@@ -99,15 +100,14 @@ impl LauncherPort for Probe {
 
     fn execute_inline(
         &self,
-        _: &str,
+        _: &GadgetId,
         _: &str,
         _: u64,
         _: ActionSlot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         self.execute(
-            "",
-            "",
+            &address("", ""),
             ActionSlot::Primary,
             crate::test_support::interaction::stamp(),
         )
@@ -159,7 +159,7 @@ impl LauncherPort for Probe {
 
 fn action_entry() -> SourcedEntry {
     SourcedEntry {
-        source: "test".into(),
+        source: gid("test"),
         id: "action".into(),
         title: "Action".into(),
         subtitle: None,

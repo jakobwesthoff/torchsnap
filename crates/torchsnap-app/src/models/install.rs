@@ -15,7 +15,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{Context, EventEmitter, Task};
-use torchsnap_install::{InstallOrigin, InstallRequestView, PendingGadget, QueueArrival};
+use torchsnap_core::wasm::manifest::GadgetId;
+use torchsnap_install::{
+    InstallOrigin, InstallRequestId, InstallRequestView, PendingGadget, QueueArrival,
+};
 
 use crate::bridge::call::BlockingPool;
 use crate::bridge::pump;
@@ -45,7 +48,7 @@ fn is_archive(path: &Path) -> bool {
 pub struct InstallModel {
     port: Arc<dyn InstallPort>,
     requests: Vec<InstallRequestView>,
-    pending: HashMap<String, PendingGadget>,
+    pending: HashMap<GadgetId, PendingGadget>,
     arrival: QueueArrival,
     /// Why the last uninstall or undo failed, until dismissed.
     error: Option<PortError>,
@@ -96,7 +99,7 @@ impl InstallModel {
     }
 
     /// The changes that apply after a restart, keyed by gadget id.
-    pub fn pending(&self) -> &HashMap<String, PendingGadget> {
+    pub fn pending(&self) -> &HashMap<GadgetId, PendingGadget> {
         &self.pending
     }
 
@@ -129,7 +132,7 @@ impl InstallModel {
 
     /// Removes a user gadget at the next start. The change shows up in
     /// `pending` once core has recorded it.
-    pub fn uninstall(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub fn uninstall(&mut self, id: &GadgetId, cx: &mut Context<Self>) {
         self.run(id, "Failed to uninstall the gadget", cx, |port, id| {
             port.uninstall(id)
         });
@@ -138,7 +141,7 @@ impl InstallModel {
     /// The id of the gadget whose archive `path` is, when it is one a
     /// failed load can be uninstalled by. See
     /// [`InstallPort::unloaded_gadget_id`].
-    pub fn unloaded_gadget_id(&self, path: &Path) -> Option<String> {
+    pub fn unloaded_gadget_id(&self, path: &Path) -> Option<GadgetId> {
         self.port.unloaded_gadget_id(path)
     }
 
@@ -183,7 +186,7 @@ impl InstallModel {
     }
 
     /// Takes back a change made since start, before it applies.
-    pub fn undo(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub fn undo(&mut self, id: &GadgetId, cx: &mut Context<Self>) {
         self.run(id, "Failed to undo the change", cx, |port, id| {
             port.undo(id)
         });
@@ -231,8 +234,8 @@ impl InstallModel {
 
     /// Installs the ready request `id`. A refusal ends as a failed
     /// request in the queue, which the review shows with its reason.
-    pub fn confirm(&mut self, id: &str, cx: &mut Context<Self>) {
-        let (port, id) = (self.port.clone(), id.to_owned());
+    pub fn confirm(&mut self, id: &InstallRequestId, cx: &mut Context<Self>) {
+        let (port, id) = (self.port.clone(), id.clone());
         let job = self.pool.run(cx, move || port.confirm(&id));
         cx.spawn(async move |_, _| match job.await {
             Ok(Ok(())) => {}
@@ -243,8 +246,8 @@ impl InstallModel {
     }
 
     /// Drops the request `id` without installing it.
-    pub fn dismiss(&mut self, id: &str, cx: &mut Context<Self>) {
-        let (port, id) = (self.port.clone(), id.to_owned());
+    pub fn dismiss(&mut self, id: &InstallRequestId, cx: &mut Context<Self>) {
+        let (port, id) = (self.port.clone(), id.clone());
         self.spawn_job("The request was not dismissed", cx, move || {
             port.dismiss(&id)
         });
@@ -282,13 +285,13 @@ impl InstallModel {
 
     fn run(
         &mut self,
-        id: &str,
+        id: &GadgetId,
         failure: &'static str,
         cx: &mut Context<Self>,
-        call: impl FnOnce(&dyn InstallPort, &str) -> Result<(), PortError> + Send + 'static,
+        call: impl FnOnce(&dyn InstallPort, &GadgetId) -> Result<(), PortError> + Send + 'static,
     ) {
         let port = self.port.clone();
-        let gadget = id.to_owned();
+        let gadget = id.clone();
         self.spawn_job(failure, cx, move || call(port.as_ref(), &gadget));
     }
 

@@ -3,29 +3,30 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_gadget_manifest::test_support::gid;
 
 #[test]
 fn paths_derive_from_the_app_data_dir() {
     let paths = InstallPaths::new(Path::new("/data"));
 
     assert_eq!(
-        paths.archive("weather"),
+        paths.archive(&gid("weather")),
         Path::new("/data/gadgets/weather.torchsnap")
     );
     assert_eq!(
-        paths.directory("weather"),
+        paths.directory(&gid("weather")),
         Path::new("/data/gadgets/weather")
     );
     assert_eq!(
-        paths.home("weather"),
+        paths.home(&gid("weather")),
         Path::new("/data/gadget-home/weather")
     );
     assert_eq!(
-        paths.backup("weather"),
+        paths.backup(&gid("weather")),
         Path::new("/data/gadgets/.weather.torchsnap.prev")
     );
     assert_eq!(
-        paths.uninstall_marker("weather"),
+        paths.uninstall_marker(&gid("weather")),
         Path::new("/data/gadgets/.weather.uninstall")
     );
     assert_eq!(
@@ -40,11 +41,11 @@ fn the_id_of_an_archive_in_the_gadgets_directory_is_its_file_stem() {
 
     assert_eq!(
         paths.unloaded_archive_id(Path::new("/data/gadgets/weather.torchsnap")),
-        Some("weather".to_owned())
+        Some(gid("weather"))
     );
     assert_eq!(
-        paths.unloaded_archive_id(&paths.archive("tide-table-2")),
-        Some("tide-table-2".to_owned())
+        paths.unloaded_archive_id(&paths.archive(&gid("tide-table-2"))),
+        Some(gid("tide-table-2"))
     );
 }
 

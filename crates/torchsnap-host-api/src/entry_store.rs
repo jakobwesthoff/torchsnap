@@ -7,7 +7,7 @@
 //
 // Holds the `ScoredEntry` values from the most recent search
 // cycle so `GadgetHost::execute()` can look up the full entry
-// by `(source, entry_id)` and pass it to the gadget.
+// by its `EntryRef` and pass it to the gadget.
 //
 // Write path: `GadgetHost::search()` starts a generation with
 // `begin_search()` and inserts each gadget's results as they
@@ -28,6 +28,8 @@
 
 use std::collections::HashMap;
 use std::sync::RwLock;
+
+use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 
 use crate::commands::types::{EntryActions, ScoredEntry, Slot};
 
@@ -59,7 +61,7 @@ pub enum SearchOrder {
 /// id equals the inline's key must neither replace nor run the other's
 /// command.
 struct InlineSlot {
-    owner: String,
+    owner: GadgetId,
     key: String,
     serial: u64,
     actions: EntryActions,
@@ -77,7 +79,7 @@ pub enum InlineUnresolved {
 
 struct Inner {
     generation: SearchGeneration,
-    entries: HashMap<(String, String), ScoredEntry>,
+    entries: HashMap<EntryRef, ScoredEntry>,
     inline: Option<InlineSlot>,
 }
 
@@ -121,17 +123,18 @@ impl EntryStore {
             == generation
     }
 
-    /// Insert entries for a given source, produced by the search
+    /// Insert the entries of `gadget`, produced by the search
     /// of `generation`. Dropped when a newer search has started.
-    pub fn insert(&self, generation: SearchGeneration, source: &str, entries: &[ScoredEntry]) {
+    pub fn insert(&self, generation: SearchGeneration, gadget: &GadgetId, entries: &[ScoredEntry]) {
         let mut inner = self.inner.write().expect("entry store not poisoned");
         if inner.generation != generation {
             return;
         }
         for entry in entries {
-            inner
-                .entries
-                .insert((source.to_string(), entry.id.clone()), entry.clone());
+            inner.entries.insert(
+                EntryRef::new(gadget.clone(), entry.id.clone()),
+                entry.clone(),
+            );
         }
     }
 
@@ -141,7 +144,7 @@ impl EntryStore {
     pub fn insert_inline(
         &self,
         generation: SearchGeneration,
-        owner: &str,
+        owner: &GadgetId,
         key: &str,
         serial: u64,
         actions: EntryActions,
@@ -151,7 +154,7 @@ impl EntryStore {
             return;
         }
         inner.inline = Some(InlineSlot {
-            owner: owner.to_owned(),
+            owner: owner.clone(),
             key: key.to_owned(),
             serial,
             actions,
@@ -171,7 +174,7 @@ impl EntryStore {
     /// if that is the one on screen.
     pub fn inline_command(
         &self,
-        owner: &str,
+        owner: &GadgetId,
         key: &str,
         serial: u64,
         slot: Slot,
@@ -180,7 +183,7 @@ impl EntryStore {
         let shown = inner
             .inline
             .as_ref()
-            .filter(|inline| inline.owner == owner && inline.key == key && inline.serial == serial)
+            .filter(|inline| &inline.owner == owner && inline.key == key && inline.serial == serial)
             .ok_or(InlineUnresolved::Stale)?;
         shown
             .actions
@@ -190,15 +193,11 @@ impl EntryStore {
             .ok_or(InlineUnresolved::EmptySlot)
     }
 
-    /// Look up an entry by `(source, entry_id)`. Returns a
-    /// clone — the caller owns the returned value and the
-    /// store lock is released immediately.
-    pub fn get(&self, source: &str, entry_id: &str) -> Option<ScoredEntry> {
+    /// Look up an entry. Returns a clone — the caller owns the returned
+    /// value and the store lock is released immediately.
+    pub fn get(&self, entry: &EntryRef) -> Option<ScoredEntry> {
         let inner = self.inner.read().expect("entry store not poisoned");
-        inner
-            .entries
-            .get(&(source.to_string(), entry_id.to_string()))
-            .cloned()
+        inner.entries.get(entry).cloned()
     }
 }
 

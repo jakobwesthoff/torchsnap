@@ -5,6 +5,7 @@
 use super::*;
 use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
 use torchsnap_caps::PathResolverCap;
+use torchsnap_gadget_manifest::test_support::gid;
 
 struct QuietClipboard;
 
@@ -275,7 +276,7 @@ fn the_shortcut_opens_a_history_that_follows_new_copies() {
     let collector = torchsnap_console::Collector::new(true);
     let views = NativeViews::new(
         gadget.ui().expect("the clipboard has views"),
-        PLUGIN_ID,
+        &gid(PLUGIN_ID),
         collector.log().for_gadget(PLUGIN_ID),
     );
     views.start();

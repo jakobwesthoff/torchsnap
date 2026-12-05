@@ -5,6 +5,7 @@
 use super::*;
 use image::{DynamicImage, ImageBuffer, Rgba};
 use tempfile::TempDir;
+use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_storage::StorageKey;
 
 fn test_image() -> DynamicImage {
@@ -19,7 +20,7 @@ fn ensure_icon_caches_on_miss() {
     let cache = IconCacheCap::new(tmp.path().to_path_buf());
     let key = StorageKey::new("test-app");
 
-    let path = cache.ensure_icon("test-gadget", &key, None, || Ok(Some(test_image())));
+    let path = cache.ensure_icon(&gid("test-gadget"), &key, None, || Ok(Some(test_image())));
     assert!(path.is_some(), "should return a cached path");
     let path = path.unwrap();
     assert!(path.ends_with(".webp"), "cached file should be WebP");
@@ -36,12 +37,12 @@ fn ensure_icon_returns_cached_on_hit() {
     let key = StorageKey::new("test-app");
 
     let first = cache
-        .ensure_icon("test-gadget", &key, None, || Ok(Some(test_image())))
+        .ensure_icon(&gid("test-gadget"), &key, None, || Ok(Some(test_image())))
         .expect("first call");
 
     let mut called = false;
     let second = cache
-        .ensure_icon("test-gadget", &key, None, || {
+        .ensure_icon(&gid("test-gadget"), &key, None, || {
             called = true;
             Ok(Some(test_image()))
         })
@@ -57,7 +58,7 @@ fn ensure_icon_returns_none_when_image_fn_returns_none() {
     let cache = IconCacheCap::new(tmp.path().to_path_buf());
     let key = StorageKey::new("no-icon");
 
-    let path = cache.ensure_icon("test-gadget", &key, None, || Ok(None));
+    let path = cache.ensure_icon(&gid("test-gadget"), &key, None, || Ok(None));
     assert!(path.is_none(), "should return None when no icon available");
 }
 
@@ -67,7 +68,7 @@ fn ensure_icon_returns_none_when_image_fn_errors() {
     let cache = IconCacheCap::new(tmp.path().to_path_buf());
     let key = StorageKey::new("error-icon");
 
-    let path = cache.ensure_icon("test-gadget", &key, None, || {
+    let path = cache.ensure_icon(&gid("test-gadget"), &key, None, || {
         Err(anyhow::anyhow!("image extraction failed"))
     });
     assert!(path.is_none(), "should return None on error");
@@ -81,17 +82,21 @@ fn cleanup_removes_orphaned_entries() {
     let orphan_key = StorageKey::new("orphan");
 
     cache
-        .ensure_icon("test-gadget", &keep_key, None, || Ok(Some(test_image())))
+        .ensure_icon(&gid("test-gadget"), &keep_key, None, || {
+            Ok(Some(test_image()))
+        })
         .expect("cache keep");
     let orphan_path = cache
-        .ensure_icon("test-gadget", &orphan_key, None, || Ok(Some(test_image())))
+        .ensure_icon(&gid("test-gadget"), &orphan_key, None, || {
+            Ok(Some(test_image()))
+        })
         .expect("cache orphan");
 
     assert!(std::path::Path::new(&orphan_path).exists());
 
     let mut valid_keys = std::collections::HashSet::new();
     valid_keys.insert(keep_key);
-    cache.cleanup("test-gadget", &valid_keys);
+    cache.cleanup(&gid("test-gadget"), &valid_keys);
 
     assert!(
         !std::path::Path::new(&orphan_path).exists(),

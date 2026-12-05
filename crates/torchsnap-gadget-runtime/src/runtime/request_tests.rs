@@ -14,6 +14,7 @@
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
+use torchsnap_gadget_manifest::test_support::gid;
 
 use crate::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use crate::bindings::torchsnap::gadget::ui_types::Effect;
@@ -59,7 +60,7 @@ fn rig_with(edit: impl FnOnce(&mut ProvisionedCaps)) -> Rig {
     edit_caps(&mut state, edit);
     let instance = runtime
         .instantiate(
-            "async-gadget",
+            &gid("async-gadget"),
             &component,
             &quiet_console(),
             state.caps().clone(),

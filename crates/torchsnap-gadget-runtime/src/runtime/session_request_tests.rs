@@ -17,12 +17,13 @@
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use torchsnap_gadget_manifest::test_support::gid;
 
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 use torchsnap_gadget_ui::Effect;
 
-use crate::guest_lane::{GuestLane, GuestTarget, LaneLink, SlotLinks, ViewTrees};
+use crate::guest_lane::{GuestLane, GuestTarget, LaneLink, SlotLinks, TickSource, ViewTrees};
 use torchsnap_caps::HttpCap;
 use torchsnap_console::Collector;
 use torchsnap_console::testing::quiet_console;
@@ -131,7 +132,7 @@ fn rig() -> Rig {
     let instance = Arc::new(
         runtime
             .instantiate(
-                "async-view-gadget",
+                &gid("async-view-gadget"),
                 &component,
                 &quiet_console(),
                 state.caps().clone(),
@@ -162,13 +163,12 @@ fn rig() -> Rig {
         Arc::downgrade(&as_links),
         clock.clone(),
         collector.log(),
-        Arc::clone(&timers),
-        Arc::clone(&link),
-    )
-    .with_views(ViewTrees {
-        gadget_id: "async-view-gadget".into(),
-        ..ViewTrees::default()
-    });
+        TickSource {
+            timers: Arc::clone(&timers),
+            link: Arc::clone(&link),
+        },
+        ViewTrees::new(gid("async-view-gadget")),
+    );
     let lane: Arc<GuestLane> = Arc::new(GadgetLane::new_held(
         Arc::new(target),
         clock.clone(),
@@ -704,7 +704,12 @@ fn target_over(wasm: &[u8], name: &str) -> (GuestTarget, Arc<WasmRuntime>, Arc<d
     let state = GadgetState::default_for_test();
     let instance = Arc::new(
         runtime
-            .instantiate(name, &component, &quiet_console(), state.caps().clone())
+            .instantiate(
+                &gid(name),
+                &component,
+                &quiet_console(),
+                state.caps().clone(),
+            )
             .expect("instantiate the fixture"),
     );
     let clock = FakeClock::new();
@@ -721,8 +726,11 @@ fn target_over(wasm: &[u8], name: &str) -> (GuestTarget, Arc<WasmRuntime>, Arc<d
         Arc::downgrade(&links),
         clock,
         Collector::new(true).log(),
-        Arc::new(HandTimers::default()),
-        link,
+        TickSource {
+            timers: Arc::new(HandTimers::default()),
+            link,
+        },
+        ViewTrees::new(gid(name)),
     );
     (target, runtime, links)
 }

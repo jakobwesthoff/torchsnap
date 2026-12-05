@@ -3,11 +3,13 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::test_support::ids::gid;
+use torchsnap_core::wasm::manifest::ItemId;
 
 fn entry(title: &str, subtitle: Option<&str>) -> SourcedEntry {
     SourcedEntry {
-        source: "apps".to_owned(),
-        id: title.to_owned(),
+        source: gid("apps"),
+        id: ItemId::new(title),
         title: title.to_owned(),
         subtitle: subtitle.map(str::to_owned),
         icon: None,
@@ -33,7 +35,7 @@ fn the_selected_entry_is_the_active_option_with_its_position() {
 #[test]
 fn the_same_title_from_two_sources_is_two_options() {
     let mut other = entry("Safari", None);
-    other.source = "bookmarks".to_owned();
+    other.source = gid("bookmarks");
     let entries = [entry("Safari", None), other];
     assert_ne!(
         active_option(&entries, None, false, 0).map(|option| option.key),
@@ -51,7 +53,7 @@ fn calculator() -> InlineView {
     use torchsnap_ui_kit::primitives::TextProps;
     use torchsnap_ui_kit::tokens::Color;
     InlineView {
-        owner: "apps".into(),
+        owner: gid("apps"),
         key: "Safari".into(),
         serial: 1,
         title: "4".into(),

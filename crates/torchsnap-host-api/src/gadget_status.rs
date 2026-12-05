@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use torchsnap_console::{Level, Log};
+use torchsnap_gadget_manifest::GadgetId;
 
 /// The console target of the records host notes write.
 const HOST_NOTE_TARGET: &str = "gadget.host";
@@ -28,7 +29,7 @@ pub const GADGET_ENABLE_FAILURES_CHANGED: &str = "gadget-enable-failures-changed
 /// Why gadgets that are turned on failed to start, keyed by gadget id.
 #[derive(Default)]
 pub struct EnableFailures {
-    failures: Mutex<BTreeMap<String, String>>,
+    failures: Mutex<BTreeMap<GadgetId, String>>,
     on_change: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
@@ -42,22 +43,22 @@ impl EnableFailures {
         );
     }
 
-    pub fn record(&self, gadget_id: &str, reason: String) {
-        let previous = self.lock().insert(gadget_id.to_string(), reason.clone());
+    pub fn record(&self, gadget_id: &GadgetId, reason: String) {
+        let previous = self.lock().insert(gadget_id.clone(), reason.clone());
         let changed = previous.as_ref() != Some(&reason);
         self.announce(changed);
     }
 
-    pub fn clear(&self, gadget_id: &str) {
+    pub fn clear(&self, gadget_id: &GadgetId) {
         let changed = self.lock().remove(gadget_id).is_some();
         self.announce(changed);
     }
 
-    pub fn snapshot(&self) -> BTreeMap<String, String> {
+    pub fn snapshot(&self) -> BTreeMap<GadgetId, String> {
         self.lock().clone()
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, String>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<GadgetId, String>> {
         self.failures
             .lock()
             .expect("enable failures lock is never poisoned")
@@ -83,7 +84,7 @@ impl EnableFailures {
 /// switch.
 #[derive(Default)]
 pub struct CrashNotes {
-    notes: Mutex<BTreeMap<String, String>>,
+    notes: Mutex<BTreeMap<GadgetId, String>>,
     on_change: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
@@ -97,21 +98,21 @@ impl CrashNotes {
         );
     }
 
-    pub fn record(&self, gadget_id: &str, cause: String) {
-        let previous = self.lock().insert(gadget_id.to_string(), cause.clone());
+    pub fn record(&self, gadget_id: &GadgetId, cause: String) {
+        let previous = self.lock().insert(gadget_id.clone(), cause.clone());
         self.announce(previous.as_ref() != Some(&cause));
     }
 
-    pub fn clear(&self, gadget_id: &str) {
+    pub fn clear(&self, gadget_id: &GadgetId) {
         let removed = self.lock().remove(gadget_id).is_some();
         self.announce(removed);
     }
 
-    pub fn snapshot(&self) -> BTreeMap<String, String> {
+    pub fn snapshot(&self) -> BTreeMap<GadgetId, String> {
         self.lock().clone()
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, String>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<GadgetId, String>> {
         self.notes
             .lock()
             .expect("crash notes lock is never poisoned")
@@ -165,8 +166,8 @@ impl StatusAnnouncer {
 /// and a start clears only the kinds a restart ends.
 #[derive(Default)]
 pub struct ProblemNotes {
-    notes: Mutex<BTreeMap<String, String>>,
-    host: Mutex<BTreeMap<String, BTreeMap<HostNoteKind, String>>>,
+    notes: Mutex<BTreeMap<GadgetId, String>>,
+    host: Mutex<BTreeMap<GadgetId, BTreeMap<HostNoteKind, String>>>,
     on_change: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
@@ -200,21 +201,21 @@ impl HostNoteKind {
 /// handle.
 #[derive(Clone)]
 pub struct HostNotes {
-    gadget_id: Arc<str>,
+    gadget_id: GadgetId,
     notes: Arc<ProblemNotes>,
     console: Log,
 }
 
 impl HostNotes {
-    pub fn new(gadget_id: &str, notes: Arc<ProblemNotes>, console: Log) -> Self {
+    pub fn new(gadget_id: &GadgetId, notes: Arc<ProblemNotes>, console: Log) -> Self {
         Self {
-            gadget_id: Arc::from(gadget_id),
+            gadget_id: gadget_id.clone(),
             notes,
             console,
         }
     }
 
-    pub fn gadget_id(&self) -> &str {
+    pub fn gadget_id(&self) -> &GadgetId {
         &self.gadget_id
     }
 
@@ -239,7 +240,7 @@ impl HostNotes {
 impl std::fmt::Debug for HostNotes {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("HostNotes")
-            .field("gadget_id", &self.gadget_id)
+            .field("gadget_id", &self.gadget_id.as_str())
             .finish_non_exhaustive()
     }
 }
@@ -278,28 +279,34 @@ impl ProblemNotes {
         );
     }
 
-    pub fn record(&self, gadget_id: &str, text: String) {
-        let previous = self.lock().insert(gadget_id.to_string(), text.clone());
+    pub fn record(&self, gadget_id: &GadgetId, text: String) {
+        let previous = self.lock().insert(gadget_id.clone(), text.clone());
         self.announce(previous.as_ref() != Some(&text));
     }
 
-    pub fn clear(&self, gadget_id: &str) {
+    pub fn clear(&self, gadget_id: &GadgetId) {
         let removed = self.lock().remove(gadget_id).is_some();
         self.announce(removed);
     }
 
-    pub fn snapshot(&self) -> BTreeMap<String, String> {
+    pub fn snapshot(&self) -> BTreeMap<GadgetId, String> {
         self.lock().clone()
     }
 
     /// Set or replace the host's note of `kind` about `gadget_id`. The
     /// gadget's console gets `text` as a warning when the note is new or
     /// says something else.
-    pub fn set_host_note(&self, gadget_id: &str, kind: HostNoteKind, text: String, console: &Log) {
+    pub fn set_host_note(
+        &self,
+        gadget_id: &GadgetId,
+        kind: HostNoteKind,
+        text: String,
+        console: &Log,
+    ) {
         let text = clean_problem_text(&text);
         let previous = self
             .host_lock()
-            .entry(gadget_id.to_owned())
+            .entry(gadget_id.clone())
             .or_default()
             .insert(kind, text.clone());
         let changed = previous.as_ref() != Some(&text);
@@ -313,7 +320,7 @@ impl ProblemNotes {
     /// console gets `resolved` when there was a note to remove.
     pub fn clear_host_note(
         &self,
-        gadget_id: &str,
+        gadget_id: &GadgetId,
         kind: HostNoteKind,
         resolved: &str,
         console: &Log,
@@ -336,7 +343,7 @@ impl ProblemNotes {
     }
 
     /// The host's notes about each gadget, in the order of their kind.
-    pub fn host_notes(&self) -> BTreeMap<String, Vec<HostNote>> {
+    pub fn host_notes(&self) -> BTreeMap<GadgetId, Vec<HostNote>> {
         self.host_lock()
             .iter()
             .map(|(gadget, notes)| {
@@ -353,7 +360,7 @@ impl ProblemNotes {
     }
 
     /// The gadget starts: its host notes go that the start ends.
-    pub fn clear_host_notes_on_start(&self, gadget_id: &str) {
+    pub fn clear_host_notes_on_start(&self, gadget_id: &GadgetId) {
         let removed = {
             let mut host = self.host_lock();
             let Some(notes) = host.get_mut(gadget_id) else {
@@ -370,7 +377,7 @@ impl ProblemNotes {
         self.announce(removed);
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, String>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<GadgetId, String>> {
         self.notes
             .lock()
             .expect("problem notes lock is never poisoned")
@@ -378,7 +385,7 @@ impl ProblemNotes {
 
     fn host_lock(
         &self,
-    ) -> std::sync::MutexGuard<'_, BTreeMap<String, BTreeMap<HostNoteKind, String>>> {
+    ) -> std::sync::MutexGuard<'_, BTreeMap<GadgetId, BTreeMap<HostNoteKind, String>>> {
         self.host.lock().expect("host notes lock is never poisoned")
     }
 
@@ -393,7 +400,7 @@ impl ProblemNotes {
 
 /// The kinds and texts of the host notes of `gadget`, in order.
 #[cfg(any(test, feature = "test-support"))]
-pub fn notes_of(notes: &ProblemNotes, gadget: &str) -> Vec<(HostNoteKind, String)> {
+pub fn notes_of(notes: &ProblemNotes, gadget: &GadgetId) -> Vec<(HostNoteKind, String)> {
     notes
         .host_notes()
         .remove(gadget)

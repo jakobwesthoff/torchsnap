@@ -15,6 +15,7 @@
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 use std::time::{Duration, Instant};
+use torchsnap_gadget_manifest::GadgetId;
 
 use torchsnap_gadget_ui::{Effect, ViewInfo};
 
@@ -33,7 +34,7 @@ pub type NativeLane = GadgetLane<NativeUiTarget>;
 
 pub struct NativeUiTarget {
     ui: Arc<dyn ErasedUi>,
-    gadget_id: String,
+    gadget_id: GadgetId,
     views: ViewTrees,
     console: Log,
     /// Where the gadget-wide effects of a view call go: the host's sink
@@ -167,7 +168,7 @@ impl LaneTarget for NativeUiTarget {
 /// `notify_all`, and open it.
 pub fn native_lane(
     ui: Arc<dyn ErasedUi>,
-    gadget_id: &str,
+    gadget_id: &GadgetId,
     console: Log,
     sink: Option<Arc<dyn GadgetEffectSink>>,
     opener: Option<Arc<torchsnap_caps::OpenerCap>>,
@@ -177,11 +178,10 @@ pub fn native_lane(
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let target = NativeUiTarget {
         ui: Arc::clone(&ui),
-        gadget_id: gadget_id.to_owned(),
+        gadget_id: gadget_id.clone(),
         views: ViewTrees {
-            gadget_id: gadget_id.to_owned(),
             opener,
-            ..ViewTrees::default()
+            ..ViewTrees::new(gadget_id.clone())
         },
         console,
         sink,
@@ -219,7 +219,7 @@ const IDLE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 /// gadget's `ErasedUi`, and the lane while the gadget runs.
 pub struct NativeViews {
     ui: Arc<dyn ErasedUi>,
-    gadget_id: String,
+    gadget_id: GadgetId,
     console: Log,
     /// The slot's, so the lane of a later start goes on counting.
     session_ids: Arc<AtomicU64>,
@@ -231,10 +231,10 @@ pub struct NativeViews {
 }
 
 impl NativeViews {
-    pub fn new(ui: Arc<dyn ErasedUi>, gadget_id: &str, console: Log) -> Self {
+    pub fn new(ui: Arc<dyn ErasedUi>, gadget_id: &GadgetId, console: Log) -> Self {
         Self {
             ui,
-            gadget_id: gadget_id.to_owned(),
+            gadget_id: gadget_id.clone(),
             console,
             session_ids: Arc::default(),
             sink: Mutex::new(None),

@@ -5,7 +5,10 @@
 use super::*;
 use crate::commands::types::{Action, EntryActions, InlineAnswer};
 use serde::{Deserialize, Serializer};
+use std::sync::LazyLock;
 use torchsnap_base::unicode::Utf16Positions;
+use torchsnap_gadget_manifest::ItemId;
+use torchsnap_gadget_manifest::test_support::gid;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum Command {
@@ -26,7 +29,7 @@ impl Serialize for Unencodable {
 
 fn entry<C>(id: &str, actions: EntryActions<C>) -> ScoredEntry<C> {
     ScoredEntry {
-        id: id.to_string(),
+        id: ItemId::new(id),
         title: id.to_string(),
         subtitle: None,
         icon: None,
@@ -97,8 +100,9 @@ impl Search for BrokenGadget {
 struct PlainGadget;
 
 impl Gadget for PlainGadget {
-    fn id(&self) -> &str {
-        "plain"
+    fn id(&self) -> &GadgetId {
+        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("plain"));
+        &ID
     }
 }
 
@@ -192,7 +196,7 @@ fn an_inline_answer_drops_the_rows_whose_command_does_not_encode() {
     }) else {
         panic!("an inline answer stays one");
     };
-    let ids: Vec<String> = results.expect("rows").into_iter().map(|e| e.id).collect();
+    let ids: Vec<ItemId> = results.expect("rows").into_iter().map(|e| e.id).collect();
     assert_eq!(ids, ["good"]);
 }
 

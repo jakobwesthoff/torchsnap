@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use super::GadgetHost;
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_runtime::RuntimeTimers;
 use torchsnap_gadget_runtime::runtime::clock::{Clock, SystemClock};
 use torchsnap_gadget_runtime::runtime::lane::Timers;
@@ -46,21 +47,21 @@ struct GadgetState {
 pub(crate) struct RefreshGate {
     clock: Arc<dyn Clock>,
     timers: Arc<dyn Timers>,
-    run: Arc<dyn Fn(String) + Send + Sync>,
-    gadgets: Mutex<HashMap<String, GadgetState>>,
+    run: Arc<dyn Fn(GadgetId) + Send + Sync>,
+    gadgets: Mutex<HashMap<GadgetId, GadgetState>>,
 }
 
 /// Held while a gadget answers a keystroke.
 pub(crate) struct KeystrokeSearch {
     gate: Arc<RefreshGate>,
-    gadget: String,
+    gadget: GadgetId,
 }
 
 impl RefreshGate {
     pub(crate) fn new(
         clock: Arc<dyn Clock>,
         timers: Arc<dyn Timers>,
-        run: Arc<dyn Fn(String) + Send + Sync>,
+        run: Arc<dyn Fn(GadgetId) + Send + Sync>,
     ) -> Arc<Self> {
         Arc::new(Self {
             clock,
@@ -71,10 +72,10 @@ impl RefreshGate {
     }
 
     /// The gadget asked for a refresh.
-    pub(crate) fn ask(self: &Arc<Self>, gadget: &str) {
+    pub(crate) fn ask(self: &Arc<Self>, gadget: &GadgetId) {
         let step = {
             let mut gadgets = self.lock();
-            let state = gadgets.entry(gadget.to_owned()).or_default();
+            let state = gadgets.entry(gadget.clone()).or_default();
             state.held = true;
             self.decide(state)
         };
@@ -83,15 +84,15 @@ impl RefreshGate {
 
     /// The gadget starts to answer a keystroke. The guard says when it is
     /// done.
-    pub(crate) fn keystroke(self: &Arc<Self>, gadget: &str) -> KeystrokeSearch {
-        self.lock().entry(gadget.to_owned()).or_default().searching += 1;
+    pub(crate) fn keystroke(self: &Arc<Self>, gadget: &GadgetId) -> KeystrokeSearch {
+        self.lock().entry(gadget.clone()).or_default().searching += 1;
         KeystrokeSearch {
             gate: Arc::clone(self),
-            gadget: gadget.to_owned(),
+            gadget: gadget.clone(),
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, GadgetState>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<GadgetId, GadgetState>> {
         self.gadgets
             .lock()
             .expect("the gate's lock is never held across a panic")
@@ -120,20 +121,20 @@ impl RefreshGate {
         }
     }
 
-    fn carry_out(self: &Arc<Self>, gadget: &str, step: Step) {
+    fn carry_out(self: &Arc<Self>, gadget: &GadgetId, step: Step) {
         match step {
             Step::Nothing => {}
-            Step::Run => (self.run)(gadget.to_owned()),
+            Step::Run => (self.run)(gadget.clone()),
             Step::Wait(delay) => {
                 let gate = Arc::clone(self);
-                let gadget = gadget.to_owned();
+                let gadget = gadget.clone();
                 self.timers
                     .after(delay, Box::new(move || gate.window_ended(&gadget)));
             }
         }
     }
 
-    fn window_ended(self: &Arc<Self>, gadget: &str) {
+    fn window_ended(self: &Arc<Self>, gadget: &GadgetId) {
         let step = {
             let mut gadgets = self.lock();
             let Some(state) = gadgets.get_mut(gadget) else {
@@ -167,7 +168,7 @@ pub(crate) struct ActiveSearch {
     pub generation: SearchGeneration,
     pub sink: Arc<dyn ResultSink>,
     /// The gadgets whose answer to a keystroke reached the sink.
-    pub searched: HashMap<String, Searched>,
+    pub searched: HashMap<GadgetId, Searched>,
 }
 
 /// The host a hub refreshes through, known once the host is shared.
@@ -187,7 +188,7 @@ impl RefreshHub {
     pub(crate) fn new() -> Arc<Self> {
         let host: HostSlot = Arc::new(OnceLock::new());
         let target = Arc::clone(&host);
-        let run = Arc::new(move |gadget: String| {
+        let run = Arc::new(move |gadget: GadgetId| {
             let Some(host) = target.get().and_then(Weak::upgrade) else {
                 return;
             };
@@ -225,7 +226,7 @@ impl RefreshHub {
     pub(crate) fn record(
         &self,
         generation: SearchGeneration,
-        gadget: &str,
+        gadget: &GadgetId,
         query: &str,
         prefix: Option<&str>,
     ) {
@@ -234,7 +235,7 @@ impl RefreshHub {
             return;
         };
         active.searched.insert(
-            gadget.to_owned(),
+            gadget.clone(),
             Searched {
                 query: query.to_owned(),
                 prefix: prefix.map(str::to_owned),
@@ -243,7 +244,7 @@ impl RefreshHub {
     }
 
     /// The search on screen and what `gadget` was asked in it.
-    pub(crate) fn ticket(&self, gadget: &str) -> Option<(ActiveSearch, Searched)> {
+    pub(crate) fn ticket(&self, gadget: &GadgetId) -> Option<(ActiveSearch, Searched)> {
         let active = self.lock().clone()?;
         let searched = active.searched.get(gadget)?.clone();
         Some((active, searched))
@@ -262,11 +263,11 @@ impl RefreshHub {
     }
 
     /// The gadget asked for a refresh of its part of the search.
-    pub(crate) fn ask(&self, gadget: &str) {
+    pub(crate) fn ask(&self, gadget: &GadgetId) {
         self.gate.ask(gadget);
     }
 
-    pub(crate) fn keystroke(&self, gadget: &str) -> KeystrokeSearch {
+    pub(crate) fn keystroke(&self, gadget: &GadgetId) -> KeystrokeSearch {
         self.gate.keystroke(gadget)
     }
 
@@ -279,7 +280,7 @@ impl RefreshHub {
 
     /// `gadget` stopped running: its inline view leaves the search on
     /// screen. Nothing happens before a host is bound or after it is gone.
-    pub(crate) fn withdraw(&self, gadget: &str) {
+    pub(crate) fn withdraw(&self, gadget: &GadgetId) {
         if let Some(host) = self.host.get().and_then(Weak::upgrade) {
             host.withdraw_inline(gadget);
         }

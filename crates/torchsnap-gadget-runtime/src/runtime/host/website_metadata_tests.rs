@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_gadget_manifest::test_support::gid;
 
 use std::sync::Arc;
 
@@ -91,7 +92,7 @@ fn make_env(enabled: bool) -> ShimEnv {
     });
 
     let state = GadgetState::new(
-        "test-gadget".to_string(),
+        gid("test-gadget"),
         WasiCtxBuilder::new().build(),
         torchsnap_console::Collector::new(false).log(),
         caps,

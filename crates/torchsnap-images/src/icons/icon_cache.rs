@@ -28,6 +28,7 @@ use std::time::SystemTime;
 
 use image::DynamicImage;
 
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_storage::{FileStorage, StorageKey};
 
 use super::AppLookup;
@@ -115,12 +116,12 @@ impl IconCache {
     ///   is available, or `Err` on failure.
     pub fn ensure_icon(
         &self,
-        gadget_id: &str,
+        gadget_id: &GadgetId,
         key: &StorageKey,
         source_mtime: Option<SystemTime>,
         image_fn: impl FnOnce() -> anyhow::Result<Option<DynamicImage>>,
     ) -> Option<String> {
-        let gadget_storage = self.storage.scoped(gadget_id);
+        let gadget_storage = self.storage.scoped(gadget_id.as_str());
 
         if self.is_cache_valid(&gadget_storage, key, source_mtime) {
             let icon_path = gadget_storage.resolve(key, ICON_EXT);
@@ -163,8 +164,8 @@ impl IconCache {
     /// Only touches the subtree for `gadget_id`. Walks all shard
     /// subdirectories and deletes files whose key is not in the
     /// valid set.
-    pub fn cleanup(&self, gadget_id: &str, valid_keys: &HashSet<StorageKey>) {
-        let gadget_storage = self.storage.scoped(gadget_id);
+    pub fn cleanup(&self, gadget_id: &GadgetId, valid_keys: &HashSet<StorageKey>) {
+        let gadget_storage = self.storage.scoped(gadget_id.as_str());
 
         // Collect valid hex strings for fast lookup.
         let valid_stems: HashSet<&str> = valid_keys.iter().map(|k| &**k).collect();

@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_support::ids::gid;
 use std::rc::Rc;
 
 use gpui::{
@@ -129,7 +130,8 @@ fn open_page(
         let models = gadgets_model(gadgets.clone(), settings.clone(), cx);
         (settings, models)
     });
-    let source: Rc<dyn PageSource> = Rc::new(GadgetSource::new("bangs", settings.clone(), models));
+    let source: Rc<dyn PageSource> =
+        Rc::new(GadgetSource::new(gid("bangs"), settings.clone(), models));
     let (harness, cx) = cx.add_window_view(|window, cx| {
         let page = cx.new(|cx| PageView::new("bangs", page, source, window, cx));
         Harness { page }

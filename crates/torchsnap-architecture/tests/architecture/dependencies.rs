@@ -670,6 +670,7 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
         &[
             "torchsnap-base",
             "torchsnap-console",
+            "torchsnap-gadget-manifest",
             "torchsnap-gadget-ui",
             "torchsnap-gadget-ui-host",
             "torchsnap-markdown",
@@ -683,6 +684,7 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
         &[
             "torchsnap-base",
             "torchsnap-console",
+            "torchsnap-gadget-manifest",
             "torchsnap-host-api",
             "torchsnap-storage",
         ],
@@ -796,7 +798,11 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
     ),
     (
         "torchsnap-control",
-        &["torchsnap-base", "torchsnap-settings"],
+        &[
+            "torchsnap-base",
+            "torchsnap-gadget-manifest",
+            "torchsnap-settings",
+        ],
     ),
     (
         "torchsnap-install",

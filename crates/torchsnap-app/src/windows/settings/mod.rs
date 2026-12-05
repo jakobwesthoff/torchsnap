@@ -169,7 +169,9 @@ impl Settings {
     /// shows [`Destination::FALLBACK`] instead.
     pub fn destination(&self, cx: &App) -> Destination {
         match &self.destination {
-            Destination::Gadget(id) => Destination::resolve(id, self.gadgets.read(cx).gadgets()),
+            Destination::Gadget(id) => {
+                Destination::resolve(id.as_str(), self.gadgets.read(cx).gadgets())
+            }
             fixed => fixed.clone(),
         }
     }
@@ -201,7 +203,7 @@ impl Settings {
             .gadgets()
             .iter()
             .find(|gadget| gadget.id == *id)
-            .map_or_else(|| id.clone(), |gadget| gadget.name.clone());
+            .map_or_else(|| id.to_string(), |gadget| gadget.name.clone());
         let Some(reason) = model.enable_failure(id).map(str::to_owned) else {
             // A gadget that runs says what it reported as wrong. A crashed
             // gadget is off; its page says why until it is turned on

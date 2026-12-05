@@ -11,9 +11,11 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use torchsnap_core::wasm::manifest::GadgetId;
 
 use futures::stream::BoxStream;
 use torchsnap_install::InstallOrigin;
+use torchsnap_install::InstallRequestId;
 use torchsnap_install::InstallRequestView;
 use torchsnap_install::PendingGadget;
 
@@ -26,7 +28,7 @@ pub enum InstallChange {
     /// The install queue: every request in arrival order.
     Queue(Vec<InstallRequestView>),
     /// The changes that apply after a restart, keyed by gadget id.
-    Pending(HashMap<String, PendingGadget>),
+    Pending(HashMap<GadgetId, PendingGadget>),
 }
 
 pub trait InstallPort: Send + Sync + 'static {
@@ -34,7 +36,7 @@ pub trait InstallPort: Send + Sync + 'static {
     fn queue(&self) -> Vec<InstallRequestView>;
 
     /// The changes that apply after a restart, keyed by gadget id.
-    fn pending(&self) -> HashMap<String, PendingGadget>;
+    fn pending(&self) -> HashMap<GadgetId, PendingGadget>;
 
     /// The queue and the pending changes, each now and after every
     /// change. Callers subscribe before their first `queue` or `pending`
@@ -42,13 +44,13 @@ pub trait InstallPort: Send + Sync + 'static {
     fn changes(&self) -> BoxStream<'static, InstallChange>;
 
     /// Removes a user gadget at the next start. Does file work: blocks.
-    fn uninstall(&self, id: &str) -> Result<(), PortError>;
+    fn uninstall(&self, id: &GadgetId) -> Result<(), PortError>;
 
     /// The id of the gadget whose archive `path` is, when `path` is
     /// exactly `<gadgets directory>/<id>.torchsnap` with a valid id: the
     /// archives of failed loads that `uninstall_unloaded` may remove.
     /// Looks at the path only, so a view may ask while it draws.
-    fn unloaded_gadget_id(&self, path: &Path) -> Option<String>;
+    fn unloaded_gadget_id(&self, path: &Path) -> Option<GadgetId>;
 
     /// Removes the gadget whose archive at `path` did not load, at the
     /// next start. Refused when a loaded gadget has the id or a change
@@ -57,7 +59,7 @@ pub trait InstallPort: Send + Sync + 'static {
 
     /// Takes back the install, replace or uninstall of `id` made since
     /// start. Does file work: blocks.
-    fn undo(&self, id: &str) -> Result<(), PortError>;
+    fn undo(&self, id: &GadgetId) -> Result<(), PortError>;
 
     /// Queues the archives at `paths`, absolute, and starts staging
     /// them. A path that is no `.torchsnap` file is ignored; the same
@@ -67,11 +69,11 @@ pub trait InstallPort: Send + Sync + 'static {
     /// Installs the ready request `id`. The result of the install shows
     /// in `pending`; a refusal also leaves the request failed in the
     /// queue, with the reason. Does file work: blocks.
-    fn confirm(&self, id: &str) -> Result<(), PortError>;
+    fn confirm(&self, id: &InstallRequestId) -> Result<(), PortError>;
 
     /// Drops the request `id` without installing it. Does file work:
     /// blocks.
-    fn dismiss(&self, id: &str) -> Result<(), PortError>;
+    fn dismiss(&self, id: &InstallRequestId) -> Result<(), PortError>;
 
     /// Leaves the marker that reopens Settings on the Gadgets page, then
     /// starts the app again once this process has exited. The caller

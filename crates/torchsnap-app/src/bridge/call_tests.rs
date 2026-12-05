@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_support::ids::gid;
 use gpui::TestAppContext;
 use tokio::sync::oneshot;
 
@@ -125,13 +126,13 @@ fn dropping_the_task_of_a_runner_job_that_did_not_start_never_runs_it(cx: &mut T
 async fn a_decode_on_the_shared_image_pool_is_tracked(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let job = cx.update(|cx| {
-        BlockingPool::ImageDecode.run_decode(cx, DecodeSource::Gadget("pins".to_owned()), || 5)
+        BlockingPool::ImageDecode.run_decode(cx, DecodeSource::Gadget(gid("pins")), || 5)
     });
     assert!(job.probe().is_some(), "the shared pool tracks its jobs");
     assert_eq!(job.into_task().await, Ok(5));
 
     let untracked = cx.update(|cx| {
-        BlockingPool::TEST_EXECUTOR.run_decode(cx, DecodeSource::Gadget("pins".to_owned()), || 5)
+        BlockingPool::TEST_EXECUTOR.run_decode(cx, DecodeSource::Gadget(gid("pins")), || 5)
     });
     assert!(untracked.probe().is_none());
 }
@@ -324,7 +325,7 @@ async fn decodes_of_one_source_share_their_waiting_places(cx: &mut TestAppContex
         .expect("the pool has room");
     arrivals.wait(1);
     let pool = private.blocking();
-    let gadget = |name: &str| DecodeSource::Gadget(name.to_owned());
+    let gadget = |name: &str| DecodeSource::Gadget(gid(name));
 
     let waiting: Vec<_> = (0..MAX_WAITING_PER_SOURCE)
         .map(|_| cx.update(|cx| pool.run_decode(cx, gadget("a"), || ())))

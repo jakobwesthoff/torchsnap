@@ -3,13 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::ResultSource;
+use torchsnap_gadget_manifest::test_support::gid;
 
 #[test]
 fn gadget_variant_serializes_with_type_and_id_fields() {
-    let json = serde_json::to_value(ResultSource::Gadget {
-        id: "bangs".to_string(),
-    })
-    .expect("serialize gadget source");
+    let json = serde_json::to_value(ResultSource::Gadget { id: gid("bangs") })
+        .expect("serialize gadget source");
     assert_eq!(json, serde_json::json!({ "type": "gadget", "id": "bangs" }));
 }
 
@@ -38,13 +37,13 @@ fn a_search_message_has_no_view_fields() {
 }
 
 #[test]
-fn gadget_id_round_trips_special_characters() {
+fn gadget_id_round_trips_hyphens_and_digits() {
     let json = serde_json::to_value(ResultSource::Gadget {
-        id: "my-weird.gadget-id".to_string(),
+        id: gid("my--weird-gadget-2"),
     })
-    .expect("serialize weird id");
+    .expect("serialize the id");
     assert_eq!(
         json["id"],
-        serde_json::Value::String("my-weird.gadget-id".into())
+        serde_json::Value::String("my--weird-gadget-2".into())
     );
 }

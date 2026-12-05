@@ -6,6 +6,7 @@ use super::*;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, Ordering};
 use tempfile::TempDir;
+use torchsnap_gadget_manifest::test_support::gid;
 
 fn test_image() -> DynamicImage {
     let img: image::ImageBuffer<image::Rgba<u8>, Vec<u8>> =
@@ -21,7 +22,7 @@ fn resolve_with_returns_none_when_lookup_fails() {
 
     let result = resolve_with(
         &cache,
-        "test-gadget",
+        &gid("test-gadget"),
         "com.example.missing",
         |_| None,
         |_| {
@@ -45,7 +46,7 @@ fn resolve_with_returns_none_when_extract_errors() {
 
     let result = resolve_with(
         &cache,
-        "test-gadget",
+        &gid("test-gadget"),
         "com.example.app",
         |_| Some("/Applications/Example.app".to_string()),
         |_| Err(anyhow::anyhow!("extraction failed")),
@@ -61,7 +62,7 @@ fn resolve_with_returns_none_when_extract_finds_no_icon() {
 
     let result = resolve_with(
         &cache,
-        "test-gadget",
+        &gid("test-gadget"),
         "com.example.app",
         |_| Some("/Applications/Example.app".to_string()),
         |_| Ok(None),
@@ -78,7 +79,7 @@ fn resolve_with_caches_on_cold_miss() {
 
     let result = resolve_with(
         &cache,
-        "test-gadget",
+        &gid("test-gadget"),
         "com.example.app",
         |_| Some("/Applications/Example.app".to_string()),
         |_| {
@@ -108,7 +109,7 @@ fn resolve_with_reuses_cache_on_warm_hit() {
 
     let first = resolve_with(
         &cache,
-        "test-gadget",
+        &gid("test-gadget"),
         "com.example.app",
         |_| Some("/Applications/Example.app".to_string()),
         |_| {
@@ -120,7 +121,7 @@ fn resolve_with_reuses_cache_on_warm_hit() {
 
     let second = resolve_with(
         &cache,
-        "test-gadget",
+        &gid("test-gadget"),
         "com.example.app",
         |_| Some("/Applications/Example.app".to_string()),
         |_| {
@@ -145,7 +146,7 @@ fn resolve_with_different_identifiers_produce_different_files() {
 
     let path_a = resolve_with(
         &cache,
-        "test-gadget",
+        &gid("test-gadget"),
         "com.example.a",
         |_| Some("/Applications/A.app".to_string()),
         |_| Ok(Some(test_image())),
@@ -154,7 +155,7 @@ fn resolve_with_different_identifiers_produce_different_files() {
 
     let path_b = resolve_with(
         &cache,
-        "test-gadget",
+        &gid("test-gadget"),
         "com.example.b",
         |_| Some("/Applications/B.app".to_string()),
         |_| Ok(Some(test_image())),
@@ -193,13 +194,16 @@ fn the_resolver_asks_the_lookup_of_the_cache() {
     let resolver = AppIconResolver::new(cache);
 
     let path = resolver
-        .resolve("test-gadget", "com.example.known")
+        .resolve(&gid("test-gadget"), "com.example.known")
         .expect("a known identifier resolves");
 
     assert!(path.ends_with(".webp"));
     assert!(std::path::Path::new(&path).exists());
     assert_eq!(lookup.extractions.load(Ordering::SeqCst), 1);
-    assert_eq!(resolver.resolve("test-gadget", "com.example.unknown"), None);
+    assert_eq!(
+        resolver.resolve(&gid("test-gadget"), "com.example.unknown"),
+        None
+    );
 }
 
 #[test]
@@ -208,5 +212,8 @@ fn a_cache_without_a_lookup_resolves_nothing() {
     let cache = Arc::new(IconCache::new(tmp.path().to_path_buf()));
     let resolver = AppIconResolver::new(cache);
 
-    assert_eq!(resolver.resolve("test-gadget", "com.apple.finder"), None);
+    assert_eq!(
+        resolver.resolve(&gid("test-gadget"), "com.apple.finder"),
+        None
+    );
 }

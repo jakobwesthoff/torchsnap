@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::sync::Arc;
+use torchsnap_gadget_manifest::test_support::gid;
 
 use super::*;
 use crate::runtime::WasmRuntime;
@@ -199,7 +200,7 @@ fn settings_and_frecency_need_no_permission() {
         versioned("torchsnap:host/settings@TRACK.0"),
         versioned("torchsnap:host/frecency@TRACK.0"),
     ];
-    validate_imports(imports.iter().map(String::as_str), &empty_caps(), "g")
+    validate_imports(imports.iter().map(String::as_str), &empty_caps(), &gid("g"))
         .expect("a gadget reads its own settings and usage without a grant");
 }
 
@@ -226,7 +227,7 @@ fn individual_cap_presence_checked_correctly() {
 fn validate_passes_for_minimal_gadget_with_empty_caps() {
     let runtime = test_runtime();
     let component = runtime.compile_shared(MINIMAL_GADGET_WASM);
-    validate(&component, runtime.engine(), &empty_caps(), "minimal")
+    validate(&component, runtime.engine(), &empty_caps(), &gid("minimal"))
         .expect("minimal gadget should pass with no caps");
 }
 
@@ -254,8 +255,13 @@ fn a_gadget_that_only_sleeps_imports_requests_and_nothing_gated() {
         );
     }
 
-    validate(&component, runtime.engine(), &empty_caps(), "requests")
-        .expect("the requests import is open to every gadget");
+    validate(
+        &component,
+        runtime.engine(),
+        &empty_caps(),
+        &gid("requests"),
+    )
+    .expect("the requests import is open to every gadget");
 }
 
 /// Caps with every capability the async fixture imports, a website
@@ -280,7 +286,7 @@ fn missing_for(edit: impl FnOnce(&mut ProvisionedCaps)) -> String {
     let component = runtime.compile_shared(ASYNC_GADGET_WASM);
     let (mut caps, _dir) = async_caps();
     edit(&mut caps);
-    validate(&component, runtime.engine(), &caps, "async")
+    validate(&component, runtime.engine(), &caps, &gid("async"))
         .expect_err("a gated import without its grant")
         .to_string()
 }
@@ -290,7 +296,7 @@ fn a_gadget_importing_http_command_and_website_metadata_loads_with_their_grants(
     let runtime = test_runtime();
     let component = runtime.compile_shared(ASYNC_GADGET_WASM);
     let (caps, _dir) = async_caps();
-    validate(&component, runtime.engine(), &caps, "async")
+    validate(&component, runtime.engine(), &caps, &gid("async"))
         .expect("every gated import has its grant");
 }
 
@@ -327,7 +333,7 @@ fn validate_passes_when_gated_imports_are_provisioned() {
     let runtime = test_runtime();
     let component = runtime.compile_shared(OPENER_HTTP_GADGET_WASM);
     let (caps, _dir) = full_caps();
-    validate(&component, runtime.engine(), &caps, "opener-http")
+    validate(&component, runtime.engine(), &caps, &gid("opener-http"))
         .expect("should pass when opener+path-resolver are provisioned");
 }
 
@@ -337,8 +343,13 @@ fn validate_passes_when_gated_imports_are_provisioned() {
 fn validate_rejects_missing_gated_imports() {
     let runtime = test_runtime();
     let component = runtime.compile_shared(OPENER_HTTP_GADGET_WASM);
-    let err = validate(&component, runtime.engine(), &empty_caps(), "test-gadget")
-        .expect_err("should fail with empty caps");
+    let err = validate(
+        &component,
+        runtime.engine(),
+        &empty_caps(),
+        &gid("test-gadget"),
+    )
+    .expect_err("should fail with empty caps");
     let msg = format!("{err}");
     assert!(
         msg.contains("test-gadget"),
@@ -362,7 +373,7 @@ fn validate_lists_only_missing_interfaces() {
     let component = runtime.compile_shared(OPENER_HTTP_GADGET_WASM);
     let (mut caps, _dir) = full_caps();
     caps.opener = None;
-    let err = validate(&component, runtime.engine(), &caps, "test")
+    let err = validate(&component, runtime.engine(), &caps, &gid("test"))
         .expect_err("should fail for missing opener");
     let msg = format!("{err}");
     assert!(msg.contains("opener"), "should list opener: {msg}");
@@ -377,8 +388,8 @@ fn validate_lists_only_missing_interfaces() {
 fn validate_error_is_sorted() {
     let runtime = test_runtime();
     let component = runtime.compile_shared(OPENER_HTTP_GADGET_WASM);
-    let err =
-        validate(&component, runtime.engine(), &empty_caps(), "test").expect_err("should fail");
+    let err = validate(&component, runtime.engine(), &empty_caps(), &gid("test"))
+        .expect_err("should fail");
     let msg = format!("{err}");
     let start = msg.find('[').expect("has [") + 1;
     let end = msg.find(']').expect("has ]");
@@ -688,7 +699,8 @@ fn every_gated_interface_has_a_capability_arm() {
 fn validate_imports_refuses_unknown_names_and_lists_them_sorted() {
     let zzz = versioned("torchsnap:gadget/zzz@TRACK.0");
     let imports = ["wasi:cli/stdout@0.2.9", zzz.as_str(), "foo:bar/x@1.0.0"];
-    let error = validate_imports(imports.into_iter(), &empty_caps(), "g").expect_err("unknown");
+    let error =
+        validate_imports(imports.into_iter(), &empty_caps(), &gid("g")).expect_err("unknown");
     assert_eq!(
         error.to_string(),
         format!(
@@ -701,7 +713,8 @@ fn validate_imports_refuses_unknown_names_and_lists_them_sorted() {
 #[test]
 fn validate_imports_returns_the_mismatch_as_a_typed_error() {
     let imports = ["torchsnap:gadget/clipboard@0.1.0"];
-    let error = validate_imports(imports.into_iter(), &empty_caps(), "g").expect_err("old api");
+    let error =
+        validate_imports(imports.into_iter(), &empty_caps(), &gid("g")).expect_err("old api");
     let mismatch = error.downcast_ref::<api::ApiMismatch>().expect("typed");
     assert!(
         mismatch.user_message("G").contains("older version"),
@@ -944,7 +957,7 @@ fn every_built_workspace_gadget_loads_on_the_hosts_track() {
         }
         runtime
             .instantiate(
-                "workspace-gadget",
+                &gid("workspace-gadget"),
                 &component,
                 &torchsnap_console::testing::quiet_console(),
                 caps,

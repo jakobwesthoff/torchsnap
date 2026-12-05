@@ -15,10 +15,11 @@
 /// The name no WASM gadget may take: the host's own system commands.
 pub const LABEL: &str = "System Commands";
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use serde::{Deserialize, Serialize};
 use torchsnap_caps::{CapRequest, ProvisionedCaps};
+use torchsnap_gadget_manifest::GadgetId;
 
 use crate::platform::scripts::ScriptRunner;
 use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, NativeOutcome};
@@ -56,6 +57,15 @@ pub(crate) trait SystemCommand: Send + Sync {
 // set of system commands. On other platforms, the factory
 // returns an empty list — no commands, no entries.
 // =========================================================
+
+/// The id of the gadget, built once from a literal that follows the id rule.
+static ID: LazyLock<GadgetId> =
+    LazyLock::new(|| GadgetId::new("system-commands").expect("a literal that follows the id rule"));
+
+/// The id the host registers the gadget under.
+pub fn gadget_id() -> &'static GadgetId {
+    &ID
+}
 
 #[cfg(target_os = "macos")]
 mod macos_commands;
@@ -117,8 +127,8 @@ pub(crate) fn run_on_enter(id: &str, label: &str) -> EntryActions<RunCommand> {
 }
 
 impl Gadget for SystemCommandsGadget {
-    fn id(&self) -> &str {
-        "system-commands"
+    fn id(&self) -> &GadgetId {
+        &ID
     }
 
     // `disable()` is the default no-op, so quit does not wait for `enable()`.

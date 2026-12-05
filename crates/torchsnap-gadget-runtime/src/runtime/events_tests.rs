@@ -12,6 +12,7 @@
 // =========================================================
 
 use std::sync::Arc;
+use torchsnap_gadget_manifest::test_support::gid;
 
 use crate::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use crate::bindings::torchsnap::gadget::ui_types::Effect;
@@ -33,7 +34,7 @@ fn enabled(wasm: &[u8]) -> (Arc<WasmRuntime>, WasmGadgetInstance) {
     let state = GadgetState::default_for_test();
     let instance = runtime
         .instantiate(
-            "fixture",
+            &gid("fixture"),
             &component,
             &quiet_console(),
             state.caps().clone(),

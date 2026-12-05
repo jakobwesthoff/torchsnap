@@ -38,6 +38,7 @@ use serde::{Serialize, de::DeserializeOwned};
 
 use crate::commands::types::{CatalogEntry, GadgetResponse, NativeOutcome, ScoredEntry};
 pub use crate::user_stamp::UserStamp;
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_settings::SettingsInit;
 
 /// Called by a gadget that tore itself down after a crash, with the
@@ -52,7 +53,7 @@ pub type CrashHook = std::sync::Arc<dyn Fn(String) -> bool + Send + Sync>;
 pub trait GadgetEffectSink: Send + Sync {
     fn apply(
         &self,
-        gadget_id: &str,
+        gadget_id: &GadgetId,
         stamp: Option<UserStamp>,
         effects: Vec<torchsnap_gadget_ui::Effect>,
     );
@@ -134,7 +135,7 @@ pub struct GadgetMessage(pub String);
 /// 9. `disable()` is called when the user toggles the gadget off
 ///    or during `RunEvent::Exit`
 pub trait Gadget: ErasedSearch {
-    fn id(&self) -> &str;
+    fn id(&self) -> &GadgetId;
 
     fn initialize_settings(&self, settings: SettingsInit) -> SettingsInit {
         settings
@@ -289,7 +290,7 @@ pub struct PrefixClaim {
     /// The id of the gadget that owns the prefix instead, when this
     /// gadget lost it: a bundled gadget wins over another, and between
     /// equals the one that started first.
-    pub lost_to: Option<String>,
+    pub lost_to: Option<GadgetId>,
     /// The view the prefix opens; `None` for a prefix behind which the
     /// gadget's `search` answers.
     pub view: Option<String>,

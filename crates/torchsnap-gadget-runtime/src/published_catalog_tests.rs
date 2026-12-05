@@ -7,6 +7,7 @@
 use std::cell::Cell;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_ui_host::model;
 
 use torchsnap_gadget_ui::ui;
@@ -16,6 +17,7 @@ use torchsnap_ui_kit::{Action as UiAction, Icon};
 use super::*;
 use crate::bindings::resolve_catalog_entries_asset_icons;
 use torchsnap_console::{Collector, Record};
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_host_api::commands::types::{Action, EntryActions, EntryIcon};
 use torchsnap_images::icons::ResolveAppIcon;
 
@@ -70,7 +72,10 @@ impl Rig {
     }
 
     fn ids(&self) -> Vec<String> {
-        self.entries().into_iter().map(|entry| entry.id).collect()
+        self.entries()
+            .into_iter()
+            .map(|entry| String::from(entry.id))
+            .collect()
     }
 
     fn records(&self, level: Level) -> Vec<Arc<Record>> {
@@ -323,13 +328,13 @@ fn repair_records_are_limited_to_one_per_second() {
 struct Resolver(Option<&'static str>);
 
 impl ResolveAppIcon for Resolver {
-    fn resolve(&self, _gadget_id: &str, _identifier: &str) -> Option<String> {
+    fn resolve(&self, _gadget_id: &GadgetId, _identifier: &str) -> Option<String> {
         self.0.map(str::to_owned)
     }
 }
 
 fn through_the_gate(resolver: &Resolver) -> impl FnOnce(&mut [CatalogEntry]) -> Vec<String> + '_ {
-    move |entries| resolve_catalog_entries_asset_icons(entries, "cat", Some(resolver))
+    move |entries| resolve_catalog_entries_asset_icons(entries, &gid("cat"), Some(resolver))
 }
 
 #[test]
@@ -410,7 +415,7 @@ struct MissesOnce {
 }
 
 impl ResolveAppIcon for MissesOnce {
-    fn resolve(&self, _gadget_id: &str, _identifier: &str) -> Option<String> {
+    fn resolve(&self, _gadget_id: &GadgetId, _identifier: &str) -> Option<String> {
         let mut calls = self.calls.lock().expect("not poisoned");
         *calls += 1;
         (*calls > 1).then(|| self.path.to_owned())
@@ -428,7 +433,7 @@ fn an_app_icon_that_did_not_resolve_is_resolved_again_at_the_next_read() {
         path: "/cache/app.webp",
     };
     let gate = |entries: &mut [CatalogEntry]| {
-        resolve_catalog_entries_asset_icons(entries, "cat", Some(&resolver))
+        resolve_catalog_entries_asset_icons(entries, &gid("cat"), Some(&resolver))
     };
 
     let first = rig.catalog.snapshot(gate);

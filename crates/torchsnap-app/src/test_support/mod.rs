@@ -9,6 +9,7 @@ pub mod app;
 pub mod console;
 pub mod gadgets;
 pub mod gate;
+pub mod ids;
 pub mod install;
 pub mod interaction;
 pub mod log_capture;

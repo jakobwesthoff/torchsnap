@@ -4,6 +4,7 @@
 
 use super::*;
 use tempfile::TempDir;
+use torchsnap_gadget_manifest::test_support::gid;
 
 const LIMIT: Duration = Duration::from_secs(10);
 
@@ -120,7 +121,7 @@ fn a_bound_below_the_databases_size_keeps_the_data_and_says_why_writes_fail() {
     let cap = items_cap(&tmp).with_database_bound(MIB);
     let collector = Collector::new(true);
     cap.set_host_notes(HostNotes::new(
-        "things",
+        &gid("things"),
         Arc::new(ProblemNotes::default()),
         collector.log().for_gadget("things"),
     ));
@@ -281,7 +282,7 @@ fn a_schema_that_names_an_alter_function_is_refused_with_a_console_record() {
     plant_alter_function_schema(&cap);
     let collector = Collector::new(true);
     cap.set_host_notes(HostNotes::new(
-        "things",
+        &gid("things"),
         Arc::new(ProblemNotes::default()),
         collector.log().for_gadget("things"),
     ));
@@ -322,7 +323,7 @@ fn a_schema_with_an_index_on_a_full_text_tables_internal_table_is_refused_with_a
     drop(older);
     let collector = Collector::new(true);
     cap.set_host_notes(HostNotes::new(
-        "things",
+        &gid("things"),
         Arc::new(ProblemNotes::default()),
         collector.log().for_gadget("things"),
     ));
@@ -353,7 +354,7 @@ fn a_given_up_statement_is_a_host_note_until_it_ends() {
     let problems = Arc::new(ProblemNotes::default());
     let collector = Collector::new(true);
     cap.set_host_notes(HostNotes::new(
-        "things",
+        &gid("things"),
         Arc::clone(&problems),
         collector.log().for_gadget("things"),
     ));
@@ -420,12 +421,12 @@ fn a_second_set_of_host_notes_is_ignored() {
     let first = Arc::new(ProblemNotes::default());
     let second = Arc::new(ProblemNotes::default());
     cap.set_host_notes(HostNotes::new(
-        "things",
+        &gid("things"),
         Arc::clone(&first),
         collector.log().for_gadget("things"),
     ));
     cap.set_host_notes(HostNotes::new(
-        "things",
+        &gid("things"),
         Arc::clone(&second),
         collector.log().for_gadget("things"),
     ));
@@ -451,7 +452,7 @@ fn a_database_that_cannot_tell_its_size_is_not_warned_about() {
     let collector = Collector::new(true);
     let cap = items_cap(&tmp);
     cap.set_host_notes(HostNotes::new(
-        "things",
+        &gid("things"),
         Arc::new(ProblemNotes::default()),
         collector.log().for_gadget("things"),
     ));

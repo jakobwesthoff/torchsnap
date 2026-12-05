@@ -3,10 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::test_support::ids::gid;
 
 fn entry(source: &str, id: &str, score: u32) -> SourcedEntry {
     SourcedEntry {
-        source: source.into(),
+        source: gid(source),
         id: id.into(),
         title: id.into(),
         subtitle: None,

@@ -27,6 +27,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use torchsnap_gadget_manifest::GadgetId;
 
 use anyhow::Context;
 use wasmtime::component::Component;
@@ -54,7 +55,7 @@ pub struct CachedComponent {
     source: Arc<dyn GadgetSource + Send + Sync>,
     /// Cached at construction so the manifest is not re-walked
     /// on every call.
-    gadget_id: String,
+    gadget_id: GadgetId,
     /// Console handle whose records are about this gadget. All
     /// host-written records for this component
     /// flow through this handle.
@@ -88,8 +89,8 @@ impl CachedComponent {
         source: Arc<dyn GadgetSource + Send + Sync>,
         cache_dir: PathBuf,
     ) -> Self {
-        let gadget_id = source.manifest().gadget.id.as_str().to_string();
-        let console = log.for_gadget(&gadget_id);
+        let gadget_id = source.manifest().gadget.id.clone();
+        let console = log.for_gadget(gadget_id.as_str());
         Self {
             runtime,
             log,

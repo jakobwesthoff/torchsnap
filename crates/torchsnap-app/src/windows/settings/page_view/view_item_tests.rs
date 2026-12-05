@@ -6,6 +6,7 @@
 //! tree it draws, and what a click or a key does to it. The host is the
 //! scripted `FakeGadgets`, which the tests send a view's messages through.
 
+use crate::test_support::ids::gid;
 use std::collections::HashMap;
 
 use gpui::{
@@ -54,8 +55,8 @@ impl PageSource for ViewSource {
         cx.spawn(async move |_| Ok(ActionOutcome::default()))
     }
 
-    fn views(&self, _: &App) -> Option<(String, Arc<dyn GadgetsPort>)> {
-        Some(("notes".to_owned(), self.host.clone()))
+    fn views(&self, _: &App) -> Option<(GadgetId, Arc<dyn GadgetsPort>)> {
+        Some((gid("notes"), self.host.clone()))
     }
 
     fn enabled(&self, cx: &App) -> bool {

@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_support::ids::gid;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::image::Fit;
@@ -82,7 +83,7 @@ fn frame(
 ) {
     cx.update(|window, cx| {
         entity.update(cx, |images, cx| {
-            images.want(owner, held, requests.to_vec(), window, cx);
+            images.want(&gid(owner), held, requests.to_vec(), window, cx);
         });
     });
     cx.run_until_parked();
@@ -97,7 +98,7 @@ fn shown(
 ) -> Option<&'static str> {
     cx.read_entity(entity, |images, _| {
         images
-            .shown(owner, held)
+            .shown(&gid(owner), held)
             .get(request)
             .map(|shown| match shown {
                 ShownImage::Ready(_) => "ready",
@@ -200,7 +201,7 @@ fn the_same_bytes_in_another_buffer_show_at_once_and_decode_once(cx: &mut TestAp
     assert!(!Arc::ptr_eq(&photo, &copy));
     let later = images(&[("photo", &copy)]);
     let held = cx.read_entity(&entity, |images, _| {
-        images.holds("notes", &later, &request("photo"))
+        images.holds(&gid("notes"), &later, &request("photo"))
     });
     assert!(held, "the first frame of the update finds the picture");
 
@@ -464,7 +465,7 @@ fn drawn_picture(
     cx: &mut VisualTestContext,
 ) -> Option<Arc<gpui::RenderImage>> {
     cx.read_entity(entity, |images, _| {
-        match images.shown("g", held).get(request) {
+        match images.shown(&gid("g"), held).get(request) {
             Some(ShownImage::Ready(picture)) => Some(Arc::clone(picture)),
             _ => None,
         }

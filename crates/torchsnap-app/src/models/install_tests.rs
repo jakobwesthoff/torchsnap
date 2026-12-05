@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_support::ids::gid;
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -52,7 +53,7 @@ fn rig_on(fake: Arc<FakeInstall>, pool: BlockingPool, cx: &mut TestAppContext) -
 
 fn ids(rig: &Rig, cx: &mut TestAppContext) -> Vec<String> {
     rig.model.read_with(cx, |model, _| {
-        model.requests().iter().map(|r| r.id.clone()).collect()
+        model.requests().iter().map(|r| r.id.to_string()).collect()
     })
 }
 
@@ -133,7 +134,7 @@ fn requests_waiting_at_the_start_count_as_an_arrival(cx: &mut TestAppContext) {
 fn an_uninstall_goes_to_the_port_and_leaves_no_error(cx: &mut TestAppContext) {
     let rig = rig(FakeInstall::new(Vec::new(), []), cx);
     rig.model
-        .update(cx, |model, cx| model.uninstall("weather", cx));
+        .update(cx, |model, cx| model.uninstall(&gid("weather"), cx));
     cx.run_until_parked();
     assert_eq!(rig.fake.calls(), ["uninstall weather"]);
     assert!(rig.model.read_with(cx, |model, _| model.error().is_none()));
@@ -147,7 +148,7 @@ fn a_failed_uninstall_keeps_its_reason_until_dismissed(cx: &mut TestAppContext) 
         PortError::caused_by("Could not remove", SharedError::msg("busy")),
     );
     rig.model
-        .update(cx, |model, cx| model.uninstall("weather", cx));
+        .update(cx, |model, cx| model.uninstall(&gid("weather"), cx));
     cx.run_until_parked();
     let message = rig
         .model
@@ -255,20 +256,22 @@ fn the_model_names_the_id_of_an_archive_in_the_gadgets_directory(cx: &mut TestAp
         )
     });
 
-    assert_eq!(inside.as_deref(), Some("weather"));
+    assert_eq!(inside, Some(gid("weather")));
     assert_eq!(outside, None);
 }
 
 #[gpui::test]
 fn an_undo_goes_to_the_port_and_a_failure_shows(cx: &mut TestAppContext) {
     let rig = rig(FakeInstall::new(Vec::new(), []), cx);
-    rig.model.update(cx, |model, cx| model.undo("weather", cx));
+    rig.model
+        .update(cx, |model, cx| model.undo(&gid("weather"), cx));
     cx.run_until_parked();
     assert_eq!(rig.fake.calls(), ["undo weather"]);
 
     rig.fake
         .script_failure("undo", PortError::new("Nothing to undo"));
-    rig.model.update(cx, |model, cx| model.undo("weather", cx));
+    rig.model
+        .update(cx, |model, cx| model.undo(&gid("weather"), cx));
     cx.run_until_parked();
     let message = rig
         .model
@@ -281,7 +284,7 @@ fn a_job_the_pool_lost_shows_its_sentence_and_the_background_task_text(cx: &mut 
     let rig = rig_on(FakeInstall::new(Vec::new(), []), BlockingPool::FAILING, cx);
 
     rig.model
-        .update(cx, |model, cx| model.uninstall("weather", cx));
+        .update(cx, |model, cx| model.uninstall(&gid("weather"), cx));
     cx.run_until_parked();
 
     let shown = rig
@@ -453,8 +456,12 @@ fn opened_files_are_queued_and_other_paths_are_left_to_the_port(cx: &mut TestApp
 #[gpui::test]
 fn confirming_and_dismissing_go_to_the_port(cx: &mut TestAppContext) {
     let rig = rig(FakeInstall::new(vec![request("r1")], []), cx);
-    rig.model.update(cx, |model, cx| model.confirm("r1", cx));
-    rig.model.update(cx, |model, cx| model.dismiss("r2", cx));
+    rig.model.update(cx, |model, cx| {
+        model.confirm(&InstallRequestId::new("r1"), cx)
+    });
+    rig.model.update(cx, |model, cx| {
+        model.dismiss(&InstallRequestId::new("r2"), cx)
+    });
     cx.run_until_parked();
     // The calls run side by side on the pool, so their order is open.
     let mut calls = rig.fake.calls();
@@ -467,7 +474,9 @@ fn a_refused_confirm_leaves_no_banner_because_the_request_shows_it(cx: &mut Test
     let rig = rig(FakeInstall::new(vec![request("r1")], []), cx);
     rig.fake
         .script_failure("confirm", PortError::new("The gadget was not installed"));
-    rig.model.update(cx, |model, cx| model.confirm("r1", cx));
+    rig.model.update(cx, |model, cx| {
+        model.confirm(&InstallRequestId::new("r1"), cx)
+    });
     cx.run_until_parked();
     assert!(rig.model.read_with(cx, |model, _| model.error().is_none()));
 }
@@ -528,11 +537,11 @@ fn the_request_under_review_is_the_first_of_the_queue(cx: &mut TestAppContext) {
     let first = rig
         .model
         .read_with(cx, |model, _| model.under_review().map(|r| r.id.clone()));
-    assert_eq!(first.as_deref(), Some("r1"));
+    assert_eq!(first, Some(InstallRequestId::new("r1")));
     rig.fake.set_queue(vec![request("r2")]);
     cx.run_until_parked();
     let first = rig
         .model
         .read_with(cx, |model, _| model.under_review().map(|r| r.id.clone()));
-    assert_eq!(first.as_deref(), Some("r2"));
+    assert_eq!(first, Some(InstallRequestId::new("r2")));
 }

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_manifest::{Manifest, api};
 
 /// The manifest line of a gadget built for the minor after this host's.
@@ -149,7 +150,7 @@ fn named(id: &str, name: &str) -> Manifest {
 fn registry_with(user_gadgets: &[(&str, &str)]) -> RegisteredGadgets {
     RegisteredGadgets::from_entries(user_gadgets.iter().map(|(id, name)| {
         (
-            (*id).to_string(),
+            gid(id),
             Registration::User {
                 manifest: Box::new(named(id, name)),
                 is_directory: false,
@@ -211,7 +212,7 @@ fn a_name_that_looks_like_torchsnap_or_a_native_gadget_is_refused() {
 fn a_name_taken_by_an_install_of_this_session_is_refused() {
     let registry = RegisteredGadgets::default();
     let mut pending = PendingChanges::default();
-    pending.record_install("tides", named("tides", "Tides"));
+    pending.record_install(&gid("tides"), named("tides", "Tides"));
     assert!(name_problem(&registry, &pending, &named("surf", "Tides")).is_some());
     assert_eq!(
         name_problem(&registry, &pending, &named("tides", "Tides")),
@@ -223,7 +224,7 @@ fn a_name_taken_by_an_install_of_this_session_is_refused() {
 fn the_name_of_a_gadget_uninstalled_in_this_session_is_free_again() {
     let registry = registry_with(&[("weather", "Weather")]);
     let mut pending = PendingChanges::default();
-    pending.record_uninstall("weather", true);
+    pending.record_uninstall(&gid("weather"), true);
     assert_eq!(
         name_problem(&registry, &pending, &named("clouds", "Weather")),
         None
@@ -234,7 +235,7 @@ fn the_name_of_a_gadget_uninstalled_in_this_session_is_free_again() {
 fn a_replaced_gadgets_new_name_is_what_counts() {
     let registry = registry_with(&[("weather", "Weather")]);
     let mut pending = PendingChanges::default();
-    pending.record_replace("weather", Some("1.0.0"), named("weather", "Forecast"));
+    pending.record_replace(&gid("weather"), Some("1.0.0"), named("weather", "Forecast"));
     assert!(name_problem(&registry, &pending, &named("clouds", "Forecast")).is_some());
     assert_eq!(
         name_problem(&registry, &pending, &named("clouds", "Weather")),
@@ -253,8 +254,8 @@ fn the_names_of_bundled_gadgets_are_protected_too() {
     let source: Arc<dyn GadgetSource> =
         Arc::new(ArchiveSource::open(&archive).expect("archive opens"));
     let registry = RegisteredGadgets::from_host(
-        HashMap::from([("calculator".to_string(), GadgetSourceKind::System)]),
-        &HashMap::from([("calculator".to_string(), source)]),
+        HashMap::from([(gid("calculator"), GadgetSourceKind::System)]),
+        &HashMap::from([(gid("calculator"), source)]),
     );
     let incoming = named("mine", "Gadget calculator");
     assert!(name_problem(&registry, &PendingChanges::default(), &incoming).is_some());
@@ -343,7 +344,7 @@ fn user_gadget_installed_as_a_directory_is_rejected() {
 fn a_bundled_id_is_refused_although_no_gadget_is_registered_under_it() {
     // A bundled gadget that failed to load has no registration, and its
     // id is no less reserved for it.
-    let bundled = ["weather".to_string()];
+    let bundled = [gid("weather")];
 
     let message = rejection(decide_install(None, None, &manifest("1.0.0", ""), &bundled));
 
@@ -353,7 +354,7 @@ fn a_bundled_id_is_refused_although_no_gadget_is_registered_under_it() {
 
 #[test]
 fn a_bundled_id_is_refused_whatever_happened_to_it_in_this_session() {
-    let bundled = ["weather".to_string()];
+    let bundled = [gid("weather")];
     let installed = PendingChange::Installed {
         manifest: manifest("1.0.0", ""),
     };
@@ -369,7 +370,7 @@ fn a_bundled_id_is_refused_whatever_happened_to_it_in_this_session() {
 
 #[test]
 fn an_id_that_is_not_bundled_installs_although_others_are() {
-    let bundled = ["calculator".to_string()];
+    let bundled = [gid("calculator")];
 
     assert!(matches!(
         decide_install(None, None, &manifest("1.0.0", ""), &bundled),
@@ -490,7 +491,7 @@ fn version_relation_compares_semver() {
 #[test]
 fn registered_user_gadget_can_be_uninstalled() {
     assert_eq!(
-        decide_uninstall(Some(&user("1.0.0")), None, "weather", false),
+        decide_uninstall(Some(&user("1.0.0")), None, &gid("weather"), false),
         UninstallDecision::Allowed
     );
 }
@@ -498,14 +499,14 @@ fn registered_user_gadget_can_be_uninstalled() {
 #[test]
 fn pending_installs_and_replaces_can_be_uninstalled() {
     assert_eq!(
-        decide_uninstall(None, Some(&installed("1.0.0")), "weather", false),
+        decide_uninstall(None, Some(&installed("1.0.0")), &gid("weather"), false),
         UninstallDecision::Allowed
     );
     assert_eq!(
         decide_uninstall(
             Some(&user("1.0.0")),
             Some(&installed("1.0.0")),
-            "weather",
+            &gid("weather"),
             false
         ),
         UninstallDecision::Allowed
@@ -514,7 +515,7 @@ fn pending_installs_and_replaces_can_be_uninstalled() {
         decide_uninstall(
             Some(&user("1.0.0")),
             Some(&replaced("1.0.0", "1.1.0")),
-            "weather",
+            &gid("weather"),
             false
         ),
         UninstallDecision::Allowed
@@ -526,7 +527,7 @@ fn already_uninstalled_gadget_asks_for_a_restart() {
     let UninstallDecision::Reject(message) = decide_uninstall(
         Some(&user("1.0.0")),
         Some(&PendingChange::Uninstalled),
-        "weather",
+        &gid("weather"),
         false,
     ) else {
         panic!("expected a rejection");
@@ -537,7 +538,8 @@ fn already_uninstalled_gadget_asks_for_a_restart() {
 
 #[test]
 fn unknown_id_cannot_be_uninstalled() {
-    let UninstallDecision::Reject(message) = decide_uninstall(None, None, "weather", false) else {
+    let UninstallDecision::Reject(message) = decide_uninstall(None, None, &gid("weather"), false)
+    else {
         panic!("expected a rejection");
     };
     assert!(message.contains("unknown gadget id `weather`"));
@@ -546,7 +548,7 @@ fn unknown_id_cannot_be_uninstalled() {
 #[test]
 fn a_gadget_that_did_not_load_can_be_uninstalled_while_its_archive_is_on_disk() {
     assert_eq!(
-        decide_uninstall(None, None, "weather", true),
+        decide_uninstall(None, None, &gid("weather"), true),
         UninstallDecision::Allowed
     );
 }
@@ -554,16 +556,19 @@ fn a_gadget_that_did_not_load_can_be_uninstalled_while_its_archive_is_on_disk() 
 #[test]
 fn an_archive_on_disk_does_not_make_a_non_user_gadget_uninstallable() {
     assert!(matches!(
-        decide_uninstall(Some(&Registration::System), None, "weather", true),
+        decide_uninstall(Some(&Registration::System), None, &gid("weather"), true),
         UninstallDecision::Reject(_)
     ));
 }
 
 #[test]
 fn an_uninstalled_gadget_that_never_loaded_asks_for_a_restart_too() {
-    let UninstallDecision::Reject(message) =
-        decide_uninstall(None, Some(&PendingChange::Uninstalled), "weather", false)
-    else {
+    let UninstallDecision::Reject(message) = decide_uninstall(
+        None,
+        Some(&PendingChange::Uninstalled),
+        &gid("weather"),
+        false,
+    ) else {
         panic!("expected a rejection");
     };
     assert!(message.contains("already uninstalled"));
@@ -578,7 +583,7 @@ fn a_reinstalled_or_replaced_gadget_that_never_loaded_can_be_uninstalled() {
         replaced("1.0.0", "1.1.0"),
     ] {
         assert_eq!(
-            decide_uninstall(None, Some(&change), "weather", true),
+            decide_uninstall(None, Some(&change), &gid("weather"), true),
             UninstallDecision::Allowed
         );
     }
@@ -592,7 +597,7 @@ fn non_user_gadgets_cannot_be_uninstalled() {
         Registration::Dev,
     ] {
         let UninstallDecision::Reject(message) =
-            decide_uninstall(Some(&registration), None, "weather", false)
+            decide_uninstall(Some(&registration), None, &gid("weather"), false)
         else {
             panic!("expected a rejection for {registration:?}");
         };

@@ -15,6 +15,7 @@
 
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
+use torchsnap_gadget_manifest::GadgetId;
 
 use torchsnap_gadget_ui::Effect;
 
@@ -53,9 +54,8 @@ pub(crate) trait SlotLinks: Send + Sync {
 /// What the target needs to take a view's tree: the gadget whose icons
 /// it gates, the resolver of app icons, the intakes of its images and
 /// markdown, and the opener of its links.
-#[derive(Default)]
 pub(crate) struct ViewTrees {
-    pub(crate) gadget_id: String,
+    pub(crate) gadget_id: GadgetId,
     pub(crate) app_icons: Option<torchsnap_images::icons::AppIconResolver>,
     /// Checks the image bytes of the views' calls and reads the package
     /// files their trees name.
@@ -71,6 +71,18 @@ pub(crate) struct ViewTrees {
 }
 
 impl ViewTrees {
+    /// Views of `gadget_id` with no app icons, no opener and fresh intakes.
+    pub(crate) fn new(gadget_id: GadgetId) -> Self {
+        Self {
+            gadget_id,
+            app_icons: None,
+            images: super::view_images::ImageIntake::default(),
+            markdown: super::view_markdown::MarkdownIntake::default(),
+            opener: None,
+            settings_sessions: Default::default(),
+        }
+    }
+
     /// Notes where session `id` is shown, before its first tree arrives.
     pub(crate) fn begin(&self, id: SessionId, surface: torchsnap_gadget_ui::Surface) {
         if surface == torchsnap_gadget_ui::Surface::Settings {
@@ -104,6 +116,14 @@ impl ViewTrees {
     }
 }
 
+/// Where the gadget's timer subscriptions come from and go to: the timers
+/// that count the time, and the link of the lane that a fire becomes a
+/// `Tick` on.
+pub(crate) struct TickSource {
+    pub(crate) timers: Arc<dyn Timers>,
+    pub(crate) link: Arc<LaneLink>,
+}
+
 pub(crate) struct GuestTarget {
     instance: Arc<WasmGadgetInstance>,
     views: ViewTrees,
@@ -124,12 +144,13 @@ impl GuestTarget {
         links: Weak<dyn SlotLinks>,
         clock: Arc<dyn Clock>,
         console: Log,
-        timers: Arc<dyn Timers>,
-        link: Arc<LaneLink>,
+        ticks: TickSource,
+        views: ViewTrees,
     ) -> Self {
+        let TickSource { timers, link } = ticks;
         Self {
             instance,
-            views: ViewTrees::default(),
+            views,
             table,
             links,
             clock,
@@ -137,12 +158,6 @@ impl GuestTarget {
             timers: TimerSet::new(timers),
             tick: Arc::new(move |key| link.tick(key)),
         }
-    }
-
-    /// The same target, taking its views' trees for `views`' gadget.
-    pub(crate) fn with_views(mut self, views: ViewTrees) -> Self {
-        self.views = views;
-        self
     }
 
     /// What the target takes a view's tree with.

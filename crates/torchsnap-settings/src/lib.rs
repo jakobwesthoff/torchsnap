@@ -38,6 +38,7 @@ use std::sync::Arc;
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use torchsnap_gadget_manifest::GadgetId;
 
 // =========================================================
 // SettingsInit
@@ -164,7 +165,7 @@ impl Clone for GadgetSettings {
 
 impl GadgetSettings {
     /// Create a new scoped settings reader for the given gadget ID.
-    pub fn new(store: Arc<dyn SettingsStore>, gadget_id: &str) -> Self {
+    pub fn new(store: Arc<dyn SettingsStore>, gadget_id: &GadgetId) -> Self {
         Self {
             store,
             prefix: format!("gadgets.{gadget_id}."),

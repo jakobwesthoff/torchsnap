@@ -16,6 +16,7 @@ use crate::runtime::WasmRuntime;
 use crate::runtime::lane::{Event, Queued};
 use crate::runtime::requests::Stamp;
 use torchsnap_console::testing::{collecting_console, quiet_console};
+use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_source::source::DirectorySource;
 use torchsnap_gadget_ui::Effect;
 
@@ -531,14 +532,14 @@ struct RecordingSink(Mutex<std::sync::mpsc::Sender<Applied>>);
 impl torchsnap_host_api::gadget_contract::GadgetEffectSink for RecordingSink {
     fn apply(
         &self,
-        gadget_id: &str,
+        gadget_id: &GadgetId,
         stamp: Option<torchsnap_host_api::user_stamp::UserStamp>,
         effects: Vec<Effect>,
     ) {
         self.0
             .lock()
             .expect("the sink lock is never poisoned")
-            .send((gadget_id.to_owned(), stamp, effects))
+            .send((gadget_id.to_string(), stamp, effects))
             .expect("the test listens");
     }
 }
@@ -3661,7 +3662,7 @@ fn a_disable_cuts_a_looping_direct_search_once_the_idle_wait_is_over() {
 fn catalog_ids(bridge: &WasmGadgetBridge) -> Vec<String> {
     ErasedSearch::entries(bridge)
         .into_iter()
-        .map(|entry| entry.id)
+        .map(|entry| String::from(entry.id))
         .collect()
 }
 
@@ -6181,7 +6182,7 @@ fn noted_bridge(
     Gadget::set_host_notes(
         &*bridge,
         torchsnap_host_api::gadget_status::HostNotes::new(
-            "bounds-gadget",
+            &gid("bounds-gadget"),
             Arc::clone(&notes),
             collector.log(),
         ),
@@ -6286,7 +6287,7 @@ fn the_host_notes_handle_reaches_the_gadgets_sql_storage() {
     Gadget::set_host_notes(
         &bridge,
         torchsnap_host_api::gadget_status::HostNotes::new(
-            "lifecycle-only-gadget",
+            &gid("lifecycle-only-gadget"),
             Arc::clone(&notes),
             torchsnap_console::Collector::new(true).log(),
         ),
@@ -6619,8 +6620,11 @@ fn target_rig_over(
         weak,
         clock,
         bridge.console.clone(),
-        Arc::new(RuntimeTimers),
-        Arc::new(LaneLink::default()),
+        TickSource {
+            timers: Arc::new(RuntimeTimers),
+            link: Arc::new(LaneLink::default()),
+        },
+        ViewTrees::new(bridge.gadget_id.clone()),
     );
     TargetRig {
         target,

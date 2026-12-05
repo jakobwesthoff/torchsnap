@@ -14,11 +14,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::intake::InstallOrigin;
-use super::queue::{InstallQueue, RequestId, Submitted};
+use super::queue::{InstallQueue, InstallRequestId, Submitted};
 
 /// Stage the archives of `ids` on worker threads. Each worker updates
 /// its request and publishes the change itself.
-pub fn process_in_background(queue: &Arc<InstallQueue>, ids: Vec<RequestId>) {
+pub fn process_in_background(queue: &Arc<InstallQueue>, ids: Vec<InstallRequestId>) {
     for id in ids {
         let queue = Arc::clone(queue);
         std::thread::spawn(move || queue.process(&id));
@@ -29,7 +29,7 @@ pub fn process_in_background(queue: &Arc<InstallQueue>, ids: Vec<RequestId>) {
 #[derive(Debug, Default)]
 pub struct Submission {
     /// Requests queued now; they still need `process_in_background`.
-    pub queued: Vec<RequestId>,
+    pub queued: Vec<InstallRequestId>,
     /// Archives held until the queue starts.
     pub buffered: usize,
 }

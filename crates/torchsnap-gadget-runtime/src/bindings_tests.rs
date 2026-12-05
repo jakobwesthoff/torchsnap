@@ -3,6 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_gadget_manifest::ItemId;
+use torchsnap_gadget_manifest::test_support::gid;
 
 // =====================================================
 // The search response: two trees and a wake
@@ -534,7 +536,7 @@ fn every_wit_value_kind_decodes_to_the_model_value_of_the_same_kind() {
 fn relative_asset_path_is_rewritten_to_protocol_url() {
     let mut slot = Some(native::EntryIcon::AssetIcon("assets/icon.svg".into()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, "zerotier", None, &mut warnings);
+    resolve_entry_icon(&mut slot, &gid("zerotier"), None, &mut warnings);
     match slot {
         Some(native::EntryIcon::AssetIcon(p)) => {
             assert_eq!(p, "torchsnap-gadget://localhost/zerotier/assets/icon.svg");
@@ -553,7 +555,7 @@ fn absolute_unix_path_drops_icon_and_warns() {
         "/var/cache/favicon.png".into(),
     ));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, "any-gadget", None, &mut warnings);
+    resolve_entry_icon(&mut slot, &gid("any-gadget"), None, &mut warnings);
     assert!(slot.is_none(), "absolute path must drop the icon");
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("/var/cache/favicon.png"));
@@ -564,7 +566,7 @@ fn absolute_unix_path_drops_icon_and_warns() {
 fn absolute_windows_path_drops_icon_and_warns() {
     let mut slot = Some(native::EntryIcon::AssetIcon("C:\\cache\\fav.png".into()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, "any-gadget", None, &mut warnings);
+    resolve_entry_icon(&mut slot, &gid("any-gadget"), None, &mut warnings);
     assert!(slot.is_none(), "absolute path must drop the icon");
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("C:\\cache\\fav.png"));
@@ -578,7 +580,7 @@ fn already_qualified_url_drops_icon_and_warns() {
         "torchsnap-gadget://localhost/other/secret.svg".into(),
     ));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, "zerotier", None, &mut warnings);
+    resolve_entry_icon(&mut slot, &gid("zerotier"), None, &mut warnings);
     assert!(slot.is_none());
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("torchsnap-gadget://"));
@@ -596,7 +598,7 @@ fn parent_segments_drop_the_icon_and_warn() {
     ] {
         let mut slot = Some(native::EntryIcon::AssetIcon(path.into()));
         let mut warnings = Vec::new();
-        resolve_entry_icon(&mut slot, "any-gadget", None, &mut warnings);
+        resolve_entry_icon(&mut slot, &gid("any-gadget"), None, &mut warnings);
         assert!(slot.is_none(), "`{path}` must drop the icon");
         assert_eq!(warnings.len(), 1, "`{path}`: {warnings:?}");
         assert!(warnings[0].contains("`..`"), "{}", warnings[0]);
@@ -608,7 +610,7 @@ fn a_backslash_drops_the_icon_and_warns() {
     for path in ["assets\\icon.svg", "icon.svg\\", "\\icon.svg"] {
         let mut slot = Some(native::EntryIcon::AssetIcon(path.into()));
         let mut warnings = Vec::new();
-        resolve_entry_icon(&mut slot, "any-gadget", None, &mut warnings);
+        resolve_entry_icon(&mut slot, &gid("any-gadget"), None, &mut warnings);
         assert!(slot.is_none(), "`{path}` must drop the icon");
         assert_eq!(warnings.len(), 1, "`{path}`: {warnings:?}");
         assert!(warnings[0].contains("backslash"), "{}", warnings[0]);
@@ -620,7 +622,7 @@ fn a_colon_before_the_first_slash_drops_the_icon_and_warns() {
     for path in ["C:icon.svg", "a:b/c.svg", "data:image/png", "x:"] {
         let mut slot = Some(native::EntryIcon::AssetIcon(path.into()));
         let mut warnings = Vec::new();
-        resolve_entry_icon(&mut slot, "any-gadget", None, &mut warnings);
+        resolve_entry_icon(&mut slot, &gid("any-gadget"), None, &mut warnings);
         assert!(slot.is_none(), "`{path}` must drop the icon");
         assert_eq!(warnings.len(), 1, "`{path}`: {warnings:?}");
         assert!(warnings[0].contains("colon"), "{}", warnings[0]);
@@ -632,7 +634,7 @@ fn a_colon_after_the_first_slash_is_part_of_a_file_name() {
     let path = "assets/12:30.svg";
     let mut slot = Some(native::EntryIcon::AssetIcon(path.into()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, "any-gadget", None, &mut warnings);
+    resolve_entry_icon(&mut slot, &gid("any-gadget"), None, &mut warnings);
     assert!(
         matches!(&slot, Some(native::EntryIcon::AssetIcon(p)) if p.ends_with(path)),
         "{slot:?}"
@@ -649,7 +651,7 @@ fn dots_inside_a_segment_are_not_a_parent_segment() {
     ] {
         let mut slot = Some(native::EntryIcon::AssetIcon(path.into()));
         let mut warnings = Vec::new();
-        resolve_entry_icon(&mut slot, "any-gadget", None, &mut warnings);
+        resolve_entry_icon(&mut slot, &gid("any-gadget"), None, &mut warnings);
         assert!(
             matches!(&slot, Some(native::EntryIcon::AssetIcon(p)) if p.ends_with(path)),
             "`{path}` stays a relative asset path, got {slot:?}"
@@ -662,7 +664,7 @@ fn dots_inside_a_segment_are_not_a_parent_segment() {
 fn non_asset_icon_variants_are_untouched() {
     let mut slot = Some(native::EntryIcon::HeroIcon("globe-alt".into()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, "zerotier", None, &mut warnings);
+    resolve_entry_icon(&mut slot, &gid("zerotier"), None, &mut warnings);
     assert!(matches!(&slot, Some(native::EntryIcon::HeroIcon(s)) if s == "globe-alt"));
     assert!(warnings.is_empty());
 }
@@ -673,7 +675,7 @@ fn a_data_url_over_the_size_limit_is_dropped_with_a_warning() {
         "x".repeat(torchsnap_host_api::commands::types::MAX_DATA_URL_BYTES + 1),
     ));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, "zerotier", None, &mut warnings);
+    resolve_entry_icon(&mut slot, &gid("zerotier"), None, &mut warnings);
     assert_eq!(slot, None);
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("data URL"), "{warnings:?}");
@@ -684,7 +686,7 @@ fn a_data_url_at_the_size_limit_passes_unchanged() {
     let url = "x".repeat(torchsnap_host_api::commands::types::MAX_DATA_URL_BYTES);
     let mut slot = Some(native::EntryIcon::DataUrl(url.clone()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, "zerotier", None, &mut warnings);
+    resolve_entry_icon(&mut slot, &gid("zerotier"), None, &mut warnings);
     assert_eq!(slot, Some(native::EntryIcon::DataUrl(url)));
     assert!(warnings.is_empty());
 }
@@ -706,7 +708,7 @@ fn host_favicon_url_passes_through_unchanged() {
     let original = original.as_str();
     let mut slot = Some(native::EntryIcon::AssetIcon(original.into()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, "any-gadget", None, &mut warnings);
+    resolve_entry_icon(&mut slot, &gid("any-gadget"), None, &mut warnings);
 
     match &slot {
         Some(native::EntryIcon::AssetIcon(p)) => assert_eq!(p, original),
@@ -733,7 +735,7 @@ fn a_favicon_url_that_names_no_cache_file_is_dropped_with_a_warning() {
         let mut slot = Some(native::EntryIcon::AssetIcon(url.clone()));
         let mut warnings = Vec::new();
 
-        resolve_entry_icon(&mut slot, "any-gadget", None, &mut warnings);
+        resolve_entry_icon(&mut slot, &gid("any-gadget"), None, &mut warnings);
 
         assert!(slot.is_none(), "{url} must lose its icon");
         assert_eq!(
@@ -767,7 +769,7 @@ impl StubAppIconResolver {
 }
 
 impl ResolveAppIcon for StubAppIconResolver {
-    fn resolve(&self, gadget_id: &str, identifier: &str) -> Option<String> {
+    fn resolve(&self, gadget_id: &GadgetId, identifier: &str) -> Option<String> {
         *self.last_call.borrow_mut() = Some((gadget_id.to_string(), identifier.to_string()));
         self.result.clone()
     }
@@ -778,7 +780,7 @@ fn app_icon_with_resolver_rewrites_to_cached_asset_path() {
     let resolver = StubAppIconResolver::returning(Some("/cache/gadget/abc.webp"));
     let mut slot = Some(native::EntryIcon::AppIcon("com.if.Amphetamine".into()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, "awake", Some(&resolver), &mut warnings);
+    resolve_entry_icon(&mut slot, &gid("awake"), Some(&resolver), &mut warnings);
     match slot {
         Some(native::EntryIcon::AssetIcon(p)) => assert_eq!(p, "/cache/gadget/abc.webp"),
         other => panic!("expected AssetIcon, got {other:?}"),
@@ -794,7 +796,7 @@ fn app_icon_resolver_receives_gadget_id_and_identifier() {
     let resolver = StubAppIconResolver::returning(Some("/cache/gadget/abc.webp"));
     let mut slot = Some(native::EntryIcon::AppIcon("com.if.Amphetamine".into()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, "awake", Some(&resolver), &mut warnings);
+    resolve_entry_icon(&mut slot, &gid("awake"), Some(&resolver), &mut warnings);
     assert_eq!(
         resolver.last_call.borrow().as_ref(),
         Some(&("awake".to_string(), "com.if.Amphetamine".to_string()))
@@ -806,7 +808,7 @@ fn app_icon_unresolvable_drops_icon_and_warns() {
     let resolver = StubAppIconResolver::returning(None);
     let mut slot = Some(native::EntryIcon::AppIcon("com.example.Missing".into()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, "awake", Some(&resolver), &mut warnings);
+    resolve_entry_icon(&mut slot, &gid("awake"), Some(&resolver), &mut warnings);
     assert!(slot.is_none(), "unresolvable app icon must drop the icon");
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("com.example.Missing"));
@@ -816,7 +818,7 @@ fn app_icon_unresolvable_drops_icon_and_warns() {
 fn app_icon_without_resolver_drops_icon_and_warns_about_permission() {
     let mut slot = Some(native::EntryIcon::AppIcon("com.if.Amphetamine".into()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut slot, "awake", None, &mut warnings);
+    resolve_entry_icon(&mut slot, &gid("awake"), None, &mut warnings);
     assert!(slot.is_none(), "missing resolver must drop the icon");
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("app-icons"));
@@ -828,11 +830,21 @@ fn non_app_icon_variants_untouched_with_resolver_present() {
 
     let mut hero_slot = Some(native::EntryIcon::HeroIcon("globe-alt".into()));
     let mut warnings = Vec::new();
-    resolve_entry_icon(&mut hero_slot, "zerotier", Some(&resolver), &mut warnings);
+    resolve_entry_icon(
+        &mut hero_slot,
+        &gid("zerotier"),
+        Some(&resolver),
+        &mut warnings,
+    );
     assert!(matches!(&hero_slot, Some(native::EntryIcon::HeroIcon(s)) if s == "globe-alt"));
 
     let mut emoji_slot = Some(native::EntryIcon::Emoji("🔥".into()));
-    resolve_entry_icon(&mut emoji_slot, "zerotier", Some(&resolver), &mut warnings);
+    resolve_entry_icon(
+        &mut emoji_slot,
+        &gid("zerotier"),
+        Some(&resolver),
+        &mut warnings,
+    );
     assert!(matches!(&emoji_slot, Some(native::EntryIcon::Emoji(s)) if s == "🔥"));
 
     let mut data_url_slot = Some(native::EntryIcon::DataUrl(
@@ -840,7 +852,7 @@ fn non_app_icon_variants_untouched_with_resolver_present() {
     ));
     resolve_entry_icon(
         &mut data_url_slot,
-        "zerotier",
+        &gid("zerotier"),
         Some(&resolver),
         &mut warnings,
     );
@@ -863,7 +875,7 @@ fn app_icon_never_survives_the_catalog_pass() {
         let resolver_ref = resolver.as_ref().map(|r| r as &dyn ResolveAppIcon);
 
         let mut catalog_entries = vec![native::CatalogEntry {
-            id: "cat".to_string(),
+            id: ItemId::new("cat"),
             title: "Catalog Entry".to_string(),
             subtitle: None,
             icon: Some(native::EntryIcon::AppIcon("com.if.Amphetamine".into())),
@@ -871,7 +883,7 @@ fn app_icon_never_survives_the_catalog_pass() {
             actions: native::EntryActions::new(),
         }];
         let _warnings =
-            resolve_catalog_entries_asset_icons(&mut catalog_entries, "awake", resolver_ref);
+            resolve_catalog_entries_asset_icons(&mut catalog_entries, &gid("awake"), resolver_ref);
         assert!(
             !matches!(catalog_entries[0].icon, Some(native::EntryIcon::AppIcon(_))),
             "the catalog entry still carries an AppIcon after resolution"

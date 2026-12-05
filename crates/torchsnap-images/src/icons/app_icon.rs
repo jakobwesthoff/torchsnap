@@ -19,6 +19,7 @@ use std::sync::Arc;
 
 use image::DynamicImage;
 
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_storage::StorageKey;
 
 use super::IconCache;
@@ -28,7 +29,7 @@ use super::IconCache;
 /// for that application. Returns `None` when the identifier can't
 /// be resolved to an installed application.
 pub trait ResolveAppIcon {
-    fn resolve(&self, gadget_id: &str, identifier: &str) -> Option<String>;
+    fn resolve(&self, gadget_id: &GadgetId, identifier: &str) -> Option<String>;
 }
 
 /// The two platform questions behind an application icon. The embedding
@@ -67,7 +68,7 @@ impl AppIconResolver {
 /// mtime-based staleness in `IconCache` handles in-place updates.
 fn resolve_with(
     cache: &IconCache,
-    gadget_id: &str,
+    gadget_id: &GadgetId,
     identifier: &str,
     lookup: impl FnOnce(&str) -> Option<String>,
     extract: impl FnOnce(&str) -> anyhow::Result<Option<DynamicImage>>,
@@ -79,7 +80,7 @@ fn resolve_with(
 }
 
 impl ResolveAppIcon for AppIconResolver {
-    fn resolve(&self, gadget_id: &str, identifier: &str) -> Option<String> {
+    fn resolve(&self, gadget_id: &GadgetId, identifier: &str) -> Option<String> {
         let lookup = self.cache.app_lookup()?;
         resolve_with(
             &self.cache,

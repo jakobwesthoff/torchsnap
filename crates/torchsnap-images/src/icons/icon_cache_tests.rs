@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_gadget_manifest::test_support::gid;
 
 #[test]
 fn the_mtime_of_an_existing_source_is_returned() {
@@ -40,7 +41,7 @@ fn a_cleanup_leaves_a_file_whose_name_is_no_storage_key() {
     std::fs::create_dir_all(&shard).expect("mkdir");
     std::fs::write(shard.join("a.png"), "x").expect("write stray");
 
-    cache.cleanup("weather", &HashSet::new());
+    cache.cleanup(&gid("weather"), &HashSet::new());
 
     assert!(shard.join("a.png").exists());
 }
@@ -61,8 +62,9 @@ fn a_cleanup_that_cannot_delete_an_icon_logs_the_cause_at_debug() {
         .to_owned();
     let _locked = torchsnap_test_support::ReadOnlyDir::new(shard);
 
-    let records =
-        torchsnap_test_support::log_capture::capture(|| cache.cleanup("weather", &HashSet::new()));
+    let records = torchsnap_test_support::log_capture::capture(|| {
+        cache.cleanup(&gid("weather"), &HashSet::new())
+    });
 
     let debug: Vec<_> = records
         .iter()

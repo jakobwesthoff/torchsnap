@@ -36,6 +36,7 @@ use tokio::task::JoinSet;
 use torchsnap_base::error::SharedError;
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_console::{Collector, Log};
+use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_gadget_runtime::gadget_notes::GadgetNotes;
 use torchsnap_gadget_source::source::GadgetSourceKind;
 use torchsnap_host_api::commands::types::{
@@ -198,7 +199,7 @@ fn dispatch_shortcut(
             }
             Err(e) => {
                 torchsnap_console::record!(
-                    console.for_gadget(gadget_id),
+                    console.for_gadget(gadget_id.as_str()),
                     Error,
                     "gadget.shortcut",
                     shortcut = shortcut_id;
@@ -216,7 +217,7 @@ fn dispatch_shortcut(
 /// Keeps what a gadget reported as wrong for Settings, cleaned of
 /// characters that do not belong in a line and cut to a length the page
 /// can show.
-fn report_problem(problems: &ProblemNotes, gadget_id: &str, text: String) {
+fn report_problem(problems: &ProblemNotes, gadget_id: &GadgetId, text: String) {
     problems.record(
         gadget_id,
         torchsnap_host_api::gadget_status::clean_problem_text(&text),
@@ -236,7 +237,7 @@ impl GadgetEffectSink for ServicesSink {
     /// travelled is no stamp, and without a live stamp the launcher may
     /// neither be dismissed nor get a line: both would answer an
     /// interaction that is long over.
-    fn apply(&self, gadget_id: &str, stamp: Option<UserStamp>, effects: Vec<Effect>) {
+    fn apply(&self, gadget_id: &GadgetId, stamp: Option<UserStamp>, effects: Vec<Effect>) {
         let now = std::time::Instant::now();
         let stamp = stamp.filter(|stamp| stamp.is_alive(now));
         let mut for_launcher = Vec::new();
@@ -247,7 +248,7 @@ impl GadgetEffectSink for ServicesSink {
                 Effect::RerunQuery => self.refresh.ask(gadget_id),
                 Effect::Dismiss | Effect::ShowMessage(_) if stamp.is_none() => {
                     torchsnap_console::record!(
-                        self.console.for_gadget(gadget_id),
+                        self.console.for_gadget(gadget_id.as_str()),
                         Debug,
                         "gadget.effect";
                         "Dropped the {} effect: its interaction is over (no live stamp)",
@@ -312,7 +313,7 @@ fn apply_effects(
     problems: &ProblemNotes,
     refresh: &RefreshHub,
     console: &Log,
-    gadget_id: &str,
+    gadget_id: &GadgetId,
     entry_point: EntryPoint,
     effects: Vec<Effect>,
 ) -> Vec<Effect> {
@@ -363,7 +364,7 @@ fn apply_effects(
     }
     if unshown_messages == 1 {
         torchsnap_console::record!(
-            console.for_gadget(gadget_id),
+            console.for_gadget(gadget_id.as_str()),
             Warn,
             "gadget.effect",
             effect = "show-message";
@@ -371,7 +372,7 @@ fn apply_effects(
         );
     } else if unshown_messages > 1 {
         torchsnap_console::record!(
-            console.for_gadget(gadget_id),
+            console.for_gadget(gadget_id.as_str()),
             Warn,
             "gadget.effect",
             effect = "show-message",
@@ -384,7 +385,7 @@ fn apply_effects(
     for (name, count) in drops {
         if count == 1 {
             torchsnap_console::record!(
-                console.for_gadget(gadget_id),
+                console.for_gadget(gadget_id.as_str()),
                 Warn,
                 "gadget.effect",
                 effect = name;
@@ -393,7 +394,7 @@ fn apply_effects(
             );
         } else {
             torchsnap_console::record!(
-                console.for_gadget(gadget_id),
+                console.for_gadget(gadget_id.as_str()),
                 Warn,
                 "gadget.effect",
                 effect = name,
@@ -416,7 +417,7 @@ enum ShortcutTarget {
     Launcher,
     /// Route the press back to the gadget that declared the shortcut.
     Gadget {
-        gadget_id: String,
+        gadget_id: GadgetId,
         shortcut_id: String,
         owner: Arc<dyn Gadget>,
     },
@@ -458,7 +459,7 @@ struct SlotLinks {
 /// The ids of `gadgets/bundled.toml` a debug build reads: a development
 /// gadget with one of them ships with the app. The loader writes the list
 /// once it registered the slots, so the slots share it with the host.
-type BundledDevIds = Arc<std::sync::RwLock<Vec<String>>>;
+type BundledDevIds = Arc<std::sync::RwLock<Vec<GadgetId>>>;
 
 /// The next place in the order gadgets start in, shared by all slots. Only
 /// the order of two values matters, so one counter for the process serves
@@ -570,12 +571,12 @@ impl GadgetSlot {
         let host_notes = torchsnap_host_api::gadget_status::HostNotes::new(
             gadget.id(),
             Arc::clone(&problems),
-            console.for_gadget(gadget.id()),
+            console.for_gadget(gadget.id().as_str()),
         );
         torchsnap_images::image_pool::ImagePool::shared().watch_gadget(host_notes.clone());
         gadget.set_host_notes(host_notes);
         gadget.set_crash_hook(crash_hook(
-            gadget.id().to_string(),
+            gadget.id().clone(),
             CrashHookState {
                 enabled: Arc::clone(&enabled),
                 running: Arc::clone(&running),
@@ -585,13 +586,13 @@ impl GadgetSlot {
             Arc::clone(&problems),
             store,
             shortcut_signal.clone(),
-            console.for_gadget(gadget.id()),
+            console.for_gadget(gadget.id().as_str()),
         ));
         let native = gadget.ui().map(|ui| {
             torchsnap_gadget_runtime::native_ui::NativeViews::new(
                 ui,
                 gadget.id(),
-                console.for_gadget(gadget.id()),
+                console.for_gadget(gadget.id().as_str()),
             )
         });
         Self {
@@ -804,7 +805,7 @@ impl GadgetSlot {
             self.note_start();
             if let Err(payload) = outcome {
                 torchsnap_console::record!(
-                    self.console.for_gadget(self.gadget.id()),
+                    self.console.for_gadget(self.gadget.id().as_str()),
                     Error,
                     "gadget.setting";
                     "The gadget panicked while handling a settings change ({change:?}): {}",
@@ -833,7 +834,7 @@ struct CrashHookState {
 /// store write comes back through the slot as `Enabled(false)` and finds
 /// the gadget off, so it calls no `disable()` on the torn-down instance.
 fn crash_hook(
-    id: String,
+    id: GadgetId,
     state: CrashHookState,
     crashes: Arc<CrashNotes>,
     problems: Arc<ProblemNotes>,
@@ -897,15 +898,19 @@ enum SlotChange {
 }
 
 /// The gadget id a settings key belongs to and what it changes there;
-/// `None` for keys outside the gadget namespaces. A gadget settings key
-/// splits at the first dot after `gadgets.`, so the relative key may
-/// itself contain dots.
-fn route_setting_key(key: &str) -> Option<(&str, SlotChange)> {
+/// `None` for keys outside the gadget namespaces and for keys whose id
+/// breaks the id rule, which no gadget holds. A gadget settings key splits
+/// at the first dot after `gadgets.`, so the relative key may itself
+/// contain dots.
+fn route_setting_key(key: &str) -> Option<(GadgetId, SlotChange)> {
     if let Some(gadget_id) = key.strip_prefix("enabled.") {
-        return Some((gadget_id, SlotChange::Enabled));
+        return Some((GadgetId::new(gadget_id).ok()?, SlotChange::Enabled));
     }
     let (gadget_id, setting_key) = key.strip_prefix("gadgets.")?.split_once('.')?;
-    Some((gadget_id, SlotChange::Setting(setting_key.to_string())))
+    Some((
+        GadgetId::new(gadget_id).ok()?,
+        SlotChange::Setting(setting_key.to_string()),
+    ))
 }
 
 // =========================================================
@@ -1094,7 +1099,7 @@ impl GadgetHost {
 
     /// The ids of the development gadgets that ship with the app. A gadget
     /// of the development root counts as bundled when its id is listed.
-    pub fn set_bundled_dev_ids(&self, ids: Vec<String>) {
+    pub fn set_bundled_dev_ids(&self, ids: Vec<GadgetId>) {
         *self
             .bundled_dev_ids
             .write()
@@ -1102,7 +1107,7 @@ impl GadgetHost {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn bundled_dev_ids(&self) -> Vec<String> {
+    pub fn bundled_dev_ids(&self) -> Vec<GadgetId> {
         self.bundled_dev_ids
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1115,7 +1120,7 @@ impl GadgetHost {
     }
 
     /// Whether `gadget_id` ships with the app, as its slot says.
-    fn is_bundled(&self, gadget_id: &str) -> bool {
+    fn is_bundled(&self, gadget_id: &GadgetId) -> bool {
         self.slots
             .iter()
             .find(|slot| slot.gadget.id() == gadget_id)
@@ -1150,7 +1155,7 @@ impl GadgetHost {
     fn update_inline(
         &self,
         generation: SearchGeneration,
-        source: &str,
+        source: &GadgetId,
         answer: InlineAnswer,
         refreshed: bool,
         sink: &dyn ResultSink,
@@ -1160,10 +1165,10 @@ impl GadgetHost {
             InlineAnswer::None => None,
             InlineAnswer::Offer(offer) => Some(*offer),
             InlineAnswer::Refused(reason) => {
-                if let Some(note) = self.notes.note(source, &reason) {
+                if let Some(note) = self.notes.note(source.as_str(), &reason) {
                     closed |= sink
                         .send(SearchMessage::Note {
-                            gadget: note.gadget,
+                            gadget: source.clone(),
                             text: note.text,
                         })
                         .is_err();
@@ -1224,7 +1229,7 @@ impl GadgetHost {
     /// `gadget_id` stopped running: its offer leaves the search on screen,
     /// and the launcher hears about the winner that follows, as after a
     /// refresh, since no key press changed it.
-    pub(crate) fn withdraw_inline(&self, gadget_id: &str) {
+    pub(crate) fn withdraw_inline(&self, gadget_id: &GadgetId) {
         let Some((generation, sink)) = self.refresh.active() else {
             return;
         };
@@ -1281,7 +1286,7 @@ impl GadgetHost {
     /// (native gadgets that request `PathResolver` get a
     /// `gadget_archive` pointing to an empty path).
     pub(crate) fn build_provisioned_caps(
-        gadget_id: &str,
+        gadget_id: &GadgetId,
         requests: &[torchsnap_caps::CapRequest],
         ctx: &ProvisioningContext,
         source_path: Option<&std::path::Path>,
@@ -1332,7 +1337,7 @@ impl GadgetHost {
                 .app_data_dir()
                 .context("resolve app data directory")?;
 
-            let gadget_data = app_data_dir.join("gadget-home").join(gadget_id);
+            let gadget_data = app_data_dir.join("gadget-home").join(gadget_id.as_str());
             let gadget_archive = source_path.map(PathBuf::from).unwrap_or_default();
 
             Some(GadgetPaths {
@@ -1378,7 +1383,7 @@ impl GadgetHost {
                     let cmd_cap =
                         CommandCap::new(&permissions.rules, paths, paths.gadget_data.clone())
                             .context("compile command rules")?
-                            .with_console(console.for_gadget(gadget_id));
+                            .with_console(console.for_gadget(gadget_id.as_str()));
                     caps.command = Some(Arc::new(cmd_cap));
                 }
                 CapRequest::SqlStorage { config } => {
@@ -1388,7 +1393,7 @@ impl GadgetHost {
                         .context("resolve app data directory for sql")?;
                     let db_path = app_data_dir
                         .join("gadget-home")
-                        .join(gadget_id)
+                        .join(gadget_id.as_str())
                         .join("sql")
                         .join("storage.sqlite3");
                     // The database is opened, and migrated, by each
@@ -1448,7 +1453,7 @@ impl GadgetHost {
     /// gadgets); `None` for native gadgets.
     pub fn register_with_caps<G, F>(
         &mut self,
-        gadget_id: &str,
+        gadget_id: &GadgetId,
         requests: Vec<torchsnap_caps::CapRequest>,
         ctx: &ProvisioningContext,
         source_path: Option<&std::path::Path>,
@@ -1479,10 +1484,10 @@ impl GadgetHost {
     /// to the Gadgets settings page. The host's slot
     /// list is append-only after setup, so this snapshot is
     /// stable over the process lifetime.
-    pub fn gadget_sources(&self) -> std::collections::HashMap<String, GadgetSourceKind> {
+    pub fn gadget_sources(&self) -> std::collections::HashMap<GadgetId, GadgetSourceKind> {
         self.slots
             .iter()
-            .map(|slot| (slot.gadget.id().to_string(), slot.source_kind))
+            .map(|slot| (slot.gadget.id().clone(), slot.source_kind))
             .collect()
     }
 
@@ -1490,7 +1495,7 @@ impl GadgetHost {
     /// gadget id. Stable for the process, like `gadget_sources`.
     pub fn settings_pages(
         &self,
-    ) -> std::collections::HashMap<String, torchsnap_settings::page::SettingsPage> {
+    ) -> std::collections::HashMap<GadgetId, torchsnap_settings::page::SettingsPage> {
         settings_pages_of(&self.slots)
     }
 
@@ -1597,10 +1602,10 @@ impl GadgetHost {
     /// Runs `gadget_id`'s search again for the search on screen and sends
     /// the answer as `Refreshed`. Dropped when the gadget was not asked in
     /// that search, is off, or the search has moved on.
-    pub(crate) async fn refresh_run(&self, gadget_id: &str) {
+    pub(crate) async fn refresh_run(&self, gadget_id: &GadgetId) {
         let Some((search, searched)) = self.refresh.ticket(gadget_id) else {
             torchsnap_console::record!(
-                self.console.for_gadget(gadget_id),
+                self.console.for_gadget(gadget_id.as_str()),
                 Debug,
                 "gadget.search";
                 "Dropped a refresh of {gadget_id}: the search on screen did not ask it"
@@ -1665,13 +1670,13 @@ impl GadgetHost {
     /// The prefixes the gadget `id` claims while it runs, each with the
     /// gadget that owns it instead when this one lost it. Read by the
     /// Settings gadget pages.
-    pub fn prefixes(&self, id: &str) -> Vec<PrefixClaim> {
+    pub fn prefixes(&self, id: &GadgetId) -> Vec<PrefixClaim> {
         prefix_claims(&self.slots, id)
     }
 
     /// What running gadgets reported as wrong, keyed by gadget id. Read by
     /// the Settings gadget pages.
-    pub fn problems(&self) -> std::collections::BTreeMap<String, String> {
+    pub fn problems(&self) -> std::collections::BTreeMap<GadgetId, String> {
         self.problem_notes.snapshot()
     }
 
@@ -1679,7 +1684,8 @@ impl GadgetHost {
     /// order of the notes' kinds. Read by the Settings gadget pages.
     pub fn host_notes(
         &self,
-    ) -> std::collections::BTreeMap<String, Vec<torchsnap_host_api::gadget_status::HostNote>> {
+    ) -> std::collections::BTreeMap<GadgetId, Vec<torchsnap_host_api::gadget_status::HostNote>>
+    {
         self.problem_notes.host_notes()
     }
 
@@ -1767,7 +1773,7 @@ impl GadgetHost {
 
     /// Why gadgets that are turned on failed to start, keyed by gadget
     /// id. Read by the Settings gadget switches.
-    pub fn enable_failures(&self) -> std::collections::BTreeMap<String, String> {
+    pub fn enable_failures(&self) -> std::collections::BTreeMap<GadgetId, String> {
         self.enable_failures.snapshot()
     }
 
@@ -1786,7 +1792,7 @@ impl GadgetHost {
 
     /// Why gadgets that crashed were turned off, keyed by gadget id.
     /// Read by the launcher notice and the Settings gadget switches.
-    pub fn crashes(&self) -> std::collections::BTreeMap<String, String> {
+    pub fn crashes(&self) -> std::collections::BTreeMap<GadgetId, String> {
         self.crash_notes.snapshot()
     }
 
@@ -1794,7 +1800,7 @@ impl GadgetHost {
     /// on does (`retry_with`). Blocks while `enable()` runs, unless
     /// another change to the gadget is being delivered: then it returns
     /// at once, and that delivery starts the gadget once it is done.
-    pub fn retry_enable(&self, gadget_id: &str) -> anyhow::Result<()> {
+    pub fn retry_enable(&self, gadget_id: &GadgetId) -> anyhow::Result<()> {
         if !self.slots.iter().any(|s| s.gadget.id() == gadget_id) {
             anyhow::bail!("unknown gadget source: {gadget_id}");
         }
@@ -1931,7 +1937,7 @@ impl GadgetHost {
         }];
 
         for slot in self.slots.iter().filter(|slot| slot.is_active()) {
-            let gadget_id = slot.gadget.id().to_string();
+            let gadget_id = slot.gadget.id().clone();
             for decl in slot.gadget.shortcuts() {
                 let settings_key = format!("gadgets.{gadget_id}.{}", decl.settings_key);
                 let combo = self
@@ -2005,7 +2011,7 @@ impl GadgetHost {
         if let Some((gadget, prefix)) = find_prefix_match(&self.slots, query) {
             // Note: prefix match already checked is_active() internally
             let stripped = query[prefix.len()..].to_string();
-            let source = gadget.id().to_string();
+            let source = gadget.id().clone();
             let prefix_owned = prefix;
             let gadget = Arc::clone(gadget);
 
@@ -2114,7 +2120,7 @@ impl GadgetHost {
                 continue;
             }
 
-            let source = slot.gadget.id().to_string();
+            let source = slot.gadget.id().clone();
             keystrokes.insert(source.clone(), self.refresh.keystroke(&source));
             let gadget = Arc::clone(&slot.gadget);
             let query = query_owned.clone();
@@ -2226,7 +2232,7 @@ impl GadgetHost {
     /// The prefix `gadget`'s view `view` declares, while the gadget runs.
     /// Whether it routes to the view is `route`'s to say: another gadget
     /// may hold the same prefix.
-    pub fn view_prefix(&self, gadget: &str, view: &str) -> Option<String> {
+    pub fn view_prefix(&self, gadget: &GadgetId, view: &str) -> Option<String> {
         let slot = self
             .slots
             .iter()
@@ -2240,7 +2246,7 @@ impl GadgetHost {
     /// The sessions of the running gadget `gadget`.
     fn sessions_of(
         &self,
-        gadget: &str,
+        gadget: &GadgetId,
     ) -> Option<Arc<dyn torchsnap_host_api::views::ViewSessions>> {
         let slot = self
             .slots
@@ -2253,7 +2259,7 @@ impl GadgetHost {
     /// In memory: the gadget's lane runs the guest call.
     pub fn open_view(
         &self,
-        gadget: &str,
+        gadget: &GadgetId,
         request: torchsnap_host_api::views::OpenView,
         sink: torchsnap_host_api::views::ViewSink,
     ) -> Result<torchsnap_host_api::views::SessionId, torchsnap_host_api::views::OpenRefused> {
@@ -2274,7 +2280,7 @@ impl GadgetHost {
     /// the session is not open.
     pub fn send_view(
         &self,
-        gadget: &str,
+        gadget: &GadgetId,
         session: torchsnap_host_api::views::SessionId,
         event: torchsnap_host_api::views::UiEvent,
         stamp: Option<UserStamp>,
@@ -2289,7 +2295,7 @@ impl GadgetHost {
     /// written off the caller's thread.
     pub fn activate_view(
         &self,
-        gadget: &str,
+        gadget: &GadgetId,
         session: torchsnap_host_api::views::SessionId,
         version: u64,
         path: &str,
@@ -2314,8 +2320,8 @@ impl GadgetHost {
             .is_some_and(|view| view.record_frecency);
         if let Some(key) = view_frecency_key(&activated, slot, records) {
             let frecency = Arc::clone(&self.frecency);
-            let gadget = gadget.to_owned();
-            torchsnap_base::runtime::spawn_blocking(move || frecency.record(&gadget, &key));
+            let entry = EntryRef::new(gadget.clone(), key);
+            torchsnap_base::runtime::spawn_blocking(move || frecency.record(&entry));
         }
         true
     }
@@ -2323,7 +2329,7 @@ impl GadgetHost {
     /// The launcher painted `gadget`'s session tree `version`.
     pub fn report_view_painted(
         &self,
-        gadget: &str,
+        gadget: &GadgetId,
         session: torchsnap_host_api::views::SessionId,
         version: u64,
     ) {
@@ -2336,7 +2342,7 @@ impl GadgetHost {
     /// [`torchsnap_host_api::views::ViewSessions::want_excerpt`] takes it.
     pub fn want_view_excerpt(
         &self,
-        gadget: &str,
+        gadget: &GadgetId,
         session: torchsnap_host_api::views::SessionId,
         excerpt: torchsnap_host_api::views::CollectionExcerpt,
     ) {
@@ -2350,7 +2356,7 @@ impl GadgetHost {
     /// What it opens, or why not.
     pub fn open_view_link(
         &self,
-        gadget: &str,
+        gadget: &GadgetId,
         session: torchsnap_host_api::views::SessionId,
         version: u64,
         path: &str,
@@ -2367,7 +2373,7 @@ impl GadgetHost {
     /// dismiss command was queued.
     pub fn dismiss_view_overlay(
         &self,
-        gadget: &str,
+        gadget: &GadgetId,
         session: torchsnap_host_api::views::SessionId,
         version: u64,
         path: &str,
@@ -2379,7 +2385,7 @@ impl GadgetHost {
     }
 
     /// End `gadget`'s session.
-    pub fn close_view(&self, gadget: &str, session: torchsnap_host_api::views::SessionId) {
+    pub fn close_view(&self, gadget: &GadgetId, session: torchsnap_host_api::views::SessionId) {
         if let Some(sessions) = self.sessions_of(gadget) {
             sessions.close(session);
         }
@@ -2411,7 +2417,7 @@ impl GadgetHost {
 
         for gadget in gadgets {
             // Disabled gadgets are already filtered out by the caller.
-            let source = gadget.id().to_string();
+            let source = gadget.id().clone();
 
             // Track where this gadget's results start so we can
             // apply frecency scores to just this slice afterwards.
@@ -2475,8 +2481,8 @@ impl GadgetHost {
     // Execute / Message Routing
     // =========================================================
 
-    /// Run the action in `slot` of the entry `entry_id`: hand its
-    /// command to the gadget that owns the entry.
+    /// Run the action in `slot` of `entry`: hand its command to the gadget
+    /// that owns the entry.
     ///
     /// Tokio runtime precondition: callers must invoke this from a
     /// thread that has a current Tokio runtime (a worker or a
@@ -2490,48 +2496,45 @@ impl GadgetHost {
     /// starts.
     pub fn execute(
         &self,
-        source: &str,
-        entry_id: &str,
+        entry: &EntryRef,
         slot: Slot,
         stamp: Option<UserStamp>,
         services: &dyn HostServices,
     ) -> anyhow::Result<Vec<Effect>> {
-        let command = match resolve_and_record_use(
-            &self.entry_store,
-            &self.frecency,
-            source,
-            entry_id,
-            slot,
-        ) {
+        let EntryRef {
+            gadget: source,
+            item: item_id,
+        } = entry;
+        let command = match resolve_and_record_use(&self.entry_store, &self.frecency, entry, slot) {
             Ok(command) => {
-                if slot != Slot::OpenSettings && !records_use(entry_id) {
+                if slot != Slot::OpenSettings && !records_use(item_id) {
                     torchsnap_console::record!(
-                        self.console.for_gadget(source),
+                        self.console.for_gadget(source.as_str()),
                         Warn,
                         "gadget.execute",
-                        entry = entry_id;
-                        "Entry '{entry_id}' of {source} is not recorded for frecency: the prefix `view:` of a key is reserved for the items of views"
+                        entry = item_id.as_str();
+                        "Entry '{item_id}' of {source} is not recorded for frecency: the prefix `view:` of a key is reserved for the items of views"
                     );
                 }
                 command
             }
             Err(Unresolved::UnknownEntry) => {
                 torchsnap_console::record!(
-                    self.console.for_gadget(source),
+                    self.console.for_gadget(source.as_str()),
                     Error,
                     "gadget.execute",
-                    entry = entry_id;
-                    "Entry '{entry_id}' of {source} is not in the entry store (bug: the UI should only execute entries from the current search)"
+                    entry = item_id.as_str();
+                    "Entry '{item_id}' of {source} is not in the entry store (bug: the UI should only execute entries from the current search)"
                 );
                 return Ok(Vec::new());
             }
             Err(Unresolved::EmptySlot) => {
                 torchsnap_console::record!(
-                    self.console.for_gadget(source),
+                    self.console.for_gadget(source.as_str()),
                     Error,
                     "gadget.execute",
-                    entry = entry_id;
-                    "Entry '{entry_id}' of {source} has no action in slot {slot:?} (bug: the UI should only offer filled slots)"
+                    entry = item_id.as_str();
+                    "Entry '{item_id}' of {source} has no action in slot {slot:?} (bug: the UI should only offer filled slots)"
                 );
                 return Ok(Vec::new());
             }
@@ -2543,7 +2546,7 @@ impl GadgetHost {
     /// Hand `command` to `source`'s gadget and apply what it answers.
     fn run_command(
         &self,
-        source: &str,
+        source: &GadgetId,
         command: &str,
         stamp: Option<UserStamp>,
         services: &dyn HostServices,
@@ -2576,7 +2579,7 @@ impl GadgetHost {
     /// here too, and `stamp` is the user interaction behind the call.
     pub fn execute_inline(
         &self,
-        source: &str,
+        source: &GadgetId,
         key: &str,
         serial: u64,
         slot: Slot,
@@ -2587,7 +2590,7 @@ impl GadgetHost {
             Ok(command) => command,
             Err(InlineUnresolved::Stale) => {
                 torchsnap_console::record!(
-                    self.console.for_gadget(source),
+                    self.console.for_gadget(source.as_str()),
                     Debug,
                     "gadget.execute",
                     entry = key;
@@ -2597,7 +2600,7 @@ impl GadgetHost {
             }
             Err(InlineUnresolved::EmptySlot) => {
                 torchsnap_console::record!(
-                    self.console.for_gadget(source),
+                    self.console.for_gadget(source.as_str()),
                     Error,
                     "gadget.execute",
                     entry = key;
@@ -2614,7 +2617,7 @@ impl GadgetHost {
     /// host refuses is the item's error.
     pub fn stats(
         &self,
-        source: &str,
+        source: &GadgetId,
         item: &str,
     ) -> anyhow::Result<torchsnap_ui_kit::Primitive<String>> {
         use torchsnap_gadget_ui_host::{Caps, FromWire, Root};
@@ -2629,7 +2632,7 @@ impl GadgetHost {
     /// Runs an action item of `source`'s settings page.
     pub fn settings_action(
         &self,
-        source: &str,
+        source: &GadgetId,
         item: &str,
     ) -> anyhow::Result<torchsnap_host_api::gadget_contract::SettingsActionReply> {
         find_dispatch_target(&self.slots, source)?
@@ -2757,7 +2760,7 @@ fn quit_call(slot: &GadgetSlot, call: &str, work: impl FnOnce()) {
     }));
     if let Err(payload) = outcome {
         torchsnap_console::record!(
-            slot.console.for_gadget(slot.gadget.id()),
+            slot.console.for_gadget(slot.gadget.id().as_str()),
             Error,
             "gadget.disable";
             "The gadget panicked in {call}() while the app quit: {}",
@@ -2776,7 +2779,7 @@ fn deliver_setting_change(slots: &[GadgetSlot], key: &str, value: serde_json::Va
     let Some((gadget_id, change)) = route_setting_key(key) else {
         return;
     };
-    let Some(slot) = slots.iter().find(|s| s.gadget.id() == gadget_id) else {
+    let Some(slot) = slots.iter().find(|s| *s.gadget.id() == gadget_id) else {
         return;
     };
     slot.submit(change, value);
@@ -2804,20 +2807,20 @@ fn view_frecency_key(
     activated: &torchsnap_host_api::views::Activated,
     slot: Slot,
     records: bool,
-) -> Option<String> {
+) -> Option<ItemId> {
     if !records || slot == Slot::OpenSettings {
         return None;
     }
     let key = activated.item_key.as_ref()?;
-    Some(format!("view:{}:{key}", activated.view))
+    Some(ItemId::new(format!("view:{}:{key}", activated.view)))
 }
 
-/// Whether a use of the result row `entry_id` is recorded. The prefix
+/// Whether a use of the result row `item_id` is recorded. The prefix
 /// `view:` belongs to the items of views, which are recorded as
 /// `view:<view>:<key>`, so a row whose key starts with it would count for
 /// the item of a view of that name.
-fn records_use(entry_id: &str) -> bool {
-    !torchsnap_host_api::frecency::is_view_item(entry_id)
+fn records_use(item_id: &ItemId) -> bool {
+    !torchsnap_host_api::frecency::is_view_item(item_id.as_str())
 }
 
 /// Resolve the command in `slot` of the stored entry and record the
@@ -2828,27 +2831,19 @@ fn records_use(entry_id: &str) -> bool {
 fn resolve_and_record_use(
     store: &EntryStore,
     frecency: &FrecencyStore,
-    source: &str,
-    entry_id: &str,
+    entry: &EntryRef,
     slot: Slot,
 ) -> Result<String, Unresolved> {
-    let command = resolve_command(store, source, entry_id, slot)?;
-    if slot != Slot::OpenSettings && records_use(entry_id) {
-        frecency.record(source, entry_id);
+    let command = resolve_command(store, entry, slot)?;
+    if slot != Slot::OpenSettings && records_use(&entry.item) {
+        frecency.record(entry);
     }
     Ok(command)
 }
 
 /// The command of the action in `slot` of the stored entry.
-fn resolve_command(
-    store: &EntryStore,
-    source: &str,
-    entry_id: &str,
-    slot: Slot,
-) -> Result<String, Unresolved> {
-    let entry = store
-        .get(source, entry_id)
-        .ok_or(Unresolved::UnknownEntry)?;
+fn resolve_command(store: &EntryStore, entry: &EntryRef, slot: Slot) -> Result<String, Unresolved> {
+    let entry = store.get(entry).ok_or(Unresolved::UnknownEntry)?;
     entry
         .actions
         .get(slot)
@@ -2862,13 +2857,13 @@ fn resolve_command(
 
 /// The rows of a `GadgetResponse`, each tagged with the gadget that
 /// answered.
-fn process_gadget_response(response: GadgetResponse, source: &str) -> Vec<SourcedEntry> {
+fn process_gadget_response(response: GadgetResponse, source: &GadgetId) -> Vec<SourcedEntry> {
     match response {
         GadgetResponse::Results(results) => results,
         GadgetResponse::WithInline { results, .. } => results.unwrap_or_default(),
     }
     .into_iter()
-    .map(|r| SourcedEntry::new(source.to_string(), r))
+    .map(|r| SourcedEntry::new(source.clone(), r))
     .collect()
 }
 
@@ -2879,11 +2874,11 @@ pub enum Route {
     /// No prefix matched: every active gadget is asked.
     Plain,
     /// Behind `prefix`, the gadget's `search` answers alone.
-    Search { gadget: String, prefix: String },
+    Search { gadget: GadgetId, prefix: String },
     /// Behind `prefix`, the launcher shows the gadget's view `view`, and
     /// no gadget's `search` runs.
     View {
-        gadget: String,
+        gadget: GadgetId,
         view: String,
         prefix: String,
     },
@@ -2921,11 +2916,11 @@ fn route_of(slots: &[GadgetSlot], query: &str) -> Route {
     match best_prefix(slots, query) {
         None => Route::Plain,
         Some((owner, prefix, PrefixTarget::Search)) => Route::Search {
-            gadget: slots[owner].gadget.id().to_owned(),
+            gadget: slots[owner].gadget.id().clone(),
             prefix,
         },
         Some((owner, prefix, PrefixTarget::View(view))) => Route::View {
-            gadget: slots[owner].gadget.id().to_owned(),
+            gadget: slots[owner].gadget.id().clone(),
             view,
             prefix,
         },
@@ -2991,7 +2986,7 @@ fn prefix_owners(
 
 /// The prefixes the gadget `id` claims while it runs, its search prefixes
 /// first, each with the gadget that owns it instead when this one lost it.
-fn prefix_claims(slots: &[GadgetSlot], id: &str) -> Vec<PrefixClaim> {
+fn prefix_claims(slots: &[GadgetSlot], id: &GadgetId) -> Vec<PrefixClaim> {
     let Some(own) = slots.iter().position(|slot| slot.gadget.id() == id) else {
         return Vec::new();
     };
@@ -3012,7 +3007,7 @@ fn prefix_claims(slots: &[GadgetSlot], id: &str) -> Vec<PrefixClaim> {
             lost_to: owners
                 .get(&prefix)
                 .filter(|&&(owner, _)| owner != own)
-                .map(|&(owner, _)| slots[owner].gadget.id().to_owned()),
+                .map(|&(owner, _)| slots[owner].gadget.id().clone()),
             prefix,
             view_title: match &target {
                 PrefixTarget::Search => None,
@@ -3031,7 +3026,7 @@ fn prefix_claims(slots: &[GadgetSlot], id: &str) -> Vec<PrefixClaim> {
 /// never reaches a gadget whose runtime state is torn down.
 fn find_dispatch_target<'a>(
     slots: &'a [GadgetSlot],
-    source: &str,
+    source: &GadgetId,
 ) -> anyhow::Result<&'a GadgetSlot> {
     let slot = slots
         .iter()
@@ -3049,13 +3044,13 @@ fn find_dispatch_target<'a>(
 
 fn settings_pages_of(
     slots: &[GadgetSlot],
-) -> std::collections::HashMap<String, torchsnap_settings::page::SettingsPage> {
+) -> std::collections::HashMap<GadgetId, torchsnap_settings::page::SettingsPage> {
     slots
         .iter()
         .filter_map(|slot| {
             slot.gadget
                 .settings_page()
-                .map(|page| (slot.gadget.id().to_string(), page))
+                .map(|page| (slot.gadget.id().clone(), page))
         })
         .collect()
 }

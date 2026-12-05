@@ -21,6 +21,7 @@
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 
+use torchsnap_gadget_manifest::ItemId;
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui_host::Refusal;
 use torchsnap_gadget_ui_host::model::{Caps, validate_catalog};
@@ -98,7 +99,7 @@ pub fn catalog_entries_from_tree(tree: &TreeJson) -> Result<ConvertedCatalog, Re
         .map(|item| {
             let item = item.into_parts();
             CatalogEntry {
-                id: item.key,
+                id: ItemId::from(item.key),
                 title: item.title,
                 subtitle: item.subtitle,
                 icon: item.icon.and_then(entry_icon),

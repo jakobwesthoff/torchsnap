@@ -3,15 +3,16 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_gadget_manifest::test_support::gid;
 
 #[test]
 fn only_bundled_kinds_and_listed_development_gadgets_ship_with_the_app() {
-    let listed = ["calculator".to_owned()];
-    assert!(GadgetSourceKind::Builtin.ships_with_app("clipboard", &[]));
-    assert!(GadgetSourceKind::System.ships_with_app("calculator", &[]));
-    assert!(GadgetSourceKind::Dev.ships_with_app("calculator", &listed));
-    assert!(!GadgetSourceKind::Dev.ships_with_app("weather", &listed));
-    assert!(!GadgetSourceKind::User.ships_with_app("calculator", &listed));
+    let listed = [gid("calculator")];
+    assert!(GadgetSourceKind::Builtin.ships_with_app(&gid("clipboard"), &[]));
+    assert!(GadgetSourceKind::System.ships_with_app(&gid("calculator"), &[]));
+    assert!(GadgetSourceKind::Dev.ships_with_app(&gid("calculator"), &listed));
+    assert!(!GadgetSourceKind::Dev.ships_with_app(&gid("weather"), &listed));
+    assert!(!GadgetSourceKind::User.ships_with_app(&gid("calculator"), &listed));
 }
 
 // =========================================================

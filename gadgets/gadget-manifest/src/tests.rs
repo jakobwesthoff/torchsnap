@@ -205,3 +205,125 @@ fn a_manifest_with_a_refused_id_names_the_id_it_most_likely_meant() {
     let text = crate::chain::Chain(&error).to_string();
     assert!(text.contains(", use `app-calc`"), "{text}");
 }
+
+// =========================================================
+// The `GadgetId` type
+// =========================================================
+
+#[test]
+fn a_valid_id_builds_a_gadget_id_that_reads_back_unchanged() {
+    for id in ["calculator", "app--calc", "a1-b2", "9"] {
+        let gadget = GadgetId::new(id).expect(id);
+        assert_eq!(gadget.as_str(), id);
+        assert_eq!(gadget.to_string(), id);
+    }
+}
+
+/// The constructor, the string parser and the serde parser share one rule,
+/// so an id refused by one is refused by the others with the same error.
+#[test]
+fn the_constructor_and_the_parser_refuse_what_the_rule_refuses() {
+    for id in [
+        "",
+        "-lead",
+        "trail-",
+        "Upper",
+        "dot.ted",
+        "pl\u{fc}gin",
+        "a b",
+    ] {
+        let expected = validate_gadget_id(id).expect_err(id);
+        assert_eq!(GadgetId::new(id), Err(expected.clone()), "new({id:?})");
+        assert_eq!(id.parse::<GadgetId>(), Err(expected), "parse({id:?})");
+    }
+}
+
+#[test]
+fn a_gadget_id_parses_from_a_str() {
+    let gadget: GadgetId = "weather".parse().expect("a valid id");
+    assert_eq!(gadget, GadgetId::new("weather").expect("a valid id"));
+}
+
+#[test]
+fn gadget_ids_sort_like_their_strings() {
+    let mut ids: Vec<GadgetId> = ["zeta", "alpha", "a-b", "alpha2"]
+        .into_iter()
+        .map(|id| GadgetId::new(id).expect(id))
+        .collect();
+    ids.sort();
+    let sorted: Vec<&str> = ids.iter().map(GadgetId::as_str).collect();
+    assert_eq!(sorted, ["a-b", "alpha", "alpha2", "zeta"]);
+}
+
+/// `Borrow<str>` lets a map keyed by `GadgetId` be asked with a plain
+/// `&str`, which only works when hashing and ordering agree with `str`.
+#[test]
+fn a_map_keyed_by_gadget_id_is_asked_with_a_str() {
+    let id = GadgetId::new("calculator").expect("a valid id");
+    let hashed: std::collections::HashMap<GadgetId, u8> = [(id.clone(), 1)].into();
+    let ordered: std::collections::BTreeMap<GadgetId, u8> = [(id, 2)].into();
+    assert_eq!(hashed.get("calculator"), Some(&1));
+    assert_eq!(ordered.get("calculator"), Some(&2));
+    assert_eq!(hashed.get("other"), None);
+}
+
+#[test]
+fn a_gadget_id_round_trips_through_json_as_a_plain_string() {
+    let id = GadgetId::new("calculator").expect("a valid id");
+    let json = serde_json::to_string(&id).expect("serializes");
+    assert_eq!(json, "\"calculator\"");
+    assert_eq!(serde_json::from_str::<GadgetId>(&json).expect("parses"), id);
+    assert!(serde_json::from_str::<GadgetId>("\"Bad Id\"").is_err());
+}
+
+// =========================================================
+// `ItemId` and `EntryRef`
+// =========================================================
+
+/// An item id is the free text a gadget gives one of its results, so
+/// nothing is refused: spaces, paths, the empty string.
+#[test]
+fn an_item_id_keeps_any_text() {
+    for text in ["", "File: /tmp/a b.txt", "\u{1f600}", "-x-"] {
+        assert_eq!(ItemId::new(text).as_str(), text);
+        assert_eq!(ItemId::from(text).to_string(), text);
+    }
+}
+
+#[test]
+fn an_entry_ref_names_the_gadget_and_the_item() {
+    let entry = EntryRef::new(
+        GadgetId::new("clipboard").expect("a valid id"),
+        ItemId::new("row 7"),
+    );
+    assert_eq!(entry.gadget.as_str(), "clipboard");
+    assert_eq!(entry.item.as_str(), "row 7");
+    assert_eq!(entry.to_string(), "clipboard/row 7");
+}
+
+#[test]
+fn an_item_id_is_a_plain_string_in_json() {
+    let id = ItemId::new("File: /tmp/a b.txt");
+    let json = serde_json::to_string(&id).expect("serializes");
+    assert_eq!(json, "\"File: /tmp/a b.txt\"");
+    assert_eq!(serde_json::from_str::<ItemId>(&json).expect("parses"), id);
+}
+
+#[test]
+fn ids_compare_with_plain_strings() {
+    assert_eq!(GadgetId::new("calc").expect("a valid id"), "calc");
+    assert_eq!(ItemId::new("row 7"), "row 7");
+    assert_ne!(ItemId::new("row 7"), "row 8");
+}
+
+#[test]
+fn entry_refs_are_equal_when_gadget_and_item_are() {
+    let a = EntryRef::new(GadgetId::new("a").expect("valid"), ItemId::new("1"));
+    let same = EntryRef::new(GadgetId::new("a").expect("valid"), ItemId::new("1"));
+    let other_gadget = EntryRef::new(GadgetId::new("b").expect("valid"), ItemId::new("1"));
+    let other_item = EntryRef::new(GadgetId::new("a").expect("valid"), ItemId::new("2"));
+    assert_eq!(a, same);
+    assert_ne!(a, other_gadget);
+    assert_ne!(a, other_item);
+    assert!(a < other_item && other_item < other_gadget);
+}

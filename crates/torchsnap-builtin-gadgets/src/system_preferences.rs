@@ -24,7 +24,9 @@
 // =========================================================
 
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLock};
+
+use torchsnap_gadget_manifest::{GadgetId, ItemId};
 
 use anyhow::Context;
 
@@ -39,6 +41,11 @@ use torchsnap_host_api::gadget_contract::{Gadget, Search, SettingsActionReply};
 use torchsnap_settings::page::{ActionStyle, Item, Section, SettingsPage};
 
 /// The id of the settings page's rescan button.
+/// The id of the gadget, built once from a literal that follows the id rule.
+static ID: LazyLock<GadgetId> = LazyLock::new(|| {
+    GadgetId::new("system-preferences").expect("a literal that follows the id rule")
+});
+
 const RESCAN_ACTION: &str = "rescan";
 
 pub struct SystemPreferencesGadget {
@@ -98,7 +105,7 @@ impl SystemPreferencesGadget {
         }
 
         let valid_keys = cache_pane_icons(icon_cache, &*self.discovery, &mut panes);
-        icon_cache.cleanup("system-preferences", &valid_keys);
+        icon_cache.cleanup(&ID, &valid_keys);
 
         let found = panes.len();
         let mut guard = self.cache.write().expect("settings cache not poisoned");
@@ -169,7 +176,7 @@ fn cache_pane_icons(
         let key = StorageKey::new(&pane.id);
 
         if let Some(path) = icon_cache.ensure_icon(
-            "system-preferences",
+            &ID,
             &key,
             None, // System icons don't change between OS updates.
             || {
@@ -187,6 +194,11 @@ fn cache_pane_icons(
 }
 
 /// How Settings presents this gadget.
+/// The id the host registers the gadget under.
+pub fn gadget_id() -> &'static GadgetId {
+    &ID
+}
+
 pub fn metadata() -> torchsnap_host_api::gadget_contract::GadgetMetadata {
     torchsnap_host_api::gadget_contract::GadgetMetadata {
         id: "system-preferences",
@@ -201,8 +213,8 @@ pub fn metadata() -> torchsnap_host_api::gadget_contract::GadgetMetadata {
 mod metadata_tests;
 
 impl Gadget for SystemPreferencesGadget {
-    fn id(&self) -> &str {
-        "system-preferences"
+    fn id(&self) -> &GadgetId {
+        &ID
     }
 
     // `disable()` is the default no-op, so quit does not wait for `enable()`.
@@ -252,7 +264,7 @@ impl Search for SystemPreferencesGadget {
         cache
             .iter()
             .map(|pane| CatalogEntry {
-                id: pane.id.clone(),
+                id: ItemId::new(pane.id.clone()),
                 title: pane.name.clone(),
                 subtitle: Some("System Settings".into()),
                 icon: Some(

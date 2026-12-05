@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use crate::shortcuts::Shortcut;
 use crate::user_stamp::UserStamp;
 use torchsnap_base::error::{Cause, Chain, SharedError};
+use torchsnap_gadget_manifest::GadgetId;
 
 /// What a host service could not do. The variant says which service
 /// failed, for a caller that branches on it, and the source is what the
@@ -162,7 +163,7 @@ pub trait HostServices: Send + Sync + 'static {
     fn quit(&self);
 
     /// Show Settings, at the section of `gadget_id` when given.
-    fn show_settings(&self, gadget_id: Option<&str>);
+    fn show_settings(&self, gadget_id: Option<&GadgetId>);
 
     fn show_devtools(&self);
 
@@ -173,7 +174,7 @@ pub trait HostServices: Send + Sync + 'static {
     /// request's argument and query.
     fn show_launcher_with_gadget_view(
         &self,
-        gadget_id: &str,
+        gadget_id: &GadgetId,
         request: crate::commands::types::ViewRequest,
     );
 
@@ -218,7 +219,7 @@ pub trait HostServices: Send + Sync + 'static {
     /// from any thread.
     fn apply_gadget_effects(
         &self,
-        gadget_id: &str,
+        gadget_id: &GadgetId,
         stamp: Option<UserStamp>,
         effects: Vec<torchsnap_gadget_ui::Effect>,
     );

@@ -33,7 +33,7 @@ use torchsnap_control as control;
 use torchsnap_control::handler::ControlError;
 use torchsnap_control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
 use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry};
-use torchsnap_core::commands::types::{ResultSource, SearchMessage};
+use torchsnap_core::commands::types::SearchMessage;
 use torchsnap_core::console::Collector;
 use torchsnap_core::error::SharedError;
 use torchsnap_core::frecency::FrecencyStore;
@@ -51,6 +51,7 @@ use torchsnap_core::platform::settings_discovery::{
 use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_core::settings::{Durability, FileSettingsStore, SettingsInit, SettingsStore};
 use torchsnap_core::sinks::SinkClosed;
+use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_core::{gadget_loader, gadget_source, runtime};
 
 /// The discoveries of a process without a desktop: they find nothing.
@@ -153,7 +154,7 @@ impl HostServices for HeadlessServices {
     fn quit(&self) {
         std::process::exit(0);
     }
-    fn show_settings(&self, gadget_id: Option<&str>) {
+    fn show_settings(&self, gadget_id: Option<&GadgetId>) {
         eprintln!("settings requested: {gadget_id:?}");
     }
     fn show_devtools(&self) {
@@ -162,7 +163,7 @@ impl HostServices for HeadlessServices {
     fn on_launcher_shortcut(&self) {}
     fn show_launcher_with_gadget_view(
         &self,
-        _gadget_id: &str,
+        _gadget_id: &GadgetId,
         _request: torchsnap_core::commands::types::ViewRequest,
     ) {
     }
@@ -178,7 +179,7 @@ impl HostServices for HeadlessServices {
     }
     fn apply_gadget_effects(
         &self,
-        gadget_id: &str,
+        gadget_id: &GadgetId,
         _stamp: Option<torchsnap_core::gadgets::UserStamp>,
         _effects: Vec<torchsnap_gadget_ui::Effect>,
     ) {
@@ -200,19 +201,10 @@ impl HeadlessControl {
         let entries = Arc::new(Mutex::new(Vec::new()));
         let kept = Arc::clone(&entries);
         let sink = move |message: SearchMessage| -> Result<(), SinkClosed> {
-            if let SearchMessage::SearchResults {
-                source,
-                entries: batch,
-                ..
-            } = message
-            {
-                let source = match source {
-                    ResultSource::Gadget { id } => id,
-                    ResultSource::Catalog => "catalog".to_string(),
-                };
+            if let SearchMessage::SearchResults { entries: batch, .. } = message {
                 let mut entries = kept.lock().expect("not poisoned");
                 entries.extend(batch.into_iter().map(|entry| SnapshotEntry {
-                    source: source.clone(),
+                    source: entry.source,
                     id: entry.inner.id,
                     title: entry.inner.title,
                     subtitle: entry.inner.subtitle,

@@ -2,11 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_support::ids::gid;
 use std::cell::Cell;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Mutex;
+use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
 
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 
@@ -50,11 +52,11 @@ impl LauncherPort for TestBackend {
 
     fn execute(
         &self,
-        _source: &str,
-        entry_id: &str,
+        entry: &EntryRef,
         slot: ActionSlot,
         stamp: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, torchsnap_core::error::SharedError> {
+        let item_id = entry.item.as_str();
         self.stamps
             .lock()
             .expect("no test thread panics while holding the lock")
@@ -62,16 +64,16 @@ impl LauncherPort for TestBackend {
         self.executed
             .lock()
             .expect("no test thread panics while holding the lock")
-            .push((entry_id.to_owned(), slot));
-        if entry_id.starts_with("failing") {
+            .push((item_id.to_owned(), slot));
+        if item_id.starts_with("failing") {
             Err(torchsnap_core::error::SharedError::msg("boom"))
-        } else if entry_id.starts_with("view") {
+        } else if item_id.starts_with("view") {
             Ok(PostAction::OpenView(crate::ports::launcher::ViewAsk {
                 view: "things".into(),
                 argument: None,
                 query: String::new(),
             }))
-        } else if entry_id.starts_with("dismissing") {
+        } else if item_id.starts_with("dismissing") {
             Ok(PostAction::Dismiss)
         } else {
             Ok(PostAction::KeepOpen)
@@ -80,7 +82,7 @@ impl LauncherPort for TestBackend {
 
     fn execute_inline(
         &self,
-        _: &str,
+        _: &GadgetId,
         _: &str,
         _: u64,
         _: ActionSlot,
@@ -131,7 +133,7 @@ impl LauncherPort for TestBackend {
 /// fall with the index, so the list keeps the given order.
 pub(super) fn entry(index: usize, title: &str, slots: &[ActionSlot]) -> SourcedEntry {
     SourcedEntry {
-        source: "test".into(),
+        source: gid("test"),
         id: title.into(),
         title: title.into(),
         subtitle: None,
@@ -542,7 +544,7 @@ fn the_launcher_binds_no_text_field_key_itself() {
 /// owns it.
 fn catalog_entry(index: usize, source: &str, id: &str) -> SourcedEntry {
     SourcedEntry {
-        source: source.into(),
+        source: gid(source),
         ..entry(index, id, &[ActionSlot::Primary])
     }
 }
@@ -610,7 +612,7 @@ fn the_filtered_entry_is_the_one_the_core_ships() {
     assert_eq!(BuiltInCommandsGadget.id(), DEVELOPER_TOOLS_SOURCE);
     let ids: Vec<String> = Search::entries(&BuiltInCommandsGadget)
         .into_iter()
-        .map(|entry| entry.id)
+        .map(|entry| String::from(entry.id))
         .collect();
     assert!(ids.contains(&DEVELOPER_TOOLS_ID.to_owned()), "{ids:?}");
 }
@@ -1653,8 +1655,7 @@ impl LauncherPort for TwoGadgetBackend {
 
     fn execute(
         &self,
-        _: &str,
-        _: &str,
+        _: &EntryRef,
         _: ActionSlot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, torchsnap_core::error::SharedError> {
@@ -1663,7 +1664,7 @@ impl LauncherPort for TwoGadgetBackend {
 
     fn execute_inline(
         &self,
-        _: &str,
+        _: &GadgetId,
         _: &str,
         _: u64,
         _: ActionSlot,
@@ -2291,7 +2292,7 @@ fn apply_background(
     effects: Vec<torchsnap_core::commands::types::Effect>,
     cx: &mut TestAppContext,
 ) {
-    cx.update(|cx| gadget_effects::apply("calc", stamp, effects, cx));
+    cx.update(|cx| gadget_effects::apply(&gid("calc"), stamp, effects, cx));
     cx.run_until_parked();
 }
 
@@ -2698,8 +2699,7 @@ impl LauncherPort for HeldSearches {
 
     fn execute(
         &self,
-        _: &str,
-        _: &str,
+        _: &EntryRef,
         _: ActionSlot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, torchsnap_core::error::SharedError> {
@@ -2710,7 +2710,7 @@ impl LauncherPort for HeldSearches {
 
     fn execute_inline(
         &self,
-        _: &str,
+        _: &GadgetId,
         _: &str,
         _: u64,
         _: ActionSlot,
@@ -2826,7 +2826,7 @@ fn a_refresh_replaces_the_rows_of_its_source_and_keeps_the_others(cx: &mut TestA
         SearchMessage::Results {
             source: "other".into(),
             entries: vec![SourcedEntry {
-                source: "other".into(),
+                source: gid("other"),
                 ..entry(5, "gamma", &[])
             }],
         },

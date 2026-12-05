@@ -19,7 +19,7 @@ use torchsnap_ui_kit::{Icon, Primitive};
 use super::*;
 use crate::clipboard::formats::CapturedFormat;
 use crate::clipboard::preview::{Deadline, Decode, Previews, read_preview};
-use crate::clipboard::schema::PLUGIN_ID;
+use crate::clipboard::schema::ID;
 use torchsnap_host_api::views::{ErasedUi, HostView, NativeReply, OpenView, SessionId, UiEvent};
 use torchsnap_images::image_pool::{DecodeSource, ImagePool};
 use torchsnap_storage::SqlValue;
@@ -1232,7 +1232,7 @@ fn an_image_the_pool_refuses_has_no_preview_at_once() {
         .map(|_| {
             let held = Arc::clone(&held);
             rig.pool
-                .spawn_for(DecodeSource::Gadget(PLUGIN_ID.into()), move || {
+                .spawn_for(DecodeSource::Gadget(ID.clone()), move || {
                     torchsnap_base::best_effort::discard(
                         held.lock().unwrap().recv(),
                         "the test ends the hold",

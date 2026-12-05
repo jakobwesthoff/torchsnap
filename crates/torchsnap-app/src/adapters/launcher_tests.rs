@@ -2,9 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_support::ids::{address, gid};
+use std::sync::LazyLock;
+
 use super::*;
 use crate::ports::launcher::ViewTree;
 use torchsnap_core::commands::types::ViewRequest;
+use torchsnap_core::wasm::manifest::ItemId;
 
 #[test]
 fn an_action_that_cannot_be_undone_reaches_the_launcher_so() {
@@ -101,8 +105,8 @@ fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
         actions: torchsnap_core::commands::types::EntryActions::new(),
     };
     let message = core_types::SearchMessage::Refreshed {
-        source: "weather".into(),
-        entries: vec![core_types::SourcedEntry::new("weather".into(), entry)],
+        source: gid("weather"),
+        entries: vec![core_types::SourcedEntry::new(gid("weather"), entry)],
     };
 
     let Some(SearchMessage::Refreshed { source, entries }) = convert_message(message) else {
@@ -127,8 +131,8 @@ fn the_match_positions_reach_the_launcher_as_the_host_counts_them_in_utf16() {
         actions: torchsnap_core::commands::types::EntryActions::new(),
     };
     let message = core_types::SearchMessage::Refreshed {
-        source: "smileys".into(),
-        entries: vec![core_types::SourcedEntry::new("smileys".into(), entry)],
+        source: gid("smileys"),
+        entries: vec![core_types::SourcedEntry::new(gid("smileys"), entry)],
     };
 
     let Some(SearchMessage::Refreshed { entries, .. }) = convert_message(message) else {
@@ -160,7 +164,7 @@ fn core_inline(serial: u64, content: Primitive<String>) -> core_types::SearchMes
     core_types::SearchMessage::Inline(Some(core_types::InlineView {
         serial,
         offer: Arc::new(core_types::InlineOffer {
-            owner: "calculator".into(),
+            owner: gid("calculator"),
             key: "result".into(),
             title: "4".into(),
             score: 1000,
@@ -231,13 +235,13 @@ fn an_inline_of_the_core_carries_its_package_pictures_and_parsed_markdown() {
 #[test]
 fn a_note_of_the_core_reaches_the_launcher_with_its_gadget() {
     let message = core_types::SearchMessage::Note {
-        gadget: "calculator".into(),
+        gadget: gid("calculator"),
         text: "an inline view needs a title".into(),
     };
     assert_eq!(
         convert_message(message),
         Some(SearchMessage::Note {
-            gadget: "calculator".into(),
+            gadget: gid("calculator"),
             text: "an inline view needs a title".into(),
         })
     );
@@ -424,7 +428,7 @@ fn fixture(files: &[(&str, &[u8])]) -> Fixture {
     registry
         .write()
         .expect("nothing else holds the registry")
-        .insert("pictured".to_owned(), source);
+        .insert(gid("pictured"), source);
     Fixture {
         favicons: FaviconStore::new(dir.path().join("favicons")),
         _dir: dir,
@@ -568,7 +572,7 @@ fn a_gadget_icon_file_is_read_under_the_icon_size_limit() {
         .registry
         .write()
         .expect("nothing else holds the registry")
-        .insert("recorded".to_owned(), source.clone());
+        .insert(gid("recorded"), source.clone());
 
     let bytes = gadget_asset_bytes(&fixture.registry, "localhost/recorded/assets/icon.png");
 
@@ -606,7 +610,7 @@ fn a_gadget_icon_entry_that_declares_an_absurd_size_gives_none_without_panicking
         .registry
         .write()
         .expect("nothing else holds the registry")
-        .insert("lying".to_owned(), source);
+        .insert(gid("lying"), source);
 
     let icon = asset("torchsnap-gadget://localhost/lying/icon.png");
     let read =
@@ -752,7 +756,7 @@ impl ErasedSearch for CommandGadget {
         ["fail", "pass"]
             .into_iter()
             .map(|command| CatalogEntry {
-                id: command.to_owned(),
+                id: ItemId::new(command),
                 title: format!("Run {command}"),
                 subtitle: None,
                 icon: None,
@@ -774,8 +778,9 @@ impl ErasedSearch for CommandGadget {
 }
 
 impl Gadget for CommandGadget {
-    fn id(&self) -> &str {
-        "command-gadget"
+    fn id(&self) -> &GadgetId {
+        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("command-gadget"));
+        &ID
     }
 }
 
@@ -838,7 +843,7 @@ fn launcher_over<G: Gadget + 'static>(
     };
     let mut host = GadgetHost::new(Arc::clone(&store), frecency);
     host.register_with_caps::<G, _>(
-        id,
+        &gid(id),
         vec![],
         &context,
         None,
@@ -871,7 +876,7 @@ struct InlineGadget {
 impl ErasedSearch for InlineGadget {
     fn search(&self, _query: &str, _prefix: Option<&str>) -> Option<GadgetResponse> {
         let offer = core_types::InlineOffer {
-            owner: "inline-gadget".into(),
+            owner: gid("inline-gadget"),
             key: "answer".into(),
             title: "42".into(),
             score: 500,
@@ -902,8 +907,9 @@ impl ErasedSearch for InlineGadget {
 }
 
 impl Gadget for InlineGadget {
-    fn id(&self) -> &str {
-        "inline-gadget"
+    fn id(&self) -> &GadgetId {
+        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("inline-gadget"));
+        &ID
     }
 
     fn may_offer_inline(&self) -> bool {
@@ -949,7 +955,7 @@ fn an_inline_action_runs_the_command_of_the_view_on_screen() {
 
     let post_action = launcher
         .execute_inline(
-            "inline-gadget",
+            &gid("inline-gadget"),
             "answer",
             serial,
             ActionSlot::Primary,
@@ -967,7 +973,7 @@ fn an_inline_action_of_an_earlier_view_runs_nothing_and_keeps_the_launcher_open(
 
     let post_action = launcher
         .execute_inline(
-            "inline-gadget",
+            &gid("inline-gadget"),
             "answer",
             serial + 1,
             ActionSlot::Primary,
@@ -985,7 +991,7 @@ fn a_failing_inline_action_gives_the_footer_the_gadgets_error() {
 
     let error = launcher
         .execute_inline(
-            "inline-gadget",
+            &gid("inline-gadget"),
             "answer",
             serial,
             ActionSlot::Secondary,
@@ -1002,8 +1008,7 @@ fn an_action_that_passes_reports_what_the_launcher_does_next() {
 
     let post_action = launcher
         .execute(
-            "command-gadget",
-            "pass",
+            &address("command-gadget", "pass"),
             ActionSlot::Primary,
             crate::test_support::interaction::stamp(),
         )
@@ -1021,8 +1026,7 @@ fn a_failing_action_gives_the_footer_the_whole_chain_of_the_gadgets_error() {
 
     let error = launcher
         .execute(
-            "command-gadget",
-            "fail",
+            &address("command-gadget", "fail"),
             ActionSlot::Primary,
             crate::test_support::interaction::stamp(),
         )
@@ -1043,8 +1047,7 @@ fn an_entry_the_host_does_not_know_keeps_the_launcher_open() {
     // The entry store knows no entry of this source, so the host
     // reports it and goes on without an action.
     let outcome = launcher.execute(
-        "no-such-gadget",
-        "pass",
+        &address("no-such-gadget", "pass"),
         ActionSlot::Primary,
         crate::test_support::interaction::stamp(),
     );
@@ -1130,7 +1133,7 @@ fn stamp() -> torchsnap_core::gadgets::UserStamp {
 #[test]
 fn an_open_request_reaches_the_host_with_every_field() {
     let open = core_open(OpenViewRequest {
-        gadget: "calculator".into(),
+        gadget: gid("calculator"),
         view: "calc".into(),
         argument: Some("h1".into()),
         query: "2+".into(),
@@ -1541,8 +1544,9 @@ impl ErasedSearch for ViewGadget {
 }
 
 impl Gadget for ViewGadget {
-    fn id(&self) -> &str {
-        "views"
+    fn id(&self) -> &GadgetId {
+        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("views"));
+        &ID
     }
 
     fn ui(&self) -> Option<Arc<dyn ErasedUi>> {
@@ -1579,7 +1583,7 @@ pub(crate) fn launcher_with_docs() -> (CoreLauncher, tempfile::TempDir) {
 
 fn view_request(gadget: &str, view: &str, query: &str) -> OpenViewRequest {
     OpenViewRequest {
-        gadget: gadget.into(),
+        gadget: gid(gadget),
         view: view.into(),
         argument: None,
         query: query.into(),
@@ -1655,14 +1659,14 @@ fn a_query_goes_to_plain_a_gadgets_search_or_a_gadgets_view_by_its_prefix() {
     assert_eq!(
         launcher.route("ss milk"),
         Route::Search {
-            gadget: "views".into(),
+            gadget: gid("views"),
             prefix: "ss ".into()
         }
     );
     assert_eq!(
         launcher.route("ii milk"),
         Route::View {
-            gadget: "views".into(),
+            gadget: gid("views"),
             view: "items".into(),
             prefix: "ii ".into()
         }
@@ -1674,11 +1678,11 @@ fn the_prefix_of_a_view_is_known_by_gadget_and_view_name() {
     let (launcher, _heard, _dir) = launcher_with_items();
 
     assert_eq!(
-        launcher.view_prefix("views", "items").as_deref(),
+        launcher.view_prefix(&gid("views"), "items").as_deref(),
         Some("ii ")
     );
-    assert_eq!(launcher.view_prefix("views", "nope"), None);
-    assert_eq!(launcher.view_prefix("ghost", "items"), None);
+    assert_eq!(launcher.view_prefix(&gid("views"), "nope"), None);
+    assert_eq!(launcher.view_prefix(&gid("ghost"), "items"), None);
 }
 
 #[test]
@@ -1732,11 +1736,11 @@ fn an_input_for_a_session_the_host_does_not_hold_is_dropped() {
     let (launcher, _heard, _dir) = launcher_with_items();
     let query = || ViewInput::Query("m".into());
     let unknown_session = ViewSession {
-        gadget: "views".into(),
+        gadget: gid("views"),
         id: 99,
     };
     let unknown_gadget = ViewSession {
-        gadget: "ghost".into(),
+        gadget: gid("ghost"),
         id: 1,
     };
 
@@ -1794,12 +1798,12 @@ fn a_favicon_decodes_in_its_websites_share_and_any_other_icon_in_its_gadgets() {
     launcher.favicons.learn_website(&key, url);
 
     assert_eq!(
-        launcher.decode_source("views", &asset(&host_favicon_url(&key, "svg"))),
+        launcher.decode_source(&gid("views"), &asset(&host_favicon_url(&key, "svg"))),
         image_pool::DecodeSource::Website("cdn.example.com".to_owned())
     );
     assert_eq!(
-        launcher.decode_source("views", &EntryIcon::Emoji("x".into())),
-        image_pool::DecodeSource::Gadget("views".to_owned())
+        launcher.decode_source(&gid("views"), &EntryIcon::Emoji("x".into())),
+        image_pool::DecodeSource::Gadget(gid("views"))
     );
 }
 
@@ -1969,8 +1973,9 @@ impl ErasedSearch for GatedGadget {
 }
 
 impl Gadget for GatedGadget {
-    fn id(&self) -> &str {
-        "gated"
+    fn id(&self) -> &GadgetId {
+        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("gated"));
+        &ID
     }
 }
 

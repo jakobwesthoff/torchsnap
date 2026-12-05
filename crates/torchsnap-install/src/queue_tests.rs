@@ -10,6 +10,7 @@ use crate::review::ReviewAction;
 use crate::staging::StagingArea;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_source::source::{ArchiveSource, GadgetSource};
 use torchsnap_gadget_source::test_helpers::{
     archive_with_manifest, write_archive, write_archive_without_manifest,
@@ -68,7 +69,7 @@ impl Fixture {
             .unwrap_or_default()
     }
 
-    fn submit(&self, path: &Path) -> RequestId {
+    fn submit(&self, path: &Path) -> InstallRequestId {
         match self.queue.submit(
             path.as_os_str(),
             Path::new("/"),
@@ -79,18 +80,18 @@ impl Fixture {
         }
     }
 
-    fn submit_and_process(&self, path: &Path) -> RequestId {
+    fn submit_and_process(&self, path: &Path) -> InstallRequestId {
         let id = self.submit(path);
         self.queue.process(&id);
         id
     }
 }
 
-fn state_of(queue: &InstallQueue, id: &str) -> RequestStateView {
+fn state_of(queue: &InstallQueue, id: &InstallRequestId) -> RequestStateView {
     queue
         .snapshot()
         .into_iter()
-        .find(|request| request.id == id)
+        .find(|request| request.id == *id)
         .unwrap_or_else(|| panic!("request {id} not in the queue"))
         .state
 }
@@ -102,7 +103,7 @@ fn registered_user(id: &str, version: &str) -> RegisteredGadgets {
         .manifest()
         .clone();
     RegisteredGadgets::from_entries([(
-        id.to_string(),
+        gid(id),
         Registration::User {
             manifest: Box::new(manifest),
             is_directory: false,
@@ -431,7 +432,12 @@ fn a_request_dismissed_during_staging_leaves_no_copy() {
 fn dismissing_an_unknown_request_is_an_error() {
     let fixture = Fixture::started(RegisteredGadgets::default());
 
-    assert!(fixture.queue.dismiss("01unknown").is_err());
+    assert!(
+        fixture
+            .queue
+            .dismiss(&InstallRequestId::new("01unknown"))
+            .is_err()
+    );
 }
 
 // =========================================================
@@ -452,7 +458,7 @@ fn confirming_installs_and_removes_the_request() {
             .context
             .installer
             .paths()
-            .archive("weather")
+            .archive(&gid("weather"))
             .exists()
     );
     assert!(fixture.queue.snapshot().is_empty());
@@ -486,7 +492,7 @@ fn confirming_a_request_that_is_not_ready_is_rejected() {
 #[test]
 fn confirming_a_rejected_review_is_refused() {
     let fixture = Fixture::started(RegisteredGadgets::from_entries([(
-        "weather".to_string(),
+        gid("weather"),
         Registration::Builtin,
     )]));
     let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
@@ -498,7 +504,7 @@ fn confirming_a_rejected_review_is_refused() {
             .context
             .installer
             .paths()
-            .archive("weather")
+            .archive(&gid("weather"))
             .exists()
     );
 }
@@ -533,7 +539,7 @@ fn an_uninstall_after_the_review_fails_the_request() {
         .context
         .installer
         .lock_pending()
-        .record_uninstall("weather", true);
+        .record_uninstall(&gid("weather"), true);
 
     let error = fixture.queue.confirm(&id).expect_err("stale review");
 
@@ -565,7 +571,7 @@ fn a_failed_confirm_publishes_no_overview() {
         .context
         .installer
         .lock_pending()
-        .record_uninstall("weather", true);
+        .record_uninstall(&gid("weather"), true);
     let overview = fixture.context.installer.subscribe_pending();
 
     fixture.queue.confirm(&id).expect_err("stale review");

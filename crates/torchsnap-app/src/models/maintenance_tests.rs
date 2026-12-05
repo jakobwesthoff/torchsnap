@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_support::ids::gid;
 use gpui::TestAppContext;
 
 use super::*;
@@ -64,7 +65,7 @@ fn usage(oldest: Option<i64>) -> FrecencyUsage {
     FrecencyUsage {
         total_events: 12,
         unique_items: 5,
-        by_gadget: vec![("calculator".to_owned(), 8), ("bangs".to_owned(), 4)],
+        by_gadget: vec![(gid("calculator"), 8), (gid("bangs"), 4)],
         oldest_event_ms: oldest,
     }
 }

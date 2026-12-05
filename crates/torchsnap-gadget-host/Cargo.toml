@@ -35,6 +35,7 @@ torchsnap-ui-kit = { version = "0.12.0", path = "../../gadgets/ui-kit" }
 torchsnap-gadget-ui-host = { version = "0.12.0", path = "../../gadgets/gadget-ui-host" }
 
 [dev-dependencies]
+torchsnap-gadget-manifest = { version = "0.1.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
 torchsnap-images = { path = "../torchsnap-images", features = ["test-support"] }
 torchsnap-gadget-runtime = { path = "../torchsnap-gadget-runtime", features = ["test-support"] }
 torchsnap-host-api = { path = "../torchsnap-host-api", features = ["test-support"] }

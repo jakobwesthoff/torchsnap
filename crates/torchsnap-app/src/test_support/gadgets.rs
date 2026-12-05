@@ -13,6 +13,7 @@ use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
 use torchsnap_core::gadget_host::LoadFailure;
 use torchsnap_core::gadget_source::source::GadgetSourceKind;
+use torchsnap_core::wasm::manifest::GadgetId;
 
 use gpui::{App, AppContext as _, Entity};
 
@@ -32,16 +33,17 @@ use crate::ports::gadgets::{
     GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort, StatsTree,
 };
 use crate::test_support::gate::Gate;
+use crate::test_support::ids::gid;
 use crate::test_support::settings::{FakeSettings, settings_model};
 
 #[derive(Default)]
 struct State {
     gadgets: Vec<GadgetDescription>,
-    failures: BTreeMap<String, String>,
-    crashes: BTreeMap<String, String>,
-    problems: BTreeMap<String, String>,
-    host_notes: BTreeMap<String, Vec<String>>,
-    prefixes: BTreeMap<String, Vec<PrefixClaim>>,
+    failures: BTreeMap<GadgetId, String>,
+    crashes: BTreeMap<GadgetId, String>,
+    problems: BTreeMap<GadgetId, String>,
+    host_notes: BTreeMap<GadgetId, Vec<String>>,
+    prefixes: BTreeMap<GadgetId, Vec<PrefixClaim>>,
     load_failures: Vec<LoadFailure>,
     /// What `retry_enable` answers per gadget; `Ok` when not scripted.
     retry_results: BTreeMap<String, Result<(), PortError>>,
@@ -101,7 +103,7 @@ pub struct FakeGadgets {
 /// A native gadget's description as `FakeGadgets` lists it.
 pub fn native(id: &str, name: &str) -> GadgetDescription {
     GadgetDescription {
-        id: id.to_owned(),
+        id: gid(id),
         name: name.to_owned(),
         description: format!("{name} for tests"),
         icon: GadgetIconRef::Iconify("heroicons:cube"),
@@ -160,7 +162,7 @@ impl FakeGadgets {
     pub fn set_failures(&self, failures: impl IntoIterator<Item = (&'static str, &'static str)>) {
         self.lock().failures = failures
             .into_iter()
-            .map(|(id, reason)| (id.to_owned(), reason.to_owned()))
+            .map(|(id, reason)| (gid(id), reason.to_owned()))
             .collect();
         self.announce(GadgetsChange::StatusChanged);
     }
@@ -170,12 +172,12 @@ impl FakeGadgets {
     /// change.
     pub fn set_prefixes(&self, id: &str, claims: &[(&str, Option<&str>)]) {
         self.lock().prefixes.insert(
-            id.to_owned(),
+            gid(id),
             claims
                 .iter()
                 .map(|(prefix, lost_to)| PrefixClaim {
                     prefix: (*prefix).to_owned(),
-                    lost_to: lost_to.map(str::to_owned),
+                    lost_to: lost_to.map(gid),
                     view: None,
                     view_title: None,
                 })
@@ -189,11 +191,11 @@ impl FakeGadgets {
     /// instead when it lost it. Announces the change.
     pub fn set_view_prefixes(&self, id: &str, claims: &[(&str, &str, Option<&str>)]) {
         let mut state = self.lock();
-        let listed = state.prefixes.entry(id.to_owned()).or_default();
+        let listed = state.prefixes.entry(gid(id)).or_default();
         listed.retain(|claim| claim.view.is_none());
         listed.extend(claims.iter().map(|(prefix, view, lost_to)| PrefixClaim {
             prefix: (*prefix).to_owned(),
-            lost_to: lost_to.map(str::to_owned),
+            lost_to: lost_to.map(gid),
             view: Some((*view).to_owned()),
             view_title: None,
         }));
@@ -206,7 +208,7 @@ impl FakeGadgets {
     pub fn set_problems(&self, problems: impl IntoIterator<Item = (&'static str, &'static str)>) {
         self.lock().problems = problems
             .into_iter()
-            .map(|(id, text)| (id.to_owned(), text.to_owned()))
+            .map(|(id, text)| (gid(id), text.to_owned()))
             .collect();
         self.announce(GadgetsChange::StatusChanged);
     }
@@ -219,12 +221,7 @@ impl FakeGadgets {
     ) {
         self.lock().host_notes = notes
             .into_iter()
-            .map(|(id, texts)| {
-                (
-                    id.to_owned(),
-                    texts.into_iter().map(str::to_owned).collect(),
-                )
-            })
+            .map(|(id, texts)| (gid(id), texts.into_iter().map(str::to_owned).collect()))
             .collect();
         self.announce(GadgetsChange::StatusChanged);
     }
@@ -234,7 +231,7 @@ impl FakeGadgets {
     pub fn set_crashes(&self, crashes: impl IntoIterator<Item = (&'static str, &'static str)>) {
         self.lock().crashes = crashes
             .into_iter()
-            .map(|(id, cause)| (id.to_owned(), cause.to_owned()))
+            .map(|(id, cause)| (gid(id), cause.to_owned()))
             .collect();
         self.announce(GadgetsChange::StatusChanged);
     }
@@ -436,25 +433,25 @@ impl GadgetsPort for FakeGadgets {
         receiver.boxed()
     }
 
-    fn enable_failures(&self) -> BTreeMap<String, String> {
+    fn enable_failures(&self) -> BTreeMap<GadgetId, String> {
         let mut state = self.lock();
         state.calls.push("enable_failures".to_owned());
         state.failures.clone()
     }
 
-    fn crashes(&self) -> BTreeMap<String, String> {
+    fn crashes(&self) -> BTreeMap<GadgetId, String> {
         self.lock().crashes.clone()
     }
 
-    fn problems(&self) -> BTreeMap<String, String> {
+    fn problems(&self) -> BTreeMap<GadgetId, String> {
         self.lock().problems.clone()
     }
 
-    fn host_notes(&self) -> BTreeMap<String, Vec<String>> {
+    fn host_notes(&self) -> BTreeMap<GadgetId, Vec<String>> {
         self.lock().host_notes.clone()
     }
 
-    fn prefixes(&self, id: &str) -> Vec<PrefixClaim> {
+    fn prefixes(&self, id: &GadgetId) -> Vec<PrefixClaim> {
         self.lock().prefixes.get(id).cloned().unwrap_or_default()
     }
 
@@ -464,19 +461,19 @@ impl GadgetsPort for FakeGadgets {
         state.load_failures.clone()
     }
 
-    fn retry_enable(&self, id: &str) -> Result<(), PortError> {
+    fn retry_enable(&self, id: &GadgetId) -> Result<(), PortError> {
         let mut state = self.lock();
         state.calls.push(format!("retry_enable {id}"));
-        if let Some(failure) = state.failures_after_retry.remove(id) {
+        if let Some(failure) = state.failures_after_retry.remove(id.as_str()) {
             match failure {
-                Some(reason) => state.failures.insert(id.to_owned(), reason),
+                Some(reason) => state.failures.insert(id.clone(), reason),
                 None => state.failures.remove(id),
             };
         }
-        state.retry_results.remove(id).unwrap_or(Ok(()))
+        state.retry_results.remove(id.as_str()).unwrap_or(Ok(()))
     }
 
-    fn icon_image(&self, id: &str) -> Option<Vec<u8>> {
+    fn icon_image(&self, id: &GadgetId) -> Option<Vec<u8>> {
         let (icon, gate, panics) = {
             let mut state = self.lock();
             state.calls.push(format!("icon_image {id}"));
@@ -484,10 +481,10 @@ impl GadgetsPort for FakeGadgets {
                 .icon_read_threads
                 .push(std::thread::current().name().map(str::to_owned));
             (
-                state.icons.get(id).cloned(),
+                state.icons.get(id.as_str()).cloned(),
                 state
                     .icon_gates
-                    .get(id)
+                    .get(id.as_str())
                     .or(state.icon_gate.as_ref())
                     .cloned(),
                 state.icon_reads_panic,
@@ -503,7 +500,7 @@ impl GadgetsPort for FakeGadgets {
         icon
     }
 
-    fn stats(&self, id: &str, item: &str) -> BoxFuture<'static, Result<StatsTree, PortError>> {
+    fn stats(&self, id: &GadgetId, item: &str) -> BoxFuture<'static, Result<StatsTree, PortError>> {
         let mut state = self.lock();
         state.calls.push(format!("stats {id} {item}"));
         let reply = state
@@ -519,7 +516,7 @@ impl GadgetsPort for FakeGadgets {
 
     fn settings_action(
         &self,
-        id: &str,
+        id: &GadgetId,
         item: &str,
     ) -> BoxFuture<'static, Result<SettingsActionReply, PortError>> {
         let mut state = self.lock();
@@ -533,7 +530,7 @@ impl GadgetsPort for FakeGadgets {
 
     fn open_settings_view(
         &self,
-        id: &str,
+        id: &GadgetId,
         view: &str,
         sink: ViewSink,
     ) -> Result<ViewSession, OpenRefused> {
@@ -544,7 +541,7 @@ impl GadgetsPort for FakeGadgets {
         }
         state.next_session += 1;
         let session = ViewSession {
-            gadget: id.to_owned(),
+            gadget: id.clone(),
             id: state.next_session,
         };
         state

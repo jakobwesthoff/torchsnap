@@ -35,7 +35,7 @@
 
 use std::collections::HashMap;
 
-use torchsnap_gadget_manifest::Manifest;
+use torchsnap_gadget_manifest::{GadgetId, Manifest};
 
 #[derive(Debug, Clone)]
 pub enum PendingChange {
@@ -85,20 +85,20 @@ pub enum PendingKind {
 
 #[derive(Debug, Default)]
 pub struct PendingChanges {
-    changes: HashMap<String, PendingChange>,
+    changes: HashMap<GadgetId, PendingChange>,
 }
 
 impl PendingChanges {
-    pub fn get(&self, gadget_id: &str) -> Option<&PendingChange> {
+    pub fn get(&self, gadget_id: &GadgetId) -> Option<&PendingChange> {
         self.changes.get(gadget_id)
     }
 
-    pub fn record_install(&mut self, gadget_id: &str, manifest: Manifest) {
+    pub fn record_install(&mut self, gadget_id: &GadgetId, manifest: Manifest) {
         let change = match self.changes.get(gadget_id) {
             Some(PendingChange::Uninstalled) => PendingChange::Reinstalled { manifest },
             _ => PendingChange::Installed { manifest },
         };
-        self.changes.insert(gadget_id.to_string(), change);
+        self.changes.insert(gadget_id.clone(), change);
     }
 
     /// Record that the archive for `gadget_id` was swapped for one with
@@ -108,7 +108,7 @@ impl PendingChanges {
     /// actually runs until restart.
     pub fn record_replace(
         &mut self,
-        gadget_id: &str,
+        gadget_id: &GadgetId,
         previous_version: Option<&str>,
         manifest: Manifest,
     ) {
@@ -126,17 +126,17 @@ impl PendingChanges {
                 manifest,
             },
         };
-        self.changes.insert(gadget_id.to_string(), change);
+        self.changes.insert(gadget_id.clone(), change);
     }
 
     /// Record an uninstall. `registered` says whether the gadget was
     /// loaded at startup: such a gadget still runs and is remembered
     /// as `Uninstalled`, while an id that only ever existed as a
     /// pending install goes back to having no record at all.
-    pub fn record_uninstall(&mut self, gadget_id: &str, registered: bool) {
+    pub fn record_uninstall(&mut self, gadget_id: &GadgetId, registered: bool) {
         if registered {
             self.changes
-                .insert(gadget_id.to_string(), PendingChange::Uninstalled);
+                .insert(gadget_id.clone(), PendingChange::Uninstalled);
         } else {
             self.changes.remove(gadget_id);
         }
@@ -144,22 +144,22 @@ impl PendingChanges {
 
     /// The gadgets whose archive was written or replaced in this
     /// session, with the manifest of what is on disk now.
-    pub fn manifests(&self) -> impl Iterator<Item = (&str, &Manifest)> {
+    pub fn manifests(&self) -> impl Iterator<Item = (&GadgetId, &Manifest)> {
         self.changes
             .iter()
-            .filter_map(|(id, change)| Some((id.as_str(), change.manifest()?)))
+            .filter_map(|(id, change)| Some((id, change.manifest()?)))
     }
 
     /// The ids uninstalled in this session.
-    pub fn uninstalled(&self) -> impl Iterator<Item = &str> {
+    pub fn uninstalled(&self) -> impl Iterator<Item = &GadgetId> {
         self.changes
             .iter()
             .filter(|(_, change)| matches!(change, PendingChange::Uninstalled))
-            .map(|(id, _)| id.as_str())
+            .map(|(id, _)| id)
     }
 
     /// The kind of every recorded change, keyed by gadget id.
-    pub fn overview(&self) -> HashMap<String, PendingKind> {
+    pub fn overview(&self) -> HashMap<GadgetId, PendingKind> {
         self.changes
             .iter()
             .map(|(id, change)| {
@@ -175,7 +175,7 @@ impl PendingChanges {
     }
 
     /// Drop the record, used when undo restored the startup state.
-    pub fn forget(&mut self, gadget_id: &str) {
+    pub fn forget(&mut self, gadget_id: &GadgetId) {
         self.changes.remove(gadget_id);
     }
 }

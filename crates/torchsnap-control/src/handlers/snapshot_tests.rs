@@ -5,6 +5,7 @@
 use super::*;
 use crate::host::testing::MockControlHost;
 use crate::snapshot::{LauncherSnapshot, SnapshotEntry};
+use torchsnap_gadget_manifest::test_support::gid;
 
 #[test]
 fn the_answer_is_the_hosts_snapshot_in_wire_shape() {
@@ -13,7 +14,7 @@ fn the_answer_is_the_hosts_snapshot_in_wire_shape() {
         query: "fire".into(),
         searching: true,
         results: vec![SnapshotEntry {
-            source: "app-launcher".into(),
+            source: gid("app-launcher"),
             id: "/Applications/Firefox.app".into(),
             title: "Firefox".into(),
             subtitle: None,

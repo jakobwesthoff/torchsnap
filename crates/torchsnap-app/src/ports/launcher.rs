@@ -12,6 +12,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use torchsnap_core::wasm::manifest::{EntryRef, GadgetId, ItemId};
 
 use torchsnap_core::error::SharedError;
 use torchsnap_core::gadgets::UserStamp;
@@ -67,8 +68,8 @@ pub use torchsnap_core::commands::types::EntryIcon;
 pub struct SourcedEntry {
     /// The gadget that produced the entry. Together with `id` it addresses
     /// the entry for `LauncherPort::execute`.
-    pub source: String,
-    pub id: String,
+    pub source: GadgetId,
+    pub id: ItemId,
     pub title: String,
     pub subtitle: Option<String>,
     pub icon: Option<EntryIcon>,
@@ -83,13 +84,20 @@ pub struct SourcedEntry {
     pub actions: Vec<Action>,
 }
 
+impl SourcedEntry {
+    /// The address `LauncherPort::execute` takes for this entry.
+    pub fn entry_ref(&self) -> EntryRef {
+        EntryRef::new(self.source.clone(), self.id.clone())
+    }
+}
+
 /// The one gadget-drawn view above the rows (ADR 0078). It is a stop of
 /// the selection like a row, with its own actions.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InlineView {
     /// The gadget that drew it. With `key` and `serial` it addresses the
     /// view for `LauncherPort::execute_inline`.
-    pub owner: String,
+    pub owner: GadgetId,
     pub key: String,
     /// Names this showing of the view: an action of an earlier view the
     /// key press meant runs nothing.
@@ -138,7 +146,7 @@ pub enum SearchMessage {
     Inline(Option<Box<InlineView>>),
     /// The host refused something `gadget` sent that the user would have
     /// seen, such as an inline view that breaks a rule. `text` says why.
-    Note { gadget: String, text: String },
+    Note { gadget: GadgetId, text: String },
     /// Every source has answered.
     Done,
 }
@@ -240,14 +248,14 @@ pub use torchsnap_core::gadget_host::Route;
 /// One open view: the gadget and the session id the host minted for it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ViewSession {
-    pub gadget: String,
+    pub gadget: GadgetId,
     pub id: u64,
 }
 
 /// What opens a view.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpenViewRequest {
-    pub gadget: String,
+    pub gadget: GadgetId,
     pub view: String,
     /// Free text from the `open-view` that asked for it.
     pub argument: Option<String>,
@@ -349,8 +357,7 @@ pub trait LauncherPort: Send + Sync + 'static {
     /// `Done` go to `sink`.
     fn search(&self, query: String, sink: SearchSink) -> SearchHandle;
 
-    /// Runs the action in `slot` of the entry `source`/`entry_id` from the
-    /// latest search. The footer shows the error, chain on one line,
+    /// Runs the action in `slot` of `entry` from the latest search. The footer shows the error, chain on one line,
     /// after `"<title> failed: "`.
     ///
     /// `stamp` is the user interaction that ran the action: the key press
@@ -358,8 +365,7 @@ pub trait LauncherPort: Send + Sync + 'static {
     /// requests the action starts.
     fn execute(
         &self,
-        source: &str,
-        entry_id: &str,
+        entry: &EntryRef,
         slot: ActionSlot,
         stamp: UserStamp,
     ) -> Result<PostAction, SharedError>;
@@ -370,7 +376,7 @@ pub trait LauncherPort: Send + Sync + 'static {
     /// [`execute`](Self::execute).
     fn execute_inline(
         &self,
-        owner: &str,
+        owner: &GadgetId,
         key: &str,
         serial: u64,
         slot: ActionSlot,
@@ -398,8 +404,8 @@ pub trait LauncherPort: Send + Sync + 'static {
     /// The share of the image pool whose turn the decode of `icon` takes:
     /// by default the gadget `owner` whose row shows it. A port that knows
     /// a website's favicon by its path names the website instead.
-    fn decode_source(&self, owner: &str, _icon: &EntryIcon) -> DecodeSource {
-        DecodeSource::Gadget(owner.to_owned())
+    fn decode_source(&self, owner: &GadgetId, _icon: &EntryIcon) -> DecodeSource {
+        DecodeSource::Gadget(owner.clone())
     }
 
     // The view calls change the host's session table and return; none
@@ -413,7 +419,7 @@ pub trait LauncherPort: Send + Sync + 'static {
 
     /// The prefix `gadget`'s view `view` declares, whether or not it
     /// routes to the view. In memory.
-    fn view_prefix(&self, _gadget: &str, _view: &str) -> Option<String> {
+    fn view_prefix(&self, _gadget: &GadgetId, _view: &str) -> Option<String> {
         None
     }
 

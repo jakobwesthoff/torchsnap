@@ -27,6 +27,7 @@ use gpui::{
 };
 use serde_json::json;
 use torchsnap_core::gadget_source::source::GadgetSourceKind;
+use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_install::PendingGadget;
 use torchsnap_install::pending::PendingKind;
 use torchsnap_install::permission_groups::{PermissionGroup, Platform, group_permissions};
@@ -75,7 +76,7 @@ const DIMMED: f32 = 0.6;
 /// What the page shows of one gadget.
 #[derive(Debug, Clone)]
 struct GadgetRow {
-    id: String,
+    id: GadgetId,
     name: String,
     description: String,
     icon: GadgetIconRef,
@@ -92,7 +93,10 @@ struct GadgetRow {
 
 /// The rows: loaded gadgets in the host's order, then the installs of
 /// this session that load after the restart, by name.
-fn rows(gadgets: &[GadgetDescription], pending: &HashMap<String, PendingGadget>) -> Vec<GadgetRow> {
+fn rows(
+    gadgets: &[GadgetDescription],
+    pending: &HashMap<GadgetId, PendingGadget>,
+) -> Vec<GadgetRow> {
     let mut rows: Vec<GadgetRow> = gadgets
         .iter()
         .map(|gadget| GadgetRow {
@@ -385,18 +389,22 @@ fn empty_text() -> Text {
 
 /// The text node owner of the gadget row `row_id`. The gadget id keeps the
 /// nodes unique among the rows of the list.
-fn row_owner(row_id: &str) -> ElementId {
+fn row_owner(row_id: &GadgetId) -> ElementId {
     ElementId::from(SharedString::from(format!("gadget-text-{row_id}")))
 }
 
 /// A string of the gadget row `row_id`, as a text node.
-fn row_text(row_id: &str, part: impl Into<SharedString>, string: impl Into<SharedString>) -> Text {
+fn row_text(
+    row_id: &GadgetId,
+    part: impl Into<SharedString>,
+    string: impl Into<SharedString>,
+) -> Text {
     a11y_text::text(&row_owner(row_id), part, string)
 }
 
 /// A string of the gadget row `row_id` at a step of the type scale.
 fn row_label(
-    row_id: &str,
+    row_id: &GadgetId,
     part: impl Into<SharedString>,
     string: impl Into<SharedString>,
     step: TextStep,
@@ -645,7 +653,7 @@ fn permission_line(row: &GadgetRow) -> AnyElement {
 
 /// The grants of each group, one line each, with the lines of a grant
 /// (folder, variables, limits) under it.
-fn permission_list(row_id: &str, groups: &[PermissionGroup]) -> AnyElement {
+fn permission_list(row_id: &GadgetId, groups: &[PermissionGroup]) -> AnyElement {
     let groups = groups
         .iter()
         .map(|group| {

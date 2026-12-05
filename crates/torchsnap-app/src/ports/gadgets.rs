@@ -9,6 +9,7 @@
 //! the host reacts to that key.
 
 use std::collections::BTreeMap;
+use torchsnap_core::wasm::manifest::GadgetId;
 
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
@@ -30,7 +31,7 @@ use crate::views::activation::UserActivation;
 /// gadget list does not change after start.
 #[derive(Debug, Clone)]
 pub struct GadgetDescription {
-    pub id: String,
+    pub id: GadgetId,
     pub name: String,
     pub description: String,
     pub icon: GadgetIconRef,
@@ -71,26 +72,26 @@ pub trait GadgetsPort: Send + Sync + 'static {
     fn changes(&self) -> BoxStream<'static, GadgetsChange>;
 
     /// Why gadgets that are turned on failed to start, by gadget id.
-    fn enable_failures(&self) -> BTreeMap<String, String>;
+    fn enable_failures(&self) -> BTreeMap<GadgetId, String>;
 
     /// Why gadgets that crashed were turned off, by gadget id. A crash
     /// switches the gadget off in the settings; the cause stays here
     /// until the gadget is turned on again or the app restarts.
-    fn crashes(&self) -> BTreeMap<String, String>;
+    fn crashes(&self) -> BTreeMap<GadgetId, String>;
 
     /// What gadgets that run reported as wrong, by gadget id. The note
     /// stays until the gadget is turned off, crashes or starts again.
-    fn problems(&self) -> BTreeMap<String, String>;
+    fn problems(&self) -> BTreeMap<GadgetId, String>;
 
     /// What the host itself says about gadgets, by gadget id: the texts
     /// of its notes in the order of their kind. Unlike `problems`, a note
     /// can outlive the gadget being turned off.
-    fn host_notes(&self) -> BTreeMap<String, Vec<String>>;
+    fn host_notes(&self) -> BTreeMap<GadgetId, Vec<String>>;
 
     /// The prefixes the gadget `id` claims while it runs, each with the
     /// gadget that owns it instead when this one lost it. Empty while the
     /// gadget is off.
-    fn prefixes(&self, id: &str) -> Vec<PrefixClaim>;
+    fn prefixes(&self, id: &GadgetId) -> Vec<PrefixClaim>;
 
     /// The gadgets the loader skipped at start: their source could not be
     /// opened or the host could not register them. Fixed for the process.
@@ -98,22 +99,22 @@ pub trait GadgetsPort: Send + Sync + 'static {
 
     /// Starts a gadget that failed to start again. Blocks while the
     /// gadget's `enable()` runs.
-    fn retry_enable(&self, id: &str) -> Result<(), PortError>;
+    fn retry_enable(&self, id: &GadgetId) -> Result<(), PortError>;
 
     /// The bytes of the image file a WASM gadget's manifest names as its
     /// icon, read from the gadget's source. `None` for a gadget whose
     /// icon is not an image file, an unknown gadget and an unreadable
     /// file. Blocks while the file is read.
-    fn icon_image(&self, id: &str) -> Option<Vec<u8>>;
+    fn icon_image(&self, id: &GadgetId) -> Option<Vec<u8>>;
 
     /// The tree of the stats item `item` of a gadget's settings page, as
     /// the host's check took it: display only.
-    fn stats(&self, id: &str, item: &str) -> BoxFuture<'static, Result<StatsTree, PortError>>;
+    fn stats(&self, id: &GadgetId, item: &str) -> BoxFuture<'static, Result<StatsTree, PortError>>;
 
     /// Runs the action item `item` of a gadget's settings page.
     fn settings_action(
         &self,
-        id: &str,
+        id: &GadgetId,
         item: &str,
     ) -> BoxFuture<'static, Result<SettingsActionReply, PortError>>;
 
@@ -126,7 +127,7 @@ pub trait GadgetsPort: Send + Sync + 'static {
     /// session per item beside the view it shows in the launcher.
     fn open_settings_view(
         &self,
-        id: &str,
+        id: &GadgetId,
         view: &str,
         sink: ViewSink,
     ) -> Result<ViewSession, OpenRefused>;

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_gadget_manifest::test_support::gid;
 
 #[test]
 fn a_warning_names_each_background_event_by_its_kind_and_identity() {
@@ -58,7 +59,7 @@ fn opening_views(schemes: &[&str]) -> (ViewTrees, std::sync::mpsc::Receiver<Stri
     );
     let views = ViewTrees {
         opener: Some(Arc::new(opener)),
-        ..ViewTrees::default()
+        ..ViewTrees::new(gid("test-gadget"))
     };
     (views, receiver)
 }
@@ -95,7 +96,7 @@ fn a_link_of_a_scheme_not_granted_or_without_an_opener_is_refused() {
     );
     assert_eq!(
         open_view_link(
-            &ViewTrees::default(),
+            &ViewTrees::new(gid("test-gadget")),
             &torchsnap_console::Collector::new(true).log(),
             &link("https://example.com")
         ),
@@ -127,7 +128,12 @@ fn an_icon_the_gate_refuses_is_a_warning_of_the_lane_and_the_tree_stays_valid() 
     let collector = Collector::new(true);
     let tree = tree_json(&json!({ "icon": { "icon": { "app_icon": "com.example.app" } } }));
 
-    let reply = take_view(&ViewTrees::default(), &collector.log(), SessionId(1), &tree);
+    let reply = take_view(
+        &ViewTrees::new(gid("test-gadget")),
+        &collector.log(),
+        SessionId(1),
+        &tree,
+    );
 
     assert!(matches!(reply, TreeReply::Valid(_)));
     let warned = written(&collector, "gadget.lane");
@@ -143,7 +149,7 @@ fn an_icon_the_gate_refuses_is_a_warning_of_the_lane_and_the_tree_stays_valid() 
 #[test]
 fn a_tree_the_check_refuses_is_written_every_time() {
     let collector = Collector::new(true);
-    let views = ViewTrees::default();
+    let views = ViewTrees::new(gid("test-gadget"));
     let refused = TreeJson::from_json("{}");
 
     for _ in 0..2 {
@@ -204,7 +210,7 @@ fn take_picture(
 #[test]
 fn a_second_picture_under_a_known_key_replaces_the_first_and_is_reported_once() {
     let collector = Collector::new(true);
-    let views = ViewTrees::default();
+    let views = ViewTrees::new(gid("test-gadget"));
     let one = SessionId(1);
 
     let first = take_picture(&views, &collector, one, "clip-42", b"picture A");
@@ -236,7 +242,7 @@ fn a_second_picture_under_a_known_key_replaces_the_first_and_is_reported_once() 
 #[test]
 fn the_same_bytes_under_a_known_key_are_the_silent_resend() {
     let collector = Collector::new(true);
-    let views = ViewTrees::default();
+    let views = ViewTrees::new(gid("test-gadget"));
     let first = take_picture(&views, &collector, SessionId(1), "k", b"picture");
 
     let again = take_picture(&views, &collector, SessionId(1), "k", b"picture");
@@ -248,7 +254,7 @@ fn the_same_bytes_under_a_known_key_are_the_silent_resend() {
 #[test]
 fn a_changed_picture_is_reported_once_for_each_key() {
     let collector = Collector::new(true);
-    let views = ViewTrees::default();
+    let views = ViewTrees::new(gid("test-gadget"));
     let one = SessionId(1);
     let _held: Vec<_> = ["a", "b"]
         .iter()
@@ -268,7 +274,7 @@ fn a_changed_picture_is_reported_once_for_each_key() {
 #[test]
 fn a_picture_of_the_same_length_but_other_bytes_is_a_replacement() {
     let collector = Collector::new(true);
-    let views = ViewTrees::default();
+    let views = ViewTrees::new(gid("test-gadget"));
     let held = take_picture(&views, &collector, SessionId(1), "k", b"aaaa");
 
     let replaced = take_picture(&views, &collector, SessionId(1), "k", b"aaab");
@@ -281,7 +287,7 @@ fn a_picture_of_the_same_length_but_other_bytes_is_a_replacement() {
 #[test]
 fn a_key_is_reported_for_each_session_and_a_new_session_starts_afresh() {
     let collector = Collector::new(true);
-    let views = ViewTrees::default();
+    let views = ViewTrees::new(gid("test-gadget"));
     let _a = take_picture(&views, &collector, SessionId(1), "k", b"A");
 
     let other = take_picture(&views, &collector, SessionId(2), "k", b"B");
@@ -304,7 +310,7 @@ fn a_key_is_reported_for_each_session_and_a_new_session_starts_afresh() {
 #[test]
 fn a_key_the_lane_let_go_of_takes_new_bytes_without_a_report() {
     let collector = Collector::new(true);
-    let views = ViewTrees::default();
+    let views = ViewTrees::new(gid("test-gadget"));
     drop(take_picture(&views, &collector, SessionId(1), "k", b"A"));
 
     let fresh = take_picture(&views, &collector, SessionId(1), "k", b"B");
@@ -316,7 +322,7 @@ fn a_key_the_lane_let_go_of_takes_new_bytes_without_a_report() {
 #[test]
 fn a_session_shown_on_a_settings_page_is_checked_as_a_settings_view() {
     let collector = Collector::new(true);
-    let views = ViewTrees::default();
+    let views = ViewTrees::new(gid("test-gadget"));
     let scrolling = tree_json(&json!({ "div": { "key": "pane", "overflow": { "y": "auto" } } }));
 
     views.begin(SessionId(1), torchsnap_gadget_ui::Surface::Launcher);

@@ -24,6 +24,7 @@ use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement as _, KeyBinding,
     ParentElement as _, Pixels, Point, Task, WeakEntity, Window, div,
 };
+use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_gadget_ui::Effect;
 use torchsnap_ui::controls::time_label::SystemClock;
 use torchsnap_ui::primitive::report::FocusedStop;
@@ -138,7 +139,7 @@ impl PageView {
     fn open_view(
         &mut self,
         pos: Pos,
-        gadget: &str,
+        gadget: &GadgetId,
         view: String,
         port: Arc<dyn GadgetsPort>,
         cx: &mut Context<Self>,

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_gadget_manifest::test_support::gid;
 
 /// `trapped_because` for a call that hit no bound.
 fn trapped(op: &Operation, step: &'static str, trap: wasmtime::Error) -> anyhow::Error {
@@ -23,7 +24,7 @@ fn report_on(notes: &Arc<ProblemNotes>) -> (SlowReport, torchsnap_console::Colle
     let collector = torchsnap_console::Collector::new(true);
     let report = SlowReport::new(collector.log());
     report.set_host_notes(HostNotes::new(
-        "slowpoke",
+        &gid("slowpoke"),
         Arc::clone(notes),
         collector.log(),
     ));
@@ -433,7 +434,7 @@ fn enabled(
     let state = GadgetState::default_for_test();
     let (context, collector) = collecting_console();
     let instance = runtime
-        .instantiate("fixture", &component, &context, state.caps().clone())
+        .instantiate(&gid("fixture"), &component, &context, state.caps().clone())
         .expect("instantiate the fixture");
     instance.enable().expect("the fixture enables");
     (runtime, instance, collector)

@@ -59,7 +59,7 @@ impl bindings::torchsnap::host::logging::Host for GadgetState {
             .map(|field| (field.key, value(field.value)))
             .collect();
         self.console.collector().record_guest(
-            &self.gadget_id,
+            self.gadget_id.as_str(),
             self.current_op,
             level(wit_level),
             message,

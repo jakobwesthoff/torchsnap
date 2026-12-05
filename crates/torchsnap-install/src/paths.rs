@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use torchsnap_gadget_manifest::validate_gadget_id;
+use torchsnap_gadget_manifest::GadgetId;
 
 pub const UNINSTALL_MARKER_SUFFIX: &str = ".uninstall";
 const ARCHIVE_SUFFIX: &str = ".torchsnap";
@@ -40,15 +40,15 @@ impl InstallPaths {
     }
 
     /// The archive form of a user gadget, `gadgets/<id>.torchsnap`.
-    pub fn archive(&self, gadget_id: &str) -> PathBuf {
+    pub fn archive(&self, gadget_id: &GadgetId) -> PathBuf {
         self.gadgets_dir
             .join(format!("{gadget_id}{ARCHIVE_SUFFIX}"))
     }
 
     /// The directory form of a user gadget, `gadgets/<id>/`. Install
     /// never creates it; it exists only when placed there by hand.
-    pub fn directory(&self, gadget_id: &str) -> PathBuf {
-        self.gadgets_dir.join(gadget_id)
+    pub fn directory(&self, gadget_id: &GadgetId) -> PathBuf {
+        self.gadgets_dir.join(gadget_id.as_str())
     }
 
     /// The id of the gadget whose archive `path` is, when `path` is
@@ -59,31 +59,30 @@ impl InstallPaths {
     /// check is on the path alone, without file access, so a view can ask
     /// it while drawing; the uninstall repeats the checks that need the
     /// registry and the disk.
-    pub fn unloaded_archive_id(&self, path: &Path) -> Option<String> {
+    pub fn unloaded_archive_id(&self, path: &Path) -> Option<GadgetId> {
         if path.parent()? != self.gadgets_dir {
             return None;
         }
         let stem = path.file_name()?.to_str()?.strip_suffix(ARCHIVE_SUFFIX)?;
-        validate_gadget_id(stem).ok()?;
-        Some(stem.to_owned())
+        GadgetId::new(stem).ok()
     }
 
     /// The gadget's state tree, `gadget-home/<id>/`.
-    pub fn home(&self, gadget_id: &str) -> PathBuf {
-        self.gadget_home_dir.join(gadget_id)
+    pub fn home(&self, gadget_id: &GadgetId) -> PathBuf {
+        self.gadget_home_dir.join(gadget_id.as_str())
     }
 
     /// Copy of the archive that was replaced in this session,
     /// `gadgets/.<id>.torchsnap.prev`, kept so the replace can be
     /// undone. The leading dot keeps it out of startup discovery.
-    pub fn backup(&self, gadget_id: &str) -> PathBuf {
+    pub fn backup(&self, gadget_id: &GadgetId) -> PathBuf {
         self.gadgets_dir
             .join(format!(".{gadget_id}{BACKUP_SUFFIX}"))
     }
 
     /// Marker left by uninstall, `gadgets/.<id>.uninstall`. The leading
     /// dot keeps it out of startup discovery.
-    pub fn uninstall_marker(&self, gadget_id: &str) -> PathBuf {
+    pub fn uninstall_marker(&self, gadget_id: &GadgetId) -> PathBuf {
         self.gadgets_dir
             .join(format!(".{gadget_id}{UNINSTALL_MARKER_SUFFIX}"))
     }

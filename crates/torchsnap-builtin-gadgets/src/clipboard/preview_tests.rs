@@ -321,7 +321,7 @@ fn a_dropped_job_that_waited_for_its_turn_never_runs_and_reports_nothing() {
     drop(release);
     // A later job of the clipboard's share runs after the dropped one would
     // have.
-    pool.run_blocking(DecodeSource::Gadget(PLUGIN_ID.into()), || (), PATIENCE)
+    pool.run_blocking(DecodeSource::Gadget(ID.clone()), || (), PATIENCE)
         .expect("the share runs on");
 
     assert_eq!(decoded.load(Ordering::SeqCst), 0);

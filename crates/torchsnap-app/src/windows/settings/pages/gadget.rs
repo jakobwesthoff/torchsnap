@@ -19,6 +19,7 @@ use gpui::{
 use serde_json::json;
 use torchsnap_core::gadgets::PrefixClaim;
 use torchsnap_core::settings::page::Item;
+use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_platform::MainThreadPlatform;
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::shortcut_recorder::KeySource;
@@ -41,17 +42,17 @@ use crate::windows::settings::pages::gadgets;
 use crate::windows::settings::sources::gadget::GadgetSource;
 
 /// The page of the gadget `id`.
-pub fn render(id: &str, window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
+pub fn render(id: &GadgetId, window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
     let models = app_state::models(cx);
     let (name, description, declared) = {
         let gadgets = models.gadgets.read(cx);
-        match gadgets.gadgets().iter().find(|gadget| gadget.id == id) {
+        match gadgets.gadgets().iter().find(|gadget| gadget.id == *id) {
             Some(gadget) => (
                 gadget.name.clone(),
                 gadget.description.clone(),
                 gadget.settings_page.clone(),
             ),
-            None => (id.to_owned(), String::new(), None),
+            None => (id.to_string(), String::new(), None),
         }
     };
     let enabled = models.gadgets.read(cx).is_enabled(id, cx);
@@ -60,7 +61,7 @@ pub fn render(id: &str, window: &mut Window, cx: &mut Context<Settings>) -> AnyE
         .read(cx)
         .gadgets()
         .iter()
-        .any(|gadget| gadget.id == id);
+        .any(|gadget| gadget.id == *id);
     let change =
         install::try_model(cx).and_then(|installs| installs.read(cx).pending().get(id).cloned());
     let switch_disabled = gadgets::switch_disabled(loaded, change.as_ref());
@@ -104,14 +105,14 @@ pub fn render(id: &str, window: &mut Window, cx: &mut Context<Settings>) -> AnyE
     }
     if let Some(page) = declared {
         let key = SharedString::from(format!("gadget-page-{id}"));
-        let gadget = id.to_owned();
+        let gadget = id.clone();
         let view = window.use_keyed_state(key, cx, move |window, cx| {
             let source: Rc<dyn PageSource> = Rc::new(GadgetSource::new(
                 gadget.clone(),
                 models.settings.clone(),
                 models.gadgets.clone(),
             ));
-            PageView::new(gadget.clone(), page, source, window, cx)
+            PageView::new(gadget.to_string(), page, source, window, cx)
                 .with_shortcut_renderer(shortcut_renderer(gadget, cx))
         });
         column = column.child(view);
@@ -127,14 +128,14 @@ pub fn render(id: &str, window: &mut Window, cx: &mut Context<Settings>) -> AnyE
 /// prefixes in one section, the prefixes that open a view in another. A
 /// prefix another gadget owns is listed too, with the owner's name, so
 /// the user sees why typing it does not reach this gadget.
-fn prefix_sections(id: &str, gadgets: &Entity<GadgetsModel>, cx: &App) -> Vec<AnyElement> {
+fn prefix_sections(id: &GadgetId, gadgets: &Entity<GadgetsModel>, cx: &App) -> Vec<AnyElement> {
     let model = gadgets.read(cx);
-    let owner_name = |owner: &str| {
+    let owner_name = |owner: &GadgetId| {
         model
             .gadgets()
             .iter()
-            .find(|gadget| gadget.id == owner)
-            .map_or_else(|| owner.to_owned(), |gadget| gadget.name.clone())
+            .find(|gadget| gadget.id == *owner)
+            .map_or_else(|| owner.to_string(), |gadget| gadget.name.clone())
     };
     let (views, searches): (Vec<_>, Vec<_>) = model
         .prefixes(id)
@@ -143,7 +144,7 @@ fn prefix_sections(id: &str, gadgets: &Entity<GadgetsModel>, cx: &App) -> Vec<An
     let mut sections = Vec::new();
     if !searches.is_empty() {
         let rows = searches.iter().map(|claim| {
-            let owner = claim.lost_to.as_deref().map(owner_name);
+            let owner = claim.lost_to.as_ref().map(owner_name);
             let description = owner.as_deref().map(prefix_conflict_text);
             prefix_row(
                 id,
@@ -162,7 +163,7 @@ fn prefix_sections(id: &str, gadgets: &Entity<GadgetsModel>, cx: &App) -> Vec<An
     }
     if !views.is_empty() {
         let rows = views.iter().map(|claim| {
-            let owner = claim.lost_to.as_deref().map(owner_name);
+            let owner = claim.lost_to.as_ref().map(owner_name);
             let description = view_prefix_text(shown_view_name(claim), owner.as_deref());
             prefix_row(
                 id,
@@ -204,7 +205,7 @@ pub(crate) fn view_prefix_text(view: &str, owner: Option<&str>) -> String {
 }
 
 fn prefix_section(
-    id: &str,
+    id: &GadgetId,
     kind: &str,
     title: &'static str,
     rows: impl Iterator<Item = AnyElement>,
@@ -223,7 +224,7 @@ fn prefix_section(
 /// One prefix's row. `kind` names it for the tests: `<kind>-<prefix>`, and
 /// `<kind>-conflict-<prefix>` when another gadget owns it.
 fn prefix_row(
-    id: &str,
+    id: &GadgetId,
     kind: &str,
     prefix: &str,
     description: Option<String>,
@@ -252,7 +253,7 @@ fn prefix_row(
 // Shortcut items
 // =========================================================
 
-fn shortcut_spec(gadget: &str, item: &Item) -> Option<ShortcutSpec> {
+fn shortcut_spec(gadget: &GadgetId, item: &Item) -> Option<ShortcutSpec> {
     let Item::Shortcut { key, label, .. } = item else {
         return None;
     };
@@ -279,7 +280,7 @@ fn key_source(cx: &App) -> Rc<dyn KeySource> {
 /// the keys and shows why the host could not register them. The item's
 /// row already shows the label, so the section only uses it as the
 /// recorder's accessible name.
-fn shortcut_renderer(gadget: String, cx: &mut App) -> ShortcutRenderer {
+fn shortcut_renderer(gadget: GadgetId, cx: &mut App) -> ShortcutRenderer {
     let models = app_state::models(cx);
     Rc::new(move |item: &Item, window: &mut Window, cx: &mut App| {
         let Item::Shortcut { key, .. } = item else {

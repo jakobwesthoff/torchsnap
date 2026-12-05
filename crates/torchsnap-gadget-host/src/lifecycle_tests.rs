@@ -4,8 +4,10 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, LazyLock, Mutex, mpsc};
 use std::time::Duration;
+use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_manifest::test_support::gid;
 
 /// How long a test waits at a gate before it fails instead of
 /// hanging the whole test binary.
@@ -81,8 +83,9 @@ impl ErasedSearch for TestGadget {
 }
 
 impl Gadget for TestGadget {
-    fn id(&self) -> &str {
-        "broken"
+    fn id(&self) -> &GadgetId {
+        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("broken"));
+        &ID
     }
 
     fn enable(&self) -> anyhow::Result<()> {
@@ -165,10 +168,7 @@ fn a_failed_enable_deactivates_the_gadget_and_records_the_reason() {
     assert!(!active.load(Ordering::SeqCst));
     assert_eq!(
         failures.snapshot(),
-        BTreeMap::from([(
-            "broken".to_string(),
-            "start the gadget: no clipboard".to_string()
-        )])
+        BTreeMap::from([(gid("broken"), "start the gadget: no clipboard".to_string())])
     );
 }
 
@@ -177,7 +177,7 @@ fn a_successful_enable_clears_an_earlier_failure() {
     let gadget = TestGadget::new();
     let active = AtomicBool::new(true);
     let failures = EnableFailures::default();
-    failures.record("broken", "earlier".into());
+    failures.record(&gid("broken"), "earlier".into());
 
     let failed = enable_gadget(&gadget, &active, &failures);
 
@@ -192,7 +192,7 @@ fn a_retry_clears_the_failure_while_enable_runs() {
     let gadget = Arc::new(gadget);
     let active = Arc::new(AtomicBool::new(true));
     let failures = Arc::new(EnableFailures::default());
-    failures.record("broken", "earlier".into());
+    failures.record(&gid("broken"), "earlier".into());
 
     let worker = {
         let (gadget, active, failures) = (
@@ -605,7 +605,7 @@ fn turning_a_crashed_gadget_on_drops_the_note_of_its_crash() {
     let failures = EnableFailures::default();
     let running = AtomicBool::new(false);
     let crashes = CrashNotes::default();
-    crashes.record("broken", "unreachable".into());
+    crashes.record(&gid("broken"), "unreachable".into());
 
     apply_enabled_setting(
         &gadget,
@@ -631,7 +631,7 @@ fn turning_a_crashed_gadget_off_keeps_the_note_of_its_crash() {
     let failures = EnableFailures::default();
     let running = AtomicBool::new(false);
     let crashes = CrashNotes::default();
-    crashes.record("broken", "unreachable".into());
+    crashes.record(&gid("broken"), "unreachable".into());
 
     apply_enabled_setting(
         &gadget,
@@ -658,7 +658,7 @@ fn turning_a_gadget_on_or_off_drops_its_problem_note() {
         let failures = EnableFailures::default();
         let running = AtomicBool::new(!new_enabled);
         let problems = ProblemNotes::default();
-        problems.record("broken", "token expired".into());
+        problems.record(&gid("broken"), "token expired".into());
 
         apply_enabled_setting(
             &gadget,
@@ -684,7 +684,7 @@ fn a_gadget_that_keeps_running_keeps_its_problem_note() {
     let failures = EnableFailures::default();
     let running = AtomicBool::new(true);
     let problems = ProblemNotes::default();
-    problems.record("broken", "token expired".into());
+    problems.record(&gid("broken"), "token expired".into());
 
     apply_enabled_setting(
         &gadget,
@@ -787,7 +787,7 @@ fn a_start_clears_the_host_notes_a_restart_ends_and_turning_off_keeps_them() {
         HostNoteKind::SqlWorker,
         HostNoteKind::SlowCall,
     ] {
-        notes.set_host_note("broken", kind, format!("{kind:?}"), &console);
+        notes.set_host_note(&gid("broken"), kind, format!("{kind:?}"), &console);
     }
     let gadget = TestGadget::new();
     let active = AtomicBool::new(true);
@@ -808,7 +808,7 @@ fn a_start_clears_the_host_notes_a_restart_ends_and_turning_off_keeps_them() {
         false,
     );
     assert_eq!(
-        notes_of(&notes, "broken").len(),
+        notes_of(&notes, &gid("broken")).len(),
         3,
         "turning off keeps every note"
     );
@@ -826,7 +826,7 @@ fn a_start_clears_the_host_notes_a_restart_ends_and_turning_off_keeps_them() {
         true,
     );
     assert_eq!(
-        notes_of(&notes, "broken"),
+        notes_of(&notes, &gid("broken")),
         [(HostNoteKind::SqlWorker, "SqlWorker".to_owned())],
         "a worker that outlived the gadget runs on"
     );

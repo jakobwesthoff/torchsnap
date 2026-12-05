@@ -4,6 +4,7 @@
 
 use super::*;
 use tokio::task::JoinHandle;
+use torchsnap_gadget_manifest::test_support::gid;
 
 use torchsnap_base::runtime::{IMAGE_DECODE_THREAD, block_on, spawn_blocking};
 
@@ -426,7 +427,7 @@ fn a_blocking_run_beyond_the_limit_is_refused_at_once() {
 const SHORT: Duration = Duration::from_secs(5);
 
 fn gadget(id: &str) -> DecodeSource {
-    DecodeSource::Gadget(id.to_owned())
+    DecodeSource::Gadget(gid(id))
 }
 
 fn website(host: &str) -> DecodeSource {
@@ -848,7 +849,7 @@ fn a_gadget_that_starts_again_gets_its_places_while_its_hung_decodes_run_on() {
     let mut freed = pool.places_freed();
     freed.borrow_and_update();
 
-    pool.gadget_started("g");
+    pool.gadget_started(&gid("g"));
 
     assert!(freed.has_changed().expect("the pool lives"));
     assert_eq!(
@@ -881,7 +882,7 @@ fn a_start_judges_decodes_that_ran_too_long_before_it_frees_their_places() {
     // Nothing judged the jobs since they passed the mark.
     advance(&now, HUNG_AFTER + Duration::from_secs(1));
 
-    pool.gadget_started("g");
+    pool.gadget_started(&gid("g"));
 
     assert_eq!(pool.replaced(), 2);
     assert_eq!(
@@ -933,7 +934,7 @@ fn past_max_hung_a_gadget_keeps_its_other_place_and_its_start_frees_both() {
     );
     assert_turns(&pool, 2);
 
-    pool.gadget_started("g");
+    pool.gadget_started(&gid("g"));
     assert_turns(&pool, 2);
     drop(kept_gate);
     finished(kept);
@@ -1033,7 +1034,7 @@ fn watched_notes(
     let collector = torchsnap_console::Collector::new(true);
     let problems = Arc::new(torchsnap_host_api::gadget_status::ProblemNotes::default());
     pool.watch_gadget(torchsnap_host_api::gadget_status::HostNotes::new(
-        gadget_id,
+        &gid(gadget_id),
         Arc::clone(&problems),
         collector.log().for_gadget(gadget_id),
     ));
@@ -1108,7 +1109,7 @@ fn the_end_of_a_decode_that_hung_before_a_start_leaves_a_later_note() {
     let pool = ImagePool::new(2).with_clock(clock);
     let (problems, _collector) = watched_notes(&pool, "g");
     let (old, old_gate) = hang(&pool, &now, gadget("g"));
-    pool.gadget_started("g");
+    pool.gadget_started(&gid("g"));
     let (new, new_gate) = hang(&pool, &now, gadget("g"));
 
     drop(old_gate);
@@ -1135,7 +1136,7 @@ fn a_note_that_calls_into_the_pool_does_not_deadlock_it() {
         torchsnap_base::best_effort::discard(called.send(taken), "the test may be over");
     });
     pool.watch_gadget(torchsnap_host_api::gadget_status::HostNotes::new(
-        "g",
+        &gid("g"),
         Arc::clone(&problems),
         torchsnap_console::Collector::new(true)
             .log()

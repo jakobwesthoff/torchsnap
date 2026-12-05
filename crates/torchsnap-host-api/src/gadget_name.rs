@@ -11,6 +11,7 @@ use unicode_normalization::char::is_combining_mark;
 use unicode_security::confusable_detection::skeleton;
 use unicode_segmentation::UnicodeSegmentation;
 
+use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_ui_kit::text::{clean_text, is_blank};
 
 /// The most graphemes a display name may have.
@@ -22,14 +23,14 @@ const MAX_NAME_GRAPHEMES: usize = 40;
 pub struct ProtectedName {
     /// The gadget that owns the name. A gadget does not collide with its
     /// own entry, so a bundled gadget passes its own check.
-    owner: Option<String>,
+    owner: Option<GadgetId>,
     name: String,
 }
 
 impl ProtectedName {
-    pub fn new(owner: Option<&str>, name: &str) -> Self {
+    pub fn new(owner: Option<&GadgetId>, name: &str) -> Self {
         Self {
-            owner: owner.map(str::to_owned),
+            owner: owner.cloned(),
             name: name.to_owned(),
         }
     }
@@ -99,7 +100,7 @@ fn look(name: &str) -> String {
 /// gadget owns.
 pub fn check_display_name(
     name: &str,
-    own_id: &str,
+    own_id: &GadgetId,
     protected: &[ProtectedName],
 ) -> Result<(), DisplayNameError> {
     if is_blank(name) {
@@ -114,7 +115,7 @@ pub fn check_display_name(
 
     let looks = look(name);
     for other in protected {
-        if other.owner.as_deref() == Some(own_id) {
+        if other.owner.as_ref() == Some(own_id) {
             continue;
         }
         if look(&other.name) == looks {

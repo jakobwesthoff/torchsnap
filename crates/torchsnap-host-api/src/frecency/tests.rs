@@ -3,6 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_gadget_manifest::ItemId;
+use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 
 fn test_store() -> (FrecencyStore, tempfile::TempDir) {
     FrecencyStore::for_tests()
@@ -11,11 +13,11 @@ fn test_store() -> (FrecencyStore, tempfile::TempDir) {
 #[test]
 fn forgetting_a_gadget_deletes_its_events_and_only_those() {
     let (store, dir) = test_store();
-    store.record("weather", "item-1");
-    store.record("calc", "item-2");
+    store.record(&address("weather", "item-1"));
+    store.record(&address("calc", "item-2"));
     drop(store);
 
-    FrecencyStore::forget_gadget(dir.path(), "weather").expect("forgets");
+    FrecencyStore::forget_gadget(dir.path(), &gid("weather")).expect("forgets");
 
     let reopened =
         SqlStorage::open(dir.path().join("frecency.sqlite3"), schema::MIGRATIONS).expect("reopens");
@@ -30,15 +32,15 @@ fn forgetting_a_gadget_deletes_its_events_and_only_those() {
 #[test]
 fn forgetting_a_gadget_without_a_database_does_nothing() {
     let dir = tempfile::tempdir().expect("tempdir");
-    FrecencyStore::forget_gadget(dir.path(), "weather").expect("nothing to forget");
+    FrecencyStore::forget_gadget(dir.path(), &gid("weather")).expect("nothing to forget");
     assert!(!dir.path().join("frecency.sqlite3").exists());
 }
 
 #[test]
 fn record_and_score() {
     let (store, _dir) = test_store();
-    store.record("test-gadget", "item-1");
-    let score = store.score("test-gadget", "item-1");
+    store.record(&address("test-gadget", "item-1"));
+    let score = store.score(&address("test-gadget", "item-1"));
     // Single recent event: weight 100
     assert_eq!(score, 100);
 }
@@ -46,30 +48,33 @@ fn record_and_score() {
 #[test]
 fn score_missing_item_is_zero() {
     let (store, _dir) = test_store();
-    assert_eq!(store.score("test-gadget", "nonexistent"), 0);
+    assert_eq!(store.score(&address("test-gadget", "nonexistent")), 0);
 }
 
 #[test]
 fn multiple_events_accumulate() {
     let (store, _dir) = test_store();
     for _ in 0..5 {
-        store.record("test-gadget", "item-1");
+        store.record(&address("test-gadget", "item-1"));
         // Insert with different timestamps by directly writing.
     }
     // All events are within 4 hours, so each gets weight 100.
     // Due to INSERT OR IGNORE and millisecond precision, some
     // events might collide — but at least one should succeed.
-    let score = store.score("test-gadget", "item-1");
+    let score = store.score(&address("test-gadget", "item-1"));
     assert!(score >= 100);
 }
 
 #[test]
 fn batch_scores() {
     let (store, _dir) = test_store();
-    store.record("p", "a");
-    store.record("p", "b");
+    store.record(&address("p", "a"));
+    store.record(&address("p", "b"));
 
-    let scores = store.scores("p", &["a", "b", "c"]);
+    let scores = store.scores(
+        &gid("p"),
+        &[&ItemId::new("a"), &ItemId::new("b"), &ItemId::new("c")],
+    );
     assert_eq!(scores.get("a"), Some(&100));
     assert_eq!(scores.get("b"), Some(&100));
     assert!(!scores.contains_key("c"));
@@ -109,15 +114,18 @@ fn top_items_sorted() {
         "the test looks at the side effect, not at the result",
     );
 
-    let top = store.top_items("p", None, 10);
+    let top = store.top_items(&gid("p"), None, 10);
     assert!(!top.is_empty());
     // "a" should be first since it has more events (3 vs 1).
-    assert_eq!(top[0].item_id, "a");
+    assert_eq!(top[0].item_id, ItemId::new("a"));
 }
 
 /// The ids of `items`, sorted.
 fn ids(items: Vec<FrecencyItem>) -> Vec<String> {
-    let mut ids: Vec<String> = items.into_iter().map(|item| item.item_id).collect();
+    let mut ids: Vec<String> = items
+        .into_iter()
+        .map(|item| String::from(item.item_id))
+        .collect();
     ids.sort();
     ids
 }
@@ -132,33 +140,33 @@ fn top_items_read_the_result_list_or_one_view() {
         "VIEW:picker:z",
         "View:x",
     ] {
-        store.record("p", id);
+        store.record(&address("p", id));
     }
 
     // The result list is every id that does not start with `view:`,
     // byte for byte: other cases of the prefix are ids of the list.
     assert_eq!(
-        ids(store.top_items("p", None, 10)),
+        ids(store.top_items(&gid("p"), None, 10)),
         ["VIEW:picker:z", "View:x", "x"]
     );
     // A view's items come by the key its tree gave them.
-    assert_eq!(ids(store.top_items("p", Some("picker"), 10)), ["a"]);
-    assert_eq!(ids(store.top_items("p", Some("other"), 10)), ["b"]);
+    assert_eq!(ids(store.top_items(&gid("p"), Some("picker"), 10)), ["a"]);
+    assert_eq!(ids(store.top_items(&gid("p"), Some("other"), 10)), ["b"]);
     // The name is no pattern and no case-insensitive match.
-    assert!(store.top_items("p", Some("pi_ker"), 10).is_empty());
-    assert!(store.top_items("p", Some("pi%"), 10).is_empty());
-    assert!(store.top_items("p", Some("PICKER"), 10).is_empty());
+    assert!(store.top_items(&gid("p"), Some("pi_ker"), 10).is_empty());
+    assert!(store.top_items(&gid("p"), Some("pi%"), 10).is_empty());
+    assert!(store.top_items(&gid("p"), Some("PICKER"), 10).is_empty());
 }
 
 /// A result row that takes a frecency bonus.
 struct Row {
-    id: &'static str,
+    id: ItemId,
     bonus: u32,
 }
 
 impl FrecencyTarget for Row {
-    fn item_id(&self) -> &str {
-        self.id
+    fn item_id(&self) -> &ItemId {
+        &self.id
     }
 
     fn boost_score(&mut self, bonus: u32) {
@@ -175,20 +183,23 @@ fn a_result_row_in_the_prefix_of_the_views_takes_no_bonus_from_a_view_item() {
     record_events(&store, "p", "plain", 5);
     let mut rows = [
         Row {
-            id: "view:picker:a",
+            id: ItemId::new("view:picker:a"),
             bonus: 0,
         },
         Row {
-            id: "plain",
+            id: ItemId::new("plain"),
             bonus: 0,
         },
     ];
 
-    store.apply_scores("p", &mut rows);
+    store.apply_scores(&gid("p"), &mut rows);
 
     assert_eq!(rows[0].bonus, 0, "the row is not the view's item");
     assert!(rows[1].bonus > 0, "an ordinary row keeps its bonus");
-    let scored = store.scores("p", &["view:picker:a", "plain"]);
+    let scored = store.scores(
+        &gid("p"),
+        &[&ItemId::new("view:picker:a"), &ItemId::new("plain")],
+    );
     assert!(!scored.contains_key("view:picker:a"), "{scored:?}");
     assert!(scored.contains_key("plain"), "{scored:?}");
 }
@@ -225,15 +236,18 @@ fn the_limit_counts_after_the_scope_filter() {
     record_events(&store, "q", "y", 1);
     record_events(&store, "q", "z", 1);
 
-    assert_eq!(store.top_items("q", None, 1).len(), 1);
+    assert_eq!(store.top_items(&gid("q"), None, 1).len(), 1);
     assert_eq!(
-        ids(store.top_items("q", None, 5)),
+        ids(store.top_items(&gid("q"), None, 5)),
         ["y", "z"],
         "the rows of the view are not the result list's"
     );
-    let view = store.top_items("q", Some("o"), 2);
+    let view = store.top_items(&gid("q"), Some("o"), 2);
     assert_eq!(view.len(), 2, "{view:?}");
-    let [only] = store.top_items("q", None, 1).try_into().expect("one item");
+    let [only] = store
+        .top_items(&gid("q"), None, 1)
+        .try_into()
+        .expect("one item");
     assert!(["y", "z"].contains(&only.item_id.as_str()), "{only:?}");
 }
 
@@ -255,22 +269,55 @@ fn a_clock_after_the_epoch_reads_in_milliseconds() {
 #[test]
 fn stats_counts() {
     let (store, _dir) = test_store();
-    store.record("p1", "a");
-    store.record("p1", "b");
-    store.record("p2", "c");
+    store.record(&address("p1", "a"));
+    store.record(&address("p1", "b"));
+    store.record(&address("p2", "c"));
 
     let stats = store.stats().expect("stats");
     assert!(stats.total_events >= 3);
     assert!(stats.unique_items >= 3);
-    assert!(stats.events_by_gadget.contains_key("p1"));
-    assert!(stats.events_by_gadget.contains_key("p2"));
+    assert!(stats.events_by_gadget.contains_key(&gid("p1")));
+    assert!(stats.events_by_gadget.contains_key(&gid("p2")));
     assert!(stats.oldest_event.is_some());
+}
+
+/// A row whose gadget id breaks the id rule is logged and left out of the
+/// per-gadget counts. It still counts as an event.
+#[test]
+fn stats_skip_and_log_a_row_with_an_invalid_gadget_id() {
+    let (store, _dir) = test_store();
+    store.record(&address("p1", "a"));
+    for gadget in ["Not An Id", "../escape"] {
+        store
+            .db
+            .execute(
+                "INSERT INTO frecency_events (gadget_id, item_id, timestamp) VALUES (?, ?, ?)",
+                &[
+                    SqlValue::from(gadget),
+                    SqlValue::from("x"),
+                    SqlValue::from(now_ms()),
+                ],
+            )
+            .expect("a row is written");
+    }
+
+    let mut stats = None;
+    let warnings = warnings_of(|| stats = Some(store.stats().expect("stats")));
+
+    let stats = stats.expect("the statistics ran");
+    assert_eq!(stats.events_by_gadget, HashMap::from([(gid("p1"), 1)]));
+    assert_eq!(stats.total_events, 3, "the rows still count as events");
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert!(
+        warnings.iter().any(|warning| warning.contains("Not An Id")),
+        "{warnings:?}"
+    );
 }
 
 #[test]
 fn clear_all_removes_everything() {
     let (store, _dir) = test_store();
-    store.record("p", "a");
+    store.record(&address("p", "a"));
     store.clear_all().expect("clear");
 
     let stats = store.stats().expect("stats");
@@ -289,9 +336,9 @@ fn disabled_store_is_noop() {
 
     let store = FrecencyStore { db, enabled };
 
-    store.record("p", "a");
-    assert_eq!(store.score("p", "a"), 0);
-    assert!(store.top_items("p", None, 10).is_empty());
+    store.record(&address("p", "a"));
+    assert_eq!(store.score(&address("p", "a")), 0);
+    assert!(store.top_items(&gid("p"), None, 10).is_empty());
 }
 
 #[test]
@@ -337,7 +384,7 @@ fn per_item_cap_prunes_oldest() {
     }
 
     // Trigger pruning by recording one more event.
-    store.record("p", "item");
+    store.record(&address("p", "item"));
 
     // Should have at most MAX_EVENTS_PER_ITEM events.
     let timestamps = store
@@ -381,7 +428,7 @@ fn warnings_of(body: impl FnOnce()) -> Vec<String> {
 fn a_usage_event_that_cannot_be_written_logs_both_statements() {
     let (store, _dir) = store_without_events_table();
 
-    let warnings = warnings_of(|| store.record("gadget", "item"));
+    let warnings = warnings_of(|| store.record(&address("gadget", "item")));
 
     assert_eq!(warnings.len(), 2, "{warnings:?}");
     assert!(
@@ -406,9 +453,9 @@ fn scores_that_cannot_be_read_log_the_failed_query_and_read_as_zero() {
     let mut batch = HashMap::new();
     let mut for_gadget = Vec::new();
     let warnings = warnings_of(|| {
-        single = store.score("gadget", "item");
-        batch = store.scores("gadget", &["a", "b"]);
-        for_gadget = store.top_items("gadget", None, 5);
+        single = store.score(&address("gadget", "item"));
+        batch = store.scores(&gid("gadget"), &[&ItemId::new("a"), &ItemId::new("b")]);
+        for_gadget = store.top_items(&gid("gadget"), None, 5);
     });
 
     assert_eq!(single, 0);

@@ -59,6 +59,10 @@ own list in the related todo.
   every launcher scene with a search highlight, badges, banners, markdown
   views and the welcome page). Re-record every reference whose Linux copy
   changed since the move, as the item above says, and look at them.
+- The identifier step N8 (gadget ids and item ids as types, 2026-11-30)
+  changed signatures across the host crates; code under
+  `cfg(target_os = "macos")` was edited by hand and never compiled on
+  Linux. The macOS gates (first item) find what it missed.
 - The docs site's developer console page (`../torchsnap-docs`, branch
   `gpui-rewrite`, `development/devtools.mdx`, docs commit `3612152`) has
   no screenshots: take light and dark ones of the rewrite's console

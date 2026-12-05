@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::frecency::FrecencyTarget;
 use torchsnap_base::unicode::Utf16Positions;
+use torchsnap_gadget_manifest::{GadgetId, ItemId};
 
 // =========================================================
 // What a native gadget answers to an executed action
@@ -371,7 +372,7 @@ pub enum EntryIcon {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScoredEntry<C = String> {
-    pub id: String,
+    pub id: ItemId,
     pub title: String,
     pub subtitle: Option<String>,
     pub icon: Option<EntryIcon>,
@@ -402,7 +403,7 @@ impl<C> ScoredEntry<C> {
 }
 
 impl FrecencyTarget for ScoredEntry {
-    fn item_id(&self) -> &str {
+    fn item_id(&self) -> &ItemId {
         &self.id
     }
     fn boost_score(&mut self, bonus: u32) {
@@ -415,7 +416,7 @@ impl FrecencyTarget for ScoredEntry {
 /// `SourcedEntry` is what reaches the launcher.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CatalogEntry<C = String> {
-    pub id: String,
+    pub id: ItemId,
     pub title: String,
     pub subtitle: Option<String>,
     pub icon: Option<EntryIcon>,
@@ -456,14 +457,14 @@ impl<C> CatalogEntry<C> {
 #[serde(rename_all = "camelCase")]
 pub struct SourcedEntry {
     /// Which gadget produced this entry (gadget ID).
-    pub source: String,
+    pub source: GadgetId,
     #[serde(flatten)]
     pub inner: ScoredEntry,
 }
 
 impl SourcedEntry {
     /// Wrap a `ScoredEntry` with its originating gadget ID.
-    pub fn new(source: String, inner: ScoredEntry) -> Self {
+    pub fn new(source: GadgetId, inner: ScoredEntry) -> Self {
         Self { source, inner }
     }
 
@@ -482,7 +483,7 @@ impl SourcedEntry {
 }
 
 impl FrecencyTarget for SourcedEntry {
-    fn item_id(&self) -> &str {
+    fn item_id(&self) -> &ItemId {
         &self.inner.id
     }
     fn boost_score(&mut self, bonus: u32) {
@@ -519,7 +520,7 @@ pub enum GadgetResponse<C = String> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct InlineOffer {
     /// The gadget that drew it.
-    pub owner: String,
+    pub owner: GadgetId,
     /// Identity within the gadget; the launcher keys its selection and a
     /// refresh by it.
     pub key: String,
@@ -622,14 +623,14 @@ pub enum SearchMessage {
     /// seen. The launcher shows the line in its footer, naming the gadget.
     #[serde(skip)]
     Note {
-        gadget: String,
+        gadget: GadgetId,
         text: String,
     },
     /// A gadget answered its last search again, because it asked for a
     /// refresh. The entries replace the ones the launcher holds for
     /// `source`.
     Refreshed {
-        source: String,
+        source: GadgetId,
         entries: Vec<SourcedEntry>,
     },
     Done,
@@ -641,7 +642,7 @@ pub enum SearchMessage {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ResultSource {
-    Gadget { id: String },
+    Gadget { id: GadgetId },
     Catalog,
 }
 

@@ -3,6 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use std::sync::LazyLock;
+use torchsnap_gadget_manifest::test_support::gid;
 
 /// A gadget without a settings page of its own.
 struct PlainGadget;
@@ -14,8 +16,9 @@ impl ErasedSearch for PlainGadget {
 }
 
 impl Gadget for PlainGadget {
-    fn id(&self) -> &str {
-        "plain-gadget"
+    fn id(&self) -> &GadgetId {
+        static ID: LazyLock<GadgetId> = LazyLock::new(|| gid("plain-gadget"));
+        &ID
     }
 }
 

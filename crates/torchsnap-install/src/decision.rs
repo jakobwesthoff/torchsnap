@@ -11,7 +11,7 @@
 
 use super::pending::{PendingChange, PendingChanges};
 use super::registered::{RegisteredGadgets, Registration};
-use torchsnap_gadget_manifest::Manifest;
+use torchsnap_gadget_manifest::{GadgetId, Manifest};
 use torchsnap_host_api::gadget_name::{ProtectedName, check_display_name, fixed_protected_names};
 
 #[derive(Debug)]
@@ -57,7 +57,7 @@ pub fn name_problem(
     pending: &PendingChanges,
     incoming: &Manifest,
 ) -> Option<String> {
-    let mut names: std::collections::HashMap<&str, &str> = registered.names().collect();
+    let mut names: std::collections::HashMap<&GadgetId, &str> = registered.names().collect();
     for id in pending.uninstalled() {
         names.remove(id);
     }
@@ -70,27 +70,23 @@ pub fn name_problem(
             .into_iter()
             .map(|(id, name)| ProtectedName::new(Some(id), name)),
     );
-    check_display_name(
-        &incoming.gadget.name,
-        incoming.gadget.id.as_str(),
-        &protected,
-    )
-    .err()
-    .map(|error| {
-        format!(
-            "The name {:?} cannot be used: {error}.",
-            incoming.gadget.name
-        )
-    })
+    check_display_name(&incoming.gadget.name, &incoming.gadget.id, &protected)
+        .err()
+        .map(|error| {
+            format!(
+                "The name {:?} cannot be used: {error}.",
+                incoming.gadget.name
+            )
+        })
 }
 
 pub fn decide_install(
     registered: Option<&Registration>,
     pending: Option<&PendingChange>,
     incoming: &Manifest,
-    bundled_ids: &[String],
+    bundled_ids: &[GadgetId],
 ) -> InstallDecision {
-    let gadget_id = incoming.gadget.id.as_str();
+    let gadget_id = &incoming.gadget.id;
 
     // A component for another gadget API would not load, so no
     // replacement or fresh install is worth reviewing.
@@ -138,7 +134,7 @@ pub fn decide_install(
     // A bundled gadget that failed to load has no registration, yet its
     // id stays its own: the loader refuses a user copy of it, and the
     // copy would otherwise share the bundled gadget's data.
-    if bundled_ids.iter().any(|bundled| bundled == gadget_id) {
+    if bundled_ids.contains(gadget_id) {
         return InstallDecision::Reject {
             reason: format!(
                 "The id `{gadget_id}` is reserved for the gadget of that id that ships with Torchsnap. Change the id before installing."
@@ -214,7 +210,7 @@ pub fn version_relation(installed: &str, incoming: &str) -> VersionRelation {
 pub fn decide_uninstall(
     registered: Option<&Registration>,
     pending: Option<&PendingChange>,
-    gadget_id: &str,
+    gadget_id: &GadgetId,
     archive_present: bool,
 ) -> UninstallDecision {
     let kind = match registered {

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use serde_json::{Value, json};
+use torchsnap_gadget_manifest::test_support::gid;
 
 use super::*;
 use crate::test_trees::{entries as list_of, entry, text, tree_json};
@@ -47,7 +48,7 @@ fn answer(results: Option<TreeJson>, inline: Option<TreeJson>) -> SearchAnswer {
 }
 
 fn convert(answer: SearchAnswer, permitted: bool) -> Converted {
-    convert_answer(answer, "calc", permitted, None)
+    convert_answer(answer, &gid("calc"), permitted, None)
 }
 
 fn entries(converted: &Converted) -> &[ScoredEntry] {
@@ -404,7 +405,7 @@ fn icons_of_rows_and_inline_content_pass_the_same_gate() {
 fn an_app_icon_goes_through_the_resolver_in_rows_and_inline_content() {
     struct Resolver;
     impl ResolveAppIcon for Resolver {
-        fn resolve(&self, _: &str, identifier: &str) -> Option<String> {
+        fn resolve(&self, _: &GadgetId, identifier: &str) -> Option<String> {
             Some(format!("/cache/{identifier}.png"))
         }
     }
@@ -416,7 +417,7 @@ fn an_app_icon_goes_through_the_resolver_in_rows_and_inline_content() {
     let inline = inline_of("t", json!({ "icon": { "icon": { "app_icon": "com.y" } } }));
     let converted = convert_answer(
         answer(Some(rows), Some(inline)),
-        "calc",
+        &gid("calc"),
         true,
         Some(&Resolver),
     );
@@ -465,7 +466,7 @@ fn take_view_as(tree: &Value, root: Root) -> ConvertedView {
             &mut Vec::new(),
         )
     };
-    convert_view(&tree_json(tree), root, "calc", None, &mut markdown)
+    convert_view(&tree_json(tree), root, &gid("calc"), None, &mut markdown)
 }
 
 #[test]

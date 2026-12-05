@@ -19,6 +19,7 @@ use std::ops::ControlFlow;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use torchsnap_gadget_manifest::GadgetId;
 
 use anyhow::Context;
 use chrono::Utc;
@@ -38,7 +39,9 @@ use torchsnap_console::{Level, Log};
 
 use super::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use super::bindings::outcome_of;
-use super::guest_lane::{GuestLane, GuestTarget, LaneLink, RuntimeTimers, SlotLinks, ViewTrees};
+use super::guest_lane::{
+    GuestLane, GuestTarget, LaneLink, RuntimeTimers, SlotLinks, TickSource, ViewTrees,
+};
 use super::judge::judge_settings_action;
 use super::published_catalog::PublishedCatalog;
 use super::runtime::clock::SystemClock;
@@ -63,7 +66,7 @@ pub struct WasmGadgetBridge {
     /// How the gadget's prefixes relate to the bundled gadgets'; without
     /// it only the shape rules apply to the prefixes it describes.
     prefix_context: Option<PrefixContext>,
-    gadget_id: String,
+    gadget_id: GadgetId,
     /// Materialized from the manifest's `[storage.sql]` section at
     /// construction, mirroring the `SqlStorageConfig` cap request built
     /// in `cap_requests_from_manifest`. Each instance opens its own
@@ -320,7 +323,7 @@ impl Default for TeardownTimes {
 /// The scheduler task holds a clone, so a crash it sees ends in the same
 /// teardown as one a search sees.
 struct InstanceSlot {
-    gadget_id: String,
+    gadget_id: GadgetId,
     /// Mints the ids of the gadget's view sessions across its instances.
     session_ids: Arc<AtomicU64>,
     /// Resolves the app icons of the gadget's views.
@@ -469,22 +472,24 @@ impl InstanceSlot {
             Arc::downgrade(&links),
             Arc::clone(&clock),
             self.console.clone(),
-            Arc::new(RuntimeTimers),
-            Arc::clone(&link),
-        )
-        .with_views(ViewTrees {
-            gadget_id: self.gadget_id.clone(),
-            app_icons: self.view_icons.clone(),
-            // A new instance brings a new intake, so a reload or an update
-            // reads the package's files afresh.
-            images: super::view_images::ImageIntake::new(Some({
-                let source = Arc::clone(&self.view_files);
-                Arc::new(move |path: &str, cap: u64| source.read_file_capped(path, cap))
-            })),
-            markdown: super::view_markdown::MarkdownIntake::default(),
-            opener: self.caps.opener.clone(),
-            settings_sessions: Default::default(),
-        });
+            TickSource {
+                timers: Arc::new(RuntimeTimers),
+                link: Arc::clone(&link),
+            },
+            ViewTrees {
+                gadget_id: self.gadget_id.clone(),
+                app_icons: self.view_icons.clone(),
+                // A new instance brings a new intake, so a reload or an update
+                // reads the package's files afresh.
+                images: super::view_images::ImageIntake::new(Some({
+                    let source = Arc::clone(&self.view_files);
+                    Arc::new(move |path: &str, cap: u64| source.read_file_capped(path, cap))
+                })),
+                markdown: super::view_markdown::MarkdownIntake::default(),
+                opener: self.caps.opener.clone(),
+                settings_sessions: Default::default(),
+            },
+        );
         let lane = Arc::new(GadgetLane::new_held(
             Arc::new(target),
             clock,
@@ -895,8 +900,8 @@ impl WasmGadgetBridge {
     ) -> anyhow::Result<Self> {
         use anyhow::Context;
 
-        let gadget_id = manifest.gadget.id.as_str().to_string();
-        let console = log.for_gadget(&gadget_id);
+        let gadget_id = manifest.gadget.id.clone();
+        let console = log.for_gadget(gadget_id.as_str());
 
         let gadget_data = app_data_dir.join("gadget-home").join(gadget_id.as_str());
 
@@ -1533,8 +1538,8 @@ impl WasmGadgetBridge {
 }
 
 impl Gadget for WasmGadgetBridge {
-    fn id(&self) -> &str {
-        self.manifest.gadget.id.as_str()
+    fn id(&self) -> &GadgetId {
+        &self.manifest.gadget.id
     }
 
     fn settings_page(&self) -> Option<torchsnap_settings::page::SettingsPage> {

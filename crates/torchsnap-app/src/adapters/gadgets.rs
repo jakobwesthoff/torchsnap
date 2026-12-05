@@ -18,7 +18,7 @@ use torchsnap_core::gadget_source::source_registry::GadgetSourceRegistry;
 use torchsnap_core::gadgets::{self, GadgetMetadata, PrefixClaim, SettingsActionReply};
 use torchsnap_core::host::HostEvent;
 use torchsnap_core::settings::page::SettingsPage;
-use torchsnap_core::wasm::manifest::{GadgetIcon, Manifest};
+use torchsnap_core::wasm::manifest::{GadgetIcon, GadgetId, Manifest};
 
 use crate::adapters::launcher::forward_view_messages;
 use crate::bridge::pump::{self, Broadcast};
@@ -65,9 +65,9 @@ impl CoreGadgets {
 
 /// Describes each gadget of `sources` that Settings list, sorted by name.
 fn describe(
-    sources: HashMap<String, GadgetSourceKind>,
-    manifests: &HashMap<String, Manifest>,
-    mut pages: HashMap<String, SettingsPage>,
+    sources: HashMap<GadgetId, GadgetSourceKind>,
+    manifests: &HashMap<GadgetId, Manifest>,
+    mut pages: HashMap<GadgetId, SettingsPage>,
 ) -> Vec<GadgetDescription> {
     let natives = native_metadata();
     let mut described: Vec<GadgetDescription> = sources
@@ -87,7 +87,7 @@ fn describe(
                     id,
                 });
             }
-            let native = natives.iter().find(|native| native.id == id)?;
+            let native = natives.iter().find(|native| native.id == id.as_str())?;
             Some(GadgetDescription {
                 name: native.label.to_owned(),
                 description: native.description.to_owned(),
@@ -138,7 +138,7 @@ fn icon_bytes(source: &dyn GadgetSource) -> Option<Vec<u8>> {
 }
 
 /// The icon file of the gadget `id` in `registry`.
-fn registry_icon(registry: &GadgetSourceRegistry, id: &str) -> Option<Vec<u8>> {
+fn registry_icon(registry: &GadgetSourceRegistry, id: &GadgetId) -> Option<Vec<u8>> {
     // The lock is released before the read: a source may be slow.
     let source = registry
         .read()
@@ -151,7 +151,7 @@ fn registry_icon(registry: &GadgetSourceRegistry, id: &str) -> Option<Vec<u8>> {
 
 impl GadgetsPort for CoreGadgets {
     fn list(&self) -> Vec<GadgetDescription> {
-        let manifests: HashMap<String, Manifest> = self
+        let manifests: HashMap<GadgetId, Manifest> = self
             .registry
             .read()
             // A writer that panicked left the map itself intact: entries
@@ -173,19 +173,19 @@ impl GadgetsPort for CoreGadgets {
             .boxed()
     }
 
-    fn enable_failures(&self) -> BTreeMap<String, String> {
+    fn enable_failures(&self) -> BTreeMap<GadgetId, String> {
         self.host.enable_failures()
     }
 
-    fn crashes(&self) -> BTreeMap<String, String> {
+    fn crashes(&self) -> BTreeMap<GadgetId, String> {
         self.host.crashes()
     }
 
-    fn problems(&self) -> BTreeMap<String, String> {
+    fn problems(&self) -> BTreeMap<GadgetId, String> {
         self.host.problems()
     }
 
-    fn host_notes(&self) -> BTreeMap<String, Vec<String>> {
+    fn host_notes(&self) -> BTreeMap<GadgetId, Vec<String>> {
         self.host
             .host_notes()
             .into_iter()
@@ -193,7 +193,7 @@ impl GadgetsPort for CoreGadgets {
             .collect()
     }
 
-    fn prefixes(&self, id: &str) -> Vec<PrefixClaim> {
+    fn prefixes(&self, id: &GadgetId) -> Vec<PrefixClaim> {
         self.host.prefixes(id)
     }
 
@@ -201,35 +201,35 @@ impl GadgetsPort for CoreGadgets {
         self.host.load_failures().to_vec()
     }
 
-    fn retry_enable(&self, id: &str) -> Result<(), PortError> {
+    fn retry_enable(&self, id: &GadgetId) -> Result<(), PortError> {
         self.host.retry_enable(id).map_err(start_failure)
     }
 
-    fn icon_image(&self, id: &str) -> Option<Vec<u8>> {
+    fn icon_image(&self, id: &GadgetId) -> Option<Vec<u8>> {
         registry_icon(&self.registry, id)
     }
 
-    fn stats(&self, id: &str, item: &str) -> BoxFuture<'static, Result<StatsTree, PortError>> {
+    fn stats(&self, id: &GadgetId, item: &str) -> BoxFuture<'static, Result<StatsTree, PortError>> {
         let host = self.host.clone();
-        let (id, item) = (id.to_owned(), item.to_owned());
+        let (id, item) = (id.clone(), item.to_owned());
         let job = torchsnap_core::runtime::spawn_blocking(move || host.stats(&id, &item));
         answer_of(job).boxed()
     }
 
     fn settings_action(
         &self,
-        id: &str,
+        id: &GadgetId,
         item: &str,
     ) -> BoxFuture<'static, Result<SettingsActionReply, PortError>> {
         let host = self.host.clone();
-        let (id, item) = (id.to_owned(), item.to_owned());
+        let (id, item) = (id.clone(), item.to_owned());
         let job = torchsnap_core::runtime::spawn_blocking(move || host.settings_action(&id, &item));
         answer_of(job).boxed()
     }
 
     fn open_settings_view(
         &self,
-        id: &str,
+        id: &GadgetId,
         view: &str,
         sink: ViewSink,
     ) -> Result<ViewSession, OpenRefused> {
@@ -246,7 +246,7 @@ impl GadgetsPort for CoreGadgets {
         let session = self.host.open_view(id, request, core_sink)?;
         forward_view_messages(messages, sink);
         Ok(ViewSession {
-            gadget: id.to_owned(),
+            gadget: id.clone(),
             id: session.0,
         })
     }

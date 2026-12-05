@@ -5,6 +5,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
+use torchsnap_gadget_manifest::GadgetId;
+
 use crate::source::GadgetSource;
 
 // =========================================================
@@ -14,7 +16,7 @@ use crate::source::GadgetSource;
 /// Shared registry mapping gadget IDs to their sources.
 /// Populated during gadget loading, read by the protocol
 /// handler on every asset request.
-pub type GadgetSourceRegistry = Arc<RwLock<HashMap<String, Arc<dyn GadgetSource>>>>;
+pub type GadgetSourceRegistry = Arc<RwLock<HashMap<GadgetId, Arc<dyn GadgetSource>>>>;
 
 /// Create an empty registry.
 pub fn new_registry() -> GadgetSourceRegistry {

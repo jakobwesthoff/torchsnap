@@ -51,6 +51,9 @@ pub use storage::StorageDef;
 
 mod paths;
 
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+
 mod settings_page;
 
 #[cfg(test)]
@@ -189,11 +192,47 @@ pub struct GadgetMeta {
 /// A validated gadget identifier. Lowercase ASCII alphanumeric
 /// characters and hyphens only, must not be empty, must not
 /// start or end with a hyphen.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+///
+/// Every way in (`new`, `FromStr`, serde) applies [`validate_gadget_id`],
+/// so a value of this type is a valid id wherever it is held.
+/// `Borrow<str>` lets maps keyed by it answer a lookup by `&str`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GadgetId(String);
 
 impl GadgetId {
+    /// The id `id`, or the reason it is not one.
+    pub fn new(id: &str) -> Result<Self, GadgetIdError> {
+        validate_gadget_id(id)?;
+        Ok(Self(id.to_owned()))
+    }
+
     pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl PartialEq<str> for GadgetId {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+impl PartialEq<&str> for GadgetId {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
+impl std::str::FromStr for GadgetId {
+    type Err = GadgetIdError;
+
+    fn from_str(id: &str) -> Result<Self, Self::Err> {
+        Self::new(id)
+    }
+}
+
+impl std::borrow::Borrow<str> for GadgetId {
+    fn borrow(&self) -> &str {
         &self.0
     }
 }
@@ -219,8 +258,85 @@ impl<'de> Deserialize<'de> for GadgetId {
         D: serde::Deserializer<'de>,
     {
         let raw = String::deserialize(deserializer)?;
-        validate_gadget_id(&raw).map_err(serde::de::Error::custom)?;
-        Ok(GadgetId(raw))
+        GadgetId::new(&raw).map_err(serde::de::Error::custom)
+    }
+}
+
+/// The id a gadget gives one of its results, such as a row of its list or a
+/// file of its search. The text is the gadget's own, so no rule applies.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ItemId(String);
+
+impl ItemId {
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl PartialEq<str> for ItemId {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+impl PartialEq<&str> for ItemId {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
+impl From<&str> for ItemId {
+    fn from(id: &str) -> Self {
+        Self::new(id)
+    }
+}
+
+impl From<String> for ItemId {
+    fn from(id: String) -> Self {
+        Self(id)
+    }
+}
+
+impl From<ItemId> for String {
+    fn from(id: ItemId) -> Self {
+        id.0
+    }
+}
+
+impl std::borrow::Borrow<str> for ItemId {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for ItemId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// One item of one gadget: the key under which the host keeps what it
+/// knows about an item (its usage history, its place in a view stack).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EntryRef {
+    pub gadget: GadgetId,
+    pub item: ItemId,
+}
+
+impl EntryRef {
+    pub fn new(gadget: GadgetId, item: ItemId) -> Self {
+        Self { gadget, item }
+    }
+}
+
+impl std::fmt::Display for EntryRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}/{}", self.gadget, self.item)
     }
 }
 

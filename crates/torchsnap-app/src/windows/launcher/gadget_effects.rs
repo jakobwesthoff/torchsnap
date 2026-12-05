@@ -9,6 +9,7 @@
 use gpui::App;
 use torchsnap_core::commands::types::Effect;
 use torchsnap_core::gadgets::UserStamp;
+use torchsnap_core::wasm::manifest::GadgetId;
 
 use super::session;
 
@@ -20,7 +21,7 @@ use super::session;
 /// interaction. Any key the user pressed since the gadget's request
 /// started has moved the count, and the launcher then belongs to what
 /// they are doing now.
-pub fn apply(gadget_id: &str, stamp: Option<UserStamp>, effects: Vec<Effect>, cx: &mut App) {
+pub fn apply(gadget_id: &GadgetId, stamp: Option<UserStamp>, effects: Vec<Effect>, cx: &mut App) {
     if !session::is_visible(cx) {
         log::debug!("dropped the effects of {gadget_id}: the launcher is hidden");
         return;
@@ -47,7 +48,7 @@ pub fn apply(gadget_id: &str, stamp: Option<UserStamp>, effects: Vec<Effect>, cx
 
 /// The name the launcher heads a gadget's line with: its display name, or
 /// its id when the gadgets model does not know it.
-pub(super) fn gadget_name(gadget_id: &str, cx: &App) -> String {
+pub(super) fn gadget_name(gadget_id: &GadgetId, cx: &App) -> String {
     session::session(cx)
         .gadgets
         .clone()
@@ -56,14 +57,14 @@ pub(super) fn gadget_name(gadget_id: &str, cx: &App) -> String {
                 .read(cx)
                 .gadgets()
                 .iter()
-                .find(|gadget| gadget.id == gadget_id)
+                .find(|gadget| &gadget.id == gadget_id)
                 .map(|gadget| gadget.name.clone())
         })
-        .unwrap_or_else(|| gadget_id.to_owned())
+        .unwrap_or_else(|| gadget_id.to_string())
 }
 
 /// The footer line of the launcher, headed by the gadget's name.
-fn show_message(gadget_id: &str, text: String, cx: &mut App) {
+fn show_message(gadget_id: &GadgetId, text: String, cx: &mut App) {
     let name = gadget_name(gadget_id, cx);
     let Some(window) = session::launcher_window(cx) else {
         return;

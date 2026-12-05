@@ -252,10 +252,10 @@ When the user runs an
 action, `WasmGadgetBridge` sends the action's `command` to the gadget as
 the `action` event of `gadget-events.update`, alone in its own call on
 the gadget's lane, and reads the effects of the answer. The gadget
-receives neither the entry nor the slot. `LauncherPort::execute(source,
-entry_id, slot, stamp)` names the entry, the slot and the key press. The
-host looks up the entry of the current search by `(source, entryId)` and
-passes the command in that slot. If the entry is gone or the slot is
+receives neither the entry nor the slot. `LauncherPort::execute(entry,
+slot, stamp)` names the entry (an `EntryRef`: the gadget's id and the
+item id), the slot and the key press. The host looks up the entry of the
+current search by that `EntryRef` and passes the command in that slot. If the entry is gone or the slot is
 empty, the host logs it and the launcher stays open without a call to
 the gadget. An action of the inline view names `(source, key, serial)`
 instead (`GadgetHost::execute_inline`); a serial that is not the one of

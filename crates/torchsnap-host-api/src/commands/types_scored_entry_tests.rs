@@ -3,10 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_gadget_manifest::test_support::gid;
 
 fn sample_scored_entry() -> ScoredEntry {
     ScoredEntry {
-        id: "test-id".to_string(),
+        id: ItemId::new("test-id"),
         title: "Test Title".to_string(),
         subtitle: Some("A subtitle".to_string()),
         icon: Some(EntryIcon::HeroIcon("star".to_string())),
@@ -38,7 +39,7 @@ fn actions_serialize_as_slot_and_label_without_commands() {
 
 #[test]
 fn commands_do_not_leak_through_sourced_entry_flatten() {
-    let sourced = SourcedEntry::new("gadget".to_string(), sample_scored_entry());
+    let sourced = SourcedEntry::new(gid("gadget"), sample_scored_entry());
     let json = serde_json::to_value(&sourced).expect("serialize");
     assert!(!json.to_string().contains("secret"), "{json}");
 }
@@ -46,7 +47,7 @@ fn commands_do_not_leak_through_sourced_entry_flatten() {
 #[test]
 fn the_inline_and_note_messages_never_serialize() {
     let note = SearchMessage::Note {
-        gadget: "calculator".to_owned(),
+        gadget: gid("calculator"),
         text: "refused".to_owned(),
     };
     assert!(serde_json::to_value(&note).is_err());
@@ -85,7 +86,7 @@ fn serialization_field_values_match() {
 
 #[test]
 fn sourced_entry_serializes_flat() {
-    let sourced = SourcedEntry::new("my-gadget".to_string(), sample_scored_entry());
+    let sourced = SourcedEntry::new(gid("my-gadget"), sample_scored_entry());
     let json = serde_json::to_value(&sourced).expect("serialize");
 
     assert_eq!(json["source"], "my-gadget");
@@ -100,14 +101,14 @@ fn sourced_entry_serializes_flat() {
 #[test]
 fn cmp_sort_key_score_descending() {
     let high = SourcedEntry::new(
-        "a".into(),
+        gid("a"),
         ScoredEntry {
             score: 100,
             ..sample_scored_entry()
         },
     );
     let low = SourcedEntry::new(
-        "a".into(),
+        gid("a"),
         ScoredEntry {
             score: 50,
             ..sample_scored_entry()
@@ -118,8 +119,8 @@ fn cmp_sort_key_score_descending() {
 
 #[test]
 fn cmp_sort_key_source_ascending_on_tie() {
-    let a = SourcedEntry::new("alpha".into(), sample_scored_entry());
-    let b = SourcedEntry::new("beta".into(), sample_scored_entry());
+    let a = SourcedEntry::new(gid("alpha"), sample_scored_entry());
+    let b = SourcedEntry::new(gid("beta"), sample_scored_entry());
     assert!(
         a.cmp_sort_key(&b).is_lt(),
         "lower source sorts first on score tie"
@@ -129,11 +130,11 @@ fn cmp_sort_key_source_ascending_on_tie() {
 #[test]
 fn cmp_sort_key_id_ascending_on_double_tie() {
     let mut e1 = sample_scored_entry();
-    e1.id = "aaa".to_string();
+    e1.id = ItemId::new("aaa");
     let mut e2 = sample_scored_entry();
-    e2.id = "zzz".to_string();
-    let a = SourcedEntry::new("same".into(), e1);
-    let b = SourcedEntry::new("same".into(), e2);
+    e2.id = ItemId::new("zzz");
+    let a = SourcedEntry::new(gid("same"), e1);
+    let b = SourcedEntry::new(gid("same"), e2);
     assert!(
         a.cmp_sort_key(&b).is_lt(),
         "lower id sorts first on source+score tie"
@@ -149,8 +150,8 @@ fn cmp_sort_key_orders_ids_by_code_point() {
             .iter()
             .map(|id| {
                 let mut inner = sample_scored_entry();
-                inner.id = id.to_string();
-                SourcedEntry::new("same".into(), inner)
+                inner.id = ItemId::new(*id);
+                SourcedEntry::new(gid("same"), inner)
             })
             .collect();
         entries.sort_by(SourcedEntry::cmp_sort_key);

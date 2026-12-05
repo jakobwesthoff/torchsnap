@@ -20,6 +20,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use torchsnap_gadget_manifest::{GadgetId, ItemId};
 
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui_host::index::{TreeIndex, index};
@@ -103,7 +104,7 @@ pub(crate) fn entry_icon(icon: Icon) -> Option<EntryIcon> {
 /// the icon belonged to stays.
 fn gate_icon(
     icon: Icon,
-    gadget_id: &str,
+    gadget_id: &GadgetId,
     app_icons: Option<&dyn ResolveAppIcon>,
     warnings: &mut Vec<String>,
 ) -> Option<EntryIcon> {
@@ -115,7 +116,7 @@ fn gate_icon(
 /// The gate every icon of a row of `gadget_id` passes. The validator runs
 /// it once, over the rows it keeps.
 struct Gate<'a> {
-    gadget_id: &'a str,
+    gadget_id: &'a GadgetId,
     app_icons: Option<&'a dyn ResolveAppIcon>,
     warnings: &'a mut Vec<String>,
 }
@@ -133,7 +134,7 @@ impl torchsnap_gadget_ui_host::model::Resolve for Gate<'_> {
 /// gate drops is missing from the table and draws nothing.
 fn gate_icons(
     icons: &[&Icon],
-    gadget_id: &str,
+    gadget_id: &GadgetId,
     app_icons: Option<&dyn ResolveAppIcon>,
     warnings: &mut Vec<String>,
 ) -> HashMap<Icon, EntryIcon> {
@@ -192,7 +193,7 @@ pub(crate) fn repair_record<T>(what: &str, checked: &Checked<T>) -> Option<Strin
 /// view from a gadget without it is dropped before validation.
 pub(crate) fn convert_answer(
     answer: SearchAnswer,
-    gadget_id: &str,
+    gadget_id: &GadgetId,
     inline_permitted: bool,
     app_icons: Option<&dyn ResolveAppIcon>,
 ) -> Converted {
@@ -218,7 +219,7 @@ pub(crate) fn convert_answer(
                     .map(|item| {
                         let item = item.into_parts();
                         ScoredEntry {
-                            id: item.key,
+                            id: ItemId::from(item.key),
                             title: item.title,
                             subtitle: item.subtitle,
                             icon: item.icon,
@@ -255,7 +256,7 @@ pub(crate) fn convert_answer(
                     &mut warnings,
                 );
                 InlineAnswer::Offer(Box::new(InlineOffer {
-                    owner: gadget_id.to_owned(),
+                    owner: gadget_id.clone(),
                     key: inline.key,
                     title: inline.title.into_string(),
                     score: inline.score,
@@ -343,7 +344,7 @@ pub(crate) struct ConvertedView {
 pub(crate) fn convert_view(
     tree: &TreeJson,
     root: Root,
-    gadget_id: &str,
+    gadget_id: &GadgetId,
     app_icons: Option<&dyn ResolveAppIcon>,
     markdown: &mut ParseMarkdown<'_>,
 ) -> ConvertedView {

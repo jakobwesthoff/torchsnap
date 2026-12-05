@@ -6,10 +6,11 @@ use bindings::torchsnap::host::logging::{Field, Host};
 
 use super::*;
 use torchsnap_console::{Collector, Origin};
+use torchsnap_gadget_manifest::test_support::gid;
 
 fn state_with(collector: &Collector) -> GadgetState {
     GadgetState {
-        gadget_id: "hello-world".into(),
+        gadget_id: gid("hello-world"),
         console: collector.log().for_gadget("hello-world"),
         current_op: Some(17),
         ..GadgetState::default_for_test()

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::sync::{Arc, Mutex};
+use torchsnap_gadget_manifest::test_support::gid;
 
 use wasmtime::component::Component;
 
@@ -49,7 +50,7 @@ fn compile_then_instantiate_succeeds() {
     let runtime = test_runtime();
     let component = compile_minimal(&runtime);
     let instance = runtime
-        .instantiate("minimal", &component, &quiet_console(), test_caps())
+        .instantiate(&gid("minimal"), &component, &quiet_console(), test_caps())
         .expect("instantiate");
     instance.enable().expect("guest enable no-op");
 }
@@ -61,7 +62,7 @@ fn a_gadget_store_holds_no_fiber() {
     let runtime = test_runtime();
     let component = compile_minimal(&runtime);
     let instance = runtime
-        .instantiate("minimal", &component, &quiet_console(), test_caps())
+        .instantiate(&gid("minimal"), &component, &quiet_console(), test_caps())
         .expect("instantiate");
     let mut store = instance.store.lock().expect("store not poisoned");
     let no_op = wasmtime::Func::wrap(&mut *store, || {});
@@ -108,7 +109,7 @@ fn a_failed_instantiation_keeps_the_linker_error_below_its_own_context() {
         .expect("the old-API fixture compiles");
 
     let error = runtime
-        .instantiate("old-api", &component, &quiet_console(), test_caps())
+        .instantiate(&gid("old-api"), &component, &quiet_console(), test_caps())
         .err()
         .expect("the linker lacks the 0.1.0 import");
 
@@ -142,10 +143,10 @@ fn instances_are_independent() {
     let component = compile_minimal(&runtime);
 
     let first = runtime
-        .instantiate("minimal", &component, &quiet_console(), test_caps())
+        .instantiate(&gid("minimal"), &component, &quiet_console(), test_caps())
         .expect("first");
     let second = runtime
-        .instantiate("minimal", &component, &quiet_console(), test_caps())
+        .instantiate(&gid("minimal"), &component, &quiet_console(), test_caps())
         .expect("second");
 
     first.clear_caps();
@@ -163,7 +164,7 @@ fn collecting_instance() -> (WasmGadgetInstance, torchsnap_console::Collector) {
     let component = compile_minimal(&runtime);
     let (log, collector) = collecting_console();
     let instance = runtime
-        .instantiate("minimal", &component, &log, test_caps())
+        .instantiate(&gid("minimal"), &component, &log, test_caps())
         .expect("instantiate");
     (instance, collector)
 }
@@ -258,7 +259,7 @@ fn nothing_is_written_while_the_collector_is_off() {
     let component = compile_minimal(&runtime);
     let log = quiet_console();
     let instance = runtime
-        .instantiate("minimal", &component, &log, test_caps())
+        .instantiate(&gid("minimal"), &component, &log, test_caps())
         .expect("instantiate");
     instance.enable().expect("enable");
     assert_eq!(log.collector().len(), 0);
@@ -297,7 +298,12 @@ fn compile_opener_http_fixture(
         .compile(OPENER_HTTP_GADGET_WASM)
         .expect("compile opener-http fixture");
     let instance = runtime
-        .instantiate("opener-http-gadget", &component, &quiet_console(), caps)
+        .instantiate(
+            &gid("opener-http-gadget"),
+            &component,
+            &quiet_console(),
+            caps,
+        )
         .expect("instantiate opener-http fixture");
     (runtime, instance)
 }
@@ -396,7 +402,12 @@ fn opener_http_fixture_with_slow_opener(
         ..test_caps_inner()
     });
     let instance = runtime
-        .instantiate("opener-http-gadget", &component, &quiet_console(), caps)
+        .instantiate(
+            &gid("opener-http-gadget"),
+            &component,
+            &quiet_console(),
+            caps,
+        )
         .expect("instantiate opener-http fixture");
     (runtime, instance)
 }
@@ -490,7 +501,7 @@ fn compile_website_metadata_fixture(
         .expect("compile website-metadata fixture");
     let instance = runtime
         .instantiate(
-            "website-metadata-gadget",
+            &gid("website-metadata-gadget"),
             &component,
             &quiet_console(),
             caps,
@@ -978,7 +989,12 @@ fn compile_assets_fixture() -> (Arc<WasmRuntime>, WasmGadgetInstance) {
         .compile(ASSETS_GADGET_WASM)
         .expect("compile assets fixture");
     let instance = runtime
-        .instantiate("assets-gadget", &component, &quiet_console(), test_caps())
+        .instantiate(
+            &gid("assets-gadget"),
+            &component,
+            &quiet_console(),
+            test_caps(),
+        )
         .expect("instantiate assets fixture");
     (runtime, instance)
 }

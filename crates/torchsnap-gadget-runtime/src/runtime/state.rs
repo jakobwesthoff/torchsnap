@@ -16,6 +16,7 @@
 // =========================================================
 
 use std::sync::Arc;
+use torchsnap_gadget_manifest::GadgetId;
 
 use wasmtime::component::ResourceTable;
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
@@ -29,7 +30,7 @@ use super::limits::{GuestLimiter, GuestLimits};
 use super::requests::{RequestAccess, RequestOwner, RequestTable, Stamp};
 
 pub struct GadgetState {
-    pub(crate) gadget_id: String,
+    pub(crate) gadget_id: GadgetId,
     pub(crate) wasi: WasiCtx,
     pub(crate) wasi_table: ResourceTable,
     /// Console handle whose records are about this gadget.
@@ -91,7 +92,7 @@ impl GadgetState {
     /// Called from `WasmRuntime::instantiate` and populated
     /// by the bridge at `enable()`.
     pub(crate) fn new(
-        gadget_id: String,
+        gadget_id: GadgetId,
         wasi: WasiCtx,
         console: Log,
         caps: Arc<ProvisionedCaps>,
@@ -198,7 +199,7 @@ impl GadgetState {
             )))),
         });
         GadgetState::new(
-            "test-gadget".to_string(),
+            GadgetId::new("test-gadget").expect("a literal that follows the id rule"),
             wasi,
             torchsnap_console::Collector::new(false).log(),
             caps,
