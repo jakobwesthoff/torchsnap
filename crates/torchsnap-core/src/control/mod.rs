@@ -1225,15 +1225,21 @@ mod takeover_tests {
         server
             .start(&(host.clone() as Arc<dyn ControlHost>))
             .expect("starts");
-        // The start used the first call; the next two ticks are refused.
-        let refused_until = prepare_calls(&host) + 2;
         host.prepare_failures
-            .store(refused_until, std::sync::atomic::Ordering::SeqCst);
+            .store(usize::MAX, std::sync::atomic::Ordering::SeqCst);
+        let after_start = prepare_calls(&host);
 
         std::fs::remove_file(&socket).expect("the file goes");
-        wait_until(|| prepare_calls(&host) > refused_until).await;
-        wait_until(|| socket.exists()).await;
+        // Several ticks run into the refusal; none may bind the socket.
+        wait_until(|| prepare_calls(&host) >= after_start + 3).await;
+        assert!(
+            !socket.exists(),
+            "the socket was bound in a refused directory"
+        );
 
+        host.prepare_failures
+            .store(0, std::sync::atomic::Ordering::SeqCst);
+        wait_until(|| socket.exists()).await;
         assert_eq!(status(&socket).await["result"]["ready"], true);
         server.stop();
     }

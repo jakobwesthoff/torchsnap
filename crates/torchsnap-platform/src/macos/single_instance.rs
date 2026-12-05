@@ -248,8 +248,20 @@ pub fn process_control_socket(data_dir: &Path) -> PlatformResult<SocketLocation>
         CONTROL_FILE,
         CONTROL_PRIVATE_DIR_RESERVE,
     );
+    warn_if_shared_tmp(&location);
     prepare_socket_dir(&location)?;
     Ok(location)
+}
+
+/// The shared `/tmp` is the last resort for the socket directory: another
+/// account can create the name first, and the app then cannot start.
+fn warn_if_shared_tmp(location: &SocketLocation) {
+    if location.home == SocketHome::SharedTmp {
+        log::warn!(
+            "single instance: the user's temporary directory is not usable, so {} lies in the shared /tmp",
+            location.path.display()
+        );
+    }
 }
 
 /// Refuses `dir` unless it is a real directory (not a link another user
@@ -376,8 +388,18 @@ fn exchange(path: &Path, request: &Request, wait: Duration, owner: u32) -> io::R
     let mut stream = UnixStream::connect(path)?;
     // The request holds argv and the working directory, which only the
     // user's own primary may read.
-    check_peer(peer_uid(&stream), owner)
-        .map_err(|reason| io::Error::new(io::ErrorKind::PermissionDenied, format!("{reason:#}")))?;
+    let peer = peer_uid(&stream).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("cannot read the primary's credentials: {error}"),
+        )
+    })?;
+    if peer != owner {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("the primary runs as user {peer}, this process as {owner}"),
+        ));
+    }
     stream.set_read_timeout(Some(wait))?;
     stream.set_write_timeout(Some(wait))?;
     let mut line = serde_json::to_vec(request).map_err(io::Error::other)?;
@@ -517,6 +539,7 @@ pub fn process_instance() -> PlatformResult<Arc<MacSingleInstance>> {
             let profile = std::env::var_os(PROFILE_DIR_ENV).map(PathBuf::from);
             let uid = own_uid();
             let endpoint = endpoint_location(profile.as_deref(), &data_dir, uid);
+            warn_if_shared_tmp(&endpoint);
             Some(Arc::new(MacSingleInstance::new(
                 endpoint,
                 uid,
@@ -764,6 +787,7 @@ mod tests {
 
     use super::*;
     use crate::error_summary::{chain, find_source};
+    use crate::log_capture::logged_during;
 
     /// `prepare_dir` compares against the owner of the test
     /// directories, which is the user running the tests.
@@ -1496,6 +1520,34 @@ mod tests {
         assert_eq!(mode, 0o700);
     }
 
+    #[test]
+    fn the_shared_tmp_fallback_is_logged_as_a_warning() {
+        let tmp = SocketLocation {
+            path: PathBuf::from("/tmp/torchsnap-501-0123abcd/control.sock"),
+            home: SocketHome::SharedTmp,
+        };
+
+        let records = logged_during(|| warn_if_shared_tmp(&tmp));
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].level, log::Level::Warn);
+        assert!(records[0].message.contains("/tmp/torchsnap-501-0123abcd"));
+    }
+
+    #[test]
+    fn a_user_temp_or_data_directory_logs_nothing() {
+        for home in [SocketHome::UserTemp, SocketHome::DataDir] {
+            let location = SocketLocation {
+                path: PathBuf::from("/somewhere/control.sock"),
+                home,
+            };
+
+            let records = logged_during(|| warn_if_shared_tmp(&location));
+
+            assert!(records.is_empty(), "{home:?} {records:?}");
+        }
+    }
+
     // ---------- peer check ----------
 
     fn euid() -> u32 {
@@ -1546,12 +1598,32 @@ mod tests {
             .expect_err("the primary is of another user");
 
         let message = format!("{error:#}");
-        assert!(message.contains(&euid().to_string()), "{message}");
-        assert!(message.contains("is not the primary's user"), "{message}");
+        let expected = format!(
+            "the primary runs as user {}, this process as {}",
+            euid(),
+            euid().wrapping_add(1)
+        );
+        assert!(message.contains(&expected), "{message}");
         assert!(
             received.try_recv().is_err(),
             "the launch reached the primary"
         );
+    }
+
+    #[test]
+    fn a_primary_of_another_user_is_taken_over_on_the_probe_path_after_the_retry_window() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("si.sock");
+        let primary = instance(&endpoint);
+        primary.acquire().expect("acquires");
+        let mut second = instance(&endpoint);
+        second.owner = euid().wrapping_add(1);
+
+        // The probe cannot talk to a socket of another user, so it counts
+        // as silent and the retry window ends in a takeover.
+        let role = second.acquire().expect("acquires after the window");
+
+        assert!(matches!(role, InstanceRole::Primary));
     }
 
     #[test]
