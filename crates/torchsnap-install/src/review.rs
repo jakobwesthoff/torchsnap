@@ -16,8 +16,6 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use serde::Serialize;
-
 use super::decision::{InstallDecision, VersionRelation};
 use super::provenance::Provenance;
 use torchsnap_gadget_manifest::{ArgvConstraint, GadgetId, Manifest, PermissionsDef};
@@ -31,8 +29,7 @@ use torchsnap_gadget_source::source::GadgetSource;
 /// goes through `covers` and `same_grant`: equal grants are the same
 /// grant, and a bounded grant (a database, a command rule's limits) is
 /// already allowed when the installed bound is at least as large.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Permission {
     /// Run `binary` with arguments matching `argv`, in `cwd` (the
     /// rule's root, unresolved) or a directory below it, within `limits`.
@@ -73,8 +70,7 @@ pub enum Permission {
 /// What a call of a command rule can get at most: the rule's bounds cut
 /// to the host's own maximum, so a bound above the maximum reads as the
 /// maximum, as the host enforces it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandLimits {
     /// The longest a command may run.
     pub timeout_ms: u64,
@@ -115,17 +111,15 @@ impl CommandLimits {
 
 /// An environment variable a command rule lets a call set, with the
 /// constraint its value must meet.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnvRule {
     pub key: String,
     pub value: ArgvRule,
 }
 
-/// Mirror of `ArgvConstraint` with the review's own serialization,
-/// so the review's shape does not follow the manifest format.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+/// Mirror of `ArgvConstraint` the review owns, so the review's shape
+/// does not follow the manifest format.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArgvRule {
     Literal { value: String },
     Enum { values: Vec<String> },
@@ -160,24 +154,21 @@ impl From<&ArgvConstraint> for ArgvRule {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
     Info,
     Notice,
     Warning,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
     Added,
     Unchanged,
     Removed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PermissionItem {
     pub permission: Permission,
     pub severity: Severity,
@@ -490,8 +481,7 @@ pub fn installed_gadget_permissions(
 // The review
 // =========================================================
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GadgetSummary {
     pub id: GadgetId,
     pub name: String,
@@ -499,11 +489,9 @@ pub struct GadgetSummary {
     pub version: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReviewAction {
     Install,
-    #[serde(rename_all = "camelCase")]
     Replace {
         previous_version: String,
         relation: VersionRelation,
@@ -516,8 +504,7 @@ pub enum ReviewAction {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallReview {
     pub gadget: GadgetSummary,
     pub source_path: String,

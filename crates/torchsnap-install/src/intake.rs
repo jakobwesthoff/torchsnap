@@ -12,12 +12,9 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
-
 /// Where an install request came from. Shown in the review so the
 /// user can tell a file they picked from one another app opened.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstallOrigin {
     SettingsPicker,
     SettingsDrop,

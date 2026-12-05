@@ -6,11 +6,10 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use serde_json::json;
-
 use super::*;
 use crate::decision::{InstallDecision, VersionRelation};
 use torchsnap_gadget_manifest::Manifest;
+use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_source::source::{ArchiveSource, GadgetSource};
 use torchsnap_gadget_source::test_helpers::archive_with_manifest;
 
@@ -697,21 +696,23 @@ fn a_bound_above_the_host_maximum_is_carried_as_the_maximum() {
 }
 
 #[test]
-fn the_limits_serialize_with_their_three_fields() {
+fn a_rule_that_names_only_the_stdin_bound_gets_the_host_maximum_for_the_others() {
     let (items, _) = permission_items(
         &with_command_bounds("1.0.0", "timeout-ms-max = 1000\nmax-stdin-bytes = 8"),
         None,
     );
 
-    let item = serde_json::to_value(&items[0]).expect("item serializes");
+    let Permission::Command { limits, .. } = &items[0].permission else {
+        panic!("the first item is the command rule");
+    };
 
     assert_eq!(
-        item["permission"]["limits"],
-        serde_json::json!({
-            "timeoutMs": 1000,
-            "outputBytes": 64 * MIB,
-            "stdinBytes": 8,
-        })
+        limits,
+        &CommandLimits {
+            timeout_ms: 1000,
+            output_bytes: 64 * MIB,
+            stdin_bytes: Some(8),
+        }
     );
 }
 
@@ -896,26 +897,9 @@ fn a_rejected_review_carries_the_reason() {
     );
 }
 
+/// A replace review lists what the new version asks for and what it drops.
 #[test]
-fn a_rejection_serializes_its_detail_apart_from_the_reason() {
-    let action = ReviewAction::Reject {
-        reason: "This gadget asks to run programs in a way Torchsnap does not allow.".into(),
-        detail: Some("rule 0 `cwd` lies in an area the gadget can write".into()),
-    };
-
-    assert_eq!(
-        serde_json::to_value(&action).expect("action serializes"),
-        json!({
-            "kind": "reject",
-            "reason": "This gadget asks to run programs in a way Torchsnap does not allow.",
-            "detail": "rule 0 `cwd` lies in an area the gadget can write"
-        })
-    );
-}
-
-/// Pins the JSON shape of a review.
-#[test]
-fn a_review_serializes_to_its_documented_shape() {
+fn a_replace_review_lists_the_asked_and_the_removed_permissions() {
     let previous = manifest("1.0.0", "[permissions]\nclipboard = true\n");
     let incoming = manifest(
         "1.1.0",
@@ -947,73 +931,81 @@ fn a_review_serializes_to_its_documented_shape() {
     );
 
     assert_eq!(
-        serde_json::to_value(&review).expect("review serializes"),
-        json!({
-            "gadget": {
-                "id": "weather",
-                "name": "Weather",
-                "description": "Forecasts",
-                "version": "1.1.0"
-            },
-            "sourcePath": "/downloads/weather.torchsnap",
-            "provenance": null,
-            "action": {
-                "kind": "replace",
-                "previousVersion": "1.0.0",
-                "relation": "upgrade"
-            },
-            "permissions": [
-                {
-                    "permission": {
-                        "kind": "command",
-                        "binary": "git",
-                        "argv": [{ "kind": "literal", "value": "log" }],
-                        "cwd": "${home}/projects",
-                        "env": [{ "key": "GIT_AUTHOR_NAME", "value": { "kind": "anyString" } }],
-                        "limits": {
-                            "timeoutMs": 1_800_000,
-                            "outputBytes": 64 * 1024 * 1024,
-                            "stdinBytes": null
-                        }
+        review.gadget,
+        GadgetSummary {
+            id: gid("weather"),
+            name: "Weather".into(),
+            description: "Forecasts".into(),
+            version: "1.1.0".into(),
+        }
+    );
+    assert_eq!(review.source_path, "/downloads/weather.torchsnap");
+    assert_eq!(review.provenance, None);
+    assert_eq!(
+        review.action,
+        ReviewAction::Replace {
+            previous_version: "1.0.0".into(),
+            relation: VersionRelation::Upgrade,
+        }
+    );
+    let item = |permission, severity, change| PermissionItem {
+        permission,
+        severity,
+        change,
+    };
+    assert_eq!(
+        review.permissions,
+        vec![
+            item(
+                Permission::Command {
+                    binary: "git".into(),
+                    argv: vec![ArgvRule::Literal {
+                        value: "log".into()
+                    }],
+                    cwd: Some("${home}/projects".into()),
+                    env: vec![EnvRule {
+                        key: "GIT_AUTHOR_NAME".into(),
+                        value: ArgvRule::AnyString,
+                    }],
+                    limits: CommandLimits {
+                        timeout_ms: 1_800_000,
+                        output_bytes: 64 * 1024 * 1024,
+                        stdin_bytes: None,
                     },
-                    "severity": "warning",
-                    "change": "added"
                 },
-                {
-                    "permission": {
-                        "kind": "command",
-                        "binary": "osascript",
-                        "argv": [],
-                        "cwd": null,
-                        "env": [],
-                        "limits": {
-                            "timeoutMs": 1_800_000,
-                            "outputBytes": 64 * 1024 * 1024,
-                            "stdinBytes": null
-                        }
+                Severity::Warning,
+                Change::Added,
+            ),
+            item(
+                Permission::Command {
+                    binary: "osascript".into(),
+                    argv: vec![],
+                    cwd: None,
+                    env: vec![],
+                    limits: CommandLimits {
+                        timeout_ms: 1_800_000,
+                        output_bytes: 64 * 1024 * 1024,
+                        stdin_bytes: None,
                     },
-                    "severity": "warning",
-                    "change": "added"
                 },
-                {
-                    "permission": { "kind": "httpOrigin", "origin": "*" },
-                    "severity": "warning",
-                    "change": "added"
-                },
-                {
-                    "permission": { "kind": "appIcons" },
-                    "severity": "info",
-                    "change": "added"
-                }
-            ],
-            "removedPermissions": [
-                {
-                    "permission": { "kind": "clipboard" },
-                    "severity": "notice",
-                    "change": "removed"
-                }
-            ]
-        })
+                Severity::Warning,
+                Change::Added,
+            ),
+            item(
+                Permission::HttpOrigin { origin: "*".into() },
+                Severity::Warning,
+                Change::Added,
+            ),
+            item(Permission::AppIcons, Severity::Info, Change::Added),
+        ]
+    );
+    assert_eq!(
+        review.removed_permissions,
+        vec![item(
+            Permission::Clipboard,
+            Severity::Notice,
+            Change::Removed
+        )]
     );
 }
 

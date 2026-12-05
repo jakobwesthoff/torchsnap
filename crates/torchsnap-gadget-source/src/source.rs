@@ -51,11 +51,7 @@ pub use torchsnap_gadget_manifest::gadget_path::validate_gadget_path;
 /// - Gate the uninstall action to `User` only.
 /// - Reject install-time ID collisions against `Builtin`,
 ///   `System`, and `Dev` gadgets.
-///
-/// Serialized as lowercase strings (`builtin`, `system`,
-/// `user`, `dev`) across the Tauri IPC boundary.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum GadgetSourceKind {
     /// Native Rust gadget compiled directly into the host
     /// binary (e.g. `clipboard`, `bangs`). Always present;

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use super::error::ManifestError;
 
@@ -35,7 +35,7 @@ pub enum ScheduleError {
 /// Sub-minute scheduling is rejected: the `cron` crate's own syntax has 6
 /// or 7 fields, and the stricter 5-field form keeps the schedule space
 /// predictable.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduleDef {
     /// 5-field POSIX cron expression

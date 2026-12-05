@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 /// The largest file a gadget's SQL database may grow to by the gadget's
 /// own writes, and the most its temporary tables may take besides, when
@@ -27,7 +27,7 @@ pub const MAX_DATABASE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
 /// `[storage]` block. Future expansion can add `[storage.kv]`,
 /// `[storage.files]`, etc. without breaking existing manifests.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct StorageDef {
     /// `[storage.sql]` — per-gadget SQLite database.
     pub sql: Option<SqlStorageDef>,
@@ -43,7 +43,7 @@ pub struct StorageDef {
 /// Single source of truth: the `.sql` files. Gadget tests can
 /// `include_str!` the same files the manifest references —
 /// no duplication, no drift.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct SqlStorageDef {
     /// Ordered list of migration file paths. Each path is
     /// relative to the gadget root and should resolve to a
@@ -53,7 +53,7 @@ pub struct SqlStorageDef {
     pub migrations: Vec<String>,
     /// `max-size`: the size the gadget's database may grow to, such as
     /// `"512 MiB"` (see [`SqlStorageDef::database_bytes`]).
-    #[serde(default, rename = "max-size", skip_serializing_if = "Option::is_none")]
+    #[serde(default, rename = "max-size")]
     pub max_size: Option<toml::Value>,
 }
 

@@ -83,16 +83,6 @@ fn api_that_is_no_major_dot_minor_is_rejected_at_parse() {
     }
 }
 
-#[test]
-fn api_is_not_written_into_the_json_without_a_value() {
-    let m = Manifest::parse(&minimal("")).expect("should parse");
-    let json = serde_json::to_value(&m.gadget).expect("serializes");
-    assert!(json.get("api").is_none(), "{json}");
-    let m = Manifest::parse(&minimal("api = \"0.3\"")).expect("should parse");
-    let json = serde_json::to_value(&m.gadget).expect("serializes");
-    assert_eq!(json["api"], "0.3");
-}
-
 // =====================================================
 // Manifest: happy paths
 // =====================================================

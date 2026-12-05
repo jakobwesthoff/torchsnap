@@ -187,8 +187,4 @@ fn the_overview_reports_each_recorded_kind() {
     assert_eq!(overview["weather"], PendingKind::Installed);
     assert_eq!(overview["calendar"], PendingKind::Replaced);
     assert_eq!(overview["zerotier"], PendingKind::Uninstalled);
-    assert_eq!(
-        serde_json::to_value(overview["zerotier"]).expect("serializes"),
-        "uninstalled"
-    );
 }

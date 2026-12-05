@@ -17,7 +17,6 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 pub use global_hotkey::hotkey::HotKey as Shortcut;
-use serde::Serialize;
 
 use torchsnap_base::error::SharedError;
 
@@ -42,8 +41,7 @@ pub struct ShortcutRequest<T> {
 }
 
 /// Why a shortcut is not registered.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShortcutProblem {
     /// No combo is stored for the shortcut.
     Missing,
@@ -52,20 +50,7 @@ pub enum ShortcutProblem {
     /// A shortcut earlier in the order already has the same combo.
     TakenBy { label: String },
     /// The OS or the shortcut plugin refused to register the combo.
-    ///
-    /// The wire shape keeps the key `reason`, which carries the error's
-    /// chain on one line.
-    Rejected {
-        #[serde(rename = "reason", serialize_with = "serialize_chain")]
-        error: SharedError,
-    },
-}
-
-fn serialize_chain<S: serde::Serializer>(
-    error: &SharedError,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    serializer.collect_str(error)
+    Rejected { error: SharedError },
 }
 
 /// The outcome of planning: shortcuts to register in order, and

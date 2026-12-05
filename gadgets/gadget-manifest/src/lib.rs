@@ -68,25 +68,11 @@ mod test_helpers;
 // =========================================================
 // Top-Level Manifest
 //
-// Serde naming conventions:
-//
-// This struct tree serves two formats:
-// - `deserialize` = TOML input (manifest.toml, kebab-case keys)
-// - `serialize`   = JSON output (camelCase keys)
-//
-// Example: `launcher-bundle` in TOML ↔ `launcherBundle` in JSON.
-//
-// Fields that need different names in each direction use dual
-// rename attributes:
-//   `#[serde(rename(deserialize = "kebab-case", serialize = "camelCase"))]`
-//
-// Types with custom serde impls (`GadgetId`, `GadgetIcon`) handle
-// their own format: `GadgetId` serializes as a plain string,
-// `GadgetIcon` serializes back to the `"heroicons:<name>"` or
-// bare path format matching the TOML input.
+// The manifest is read from TOML (`manifest.toml`, kebab-case keys)
+// and never written back.
 // =========================================================
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct Manifest {
     pub gadget: GadgetMeta,
 
@@ -126,7 +112,6 @@ pub struct Manifest {
 
     /// The gadget's settings page from `[settings-page]` (ADR 77),
     /// checked against `[settings]` and `[shortcuts]` by `parse`.
-    /// Read only by the Rust host, so it is left out of the JSON.
     #[serde(skip)]
     pub settings_page: Option<crate::page::SettingsPage>,
 
@@ -143,7 +128,7 @@ pub struct Manifest {
 // Gadget Identity & Core Properties
 // =========================================================
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct GadgetMeta {
     /// Stable identifier. Lowercase alphanumeric and hyphens
     /// only (e.g., `"clipboard-manager"`). Used as the key
@@ -181,7 +166,7 @@ pub struct GadgetMeta {
     /// when it enables the gadget and when it reviews an install, and
     /// names the mismatch. `just build-gadget` writes it. Omit it and a
     /// component for another API fails with a linker message instead.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub api: Option<String>,
 }
 
@@ -397,18 +382,6 @@ pub enum GadgetIcon {
     Asset(String),
 }
 
-impl Serialize for GadgetIcon {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        match self {
-            GadgetIcon::HeroIcon(name) => serializer.serialize_str(&format!("heroicons:{name}")),
-            GadgetIcon::Asset(path) => serializer.serialize_str(path),
-        }
-    }
-}
-
 impl<'de> Deserialize<'de> for GadgetIcon {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
@@ -433,7 +406,7 @@ impl<'de> Deserialize<'de> for GadgetIcon {
 // =========================================================
 
 /// Declaration of a single global keyboard shortcut.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct ShortcutDef {
     /// Human-readable label (e.g., "Open Clipboard History").
     pub label: String,

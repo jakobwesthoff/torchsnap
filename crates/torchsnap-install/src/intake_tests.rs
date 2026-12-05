@@ -80,16 +80,3 @@ fn a_path_that_is_not_utf8_is_kept_intact() {
 
     assert_eq!(archive_path(raw, Path::new("/")), Some(PathBuf::from(raw)));
 }
-
-#[test]
-fn origins_serialize_to_their_names() {
-    assert_eq!(
-        serde_json::to_value(InstallOrigin::SettingsPicker).expect("serializes"),
-        "settingsPicker"
-    );
-    assert_eq!(
-        serde_json::from_value::<InstallOrigin>(serde_json::json!("settingsDrop"))
-            .expect("deserializes"),
-        InstallOrigin::SettingsDrop
-    );
-}

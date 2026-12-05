@@ -72,8 +72,7 @@ impl PendingChange {
 /// What the settings panel needs to know about a gadget's pending
 /// change: enough to show "Removed on restart" instead of offering
 /// the uninstall again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PendingKind {
     Installed,
     Replaced,

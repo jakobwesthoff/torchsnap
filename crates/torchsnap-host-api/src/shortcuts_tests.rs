@@ -185,60 +185,6 @@ fn a_combo_left_by_a_skipped_shortcut_is_free() {
 }
 
 #[test]
-fn a_rejection_serializes_the_whole_chain_as_its_reason() {
-    use anyhow::Context as _;
-
-    let error = Err::<(), _>(std::io::Error::other("HotKey already registered"))
-        .context("register Alt+Space")
-        .expect_err("fails");
-    let problem = ShortcutProblem::Rejected {
-        error: SharedError::from(error),
-    };
-
-    assert_eq!(
-        serde_json::to_value(&problem).expect("serializes"),
-        serde_json::json!({
-            "kind": "rejected",
-            "reason": "register Alt+Space: HotKey already registered"
-        })
-    );
-}
-
-#[test]
-fn problems_serialize_with_a_kind_tag() {
-    let cases = [
-        (
-            ShortcutProblem::Missing,
-            serde_json::json!({ "kind": "missing" }),
-        ),
-        (
-            ShortcutProblem::Invalid {
-                combo: "Shift+NotAKey".into(),
-            },
-            serde_json::json!({ "kind": "invalid", "combo": "Shift+NotAKey" }),
-        ),
-        (
-            ShortcutProblem::TakenBy {
-                label: "New Note".into(),
-            },
-            serde_json::json!({ "kind": "takenBy", "label": "New Note" }),
-        ),
-        (
-            ShortcutProblem::Rejected {
-                error: SharedError::msg("HotKey already registered"),
-            },
-            serde_json::json!({ "kind": "rejected", "reason": "HotKey already registered" }),
-        ),
-    ];
-    for (problem, expected) in cases {
-        assert_eq!(
-            serde_json::to_value(&problem).expect("serializes"),
-            expected
-        );
-    }
-}
-
-#[test]
 fn the_problem_store_hands_out_the_latest_problems() {
     let store = ShortcutProblems::default();
     assert!(store.snapshot().is_empty());

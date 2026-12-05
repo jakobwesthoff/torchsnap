@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use super::super::error::{ConstraintSite, PermissionError, ValueSpot};
 use crate::vars::{ParseTimeResolver, PathResolver};
@@ -35,7 +35,7 @@ use crate::vars::{ParseTimeResolver, PathResolver};
 /// invoked with no arguments. The `rest` constraint kind
 /// covers all remaining positions and may only appear at
 /// the trailing position.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CommandPermissionDef {
     /// The binary the rule grants: an absolute path, or a bare
@@ -244,7 +244,9 @@ pub fn argv_glob(pattern: &str) -> Result<globset::Glob, globset::Error> {
 /// - `any-string`  — argv element accepted unconditionally.
 /// - `rest`        — applies `constraint` to every remaining argv
 ///   element. May only appear at the trailing position.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize)]
+// `schema_tests` serializes each variant to compare its keys with the schema.
+#[cfg_attr(test, derive(serde::Serialize))]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum ArgvConstraint {
     Literal {

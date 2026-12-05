@@ -657,19 +657,10 @@ fn the_pending_overview_names_each_gadget_and_its_versions() {
 
     let zerotier = &overview["zerotier"];
     assert_eq!(zerotier.kind, pending::PendingKind::Uninstalled);
+    assert_eq!(zerotier.name, "Gadget zerotier");
+    assert_eq!(zerotier.description, "Test gadget zerotier");
     assert_eq!(zerotier.version, None);
     assert_eq!(zerotier.previous_version.as_deref(), Some("0.1.0"));
-
-    assert_eq!(
-        serde_json::to_value(zerotier).expect("serializes"),
-        serde_json::json!({
-            "kind": "uninstalled",
-            "name": "Gadget zerotier",
-            "description": "Test gadget zerotier",
-            "version": null,
-            "previousVersion": "0.1.0"
-        })
-    );
 }
 
 // =========================================================

@@ -30,7 +30,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::Context;
-use serde::Serialize;
 use tokio::sync::watch;
 
 use super::decision::{InstallDecision, decide_install, name_problem};
@@ -45,8 +44,7 @@ use torchsnap_gadget_manifest::Manifest;
 
 /// Names one request of the install queue, from its submission until it is
 /// confirmed or dismissed.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
-#[serde(transparent)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct InstallRequestId(String);
 
 impl InstallRequestId {
@@ -158,8 +156,7 @@ pub enum Submitted {
 }
 
 /// What `snapshot` reports for one request.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct InstallRequestView {
     pub id: InstallRequestId,
     pub origin: InstallOrigin,
@@ -167,8 +164,7 @@ pub struct InstallRequestView {
     pub state: RequestStateView,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub enum RequestStateView {
     Staging,
     Ready { review: Box<InstallReview> },

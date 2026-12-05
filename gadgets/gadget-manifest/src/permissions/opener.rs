@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use super::super::error::PermissionError;
 
@@ -23,7 +23,7 @@ use super::super::error::PermissionError;
 /// list and both booleans `false` is a manifest authoring
 /// error (the section is declared without granting
 /// anything).
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OpenerPermissionsDef {
     /// URL schemes accepted by `opener::open-url`.

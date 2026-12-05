@@ -6,11 +6,9 @@
 // Search Types
 //
 // Shared types for the search pipeline. CatalogEntry is
-// internal (Rust only). Everything else is serializable;
-// `torchsnap-app` turns it into its own launcher types.
+// internal (Rust only). `torchsnap-app` turns the rest into its
+// own launcher types.
 // =========================================================
-
-use serde::Serialize;
 
 use crate::frecency::FrecencyTarget;
 use torchsnap_base::unicode::Utf16Positions;
@@ -267,24 +265,6 @@ impl<C> EntryActions<C> {
     }
 }
 
-/// What the launcher receives per action: the slot and the
-/// gadget's label. Commands never leave the host.
-#[derive(Serialize)]
-struct SlotLabel<'a> {
-    slot: &'static str,
-    label: Option<&'a str>,
-}
-
-/// Serialized as a list of `{ slot, label }` in slot order.
-impl<C> Serialize for EntryActions<C> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.iter().map(|(slot, action)| SlotLabel {
-            slot: slot.wire_name(),
-            label: action.label.as_deref(),
-        }))
-    }
-}
-
 // =========================================================
 // Entry Types
 // =========================================================
@@ -302,8 +282,7 @@ pub const MAX_DATA_URL_BYTES: usize = MAX_ICON_FILE_BYTES / 3 * 4 + 4 + 256;
 /// Intentionally omits `source` — gadget authors should not set or
 /// even think about this field. The host attaches it when wrapping
 /// into `SourcedEntry` via `SourcedEntry::new`.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct ScoredEntry<C = String> {
     pub id: ItemId,
     pub title: String,
@@ -380,18 +359,10 @@ impl<C> CatalogEntry<C> {
 /// A `ScoredEntry` attributed to its originating gadget, ready
 /// for the launcher.
 ///
-/// Uses `#[serde(flatten)]` so the serialized form is a flat
-/// object (no nesting). This is fine because `SourcedEntry` is
-/// serialize-only. If `Deserialize` is ever needed, note that
-/// `flatten` degrades deserialization error messages and uses a
-/// slower `Map`-based collection path — at that point consider
-/// whether manual field copying is preferable.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct SourcedEntry {
     /// Which gadget produced this entry (gadget ID).
     pub source: GadgetId,
-    #[serde(flatten)]
     pub inner: ScoredEntry,
 }
 
@@ -432,8 +403,8 @@ impl FrecencyTarget for SourcedEntry {
 // and translates them into `SearchMessage`s for the launcher.
 // =========================================================
 
-/// Return type of a gadget's `search()`. Not serialized: it only
-/// passes between gadget and host within the same process.
+/// Return type of a gadget's `search()`. It only passes between gadget
+/// and host within the same process.
 #[derive(Debug, Clone)]
 pub enum GadgetResponse<C = String> {
     /// Standard result list entries.
@@ -526,14 +497,9 @@ pub enum InlineAnswer {
 // extra stack space of `Done` matching `SearchResults` is not
 // a practical concern.
 #[allow(clippy::large_enum_variant)]
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub enum SearchMessage {
     /// A batch of search results from a catalog or query gadget.
-    ///
-    /// The `rename_all` on the enum only renames variant tags, not
-    /// fields within variants. Fields need explicit renaming.
-    #[serde(rename_all = "camelCase")]
     SearchResults {
         /// The launcher keys its per-source accumulator off
         /// this so a source going from results to empty on a
@@ -548,13 +514,10 @@ pub enum SearchMessage {
     /// The inline view that wins for the search on screen, or `None` when
     /// no gadget offers one. The first one of a search is definitive: the
     /// launcher keeps the previous search's inline view, marked stale,
-    /// until it arrives or `Done` does. Not serialized: its commands are
-    /// the launcher's to never see.
-    #[serde(skip)]
+    /// until it arrives or `Done` does.
     Inline(Option<InlineView>),
     /// The host refused something a gadget sent that the user would have
     /// seen. The launcher shows the line in its footer, naming the gadget.
-    #[serde(skip)]
     Note {
         gadget: GadgetId,
         text: String,
@@ -572,8 +535,7 @@ pub enum SearchMessage {
 /// `Catalog` is one aggregated batch mixing rows from every
 /// catalog-providing gadget — it replaces the catalog layer
 /// wholesale, not per-gadget.
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub enum ResultSource {
     Gadget { id: GadgetId },
     Catalog,
@@ -586,10 +548,6 @@ mod scored_entry_tests;
 #[cfg(test)]
 #[path = "types_entry_actions_tests.rs"]
 mod entry_actions_tests;
-
-#[cfg(test)]
-#[path = "types_result_source_tests.rs"]
-mod result_source_tests;
 
 #[cfg(test)]
 #[path = "types_native_outcome_tests.rs"]

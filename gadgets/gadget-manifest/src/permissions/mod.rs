@@ -27,7 +27,7 @@
 // 0040 for the full trust-model rationale.
 // =========================================================
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use super::error::PermissionError;
 
@@ -49,7 +49,7 @@ pub use command::{argv_glob, is_opener_name, path_tokens};
 /// A key this table, its sub-tables or a command rule does not know
 /// refuses the manifest: a misspelt grant would otherwise read as not
 /// granted, and the gadget would meet the refusal far from the typo.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PermissionsDef {
     /// `[permissions.opener]` — URL-opening + path-handling

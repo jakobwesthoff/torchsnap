@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use super::super::error::PermissionError;
 
@@ -36,7 +36,7 @@ use super::super::error::PermissionError;
 /// ```
 ///
 /// Each entry must also be in `origins`; `"*"` is not allowed there.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HttpPermissionsDef {
     /// Stored as normalized `ascii_serialization()` origins,
@@ -44,11 +44,7 @@ pub struct HttpPermissionsDef {
     pub origins: Vec<String>,
     /// Normalized like `origins`. `None` when the key is absent; an
     /// empty list is an authoring error.
-    #[serde(
-        default,
-        rename = "local-network",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, rename = "local-network")]
     pub local_network: Option<Vec<String>>,
 }
 

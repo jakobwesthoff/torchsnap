@@ -29,15 +29,11 @@ What is lost: nothing the app uses. A future caller that wants the installed ver
 
 ## Effort and risk
 
-Small. Check `crates/torchsnap-install` tests, the app's install model and port fakes (`crates/torchsnap-app/src/test_support/install.rs`), and that the Serialize removal in the related todo covers the same types.
+Small. Check `crates/torchsnap-install` tests, the app's install model and port fakes (`crates/torchsnap-app/src/test_support/install.rs`), and that the Serialize removal (naming step N9-0, 2026-12-01) covered the same types.
 
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
 - Before naming step N9b (same types).
-
-## Relations
-
-- Relates to: [Remove the JSON serialization the host types kept from the Tauri IPC](01M8MJNZD74PVHM161DHRJ0SH1-remove-the-json-serialization-the-host-types-kept-from-the-tauri-ipc.md), same IPC leftovers, these two types are among them
 
 Found by Opus in the review of 2026-11-29 (simplification).

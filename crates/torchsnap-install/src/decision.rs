@@ -32,8 +32,7 @@ pub enum InstallDecision {
 }
 
 /// How the incoming version relates to the one it replaces.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VersionRelation {
     Upgrade,
     Same,

@@ -51,10 +51,6 @@ The serde derives that the Tauri IPC left on host types (`GadgetSourceKind` amon
 - Verdict: do. Effort: small. Outside a release window.
 - The check found what the todo misses: the fallback is a recorded decision (ADR 0080 line 159: the password comes from `TORCHSNAP_UPDATER_KEY_PASSWORD`, then `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, "so `release.env` stays as it is"; ADR 0053 names it too). So it needs an amending ADR and Jakob renaming the variable in his `release.env` on the Mac first. CLAUDE.md names the old variable in the never-print rule and needs the same edit.
 
-## Relations
-
-- Relates to: [Remove the JSON serialization the host types kept from the Tauri IPC](01M8MJNZD74PVHM161DHRJ0SH1-remove-the-json-serialization-the-host-types-kept-from-the-tauri-ipc.md)
-
 Found by Fable in the review of 2026-11-29 (simplification).
 
 ## Also found by Opus

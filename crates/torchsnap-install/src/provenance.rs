@@ -13,13 +13,10 @@
 //! the review then shows no provenance line. Other platforms never
 //! report provenance.
 
-use serde::Serialize;
-
 const WHERE_FROMS_ATTRIBUTE: &str = "com.apple.metadata:kMDItemWhereFroms";
 const QUARANTINE_ATTRIBUTE: &str = "com.apple.quarantine";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Provenance {
     pub download_url: Option<String>,
     pub referrer_url: Option<String>,

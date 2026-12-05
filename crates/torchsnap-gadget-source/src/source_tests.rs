@@ -15,61 +15,6 @@ fn only_bundled_kinds_and_listed_development_gadgets_ship_with_the_app() {
     assert!(!GadgetSourceKind::User.ships_with_app(&gid("calculator"), &listed));
 }
 
-// =========================================================
-// GadgetSourceKind serialization
-// =========================================================
-
-/// Every variant must round-trip through JSON unchanged.
-/// The IPC boundary with the frontend uses JSON, so any
-/// serializer/deserializer asymmetry would surface as a
-/// silently-lost source kind on the UI.
-#[test]
-fn gadget_source_kind_round_trips_through_json() {
-    for kind in [
-        GadgetSourceKind::Builtin,
-        GadgetSourceKind::System,
-        GadgetSourceKind::User,
-        GadgetSourceKind::Dev,
-    ] {
-        let encoded = serde_json::to_string(&kind).expect("serialize");
-        let decoded: GadgetSourceKind = serde_json::from_str(&encoded).expect("deserialize");
-        assert_eq!(decoded, kind, "round-trip lost information for {kind:?}");
-    }
-}
-
-/// The wire format must stay lowercase. The TypeScript
-/// `GadgetSourceKind` string literal type depends on these
-/// exact values — if Rust ever produces `"Builtin"` or
-/// `"BUILTIN"` instead of `"builtin"`, the frontend will
-/// silently fail to match.
-#[test]
-fn gadget_source_kind_uses_lowercase_wire_names() {
-    let cases = [
-        (GadgetSourceKind::Builtin, "\"builtin\""),
-        (GadgetSourceKind::System, "\"system\""),
-        (GadgetSourceKind::User, "\"user\""),
-        (GadgetSourceKind::Dev, "\"dev\""),
-    ];
-    for (kind, expected) in cases {
-        let encoded = serde_json::to_string(&kind).expect("serialize");
-        assert_eq!(encoded, expected);
-    }
-}
-
-/// Deserialization of any other casing must fail — we
-/// rely on this strictness so typos in a consumer are
-/// caught rather than silently producing a wrong kind.
-#[test]
-fn gadget_source_kind_rejects_non_lowercase_input() {
-    for bad in ["\"Builtin\"", "\"SYSTEM\"", "\"User \"", "\"\"", "null"] {
-        let decoded: Result<GadgetSourceKind, _> = serde_json::from_str(bad);
-        assert!(
-            decoded.is_err(),
-            "expected rejection for input {bad}, got {decoded:?}"
-        );
-    }
-}
-
 /// Helper: create a temporary gadget directory with a
 /// manifest and optional extra files.
 fn make_gadget_dir(manifest_toml: &str, files: &[(&str, &[u8])]) -> (tempfile::TempDir, PathBuf) {

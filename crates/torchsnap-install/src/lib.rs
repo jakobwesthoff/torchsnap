@@ -85,7 +85,6 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::Context;
-use serde::Serialize;
 use tokio::sync::watch;
 
 use decision::{
@@ -106,8 +105,7 @@ use torchsnap_gadget_manifest::GadgetId;
 /// show the restart prompt. `previous_version` and
 /// `version_relation` are set when the install replaced
 /// another version of the gadget.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct InstalledGadgetInfo {
     pub id: GadgetId,
     pub name: String,
@@ -118,11 +116,9 @@ pub struct InstalledGadgetInfo {
 }
 
 /// Minimal result for uninstall. Kept as a struct (not a
-/// bare `bool`) so future fields (e.g. a list of cleaned-up
-/// paths for the UI to surface) can be added without
-/// breaking the IPC contract.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+/// bare `bool`) so a field, such as a list of cleaned-up paths for
+/// the UI to surface, can be added without changing its callers.
+#[derive(Debug)]
 pub struct UninstallResult {
     pub requires_restart: bool,
 }
@@ -133,8 +129,7 @@ pub struct UninstallResult {
 
 /// A gadget with a change that waits for a restart, as the settings
 /// panel lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingGadget {
     pub kind: pending::PendingKind,
     pub name: String,

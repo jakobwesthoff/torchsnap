@@ -28,7 +28,6 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use serde::Serialize;
 use torchsnap_base::time::now_unix_ms;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_settings::SettingsStore;
@@ -116,8 +115,7 @@ pub struct FrecencyItem {
 
 /// Aggregate statistics about stored frecency data. Returned
 /// for the settings UI.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct FrecencyStats {
     pub total_events: u64,
     pub unique_items: u64,

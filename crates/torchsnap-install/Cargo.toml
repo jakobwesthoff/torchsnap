@@ -18,7 +18,6 @@ anyhow = "1"
 log = { version = "0.4.35", features = ["kv"] }
 plist = "1.8.0"
 semver = "1.0.28"
-serde = { version = "1.0.228", features = ["derive"] }
 tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "net", "io-util", "process", "rt", "rt-multi-thread", "macros"] }
 ulid = "3.0"
 url = "2"
@@ -31,7 +30,6 @@ torchsnap-gadget-manifest = { version = "0.1.0", path = "../../gadgets/gadget-ma
 torchsnap-gadget-source = { path = "../torchsnap-gadget-source", features = ["test-support"] }
 torchsnap-settings = { path = "../torchsnap-settings", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
-serde_json = "1.0.149"
 tempfile = "3.27.0"
 
 [lints]

@@ -259,7 +259,29 @@ fn a_published_wasm_catalog_matches_like_the_same_native_catalog() {
     let search = |gadget: &Arc<dyn Gadget>, query: &str| {
         let hits =
             GadgetHost::search_catalogs_static(std::slice::from_ref(gadget), &frecency, query);
-        serde_json::to_value(&hits).expect("serializes")
+        // Everything a row shows. The commands are left out: the two
+        // gadgets encode them differently.
+        hits.iter()
+            .map(|hit| {
+                let labels: Vec<_> = hit
+                    .inner
+                    .actions
+                    .iter()
+                    .map(|(slot, action)| (slot, action.label.clone()))
+                    .collect();
+                (
+                    hit.source.clone(),
+                    hit.inner.id.clone(),
+                    hit.inner.title.clone(),
+                    hit.inner.subtitle.clone(),
+                    format!("{:?}", hit.inner.icon),
+                    hit.inner.score,
+                    hit.inner.title_positions.0.clone(),
+                    hit.inner.subtitle_positions.0.clone(),
+                    labels,
+                )
+            })
+            .collect::<Vec<_>>()
     };
     for query in ["hello", "say", "greet", "test", "sh", "nothing-like-it"] {
         assert_eq!(search(&wasm, query), search(&native, query), "{query}");
