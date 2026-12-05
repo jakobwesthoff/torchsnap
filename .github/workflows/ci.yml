@@ -62,6 +62,10 @@ jobs:
 
       - run: just install
 
+      # `just bundle-smoke` collects the Rust crates' licence texts with the
+      # cargo-about version pinned in packaging/licences (ADR 0099).
+      - run: just install-cargo-about
+
       - run: just fullcycle
 
   # `torchsnap-core` and `torchsnap-platform` must compile off macOS, so a

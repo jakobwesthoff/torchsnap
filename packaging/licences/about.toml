@@ -1,0 +1,32 @@
+# Configuration of cargo-about for the Rust crates shipped in the app
+# bundle (ADR 0099). `tools/generate-licences` fails when a crate in the
+# shipped dependency graph offers no licence from this list.
+#
+# The list follows the licence rule of CLAUDE.md: permissive licences
+# that allow shipping the app under MPL-2.0. A crate with an
+# `MIT OR GPL-3.0` expression passes through its MIT option. A licence
+# that is not listed here needs the maintainer's decision before it is
+# added.
+accepted = [
+    # Most of the graph, and the usual option of dual licensed crates.
+    "MIT",
+    "Apache-2.0",
+    # Wasmtime, the WASM runtime that loads the gadgets.
+    "Apache-2.0 WITH LLVM-exception",
+    # The workspace crates (`license = "MPL-2.0"`) and a few dependencies.
+    # File-level copyleft, so shipping a binary under it is compatible.
+    "MPL-2.0",
+    # Permissive licences of single dependencies.
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    # The Unicode data and table crates.
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+]
+
+# Build dependencies stay in: a build script can generate code or embed
+# data from its own crate. Dev dependencies never reach a binary.
+ignore-build-dependencies = false
+ignore-dev-dependencies = true

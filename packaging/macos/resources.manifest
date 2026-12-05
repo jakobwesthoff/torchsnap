@@ -31,6 +31,10 @@ crates/torchsnap-ui/assets/fonts/LICENSE.txt licenses/Inter-OFL.txt
 # are MIT-licensed, which asks for the notice to travel with them.
 crates/torchsnap-ui/assets/heroicons/LICENSE licenses/Heroicons-MIT.txt
 
+# The licence texts of the Rust crates linked into the binary or compiled
+# into the gadgets, collected by `just stage-rust-licences` (ADR 0099).
+target/licences/rust-crates.txt licenses/Rust-crates.txt
+
 # The notices for code and data compiled into the binary that is not
 # covered by a licence file above (Apache-2.0 and MIT ask for them to
 # travel with copies).

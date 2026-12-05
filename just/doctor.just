@@ -104,6 +104,7 @@ doctor:
 
     echo ""
     echo "Release (only \`just release-build\` and the DMG recipes need these):"
+    check cargo-about "collect the Rust crates' licence texts in \`just bundle\`" "just install-cargo-about"
     check uv          "run dmgbuild and the tool tests that need packages" "brew install uv"
 
     echo ""

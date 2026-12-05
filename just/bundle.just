@@ -16,6 +16,19 @@ MASCOT_PACK := "target/mascot/mascots.pack"
 stage-mascot-pack:
     tools/build-mascot-pack assets/mascot "{{ MASCOT_PACK }}"
 
+# The Rust crates' licence texts as one file, shipped as
+# `licenses/Rust-crates.txt` (ADR 0099). `packaging/macos/resources.manifest`
+# names the same path.
+RUST_LICENCES := "target/licences/rust-crates.txt"
+
+# Install the cargo-about version pinned in packaging/licences
+install-cargo-about:
+    cargo install --locked cargo-about --features cli --version "$(tr -d '[:space:]' < packaging/licences/cargo-about-version)"
+
+# Collect the licence texts of the shipped Rust crates; fails on a licence outside the allow-list
+stage-rust-licences:
+    tools/generate-licences --out "{{ RUST_LICENCES }}"
+
 # The release binary is built outside the home directory: the Metal
 # shader compile and the build scripts write their working paths into
 # the binary, and a path below $HOME would reach every download.
@@ -50,6 +63,10 @@ bundle:
     just stage-bundled-gadgets
     just stage-mascot-pack
     CARGO_TARGET_DIR="$target_dir" cargo build --release -p torchsnap-app --bin torchsnap
+
+    # After the builds: the generation reads licence texts from the cargo
+    # registry only, which the builds have filled.
+    just stage-rust-licences
 
     tools/bundle-app \
         --binary "$target_dir/release/torchsnap" \
@@ -89,6 +106,10 @@ bundle-smoke:
     just stage-bundled-gadgets
     just stage-mascot-pack
     cargo build -p torchsnap-app --bin torchsnap
+
+    # After the builds: the generation reads licence texts from the cargo
+    # registry only, which the builds have filled.
+    just stage-rust-licences
 
     tools/bundle-app \
         --binary target/debug/torchsnap \

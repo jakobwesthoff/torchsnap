@@ -179,6 +179,19 @@ missing or one it does not list is present. A debug build outside a
 bundle reads `assets/mascot/` directly, so changing a mascot file needs
 no pack build there.
 
+## Licences of the Rust crates
+
+`just bundle` and `just bundle-smoke` run `just stage-rust-licences`
+after their builds. It calls `tools/generate-licences`, which runs
+cargo-about for the app crate and the `gadgets/` workspace and writes
+`target/licences/rust-crates.txt`, shipped as
+`licenses/Rust-crates.txt` (ADR 99). Install the pinned cargo-about with
+`just install-cargo-about`; the version is in
+`packaging/licences/cargo-about-version`. The allow-list is
+`packaging/licences/about.toml`. A crate whose licence is not on it fails
+the run. Adding a licence needs the maintainer's decision (CLAUDE.md,
+"Dependencies"). A new crate in the workspaces declares its `license`.
+
 ## Bundle and release files
 
 `packaging/macos/` holds what `tools/bundle-app` and `tools/verify-bundle`

@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Collect the licence texts of the Rust crates shipped in the app bundle
+# into one text file (ADR 0099).
+#
+# Two dependency graphs end up in the bundle: the native crates linked
+# into the `torchsnap` binary and the crates compiled into the WASM
+# gadgets. cargo-about reads one graph per run, so the tool runs it once
+# for each and writes both listings, each under a heading, into the
+# output file.
+#
+# cargo-about fails when a crate offers no licence from the allow-list
+# in `packaging/licences/about.toml`, and so does this tool: the output
+# is written to a temporary file next to its destination and renamed
+# only after both runs succeeded, so a failed run keeps the previous
+# file. The runs are offline: licence texts come from the crates already
+# in the cargo registry, which `cargo build` has fetched.
+#
+# Usage:
+#   tools/generate-licences --out <file> [--config <about.toml>]
+#       [--app-manifest <Cargo.toml>] [--gadgets-manifest <Cargo.toml>]
+#
+
+import argparse
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+LICENCES = REPO / "packaging/licences"
+
+# The native target of the shipped app and the target of the gadgets.
+APP_TARGET = "aarch64-apple-darwin"
+GADGET_TARGET = "wasm32-wasip2"
+
+
+class GenerateError(Exception):
+    pass
+
+
+def pinned_version():
+    return (LICENCES / "cargo-about-version").read_text().strip()
+
+
+def check_cargo_about():
+    """Demand the pinned cargo-about, so equal inputs give equal notices."""
+    pin = pinned_version()
+    install = "just install-cargo-about"
+    if shutil.which("cargo-about") is None:
+        raise GenerateError(f"cargo-about {pin} is not installed; run `{install}`")
+    found = subprocess.run(
+        ["cargo-about", "--version"], capture_output=True, text=True
+    ).stdout.strip()
+    if found != f"cargo-about {pin}":
+        raise GenerateError(f"found `{found}`, need cargo-about {pin}; run `{install}`")
+
+
+def run_about(manifest, target, config, workspace, out):
+    command = [
+        "cargo", "about", "generate",
+        "--locked", "--offline", "--fail",
+        "--manifest-path", str(manifest),
+        "--target", target,
+        "--config", str(config),
+        "--output-file", str(out),
+        str(LICENCES / "about.hbs"),
+    ]
+    if workspace:
+        command.insert(-1, "--workspace")
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise GenerateError(f"cargo about failed for {manifest}:\n{result.stderr}")
+
+
+def generate(out, config, app_manifest, gadgets_manifest):
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="licences-") as scratch:
+        scratch = pathlib.Path(scratch)
+        run_about(app_manifest, APP_TARGET, config, False, scratch / "app.txt")
+        run_about(gadgets_manifest, GADGET_TARGET, config, True, scratch / "gadgets.txt")
+        text = (
+            "Licences of the Rust crates in Torchsnap\n\n"
+            "Part 1 of 2: the crates linked into the app\n\n"
+            + (scratch / "app.txt").read_text()
+            + "\nPart 2 of 2: the crates compiled into the gadgets\n\n"
+            + (scratch / "gadgets.txt").read_text()
+        )
+    # The temporary file sits in the destination directory so the rename
+    # cannot cross a filesystem.
+    handle, name = tempfile.mkstemp(dir=out.parent, prefix=out.name + ".")
+    with os.fdopen(handle, "w") as partial:
+        partial.write(text)
+    os.chmod(name, 0o644)
+    os.replace(name, out)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out", required=True, type=pathlib.Path)
+    parser.add_argument("--config", type=pathlib.Path, default=LICENCES / "about.toml")
+    parser.add_argument(
+        "--app-manifest", type=pathlib.Path, default=REPO / "crates/torchsnap-app/Cargo.toml"
+    )
+    parser.add_argument(
+        "--gadgets-manifest", type=pathlib.Path, default=REPO / "gadgets/Cargo.toml"
+    )
+    args = parser.parse_args()
+    try:
+        check_cargo_about()
+        generate(args.out, args.config, args.app_manifest, args.gadgets_manifest)
+    except GenerateError as error:
+        print(f"generate-licences: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
