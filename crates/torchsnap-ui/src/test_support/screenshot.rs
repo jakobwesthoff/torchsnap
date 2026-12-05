@@ -120,16 +120,16 @@ where
     // installed afterwards. `Scene::appearance` is the palette's.
     cx.update(|cx| theme::set_appearance(scene.appearance, cx));
     // The first frame must exist before input arrives: views that react to
-    // a notify (the launcher's resize and icon requests) only do so once
-    // they have been drawn.
+    // a notify (the launcher's icon requests) only do so once they have
+    // been drawn.
     cx.run_until_parked();
     cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
         .expect("the window is open");
     (scene.drive)(&mut cx, &handle);
 
-    // A frame can change what the next one shows: the launcher resizes its
-    // window after a draw and lays out its rows only once the list has
-    // been measured. Frames are drawn until neither the window size nor
+    // A frame can change what the next one shows: the launcher lays out
+    // its rows only once the list has been measured, and a view may resize
+    // its window after a draw. Frames are drawn until neither the window size nor
     // the number of painted quads changes between two of them.
     let mut last = None;
     for _ in 0..8 {

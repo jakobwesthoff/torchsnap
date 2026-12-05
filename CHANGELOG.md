@@ -171,6 +171,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In the GPUI build, the launcher no longer jumps while you type. Its
+  window resized with every change of the result count, and macOS keeps
+  a resized window's bottom edge, so the mascot and the search row moved
+  for a frame. The window now keeps one size while it shows, room for a
+  full page of results as in the Tauri build, and only the card inside
+  changes. A click in the empty area below a short card dismisses the
+  launcher, as one beside the card does.
 - In the GPUI build, gadget icons draw everything the icon protocol
   allows. A manifest `icon` of `emoji:<character>` shows the character,
   and a `data:image/...;base64,` icon, also of a result entry, shows

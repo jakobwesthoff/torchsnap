@@ -3,13 +3,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The launcher view: search row, result list, footer and mascot on one
-//! card, the card in a transparent window with room for its shadow and the
-//! mascot.
+//! card, the card at the top of a transparent window with room for the
+//! tallest card, its shadow and the mascot. The window keeps its frame
+//! while it shows; only the card inside changes.
 //!
 //! Behaviour follows the React launcher (`src/launcher/Launcher.tsx` and
 //! its hooks); the measurements follow its Tailwind classes, noted next to
 //! each block here and in the components (`crate::shared::launcher_parts`) the view
-//! is built from. The view's `render` only reads: the window height and
+//! is built from. The view's `render` only reads: the list's page and
 //! icon decodes follow the content from an observer, and the frame signal
 //! for the control channel comes from a next-frame callback.
 
@@ -18,7 +19,7 @@ use std::sync::Arc;
 
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, KeyContext, MouseButton, MouseMoveEvent,
-    ScrollEvent, Subscription, Task, Window, div, prelude::*, px, size,
+    ScrollEvent, Subscription, Task, Window, div, prelude::*, px,
 };
 
 use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
@@ -74,6 +75,18 @@ pub const WINDOW_WIDTH: f32 = CARD_WIDTH + 2.0 * SHADOW_PADDING;
 /// into the card.
 pub const CARD_TOP_OFFSET: f32 = 192.0 - 10.1;
 
+/// A card with `rows` result rows, the footer and a notice of `notice`
+/// points.
+fn full_page_card(notice: f32, rows: usize) -> f32 {
+    SearchRow::HEIGHT + notice + 1.0 + rows as f32 * ResultRow::HEIGHT + LauncherFooter::HEIGHT
+}
+
+/// The window's height before it is placed on a screen: room for a card
+/// with a full page of rows, which is the size of ADR 71.
+fn unplaced_window_height() -> f32 {
+    CARD_TOP_OFFSET + full_page_card(0.0, PAGE_SIZE) + SHADOW_PADDING
+}
+
 /// The built-in entry that opens the console, as the core's commands
 /// gadget names it.
 const DEVELOPER_TOOLS_SOURCE: &str = "builtin-commands";
@@ -115,9 +128,8 @@ pub struct Launcher {
     query: String,
     results: ResultSet,
     list: ListState,
-    /// The tallest card the screen of the last placement has room for.
-    /// `None` until the window is placed, and then the list shows a full
-    /// page.
+    /// The tallest card the window has room for, fixed when the window is
+    /// placed. `None` until then, and then the list shows a full page.
     card_room: Option<f64>,
     hover: HoverGate,
     /// A search was started and its `Done` has not arrived.
@@ -136,8 +148,6 @@ pub struct Launcher {
     /// that starts again leaves the set, so a later failure shows anew.
     dismissed_gadgets: Vec<String>,
     icons: IconCache,
-    /// Last height asked of the window, to resize only on change.
-    requested_height: Option<f32>,
     /// A frame was drawn since the last `prepare_show`. The control
     /// channel's `contentVisible` waits for it.
     rendered_since_show: bool,
@@ -213,13 +223,13 @@ impl Launcher {
             }
         });
 
-        // The window's height and the visible rows' icons follow the
-        // content. Every change of results, selection or footer ends in a
+        // The list's page and the visible rows' icons follow the content.
+        // Every change of results, selection, footer or notice ends in a
         // notify, and GPUI hands a notify outside a draw to observers, so
         // this one subscription keeps both in step without a call at each
         // mutation, and render only reads.
         let content_changed = cx.observe_in(&cx.entity(), window, |this, _, window, cx| {
-            this.sync_window_height(window);
+            this.apply_card_room();
             this.request_visible_icons(window, cx);
         });
 
@@ -247,7 +257,6 @@ impl Launcher {
             gadgets,
             dismissed_gadgets: Vec::new(),
             icons: IconCache::new(ICON_CACHE_CAPACITY),
-            requested_height: None,
             rendered_since_show: false,
             mascot_info: cx.new(|_| MascotInfoOverlay::new()),
             _subscriptions: vec![
@@ -262,16 +271,13 @@ impl Launcher {
             .collect(),
         };
         launcher.refresh_notice(cx);
-        // No notify precedes the window's first frame.
-        launcher.sync_window_height(window);
         launcher
     }
 
     // ---- show and hide ----
 
-    /// Runs before the window is ordered front: focus the input and size
-    /// the window for what the launcher holds, which an `order-out` hide
-    /// keeps.
+    /// Runs before the window is ordered front: focus the input and make
+    /// sure the first frame draws.
     pub fn prepare_show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.rendered_since_show = false;
         // GPUI runs next-frame callbacks at the start of the next frame
@@ -283,7 +289,6 @@ impl Launcher {
         // draws after the show.
         cx.on_next_frame(window, |this, _, _| this.rendered_since_show = true);
         window.focus(&self.input.focus_handle(cx), cx);
-        self.sync_window_height(window);
         cx.notify();
     }
 
@@ -551,73 +556,78 @@ impl Launcher {
             .unwrap_or_default()
     }
 
-    fn has_footer(&self) -> bool {
-        self.action_error.is_some() || !self.footer_state().is_empty()
-    }
-
-    fn card_height(&self) -> f32 {
-        let notice = if self.notice.is_some() {
+    fn notice_height(&self) -> f32 {
+        if self.notice.is_some() {
             LauncherNotice::HEIGHT
         } else {
             0.0
-        };
-        if self.results.is_empty() {
-            return SearchRow::HEIGHT + notice;
         }
-        let rows = self.list.visible(self.results.len()).len() as f32;
-        let footer = if self.has_footer() {
-            LauncherFooter::HEIGHT
-        } else {
-            0.0
-        };
-        SearchRow::HEIGHT + notice + 1.0 + rows * ResultRow::HEIGHT + footer
     }
 
-    /// Lets the list show only as many rows as the card has room for on a
-    /// work area of `work_height`. The footer's height is always reserved,
-    /// so a row count does not change when the footer comes and goes.
+    /// The card with every row of a page, the footer and the notice as it
+    /// is now: the tallest card the list can show.
+    fn full_page_card_height(&self) -> f32 {
+        let notice = self.notice_height();
+        full_page_card(notice, self.page_rows(notice))
+    }
+
+    /// How many rows a page has next to a notice of `notice` points: as
+    /// many as the room allows, up to [`PAGE_SIZE`]. The footer's height is
+    /// always reserved, so a row count does not change when the footer
+    /// comes and goes.
+    fn page_rows(&self, notice: f32) -> usize {
+        let Some(room) = self.card_room else {
+            return PAGE_SIZE;
+        };
+        let fixed = SearchRow::HEIGHT + notice + 1.0 + LauncherFooter::HEIGHT;
+        placement::rows_that_fit(
+            room,
+            f64::from(fixed),
+            f64::from(ResultRow::HEIGHT),
+            PAGE_SIZE,
+        )
+    }
+
+    /// Fits the list to a work area of `work_height` and fixes the card
+    /// room for as long as the window shows. The window is sized for the
+    /// tallest card that fits, so typing changes the card inside it and
+    /// never the window: AppKit keeps a resized window's bottom edge, and
+    /// each resize would move the mascot and the search row.
     pub(super) fn fit_to_work_height(&mut self, work_height: f64) {
         self.card_room = Some(placement::max_card_height(
             work_height,
             f64::from(CARD_TOP_OFFSET),
         ));
+        // The room shrinks to the full page's card, the window's size. A
+        // notice that comes later takes its room from the rows, and one
+        // that goes leaves the rows as they are. All heights are whole
+        // points, so the page's rows fit this room exactly.
+        self.card_room = Some(f64::from(self.full_page_card_height()));
         self.apply_card_room();
     }
 
     fn apply_card_room(&mut self) {
-        let Some(room) = self.card_room else {
+        if self.card_room.is_none() {
             return;
-        };
-        let notice = if self.notice.is_some() {
-            LauncherNotice::HEIGHT
-        } else {
-            0.0
-        };
-        let fixed = SearchRow::HEIGHT + notice + 1.0 + LauncherFooter::HEIGHT;
-        let rows = placement::rows_that_fit(
-            room,
-            f64::from(fixed),
-            f64::from(ResultRow::HEIGHT),
-            PAGE_SIZE,
-        );
+        }
+        let rows = self.page_rows(self.notice_height());
         self.list.set_page_size(rows, self.results.len());
     }
 
-    /// The window holds the mascot headroom, the card and the shadow pad.
-    pub fn window_height(&self) -> f32 {
-        CARD_TOP_OFFSET + self.card_height() + SHADOW_PADDING
+    /// The card height the window holds room for: the room fixed by the
+    /// last placement, or before the first one the card of a full page.
+    fn frame_card_height(&self) -> f32 {
+        match self.card_room {
+            Some(room) => room as f32,
+            None => self.full_page_card_height(),
+        }
     }
 
-    /// Resizes the window when the content's height changed. It only asks
-    /// the window for a size and never notifies, so the observer that calls
-    /// it cannot trigger itself.
-    fn sync_window_height(&mut self, window: &mut Window) {
-        self.apply_card_room();
-        let height = self.window_height();
-        if self.requested_height != Some(height) {
-            self.requested_height = Some(height);
-            window.resize(size(px(WINDOW_WIDTH), px(height)));
-        }
+    /// The window holds the mascot headroom, room for the tallest card and
+    /// the shadow pad. Its transparent part below a shorter card belongs
+    /// to the window like the shadow pad: a click there dismisses.
+    pub fn window_height(&self) -> f32 {
+        CARD_TOP_OFFSET + self.frame_card_height() + SHADOW_PADDING
     }
 
     fn key_context(&self) -> KeyContext {
@@ -657,6 +667,7 @@ impl Render for Launcher {
             (!self.results.is_empty()).then(|| self.render_content(&palette, icon_pixels, cx));
 
         let card = Card::new("card")
+            .debug_selector(|| "launcher-card".into())
             .w(px(CARD_WIDTH))
             // Clicks inside the card never reach the dismiss handler.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -1091,14 +1102,17 @@ mod tests {
         launcher.read_with(cx, |launcher, _| launcher.list.selected())
     }
 
-    fn window_height(cx: &mut VisualTestContext) -> f32 {
-        cx.update(|window, _| f32::from(window.bounds().size.height))
+    /// The card's height in the last frame drawn.
+    fn drawn_card_height(cx: &mut VisualTestContext) -> f32 {
+        cx.run_until_parked();
+        let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
+        f32::from(card.size.height)
     }
 
     fn assert_height(actual: f32, expected: f32) {
         assert!(
             (actual - expected).abs() < 1e-3,
-            "window height {actual}, expected {expected}"
+            "height {actual}, expected {expected}"
         );
     }
 
@@ -1459,10 +1473,12 @@ mod tests {
         assert_eq!(selected(&launcher, cx), 0);
     }
 
-    // ---- window height ----
+    // ---- card and window height ----
 
+    /// The card with the search row alone.
+    const SEARCH: f32 = 60.0;
     /// Mascot headroom above the card, the shadow pad below it.
-    const EMPTY_WINDOW: f32 = CARD_TOP_OFFSET + 60.0 + 64.0;
+    const HEADROOM_AND_PAD: f32 = CARD_TOP_OFFSET + 64.0;
     /// The divider under the search row and one 56 px row.
     const DIVIDER: f32 = 1.0;
     const ROW: f32 = 56.0;
@@ -1536,7 +1552,7 @@ mod tests {
             Some("Clipboard failed to start")
         );
         assert!(cx.debug_bounds("gadget-notice").is_some());
-        assert_height(window_height(cx), EMPTY_WINDOW + NOTICE);
+        assert_height(drawn_card_height(cx), SEARCH + NOTICE);
     }
 
     #[gpui::test]
@@ -1551,7 +1567,7 @@ mod tests {
             notice(&launcher, cx).as_deref(),
             Some("Weather could not be loaded: manifest.toml is not valid")
         );
-        assert_height(window_height(cx), EMPTY_WINDOW + NOTICE);
+        assert_height(drawn_card_height(cx), SEARCH + NOTICE);
     }
 
     #[gpui::test]
@@ -1618,7 +1634,7 @@ mod tests {
         let (launcher, _, cx) = launcher_with_failures(&[], cx);
         assert_eq!(notice(&launcher, cx), None);
         assert!(cx.debug_bounds("gadget-notice").is_none());
-        assert_height(window_height(cx), EMPTY_WINDOW);
+        assert_height(drawn_card_height(cx), SEARCH);
     }
 
     #[gpui::test]
@@ -1639,7 +1655,7 @@ mod tests {
     fn the_notice_sits_above_the_results(cx: &mut TestAppContext) {
         let (launcher, _, cx) = launcher_with_failures(&[("clipboard-manager", "broken")], cx);
         type_query(&launcher, "one", cx);
-        assert_height(window_height(cx), EMPTY_WINDOW + NOTICE + DIVIDER + ROW);
+        assert_height(drawn_card_height(cx), SEARCH + NOTICE + DIVIDER + ROW);
     }
 
     #[gpui::test]
@@ -1650,7 +1666,7 @@ mod tests {
             .expect("the button is drawn");
         cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
         assert_eq!(notice(&launcher, cx), None);
-        assert_height(window_height(cx), EMPTY_WINDOW);
+        assert_height(drawn_card_height(cx), SEARCH);
 
         // The same failure announced again stays dismissed.
         fake.set_failures([("clipboard-manager", "still broken")]);
@@ -1692,8 +1708,119 @@ mod tests {
         );
     }
 
+    /// Answers like `TestBackend`, in two batches as two gadgets do: the
+    /// entries at even indices from one source, the rest from another.
+    struct TwoGadgetBackend(Vec<SourcedEntry>);
+
+    impl LauncherPort for TwoGadgetBackend {
+        fn search(&self, query: String, sink: SearchSink) -> SearchHandle {
+            for (source, parity) in [("first", 0), ("second", 1)] {
+                let entries = self
+                    .0
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, entry)| {
+                        index % 2 == parity && !query.is_empty() && entry.title.contains(&query)
+                    })
+                    .map(|(_, entry)| entry.clone())
+                    .collect();
+                sink(SearchMessage::Results {
+                    source: source.into(),
+                    entries,
+                });
+            }
+            sink(SearchMessage::Done);
+            SearchHandle::new(|| {})
+        }
+
+        fn execute(&self, _: &str, _: &str, _: ActionSlot) -> Result<PostAction, String> {
+            Ok(PostAction::KeepOpen)
+        }
+
+        fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+            None
+        }
+
+        fn setting(&self, _: &str) -> Option<serde_json::Value> {
+            None
+        }
+    }
+
+    /// Typing "orbstack" in the real app changes the row count with
+    /// almost every letter, and with two gadgets answering, twice within
+    /// one key. A window that resizes on each change jumps on macOS, as
+    /// AppKit keeps a resized window's bottom edge, so the window keeps
+    /// one size while the query changes.
     #[gpui::test]
-    fn the_window_height_follows_the_results(cx: &mut TestAppContext) {
+    fn typing_never_resizes_the_window(cx: &mut TestAppContext) {
+        let titles = [
+            "orbstack", "orbit", "orbital", "order", "organ", "origin", "ore", "orange", "oak",
+            "oslo", "opal", "olive",
+        ];
+        let entries: Vec<SourcedEntry> = titles
+            .iter()
+            .enumerate()
+            .map(|(index, title)| entry(index, title, &[ActionSlot::Primary]))
+            .collect();
+        let (launcher, cx) = cx.add_window_view(|window, cx| {
+            cx.bind_keys(bindings());
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = test_settings(cx);
+            cx.set_global(LauncherWindow::new(
+                Arc::new(TwoGadgetBackend(entries)),
+                Arc::new(HeroIconAssets::new()),
+                launcher_session,
+                settings,
+            ));
+            Launcher::new(window, cx)
+        });
+        cx.run_until_parked();
+
+        // Registered after the launcher's own observer, so it sees the
+        // window as that observer left it after each notify.
+        let sizes = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let record = sizes.clone();
+        let _recording = cx.update(|window, cx| {
+            let handle = window.window_handle();
+            cx.observe(&launcher, move |_, cx| {
+                let size = handle
+                    .update(cx, |_, window, _| window.bounds().size)
+                    .expect("the window is open");
+                record.borrow_mut().push(size);
+            })
+        });
+        let start = cx.update(|window, _| window.bounds().size);
+
+        let mut current = start;
+        let mut changes_per_key = Vec::new();
+        for length in 1..="orbstack".len() {
+            sizes.borrow_mut().clear();
+            type_query(&launcher, &"orbstack"[..length], cx);
+            let changes = sizes
+                .borrow()
+                .iter()
+                .filter(|size| std::mem::replace(&mut current, **size) != **size)
+                .count();
+            changes_per_key.push(changes);
+        }
+        let end = cx.update(|window, _| window.bounds().size);
+        assert_eq!(
+            (end, changes_per_key.iter().sum::<usize>()),
+            (start, 0),
+            "size changes per key: {changes_per_key:?}"
+        );
+    }
+
+    /// The card with a full page of eight rows and the footer, 550 points,
+    /// which makes the 795.9 point window of ADR 71.
+    const FULL_CARD: f32 = SEARCH + DIVIDER + 8.0 * ROW + FOOTER;
+
+    fn window_height_of(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> f32 {
+        launcher.read_with(cx, |launcher, _| launcher.window_height())
+    }
+
+    #[gpui::test]
+    fn the_card_follows_the_results_inside_a_window_of_one_height(cx: &mut TestAppContext) {
         let titles: Vec<String> = (0..12).map(|index| format!("many{index:02}")).collect();
         let mut list: Vec<(&str, &[ActionSlot])> = vec![
             ("bare one", &[]),
@@ -1703,25 +1830,99 @@ mod tests {
         list.extend(titles.iter().map(|title| (title.as_str(), &[][..])));
         let (launcher, cx) = launcher(backend(entries(&list)), cx);
         cx.run_until_parked();
-        assert_height(window_height(cx), EMPTY_WINDOW);
+        let window = HEADROOM_AND_PAD + FULL_CARD;
+        assert_height(drawn_card_height(cx), SEARCH);
+        assert_height(window_height_of(&launcher, cx), window);
 
         // Three rows; the selected first entry has no actions, no footer.
         type_query(&launcher, "bare", cx);
-        assert_height(window_height(cx), EMPTY_WINDOW + DIVIDER + 3.0 * ROW);
+        assert_height(drawn_card_height(cx), SEARCH + DIVIDER + 3.0 * ROW);
+        assert_height(window_height_of(&launcher, cx), window);
 
         // Selecting the entry with a copy slot adds the footer.
         cx.simulate_keystrokes("down down");
-        assert_height(
-            window_height(cx),
-            EMPTY_WINDOW + DIVIDER + 3.0 * ROW + FOOTER,
-        );
+        assert_height(drawn_card_height(cx), SEARCH + DIVIDER + 3.0 * ROW + FOOTER);
+        assert_height(window_height_of(&launcher, cx), window);
 
         // Twelve matches show eight rows.
         type_query(&launcher, "many", cx);
-        assert_height(window_height(cx), EMPTY_WINDOW + DIVIDER + 8.0 * ROW);
+        assert_height(drawn_card_height(cx), SEARCH + DIVIDER + 8.0 * ROW);
+        assert_height(window_height_of(&launcher, cx), window);
 
         type_query(&launcher, "", cx);
-        assert_height(window_height(cx), EMPTY_WINDOW);
+        assert_height(drawn_card_height(cx), SEARCH);
+        assert_height(window_height_of(&launcher, cx), window);
+    }
+
+    #[gpui::test]
+    fn the_card_draws_at_the_top_of_the_window_whatever_its_height(cx: &mut TestAppContext) {
+        let (launcher, cx) = launcher(
+            backend(entries(&[
+                ("app one", &[ActionSlot::Copy]),
+                ("app two", &[]),
+            ])),
+            cx,
+        );
+        for (query, height) in [
+            ("", SEARCH),
+            ("app", SEARCH + DIVIDER + 2.0 * ROW + FOOTER),
+            ("app two", SEARCH + DIVIDER + ROW),
+        ] {
+            type_query(&launcher, query, cx);
+            assert_height(drawn_card_height(cx), height);
+            let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
+            // Layout rounds the 181.9 point offset to a whole pixel.
+            assert_eq!(f32::from(card.origin.y), CARD_TOP_OFFSET.round());
+        }
+    }
+
+    #[gpui::test]
+    fn the_placed_frame_does_not_follow_the_content(cx: &mut TestAppContext) {
+        let (launcher, cx) = launcher(
+            backend(entries(&[
+                ("app one", &[ActionSlot::Copy]),
+                ("app two", &[]),
+            ])),
+            cx,
+        );
+        let empty = place_on(&launcher, 1080.0, cx);
+        assert_height(empty.height as f32, HEADROOM_AND_PAD + FULL_CARD);
+
+        type_query(&launcher, "app", cx);
+        assert_eq!(place_on(&launcher, 1080.0, cx), empty);
+        cx.simulate_keystrokes("down");
+        assert_eq!(place_on(&launcher, 1080.0, cx), empty);
+    }
+
+    #[gpui::test]
+    fn a_notice_after_placement_takes_its_room_from_the_rows(cx: &mut TestAppContext) {
+        let (launcher, fake, cx) = launcher_with_failures(&[], cx);
+        // 600 points leave room for five rows, as below.
+        let frame = place_on(&launcher, 600.0, cx);
+        let frame_card = SEARCH + DIVIDER + 5.0 * ROW + FOOTER;
+        assert_height(frame.height as f32, HEADROOM_AND_PAD + frame_card);
+
+        let full_page = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
+            launcher.read_with(cx, |launcher, _| {
+                (launcher.full_page_card_height(), launcher.window_height())
+            })
+        };
+        fake.set_failures([("app-launcher", "broken")]);
+        cx.run_until_parked();
+        assert!(notice(&launcher, cx).is_some());
+        let (card, window) = full_page(&launcher, cx);
+        assert_height(card, SEARCH + NOTICE + DIVIDER + 4.0 * ROW + FOOTER);
+        assert!(
+            card <= frame_card,
+            "{card} exceeds the frame's {frame_card}"
+        );
+        assert_height(window, HEADROOM_AND_PAD + frame_card);
+
+        fake.set_failures([]);
+        cx.run_until_parked();
+        let (card, window) = full_page(&launcher, cx);
+        assert_height(card, frame_card);
+        assert_height(window, HEADROOM_AND_PAD + frame_card);
     }
 
     /// Places the launcher on a work area `work_height` high, as the
@@ -1756,11 +1957,13 @@ mod tests {
         let frame = place_on(&launcher, 600.0, cx);
         type_query(&launcher, "many", cx);
         assert_eq!(visible_rows(&launcher, cx), 0..5);
-        assert_height(window_height(cx), EMPTY_WINDOW + DIVIDER + 5.0 * ROW);
-        // The card ends above the work area's bottom margin.
-        let card_bottom =
-            600.0 - (frame.top() - f64::from(CARD_TOP_OFFSET + 60.0 + 1.0 + 5.0 * 56.0));
-        assert!(card_bottom <= 600.0 - placement::BOTTOM_MARGIN + 1e-6);
+        assert_height(drawn_card_height(cx), SEARCH + DIVIDER + 5.0 * ROW);
+        // The card, even with its footer, ends above the work area's
+        // bottom margin.
+        let full_card = SEARCH + DIVIDER + 5.0 * ROW + FOOTER;
+        assert_height(frame.height as f32, HEADROOM_AND_PAD + full_card);
+        let card_bottom_above_area_bottom = frame.top() - f64::from(CARD_TOP_OFFSET + full_card);
+        assert!(card_bottom_above_area_bottom >= placement::BOTTOM_MARGIN - 1e-6);
 
         // The rest is reachable: arrows scroll, page keys move by 5.
         cx.simulate_keystrokes("down down down down down");
@@ -1771,7 +1974,7 @@ mod tests {
         cx.simulate_keystrokes("pagedown");
         assert_eq!(selected(&launcher, cx), 11);
         assert_eq!(visible_rows(&launcher, cx), 7..12);
-        assert_height(window_height(cx), EMPTY_WINDOW + DIVIDER + 5.0 * ROW);
+        assert_height(drawn_card_height(cx), SEARCH + DIVIDER + 5.0 * ROW);
     }
 
     #[gpui::test]
@@ -1814,26 +2017,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_new_window_has_the_empty_height_before_any_change(cx: &mut TestAppContext) {
-        let (_launcher, cx) = launcher(backend(Vec::new()), cx);
-        assert_height(window_height(cx), EMPTY_WINDOW);
-    }
-
-    #[gpui::test]
-    fn showing_again_keeps_the_height_of_kept_results(cx: &mut TestAppContext) {
-        let (launcher, cx) = launcher(backend(entries(&[("app", &[])])), cx);
-        type_query(&launcher, "app", cx);
-        let with_results = EMPTY_WINDOW + DIVIDER + ROW;
-        assert_height(window_height(cx), with_results);
-
-        // An `order-out` hide keeps the results; the next show sizes for them.
-        launcher.update_in(cx, |launcher, window, cx| launcher.prepare_show(window, cx));
-        cx.run_until_parked();
-        assert_height(window_height(cx), with_results);
-    }
-
-    #[gpui::test]
-    fn the_height_observer_does_not_notify_again(cx: &mut TestAppContext) {
+    fn the_content_observer_does_not_notify_again(cx: &mut TestAppContext) {
         let (launcher, cx) = launcher(backend(entries(&[("app", &[ActionSlot::Copy])])), cx);
         let notifications = Rc::new(Cell::new(0));
         let _counting = cx.update(|_, cx| {
@@ -1853,7 +2037,7 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(notifications.get(), 1);
-        assert_height(window_height(cx), EMPTY_WINDOW + DIVIDER + ROW + FOOTER);
+        assert_height(drawn_card_height(cx), SEARCH + DIVIDER + ROW + FOOTER);
     }
 
     // ---- icons ----

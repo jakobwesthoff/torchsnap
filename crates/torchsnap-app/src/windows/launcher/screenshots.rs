@@ -16,7 +16,7 @@ use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 
 use super::session::LauncherWindow;
-use super::{Launcher, WINDOW_WIDTH, bindings};
+use super::{Launcher, WINDOW_WIDTH, bindings, unplaced_window_height};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
     Action, ActionSlot, EntryIcon, IconBytes, LauncherPort, SearchHandle, SearchMessage,
@@ -84,7 +84,7 @@ fn references() -> PathBuf {
 
 fn launcher_image(appearance: WindowAppearance) -> RgbaImage {
     capture(Scene {
-        size: size(px(WINDOW_WIDTH), px(900.)),
+        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
         appearance,
         setup: |cx: &mut App| {
             cx.bind_keys(bindings());
