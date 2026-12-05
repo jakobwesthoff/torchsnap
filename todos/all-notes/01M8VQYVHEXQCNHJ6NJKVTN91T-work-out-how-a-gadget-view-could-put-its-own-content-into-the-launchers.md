@@ -18,7 +18,7 @@ Jakob, 2026-12-02 (round 162): "das wäre grundsätzlich vielleicht am sinnvolls
 
 ## To find out
 
-- What a gadget would send: a text line with highlights only, or a small tree of primitives (text, icon, badge). Where it goes in the view tree, the SDK and the WIT contract, and how it changes with the selection without a round trip per key (the picker's caption follows the selection today through `Sub::selection()`).
+- What a gadget would send: a text line with highlights only, or a small tree of primitives (text, icon, badge). Where it goes in the view tree, the SDK and the WIT contract, and how it changes with the selection without a round trip per key (the picker's caption follows the selection today through `Subscription::selection()`).
 - How the footer shares its room: gadget content on the left and the hints on the right, what happens when both are long, and what the footer shows while no gadget view is open.
 - How it looks. The mock of round 162 did not convince Jakob: the size and the style were off, and the query's marks were missing. Size, colour and marks need a design pass with pictures.
 - Accessibility: what a screen reader announces when the content changes.

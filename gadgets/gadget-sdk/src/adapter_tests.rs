@@ -11,7 +11,7 @@ use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_ui::{Cmd, QueryResponse, Sub};
+use torchsnap_gadget_ui::{Cmd, QueryResponse, Subscription};
 
 use super::*;
 use crate::exports::torchsnap::gadget::gadget_events::{
@@ -169,11 +169,11 @@ impl Gadget for Probe {
         }
     }
 
-    fn subscriptions(&self) -> Sub<Msg> {
+    fn subscriptions(&self) -> Subscription<Msg> {
         if self.ticking {
-            Sub::every("tock", Duration::from_secs(1), Msg::Tock)
+            Subscription::every("tock", Duration::from_secs(1), Msg::Tock)
         } else {
-            Sub::none()
+            Subscription::none()
         }
     }
 

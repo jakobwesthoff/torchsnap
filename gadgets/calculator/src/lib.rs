@@ -121,8 +121,8 @@ impl Gadget for CalculatorPlugin {
         info!("Calculator disabled");
     }
 
-    fn subscriptions(&self) -> Sub<Command> {
-        Sub::every(
+    fn subscriptions(&self) -> Subscription<Command> {
+        Subscription::every(
             "retention-cleanup",
             RETENTION_CLEANUP_INTERVAL,
             Command::CleanUp,
@@ -516,8 +516,8 @@ impl View for CalcView {
         filling_column(parts)
     }
 
-    fn subscriptions(&self) -> Sub<CalcMsg> {
-        Sub::setting("history_enabled")
+    fn subscriptions(&self) -> Subscription<CalcMsg> {
+        Subscription::setting("history_enabled")
     }
 }
 

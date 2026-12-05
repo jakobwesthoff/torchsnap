@@ -258,7 +258,7 @@ ends at 11:30. A wall-clock deadline (10:30) has passed during sleep, so a
 host that re-checks its deadline after wake (section 7.3) ends the session
 at about 11:10.
 
-Torchsnap's gadget timers are no model for this. A `Sub::every` timer
+Torchsnap's gadget timers are no model for this. A `Subscription::every` timer
 makes up no tick that fell into sleep, so a tick due while the Mac sleeps
 is skipped. The cron scheduler this section first examined (at `82df0c9`,
 `scheduler_loop` in `src-tauri/src/wasm/bridge.rs`, read wall time once
@@ -372,7 +372,7 @@ list lid, power button and Start menu. For logind's `sleep` inhibitor in
 | # | Compartment | What it needs | Platform-specific | Can a WASM gadget do it today? |
 |---|---|---|---|---|
 | C1 | Wake lock | Acquire and release a "system" or "display" level with a reason string | Yes (section 3, 5) | No host API |
-| C2 | Session timer | End a lock after a duration; report remaining time; behavior across sleep (sections 3.5, 9) | macOS can delegate to the OS; Windows and Linux cannot | `Sub::every` timers only, 50 ms at the shortest, no one-shot task (ADR 0061; the cron schedules of ADR 0016 are gone) |
+| C2 | Session timer | End a lock after a duration; report remaining time; behavior across sleep (sections 3.5, 9) | macOS can delegate to the OS; Windows and Linux cannot | `Subscription::every` timers only, 50 ms at the shortest, no one-shot task (ADR 0061; the cron schedules of ADR 0016 are gone) |
 | C3 | Lifetime and cleanup | Release on stop, gadget disable, app quit, crash, guest trap | Crash covered by the OS on macOS (section 3.2) | Guest state dies with the instance on disable (ADR 0017); host must own release |
 | C4 | Status | Active, level, remaining, kind | Partly (OS-timed remaining time on macOS) | Only through a host API |
 | C5 | Mode change | Switch display level inside a running session | Release and re-acquire, or two locks | Through C1 |
@@ -417,7 +417,7 @@ does not block them later.
   knows SQL handles. The host's resource `drop` (when the guest drops a
   handle) and dropping the store's `ResourceTable` also release resource
   entries. The only WIT `resource` today is `sql-storage.sql-handle`.
-- A WASM gadget's `Sub::every` timer runs at 50 ms at the shortest
+- A WASM gadget's `Subscription::every` timer runs at 50 ms at the shortest
   (ADR 0061; the cron schedules with their one-minute minimum, ADR 0016,
   are gone), and a gadget cannot push to the UI on its own.
 - App quit runs `GadgetHost::disable_all()` from `RunEvent::Exit`.

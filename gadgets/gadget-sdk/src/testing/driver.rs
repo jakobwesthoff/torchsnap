@@ -25,7 +25,7 @@ use std::fmt;
 use std::time::Duration;
 
 use torchsnap_gadget_ui::ui;
-use torchsnap_gadget_ui::{Cmd, Effect, QueryResponse, Sub};
+use torchsnap_gadget_ui::{Cmd, Effect, QueryResponse, Subscription};
 use torchsnap_gadget_ui_host::model::Caps;
 
 use super::state::{self, StartedRequest};
@@ -645,7 +645,7 @@ fn earliest_sleep_due_by(target: u64, session: Option<u64>) -> Option<(u64, u64)
 }
 
 /// The subscriptions of the gadget now.
-pub fn subscriptions<G: Gadget>(_gadget: &TestGadget<G>) -> Sub<G::Msg> {
+pub fn subscriptions<G: Gadget>(_gadget: &TestGadget<G>) -> Subscription<G::Msg> {
     runtime::subscriptions::<G>()
         .unwrap_or_else(|why| panic!("the subscriptions did not reach the gadget: {why}"))
 }
@@ -660,7 +660,7 @@ pub fn tick<G: Gadget>(_gadget: &mut TestGadget<G>, key: &str) -> Cmd<G::Msg> {
                     sub.into_entries()
                         .into_iter()
                         .filter_map(|entry| match entry {
-                            torchsnap_gadget_ui::SubEntry::Every(timer) => {
+                            torchsnap_gadget_ui::SubscriptionEntry::Every(timer) => {
                                 Some(timer.key().to_owned())
                             }
                             _ => None,

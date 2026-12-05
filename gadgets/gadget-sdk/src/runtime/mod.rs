@@ -16,7 +16,7 @@ use std::cell::RefCell;
 use std::fmt;
 use std::marker::PhantomData;
 
-use torchsnap_gadget_ui::{Cmd, Effect, QueryResponse, Standing, Sub, ui};
+use torchsnap_gadget_ui::{Cmd, Effect, QueryResponse, Standing, Subscription, ui};
 
 use crate::executor::{self, Owner};
 use crate::{Gadget, GadgetEvent, QueryRequest, StartContext, StatsReply, StatsRequest, catalog};
@@ -414,7 +414,7 @@ pub fn tick_message<G: Gadget>(key: &str) -> Result<Option<G::Msg>, Unavailable>
         .into_entries()
         .into_iter()
         .find_map(|entry| match entry {
-            torchsnap_gadget_ui::SubEntry::Every(timer) if timer.key() == key => {
+            torchsnap_gadget_ui::SubscriptionEntry::Every(timer) if timer.key() == key => {
                 Some(timer.message())
             }
             _ => None,
@@ -422,7 +422,7 @@ pub fn tick_message<G: Gadget>(key: &str) -> Result<Option<G::Msg>, Unavailable>
 }
 
 /// The gadget's subscriptions now.
-pub fn subscriptions<G: Gadget>() -> Result<Sub<G::Msg>, Unavailable> {
+pub fn subscriptions<G: Gadget>() -> Result<Subscription<G::Msg>, Unavailable> {
     let mut lease = lease::<G>().inspect_err(|why| warn_unavailable("subscriptions", why))?;
     Ok(lease.gadget().subscriptions())
 }

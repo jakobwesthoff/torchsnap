@@ -105,7 +105,7 @@ fn a_schedules_table_fails_the_start_and_points_to_the_timer() {
             &manifest("", "[schedules.a]\ncron = \"* * * * *\"")
         ),
         "`[schedules]` and `[[tasks]]` are gone from the manifest: a gadget does periodic work \
-         with `Sub::every` in its `subscriptions`"
+         with `Subscription::every` in its `subscriptions`"
     );
 }
 
@@ -117,7 +117,7 @@ fn a_tasks_array_fails_the_start_with_the_same_pointer() {
             &manifest("", "[[tasks]]\nid = \"a\"\nschedule = \"* * * * *\"")
         ),
         "`[schedules]` and `[[tasks]]` are gone from the manifest: a gadget does periodic work \
-         with `Sub::every` in its `subscriptions`"
+         with `Subscription::every` in its `subscriptions`"
     );
 }
 

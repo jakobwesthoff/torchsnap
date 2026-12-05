@@ -28,7 +28,7 @@ pub mod filter;
 mod filter_tests;
 pub mod highlight;
 mod item;
-mod sub;
+mod subscription;
 #[cfg(test)]
 mod surface_tests;
 mod view;
@@ -46,7 +46,7 @@ pub use encode::{
 };
 pub use extension_arg::{ExtensionArg, ExtensionValue};
 pub use item::{ItemParts, QueryResponse, Scored};
-pub use sub::{Sub, SubEntry, Timer};
+pub use subscription::{Subscription, SubscriptionEntry, Timer};
 pub use view::{Event, OpenRequest, Selection, Surface, View, ViewInfo};
 
 /// What a gadget builds its trees with: the primitives and components of

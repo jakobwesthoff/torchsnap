@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 
 use std::sync::Arc;
 
-use crate::{Cmd, Sub, ViewRequest};
+use crate::{Cmd, Subscription, ViewRequest};
 use torchsnap_ui_kit::Primitive;
 
 /// One kind of view a gadget can open: a model kept per open session, a
@@ -79,8 +79,8 @@ pub trait View: Sized + 'static {
     }
 
     /// What the session listens to while the model is as it is.
-    fn subscriptions(&self) -> Sub<Self::Msg> {
-        Sub::none()
+    fn subscriptions(&self) -> Subscription<Self::Msg> {
+        Subscription::none()
     }
 
     /// The session ended while the gadget still runs; after a crash it

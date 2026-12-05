@@ -135,8 +135,8 @@ pub use torchsnap::gadget::tree as wit_tree;
 #[doc(hidden)]
 pub use torchsnap::gadget::ui_types as wit_ui_types;
 pub use torchsnap_gadget_ui::{
-    Cmd, Effect, Event, Never, OpenRequest, QueryResponse, Scored, Sub, Surface, View, ViewInfo,
-    ViewRequest, limits, model, ui,
+    Cmd, Effect, Event, Never, OpenRequest, QueryResponse, Scored, Subscription, Surface, View,
+    ViewInfo, ViewRequest, limits, model, ui,
 };
 pub use torchsnap_ui_kit::{Action, Actions, Icon, Slot};
 pub use views::{GadgetViews, ThenReply, ViewExt, notify, to_gadget};
@@ -184,7 +184,7 @@ pub mod prelude {
     //! `website_metadata`) and the logging macros.
     pub use super::{
         Action, Actions, Cmd, Effect, Event, Icon, Never, OpenRequest, QueryResponse, RequestError,
-        Scored, Slot, StartError, Sub, Surface, View, ViewRequest, ui,
+        Scored, Slot, StartError, Subscription, Surface, View, ViewRequest, ui,
     };
     pub use super::{
         CatalogOutcome, Gadget, GadgetEvent, MIN_KEYWORD_BYTES, QueryRequest, StartContext,

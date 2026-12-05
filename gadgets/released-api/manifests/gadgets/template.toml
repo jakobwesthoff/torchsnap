@@ -27,7 +27,7 @@ migrations = [
 # `GadgetEvent::Scheduled`.
 #
 # A `cron` value is a 5-field POSIX cron expression
-# (`minute hour day month weekday`). Sub-minute scheduling
+# (`minute hour day month weekday`). Subscription-minute scheduling
 # is intentionally not supported.
 [schedules.heartbeat]
 cron = "*/5 * * * *"

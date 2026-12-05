@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, Sub, View, ui};
+use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, Subscription, View, ui};
 
 use super::*;
 
@@ -281,15 +281,15 @@ impl View for NotesView {
         ui::list(ui::List::new("notes", ui::Line::sanitized("Notes"), rows))
     }
 
-    fn subscriptions(&self) -> Sub<NotesMsg> {
+    fn subscriptions(&self) -> Subscription<NotesMsg> {
         if self.ticking {
-            Sub::batch([
-                Sub::every("tick", Duration::from_millis(250), NotesMsg::Tick),
-                Sub::selection(),
-                Sub::setting("theme"),
+            Subscription::batch([
+                Subscription::every("tick", Duration::from_millis(250), NotesMsg::Tick),
+                Subscription::selection(),
+                Subscription::setting("theme"),
             ])
         } else {
-            Sub::none()
+            Subscription::none()
         }
     }
 

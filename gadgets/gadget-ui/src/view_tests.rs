@@ -6,7 +6,7 @@
 //! types a view sees.
 
 use crate::view::{Event, OpenRequest, View, ViewInfo};
-use crate::{Cmd, Sub, ViewRequest, ui};
+use crate::{Cmd, Subscription, ViewRequest, ui};
 
 /// A gadget value as a view's context.
 struct Calculator;
@@ -104,7 +104,7 @@ fn a_view_is_shown_by_its_title_and_without_one_by_its_name() {
 fn a_view_without_subscriptions_listens_to_nothing_and_closes_quietly() {
     let (view, cmd) = EntryView::open(&Calculator, OpenRequest::new("")).expect("opens");
     assert_eq!(cmd, Cmd::none());
-    assert_eq!(view.subscriptions(), Sub::none());
+    assert_eq!(view.subscriptions(), Subscription::none());
     view.close(&Calculator);
 }
 

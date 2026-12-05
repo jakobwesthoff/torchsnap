@@ -77,14 +77,14 @@ fn the_gadget_scope_effects_keep_their_case_and_content() {
 fn every_subscription_keeps_its_case_key_and_interval() {
     use std::time::Duration;
 
-    let sub = Sub::batch([
-        Sub::every("clock", Duration::from_millis(1500), 1_u8),
-        Sub::selection(),
-        Sub::setting("units"),
-        Sub::every("slow", Duration::from_secs(u64::MAX / 1000), 2),
+    let subscription = Subscription::batch([
+        Subscription::every("clock", Duration::from_millis(1500), 1_u8),
+        Subscription::selection(),
+        Subscription::setting("units"),
+        Subscription::every("slow", Duration::from_secs(u64::MAX / 1000), 2),
     ]);
 
-    let encoded = encode_subscriptions(sub);
+    let encoded = encode_subscriptions(subscription);
 
     assert!(matches!(
         &encoded[0],
@@ -102,7 +102,8 @@ fn every_subscription_keeps_its_case_key_and_interval() {
 fn the_timer_interval_is_in_milliseconds() {
     use std::time::Duration;
 
-    let encoded = encode_subscriptions(Sub::every("t", Duration::from_micros(2_500), 1_u8));
+    let encoded =
+        encode_subscriptions(Subscription::every("t", Duration::from_micros(2_500), 1_u8));
     let wit::Subscription::Every(timer) = &encoded[0] else {
         panic!("an every subscription");
     };

@@ -9,14 +9,14 @@ use std::cell::RefCell;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, Sub, View, ViewInfo, ui};
+use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, Subscription, View, ViewInfo, ui};
 
 use super::update as update_session;
 use super::*;
 use crate::testing::{self, Fakes};
 use crate::torchsnap::gadget::ui_types::{
-    Effect as WitEffect, Event as WitEvent, HostState, OpenRequest as WitOpenRequest, Subscription,
-    Surface as WitSurface,
+    Effect as WitEffect, Event as WitEvent, HostState, OpenRequest as WitOpenRequest,
+    Subscription as WitSubscription, Surface as WitSurface,
 };
 use crate::{Gadget, GadgetEvent, GadgetViews, StartContext, UiGuest, time};
 
@@ -184,15 +184,15 @@ impl View for ListView {
         ui::list(ui::List::new("notes", ui::Line::sanitized("Notes"), rows))
     }
 
-    fn subscriptions(&self) -> Sub<ListMsg> {
+    fn subscriptions(&self) -> Subscription<ListMsg> {
         if self.listening {
-            Sub::batch([
-                Sub::every("clock", Duration::from_secs(1), ListMsg::Tick),
-                Sub::selection(),
-                Sub::setting("units"),
+            Subscription::batch([
+                Subscription::every("clock", Duration::from_secs(1), ListMsg::Tick),
+                Subscription::selection(),
+                Subscription::setting("units"),
             ])
         } else {
-            Sub::none()
+            Subscription::none()
         }
     }
 }
@@ -466,10 +466,10 @@ fn selection_and_setting_subscriptions_leave_the_view() {
         .subscriptions
         .iter()
         .map(|subscription| match subscription {
-            Subscription::Every(timer) => format!("every:{}:{}", timer.key, timer.interval_ms),
-            Subscription::Selection => "selection".to_owned(),
-            Subscription::Setting(key) => format!("setting:{key}"),
-            Subscription::Extension(extension) => format!("extension:{}", extension.kind),
+            WitSubscription::Every(timer) => format!("every:{}:{}", timer.key, timer.interval_ms),
+            WitSubscription::Selection => "selection".to_owned(),
+            WitSubscription::Setting(key) => format!("setting:{key}"),
+            WitSubscription::Extension(extension) => format!("extension:{}", extension.kind),
         })
         .collect();
     assert_eq!(kinds, ["every:clock:1000", "selection", "setting:units"]);

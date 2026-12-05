@@ -777,7 +777,7 @@ fn a_tasks_array_or_schedules_table_says_where_periodic_work_went() {
         assert_eq!(
             rejected(extra),
             "`[schedules]` and `[[tasks]]` are gone from the manifest: a gadget does periodic \
-             work with `Sub::every` in its `subscriptions`"
+             work with `Subscription::every` in its `subscriptions`"
         );
     }
 }

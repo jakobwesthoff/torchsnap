@@ -29,7 +29,7 @@ use anyhow::{Context as _, Result};
 use clipboard_rs::{Clipboard, ClipboardContent, ClipboardContext};
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::ui::{self, Fact, FactValue, primitives};
-use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, Sub, View};
+use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, Subscription, View};
 use torchsnap_ui_kit::{Action, Actions, Icon};
 
 use crate::platform::clipboard::ClipboardPlatform;
@@ -515,8 +515,8 @@ impl View for HistoryView {
         }
     }
 
-    fn subscriptions(&self) -> Sub<HistoryMsg> {
-        Sub::selection()
+    fn subscriptions(&self) -> Subscription<HistoryMsg> {
+        Subscription::selection()
     }
 }
 

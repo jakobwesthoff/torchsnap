@@ -37,7 +37,7 @@ GPUI rewrite's gadget plan:
   request the gadget started finishes or a timer it subscribed to fires
   (ADR 0044). A gadget can wait in a task with
   `time::sleep(duration)` (`gadgets/gadget-sdk/src/time.rs`) or keep a
-  `Sub::every` timer, and its code runs again when that ends. WASM
+  `Subscription::every` timer, and its code runs again when that ends. WASM
   gadgets still cannot push to the frontend on their own (the `messaging` interface is gone, ADR 0047).
 
 ## The timing problem
@@ -50,7 +50,7 @@ gadget's exports is running.
 
 Three ways were discussed then:
 
-- **(a) Timer poll.** A `Sub::every` timer of one minute whose message
+- **(a) Timer poll.** A `Subscription::every` timer of one minute whose message
   checks the lock's `is-held` and calls `notify` when a session it started
   has ended. Up to 60 s late; a tick due while the Mac sleeps is not made
   up (the host does not catch up missed ticks).

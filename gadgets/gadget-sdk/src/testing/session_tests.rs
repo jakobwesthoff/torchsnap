@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_ui::{Cmd, Effect, Event, OpenRequest, Sub, View, ui};
+use torchsnap_gadget_ui::{Cmd, Effect, Event, OpenRequest, Subscription, View, ui};
 use torchsnap_ui_kit::Slot;
 
 use crate::testing;
@@ -181,11 +181,11 @@ impl View for Checklist {
         })
     }
 
-    fn subscriptions(&self) -> Sub<ChecklistMsg> {
+    fn subscriptions(&self) -> Subscription<ChecklistMsg> {
         if self.mistake == Some(Mistake::SettingsOnTick) {
-            Sub::every("clock", Duration::from_secs(1), ChecklistMsg::Tick)
+            Subscription::every("clock", Duration::from_secs(1), ChecklistMsg::Tick)
         } else {
-            Sub::none()
+            Subscription::none()
         }
     }
 }
@@ -318,7 +318,7 @@ fn close_ends_the_session() {
 #[test]
 fn subscriptions_are_the_view_s_own() {
     let mut checklist = session("");
-    assert_eq!(checklist.subscriptions(), Sub::none());
+    assert_eq!(checklist.subscriptions(), Subscription::none());
     let _ = checklist.send(ChecklistMsg::Make(Mistake::SettingsOnTick));
     assert_eq!(checklist.subscriptions().entries().len(), 1);
 }

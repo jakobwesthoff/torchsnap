@@ -6,7 +6,7 @@ The canonical names live in the WIT of `gadgets/gadget-sdk/wit/`:
 keeps a parallel definition (richer or differently shaped), it lives
 in `crates/torchsnap-host-api/src/commands/types.rs`. The model types the
 host and the SDK share without a WIT boundary in between (`Effect`,
-`ViewRequest`, `Cmd`, `Sub`, the rows and their wire tree) live in the
+`ViewRequest`, `Cmd`, `Subscription`, the rows and their wire tree) live in the
 crate `gadgets/gadget-ui/`. The tree of primitives, its props, `Icon`,
 `Actions` and the shared components live in `gadgets/ui-kit/`
 (`torchsnap-ui-kit`), and the host's decode and checks of every tree in

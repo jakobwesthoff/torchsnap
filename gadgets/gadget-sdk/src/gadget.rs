@@ -45,7 +45,7 @@
 //! `start` has a default.
 
 use serde::{Serialize, de::DeserializeOwned};
-use torchsnap_gadget_ui::{Cmd, QueryResponse, Sub, ui};
+use torchsnap_gadget_ui::{Cmd, QueryResponse, Subscription, ui};
 
 use crate::settings_page::StatsReply;
 
@@ -102,8 +102,8 @@ pub trait Gadget: Sized + 'static {
     /// call. A timer that stays in the list keeps its phase, one that
     /// leaves the list stops. The message of a timer reaches `update` as
     /// `GadgetEvent::Msg`.
-    fn subscriptions(&self) -> Sub<Self::Msg> {
-        Sub::none()
+    fn subscriptions(&self) -> Subscription<Self::Msg> {
+        Subscription::none()
     }
 
     /// Every keystroke without a prefix, and behind one of `PREFIXES`.

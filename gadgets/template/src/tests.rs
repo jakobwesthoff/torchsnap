@@ -78,7 +78,7 @@ fn the_gadget_subscribes_a_heartbeat_timer_every_five_minutes() {
     // tick does follows in the tests below, which fire it by its key.
     assert_eq!(
         testing::subscriptions(&gadget),
-        Sub::every("heartbeat", Duration::from_secs(5 * 60), Command::Heartbeat)
+        Subscription::every("heartbeat", Duration::from_secs(5 * 60), Command::Heartbeat)
     );
 }
 

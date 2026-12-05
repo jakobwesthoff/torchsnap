@@ -290,7 +290,7 @@ and `stop` takes it back. No `thread_local!` is needed.
 | `start(ctx) -> Result<(Self, Cmd<Msg>), String>` | yes | The host enabled the gadget. |
 | `stop(self)` | no | The host disables the gadget. |
 | `update(&mut self, GadgetEvent<Msg>) -> Cmd<Msg>` | no | Everything gadget-wide that is not a query. |
-| `subscriptions(&self) -> Sub<Msg>` | no | The timers the gadget wants, asked for after every call. |
+| `subscriptions(&self) -> Subscription<Msg>` | no | The timers the gadget wants, asked for after every call. |
 | `query(&self, &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>)` | no | Every keystroke without a prefix, and behind one of `PREFIXES`. |
 | `stats(&self, &StatsRequest) -> Result<StatsReply, String>` | no | Rows for a `stats` item of the settings page. |
 | `catalog(&self) -> Vec<ui::Item<Msg>>` | no | The gadget's always-on entries, which the SDK publishes to the host (see [Catalog entries](#catalog-entries)). |
@@ -918,7 +918,7 @@ holds one session's model:
 | `update(&mut self, context, Event<Msg>) -> Cmd<Msg>` | yes | Reacts to one event. |
 | `view(&self) -> ui::Primitive<Msg>` | yes | The whole view as a tree of primitives, every row of its lists and grids included (see [Building a view's tree](#building-a-views-tree)). |
 | `image(&self, key) -> Option<Arc<[u8]>>` | no | The bytes of the image the tree shows under `key` (see [Images](#images)). Default: none, and the image shows its placeholder. |
-| `subscriptions(&self) -> Sub<Msg>` | no | What the session listens to while the model is as it is. |
+| `subscriptions(&self) -> Subscription<Msg>` | no | What the session listens to while the model is as it is. |
 | `close(self, context)` | no | The session ended while the gadget still runs. After a crash it is not called. |
 
 `OpenRequest` holds the launcher's text after the prefix (`query`) and
@@ -928,9 +928,9 @@ an item id). `Event<Msg>` has these variants:
 | Variant | When |
 |---|---|
 | `Query(text)` | The launcher's text after the prefix changed. The host sends only the newest of several that wait. |
-| `Selected { stop_key_path, key }` | The selection rested on an actionable or row: `key` is its key and `stop_key_path` the key path of the tabgroup, list or grid it is in, since a key is unique only among its siblings. Both are `None` when nothing is selected. Only while the view subscribes with `Sub::selection()`. It is also the first event after the open, and one the host sends when a new tree removed the selected key. |
-| `SettingChanged { key, value }` | A setting the view subscribed to with `Sub::setting(key)` changed. |
-| `Msg(msg)` | An action the user ran, a timer of `Sub::every(key, interval, msg)` or a `notify`. |
+| `Selected { stop_key_path, key }` | The selection rested on an actionable or row: `key` is its key and `stop_key_path` the key path of the tabgroup, list or grid it is in, since a key is unique only among its siblings. Both are `None` when nothing is selected. Only while the view subscribes with `Subscription::selection()`. It is also the first event after the open, and one the host sends when a new tree removed the selected key. |
+| `SettingChanged { key, value }` | A setting the view subscribed to with `Subscription::setting(key)` changed. |
+| `Msg(msg)` | An action the user ran, a timer of `Subscription::every(key, interval, msg)` or a `notify`. |
 
 The gadget lists its views in `define_gadget!`. Each view's `Context` is
 the gadget type:
@@ -1335,7 +1335,7 @@ move its cursor. The actionable's `label` is what a screen reader says
 for the cell.
 
 The host draws nothing under a grid. A view that names the selected cell
-draws the line itself: it subscribes with `Sub::selection()`, keeps the
+draws the line itself: it subscribes with `Subscription::selection()`, keeps the
 key `Event::Selected` brings, and puts the line under the grid in its
 tree. The emoji picker (`gadgets/emoji-picker/`) shows the selected
 emoji's shortcode and name there, with the query's matches as the texts'
@@ -1384,8 +1384,8 @@ scroll area, as the one below does, marks that area itself.
 A view loads its detail by subscribing to the selection:
 
 ```rust
-fn subscriptions(&self) -> Sub<Msg> {
-    Sub::selection()
+fn subscriptions(&self) -> Subscription<Msg> {
+    Subscription::selection()
 }
 
 fn update(&mut self, _: &Notes, event: Event<Msg>) -> Cmd<Msg> {
@@ -1922,31 +1922,31 @@ succeeds.
 
 ## Timers
 
-`subscriptions(&self) -> Sub<Msg>` says what the gadget listens to. The
+`subscriptions(&self) -> Subscription<Msg>` says what the gadget listens to. The
 SDK asks for the whole list after every call, so a timer runs while it
 is in the list and stops when it leaves it.
 
 ```rust
-fn subscriptions(&self) -> Sub<Command> {
+fn subscriptions(&self) -> Subscription<Command> {
     if self.polling {
-        Sub::every("poll", Duration::from_secs(5), Command::Poll)
+        Subscription::every("poll", Duration::from_secs(5), Command::Poll)
     } else {
-        Sub::none()
+        Subscription::none()
     }
 }
 ```
 
-`Sub::every(key, interval, msg)` delivers a copy of `msg` (so `Msg` is
+`Subscription::every(key, interval, msg)` delivers a copy of `msg` (so `Msg` is
 `Clone` here) to `update` as `GadgetEvent::Msg` every `interval`. A timer that stays in the list with
 the same interval keeps its phase. A shorter interval than 50 ms runs at
 50 ms, a longer one than `u32::MAX` milliseconds (about 49.7 days) is cut
 to it, a gadget keeps at most 16 timers (the host drops the rest with a
 warn record), and of two timers with the same key the
-first counts. `Sub::batch` joins several lists. A tick carries no user
+first counts. `Subscription::batch` joins several lists. A tick carries no user
 action, so its `Cmd` honours `rerun_query`, `report_problem` and
 `clear_problem` only.
 
-`Sub::selection` and `Sub::setting` have no effect at gadget scope; the
+`Subscription::selection` and `Subscription::setting` have no effect at gadget scope; the
 host drops them with a warn record.
 
 ---
@@ -2179,8 +2179,8 @@ the timer's message reaches `update`. The calculator's retention cleanup
 runs every 30 minutes:
 
 ```rust
-fn subscriptions(&self) -> Sub<Command> {
-    Sub::every(
+fn subscriptions(&self) -> Subscription<Command> {
+    Subscription::every(
         "retention-cleanup",
         Duration::from_secs(30 * 60),
         Command::CleanUp,
@@ -2199,7 +2199,7 @@ GadgetEvent::Msg(Command::CleanUp) => {
 
 A manifest with a `[schedules]` table or a `[[tasks]]` array is refused:
 "`[schedules]` and `[[tasks]]` are gone from the manifest: a gadget does
-periodic work with `Sub::every` in its `subscriptions`" (ADR 0061).
+periodic work with `Subscription::every` in its `subscriptions`" (ADR 0061).
 
 Semantics:
 

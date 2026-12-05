@@ -202,7 +202,9 @@ pub fn session_view(id: u64) -> Option<&'static str> {
 
 /// The subscriptions of session `id` of the view `V` now.
 #[cfg(feature = "testing")]
-pub(crate) fn subscriptions_of<V: View>(id: u64) -> Option<torchsnap_gadget_ui::Sub<V::Msg>> {
+pub(crate) fn subscriptions_of<V: View>(
+    id: u64,
+) -> Option<torchsnap_gadget_ui::Subscription<V::Msg>> {
     SESSIONS.with(|sessions| {
         let sessions = sessions.borrow();
         let model = sessions.get(&id)?.model.downcast_ref::<V>()?;
@@ -679,7 +681,7 @@ fn event<V: View>(model: &V, event: wit::Event) -> Option<Event<V::Msg>> {
                 .into_entries()
                 .into_iter()
                 .find_map(|entry| match entry {
-                    torchsnap_gadget_ui::SubEntry::Every(timer) if timer.key() == key => {
+                    torchsnap_gadget_ui::SubscriptionEntry::Every(timer) if timer.key() == key => {
                         Some(timer.message())
                     }
                     _ => None,

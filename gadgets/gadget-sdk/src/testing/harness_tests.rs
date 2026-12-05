@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_ui::{Cmd, Effect, Sub};
+use torchsnap_gadget_ui::{Cmd, Effect, Subscription};
 
 use super::*;
 use crate::StartError;
@@ -169,11 +169,11 @@ impl Gadget for Net {
         }
     }
 
-    fn subscriptions(&self) -> Sub<Msg> {
+    fn subscriptions(&self) -> Subscription<Msg> {
         if self.ticking {
-            Sub::every("tock", Duration::from_secs(5), Msg::Tock)
+            Subscription::every("tock", Duration::from_secs(5), Msg::Tock)
         } else {
-            Sub::none()
+            Subscription::none()
         }
     }
 }

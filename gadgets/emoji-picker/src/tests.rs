@@ -353,7 +353,7 @@ fn a_cell_is_its_emoji_in_a_frame_that_marks_the_selection() {
 fn the_picker_listens_to_the_selection() {
     let gadget = started();
     let session = picker(&gadget, "");
-    assert_eq!(session.subscriptions(), Sub::selection());
+    assert_eq!(session.subscriptions(), Subscription::selection());
 }
 
 #[test]
