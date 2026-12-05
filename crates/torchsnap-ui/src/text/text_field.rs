@@ -20,7 +20,9 @@
 //! handle.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::ops::Range;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
@@ -154,11 +156,112 @@ pub enum TextFieldEvent {
 // Text for assistive technology
 // =========================================================
 
-/// The text run node holding the whole line. A screen reader reads the
-/// field's text and echoes typed characters from it. A character is a
-/// grapheme, the unit the caret moves by, so the lengths (in UTF-8 bytes)
-/// are per grapheme.
-fn text_run(text: &str) -> gpui::accesskit::Node {
+/// What the field measured of its painted line in one frame, kept for the
+/// text run node. The node is described in `render`, one step before
+/// layout, so the line of the same frame reaches it through a cell that
+/// `TextElement::prepaint` fills.
+struct LineMeasure {
+    line: ShapedLine,
+    /// Where the text element sits in the window, in logical pixels.
+    bounds: Bounds<Pixels>,
+    scroll_x: Pixels,
+    /// Physical pixels per logical pixel. Node bounds are physical.
+    scale: f32,
+}
+
+/// Where the characters of a text run are on screen, in the physical
+/// window pixels AccessKit nodes use. Positions and widths are relative to
+/// the left edge of `bounds`, one per grapheme like the run's lengths.
+struct RunGeometry {
+    bounds: gpui::accesskit::Rect,
+    positions: Vec<f32>,
+    widths: Vec<f32>,
+    word_starts: Vec<u8>,
+}
+
+/// Whether the field measures its line for assistive technology: only
+/// while a reader is connected, and never for a masked field, whose
+/// characters are not exposed.
+fn should_measure(active: bool, masked: bool) -> bool {
+    active && !masked
+}
+
+/// Grapheme indices at which the editor's words start (`EditorState`
+/// moves by the same UAX 29 words). AccessKit stores them as `u8`, and the
+/// consumer casts the end caret's index to `u8` as well, so a run of more
+/// than 255 graphemes gets none rather than boundaries that wrap around.
+fn word_starts(text: &str) -> Vec<u8> {
+    if text.graphemes(true).count() > usize::from(u8::MAX) {
+        return Vec::new();
+    }
+    text.unicode_word_indices()
+        .map(|(start, _)| {
+            u8::try_from(text[..start].graphemes(true).count())
+                .expect("a word starts inside at most 255 graphemes")
+        })
+        .collect()
+}
+
+impl RunGeometry {
+    /// `None` when the measured line shows other text than `text` (the field
+    /// was edited after the line was shaped), as positions of the wrong
+    /// text would not match the run's lengths.
+    fn measure(text: &str, measure: &LineMeasure) -> Option<Self> {
+        let scale = measure.scale;
+        // The text element is as tall as one line; a scrolled field draws
+        // its line shifted left, so the run starts left of the element.
+        let left = f32::from(measure.bounds.left() - measure.scroll_x) * scale;
+        let top = f32::from(measure.bounds.top()) * scale;
+        let bottom = f32::from(measure.bounds.bottom()) * scale;
+        let rect = |width: f32| gpui::accesskit::Rect {
+            x0: f64::from(left),
+            y0: f64::from(top),
+            x1: f64::from(left + width),
+            y1: f64::from(bottom),
+        };
+
+        // An empty field shows its placeholder in the measured line, which
+        // is no text of the run. The run keeps a zero-width box where the
+        // caret sits.
+        if text.is_empty() {
+            return Some(Self {
+                bounds: rect(0.),
+                positions: Vec::new(),
+                widths: Vec::new(),
+                word_starts: Vec::new(),
+            });
+        }
+        if measure.line.text.as_ref() != text {
+            return None;
+        }
+
+        let line_width = f32::from(measure.line.width) * scale;
+        let positions: Vec<f32> = text
+            .grapheme_indices(true)
+            .map(|(start, _)| f32::from(measure.line.x_for_index(start)) * scale)
+            .collect();
+        let widths = positions
+            .iter()
+            .enumerate()
+            .map(|(index, position)| {
+                let end = positions.get(index + 1).copied().unwrap_or(line_width);
+                (end - position).max(0.)
+            })
+            .collect();
+        Some(Self {
+            bounds: rect(line_width),
+            positions,
+            widths,
+            word_starts: word_starts(text),
+        })
+    }
+}
+
+/// The run node of the whole line, with the geometry when there is some.
+/// A screen reader reads the field's text and echoes typed characters from
+/// it. A character is a grapheme, the unit the caret moves by, so the
+/// lengths (in UTF-8 bytes) are per grapheme.
+fn text_run(text: &str, geometry: Option<&RunGeometry>) -> gpui::accesskit::Node {
     let mut run = gpui::accesskit::Node::new(Role::TextRun);
     run.set_value(text);
     run.set_character_lengths(
@@ -166,7 +269,22 @@ fn text_run(text: &str) -> gpui::accesskit::Node {
             .map(|grapheme| u8::try_from(grapheme.len()).unwrap_or(u8::MAX))
             .collect::<Vec<_>>(),
     );
+    if let Some(geometry) = geometry {
+        run.set_bounds(geometry.bounds);
+        run.set_character_positions(geometry.positions.clone());
+        run.set_character_widths(geometry.widths.clone());
+        run.set_word_starts(geometry.word_starts.clone());
+        // The consumer computes no bounding boxes of a run without a
+        // direction.
+        run.set_text_direction(gpui::accesskit::TextDirection::LeftToRight);
+    }
     run
+}
+
+/// The run node for `text` as `measure` describes the painted line.
+fn run_node(text: &str, measure: Option<&LineMeasure>) -> gpui::accesskit::Node {
+    let geometry = measure.and_then(|measure| RunGeometry::measure(text, measure));
+    text_run(text, geometry.as_ref())
 }
 
 /// Where the caret (a collapsed selection) or the selection sits in the
@@ -237,6 +355,9 @@ pub struct TextField {
     last_bounds: Option<Bounds<Pixels>>,
     /// How far the text is shifted left so the cursor stays visible.
     scroll_x: Pixels,
+    /// The line of the current frame for the text run node, filled by the
+    /// text element's prepaint and emptied by the node's callback.
+    a11y_measure: Rc<RefCell<Option<LineMeasure>>>,
     is_selecting: bool,
     cursor_visible: bool,
     /// Whether the blink task runs. It is false for a field that gained focus
@@ -290,6 +411,7 @@ impl TextField {
             last_layout: None,
             last_bounds: None,
             scroll_x: px(0.),
+            a11y_measure: Rc::default(),
             is_selecting: false,
             cursor_visible: false,
             blinking: false,
@@ -1086,6 +1208,7 @@ impl gpui::Element for TextElement {
             );
         }
 
+        let a11y_active = window.is_a11y_active();
         let line = prepaint.line.clone();
         let selection = prepaint.selection.take();
         let cursor = prepaint.cursor.take();
@@ -1109,7 +1232,15 @@ impl gpui::Element for TextElement {
         });
 
         let scroll_x = prepaint.scroll_x;
+        let scale = window.scale_factor();
         self.field.update(cx, |field, _| {
+            *field.a11y_measure.borrow_mut() =
+                should_measure(a11y_active, field.masked).then(|| LineMeasure {
+                    line: line.clone(),
+                    bounds,
+                    scroll_x,
+                    scale,
+                });
             field.last_layout = Some(line);
             field.last_bounds = Some(bounds);
             field.scroll_x = scroll_x;
@@ -1142,13 +1273,15 @@ impl Render for TextField {
         let selection = self.state.selection();
         let option = self.exposed_active_option().cloned();
         let reversed = self.state.is_reversed();
+        let measure = self.a11y_measure.clone();
         let root = self.accessible().apply_with_children(root, move |builder| {
             let Some(text) = text else {
                 return;
             };
             let run = builder.synthetic_node_id("text");
             let caret = text_selection(run, &text, selection, reversed);
-            builder.push_child(run, text_run(&text));
+            let measure = measure.take();
+            builder.push_child(run, run_node(&text, measure.as_ref()));
             builder.parent_node().set_text_selection(caret);
             if let Some(option) = option {
                 let id = builder.synthetic_node_id(("option", &option.key));
@@ -1677,7 +1810,7 @@ mod tests {
         // "a", e + combining accent (3 bytes), a CJK character (3 bytes),
         // an emoji (4 bytes).
         let text = "ae\u{301}\u{4e2d}\u{1f44d}";
-        let run = text_run(text);
+        let run = text_run(text, None);
         assert_eq!(run.role(), Role::TextRun);
         assert_eq!(run.value(), Some(text));
         assert_eq!(run.character_lengths(), &[1, 3, 3, 4]);
@@ -1685,9 +1818,236 @@ mod tests {
 
     #[test]
     fn the_text_run_of_an_empty_field_has_no_characters() {
-        let run = text_run("");
+        let run = text_run("", None);
         assert_eq!(run.value(), Some(""));
         assert!(run.character_lengths().is_empty());
+    }
+
+    // =========================================================
+    // Where the text run is on screen
+    // =========================================================
+
+    /// `text` shaped by the test window's text system, like the field
+    /// shapes its display text.
+    fn shaped(text: &str, cx: &mut VisualTestContext) -> ShapedLine {
+        cx.update(|window, _| {
+            let runs = if text.is_empty() {
+                Vec::new()
+            } else {
+                vec![TextRun {
+                    len: text.len(),
+                    font: gpui::font("Inter"),
+                    color: theme::Palette::light().text_primary,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                }]
+            };
+            window.text_system().shape_line(
+                SharedString::from(text.to_owned()),
+                px(14.),
+                &runs,
+                None,
+            )
+        })
+    }
+
+    /// A measure of `line` in a text element at (20, 10), 100 by 16
+    /// logical pixels.
+    fn measure_of(line: ShapedLine, scroll_x: f32, scale: f32) -> LineMeasure {
+        LineMeasure {
+            line,
+            bounds: Bounds::new(point(px(20.), px(10.)), size(px(100.), px(16.))),
+            scroll_x: px(scroll_x),
+            scale,
+        }
+    }
+
+    fn geometry_of(text: &str, measure: &LineMeasure) -> RunGeometry {
+        RunGeometry::measure(text, measure).expect("the line shows this text")
+    }
+
+    #[gpui::test]
+    fn a_run_has_one_position_and_width_per_grapheme(cx: &mut TestAppContext) {
+        let (_, _, cx) = host(cx);
+        // "a", e + combining accent, a CJK character, "x".
+        let text = "ae\u{301}\u{4e2d}x";
+        let measure = measure_of(shaped(text, cx), 0., 1.);
+        let geometry = geometry_of(text, &measure);
+        let run = text_run(text, Some(&geometry));
+
+        let positions = run.character_positions().expect("positions are set");
+        let widths = run.character_widths().expect("widths are set");
+        assert_eq!(positions.len(), 4);
+        assert_eq!(widths.len(), run.character_lengths().len());
+        assert_eq!(positions[0], 0.);
+        for index in 0..3 {
+            assert!(
+                positions[index] < positions[index + 1],
+                "grapheme {index} starts left of grapheme {}",
+                index + 1
+            );
+            assert!(
+                (positions[index] + widths[index] - positions[index + 1]).abs() < 1e-3,
+                "grapheme {index} ends where the next starts"
+            );
+        }
+        let bounds = run.bounds().expect("bounds are set");
+        let end = positions[3] + widths[3];
+        assert!((end - (bounds.x1 - bounds.x0) as f32).abs() < 1e-3);
+    }
+
+    #[gpui::test]
+    fn the_run_bounds_are_window_relative_physical_pixels(cx: &mut TestAppContext) {
+        let (_, _, cx) = host(cx);
+        let line = shaped("torch", cx);
+        let width = f32::from(line.width);
+        let measure = measure_of(line, 0., 2.);
+        let run = text_run("torch", Some(&geometry_of("torch", &measure)));
+        let bounds = run.bounds().expect("bounds are set");
+        assert_eq!((bounds.x0, bounds.y0, bounds.y1), (40., 20., 52.));
+        assert!((bounds.x1 - (40. + f64::from(width) * 2.)).abs() < 1e-3);
+    }
+
+    #[gpui::test]
+    fn the_positions_scale_with_the_display(cx: &mut TestAppContext) {
+        let (_, _, cx) = host(cx);
+        let line = shaped("torch", cx);
+        let one = geometry_of("torch", &measure_of(line.clone(), 0., 1.));
+        let two = geometry_of("torch", &measure_of(line, 0., 2.));
+        for (a, b) in one.positions.iter().zip(&two.positions) {
+            assert!((a * 2. - b).abs() < 1e-3);
+        }
+        for (a, b) in one.widths.iter().zip(&two.widths) {
+            assert!((a * 2. - b).abs() < 1e-3);
+        }
+    }
+
+    #[gpui::test]
+    fn a_scrolled_field_moves_the_run_left_and_keeps_the_positions(cx: &mut TestAppContext) {
+        let (_, _, cx) = host(cx);
+        let line = shaped("torch", cx);
+        let still = geometry_of("torch", &measure_of(line.clone(), 0., 2.));
+        let scrolled = geometry_of("torch", &measure_of(line, 30., 2.));
+        assert_eq!(still.bounds.x0 - scrolled.bounds.x0, 60.);
+        assert_eq!(still.bounds.x1 - scrolled.bounds.x1, 60.);
+        assert_eq!(still.positions, scrolled.positions);
+    }
+
+    #[gpui::test]
+    fn an_empty_field_has_a_zero_width_box_and_no_characters(cx: &mut TestAppContext) {
+        let (_, _, cx) = host(cx);
+        // The line of an empty field shows the placeholder.
+        let measure = measure_of(shaped("Search", cx), 0., 1.);
+        let run = text_run("", Some(&geometry_of("", &measure)));
+        let bounds = run.bounds().expect("bounds are set");
+        assert_eq!((bounds.x0, bounds.x1), (20., 20.));
+        assert_eq!((bounds.y0, bounds.y1), (10., 26.));
+        assert_eq!(run.character_positions(), Some(&[][..]));
+        assert_eq!(run.character_widths(), Some(&[][..]));
+    }
+
+    #[gpui::test]
+    fn a_run_with_geometry_declares_left_to_right(cx: &mut TestAppContext) {
+        let (_, _, cx) = host(cx);
+        let measure = measure_of(shaped("torch", cx), 0., 1.);
+        let run = text_run("torch", Some(&geometry_of("torch", &measure)));
+        assert_eq!(
+            run.text_direction(),
+            Some(gpui::accesskit::TextDirection::LeftToRight)
+        );
+    }
+
+    #[test]
+    fn a_run_without_geometry_has_none_of_it() {
+        let run = text_run("torch", None);
+        assert_eq!(run.bounds(), None);
+        assert_eq!(run.character_positions(), None);
+        assert_eq!(run.character_widths(), None);
+        assert!(run.word_starts().is_empty());
+        assert_eq!(run.text_direction(), None);
+    }
+
+    #[gpui::test]
+    fn the_run_carries_the_word_starts(cx: &mut TestAppContext) {
+        let (_, _, cx) = host(cx);
+        let measure = measure_of(shaped("ab cd", cx), 0., 1.);
+        let run = text_run("ab cd", Some(&geometry_of("ab cd", &measure)));
+        assert_eq!(run.word_starts(), &[0, 3]);
+    }
+
+    #[test]
+    fn words_start_where_the_editor_words_start() {
+        assert_eq!(word_starts("hello world"), [0, 6]);
+    }
+
+    #[test]
+    fn leading_spaces_and_punctuation_are_no_word_starts() {
+        assert_eq!(word_starts("  hello, don't  x"), [2, 9, 16]);
+    }
+
+    #[test]
+    fn word_starts_count_graphemes_not_bytes_or_scalars() {
+        // e + combining accent is one grapheme, three bytes, two scalars.
+        assert_eq!(word_starts("e\u{301} yz"), [0, 2]);
+        assert_eq!(word_starts("\u{1f44d} yz"), [2]);
+    }
+
+    #[test]
+    fn text_without_words_has_no_word_starts() {
+        assert_eq!(word_starts(""), Vec::<u8>::new());
+        assert_eq!(word_starts("  ..  "), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn a_line_of_255_graphemes_keeps_its_word_starts() {
+        let text = format!("ab {}", "c".repeat(252));
+        assert_eq!(text.graphemes(true).count(), 255);
+        assert_eq!(word_starts(&text), [0, 3]);
+    }
+
+    #[test]
+    fn a_line_of_256_graphemes_has_no_word_starts() {
+        // The end caret of this run has index 256, which wraps to 0 as a u8.
+        let text = format!("ab {}", "c".repeat(253));
+        assert_eq!(text.graphemes(true).count(), 256);
+        assert_eq!(word_starts(&text), Vec::<u8>::new());
+    }
+
+    #[gpui::test]
+    fn a_line_of_other_text_gives_no_geometry(cx: &mut TestAppContext) {
+        let (_, _, cx) = host(cx);
+        let measure = measure_of(shaped("torch", cx), 0., 1.);
+        assert!(RunGeometry::measure("torches", &measure).is_none());
+    }
+
+    #[gpui::test]
+    fn a_stale_measure_leaves_the_characters_but_no_geometry(cx: &mut TestAppContext) {
+        let (_, _, cx) = host(cx);
+        let measure = measure_of(shaped("torch", cx), 0., 1.);
+        let run = run_node("torches", Some(&measure));
+        assert_eq!(run.value(), Some("torches"));
+        assert_eq!(run.character_lengths().len(), 7);
+        assert_eq!(run.bounds(), None);
+        assert_eq!(run.character_positions(), None);
+    }
+
+    #[gpui::test]
+    fn a_measure_for_the_text_gives_the_run_its_geometry(cx: &mut TestAppContext) {
+        let (_, _, cx) = host(cx);
+        let measure = measure_of(shaped("torch", cx), 0., 1.);
+        let run = run_node("torch", Some(&measure));
+        assert_eq!(run.character_positions().map(<[f32]>::len), Some(5));
+        assert!(run.bounds().is_some());
+        assert!(run_node("torch", None).bounds().is_none());
+    }
+
+    #[test]
+    fn the_line_is_measured_only_for_a_connected_reader_and_never_masked() {
+        assert!(should_measure(true, false));
+        assert!(!should_measure(false, false));
+        assert!(!should_measure(true, true));
+        assert!(!should_measure(false, true));
     }
 
     #[test]
