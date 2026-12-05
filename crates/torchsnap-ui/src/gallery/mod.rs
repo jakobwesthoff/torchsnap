@@ -6,18 +6,39 @@
 //!
 //! A story is a plain function that returns one state of a component as
 //! an element. `examples/gallery.rs` shows all of them in a window, and
-//! the visual tests render the same functions in light and dark, so the
-//! gallery and the references cannot drift apart.
+//! the visual tests (`tests/visual.rs`) render every registered story in
+//! light and dark, so the gallery and the references cannot drift apart.
 //!
-//! Each component's owner writes a `STORIES` slice in a module next to
-//! this one and names it in [`SOURCES`].
+//! # Adding stories
+//!
+//! 1. Write a `STORIES` slice in a module next to this one, or in the
+//!    module of the existing group of components:
+//!    `pub const STORIES: &[Story] = &[Story::new("Button", "primary",
+//!    primary)]`. `group` names the component, `name` the state. Both
+//!    stay stable, since the references are named after them.
+//! 2. Name the module's slice in [`SOURCES`], in the order the gallery
+//!    shows it.
+//! 3. Run `just test-visual-update`, look at the new PNGs in
+//!    `tests/references/` and commit them with the story.
+//!
+//! A story is built each time the gallery redraws, so state that must
+//! survive a frame (an entity, a scroll position) lives in keyed window
+//! state, not in the story function. The visual window leaves
+//! [`DEFAULT_SIZE`] points for the story, plus 16 points of padding on
+//! each side. A story that needs more room gives its size with
+//! [`Story::sized`].
 
 pub mod base_controls;
+pub mod containers;
+pub mod layout;
 pub mod markdown;
 pub mod modal;
+pub mod scroll;
 pub mod select;
 pub mod shortcut_recorder;
 pub mod slider;
+pub mod text_field;
+pub mod theme;
 
 use gpui::{AnyElement, App, Context, Render, Subscription, Window, div, prelude::*};
 
@@ -28,17 +49,64 @@ use crate::theme::{Metrics, Theme};
 pub struct Story {
     pub group: &'static str,
     pub name: &'static str,
+    /// The visual window's width and height in points, around the padding.
+    /// `None` takes [`DEFAULT_SIZE`].
+    pub size: Option<(f32, f32)>,
     pub render: fn(&mut Window, &mut App) -> AnyElement,
+}
+
+/// The visual window of a story that gives no size: room for one control
+/// with its shadow and focus ring.
+pub const DEFAULT_SIZE: (f32, f32) = (360.0, 96.0);
+
+/// Sample text in the theme's primary text colour. Plain text in a story
+/// would paint black, which vanishes on the dark card.
+pub fn sample_text(text: &'static str, cx: &App) -> gpui::Div {
+    div()
+        .text_color(crate::theme::palette(cx).text_primary)
+        .child(text)
+}
+
+impl Story {
+    pub const fn new(
+        group: &'static str,
+        name: &'static str,
+        render: fn(&mut Window, &mut App) -> AnyElement,
+    ) -> Self {
+        Self {
+            group,
+            name,
+            size: None,
+            render,
+        }
+    }
+
+    /// The story in a visual window of `width` by `height` points.
+    pub const fn sized(mut self, width: f32, height: f32) -> Self {
+        self.size = Some((width, height));
+        self
+    }
+
+    /// The size of the story's visual window.
+    pub fn window_size(&self) -> (f32, f32) {
+        self.size.unwrap_or(DEFAULT_SIZE)
+    }
 }
 
 /// The story slices of all components, in the order the gallery shows
 /// them.
 pub const SOURCES: &[&[Story]] = &[
+    theme::STORIES,
+    base_controls::STORIES,
+    layout::STORIES,
+    containers::STORIES,
+    scroll::STORIES,
     slider::STORIES,
     markdown::STORIES,
     modal::STORIES,
     shortcut_recorder::STORIES,
     select::STORIES,
+    text_field::STORIES,
 ];
 
 /// Every registered story.
@@ -135,6 +203,7 @@ mod tests {
         Story {
             group,
             name,
+            size: None,
             render: |_, _| div().h(px(40.)).into_any_element(),
         }
     }
@@ -154,6 +223,52 @@ mod tests {
             story("Button", "default"),
         ];
         assert_eq!(first_duplicate(&list), Some(("Button", "default")));
+    }
+
+    #[test]
+    fn the_registry_lists_every_component_group() {
+        let groups: Vec<&str> = stories().iter().map(|story| story.group).collect();
+        for expected in [
+            "Theme",
+            "Button",
+            "Switch",
+            "Filter pill",
+            "Banner",
+            "Section",
+            "Row",
+            "Stat row",
+            "Sidebar",
+            "Window chrome",
+            "Disclosure",
+            "Drop zone",
+            "Tooltip",
+            "Scroll view",
+            "Virtual list",
+            "Slider",
+            "MarkdownView",
+            "Modal",
+            "ShortcutRecorder",
+            "Select",
+            "Popover",
+            "Text field",
+        ] {
+            assert!(groups.contains(&expected), "no story for {expected}");
+        }
+    }
+
+    #[gpui::test]
+    fn every_registered_story_is_drawn_with_a_height(cx: &mut TestAppContext) {
+        let list = stories();
+        let (_, cx) = cx.add_window_view(|window, cx| Gallery::new(list.clone(), window, cx));
+        for story in list {
+            // `debug_bounds` wants a `'static` selector. A test run may leak it.
+            let selector: &'static str =
+                Box::leak(format!("story-{}-{}", story.group, story.name).into_boxed_str());
+            let bounds = cx
+                .debug_bounds(selector)
+                .unwrap_or_else(|| panic!("{selector} is not drawn"));
+            assert!(f32::from(bounds.size.height) > 0.0, "{selector} is empty");
+        }
     }
 
     #[gpui::test]

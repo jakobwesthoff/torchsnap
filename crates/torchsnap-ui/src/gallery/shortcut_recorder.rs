@@ -18,36 +18,12 @@ use crate::controls::shortcut_recorder::{KeySource, ShortcutRecorder};
 const GROUP: &str = "ShortcutRecorder";
 
 pub const STORIES: &[Story] = &[
-    Story {
-        group: GROUP,
-        name: "idle",
-        render: idle,
-    },
-    Story {
-        group: GROUP,
-        name: "disabled",
-        render: disabled,
-    },
-    Story {
-        group: GROUP,
-        name: "recording waiting",
-        render: recording_waiting,
-    },
-    Story {
-        group: GROUP,
-        name: "recording modifiers",
-        render: recording_modifiers,
-    },
-    Story {
-        group: GROUP,
-        name: "recording complete",
-        render: recording_complete,
-    },
-    Story {
-        group: GROUP,
-        name: "recording rejected",
-        render: recording_rejected,
-    },
+    Story::new(GROUP, "idle", idle),
+    Story::new(GROUP, "disabled", disabled),
+    Story::new(GROUP, "recording waiting", recording_waiting),
+    Story::new(GROUP, "recording modifiers", recording_modifiers),
+    Story::new(GROUP, "recording complete", recording_complete),
+    Story::new(GROUP, "recording rejected", recording_rejected),
 ];
 
 /// A key source that does nothing.

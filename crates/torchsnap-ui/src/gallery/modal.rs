@@ -69,21 +69,9 @@ fn primary_disabled(_: &mut Window, cx: &mut App) -> AnyElement {
 }
 
 pub const STORIES: &[Story] = &[
-    Story {
-        group: "Modal",
-        name: "confirm",
-        render: confirm,
-    },
-    Story {
-        group: "Modal",
-        name: "destructive",
-        render: destructive,
-    },
-    Story {
-        group: "Modal",
-        name: "primary disabled",
-        render: primary_disabled,
-    },
+    Story::new("Modal", "confirm", confirm).sized(480.0, 300.0),
+    Story::new("Modal", "destructive", destructive).sized(480.0, 300.0),
+    Story::new("Modal", "primary disabled", primary_disabled).sized(480.0, 300.0),
 ];
 
 #[cfg(test)]

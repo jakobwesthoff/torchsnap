@@ -14,26 +14,10 @@ use crate::markdown::parse::parse;
 use crate::markdown::view::MarkdownView;
 
 pub const STORIES: &[Story] = &[
-    Story {
-        group: "MarkdownView",
-        name: "release notes",
-        render: release_notes,
-    },
-    Story {
-        group: "MarkdownView",
-        name: "nested lists",
-        render: nested_lists,
-    },
-    Story {
-        group: "MarkdownView",
-        name: "code and inline styles",
-        render: code_and_inline,
-    },
-    Story {
-        group: "MarkdownView",
-        name: "dropped content",
-        render: dropped_content,
-    },
+    Story::new("MarkdownView", "release notes", release_notes).sized(480.0, 280.0),
+    Story::new("MarkdownView", "nested lists", nested_lists).sized(480.0, 280.0),
+    Story::new("MarkdownView", "code and inline styles", code_and_inline).sized(480.0, 280.0),
+    Story::new("MarkdownView", "dropped content", dropped_content).sized(480.0, 280.0),
 ];
 
 /// A view whose links go nowhere: the gallery has no opener.

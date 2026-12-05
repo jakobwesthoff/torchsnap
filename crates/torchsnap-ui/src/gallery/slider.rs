@@ -11,36 +11,12 @@ use super::Story;
 use crate::controls::slider::Slider;
 
 pub const STORIES: &[Story] = &[
-    Story {
-        group: "Slider",
-        name: "default",
-        render: default,
-    },
-    Story {
-        group: "Slider",
-        name: "unit",
-        render: unit,
-    },
-    Story {
-        group: "Slider",
-        name: "fixed-label",
-        render: fixed_label,
-    },
-    Story {
-        group: "Slider",
-        name: "at-minimum",
-        render: at_minimum,
-    },
-    Story {
-        group: "Slider",
-        name: "at-maximum",
-        render: at_maximum,
-    },
-    Story {
-        group: "Slider",
-        name: "disabled",
-        render: disabled,
-    },
+    Story::new("Slider", "default", default),
+    Story::new("Slider", "unit", unit),
+    Story::new("Slider", "fixed-label", fixed_label),
+    Story::new("Slider", "at-minimum", at_minimum),
+    Story::new("Slider", "at-maximum", at_maximum),
+    Story::new("Slider", "disabled", disabled),
 ];
 
 /// A slider in the width a settings row gives it.

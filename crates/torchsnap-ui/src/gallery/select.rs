@@ -14,41 +14,13 @@ use crate::overlay::popover::Popover;
 use crate::theme;
 
 pub const STORIES: &[Story] = &[
-    Story {
-        group: "Select",
-        name: "placeholder",
-        render: placeholder,
-    },
-    Story {
-        group: "Select",
-        name: "selected",
-        render: selected,
-    },
-    Story {
-        group: "Select",
-        name: "disabled",
-        render: disabled,
-    },
-    Story {
-        group: "Select",
-        name: "open",
-        render: open,
-    },
-    Story {
-        group: "Select",
-        name: "multi open",
-        render: multi_open,
-    },
-    Story {
-        group: "Select",
-        name: "long list open",
-        render: long_list_open,
-    },
-    Story {
-        group: "Popover",
-        name: "open",
-        render: popover_open,
-    },
+    Story::new("Select", "placeholder", placeholder),
+    Story::new("Select", "selected", selected),
+    Story::new("Select", "disabled", disabled),
+    Story::new("Select", "open", open).sized(360.0, 216.0),
+    Story::new("Select", "multi open", multi_open).sized(360.0, 216.0),
+    Story::new("Select", "long list open", long_list_open).sized(360.0, 296.0),
+    Story::new("Popover", "open", popover_open).sized(360.0, 156.0),
 ];
 
 fn levels() -> Vec<SelectOption> {

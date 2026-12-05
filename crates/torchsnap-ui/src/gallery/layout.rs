@@ -1,0 +1,149 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Stories of the layout components. The sample texts are demo content,
+//! not strings of the product.
+
+use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
+
+use super::{Story, sample_text};
+use crate::controls::switch::Switch;
+use crate::icon::Icon;
+use crate::layout::banner::{Banner, BannerKind};
+use crate::layout::row::Row;
+use crate::layout::section::Section;
+use crate::layout::sidebar::{Sidebar, SidebarGroup, SidebarItem};
+use crate::layout::stat_row::StatRow;
+use crate::layout::window_chrome::WindowChrome;
+
+pub const STORIES: &[Story] = &[
+    Story::new("Banner", "error", banner_error).sized(480.0, 96.0),
+    Story::new("Banner", "info with action", banner_info).sized(480.0, 96.0),
+    Story::new("Banner", "notice with dismiss", banner_notice).sized(480.0, 96.0),
+    Story::new("Section", "rows", section).sized(480.0, 200.0),
+    Story::new("Row", "with description", row).sized(480.0, 120.0),
+    Story::new("Row", "disabled", row_disabled).sized(480.0, 120.0),
+    Story::new("Stat row", "default", stat_row).sized(360.0, 100.0),
+    Story::new("Sidebar", "groups", sidebar).sized(240.0, 320.0),
+    Story::new("Window chrome", "titled", window_chrome).sized(420.0, 200.0),
+    Story::new("Window chrome", "untitled", window_chrome_untitled).sized(420.0, 200.0),
+];
+
+fn banner_error(_: &mut Window, _: &mut App) -> AnyElement {
+    Banner::new(
+        "story-banner-error",
+        BannerKind::Error,
+        "The gadget could not be loaded.",
+    )
+    .into_any_element()
+}
+
+fn banner_info(_: &mut Window, _: &mut App) -> AnyElement {
+    Banner::new(
+        "story-banner-info",
+        BannerKind::Info,
+        "A restart applies the new hotkey.",
+    )
+    .action("Restart", |_, _| {})
+    .into_any_element()
+}
+
+fn banner_notice(_: &mut Window, _: &mut App) -> AnyElement {
+    Banner::new(
+        "story-banner-notice",
+        BannerKind::Notice,
+        "12 log lines were dropped.",
+    )
+    .dismiss("Dismiss", |_, _| {})
+    .into_any_element()
+}
+
+fn section(_: &mut Window, _: &mut App) -> AnyElement {
+    Section::new("story-section")
+        .title("General")
+        .child(
+            Row::new("story-section-login", "Launch at login").control(Switch::new(
+                "story-section-login-switch",
+                true,
+                "Launch at login",
+            )),
+        )
+        .child(
+            Row::new("story-section-updates", "Check for updates").control(Switch::new(
+                "story-section-updates-switch",
+                false,
+                "Check for updates",
+            )),
+        )
+        .into_any_element()
+}
+
+fn row(_: &mut Window, _: &mut App) -> AnyElement {
+    Row::new("story-row", "Launch at login")
+        .description("Starts Torchsnap when you log in.")
+        .control(Switch::new("story-row-switch", true, "Launch at login"))
+        .into_any_element()
+}
+
+fn row_disabled(_: &mut Window, _: &mut App) -> AnyElement {
+    Row::new("story-row-disabled", "Launch at login")
+        .description("Managed by your organisation.")
+        .control(Switch::new("story-row-disabled-switch", true, "Launch at login").disabled(true))
+        .disabled(true)
+        .into_any_element()
+}
+
+fn stat_row(_: &mut Window, _: &mut App) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .child(StatRow::new("Gadgets", "14"))
+        .child(StatRow::new("Memory", "182.4 MB"))
+        .into_any_element()
+}
+
+fn sidebar(_: &mut Window, _: &mut App) -> AnyElement {
+    div()
+        .h(px(280.))
+        .child(
+            Sidebar::new("story-sidebar")
+                .group(
+                    SidebarGroup::new()
+                        .item(
+                            SidebarItem::new("story-sidebar-general", "General")
+                                .icon(Icon::fallback().size(16.))
+                                .selected(true),
+                        )
+                        .item(
+                            SidebarItem::new("story-sidebar-hotkeys", "Hotkeys")
+                                .icon(Icon::fallback().size(16.)),
+                        ),
+                )
+                .group(
+                    SidebarGroup::new()
+                        .title("Gadgets")
+                        .item(SidebarItem::new("story-sidebar-calculator", "Calculator"))
+                        .item(SidebarItem::new("story-sidebar-notes", "Notes")),
+                ),
+        )
+        .into_any_element()
+}
+
+fn window_chrome(_: &mut Window, cx: &mut App) -> AnyElement {
+    div()
+        .h(px(168.))
+        .child(
+            WindowChrome::new()
+                .title("Torchsnap")
+                .child(sample_text("Window content", cx).p(px(16.))),
+        )
+        .into_any_element()
+}
+
+fn window_chrome_untitled(_: &mut Window, cx: &mut App) -> AnyElement {
+    div()
+        .h(px(168.))
+        .child(WindowChrome::new().child(sample_text("Window content", cx).p(px(16.))))
+        .into_any_element()
+}
