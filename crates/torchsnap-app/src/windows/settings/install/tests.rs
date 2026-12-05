@@ -248,3 +248,48 @@ fn a_cancelled_picker_does_nothing(cx: &mut TestAppContext) {
     assert!(fake.calls().is_empty());
     assert_eq!(error_message(&mut cx), None);
 }
+
+#[gpui::test]
+fn enter_on_a_fresh_review_installs_the_request(cx: &mut TestAppContext) {
+    let (fake, mut cx) = open_with(cx, vec![ready_request("r1"), request("r2")], Vec::new());
+    press_and_release(&mut cx, "enter");
+    cx.run_until_parked();
+    assert_eq!(calls(&fake, "confirm"), ["confirm r1"]);
+}
+
+#[gpui::test]
+fn tab_stays_inside_the_review(cx: &mut TestAppContext) {
+    let (fake, mut cx) = open_with(cx, vec![ready_request("r1"), request("r2")], Vec::new());
+    // Focus starts on the primary button, the last control of the card:
+    // two Tabs go once around the card and land on the primary again.
+    cx.simulate_keystrokes("tab tab");
+    press_and_release(&mut cx, "enter");
+    cx.run_until_parked();
+    assert_eq!(calls(&fake, "confirm"), ["confirm r1"]);
+    assert!(calls(&fake, "dismiss").is_empty());
+}
+
+/// Presses and releases a key. A focused button clicks on the release,
+/// and `simulate_keystrokes("enter")` sends the key down only.
+fn press_and_release(cx: &mut VisualTestContext, key: &str) {
+    let keystroke = gpui::Keystroke::parse(key).expect("the test names a valid key");
+    cx.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(gpui::KeyUpEvent { keystroke });
+}
+
+#[gpui::test]
+fn enter_installs_a_request_that_arrives_while_the_window_is_open(cx: &mut TestAppContext) {
+    let (fake, mut cx) = open_with(cx, Vec::new(), Vec::new());
+    cx.simulate_keystrokes("tab");
+    fake.set_queue(vec![request("r1")]);
+    cx.run_until_parked();
+    fake.set_queue(vec![ready_request("r1")]);
+    cx.run_until_parked();
+    press_and_release(&mut cx, "enter");
+    cx.run_until_parked();
+    assert_eq!(calls(&fake, "confirm"), ["confirm r1"]);
+}
