@@ -709,40 +709,39 @@ fn layering_violations(graph: &Graph, layers: &[(&str, &[&str])]) -> Vec<String>
     violations
 }
 
+/// Every rule over the resolved graph of each shipped target: the
+/// layering of the core family, test support as a dev-dependency only, and
+/// the allowed direction between crates. One test checks all three because
+/// resolving the workspace's graph takes about a second, and each test runs
+/// in a process of its own. Each violation names the rule it breaks.
 #[test]
-fn the_core_family_depends_only_downwards() {
+fn the_resolved_graph_keeps_every_dependency_rule() {
+    let mut violations = Vec::new();
     for target in SHIPPED_TARGETS {
         let graph = resolve_graph(target);
-        for (name, _) in CORE_FAMILY_LAYERS {
-            assert!(graph.contains_key(*name), "{name} is in the workspace");
+        let in_workspace = CORE_FAMILY_LAYERS
+            .iter()
+            .map(|(name, _)| *name)
+            .chain(CRATE_RULES.iter().map(|rule| rule.name));
+        for name in in_workspace {
+            if !graph.contains_key(name) {
+                violations.push(format!("{target}: {name} is not in the workspace"));
+            }
         }
-        let violations = layering_violations(&graph, CORE_FAMILY_LAYERS);
-        assert!(violations.is_empty(), "{target}: {violations:#?}");
-    }
-}
-
-#[test]
-fn test_support_is_a_dev_dependency_only() {
-    for target in SHIPPED_TARGETS {
-        let violations = test_support_users(&resolve_graph(target));
-        assert!(violations.is_empty(), "{target}: {violations:#?}");
-    }
-}
-
-#[test]
-fn crates_depend_only_in_the_allowed_direction() {
-    for target in SHIPPED_TARGETS {
-        let graph = resolve_graph(target);
-        for rule in CRATE_RULES {
-            assert!(
-                graph.contains_key(rule.name),
-                "{} is in the workspace",
-                rule.name
+        let rules = [
+            ("layering", layering_violations(&graph, CORE_FAMILY_LAYERS)),
+            ("test support", test_support_users(&graph)),
+            ("direction", crate_rule_violations(&graph)),
+        ];
+        for (rule, broken) in rules {
+            violations.extend(
+                broken
+                    .into_iter()
+                    .map(|violation| format!("{target}, {rule}: {violation}")),
             );
         }
-        let violations = crate_rule_violations(&graph);
-        assert!(violations.is_empty(), "{target}: {violations:#?}");
     }
+    assert!(violations.is_empty(), "{violations:#?}");
 }
 
 mod planted {
