@@ -39,7 +39,12 @@ pub(crate) fn target(control: impl IntoElement) -> AnyElement {
 
 /// A click in the middle of the control [`target`] wrapped.
 pub(crate) fn click(cx: &mut VisualTestContext) {
-    let bounds = cx.debug_bounds("target").expect("the control was laid out");
+    click_selector(cx, "target");
+}
+
+/// A click in the middle of the element with the debug selector `selector`.
+pub(crate) fn click_selector(cx: &mut VisualTestContext, selector: &'static str) {
+    let bounds = cx.debug_bounds(selector).expect("the element was laid out");
     cx.simulate_click(bounds.center(), Modifiers::default());
 }
 
@@ -48,6 +53,11 @@ pub(crate) fn click(cx: &mut VisualTestContext) {
 /// key down comes first because a focus ring shows only after keyboard
 /// input.
 pub(crate) fn focus_first_tab_stop(cx: &mut VisualTestContext) {
+    focus_tab_stop(cx, 1);
+}
+
+/// Like [`focus_first_tab_stop`], for the `n`th tab stop.
+pub(crate) fn focus_tab_stop(cx: &mut VisualTestContext, n: usize) {
     // The tab order is collected while a frame paints.
     cx.run_until_parked();
     cx.simulate_event(KeyDownEvent {
@@ -55,8 +65,10 @@ pub(crate) fn focus_first_tab_stop(cx: &mut VisualTestContext) {
         is_held: false,
         prefer_character_input: false,
     });
-    cx.update(|window, cx| window.focus_next(cx));
-    cx.run_until_parked();
+    for _ in 0..n {
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.run_until_parked();
+    }
 }
 
 /// Presses and releases `key` (a GPUI keystroke such as `enter`). The
