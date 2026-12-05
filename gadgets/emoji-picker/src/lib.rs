@@ -306,7 +306,8 @@ struct EmojiMatch {
     shortcode_idx: usize,
 }
 
-fn search_entries(query: &str, entries: &[EmojiData]) -> Vec<Scored<Command>> {
+/// Every entry `query` matches, by catalogue index, unranked.
+fn match_entries(query: &str, entries: &[EmojiData]) -> HashMap<usize, EmojiMatch> {
     // `prefer_prefix` gives shortcodes that start with the
     // query (`hug` → `hugs`) a distance-weighted bonus,
     // keeping prefix hits above mid-word matches like
@@ -399,6 +400,11 @@ fn search_entries(query: &str, entries: &[EmojiData]) -> Vec<Scored<Command>> {
             );
         }
     }
+    matched
+}
+
+fn search_entries(query: &str, entries: &[EmojiData]) -> Vec<Scored<Command>> {
+    let matched = match_entries(query, entries);
 
     // The host keeps the first `LIST_ITEMS` rows of an answer in
     // the gadget's order and sorts only what it kept, so the best
@@ -643,6 +649,36 @@ mod tests {
         assert!(
             keys(&response).contains(&"\u{1F170}\u{FE0F}".to_owned()),
             "the exact shortcode `a` is among the best"
+        );
+    }
+
+    #[test]
+    fn a_one_letter_query_sends_the_best_scoring_matches() {
+        let mut gadget = started();
+        // Every score the query earns, best first, of the entries a row
+        // can show (an entry needs a shortcode for its title).
+        let mut every_score = testing::with_gadget(&mut gadget, |picker| {
+            match_entries("a", &picker.entries)
+                .into_iter()
+                .filter(|(idx, _)| !picker.entries[*idx].shortcodes.is_empty())
+                .map(|(_, found)| found.score)
+                .collect::<Vec<u32>>()
+        });
+        every_score.sort_unstable_by(|a, b| b.cmp(a));
+        assert!(
+            every_score.len() > LIST_ITEMS,
+            "{} matches",
+            every_score.len()
+        );
+
+        let (response, _) = testing::search_with_prefix(&gadget, ":", "a");
+
+        let mut sent: Vec<u32> = response.rows().iter().map(|row| row.score).collect();
+        sent.sort_unstable_by(|a, b| b.cmp(a));
+        assert_eq!(
+            sent,
+            every_score[..LIST_ITEMS],
+            "the rows sent are the best-scoring matches"
         );
     }
 
