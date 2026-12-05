@@ -38,9 +38,9 @@ pub const WELCOME_REVISION: u64 = 1;
 /// Settings key of the revision the user last finished.
 pub const SEEN_REVISION_KEY: &str = "welcome.seenRevision";
 
-/// Settings key of the automatic update check switch, which the
-/// welcome answers for the user.
-pub const AUTOMATIC_CHECKS_KEY: &str = "updates.automaticChecks";
+/// The welcome answers the updater's automatic-check switch for the
+/// user, so it writes the key the update state machine reads.
+pub use crate::updates::state::AUTOMATIC_CHECKS_KEY;
 
 /// Pause between finishing the welcome and the first automatic update
 /// check, so an update window does not jump in right as the launcher
