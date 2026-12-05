@@ -108,10 +108,14 @@ class Control:
         return response.get("result")
 
     def is_ready(self):
+        """True once the socket answers and, if reported, the frontend is subscribed.
+
+        The socket opens before the launcher frontend has subscribed, and
+        `show` and `dismiss` fail in between.
+        """
         try:
-            self.call("status")
-            return True
-        except ControlError:
+            return self.call("status").get("ready", True) is not False
+        except (ControlError, AttributeError):
             return False
 
 
