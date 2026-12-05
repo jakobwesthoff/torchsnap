@@ -2,6 +2,7 @@
 title: "A gadget's database file has no size bound and can fill the disk"
 kind: bug
 component: gadget-host
+status: needs-discussion
 origin: implementation
 tags: [gpui-rewrite, security]
 ---

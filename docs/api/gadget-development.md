@@ -1581,6 +1581,8 @@ own compute (see [Limits](#limits)). Its bounds:
   and the gadget is turned off. The host's own databases are not counted.
 - Migrations run under the same bounds with 10 seconds as their
   deadline, so a table with more than 256 columns no longer opens.
+  Turning the gadget off, or quitting, while they run stops them, and
+  a start turned off before its database opened opens none.
 - `instr`, `replace`, the two-argument `trim`, `ltrim` and `rtrim`,
   `like` and `glob` take time that grows with the product of their
   arguments' lengths. On a gadget's connection they are versions that

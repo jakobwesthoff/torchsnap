@@ -18,7 +18,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -49,6 +49,10 @@ pub struct SqlStorageCap {
     /// The workers of this gadget's database that a call gave up and that
     /// still run their statement.
     abandoned_alive: Arc<AtomicUsize>,
+    /// Run once by the next `open`, right before the migrations start, so a
+    /// test can turn the gadget off while they run.
+    #[cfg(test)]
+    before_migrations: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl SqlStorageCap {
@@ -58,7 +62,14 @@ impl SqlStorageCap {
             migrations,
             migration_limit,
             abandoned_alive: Arc::new(AtomicUsize::new(0)),
+            #[cfg(test)]
+            before_migrations: std::sync::Mutex::new(None),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_before_migrations(&self, hook: Box<dyn FnOnce() + Send>) {
+        *self.before_migrations.lock().expect("not poisoned") = Some(hook);
     }
 
     /// Where the gadget's database lives.
@@ -75,13 +86,23 @@ impl SqlStorageCap {
     /// database does not open: a gadget turned on again would otherwise add
     /// a second such statement next to the first.
     pub fn open(&self) -> Result<GuestDatabase> {
+        self.open_cut_by(None)
+    }
+
+    /// [`SqlStorageCap::open`] whose migrations end when `abort` is set,
+    /// for the start of a gadget that the user can turn off meanwhile.
+    pub fn open_cut_by(&self, abort: Option<&Arc<AtomicBool>>) -> Result<GuestDatabase> {
         if self.abandoned_alive.load(Ordering::SeqCst) > 0 {
             anyhow::bail!("the gadget's previous SQL statement is still ending");
+        }
+        #[cfg(test)]
+        if let Some(hook) = self.before_migrations.lock().expect("not poisoned").take() {
+            hook();
         }
         let bounds = StatementBounds {
             deadline: Instant::now() + self.migration_limit,
             max_result_bytes: crate::wasm::runtime::host::sql::MAX_RESULT_BYTES,
-            abort: None,
+            abort: abort.cloned(),
         };
         GuestDatabase::open(
             &self.db_path,
@@ -214,6 +235,38 @@ mod tests {
         );
         assert!(database.wait_exited(Duration::from_secs(60)));
         cap.open().expect("the statement has ended");
+    }
+
+    /// Only the migration's own progress handler and the wait for it read
+    /// the flag here; the limit is far away.
+    #[test]
+    fn an_abort_ends_the_migrations_long_before_their_limit() {
+        let tmp = TempDir::new().expect("temp dir");
+        let cap = SqlStorageCap::new(
+            tmp.path().join("storage.sqlite3"),
+            vec![
+                "CREATE TABLE endless AS WITH RECURSIVE c(x) AS \
+                 (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) AS n FROM c;"
+                    .into(),
+            ],
+            LIMIT,
+        );
+        let started = Instant::now();
+
+        let error = cap
+            .open_cut_by(Some(&Arc::new(AtomicBool::new(true))))
+            .map(|_| ())
+            .expect_err("the migration is cut");
+
+        assert!(
+            format!("{error:#}").contains("stopped because the gadget was turned off"),
+            "{error:#}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]

@@ -149,6 +149,10 @@ impl Default for BusyTimes {
     }
 }
 
+/// What a start answers when the switch went off or the app quit while it
+/// ran.
+const TURNED_OFF_WHILE_STARTING: &str = "the gadget was turned off while it started";
+
 /// The waits of a disable that meets a running call.
 #[derive(Clone, Copy)]
 struct TeardownTimes {
@@ -228,10 +232,12 @@ struct InstanceSlot {
     /// Set while `enable()` runs, so a switch that goes off meanwhile can
     /// cut the start.
     starting: AtomicBool,
-    /// Set by a cut of the running start. The start may be building its
-    /// instance, which no cut can reach yet, so it looks here once the
-    /// instance is in the slot.
-    abort_requested: AtomicBool,
+    /// Set by a cut of the running start. The start may be opening its
+    /// database or building its instance, which no cut of an instance can
+    /// reach yet: the migrations read it while they run, and the start
+    /// looks here before it opens the database and once the instance is in
+    /// the slot.
+    abort_requested: Arc<AtomicBool>,
     /// The request table of every instance this slot built, kept so a test
     /// can look into one after its start failed and the lane is gone.
     #[cfg(test)]
@@ -708,7 +714,7 @@ impl WasmGadgetBridge {
             lane: Mutex::new(None),
             prefixes: std::sync::RwLock::new(Arc::from([])),
             starting: AtomicBool::new(false),
-            abort_requested: AtomicBool::new(false),
+            abort_requested: Arc::new(AtomicBool::new(false)),
             #[cfg(test)]
             built_tables: Mutex::new(Vec::new()),
         });
@@ -1065,17 +1071,30 @@ impl WasmGadgetBridge {
             hook(self);
         }
 
+        // A start cut before its database opens leaves the database alone:
+        // the migrations of a gadget the user no longer wants do not run.
+        if self.slot.abort_requested.load(Ordering::SeqCst) {
+            anyhow::bail!(TURNED_OFF_WHILE_STARTING);
+        }
+
         // The database opens here, on the thread that starts the gadget,
         // rather than when the app loads its gadgets: a gadget that is off
         // opens nothing, and its migrations never hold up the app's start.
         // Each instance gets a connection of its own, which `clear_caps`
-        // closes when the instance ends.
+        // closes when the instance ends. A cut of the start ends the
+        // migrations as it ends a statement of a call.
         let database = match &self.slot.caps.sql_storage {
-            Some(cap) => Some(cap.open().map_err(|error| {
-                let error = error.context("open the gadget's database");
-                self.log(Level::Error, "gadget.enable", format!("{error:#}"));
-                error
-            })?),
+            Some(cap) => match cap.open_cut_by(Some(&self.slot.abort_requested)) {
+                Ok(database) => Some(database),
+                Err(_) if self.slot.abort_requested.load(Ordering::SeqCst) => {
+                    anyhow::bail!(TURNED_OFF_WHILE_STARTING);
+                }
+                Err(error) => {
+                    let error = error.context("open the gadget's database");
+                    self.log(Level::Error, "gadget.enable", format!("{error:#}"));
+                    return Err(error);
+                }
+            },
             None => None,
         };
 
@@ -1097,7 +1116,7 @@ impl WasmGadgetBridge {
 
         if self.slot.abort_requested.load(Ordering::SeqCst) {
             self.slot.fail_start(instance, false);
-            anyhow::bail!("the gadget was turned off while it started");
+            anyhow::bail!(TURNED_OFF_WHILE_STARTING);
         }
 
         if let Err(error) = instance.exports.check_manifest(&self.manifest) {
@@ -1250,12 +1269,15 @@ impl Gadget for WasmGadgetBridge {
     }
 
     fn abort_start(&self) {
+        // The flag first: a start that has not put its instance into the
+        // slot yet finds it there, and one that has is cut below. It is set
+        // even when no start runs, since `enable()` resets it before it
+        // marks the start as running and a cut in between would be lost;
+        // the next `enable()` resets it again.
+        self.slot.abort_requested.store(true, Ordering::SeqCst);
         if !self.slot.starting.load(Ordering::SeqCst) {
             return;
         }
-        // The flag first: a start that has not put its instance into the
-        // slot yet finds it there, and one that has is cut below.
-        self.slot.abort_requested.store(true, Ordering::SeqCst);
         if let Some(instance) = self.current_instance() {
             instance.abort();
         }
@@ -5133,6 +5155,112 @@ migrations = ["migrations/001_init.sql"]
             .map(|record| (record.level, record.message.clone()))
             .collect();
         assert_eq!(records, [(Level::Error, message)]);
+    }
+
+    /// The SQL transaction fixture whose one migration never ends and may
+    /// run for 10 seconds, with `cut` run right before the migrations
+    /// start, after the start's own look at the abort flag.
+    fn bridge_whose_migrations_are_cut_by(
+        app_data: &std::path::Path,
+        cut: fn(&WasmGadgetBridge),
+    ) -> (
+        Arc<WasmGadgetBridge>,
+        crate::console::Collector,
+        std::sync::mpsc::Receiver<anyhow::Result<()>>,
+    ) {
+        let (bridge, collector) = sql_transaction_bridge_migrating(
+            app_data,
+            "CREATE TABLE endless AS WITH RECURSIVE c(x) AS \
+             (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) AS n FROM c;"
+                .to_owned(),
+            std::time::Duration::from_secs(10),
+        );
+        let bridge = Arc::new(bridge);
+        let weak = Arc::downgrade(&bridge);
+        bridge
+            .slot
+            .caps
+            .sql_storage
+            .as_ref()
+            .expect("the fixture has SQL")
+            .set_before_migrations(Box::new(move || {
+                if let Some(bridge) = weak.upgrade() {
+                    cut(&bridge);
+                }
+            }));
+        let (sender, answer) = std::sync::mpsc::channel();
+        let starting = Arc::clone(&bridge);
+        std::thread::spawn(move || {
+            crate::best_effort::discard(
+                sender.send(Gadget::enable(&*starting)),
+                "the test gave up waiting and dropped the receiver",
+            );
+        });
+        (bridge, collector, answer)
+    }
+
+    /// Expects the start to end within three seconds, far short of the
+    /// migrations' ten, as cut, with nothing left of it and no error record.
+    fn assert_migrations_were_cut(
+        bridge: &WasmGadgetBridge,
+        collector: &crate::console::Collector,
+        answer: &std::sync::mpsc::Receiver<anyhow::Result<()>>,
+    ) {
+        let started = answer
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .expect("the migrations ran on to their limit");
+        let error = started.expect_err("a cut start does not enable the gadget");
+        assert_eq!(
+            format!("{error:#}"),
+            "the gadget was turned off while it started"
+        );
+        assert_start_undone(bridge);
+        assert!(
+            !collector
+                .records()
+                .iter()
+                .any(|record| record.target == "gadget.enable" && record.level == Level::Error),
+            "{:#?}",
+            collector.records()
+        );
+    }
+
+    #[test]
+    fn a_switch_that_goes_off_while_its_migrations_run_cuts_them() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector, answer) =
+            bridge_whose_migrations_are_cut_by(tmp.path(), Gadget::abort_start);
+
+        assert_migrations_were_cut(&bridge, &collector, &answer);
+    }
+
+    #[test]
+    fn a_quit_cuts_a_start_while_its_migrations_run() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector, answer) =
+            bridge_whose_migrations_are_cut_by(tmp.path(), Gadget::begin_shutdown);
+
+        assert_migrations_were_cut(&bridge, &collector, &answer);
+    }
+
+    /// A start that was cut before its database opened opens none: the
+    /// migrations of a gadget the user no longer wants do not run.
+    #[test]
+    fn a_switch_that_goes_off_before_the_database_opens_opens_none() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = sql_transaction_bridge(tmp.path());
+        *bridge.before_instance.lock().expect("not poisoned") = Some(Box::new(Gadget::abort_start));
+
+        let error = Gadget::enable(&bridge).expect_err("the start was cut before it began");
+
+        assert_eq!(
+            format!("{error:#}"),
+            "the gadget was turned off while it started"
+        );
+        assert!(
+            !tmp.path().join("storage.sqlite3").exists(),
+            "the database was opened"
+        );
     }
 
     /// One row of a statement without a loop, so SQLite never looks at

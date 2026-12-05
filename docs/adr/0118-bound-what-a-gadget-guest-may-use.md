@@ -97,7 +97,8 @@ still running then is given up: the call ends as one past its limit, and the
 gadget is turned off. The given-up statement is interrupted and its
 connection is not used again; the thread ends when the statement does, and
 until then the gadget's database does not open again. The migrations of a
-start run on that thread the same way.
+start run on that thread the same way, and a turn-off or a quit while the
+gadget starts cuts them as it cuts a statement.
 
 A gadget's connection allows only the pragmas and SQL functions that keep
 to these bounds; every other one fails with "not authorized". A gadget may

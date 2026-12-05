@@ -90,6 +90,12 @@ seconds is not waited for: the abort goes out at once, for a user disable as
 for quit. The thread that delivers a settings change is blocked for that
 time.
 
+A turn-off or quit while the gadget starts cuts the start. A start cut
+before its database opens opens none; one cut while its migrations run ends
+them as it ends a SQL statement (ADR 118), within the abort window, and the
+start fails with "the gadget was turned off while it started" without an
+error record.
+
 Quit begins the shutdown of every gadget first, then waits for all of them
 under one shared deadline of 3 seconds. When the deadline passes, the host
 cuts the running call of every gadget that is still busy at the same moment,

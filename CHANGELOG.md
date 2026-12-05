@@ -54,8 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used up. A statement that still runs a quarter second after that, or
   after the gadget was turned off, is given up: the call ends at once, the
   gadget is turned off, and its database does not open again until that
-  statement has ended. A query returns at most 16 MiB of rows, a statement has at most
-  256 columns, and a gadget cannot write or read a single value over 16 MiB.
+  statement has ended. A query returns at most 16 MiB of rows, a statement
+  has at most 256 columns, and a gadget cannot write or read a single value
+  over 16 MiB.
   A gadget's database may hold at most 128 MiB of SQLite's memory; a
   statement that needs more fails, and the gadget is turned off. Torchsnap's
   own databases are not counted against it. A gadget's SQL may use only
@@ -339,7 +340,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   opens no database and no longer holds up the start, and a migration
   that runs into its 10-second limit fails the gadget's start, with the
   reason under its switch in Settings, instead of failing to load it. The
-  database is closed while the gadget is off.
+  database is closed while the gadget is off. Turning the gadget off or
+  quitting while its migrations run stops them; a start turned off before
+  its database opened opens none.
 - The gadget API is 0.6. A gadget answers a search with a record of two
   trees, one for the rows and one for an inline view, instead of a list of
   rows. Rows that a gadget does not send are not an empty list any more:
