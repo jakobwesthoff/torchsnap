@@ -6,6 +6,8 @@ Date: 2026-11-21
 
 Accepted
 
+Amended by [125. Draw large collections, grids, details and images in launcher views](0125-draw-large-collections-grids-details-and-images-in-launcher-views.md)
+
 Amends [78. Custom gadget views are out of scope until their UI is
 designed](0078-custom-gadget-views-are-out-of-scope-until-their-ui-is-designed.md)
 (the launcher draws one view of a gadget, the inline view above the

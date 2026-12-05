@@ -6,6 +6,8 @@ Date: 2026-11-21
 
 Accepted
 
+Amended by [125. Draw large collections, grids, details and images in launcher views](0125-draw-large-collections-grids-details-and-images-in-launcher-views.md)
+
 Amends [78. Custom gadget views are out of scope until their UI is
 designed](0078-custom-gadget-views-are-out-of-scope-until-their-ui-is-designed.md)
 
@@ -129,7 +131,6 @@ did not see. The gadget's calls already run one at a time on its lane
 - A native gadget can have views. The clipboard still asks for a view it
   does not describe, which shows "this view is not available" until it
   moves to one.
-- Large collections, the grid and the detail pane follow in
-  `01M7V7S7GEAMJ0HYW73H71H8DN-add-large-collections-the-grid-and-the-detail-pane-to-launcher-views.md`,
-  and tasks a view owns in
+- Large collections, the grid and the detail pane are decided in ADR 0125,
+  and tasks a view owns follow in
   `01M7V7T5YE2ZN2QP09TPMVEACC-let-launcher-views-run-async-tasks-owned-by-their-session.md`.

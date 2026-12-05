@@ -6,6 +6,8 @@ Date: 2026-11-17
 
 Accepted
 
+Amended by [125. Draw large collections, grids, details and images in launcher views](0125-draw-large-collections-grids-details-and-images-in-launcher-views.md)
+
 ## Context
 
 `torchsnap_ui::image::decode_square` rasterised every SVG through GPUI's
