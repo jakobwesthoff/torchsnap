@@ -66,17 +66,17 @@ is the echo of that write. A failed save keeps the mirror, emits
 of the model succeeds, which emits `SettingsSaved`. The store keeps the
 values in memory, so the next save writes them. A save is tried again by
 the next change, by `retry_save` and at quit. The quit write carries the
-values of the running drain, of a lost drain and of the queue, the queue
-winning, and a drain job that starts after it writes nothing. It writes
-also with nothing to carry while a save has failed. The values of a
+values of the running drain only while its job has not written them, of a
+lost drain and of the queue, the queue winning, and a drain job that
+starts after it writes nothing. A job that has written leaves its values
+out, so a write of another component to the same key in between stays.
+The quit write happens also with nothing to carry while a save has
+failed, and after a job whose save failed, so the whole store is saved.
+The values of a
 drain whose job was lost are kept apart from the queue and sent with the
 next write. A reload after a lag of the subscription drops them, since
 the store may hold newer values, and `save_failure` stays set, so a
-Retry can succeed although the reverted value was never saved. One limit
-is known: when a drain job has written but its completion has not been
-handled by the time of quit, the quit write repeats that value, and a
-write of another component to the same key in that interval is
-overwritten.
+Retry can succeed although the reverted value was never saved.
 
 There is no call to switch a gadget on or off. The switch writes
 `enabled.<id>` through `SettingsModel`; `GadgetsModel` reads it there.

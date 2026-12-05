@@ -31,6 +31,9 @@
 //!   store keeps the values in memory and every save writes the whole file,
 //!   so the next successful save carries the failed values too. A save is
 //!   tried again by the next change, by `retry_save` and at quit.
+//! - The quit write repeats the values of the running drain only while
+//!   its job has not written them; a job that wrote leaves them to the
+//!   store, which may hold a newer value of the same key by then.
 //! - A lag of the subscription (`Broadcast::Lagged`) reloads every entry
 //!   and forgets all remembered values: a lost echo must not make a later
 //!   change from elsewhere look like ours.
@@ -83,6 +86,41 @@ fn merge_values(batch: &mut Vec<(String, Value)>, more: Vec<(String, Value)>) {
     }
 }
 
+/// What the job of a drain did with the store.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum JobOutcome {
+    /// The job has not written: it may not have started, or it was told
+    /// by quit to write nothing.
+    NotRun,
+    /// The job wrote and the save succeeded.
+    Saved,
+    /// The job wrote and the save failed, so the store holds the values
+    /// in memory only.
+    SaveFailed,
+}
+
+/// The state drain jobs and the quit write share; always read and changed
+/// under its mutex.
+struct WriteState {
+    /// Raised by quit. A job writes only while it is the number it was
+    /// started under, so a job that starts late writes nothing over what
+    /// quit saved.
+    order: u64,
+    /// The drain `job` belongs to. A job given up by its drain (its result
+    /// was lost) may still run later, so an outcome counts only for the
+    /// drain that is running.
+    job_drain: u64,
+    job: JobOutcome,
+}
+
+fn lock_state(state: &Mutex<WriteState>) -> std::sync::MutexGuard<'_, WriteState> {
+    // The state is plain data: a job that panicked after its write left
+    // nothing half-set that the next reader depends on.
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 pub struct SettingsModel {
     port: Arc<dyn SettingsPort>,
     entries: HashMap<String, Value>,
@@ -95,14 +133,15 @@ pub struct SettingsModel {
     pool: BlockingPool,
     quiet_timer: Option<Task<()>>,
     drain: Option<Task<()>>,
-    /// What the running drain writes. Quit writes it again itself, since
-    /// the drain's job may not have started.
+    /// What the running drain writes. Quit writes it again itself unless
+    /// the drain's job has written it already: a job that may not have
+    /// started leaves it to quit.
     in_flight: Vec<(String, Value)>,
-    /// Orders the drain jobs against the quit write. A job writes only
-    /// while the number is the one it was started under, and holds the
-    /// lock while it writes; quit raises the number, so a job that starts
-    /// late writes nothing over what quit saved.
-    write_order: Arc<Mutex<u64>>,
+    /// Orders the drain jobs against the quit write and tells quit what
+    /// the running drain's job did. A job holds the lock while it writes.
+    write_state: Arc<Mutex<WriteState>>,
+    /// The number of drains started; the latest one is the running drain.
+    drain_count: u64,
     /// Why the last write failed, until a write of this model succeeds.
     /// A save by another component (the update machine, a gadget install)
     /// that succeeds meanwhile writes the same values but is not seen
@@ -154,7 +193,12 @@ impl SettingsModel {
             quiet_timer: None,
             drain: None,
             in_flight: Vec::new(),
-            write_order: Arc::new(Mutex::new(0)),
+            write_state: Arc::new(Mutex::new(WriteState {
+                order: 0,
+                job_drain: 0,
+                job: JobOutcome::NotRun,
+            })),
+            drain_count: 0,
             save_failure: None,
             retry_requested: false,
             unsent: Vec::new(),
@@ -232,33 +276,58 @@ impl SettingsModel {
     }
 
     /// Writes everything not yet on disk on the calling thread and returns
-    /// when it is on disk: what the running drain carries, the values of
-    /// a lost drain and the queue, the queue's value winning. Only for
-    /// quit, where nothing may wait for a later frame. A drain job that
-    /// has not started by then writes nothing afterwards; one that is
-    /// writing finishes first. The write also happens with nothing to
-    /// write while a save has failed, which saves the whole store again.
+    /// when it is on disk: what the running drain carries unless its job
+    /// has written it already, the values of a lost drain and the queue,
+    /// the queue's value winning. Only for quit, where nothing may wait
+    /// for a later frame. A drain job that has not started by then writes
+    /// nothing afterwards; one that is writing finishes first.
+    ///
+    /// Values a job has written are not written again: another component
+    /// may have stored a newer value of the same key since, and quit must
+    /// not put the older one back. When that job's save failed, the store
+    /// holds its values in memory, so the write happens even with nothing
+    /// to carry and saves the whole store. The same holds while a save
+    /// has failed.
     pub fn flush_blocking(&mut self) -> Result<(), PortError> {
         self.quiet_timer = None;
         self.retry_requested = false;
-        // Dropping the task ends the drain: its result is not wanted, and
-        // the echoes of its values are awaited again below.
-        self.drain = None;
-        let in_flight = std::mem::take(&mut self.in_flight);
-        self.forget_awaited(&in_flight);
+        // Dropping the task ends the drain: its result is not wanted.
+        let drain_was_running = self.drain.take().is_some();
+        // Locked before the batch is built, so a job cannot change its
+        // outcome in between.
+        let write_state = self.write_state.clone();
+        let mut state = lock_state(&write_state);
+        // The outcome of a drain that has ended, or of an earlier drain
+        // whose job ran late, says nothing about the drain quit takes.
+        let outcome = if drain_was_running && state.job_drain == self.drain_count {
+            state.job
+        } else {
+            JobOutcome::NotRun
+        };
+        let mut in_flight = std::mem::take(&mut self.in_flight);
+        let mut save_anyway = false;
+        match outcome {
+            // Written again below, so its echoes are awaited again.
+            JobOutcome::NotRun => self.forget_awaited(&in_flight),
+            // The echoes of what the job wrote are still on their way.
+            JobOutcome::Saved => {
+                in_flight.clear();
+                self.save_failure = None;
+            }
+            JobOutcome::SaveFailed => {
+                in_flight.clear();
+                save_anyway = true;
+            }
+        }
         let mut batch = in_flight;
         merge_values(&mut batch, self.unsent_and_queued());
-        if batch.is_empty() && self.save_failure.is_none() {
+        if batch.is_empty() && self.save_failure.is_none() && !save_anyway {
             return Ok(());
         }
         self.await_echoes(&batch);
-        let mut order = self
-            .write_order
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *order += 1;
+        state.order += 1;
         let result = self.port.write(batch);
-        drop(order);
+        drop(state);
         self.save_failure = result.as_ref().err().cloned();
         result
     }
@@ -307,18 +376,29 @@ impl SettingsModel {
         let port = self.port.clone();
         let sent = batch.clone();
         self.in_flight = batch.clone();
-        let write_order = self.write_order.clone();
-        let started_under = *write_order
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.drain_count += 1;
+        let drain_id = self.drain_count;
+        let write_state = self.write_state.clone();
+        let started_under = {
+            let mut state = lock_state(&write_state);
+            state.job = JobOutcome::NotRun;
+            state.order
+        };
         let job = self.pool.run(cx, move || {
-            let order = write_order
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if *order != started_under {
+            let mut state = lock_state(&write_state);
+            if state.order != started_under {
                 return Ok(());
             }
-            port.write(batch)
+            let result = port.write(batch);
+            // Recorded before the lock is released, so quit sees the
+            // outcome together with the store the write left.
+            state.job_drain = drain_id;
+            state.job = if result.is_ok() {
+                JobOutcome::Saved
+            } else {
+                JobOutcome::SaveFailed
+            };
+            result
         });
         self.drain = Some(cx.spawn(async move |this, cx| {
             let result = job.await;
@@ -1309,6 +1389,207 @@ mod tests {
         settle(cx);
 
         assert_eq!(fake.writes().len(), before + 1, "the drain alone");
+    }
+
+    // =========================================================
+    // Quit after a drain job that has written
+    // =========================================================
+
+    /// Starts a drain of `key = value` on the `Deferred` pool and runs its
+    /// job, so the store holds the value while the model has not yet
+    /// handled the job's completion.
+    fn drain_whose_job_ran(rig: &Rig, key: &str, value: Value, cx: &mut TestAppContext) {
+        rig.model.update(cx, |model, cx| {
+            model.set_raw(key, value, cx);
+            model.flush(cx);
+        });
+        crate::bridge::call::run_deferred_jobs();
+    }
+
+    fn quit(rig: &Rig, cx: &mut TestAppContext) -> Result<(), PortError> {
+        rig.model.update(cx, |model, _| model.flush_blocking())
+    }
+
+    #[gpui::test]
+    fn a_quit_after_the_drain_saved_keeps_a_write_from_elsewhere(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+        drain_whose_job_ran(&rig, "k", json!("A"), cx);
+        fake.foreign_change("k", json!("B"));
+
+        quit(&rig, cx).expect("saves");
+
+        assert_eq!(
+            fake.stored("k"),
+            Some(json!("B")),
+            "the quit does not put the drain's older value back"
+        );
+    }
+
+    #[gpui::test]
+    fn a_quit_after_the_drain_saved_writes_only_the_queue(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+        drain_whose_job_ran(&rig, "k", json!("A"), cx);
+        rig.set_raw("c", json!(1), cx);
+
+        quit(&rig, cx).expect("saves");
+
+        assert_eq!(
+            fake.writes().last(),
+            Some(&vec![("c".to_owned(), json!(1))]),
+            "the drain's value is on disk already"
+        );
+    }
+
+    #[gpui::test]
+    fn a_quit_after_the_drain_saved_leaves_the_echo_accounting_right(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+        drain_whose_job_ran(&rig, "k", json!("A"), cx);
+        fake.foreign_change("k", json!("B"));
+        quit(&rig, cx).expect("saves");
+
+        cx.run_until_parked();
+
+        assert_eq!(rig.raw("k", cx), Some(json!("B")));
+        assert!(pending_is_empty(&rig, cx));
+    }
+
+    #[gpui::test]
+    fn a_quit_after_a_failed_save_keeps_a_write_from_elsewhere(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+        fake.fail_saves();
+        drain_whose_job_ran(&rig, "k", json!("A"), cx);
+        fake.heal_saves();
+        fake.foreign_change("k", json!("B"));
+        assert!(rig.failure(cx).is_none(), "the completion has not run");
+
+        quit(&rig, cx).expect("saves");
+
+        assert_eq!(fake.stored("k"), Some(json!("B")));
+    }
+
+    #[gpui::test]
+    fn a_quit_after_a_failed_save_saves_the_store_again(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+        fake.fail_saves();
+        drain_whose_job_ran(&rig, "k", json!("A"), cx);
+        fake.heal_saves();
+        assert!(rig.failure(cx).is_none(), "the completion has not run");
+
+        quit(&rig, cx).expect("saves");
+
+        assert_eq!(
+            fake.writes().last(),
+            Some(&Vec::new()),
+            "an empty write saves the whole store, which holds the failed value"
+        );
+        assert!(rig.failure(cx).is_none());
+    }
+
+    #[gpui::test]
+    fn a_quit_after_a_second_failed_save_keeps_a_write_from_elsewhere(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+        fake.fail_saves();
+        drain_whose_job_ran(&rig, "a", json!(1), cx);
+        cx.run_until_parked();
+        assert!(rig.failure(cx).is_some(), "the first failure stands");
+        drain_whose_job_ran(&rig, "k", json!("A"), cx);
+        fake.heal_saves();
+        fake.foreign_change("k", json!("B"));
+
+        quit(&rig, cx).expect("saves");
+
+        assert_eq!(fake.stored("k"), Some(json!("B")));
+        assert_eq!(fake.writes().last(), Some(&Vec::new()));
+        assert!(rig.failure(cx).is_none());
+    }
+
+    #[gpui::test]
+    fn a_quit_after_a_retry_that_saved_writes_nothing_more(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+        fake.fail_saves();
+        drain_whose_job_ran(&rig, "k", json!("A"), cx);
+        cx.run_until_parked();
+        assert!(rig.failure(cx).is_some());
+        fake.heal_saves();
+        rig.model.update(cx, |model, cx| model.retry_save(cx));
+        crate::bridge::call::run_deferred_jobs();
+        let before = fake.writes().len();
+
+        quit(&rig, cx).expect("saves");
+
+        assert_eq!(fake.writes().len(), before, "the retry saved the store");
+        assert!(rig.failure(cx).is_none());
+    }
+
+    #[gpui::test]
+    fn a_quit_while_the_next_drain_has_not_run_writes_its_values(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+        drain_whose_job_ran(&rig, "k1", json!(1), cx);
+        cx.run_until_parked();
+        rig.model.update(cx, |model, cx| {
+            model.set_raw("k2", json!(2), cx);
+            model.flush(cx);
+        });
+
+        quit(&rig, cx).expect("saves");
+
+        assert_eq!(fake.stored("k2"), Some(json!(2)));
+        assert_eq!(
+            fake.writes().last(),
+            Some(&vec![("k2".to_owned(), json!(2))])
+        );
+    }
+
+    #[gpui::test]
+    fn the_late_job_of_an_earlier_drain_does_not_vouch_for_the_running_one(
+        cx: &mut TestAppContext,
+    ) {
+        let fake = FakeSettings::new([]);
+        let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+        drain_whose_job_ran(&rig, "k1", json!(1), cx);
+        cx.run_until_parked();
+        rig.model.update(cx, |model, cx| {
+            model.set_raw("k2", json!(2), cx);
+            model.flush(cx);
+            // What a job of drain 1 does when it runs after its drain was
+            // given up: it records its outcome under its own number.
+            let mut state = lock_state(&model.write_state);
+            state.job_drain = model.drain_count - 1;
+            state.job = JobOutcome::Saved;
+        });
+
+        quit(&rig, cx).expect("saves");
+
+        assert_eq!(fake.stored("k2"), Some(json!(2)));
+    }
+
+    #[gpui::test]
+    fn a_second_quit_after_a_failed_one_still_saves(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+        drain_whose_job_ran(&rig, "k", json!("A"), cx);
+        cx.run_until_parked();
+        fake.fail_saves();
+        rig.set_raw("c", json!(1), cx);
+        quit(&rig, cx).expect_err("the disk is broken");
+        let before = fake.writes().len();
+
+        quit(&rig, cx).expect_err("the disk is still broken");
+
+        assert_eq!(
+            fake.writes().len(),
+            before + 1,
+            "the outcome of the finished drain is not read"
+        );
+        assert!(rig.failure(cx).is_some());
     }
 
     #[gpui::test]
