@@ -12,19 +12,50 @@
 
 use std::io::Cursor;
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use image::ImageReader;
 
 use super::favicon_url::HOST_FAVICON_EXTENSIONS;
 use crate::icons;
+use crate::runtime::{ImageDecodeError, ImagePool};
 use crate::storage::{FileStorage, StorageKey};
 
 /// File extension used for raster favicons converted to WebP.
 const WEBP_EXT: &str = "webp";
 
+/// How long a favicon decode may take, queue time included, before the
+/// pool counts as unavailable.
+const DECODE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long the store refuses to decode after the pool was unavailable.
+/// A lookup in that time costs no wait, and a pool that recovers is used
+/// again after it.
+pub const STALL_WINDOW: Duration = Duration::from_secs(60);
+
 // =========================================================
 // FaviconStore
 // =========================================================
+
+impl StoreOutcome {
+    /// The stored favicon, if the outcome is one.
+    #[cfg(test)]
+    pub fn stored(self) -> Option<StoredFavicon> {
+        match self {
+            Self::Stored(stored) => Some(stored),
+            Self::Unstorable | Self::Unavailable => None,
+        }
+    }
+}
+
+/// What the decode step of [`FaviconStore::store`] made of the bytes.
+enum Decoded {
+    Stored(StoredFavicon),
+    /// The decoder does not take the bytes, as for an SVG.
+    NotRaster,
+    Unavailable,
+}
 
 /// Manages favicon image files on disk.
 ///
@@ -39,6 +70,25 @@ const WEBP_EXT: &str = "webp";
 /// extension.
 pub struct FaviconStore {
     storage: FileStorage,
+    /// Where website bytes are decoded. A decode of a picture that a
+    /// website served can run for a very long time.
+    pool: &'static ImagePool,
+    decode_timeout: Duration,
+    stall_window: Duration,
+    /// Until when decoding is refused, after the pool was unavailable.
+    stalled_until: Mutex<Option<Instant>>,
+}
+
+/// What [`FaviconStore::store`] made of a favicon.
+pub enum StoreOutcome {
+    /// The favicon is on disk.
+    Stored(StoredFavicon),
+    /// The bytes could not be stored. Asking again gives the same answer.
+    Unstorable,
+    /// The image pool did not decode in time, refused the job or is in
+    /// its stall window. Asking again later may succeed, so the answer
+    /// must not be kept as "no favicon".
+    Unavailable,
 }
 
 /// Result of storing a favicon, containing the information needed
@@ -59,8 +109,24 @@ pub struct StoredFavicon {
 impl FaviconStore {
     /// Create a new store rooted at the given directory.
     pub fn new(base_dir: PathBuf) -> Self {
+        Self::with_decode_pool(base_dir, ImagePool::shared(), DECODE_TIMEOUT, STALL_WINDOW)
+    }
+
+    /// A store that decodes on `pool`, waits `decode_timeout` for a decode
+    /// and refuses to decode for `stall_window` after the pool was
+    /// unavailable.
+    pub fn with_decode_pool(
+        base_dir: PathBuf,
+        pool: &'static ImagePool,
+        decode_timeout: Duration,
+        stall_window: Duration,
+    ) -> Self {
         Self {
             storage: FileStorage::new(base_dir),
+            pool,
+            decode_timeout,
+            stall_window,
+            stalled_until: Mutex::new(None),
         }
     }
 
@@ -69,24 +135,22 @@ impl FaviconStore {
     /// Returns the storage key, extension, and path on success. The
     /// caller should persist `key` and `ext` in the metadata DB so
     /// `resolve()` can find the file later without probing.
-    pub fn store(
-        &self,
-        favicon_url: &str,
-        image_bytes: &[u8],
-        content_type: &str,
-    ) -> Option<StoredFavicon> {
+    pub fn store(&self, favicon_url: &str, image_bytes: &[u8], content_type: &str) -> StoreOutcome {
         let key = StorageKey::new(favicon_url);
 
         // Try to decode as a raster image and convert to WebP for
         // consistent sizing and format across all cached favicons.
-        if let Some(stored) = self.try_store_as_webp(&key, image_bytes) {
-            return Some(stored);
+        match self.try_store_as_webp(&key, image_bytes) {
+            Decoded::Stored(stored) => return StoreOutcome::Stored(stored),
+            Decoded::Unavailable => return StoreOutcome::Unavailable,
+            Decoded::NotRaster => {}
         }
 
         // Raster decode failed — store the raw bytes with an
         // extension derived from the content type.
         let ext = ext_from_content_type(content_type);
         self.store_raw(&key, image_bytes, &ext)
+            .map_or(StoreOutcome::Unstorable, StoreOutcome::Stored)
     }
 
     /// Resolve a previously stored favicon to its filesystem path.
@@ -147,31 +211,74 @@ impl FaviconStore {
 
     /// Attempt to decode image bytes as a raster format and store
     /// as WebP. Returns `None` if decoding fails (e.g. SVG input).
-    fn try_store_as_webp(&self, key: &StorageKey, image_bytes: &[u8]) -> Option<StoredFavicon> {
+    fn try_store_as_webp(&self, key: &StorageKey, image_bytes: &[u8]) -> Decoded {
         // Check if already cached.
         if self.storage.metadata(key, WEBP_EXT).is_some() {
             let path = self.storage.resolve(key, WEBP_EXT);
-            return Some(StoredFavicon {
+            return Decoded::Stored(StoredFavicon {
                 key: key.to_string(),
                 ext: WEBP_EXT.to_string(),
                 path: path.to_string_lossy().into_owned(),
             });
         }
 
-        let reader = ImageReader::new(Cursor::new(image_bytes))
-            .with_guessed_format()
-            .ok()?;
-        let img = reader.decode().ok()?;
-        let webp_bytes = icons::process_icon(img).ok()?;
+        if self.is_stalled() {
+            return Decoded::Unavailable;
+        }
 
-        self.storage.store(key, &webp_bytes, WEBP_EXT).ok()?;
+        let bytes = image_bytes.to_vec();
+        let webp = self.pool.run_blocking(
+            move || {
+                let reader = ImageReader::new(Cursor::new(bytes))
+                    .with_guessed_format()
+                    .ok()?;
+                let img = reader.decode().ok()?;
+                icons::process_icon(img).ok()
+            },
+            self.decode_timeout,
+        );
+        let webp_bytes = match webp {
+            Ok(Some(webp_bytes)) => webp_bytes,
+            Ok(None) => return Decoded::NotRaster,
+            Err(ImageDecodeError::TimedOut) => {
+                self.stall();
+                log::warn!("website metadata: decoding a favicon took too long");
+                return Decoded::Unavailable;
+            }
+            Err(ImageDecodeError::Refused) => {
+                self.stall();
+                log::warn!("website metadata: the image pool is full");
+                return Decoded::Unavailable;
+            }
+            // A panic in the decoder is a property of these bytes, not
+            // of the pool.
+            Err(ImageDecodeError::Failed) => return Decoded::NotRaster,
+        };
+
+        if self.storage.store(key, &webp_bytes, WEBP_EXT).is_err() {
+            return Decoded::NotRaster;
+        }
         let path = self.storage.resolve(key, WEBP_EXT);
 
-        Some(StoredFavicon {
+        Decoded::Stored(StoredFavicon {
             key: key.to_string(),
             ext: WEBP_EXT.to_string(),
             path: path.to_string_lossy().into_owned(),
         })
+    }
+
+    fn is_stalled(&self) -> bool {
+        self.stalled_until
+            .lock()
+            .expect("stalled_until not poisoned")
+            .is_some_and(|until| Instant::now() < until)
+    }
+
+    fn stall(&self) {
+        *self
+            .stalled_until
+            .lock()
+            .expect("stalled_until not poisoned") = Some(Instant::now() + self.stall_window);
     }
 
     /// Store raw bytes with the given extension.
@@ -257,6 +364,7 @@ mod tests {
                 &make_png_bytes(),
                 "image/png",
             )
+            .stored()
             .expect("png stored");
         assert_eq!(stored.ext, "webp");
         // The on-disk file exists at the resolved path.
@@ -269,6 +377,7 @@ mod tests {
         let s = store(&tmp);
         let stored = s
             .store("https://example.test/icon.svg", SVG_BYTES, "image/svg+xml")
+            .stored()
             .expect("svg stored");
         assert_eq!(stored.ext, "svg");
         assert!(std::path::Path::new(&stored.path).exists());
@@ -282,6 +391,7 @@ mod tests {
         let blob = b"not an image at all";
         let stored = s
             .store("https://example.test/x", blob, "application/octet-stream")
+            .stored()
             .expect("raw stored");
         assert_eq!(stored.ext, "bin");
     }
@@ -292,9 +402,11 @@ mod tests {
         let s = store(&tmp);
         let first = s
             .store("https://example.test/i.png", &make_png_bytes(), "image/png")
+            .stored()
             .expect("first store");
         let second = s
             .store("https://example.test/i.png", &make_png_bytes(), "image/png")
+            .stored()
             .expect("second store");
         assert_eq!(first.key, second.key);
         assert_eq!(first.path, second.path);
@@ -306,6 +418,7 @@ mod tests {
         let s = store(&tmp);
         let stored = s
             .store("https://example.test/i.png", &make_png_bytes(), "image/png")
+            .stored()
             .expect("stored");
         let resolved = s.resolve(&stored.key, &stored.ext).expect("resolved");
         assert_eq!(resolved, stored.path);
@@ -411,9 +524,11 @@ mod tests {
                 &make_png_bytes(),
                 "image/png",
             )
+            .stored()
             .expect("keep stored");
         let drop = s
             .store("https://example.test/drop.svg", SVG_BYTES, "image/svg+xml")
+            .stored()
             .expect("drop stored");
 
         s.cleanup(std::slice::from_ref(&keep.key));
@@ -428,8 +543,10 @@ mod tests {
         let s = store(&tmp);
         assert_eq!(s.disk_usage(), 0);
         s.store("https://example.test/a.png", &make_png_bytes(), "image/png")
+            .stored()
             .expect("stored");
         s.store("https://example.test/b.svg", SVG_BYTES, "image/svg+xml")
+            .stored()
             .expect("stored");
         assert!(s.disk_usage() > 0);
     }
@@ -440,6 +557,7 @@ mod tests {
         let s = store(&tmp);
         let stored = s
             .store("https://example.test/a.png", &make_png_bytes(), "image/png")
+            .stored()
             .expect("stored");
         assert!(s.resolve(&stored.key, &stored.ext).is_some());
 
@@ -479,6 +597,7 @@ mod tests {
         let s = store(tmp);
         let stored = s
             .store("https://example.test/icon.svg", SVG_BYTES, "image/svg+xml")
+            .stored()
             .expect("svg stored");
         let shard = std::path::Path::new(&stored.path)
             .parent()

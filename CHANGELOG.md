@@ -229,6 +229,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of the orange primary button and the dark theme's muted text and error
   colours keep their contrast; the tests in `theme/colors.rs` list the
   pairs below 4.5:1.
+- Decoding a website's favicon waits at most ten seconds. A favicon that
+  takes longer is left out of a gadget's website lookup, which no longer
+  waits for it, and a later lookup fetches it again.
 - A gadget's `open_path` and `reveal_path` refuse a path that is not
   absolute with the error `backend-failure("relative path")` and open
   nothing. A relative path used to resolve against the working directory of

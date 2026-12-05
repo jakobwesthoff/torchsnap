@@ -645,6 +645,7 @@ fn a_failed_key_query_leaves_the_favicon_files_alone() {
         .service
         .favicons
         .store("https://example.test/i.png", &make_png_bytes(), "image/png")
+        .stored()
         .expect("favicon stored");
     env.service
         .db
@@ -660,4 +661,151 @@ fn a_failed_key_query_leaves_the_favicon_files_alone() {
             .is_some(),
         "the keys in use are unknown, so no favicon may be treated as an orphan"
     );
+}
+
+// =========================================================
+// An unavailable image pool
+// =========================================================
+
+/// Both threads of a pool of the test's own, held until the gates drop.
+struct HeldPool {
+    pool: &'static crate::runtime::ImagePool,
+    gates: Vec<std::sync::mpsc::Sender<()>>,
+    jobs: Vec<tokio::task::JoinHandle<()>>,
+}
+
+impl HeldPool {
+    fn new() -> Self {
+        let pool: &'static crate::runtime::ImagePool =
+            Box::leak(Box::new(crate::runtime::ImagePool::new(2)));
+        let mut gates = Vec::new();
+        let mut jobs = Vec::new();
+        for _ in 0..2 {
+            let (gate, held_at) = std::sync::mpsc::channel::<()>();
+            gates.push(gate);
+            jobs.push(
+                pool.spawn(move || {
+                    crate::best_effort::discard(
+                        held_at.recv_timeout(std::time::Duration::from_secs(30)),
+                        "an opened or dropped gate",
+                    );
+                })
+                .expect("the pool has room"),
+            );
+        }
+        Self { pool, gates, jobs }
+    }
+
+    /// Opens the gates and waits until the threads are free again.
+    async fn release(&mut self) {
+        self.gates.clear();
+        for job in self.jobs.drain(..) {
+            job.await.expect("the held job does not panic");
+        }
+    }
+}
+
+/// A test environment whose service decodes favicons on `pool`, waits
+/// 100 ms for a decode and keeps an unavailable result for `ttl`.
+fn new_test_env_on(pool: &'static crate::runtime::ImagePool, ttl: std::time::Duration) -> TestEnv {
+    let server = MockServer::start();
+    let tmp = TempDir::new().expect("create test temp dir");
+    let notifier = SettingsNotifier::new();
+    let server_base = server.base_url();
+    let favicons = super::favicon_store::FaviconStore::with_decode_pool(
+        tmp.path().join("favicons"),
+        pool,
+        std::time::Duration::from_millis(100),
+        ttl,
+    );
+    let service = WebsiteMetadataService::new(tmp.path().to_path_buf(), &notifier, 30)
+        .expect("construct service")
+        .with_url_builder(move |domain, path| format!("{server_base}/{domain}{path}"))
+        .with_favicon_store(favicons, ttl);
+    TestEnv {
+        server,
+        service: Arc::new(service),
+        _tmp: tmp,
+        _notifier: notifier,
+    }
+}
+
+fn mock_page_and_icon<'a>(env: &'a TestEnv, domain: &str) -> httpmock::Mock<'a> {
+    let page = env.server.mock(|when, then| {
+        when.method(GET).path(format!("/{domain}/"));
+        then.status(200)
+            .header("content-type", "text/html")
+            .body(html_with_metadata("Title", "Description", "i.png"));
+    });
+    env.server.mock(|when, then| {
+        when.method(GET).path(format!("/{domain}/i.png"));
+        then.status(200)
+            .header("content-type", "image/png")
+            .body(make_png_bytes());
+    });
+    page
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_favicon_the_pool_could_not_decode_is_not_kept_as_no_favicon() {
+    let mut held = HeldPool::new();
+    let env = new_test_env_on(held.pool, std::time::Duration::from_secs(3600));
+    let domain = "stalled.test";
+    let _page = mock_page_and_icon(&env, domain);
+
+    let result = blocking_lookup(&env.service, domain).await;
+
+    match result {
+        LookupResult::Hit(meta) => assert_eq!(meta.title.as_deref(), Some("Title")),
+        other => panic!("expected the page's metadata, got {other:?}"),
+    }
+    assert!(
+        super::cache::lookup(&env.service.db, domain, 30).is_none(),
+        "a favicon missing because the pool was unavailable was cached as missing"
+    );
+    held.release().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lookups_while_the_pool_is_unavailable_make_one_page_request() {
+    let mut held = HeldPool::new();
+    let env = new_test_env_on(held.pool, std::time::Duration::from_secs(3600));
+    let domain = "burst.test";
+    let page = mock_page_and_icon(&env, domain);
+
+    let first = blocking_lookup(&env.service, domain).await;
+    let second = blocking_lookup(&env.service, domain).await;
+
+    assert!(matches!(first, LookupResult::Hit(_)), "{first:?}");
+    assert!(matches!(second, LookupResult::Hit(_)), "{second:?}");
+    page.assert_calls(1);
+    held.release().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_favicon_is_stored_once_the_pool_is_back_and_the_kept_result_expired() {
+    let mut held = HeldPool::new();
+    let env = new_test_env_on(held.pool, std::time::Duration::ZERO);
+    let domain = "recovers.test";
+    let page = mock_page_and_icon(&env, domain);
+
+    let first = blocking_lookup(&env.service, domain).await;
+    assert!(matches!(first, LookupResult::Hit(_)), "{first:?}");
+    held.release().await;
+    let second = blocking_lookup(&env.service, domain).await;
+
+    page.assert_calls(2);
+    let meta = match second {
+        LookupResult::Hit(meta) => meta,
+        other => panic!("expected the metadata, got {other:?}"),
+    };
+    assert!(
+        matches!(
+            meta.favicon,
+            crate::commands::types::EntryIcon::AssetIcon(_)
+        ),
+        "the favicon was not stored after the pool recovered"
+    );
+    let row = super::cache::lookup(&env.service.db, domain, 30).expect("the result is cached");
+    assert!(row.favicon_key.is_some());
 }

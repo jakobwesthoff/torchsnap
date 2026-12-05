@@ -1504,8 +1504,10 @@ let icon = website_metadata::favicon_or(
 `Pending` and schedules a background fetch (the next call
 sees the populated cache). `lookup_blocking` waits for the
 fetch (or coalesces with any in-flight request for the same
-domain). In a per-keystroke `search()` loop, prefer
-`lookup_cached`.
+domain). Decoding the favicon waits at most ten seconds; a favicon
+that could not be decoded in time is left out of the result and is
+fetched again by a later lookup, at the earliest a minute later. In a
+per-keystroke `search()` loop, prefer `lookup_cached`.
 
 ---
 

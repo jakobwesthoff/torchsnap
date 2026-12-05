@@ -49,7 +49,7 @@ use crate::network::Http;
 use crate::settings::notifier::SettingsNotifier;
 use crate::storage::SqlStorage;
 
-use self::favicon_store::FaviconStore;
+use self::favicon_store::{FaviconStore, StoreOutcome};
 use self::favicon_url::host_favicon_url;
 use self::fetch::FetchError;
 
@@ -105,6 +105,9 @@ pub enum LookupMode {
     Cached,
     /// Cache-first; on cold miss blocks until the fetch completes
     /// or coalesces with any in-flight request for the same domain.
+    /// Decoding the favicon waits at most ten seconds. A favicon that
+    /// could not be decoded in time is left out of the result and is not
+    /// kept in the cache, so a later call fetches it again.
     /// Use when the result is load-bearing for the current render.
     Blocking,
 }
@@ -223,6 +226,13 @@ pub struct WebsiteMetadataService {
     /// (futex on Linux, ulock on macOS) — no busy-spinning.
     in_flight: Mutex<HashMap<String, Arc<FetchInFlight>>>,
 
+    /// Results whose favicon could not be decoded because the image pool
+    /// was unavailable. They are not persisted: the cache would keep
+    /// "no favicon" for days. Each is served for `unavailable_ttl` without
+    /// a network request, and then the domain is fetched in full again.
+    favicon_unavailable: Mutex<HashMap<String, (Instant, MetadataResult)>>,
+    unavailable_ttl: Duration,
+
     /// Cache TTL in days, updated reactively from settings.
     cache_ttl_days: Arc<AtomicU32>,
 
@@ -283,6 +293,8 @@ impl WebsiteMetadataService {
             http,
             negative_cache: Mutex::new(HashMap::new()),
             in_flight: Mutex::new(HashMap::new()),
+            favicon_unavailable: Mutex::new(HashMap::new()),
+            unavailable_ttl: favicon_store::STALL_WINDOW,
             cache_ttl_days,
             retention_condvar: Arc::new(Condvar::new()),
             retention_shutdown: Arc::new(Mutex::new(false)),
@@ -311,6 +323,15 @@ impl WebsiteMetadataService {
         builder: impl Fn(&str, &str) -> String + Send + Sync + 'static,
     ) -> Self {
         self.url_for_path = Box::new(builder);
+        self
+    }
+
+    /// Use `favicons` and keep an unavailable result for `ttl`.
+    /// Test-only: lets a test decode on a pool of its own.
+    #[cfg(test)]
+    pub(crate) fn with_favicon_store(mut self, favicons: FaviconStore, ttl: Duration) -> Self {
+        self.favicons = Arc::new(favicons);
+        self.unavailable_ttl = ttl;
         self
     }
 
@@ -389,6 +410,10 @@ impl WebsiteMetadataService {
             return Ok(LookupResult::Unreachable);
         }
 
+        if let Some(result) = self.recall_favicon_unavailable(domain) {
+            return Ok(metadata_to_lookup(result));
+        }
+
         let ttl_days = self.cache_ttl_days.load(Ordering::Relaxed).max(1);
         if let Some(entry) = cache::lookup(&self.db, domain, ttl_days) {
             return Ok(metadata_to_lookup(self.cached_entry_to_result(entry)));
@@ -463,6 +488,42 @@ impl WebsiteMetadataService {
             .insert(domain.to_string(), Instant::now());
     }
 
+    /// The result kept for `domain` while the image pool was unavailable,
+    /// if it has not expired.
+    fn recall_favicon_unavailable(&self, domain: &str) -> Option<MetadataResult> {
+        let mut kept = self
+            .favicon_unavailable
+            .lock()
+            .expect("favicon_unavailable not poisoned");
+        match kept.get(domain) {
+            Some((since, result)) if since.elapsed() < self.unavailable_ttl => Some(result.clone()),
+            Some(_) => {
+                kept.remove(domain);
+                None
+            }
+            None => None,
+        }
+    }
+
+    /// Persists `entry`, unless its favicon is missing only because the
+    /// image pool was unavailable. That result is kept in memory for a
+    /// short time instead.
+    fn settle(
+        &self,
+        entry: &cache::CacheEntry<'_>,
+        favicon_unavailable: bool,
+        result: &MetadataResult,
+    ) {
+        if favicon_unavailable {
+            self.favicon_unavailable
+                .lock()
+                .expect("favicon_unavailable not poisoned")
+                .insert(entry.domain.to_owned(), (Instant::now(), result.clone()));
+        } else {
+            cache::store(&self.db, entry);
+        }
+    }
+
     /// Convert a cached DB entry into a `MetadataResult`.
     fn cached_entry_to_result(&self, entry: cache::CachedEntry) -> MetadataResult {
         if !entry.reachable {
@@ -499,10 +560,7 @@ impl WebsiteMetadataService {
     /// Many SPAs and API-first sites don't serve HTML metadata at the
     /// root URL, but still have a valid favicon at a conventional path.
     /// We try paths in quality order: SVG > PNG > ICO.
-    fn try_fallback_favicon(
-        &self,
-        domain: &str,
-    ) -> (Option<String>, Option<String>, Option<String>, EntryIcon) {
+    fn try_fallback_favicon(&self, domain: &str) -> FaviconPick {
         let candidates = [
             (self.url_for_path)(domain, "/favicon.svg"),
             (self.url_for_path)(domain, "/favicon.png"),
@@ -510,23 +568,29 @@ impl WebsiteMetadataService {
         ];
 
         for favicon_url in &candidates {
-            if let Some(stored) = self.fetch_and_store_favicon(favicon_url) {
-                let icon = EntryIcon::AssetIcon(host_favicon_url(&stored.key, &stored.ext));
-                return (
-                    Some(favicon_url.clone()),
-                    Some(stored.key),
-                    Some(stored.ext),
-                    icon,
-                );
+            match self.fetch_and_store_favicon(favicon_url) {
+                FaviconFetch::Stored(stored) => {
+                    let icon = EntryIcon::AssetIcon(host_favicon_url(&stored.key, &stored.ext));
+                    return FaviconPick {
+                        url: Some(favicon_url.clone()),
+                        key: Some(stored.key),
+                        ext: Some(stored.ext),
+                        icon,
+                        unavailable: false,
+                    };
+                }
+                // The other candidates would wait on the same pool.
+                FaviconFetch::Unavailable => {
+                    return FaviconPick {
+                        unavailable: true,
+                        ..FaviconPick::none()
+                    };
+                }
+                FaviconFetch::Absent => {}
             }
         }
 
-        (
-            None,
-            None,
-            None,
-            EntryIcon::HeroIcon("globe-alt".to_string()),
-        )
+        FaviconPick::none()
     }
 
     /// Coalesced network fetch.
@@ -630,29 +694,7 @@ impl WebsiteMetadataService {
                 // Domain is reachable but returned non-HTML content (e.g.,
                 // SPA backends, API-first sites). Still try well-known
                 // favicon paths as a fallback.
-                let (favicon_url, favicon_key, favicon_ext, favicon) =
-                    self.try_fallback_favicon(domain);
-                cache::store(
-                    &self.db,
-                    &cache::CacheEntry {
-                        domain,
-                        title: None,
-                        description: None,
-                        favicon_url: favicon_url.as_deref(),
-                        favicon_key: favicon_key.as_deref(),
-                        favicon_ext: favicon_ext.as_deref(),
-                        reachable: true,
-                    },
-                );
-                return if favicon_key.is_some() {
-                    MetadataResult::Found(WebsiteMetadata {
-                        title: None,
-                        description: None,
-                        favicon,
-                    })
-                } else {
-                    MetadataResult::ReachableNoData
-                };
+                return self.settle_fallback(domain);
             }
             Err(_) => {
                 self.record_negative(domain);
@@ -666,48 +708,31 @@ impl WebsiteMetadataService {
             && page_metadata.description.is_none()
             && page_metadata.favicon_url.is_none()
         {
-            let (favicon_url, favicon_key, favicon_ext, favicon) =
-                self.try_fallback_favicon(domain);
-            cache::store(
-                &self.db,
-                &cache::CacheEntry {
-                    domain,
-                    title: None,
-                    description: None,
-                    favicon_url: favicon_url.as_deref(),
-                    favicon_key: favicon_key.as_deref(),
-                    favicon_ext: favicon_ext.as_deref(),
-                    reachable: true,
-                },
-            );
-            return if favicon_key.is_some() {
-                MetadataResult::Found(WebsiteMetadata {
-                    title: None,
-                    description: None,
-                    favicon,
-                })
-            } else {
-                MetadataResult::ReachableNoData
-            };
+            return self.settle_fallback(domain);
         }
 
         // Attempt to fetch and store the favicon image.
-        let (favicon_key, favicon_ext, favicon) =
+        let globe = || EntryIcon::HeroIcon("globe-alt".to_string());
+        let (favicon_key, favicon_ext, favicon, unavailable) =
             if let Some(ref favicon_url) = page_metadata.favicon_url {
                 match self.fetch_and_store_favicon(favicon_url) {
-                    Some(stored) => {
+                    FaviconFetch::Stored(stored) => {
                         let icon = EntryIcon::AssetIcon(host_favicon_url(&stored.key, &stored.ext));
-                        (Some(stored.key), Some(stored.ext), icon)
+                        (Some(stored.key), Some(stored.ext), icon, false)
                     }
-                    None => (None, None, EntryIcon::HeroIcon("globe-alt".to_string())),
+                    FaviconFetch::Absent => (None, None, globe(), false),
+                    FaviconFetch::Unavailable => (None, None, globe(), true),
                 }
             } else {
-                (None, None, EntryIcon::HeroIcon("globe-alt".to_string()))
+                (None, None, globe(), false)
             };
 
-        // Store in SQLite.
-        cache::store(
-            &self.db,
+        let result = MetadataResult::Found(WebsiteMetadata {
+            title: page_metadata.title.clone(),
+            description: page_metadata.description.clone(),
+            favicon,
+        });
+        self.settle(
             &cache::CacheEntry {
                 domain,
                 title: page_metadata.title.as_deref(),
@@ -717,23 +742,87 @@ impl WebsiteMetadataService {
                 favicon_ext: favicon_ext.as_deref(),
                 reachable: true,
             },
+            unavailable,
+            &result,
         );
+        result
+    }
 
-        MetadataResult::Found(WebsiteMetadata {
-            title: page_metadata.title,
-            description: page_metadata.description,
-            favicon,
-        })
+    /// The outcome for a domain whose page gave no metadata: the first
+    /// well-known favicon path that serves an image, or none.
+    fn settle_fallback(&self, domain: &str) -> MetadataResult {
+        let pick = self.try_fallback_favicon(domain);
+        let result = if pick.key.is_some() {
+            MetadataResult::Found(WebsiteMetadata {
+                title: None,
+                description: None,
+                favicon: pick.icon.clone(),
+            })
+        } else {
+            MetadataResult::ReachableNoData
+        };
+        self.settle(
+            &cache::CacheEntry {
+                domain,
+                title: None,
+                description: None,
+                favicon_url: pick.url.as_deref(),
+                favicon_key: pick.key.as_deref(),
+                favicon_ext: pick.ext.as_deref(),
+                reachable: true,
+            },
+            pick.unavailable,
+            &result,
+        );
+        result
     }
 
     /// Fetch a favicon image and store it via the `FaviconStore`.
-    fn fetch_and_store_favicon(&self, favicon_url: &str) -> Option<favicon_store::StoredFavicon> {
-        let image_data = fetch::fetch_favicon_image(&self.http, favicon_url).ok()?;
-        self.favicons.store(
+    fn fetch_and_store_favicon(&self, favicon_url: &str) -> FaviconFetch {
+        let Ok(image_data) = fetch::fetch_favicon_image(&self.http, favicon_url) else {
+            return FaviconFetch::Absent;
+        };
+        match self.favicons.store(
             favicon_url,
             &image_data.image_data,
             &image_data.content_type,
-        )
+        ) {
+            StoreOutcome::Stored(stored) => FaviconFetch::Stored(stored),
+            StoreOutcome::Unstorable => FaviconFetch::Absent,
+            StoreOutcome::Unavailable => FaviconFetch::Unavailable,
+        }
+    }
+}
+
+/// What fetching and storing one favicon came to.
+enum FaviconFetch {
+    Stored(favicon_store::StoredFavicon),
+    /// There is no favicon to be had at that URL.
+    Absent,
+    /// The image pool could not decode it now.
+    Unavailable,
+}
+
+/// The favicon a fallback search found, as the cache row and the result
+/// need it.
+struct FaviconPick {
+    url: Option<String>,
+    key: Option<String>,
+    ext: Option<String>,
+    icon: EntryIcon,
+    /// The search stopped because the image pool was unavailable.
+    unavailable: bool,
+}
+
+impl FaviconPick {
+    fn none() -> Self {
+        Self {
+            url: None,
+            key: None,
+            ext: None,
+            icon: EntryIcon::HeroIcon("globe-alt".to_string()),
+            unavailable: false,
+        }
     }
 }
 
