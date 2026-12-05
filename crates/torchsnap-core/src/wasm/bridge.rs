@@ -2094,6 +2094,10 @@ impl WasmGadgetBridge {
 }
 
 #[cfg(test)]
+#[path = "hostile_tests.rs"]
+mod hostile_tests;
+
+#[cfg(test)]
 mod tests {
     //! Bridge-level tests.
     //!
@@ -2112,13 +2116,13 @@ mod tests {
     use crate::wasm::source::DirectorySource;
     use torchsnap_gadget_ui::Effect;
 
-    const FIXTURE_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+    pub(super) const FIXTURE_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
 
     fn test_runtime() -> Arc<WasmRuntime> {
         WasmRuntime::new().expect("runtime construction succeeds")
     }
 
-    fn test_caps() -> Arc<crate::caps::ProvisionedCaps> {
+    pub(super) fn test_caps() -> Arc<crate::caps::ProvisionedCaps> {
         Arc::new(test_caps_inner())
     }
 
@@ -2185,7 +2189,7 @@ mod tests {
         })
     }
 
-    fn test_caps_inner() -> crate::caps::ProvisionedCaps {
+    pub(super) fn test_caps_inner() -> crate::caps::ProvisionedCaps {
         crate::caps::ProvisionedCaps {
             opener: Some(Arc::new(crate::caps::OpenerCap::from_closures(
                 crate::caps::OpenerPermissions {
@@ -3227,10 +3231,10 @@ mod tests {
 
     // ----- view sessions through the lane --------------------------
 
-    type Views = tokio::sync::mpsc::UnboundedReceiver<crate::views::ViewMessage>;
+    pub(super) type Views = tokio::sync::mpsc::UnboundedReceiver<crate::views::ViewMessage>;
 
     /// The next message of a session, waited for on the lane's thread.
-    fn next_view_message(received: &mut Views) -> crate::views::ViewMessage {
+    pub(super) fn next_view_message(received: &mut Views) -> crate::views::ViewMessage {
         crate::runtime::block_on(async {
             tokio::time::timeout(std::time::Duration::from_secs(10), received.recv())
                 .await
@@ -3239,7 +3243,7 @@ mod tests {
         })
     }
 
-    fn item_keys(message: &crate::views::ViewMessage) -> Vec<String> {
+    pub(super) fn item_keys(message: &crate::views::ViewMessage) -> Vec<String> {
         let crate::views::ViewMessage::Update {
             tree: Some(tree), ..
         } = message
@@ -4247,7 +4251,7 @@ mod tests {
 
     /// An enabled bridge over `fixture` and the collector that holds its
     /// records.
-    fn collecting_bridge(
+    pub(super) fn collecting_bridge(
         fixture: &str,
         dir: &std::path::Path,
     ) -> (WasmGadgetBridge, crate::console::Collector) {
@@ -4255,7 +4259,7 @@ mod tests {
     }
 
     /// `collecting_bridge` with the capabilities `caps`.
-    fn collecting_bridge_with(
+    pub(super) fn collecting_bridge_with(
         fixture: &str,
         dir: &std::path::Path,
         caps: Arc<crate::caps::ProvisionedCaps>,
@@ -5455,7 +5459,7 @@ migrations = []
 
     /// Runs `work` on its own thread and gives it ten seconds, so a call
     /// that nothing stops fails its test and does not hang the run.
-    fn finishes_within_ten_seconds(work: impl FnOnce() + Send + 'static) {
+    pub(super) fn finishes_within_ten_seconds(work: impl FnOnce() + Send + 'static) {
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             work();
