@@ -10,8 +10,9 @@ use gpui::{
     SharedString, Stateful, Styled, Window, px,
 };
 use torchsnap_ui::flex::v_flex;
-use torchsnap_ui::text::label::{StepStyled, TextStep};
+use torchsnap_ui::text::label::ScaleStyled;
 use torchsnap_ui::{a11y_text, theme};
+use torchsnap_ui_kit::tokens::TextSize;
 
 /// The space between the title block and the content, and between the
 /// parts of the content.
@@ -58,7 +59,7 @@ impl ParentElement for SettingsPage {
 /// and that names the page.
 fn heading(id: ElementId, title: SharedString, cx: &App) -> Stateful<Div> {
     a11y_text::heading(id, 1, title)
-        .text_step(TextStep::TwoXl, &theme::metrics(cx))
+        .text_scale(TextSize::TwoXl, &theme::metrics(cx))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme::palette(cx).text_primary)
 }

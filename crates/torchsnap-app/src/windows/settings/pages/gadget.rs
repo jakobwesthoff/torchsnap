@@ -10,7 +10,8 @@
 //! draw one. A gadget that declares no page ends after the switch.
 
 use std::rc::Rc;
-use torchsnap_ui::text::label::{StepStyled, TextStep};
+use torchsnap_ui::text::label::ScaleStyled;
+use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement as _,
@@ -68,7 +69,7 @@ pub fn render(id: &GadgetId, window: &mut Window, cx: &mut Context<Settings>) ->
 
     let palette = theme::palette(cx);
     let description = div()
-        .text_step_size(TextStep::Md, &torchsnap_ui::theme::metrics(cx))
+        .text_scale_size(TextSize::Md, &torchsnap_ui::theme::metrics(cx))
         .text_color(palette.text_secondary)
         .child(a11y_text::text(
             &ElementId::from(SharedString::from(format!("gadget-page-{id}"))),

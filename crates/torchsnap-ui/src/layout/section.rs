@@ -6,11 +6,12 @@
 //! card, with a hairline between neighbouring rows.
 
 use crate::flex::v_flex;
-use crate::text::label::{StepStyled, TextStep};
+use crate::text::label::ScaleStyled;
 use gpui::{
     AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
     SharedString, Stateful, Styled, Window, div, px,
 };
+use torchsnap_ui_kit::tokens::TextSize;
 
 use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
@@ -85,7 +86,7 @@ impl RenderOnce for Section {
                 title_node(&self.id, title.clone())
                     .h(px(Self::TITLE_BLOCK_HEIGHT))
                     .px(px(4.))
-                    .text_step(TextStep::Sm, &crate::theme::metrics(cx))
+                    .text_scale(TextSize::Sm, &crate::theme::metrics(cx))
                     .text_color(palette.text_muted),
             );
         }

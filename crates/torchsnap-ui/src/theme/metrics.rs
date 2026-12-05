@@ -11,16 +11,17 @@
 //! heights from here, never from measured text.
 
 use gpui::{Pixels, px};
+use torchsnap_ui_kit::tokens::TextSize;
 
 /// A font size and the line height that goes with it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TextSize {
+pub struct TextMetrics {
     pub size: Pixels,
     pub line_height: Pixels,
 }
 
-const fn text(size: f32, line_height: f32) -> TextSize {
-    TextSize {
+const fn text(size: f32, line_height: f32) -> TextMetrics {
+    TextMetrics {
         size: px(size),
         line_height: px(line_height),
     }
@@ -44,18 +45,18 @@ pub struct Metrics {
 
     // The nine text steps, `2xs` (10 px) to `3xl` (28 px), with `base` at
     // 14 px. Gadget UI's text sizes name the same steps.
-    pub text_2xs: TextSize,
-    pub text_xs: TextSize,
-    pub text_sm: TextSize,
+    pub text_2xs: TextMetrics,
+    pub text_xs: TextMetrics,
+    pub text_sm: TextMetrics,
     /// The 13 px text of controls and form fields.
-    pub text_md: TextSize,
-    pub text_base: TextSize,
-    pub text_lg: TextSize,
-    pub text_xl: TextSize,
+    pub text_md: TextMetrics,
+    pub text_base: TextMetrics,
+    pub text_lg: TextMetrics,
+    pub text_xl: TextMetrics,
     /// The title of a page or a welcome screen.
-    pub text_2xl: TextSize,
+    pub text_2xl: TextMetrics,
     /// The large figure of an inline view, such as a calculator's answer.
-    pub text_3xl: TextSize,
+    pub text_3xl: TextMetrics,
 }
 
 impl Metrics {
@@ -63,6 +64,21 @@ impl Metrics {
     /// `space(1.5)` is `gap-1.5`.
     pub fn space(steps: f32) -> Pixels {
         px(steps * 4.0)
+    }
+
+    /// The size and line height of `size`.
+    pub fn text(&self, size: TextSize) -> TextMetrics {
+        match size {
+            TextSize::TwoXs => self.text_2xs,
+            TextSize::Xs => self.text_xs,
+            TextSize::Sm => self.text_sm,
+            TextSize::Md => self.text_md,
+            TextSize::Base => self.text_base,
+            TextSize::Lg => self.text_lg,
+            TextSize::Xl => self.text_xl,
+            TextSize::TwoXl => self.text_2xl,
+            TextSize::ThreeXl => self.text_3xl,
+        }
     }
 
     pub const fn standard() -> Self {

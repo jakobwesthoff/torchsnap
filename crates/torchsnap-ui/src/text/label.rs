@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The type scale in use: [`TextStep`] names one of the `Metrics.text_*`
-//! tokens, [`Label`] draws a string at a step in a tone, and
-//! [`StepStyled`] sets a step on a container whose children are not a
+//! The type scale in use: [`TextSize`] names one of the `Metrics.text_*`
+//! tokens, [`Label`] draws a string at a size in a tone, and
+//! [`ScaleStyled`] sets a size on a container whose children are not a
 //! single string.
 //!
 //! A size, line height and colour typed in by hand drift apart from the
@@ -16,48 +16,9 @@ use gpui::{
     SharedString, StyleRefinement, Styled, Text, Window, div,
 };
 
-use crate::theme::{Metrics, Palette, TextSize, Theme};
+use torchsnap_ui_kit::tokens::TextSize;
 
-/// A step of the type scale, each one a `Metrics.text_*` token. The
-/// steps are the text sizes the layout primitives name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TextStep {
-    /// 10 px.
-    TwoXs,
-    /// 11 px.
-    Xs,
-    /// 12 px.
-    Sm,
-    /// 13 px, the text of controls and form fields.
-    Md,
-    /// 14 px, a list title and running text.
-    Base,
-    /// 16 px.
-    Lg,
-    /// 18 px.
-    Xl,
-    /// 20 px, the title of a page or a welcome screen.
-    TwoXl,
-    /// 28 px, the large figure of an inline view.
-    ThreeXl,
-}
-
-impl TextStep {
-    /// The size and line height of the step.
-    pub fn of(self, metrics: &Metrics) -> TextSize {
-        match self {
-            TextStep::TwoXs => metrics.text_2xs,
-            TextStep::Xs => metrics.text_xs,
-            TextStep::Sm => metrics.text_sm,
-            TextStep::Md => metrics.text_md,
-            TextStep::Base => metrics.text_base,
-            TextStep::Lg => metrics.text_lg,
-            TextStep::Xl => metrics.text_xl,
-            TextStep::TwoXl => metrics.text_2xl,
-            TextStep::ThreeXl => metrics.text_3xl,
-        }
-    }
-}
+use crate::theme::{Metrics, Palette, Theme};
 
 /// The colour a [`Label`] is drawn in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -82,33 +43,34 @@ impl LabelTone {
     }
 }
 
-/// Sets a step of the type scale on a container, for text that is not one
+/// Sets a size of the type scale on a container, for text that is not one
 /// string, such as a row that holds several children.
-pub trait StepStyled: Styled + Sized {
-    /// The step's size and line height.
+pub trait ScaleStyled: Styled + Sized {
+    /// The size's font size and line height.
     #[must_use]
-    fn text_step(self, step: TextStep, metrics: &Metrics) -> Self {
-        let size = step.of(metrics);
+    fn text_scale(self, size: TextSize, metrics: &Metrics) -> Self {
+        let size = metrics.text(size);
         self.text_size(size.size).line_height(size.line_height)
     }
 
-    /// The step's size alone, where the line height comes from elsewhere.
+    /// The size's font size alone, where the line height comes from
+    /// elsewhere.
     #[must_use]
-    fn text_step_size(self, step: TextStep, metrics: &Metrics) -> Self {
-        self.text_size(step.of(metrics).size)
+    fn text_scale_size(self, size: TextSize, metrics: &Metrics) -> Self {
+        self.text_size(metrics.text(size).size)
     }
 }
 
-impl<T: Styled + Sized> StepStyled for T {}
+impl<T: Styled + Sized> ScaleStyled for T {}
 
-/// One string at a step of the type scale, as a text node of its own.
+/// One string at a size of the type scale, as a text node of its own.
 /// Layout (width, truncation, padding) comes from the caller's `Styled`
 /// calls.
 #[derive(IntoElement)]
 pub struct Label {
     id: ElementId,
     text: SharedString,
-    step: TextStep,
+    size: TextSize,
     tone: LabelTone,
     weight: Option<FontWeight>,
     style: StyleRefinement,
@@ -125,7 +87,7 @@ impl Label {
         Self {
             id,
             text: text.into(),
-            step: TextStep::Base,
+            size: TextSize::Base,
             tone: LabelTone::default(),
             weight: None,
             style: StyleRefinement::default(),
@@ -143,8 +105,8 @@ impl Label {
     }
 
     #[must_use]
-    pub fn step(mut self, step: TextStep) -> Self {
-        self.step = step;
+    pub fn size(mut self, size: TextSize) -> Self {
+        self.size = size;
         self
     }
 
@@ -177,7 +139,7 @@ impl RenderOnce for Label {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(cx);
         let mut label = div()
-            .text_step(self.step, &theme.metrics)
+            .text_scale(self.size, &theme.metrics)
             .text_color(self.tone.colour(&theme.colors));
         if let Some(weight) = self.weight {
             label = label.font_weight(weight);

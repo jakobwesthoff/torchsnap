@@ -19,7 +19,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use torchsnap_ui::flex::{h_flex, v_flex};
-use torchsnap_ui::text::label::{StepStyled, TextStep};
+use torchsnap_ui::text::label::ScaleStyled;
+use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, FocusHandle, Global,
@@ -393,7 +394,7 @@ impl Render for General {
                     .debug_selector(|| "general-launch-error".to_owned())
                     .px(px(16.))
                     .pb(px(8.))
-                    .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
+                    .text_scale_size(TextSize::Sm, &torchsnap_ui::theme::metrics(cx))
                     .text_color(palette.error_text)
             }));
 
@@ -553,7 +554,7 @@ impl Render for General {
                 div()
                     .id("general-build-line")
                     .debug_selector(|| "general-build-line".into())
-                    .text_step_size(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
+                    .text_scale_size(TextSize::Xs, &torchsnap_ui::theme::metrics(cx))
                     .text_color(palette.text_muted)
                     .child(build_line_text(line))
             }));

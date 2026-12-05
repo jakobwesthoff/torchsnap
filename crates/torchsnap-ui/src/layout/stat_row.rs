@@ -5,8 +5,9 @@
 //! The `StatRow` layout component: a label on the left, a value in
 //! tabular figures on the right.
 
-use crate::text::label::{StepStyled, TextStep};
+use crate::text::label::ScaleStyled;
 use std::sync::Arc;
+use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
     App, ElementId, FontFeatures, InteractiveElement, IntoElement, ParentElement, RenderOnce,
@@ -76,7 +77,7 @@ impl RenderOnce for StatRow {
             .px(px(Self::PADDING_X))
             .py(px(Self::PADDING_Y))
             .min_h(px(Self::HEIGHT))
-            .text_step(TextStep::Base, &crate::theme::metrics(cx))
+            .text_scale(TextSize::Base, &crate::theme::metrics(cx))
             .child(
                 div()
                     .debug_selector(|| "stat-row-label".into())

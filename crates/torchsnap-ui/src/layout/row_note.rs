@@ -5,11 +5,12 @@
 //! The `RowNote`: a line of small text under a row, such as why a value
 //! was refused or what an action reported.
 
-use crate::text::label::{StepStyled, TextStep};
+use crate::text::label::ScaleStyled;
 use gpui::{
     App, ElementId, Hsla, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window,
     div, px,
 };
+use torchsnap_ui_kit::tokens::TextSize;
 
 use crate::a11y_text;
 
@@ -42,7 +43,7 @@ impl RenderOnce for RowNote {
         div()
             .px(px(16.))
             .pb(px(Self::PADDING_BELOW))
-            .text_step_size(TextStep::Sm, &crate::theme::metrics(cx))
+            .text_scale_size(TextSize::Sm, &crate::theme::metrics(cx))
             .line_height(px(Self::LINE_HEIGHT))
             .text_color(self.color)
             .child(a11y_text::text(&self.id, "text", self.text))

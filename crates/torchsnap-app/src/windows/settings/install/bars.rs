@@ -7,7 +7,8 @@
 
 use std::path::PathBuf;
 use torchsnap_ui::flex::h_flex;
-use torchsnap_ui::text::label::{StepStyled, TextStep};
+use torchsnap_ui::text::label::ScaleStyled;
+use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
     App, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -90,7 +91,7 @@ pub fn drop_area(installs: &Entity<InstallModel>, cx: &App) -> impl IntoElement 
                 .gap(px(12.))
                 .child(
                     div()
-                        .text_step(TextStep::Base, &torchsnap_ui::theme::metrics(cx))
+                        .text_scale(TextSize::Base, &torchsnap_ui::theme::metrics(cx))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(palette.text_secondary)
                         .child(drop_text()),

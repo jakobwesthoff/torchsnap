@@ -4,7 +4,7 @@
 
 use super::*;
 
-fn text_sizes(metrics: &Metrics) -> [TextSize; 9] {
+fn text_sizes(metrics: &Metrics) -> [TextMetrics; 9] {
     [
         metrics.text_2xs,
         metrics.text_xs,
@@ -78,14 +78,13 @@ fn spacing_steps_are_four_pixels() {
 /// monospaced one. A taller line height would cut the line in its row.
 #[test]
 fn the_lines_of_a_long_text_fit_their_row() {
-    use crate::primitive::style::text_step;
     use torchsnap_ui_kit::components::CODE_LINE_HEIGHT;
-    use torchsnap_ui_kit::tokens::TextSize as Step;
+    use torchsnap_ui_kit::tokens::TextSize;
 
     let metrics = Metrics::standard();
     let row = px(CODE_LINE_HEIGHT);
     assert!(metrics.text_base.line_height <= row);
     assert!(metrics.text_sm.line_height <= row);
-    assert_eq!(text_step(Step::Base).of(&metrics), metrics.text_base);
-    assert_eq!(text_step(Step::Sm).of(&metrics), metrics.text_sm);
+    assert_eq!(metrics.text(TextSize::Base), metrics.text_base);
+    assert_eq!(metrics.text(TextSize::Sm), metrics.text_sm);
 }

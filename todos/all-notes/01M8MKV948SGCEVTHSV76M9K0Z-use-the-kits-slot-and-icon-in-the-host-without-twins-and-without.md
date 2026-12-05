@@ -46,7 +46,8 @@ to build where it must be handled.
   difference in meaning.
 - The naming survey (`design/naming-survey/findings.md`, finding 3)
   lists host twins of the UI controls' enums (`TextStep`, `TimeStyle`,
-  `ButtonVariant`, `ControlSize`), not these.
+  `ButtonVariant`, `ControlSize`; all but `ButtonVariant` became the kit's
+  types on 2026-11-30), not these.
 
 ## Why it is worth less than it costs
 

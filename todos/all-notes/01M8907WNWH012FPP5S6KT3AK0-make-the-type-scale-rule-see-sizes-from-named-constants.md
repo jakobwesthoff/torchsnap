@@ -16,7 +16,7 @@ agent of that item; check each again before work).
 
 ## Goal
 
-Move those texts onto steps of the type scale (`Label`, `TextStep`), and
+Move those texts onto steps of the type scale (`Label`, the kit's `TextSize`), and
 extend the rule so that a text size from a constant or a parameter is
 caught as well, with a planted test for each form.
 

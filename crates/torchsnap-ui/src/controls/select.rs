@@ -13,8 +13,9 @@
 //! under the control's id. The chosen values belong to the caller, who
 //! passes them in and hears about each change.
 
-use crate::text::label::{StepStyled, TextStep};
+use crate::text::label::ScaleStyled;
 use std::rc::Rc;
+use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -588,7 +589,7 @@ impl RenderOnce for Select {
                 .border_1()
                 .border_color(palette.border_input)
                 .bg(palette.surface)
-                .text_step(TextStep::Md, &crate::theme::metrics(cx))
+                .text_scale(TextSize::Md, &crate::theme::metrics(cx))
                 .text_color(trigger_colour(showing_placeholder, &palette))
                 .child(div().flex_1().truncate().child(text))
                 .child(
@@ -614,7 +615,7 @@ impl RenderOnce for Select {
                     .h(px(Self::ROW_HEIGHT))
                     .px(px(8.))
                     .rounded(px(4.))
-                    .text_step(TextStep::Md, &crate::theme::metrics(cx))
+                    .text_scale(TextSize::Md, &crate::theme::metrics(cx))
                     .text_color(palette.text_primary)
                     .cursor_pointer()
                     .aria_selected(is_selected)

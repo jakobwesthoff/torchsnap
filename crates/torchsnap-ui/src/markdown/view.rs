@@ -27,7 +27,7 @@ use torchsnap_markdown::{Block, Document, Inline};
 use super::link_box::{link_box, scrolled_to, write_link_bounds};
 use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
-use crate::theme::{Colors, Metrics, TextSize, Theme};
+use crate::theme::{Colors, Metrics, TextMetrics, Theme};
 
 /// What a click on a link calls: the link's place among the document's
 /// links, counted from 0 in reading order, and its URL, which the parser
@@ -333,7 +333,7 @@ impl Build {
     fn text(
         &self,
         inlines: &[Inline],
-        size: TextSize,
+        size: TextMetrics,
         mut base: TextStyle,
         expose: bool,
         window: &mut Window,

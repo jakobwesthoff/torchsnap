@@ -4,8 +4,9 @@
 
 //! The `SegmentedControl`: a row of mutually exclusive options.
 
-use crate::text::label::{StepStyled, TextStep};
+use crate::text::label::ScaleStyled;
 use std::rc::Rc;
+use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
     App, ElementId, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, RenderOnce,
@@ -165,7 +166,7 @@ impl RenderOnce for SegmentedControl {
                     .h(px(Self::SEGMENT_HEIGHT))
                     .px(px(10.))
                     .rounded(px(SEGMENT_RADIUS))
-                    .text_step(TextStep::Md, &crate::theme::metrics(cx))
+                    .text_scale(TextSize::Md, &crate::theme::metrics(cx))
                     .whitespace_nowrap();
                 let segment_accessible = segment_accessible(&option, is_selected, disabled);
                 let segment = segment.child(option.label);

@@ -7,11 +7,12 @@
 //! have the same height.
 
 use crate::flex::h_flex;
-use crate::text::label::{StepStyled, TextStep};
+use crate::text::label::ScaleStyled;
 use gpui::{
     App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
     Stateful, StatefulInteractiveElement, Styled, Window, div, px, svg,
 };
+use torchsnap_ui_kit::tokens::TextSize;
 
 use crate::a11y::{Accessible, Role};
 use crate::controls::ShortcutKeys;
@@ -326,9 +327,9 @@ fn hint(
     match label {
         // A label wider than the whole bar is the one case that is cut.
         Label::Cut => row
-            .text_step(TextStep::Sm, metrics)
+            .text_scale(TextSize::Sm, metrics)
             .child(div().min_w_0().truncate().child(item.label)),
-        Label::Plain => row.text_step_size(TextStep::Sm, metrics).child(item.label),
+        Label::Plain => row.text_scale_size(TextSize::Sm, metrics).child(item.label),
     }
 }
 
@@ -371,7 +372,7 @@ fn line_bar(
         .border_color(palette.border)
         .px(px(20.))
         .py(px(10.))
-        .text_step_size(TextStep::Sm, metrics)
+        .text_scale_size(TextSize::Sm, metrics)
         .line_height(px(20.))
         .text_color(text)
         .child(

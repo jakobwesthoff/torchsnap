@@ -7,7 +7,8 @@
 //! that failed to start) and one to dismiss it.
 
 use std::rc::Rc;
-use torchsnap_ui::text::label::{StepStyled, TextStep};
+use torchsnap_ui::text::label::ScaleStyled;
+use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{App, Div, ElementId, SharedString, Stateful, Window, div, prelude::*, px, svg};
 
@@ -143,7 +144,7 @@ impl RenderOnce for LauncherNotice {
             .px(px(20.))
             .border_b(px(1.))
             .border_color(palette.border)
-            .text_step(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
+            .text_scale(TextSize::Sm, &torchsnap_ui::theme::metrics(cx))
             .text_color(tint)
             .child(svg().path(icon).size(px(16.)).flex_none().text_color(tint))
             .child(

@@ -15,7 +15,8 @@
 use std::rc::Rc;
 use std::sync::Arc;
 use torchsnap_ui::flex::v_flex;
-use torchsnap_ui::text::label::{Label, LabelTone, StepStyled, TextStep};
+use torchsnap_ui::text::label::{Label, LabelTone, ScaleStyled};
+use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
     Animation, AnimationExt as _, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
@@ -371,7 +372,7 @@ impl Welcome {
                 .mt(px(20.)),
             )
             .child(
-                prose("intro", pages::INTRO, TextStep::Base, LabelTone::Secondary)
+                prose("intro", pages::INTRO, TextSize::Base, LabelTone::Secondary)
                     .mt(px(8.))
                     .max_w(px(448.)),
             )
@@ -391,7 +392,7 @@ impl Welcome {
                 prose(
                     "shortcut-intro",
                     pages::SHORTCUT_INTRO,
-                    TextStep::Base,
+                    TextSize::Base,
                     LabelTone::Secondary,
                 )
                 .mt(px(8.))
@@ -458,7 +459,7 @@ impl Welcome {
                 prose(
                     "choices-note",
                     pages::CHOICES_NOTE,
-                    TextStep::Sm,
+                    TextSize::Sm,
                     LabelTone::Muted,
                 )
                 .mt(px(12.)),
@@ -521,7 +522,7 @@ impl Welcome {
                 prose(
                     "done-before-keys",
                     pages::DONE_BEFORE_KEYS,
-                    TextStep::Base,
+                    TextSize::Base,
                     LabelTone::Secondary,
                 )
                 .mt(px(12.)),
@@ -536,7 +537,7 @@ impl Welcome {
                 prose(
                     "done-after-keys",
                     pages::DONE_AFTER_KEYS,
-                    TextStep::Base,
+                    TextSize::Base,
                     LabelTone::Secondary,
                 )
                 .mt(px(16.)),
@@ -554,7 +555,7 @@ impl Welcome {
                     .debug_selector(|| "welcome-done-problem".into())
                     .mt(px(12.))
                     .max_w(px(448.))
-                    .text_step_size(TextStep::Base, &torchsnap_ui::theme::metrics(cx))
+                    .text_scale_size(TextSize::Base, &torchsnap_ui::theme::metrics(cx))
                     .text_color(theme::palette(cx).error_text),
             )
             .child(
@@ -576,15 +577,15 @@ impl Welcome {
 /// page number alone keeps the id unique.
 fn heading(page: Page, text: &'static str, metrics: &Metrics) -> Stateful<gpui::Div> {
     a11y_text::heading(("welcome-heading", page.number()), 1, text)
-        .text_step_size(TextStep::TwoXl, metrics)
+        .text_scale_size(TextSize::TwoXl, metrics)
         .font_weight(FontWeight::SEMIBOLD)
 }
 
 /// A paragraph of a welcome page. `part` names its text node within the
 /// welcome window.
-fn prose(part: &'static str, string: &'static str, step: TextStep, tone: LabelTone) -> Label {
+fn prose(part: &'static str, string: &'static str, size: TextSize, tone: LabelTone) -> Label {
     Label::part(&ElementId::from("welcome"), part, string)
-        .step(step)
+        .size(size)
         .tone(tone)
 }
 
@@ -601,7 +602,7 @@ fn login_error_row(error: String, cx: &App) -> impl IntoElement {
         .debug_selector(|| "welcome-login-error".into())
         .px(px(16.))
         .py(px(10.))
-        .text_step(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
+        .text_scale(TextSize::Sm, &torchsnap_ui::theme::metrics(cx))
         .text_color(theme::palette(cx).error_text)
 }
 

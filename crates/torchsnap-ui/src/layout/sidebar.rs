@@ -5,8 +5,9 @@
 //! The `Sidebar` layout component with its groups and items: the
 //! navigation column of the settings window.
 
-use crate::text::label::{StepStyled, TextStep};
+use crate::text::label::ScaleStyled;
 use std::rc::Rc;
+use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -382,7 +383,7 @@ fn title_element(title: Text, palette: &Palette, metrics: &Metrics) -> AnyElemen
         .px(px(10.))
         .flex()
         .items_center()
-        .text_step(TextStep::Xs, metrics)
+        .text_scale(TextSize::Xs, metrics)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(palette.text_muted)
         .child(title)
@@ -465,7 +466,7 @@ impl RenderOnce for SidebarItem {
             .h(px(Self::HEIGHT))
             .px(px(8.))
             .rounded(px(ITEM_RADIUS))
-            .text_step(TextStep::Base, &crate::theme::metrics(cx))
+            .text_scale(TextSize::Base, &crate::theme::metrics(cx))
             .font_weight(label_weight)
             .text_color(label_colour)
             .when(self.selected, |item| item.bg(palette.sidebar_selection))

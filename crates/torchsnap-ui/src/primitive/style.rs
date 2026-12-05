@@ -17,7 +17,6 @@ use torchsnap_ui_kit::tokens::{
 };
 use torchsnap_ui_kit::{Size, Space};
 
-use crate::text::label::TextStep;
 use crate::theme::{Appearance, Theme, radix};
 
 // =========================================================
@@ -72,20 +71,6 @@ fn scale_of(scale: Scale) -> &'static radix::Scale {
 // Text
 // =========================================================
 
-pub fn text_step(size: TextSize) -> TextStep {
-    match size {
-        TextSize::TwoXs => TextStep::TwoXs,
-        TextSize::Xs => TextStep::Xs,
-        TextSize::Sm => TextStep::Sm,
-        TextSize::Md => TextStep::Md,
-        TextSize::Base => TextStep::Base,
-        TextSize::Lg => TextStep::Lg,
-        TextSize::Xl => TextStep::Xl,
-        TextSize::TwoXl => TextStep::TwoXl,
-        TextSize::ThreeXl => TextStep::ThreeXl,
-    }
-}
-
 pub fn font_weight(weight: Weight) -> FontWeight {
     match weight {
         Weight::Regular => FontWeight::NORMAL,
@@ -103,10 +88,10 @@ pub fn text_style(
     colour: Hsla,
     theme: &Theme,
 ) -> Div {
-    let step = text_step(size).of(&theme.metrics);
+    let metrics = theme.metrics.text(size);
     let element = element
-        .text_size(step.size)
-        .line_height(step.line_height)
+        .text_size(metrics.size)
+        .line_height(metrics.line_height)
         .font_weight(font_weight(weight))
         .text_color(colour);
     match family {

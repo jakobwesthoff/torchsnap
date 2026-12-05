@@ -145,7 +145,7 @@ Other rules the test checks:
   outside their tests (the ceilings in `tests/architecture/sizes.rs`, which
   may only go down). Text takes its size and line height from the type
   scale, the nine `Metrics.text_*` tokens: `Label` draws one string at a
-  `TextStep` in a `LabelTone`, and `.text_step(step, &metrics)` sets a step
+  `TextSize` in a `LabelTone`, and `.text_scale(size, &metrics)` sets a size
   on a container. `torchsnap-ui` has a ceiling of its own for the glyph
   sizes of icons.
 - The layout engine sizes everything drawn inside a window (ADR 0105). Four

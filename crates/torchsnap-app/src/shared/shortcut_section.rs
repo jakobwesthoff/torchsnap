@@ -13,7 +13,8 @@
 
 use std::rc::Rc;
 use torchsnap_ui::flex::{h_flex, v_flex};
-use torchsnap_ui::text::label::{StepStyled, TextStep};
+use torchsnap_ui::text::label::ScaleStyled;
+use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
     App, AppContext as _, Context, Div, ElementId, Entity, IntoElement, ParentElement as _, Render,
@@ -239,7 +240,7 @@ impl Render for ShortcutSection {
         let palette = theme::palette(cx);
         let note = |part: &str, text: String| {
             note_line(&self.id, part, text)
-                .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
+                .text_scale_size(TextSize::Sm, &torchsnap_ui::theme::metrics(cx))
                 .text_color(palette.error_text)
         };
         let problem = self.shown_problem(cx).map(|text| note("problem", text));
@@ -260,7 +261,7 @@ impl Render for ShortcutSection {
                             &self.id,
                             "label",
                             div()
-                                .text_step_size(TextStep::Base, &torchsnap_ui::theme::metrics(cx))
+                                .text_scale_size(TextSize::Base, &torchsnap_ui::theme::metrics(cx))
                                 .text_color(palette.text_primary)
                                 .child(self.label.clone()),
                         )

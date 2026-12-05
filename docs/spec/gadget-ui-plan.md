@@ -64,7 +64,7 @@ Done, from `bf832cd96` on.
 - The state variants (hover, selected, focused, pressed, disabled) from
   the nearest actionable ancestor.
 - `animate` with `pulse`, `slide` and `spin`.
-- `TextStep` on the scale `2xs` to `3xl` with `base` at 14 px, with every
+- `TextSize` on the scale `2xs` to `3xl` with `base` at 14 px, with every
   caller in `torchsnap-ui` and `torchsnap-app` moved to the new names.
 - Tests: GPUI tests of the layout defaults (an item does not shrink below
   its content, a scroll container does) and of the token mapping, and

@@ -10,8 +10,9 @@
 //! the same `id` is drawn and starts again from `default_open` under a
 //! new one.
 
-use crate::text::label::{StepStyled, TextStep};
+use crate::text::label::ScaleStyled;
 use std::rc::Rc;
+use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -125,7 +126,7 @@ impl RenderOnce for Disclosure {
         .h(px(Self::HEIGHT))
         .px(px(6.))
         .rounded(px(6.))
-        .text_step_size(TextStep::Md, &crate::theme::metrics(cx))
+        .text_scale_size(TextSize::Md, &crate::theme::metrics(cx))
         .line_height(px(20.))
         .text_color(palette.text_secondary)
         .hover(|style| style.bg(palette.selection.opacity(0.5)))

@@ -23,7 +23,8 @@ use torchsnap_ui_kit::tokens::OverflowMode;
 use super::report::CollectionFrame;
 use super::{Context, TreeOwner, draw};
 use crate::scroll::{RowSteps, ScrollView};
-use crate::text::label::{StepStyled, TextStep};
+use crate::text::label::ScaleStyled;
+use torchsnap_ui_kit::tokens::TextSize;
 
 // =========================================================
 // Lines and their places
@@ -842,7 +843,7 @@ fn style_title(header: Div, cx: &App) -> Div {
         .pl(px(torchsnap_ui_kit::components::ENTRY_INSET))
         .pr(px(20.))
         .pb(px(4.))
-        .text_step(TextStep::Sm, &crate::theme::metrics(cx))
+        .text_scale(TextSize::Sm, &crate::theme::metrics(cx))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(palette.text_secondary)
         .truncate()

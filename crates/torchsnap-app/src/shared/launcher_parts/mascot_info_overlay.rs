@@ -14,7 +14,8 @@
 //! disappear in one frame.
 
 use std::time::Duration;
-use torchsnap_ui::text::label::{StepStyled, TextStep};
+use torchsnap_ui::text::label::ScaleStyled;
+use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
     Animation, AnimationExt as _, Context, ElementId, MouseButton, SharedString, Task, Text,
@@ -147,7 +148,7 @@ impl Render for MascotInfoOverlay {
             .rounded(px(16.))
             .bg(palette.surface.opacity(BACKDROP_OPACITY))
             // `text-sm`.
-            .text_step(TextStep::Base, &torchsnap_ui::theme::metrics(cx))
+            .text_scale(TextSize::Base, &torchsnap_ui::theme::metrics(cx))
             .italic()
             .text_color(palette.text_secondary)
             // The overlay swallows presses, so a click on it never

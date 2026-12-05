@@ -19,7 +19,8 @@ use torchsnap_ui::layout::permission_list::{
     PermissionEntry as UiEntry, PermissionGroup as UiGroup, PermissionLine as UiLine,
     PermissionList,
 };
-use torchsnap_ui::text::label::{Label, LabelTone, StepStyled, TextStep};
+use torchsnap_ui::text::label::{Label, LabelTone, ScaleStyled};
+use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement, IntoElement, ParentElement,
@@ -269,7 +270,7 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
     let list = if rows.is_empty() {
         div()
             .px(px(4.))
-            .text_step_size(TextStep::Base, &torchsnap_ui::theme::metrics(cx))
+            .text_scale_size(TextSize::Base, &torchsnap_ui::theme::metrics(cx))
             .text_color(palette.text_muted)
             .child(empty_text())
             .into_any_element()
@@ -411,11 +412,11 @@ fn row_label(
     row_id: &GadgetId,
     part: impl Into<SharedString>,
     string: impl Into<SharedString>,
-    step: TextStep,
+    size: TextSize,
     tone: LabelTone,
 ) -> Label {
     Label::part(&row_owner(row_id), part, string)
-        .step(step)
+        .size(size)
         .tone(tone)
 }
 
@@ -455,7 +456,7 @@ fn render_row(
                 &row.id,
                 "name",
                 row.name.clone(),
-                TextStep::Base,
+                TextSize::Base,
                 LabelTone::Primary,
             )
             .medium()
@@ -464,7 +465,7 @@ fn render_row(
         .children(version_text(row).map(|version| {
             div()
                 .flex_none()
-                .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
+                .text_scale_size(TextSize::Sm, &torchsnap_ui::theme::metrics(cx))
                 .text_color(palette.text_muted)
                 .child(row_text(&row.id, "version", version))
         }));
@@ -480,7 +481,7 @@ fn render_row(
                 &row.id,
                 "description",
                 row.description.clone(),
-                TextStep::Sm,
+                TextSize::Sm,
                 LabelTone::Muted,
             )
             .truncate()
@@ -492,7 +493,7 @@ fn render_row(
                 &row.id,
                 "change",
                 pending_text(change),
-                TextStep::Sm,
+                TextSize::Sm,
                 LabelTone::Accent,
             )
             .opacity(dim),
@@ -615,7 +616,7 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
 fn permission_line(row: &GadgetRow) -> AnyElement {
     let groups = group_permissions(&row.permissions, &[], Platform::current());
     let quiet = |text: &'static str| {
-        row_label(&row.id, "permissions", text, TextStep::Sm, LabelTone::Muted)
+        row_label(&row.id, "permissions", text, TextSize::Sm, LabelTone::Muted)
             .mt(px(4.))
             .into_any_element()
     };

@@ -6,8 +6,9 @@
 //! on the right, such as the key hint that closes the search.
 
 use crate::flex::h_flex;
-use crate::text::label::{StepStyled, TextStep};
+use crate::text::label::ScaleStyled;
 use gpui::{AnyElement, App, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px, svg};
+use torchsnap_ui_kit::tokens::TextSize;
 
 use crate::theme;
 
@@ -72,7 +73,7 @@ impl RenderOnce for SearchRow {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_step(TextStep::Xl, &crate::theme::metrics(cx))
+                    .text_scale(TextSize::Xl, &crate::theme::metrics(cx))
                     .text_color(palette.text_primary)
                     .child(self.input),
             )

@@ -6,11 +6,12 @@
 //! a permission. It is tinted by default, can be outlined instead, or can
 //! be a compact marker in a colour of the caller's.
 
-use crate::text::label::{StepStyled, TextStep};
+use crate::text::label::ScaleStyled;
 use gpui::{
     App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
     SharedString, Styled, Text, Window, div, px,
 };
+use torchsnap_ui_kit::tokens::TextSize;
 
 use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
@@ -151,7 +152,7 @@ impl RenderOnce for Badge {
                 .rounded(px(4.))
                 .bg(tint)
                 .text_color(text)
-                .text_step(TextStep::Xs, &metrics)
+                .text_scale(TextSize::Xs, &metrics)
                 .font_weight(FontWeight::MEDIUM)
                 .whitespace_nowrap(),
             Look::Outlined => {
@@ -169,14 +170,14 @@ impl RenderOnce for Badge {
                     .border_1()
                     .border_color(outline)
                     .text_color(text)
-                    .text_step(TextStep::Xs, &metrics)
+                    .text_scale(TextSize::Xs, &metrics)
                     .whitespace_nowrap()
             }
             Look::Compact(color) => div()
                 .px(px(4.))
                 .rounded(px(4.))
                 .bg(color.opacity(0.15))
-                .text_step(TextStep::TwoXs, &metrics)
+                .text_scale(TextSize::TwoXs, &metrics)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(color),
         };

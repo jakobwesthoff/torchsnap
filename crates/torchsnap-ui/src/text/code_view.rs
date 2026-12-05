@@ -16,8 +16,9 @@
 //! A view made [`focusable`](CodeView::focusable) is a tab stop: focused,
 //! Up and Down scroll it by a line and Page Up and Page Down by a page.
 
-use crate::text::label::{StepStyled, TextStep};
+use crate::text::label::ScaleStyled;
 use std::sync::Arc;
+use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
     AnyElement, App, ElementId, Entity, FocusHandle, InteractiveElement, IntoElement,
@@ -80,7 +81,7 @@ fn code_line(line: SharedString, wrap: bool, cx: &App) -> AnyElement {
         .w_full()
         .px(px(PADDING_X))
         .font_family(theme.fonts.mono)
-        .text_step_size(TextStep::Sm, &crate::theme::metrics(cx))
+        .text_scale_size(TextSize::Sm, &crate::theme::metrics(cx))
         .line_height(px(CODE_LINE_HEIGHT))
         .text_color(theme::palette(cx).text_primary);
     let row = if wrap {

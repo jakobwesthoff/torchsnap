@@ -15,8 +15,9 @@ use crate::a11y::{Accessible, Role};
 use crate::controls::disclosure::Disclosure;
 use crate::controls::{Badge, Tone};
 use crate::flex::{h_flex, v_flex};
-use crate::text::label::{StepStyled, TextStep};
+use crate::text::label::ScaleStyled;
 use crate::theme;
+use torchsnap_ui_kit::tokens::TextSize;
 
 /// A small label next to a grant, such as "Any arguments" or "New".
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,7 +201,7 @@ impl Draw {
             .flex_wrap()
             .items_center()
             .gap(px(4.))
-            .text_step(TextStep::Sm, &self.metrics)
+            .text_scale(TextSize::Sm, &self.metrics)
             .text_color(self.palette.text_muted)
             .child(if removed {
                 div().line_through().child(self.text(part, text.clone()))
@@ -238,7 +239,7 @@ impl Draw {
         let part = format!("group-{index}");
         let mut heading = h_flex().items_center().gap(px(6.)).child(
             div()
-                .text_step(TextStep::Sm, &self.metrics)
+                .text_scale(TextSize::Sm, &self.metrics)
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(self.palette.text_secondary)
                 .child(self.text(&part, group.title.clone())),
@@ -250,7 +251,7 @@ impl Draw {
         if let Some(note) = &group.note {
             lines = lines.child(
                 div()
-                    .text_step(TextStep::Sm, &self.metrics)
+                    .text_scale(TextSize::Sm, &self.metrics)
                     .text_color(self.palette.text_muted)
                     .child(self.text(&format!("{part}-note"), note.clone())),
             );

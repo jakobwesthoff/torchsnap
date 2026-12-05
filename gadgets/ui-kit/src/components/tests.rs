@@ -1335,8 +1335,8 @@ fn a_long_text_in_the_monospaced_font_is_the_same_tree_as_code() {
 }
 
 #[test]
-fn the_text_steps_of_both_fonts_fit_a_row() {
-    // The host's line heights of the two steps (`Metrics::standard`); the
+fn the_text_sizes_of_both_fonts_fit_a_row() {
+    // The host's line heights of the two sizes (`Metrics::standard`); the
     // renderer's test of the same numbers keeps them true.
     let line_height = |size| match size {
         TextSize::Sm => 16.0,

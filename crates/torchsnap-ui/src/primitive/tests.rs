@@ -706,11 +706,7 @@ fn every_text_size_is_its_step_of_the_scale() {
         (TextSize::ThreeXl, 28.0),
     ];
     for (size, points) in sizes {
-        assert_eq!(
-            style::text_step(size).of(&metrics).size,
-            px(points),
-            "{size:?}"
-        );
+        assert_eq!(metrics.text(size).size, px(points), "{size:?}");
     }
 }
 

@@ -15,7 +15,8 @@ mod rows;
 use std::sync::Arc;
 use std::time::Duration;
 use torchsnap_ui::flex::h_flex;
-use torchsnap_ui::text::label::{StepStyled, TextStep};
+use torchsnap_ui::text::label::ScaleStyled;
+use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
     App, AppContext as _, ClipboardItem, Context, ElementId, Entity, FocusHandle, Focusable,
@@ -666,7 +667,7 @@ impl Render for ConsoleWindow {
                 .apply(div().id(ElementId::NamedInteger("console-copied".into(), copy)))
                 .debug_selector(|| "console-copied".into())
                 .flex_none()
-                .text_step_size(TextStep::Sm, &theme::metrics(cx))
+                .text_scale_size(TextSize::Sm, &theme::metrics(cx))
                 .text_color(palette.text_secondary)
                 .child("Copied")
         });
@@ -686,7 +687,7 @@ impl Render for ConsoleWindow {
                     .apply(div().id("console-counter"))
                     .debug_selector(|| "console-counter".into())
                     .flex_none()
-                    .text_step_size(TextStep::Sm, &theme::metrics(cx))
+                    .text_scale_size(TextSize::Sm, &theme::metrics(cx))
                     .text_color(palette.text_muted)
                     .child(SharedString::from(counter_text(view))),
             );
@@ -700,7 +701,7 @@ impl Render for ConsoleWindow {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_step_size(TextStep::Md, &torchsnap_ui::theme::metrics(cx))
+                .text_scale_size(TextSize::Md, &torchsnap_ui::theme::metrics(cx))
                 .text_color(palette.text_muted)
                 .child(SharedString::from(text))
         });

@@ -9,8 +9,9 @@
 //! values from one drag.
 
 use crate::flex::h_flex;
-use crate::text::label::{StepStyled, TextStep};
+use crate::text::label::ScaleStyled;
 use std::rc::Rc;
+use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
     App, Bounds, DispatchPhase, ElementId, Entity, InteractiveElement, IntoElement, KeyDownEvent,
@@ -413,7 +414,7 @@ impl RenderOnce for Slider {
                     .min_w(px(MIN_LABEL_WIDTH))
                     .flex_none()
                     .text_right()
-                    .text_step(TextStep::Md, &crate::theme::metrics(cx))
+                    .text_scale(TextSize::Md, &crate::theme::metrics(cx))
                     .text_color(palette.text_secondary)
                     .whitespace_nowrap()
                     .child(text),

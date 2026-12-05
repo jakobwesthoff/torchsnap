@@ -5,8 +5,9 @@
 //! The `FilterPill`: a toggle that switches one filter on or off and can
 //! show how many items it matches.
 
-use crate::text::label::{StepStyled, TextStep};
+use crate::text::label::ScaleStyled;
 use std::rc::Rc;
+use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
     App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
@@ -147,7 +148,7 @@ impl RenderOnce for FilterPill {
             .px(px(10.))
             .rounded_full()
             .border_1()
-            .text_step(TextStep::Sm, &crate::theme::metrics(cx))
+            .text_scale(TextSize::Sm, &crate::theme::metrics(cx))
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
             .aria_toggled(Toggled::from(active));

@@ -19,7 +19,7 @@ pub mod radix;
 use gpui::{App, Div, Global, Styled, WindowAppearance, div};
 
 pub use colors::Colors;
-pub use metrics::{Metrics, TextSize};
+pub use metrics::{Metrics, TextMetrics};
 
 /// The launcher's original name for [`Colors`].
 pub type Palette = Colors;

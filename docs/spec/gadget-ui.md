@@ -190,8 +190,8 @@ theme.
 | Family | `sans`, `mono` |
 | Colour | a colour (see "Colours") |
 
-The steps are all the text sizes of the theme. The text steps of
-`torchsnap-ui` (`TextStep`) use the same scale.
+The steps are all the text sizes of the theme. `torchsnap-ui` draws text
+with the same type (`TextSize`).
 
 ### Colours
 

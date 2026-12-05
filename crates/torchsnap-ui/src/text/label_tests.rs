@@ -9,17 +9,17 @@ use crate::test_support::laid_out_height;
 use crate::theme::Colors;
 
 #[test]
-fn each_step_is_its_metrics_token() {
+fn each_size_is_its_metrics_token() {
     let m = Metrics::standard();
-    assert_eq!(TextStep::TwoXs.of(&m), m.text_2xs);
-    assert_eq!(TextStep::Xs.of(&m), m.text_xs);
-    assert_eq!(TextStep::Sm.of(&m), m.text_sm);
-    assert_eq!(TextStep::Md.of(&m), m.text_md);
-    assert_eq!(TextStep::Base.of(&m), m.text_base);
-    assert_eq!(TextStep::Lg.of(&m), m.text_lg);
-    assert_eq!(TextStep::Xl.of(&m), m.text_xl);
-    assert_eq!(TextStep::TwoXl.of(&m), m.text_2xl);
-    assert_eq!(TextStep::ThreeXl.of(&m), m.text_3xl);
+    assert_eq!(m.text(TextSize::TwoXs), m.text_2xs);
+    assert_eq!(m.text(TextSize::Xs), m.text_xs);
+    assert_eq!(m.text(TextSize::Sm), m.text_sm);
+    assert_eq!(m.text(TextSize::Md), m.text_md);
+    assert_eq!(m.text(TextSize::Base), m.text_base);
+    assert_eq!(m.text(TextSize::Lg), m.text_lg);
+    assert_eq!(m.text(TextSize::Xl), m.text_xl);
+    assert_eq!(m.text(TextSize::TwoXl), m.text_2xl);
+    assert_eq!(m.text(TextSize::ThreeXl), m.text_3xl);
 }
 
 #[test]
@@ -42,13 +42,13 @@ fn a_label_is_named_after_its_owner_and_part() {
 }
 
 #[gpui::test]
-fn a_label_is_as_high_as_the_line_of_its_step(cx: &mut TestAppContext) {
+fn a_label_is_as_high_as_the_line_of_its_size(cx: &mut TestAppContext) {
     let m = Metrics::standard();
-    for step in [TextStep::Sm, TextStep::Base, TextStep::TwoXl] {
+    for size in [TextSize::Sm, TextSize::Base, TextSize::TwoXl] {
         let height = laid_out_height(cx, move || {
-            Label::new("label", "Hello").step(step).into_any_element()
+            Label::new("label", "Hello").size(size).into_any_element()
         });
-        assert_eq!(height, f32::from(step.of(&m).line_height), "{step:?}");
+        assert_eq!(height, f32::from(m.text(size).line_height), "{size:?}");
     }
 }
 
@@ -56,7 +56,7 @@ fn a_label_is_as_high_as_the_line_of_its_step(cx: &mut TestAppContext) {
 fn a_label_takes_layout_from_the_caller(cx: &mut TestAppContext) {
     let height = laid_out_height(cx, || {
         Label::new("label", "Hello")
-            .step(TextStep::Sm)
+            .size(TextSize::Sm)
             .h(px(40.))
             .into_any_element()
     });

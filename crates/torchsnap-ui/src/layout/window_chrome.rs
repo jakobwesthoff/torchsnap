@@ -8,11 +8,12 @@
 //! strip and the area the window is dragged by.
 
 use crate::flex::v_flex;
-use crate::text::label::{StepStyled, TextStep};
+use crate::text::label::ScaleStyled;
 use gpui::{
     AnyElement, App, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
     SharedString, Styled, Window, WindowControlArea, div, px,
 };
+use torchsnap_ui_kit::tokens::TextSize;
 
 use crate::theme;
 
@@ -74,7 +75,7 @@ impl RenderOnce for WindowChrome {
                 .child(
                     div()
                         .debug_selector(|| "window-chrome-title".into())
-                        .text_step(TextStep::Md, &crate::theme::metrics(cx))
+                        .text_scale(TextSize::Md, &crate::theme::metrics(cx))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(palette.text_secondary)
                         .child(title),

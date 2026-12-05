@@ -130,7 +130,7 @@ fn text_in_windows_and_shared_is_on_the_type_scale() {
     let (total, sites) = raw_sites_below(&app, &["windows", "shared"], "text_size");
     assert!(
         total == 0,
-        "{total} raw text sizes in windows and shared. Use `Label` or `text_step` with a `TextStep`: {sites:#?}"
+        "{total} raw text sizes in windows and shared. Use `Label` or `text_scale` with a `TextSize`: {sites:#?}"
     );
 }
 
@@ -140,7 +140,7 @@ fn text_in_the_ui_components_is_on_the_type_scale() {
     let (total, sites) = raw_sites_below(&ui, &["."], "text_size");
     assert!(
         total == 0,
-        "{total} raw text sizes in the ui components. Use `Label` or `text_step` with a `TextStep`: {sites:#?}"
+        "{total} raw text sizes in the ui components. Use `Label` or `text_scale` with a `TextSize`: {sites:#?}"
     );
 }
 
@@ -182,7 +182,7 @@ mod planted {
 
     #[test]
     fn a_size_taken_from_a_token_is_not_raw() {
-        let token = "fn f() {\n    div().text_size(metrics.text_sm.size).text_step(TextStep::Sm, &metrics);\n}";
+        let token = "fn f() {\n    div().text_size(metrics.text_sm.size).text_scale(TextSize::Sm, &metrics);\n}";
         assert_eq!(sites(token), (0, 0));
     }
 

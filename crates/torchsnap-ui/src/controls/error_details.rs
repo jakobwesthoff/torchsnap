@@ -6,11 +6,12 @@
 //! copies the full detail, so a person can send it along.
 
 use crate::flex::{h_flex, v_flex};
-use crate::text::label::{StepStyled, TextStep};
+use crate::text::label::ScaleStyled;
 use gpui::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
     Styled, Window, div, px,
 };
+use torchsnap_ui_kit::tokens::TextSize;
 
 use super::CopyButton;
 use crate::a11y::{Accessible, Role};
@@ -63,7 +64,7 @@ impl RenderOnce for ErrorDetails {
             .p(px(12.))
             .rounded(px(6.))
             .bg(palette.surface_subtle)
-            .text_step_size(TextStep::Md, &crate::theme::metrics(cx))
+            .text_scale_size(TextSize::Md, &crate::theme::metrics(cx))
             .text_color(palette.text_secondary)
             .child(self.message);
         v_flex()

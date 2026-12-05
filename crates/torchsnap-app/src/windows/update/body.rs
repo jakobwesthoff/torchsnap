@@ -16,8 +16,9 @@ use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::layout::selectable;
 use torchsnap_ui::markdown::view::MarkdownView;
 use torchsnap_ui::scroll::scroll_view::ScrollView;
-use torchsnap_ui::text::label::{Label, LabelTone, StepStyled, TextStep};
+use torchsnap_ui::text::label::{Label, LabelTone, ScaleStyled};
 use torchsnap_ui::theme::{self, Metrics};
+use torchsnap_ui_kit::tokens::TextSize;
 use torchsnap_updates::state::{Available, Phase};
 use torchsnap_updates::{failure_detail, failure_sentence};
 
@@ -45,13 +46,13 @@ pub fn header(phase: &Phase) -> impl IntoElement {
         .child(selectable(
             "update-title",
             Label::part(&header_id, "title", words::title(phase))
-                .step(TextStep::Xl)
+                .size(TextSize::Xl)
                 .semibold(),
         ))
         .children(words::subtitle(phase).map(|text| {
             selectable(
                 "update-subtitle",
-                Label::part(&header_id, "subtitle", text).step(TextStep::Md),
+                Label::part(&header_id, "subtitle", text).size(TextSize::Md),
             )
         }))
 }
@@ -127,7 +128,7 @@ pub fn content(window: &UpdateWindow, phase: &Phase, cx: &mut Context<UpdateWind
                             "text",
                             words::download_progress(*downloaded, *total),
                         )
-                        .step(TextStep::Sm),
+                        .size(TextSize::Sm),
                     ),
             )
         }
@@ -155,7 +156,7 @@ fn failed_view(message: &str, detail: &str) -> impl IntoElement {
 /// The heading above the notes of one release, below the window's title.
 pub(super) fn release_heading(index: usize, text: &str, metrics: &Metrics) -> Stateful<Div> {
     a11y_text::heading(("update-release-heading", index), 2, text.to_owned())
-        .text_step_size(TextStep::Base, metrics)
+        .text_scale_size(TextSize::Base, metrics)
         .font_weight(FontWeight::SEMIBOLD)
 }
 
@@ -198,7 +199,7 @@ fn available_view(
             selectable(
                 "update-hint",
                 Label::part(&ElementId::from("update-hint"), "text", text)
-                    .step(TextStep::Sm)
+                    .size(TextSize::Sm)
                     .tone(LabelTone::Secondary),
             )
         }))

@@ -10,12 +10,13 @@
 //! window's overlay layer. What it cannot do is shrink a tooltip wider
 //! than the window, so the view caps its own width.
 
-use crate::text::label::{StepStyled, TextStep};
+use crate::text::label::ScaleStyled;
 use gpui::{
     AnyView, App, AppContext, Context, Div, ElementId, FocusHandle, InteractiveElement,
     IntoElement, ParentElement, Render, RenderOnce, SharedString, StatefulInteractiveElement,
     Styled, Window, div, px,
 };
+use torchsnap_ui_kit::tokens::TextSize;
 
 use super::popover::Popover;
 use crate::controls::button::Button;
@@ -121,7 +122,7 @@ fn bubble(text: &SharedString, window: &Window, cx: &App) -> Div {
         .rounded(px(6.))
         .bg(palette.text_primary)
         .text_color(palette.surface)
-        .text_step(TextStep::Sm, &crate::theme::metrics(cx))
+        .text_scale(TextSize::Sm, &crate::theme::metrics(cx))
         .child(text.clone())
 }
 
