@@ -213,6 +213,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The selected entry of a sidebar (the settings window's page list) has an
+  orange tinted rounded background in the light theme and a brown one in the
+  dark theme, and its label is medium weight. The entry under the pointer
+  gets a faint grey one. Both fills used to be nearly invisible.
 - The keyboard focus ring stands 2 px outside the control with the control's
   corners grown by that distance, so the surface shows between control and
   ring. It is #9c3900 in the light theme (7.0:1 on white) and #ffb86a in
