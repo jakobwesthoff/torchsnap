@@ -24,20 +24,30 @@ the median over all 626 variants on an M4 Pro.
 
 ## Decision
 
-The launcher draws its mascot and decodes it on the calling thread when
-it opens, before the window opens, at the scale of the screen it opens
-on. Without a screen the scale is 2. The time of opening decides the
-occasions.
+The launcher window draws its mascot and decodes it on the calling thread
+when it is built, before its first frame, at the scale of the screen it
+opens on. Without a screen the scale is 2. The time of opening decides
+the occasions. Nothing is drawn at start.
 
-Every hide, the dismiss and the control channel's `hide`, records the
-shown character in the recent list as before and drops the image. A
-hidden launcher holds no decoded mascot, and a show after `hide` draws
-anew like any show. Nothing is drawn at start.
+The window owns the decoded image and drops it with itself, whichever way
+it goes away: the fade-out, a forced close, a refused native show, GPUI
+closing it. `LauncherSession` holds only the characters shown recently.
+When the window is released, the character of its mascot is recorded in
+the recent list if the variant was drawn with `randomMascots` on. A hidden
+launcher holds no decoded mascot.
+
+Every way of opening the launcher (hotkey, tray menu, control channel,
+second launch) goes through the window registry, which calls
+`WindowSpec::before_open` and builds the window. A launcher that fades
+out and is shown again keeps its window and its mascot, reconciled with
+the current settings: a changed setting applies, and a screen of another
+scale decodes the same variant again.
 
 Changes of `mascotMode`, `randomMascots` and `showNsfwMascots` apply at
-once while the launcher is open, as before, and decode on the calling
-thread at the scale of the show. While the launcher is hidden they change
-nothing, because the next show reads the settings.
+once to the open launcher and decode on the calling thread. A mascot that
+such a change replaces by a draw, or removes, was on screen and is
+recorded first. While the launcher is hidden they change nothing, because
+the next show reads the settings.
 
 The draw's debug record carries `decode_ms`, the decode time in
 milliseconds, so the cost shows in the developer console.
@@ -49,6 +59,9 @@ Rejected:
 - Keeping the pre-draw and checking the occasions again at show: it needs
   a second path next to the pre-draw and the scale check, and the draw
   can still change in front of the user.
+- Holding the image in the session and releasing it through a call at the
+  end of the fade: every other way the window goes away leaves the image
+  held.
 - Leaving it as it was.
 
 ## Consequences

@@ -216,9 +216,6 @@ fn launcher_faded(appearance: WindowAppearance, alpha: f32) -> RgbaImage {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
-            launcher_session.update(cx, |session, cx| {
-                session.replace_mascot(Some(fixture_mascot()), cx);
-            });
             let settings = super::tests::test_settings(cx);
             cx.set_global(
                 LauncherWindow::new(
@@ -230,7 +227,13 @@ fn launcher_faded(appearance: WindowAppearance, alpha: f32) -> RgbaImage {
                 .on_test_executor(),
             );
         },
-        build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        build: |window: &mut Window, cx: &mut App| {
+            cx.new(|cx| {
+                let mut launcher = Launcher::new(window, cx);
+                launcher.mascot = Some(fixture_mascot());
+                launcher
+            })
+        },
         drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
             handle
                 .update(cx, |launcher, window, cx| {
@@ -245,7 +248,7 @@ fn launcher_faded(appearance: WindowAppearance, alpha: f32) -> RgbaImage {
 
 /// A flat disc standing in for a mascot, drawn in a colour that tells it
 /// from the card.
-fn fixture_mascot() -> crate::models::launcher_session::PreparedMascot {
+fn fixture_mascot() -> super::mascot_lifecycle::PreparedMascot {
     use crate::shared::launcher_parts::mascot::MascotMode;
     const EDGE: u32 = 192;
     let centre = f64::from(EDGE) / 2.0;
@@ -257,7 +260,7 @@ fn fixture_mascot() -> crate::models::launcher_session::PreparedMascot {
             image::Rgba([0, 0, 0, 0])
         }
     });
-    crate::models::launcher_session::PreparedMascot {
+    super::mascot_lifecycle::PreparedMascot {
         mode: MascotMode::Sidekick,
         variant: "fixture".into(),
         info: None,

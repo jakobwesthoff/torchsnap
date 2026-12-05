@@ -50,6 +50,7 @@ use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shared::launcher_parts::{LauncherFooter, LauncherMascot, LauncherNotice, search_row};
 use crate::shell::registry::{self, LauncherControl};
 use crate::shell::spec::OpenRequest;
+use mascot_lifecycle::PreparedMascot;
 use results::{HoverGate, ListState, PAGE_SIZE, ResultSet};
 use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::theme::{self, Palette};
@@ -169,6 +170,9 @@ pub struct Launcher {
     /// A frame was drawn since the last `prepare_show`. The control
     /// channel's `contentVisible` waits for it.
     rendered_since_show: bool,
+    /// The mascot this window shows. The window owns the decoded image, so
+    /// it is dropped with the window, however the window goes away.
+    mascot: Option<PreparedMascot>,
     /// The alt text of the mascot, shown over the card after a double
     /// click on it.
     mascot_info: Entity<MascotInfoOverlay>,
@@ -275,6 +279,15 @@ impl Launcher {
             .map(|window| window.settings.clone())
             .map(|model| cx.observe(&model, |this, _, cx| this.refresh_save_failure(cx)));
 
+        // The character on screen counts as shown once the window is gone,
+        // whichever way it went: GPUI runs this as the view is released.
+        cx.on_release(|this, cx| {
+            if let Some(shown) = &this.mascot {
+                mascot_lifecycle::remember(shown, cx);
+            }
+        })
+        .detach();
+
         window.focus(&input.focus_handle(cx), cx);
 
         let mut launcher = Self {
@@ -296,6 +309,7 @@ impl Launcher {
             icons: IconCache::new(ICON_CACHE_CAPACITY),
             icon_tasks: HashMap::new(),
             rendered_since_show: false,
+            mascot: None,
             mascot_info: cx.new(|_| MascotInfoOverlay::new()),
             _subscriptions: vec![
                 input_changed,
@@ -332,8 +346,44 @@ impl Launcher {
         // screen. Registering the callback also wakes the platform's frame
         // source, so a window that turned dirty while ordered out still
         // draws after the show.
-        cx.on_next_frame(window, |this, _, _| this.rendered_since_show = true);
+        // The callback may outlive the window, so it holds the view weakly
+        // and cannot keep the window's mascot alive.
+        let this = cx.weak_entity();
+        window.on_next_frame(move |_, cx| {
+            torchsnap_ui::released::ignore_released(
+                this.update(cx, |this, _| this.rendered_since_show = true),
+            );
+        });
         window.focus(&self.input.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    /// Brings the window's mascot in line with the mascot settings: a
+    /// setting changed while the window is open, or while it faded out and
+    /// came back.
+    pub(super) fn apply_mascot_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let next =
+            mascot_lifecycle::reconcile(self.mascot.as_ref(), mascot_lifecycle::launch_scale(), cx);
+        self.set_mascot(next, window, cx);
+    }
+
+    /// Shows `next` instead of the mascot held, and frees the pixels the
+    /// replaced image holds on the GPU.
+    pub(super) fn set_mascot(
+        &mut self,
+        next: Option<PreparedMascot>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let previous = std::mem::replace(&mut self.mascot, next);
+        if let Some(previous) = previous
+            && self
+                .mascot
+                .as_ref()
+                .is_none_or(|current| !Arc::ptr_eq(&current.image, &previous.image))
+        {
+            cx.drop_image(previous.image, Some(window));
+        }
         cx.notify();
     }
 
@@ -763,7 +813,7 @@ impl Render for Launcher {
         let palette = theme::palette(cx);
         let icon_pixels = icon_pixel_size(window);
 
-        let mascot = session::prepared_mascot(cx);
+        let mascot = self.mascot.clone();
         let mascot_placement = mascot
             .as_ref()
             .map(|prepared| mascot::place(prepared.mode, prepared.info.as_ref(), CARD_WIDTH));
@@ -1046,13 +1096,13 @@ fn reveal_in_finder(path: &Path, cx: &App) {
         .detach();
 }
 
-/// Sets up the launcher over `port`: its session with the first mascot,
+/// Sets up the launcher over `port`: its session, the mascot lifecycle,
 /// its opener and the controls the control channel and the host use, and
 /// its key bindings.
 ///
 /// Environment, for screenshots and benchmarks without a key press:
-/// `TORCHSNAP_GPUI_SHOW=1` shows the launcher once the first mascot is
-/// decoded, `TORCHSNAP_GPUI_QUERY=<text>` types `<text>` into it.
+/// `TORCHSNAP_GPUI_SHOW=1` shows the launcher 300 ms after start,
+/// `TORCHSNAP_GPUI_QUERY=<text>` types `<text>` into it.
 pub fn init(
     port: Arc<dyn LauncherPort>,
     launcher_session: Entity<LauncherSession>,
@@ -3408,9 +3458,9 @@ mod tests {
 
     // ---- mascot info overlay ----
 
-    fn show_a_mascot_with_alt(alt: &str, cx: &mut VisualTestContext) {
+    fn show_a_mascot_with_alt(launcher: &Entity<Launcher>, alt: &str, cx: &mut VisualTestContext) {
         let name = mascot::image_name("original", 192);
-        let prepared = crate::models::launcher_session::PreparedMascot {
+        let prepared = PreparedMascot {
             mode: mascot::MascotMode::Center,
             variant: "original".into(),
             info: Some(mascot::MascotInfo {
@@ -3426,11 +3476,8 @@ mod tests {
             file_size: 192,
             random: true,
         };
-        cx.update(|_, cx| {
-            let session = cx.global::<LauncherWindow>().session.clone();
-            session.update(cx, |session, cx| {
-                session.replace_mascot(Some(prepared), cx);
-            });
+        launcher.update_in(cx, |launcher, window, cx| {
+            launcher.set_mascot(Some(prepared), window, cx);
         });
         cx.run_until_parked();
     }
@@ -3455,7 +3502,7 @@ mod tests {
     fn a_double_click_on_the_mascot_opens_the_info_overlay(cx: &mut TestAppContext) {
         use crate::shared::launcher_parts::mascot_info_overlay::Phase;
         let (launcher, cx) = launcher(backend(Vec::new()), cx);
-        show_a_mascot_with_alt("Snappy waves.", cx);
+        show_a_mascot_with_alt(&launcher, "Snappy waves.", cx);
         let phase = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
             launcher.read_with(cx, |launcher, cx| launcher.mascot_info.read(cx).phase())
         };
@@ -3474,7 +3521,7 @@ mod tests {
     fn a_mascot_without_alt_text_opens_no_overlay(cx: &mut TestAppContext) {
         use crate::shared::launcher_parts::mascot_info_overlay::Phase;
         let (launcher, cx) = launcher(backend(Vec::new()), cx);
-        show_a_mascot_with_alt("", cx);
+        show_a_mascot_with_alt(&launcher, "", cx);
         double_click_on_the_mascot(2, cx);
         let phase = launcher.read_with(cx, |launcher, cx| launcher.mascot_info.read(cx).phase());
         assert_eq!(phase, Phase::Hidden);

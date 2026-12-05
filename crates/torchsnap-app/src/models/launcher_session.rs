@@ -3,8 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! `LauncherSession`: what outlives the launcher window, which exists only
-//! while shown. It keeps the query of a hidden launcher, the mascot of the
-//! open launcher and the characters shown recently.
+//! while shown. It keeps the query of a hidden launcher and the characters
+//! shown recently, which steer the next mascot draw. The mascot itself
+//! belongs to the window.
 //!
 //! The rules (section 5.2 of the architecture):
 //! - Hiding the launcher keeps its query for the next show.
@@ -17,37 +18,18 @@
 //! - A query set while no window exists (control channel `query`) is kept
 //!   the same way, and the next window starts with it.
 //!
-//! The mascot types come from the launcher parts in `shared/`, which own
-//! placing the mascot; `windows/launcher/mascot_lifecycle.rs` decides what
-//! this model holds.
+//! `windows/launcher/mascot_lifecycle.rs` decides which mascot a window
+//! shows and what this model remembers of the characters shown.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use gpui::{Context, RenderImage};
+use gpui::Context;
 
 use torchsnap_core::mascot::selection::remember_shown;
-
-use crate::shared::launcher_parts::mascot::{MascotInfo, MascotMode};
-
-/// The mascot the open launcher shows, already decoded.
-#[derive(Clone)]
-pub struct PreparedMascot {
-    pub mode: MascotMode,
-    pub variant: String,
-    pub info: Option<MascotInfo>,
-    pub image: Arc<RenderImage>,
-    /// The edge of the WebP file the image was decoded from.
-    pub file_size: u32,
-    /// Whether `randomMascots` was on when the variant was drawn. With it
-    /// off the variant is `original`, which is not a draw to remember.
-    pub random: bool,
-}
 
 #[derive(Default)]
 pub struct LauncherSession {
     query: Option<String>,
-    mascot: Option<PreparedMascot>,
     /// Characters shown lately, newest first.
     recent: Vec<String>,
     /// Where the damaged `settings.json` of this start was moved to, until
@@ -102,21 +84,6 @@ impl LauncherSession {
     /// The number of the latest show.
     pub fn current_show(&self) -> u64 {
         self.shows
-    }
-
-    pub fn mascot(&self) -> Option<&PreparedMascot> {
-        self.mascot.as_ref()
-    }
-
-    /// Replaces the held mascot and returns the previous one, whose
-    /// image the caller drops from the atlas.
-    pub fn replace_mascot(
-        &mut self,
-        next: Option<PreparedMascot>,
-        cx: &mut Context<Self>,
-    ) -> Option<PreparedMascot> {
-        cx.notify();
-        std::mem::replace(&mut self.mascot, next)
     }
 
     /// The file a damaged `settings.json` was moved to at start, while the

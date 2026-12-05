@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The launcher's life outside its view: the one window, showing and
-//! hiding it and the query kept while it is hidden. The mascot is drawn by
-//! `mascot_lifecycle` when the window opens and released when it hides.
+//! hiding it and the query kept while it is hidden. The window picks its
+//! mascot when it is built (`mascot_lifecycle`) and drops it with itself.
 //!
 //! The window exists only while shown: hiding removes it, which frees its
 //! drawable and atlas, and the next show creates it again. In the
@@ -15,9 +15,9 @@
 //! `cx.defer`, because these functions update the launcher's window and an
 //! entity cannot be updated inside its own update.
 //!
-//! What outlives the window (the kept query, the shown mascot, the
-//! recent characters) is the process-wide `LauncherSession` model; this
-//! module applies its rules when the window shows, hides and dismisses.
+//! What outlives the window (the kept query, the recent characters) is
+//! the process-wide `LauncherSession` model; this module applies its rules
+//! when the window shows, hides and dismisses.
 //!
 //! TODO: a window-scoped `LauncherModel` (F6).
 
@@ -26,14 +26,14 @@ use std::sync::Arc;
 use gpui::{App, Entity, Global, WindowHandle};
 use torchsnap_core::control::host::StatusReport;
 use torchsnap_core::control::snapshot::LauncherSnapshot;
-use torchsnap_platform::MainThreadPlatform;
 use torchsnap_ui::assets::HeroIconAssets;
 
 use super::Launcher;
-use super::mascot_lifecycle;
+#[cfg(test)]
+use super::mascot_lifecycle::PreparedMascot;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_jobs::LauncherJobs;
-use crate::models::launcher_session::{LauncherSession, PreparedMascot};
+use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::SettingsModel;
 use crate::ports::launcher::LauncherPort;
 use crate::shell::spec::{OpenRequest, WindowId};
@@ -89,9 +89,11 @@ pub fn session(cx: &App) -> &LauncherWindow {
     cx.global::<LauncherWindow>()
 }
 
-/// The mascot the open launcher shows. A hidden launcher holds none.
+/// The mascot the open launcher shows.
+#[cfg(test)]
 pub fn prepared_mascot(cx: &App) -> Option<PreparedMascot> {
-    session(cx).session.read(cx).mascot().cloned()
+    let handle = launcher_window(cx)?;
+    handle.read(cx).ok()?.mascot.clone()
 }
 
 /// The number of the show now on screen or fading out. An action keeps the
@@ -110,9 +112,6 @@ pub fn dismiss_if_current(show: u64, cx: &mut App) {
         dismiss(cx);
     }
 }
-
-/// The scale assumed when no screen answers, which is a Retina display.
-const FALLBACK_SCALE: f64 = 2.0;
 
 /// The launcher is visible exactly while its window exists.
 pub fn is_visible(cx: &App) -> bool {
@@ -133,20 +132,10 @@ pub fn toggle(cx: &mut App) {
 }
 
 /// Opens the launcher on the work area of the screen under the cursor and
-/// makes it key without activating the app.
+/// makes it key without activating the app. The tray, the control channel
+/// and the hotkey all open it through the registry, so the window itself
+/// prepares what a show needs (`WindowSpec::before_open`, `build`).
 pub fn show(cx: &mut App) {
-    if is_visible(cx) {
-        return;
-    }
-    crate::platform::sync_reduce_motion(cx);
-    // A launcher that is fading out comes back as it is, mascot included:
-    // drawing another would swap the picture in a half-visible window.
-    if !registry::is_closing(WindowId::Launcher, cx) {
-        let scale = MainThreadPlatform::current()
-            .and_then(|platform| crate::shell::present::panel_screen(&platform))
-            .map_or(FALLBACK_SCALE, |screen| screen.scale);
-        mascot_lifecycle::show_mascot(scale, cx);
-    }
     // `open` logs a failure itself.
     torchsnap_core::best_effort::discard(
         registry::open(OpenRequest::Launcher, cx),
@@ -176,8 +165,7 @@ fn hide_window(reset: bool, cx: &mut App) -> bool {
             launcher.snapshot(false, window, cx).query
         })
         .ok();
-    // The mascot goes with the window, not at the start of the fade.
-    fade::close_faded(WindowId::Launcher, mascot_lifecycle::release_mascot, cx);
+    fade::close_faded(WindowId::Launcher, |_| {}, cx);
     if !reset && let Some(query) = query {
         let session_model = session(cx).session.clone();
         session_model.update(cx, |session, cx| session.keep_query(query, cx));
@@ -266,12 +254,14 @@ pub fn snapshot(cx: &mut App) -> LauncherSnapshot {
 mod tests {
     use gpui::{AppContext as _, TestAppContext};
 
+    use super::super::mascot_lifecycle;
     use super::*;
     use crate::ports::launcher::{
         ActionSlot, EntryIcon, IconBytes, PostAction, SearchHandle, SearchSink,
     };
     use crate::test_support::mascot_set::dir_store;
     use crate::test_support::settings::{FakeSettings, settings_model};
+    use torchsnap_platform::MainThreadPlatform;
 
     /// A port that finds nothing.
     struct EmptyPort;
@@ -385,17 +375,18 @@ mod tests {
                 prepared_mascot(cx).is_some(),
                 "the open launcher shows a mascot"
             );
-            hide(cx);
-            assert!(
-                prepared_mascot(cx).is_some(),
-                "the mascot stays while the window fades out"
-            );
         });
+        let image = weak_mascot_image(cx);
+        cx.update(hide);
+        assert!(
+            image.upgrade().is_some(),
+            "the image stays while the window fades out"
+        );
         finish_fade(cx);
         cx.update(|cx| {
             assert!(
-                prepared_mascot(cx).is_none(),
-                "hide releases the image when the window is gone"
+                image.upgrade().is_none(),
+                "hide frees the image when the window is gone"
             );
             show(cx);
             assert!(
@@ -466,6 +457,180 @@ mod tests {
                 "the cancelled close released it"
             );
         });
+    }
+
+    /// The decoded image of the open launcher, held weakly so that a test
+    /// can tell whether anything keeps it once the window is gone.
+    fn weak_mascot_image(cx: &mut TestAppContext) -> std::sync::Weak<gpui::RenderImage> {
+        cx.update(|cx| {
+            let prepared = prepared_mascot(cx).expect("the open launcher shows a mascot");
+            Arc::downgrade(&prepared.image)
+        })
+    }
+
+    fn recent_characters(cx: &mut TestAppContext) -> usize {
+        cx.update(|cx| session(cx).session.read(cx).recent_characters().len())
+    }
+
+    #[gpui::test]
+    fn the_tray_menu_opens_the_launcher_with_its_mascot(cx: &mut TestAppContext) {
+        torchsnap_platform::fake::Fake::new()
+            .main_thread()
+            .install();
+        cx.update(|cx| {
+            install_with_mascots(cx);
+            crate::tray::handle(
+                torchsnap_platform::TrayEvent::MenuItem {
+                    id: "open-launcher".to_owned(),
+                },
+                cx,
+            );
+            assert!(
+                prepared_mascot(cx).is_some(),
+                "the launcher opened from the menu has no mascot"
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn opening_the_launcher_by_request_gives_it_a_mascot(cx: &mut TestAppContext) {
+        torchsnap_platform::fake::Fake::new()
+            .main_thread()
+            .install();
+        cx.update(|cx| {
+            install_with_mascots(cx);
+            registry::open(OpenRequest::Launcher, cx).expect("the launcher opens");
+            assert!(
+                prepared_mascot(cx).is_some(),
+                "a launcher opened by `window.open` has no mascot"
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn closing_the_window_without_the_fade_frees_the_image_and_remembers_the_character(
+        cx: &mut TestAppContext,
+    ) {
+        torchsnap_platform::fake::Fake::new()
+            .main_thread()
+            .install();
+        cx.update(|cx| {
+            install_with_mascots(cx);
+            show(cx);
+        });
+        cx.run_until_parked();
+        let image = weak_mascot_image(cx);
+
+        cx.update(|cx| assert!(registry::close(WindowId::Launcher, cx)));
+        cx.run_until_parked();
+
+        assert!(image.upgrade().is_none(), "the image outlived its window");
+        assert_eq!(recent_characters(cx), 1);
+    }
+
+    #[gpui::test]
+    fn a_panel_the_platform_refuses_to_show_frees_the_image(cx: &mut TestAppContext) {
+        let fake = torchsnap_platform::fake::Fake::new();
+        fake.main_thread().install();
+        fake.fail("NativeWindow::show_without_activation");
+        cx.update(|cx| {
+            install_with_mascots(cx);
+            show(cx);
+        });
+        let image = weak_mascot_image(cx);
+
+        cx.run_until_parked();
+
+        cx.update(|cx| assert!(!is_visible(cx)));
+        assert!(image.upgrade().is_none(), "the image outlived its window");
+        assert_eq!(recent_characters(cx), 1);
+    }
+
+    /// Changes a mascot setting the way the settings window does.
+    fn set_mascot_mode(mode: &str, cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let settings = session(cx).settings.clone();
+            settings.update(cx, |settings, cx| {
+                settings.set_raw("mascotMode", serde_json::json!(mode), cx)
+            });
+        });
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn a_mascot_setting_changed_while_the_launcher_is_open_reaches_its_window(
+        cx: &mut TestAppContext,
+    ) {
+        torchsnap_platform::fake::Fake::new()
+            .main_thread()
+            .install();
+        cx.update(|cx| {
+            install_with_mascots(cx);
+            show(cx);
+        });
+        cx.run_until_parked();
+        let before = cx.update(|cx| prepared_mascot(cx).expect("a mascot is shown"));
+        let old_image = Arc::downgrade(&before.image);
+        let variant = before.variant.clone();
+        drop(before);
+
+        set_mascot_mode("sidekick", cx);
+
+        let after = cx.update(|cx| prepared_mascot(cx).expect("a mascot is shown"));
+        assert_eq!(after.variant, variant, "only the mode changed");
+        assert_eq!(
+            after.mode,
+            crate::shared::launcher_parts::mascot::MascotMode::Sidekick
+        );
+        assert!(old_image.upgrade().is_none(), "the replaced image is held");
+    }
+
+    #[gpui::test]
+    fn a_mascot_setting_changed_during_the_fade_out_applies_when_the_launcher_comes_back(
+        cx: &mut TestAppContext,
+    ) {
+        torchsnap_platform::fake::Fake::new()
+            .main_thread()
+            .install();
+        cx.update(|cx| {
+            install_with_mascots(cx);
+            show(cx);
+        });
+        cx.run_until_parked();
+        cx.update(hide);
+
+        set_mascot_mode("sidekick", cx);
+        cx.update(show);
+        cx.run_until_parked();
+
+        let mascot = cx.update(|cx| prepared_mascot(cx).expect("a mascot is shown"));
+        assert_eq!(
+            mascot.mode,
+            crate::shared::launcher_parts::mascot::MascotMode::Sidekick
+        );
+    }
+
+    #[gpui::test]
+    fn nothing_but_the_window_holds_the_launcher_view(cx: &mut TestAppContext) {
+        torchsnap_platform::fake::Fake::new()
+            .main_thread()
+            .install();
+        cx.update(|cx| {
+            install_with_mascots(cx);
+            show(cx);
+        });
+        let view = cx.update(|cx| {
+            launcher_window(cx)
+                .expect("the window is open")
+                .root(cx)
+                .expect("the root view")
+                .downgrade()
+        });
+
+        cx.update(|cx| registry::force_close(WindowId::Launcher, cx));
+        cx.run_until_parked();
+
+        assert!(view.upgrade().is_none(), "the view outlived its window");
     }
 
     #[gpui::test]

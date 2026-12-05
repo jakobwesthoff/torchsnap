@@ -163,13 +163,18 @@ pub fn watch_reduce_motion(
 ///
 /// A launcher shown by the hotkey reads it again. Later changes arrive
 /// through [`watch_reduce_motion`].
+///
+/// Unit tests set the theme's value themselves and leave it alone here:
+/// reading the machine's setting would make their fades depend on it.
 pub fn sync_reduce_motion(cx: &mut App) {
-    #[cfg(target_os = "macos")]
+    #[cfg(test)]
+    let _ = cx;
+    #[cfg(all(not(test), target_os = "macos"))]
     apply_reduce_motion(
         &torchsnap_platform::macos::appearance::MacAppearance::new(),
         cx,
     );
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(not(test), not(target_os = "macos")))]
     apply_reduce_motion(&*Platform::unsupported().appearance, cx);
 }
 

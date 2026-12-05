@@ -14,7 +14,10 @@ use gpui::{
 use torchsnap_platform::Rect;
 use torchsnap_ui::theme;
 
-use super::{CARD_TOP_OFFSET, Launcher, WINDOW_WIDTH, placement, session, unplaced_window_height};
+use super::{
+    CARD_TOP_OFFSET, Launcher, WINDOW_WIDTH, mascot_lifecycle, placement, session,
+    unplaced_window_height,
+};
 use crate::shell::spec::{FadeSpec, OpenRequest, Presentation, WindowId, WindowSpec};
 
 /// How long the launcher takes to fade in when it opens.
@@ -72,9 +75,18 @@ impl WindowSpec for Launcher {
         ))
     }
 
+    /// The system's Reduce motion setting is read before the window is
+    /// built, as the fade of this show depends on it.
+    fn before_open(cx: &mut App) {
+        crate::platform::sync_reduce_motion(cx);
+    }
+
     fn build((): Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self {
         theme::set_appearance(window.appearance(), cx);
         let mut launcher = Launcher::new(window, cx);
+        // The mascot is drawn for the moment the window opens, at the scale
+        // of the screen it opens on.
+        launcher.mascot = mascot_lifecycle::pick(mascot_lifecycle::launch_scale(), cx);
         if let Some(query) = session::take_pending_query(cx) {
             launcher.set_query(&query, window, cx);
         }
@@ -88,7 +100,9 @@ impl WindowSpec for Launcher {
     /// A launcher that was fading out is shown again with what a freshly
     /// built one would show. A query kept for the next show stays on screen
     /// with its results; a dismissed launcher, whose query is gone, empties.
+    /// The mascot stays unless the settings changed while the window faded.
     fn revive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.apply_mascot_settings(window, cx);
         match session::take_pending_query(cx) {
             Some(query) => {
                 if query != self.query {

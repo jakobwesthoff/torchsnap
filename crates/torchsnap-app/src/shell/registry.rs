@@ -223,6 +223,7 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
             reason: message,
         });
     }
+    W::before_open(cx);
     // A window that is fading out to close is shown again instead of
     // being replaced, so nothing flashes and no second window exists.
     let revived = cancel_close(W::ID, cx);
@@ -895,6 +896,7 @@ mod tests {
 
     thread_local! {
         static REVIVES: Cell<usize> = const { Cell::new(0) };
+        static BEFORE_OPENS: Cell<usize> = const { Cell::new(0) };
     }
 
     const FADE_OUT: Duration = Duration::from_millis(100);
@@ -938,6 +940,10 @@ mod tests {
 
         fn revive(&mut self, _: &mut Window, _: &mut Context<Self>) {
             REVIVES.with(|count| count.set(count.get() + 1));
+        }
+
+        fn before_open(_: &mut App) {
+            BEFORE_OPENS.with(|count| count.set(count.get() + 1));
         }
 
         fn snapshot(&self, _: &App) -> serde_json::Value {
@@ -1069,6 +1075,19 @@ mod tests {
             assert_eq!(shown_count(WindowId::Launcher, cx), 1);
             assert_eq!(created_count(WindowId::Launcher, cx), 1);
         });
+    }
+
+    #[gpui::test]
+    fn every_request_to_open_a_window_runs_its_before_open(cx: &mut TestAppContext) {
+        BEFORE_OPENS.with(|count| count.set(0));
+        let (_, closed) = open_fading(cx);
+        let runs = || BEFORE_OPENS.with(Cell::get);
+        assert_eq!(runs(), 1, "a new window");
+        close_faded(&closed, cx);
+        cx.update(|cx| open(OpenRequest::Launcher, cx).expect("revives"));
+        assert_eq!(runs(), 2, "a window that comes back");
+        cx.update(|cx| open(OpenRequest::Launcher, cx).expect("reopens"));
+        assert_eq!(runs(), 3, "a window that is open");
     }
 
     #[gpui::test]
