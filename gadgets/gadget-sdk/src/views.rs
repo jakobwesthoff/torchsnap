@@ -729,6 +729,7 @@ where
             .expect("a session holds the model of its own view");
         let mut answer = Answer::default();
         let mut query_changed = false;
+        let mut reached_view = false;
         for wit_event in events {
             if let wit::Event::QueryChanged(query) = &wit_event {
                 session.query.clone_from(query);
@@ -737,9 +738,11 @@ where
             let Some(event) = event(&*model, wit_event) else {
                 continue;
             };
+            reached_view = true;
             let cmd = model.update(&*gadget, event);
             absorb_view(gadget, model, cmd, &mut answer);
         }
+        session.filter_memo.set_view_unchanged(!reached_view);
         let select = selected_by(&answer.effects);
         let ask = update_ask(state, &session.query, query_changed, select);
         render(

@@ -365,8 +365,11 @@ impl<'a, M, L> Collection<'a, M, L> {
     fn filter(&mut self, matcher: MatcherFilter, query: &str) {
         let identity = self.identity();
         let filtered = match window::memo_for(query, identity) {
-            Some(filtered) => filtered,
-            None => {
+            // Nothing reached the view, so its texts are the ones matched.
+            Some((filtered, true)) => filtered,
+            // An event may have changed a text under an unchanged key.
+            Some((filtered, false)) if self.texts() == filtered.texts => filtered,
+            _ => {
                 let filtered = self.run_matcher(matcher, query, identity);
                 window::remember(filtered.clone());
                 filtered
@@ -395,6 +398,22 @@ impl<'a, M, L> Collection<'a, M, L> {
         hasher.finish()
     }
 
+    /// A hash over the text the matcher reads of every item, as the gadget
+    /// gave it: hashing the raw text costs a tenth of cleaning and
+    /// matching it. Builds every item.
+    fn texts(&mut self) -> u64 {
+        self.materialise();
+        let mut hasher = DefaultHasher::new();
+        for part in &self.parts {
+            if let Part::One(Some(item)) = part {
+                item.title_text().hash(&mut hasher);
+                item.subtitle_text().hash(&mut hasher);
+                item.keyword_list().hash(&mut hasher);
+            }
+        }
+        hasher.finish()
+    }
+
     /// Build every item and run the matcher over their text.
     fn run_matcher(
         &mut self,
@@ -402,7 +421,7 @@ impl<'a, M, L> Collection<'a, M, L> {
         query: &str,
         identity: u64,
     ) -> window::Filtered {
-        self.materialise();
+        let text_hash = self.texts();
         let texts: Vec<MatchText> = self
             .parts
             .iter()
@@ -446,6 +465,7 @@ impl<'a, M, L> Collection<'a, M, L> {
         window::Filtered {
             query: query.to_owned(),
             identity,
+            texts: text_hash,
             hits: hits.into(),
             sections,
             no_matches: found.no_matches(),

@@ -32,6 +32,8 @@ impl Gadget for Archive {
 /// bytes, and the selected letter in the detail.
 struct Letters {
     letters: Vec<String>,
+    /// Appended to every title; the keys stay.
+    suffix: String,
     scans: usize,
     bytes: usize,
     selected: Option<String>,
@@ -40,6 +42,7 @@ struct Letters {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum LettersMsg {
     Scans { count: usize, bytes: usize },
+    Suffix(String),
 }
 
 impl View for Letters {
@@ -51,6 +54,7 @@ impl View for Letters {
         Ok((
             Letters {
                 letters: (0..10_000).map(|n| format!("l{n}")).collect(),
+                suffix: String::new(),
                 scans: 0,
                 bytes: 0,
                 selected: None,
@@ -65,6 +69,7 @@ impl View for Letters {
                 self.scans = count;
                 self.bytes = bytes;
             }
+            Event::Msg(LettersMsg::Suffix(suffix)) => self.suffix = suffix,
             Event::Selected { stop } => self.selected = stop,
             _ => {}
         }
@@ -78,7 +83,7 @@ impl View for Letters {
             |letter| letter.as_str(),
             |letter| {
                 BUILT.with(|built| built.set(built.get() + 1));
-                ui::item(letter.as_str(), letter.as_str())
+                ui::item(letter.as_str(), format!("{letter}{}", self.suffix))
             },
         );
         let detail = self.selected.as_deref().map(|key| {
@@ -219,4 +224,17 @@ fn window_moves_under_one_query_build_only_the_window_after_the_first() {
     assert_eq!(collection.total(), matches);
     assert_eq!(collection.offset(), 400);
     assert!(collection.matcher_applied());
+}
+
+#[test]
+fn titles_changed_under_the_same_keys_and_query_are_matched_again() {
+    let mut letters = session();
+    let _ = letters.query("zz");
+    assert_eq!(letters.collection().expect("a collection").total(), 0);
+    let _ = letters.send(LettersMsg::Suffix(" zz".into()));
+    assert_eq!(
+        letters.collection().expect("a collection").total(),
+        10_000,
+        "every renamed letter matches"
+    );
 }

@@ -198,6 +198,7 @@ where
         };
         let mut reply = NativeReply::default();
         let mut query_changed = false;
+        let mut reached_view = false;
         for ui_event in events {
             if let UiEvent::Query(query) = ui_event {
                 open.query.clone_from(query);
@@ -206,9 +207,11 @@ where
             let Some(event) = event_of(&open.model, ui_event, &mut reply.warnings) else {
                 continue;
             };
+            reached_view = true;
             let cmd = open.model.update(&self.context, event);
             absorb::<V>(cmd, &mut reply);
         }
+        open.filter_memo.set_view_unchanged(!reached_view);
         // The window the launcher shows, as the SDK builds it from the host
         // state for a WASM view.
         let defaults = WindowRequest::default();

@@ -132,12 +132,25 @@ pub fn scope_with_memo<R>(
 }
 
 /// What a long matcher list's filter found under one query over one list,
-/// which a session keeps between its calls (see [`scope_with_memo`]). A
-/// window move, a tick or a selection that rests then costs a scan of the
-/// keys, not a build of every item and a run of the matcher.
+/// which a session keeps between its calls (see [`scope_with_memo`]). It
+/// answers while the query, the list's keys and the texts the matcher
+/// reads stay the same. A pure window move then costs a scan of the keys;
+/// any other call a build of every item and a hash of its texts, not a run
+/// of the matcher.
 #[derive(Debug, Default)]
 pub struct FilterMemo {
     kept: Option<Filtered>,
+    view_unchanged: bool,
+}
+
+impl FilterMemo {
+    /// Whether no event reached the view since the memo's last call, as
+    /// for a call that only moves the window. The view's model is then the
+    /// same, so its list's texts are too and only its keys are checked.
+    /// The caller sets it before every call.
+    pub fn set_view_unchanged(&mut self, unchanged: bool) {
+        self.view_unchanged = unchanged;
+    }
 }
 
 /// One filter's result: the matches in the order shown, by their index in
@@ -147,6 +160,9 @@ pub(crate) struct Filtered {
     pub(crate) query: String,
     /// A hash over the list's keys and section table.
     pub(crate) identity: u64,
+    /// A hash over the title, subtitle and keywords of every item, as the
+    /// gadget gave them.
+    pub(crate) texts: u64,
     pub(crate) hits: std::sync::Arc<[Hit]>,
     pub(crate) sections: Vec<crate::node::SectionStart>,
     pub(crate) no_matches: bool,
@@ -160,12 +176,15 @@ pub(crate) struct Hit {
 }
 
 /// The memo's result for `query` over the list of `identity`, if it holds
-/// one. Outside [`scope_with_memo`] there is none.
-pub(crate) fn memo_for(query: &str, identity: u64) -> Option<Filtered> {
+/// one, and whether the view is unchanged since. Outside
+/// [`scope_with_memo`] there is none.
+pub(crate) fn memo_for(query: &str, identity: u64) -> Option<(Filtered, bool)> {
     MEMO.with(|current| {
         let current = current.borrow();
-        let kept = current.as_ref()?.kept.as_ref()?;
-        (kept.query == query && kept.identity == identity).then(|| kept.clone())
+        let memo = current.as_ref()?;
+        let kept = memo.kept.as_ref()?;
+        (kept.query == query && kept.identity == identity)
+            .then(|| (kept.clone(), memo.view_unchanged))
     })
 }
 

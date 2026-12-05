@@ -400,6 +400,8 @@ fn a_window_move_under_the_same_query_builds_only_the_window() {
     let total = first.total;
 
     built.set(0);
+    // A pure window move: no event reached the view.
+    memo.set_view_unchanged(true);
     let second = under_memo(moved("animal", 100), &mut memo, counted(&entries, &built));
     assert!(
         built.get() <= 50,
@@ -446,6 +448,51 @@ fn a_new_query_or_a_changed_list_runs_the_matcher_again() {
     assert_eq!(built.get(), 2_000, "a list with other keys matches again");
 }
 
+#[test]
+fn a_changed_title_under_the_same_keys_and_query_is_matched_again() {
+    let mut entries = animals();
+    let mut memo = window::FilterMemo::default();
+    let before = under_memo(
+        moved("crab", 0),
+        &mut memo,
+        counted(&entries, &Cell::new(0)),
+    );
+    assert_eq!(before.total, 20);
+
+    // The gadget's update renamed an animal; its key stays.
+    entries[8].1 = "Crab 8".into();
+    let after = under_memo(
+        moved("crab", 0),
+        &mut memo,
+        counted(&entries, &Cell::new(0)),
+    );
+    assert_eq!(after.total, 21, "the renamed animal matches");
+    assert!(titles(&after).contains(&"Crab 8"));
+}
+
+#[test]
+fn an_unchanged_list_is_not_matched_again_after_an_update() {
+    let entries = animals();
+    let mut memo = window::FilterMemo::default();
+    let _ = under_memo(
+        moved("animal", 0),
+        &mut memo,
+        counted(&entries, &Cell::new(0)),
+    );
+    let runs = crate::filter::matcher_runs();
+    // A tick reached the view, so the memo checks the texts.
+    let _ = under_memo(
+        moved("animal", 50),
+        &mut memo,
+        counted(&entries, &Cell::new(0)),
+    );
+    assert_eq!(
+        crate::filter::matcher_runs(),
+        runs,
+        "the same texts reuse the result"
+    );
+}
+
 /// Build and match 10 000 items once, for architecture 6.9. Run with
 /// `cargo test --release -p torchsnap-gadget-ui -- --ignored --nocapture
 /// build_and_match`.
@@ -462,4 +509,57 @@ fn build_and_match_ten_thousand_items() {
         "build and match of 10 000 items: {elapsed:?}, {} matches",
         collection_of(&node).total
     );
+}
+
+/// The parts of a matcher call over 10 000 items, for the choice of how a
+/// memo tells a changed list: building the items alone, building them and
+/// hashing the text the matcher reads, and the whole call. Run like
+/// `build_and_match_ten_thousand_items`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn the_parts_of_a_matcher_call_over_ten_thousand_items() {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let entries: Vec<(String, String)> = (0..10_000)
+        .map(|n| (format!("a{n}"), format!("Animal {n} of the zoo")))
+        .collect();
+    for round in 0..3 {
+        let started = std::time::Instant::now();
+        let first: Vec<ui::Item<Msg>> = entries.iter().map(row).collect();
+        let built = started.elapsed();
+        drop(first);
+
+        let started = std::time::Instant::now();
+        let items: Vec<ui::Item<Msg>> = entries.iter().map(row).collect::<Vec<_>>();
+        let mut hasher = DefaultHasher::new();
+        for item in &items {
+            let text = crate::filter::MatchText::of(item);
+            text.title.hash(&mut hasher);
+            text.subtitle.hash(&mut hasher);
+        }
+        let hashed = started.elapsed();
+
+        let started = std::time::Instant::now();
+        let items: Vec<ui::Item<Msg>> = entries.iter().map(row).collect::<Vec<_>>();
+        let mut raw = DefaultHasher::new();
+        for item in &items {
+            item.title_text().hash(&mut raw);
+            item.subtitle_text().hash(&mut raw);
+            item.keyword_list().hash(&mut raw);
+        }
+        let raw_hashed = started.elapsed();
+        println!(
+            "round {round}: build and hash the raw texts {raw_hashed:?} ({})",
+            raw.finish() % 10
+        );
+
+        let started = std::time::Instant::now();
+        let node = node_of(query("zoo 7"), counted(&entries, &Cell::new(0)));
+        let matched = started.elapsed();
+        println!(
+            "round {round}: build {built:?}, build and hash the texts {hashed:?}, build and match {matched:?} ({} matches, {} hash)",
+            collection_of(&node).total,
+            hasher.finish() % 10
+        );
+        drop(items);
+    }
 }

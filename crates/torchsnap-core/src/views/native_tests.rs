@@ -586,9 +586,11 @@ thread_local! {
     static PICKER_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// `Shelf` with the host's matcher, counting the items it builds.
+/// `Shelf` with the host's matcher, counting the items it builds. A rested
+/// selection appends `zz` to every title and keeps the keys.
 struct Picker {
     letters: Vec<String>,
+    suffix: &'static str,
 }
 
 impl View for Picker {
@@ -600,12 +602,16 @@ impl View for Picker {
         Ok((
             Picker {
                 letters: (0..10_000).map(|n| format!("l{n}")).collect(),
+                suffix: "",
             },
             Cmd::none(),
         ))
     }
 
-    fn update(&mut self, _notes: &Notes, _event: Event<NotesMsg>) -> Cmd<NotesMsg> {
+    fn update(&mut self, _notes: &Notes, event: Event<NotesMsg>) -> Cmd<NotesMsg> {
+        if let Event::Selected { .. } = event {
+            self.suffix = " zz";
+        }
         Cmd::none()
     }
 
@@ -617,7 +623,7 @@ impl View for Picker {
                 |letter| letter.as_str(),
                 |letter| {
                     PICKER_BUILT.with(|built| built.set(built.get() + 1));
-                    ui::item(letter.as_str(), letter.as_str())
+                    ui::item(letter.as_str(), format!("{letter}{}", self.suffix))
                 },
             )
             .into()
@@ -638,4 +644,17 @@ fn a_native_view_s_window_moves_under_one_query_build_only_the_window() {
     assert!(built() <= 50, "the move builds its window only");
     let tree = moved.tree.expect("the window moved");
     assert_eq!(offset(&tree), 200);
+}
+
+#[test]
+fn a_native_view_s_changed_titles_are_matched_again_under_the_same_query() {
+    let host: ViewHost<Picker> = ViewHost::new(Notes::with(&[]));
+    host.open(ONE, &request("picker", "")).expect("opens");
+    host.update(ONE, &[UiEvent::Query("zz".into())], &shown(0, 50))
+        .expect("updates");
+    let renamed = host
+        .update(ONE, &[UiEvent::Selected(None)], &shown(0, 50))
+        .expect("updates");
+    let tree = renamed.tree.expect("the titles changed");
+    assert_eq!(keys(&tree).len(), 50, "every renamed letter matches");
 }
