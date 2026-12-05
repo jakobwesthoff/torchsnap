@@ -114,8 +114,9 @@ gadget starts cuts them as it cuts a statement.
 
 A gadget's connection allows only the pragmas and SQL functions that keep
 to these bounds; every other one fails with "not authorized". A gadget may
-set `user_version`, `application_id`, `foreign_keys`, `defer_foreign_keys`
-and `query_only`, set `journal_mode` to `wal`, run `quick_check` with any
+set `user_version`, `application_id`, `foreign_keys`, `defer_foreign_keys`,
+`query_only` and `case_sensitive_like`, set `journal_mode` to `wal`, run
+`quick_check` with any
 value, read the schema pragmas and read the settings the host chose,
 `recursive_triggers` among them. It may
 call the functions whose time grows no faster than their arguments, and
@@ -143,17 +144,21 @@ rows in a nested query of `pragma_quick_check` over the table, which the
 authorizer allows. A gadget cannot add a CHECK constraint to a table with
 `ADD CHECK` or `ADD CONSTRAINT`: SQLite checks the
 existing rows against it in that nested parse, where its own `instr`,
-`like` and the other replaced functions run, which no deadline stops. The
+`replace` and trim functions run, which no deadline stops. The
 authorizer refuses the `sqlite_fail` that check asks for, which also
 refuses `ALTER COLUMN ... SET NOT NULL`. The open fails if a replacement
 cannot be registered.
 
 Triggers may fire each other 16 levels deep, foreign key actions included,
-and a trigger cannot fire itself. `instr`, `replace`, `trim`,
-`ltrim`, `rtrim`, `like` and `glob`, whose time in SQLite grows with the
-product of their arguments' lengths, are replaced on a gadget's connection
-by versions that answer as SQLite's and stop at the statement's deadline or
-abort. A function takes at most 127 arguments, and a statement at most
+and a trigger cannot fire itself. `instr`, `replace`, `trim`, `ltrim`
+and `rtrim`, whose time in SQLite grows with the product of their
+arguments' lengths, are replaced on a gadget's connection by versions that
+answer as SQLite's and stop at the statement's deadline or abort. `like`
+and `glob` take such time too but stay SQLite's own, because SQLite
+searches an index for a pattern's prefix only with its own functions: a
+LIKE with an index in `COLLATE NOCASE`, or in the default collation once
+the gadget turned `case_sensitive_like` on, and a GLOB with an index in the
+default collation. A function takes at most 127 arguments, and a statement at most
 1 MiB of SQL that compiles to at most 16 384 instructions. A statement of
 a migration may compile to at most 32 768 instructions, so a seed of about
 16 000 rows in one `INSERT ... VALUES`, two instructions a row, still
@@ -224,7 +229,7 @@ arguments, SQL length, instructions and trigger depth, the 256 MiB
 bound of the database and of its temporary tables, and the loop that runs
 the migrations in one transaction. It has no deadline,
 no memory budget and none of the deadline-checking versions of `instr`,
-`replace`, `trim`, `ltrim`, `rtrim`, `like` and `glob`, and its database
+`replace`, `trim`, `ltrim` and `rtrim`, and its database
 is in memory, without the WAL limit or the migration headroom.
 
 **Memory.** All linear memories and tables of one store share 256 MiB. A
@@ -313,5 +318,12 @@ allocator's rounding is charged once the block exists. The host's own SQLite use
 clipboard history of 2 000 entries of 128 000 characters took SQLite 25 MiB
 at most.
 
-`like` and `glob` cannot use an index on a gadget's connection, since
-SQLite's LIKE optimization applies only to its own functions.
+One call of `like` or `glob` runs in one instruction, in time that grows
+with the pattern's length times the value's, and no deadline stops it. A
+pattern of `%`, 49 997 characters and `b`, just under SQLite's 50 000
+bytes for a pattern, took 25.5 seconds against 512 KiB of `a` and half of
+that against 256 KiB (debug build, Apple M4 Pro), so against a value of
+16 MiB about 14 minutes. The call is given up at its deadline and the
+gadget turned off; the statement keeps its worker thread, a core, until it
+ends, and the gadget's database does not open again meanwhile. The rest of
+the app goes on.

@@ -5,11 +5,13 @@
 // =========================================================
 // SQLite functions that stop at the statement's deadline
 //
-// SQLite computes `instr`, `replace`, the two-argument `trim`, `ltrim`
-// and `rtrim`, `like` and `glob` in time that grows with the product of
-// their arguments' lengths, and a call is one instruction that nothing
-// interrupts: over values of 16 MiB one call runs for hours. A gadget's
-// connection registers these ports of SQLite's C code in their place.
+// SQLite computes `instr`, `replace` and the two-argument `trim`, `ltrim`
+// and `rtrim` in time that grows with the product of their arguments'
+// lengths, and a call is one instruction that nothing interrupts: over
+// values of 16 MiB one call runs for hours. A gadget's connection
+// registers these ports of SQLite's C code in their place. `like` and
+// `glob` stay SQLite's own, since only those let SQLite search an index
+// for a pattern's prefix.
 // They read their arguments with SQLite's own accessors, so a number or
 // a blob turns into text exactly as in SQLite, and they follow the C code
 // step by step, including where it reads a string up to its first NUL.
@@ -34,8 +36,6 @@ enum Kind {
     Replace,
     /// `trim` with its sides: 1 left, 2 right, 3 both, as SQLite's flags.
     Trim(u8),
-    Like,
-    Glob,
 }
 
 struct Function {
@@ -46,15 +46,12 @@ struct Function {
 /// Registers the replacements on `conn`, which must not run a statement
 /// meanwhile.
 pub(super) fn register(conn: &Connection, clock: &Arc<ClockSlot>) -> anyhow::Result<()> {
-    let functions: [(&CStr, c_int, Kind); 8] = [
+    let functions: [(&CStr, c_int, Kind); 5] = [
         (c"instr", 2, Kind::Instr),
         (c"replace", 3, Kind::Replace),
         (c"trim", 2, Kind::Trim(3)),
         (c"ltrim", 2, Kind::Trim(1)),
         (c"rtrim", 2, Kind::Trim(2)),
-        (c"like", 2, Kind::Like),
-        (c"like", 3, Kind::Like),
-        (c"glob", 2, Kind::Glob),
     ];
     for (name, arguments, kind) in functions {
         let data = Box::into_raw(Box::new(Function {
@@ -112,8 +109,6 @@ unsafe extern "C" fn call(
             Kind::Instr => instr(args, &mut work),
             Kind::Replace => replace(args, &mut work),
             Kind::Trim(sides) => trim(args, sides, &mut work),
-            Kind::Like => like(args, LIKE, &mut work),
-            Kind::Glob => like(args, GLOB, &mut work),
         };
         // SAFETY: the context is the call's.
         unsafe { answer.deliver(ctx, &work) };
@@ -134,7 +129,6 @@ enum Answer {
     Null,
     Integer(i64),
     Text(Vec<u8>),
-    Error(&'static CStr),
     TooBig,
     NoMemory,
     Stopped,
@@ -155,7 +149,6 @@ impl Answer {
                     ffi::SQLITE_TRANSIENT(),
                     ffi::SQLITE_UTF8 as u8,
                 ),
-                Self::Error(message) => ffi::sqlite3_result_error(ctx, message.as_ptr(), -1),
                 Self::TooBig => ffi::sqlite3_result_error_toobig(ctx),
                 Self::NoMemory => ffi::sqlite3_result_error_nomem(ctx),
                 Self::Stopped => {
@@ -231,32 +224,6 @@ unsafe fn text<'a>(value: *mut ffi::sqlite3_value) -> Option<&'a [u8]> {
 /// The byte at `i`, or the NUL SQLite's strings end with.
 fn at(z: &[u8], i: usize) -> u8 {
     z.get(i).copied().unwrap_or(0)
-}
-
-/// `sqlite3Utf8Trans1`: the value bits of a UTF-8 lead byte.
-const UTF8_TRANS1: [u8; 64] = [
-    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
-    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
-    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
-    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x00, 0x01, 0x02, 0x03, 0x00, 0x01, 0x00, 0x00,
-];
-
-/// `sqlite3Utf8Read`: the character at `*i`, which moves past it. Invalid
-/// sequences read as U+FFFD, and the end reads as 0.
-fn utf8_read(z: &[u8], i: &mut usize) -> u32 {
-    let mut c = u32::from(at(z, *i));
-    *i += 1;
-    if c >= 0xc0 {
-        c = u32::from(UTF8_TRANS1[(c - 0xc0) as usize]);
-        while at(z, *i) & 0xc0 == 0x80 {
-            c = (c << 6).wrapping_add(0x3f & u32::from(z[*i]));
-            *i += 1;
-        }
-        if c < 0x80 || (c & 0xFFFF_F800) == 0xD800 || (c & 0xFFFF_FFFE) == 0xFFFE {
-            c = 0xFFFD;
-        }
-    }
-    c
 }
 
 /// `SQLITE_SKIP_UTF8`: moves `*i` past one character.
@@ -497,356 +464,6 @@ fn trim(args: &[*mut ffi::sqlite3_value], sides: u8, work: &mut Work) -> Answer 
         }
     }
     Answer::Text(input[start..end].to_vec())
-}
-
-// =========================================================
-// like(X, Y), like(X, Y, Z), glob(X, Y)
-// =========================================================
-
-#[derive(Clone, Copy)]
-struct CompareInfo {
-    match_all: u32,
-    match_one: u32,
-    match_set: u32,
-    no_case: bool,
-}
-
-const GLOB: CompareInfo = CompareInfo {
-    match_all: b'*' as u32,
-    match_one: b'?' as u32,
-    match_set: b'[' as u32,
-    no_case: false,
-};
-
-const LIKE: CompareInfo = CompareInfo {
-    match_all: b'%' as u32,
-    match_one: b'_' as u32,
-    match_set: 0,
-    no_case: true,
-};
-
-/// SQLite's `likeFunc`: `like(pattern, string [, escape])`.
-fn like(args: &[*mut ffi::sqlite3_value], info: CompareInfo, work: &mut Work) -> Answer {
-    // SAFETY: the arguments of the running call.
-    let pattern_bytes = unsafe { ffi::sqlite3_value_bytes(args[0]) };
-    let max_pattern = work.limit(ffi::SQLITE_LIMIT_LIKE_PATTERN_LENGTH);
-    if usize::try_from(pattern_bytes).unwrap_or(0) > max_pattern {
-        return Answer::Error(c"LIKE or GLOB pattern too complex");
-    }
-    let mut info = info;
-    let escape = if args.len() == 3 {
-        // SAFETY: as above.
-        let Some(escape) = (unsafe { text(args[2]) }) else {
-            return Answer::Null;
-        };
-        let mut chars = 0;
-        let mut i = 0;
-        while at(escape, i) != 0 {
-            skip_utf8(escape, &mut i);
-            chars += 1;
-        }
-        if chars != 1 {
-            return Answer::Error(c"ESCAPE expression must be a single character");
-        }
-        let escape = utf8_read(escape, &mut 0);
-        if escape == info.match_all {
-            info.match_all = 0;
-        }
-        if escape == info.match_one {
-            info.match_one = 0;
-        }
-        escape
-    } else {
-        info.match_set
-    };
-    // SAFETY: as above.
-    let (pattern, string) = unsafe { (text(args[0]), text(args[1])) };
-    let (Some(pattern), Some(string)) = (pattern, string) else {
-        return Answer::Null;
-    };
-    match pattern_compare(pattern, string, &info, escape, work) {
-        Ok(Compared::Match) => Answer::Integer(1),
-        Ok(_) => Answer::Integer(0),
-        Err(stop) => stop.into(),
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Compared {
-    Match,
-    NoMatch,
-    /// No match, and no later start for a wildcard can match either.
-    NoWildcardMatch,
-}
-
-/// How the innermost wildcard looks for the next place to try the rest of
-/// the pattern from.
-#[derive(Clone, Copy)]
-enum Scan {
-    /// The next byte that is one of these (an ASCII character in either
-    /// case); the rest of the pattern starts after it.
-    Ascii([u8; 2]),
-    /// The next character equal to this one.
-    Char(u32),
-    /// Every character; the rest of the pattern starts at the `[`.
-    Class,
-}
-
-/// The innermost wildcard that may still try another place.
-#[derive(Clone, Copy)]
-struct Pending {
-    scan: Scan,
-    /// Where in the pattern the rest starts for each try.
-    pattern: usize,
-    /// Where in the string the scan goes on.
-    string: usize,
-}
-
-/// SQLite's `patternCompare` without recursion. In SQLite a wildcard tries
-/// the rest of the pattern at each place, recursively, and returns at once
-/// whatever is not a plain "no match"; a nested wildcard that runs out of
-/// string returns "no wildcard match", which every outer one passes on.
-/// So only the innermost wildcard ever tries another place: on a plain
-/// "no match" its scan goes on, and reaching a new wildcard replaces it.
-fn pattern_compare(
-    pattern: &[u8],
-    string: &[u8],
-    info: &CompareInfo,
-    match_other: u32,
-    work: &mut Work,
-) -> Result<Compared, Stop> {
-    let mut pending: Option<Pending> = None;
-    let mut p = 0;
-    let mut s = 0;
-    loop {
-        let attempt = compare_from(pattern, string, info, match_other, &mut p, &mut s, work)?;
-        match attempt {
-            Step::Done(result) => {
-                if result != Compared::NoMatch {
-                    return Ok(result);
-                }
-                // A plain "no match": the innermost wildcard tries its next
-                // place.
-                let Some(current) = pending.as_mut() else {
-                    return Ok(Compared::NoMatch);
-                };
-                match next_place(current, pattern, string, work)? {
-                    Some((next_p, next_s)) => {
-                        p = next_p;
-                        s = next_s;
-                    }
-                    None => return Ok(Compared::NoWildcardMatch),
-                }
-            }
-            Step::Wildcard(mut wildcard) => match next_place(&mut wildcard, pattern, string, work)?
-            {
-                Some((next_p, next_s)) => {
-                    pending = Some(wildcard);
-                    p = next_p;
-                    s = next_s;
-                }
-                None => return Ok(Compared::NoWildcardMatch),
-            },
-        }
-    }
-}
-
-enum Step {
-    Done(Compared),
-    /// A wildcard was reached; it scans for the places to try the rest of
-    /// the pattern from.
-    Wildcard(Pending),
-}
-
-/// The next place `pending` tries, as positions in pattern and string, or
-/// `None` when the string has no more.
-fn next_place(
-    pending: &mut Pending,
-    _pattern: &[u8],
-    string: &[u8],
-    work: &mut Work,
-) -> Result<Option<(usize, usize)>, Stop> {
-    match pending.scan {
-        Scan::Ascii(stops) => {
-            // `strcspn` up to the string's NUL.
-            let mut i = pending.string;
-            loop {
-                let byte = at(string, i);
-                if byte == 0 {
-                    work.spend(i - pending.string)?;
-                    pending.string = i;
-                    return Ok(None);
-                }
-                if byte == stops[0] || byte == stops[1] {
-                    break;
-                }
-                i += 1;
-            }
-            work.spend(i + 1 - pending.string)?;
-            pending.string = i + 1;
-            Ok(Some((pending.pattern, i + 1)))
-        }
-        Scan::Char(c) => loop {
-            let c2 = utf8_read(string, &mut pending.string);
-            work.spend(1)?;
-            if c2 == 0 {
-                return Ok(None);
-            }
-            if c2 == c {
-                return Ok(Some((pending.pattern, pending.string)));
-            }
-        },
-        Scan::Class => {
-            if at(string, pending.string) == 0 {
-                return Ok(None);
-            }
-            let here = pending.string;
-            skip_utf8(string, &mut pending.string);
-            work.spend(1)?;
-            Ok(Some((pending.pattern, here)))
-        }
-    }
-}
-
-/// One pass of `patternCompare` from `*p` and `*s`, up to its end or to a
-/// wildcard.
-fn compare_from(
-    pattern: &[u8],
-    string: &[u8],
-    info: &CompareInfo,
-    match_other: u32,
-    p: &mut usize,
-    s: &mut usize,
-    work: &mut Work,
-) -> Result<Step, Stop> {
-    // One past the last escaped pattern character, where `_` is literal.
-    let mut escaped: Option<usize> = None;
-    loop {
-        work.spend(1)?;
-        let mut c = utf8_read(pattern, p);
-        if c == 0 {
-            let result = if at(string, *s) == 0 {
-                Compared::Match
-            } else {
-                Compared::NoMatch
-            };
-            return Ok(Step::Done(result));
-        }
-        if c == info.match_all {
-            // Further `*` and `?` right after it; each `?` takes one
-            // character of the string.
-            loop {
-                c = utf8_read(pattern, p);
-                if c == info.match_all {
-                    continue;
-                }
-                if c == info.match_one && info.match_one != 0 {
-                    if utf8_read(string, s) == 0 {
-                        return Ok(Step::Done(Compared::NoWildcardMatch));
-                    }
-                    continue;
-                }
-                break;
-            }
-            if c == 0 {
-                return Ok(Step::Done(Compared::Match));
-            }
-            if c == match_other {
-                if info.match_set == 0 {
-                    c = utf8_read(pattern, p);
-                    if c == 0 {
-                        return Ok(Step::Done(Compared::NoWildcardMatch));
-                    }
-                } else {
-                    // `[...]` right after the wildcard: the class is tried
-                    // at every character, starting with this one.
-                    return Ok(Step::Wildcard(Pending {
-                        scan: Scan::Class,
-                        pattern: *p - 1,
-                        string: *s,
-                    }));
-                }
-            }
-            let scan = if c < 0x80 {
-                let c = c as u8;
-                if info.no_case {
-                    Scan::Ascii([c.to_ascii_uppercase(), c.to_ascii_lowercase()])
-                } else {
-                    Scan::Ascii([c, c])
-                }
-            } else {
-                Scan::Char(c)
-            };
-            return Ok(Step::Wildcard(Pending {
-                scan,
-                pattern: *p,
-                string: *s,
-            }));
-        }
-        if c == match_other {
-            if info.match_set == 0 {
-                c = utf8_read(pattern, p);
-                if c == 0 {
-                    return Ok(Step::Done(Compared::NoMatch));
-                }
-                escaped = Some(*p);
-            } else {
-                let mut prior_c = 0;
-                let mut seen = false;
-                let mut invert = false;
-                let c = utf8_read(string, s);
-                if c == 0 {
-                    return Ok(Step::Done(Compared::NoMatch));
-                }
-                let mut c2 = utf8_read(pattern, p);
-                if c2 == u32::from(b'^') {
-                    invert = true;
-                    c2 = utf8_read(pattern, p);
-                }
-                if c2 == u32::from(b']') {
-                    if c == u32::from(b']') {
-                        seen = true;
-                    }
-                    c2 = utf8_read(pattern, p);
-                }
-                while c2 != 0 && c2 != u32::from(b']') {
-                    work.spend(1)?;
-                    if c2 == u32::from(b'-')
-                        && at(pattern, *p) != b']'
-                        && at(pattern, *p) != 0
-                        && prior_c > 0
-                    {
-                        c2 = utf8_read(pattern, p);
-                        if c >= prior_c && c <= c2 {
-                            seen = true;
-                        }
-                        prior_c = 0;
-                    } else {
-                        if c == c2 {
-                            seen = true;
-                        }
-                        prior_c = c2;
-                    }
-                    c2 = utf8_read(pattern, p);
-                }
-                if c2 == 0 || seen == invert {
-                    return Ok(Step::Done(Compared::NoMatch));
-                }
-                continue;
-            }
-        }
-        let c2 = utf8_read(string, s);
-        if c == c2 {
-            continue;
-        }
-        if info.no_case && c < 0x80 && c2 < 0x80 && (c as u8).eq_ignore_ascii_case(&(c2 as u8)) {
-            continue;
-        }
-        if c == info.match_one && escaped != Some(*p) && c2 != 0 {
-            continue;
-        }
-        return Ok(Step::Done(Compared::NoMatch));
-    }
 }
 
 #[cfg(test)]

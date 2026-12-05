@@ -94,7 +94,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   statement that needs more fails, and the gadget is turned off. Torchsnap's
   own databases are not counted against it. A gadget's SQL may use only
   the pragmas that keep to these bounds: it may set `user_version`,
-  `application_id`, `foreign_keys`, `defer_foreign_keys` and `query_only`,
+  `application_id`, `foreign_keys`, `defer_foreign_keys`, `query_only`
+  and `case_sensitive_like`,
   set `journal_mode` to `wal`, run `quick_check`, and read the schema and
   the settings Torchsnap chose; every other pragma fails with "not
   authorized". Of
@@ -110,10 +111,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at most 127 arguments, and a statement at most 1 MiB of SQL that
   compiles to at most 16 384 instructions; a statement past that fails
   with "the statement compiles to more than 16 384 instructions or needs
-  more memory than SQLite could get". `instr`, `replace`, `trim`, `ltrim`,
-  `rtrim`, `like` and `glob` stop at the call's time limit like the rest
-  of a statement, also inside one call over long values, and so does a
-  statement that waits for a lock on the gadget's database.
+  more memory than SQLite could get". `instr`, `replace`, `trim`, `ltrim`
+  and `rtrim` stop at the call's time limit like the rest of a statement,
+  also inside one call over long values, and so does a statement that
+  waits for a lock on the gadget's database. `like` and `glob` are
+  SQLite's own, so a LIKE or GLOB of a prefix uses an index; one call of
+  them over a long value runs on after the time limit, while the gadget
+  is turned off and its database does not open until the call ends.
   A gadget's database migrations stop after 10 seconds, and the 16 MiB and
   256-column limits apply to them too. A statement of a migration may
   compile to at most 32 768 instructions; past that the start fails with

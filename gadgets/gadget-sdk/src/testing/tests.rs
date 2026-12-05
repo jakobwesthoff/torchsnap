@@ -659,6 +659,67 @@ fn a_statement_of_more_than_16_384_instructions_fails_with_the_hosts_text() {
     );
 }
 
+/// SQLite's LIKE optimization applies only to its own `like` and `glob`,
+/// and a LIKE that ignores case needs an index that ignores it too.
+#[test]
+fn a_like_or_glob_of_a_prefix_searches_an_index() {
+    for (column, condition) in [("COLLATE NOCASE", "LIKE 'abc%'"), ("", "GLOB 'abc*'")] {
+        fakes();
+        let db = sql_storage::connection();
+        db.execute(&format!("CREATE TABLE named (name TEXT {column})"), &[])
+            .expect("creates the table");
+        db.execute("CREATE INDEX named_name ON named (name)", &[])
+            .expect("creates the index");
+        let plan = sql_storage::query_all(
+            &db,
+            &format!("EXPLAIN QUERY PLAN SELECT name FROM named WHERE name {condition}"),
+            &[],
+        )
+        .expect("the plan");
+        assert!(
+            plan.iter()
+                .any(|step| step
+                    .text(3)
+                    .is_some_and(|detail| detail.starts_with("SEARCH named")
+                        && detail.contains("named_name"))),
+            "{condition}: {:?}",
+            plan.iter()
+                .map(|step| step.text(3).map(str::to_owned))
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
+/// With case-sensitive LIKE, which a gadget may turn on, a prefix pattern
+/// searches an index of the default collation.
+#[test]
+fn a_case_sensitive_like_of_a_prefix_searches_an_index() {
+    fakes();
+    let db = sql_storage::connection();
+    db.execute("CREATE TABLE named (name TEXT)", &[])
+        .expect("creates the table");
+    db.execute("CREATE INDEX named_name ON named (name)", &[])
+        .expect("creates the index");
+    db.execute("PRAGMA case_sensitive_like = 1", &[])
+        .expect("turns case-sensitive LIKE on");
+    let plan = sql_storage::query_all(
+        &db,
+        "EXPLAIN QUERY PLAN SELECT name FROM named WHERE name LIKE 'abc%'",
+        &[],
+    )
+    .expect("the plan");
+    assert!(
+        plan.iter()
+            .any(|step| step.text(3).is_some_and(
+                |detail| detail.starts_with("SEARCH named") && detail.contains("named_name")
+            )),
+        "{:?}",
+        plan.iter()
+            .map(|step| step.text(3).map(str::to_owned))
+            .collect::<Vec<_>>()
+    );
+}
+
 /// A call sends one statement; 100 000 of them fit its 1 MiB of SQL and
 /// are refused without a stack frame for each.
 #[test]

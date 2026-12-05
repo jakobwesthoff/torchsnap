@@ -1738,13 +1738,21 @@ own compute (see [Limits](#limits)). Its bounds:
   deadline, so a table with more than 256 columns no longer opens.
   Turning the gadget off, or quitting, while they run stops them, and
   a start turned off before its database opened opens none.
-- `instr`, `replace`, the two-argument `trim`, `ltrim` and `rtrim`,
-  `like` and `glob` take time that grows with the product of their
-  arguments' lengths. On a gadget's connection they are versions that
-  answer as SQLite's own and stop at the statement's time limit or when
-  the gadget is turned off, so one call over long values ends with the
-  statement's "the statement ran past the call's time limit". `like` and
-  `glob` do not use an index on a gadget's connection.
+- `instr`, `replace` and the two-argument `trim`, `ltrim` and `rtrim`
+  take time that grows with the product of their arguments' lengths. On
+  a gadget's connection they are versions that answer as SQLite's own and
+  stop at the statement's time limit or when the gadget is turned off, so
+  one call over long values ends with the statement's "the statement ran
+  past the call's time limit".
+- `like` and `glob` are SQLite's own, so a pattern's prefix searches an
+  index: `name LIKE 'abc%'` with an index on a column in `COLLATE
+  NOCASE`, or in the default collation after `PRAGMA case_sensitive_like
+  = ON`, and `name GLOB 'abc*'` with an index in the default collation.
+  Their time grows with the pattern's length times the value's, and no
+  time limit stops one call: a pattern of 50 000 bytes against a value of
+  16 MiB runs for about 14 minutes. The call ends at its time limit and
+  the gadget is turned off, but its database does not open again until
+  that call has ended.
 
 #### What gadget SQL can reach
 
@@ -1773,7 +1781,8 @@ keeps working.
   the like) fail with `may not be modified`; write to the index
   table itself instead.
 - Of the pragmas, a gadget may set `user_version`, `application_id`,
-  `foreign_keys`, `defer_foreign_keys` and `query_only`; set
+  `foreign_keys`, `defer_foreign_keys`, `query_only` and
+  `case_sensitive_like`; set
   `journal_mode` to `wal`, the mode the host uses; run `quick_check`
   over the whole database or one table, which takes time in proportion
   to the database; read the schema
@@ -1807,8 +1816,8 @@ keeps working.
   Adding a constraint (`ADD CHECK`, `ADD CONSTRAINT`) and `ALTER COLUMN
   ... SET NOT NULL` fail with `not authorized to use function:
   sqlite_fail`. SQLite checks the existing rows against an added
-  constraint with its own `instr`, `like` and similar functions, which the
-  time limit cannot stop, and `SET NOT NULL` needs the same function.
+  constraint with its own `instr`, `replace` and similar functions, which
+  the time limit cannot stop, and `SET NOT NULL` needs the same function.
   Create the table anew with the constraint instead.
 - Triggers, foreign key actions included, may fire each other at most 16
   levels deep; past that the statement fails with "too many levels of

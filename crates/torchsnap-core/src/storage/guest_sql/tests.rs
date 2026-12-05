@@ -881,11 +881,35 @@ fn a_gadget_connection_refuses_mmap_size() {
     assert_refused(&open_in(&dir), "PRAGMA mmap_size = 1000000000");
 }
 
-/// It would bring back SQLite's own `like`, which no deadline stops.
+/// With case-sensitive LIKE, SQLite searches an index of the default
+/// collation for a pattern's prefix.
 #[test]
-fn a_gadget_connection_refuses_case_sensitive_like() {
+fn a_gadget_turns_case_sensitive_like_on_and_a_like_of_a_prefix_searches_an_index() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    assert_refused(&open_in(&dir), "PRAGMA case_sensitive_like = 1");
+    let database = open_migrated(
+        &dir,
+        &[
+            "CREATE TABLE named (name TEXT); CREATE INDEX named_name ON named (name); \
+           INSERT INTO named VALUES ('abcd'), ('ABCD');",
+        ],
+    )
+    .expect("the table is created");
+
+    run(&database, "PRAGMA case_sensitive_like = 1").expect("allowed");
+    let plan = run(
+        &database,
+        "EXPLAIN QUERY PLAN SELECT name FROM named WHERE name LIKE 'abc%'",
+    )
+    .expect("the plan");
+    let found = run(&database, "SELECT name FROM named WHERE name LIKE 'abc%'").expect("query");
+
+    assert!(
+        plan.iter()
+            .any(|step| matches!(&step[3], SqlValue::Text(detail)
+            if detail.starts_with("SEARCH named") && detail.contains("named_name"))),
+        "{plan:?}"
+    );
+    assert_eq!(found, [[SqlValue::Text("abcd".into())]]);
 }
 
 #[test]
@@ -1474,18 +1498,39 @@ fn a_trim_with_a_large_character_set_stops_at_the_deadline() {
     ));
 }
 
-/// The pattern stays under SQLite's 50 000 bytes for a pattern.
+/// Whether the plan of `query` on a table `named` with an index
+/// `named_name` of `column` searches that index.
+fn searches_the_index(column: &str, query: &str) -> bool {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_migrated(
+        &dir,
+        &[&format!(
+            "CREATE TABLE named (name TEXT {column}); CREATE INDEX named_name ON named (name);"
+        )],
+    )
+    .expect("the table is created");
+    let plan = run(&database, &format!("EXPLAIN QUERY PLAN {query}")).expect("the plan");
+    plan.iter().any(|step| {
+        matches!(&step[3], SqlValue::Text(detail)
+            if detail.starts_with("SEARCH named") && detail.contains("named_name"))
+    })
+}
+
+/// SQLite's LIKE optimization applies only to its own `like`, and a LIKE
+/// that ignores case needs an index that ignores it too.
 #[test]
-fn a_like_over_a_long_pattern_stops_at_the_deadline() {
-    assert_stops_at_its_deadline(&format!(
-        "{TWO_MB_OF_A} SELECT s LIKE '%' || substr(s, 1, 49997) || 'b' FROM h"
+fn a_like_of_a_prefix_searches_an_index_that_ignores_case() {
+    assert!(searches_the_index(
+        "COLLATE NOCASE",
+        "SELECT name FROM named WHERE name LIKE 'abc%'"
     ));
 }
 
 #[test]
-fn a_glob_over_a_long_pattern_stops_at_the_deadline() {
-    assert_stops_at_its_deadline(&format!(
-        "{TWO_MB_OF_A} SELECT s GLOB '*' || substr(s, 1, 49997) || 'b' FROM h"
+fn a_glob_of_a_prefix_searches_an_index() {
+    assert!(searches_the_index(
+        "",
+        "SELECT name FROM named WHERE name GLOB 'abc*'"
     ));
 }
 
@@ -1694,4 +1739,39 @@ fn a_gadget_connection_reads_busy_timeout_as_0() {
     let timeout = run(&open_in(&dir), "PRAGMA busy_timeout").expect("read");
 
     assert_eq!(timeout, [[SqlValue::Integer(0)]]);
+}
+
+/// Times SQLite's own `like` and `glob` over a pattern of `%`, 49 997
+/// characters and `b`, just under SQLite's 50 000 bytes for a pattern,
+/// against values of `a` of growing length: no match, at every start
+/// position the pattern's characters are compared. Run alone and by hand:
+/// `cargo test -p torchsnap-core --lib -- --ignored guest_sql::tests::measure_a_long_pattern`;
+/// it writes its report to `sqlmig-like.txt` in the system's temporary
+/// directory.
+#[test]
+#[ignore = "runs for a minute; a measurement, not a check"]
+fn measure_a_long_pattern() {
+    use std::fmt::Write as _;
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    let mut report = String::new();
+    for kib in [128, 256, 512] {
+        for (operator, wildcard) in [("LIKE", "%"), ("GLOB", "*")] {
+            let sql = format!(
+                "WITH h(s) AS (SELECT replace(hex(zeroblob({half})), '0', 'a')) \
+                 SELECT s {operator} '{wildcard}' || substr(s, 1, 49997) || 'b' FROM h",
+                half = kib * 512
+            );
+            let started = Instant::now();
+            let result = database.query(sql, vec![], bounds_in(Duration::from_secs(600)));
+            writeln!(
+                report,
+                "{operator} over {kib} KiB: {:?}, {result:?}",
+                started.elapsed()
+            )
+            .expect("a String takes the text");
+        }
+    }
+    let report_path = std::env::temp_dir().join("sqlmig-like.txt");
+    std::fs::write(&report_path, report).expect("write the report");
 }

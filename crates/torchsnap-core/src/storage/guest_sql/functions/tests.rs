@@ -152,66 +152,6 @@ fn trim_answers_as_sqlite_does() {
 }
 
 #[test]
-fn like_and_glob_answer_as_sqlite_does() {
-    let both = Both::new();
-    for expr in [
-        "'abc' LIKE 'a%'",
-        "'ABC' LIKE 'a%'",
-        "'é' LIKE 'É'",
-        "'a_c' LIKE 'a\\_c' ESCAPE '\\'",
-        "'abc' LIKE 'a\\_c' ESCAPE '\\'",
-        "'a%c' LIKE 'a%%c' ESCAPE '%'",
-        "'abc' LIKE 'a__' ESCAPE '_'",
-        "'abc' LIKE 'ab' ESCAPE 'xy'",
-        "'abc' LIKE 'abc\\' ESCAPE '\\'",
-        "'abc' LIKE '%\\' ESCAPE '\\'",
-        "NULL LIKE 'a'",
-        "'a' LIKE NULL",
-        "'a' LIKE 'a' ESCAPE NULL",
-        "'aaa' LIKE '%a%a'",
-        "'' LIKE '%'",
-        "'a' LIKE '_'",
-        "'' LIKE '_'",
-        "'abc' LIKE '%_%'",
-        "'ab' LIKE '%%b'",
-        "123 LIKE '1%'",
-        "x'616263' LIKE 'a%'",
-        "'a' || char(0) || 'b' LIKE 'a'",
-        "'xé' LIKE '%é'",
-        "'abc' GLOB 'a*'",
-        "'abc' GLOB 'A*'",
-        "'b' GLOB '[a-c]'",
-        "'d' GLOB '[^a-c]'",
-        "']' GLOB '[]x]'",
-        "'-' GLOB '[a-]'",
-        "'abc' GLOB '*[c]'",
-        "'abc' GLOB '*[x]'",
-        "'abc' GLOB '?*c'",
-        "'é' GLOB '?'",
-        "'é' GLOB '[é]'",
-        "'ab' GLOB '*'",
-        "'a' GLOB '[a'",
-        "'abc' GLOB '*?'",
-        "'' GLOB '*?'",
-        "'aXb' GLOB '*[A-Z]*'",
-        "'b' GLOB '[c-a]'",
-        "'x' GLOB '[^]'",
-    ] {
-        both.assert_same(&format!("SELECT {expr}"), &[]);
-    }
-}
-
-#[test]
-fn a_pattern_at_the_length_limit_runs_and_one_past_it_is_refused() {
-    let both = Both::new();
-    for length in [50_000, 50_001] {
-        let pattern = SqlValue::Text("a".repeat(length));
-        both.assert_same("SELECT 'a' LIKE ?", std::slice::from_ref(&pattern));
-        both.assert_same("SELECT 'a' GLOB ?", &[pattern]);
-    }
-}
-
-#[test]
 fn a_replace_past_the_length_limit_is_refused_as_sqlite_refuses_it() {
     let both = Both::new();
     // 1 MB of `a`, each turned into 20 bytes: 20 MB, past 16 MiB.
@@ -244,26 +184,6 @@ impl Numbers {
         (0..length)
             .map(|_| alphabet[(self.next() % alphabet.len() as u64) as usize])
             .collect()
-    }
-}
-
-#[test]
-fn random_patterns_match_as_in_sqlite() {
-    let both = Both::new();
-    let mut numbers = Numbers(0x5eed);
-    let pattern_alphabet = [
-        "a", "b", "A", "%", "_", "\\", "é", "[", "]", "^", "-", "*", "?",
-    ];
-    let string_alphabet = ["a", "b", "A", "B", "é", "_", "%", "-", "]", "\\"];
-    for _ in 0..4_000 {
-        let pattern = SqlValue::Text(numbers.text(&pattern_alphabet, 8));
-        let string = SqlValue::Text(numbers.text(&string_alphabet, 10));
-        both.assert_same("SELECT like(?, ?)", &[pattern.clone(), string.clone()]);
-        both.assert_same(
-            "SELECT like(?, ?, '\\')",
-            &[pattern.clone(), string.clone()],
-        );
-        both.assert_same("SELECT glob(?, ?)", &[pattern, string]);
     }
 }
 

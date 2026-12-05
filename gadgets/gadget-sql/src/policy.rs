@@ -9,10 +9,11 @@
 // process-wide pragma, defensive mode) and, on top, allowlists that fail
 // closed: a pragma or function that is not listed here is refused. A
 // pragma can change how much memory or time a connection takes from
-// statement to statement (`temp_store`, `cache_size`, `mmap_size`) or undo
-// a bound (`case_sensitive_like`). A function call is one instruction of
-// SQLite's virtual machine, which nothing interrupts, so only functions
-// whose time grows no faster than their arguments are listed. SQLite adds
+// statement to statement (`temp_store`, `cache_size`, `mmap_size`). A function
+// call is one instruction of SQLite's virtual machine, which nothing
+// interrupts, so the functions listed take time that grows no faster than
+// their arguments, or run as replacements that stop at the statement's
+// deadline, with the exception of `like` and `glob` (below). SQLite adds
 // pragmas and functions from version to version; a test fails for a
 // function that is in neither list.
 // =========================================================
@@ -28,6 +29,9 @@ const SETTABLE_PRAGMAS: &[&str] = &[
     "foreign_keys",
     "defer_foreign_keys",
     "query_only",
+    // Which LIKE the connection runs; with case-sensitive LIKE a prefix
+    // pattern searches an index of the default collation.
+    "case_sensitive_like",
 ];
 
 /// Pragmas that read the schema; their argument names the table or index
@@ -143,13 +147,18 @@ const ALLOWED_FUNCTIONS: &[&str] = &[
     "zeroblob",
     // Super-linear in SQLite; the gadget's connection runs replacements
     // that stop at the statement's deadline and abort.
-    "glob",
     "instr",
-    "like",
     "ltrim",
     "replace",
     "rtrim",
     "trim",
+    // SQLite's own, in time that grows with the product of the pattern's
+    // and the value's length, since SQLite searches an index for a
+    // pattern's prefix only with its own functions. A call that no deadline
+    // stops keeps the statement's worker thread until it ends; the call is
+    // given up and the gadget turned off at its deadline.
+    "glob",
+    "like",
     // The connection's own counters and SQLite's version: constant.
     "changes",
     "last_insert_rowid",
@@ -241,7 +250,7 @@ const ALLOWED_FUNCTIONS: &[&str] = &[
     // `sqlite_find_constraint` stay out: SQLite asks for `sqlite_fail` when
     // `ALTER TABLE` adds a constraint or sets NOT NULL, and checks the
     // existing rows in a nested parse that runs SQLite's own `instr`,
-    // `like` and the other replaced functions, which no deadline stops.
+    // `replace` and trim functions, which no deadline stops.
     "sqlite_rename_table",
     "sqlite_rename_test",
     "sqlite_rename_quotefix",
