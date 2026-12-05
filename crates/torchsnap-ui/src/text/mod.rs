@@ -2,8 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Text editing: the GPUI-free editor state and the `TextField` entity.
+//! Text: the GPUI-free editor state, the `TextField` entity and the
+//! `CodeView` of monospaced blocks.
 
+pub mod code_view;
 pub mod editor_state;
 pub mod highlight;
 pub mod text_field;

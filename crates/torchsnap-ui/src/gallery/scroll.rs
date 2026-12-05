@@ -14,6 +14,8 @@ pub const STORIES: &[Story] = &[
     Story::new("Scroll view", "overflowing", scroll_view).sized(320.0, 160.0),
     Story::new("Virtual list", "uniform rows", virtual_list).sized(320.0, 160.0),
     Story::new("Virtual list", "variable rows", virtual_list_variable).sized(320.0, 160.0),
+    Story::new("Code view", "unwrapped", code_view_unwrapped).sized(320.0, 160.0),
+    Story::new("Code view", "wrapped", code_view_wrapped).sized(320.0, 160.0),
 ];
 
 fn row_label(index: usize, cx: &App) -> AnyElement {
@@ -76,4 +78,27 @@ fn virtual_list_variable(window: &mut Window, cx: &mut App) -> AnyElement {
         )
     });
     div().h(px(128.)).child(list).into_any_element()
+}
+
+/// A snippet with one line wider than the pane.
+const CODE_SAMPLE: &str = "fn main() {\n    let greeting = \"a line that is longer than the pane is wide, to show the cut\";\n    show(greeting);\n}";
+
+fn code_view_unwrapped(window: &mut Window, cx: &mut App) -> AnyElement {
+    let list = window.use_keyed_state("story-code-unwrapped", cx, |_, _| {
+        crate::text::code_view::code_list("story-code-unwrapped-rows", CODE_SAMPLE, false)
+    });
+    div()
+        .h(px(128.))
+        .child(crate::text::code_view::CodeView::new(list, cx))
+        .into_any_element()
+}
+
+fn code_view_wrapped(window: &mut Window, cx: &mut App) -> AnyElement {
+    let list = window.use_keyed_state("story-code-wrapped", cx, |_, _| {
+        crate::text::code_view::code_list("story-code-wrapped-rows", CODE_SAMPLE, true)
+    });
+    div()
+        .h(px(128.))
+        .child(crate::text::code_view::CodeView::new(list, cx))
+        .into_any_element()
 }
