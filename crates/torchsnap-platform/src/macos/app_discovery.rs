@@ -312,9 +312,13 @@ fn finished_bytes(
 ) -> anyhow::Result<Vec<u8>> {
     // The panic payload is an arbitrary `Box<dyn Any>`, not an error, so
     // only the fact that the thread panicked is reported.
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "the payload is an arbitrary `Box<dyn Any>`, so there is no cause to keep"
+    )]
     let read = reader
         .join()
-        .map_err(|_panic_payload| anyhow::anyhow!("reader thread of {program} panicked"))?;
+        .map_err(|_| anyhow::anyhow!("reader thread of {program} panicked"))?;
     read.with_context(|| format!("read {program} output"))
 }
 

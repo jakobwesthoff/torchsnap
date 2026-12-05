@@ -118,6 +118,10 @@ pub struct WrongType {
 /// The value of `K` from what the store holds for it: the default when
 /// it is missing or `null`, `Err` (with the default to use) when it has
 /// another type.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "`WrongType` carries the key and the stored value; serde's own message adds nothing the caller shows"
+)]
 pub fn read<K: SettingKey>(stored: Option<&Value>) -> Result<K::Value, (K::Value, WrongType)> {
     let Some(found) = stored else {
         return Ok(K::default());
@@ -125,7 +129,7 @@ pub fn read<K: SettingKey>(stored: Option<&Value>) -> Result<K::Value, (K::Value
     if found.is_null() {
         return Ok(K::default());
     }
-    serde_json::from_value(found.clone()).map_err(|_serde_error| {
+    serde_json::from_value(found.clone()).map_err(|_| {
         (
             K::default(),
             WrongType {

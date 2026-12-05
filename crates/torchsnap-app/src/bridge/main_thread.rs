@@ -169,6 +169,10 @@ impl MainThread {
         let (reply, answer) = std_mpsc::channel();
         let cancelled = Arc::new(AtomicBool::new(false));
         let skip = cancelled.clone();
+        #[expect(
+            clippy::map_err_ignore,
+            reason = "the send fails only when the receiver is gone, which is the shutdown the error names"
+        )]
         self.sender
             .unbounded_send(Box::new(move |cx| {
                 if skip.load(Ordering::SeqCst) {
@@ -176,7 +180,7 @@ impl MainThread {
                 }
                 torchsnap_core::best_effort::discard(reply.send(f(cx)), "the receiver may be gone");
             }))
-            .map_err(|_canceled| BridgeError::ShuttingDown)?;
+            .map_err(|_| BridgeError::ShuttingDown)?;
         #[expect(
             clippy::disallowed_methods,
             reason = "`ask` is the one call that waits for the main thread; it runs off it"

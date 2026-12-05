@@ -274,10 +274,14 @@ impl UpdateBackend for FeedBackend {
         let target = &token.target;
         let version = offer.version.to_string();
 
+        #[expect(
+            clippy::map_err_ignore,
+            reason = "the window only says the copy is not an installed app; the app's swap logs the platform's reason"
+        )]
         let bundle = self
             .swap
             .locate()
-            .map_err(|_unreadable| InstallError::Location(LocationProblem::NotInBundle))?;
+            .map_err(|_| InstallError::Location(LocationProblem::NotInBundle))?;
         if let Some(problem) = location::install_location_problem(&bundle) {
             return Err(InstallError::Location(problem));
         }
@@ -382,10 +386,14 @@ impl UpdateBackend for FeedBackend {
     }
 
     fn relaunch(&self) -> Result<(), InstallError> {
+        #[expect(
+            clippy::map_err_ignore,
+            reason = "the window only says the copy is not an installed app; the app's swap logs the platform's reason"
+        )]
         let bundle = self
             .swap
             .locate()
-            .map_err(|_unreadable| InstallError::Location(LocationProblem::NotInBundle))?;
+            .map_err(|_| InstallError::Location(LocationProblem::NotInBundle))?;
         self.swap
             .relaunch(&bundle)
             .map_err(|error| InstallError::Relaunch(Box::new(error)))

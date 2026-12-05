@@ -24,13 +24,14 @@ impl<T> Drop for AbortOnDrop<T> {
     }
 }
 
+#[expect(
+    clippy::map_err_ignore,
+    reason = "a failed task is reported as `TaskFailed`; the join error only says whether it panicked or was cancelled"
+)]
 fn await_join<T: Send + 'static>(cx: &App, join: JoinHandle<T>) -> Task<Result<T, BridgeError>> {
     let mut guard = AbortOnDrop(join);
-    cx.background_executor().spawn(async move {
-        (&mut guard.0)
-            .await
-            .map_err(|_join_error| BridgeError::TaskFailed)
-    })
+    cx.background_executor()
+        .spawn(async move { (&mut guard.0).await.map_err(|_| BridgeError::TaskFailed) })
 }
 
 /// Runs `fut` on core's tokio runtime. Dropping the task aborts it.
