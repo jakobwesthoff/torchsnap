@@ -280,6 +280,35 @@ impl ListLayout {
     }
 }
 
+/// The line that names `selected` when the view's list is a grid and the
+/// selection is a held item. The caller draws it under the view's room, so
+/// it stays in sight however far the grid scrolls.
+pub fn grid_caption<I>(view: &ValidView<I>, selected: Option<SurfaceStop>) -> Option<GridCaption> {
+    let collection = view.collection()?;
+    if !matches!(
+        collection.layout(),
+        torchsnap_gadget_ui::ui::CollectionLayout::Grid(..)
+    ) {
+        return None;
+    }
+    let Some(SurfaceStop::Item(index)) = selected else {
+        return None;
+    };
+    let item = held(collection, index)?.item()?;
+    let title = match item.title() {
+        "" => UNTITLED,
+        title => title,
+    };
+    let caption =
+        GridCaption::new(title.to_owned()).title_matches(positions(item.title_highlights()));
+    Some(match item.subtitle() {
+        Some(subtitle) => caption
+            .subtitle(subtitle.to_owned())
+            .subtitle_matches(positions(item.subtitle_highlights())),
+        None => caption,
+    })
+}
+
 /// The layout of `collection` as the surface draws it for `filtered` in a
 /// list `width` points wide.
 pub fn list_layout<I>(
@@ -529,7 +558,6 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                 .child(div().h(px(above)).flex_none())
                 .child(div().px(px(GRID_INSET)).child(cells))
                 .child(div().h(px(below)).flex_none())
-                .children(self.caption(collection))
                 .into_any_element();
         }
         let mut children: Vec<AnyElement> = vec![div().h(px(above)).flex_none().into_any_element()];
@@ -682,27 +710,6 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
             None => list_icon(item.icon().map(|icon| self.icons.get(icon))).into_any_element(),
         };
         GridCell::new(index, place, title.to_owned(), content).selected(selected)
-    }
-
-    /// The line under a grid that names its selected cell, while a held
-    /// item is selected.
-    fn caption(&self, collection: &ValidCollection<I>) -> Option<GridCaption> {
-        let Some(SurfaceStop::Item(index)) = self.selected else {
-            return None;
-        };
-        let item = held(collection, index)?.item()?;
-        let title = match item.title() {
-            "" => UNTITLED,
-            title => title,
-        };
-        let caption =
-            GridCaption::new(title.to_owned()).title_matches(positions(item.title_highlights()));
-        Some(match item.subtitle() {
-            Some(subtitle) => caption
-                .subtitle(subtitle.to_owned())
-                .subtitle_matches(positions(item.subtitle_highlights())),
-            None => caption,
-        })
     }
 
     /// The built rows of one section, with its header when its first row

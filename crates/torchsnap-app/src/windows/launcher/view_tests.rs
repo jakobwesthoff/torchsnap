@@ -4032,3 +4032,45 @@ fn after_a_short_window_the_next_ask_starts_at_the_first_visible_place(cx: &mut 
         "every shown place arrived within two calls"
     );
 }
+
+#[gpui::test]
+fn a_grids_caption_stays_in_sight_under_the_room_wherever_the_grid_is_scrolled(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_grid(&port, 200, false, cx);
+    let room = cx
+        .debug_bounds("gadget-view-room")
+        .expect("the room is drawn");
+    let caption = cx
+        .debug_bounds("view-grid-caption")
+        .expect("the selected cell's caption shows with the selection at the top");
+    assert!(
+        caption.origin.y >= room.origin.y + room.size.height,
+        "the caption stands under the room: {caption:?} {room:?}"
+    );
+
+    launcher.update(cx, |launcher, cx| launcher.scroll_view(100_000.0, cx));
+    cx.run_until_parked();
+    let scrolled = cx
+        .debug_bounds("view-grid-caption")
+        .expect("the caption stays when the grid scrolls");
+    assert_eq!(scrolled.origin, caption.origin);
+}
+
+#[gpui::test]
+fn a_grid_and_a_list_give_the_card_the_same_height(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_grid(&port, 200, false, cx);
+    let with_grid = launcher.read_with(cx, |launcher, _| launcher.window_height());
+
+    port.deliver(1, tree_update(1, 2, letters_tree(0, 50, None, None), 0));
+    cx.run_until_parked();
+
+    let with_list = launcher.read_with(cx, |launcher, _| launcher.window_height());
+    assert_eq!(with_grid, with_list);
+    assert!(
+        cx.debug_bounds("view-grid-caption").is_none(),
+        "a list has no caption"
+    );
+}

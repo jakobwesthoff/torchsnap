@@ -378,6 +378,18 @@ impl OpenedView {
         (stops, layout)
     }
 
+    /// Whether the shown list is a grid, which has a caption under the room.
+    pub(super) fn shows_grid(&self) -> bool {
+        self.shown_tree()
+            .and_then(|tree| tree.collection())
+            .is_some_and(|collection| {
+                matches!(
+                    collection.layout(),
+                    torchsnap_gadget_ui::ui::CollectionLayout::Grid(..)
+                )
+            })
+    }
+
     /// How many columns the shown list has: a grid's, 1 for rows. It does
     /// not depend on the matcher, so it needs no layout.
     pub(super) fn columns(&self) -> u32 {
@@ -1253,7 +1265,15 @@ impl Launcher {
 
     /// The room a view takes: a full page of rows.
     pub(super) fn view_room(&self) -> f32 {
-        self.page_rows(self.notice_height(), 0.0) as f32 * torchsnap_ui::list::ListRow::HEIGHT
+        let page =
+            self.page_rows(self.notice_height(), 0.0) as f32 * torchsnap_ui::list::ListRow::HEIGHT;
+        // A grid's caption stands under the room, inside the same card.
+        let caption = if self.view.as_ref().is_some_and(OpenedView::shows_grid) {
+            torchsnap_ui::list::GridCaption::HEIGHT
+        } else {
+            0.0
+        };
+        page - caption
     }
 
     /// Ends the view's session, if one shows.

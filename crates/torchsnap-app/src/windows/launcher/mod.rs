@@ -1726,6 +1726,20 @@ impl Launcher {
                 },
             )
         });
+        // A grid names its selected cell on a line under the room, which
+        // stays in sight however far the grid scrolls.
+        let caption = open.shows_grid().then(|| {
+            let line = open
+                .shown_tree()
+                .and_then(|tree| gadget_view::grid_caption(tree, open.surface_selection()));
+            torchsnap_ui::layout::selectable(
+                "view-grid-caption",
+                div()
+                    .h(px(torchsnap_ui::list::GridCaption::HEIGHT))
+                    .px(px(torchsnap_gadget_ui::ui::layout::GRID_INSET))
+                    .children(line),
+            )
+        });
         let footer = match (&self.footer_line, open.trouble_line()) {
             (
                 Some(FooterLine {
@@ -1782,6 +1796,7 @@ impl Launcher {
                             .child(bar)
                     })),
             )
+            .children(caption)
             .children(footer)
     }
 
