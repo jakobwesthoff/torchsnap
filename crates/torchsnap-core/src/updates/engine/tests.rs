@@ -657,6 +657,34 @@ fn a_read_only_volume_that_cannot_be_told_from_a_disk_image_gets_the_neutral_sen
 }
 
 #[test]
+fn the_disk_image_answer_is_asked_once_per_bundle_however_often_the_location_is_checked() {
+    let mut swap = FakeSwap::on_read_only_volume("/Volumes/Torchsnap/Torchsnap.app");
+    swap.disk_image = Err(());
+    let harness = Harness::with_swap(swap);
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+
+    let records = crate::log_capture::capture(|| {
+        let offer = harness.offer();
+        harness.offer();
+        let (result, _) = harness.install(&offer);
+        assert!(result.is_err(), "a read-only volume cannot be installed to");
+    });
+    let warnings = records
+        .iter()
+        .filter(|record| record.level == log::Level::Warn)
+        .count();
+
+    let asked = harness
+        .swap
+        .calls()
+        .iter()
+        .filter(|call| call.starts_with("volume_is_disk_image"))
+        .count();
+    assert_eq!(asked, 1, "{:?}", harness.swap.calls());
+    assert_eq!(warnings, 1, "the failure is logged once");
+}
+
+#[test]
 fn check_asks_no_disk_image_question_for_a_writable_volume() {
     let harness = Harness::with_swap(FakeSwap::at("/Volumes/SSD/Applications/Torchsnap.app"));
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");

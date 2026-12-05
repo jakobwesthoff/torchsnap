@@ -22,8 +22,9 @@
 //! reports a kept backup inside it, when the app is missing from its
 //! place, or when `<staged>.previous` exists.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use url::Url;
 
@@ -110,6 +111,10 @@ pub struct FeedBackend {
     arch: &'static str,
     downloader: Arc<dyn Downloader>,
     swap: Arc<dyn BundleSwap>,
+    /// Whether the volume of a bundle is a disk image, by bundle path. The
+    /// volume cannot change while the app runs from it, so each bundle is
+    /// asked about once, whatever the answer or failure was.
+    disk_images: Mutex<HashMap<PathBuf, bool>>,
 }
 
 /// What the offer carries for the install: the archive and its
@@ -205,7 +210,27 @@ impl FeedBackend {
             arch,
             downloader,
             swap,
+            disk_images: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Whether the volume of `bundle` is a disk image, from the platform
+    /// the first time and from memory afterwards.
+    fn is_disk_image(&self, bundle: &Path) -> bool {
+        let mut known = self
+            .disk_images
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *known.entry(bundle.to_path_buf()).or_insert_with(|| {
+            self.swap.volume_is_disk_image(bundle).unwrap_or_else(|error| {
+                log::warn!(
+                    "the volume of {} cannot be told from a disk image, so it counts as none: {}",
+                    bundle.display(),
+                    Chain(&error)
+                );
+                false
+            })
+        })
     }
 
     fn location_problem(&self) -> Option<LocationProblem> {
@@ -236,18 +261,7 @@ impl FeedBackend {
                         false
                     })
             },
-            || {
-                self.swap
-                    .volume_is_disk_image(bundle)
-                    .unwrap_or_else(|error| {
-                        log::warn!(
-                            "the volume of {} cannot be told from a disk image, so it counts as none: {}",
-                            bundle.display(),
-                            Chain(&error)
-                        );
-                        false
-                    })
-            },
+            || self.is_disk_image(bundle),
         )
     }
 }

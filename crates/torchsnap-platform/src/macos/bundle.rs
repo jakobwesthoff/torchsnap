@@ -188,13 +188,22 @@ fn find_staging_root(
 /// `f_flags`.
 const MNT_RDONLY: u32 = libc::MNT_RDONLY as u32;
 
-/// The mount flags of the volume that holds `path`. `statfs` follows
-/// symlinks and firmlinks: `/Volumes/Macintosh HD` is a symlink to `/`,
-/// the sealed, read-only system volume, while the Applications folder
-/// below it leads through a firmlink to the writable data volume. The
-/// caller passes the bundle path itself, never one of its parents, so the
-/// answer is the volume the bundle sits on.
-fn volume_flags(path: &Path) -> anyhow::Result<u32> {
+/// What `statfs` says about the volume that holds a path.
+struct Volume {
+    /// The mount flags.
+    flags: u32,
+    /// What the volume is mounted from: a device node such as
+    /// `/dev/disk8s1`, or the address of a network share.
+    source: String,
+}
+
+/// The volume that holds `path`. `statfs` follows symlinks and firmlinks:
+/// `/Volumes/Macintosh HD` is a symlink to `/`, the sealed, read-only
+/// system volume, while the Applications folder below it leads through a
+/// firmlink to the writable data volume. The caller passes the bundle path
+/// itself, never one of its parents, so the answer is the volume the bundle
+/// sits on.
+fn volume_of(path: &Path) -> anyhow::Result<Volume> {
     let c_path = CString::new(path.as_os_str().as_bytes())
         .with_context(|| format!("{} has a NUL byte", path.display()))?;
     // SAFETY: an all-zero `statfs` is a valid value for `statfs` to
@@ -205,29 +214,19 @@ fn volume_flags(path: &Path) -> anyhow::Result<u32> {
     if unsafe { libc::statfs(c_path.as_ptr(), &mut stat) } != 0 {
         return Err(io::Error::last_os_error()).with_context(|| path.display().to_string());
     }
-    Ok(stat.f_flags)
+    let name: Vec<u8> = stat.f_mntfromname.iter().map(|&c| c as u8).collect();
+    let source = std::ffi::CStr::from_bytes_until_nul(&name)
+        .context("the volume's source has no end")?
+        .to_string_lossy()
+        .into_owned();
+    Ok(Volume {
+        flags: stat.f_flags,
+        source,
+    })
 }
 
 fn flags_are_read_only(flags: u32) -> bool {
     flags & MNT_RDONLY != 0
-}
-
-/// What the volume that holds `path` is mounted from: a device node such
-/// as `/dev/disk8s1`, or the address of a network share.
-fn volume_source(path: &Path) -> anyhow::Result<String> {
-    let c_path = CString::new(path.as_os_str().as_bytes())
-        .with_context(|| format!("{} has a NUL byte", path.display()))?;
-    // SAFETY: an all-zero `statfs` is a valid value for `statfs` to
-    // overwrite.
-    let mut stat: libc::statfs = unsafe { std::mem::zeroed() };
-    // SAFETY: `c_path` is NUL-terminated and `stat` is a valid `statfs`
-    // to write to.
-    if unsafe { libc::statfs(c_path.as_ptr(), &mut stat) } != 0 {
-        return Err(io::Error::last_os_error()).with_context(|| path.display().to_string());
-    }
-    // SAFETY: `statfs` NUL-terminates `f_mntfromname` inside the array.
-    let source = unsafe { std::ffi::CStr::from_ptr(stat.f_mntfromname.as_ptr()) };
-    Ok(source.to_string_lossy().into_owned())
 }
 
 /// Only a volume mounted from a device node can be a disk image. Asking
@@ -250,14 +249,20 @@ fn is_disk_image_plist(plist: &[u8]) -> anyhow::Result<bool> {
 }
 
 fn volume_is_disk_image(path: &Path) -> anyhow::Result<bool> {
-    let source = volume_source(path)?;
+    let source = volume_of(path)?.source;
     if !is_device_node(&source) {
         return Ok(false);
     }
+    is_disk_image_plist(&describe_volume(&source)?)
+}
+
+/// What `diskutil info -plist` prints about the volume mounted from
+/// `source`.
+fn describe_volume(source: &str) -> anyhow::Result<Vec<u8>> {
     let output = run_tool(
         Command::new("/usr/sbin/diskutil")
             .args(["info", "-plist"])
-            .arg(&source)
+            .arg(source)
             .stdin(Stdio::null()),
         "diskutil",
     )?;
@@ -267,7 +272,7 @@ fn volume_is_disk_image(path: &Path) -> anyhow::Result<bool> {
             String::from_utf8_lossy(&output.stderr).trim()
         );
     }
-    is_disk_image_plist(&output.stdout)
+    Ok(output.stdout)
 }
 
 // =========================================================
@@ -916,8 +921,8 @@ impl BundleInstaller for MacBundleInstaller {
             !is_main_thread(),
             "{VOLUME_IS_READ_ONLY} belongs off the main thread"
         );
-        volume_flags(bundle)
-            .map(flags_are_read_only)
+        volume_of(bundle)
+            .map(|volume| flags_are_read_only(volume.flags))
             .map_err(|source| PlatformError::failed(VOLUME_IS_READ_ONLY, source))
     }
 
@@ -2077,14 +2082,16 @@ mod tests {
     #[test]
     fn a_folder_in_the_temp_dir_is_on_a_writable_volume() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let flags = volume_flags(dir.path()).expect("the temp dir has a volume");
+        let flags = volume_of(dir.path())
+            .expect("the temp dir has a volume")
+            .flags;
         assert!(!flags_are_read_only(flags));
     }
 
     #[test]
     fn the_volume_of_a_missing_path_cannot_be_read_and_the_error_names_the_path() {
         let missing = Path::new("/no/such/torchsnap/Torchsnap.app");
-        let error = format!("{:#}", volume_flags(missing).expect_err("nothing there"));
+        let error = format!("{:#}", volume_of(missing).err().expect("nothing there"));
         assert!(
             error.starts_with("/no/such/torchsnap/Torchsnap.app: "),
             "{error}"
@@ -2098,14 +2105,14 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let link = dir.path().join("root");
         std::os::unix::fs::symlink("/", &link).expect("a symlink in the temp dir");
-        let flags = volume_flags(&link).expect("the root has a volume");
+        let flags = volume_of(&link).expect("the root has a volume").flags;
         assert!(flags_are_read_only(flags));
     }
 
     #[test]
     fn a_path_with_a_nul_byte_has_no_volume() {
         let hostile = Path::new(std::ffi::OsStr::from_bytes(b"/tmp/a\0b"));
-        assert!(volume_flags(hostile).is_err());
+        assert!(volume_of(hostile).is_err());
     }
 
     #[test]
@@ -2143,6 +2150,26 @@ mod tests {
     fn output_that_is_no_property_list_is_an_error() {
         let error = is_disk_image_plist(b"Could not find disk").expect_err("not a plist");
         assert_eq!(error.to_string(), "diskutil printed no property list");
+    }
+
+    #[test]
+    fn a_folder_on_the_local_disk_is_mounted_from_a_device_node() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let source = volume_of(dir.path())
+            .expect("the temp dir has a volume")
+            .source;
+        assert!(is_device_node(&source), "{source}");
+    }
+
+    #[test]
+    fn a_device_diskutil_does_not_know_is_an_error_with_its_complaint() {
+        let error = describe_volume("/dev/disk999").expect_err("no such disk");
+        assert!(
+            error
+                .to_string()
+                .starts_with("diskutil could not describe /dev/disk999: "),
+            "{error}"
+        );
     }
 
     #[test]
