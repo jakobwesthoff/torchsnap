@@ -6,11 +6,14 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
-use torchsnap_core::error::Chain;
+use std::time::Duration;
 
 use gpui::{App, Global};
 use torchsnap_core::app_dirs::test_instance_from_env;
-use torchsnap_platform::{MainThreadPlatform, Platform, PlatformSinks, SystemAppearance};
+use torchsnap_core::error::Chain;
+use torchsnap_platform::{
+    MainThreadPlatform, NativeWindow, Platform, PlatformSinks, SystemAppearance,
+};
 use torchsnap_ui::theme::Theme;
 
 use crate::adapters::host_services::HotkeyHandlers;
@@ -56,9 +59,30 @@ pub fn init(cx: &mut App) {
     if test_instance_from_env().unwrap_or(false) {
         isolate_from_the_desktop(&mut main_thread);
     }
+    announce_to_window_managers(main_thread.window.clone(), cx);
     main_thread.install();
     cx.set_global(Hotkeys(handlers));
     cx.set_global(AppState::new(platform));
+}
+
+/// How long the app stays Regular. yabai notices the switch to Regular
+/// from a notification and reads the policy when it handles it, so a
+/// switch back within the same run loop turn goes unseen (measured: 0 ms
+/// and 1 ms fail, 10 ms to 100 ms succeed).
+const REGULAR_PHASE: Duration = Duration::from_millis(100);
+
+/// The app runs as an Accessory app from the first moment (`main.rs`), and
+/// tiling window managers such as yabai only attach to apps they have seen
+/// as Regular. Windows of an app they never attached to stay unmanaged, so
+/// the app is Regular for [`REGULAR_PHASE`] before it drops back to
+/// Accessory.
+fn announce_to_window_managers(window: Rc<dyn NativeWindow>, cx: &mut App) {
+    window.set_regular_activation(true);
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(REGULAR_PHASE).await;
+        window.set_regular_activation(false);
+    })
+    .detach();
 }
 
 /// A test instance runs next to the user's own Torchsnap, so it takes no
@@ -135,6 +159,26 @@ mod tests {
             key: "globalShortcut".to_owned(),
             accelerator: "shift+alt+KeyL".parse().expect("a valid accelerator"),
         }
+    }
+
+    #[gpui::test]
+    fn the_app_is_regular_for_a_moment_and_then_accessory_again(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        cx.update(|cx| announce_to_window_managers(fake.main_thread().window, cx));
+        assert_eq!(fake.calls(), ["NativeWindow::set_regular_activation true"]);
+
+        cx.executor()
+            .advance_clock(REGULAR_PHASE - Duration::from_millis(1));
+        assert_eq!(fake.calls().len(), 1, "still Regular before the phase ends");
+
+        cx.executor().advance_clock(Duration::from_millis(1));
+        assert_eq!(
+            fake.calls(),
+            [
+                "NativeWindow::set_regular_activation true",
+                "NativeWindow::set_regular_activation false"
+            ]
+        );
     }
 
     #[test]

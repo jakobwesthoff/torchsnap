@@ -274,6 +274,21 @@ mod tests {
     }
 
     #[test]
+    fn the_activation_policy_switches_are_recorded() {
+        let fake = Fake::new();
+        let window = fake.main_thread().window;
+        window.set_regular_activation(true);
+        window.set_regular_activation(false);
+        assert_eq!(
+            fake.calls(),
+            [
+                "NativeWindow::set_regular_activation true",
+                "NativeWindow::set_regular_activation false"
+            ]
+        );
+    }
+
+    #[test]
     fn hotkeys_keep_the_accepted_bindings_and_report_refused_ones() {
         let fake = Fake::new();
         fake.state()

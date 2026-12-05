@@ -8,12 +8,12 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
     SharedString, StatefulInteractiveElement, Styled, Toggled, Window, div, px,
 };
 
 use crate::a11y::{Accessible, Role};
-use crate::theme;
+use crate::theme::{self, Palette};
 
 use super::interaction::{Handler, interactive};
 
@@ -27,11 +27,54 @@ pub struct FilterPill {
     count: Option<usize>,
     accessible: Accessible,
     disabled: bool,
+    tint: Option<Hsla>,
     on_change: Option<ChangeHandler>,
+}
+
+/// The colours of one pill state.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct PillColors {
+    border: Hsla,
+    /// The fill at rest; an inactive pill has none.
+    fill: Option<Hsla>,
+    hover: Hsla,
+    text: Hsla,
+}
+
+/// An active pill is drawn in `tint`, the accent unless the caller gives
+/// the filter a colour of its own. An inactive pill is neutral either way.
+///
+/// A tint colours the border, the fill and the dot but not the label: the
+/// level colours that fit the dark theme are 1.6:1 to 2.6:1 against the
+/// light theme's surface, too faint for 12 px text, so the label keeps the
+/// primary text colour (tested for both themes).
+fn pill_colors(palette: &Palette, tint: Option<Hsla>, active: bool) -> PillColors {
+    if active {
+        let colour = tint.unwrap_or(palette.accent);
+        PillColors {
+            border: colour.opacity(0.5),
+            fill: Some(colour.opacity(0.1)),
+            hover: colour.opacity(0.2),
+            text: if tint.is_some() {
+                palette.text_primary
+            } else {
+                colour
+            },
+        }
+    } else {
+        PillColors {
+            border: palette.border,
+            fill: None,
+            hover: palette.surface_hover,
+            text: palette.text_secondary,
+        }
+    }
 }
 
 impl FilterPill {
     pub const HEIGHT: f32 = 24.0;
+    /// The side of the dot a tinted pill shows before its label.
+    pub const DOT: f32 = 6.0;
 
     /// A pill named by its visible `label`, with the filter `active` or
     /// not.
@@ -44,8 +87,17 @@ impl FilterPill {
             active,
             count: None,
             disabled: false,
+            tint: None,
             on_change: None,
         }
+    }
+
+    /// Draws the pill in `tint` while it is active and puts a dot of that
+    /// colour before the label, so the pill carries the colour of what it
+    /// filters.
+    pub fn tint(mut self, tint: Hsla) -> Self {
+        self.tint = Some(tint);
+        self
     }
 
     /// Shows how many items the filter matches.
@@ -95,20 +147,30 @@ impl RenderOnce for FilterPill {
             .line_height(px(16.))
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
-            .aria_toggled(Toggled::from(active))
-            .child(self.label);
-        pill = if active {
-            let hover = palette.accent.opacity(0.2);
-            pill.border_color(palette.accent.opacity(0.5))
-                .bg(palette.accent.opacity(0.1))
-                .text_color(palette.accent)
-                .hover(move |style| style.bg(hover))
-        } else {
-            let hover = palette.surface_hover;
-            pill.border_color(palette.border)
-                .text_color(palette.text_secondary)
-                .hover(move |style| style.bg(hover))
-        };
+            .aria_toggled(Toggled::from(active));
+        let colors = pill_colors(&palette, self.tint, active);
+        let hover = colors.hover;
+        pill = pill
+            .border_color(colors.border)
+            .text_color(colors.text)
+            .hover(move |style| style.bg(hover));
+        if let Some(fill) = colors.fill {
+            pill = pill.bg(fill);
+        }
+        // The dot stays when the pill is off, dimmed, so toggling does not
+        // change the pill's width.
+        if let Some(tint) = self.tint {
+            let dot = if active { tint } else { tint.opacity(0.4) };
+            pill = pill.child(
+                div()
+                    .debug_selector(|| "filter-pill-dot".into())
+                    .flex_none()
+                    .size(px(Self::DOT))
+                    .rounded_full()
+                    .bg(dot),
+            );
+        }
+        pill = pill.child(self.label);
         if let Some(count) = self.count {
             pill = pill.child(div().opacity(0.7).child(count.to_string()));
         }
@@ -132,6 +194,123 @@ mod tests {
         let asked = asked.clone();
         FilterPill::new("errors", "Errors", active)
             .on_change(move |value, _, _| asked.borrow_mut().push(*value))
+    }
+
+    /// A tint that no theme token equals.
+    fn red() -> Hsla {
+        Palette::light().log_error
+    }
+
+    #[test]
+    fn an_untinted_active_pill_keeps_the_accent_in_both_themes() {
+        for palette in [Palette::light(), Palette::dark()] {
+            assert_eq!(
+                pill_colors(&palette, None, true),
+                PillColors {
+                    border: palette.accent.opacity(0.5),
+                    fill: Some(palette.accent.opacity(0.1)),
+                    hover: palette.accent.opacity(0.2),
+                    text: palette.accent,
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn an_inactive_pill_is_neutral_with_or_without_a_tint() {
+        for palette in [Palette::light(), Palette::dark()] {
+            let neutral = PillColors {
+                border: palette.border,
+                fill: None,
+                hover: palette.surface_hover,
+                text: palette.text_secondary,
+            };
+            assert_eq!(pill_colors(&palette, None, false), neutral);
+            assert_eq!(pill_colors(&palette, Some(red()), false), neutral);
+        }
+    }
+
+    #[test]
+    fn a_tinted_active_pill_takes_its_border_fill_hover_and_text_from_the_tint() {
+        let palette = Palette::light();
+        assert_eq!(
+            pill_colors(&palette, Some(red()), true),
+            PillColors {
+                border: red().opacity(0.5),
+                fill: Some(red().opacity(0.1)),
+                hover: red().opacity(0.2),
+                text: palette.text_primary,
+            }
+        );
+    }
+
+    /// WCAG relative luminance of an opaque colour.
+    fn luminance(colour: gpui::Rgba) -> f32 {
+        let linear = |c: f32| {
+            if c <= 0.03928 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(colour.r) + 0.7152 * linear(colour.g) + 0.0722 * linear(colour.b)
+    }
+
+    /// `top` painted over the opaque `under`.
+    fn over(top: Hsla, under: gpui::Rgba) -> gpui::Rgba {
+        let top = gpui::Rgba::from(top);
+        let mix = |t: f32, u: f32| t * top.a + u * (1.0 - top.a);
+        let mut over = under;
+        over.r = mix(top.r, under.r);
+        over.g = mix(top.g, under.g);
+        over.b = mix(top.b, under.b);
+        over
+    }
+
+    fn contrast(a: gpui::Rgba, b: gpui::Rgba) -> f32 {
+        let (light, dark) = (
+            luminance(a).max(luminance(b)),
+            luminance(a).min(luminance(b)),
+        );
+        (light + 0.05) / (dark + 0.05)
+    }
+
+    #[test]
+    fn the_label_of_a_level_pill_reads_on_every_level_fill_in_both_themes() {
+        for palette in [Palette::light(), Palette::dark()] {
+            let surface = gpui::Rgba::from(palette.surface);
+            for tint in [
+                palette.log_error,
+                palette.log_warn,
+                palette.log_info,
+                palette.log_debug,
+                palette.log_trace,
+            ] {
+                let colors = pill_colors(&palette, Some(tint), true);
+                let fill = over(colors.fill.expect("an active pill has a fill"), surface);
+                let ratio = contrast(over(colors.text, fill), fill);
+                assert!(ratio >= 4.5, "{ratio} for the tint {tint:?}");
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn only_a_tinted_pill_shows_a_dot_and_toggling_keeps_its_width(cx: &mut TestAppContext) {
+        let (_, plain) = probe(cx, || target(FilterPill::new("f", "Error", true)));
+        assert!(plain.debug_bounds("filter-pill-dot").is_none());
+
+        let widths: Vec<f32> = [true, false]
+            .into_iter()
+            .map(|active| {
+                let (_, cx) = probe(cx, move || {
+                    target(FilterPill::new("f", "Error", active).tint(red()).count(3))
+                });
+                let dot = cx.debug_bounds("filter-pill-dot").expect("a dot");
+                assert_eq!(f32::from(dot.size.width), FilterPill::DOT);
+                f32::from(cx.debug_bounds("target").expect("laid out").size.width)
+            })
+            .collect();
+        assert_eq!(widths[0], widths[1]);
     }
 
     #[gpui::test]

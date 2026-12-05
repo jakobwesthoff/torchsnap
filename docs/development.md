@@ -257,7 +257,8 @@ slice of a module under `crates/torchsnap-ui/src/gallery/`, listed in
 `SOURCES` in `gallery/mod.rs` (its module documentation has the steps).
 
 `just test-visual` renders every story in light and dark and the
-screenshot tests of the launcher windows of `torchsnap-app`, and compares
+screenshot tests of the launcher and the developer console of
+`torchsnap-app` (`windows/*/screenshots.rs`), and compares
 each image with the PNG tracked in the crate's `tests/references/`. A
 story `Button` / `primary` has the references `button-primary-light.png`
 and `button-primary-dark.png`. The comparison is pixel-exact unless a call

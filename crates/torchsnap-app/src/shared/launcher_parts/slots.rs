@@ -107,8 +107,8 @@ fn key_glyph(key: &'static str) -> &'static str {
         "Escape" => "Esc",
         "Up" => "↑",
         "Down" => "↓",
-        "PageUp" => "⇞",
-        "PageDown" => "⇟",
+        "PageUp" => "PgUp",
+        "PageDown" => "PgDn",
         "c" => "C",
         "f" => "F",
         "k" => "K",
@@ -314,7 +314,8 @@ mod tests {
             key,
         };
         assert_eq!(key("Up").caps(), ["↑"]);
-        assert_eq!(key("PageDown").caps(), ["⇟"]);
+        assert_eq!(key("PageDown").caps(), ["PgDn"]);
+        assert_eq!(key("PageUp").caps(), ["PgUp"]);
         assert_eq!(key("Home").caps(), ["Home"]);
         assert_eq!(key("Up").spoken(), "Up Arrow");
         assert_eq!(key("PageUp").spoken(), "Page Up");

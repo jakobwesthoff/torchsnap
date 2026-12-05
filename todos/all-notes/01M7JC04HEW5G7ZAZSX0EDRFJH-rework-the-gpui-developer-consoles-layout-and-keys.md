@@ -15,10 +15,11 @@ Jakob reported it on 2026-11-16 from the Developer Tools window of the bundle bu
 
 - 2026-11-16, Jakob (asqr 01M7JC4ZFP2XWC8Z8BFEFJT4M8): parity with the Tauri console is not the goal; the console was rebuilt because the old one was not very useful. Free hand, as long as the result is stable, sensible and at least as usable as before, preferably better. Tauri is a reference for what existed, not a spec.
 - 2026-11-16, Jakob: column widths must not be constants tuned to one font ("das wirkt fragil"); they come from the content.
+- 2026-11-16, Jakob (asqr 01M7JCYVE967VP2PWKBEGNEGWW): only the Source column resizes; a dragged width lives only while the console window is open; a header click does not sort or filter; field keys and values use existing palette tones.
 
 ## Steps
 
-The four layout bugs come first, in any order: "Colour the console's level filter pills by level", "Keep the console timestamp on one line", "Wrap long console messages and fields inside the message column" and "Show the console's copy action as an icon in its own slot". Then "Bring an off-screen console selection into view before the arrow keys move it". "Let the console's columns be resized" is a new feature (the Tauri console had fixed columns too). "Compare the GPUI console with the Tauri console feature by feature" finds what Jakob did not get to; its findings become further steps.
+Done: the Page key caps (`PgUp`/`PgDn`), the level pill colours, the content-sized columns (timestamp on one line), the wrapping of messages and fields, the copy icon, the resizable Source column with its header and the reveal of an off-screen selection (Page keys page by the rows in view). Open: "Compare the GPUI console with the Tauri console feature by feature" finds what Jakob did not get to; its findings become further steps.
 
 ## Relations
 

@@ -41,7 +41,8 @@ pub enum ConsoleEvent {
 
 impl EventEmitter<ConsoleEvent> for ConsoleModel {}
 
-/// How many records Page Up and Page Down move the selection by.
+/// How many records Page Up and Page Down move the selection by while the
+/// list has not been laid out and so cannot say how many rows it shows.
 pub const PAGE_ROWS: usize = 10;
 
 /// Where a key moves the selection to.
@@ -196,8 +197,8 @@ impl ConsoleModel {
     /// Moves the selection and answers with the row to scroll into view.
     /// With nothing selected, forward steps start at the first record and
     /// backward steps at the last. The answer is `None` when no record is
-    /// visible.
-    pub fn select(&mut self, step: Step, cx: &mut Context<Self>) -> Option<usize> {
+    /// visible. The page steps move by `page` records.
+    pub fn select(&mut self, step: Step, page: usize, cx: &mut Context<Self>) -> Option<usize> {
         let records: Vec<(usize, u64)> = self
             .visible
             .iter()
@@ -218,8 +219,8 @@ impl ConsoleModel {
             (Step::Previous | Step::PagePrevious, None) => last,
             (Step::Next, Some(at)) => (at + 1).min(last),
             (Step::Previous, Some(at)) => at.saturating_sub(1),
-            (Step::PageNext, Some(at)) => (at + PAGE_ROWS).min(last),
-            (Step::PagePrevious, Some(at)) => at.saturating_sub(PAGE_ROWS),
+            (Step::PageNext, Some(at)) => (at + page).min(last),
+            (Step::PagePrevious, Some(at)) => at.saturating_sub(page),
         };
         let (ix, seq) = records[target];
         self.selected = Some(seq);
@@ -557,7 +558,7 @@ mod tests {
     }
 
     fn select(model: &Entity<ConsoleModel>, step: Step, cx: &mut TestAppContext) -> Option<usize> {
-        model.update(cx, |model, cx| model.select(step, cx))
+        model.update(cx, |model, cx| model.select(step, PAGE_ROWS, cx))
     }
 
     fn selected(model: &Entity<ConsoleModel>, cx: &mut TestAppContext) -> Option<u64> {

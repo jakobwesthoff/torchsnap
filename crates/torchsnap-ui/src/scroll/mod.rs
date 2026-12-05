@@ -9,11 +9,13 @@ use std::sync::Arc;
 
 use gpui::ElementId;
 
+pub mod columns;
 pub mod scroll_view;
 pub mod scrollbar;
 pub mod source;
 pub mod virtual_list;
 
+pub use columns::{ColumnHeader, ColumnInsets, ColumnLayout, ColumnSpec, Resize};
 pub use scroll_view::ScrollView;
 pub use scrollbar::Scrollbar;
 pub use source::ScrollSource;

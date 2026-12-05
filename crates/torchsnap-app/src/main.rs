@@ -27,8 +27,9 @@ fn main() {
     }
 
     // Headless on macOS means the Accessory policy before the run loop
-    // starts: no Dock icon and no menu bar, like the Tauri build (ADR 0007),
-    // and no Dock icon flashing up first. Nothing sets the policy later.
+    // starts: no Dock icon and no menu bar, like the Tauri build (ADR 0007).
+    // `platform::init` shows the app as Regular for a moment so window
+    // managers attach to it.
     let application = gpui_platform::application()
         .with_assets(torchsnap_ui::assets::HeroIconAssets::new())
         .with_windowing(WindowingRequest::Headless);

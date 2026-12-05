@@ -296,6 +296,62 @@ impl VirtualList {
         cx.notify();
     }
 
+    /// Every row may have changed height, for a change of the rows' own
+    /// layout such as a column that got wider. Heights are measured again
+    /// as rows are laid out, and the scroll position stays.
+    pub fn rows_changed(&mut self, cx: &mut Context<Self>) {
+        if let Rows::Variable(state) = &self.rows {
+            state.remeasure();
+        }
+        cx.notify();
+    }
+
+    /// Whether row `ix` is in view, so a keyboard selection can tell that it
+    /// has to scroll the row back first. A row is in view when it lies
+    /// inside the viewport, or, being taller than the viewport, covers part
+    /// of it: such a row can never lie inside. A row that was not measured
+    /// at or after the scroll top counts as outside, since the list measures
+    /// every row it lays out in the viewport. `None` while the list has not
+    /// been laid out, and for a uniform list.
+    pub fn row_is_in_view(&self, ix: usize) -> Option<bool> {
+        let Rows::Variable(state) = &self.rows else {
+            return None;
+        };
+        let viewport = state.viewport_bounds();
+        if viewport.size.height <= px(0.) {
+            return None;
+        }
+        if ix < state.logical_scroll_top().item_ix {
+            return Some(false);
+        }
+        let Some(row) = state.bounds_for_item(ix) else {
+            return Some(false);
+        };
+        let overlaps = row.bottom() > viewport.top() && row.top() < viewport.bottom();
+        let inside = row.top() >= viewport.top() && row.bottom() <= viewport.bottom();
+        let covers = row.size.height > viewport.size.height && overlaps;
+        Some(inside || covers)
+    }
+
+    /// How many rows touch the viewport, from the first that does. `None`
+    /// under the conditions of [`row_is_in_view`](Self::row_is_in_view).
+    pub fn rows_in_view(&self) -> Option<usize> {
+        let Rows::Variable(state) = &self.rows else {
+            return None;
+        };
+        let viewport = state.viewport_bounds();
+        if viewport.size.height <= px(0.) {
+            return None;
+        }
+        let first = state.logical_scroll_top().item_ix;
+        let touching = (first..self.count)
+            .map_while(|ix| state.bounds_for_item(ix))
+            .take_while(|row| row.top() < viewport.bottom())
+            .filter(|row| row.bottom() > viewport.top())
+            .count();
+        Some(touching)
+    }
+
     /// Called after each layout: when the user scrolled back to the end,
     /// the hint about rows below goes. The list resumes following inside
     /// its own layout, so a scroll handler would see it one frame late.
@@ -452,6 +508,8 @@ mod tests {
     enum Mode {
         Variable,
         Uniform,
+        /// Variable rows that are each taller than the viewport.
+        Tall,
     }
 
     const MODES: [Mode; 2] = [Mode::Variable, Mode::Uniform];
@@ -461,6 +519,7 @@ mod tests {
         match mode {
             Mode::Uniform => 20.0,
             Mode::Variable => 20.0 + (ix % 3) as f32 * 10.0,
+            Mode::Tall => 150.0,
         }
     }
 
@@ -490,7 +549,9 @@ mod tests {
         };
         let list = cx.new(|_| {
             let list = match mode {
-                Mode::Variable => VirtualList::variable("log", count, px(30.), render_row),
+                Mode::Variable | Mode::Tall => {
+                    VirtualList::variable("log", count, px(30.), render_row)
+                }
                 Mode::Uniform => VirtualList::uniform("log", count, render_row),
             };
             if follow { list.follow_tail() } else { list }
@@ -675,7 +736,9 @@ mod tests {
                 };
                 let list = cx.new(|_| {
                     let list = match mode {
-                        Mode::Variable => VirtualList::variable("log", 50, px(30.), render_row),
+                        Mode::Variable | Mode::Tall => {
+                            VirtualList::variable("log", 50, px(30.), render_row)
+                        }
                         Mode::Uniform => VirtualList::uniform("log", 50, render_row),
                     };
                     if labelled {
@@ -694,6 +757,90 @@ mod tests {
             assert_eq!(named.content, plain.content);
             assert_eq!(named.viewport, plain.viewport);
         }
+    }
+
+    // ---- which rows are in view ----
+
+    fn in_view(list: &Entity<VirtualList>, ix: usize, cx: &mut VisualTestContext) -> Option<bool> {
+        list.read_with(cx, |list, _| list.row_is_in_view(ix))
+    }
+
+    #[gpui::test]
+    fn a_row_inside_the_viewport_is_in_view_and_the_others_are_not(cx: &mut TestAppContext) {
+        // Rows of 20, 30 and 40 px in a viewport of 100: rows 0 to 2 end at
+        // 90, row 3 starts at 90 and ends at 110.
+        let (list, _, cx) = mount(cx, Mode::Variable, 50, false);
+        assert_eq!(in_view(&list, 0, cx), Some(true));
+        assert_eq!(in_view(&list, 2, cx), Some(true));
+        assert_eq!(in_view(&list, 3, cx), Some(false), "cut off at the bottom");
+        assert_eq!(in_view(&list, 40, cx), Some(false), "never measured");
+    }
+
+    #[gpui::test]
+    fn a_row_scrolled_above_the_viewport_is_not_in_view(cx: &mut TestAppContext) {
+        let (list, _, cx) = mount(cx, Mode::Variable, 50, false);
+        wheel(cx, -200.0);
+        assert_eq!(in_view(&list, 0, cx), Some(false));
+        assert_eq!(in_view(&list, 1, cx), Some(false));
+    }
+
+    #[gpui::test]
+    fn a_row_taller_than_the_viewport_is_in_view_while_it_covers_the_viewport(
+        cx: &mut TestAppContext,
+    ) {
+        let (list, _, cx) = mount(cx, Mode::Tall, 10, false);
+        assert_eq!(in_view(&list, 0, cx), Some(true), "it fills the viewport");
+        assert_eq!(in_view(&list, 1, cx), Some(false), "it starts below");
+    }
+
+    #[gpui::test]
+    fn a_list_that_has_not_been_laid_out_does_not_know(cx: &mut TestAppContext) {
+        let list = cx
+            .new(|_| VirtualList::variable("log", 50, px(30.), |_, _, _| div().into_any_element()));
+        assert_eq!(list.read_with(cx, |list, _| list.row_is_in_view(0)), None);
+        assert_eq!(list.read_with(cx, |list, _| list.rows_in_view()), None);
+    }
+
+    #[gpui::test]
+    fn a_uniform_list_does_not_know(cx: &mut TestAppContext) {
+        let (list, _, cx) = mount(cx, Mode::Uniform, 50, false);
+        assert_eq!(in_view(&list, 0, cx), None);
+    }
+
+    #[gpui::test]
+    fn changing_every_row_keeps_the_rows_in_view_known(cx: &mut TestAppContext) {
+        let (list, _, cx) = mount(cx, Mode::Variable, 50, false);
+        list.update(cx, |list, cx| list.rows_changed(cx));
+        assert_eq!(in_view(&list, 0, cx), Some(true), "before the next frame");
+        assert_eq!(in_view(&list, 3, cx), Some(false));
+        settle(cx);
+        assert_eq!(in_view(&list, 0, cx), Some(true));
+        assert_eq!(in_view(&list, 40, cx), Some(false));
+    }
+
+    #[gpui::test]
+    fn a_reset_of_a_following_list_reveals_the_end_and_not_the_start(cx: &mut TestAppContext) {
+        let (list, _, cx) = mount(cx, Mode::Variable, 50, true);
+        list.update(cx, |list, cx| list.reset(30, cx));
+        settle(cx);
+        assert_eq!(in_view(&list, 0, cx), Some(false));
+        assert_eq!(in_view(&list, 29, cx), Some(true));
+    }
+
+    #[gpui::test]
+    fn the_rows_in_view_are_the_rows_that_touch_the_viewport(cx: &mut TestAppContext) {
+        let (list, _, cx) = mount(cx, Mode::Variable, 50, false);
+        let count = |cx: &mut VisualTestContext| list.read_with(cx, |list, _| list.rows_in_view());
+        assert_eq!(count(cx), Some(4), "rows 0 to 2 and the cut-off row 3");
+        wheel(cx, -45.0);
+        assert!(count(cx).is_some_and(|n| n >= 3));
+
+        let (tall, _, cx) = mount(cx, Mode::Tall, 10, false);
+        assert_eq!(
+            tall.read_with(cx, |list, _| list.rows_in_view()),
+            Some(1),
+            "one row fills the viewport"
+        );
     }
 
     // ---- revealing a row ----
