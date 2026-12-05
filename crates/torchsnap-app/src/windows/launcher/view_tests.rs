@@ -60,6 +60,8 @@ struct PortState {
     live: Vec<u64>,
     /// Refuses every open from now on, as a gadget that stopped running.
     refusing: bool,
+    /// The stamp of each `activate`, in order.
+    activation_stamps: Vec<u64>,
     /// The stamp of each `send`, in order: its value, or `None`.
     stamps: Vec<Option<u64>>,
     routes_asked: usize,
@@ -223,9 +225,11 @@ impl LauncherPort for ViewPort {
         version: u64,
         path: &str,
         slot: ActionSlot,
-        _: crate::views::activation::UserActivation,
+        activation: crate::views::activation::UserActivation,
     ) -> bool {
-        self.state().calls.push(ViewCall::Activate {
+        let mut state = self.state();
+        state.activation_stamps.push(activation.stamp().value);
+        state.calls.push(ViewCall::Activate {
             session: session.clone(),
             version,
             path: path.to_owned(),
@@ -1680,6 +1684,21 @@ fn a_click_on_a_stop_selects_it_and_runs_its_enter_action(cx: &mut TestAppContex
         latest(&launcher, cx) > before,
         "the click is an interaction"
     );
+}
+
+#[gpui::test]
+fn a_click_on_an_unselected_stop_runs_with_the_latest_stamp(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple", "cherry"], cx);
+    port.state().activation_stamps.clear();
+
+    launcher.update(cx, |launcher, cx| {
+        launcher.click_view_stop(SurfaceStop::Item(1), cx);
+    });
+    cx.run_until_parked();
+
+    let latest = latest(&launcher, cx);
+    assert_eq!(port.state().activation_stamps, [latest]);
 }
 
 #[gpui::test]

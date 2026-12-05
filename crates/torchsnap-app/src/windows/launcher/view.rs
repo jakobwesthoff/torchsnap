@@ -1288,8 +1288,10 @@ impl Launcher {
     /// A click on a stop of the view: it takes the selection and runs its
     /// Enter action.
     pub(super) fn click_view_stop(&mut self, stop: SurfaceStop, cx: &mut Context<Self>) {
-        let activation = UserActivation::from_user_input(session::interaction(cx).bump());
+        // Taking the selection is an interaction of its own: the click's
+        // number comes after it, so the action runs as the latest one.
         self.hover_view_stop(stop, cx);
+        let activation = UserActivation::from_user_input(session::interaction(cx).bump());
         self.run_view_slot(ActionSlot::Primary, activation, cx);
     }
 
