@@ -641,6 +641,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A gadget has 10 seconds to save and clean up when it is turned off,
+  uninstalled, updated or the app quits, where `stop` had 2 seconds and the
+  quit waited 3. A turn-off waits up to 10 seconds for a call that is
+  running, and the quit gives every gadget the same 10 seconds side by side,
+  so it lasts as long as the slowest gadget and not as long as all of them.
+  A call's time limit (60 or 120 seconds) is now wall time from its start.
+  A sleep, a wait for the system's opener and a SQL statement count against
+  it like any other time, and there are no 30 extra seconds for waiting in
+  the host. A call stopped at its limit says "ran longer than its time limit
+  of ...", and the second text about time in calls to the host is gone.
+
+- On quit the app closes its windows and stops answering its tray icon
+  before it waits for the gadgets, so the app is gone from the screen at
+  once. The icon stays until the process ends, with an empty menu.
+
 - The control socket server binds its socket directly at its path and
   sets mode 0600. It no longer binds again when the file is deleted
   while the app runs: the Control API then stays unreachable until the

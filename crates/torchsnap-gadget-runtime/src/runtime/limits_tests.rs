@@ -32,13 +32,12 @@ fn a_call_is_reported_slow_at_2_or_10_s_and_stopped_at_60_or_120_s() {
     assert_eq!(limits.limit(CallClass::Quick), Duration::from_secs(60));
     assert_eq!(limits.limit(CallClass::Long), Duration::from_secs(120));
     assert_eq!(limits.tick, Duration::from_millis(50));
-    assert_eq!(limits.host_allowance, Duration::from_secs(30));
 }
 
 #[test]
-fn a_teardown_call_is_stopped_at_2_s_and_never_reported_slow() {
+fn a_teardown_call_is_stopped_at_10_s_and_never_reported_slow() {
     let limits = GuestLimits::default();
-    assert_eq!(limits.limit(CallClass::Teardown), Duration::from_secs(2));
+    assert_eq!(limits.limit(CallClass::Teardown), Duration::from_secs(10));
     assert_eq!(limits.slow_after(CallClass::Teardown), None);
 }
 
@@ -49,7 +48,7 @@ fn a_deadline_never_gives_a_call_less_than_its_limit() {
     // once.
     assert_eq!(limits.deadline_ticks(CallClass::Quick), 1_201);
     assert_eq!(limits.deadline_ticks(CallClass::Long), 2_401);
-    assert_eq!(limits.deadline_ticks(CallClass::Teardown), 41);
+    assert_eq!(limits.deadline_ticks(CallClass::Teardown), 201);
 
     let uneven = GuestLimits {
         quick: Duration::from_millis(101),

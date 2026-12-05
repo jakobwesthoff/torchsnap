@@ -462,3 +462,52 @@ fn every_menu_item_maps_to_its_own_action() {
 fn the_embedded_icon_is_a_png() {
     assert_eq!(&ICON_PNG[1..4], b"PNG");
 }
+
+// ---- the tray while the app quits ---------------------------
+
+#[gpui::test]
+fn a_deactivated_tray_has_no_item_left_to_choose(cx: &mut TestAppContext) {
+    let fake = installed(cx);
+
+    cx.update(deactivate);
+
+    let hidden = fake.state().hidden_tray_items.clone();
+    for id in ALL_ITEMS {
+        assert!(hidden.contains(id), "{id} is still in the menu");
+    }
+    assert!(
+        fake.state().tray_id.is_some(),
+        "the icon stays until the process ends"
+    );
+}
+
+#[gpui::test]
+fn a_deactivated_tray_ignores_a_click_and_a_menu_choice(cx: &mut TestAppContext) {
+    let _fake = installed(cx);
+    cx.update(deactivate);
+
+    cx.update(|cx| handle(TrayEvent::LeftClick, cx));
+    for id in ALL_ITEMS {
+        choose(cx, id);
+    }
+
+    assert_eq!(TOGGLES.get(), 0);
+    assert!(opened().is_empty(), "{:?}", opened());
+}
+
+#[gpui::test]
+fn a_deactivated_tray_follows_no_later_change_of_the_app(cx: &mut TestAppContext) {
+    let (fake, settings) = installed_with(&[], cx);
+    cx.update(deactivate);
+    let before = fake.calls().len();
+
+    set_dev_console(&settings, true, cx);
+
+    assert_eq!(fake.calls().len(), before, "no call reached the platform");
+    assert!(fake.state().hidden_tray_items.contains(DEVELOPER_TOOLS));
+}
+
+#[gpui::test]
+fn deactivating_without_a_shown_tray_does_nothing(cx: &mut TestAppContext) {
+    cx.update(deactivate);
+}

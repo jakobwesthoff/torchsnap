@@ -69,14 +69,10 @@ fn bounds_of_a_quick_call() -> CallBounds {
     }
 }
 
-/// A state in a quick call of 60 s with 30 s for time in the host.
+/// A state in a quick call of 60 s.
 fn state_in_a_quick_call() -> GadgetState {
     let mut state = GadgetState::default_for_test();
-    state.budget.start(
-        Instant::now(),
-        Duration::from_secs(60),
-        Duration::from_secs(30),
-    );
+    state.budget.start(Instant::now(), Duration::from_secs(60));
     state
 }
 
@@ -93,22 +89,8 @@ fn a_call_stopped_at_its_time_limit_names_the_limit() {
 }
 
 #[test]
-fn a_call_at_its_ceiling_names_the_ceiling() {
+fn a_turn_off_is_named_over_the_time_limit() {
     let mut state = state_in_a_quick_call();
-    state.budget.mark_ceiling_reached();
-
-    let hit = bound_hit(&state, &bounds_of_a_quick_call(), &stopped());
-
-    assert_eq!(
-        hit.as_deref(),
-        Some("ran longer than 90 s in all, time in calls to the host included")
-    );
-}
-
-#[test]
-fn a_turn_off_wins_over_a_ceiling_mark() {
-    let mut state = state_in_a_quick_call();
-    state.budget.mark_ceiling_reached();
     state.budget.abort_handle().set();
 
     let hit = bound_hit(&state, &bounds_of_a_quick_call(), &stopped());

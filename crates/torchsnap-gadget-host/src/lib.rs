@@ -2723,11 +2723,9 @@ fn disable_slots_within(slots: &[GadgetSlot], quit_wait: std::time::Duration) {
     let disabling: Vec<AtomicBool> = slots.iter().map(|_| AtomicBool::new(false)).collect();
     let disabling = &disabling;
     std::thread::scope(|scope| {
-        // The gadgets are waited for one after another, so a gadget that
-        // ignores the deadline would hold the cut of the next one back by
-        // its whole abort window. The watchdog cuts every call that still
-        // runs at the deadline, so those windows overlap. The quit ends
-        // its wait early by dropping `quit_done`.
+        // The watchdog cuts every call that still runs at the deadline, so
+        // the abort windows of the gadgets overlap. The quit ends its wait
+        // early by dropping `quit_done`.
         let (quit_done, quit_over) = std::sync::mpsc::channel::<()>();
         scope.spawn(move || {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
@@ -2741,31 +2739,49 @@ fn disable_slots_within(slots: &[GadgetSlot], quit_wait: std::time::Duration) {
                 }
             }
         });
-        for (slot, disabling) in slots.iter().zip(disabling) {
-            let mut views_idle = true;
-            quit_call(slot, "close the views", || {
-                views_idle = slot.stop_native_views(deadline);
-            });
-            // A view's call that still runs keeps the gadget's `disable`
-            // from running beside it.
-            if !slot.gadget.has_disable() || !views_idle {
-                continue;
-            }
-            let _lifecycle = slot
-                .lifecycle
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            // Marked before `running` is cleared, so the watchdog never
-            // sees a gadget that is about to be disabled as already off.
-            disabling.store(slot.running.load(Ordering::SeqCst), Ordering::SeqCst);
-            if slot.running.swap(false, Ordering::SeqCst) {
-                slot.enabled.store(false, Ordering::SeqCst);
-                quit_call(slot, "disable", || slot.gadget.disable_by(deadline));
-            }
-            disabling.store(false, Ordering::SeqCst);
+        // Every gadget is disabled on a thread of its own, so the quit lasts
+        // as long as the slowest gadget and not as long as all of them.
+        let disables: Vec<_> = slots
+            .iter()
+            .zip(disabling)
+            .map(|(slot, disabling)| scope.spawn(move || disable_slot(slot, disabling, deadline)))
+            .collect();
+        for disable in disables {
+            torchsnap_base::best_effort::discard(
+                disable.join(),
+                "a panic of the gadget is recorded by `quit_call`, and the others go on",
+            );
         }
         drop(quit_done);
     });
+}
+
+/// Disables the gadget of `slot` for the quit: ends its native views, waits
+/// for the calls that still run, and runs its `disable()` unless it is off
+/// already. `disabling` is set for as long as the `disable()` runs, so the
+/// watchdog of the quit knows a gadget in it is alive.
+fn disable_slot(slot: &GadgetSlot, disabling: &AtomicBool, deadline: std::time::Instant) {
+    let mut views_idle = true;
+    quit_call(slot, "close the views", || {
+        views_idle = slot.stop_native_views(deadline);
+    });
+    // A view's call that still runs keeps the gadget's `disable`
+    // from running beside it.
+    if !slot.gadget.has_disable() || !views_idle {
+        return;
+    }
+    let _lifecycle = slot
+        .lifecycle
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Marked before `running` is cleared, so the watchdog never
+    // sees a gadget that is about to be disabled as already off.
+    disabling.store(slot.running.load(Ordering::SeqCst), Ordering::SeqCst);
+    if slot.running.swap(false, Ordering::SeqCst) {
+        slot.enabled.store(false, Ordering::SeqCst);
+        quit_call(slot, "disable", || slot.gadget.disable_by(deadline));
+    }
+    disabling.store(false, Ordering::SeqCst);
 }
 
 /// Run one call of the quit into `slot`'s gadget, and record a panic of it
@@ -2786,8 +2802,9 @@ fn quit_call(slot: &GadgetSlot, call: &str, work: impl FnOnce()) {
 }
 
 /// How long a quitting app waits for the calls gadgets still run before it
-/// cuts them.
-const QUIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+/// cuts them: the time every gadget has to tear down, however it is turned
+/// off.
+const QUIT_TIMEOUT: std::time::Duration = torchsnap_gadget_runtime::runtime::limits::TEARDOWN_LIMIT;
 
 /// Hand a settings change to the slot of the gadget its key belongs
 /// to; keys of no registered gadget are ignored.

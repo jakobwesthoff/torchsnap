@@ -144,6 +144,34 @@ fn a_loop_free_statement_ends_the_call_at_its_deadline_and_then_ends_itself() {
     );
 }
 
+/// A statement that arrives after its deadline and the grace has nothing
+/// left to wait for. Without this rule the outcome raced the worker: it was
+/// given up when the worker had not answered yet, and answered with SQLite's
+/// interrupt error when it had.
+#[test]
+fn a_statement_past_its_give_up_time_is_given_up_without_running() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    let spent = StatementBounds {
+        deadline: Instant::now() - Duration::from_secs(1),
+        ..bounds_in(Duration::ZERO)
+    };
+
+    for _ in 0..20 {
+        let result = database.execute(
+            "INSERT INTO items (name) VALUES ('late')".to_owned(),
+            vec![],
+            spent.clone(),
+        );
+        assert!(
+            matches!(result, Err(GuestSqlError::Abandoned { turned_off: false })),
+            "{result:?}"
+        );
+    }
+
+    assert_eq!(count(&database), vec![vec![SqlValue::Integer(0)]]);
+}
+
 #[test]
 fn an_abandoned_database_refuses_the_next_statement_at_once() {
     let dir = tempfile::tempdir().expect("create temp dir");

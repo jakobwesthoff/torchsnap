@@ -261,9 +261,9 @@ impl WasmRuntime {
         let mut store = Store::new(&self.engine, state);
         store.limiter(|state| &mut state.limiter);
         store.set_hostcall_fuel(self.limits.hostcall_fuel);
-        // The time limit counts the guest's own compute: an import that
-        // waits credits the wait to the call's budget, and the deadline
-        // looks again instead of trapping while the guest has time left.
+        // The deadline callback looks at the call's budget and traps
+        // only once the call has used its wall time, or when the call was
+        // aborted.
         store.epoch_deadline_callback(decide_at_deadline);
         // Every guest call, instantiation included, runs synchronously on the
         // caller's thread, so a gadget needs no fiber. An async entry into the

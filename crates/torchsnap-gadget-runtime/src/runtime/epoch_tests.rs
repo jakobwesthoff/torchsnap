@@ -46,13 +46,12 @@ fn within<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
 }
 
 const CALL_TIMEOUT: Duration = Duration::from_millis(100);
-const CALL_GRACE: Duration = Duration::from_millis(1_000);
 
 /// A budget for a call that starts at the returned instant.
 fn budget() -> (CallBudget, Instant) {
     let t0 = Instant::now();
     let mut budget = CallBudget::new(Duration::from_millis(5));
-    budget.start(t0, CALL_TIMEOUT, CALL_GRACE);
+    budget.start(t0, CALL_TIMEOUT);
     (budget, t0)
 }
 
@@ -94,19 +93,32 @@ fn store() -> Store<GadgetState> {
     )
 }
 
+/// The time a call that began at `before` may last, read off its deadline.
+fn time_allowed(store: &Store<GadgetState>, before: Instant) -> Duration {
+    let deadline = store
+        .data()
+        .budget
+        .deadline()
+        .expect("the call's budget is started");
+    deadline.saturating_duration_since(before)
+}
+
 #[test]
-fn a_call_begins_with_the_limit_and_ceiling_of_its_class() {
+fn a_call_begins_with_the_wall_time_limit_of_its_class() {
     let (timing, thread) = timing();
     let limits = GuestLimits::default();
     for class in [CallClass::Long, CallClass::Quick, CallClass::Teardown] {
         let mut store = store();
+        let before = Instant::now();
 
         let _running = timing.begin(&mut store, class, "update", Arc::new(Unheard));
 
-        assert_eq!(
-            store.data().budget.ceiling(),
-            limits.limit(class) + limits.host_allowance,
-            "{class:?}"
+        let allowed = time_allowed(&store, before);
+        assert!(
+            allowed >= limits.limit(class)
+                && allowed <= limits.limit(class) + Duration::from_secs(1),
+            "{class:?}: {allowed:?} for a limit of {:?}",
+            limits.limit(class)
         );
     }
     close_and_join(&timing, thread);
@@ -116,12 +128,15 @@ fn a_call_begins_with_the_limit_and_ceiling_of_its_class() {
 fn the_instantiation_of_a_component_begins_as_a_long_call() {
     let (timing, thread) = timing();
     let mut store = store();
+    let before = Instant::now();
 
     let _running = timing.begin_instantiation(&mut store, Arc::new(Unheard));
 
-    assert_eq!(
-        store.data().budget.ceiling(),
-        GuestLimits::default().long + GuestLimits::default().host_allowance
+    let allowed = time_allowed(&store, before);
+    let long = GuestLimits::default().long;
+    assert!(
+        allowed >= long && allowed <= long + Duration::from_secs(1),
+        "{allowed:?} for a limit of {long:?}"
     );
     close_and_join(&timing, thread);
 }
@@ -144,7 +159,6 @@ fn an_abort_stops_a_call_that_has_time_left() {
 
     assert_eq!(budget.verdict(after(t0, 11)), Verdict::Stop);
     assert!(budget.aborted());
-    assert!(!budget.stopped_at_ceiling());
 }
 
 /// The wait ends whether the signal is set before or after it starts
@@ -184,44 +198,35 @@ fn a_call_that_used_its_limit_is_stopped() {
     let (mut budget, t0) = budget();
 
     assert_eq!(budget.verdict(after(t0, 100)), Verdict::Stop);
-    assert!(!budget.stopped_at_ceiling());
 }
 
 #[test]
-fn time_in_the_host_is_not_charged_to_the_limit() {
+fn time_waiting_in_the_host_counts_like_any_other_time() {
     let (mut budget, t0) = budget();
-    budget.entering_host(after(t0, 10));
-    budget.returned_from_host(after(t0, 410));
 
-    // 410 ms in all, 400 of them in the host: 10 ms of guest time.
-    assert_eq!(budget.verdict(after(t0, 410)), Verdict::Continue(19));
-    // 90 ms of compute later the guest has used its 100 ms.
-    assert_eq!(budget.verdict(after(t0, 500)), Verdict::Stop);
+    // The budget knows no waits: 90 ms after the start 10 ms are left,
+    // whatever the guest did meanwhile.
+    assert_eq!(budget.verdict(after(t0, 90)), Verdict::Continue(3));
+    assert_eq!(budget.verdict(after(t0, 100)), Verdict::Stop);
 }
 
 #[test]
-fn the_guest_time_left_leaves_out_the_waits() {
-    let (mut budget, t0) = budget();
-    budget.entering_host(after(t0, 10));
-    budget.returned_from_host(after(t0, 410));
+fn the_time_left_shrinks_with_the_call_and_ends_at_zero() {
+    let (budget, t0) = budget();
 
-    // 450 ms in all, 400 of them waiting: 50 ms of guest time used.
     assert_eq!(
-        budget.guest_time_left(after(t0, 450)),
-        Some(Duration::from_millis(50))
+        budget.remaining(after(t0, 30)),
+        Some(Duration::from_millis(70))
     );
-    assert_eq!(
-        budget.guest_time_left(after(t0, 5_000)),
-        Some(Duration::ZERO)
-    );
+    assert_eq!(budget.remaining(after(t0, 5_000)), Some(Duration::ZERO));
 }
 
 #[test]
-fn no_guest_time_is_left_to_a_call_that_has_not_started() {
+fn no_time_is_left_to_a_call_that_has_not_started() {
     let (_budget, t0) = budget();
 
     assert_eq!(
-        CallBudget::new(Duration::from_millis(5)).guest_time_left(t0),
+        CallBudget::new(Duration::from_millis(5)).remaining(t0),
         None
     );
 }
@@ -232,123 +237,27 @@ fn a_call_that_has_not_started_is_stopped_at_any_look() {
     let mut idle = CallBudget::new(Duration::from_millis(5));
 
     assert_eq!(idle.verdict(t0), Verdict::Stop);
-    assert!(!idle.stopped_at_ceiling());
-}
-
-#[test]
-fn a_wait_guard_is_open_until_it_drops() {
-    let (budget, _t0) = budget();
-
-    let outer = budget.host_wait();
-    let inner = budget.host_wait();
-    assert_eq!(budget.waits().depth, 2);
-    drop(inner);
-    assert_eq!(budget.waits().depth, 1);
-    drop(outer);
-
-    assert_eq!(budget.waits().depth, 0);
-    assert!(budget.waits().entered.is_none());
-}
-
-#[test]
-fn a_wait_that_began_before_a_new_call_does_not_carry_over() {
-    let (mut budget, t0) = budget();
-    budget.entering_host(after(t0, 0));
-    budget.returned_from_host(after(t0, 300));
-
-    budget.start(
-        after(t0, 400),
-        Duration::from_millis(100),
-        Duration::from_secs(1),
-    );
-
-    assert_eq!(budget.waits().time, Duration::ZERO);
-}
-
-#[test]
-fn time_in_the_host_is_charged_to_the_ceiling() {
-    let (mut budget, t0) = budget();
-    budget.entering_host(after(t0, 10));
-    budget.returned_from_host(after(t0, 1_100));
-
-    assert_eq!(budget.verdict(after(t0, 1_100)), Verdict::Stop);
-    assert!(budget.stopped_at_ceiling());
-}
-
-#[test]
-fn the_next_look_never_goes_past_the_ceiling() {
-    let (mut budget, t0) = budget();
-    budget.entering_host(after(t0, 0));
-    budget.returned_from_host(after(t0, 1_050));
-
-    // 50 ms to the ceiling: 10 ticks, and one more, not the 100 ms of
-    // guest time that are left.
-    assert_eq!(budget.verdict(after(t0, 1_050)), Verdict::Continue(11));
-}
-
-#[test]
-fn nested_host_calls_count_once() {
-    let (mut budget, t0) = budget();
-    budget.entering_host(after(t0, 0));
-    budget.entering_host(after(t0, 100));
-    budget.returned_from_host(after(t0, 200));
-    budget.returned_from_host(after(t0, 300));
-
-    assert_eq!(budget.verdict(after(t0, 300)), Verdict::Continue(21));
-}
-
-#[test]
-fn a_wait_the_host_ended_counts_as_reaching_the_ceiling() {
-    let (mut budget, _t0) = budget();
-
-    budget.mark_ceiling_reached();
-
-    assert!(budget.stopped_at_ceiling());
 }
 
 #[test]
 fn a_new_call_starts_with_a_clean_budget() {
     let (mut budget, t0) = budget();
-    budget.entering_host(after(t0, 0));
-    budget.returned_from_host(after(t0, 1_100));
     assert_eq!(budget.verdict(after(t0, 1_100)), Verdict::Stop);
 
-    budget.start(after(t0, 2_000), CALL_TIMEOUT, CALL_GRACE);
+    budget.start(after(t0, 2_000), CALL_TIMEOUT);
 
     assert_eq!(budget.verdict(after(t0, 2_040)), Verdict::Continue(13));
-    assert!(!budget.stopped_at_ceiling());
 }
 
 #[test]
-fn the_ceiling_left_shrinks_with_the_call() {
-    let (budget, t0) = budget();
-
-    assert_eq!(
-        budget.remaining_ceiling(after(t0, 300)),
-        Some(Duration::from_millis(800))
-    );
-    assert_eq!(
-        budget.remaining_ceiling(after(t0, 5_000)),
-        Some(Duration::ZERO)
-    );
-    assert_eq!(
-        CallBudget::new(Duration::from_millis(5)).remaining_ceiling(t0),
-        None
-    );
-}
-
-#[test]
-fn the_ceiling_deadline_is_the_start_plus_the_ceiling_and_outlasts_the_call() {
+fn the_deadline_is_the_start_plus_the_limit_and_outlasts_the_call() {
     let (mut budget, t0) = budget();
-    let deadline = Some(t0 + CALL_TIMEOUT + CALL_GRACE);
+    let deadline = Some(t0 + CALL_TIMEOUT);
 
-    assert_eq!(budget.ceiling_deadline(), deadline);
+    assert_eq!(budget.deadline(), deadline);
     assert_eq!(budget.verdict(after(t0, 5_000)), Verdict::Stop);
-    assert_eq!(budget.ceiling_deadline(), deadline);
-    assert_eq!(
-        CallBudget::new(Duration::from_millis(5)).ceiling_deadline(),
-        None
-    );
+    assert_eq!(budget.deadline(), deadline);
+    assert_eq!(CallBudget::new(Duration::from_millis(5)).deadline(), None);
 }
 
 #[test]

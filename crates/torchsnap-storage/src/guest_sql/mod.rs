@@ -522,6 +522,13 @@ impl GuestDatabase {
         if self.shared.given_up() {
             return Err(GuestSqlError::Unusable);
         }
+        // A statement whose give-up time has already passed is given up
+        // before it reaches the worker. Sent on, it would race the worker's
+        // answer, and giving it up would leave the database unusable for a
+        // statement that never ran.
+        if Instant::now() >= bounds.deadline + ABORT_GRACE {
+            return Err(GuestSqlError::Abandoned { turned_off: false });
+        }
         let jobs = self.jobs.as_ref().ok_or(GuestSqlError::Unusable)?;
         let (reply, answer) = mpsc::channel();
         let cut = Arc::new(AtomicBool::new(false));

@@ -470,52 +470,46 @@ fn opener_http_fixture_with_slow_opener(
     (runtime, instance)
 }
 
-/// A message call gets 100 ms of compute and `host_allowance` more for
-/// time in the host.
-fn opener_limits(host_allowance: std::time::Duration) -> super::limits::GuestLimits {
+/// A message call gets 100 ms in all, time on the opener included.
+fn opener_limits() -> super::limits::GuestLimits {
     super::limits::GuestLimits {
         long: std::time::Duration::from_millis(100),
         tick: std::time::Duration::from_millis(5),
-        host_allowance,
         ..super::limits::GuestLimits::default()
     }
 }
 
-/// A browser that takes longer to start than the gadget may compute
-/// does not make the gadget's call run out of time: the gadget waited
-/// for open(1) and computed nothing.
+/// A browser that takes longer to start than the call may last is not
+/// excused: the call counts wall time, and the gadget waited for open(1)
+/// for longer than its limit.
 #[test]
-fn a_slow_opener_does_not_use_up_the_guests_time_limit() {
+fn an_opener_that_returns_after_the_limit_stops_the_call() {
     let (_runtime, instance) = opener_http_fixture_with_slow_opener(
-        opener_limits(std::time::Duration::from_secs(1)),
-        std::time::Duration::from_millis(300),
-    );
-
-    let result = instance
-        .probe("opener.open-url", "https://example.com")
-        .expect("300 ms waiting on the opener is no compute");
-
-    assert_eq!(result.as_deref(), Ok("ok"));
-}
-
-/// Time on the opener still counts against the ceiling. open(1) is not
-/// cut there, so the call stops once it returns.
-#[test]
-fn an_opener_that_returns_after_the_ceiling_stops_the_call() {
-    let (_runtime, instance) = opener_http_fixture_with_slow_opener(
-        opener_limits(std::time::Duration::from_millis(200)),
+        opener_limits(),
         std::time::Duration::from_millis(400),
     );
 
     let error = instance
         .probe("opener.open-url", "https://example.com")
-        .expect_err("400 ms is past the ceiling of 300 ms");
+        .expect_err("400 ms on the opener is past the limit of 100 ms");
 
     assert!(
-        format!("{error:#}")
-            .contains("ran longer than 300 ms in all, time in calls to the host included"),
+        format!("{error:#}").contains("ran longer than its time limit of 100 ms"),
         "{error:#}"
     );
+}
+
+/// An opener that is quicker than the limit does not disturb the call.
+#[test]
+fn an_opener_that_returns_within_the_limit_lets_the_call_end() {
+    let (_runtime, instance) =
+        opener_http_fixture_with_slow_opener(opener_limits(), std::time::Duration::from_millis(10));
+
+    let result = instance
+        .probe("opener.open-url", "https://example.com")
+        .expect("10 ms on the opener is within the limit");
+
+    assert_eq!(result.as_deref(), Ok("ok"));
 }
 
 // =========================================================

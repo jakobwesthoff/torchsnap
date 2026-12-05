@@ -42,6 +42,15 @@ const SETTINGS: &str = "settings";
 const DEVELOPER_TOOLS: &str = "developer-tools";
 const QUIT: &str = "quit";
 
+/// Every item of the menu.
+const ALL_ITEMS: [&str; 5] = [
+    OPEN_LAUNCHER,
+    CHECK_UPDATES,
+    SETTINGS,
+    DEVELOPER_TOOLS,
+    QUIT,
+];
+
 /// What choosing a menu item does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
@@ -138,6 +147,9 @@ pub fn tray_id(cx: &mut App) -> TrayId {
 struct Shown {
     tray: Rc<dyn Tray>,
     view: TrayView,
+    /// Set by [`deactivate`]: the menu is empty and nothing the tray reports
+    /// does anything.
+    deactivated: bool,
 }
 
 impl Global for Shown {}
@@ -159,7 +171,7 @@ pub fn init(cx: &mut App) {
     }
 }
 
-fn install(tray: Rc<dyn Tray>, cx: &mut App) {
+pub(crate) fn install(tray: Rc<dyn Tray>, cx: &mut App) {
     if let Err(error) = tray.show(ICON_PNG, menu()) {
         log::error!("{}", Chain(&error));
         return;
@@ -174,6 +186,7 @@ fn install(tray: Rc<dyn Tray>, cx: &mut App) {
                 .is_some_and(|settings| settings.read(cx).get::<DevConsoleEnabled>()),
             ..TrayView::default()
         },
+        deactivated: false,
     };
     // `show` makes every item visible; the view decides whether the
     // developer tools stay so.
@@ -251,6 +264,9 @@ pub fn sync(view: TrayView, cx: &mut App) {
     let Some(shown) = cx.try_global::<Shown>() else {
         return;
     };
+    if shown.deactivated {
+        return;
+    }
     let previous = shown.view.clone();
     if previous == view {
         return;
@@ -266,9 +282,32 @@ pub fn sync(view: TrayView, cx: &mut App) {
     cx.global_mut::<Shown>().view = view;
 }
 
+/// Leaves the icon where it is and makes the tray do nothing: every menu item
+/// is hidden, so the menu has nothing to choose, and a click on the icon is
+/// ignored. The quit does this before it waits for the gadgets. The icon
+/// goes with the process, not before: showing the tray anew would give the
+/// status item a new id and a new place in the menu bar.
+pub fn deactivate(cx: &mut App) {
+    let Some(shown) = cx.try_global::<Shown>() else {
+        return;
+    };
+    for id in ALL_ITEMS {
+        if let Err(error) = shown.tray.set_visible(id, false) {
+            log::warn!("{}", Chain(&error));
+        }
+    }
+    cx.global_mut::<Shown>().deactivated = true;
+}
+
 /// Runs what a tray click or menu choice asks for. Called on the main
 /// thread, from the queue the platform's sink posts to.
 pub fn handle(event: TrayEvent, cx: &mut App) {
+    if cx
+        .try_global::<Shown>()
+        .is_some_and(|shown| shown.deactivated)
+    {
+        return;
+    }
     match event {
         TrayEvent::LeftClick => {
             if let Some(control) = registry::launcher_control(cx) {

@@ -9,15 +9,23 @@
 // the guest in one lift, and time per call. The values are first
 // values, not measurements against real gadgets.
 //
-// A call has two times. Past its slow time the host reports it in
-// the gadget's console and on its card and goes on waiting; past its
-// limit the call is stopped and the gadget is turned off. The limit
-// is a backstop for a call that has very likely hung.
+// A call has two times, both counted in wall time from its start.
+// Past its slow time the host reports it in the gadget's console and
+// on its card and goes on waiting; past its limit the call is stopped
+// and the gadget is turned off. The limit is a backstop for a call
+// that has very likely hung. A teardown call has the one limit that
+// a turn-off and a quit wait for (ADR 60).
 // =========================================================
 
 use std::time::Duration;
 
 use wasmtime::ResourceLimiter;
+
+/// The time a gadget has to save, clean up and finish when it is turned off
+/// or the app quits. It is the limit of a [`CallClass::Teardown`] call, the
+/// wait that a turn-off gives a running call before it is cut, and the
+/// deadline the quit shares between all gadgets: one promise (ADR 60).
+pub const TEARDOWN_LIMIT: Duration = Duration::from_secs(10);
 
 /// The bounds a runtime puts on every gadget instance it builds.
 #[derive(Clone, Debug)]
@@ -42,11 +50,6 @@ pub struct GuestLimits {
     /// How often the epoch moves while a guest call runs. A call is
     /// stopped at its limit plus up to one tick.
     pub tick: Duration,
-    /// How much longer than its limit a call may take when the extra time
-    /// is spent inside calls to the host. The time limit counts only guest
-    /// compute, since a call waiting on the network or a command is
-    /// not computing; this bounds the waiting.
-    pub host_allowance: Duration,
 }
 
 impl Default for GuestLimits {
@@ -56,11 +59,10 @@ impl Default for GuestLimits {
             hostcall_fuel: 48 * 1024 * 1024,
             quick: Duration::from_secs(60),
             long: Duration::from_secs(120),
-            teardown: Duration::from_secs(2),
+            teardown: TEARDOWN_LIMIT,
             quick_slow: Duration::from_secs(2),
             long_slow: Duration::from_secs(10),
             tick: Duration::from_millis(50),
-            host_allowance: Duration::from_secs(30),
         }
     }
 }
@@ -76,7 +78,7 @@ impl GuestLimits {
     }
 
     /// When a call of `class` that still runs is reported slow. A teardown
-    /// call is not: the gadget is going away, and its limit is short.
+    /// call is not: the gadget is going away.
     pub fn slow_after(&self, class: CallClass) -> Option<Duration> {
         match class {
             CallClass::Quick => Some(self.quick_slow),

@@ -958,6 +958,36 @@ fn close_respects_may_close_and_force_close_does_not(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn force_close_all_removes_every_window_whatever_it_says_and_a_fading_one(cx: &mut TestAppContext) {
+    CLOSABLE.with(|closable| closable.set(false));
+    open_fading(cx);
+    cx.update(|cx| {
+        register::<Probe>(cx);
+        open(settings("general"), cx).expect("opens");
+        fade::close_faded(WindowId::Launcher, cx);
+        assert!(is_open(WindowId::Settings, cx));
+        assert!(is_closing(WindowId::Launcher, cx));
+        assert_eq!(cx.windows().len(), 2);
+    });
+
+    cx.update(force_close_all);
+
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty(), "no window is left to see");
+    cx.update(|cx| {
+        assert!(!is_open(WindowId::Settings, cx));
+        assert!(!is_closing(WindowId::Launcher, cx));
+    });
+    CLOSABLE.with(|closable| closable.set(true));
+}
+
+#[gpui::test]
+fn force_close_all_without_a_window_does_nothing(cx: &mut TestAppContext) {
+    cx.update(force_close_all);
+    assert!(cx.windows().is_empty());
+}
+
+#[gpui::test]
 fn a_window_closed_by_gpui_leaves_the_registry(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     cx.update(|cx| {

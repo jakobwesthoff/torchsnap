@@ -462,6 +462,22 @@ pub fn force_close(id: WindowId, cx: &mut App) {
     finish_close(id, End::Forced, cx);
 }
 
+/// Closes every window at once, whatever its `may_close` says and whether it
+/// fades out: the quit takes the app off the screen before it waits for the
+/// gadgets.
+pub fn force_close_all(cx: &mut App) {
+    let registry = registry(cx);
+    let ids: Vec<WindowId> = registry
+        .open
+        .keys()
+        .chain(registry.closing.keys())
+        .copied()
+        .collect();
+    for id in ids {
+        force_close(id, cx);
+    }
+}
+
 /// The fade the window `id` was registered with.
 pub(super) fn fade_spec(id: WindowId, cx: &mut App) -> Option<FadeSpec> {
     registry(cx).windows.get(&id)?.fade

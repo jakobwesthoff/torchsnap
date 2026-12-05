@@ -9,9 +9,9 @@
 // gadget's console and on its card, and reported again when it ends.
 // The call goes on: only its limit stops it.
 //
-// The time is wall time from the moment the call took the store, not
-// guest compute: a search held up five seconds in a SQL statement or a
-// WASI wait is as slow for the person waiting as one that computes.
+// The time is wall time from the moment the call took the store, as is
+// the limit: a search held up five seconds in a SQL statement or a WASI
+// wait is as slow for the person waiting as one that computes.
 // The epoch callback cannot see that, since wasmtime runs it only at
 // epoch checks in guest code, so the epoch ticker thread looks at the
 // running calls on each of its ticks, which it makes while any call
@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 pub(crate) enum Ended {
     /// The guest returned, or failed for a reason of its own.
     Returned,
-    /// The host stopped it: its limit, its ceiling or a cut.
+    /// The host stopped it: its limit or a cut.
     Stopped,
 }
 

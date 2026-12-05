@@ -10,6 +10,8 @@ Builds on [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest
 
 Amended by [5. Run launcher views as gadget sessions](0005-run-launcher-views-as-gadget-sessions.md)
 
+Amended by [60. Count a gadget call's time limit in wall time and give a gadget one teardown time](0060-count-a-gadget-call-s-time-limit-in-wall-time-and-give-a-gadget-one-teardown-time.md)
+
 ## Context
 
 Gadget code that waits on the network or a command must not block the
@@ -235,9 +237,8 @@ comes after the deadline, may run its 2 second teardown limit, and so may
 each view `close` it is owed before it. Then the host rolls back an SQL
 transaction the gadget left open, which may take 2.25 seconds, and waits
 at most 500 ms for its database to close, which took tens of milliseconds
-when measured.
-`01M7X6VQ9QWJ0ZW5BGDRJWEY5V-overlap-the-quit-steps-that-run-one-gadget-after-another.md`
-covers that remainder.
+when measured. ADR 60 runs these steps side by side under one deadline
+of 10 seconds.
 
 A call that ends after the lane closed settles nothing and arms no timer.
 

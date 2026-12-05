@@ -2,12 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{AppContext as _, TestAppContext};
+use gpui::{
+    AppContext as _, Context, IntoElement, Render, TestAppContext, Window, WindowOptions, div,
+};
 use serde_json::json;
 use torchsnap_platform::fake::Fake;
 
@@ -16,6 +18,8 @@ use crate::bridge::call::BlockingPool;
 use crate::bridge::main_thread::BridgeError;
 use crate::ports::gadgets::GadgetsPort;
 use crate::ports::settings::SettingsPort;
+use crate::shell::registry;
+use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
 use crate::test_support::gadgets::FakeGadgets;
 use crate::test_support::settings::FakeSettings;
 
@@ -143,4 +147,91 @@ fn the_shutdown_runs_once_however_often_quit_comes(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_shutdown_before_the_state_exists_does_nothing(cx: &mut TestAppContext) {
     cx.update(shutdown);
+}
+
+// ---- the app leaves the screen before the wait -------------------
+
+/// A window that opens like the settings window and closes however it is
+/// asked to.
+struct SomeWindow;
+
+impl Render for SomeWindow {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+impl WindowSpec for SomeWindow {
+    const ID: WindowId = WindowId::Settings;
+    const PRESENTATION: Presentation = Presentation::Activate;
+    type Params = ();
+
+    fn params(request: OpenRequest) -> Option<Self::Params> {
+        matches!(request, OpenRequest::Settings { section: None }).then_some(())
+    }
+
+    fn options(_: &Self::Params, _: &App) -> WindowOptions {
+        WindowOptions::default()
+    }
+
+    fn build(_: Self::Params, _: &mut Window, _: &mut Context<Self>) -> Self {
+        Self
+    }
+
+    fn reopen(&mut self, _: Self::Params, _: &mut Window, _: &mut Context<Self>) {}
+
+    fn may_close(&self, _: &App) -> bool {
+        false
+    }
+
+    fn snapshot(&self, _: &App) -> serde_json::Value {
+        serde_json::Value::Null
+    }
+}
+
+/// What the app showed at the moment the gadgets were waited for.
+#[derive(Debug, PartialEq, Eq)]
+struct Seen {
+    windows_still_shown: usize,
+    tray_items_still_shown: usize,
+}
+
+#[gpui::test]
+fn the_quit_hides_every_window_and_deactivates_the_tray_before_it_waits_for_the_gadgets(
+    cx: &mut TestAppContext,
+) {
+    let rig = rig(cx);
+    let seen = Rc::new(RefCell::new(None));
+    cx.update(|cx| {
+        cx.set_global(crate::shell::surface::Surface::gpui());
+        registry::register::<SomeWindow>(cx);
+        registry::open(OpenRequest::Settings { section: None }, cx).expect("the window opens");
+        crate::tray::install(rig.fake.main_thread().tray, cx);
+
+        // The windows that are open count as shown until the quit closes
+        // them; the observer keeps the count the wait finds.
+        let windows_shown = Rc::new(Cell::new(cx.windows().len()));
+        let counted = Rc::clone(&windows_shown);
+        cx.on_window_closed(move |cx, _| counted.set(cx.windows().len()))
+            .detach();
+        let fake = rig.fake.clone();
+        let found = Rc::clone(&seen);
+        cx.global_mut::<AppState>().on_quit = Some(Box::new(move || {
+            *found.borrow_mut() = Some(Seen {
+                windows_still_shown: windows_shown.get(),
+                tray_items_still_shown: 5 - fake.state().hidden_tray_items.len(),
+            });
+        }));
+    });
+    assert_eq!(cx.windows().len(), 1);
+
+    cx.update(quit);
+
+    assert_eq!(
+        *seen.borrow(),
+        Some(Seen {
+            windows_still_shown: 0,
+            tray_items_still_shown: 0,
+        })
+    );
 }

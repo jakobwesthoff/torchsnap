@@ -425,9 +425,9 @@ impl GuestCall<'_> {
     }
 }
 
-/// Whether the host stopped the call: its time limit, its ceiling, a cut,
-/// a SQL statement given up at its deadline or an opener cut at the
-/// ceiling all end the call with an interrupt.
+/// Whether the host stopped the call: its time limit, a cut, a SQL
+/// statement given up at its deadline or an opener cut at the deadline all
+/// end the call with an interrupt.
 pub(super) fn was_stopped(error: &wasmtime::Error) -> bool {
     matches!(
         error.downcast_ref::<wasmtime::Trap>(),
@@ -450,10 +450,6 @@ pub(super) fn bound_hit(
         Some(wasmtime::Trap::Interrupt) if state.budget.aborted() => {
             Some("was stopped because the gadget was turned off".to_owned())
         }
-        Some(wasmtime::Trap::Interrupt) if state.budget.stopped_at_ceiling() => Some(format!(
-            "ran longer than {} in all, time in calls to the host included",
-            describe_duration(state.budget.ceiling())
-        )),
         Some(wasmtime::Trap::Interrupt) => Some(format!(
             "ran longer than its time limit of {}",
             describe_duration(bounds.time_limit)
@@ -622,7 +618,7 @@ impl WasmGadgetInstance {
     /// Take the store mutex for one guest call of `op`.
     ///
     /// The call's time limit starts here, once the mutex is held: the wait
-    /// behind another call is not guest compute.
+    /// behind another call is not part of the call.
     fn begin_call<'a>(&'a self, op: &'a Operation, export: GuestExport) -> GuestCall<'a> {
         self.begin_call_as(op, export, export.class())
     }

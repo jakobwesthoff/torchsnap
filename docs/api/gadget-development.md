@@ -381,7 +381,7 @@ needs to flush anything not already persisted. Most gadgets write a
 log line or do nothing.
 
 Turning a gadget off drops the calls that wait for it, stops its timers
-and cancels its open requests. A call that is running gets up to 3
+and cancels its open requests. A call that is running gets up to 10
 seconds to end, then the host cuts it: a guest loop stops at the next
 50 ms tick, and a WASI wait or a SQL statement ends. A call that has
 already run for more than 2 seconds, a query included, is cut at once. A gadget whose call
@@ -2377,8 +2377,7 @@ begin a fresh one.
 The host bounds what a gadget may use (ADR 0045, ADR 0044). A call that
 runs past a bound stops, and the gadget is turned off like one that
 [crashed](#crashes). The cause says which bound it hit: "ran longer than
-its time limit of 60 s", "ran longer than 90 s in all, time in calls to
-the host included" or "grew past its memory limit of 256 MiB".
+its time limit of 60 s" or "grew past its memory limit of 256 MiB".
 
 - **Time.** `query.answer` and every call of the `ui` export,
   `ui.describe` included, get 60 seconds; `enable`, `query.describe`,
@@ -2386,7 +2385,8 @@ the host included" or "grew past its memory limit of 256 MiB".
   component. Actions, settings actions, shortcuts, setting changes,
   scheduled work and finished requests run in `update`, so each of them
   gets 120 seconds. `stop`, and a view's `close` when the gadget is
-  turned off, get 2 seconds.
+  turned off, get 10 seconds, the same time the app gives every gadget
+  when it quits.
 - **Slow calls.** A call of the 60-second class (`query.answer` and the
   `ui` export) that has run for 2 seconds, and a call of the 120-second
   class that has run for 10 seconds, is reported on the
@@ -2395,12 +2395,11 @@ the host included" or "grew past its memory limit of 256 MiB".
   after how long. The call goes on; only its limit stops it. The
   time counts from when the call starts to run, a SQL statement or a
   wait included.
-- **Time in the host.** The limit counts the guest's own compute. A WASI
-  wait (such as `std::thread::sleep`) is not charged to it, but a call
-  that has waited its limit plus 30 seconds in all is stopped. Every
-  other host call counts as compute, a SQL statement and copying a large
-  argument included. A request a task starts runs outside the call and
-  costs it nothing.
+- **Time in the host.** The limit is wall time from the start of the
+  call. A WASI wait (such as `std::thread::sleep`), a wait for the
+  opener, a SQL statement and copying a large argument all count, so a
+  call that sleeps its limit is stopped. A request a task starts runs
+  outside the call and costs it nothing.
 - **Memory.** All memories and tables of a gadget together are limited
   to 256 MiB. A component may declare at most 128 instances, 16
   memories and 16 tables.
@@ -2896,11 +2895,11 @@ name of a table the gadget made before; the gadget's database is not used
 again after it. A database that holds one does not open, and the gadget's
 console says why.
 
-A statement runs on the host for the gadget and counts as the call's
-own compute (see [Limits](#limits)). Its bounds:
+A statement runs on the host for the gadget and counts against the
+call's time limit (see [Limits](#limits)). Its bounds:
 
-- A statement is interrupted when the time the call has left, or the
-  call's ceiling, is used up, and fails with "the statement ran past the
+- A statement is interrupted when the time the call has left is used
+  up, and fails with "the statement ran past the
   call's time limit". Time waiting for a lock counts: the wait ends at
   the time limit, when the gadget is turned off, or after 5 seconds.
   `PRAGMA busy_timeout` reads 0 on a gadget's connection.

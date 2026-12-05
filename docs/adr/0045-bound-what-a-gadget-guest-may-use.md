@@ -12,6 +12,8 @@ Amends [18. Distribute gadgets as archives, bundled or installed through a revie
 
 Amended by [55. Run an FTS5 rebuild in a gadget call under the call's time limit](0055-run-an-fts5-rebuild-in-a-gadget-call-under-the-call-s-time-limit.md)
 
+Amended by [60. Count a gadget call's time limit in wall time and give a gadget one teardown time](0060-count-a-gadget-call-s-time-limit-in-wall-time-and-give-a-gadget-one-teardown-time.md)
+
 ## Context
 
 A gadget guest ran with no limit on time, memory or the data the host copies

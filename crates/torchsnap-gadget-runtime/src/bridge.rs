@@ -296,7 +296,8 @@ const TURNED_OFF_WHILE_STARTING: &str = "the gadget was turned off while it star
 /// The waits of a disable that meets a running call.
 #[derive(Clone, Copy)]
 struct TeardownTimes {
-    /// For the running call to finish by itself.
+    /// For the running call to finish by itself: as long as a gadget has to
+    /// tear down, which a quit waits for as well.
     idle_wait: std::time::Duration,
     /// For it to stop after it was cut.
     abort_wait: std::time::Duration,
@@ -305,7 +306,7 @@ struct TeardownTimes {
 impl Default for TeardownTimes {
     fn default() -> Self {
         Self {
-            idle_wait: std::time::Duration::from_secs(3),
+            idle_wait: crate::runtime::limits::TEARDOWN_LIMIT,
             abort_wait: std::time::Duration::from_secs(1),
         }
     }

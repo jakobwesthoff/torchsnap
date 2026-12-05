@@ -319,25 +319,23 @@ fn running_for_counts_while_a_call_holds_the_store() {
 }
 
 /// The budget of a call starts with the call. A budget that kept the start
-/// of the first call would find a later call past its ceiling.
+/// of the first call would find a later call past its limit.
 #[test]
 fn every_call_gets_a_budget_of_its_own() {
     let limits = GuestLimits {
-        host_allowance: Duration::from_millis(600),
+        quick: Duration::from_millis(600),
         ..fast_limits()
     };
-    let ceiling = limits.quick + limits.host_allowance;
     let (_runtime, instance) = instance_under(limits);
     search(&instance, "grow-ok").expect("first call");
 
-    // One bounded wait: the ceiling is wall time, and the budget takes its
-    // clock from the system. The wait and the second call's 300 ms add up
-    // to 100 ms past the ceiling, so a budget that counted from the first
-    // call would stop the second one.
-    std::thread::sleep(ceiling - Duration::from_millis(200));
+    // The pause and the second call's 300 ms add up to 100 ms past the
+    // limit, so a budget that counted from the first call would stop the
+    // second one.
+    std::thread::sleep(Duration::from_millis(400));
 
     answers_within_ten_seconds(move || search(&instance, "sleep-300ms"))
-        .expect("the second call waits 300 ms in a ceiling of its own");
+        .expect("the second call sleeps 300 ms in a limit of its own");
 }
 
 #[test]
@@ -412,7 +410,7 @@ fn an_instantiation_that_fails_for_no_bound_names_no_bound() {
     let text = format!("{error:#}");
     assert!(text.starts_with("instantiate WASM gadget"), "{text}");
     assert!(text.contains("memory"), "{text}");
-    for bound in ["time limit", "in all", "turned off", "grew past"] {
+    for bound in ["time limit", "turned off", "grew past"] {
         assert!(!text.contains(bound), "{text}");
     }
 }
@@ -514,108 +512,82 @@ fn a_looping_enable_reaches_settings_with_the_time_limit() {
 }
 
 // =========================================================
-// Time in the host
+// Time in the host counts like any other time
 // =========================================================
 
-/// Quick calls get 100 ms of compute and one second more in the host.
-fn host_wait_limits() -> GuestLimits {
-    GuestLimits {
-        host_allowance: Duration::from_secs(1),
-        ..fast_limits()
-    }
-}
+/// The text a call stopped at its time limit gives, for the quick limit of
+/// [`fast_limits`].
+const STOPPED_AT_THE_QUICK_LIMIT: &str =
+    "call the gadget's query.answer(): ran longer than its time limit of 100 ms";
 
-/// Quick calls get 100 ms of compute and 300 ms more in the host: a
-/// ceiling four times the limit, so a call stopped at the ceiling is told
-/// apart from one stopped at the limit, without the tests that run into it
-/// waiting a whole second.
-fn ceiling_limits() -> GuestLimits {
-    GuestLimits {
-        host_allowance: Duration::from_millis(300),
-        ..fast_limits()
-    }
+#[test]
+fn a_sleep_longer_than_the_limit_is_a_timeout() {
+    let (_runtime, instance) = instance_under(fast_limits());
+
+    let error = answers_within_ten_seconds(move || search(&instance, "sleep-300ms"))
+        .expect_err("300 ms of sleep is past a limit of 100 ms");
+
+    assert_eq!(failed_call(&error).trap(), Some(wasmtime::Trap::Interrupt));
+    assert_eq!(failed_call(&error).to_string(), STOPPED_AT_THE_QUICK_LIMIT);
 }
 
 #[test]
-fn a_wait_in_the_host_longer_than_the_limit_is_not_a_timeout() {
-    let (_runtime, instance) = instance_under(host_wait_limits());
-
-    answers_within_ten_seconds(move || search(&instance, "sleep-300ms"))
-        .expect("300 ms of waiting is no compute");
-}
-
-#[test]
-fn a_loop_of_waits_in_the_host_is_stopped_at_the_ceiling() {
-    let (_runtime, instance) = instance_under(ceiling_limits());
-    let started = Instant::now();
+fn a_loop_of_waits_in_the_host_is_stopped_at_the_limit() {
+    let (_runtime, instance) = instance_under(fast_limits());
 
     let error = answers_within_ten_seconds(move || search(&instance, "sleep-loop"))
         .expect_err("a loop of waits never answers");
 
     assert_eq!(failed_call(&error).trap(), Some(wasmtime::Trap::Interrupt));
-    let elapsed = started.elapsed();
-    assert!(
-        elapsed >= Duration::from_millis(400),
-        "stopped after {elapsed:?}, before the ceiling of 400 ms"
-    );
-    assert_eq!(
-        failed_call(&error).to_string(),
-        "call the gadget's query.answer(): ran longer than 400 ms in all, time in calls to the host included"
-    );
+    assert_eq!(failed_call(&error).to_string(), STOPPED_AT_THE_QUICK_LIMIT);
 }
 
 #[test]
-fn a_loop_of_host_calls_that_copy_but_do_not_wait_is_stopped_at_the_quick_limit() {
-    let (_runtime, instance) = instance_under(host_wait_limits());
-    let started = Instant::now();
+fn a_loop_of_host_calls_that_copy_but_do_not_wait_is_stopped_at_the_limit() {
+    let (_runtime, instance) = instance_under(fast_limits());
 
     let error = answers_within_ten_seconds(move || search(&instance, "clip-loop"))
         .expect_err("a loop of clipboard writes never answers");
 
     assert_eq!(failed_call(&error).trap(), Some(wasmtime::Trap::Interrupt));
-    assert_eq!(
-        failed_call(&error).to_string(),
-        "call the gadget's query.answer(): ran longer than its time limit of 100 ms"
-    );
-    let elapsed = started.elapsed();
-    assert!(
-        elapsed < Duration::from_millis(900),
-        "stopped after {elapsed:?}, at the ceiling and not at the limit"
-    );
+    assert_eq!(failed_call(&error).to_string(), STOPPED_AT_THE_QUICK_LIMIT);
 }
 
+/// A sleep of a minute ends at the limit of the call, not after the 30 s
+/// the compute clock used to add for time in the host.
 #[test]
-fn a_sleep_of_a_minute_is_cut_at_the_ceiling() {
-    let (_runtime, instance) = instance_under(ceiling_limits());
+fn a_sleep_of_a_minute_is_cut_at_the_limit() {
+    let (_runtime, instance) = instance_under(fast_limits());
     let started = Instant::now();
 
     let error = answers_within_ten_seconds(move || search(&instance, "sleep"))
-        .expect_err("a minute of sleep is past the ceiling");
+        .expect_err("a minute of sleep is past the limit");
 
     assert_eq!(failed_call(&error).trap(), Some(wasmtime::Trap::Interrupt));
     let elapsed = started.elapsed();
     assert!(
-        elapsed >= Duration::from_millis(400),
-        "stopped after {elapsed:?}, before the ceiling of 400 ms"
+        elapsed >= Duration::from_millis(100),
+        "stopped after {elapsed:?}, before the limit of 100 ms"
     );
-    assert_eq!(
-        failed_call(&error).to_string(),
-        "call the gadget's query.answer(): ran longer than 400 ms in all, time in calls to the host included"
+    assert!(
+        elapsed < Duration::from_secs(2),
+        "stopped after {elapsed:?}, long after the limit of 100 ms"
     );
+    assert_eq!(failed_call(&error).to_string(), STOPPED_AT_THE_QUICK_LIMIT);
 }
 
 // =========================================================
 // Turning the gadget off while it waits in the host
 // =========================================================
 
-/// An abort already given ends a WASI wait at once, where the ceiling of
+/// An abort already given ends a WASI wait at once, where the limit of
 /// the call (five seconds here) would end it much later. The abort stays
 /// set, so the call runs into it wherever it is when it starts.
 #[test]
-fn an_abort_ends_a_wasi_sleep_long_before_the_ceiling() {
+fn an_abort_ends_a_wasi_sleep_long_before_the_limit() {
     let (_runtime, instance) = instance_under(GuestLimits {
+        quick: Duration::from_secs(5),
         tick: Duration::from_millis(50),
-        host_allowance: Duration::from_secs(5),
         ..fast_limits()
     });
     instance.abort();

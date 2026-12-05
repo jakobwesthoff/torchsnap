@@ -303,11 +303,9 @@ fn a_statement_of_a_call_that_is_turned_off_is_stopped() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let mut state = state_with_sql_storage(items_storage(&dir));
     let rep = open_handle(&mut state).rep();
-    state.budget.start(
-        std::time::Instant::now(),
-        std::time::Duration::from_secs(2),
-        std::time::Duration::from_secs(2),
-    );
+    state
+        .budget
+        .start(std::time::Instant::now(), std::time::Duration::from_secs(2));
     state.budget.abort_handle().set();
 
     let err = state
@@ -437,14 +435,14 @@ fn a_handle_the_table_does_not_know_is_recorded_for_both_calls() {
 
 // ─── what the host collects and how long it takes ─────
 
-/// Starts the budget of a call with `limit` of guest time and as much
-/// again for the host, as `CallTiming::begin` does for a real call.
+/// Starts the budget of a call with `limit`, as `CallTiming::begin` does for
+/// a real call.
 fn in_a_call_of(state: &mut GadgetState, limit: std::time::Duration) {
-    state.budget.start(std::time::Instant::now(), limit, limit);
+    state.budget.start(std::time::Instant::now(), limit);
 }
 
 #[test]
-fn a_query_that_never_ends_stops_with_the_call_ceiling() {
+fn a_query_that_never_ends_stops_with_the_call_limit() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let mut state = state_with_sql_storage(items_storage(&dir));
     let rep = open_handle(&mut state).rep();
@@ -466,7 +464,7 @@ fn a_query_that_never_ends_stops_with_the_call_ceiling() {
     });
     let result = receiver
         .recv_timeout(std::time::Duration::from_secs(10))
-        .expect("the query ran past the call's ceiling");
+        .expect("the query ran past the call's limit");
 
     let message = result.expect_err("the count never finishes");
     assert!(
@@ -475,60 +473,20 @@ fn a_query_that_never_ends_stops_with_the_call_ceiling() {
     );
 }
 
-/// SQL runs on the host's CPU for the guest, so it counts as guest
-/// time: a call of 100 ms of guest time and a second of waiting stops
-/// the statement near the 100 ms.
+/// The statement gets the deadline of its call, so it ends when the call
+/// does, and a statement that ran a while leaves the deadline where it was:
+/// there is one clock, and no guest time that the statement could use up.
 #[test]
-fn a_statement_stops_at_the_guest_time_left_not_at_the_ceiling() {
+fn a_statement_gets_the_deadline_of_its_call_and_does_not_move_it() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let mut state = state_with_sql_storage(items_storage(&dir));
     let rep = open_handle(&mut state).rep();
-    state.budget.start(
-        std::time::Instant::now(),
-        std::time::Duration::from_millis(100),
-        std::time::Duration::from_secs(1),
-    );
     let started = std::time::Instant::now();
-
-    let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let result = state.query_ok(
-            handle(rep),
-            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) \
-                 SELECT count(*) FROM c"
-                .to_string(),
-            vec![],
-        );
-        torchsnap_base::best_effort::discard(
-            sender.send(result.map(|rows| rows.len())),
-            "the test gave up waiting and dropped the receiver",
-        );
-    });
-    let result = receiver
-        .recv_timeout(std::time::Duration::from_secs(10))
-        .expect("the query ran past every bound");
-
-    result.expect_err("the count never finishes");
-    let elapsed = started.elapsed();
-    assert!(
-        elapsed < std::time::Duration::from_millis(700),
-        "stopped after {elapsed:?}, near the ceiling of 1.1 s and not the guest limit"
-    );
-}
-
-/// The time a statement takes is guest time, so the guest time that is
-/// left drops by as much as the statement ran.
-#[test]
-fn a_statement_that_runs_a_while_lowers_the_guest_time_left_by_that_while() {
-    let dir = tempfile::tempdir().expect("create temp dir");
-    let mut state = state_with_sql_storage(items_storage(&dir));
-    let rep = open_handle(&mut state).rep();
-    state.budget.start(
-        std::time::Instant::now(),
-        std::time::Duration::from_secs(10),
-        std::time::Duration::from_secs(10),
-    );
-    let started = std::time::Instant::now();
+    state
+        .budget
+        .start(started, std::time::Duration::from_secs(10));
+    let deadline = started + std::time::Duration::from_secs(10);
+    assert_eq!(state.statement_bounds().deadline, deadline);
 
     state
         .query_ok(
@@ -540,23 +498,23 @@ fn a_statement_that_runs_a_while_lowers_the_guest_time_left_by_that_while() {
         )
         .expect("the count finishes");
 
-    let ran = started.elapsed();
-    assert!(
-        ran > std::time::Duration::from_millis(30),
-        "the statement ran {ran:?}, too short to tell guest time from waiting: count more rows"
-    );
-    let left = state
-        .budget
-        .guest_time_left(std::time::Instant::now())
-        .expect("a call runs");
-    assert!(
-        left + ran.mul_f64(0.9) < std::time::Duration::from_secs(10),
-        "{left:?} are left after a statement of {ran:?}: it was credited as waiting"
-    );
+    assert_eq!(state.statement_bounds().deadline, deadline);
+}
+
+/// A statement outside any call, which a guest cannot start, gets a minute.
+#[test]
+fn a_statement_outside_a_call_gets_a_minute() {
+    let state = GadgetState::default_for_test();
+
+    let before = std::time::Instant::now();
+    let deadline = state.statement_bounds().deadline;
+
+    assert!(deadline >= before + std::time::Duration::from_secs(59));
+    assert!(deadline <= std::time::Instant::now() + std::time::Duration::from_secs(60));
 }
 
 #[test]
-fn an_execute_that_never_ends_stops_with_the_call_ceiling() {
+fn an_execute_that_never_ends_stops_with_the_call_limit() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let mut state = state_with_sql_storage(items_storage(&dir));
     let rep = open_handle(&mut state).rep();
@@ -578,7 +536,7 @@ fn an_execute_that_never_ends_stops_with_the_call_ceiling() {
     });
     let result = receiver
         .recv_timeout(std::time::Duration::from_secs(10))
-        .expect("the insert ran past the call's ceiling");
+        .expect("the insert ran past the call's limit");
 
     let message = result.expect_err("the insert never finishes");
     assert!(
@@ -643,26 +601,13 @@ fn a_result_past_the_cap_is_too_large() {
 
 use std::time::{Duration, Instant};
 
-/// The state of a call whose statement ran into the end of its bounds,
-/// which `sql_failure` ends.
-fn state_after_a_given_up(ends_at_ceiling: bool, turned_off: bool) -> GadgetState {
+#[test]
+fn a_statement_given_up_ends_the_call_with_an_interrupt_and_no_turn_off() {
     let mut state = GadgetState::default_for_test();
-    state.budget.start(
-        Instant::now(),
-        Duration::from_secs(10),
-        Duration::from_secs(10),
-    );
-    let statement = CallStatement {
-        ends_at_ceiling,
-        ..state.statement_bounds()
-    };
+    state.budget.start(Instant::now(), Duration::from_secs(10));
 
     let ended = state
-        .sql_failure::<()>(
-            "execute",
-            &statement,
-            GuestSqlError::Abandoned { turned_off },
-        )
+        .sql_failure::<()>("execute", GuestSqlError::Abandoned { turned_off: false })
         .expect_err("a given-up statement ends the call");
 
     assert!(
@@ -672,23 +617,7 @@ fn state_after_a_given_up(ends_at_ceiling: bool, turned_off: bool) -> GadgetStat
         ),
         "{ended:?}"
     );
-    state
-}
-
-#[test]
-fn a_statement_given_up_at_the_ceiling_ends_the_call_with_that_mark() {
-    let state = state_after_a_given_up(true, false);
-
-    assert!(state.budget.stopped_at_ceiling());
-}
-
-#[test]
-fn a_statement_given_up_at_the_guest_time_or_by_a_turn_off_leaves_the_ceiling_unmarked() {
-    let at_guest_time = state_after_a_given_up(false, false);
-    assert!(!at_guest_time.budget.stopped_at_ceiling());
-
-    let turned_off = state_after_a_given_up(true, true);
-    assert!(!turned_off.budget.stopped_at_ceiling());
+    assert!(!state.budget.aborted());
 }
 
 /// A database with 3 000 documents, enough for a rebuild to run past
@@ -717,8 +646,8 @@ fn fts_storage(dir: &tempfile::TempDir) -> Arc<GuestDatabase> {
     )
 }
 
-/// A rebuild has no time of its own: in a call whose guest time is spent it
-/// is given up at once, like any statement.
+/// A rebuild has no time of its own: in a call whose time is spent it
+/// is given up at once and ends the call, like any statement.
 #[test]
 fn an_fts5_rebuild_runs_under_the_limit_of_the_call() {
     let dir = tempfile::tempdir().expect("create temp dir");
@@ -727,20 +656,19 @@ fn an_fts5_rebuild_runs_under_the_limit_of_the_call() {
     state.budget.start(
         Instant::now() - Duration::from_secs(1),
         Duration::from_millis(100),
-        Duration::from_secs(10),
     );
 
-    let message = state
-        .execute_ok(
-            handle(rep),
-            "INSERT INTO notes(notes) VALUES('rebuild')".to_owned(),
-            vec![],
-        )
-        .expect_err("the call's guest time is spent");
+    let trap = HostSqlHandle::execute(
+        &mut state,
+        handle(rep),
+        "INSERT INTO notes(notes) VALUES('rebuild')".to_owned(),
+        vec![],
+    )
+    .expect_err("the call's time is spent, so the statement ends the call");
 
-    assert!(
-        message.contains("ran past the call's time limit"),
-        "{message}"
+    assert_eq!(
+        trap.downcast_ref::<wasmtime::Trap>(),
+        Some(&wasmtime::Trap::Interrupt)
     );
 }
 
@@ -874,10 +802,9 @@ fn a_database_that_is_no_longer_usable_fails_a_statement_as_other() {
 #[test]
 fn the_text_of_an_unusable_database_is_cut_to_four_kib() {
     let mut state = GadgetState::default_for_test();
-    let statement = state.statement_bounds();
 
     let error = state
-        .sql_failure::<()>(&"x".repeat(10_000), &statement, GuestSqlError::Unusable)
+        .sql_failure::<()>(&"x".repeat(10_000), GuestSqlError::Unusable)
         .expect("an unusable database is an error of the call, not a trap")
         .expect_err("the call fails");
 

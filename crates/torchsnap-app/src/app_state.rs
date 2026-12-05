@@ -11,7 +11,9 @@
 //! hooks 200 ms and then cuts them, so [`shutdown`] runs synchronously in
 //! the quit observer's body and blocks the main thread until it is done:
 //! a gadget that takes long to disable delays the quit instead of losing
-//! its data.
+//! its data. The app leaves the screen first: every window closes and the
+//! tray stops answering before the wait begins, so the user sees the app
+//! gone and not one that hangs.
 
 use gpui::{App, Entity, Global};
 use torchsnap_core::error::Chain;
@@ -21,6 +23,8 @@ use crate::bridge::main_thread::MainThread;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::SettingsModel;
+use crate::shell::registry;
+use crate::tray;
 
 /// Work to run once before the process quits.
 pub type Shutdown = Box<dyn FnOnce()>;
@@ -80,9 +84,9 @@ pub fn quit(cx: &mut App) {
     cx.quit();
 }
 
-/// Stops the app's side of every crossing, writes what the settings model
-/// still holds, shuts core down and gives the single-instance endpoint
-/// up. Runs once; later calls do nothing.
+/// Hides every window, deactivates the tray, stops the app's side of every
+/// crossing, writes what the settings model still holds, shuts core down and
+/// gives the single-instance endpoint up. Runs once; later calls do nothing.
 pub fn shutdown(cx: &mut App) {
     // Before anything else, so a host call from a gadget that is shutting
     // down fails at once instead of waiting for a main thread that is
@@ -99,6 +103,12 @@ pub fn shutdown(cx: &mut App) {
     }
     let settings = state.models.as_ref().map(|models| models.settings.clone());
     let on_quit = state.on_quit.take();
+
+    // The wait below can last as long as a gadget may take to tear down, so
+    // the app disappears first. The tray icon stays until the process ends
+    // but does nothing.
+    registry::force_close_all(cx);
+    tray::deactivate(cx);
 
     if let Some(settings) = settings
         && let Err(error) = settings.update(cx, |settings, _| settings.flush_blocking())

@@ -27,15 +27,12 @@ use super::state::GadgetState;
 // =========================================================
 // The budget of one call
 //
-// The time limit counts guest compute. A call that waits in a
-// host import (a WASI poll, an opener call waiting for open(1))
-// is not computing, so the import credits that wait with
-// a `HostWait` guard. The time is not charged against the limit,
-// but it is charged against a ceiling of limit plus a fixed
-// allowance, or a guest that calls the host in a loop would never
-// be stopped. Every other host call counts as guest time: a copy
-// of a large argument, and a SQL statement, which runs on the
-// host's CPU for the guest.
+// A call has one clock: wall time from its start. The limit of its
+// class counts everything the call does, guest compute, calls into
+// the host and waits in a host import alike, so a call that hangs in
+// a sleep is stopped at the same moment as one that spins. A wait that
+// really takes long (a network request, a command) goes through the
+// `requests` imports and does not hold the call.
 // =========================================================
 
 /// What the epoch callback does when a call reaches its deadline.
@@ -87,25 +84,12 @@ impl AbortSignal {
     }
 }
 
-/// The time the running call spent waiting in host imports.
-#[derive(Default)]
-struct HostWaits {
-    time: Duration,
-    depth: u32,
-    entered: Option<Instant>,
-}
-
 /// How much of its time the running call has used. Every method takes the
 /// time as an argument, so tests drive it with made-up instants.
 pub(crate) struct CallBudget {
     tick: Duration,
     started: Option<Instant>,
     limit: Duration,
-    ceiling: Duration,
-    /// Shared with the `HostWait` guards, which outlive the borrow of the
-    /// budget that an import holds.
-    waits: Arc<Mutex<HostWaits>>,
-    stopped_at_ceiling: bool,
     /// Set from outside when the call must end now, so the epoch callback
     /// stops it at its next look.
     abort: Option<Arc<AbortSignal>>,
@@ -117,9 +101,6 @@ impl CallBudget {
             tick,
             started: None,
             limit: Duration::ZERO,
-            ceiling: Duration::ZERO,
-            waits: Arc::default(),
-            stopped_at_ceiling: false,
             abort: None,
         }
     }
@@ -152,46 +133,10 @@ impl CallBudget {
         self.abort.as_ref().is_some_and(|signal| signal.is_set())
     }
 
-    fn waits(&self) -> MutexGuard<'_, HostWaits> {
-        self.waits
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// A call starts with `limit` of guest time and `allowance` more for
-    /// time in the host.
-    pub(crate) fn start(&mut self, now: Instant, limit: Duration, allowance: Duration) {
+    /// A call starts with `limit` of wall time.
+    pub(crate) fn start(&mut self, now: Instant, limit: Duration) {
         self.started = Some(now);
         self.limit = limit;
-        self.ceiling = limit + allowance;
-        *self.waits() = HostWaits::default();
-        self.stopped_at_ceiling = false;
-    }
-
-    /// The import that calls this waits for something outside the guest
-    /// until the returned guard drops. The wait does not count against the
-    /// guest's time limit.
-    pub(crate) fn host_wait(&self) -> HostWait {
-        let waits = Arc::clone(&self.waits);
-        enter_wait(
-            &mut waits
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-            Instant::now(),
-        );
-        HostWait { waits }
-    }
-
-    /// A wait in the host begins.
-    #[cfg(test)]
-    pub(crate) fn entering_host(&mut self, now: Instant) {
-        enter_wait(&mut self.waits(), now);
-    }
-
-    /// The wait in the host ends.
-    #[cfg(test)]
-    pub(crate) fn returned_from_host(&mut self, now: Instant) {
-        leave_wait(&mut self.waits(), now);
     }
 
     /// The call reached its epoch deadline at `now`: stop it, or say when
@@ -204,18 +149,12 @@ impl CallBudget {
             return Verdict::Stop;
         }
         let elapsed = now.saturating_duration_since(started);
-        let ceiling = self.ceiling;
-        if elapsed >= ceiling {
-            self.stopped_at_ceiling = true;
-            return Verdict::Stop;
-        }
-        let guest = elapsed.saturating_sub(self.waits().time);
-        if guest >= self.limit {
+        if elapsed >= self.limit {
             return Verdict::Stop;
         }
         // The epoch may move right after the deadline is set, so one more
         // tick than the wait needs keeps the next look from coming early.
-        let mut wait = (self.limit - guest).min(ceiling - elapsed);
+        let mut wait = self.limit - elapsed;
         if self.abort.is_some() {
             wait = wait.min(self.tick);
         }
@@ -223,79 +162,20 @@ impl CallBudget {
         Verdict::Continue(u64::try_from(wait.as_nanos().div_ceil(tick) + 1).unwrap_or(u64::MAX))
     }
 
-    /// The call ran into its ceiling outside the epoch deadline, in a wait
-    /// that the host ended.
-    pub(crate) fn mark_ceiling_reached(&mut self) {
-        self.stopped_at_ceiling = true;
+    /// The instant the running call reaches its limit, which every wait in
+    /// the host ends at. `None` before the first call; after a call ends,
+    /// the deadline of that call, since host imports run only inside a call.
+    pub(crate) fn deadline(&self) -> Option<Instant> {
+        self.started.map(|started| started + self.limit)
     }
 
-    /// Whether the last stop was the ceiling, not the guest's own time.
-    pub(crate) fn stopped_at_ceiling(&self) -> bool {
-        self.stopped_at_ceiling
-    }
-
-    /// The ceiling of the running call.
-    pub(crate) fn ceiling(&self) -> Duration {
-        self.ceiling
-    }
-
-    /// How much of its own compute the running call has left: the limit
-    /// less the time since the start that was not spent waiting in the
-    /// host. `None` when no call runs.
-    pub(crate) fn guest_time_left(&self, now: Instant) -> Option<Duration> {
-        let started = self.started?;
-        let elapsed = now.saturating_duration_since(started);
-        let guest = elapsed.saturating_sub(self.waits().time);
-        Some(self.limit.saturating_sub(guest))
-    }
-
-    /// The instant the running call reaches its ceiling. `None` before the
-    /// first call; after a call ends, the ceiling of that call, since host
-    /// imports run only inside a call.
-    pub(crate) fn ceiling_deadline(&self) -> Option<Instant> {
-        self.started.map(|started| started + self.ceiling)
-    }
-
-    /// How long the running call may still take in all, host time included.
-    /// `None` when no call runs.
-    pub(crate) fn remaining_ceiling(&self, now: Instant) -> Option<Duration> {
+    /// How long the running call may still take. `None` when no call runs.
+    pub(crate) fn remaining(&self, now: Instant) -> Option<Duration> {
         let started = self.started?;
         Some(
-            self.ceiling
+            self.limit
                 .saturating_sub(now.saturating_duration_since(started)),
         )
-    }
-}
-
-fn enter_wait(waits: &mut HostWaits, now: Instant) {
-    if waits.depth == 0 {
-        waits.entered = Some(now);
-    }
-    waits.depth += 1;
-}
-
-fn leave_wait(waits: &mut HostWaits, now: Instant) {
-    waits.depth = waits.depth.saturating_sub(1);
-    if waits.depth == 0
-        && let Some(entered) = waits.entered.take()
-    {
-        waits.time += now.saturating_duration_since(entered);
-    }
-}
-
-/// A wait in a host import, credited to the call when the guard drops.
-#[must_use = "the wait is credited when the guard drops, so hold it for the wait"]
-pub(crate) struct HostWait {
-    waits: Arc<Mutex<HostWaits>>,
-}
-
-impl Drop for HostWait {
-    fn drop(&mut self) {
-        let mut waits = self
-            .waits
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        leave_wait(&mut waits, Instant::now());
     }
 }
 
@@ -344,11 +224,10 @@ impl CallTiming {
                 report,
             ));
         }
-        store.data_mut().budget.start(
-            Instant::now(),
-            self.limits.limit(class),
-            self.limits.host_allowance,
-        );
+        store
+            .data_mut()
+            .budget
+            .start(Instant::now(), self.limits.limit(class));
         // A call that can be aborted is looked at after its first tick, and
         // the budget asks for the next look one tick on, so the abort flag
         // is read often. The look is cheap: it compares two instants.

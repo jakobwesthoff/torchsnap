@@ -10,7 +10,7 @@
 // `poll` or `block`. Those host calls hold the guest's thread
 // for as long as the guest asks, and the epoch deadline cannot
 // reach a guest that sits in the host. The two functions here
-// replace wasmtime-wasi's and end a wait at the ceiling of the
+// replace wasmtime-wasi's and end a wait at the deadline of the
 // running call.
 // =========================================================
 
@@ -36,7 +36,7 @@ const NO_CALL_TIMEOUT: Duration = Duration::from_secs(3600);
 type Wait<'a, T> = Pin<Box<dyn Future<Output = wasmtime::Result<T>> + 'a>>;
 
 /// Replace `poll` and `pollable.block` of `linker` with versions that end at
-/// the ceiling of the running call. Call after wasmtime-wasi is linked.
+/// the deadline of the running call. Call after wasmtime-wasi is linked.
 pub(crate) fn bound_blocking_waits(linker: &mut Linker<GadgetState>) -> wasmtime::Result<()> {
     linker.allow_shadowing(true);
     let mut poll = linker.instance(POLL_INTERFACE)?;
@@ -45,34 +45,34 @@ pub(crate) fn bound_blocking_waits(linker: &mut Linker<GadgetState>) -> wasmtime
         |mut store: StoreContextMut<'_, GadgetState>,
          (pollables,): (Vec<Resource<DynPollable>>,)| {
             let ready =
-                wait_within_ceiling(store.data_mut(), |table| Box::pin(table.poll(pollables)))?;
+                wait_within_the_limit(store.data_mut(), |table| Box::pin(table.poll(pollables)))?;
             Ok((ready,))
         },
     )?;
     poll.func_wrap(
         "[method]pollable.block",
         |mut store: StoreContextMut<'_, GadgetState>, (pollable,): (Resource<DynPollable>,)| {
-            wait_within_ceiling(store.data_mut(), |table| Box::pin(table.block(pollable)))
+            wait_within_the_limit(store.data_mut(), |table| Box::pin(table.block(pollable)))
         },
     )?;
     linker.allow_shadowing(false);
     Ok(())
 }
 
-/// Run a wait on the call's table, giving up at the call's ceiling or when the
+/// Run a wait on the call's table, giving up at the call's deadline or when the
 /// call is turned off. A wait that ends there traps the call like a deadline
 /// does.
-fn wait_within_ceiling<T>(
+fn wait_within_the_limit<T>(
     state: &mut GadgetState,
     wait: impl for<'a> FnOnce(&'a mut ResourceTable) -> Wait<'a, T>,
 ) -> wasmtime::Result<T> {
-    let _wait = state.budget.host_wait();
     let left = state
         .budget
-        .remaining_ceiling(Instant::now())
+        .remaining(Instant::now())
         .unwrap_or(NO_CALL_TIMEOUT);
     // A wait that is turned off ends the same way as a wait that ran into
-    // the ceiling: a trap the budget explains by its abort flag.
+    // the deadline: a trap that the budget explains by its abort flag, or
+    // by the time limit when the flag is not set.
     let signal = state.budget.abort_signal();
     let outcome = in_tokio(async {
         let ended = async {
@@ -88,11 +88,7 @@ fn wait_within_ceiling<T>(
     });
     match outcome {
         Some(Ok(result)) => result,
-        Some(Err(_elapsed)) => {
-            state.budget.mark_ceiling_reached();
-            Err(wasmtime::Trap::Interrupt.into())
-        }
-        None => Err(wasmtime::Trap::Interrupt.into()),
+        Some(Err(_)) | None => Err(wasmtime::Trap::Interrupt.into()),
     }
 }
 

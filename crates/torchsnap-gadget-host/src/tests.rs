@@ -1468,6 +1468,9 @@ pub(crate) mod setting_dispatch {
         cut_at: Mutex<Vec<std::time::Instant>>,
         /// Whether the cut was there when the stuck `disable_by` ended.
         ended_cut: AtomicBool,
+        /// How long `disable_by` works before it records its `disable()`,
+        /// as a gadget does that saves its state.
+        disable_takes: std::time::Duration,
         /// Native views the host runs while the gadget runs.
         ui: Option<Arc<dyn torchsnap_host_api::views::ErasedUi>>,
     }
@@ -1497,6 +1500,7 @@ pub(crate) mod setting_dispatch {
                 cut: (Mutex::new(false), std::sync::Condvar::new()),
                 cut_at: Mutex::new(Vec::new()),
                 ended_cut: AtomicBool::new(false),
+                disable_takes: std::time::Duration::ZERO,
                 ui: None,
             }
         }
@@ -1540,6 +1544,12 @@ pub(crate) mod setting_dispatch {
 
         fn cut_times(&self) -> Vec<std::time::Instant> {
             self.cut_at.lock().expect("not poisoned").clone()
+        }
+
+        /// A gadget whose `disable_by` takes `time` to finish.
+        fn disabling_for(mut self, time: std::time::Duration) -> Self {
+            self.disable_takes = time;
+            self
         }
 
         fn without_disable(mut self) -> Self {
@@ -1625,6 +1635,13 @@ pub(crate) mod setting_dispatch {
                     .expect("not poisoned");
                 self.ended_cut.store(*flag, Ordering::SeqCst);
             }
+            // A wait on a channel that nothing sends to, which ends by its
+            // timeout.
+            let (_never, nothing) = std_mpsc::channel::<()>();
+            torchsnap_base::best_effort::discard(
+                nothing.recv_timeout(self.disable_takes),
+                "nothing is ever sent, so the wait ends by its timeout",
+            );
             self.disable();
         }
 
@@ -2675,6 +2692,53 @@ pub(crate) mod setting_dispatch {
             assert_eq!(cuts.len(), 1, "one cut per gadget");
             assert!(cuts[0] >= deadline, "no cut before the deadline");
         }
+    }
+
+    /// The quit disables the gadgets side by side under its one deadline, so
+    /// it lasts as long as the slowest gadget and not as long as all of them
+    /// one after another.
+    #[test]
+    fn quit_disables_the_gadgets_side_by_side() {
+        const EACH: std::time::Duration = std::time::Duration::from_millis(300);
+        let fixtures: Vec<Fixture> = (0..4)
+            .map(|index| {
+                fixture(
+                    RecordingGadget {
+                        id: gid(&format!("slow-{index}")),
+                        ..RecordingGadget::default().disabling_for(EACH)
+                    },
+                    true,
+                )
+                .already_running()
+            })
+            .collect();
+        let gadgets: Vec<_> = fixtures.iter().map(|f| Arc::clone(&f.gadget)).collect();
+        let slots = owned_slots(fixtures);
+        let started = std::time::Instant::now();
+
+        disable_slots(&slots);
+
+        let elapsed = started.elapsed();
+        assert!(
+            gadgets
+                .iter()
+                .all(|gadget| gadget.disables.load(Ordering::SeqCst) == 1),
+            "every gadget is disabled"
+        );
+        assert!(
+            elapsed < EACH * 3,
+            "four disables of {EACH:?} took {elapsed:?}: they ran one after another"
+        );
+    }
+
+    /// A gadget gets one promise for saving and cleaning up, whether it is
+    /// turned off or the app quits.
+    #[test]
+    fn the_quit_waits_as_long_as_a_gadget_may_take_to_tear_down() {
+        assert_eq!(
+            QUIT_TIMEOUT,
+            torchsnap_gadget_runtime::runtime::limits::TEARDOWN_LIMIT
+        );
     }
 
     #[test]

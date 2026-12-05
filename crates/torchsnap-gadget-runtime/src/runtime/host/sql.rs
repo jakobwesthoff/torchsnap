@@ -87,33 +87,18 @@ impl bindings::torchsnap::host::sql_storage::Host for GadgetState {
 /// cannot reach.
 const NO_CALL_STATEMENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// The limits of one statement, and whether its deadline is the call's
-/// ceiling rather than the guest time the call has left.
-#[derive(Clone)]
-struct CallStatement {
-    bounds: StatementBounds,
-    ends_at_ceiling: bool,
-}
-
 impl GadgetState {
-    /// The limits of a statement of the running call. SQL runs on the
-    /// host's CPU for the guest, so a statement may use the guest time the
-    /// call has left, and never more than the ceiling has left.
-    fn statement_bounds(&self) -> CallStatement {
-        let now = std::time::Instant::now();
-        let ceiling_left = self.budget.remaining_ceiling(now);
-        let guest_left = self.budget.guest_time_left(now);
-        let (left, ends_at_ceiling) = match (ceiling_left, guest_left) {
-            (Some(ceiling), Some(guest)) => (ceiling.min(guest), ceiling < guest),
-            _ => (NO_CALL_STATEMENT_TIMEOUT, false),
-        };
-        CallStatement {
-            bounds: StatementBounds {
-                deadline: now + left,
-                max_result_bytes: MAX_SQL_RESULT_BYTES,
-                abort: self.budget.abort_flag(),
-            },
-            ends_at_ceiling,
+    /// The limits of a statement of the running call: it ends when the call
+    /// does.
+    fn statement_bounds(&self) -> StatementBounds {
+        let deadline = self
+            .budget
+            .deadline()
+            .unwrap_or_else(|| std::time::Instant::now() + NO_CALL_STATEMENT_TIMEOUT);
+        StatementBounds {
+            deadline,
+            max_result_bytes: MAX_SQL_RESULT_BYTES,
+            abort: self.budget.abort_flag(),
         }
     }
 
@@ -128,18 +113,12 @@ impl GadgetState {
     fn sql_failure<T>(
         &mut self,
         call: &str,
-        statement: &CallStatement,
         error: GuestSqlError,
     ) -> wasmtime::Result<Result<T, SqlError>> {
         let message = format!("{call}: {error}");
         self.log_cap_error("gadget.cap.sql", call, &message);
         match error {
-            GuestSqlError::Abandoned { turned_off } => {
-                if !turned_off && statement.ends_at_ceiling {
-                    self.budget.mark_ceiling_reached();
-                }
-                Err(wasmtime::Trap::Interrupt.into())
-            }
+            GuestSqlError::Abandoned { .. } => Err(wasmtime::Trap::Interrupt.into()),
             GuestSqlError::OutOfMemory { budget } => {
                 Err(wasmtime::Error::new(SqlMemoryBound { budget }))
             }
@@ -204,11 +183,11 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
             }
         };
         let native_params: Vec<HostSqlValue> = params.into_iter().map(Into::into).collect();
-        let statement = self.statement_bounds();
-        let executed = storage.execute(sql, native_params, statement.bounds.clone());
+        let bounds = self.statement_bounds();
+        let executed = storage.execute(sql, native_params, bounds);
         match executed {
             Ok(n) => Ok(Ok(n as u64)),
-            Err(error) => self.sql_failure("execute", &statement, error),
+            Err(error) => self.sql_failure("execute", error),
         }
     }
 
@@ -229,14 +208,14 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
             }
         };
         let native_params: Vec<HostSqlValue> = params.into_iter().map(Into::into).collect();
-        let statement = self.statement_bounds();
-        let queried = storage.query(sql, native_params, statement.bounds.clone());
+        let bounds = self.statement_bounds();
+        let queried = storage.query(sql, native_params, bounds);
         match queried {
             Ok(rows) => Ok(Ok(rows
                 .into_iter()
                 .map(|row| row.into_iter().map(Into::into).collect())
                 .collect())),
-            Err(error) => self.sql_failure("query", &statement, error),
+            Err(error) => self.sql_failure("query", error),
         }
     }
 
@@ -252,10 +231,10 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
                 ));
             }
         };
-        let statement = self.statement_bounds();
-        match storage.vacuum(statement.bounds.clone()) {
+        let bounds = self.statement_bounds();
+        match storage.vacuum(bounds) {
             Ok(()) => Ok(Ok(())),
-            Err(error) => self.sql_failure("vacuum", &statement, error),
+            Err(error) => self.sql_failure("vacuum", error),
         }
     }
 

@@ -3799,6 +3799,21 @@ fn cutting_bridge_configured(
     (Arc::new(bridge), collector, causes)
 }
 
+/// A turn-off, an uninstall, an update and a quit give a gadget the same
+/// time (ADR 60), so a running call is waited for as long as a gadget may
+/// take to tear down.
+#[test]
+fn a_disable_waits_for_a_running_call_as_long_as_a_teardown_may_take() {
+    assert_eq!(
+        TeardownTimes::default().idle_wait,
+        crate::runtime::limits::TEARDOWN_LIMIT
+    );
+    assert_eq!(
+        crate::runtime::limits::TEARDOWN_LIMIT,
+        crate::runtime::limits::GuestLimits::default().teardown
+    );
+}
+
 #[test]
 fn a_disable_cuts_a_looping_action_once_the_idle_wait_is_over() {
     let tmp = tempfile::tempdir().expect("tempdir");
