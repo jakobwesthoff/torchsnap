@@ -105,10 +105,7 @@ fn bind_over(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListene
     }
     crate::best_effort::remove_file(path);
     sweep_stale_private_dirs(path, own_uid(), process_runs);
-    let listener = bind_restricted(path, restrict_to_owner)?;
-    let id = SocketId::of(path)
-        .ok_or_else(|| std::io::Error::other("the socket file is gone right after it was bound"))?;
-    Ok((listener, id))
+    bind_restricted(path, restrict_to_owner)
 }
 
 /// Binds `path` again after its file went missing. Unlike `bind_over` it
@@ -117,10 +114,7 @@ fn bind_over(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListene
 /// `AlreadyExists` instead of replacing it.
 #[cfg(unix)]
 fn rebind(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
-    let listener = bind_restricted(path, restrict_to_owner)?;
-    let id = SocketId::of(path)
-        .ok_or_else(|| std::io::Error::other("the socket file is gone right after it was bound"))?;
-    Ok((listener, id))
+    bind_restricted(path, restrict_to_owner)
 }
 
 /// What the accept loop serves its connections with, and whom.
@@ -494,18 +488,33 @@ fn json_rpc_error(id: Value, code: i64, message: &str) -> Value {
 /// with `AlreadyExists` when something is at `path`, where `rename(2)`
 /// would silently replace a socket another process bound there in the
 /// meantime. A caller that wants to replace a file removes it first.
+///
+/// Returns the listener and the identity of the socket file it bound.
 #[cfg(unix)]
 fn bind_restricted(
     path: &std::path::Path,
     restrict: impl FnOnce(&std::path::Path) -> std::io::Result<()>,
-) -> std::io::Result<tokio::net::UnixListener> {
+) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
+    bind_restricted_with(path, restrict, |private, path| {
+        std::fs::hard_link(private, path)
+    })
+}
+
+/// [`bind_restricted`] with the final link step given, so a test can run
+/// code between the link and whatever follows it.
+#[cfg(unix)]
+fn bind_restricted_with(
+    path: &std::path::Path,
+    restrict: impl FnOnce(&std::path::Path) -> std::io::Result<()>,
+    link: impl FnOnce(&std::path::Path, &std::path::Path) -> std::io::Result<()>,
+) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
     let private_dir = private_dir(path);
     // A run that crashed under the same pid may have left it behind.
     crate::best_effort::remove_dir_all(&private_dir);
     std::fs::DirBuilder::new()
         .mode(0o700)
         .create(&private_dir)?;
-    let result = bind_and_move(&private_dir.join("control.sock"), path, restrict);
+    let result = bind_and_move(&private_dir.join("control.sock"), path, restrict, link);
     crate::best_effort::remove_dir_all(&private_dir);
     result
 }
@@ -515,11 +524,17 @@ fn bind_and_move(
     private: &std::path::Path,
     path: &std::path::Path,
     restrict: impl FnOnce(&std::path::Path) -> std::io::Result<()>,
-) -> std::io::Result<tokio::net::UnixListener> {
+    link: impl FnOnce(&std::path::Path, &std::path::Path) -> std::io::Result<()>,
+) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
     let listener = tokio::net::UnixListener::bind(private)?;
     restrict(private)?;
-    std::fs::hard_link(private, path)?;
-    Ok(listener)
+    // The link shares the file's device and inode. Read here, the id is
+    // ours: once the file is at `path`, another process may replace it, and
+    // an id read from the path would then name its socket.
+    let id = SocketId::of(private)
+        .ok_or_else(|| std::io::Error::other("the socket file is gone right after it was bound"))?;
+    link(private, path)?;
+    Ok((listener, id))
 }
 
 /// The private directory `bind_restricted` creates the socket in. The
@@ -866,7 +881,7 @@ mod socket_tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let path = dir.path().join("control.sock");
 
-        let listener = bind_restricted(&path, restrict_to_owner).expect("socket opens");
+        let (listener, _) = bind_restricted(&path, restrict_to_owner).expect("socket opens");
 
         assert_eq!(mode(&path), "600");
         let file_type = std::fs::metadata(&path).expect("socket exists").file_type();
@@ -884,7 +899,7 @@ mod socket_tests {
         let path = dir.path().join("control.sock");
         let mut private_dir_mode = None;
 
-        let _listener = bind_restricted(&path, |private| {
+        let (_listener, _) = bind_restricted(&path, |private| {
             assert!(
                 !path.exists(),
                 "the socket is at the path before its mode is set"
@@ -958,7 +973,7 @@ mod socket_tests {
         std::fs::create_dir(&leftover).expect("leftover private dir");
         std::fs::write(leftover.join("control.sock"), "").expect("leftover file");
 
-        let _listener = bind_restricted(&path, restrict_to_owner).expect("socket opens");
+        let (_listener, _) = bind_restricted(&path, restrict_to_owner).expect("socket opens");
 
         assert_eq!(entries(dir.path()), vec!["control.sock"]);
     }
@@ -1428,6 +1443,55 @@ mod takeover_tests {
 
         assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
         assert_eq!(SocketId::of(&socket), Some(theirs));
+    }
+
+    /// Binds `socket` while another process takes the path over right
+    /// after the link: it removes our file and binds its own. Returns the
+    /// id the bind reports, the id of the file this bind linked, and the
+    /// successor's listener, which must stay open.
+    fn bind_with_a_successor_after_the_link(
+        socket: &std::path::Path,
+    ) -> (SocketId, SocketId, StdListener) {
+        let linked = std::cell::Cell::new(None);
+        let successor = std::cell::RefCell::new(None);
+        let (_listener, reported) =
+            bind_restricted_with(socket, restrict_to_owner, |private, path| {
+                std::fs::hard_link(private, path)?;
+                linked.set(SocketId::of(private));
+                std::fs::remove_file(path)?;
+                *successor.borrow_mut() = Some(StdListener::bind(path)?);
+                Ok(())
+            })
+            .expect("the bind succeeds");
+        (
+            reported,
+            linked.get().expect("the link step ran"),
+            successor.into_inner().expect("the successor bound"),
+        )
+    }
+
+    // The id of a bound socket is what `stop` removes by. Read from the
+    // path after the link, it would name a successor's file.
+    #[tokio::test]
+    async fn a_successor_between_the_link_and_the_read_does_not_become_our_socket() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+
+        let (reported, ours, _successor) = bind_with_a_successor_after_the_link(&socket);
+
+        assert_eq!(reported, ours, "the bind reported another file's id");
+    }
+
+    #[tokio::test]
+    async fn removing_by_the_reported_id_leaves_a_successors_socket() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let (reported, _ours, _successor) = bind_with_a_successor_after_the_link(&socket);
+
+        let removed = remove_socket_if(&socket, reported);
+
+        assert!(!removed);
+        assert!(socket.exists(), "the successor's socket was removed");
     }
 
     #[tokio::test]

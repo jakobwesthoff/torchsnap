@@ -360,6 +360,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Quitting Torchsnap right after it starts, or while the control channel
+  binds a socket that went missing again, no longer leaves the control
+  server or its socket file behind. A quit also no longer removes the
+  control socket of a successor that took the path over while the
+  control server was binding its own.
 - The welcome and the developer console windows keep their keys when the
   control that has keyboard focus goes away, such as the console's
   operation chip after it is pressed: focus returns to the window, so Tab
