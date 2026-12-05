@@ -215,14 +215,20 @@ const ALLOWED_FUNCTIONS: &[&str] = &[
     "fts5_locale",
     "fts5_get_locale",
     "fts5_insttoken",
-    // SQLite's own functions for rewriting the schema in `ALTER TABLE`. A
-    // gadget's SQL cannot call them; SQLite asks for them while it runs a
-    // gadget's `ALTER TABLE`. They do not show in `pragma_function_list`.
+    // SQLite's own functions for rewriting the schema in `ALTER TABLE`.
+    // SQLite asks for them while it runs a gadget's `ALTER TABLE` and calls
+    // its own there; anywhere else the gadget's connection replaces them by
+    // functions that refuse (`overrides.rs`). They do not show in
+    // `pragma_function_list`.
     "sqlite_rename_table",
     "sqlite_rename_test",
     "sqlite_rename_quotefix",
     "sqlite_rename_column",
     "sqlite_drop_column",
+    "sqlite_drop_constraint",
+    "sqlite_fail",
+    "sqlite_add_constraint",
+    "sqlite_find_constraint",
 ];
 
 /// Functions a gadget may not call, and why. The authorizer refuses every
@@ -266,6 +272,11 @@ const DENIED_FUNCTIONS: &[(&str, &str)] = &[
     ("sqlite_compileoption_used", "reports how SQLite was built"),
 ];
 
+/// Whether a gadget may call `function`.
+pub(super) fn function_allowed(function: &str) -> bool {
+    listed(ALLOWED_FUNCTIONS, function)
+}
+
 /// How many of the two lists name `function`, for the test that keeps
 /// every function of SQLite in exactly one.
 #[cfg(test)]
@@ -295,7 +306,7 @@ pub(super) fn authorize_guest(ctx: AuthContext<'_>) -> Authorization {
             pragma_name,
             pragma_value,
         } => pragma_allowed(pragma_name, pragma_value),
-        AuthAction::Function { function_name } => listed(ALLOWED_FUNCTIONS, function_name),
+        AuthAction::Function { function_name } => function_allowed(function_name),
         AuthAction::Read { table_name, .. } => !is_dbstat(table_name),
         AuthAction::CreateVtable { module_name, .. } => !is_dbstat(module_name),
         _ => true,
