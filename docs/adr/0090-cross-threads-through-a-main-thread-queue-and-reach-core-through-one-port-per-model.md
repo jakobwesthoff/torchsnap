@@ -10,6 +10,8 @@ Amends [6. Use cross-window settings store with event-based sync](0006-use-cross
 
 Amends [26. Use CoalescingDispatcher for serialized settings dispatch](0026-use-coalescing-dispatcher-for-serialized-settings-dispatch.md)
 
+Amended by [102. Run gadget and untrusted-input port calls of windows on core's blocking pool](0102-run-gadget-and-untrusted-input-port-calls-of-windows-on-core-s-blocking-pool.md)
+
 ## Context
 
 In the GPUI build (ADR 73) all UI state lives on the main thread and is

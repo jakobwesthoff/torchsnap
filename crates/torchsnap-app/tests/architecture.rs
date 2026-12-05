@@ -825,6 +825,137 @@ fn raw_pixel_sizes_in_windows_and_shared_do_not_grow() {
 }
 
 // =========================================================
+// Rule: windows start no GPUI background task
+// =========================================================
+
+/// The ways a window starts a task on GPUI's background executor.
+/// GPUI's macOS dispatcher does not catch a panic in such a task, so a
+/// port call that can run gadget code or decode bytes a gadget supplied
+/// goes through a model onto core's blocking pool (ADR 0102).
+const BACKGROUND_SPAWNS: [&str; 2] = ["background_spawn(", "background_executor().spawn("];
+
+/// The files of `src/windows` that may start one, each with how many and
+/// why. A new one in a listed file fails the count too.
+const BACKGROUND_ALLOWLIST: &[(&str, usize, &str)] = &[
+    (
+        "launcher/mod.rs",
+        1,
+        "`reveal_in_finder` hands a path to the platform's opener, which waits for Launch Services",
+    ),
+    (
+        "update/mod.rs",
+        1,
+        "`open_url` hands a link to the platform's opener, which waits for the system to start the handler",
+    ),
+    (
+        "settings/page_view.rs",
+        1,
+        "`open_in_system` hands a link to the platform's opener, which waits for the system to start the handler",
+    ),
+    (
+        "settings/pages/host_pages.rs",
+        2,
+        "`stats` and `run` await futures that model tasks already run on core's pool",
+    ),
+    (
+        "settings/pages/emblem.rs",
+        1,
+        "rasterises the bundled emblem, which no gadget supplies",
+    ),
+];
+
+/// The source of a file without an inline test module, which follows the
+/// code in each file: everything from a `#[cfg(test)]` that opens a
+/// `mod name {` with a body. A `mod name;` line declares a file and cuts
+/// nothing.
+fn without_inline_test_module(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let end = lines
+        .iter()
+        .enumerate()
+        .position(|(index, line)| {
+            line.trim() == "#[cfg(test)]"
+                && lines.get(index + 1).is_some_and(|next| {
+                    let next = next.trim_start();
+                    (next.starts_with("mod ") || next.starts_with("pub(crate) mod "))
+                        && next.trim_end().ends_with('{')
+                })
+        })
+        .unwrap_or(lines.len());
+    lines[..end].join("\n")
+}
+
+/// How many background tasks the code of `text` starts. Comments do not
+/// count, and a call split over lines does.
+fn background_spawn_sites(text: &str) -> usize {
+    let code: String = without_inline_test_module(text)
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .flat_map(|line| line.chars().filter(|c| !c.is_whitespace()))
+        .collect();
+    BACKGROUND_SPAWNS
+        .iter()
+        .map(|pattern| code.matches(pattern).count())
+        .sum()
+}
+
+/// Whether `parent`, the text of the module file that holds the file
+/// `module`, declares it right after `#[cfg(test)]`.
+fn declared_for_tests(parent: &str, module: &str) -> bool {
+    let lines: Vec<&str> = parent.lines().collect();
+    lines.iter().enumerate().any(|(index, line)| {
+        line.trim() == "#[cfg(test)]"
+            && lines.get(index + 1).is_some_and(|next| {
+                let next = next.trim();
+                [
+                    format!("mod {module};"),
+                    format!("pub mod {module};"),
+                    format!("pub(crate) mod {module};"),
+                ]
+                .contains(&next.to_owned())
+            })
+    })
+}
+
+/// Whether the file at `path` is a test module of its parent: the module
+/// file of its directory (`mod.rs`) or the file named like the directory
+/// declares it under `#[cfg(test)]`.
+fn is_test_file(path: &Path) -> bool {
+    let Some(module) = path.file_stem().and_then(|stem| stem.to_str()) else {
+        return false;
+    };
+    let Some(dir) = path.parent() else {
+        return false;
+    };
+    let siblings = [dir.join("mod.rs"), dir.with_extension("rs")];
+    siblings
+        .iter()
+        .filter(|parent| parent.is_file())
+        .any(|parent| declared_for_tests(&read(parent), module))
+}
+
+#[test]
+fn windows_start_no_background_task_outside_the_allowlist() {
+    let root = crate_dir("torchsnap-app").join("src/windows");
+    let mut found = BTreeMap::new();
+    for file in rust_files(&root) {
+        if is_test_file(&file) {
+            continue;
+        }
+        let sites = background_spawn_sites(&read(&file));
+        if sites > 0 {
+            let relative = file.strip_prefix(&root).expect("under src/windows");
+            found.insert(relative.to_string_lossy().into_owned(), sites);
+        }
+    }
+    let allowed: BTreeMap<String, usize> = BACKGROUND_ALLOWLIST
+        .iter()
+        .map(|(path, count, _)| ((*path).to_owned(), *count))
+        .collect();
+    assert_eq!(found, allowed);
+}
+
+// =========================================================
 // Planted violations
 // =========================================================
 
@@ -960,6 +1091,37 @@ mod planted {
             shared_violations("use crate::windows::launcher::Launcher;"),
             ["crate::windows"]
         );
+    }
+
+    #[test]
+    fn a_background_task_of_either_spelling_is_counted_over_line_breaks() {
+        let code = "cx.background_spawn(async move { a() });\n\
+                    cx.background_executor()\n    .spawn(async move { b() });\n\
+                    cx.background_executor().timer(delay).await;";
+        assert_eq!(background_spawn_sites(code), 2);
+    }
+
+    #[test]
+    fn a_comment_that_names_a_background_task_is_not_counted() {
+        let code = "/// Runs on `cx.background_spawn(` once.\n// background_executor().spawn(x)\n";
+        assert_eq!(background_spawn_sites(code), 0);
+    }
+
+    #[test]
+    fn an_inline_test_module_is_cut_and_a_declared_one_is_not() {
+        let inline =
+            "fn a() {}\n#[cfg(test)]\nmod tests {\n    fn b() { cx.background_spawn(x); }\n}\n";
+        assert_eq!(background_spawn_sites(inline), 0);
+        let declared = "#[cfg(test)]\nmod tests;\nfn a() { cx.background_spawn(x); }\n";
+        assert_eq!(background_spawn_sites(declared), 1);
+    }
+
+    #[test]
+    fn a_file_counts_as_a_test_file_only_when_its_parent_declares_it_for_tests() {
+        let declared = "#[cfg(test)]\nmod tests;\nmod body;\n";
+        assert!(declared_for_tests(declared, "tests"));
+        assert!(!declared_for_tests(declared, "body"));
+        assert!(!declared_for_tests("mod tests;\n", "tests"));
     }
 
     #[test]
