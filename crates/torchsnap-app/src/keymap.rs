@@ -38,6 +38,9 @@ pub fn all_bindings() -> Vec<KeyBinding> {
     let mut bindings = app_bindings();
     bindings.extend(windows::launcher::bindings());
     bindings.extend(windows::settings::bindings());
+    // Escape closes a modal wherever one opens, such as the install
+    // review of the settings window.
+    bindings.extend(torchsnap_ui::overlay::modal::bindings());
     bindings
 }
 

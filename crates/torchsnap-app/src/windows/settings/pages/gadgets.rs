@@ -44,6 +44,7 @@ use crate::models::install::InstallModel;
 use crate::models::settings::SettingsModel;
 use crate::ports::gadgets::{GadgetDescription, GadgetIconRef};
 use crate::shared::gadget_icon::gadget_icon;
+use crate::windows::settings::install as install_ui;
 use crate::windows::settings::{Settings, gadgets_model};
 
 /// The width of the slot after the switch. It is fixed so every switch
@@ -258,6 +259,13 @@ pub fn render(_window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
             )
         });
 
+    let restart = installs
+        .as_ref()
+        .and_then(|installs| install_ui::restart_bar(installs, cx));
+    let drop_zone = installs
+        .as_ref()
+        .map(|installs| install_ui::drop_area(installs, cx));
+
     let list = if rows.is_empty() {
         div()
             .px(px(4.))
@@ -309,7 +317,9 @@ pub fn render(_window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
                         ),
                 ),
         )
+        .children(restart)
         .children(error)
+        .children(drop_zone)
         .child(list)
         .into_any_element()
 }
@@ -1139,7 +1149,14 @@ mod tests {
         rig.gadgets.set_failures([("weather", "boom")]);
         let mut cx = open_gadgets(cx);
 
-        assert!(cx.debug_bounds("banner-action").is_none());
+        // The restart bar has a "Restart now" action of its own; the
+        // failure card must not add a Retry beside it.
+        let action = cx.debug_bounds("banner-action").expect("Restart now");
+        let bar = cx.debug_bounds("restart-bar").expect("the restart bar");
+        assert!(
+            bar.contains(&action.center()),
+            "the only action is the bar's"
+        );
     }
 
     #[gpui::test]
@@ -1293,9 +1310,10 @@ mod tests {
         let mut backward = crate::shell::testing::tab_order(&mut cx, false);
         backward.reverse();
 
-        // Five fixed sidebar items and the gadget's, then the row's
-        // switch, its permission line and Uninstall.
-        assert_eq!(forward.len(), 5 + 1 + 3);
+        // Five fixed sidebar items and the gadget's, the file picker
+        // of the drop zone, then the row's switch, its permission line
+        // and Uninstall.
+        assert_eq!(forward.len(), 5 + 1 + 3 + 1);
         assert_eq!(forward, backward);
     }
 }

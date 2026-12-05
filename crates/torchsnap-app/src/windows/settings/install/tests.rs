@@ -1,0 +1,250 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The install review, the drop zone and the restart bar in the open
+//! settings window, over a fake install port.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use gpui::{
+    AppContext as _, ExternalPaths, FileDropEvent, Modifiers, Pixels, Point, TestAppContext,
+    VisualTestContext,
+};
+use torchsnap_core::gadget_install::InstallRequestView;
+use torchsnap_core::gadget_install::decision::InstallDecision;
+use torchsnap_core::gadget_install::queue::RequestStateView;
+use torchsnap_core::gadget_install::review::build_review;
+use torchsnap_core::wasm::manifest::Manifest;
+use torchsnap_platform::Platform;
+
+use crate::app_state::{AppState, Models};
+use crate::models::launcher_session::LauncherSession;
+use crate::shell::registry;
+use crate::shell::spec::OpenRequest;
+use crate::test_support::gadgets::{FakeGadgets, gadgets_model};
+use crate::test_support::install::{FakeInstall, install_model, pending_gadget, request};
+use crate::test_support::settings::{FakeSettings, settings_model};
+use crate::windows::settings::Settings;
+use torchsnap_core::gadget_install::pending::PendingKind;
+
+fn ready_request(id: &str) -> InstallRequestView {
+    let manifest = Manifest::parse(
+        r#"
+        [gadget]
+        id = "weather"
+        name = "Weather"
+        description = "Forecasts"
+        version = "1.0.0"
+        wasm = "gadget.wasm"
+        icon = "heroicons:beaker"
+        "#,
+    )
+    .expect("the test manifest parses");
+    let mut view = request(id);
+    view.state = RequestStateView::Ready {
+        review: Box::new(build_review(
+            &manifest,
+            Path::new("/d/weather.torchsnap"),
+            None,
+            &InstallDecision::Fresh,
+        )),
+    };
+    view
+}
+
+fn open_with(
+    cx: &mut TestAppContext,
+    queue: Vec<InstallRequestView>,
+    pending: Vec<(&'static str, torchsnap_core::gadget_install::PendingGadget)>,
+) -> (Arc<FakeInstall>, VisualTestContext) {
+    let gadget_fake = FakeGadgets::new(Vec::new());
+    let install_fake = FakeInstall::new(queue, pending);
+    let (gadget_port, install_port) = (gadget_fake, install_fake.clone());
+    cx.update(|cx| {
+        let settings = settings_model(FakeSettings::new([]), cx);
+        let gadgets = gadgets_model(gadget_port, settings.clone(), cx);
+        let launcher_session = cx.new(|_| LauncherSession::default());
+        let mut state = AppState::new(Platform::unsupported());
+        state.models = Some(Models {
+            settings,
+            gadgets,
+            launcher_session,
+        });
+        cx.set_global(state);
+        let installs = install_model(install_port, cx);
+        crate::install::provide(installs, cx);
+        crate::windows::settings::init(cx);
+        cx.bind_keys(crate::keymap::all_bindings());
+    });
+    let request = OpenRequest::Settings {
+        section: Some("gadgets".to_owned()),
+    };
+    cx.update(|cx| registry::open(request, cx)).expect("opens");
+    let handle = cx
+        .update(|cx| registry::window_handle::<Settings>(cx))
+        .expect("the window is open");
+    let visual = VisualTestContext::from_window(handle.into(), cx);
+    visual.run_until_parked();
+    (install_fake, visual)
+}
+
+fn error_message(cx: &mut VisualTestContext) -> Option<String> {
+    cx.update(|_, cx| {
+        crate::install::model(cx)
+            .read(cx)
+            .error()
+            .map(|error| error.message.clone())
+    })
+}
+
+fn calls(fake: &FakeInstall, prefix: &str) -> Vec<String> {
+    fake.calls()
+        .into_iter()
+        .filter(|call| call.starts_with(prefix))
+        .collect()
+}
+
+fn drop_files(cx: &mut VisualTestContext, files: &[&str]) {
+    let zone = cx
+        .debug_bounds("install-drop-zone")
+        .expect("the drop zone is on the page");
+    let position: Point<Pixels> = zone.center();
+    let paths = ExternalPaths(files.iter().map(PathBuf::from).collect());
+    cx.simulate_event(FileDropEvent::Entered { position, paths });
+    cx.simulate_event(FileDropEvent::Submit { position });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn no_request_means_no_review(cx: &mut TestAppContext) {
+    let (_, mut cx) = open_with(cx, Vec::new(), Vec::new());
+    assert!(cx.debug_bounds("modal-card").is_none());
+}
+
+#[gpui::test]
+fn the_first_request_of_the_queue_is_reviewed(cx: &mut TestAppContext) {
+    let (_, mut cx) = open_with(cx, vec![ready_request("r1"), request("r2")], Vec::new());
+    assert!(cx.debug_bounds("modal-card").is_some());
+}
+
+/// A click on the primary button, which sits at the card's bottom right.
+/// The modal's buttons have no selector of their own.
+fn click_primary(cx: &mut VisualTestContext) {
+    let card = cx.debug_bounds("modal-card").expect("the card is drawn");
+    cx.simulate_click(
+        gpui::point(card.right() - gpui::px(50.), card.bottom() - gpui::px(32.)),
+        Modifiers::none(),
+    );
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_primary_button_installs_the_reviewed_request(cx: &mut TestAppContext) {
+    let (fake, mut cx) = open_with(cx, vec![ready_request("r1"), request("r2")], Vec::new());
+    click_primary(&mut cx);
+    assert_eq!(calls(&fake, "confirm"), ["confirm r1"]);
+}
+
+#[gpui::test]
+fn escape_dismisses_the_reviewed_request_without_installing(cx: &mut TestAppContext) {
+    let (fake, mut cx) = open_with(cx, vec![ready_request("r1"), request("r2")], Vec::new());
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(fake.calls(), ["dismiss r1"]);
+}
+
+#[gpui::test]
+fn a_request_still_staging_offers_no_install(cx: &mut TestAppContext) {
+    let (fake, mut cx) = open_with(cx, vec![request("r1")], Vec::new());
+    click_primary(&mut cx);
+    assert!(calls(&fake, "confirm").is_empty());
+}
+
+#[gpui::test]
+fn the_restart_bar_counts_the_pending_changes_and_restarts(cx: &mut TestAppContext) {
+    let (fake, mut cx) = open_with(
+        cx,
+        Vec::new(),
+        vec![
+            ("weather", pending_gadget(PendingKind::Installed)),
+            ("forecast", pending_gadget(PendingKind::Uninstalled)),
+        ],
+    );
+    assert!(cx.debug_bounds("restart-bar").is_some());
+    let action = cx.debug_bounds("banner-action").expect("Restart now");
+    cx.simulate_click(action.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(fake.calls(), ["restart "]);
+}
+
+#[gpui::test]
+fn without_pending_changes_there_is_no_restart_bar(cx: &mut TestAppContext) {
+    let (_, mut cx) = open_with(cx, Vec::new(), Vec::new());
+    assert!(cx.debug_bounds("restart-bar").is_none());
+}
+
+#[gpui::test]
+fn dropped_archives_go_to_the_queue_as_a_drop(cx: &mut TestAppContext) {
+    let (fake, mut cx) = open_with(cx, Vec::new(), Vec::new());
+    drop_files(&mut cx, &["/d/a.torchsnap", "/d/b.torchsnap"]);
+    assert_eq!(
+        calls(&fake, "submit"),
+        ["submit SettingsDrop /d/a.torchsnap /d/b.torchsnap"]
+    );
+    assert_eq!(error_message(&mut cx), None);
+}
+
+#[gpui::test]
+fn a_mixed_drop_is_rejected_with_a_banner_and_queues_nothing(cx: &mut TestAppContext) {
+    let (fake, mut cx) = open_with(cx, Vec::new(), Vec::new());
+    drop_files(&mut cx, &["/d/a.torchsnap", "/d/readme.txt"]);
+    assert!(calls(&fake, "submit").is_empty());
+    assert_eq!(
+        error_message(&mut cx).as_deref(),
+        Some("Only .torchsnap files can be installed as gadgets.")
+    );
+    assert!(
+        cx.debug_bounds("banner-dismiss").is_some(),
+        "the banner shows"
+    );
+}
+
+#[gpui::test]
+fn the_file_picker_queues_the_chosen_archives_as_a_pick(cx: &mut TestAppContext) {
+    let (fake, mut cx) = open_with(cx, Vec::new(), Vec::new());
+    let button = cx.debug_bounds("install-pick").expect("the picker button");
+    cx.simulate_click(button.center(), Modifiers::none());
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.files && !options.directories && options.multiple);
+        Some(vec![PathBuf::from("/d/a.torchsnap")])
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        calls(&fake, "submit"),
+        ["submit SettingsPicker /d/a.torchsnap"]
+    );
+}
+
+#[gpui::test]
+fn a_picked_file_that_is_no_archive_is_rejected_with_the_banner(cx: &mut TestAppContext) {
+    let (fake, mut cx) = open_with(cx, Vec::new(), Vec::new());
+    let button = cx.debug_bounds("install-pick").expect("the picker button");
+    cx.simulate_click(button.center(), Modifiers::none());
+    cx.simulate_path_prompt_response(|_| Some(vec![PathBuf::from("/d/readme.txt")]));
+    cx.run_until_parked();
+    assert!(calls(&fake, "submit").is_empty());
+    assert!(error_message(&mut cx).is_some());
+}
+
+#[gpui::test]
+fn a_cancelled_picker_does_nothing(cx: &mut TestAppContext) {
+    let (fake, mut cx) = open_with(cx, Vec::new(), Vec::new());
+    let button = cx.debug_bounds("install-pick").expect("the picker button");
+    cx.simulate_click(button.center(), Modifiers::none());
+    cx.simulate_path_prompt_response(|_| None);
+    cx.run_until_parked();
+    assert!(fake.calls().is_empty());
+    assert_eq!(error_message(&mut cx), None);
+}

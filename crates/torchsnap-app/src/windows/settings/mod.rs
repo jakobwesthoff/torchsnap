@@ -248,7 +248,9 @@ impl Render for Settings {
                                 .child(page),
                         ),
                     ),
-            );
+            )
+            // A direct child of the root, as the modal's scrim needs.
+            .children(install::review_modal(cx));
         Self::on_actions(root, cx)
     }
 }
