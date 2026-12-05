@@ -1795,9 +1795,11 @@ fn an_image_in_a_row_of_an_inline_frame_takes_a_third_of_it_too(cx: &mut TestApp
 
 #[gpui::test]
 fn a_box_the_inline_room_caps_follows_the_align_of_its_stack(cx: &mut TestAppContext) {
-    // The viewport of an inline frame is 140 points, so its box is 186.67 wide
-    // in a column of 448 (480 less the frame's padding of 16 each side).
-    let (column_width, box_width) = (448.0, 140.0 * 4.0 / 3.0);
+    // The content of an inline frame is 140 points less the frame's padding
+    // above and below high, so its box is that wide at 4:3 in a column of
+    // 448 (480 less the frame's padding of 16 each side).
+    let content_height = 140.0 - 2.0 * HOST.frame_padding_y;
+    let (column_width, box_width) = (448.0, content_height * 4.0 / 3.0);
     for (align, offset) in [
         (ui::Align::Start, 0.0),
         (ui::Align::Center, (column_width - box_width) / 2.0),
@@ -1830,6 +1832,10 @@ fn a_box_the_inline_room_caps_follows_the_align_of_its_stack(cx: &mut TestAppCon
         assert!(
             (f32::from(image.size.width) - box_width).abs() < 0.6,
             "{align:?}: the box is {image:?}"
+        );
+        assert!(
+            image.bottom() + px(HOST.frame_padding_y) <= frame.bottom() + px(0.5),
+            "{align:?}: the frame cuts the box: {image:?} in {frame:?}"
         );
         let left = f32::from(image.left() - frame.left());
         assert!(

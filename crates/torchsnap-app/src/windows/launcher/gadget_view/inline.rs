@@ -35,6 +35,10 @@ pub const FRAME_ID: &str = "inline-view";
 /// The same for the box that holds the content inside the frame.
 pub const CONTENT_ID: &str = "inline-content";
 
+/// The height the frame's content takes at most: the frame's maximum less
+/// its padding above and below.
+const CONTENT_MAX_HEIGHT: f32 = INLINE_MAX_HEIGHT - 2.0 * HOST.frame_padding_y;
+
 /// Room left and right of the content, and the selection border's width.
 const PADDING_X: f32 = 16.0;
 const BORDER: f32 = 2.0;
@@ -198,7 +202,7 @@ impl<I: Eq + Hash + 'static> RenderOnce for InlineFrame<I> {
                 spoken: false,
                 stops: false,
                 state: SharedString::new_static("inline"),
-                cap: Cap::Points(INLINE_MAX_HEIGHT),
+                cap: Cap::Points(CONTENT_MAX_HEIGHT),
                 fits_parent: false,
             },
         );
