@@ -10,6 +10,8 @@ Amends [25. Host-managed plugin enable/disable lifecycle](0025-host-managed-plug
 
 Amended by [64. Retry a failed gadget enable from Settings](0064-retry-a-failed-gadget-enable-from-settings.md)
 
+Amended by [112. Turn a gadget off when its component crashes](0112-turn-a-gadget-off-when-its-component-crashes.md)
+
 ## Context
 
 When a gadget's `enable()` returned `Err`, the host set the gadget's

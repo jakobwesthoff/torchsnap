@@ -195,6 +195,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   code and data the app ships.
 - The slider takes PageUp and PageDown. Each moves a tenth of the range
   in whole steps, at least one step and at most ten.
+- A gadget whose code crashes is turned off: its switch in Settings goes
+  off and stays off after a restart, and the launcher shows
+  "<gadget> crashed and was turned off" until it is dismissed. Settings
+  show the cause under the off switch and on the gadget's page until the
+  gadget is turned on again, which starts it with a fresh instance, or
+  Torchsnap restarts. The crash is written to the developer console with
+  its backtrace.
 
 ### Changed
 
@@ -324,6 +331,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `just doctor` lists ripgrep and git as required tools, which `just lint`
   needs. A test in `tools/tests/` fails when a tool that `just fullcycle`
   calls is missing from the doctor list.
+- Quitting no longer calls `disable()` of a gadget that is not running, and
+  does not wait for gadgets that have nothing to disable. A gadget whose
+  `enable()` is still running is waited for before its `disable()` runs.
 
 ### Removed
 
@@ -633,6 +643,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   under `/Volumes`) updates itself. Only a copy that runs from a
   read-only volume, such as the mounted disk image, is told to move to
   the Applications folder or to download the new version.
+- Switching a gadget off while it starts no longer runs its `disable()`
+  during its `enable()`. Quitting while a gadget starts no longer leaves it
+  enabled without its `disable()` having run.
 
 ## [0.16.0] - 2026-11-06
 

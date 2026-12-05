@@ -409,11 +409,8 @@ does not block them later.
   store and all guest state (ADR 0033, `bridge.rs` disable path).
 - A failed guest call poisons the component: wasmtime 49 marks the store as
   trapped, and every later call fails with `Trap::CannotEnterComponent`.
-  The bridge only logs a failed `search()` or returns the `execute()`
-  error; it keeps the instance, and the gadget stays unreachable until it
-  is disabled. Only a trap in `enable()` tears the instance down
-  (ADR 0033). This affects every gadget and is tracked in
-  `01M40NWEJXKMGYHXPF0JDJMRE4-trapped-gadget-stays-enabled-but-can-never-be-called-again.md`.
+  The bridge tears the instance down at once and the host turns the gadget
+  off (ADR 0112); the guest's `disable()` does not run on that instance.
 - `clear_caps` (`wasm/runtime/instance.rs`) is the only cleanup hook that
   runs synchronously at disable before the store is freed, and it only
   knows SQL handles. The host's resource `drop` (when the guest drops a

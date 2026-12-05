@@ -14,6 +14,8 @@ Amended by [102. Run gadget and untrusted-input port calls of windows on core's 
 
 Amended by [103. Take the bridge's foreground from its queue and keep ask off async tasks](0103-take-the-bridges-foreground-from-its-queue-and-keep-ask-off-async-tasks.md)
 
+Amended by [112. Turn a gadget off when its component crashes](0112-turn-a-gadget-off-when-its-component-crashes.md)
+
 ## Context
 
 In the GPUI build (ADR 73) all UI state lives on the main thread and is
