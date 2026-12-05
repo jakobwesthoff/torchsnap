@@ -13,6 +13,7 @@ use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
 use gpui::{App, Global};
 use torchsnap_core::console::{self, Batch, Collector, Level, Value};
+use torchsnap_core::settings::SettingsStore;
 use torchsnap_core::settings::notifier::SettingsNotifier;
 
 use crate::log::RecordSink;
@@ -36,6 +37,12 @@ pub struct CoreConsole {
 impl CoreConsole {
     pub fn new(collector: Collector, dir: PathBuf) -> Self {
         Self { collector, dir }
+    }
+
+    /// The collector this port reads, for tests that look at what the
+    /// port wrote.
+    pub fn collector(&self) -> &Collector {
+        &self.collector
     }
 
     fn take_crash_note_now(&self) -> Option<CrashNote> {
@@ -188,10 +195,15 @@ pub fn start(cx: &mut App) {
         log::error!("the console cannot start: {error:#}");
         return;
     }
-    let notifier = Arc::new(SettingsNotifier::new());
-    let collector = console::start(store.as_ref(), &notifier);
+    install(&dir, store.as_ref(), cx);
+}
 
-    let port = Arc::new(CoreConsole::new(collector.clone(), dir));
+/// Everything [`start`] does once the runtime runs.
+fn install(dir: &Path, store: &dyn SettingsStore, cx: &mut App) {
+    let notifier = Arc::new(SettingsNotifier::new());
+    let collector = console::start(store, &notifier);
+
+    let port = Arc::new(CoreConsole::new(collector.clone(), dir.to_path_buf()));
     crate::log::attach_sink(port.clone());
     crate::log::set_collecting(collector.is_enabled());
     follow_setting(&notifier, collector.is_enabled());
@@ -402,6 +414,53 @@ mod tests {
                 .iter()
                 .any(|r| r.message == "tray trouble")
         );
+    }
+
+    fn store_with(dir: &tempfile::TempDir, enabled: Option<bool>) -> Arc<dyn SettingsStore> {
+        let store: Arc<dyn SettingsStore> = Arc::new(
+            torchsnap_core::settings::FileSettingsStore::open(dir.path().join("settings.json"))
+                .expect("opens"),
+        );
+        if let Some(enabled) = enabled {
+            store.set(console::SETTING_KEY, serde_json::json!(enabled));
+        }
+        store
+    }
+
+    #[gpui::test]
+    fn the_start_step_with_the_setting_on_collects_from_the_first_record(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = store_with(&dir, Some(true));
+
+        cx.update(|cx| install(dir.path(), store.as_ref(), cx));
+
+        let early = cx.update(|cx| cx.global::<EarlyConsole>().collector.clone());
+        early
+            .log()
+            .write(Level::Error, "app.start", "first step", vec![], None);
+        assert!(early.records().iter().any(|r| r.message == "first step"));
+        assert!(cx.update(|cx| cx.global::<ConsoleHandle>().0.enabled()));
+    }
+
+    #[gpui::test]
+    fn the_start_step_with_the_setting_off_or_unset_collects_nothing(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        for stored in [Some(false), None] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let store = store_with(&dir, stored);
+
+            cx.update(|cx| install(dir.path(), store.as_ref(), cx));
+
+            let early = cx.update(|cx| cx.global::<EarlyConsole>().collector.clone());
+            early
+                .log()
+                .write(Level::Error, "app.start", "first step", vec![], None);
+            assert!(early.is_empty(), "{stored:?}");
+            assert!(!cx.update(|cx| cx.global::<ConsoleHandle>().0.enabled()));
+        }
     }
 
     #[test]

@@ -194,6 +194,8 @@ pub fn start(
     let logging = Arc::new(LoggingSystem::start());
 
     let mut host = GadgetHost::new(Arc::clone(&settings), Arc::clone(&frecency));
+    // Each gadget slot takes the console handle when the gadget is
+    // registered, so the handle has to be in before the first one.
     host.set_console(collector.log());
     let context = ProvisioningContext {
         services: Arc::clone(&services),
