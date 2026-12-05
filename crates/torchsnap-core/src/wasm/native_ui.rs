@@ -14,7 +14,7 @@
 
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use torchsnap_gadget_ui::{Effect, ViewInfo};
 
@@ -98,6 +98,8 @@ impl LaneTarget for NativeUiTarget {
     }
 
     fn settle(&self, _events: &[Queued], _result: &Result<(), String>) {}
+
+    fn settle_late(&self, _events: &[Queued], _result: Result<(), String>, _took: Duration) {}
 
     fn deliver(&self, _id: RequestId) -> bool {
         false

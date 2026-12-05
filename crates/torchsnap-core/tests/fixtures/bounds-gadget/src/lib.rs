@@ -204,6 +204,16 @@ fn execute(command: String) -> Result<Vec<Effect>, String> {
             black_box(0u64);
         }
     }
+    if command == "late" {
+        // Answers after the launcher stopped waiting for the action, with
+        // effects a late answer may and may not still carry out.
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        return Ok(vec![
+            Effect::ShowMessage("done".to_owned()),
+            Effect::RefreshSearch,
+            Effect::OpenSettings,
+        ]);
+    }
     Ok(Vec::new())
 }
 

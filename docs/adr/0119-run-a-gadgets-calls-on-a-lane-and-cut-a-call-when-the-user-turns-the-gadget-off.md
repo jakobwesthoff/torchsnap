@@ -39,8 +39,12 @@ not go through the lane.
 A caller that waits for a lane call waits at most 3 seconds for the call to
 start; a call that has not started by then is removed and never runs. Once it
 has started, the caller waits 10 seconds plus 2, the slow time of a
-`gadget-events` call and a margin, not the call's limit of 120 seconds. A call
-whose caller gave up keeps running, and its effects are dropped.
+`gadget-events` call and a margin, not the call's limit of 120 seconds, and
+then reads "the gadget is still working on it". A call whose caller gave up
+keeps running. When it answers, its effects are judged as a background call's
+under the call's stamp (`show-message` and `dismiss` while the launcher is
+shown and nothing happened since, `refresh-search` and the problem effects
+always), and one warn record names the effects applied and dropped.
 
 A gadget that asks to be called again (`wake-gadget`) is called no earlier
 than 50 ms after its last call returned. After 200 such calls in a row the

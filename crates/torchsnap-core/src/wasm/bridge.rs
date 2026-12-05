@@ -1309,9 +1309,10 @@ impl WasmGadgetBridge {
                 anyhow::anyhow!("gadget {call}() returned error: {message}")
             }
             LaneError::Closed => anyhow::anyhow!("the gadget was turned off"),
-            LaneError::NotStarted | LaneError::NoAnswer => {
-                anyhow::anyhow!("the gadget did not answer in time")
-            }
+            LaneError::NotStarted => anyhow::anyhow!("the gadget did not answer in time"),
+            // The call goes on, and its answer still reaches the launcher as
+            // a background call's would.
+            LaneError::NoAnswer => anyhow::anyhow!("the gadget is still working on it"),
             LaneError::Panicked => anyhow::anyhow!("the gadget's call failed in the host"),
         }
     }
@@ -5651,6 +5652,56 @@ migrations = ["migrations/001_init.sql"]
 
         assert!(failed, "a call that did not answer is an error");
         assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        bridge.disable();
+    }
+
+    /// An action whose caller stopped waiting goes on, and its answer is
+    /// carried out as a background call's under the action's stamp.
+    #[test]
+    fn a_late_action_answer_shows_its_line_and_drops_what_needs_its_caller() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let limits = crate::wasm::runtime::limits::GuestLimits {
+            long_slow: std::time::Duration::from_millis(10),
+            ..Default::default()
+        };
+        let (bridge, collector, _causes) = cutting_bridge_under(
+            tmp.path(),
+            WasmRuntime::with_limits(limits).expect("runtime"),
+        );
+        let applied = recording_sink(&bridge);
+        let stamp = crate::gadgets::UserStamp {
+            value: 7,
+            user_event_at: std::time::Instant::now(),
+        };
+
+        let error = ErasedSearch::execute_stamped(&*bridge, "late", Some(stamp))
+            .expect_err("the caller stops waiting before the answer");
+
+        assert_eq!(format!("{error:#}"), "the gadget is still working on it");
+        let (gadget, late_stamp, effects) = applied
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the late answer is carried out");
+        assert_eq!(gadget, "bounds-gadget");
+        assert_eq!(late_stamp, Some(stamp));
+        assert_eq!(
+            effects,
+            [Effect::ShowMessage("done".into()), Effect::RefreshSearch]
+        );
+        let lane_warnings: Vec<String> = collector
+            .records()
+            .into_iter()
+            .filter(|record| record.target == "gadget.lane" && record.level == Level::Warn)
+            .map(|record| record.message.clone())
+            .collect();
+        assert!(
+            lane_warnings
+                .iter()
+                .any(|message| message.starts_with("An action answered after")
+                    && message.ends_with(
+                        "applied: show-message, refresh-search; dropped: open-settings"
+                    )),
+            "{lane_warnings:?}"
+        );
         bridge.disable();
     }
 

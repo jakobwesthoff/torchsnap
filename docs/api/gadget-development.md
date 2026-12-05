@@ -801,8 +801,12 @@ the gadget as an `action` event that runs alone in its own `update` call
 empty, the host logs it and keeps the launcher open without calling the
 gadget. The launcher waits at most 3 seconds for the call to start and
 then 12 seconds, the call's [slow time](#limits) plus 2 seconds; a call
-that does not answer in that time fails the action with "the gadget did
-not answer in time" and goes on running.
+that does not start in time fails the action with "the gadget did not
+answer in time", one that does not answer in time with "the gadget is
+still working on it". The call goes on, and its answer is carried out as
+a task's message would be: a `show_message` or `dismiss` still reaches
+the launcher while it is shown and nothing was done in it since, and
+`open_view` or `open_settings` are dropped.
 
 ---
 

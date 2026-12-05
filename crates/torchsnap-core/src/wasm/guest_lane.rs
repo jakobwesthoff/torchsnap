@@ -482,6 +482,64 @@ impl LaneTarget for GuestTarget {
         }
     }
 
+    /// An action, shortcut or settings action whose caller stopped waiting
+    /// answered after all. Its effects are judged as a background call's
+    /// under the call's stamp: a footer line or a dismiss still reaches a
+    /// launcher the user has not touched since, the gadget-wide effects
+    /// apply, and what has no meaning without the caller goes. One record
+    /// says what happened, since the caller already showed that the gadget
+    /// was still working.
+    fn settle_late(&self, events: &[Queued], result: Result<GadgetUpdate, String>, took: Duration) {
+        let what = match events.first().map(|queued| &queued.event) {
+            Some(Event::Action(_)) => "An action",
+            Some(Event::Shortcut(_)) => "A shortcut",
+            Some(Event::SettingsAction(_)) => "A settings action",
+            _ => "A call",
+        };
+        let seconds = took.as_secs_f64();
+        let update = match result {
+            Ok(update) => update,
+            Err(message) => {
+                crate::record!(
+                    self.console,
+                    Warn,
+                    "gadget.lane";
+                    "{what} answered with an error after {seconds:.1} s, \
+                     when its caller had stopped waiting: {message}"
+                );
+                return;
+            }
+        };
+        let stamp = call_stamp(events).filter(|stamp| stamp.is_alive(self.clock.now()));
+        let effects = outcome_of(update.effects, &self.console).effects;
+        let judged = judge_background(stamp.is_some(), effects);
+        let applied: Vec<&str> = judged.honoured.iter().map(Effect::name).collect();
+        let dropped: Vec<&str> = judged.dropped.iter().map(|(name, _)| *name).collect();
+        let list = |names: &[&str]| {
+            if names.is_empty() {
+                "none".to_owned()
+            } else {
+                names.join(", ")
+            }
+        };
+        crate::record!(
+            self.console,
+            Warn,
+            "gadget.lane";
+            "{what} answered after {seconds:.1} s, when its caller had stopped waiting; \
+             applied: {}; dropped: {}",
+            list(&applied),
+            list(&dropped)
+        );
+        if judged.honoured.is_empty() {
+            return;
+        }
+        match self.links.upgrade() {
+            Some(links) => links.honour(stamp, judged.honoured),
+            None => self.debug("the gadget was torn down before its effects were applied"),
+        }
+    }
+
     fn deliver(&self, id: RequestId) -> bool {
         // The instance marks the outcome as handed over once it holds the
         // store, so the request is only looked at here.

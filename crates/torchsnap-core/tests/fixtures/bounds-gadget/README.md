@@ -24,7 +24,9 @@ the published list while the lane runs a call that never ends.
 
 A `setting-changed` event of `gadget-events.update` with the key
 `loop_enable` makes the next `enable()` compute forever. An `action`
-event with the command `loop` computes forever.
+event with the command `loop` computes forever; one with `late` sleeps
+3 s and then answers `show-message("done")`, `refresh-search` and
+`open-settings`.
 
 The probe `loop` (the action `loop\n<payload>`) computes forever; every
 other probe answers an empty string. The tests send it on the instance;

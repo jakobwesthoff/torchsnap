@@ -902,6 +902,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An action that runs longer than the launcher waits for it no longer
+  loses its answer: the launcher says "the gadget is still working on
+  it", and when the action answers, its footer line or dismiss still
+  reaches the launcher if it is shown and nothing was done in it since.
+  The gadget's console names what was applied and what was dropped.
 - A view's footer line that the launcher held back, since a view gets
   one line per 2 seconds, is no longer dropped without a trace: the
   gadget's console gets a warning with its text, at most one per 2

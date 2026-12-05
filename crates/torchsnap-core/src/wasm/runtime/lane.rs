@@ -104,6 +104,10 @@ pub(crate) trait LaneTarget: Send + Sync + 'static {
     /// background call. Runs before the result goes to a waiting caller.
     fn settle(&self, events: &[Queued], result: &Result<Self::Update, String>);
 
+    /// The answer of a call whose caller gave up waiting, `took` after it
+    /// started. Runs after `settle`.
+    fn settle_late(&self, events: &[Queued], result: Result<Self::Update, String>, took: Duration);
+
     /// Marks the outcome of a request as handed to the coming call.
     /// `false` when the request is gone, so its completion is dropped.
     fn deliver(&self, id: RequestId) -> bool;
@@ -732,9 +736,10 @@ impl<R> Awaiter<R> {
         claimed
     }
 
-    /// Hands the answer over. `false` when nobody waits for it any more.
-    fn answer(self, result: Result<R, LaneError>) -> bool {
-        self.reply.send(result).is_ok()
+    /// Hands the answer over. Gives it back when nobody waits for it any
+    /// more.
+    fn answer(self, result: Result<R, LaneError>) -> Option<Result<R, LaneError>> {
+        self.reply.send(result).err().map(|unsent| unsent.0)
     }
 }
 
@@ -1012,7 +1017,7 @@ impl<T: LaneTarget> Shared<T> {
                     Ok(Err(message)) => Err(LaneError::Failed(message)),
                     Err(_) => Err(LaneError::Panicked),
                 };
-                if !awaiter.answer(result) {
+                if awaiter.answer(result).is_some() {
                     self.target
                         .debug("a stats caller gave up before the answer");
                 }
@@ -1058,6 +1063,7 @@ impl<T: LaneTarget> Shared<T> {
             return;
         }
 
+        let started = self.clock.now();
         let outcome = catch_unwind(AssertUnwindSafe(|| {
             crate::panics::recovering(|| self.target.update(&events))
         }));
@@ -1090,10 +1096,16 @@ impl<T: LaneTarget> Shared<T> {
 
         if let Some(awaiter) = awaiter {
             let answer = result.map_err(LaneError::Failed);
-            if !awaiter.answer(answer) {
-                self.target
-                    .debug("a caller gave up before the answer; its effects are dropped");
-            }
+            // The caller gave up waiting, and the call went on. Its answer
+            // goes to the target, which carries out what a background call
+            // may still do.
+            let late = match awaiter.answer(answer) {
+                Some(Ok(update)) => Ok(update),
+                Some(Err(LaneError::Failed(message))) => Err(message),
+                Some(Err(_)) | None => return,
+            };
+            let took = self.clock.now().saturating_duration_since(started);
+            self.target.settle_late(&events, late, took);
         }
     }
 }
@@ -1157,7 +1169,13 @@ mod tests {
         panic_on_session: AtomicBool,
         /// The gadget-wide effects of view calls.
         honoured_view: Mutex<Vec<torchsnap_gadget_ui::Effect>>,
+        /// The answers that came after their caller gave up, with their
+        /// events.
+        late: Mutex<Vec<LateAnswer>>,
     }
+
+    /// The events of a call whose caller gave up, and its answer.
+    type LateAnswer = (Vec<Event>, Result<Echo, String>);
 
     impl Fake {
         /// The next call blocks inside the target. Returns the signal that
@@ -1314,6 +1332,11 @@ mod tests {
 
         fn wants_wake(update: &Echo) -> bool {
             update.wake
+        }
+
+        fn settle_late(&self, events: &[Queued], result: Result<Echo, String>, _took: Duration) {
+            let events = events.iter().map(|queued| queued.event.clone()).collect();
+            self.late.lock().unwrap().push((events, result));
         }
 
         fn settle(&self, events: &[Queued], _result: &Result<Echo, String>) {
@@ -1715,17 +1738,19 @@ mod tests {
         release.send(()).unwrap();
 
         assert_eq!(result.unwrap_err(), LaneError::NoAnswer);
-        // The note is written after the call returned and its answer found
-        // nobody; the lane is idle only once that is done.
+        // The answer goes to the target after the call returned and found
+        // nobody waiting; the lane is idle only once that is done.
         assert!(rig.lane.wait_idle(WAIT));
-        assert!(
-            rig.fake
-                .debugs
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|m| m.contains("gave up")),
-            "the dropped result is noted"
+        assert_eq!(
+            *rig.fake.late.lock().unwrap(),
+            [(
+                vec![action("slow")],
+                Ok(Echo {
+                    events: vec![action("slow")],
+                    wake: false,
+                })
+            )],
+            "the late answer is handed to the target"
         );
     }
 
