@@ -241,6 +241,3 @@ existing plugin recompiles cleanly against the SDK bump).
 - `01KQEWDADVNFGY90672X3E3FQ6-add-a-unix-domain-socket-transport-to-the-gadget-fetch-import.md` —
   deferred Unix socket transport, needed for Docker / podman / etc.
   plugins but not for ZeroTier.
-- `01KQF1AT1HE1EM7KFW6XA2RWFD-decide-whether-calculator-history-moves-to-the-shared-list-component.md`
-  — exploratory follow-up on whether the calculator plugin's
-  history view should migrate to the shared `<List>` component.
