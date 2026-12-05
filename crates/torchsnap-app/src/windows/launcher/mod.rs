@@ -673,7 +673,8 @@ impl Render for Launcher {
         let mascot_element = mascot.zip(mascot_placement).map(|(prepared, placement)| {
             let overlay = self.mascot_info.clone();
             let alt = prepared.info.map(|info| info.alt).unwrap_or_default();
-            LauncherMascot::new(prepared.image, placement, move |_, cx| {
+            let name = alt.clone();
+            LauncherMascot::new(prepared.image, placement, name, move |_, cx| {
                 if !alt.is_empty() {
                     overlay.update(cx, |overlay, cx| overlay.show(alt.clone(), cx));
                 }
@@ -2372,7 +2373,7 @@ mod tests {
 
     fn show_a_mascot_with_alt(alt: &str, cx: &mut VisualTestContext) {
         let path = mascot::image_path(
-            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../public/images/mascot"),
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/mascot"),
             "original",
             192,
         );

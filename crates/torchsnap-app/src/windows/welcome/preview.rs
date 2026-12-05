@@ -84,7 +84,7 @@ pub fn launcher_preview(mascot: Option<Arc<RenderImage>>, _cx: &App) -> impl Int
         .w(px(CARD_WIDTH))
         .mt(px(MASCOT_SIZE - FEET_DEPTH))
         .child(card)
-        .children(mascot.map(|image| LauncherMascot::new(image, mascot_placement(), |_, _| {})))
+        .children(mascot.map(|image| LauncherMascot::new(image, mascot_placement(), "", |_, _| {})))
 }
 
 #[cfg(test)]

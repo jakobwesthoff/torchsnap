@@ -195,7 +195,7 @@ mod tests {
         );
         assert_eq!(
             resources.resolve(ResourceName::MascotDerived),
-            Some(repo.join("src/derived"))
+            Some(repo.join("assets/mascot"))
         );
         assert_eq!(resources.resolve(ResourceName::Gadgets), None);
     }

@@ -17,7 +17,9 @@ assets/document-icon/gadget-document.icns gadget-document.icns
 # Staged by `just stage-bundled-gadgets` from gadgets/bundled.toml.
 target/bundled-gadgets/*.torchsnap gadgets
 
-# The mascot images and the derived data are read from the paths the
-# React frontend uses until the removal of src/ moves them.
-public/images/mascot mascot/images
-src/derived/*.json mascot/derived
+# The mascot images and their data share assets/mascot/. occasions.json
+# is compiled into the binary and stays out of the bundle.
+assets/mascot/*.webp mascot/images
+assets/mascot/mascots.json mascot/derived/mascots.json
+assets/mascot/mascot-groups.json mascot/derived/mascot-groups.json
+assets/mascot/timezone-coordinates.json mascot/derived/timezone-coordinates.json

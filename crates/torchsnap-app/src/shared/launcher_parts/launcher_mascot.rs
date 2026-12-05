@@ -6,11 +6,15 @@
 //! box `mascot::place` computed, relative to the card's top left corner.
 //! The parent must be positioned at the card's corner. A double click on
 //! the image calls `on_info`, the way to the info overlay; it is not
-//! offered anywhere else.
+//! offered anywhere else. The image is named by the variant's alt text, so
+//! assistive technology reaches that text without the double click.
 
 use std::sync::Arc;
 
-use gpui::{App, ImageSource, MouseButton, RenderImage, Window, div, img, prelude::*, px};
+use gpui::{
+    App, ImageSource, MouseButton, RenderImage, SharedString, Window, div, img, prelude::*, px,
+};
+use torchsnap_ui::a11y::{Accessible, Role};
 
 use super::mascot::MascotPlacement;
 
@@ -20,18 +24,31 @@ type InfoHandler = Box<dyn Fn(&mut Window, &mut App)>;
 pub struct LauncherMascot {
     image: Arc<RenderImage>,
     placement: MascotPlacement,
+    alt: SharedString,
     on_info: InfoHandler,
+}
+
+/// The node of the mascot. An empty alt text leaves the image out of the
+/// tree, as a nameless image would only be noise to a reader.
+fn accessible(alt: &str) -> Accessible {
+    if alt.is_empty() {
+        Accessible::new(Role::Image).hidden()
+    } else {
+        Accessible::labelled(Role::Image, alt.to_owned())
+    }
 }
 
 impl LauncherMascot {
     pub fn new(
         image: Arc<RenderImage>,
         placement: MascotPlacement,
+        alt: impl Into<SharedString>,
         on_info: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Self {
         Self {
             image,
             placement,
+            alt: alt.into(),
             on_info: Box::new(on_info),
         }
     }
@@ -40,7 +57,8 @@ impl LauncherMascot {
 impl RenderOnce for LauncherMascot {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let on_info = self.on_info;
-        div()
+        let node = accessible(&self.alt);
+        node.apply(div().id("launcher-mascot"))
             .absolute()
             .left(px(self.placement.left))
             .top(px(self.placement.top))
@@ -79,7 +97,7 @@ mod tests {
         &mut gpui::VisualTestContext,
     ) {
         let path = mascot::image_path(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../public/images/mascot"),
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/mascot"),
             "original",
             96,
         );
@@ -96,6 +114,7 @@ mod tests {
                 .child(LauncherMascot::new(
                     image.clone(),
                     placement,
+                    "Snappy waves a flag",
                     move |_, _| counted.set(counted.get() + 1),
                 ))
                 .into_any_element()
@@ -127,5 +146,18 @@ mod tests {
         assert_eq!(infos.get(), 0);
         press(inside, 2, cx);
         assert_eq!(infos.get(), 1);
+    }
+
+    #[test]
+    fn the_mascot_is_an_image_named_by_its_alt_text() {
+        assert_eq!(
+            accessible("Snappy waves a flag"),
+            Accessible::labelled(Role::Image, "Snappy waves a flag")
+        );
+    }
+
+    #[test]
+    fn a_mascot_without_alt_text_stays_out_of_the_tree() {
+        assert_eq!(accessible(""), Accessible::new(Role::Image).hidden());
     }
 }

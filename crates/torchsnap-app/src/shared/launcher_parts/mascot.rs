@@ -270,7 +270,7 @@ mod tests {
 
     #[test]
     fn a_mirrored_decode_is_the_plain_decode_flipped_left_to_right() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../public/images/mascot");
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/mascot");
         let path = image_path(&dir, "original", 96);
         let plain = decode(&path, false).expect("the export has the file");
         let mirrored = decode(&path, true).expect("the export has the file");

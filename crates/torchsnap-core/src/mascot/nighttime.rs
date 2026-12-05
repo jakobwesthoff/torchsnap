@@ -6,7 +6,7 @@
 //! approximate location.
 //!
 //! The location comes from the IANA time zone name through the
-//! coordinate table `src/derived/timezone-coordinates.json`. Three states
+//! coordinate table `assets/mascot/timezone-coordinates.json`. Three states
 //! of the sky are told apart: daylight, twilight (the sun between the
 //! horizon and 6 degrees below it) and night (below that). A zone without
 //! coordinates, such as `UTC`, falls back to fixed windows: night from
@@ -171,7 +171,7 @@ mod tests {
 
     const TABLE_JSON: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../src/derived/timezone-coordinates.json"
+        "/../../assets/mascot/timezone-coordinates.json"
     ));
 
     fn table() -> TimezoneCoordinates {

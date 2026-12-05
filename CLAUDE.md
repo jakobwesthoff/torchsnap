@@ -100,18 +100,22 @@ config.
 ## Mascots
 
 - The mascot set is made in the torchsnap-mascot repository. Its export
-  writes `public/images/mascot/*.webp`, `src/derived/mascots.json` and
-  `src/derived/mascot-groups.json` here; never edit them by hand. New or
-  changed mascots, groups, occasions, sizes, alt texts and ground anchors
-  are changed there and exported again.
-- `src/mascot/variants.ts` builds the pools from each mascot's `group`
-  and `occasions`, the groups' `seasonal` flag and
+  writes `assets/mascot/*.webp`, `assets/mascot/mascots.json` and
+  `assets/mascot/mascot-groups.json` here; never edit them by hand. New
+  or changed mascots, groups, occasions, sizes, alt texts and ground
+  anchors are changed there and exported again. The export is not the
+  source of `assets/mascot/timezone-coordinates.json`: `just
+  asset-timezone-data` generates it locally from the system's
+  `zone.tab`.
+- `crates/torchsnap-core/src/mascot/pools.rs` builds the pools from each
+  mascot's `group` and `occasions`, the groups' `seasonal` flag and
   `assets/mascot/occasions.json` (order, condition name and share per
-  occasion); `src/mascot/selection.ts` draws a character, then one of
-  its variants, by each mascot's `character` (ADR 58, 59). A new
+  occasion); `selection.rs` draws a character, then one of its
+  variants, by each mascot's `character` (ADR 58, 59, 81). A new
   seasonal group needs an entry in `occasions.json`, a new kind of
-  timing a condition in the registry `src/mascot/conditions.ts`.
-  `src/launcher/placement.ts` places a mascot by its `groundAnchor`.
+  timing a condition in `conditions.rs`. `place` in
+  `crates/torchsnap-app/src/shared/launcher_parts/mascot.rs` places a
+  mascot by its `groundAnchor`.
 
 ## App icon
 

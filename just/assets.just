@@ -9,9 +9,11 @@
 # All recipes are incremental — they skip outputs that are already up
 # to date relative to their sources.
 #
-# The mascot images in public/images/mascot/ and their data in
-# src/derived/mascots.json come from the torchsnap-mascot repository
+# The mascot images and their data in assets/mascot/ (`mascots.json`,
+# `mascot-groups.json`) come from the torchsnap-mascot repository
 # (`just export <torchsnap checkout>` there) and are tracked as they are.
+# `timezone-coordinates.json` in the same folder is not exported: the
+# `asset-timezone-data` recipe generates it locally from `zone.tab`.
 
 # Generate all assets (timezone data, tray icon, bang data)
 assets: asset-timezone-data asset-tray-icon asset-bang-data
@@ -138,7 +140,7 @@ asset-timezone-data:
     #!/usr/bin/env bash
     set -euo pipefail
     src="/usr/share/zoneinfo/zone.tab"
-    dst="src/derived/timezone-coordinates.json"
+    dst="assets/mascot/timezone-coordinates.json"
 
     if [ ! -f "$src" ]; then
         echo "Error: $src not found. This recipe requires the system timezone database."

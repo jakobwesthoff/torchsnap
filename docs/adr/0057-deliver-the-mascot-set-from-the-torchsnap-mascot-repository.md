@@ -14,6 +14,8 @@ Amended by [60. Ship the app icon as an Icon Composer asset catalog](0060-ship-t
 
 Since 2026-09-30 `src/mascotVariants.ts` is `src/mascot/variants.ts`.
 
+Amended by [81. Keep the mascot set in assets/mascot](0081-keep-the-mascot-set-in-assets-mascot.md)
+
 ## Context
 
 The Snappy mascots were made in this repository: 1024 px source PNGs in

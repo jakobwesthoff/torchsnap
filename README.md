@@ -63,7 +63,10 @@ Design rationale for individual subsystems lives in
    reads (app and tray icons, timezone data, and the
    DuckDuckGo bang database, which it downloads), runs `bun install`
    for the host and every gadget frontend, and fetches the crates of
-   `src-tauri/` and `gadgets/`.
+   `src-tauri/` and `gadgets/`. The time-zone table
+   `assets/mascot/timezone-coordinates.json` comes from the system's
+   `zone.tab` through `just asset-timezone-data`; the mascot export
+   from torchsnap-mascot does not write it.
 3. Run `just fullcycle` to confirm the checkout passes every quality
    gate.
 4. Run `just start` to launch the app in development mode.
