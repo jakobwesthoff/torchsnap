@@ -12,6 +12,8 @@
 //! Each component's owner writes a `STORIES` slice in a module next to
 //! this one and names it in [`SOURCES`].
 
+pub mod base_controls;
+
 use gpui::{AnyElement, App, Context, Render, Subscription, Window, div, prelude::*};
 
 use crate::theme::{Metrics, Theme};
