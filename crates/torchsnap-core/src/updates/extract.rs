@@ -38,7 +38,6 @@ use std::ffi::OsString;
 use std::fmt;
 use std::fs;
 use std::io::{self, Read as _};
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::str::FromStr as _;
@@ -268,12 +267,7 @@ fn unpack_stream(
                     fs::create_dir_all(parent).map_err(io_error)?;
                 }
                 // `create_new` refuses a second entry for the same path.
-                let mut file = fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .mode(0o600)
-                    .open(&destination)
-                    .map_err(io_error)?;
+                let mut file = modes::create_new(&destination).map_err(io_error)?;
                 let remaining = limit - unpacked;
                 let written = io::copy(&mut (&mut entry).take(remaining + 1), &mut file)
                     .map_err(read_or_write_error)?;
@@ -281,8 +275,7 @@ fn unpack_stream(
                     return Err(ExtractError::TooLarge);
                 }
                 unpacked += written;
-                fs::set_permissions(&destination, fs::Permissions::from_mode(mode))
-                    .map_err(io_error)?;
+                modes::set(&destination, mode).map_err(io_error)?;
             }
             other => {
                 return Err(ExtractError::Layout(format!(
@@ -303,20 +296,74 @@ fn unpack_stream(
 
     directory_modes.sort_by_key(|(path, _)| std::cmp::Reverse(path.components().count()));
     for (path, mode) in directory_modes {
-        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).map_err(io_error)?;
+        modes::set(&path, mode).map_err(io_error)?;
     }
-    fs::set_permissions(&bundle, fs::Permissions::from_mode(0o755)).map_err(io_error)?;
-    let root_mode = fs::metadata(&bundle)
-        .map_err(io_error)?
-        .permissions()
-        .mode()
-        & 0o7777;
+    modes::set(&bundle, 0o755).map_err(io_error)?;
+    let root_mode = modes::of(&fs::metadata(&bundle).map_err(io_error)?) & 0o7777;
     if root_mode != 0o755 {
         return Err(ExtractError::Io(format!(
             "the staged app has mode {root_mode:o}, not 755"
         )));
     }
     Ok(bundle)
+}
+
+// =========================================================
+// File modes
+// =========================================================
+
+/// The modes the allowlist loop sets and checks. An app bundle is a
+/// macOS artifact, and its executable bit and directory modes have no
+/// meaning without Unix permissions, so elsewhere every call that would
+/// set a mode fails and `extract` reports it instead of unpacking a
+/// bundle that could not run.
+#[cfg(unix)]
+mod modes {
+    use std::fs;
+    use std::io;
+    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+    use std::path::Path;
+
+    /// Creates a file that must not exist yet, readable by its owner only
+    /// until `set` gives it its final mode.
+    pub(super) fn create_new(path: &Path) -> io::Result<fs::File> {
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+    }
+
+    pub(super) fn set(path: &Path, mode: u32) -> io::Result<()> {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode))
+    }
+
+    pub(super) fn of(metadata: &fs::Metadata) -> u32 {
+        metadata.permissions().mode()
+    }
+}
+
+#[cfg(not(unix))]
+mod modes {
+    use std::fs;
+    use std::io;
+    use std::path::Path;
+
+    pub(super) const UNSUPPORTED: &str = "unpacking an app bundle needs Unix file modes";
+
+    pub(super) fn create_new(_path: &Path) -> io::Result<fs::File> {
+        Err(io::Error::new(io::ErrorKind::Unsupported, UNSUPPORTED))
+    }
+
+    pub(super) fn set(_path: &Path, _mode: u32) -> io::Result<()> {
+        Err(io::Error::new(io::ErrorKind::Unsupported, UNSUPPORTED))
+    }
+
+    /// No file reaches the callers of `of` on this platform, as `create_new`
+    /// and `set` fail first.
+    pub(super) fn of(_metadata: &fs::Metadata) -> u32 {
+        0
+    }
 }
 
 // =========================================================
@@ -357,7 +404,7 @@ fn check_bundle(bundle: &Path, version: &str) -> Result<(), ExtractError> {
     }
     let metadata = fs::symlink_metadata(bundle.join("Contents/MacOS").join(executable))
         .map_err(|error| invalid(format!("executable {executable}: {error}")))?;
-    if !metadata.is_file() || metadata.permissions().mode() & 0o111 == 0 {
+    if !metadata.is_file() || modes::of(&metadata) & 0o111 == 0 {
         return Err(invalid(format!(
             "executable {executable} is not an executable file"
         )));
@@ -396,8 +443,9 @@ fn read_or_write_error(error: io::Error) -> ExtractError {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
 
     use tar::EntryType;
 
@@ -913,5 +961,31 @@ mod tests {
         let staged = extract(&archive, &scratch.staging(), "0.16.0").unwrap();
         assert_eq!(mode(&staged), 0o755);
         assert!(staged.join("Contents/MacOS/torchsnap").is_file());
+    }
+}
+
+/// A platform without Unix file modes cannot stage an app bundle, and
+/// says so instead of unpacking one that would not run.
+#[cfg(all(test, not(unix)))]
+mod unsupported_tests {
+    use super::*;
+    use crate::updates::testkit::bundle_archive;
+
+    #[test]
+    fn extracting_reports_that_unix_file_modes_are_missing() {
+        let scratch = tempfile::tempdir().unwrap();
+        let staging = scratch.path().join("staging");
+        fs::create_dir(&staging).unwrap();
+
+        let error = extract(&bundle_archive("0.17.0"), &staging, "0.17.0")
+            .expect_err("no file can be given its mode");
+
+        assert_eq!(
+            error,
+            ExtractError::Io(format!(
+                "{}",
+                io::Error::new(io::ErrorKind::Unsupported, modes::UNSUPPORTED)
+            ))
+        );
     }
 }

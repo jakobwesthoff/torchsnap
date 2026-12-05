@@ -22,17 +22,25 @@ pub mod handler;
 mod handlers;
 pub mod host;
 pub mod snapshot;
+#[cfg(any(not(unix), test))]
+mod unsupported;
 
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+#[cfg(unix)]
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::Value;
+#[cfg(unix)]
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+#[cfg(unix)]
 use tokio::sync::watch as tokio_watch;
 
 use handler::HandlerRegistry;
 pub use host::ControlHost;
+#[cfg(not(unix))]
+use unsupported::ControlServer;
 
 use crate::settings::SettingsStore;
 use crate::settings::notifier::{SettingsNotifier, SettingsWatch};
@@ -42,17 +50,20 @@ use crate::settings::notifier::{SettingsNotifier, SettingsWatch};
 // =========================================================
 
 /// How often a running server checks that its socket file is still there.
+#[cfg(unix)]
 const RECHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Which file a socket path named when a server bound it. The path alone
 /// cannot tell the server's own socket from one another process bound
 /// there since.
+#[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct SocketId {
     device: u64,
     inode: u64,
 }
 
+#[cfg(unix)]
 impl SocketId {
     fn of(path: &std::path::Path) -> Option<Self> {
         use std::os::unix::fs::MetadataExt;
@@ -69,11 +80,13 @@ impl SocketId {
 /// names. A predecessor that quits after its successor took the path over
 /// must not delete the successor's socket. Returns whether it removed
 /// the file.
+#[cfg(unix)]
 fn remove_socket_if(path: &std::path::Path, id: SocketId) -> bool {
     SocketId::of(path) == Some(id) && std::fs::remove_file(path).is_ok()
 }
 
 /// Whether a process still accepts connections on the socket at `path`.
+#[cfg(unix)]
 fn answers(path: &std::path::Path) -> bool {
     std::os::unix::net::UnixStream::connect(path).is_ok()
 }
@@ -82,6 +95,7 @@ fn answers(path: &std::path::Path) -> bool {
 /// instance guard has already decided that this process is the primary,
 /// so a socket that still answers belongs to a predecessor that is on its
 /// way out, as when an update restarts the app.
+#[cfg(unix)]
 fn bind_over(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
     if answers(path) {
         log::info!(
@@ -101,6 +115,7 @@ fn bind_over(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListene
 /// removes nothing: a socket that appeared at the path since the caller
 /// looked belongs to a process that took over, and this fails with
 /// `AlreadyExists` instead of replacing it.
+#[cfg(unix)]
 fn rebind(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
     let listener = bind_restricted(path, restrict_to_owner)?;
     let id = SocketId::of(path)
@@ -109,6 +124,7 @@ fn rebind(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListener, 
 }
 
 /// What the accept loop serves its connections with, and whom.
+#[cfg(unix)]
 struct Service {
     registry: Arc<HandlerRegistry>,
     host: Arc<dyn ControlHost>,
@@ -116,6 +132,7 @@ struct Service {
     owner: u32,
 }
 
+#[cfg(unix)]
 struct ControlServer {
     registry: Arc<HandlerRegistry>,
     recheck: std::time::Duration,
@@ -127,6 +144,7 @@ struct ControlServer {
     owner: u32,
 }
 
+#[cfg(unix)]
 impl ControlServer {
     fn new(registry: Arc<HandlerRegistry>) -> Self {
         Self::with_recheck(registry, RECHECK_INTERVAL)
@@ -184,6 +202,7 @@ impl ControlServer {
 ///
 /// A connection whose peer is not `service.owner` is closed before
 /// anything is read from it.
+#[cfg(unix)]
 async fn serve(
     mut listener: tokio::net::UnixListener,
     path: PathBuf,
@@ -252,6 +271,7 @@ async fn serve(
 // =========================================================
 
 /// The effective uid of this process, the only user the server serves.
+#[cfg(unix)]
 fn own_uid() -> u32 {
     // SAFETY: `geteuid` has no preconditions and cannot fail.
     unsafe { libc::geteuid() }
@@ -265,6 +285,7 @@ fn own_uid() -> u32 {
 /// but an inheritable ACL entry on a parent directory survives the chmod
 /// on macOS. The peer's uid is checked by the kernel, so it holds then
 /// too.
+#[cfg(unix)]
 fn check_peer(peer: std::io::Result<u32>, owner: u32) -> Result<(), String> {
     match peer {
         Ok(uid) if uid == owner => Ok(()),
@@ -278,10 +299,12 @@ fn check_peer(peer: std::io::Result<u32>, owner: u32) -> Result<(), String> {
 // =========================================================
 
 /// Longest request line the server reads, without its newline.
+#[cfg(unix)]
 const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 
 /// One request line read from a client.
 #[derive(Debug, PartialEq)]
+#[cfg(unix)]
 enum RequestLine {
     Line(String),
     Eof,
@@ -293,6 +316,7 @@ enum RequestLine {
 /// Read the next newline-terminated request, buffering at most
 /// `MAX_REQUEST_BYTES` plus its newline. Invalid UTF-8 is an
 /// `InvalidData` error.
+#[cfg(unix)]
 async fn read_request_line<R>(reader: &mut R) -> std::io::Result<RequestLine>
 where
     R: tokio::io::AsyncBufRead + Unpin,
@@ -316,6 +340,7 @@ where
 /// Handle a single client connection. Reads newline-delimited
 /// JSON-RPC requests, dispatches to the handler registry, and
 /// writes newline-delimited JSON-RPC responses.
+#[cfg(unix)]
 async fn handle_connection(
     stream: tokio::net::UnixStream,
     registry: Arc<HandlerRegistry>,
@@ -377,6 +402,7 @@ async fn handle_connection(
 
 /// Parse a JSON-RPC 2.0 request, dispatch to the matching
 /// handler, and build the response envelope.
+#[cfg(unix)]
 fn process_request(line: &str, registry: &HandlerRegistry, host: &dyn ControlHost) -> Value {
     // 1. Parse JSON
     let parsed: Value = match serde_json::from_str(line) {
@@ -419,6 +445,7 @@ fn process_request(line: &str, registry: &HandlerRegistry, host: &dyn ControlHos
     }
 }
 
+#[cfg(unix)]
 fn json_rpc_error(id: Value, code: i64, message: &str) -> Value {
     serde_json::json!({
         "jsonrpc": "2.0",
@@ -445,6 +472,7 @@ fn json_rpc_error(id: Value, code: i64, message: &str) -> Value {
 /// with `AlreadyExists` when something is at `path`, where `rename(2)`
 /// would silently replace a socket another process bound there in the
 /// meantime. A caller that wants to replace a file removes it first.
+#[cfg(unix)]
 fn bind_restricted(
     path: &std::path::Path,
     restrict: impl FnOnce(&std::path::Path) -> std::io::Result<()>,
@@ -460,6 +488,7 @@ fn bind_restricted(
     result
 }
 
+#[cfg(unix)]
 fn bind_and_move(
     private: &std::path::Path,
     path: &std::path::Path,
@@ -473,6 +502,7 @@ fn bind_and_move(
 
 /// The private directory `bind_restricted` creates the socket in. The
 /// pid keeps it apart from another running instance's.
+#[cfg(unix)]
 fn private_dir(path: &std::path::Path) -> PathBuf {
     path.with_file_name(format!(".control-{}.tmp", std::process::id()))
 }
@@ -483,6 +513,7 @@ fn private_dir(path: &std::path::Path) -> PathBuf {
 /// Only a real directory (a symlink is never followed) named exactly
 /// `.control-<pid>.tmp`, owned by `owner`, whose pid is not our own and
 /// does not run, goes. Everything else next to the socket stays.
+#[cfg(unix)]
 fn sweep_stale_private_dirs(path: &std::path::Path, owner: u32, runs: impl Fn(u32) -> bool) {
     let Some(data_dir) = path.parent() else {
         return;
@@ -524,6 +555,7 @@ fn sweep_stale_private_dirs(path: &std::path::Path, owner: u32, runs: impl Fn(u3
 
 /// Whether a process with `pid` exists. `kill` with signal 0 only checks:
 /// `ESRCH` means no such process, while `EPERM` means one of another user.
+#[cfg(unix)]
 fn process_runs(pid: u32) -> bool {
     let Ok(pid) = libc::pid_t::try_from(pid) else {
         // No process has a pid beyond `pid_t`.
@@ -538,6 +570,7 @@ fn process_runs(pid: u32) -> bool {
 /// macOS, so mode 0600 leaves the socket to its owner. On macOS an
 /// inherited ACL entry survives the chmod; `check_peer` refuses the
 /// other users such an entry lets connect.
+#[cfg(unix)]
 fn restrict_to_owner(path: &std::path::Path) -> std::io::Result<()> {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
 }
@@ -637,7 +670,7 @@ pub fn start_control_server_reactor(
     handle
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
@@ -718,7 +751,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod socket_tests {
     use std::os::unix::fs::{FileTypeExt, PermissionsExt};
     use std::path::Path;
@@ -983,7 +1016,7 @@ mod socket_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod takeover_tests {
     use std::os::unix::net::UnixListener as StdListener;
     use std::time::Duration;
@@ -1191,7 +1224,7 @@ mod takeover_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod dispatch_tests {
     use serde_json::json;
 
@@ -1329,7 +1362,7 @@ mod dispatch_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod server_tests {
     use std::time::Duration;
 
@@ -1471,7 +1504,7 @@ mod server_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod peer_tests {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
