@@ -6,8 +6,8 @@
 //! hiding it, the query kept while it is hidden, and the mascot prepared
 //! for the next show.
 //!
-//! The window exists only while shown: hiding removes it, which frees its
-//! drawable and atlas, and the next show creates it again. In the
+//! The window exists only while shown: the registry removes it on hide,
+//! which frees its drawable and atlas, and the next show creates it again. In the
 //! experiment's benchmark that kept the process at about 44 MB idle,
 //! where ordering the window out grew it to about 79 MB.
 //!
@@ -16,29 +16,24 @@
 //! entity cannot be updated inside its own update.
 //!
 //! TODO: split into the window's `LauncherModel` and a process-wide
-//! `LauncherSession` model, and make the launcher a `WindowSpec` (F6, F7).
+//! `LauncherSession` model (F6).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{
-    App, AppContext as _, Bounds, Global, RenderImage, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowHandle, WindowKind, WindowOptions, point, px, size,
-};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use gpui::{App, AppContext as _, Global, RenderImage, WindowHandle};
 use torchsnap_core::control::host::StatusReport;
 use torchsnap_core::control::snapshot::LauncherSnapshot;
 use torchsnap_platform::MainThreadPlatform;
 use torchsnap_ui::assets::HeroIconAssets;
-use torchsnap_ui::theme;
 
-use super::placement;
-use super::{CARD_TOP_OFFSET, Launcher, WINDOW_WIDTH};
+use super::Launcher;
 use crate::ports::launcher::LauncherPort;
 use crate::shared::launcher_parts::mascot::{
     self, MascotCatalog, MascotInfo, MascotMode, RecentCharacters,
 };
 use crate::shell::registry;
+use crate::shell::spec::{OpenRequest, WindowId};
 
 /// The mascot drawn for the next show, already decoded.
 #[derive(Clone)]
@@ -52,14 +47,13 @@ pub struct PreparedMascot {
 pub struct LauncherSession {
     pub port: Arc<dyn LauncherPort>,
     pub hero_icons: Arc<HeroIconAssets>,
-    window: Option<WindowHandle<Launcher>>,
-    visible: bool,
     repo_root: PathBuf,
     mascots: Option<Arc<MascotCatalog>>,
     recent_mascots: RecentCharacters,
     pub mascot: Option<PreparedMascot>,
-    /// A control-channel query that arrived while no window existed.
-    pending_query: Option<String>,
+    /// A control-channel query that arrived while no window existed. The
+    /// next window opens with it.
+    pub(super) pending_query: Option<String>,
 }
 
 impl Global for LauncherSession {}
@@ -80,8 +74,6 @@ impl LauncherSession {
         Self {
             port,
             hero_icons,
-            window: None,
-            visible: false,
             repo_root,
             mascots,
             recent_mascots: RecentCharacters::default(),
@@ -91,74 +83,32 @@ impl LauncherSession {
     }
 }
 
+/// The query that arrived while no window existed, for the window that
+/// opens next.
+pub fn take_pending_query(cx: &mut App) -> Option<String> {
+    if !cx.has_global::<LauncherSession>() {
+        return None;
+    }
+    cx.global_mut::<LauncherSession>().pending_query.take()
+}
+
 pub fn session(cx: &App) -> &LauncherSession {
     cx.global::<LauncherSession>()
 }
 
+/// The launcher is visible exactly while its window exists.
 pub fn is_visible(cx: &App) -> bool {
-    cx.try_global::<LauncherSession>()
-        .is_some_and(|session| session.visible)
+    registry::is_open(WindowId::Launcher, cx)
 }
 
 /// The view of the launcher window while one exists.
 pub fn launcher_window(cx: &App) -> Option<WindowHandle<Launcher>> {
-    cx.try_global::<LauncherSession>()
-        .and_then(|session| session.window)
-}
-
-fn raw_handle(window: &Window) -> Option<RawWindowHandle> {
-    HasWindowHandle::window_handle(window)
-        .ok()
-        .map(|handle| handle.as_raw())
+    registry::window_handle::<Launcher>(cx)
 }
 
 // =========================================================
 // Window
 // =========================================================
-
-/// Creates the launcher window, hidden. Its size and place are set on show.
-fn open_window(cx: &mut App) -> Option<WindowHandle<Launcher>> {
-    let bounds = Bounds::new(
-        point(px(0.), px(0.)),
-        size(px(WINDOW_WIDTH), px(CARD_TOP_OFFSET + 60.)),
-    );
-    let opened = cx.open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            // No titlebar: GPUI hides the title and makes the bar
-            // transparent; `prepare_panel` hides the buttons.
-            titlebar: None,
-            kind: WindowKind::PopUp,
-            window_background: WindowBackgroundAppearance::Transparent,
-            is_movable: false,
-            is_resizable: false,
-            is_minimizable: false,
-            focus: false,
-            show: false,
-            ..Default::default()
-        },
-        |window, cx| {
-            if let (Some(platform), Some(handle)) =
-                (MainThreadPlatform::current(), raw_handle(window))
-                && let Err(error) = platform.window.prepare_panel(handle)
-            {
-                log::warn!("{error}");
-            }
-            theme::set_appearance(window.appearance(), cx);
-            cx.new(|cx| Launcher::new(window, cx))
-        },
-    );
-    match opened {
-        Ok(handle) => {
-            cx.global_mut::<LauncherSession>().window = Some(handle);
-            Some(handle)
-        }
-        Err(error) => {
-            log::error!("the launcher window did not open: {error}");
-            None
-        }
-    }
-}
 
 pub fn toggle(cx: &mut App) {
     if is_visible(cx) {
@@ -168,78 +118,35 @@ pub fn toggle(cx: &mut App) {
     }
 }
 
-/// Places the launcher on the work area of the screen under the cursor and
+/// Opens the launcher on the work area of the screen under the cursor and
 /// makes it key without activating the app.
 pub fn show(cx: &mut App) {
     if is_visible(cx) {
         return;
     }
-    let Some(handle) = launcher_window(cx).or_else(|| open_window(cx)) else {
-        return;
-    };
-    let pending_query = cx.global_mut::<LauncherSession>().pending_query.take();
-    let shown = handle.update(cx, |launcher, window, cx| {
-        if let Some(query) = pending_query {
-            launcher.set_query(&query, window, cx);
-        }
-        theme::set_appearance(window.appearance(), cx);
-        launcher.prepare_show(window, cx);
-        let (Some(platform), Some(raw)) = (MainThreadPlatform::current(), raw_handle(window))
-        else {
-            return false;
-        };
-        let Some(work_area) =
-            placement::work_area_under_cursor(&platform.window.screens(), platform.window.cursor())
-        else {
-            return false;
-        };
-        let frame = placement::launcher_frame(
-            work_area,
-            f64::from(WINDOW_WIDTH),
-            f64::from(launcher.window_height()),
-            f64::from(CARD_TOP_OFFSET),
-        );
-        let placed = platform
-            .window
-            .set_frame(raw, frame)
-            .and_then(|()| platform.window.show_without_activation(raw));
-        if let Err(error) = &placed {
-            log::warn!("{error}");
-        }
-        placed.is_ok()
-    });
-    if matches!(shown, Ok(true)) {
-        cx.global_mut::<LauncherSession>().visible = true;
-    }
+    // `open` logs a failure itself.
+    registry::open(OpenRequest::Launcher, cx).ok();
 }
 
-/// Removes the window, after emptying the query, the selection and the
+/// Closes the window, after emptying the query, the selection and the
 /// error with `reset`. Returns whether the launcher was visible.
 fn hide_window(reset: bool, cx: &mut App) -> bool {
-    let was_visible = is_visible(cx);
-    cx.global_mut::<LauncherSession>().visible = false;
     let Some(handle) = launcher_window(cx) else {
-        return was_visible;
+        return false;
     };
-    handle
-        .update(cx, |launcher, window, cx| {
-            if reset {
-                launcher.reset(window, cx);
-            }
-            if was_visible {
-                registry::remove_window(window);
-            }
-        })
-        .ok();
-    if was_visible {
-        cx.global_mut::<LauncherSession>().window = None;
+    if reset {
+        handle
+            .update(cx, |launcher, window, cx| launcher.reset(window, cx))
+            .ok();
     }
-    was_visible
+    registry::force_close(WindowId::Launcher, cx);
+    true
 }
 
 /// Hides the launcher and resets it for the next show: empty query, first
-/// row, no error. A hidden launcher is reset too, as the control
-/// channel's `dismiss` expects. Draws the next mascot after a hide.
+/// row, no error. A query that waits for the next show is dropped too, as
+/// the control channel's `dismiss` expects. Draws the next mascot after a
+/// hide.
 pub fn dismiss(cx: &mut App) {
     cx.global_mut::<LauncherSession>().pending_query = None;
     if hide_window(true, cx) {

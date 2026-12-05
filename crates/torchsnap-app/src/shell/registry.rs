@@ -49,6 +49,8 @@ struct Registry {
     windows: BTreeMap<WindowId, Registered>,
     open: BTreeMap<WindowId, AnyWindowHandle>,
     launcher: Option<LauncherControl>,
+    /// `on_window_closed` is subscribed once, by the first registration.
+    watching_closes: bool,
 }
 
 impl Global for Registry {}
@@ -57,12 +59,26 @@ fn registry(cx: &mut App) -> &mut Registry {
     cx.default_global::<Registry>()
 }
 
+/// Drops the entry of a window GPUI closed by itself (the native close
+/// button, a quit), so `is_open` does not outlive the window.
+fn watch_closes(cx: &mut App) {
+    if std::mem::replace(&mut registry(cx).watching_closes, true) {
+        return;
+    }
+    cx.on_window_closed(|cx, _| {
+        let alive: Vec<AnyWindowHandle> = cx.windows();
+        registry(cx).open.retain(|_, handle| alive.contains(handle));
+    })
+    .detach();
+}
+
 // =========================================================
 // Registration
 // =========================================================
 
 /// Registers `W` so [`open`] can open it.
 pub fn register<W: WindowSpec>(cx: &mut App) {
+    watch_closes(cx);
     let open: Opener = Rc::new(|request, cx| {
         let params = W::params(request).ok_or(ShellError::WrongRequest(W::ID))?;
         open_spec::<W>(params, cx)
@@ -89,6 +105,7 @@ pub fn register_opener(
     open: impl Fn(OpenRequest, &mut App) -> Result<(), ShellError> + 'static,
     cx: &mut App,
 ) {
+    watch_closes(cx);
     registry(cx).windows.insert(
         id,
         Registered {
@@ -311,6 +328,13 @@ pub fn list(cx: &mut App) -> Vec<WindowInfo> {
                 .ok()
         })
         .collect()
+}
+
+/// The open window of type `W`.
+pub fn window_handle<W: WindowSpec>(cx: &App) -> Option<WindowHandle<W>> {
+    cx.try_global::<Registry>()
+        .and_then(|registry| registry.open.get(&W::ID))
+        .and_then(|handle| handle.downcast::<W>())
 }
 
 /// The open window that is the application's active window, if any.
@@ -632,6 +656,22 @@ mod tests {
         cx.run_until_parked();
         assert!(cx.windows().is_empty());
         CLOSABLE.with(|closable| closable.set(true));
+    }
+
+    #[gpui::test]
+    fn a_window_closed_by_gpui_leaves_the_registry(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            register::<Probe>(cx);
+            open(settings("general"), cx).expect("opens");
+        });
+        let handle = probe(cx);
+        cx.update(|cx| {
+            handle
+                .update(cx, |_, window, _| window.remove_window())
+                .expect("open");
+        });
+        cx.run_until_parked();
+        assert!(!cx.update(|cx| is_open(WindowId::Settings, cx)));
     }
 
     #[gpui::test]

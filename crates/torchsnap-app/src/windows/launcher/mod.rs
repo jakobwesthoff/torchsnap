@@ -35,7 +35,6 @@ use crate::shared::launcher_parts::{
     Card, LauncherFooter, LauncherMascot, ResultIcon, ResultRow, SearchRow,
 };
 use crate::shell::registry::{self, LauncherControl};
-use crate::shell::spec::WindowId;
 use results::{ListState, PAGE_SIZE, ResultSet};
 use search_input::{SearchInput, SearchInputEvent};
 use torchsnap_ui::theme::{self, Palette};
@@ -47,6 +46,7 @@ pub mod results;
 mod screenshots;
 pub mod search_input;
 pub mod session;
+mod window;
 
 use actions::LAUNCHER_CONTEXT;
 pub use actions::bindings;
@@ -599,14 +599,7 @@ pub fn init(port: Arc<dyn LauncherPort>, cx: &mut App) {
         crate::start::repo_root(),
     ));
     session::prepare_next_mascot(cx);
-    registry::register_opener(
-        WindowId::Launcher,
-        |_, cx| {
-            session::show(cx);
-            Ok(())
-        },
-        cx,
-    );
+    registry::register::<Launcher>(cx);
     registry::register_launcher_control(
         LauncherControl {
             show: session::show,
@@ -651,7 +644,8 @@ mod tests {
     use std::rc::Rc;
     use std::sync::Mutex;
 
-    use gpui::{TestAppContext, VisualTestContext};
+    use crate::shell::spec::OpenRequest;
+    use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 
     use super::*;
     use torchsnap_ui::assets::{HeroIconAssets, assets_dir};
@@ -986,6 +980,134 @@ mod tests {
         launcher.read_with(cx, |launcher, _| {
             assert!(launcher.icons.peek(&icon).is_some())
         });
+    }
+
+    // ---- window life ----
+
+    /// The launcher opened through the registry over the recording fake
+    /// platform. The test platform has no key window of its own, so the
+    /// launcher is made active as `show_without_activation` makes it.
+    fn open_launcher(
+        backend: Arc<TestBackend>,
+        cx: &mut TestAppContext,
+    ) -> (WindowHandle<Launcher>, torchsnap_platform::fake::Fake) {
+        let fake = torchsnap_platform::fake::Fake::new();
+        fake.main_thread().install();
+        cx.update(|cx| {
+            cx.bind_keys(bindings());
+            cx.set_global(LauncherSession::new(
+                backend,
+                Arc::new(HeroIconAssets::new(assets_dir())),
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."),
+            ));
+            registry::register::<Launcher>(cx);
+            registry::open(OpenRequest::Launcher, cx).expect("the launcher opens");
+        });
+        let handle = cx.update(|cx| session::launcher_window(cx).expect("the window is open"));
+        cx.update(|cx| {
+            handle
+                .update(cx, |_, window, _| window.activate_window())
+                .expect("the window exists");
+        });
+        cx.run_until_parked();
+        (handle, fake)
+    }
+
+    #[gpui::test]
+    fn opening_the_launcher_never_activates_the_app(cx: &mut TestAppContext) {
+        let before = crate::shell::present::activations();
+        let (_, fake) = open_launcher(backend(Vec::new()), cx);
+        assert_eq!(crate::shell::present::activations(), before);
+        let calls = fake.calls();
+        assert!(calls.contains(&"NativeWindow::prepare_panel".to_owned()));
+        assert!(calls.contains(&"NativeWindow::show_without_activation".to_owned()));
+        assert!(!calls.iter().any(|call| call.contains("deactivate_app")));
+    }
+
+    #[gpui::test]
+    fn losing_key_status_closes_the_launcher_through_the_registry(cx: &mut TestAppContext) {
+        let (_, _fake) = open_launcher(backend(Vec::new()), cx);
+        assert!(cx.update(|cx| session::is_visible(cx)));
+
+        // Another window taking key status takes it from the launcher.
+        let other = cx.add_empty_window();
+        other.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+
+        assert!(!cx.update(|cx| session::is_visible(cx)));
+        assert!(cx.update(|cx| session::launcher_window(cx)).is_none());
+    }
+
+    #[gpui::test]
+    fn a_mouse_down_outside_the_card_dismisses_and_resets(cx: &mut TestAppContext) {
+        let (handle, _fake) = open_launcher(backend(entries(&[("alpha", &[])])), cx);
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        let launcher = handle.root(&mut window).expect("the root view");
+        type_query(&launcher, "alpha", &mut window);
+
+        // The shadow padding to the left of the card is part of the window.
+        window.simulate_mouse_down(
+            gpui::point(px(10.), px(CARD_TOP_OFFSET + 10.)),
+            MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        window.run_until_parked();
+
+        assert!(!cx.update(|cx| session::is_visible(cx)));
+    }
+
+    #[gpui::test]
+    fn a_mouse_down_inside_the_card_keeps_the_launcher_open(cx: &mut TestAppContext) {
+        let (handle, _fake) = open_launcher(backend(Vec::new()), cx);
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        window.simulate_mouse_down(
+            gpui::point(px(SHADOW_PADDING + 40.), px(CARD_TOP_OFFSET + 20.)),
+            MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        window.run_until_parked();
+        assert!(cx.update(|cx| session::is_visible(cx)));
+    }
+
+    #[gpui::test]
+    fn dismissing_twice_removes_the_window_once(cx: &mut TestAppContext) {
+        // 01KMPJRSRETM2SDVM71YKND2K3: a dismiss that runs for a window
+        // that is already gone finds nothing to remove and does not draw a
+        // second mascot.
+        let (_, _fake) = open_launcher(backend(Vec::new()), cx);
+        cx.update(|cx| {
+            session::dismiss(cx);
+            session::dismiss(cx);
+        });
+        cx.run_until_parked();
+        assert!(
+            cx.windows()
+                .iter()
+                .all(|window| window.downcast::<Launcher>().is_none())
+        );
+        assert!(!cx.update(|cx| session::is_visible(cx)));
+    }
+
+    #[gpui::test]
+    fn a_query_that_waited_for_the_window_is_in_the_new_window(cx: &mut TestAppContext) {
+        let fake = torchsnap_platform::fake::Fake::new();
+        fake.main_thread().install();
+        cx.update(|cx| {
+            cx.set_global(LauncherSession::new(
+                backend(Vec::new()),
+                Arc::new(HeroIconAssets::new(assets_dir())),
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."),
+            ));
+            registry::register::<Launcher>(cx);
+            session::set_query("waiting".into(), cx);
+            session::show(cx);
+        });
+        cx.run_until_parked();
+        let query = cx.update(|cx| {
+            let handle = session::launcher_window(cx).expect("open");
+            handle.read(cx).expect("open").query.clone()
+        });
+        assert_eq!(query, "waiting");
     }
 
     // ---- key table ----
