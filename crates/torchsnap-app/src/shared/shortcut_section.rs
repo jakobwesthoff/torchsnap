@@ -50,6 +50,8 @@ pub struct ShortcutSpec {
     /// Prefixes the ids of the row's parts, so it must be unique in the
     /// window.
     pub id: SharedString,
+    /// Empty when the surrounding row already names the shortcut; the
+    /// section then draws no label.
     pub label: SharedString,
     /// The settings key that stores the combo, which is also the key
     /// `ShortcutsModel` reports problems under.
@@ -202,12 +204,16 @@ impl Render for ShortcutSection {
                     .items_start()
                     .justify_between()
                     .gap(px(16.))
-                    .child(
-                        div()
-                            .text_size(px(14.))
-                            .text_color(palette.text_primary)
-                            .child(self.label.clone()),
-                    )
+                    .children((!self.label.is_empty()).then(|| {
+                        selectable(
+                            &self.id,
+                            "label",
+                            div()
+                                .text_size(px(14.))
+                                .text_color(palette.text_primary)
+                                .child(self.label.clone()),
+                        )
+                    }))
                     .child(self.recorder.clone()),
             )
             .children(problem.map(|note| selectable(&self.id, "problem-slot", note)))
@@ -263,6 +269,15 @@ mod tests {
         problems: &[(&'static str, ShortcutProblem)],
         cx: &'a mut TestAppContext,
     ) -> (Rig, &'a mut VisualTestContext) {
+        rig_labelled("Open clipboard", stored, problems, cx)
+    }
+
+    fn rig_labelled<'a>(
+        label: &'static str,
+        stored: &[(&'static str, serde_json::Value)],
+        problems: &[(&'static str, ShortcutProblem)],
+        cx: &'a mut TestAppContext,
+    ) -> (Rig, &'a mut VisualTestContext) {
         let settings = FakeSettings::new(stored.iter().cloned());
         let shortcuts = FakeShortcuts::new(problems.iter().cloned());
         let keys = Rc::new(FakeKeys::default());
@@ -278,7 +293,7 @@ mod tests {
             ShortcutSection::new(
                 ShortcutSpec {
                     id: "clip".into(),
-                    label: "Open clipboard".into(),
+                    label: label.into(),
                     settings_key: KEY.to_owned(),
                 },
                 source,
@@ -490,6 +505,18 @@ mod tests {
             assert!(!recorder.read(cx).is_recording());
         });
         assert_eq!(*rig.keys.calls.borrow(), ["pause", "resume"]);
+    }
+
+    #[gpui::test]
+    fn a_label_is_drawn(cx: &mut TestAppContext) {
+        let (_, cx) = rig_labelled("Open clipboard", &[], &[], cx);
+        assert!(cx.debug_bounds("clip-label").is_some());
+    }
+
+    #[gpui::test]
+    fn an_empty_label_draws_no_label_element(cx: &mut TestAppContext) {
+        let (_, cx) = rig_labelled("", &[], &[], cx);
+        assert!(cx.debug_bounds("clip-label").is_none());
     }
 
     // =========================================================

@@ -155,11 +155,14 @@ fn is_dimmed(row: &GadgetRow) -> bool {
 /// The switch of a gadget cannot be used before the restart that
 /// installs or removes it, and nor can a start be retried.
 fn is_switch_disabled(row: &GadgetRow) -> bool {
-    !row.loaded
-        || row
-            .change
-            .as_ref()
-            .is_some_and(|change| change.kind == PendingKind::Uninstalled)
+    switch_disabled(row.loaded, row.change.as_ref())
+}
+
+/// The rule behind [`is_switch_disabled`], shared with the page of a
+/// single gadget: the switch is off limits while the gadget is not
+/// loaded or is removed on restart.
+pub(super) fn switch_disabled(loaded: bool, change: Option<&PendingGadget>) -> bool {
+    !loaded || change.is_some_and(|change| change.kind == PendingKind::Uninstalled)
 }
 
 /// What fills the slot after the switch.
@@ -802,6 +805,16 @@ mod tests {
             ..row(GadgetSourceKind::User, None)
         };
         assert!(is_switch_disabled(&unloaded));
+    }
+
+    #[test]
+    fn the_shared_rule_disables_for_an_unloaded_gadget_or_a_removal_only() {
+        let removal = change(PendingKind::Uninstalled, None, None);
+        let update = change(PendingKind::Replaced, None, None);
+        assert!(!switch_disabled(true, None));
+        assert!(!switch_disabled(true, Some(&update)));
+        assert!(switch_disabled(true, Some(&removal)));
+        assert!(switch_disabled(false, None));
     }
 
     #[test]

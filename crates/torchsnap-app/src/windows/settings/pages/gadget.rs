@@ -25,11 +25,13 @@ use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::theme;
 
 use crate::app_state;
+use crate::install;
 use crate::shared::shortcut_section::{ShortcutSection, ShortcutSpec};
 use crate::shell::key_source::PlatformKeySource;
 use crate::shortcuts;
 use crate::windows::settings::Settings;
 use crate::windows::settings::page_view::{PageSource, PageView, ShortcutRenderer};
+use crate::windows::settings::pages::gadgets;
 use crate::windows::settings::sources::gadget::GadgetSource;
 
 /// The page of the gadget `id`.
@@ -47,6 +49,15 @@ pub fn render(id: &str, window: &mut Window, cx: &mut Context<Settings>) -> AnyE
         }
     };
     let enabled = models.gadgets.read(cx).is_enabled(id, cx);
+    let loaded = models
+        .gadgets
+        .read(cx)
+        .gadgets()
+        .iter()
+        .any(|gadget| gadget.id == id);
+    let change =
+        install::try_model(cx).and_then(|installs| installs.read(cx).pending().get(id).cloned());
+    let switch_disabled = gadgets::switch_disabled(loaded, change.as_ref());
 
     let palette = theme::palette(cx);
     let heading = div()
@@ -78,6 +89,7 @@ pub fn render(id: &str, window: &mut Window, cx: &mut Context<Settings>) -> AnyE
                 enabled,
                 format!("Enable {name}"),
             )
+            .disabled(switch_disabled)
             .on_change(move |value, _, cx| {
                 settings.update(cx, |settings, cx| {
                     settings.set_raw(&enabled_key, json!(*value), cx);
@@ -263,6 +275,30 @@ mod tests {
         cx.simulate_click(switch.center(), Modifiers::none());
         settle(&mut cx);
         assert_eq!(store.stored("enabled.calculator"), Some(json!(true)));
+    }
+
+    #[gpui::test]
+    fn the_switch_is_off_limits_while_the_gadget_waits_to_be_removed(cx: &mut TestAppContext) {
+        let (store, _) = app(&[], cx);
+        cx.update(|cx| {
+            let fake = crate::test_support::install::FakeInstall::new(
+                Vec::new(),
+                vec![(
+                    "calculator",
+                    crate::test_support::install::pending_gadget(
+                        torchsnap_core::gadget_install::pending::PendingKind::Uninstalled,
+                    ),
+                )],
+            );
+            crate::install::provide(crate::test_support::install::install_model(fake, cx), cx);
+        });
+        let mut cx = open_at(cx, "calculator");
+        let switch = cx
+            .debug_bounds("gadget-enabled-switch")
+            .expect("the switch is drawn");
+        cx.simulate_click(switch.center(), Modifiers::none());
+        settle(&mut cx);
+        assert_eq!(store.stored("enabled.calculator"), None);
     }
 
     #[gpui::test]
