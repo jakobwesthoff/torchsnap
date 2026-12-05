@@ -5,6 +5,7 @@
 use gpui::TestAppContext;
 
 use super::*;
+use crate::assets::{FONT_FAMILY, MONO_FONT_FAMILY};
 use crate::controls::testing::laid_out_width;
 use crate::test_support::laid_out_height;
 
@@ -35,4 +36,46 @@ fn a_name_makes_the_cap_wider(cx: &mut TestAppContext) {
     let glyph = laid_out_width(cx, || KeyCap::new("K"));
     let name = laid_out_width(cx, || KeyCap::new("Escape"));
     assert!(name > glyph, "{name} is not wider than {glyph}");
+}
+
+#[test]
+fn a_letter_and_a_digit_are_set_in_the_mono_font() {
+    assert_eq!(cap_font("C"), MONO_FONT_FAMILY);
+    assert_eq!(cap_font("7"), MONO_FONT_FAMILY);
+}
+
+#[test]
+fn a_name_is_set_in_the_mono_font() {
+    assert_eq!(cap_font("Esc"), MONO_FONT_FAMILY);
+}
+
+#[test]
+fn an_empty_cap_is_set_in_the_mono_font() {
+    assert_eq!(cap_font(""), MONO_FONT_FAMILY);
+}
+
+#[test]
+fn a_modifier_symbol_is_set_in_the_ui_font() {
+    for symbol in ["⌘", "⌥", "⌃", "⇧"] {
+        assert_eq!(cap_font(symbol), FONT_FAMILY, "{symbol}");
+    }
+}
+
+#[test]
+fn an_arrow_is_set_in_the_ui_font() {
+    for arrow in ["←", "→", "↑", "↓"] {
+        assert_eq!(cap_font(arrow), FONT_FAMILY, "{arrow}");
+    }
+}
+
+#[test]
+fn the_return_delete_and_tab_symbols_are_set_in_the_ui_font() {
+    for symbol in ["↵", "⌫", "⇥"] {
+        assert_eq!(cap_font(symbol), FONT_FAMILY, "{symbol}");
+    }
+}
+
+#[test]
+fn a_cap_mixing_a_symbol_and_a_letter_is_set_in_the_ui_font() {
+    assert_eq!(cap_font("⌘K"), FONT_FAMILY);
 }

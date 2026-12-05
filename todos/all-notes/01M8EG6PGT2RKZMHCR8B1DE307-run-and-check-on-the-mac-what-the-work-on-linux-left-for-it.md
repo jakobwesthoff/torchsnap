@@ -48,6 +48,15 @@ went, as the rewrite's console has no flat view.
 
 What remains:
 
+- Record the macOS references again (`just test-visual-update` on the
+  Mac) and look at every changed picture. Since `dbaffb94` these commits
+  changed Linux references: `5ac85c39` (hint bar grows), `bb86ad6b` (row
+  note padding), `77bc7466` (dark selection warm grey), `e2a4ff53`
+  (outlined dialog cancel), `6562c2c2` (query preview, new scene
+  `launcher-view-calc-preview`), `dcf2c358` (section inset, new scene
+  `settings-stats`), `03fd2690` (statistics in `Sm`) and the key caps in
+  Inter (2026-12-01). Check on the Mac that the key caps' symbols now come
+  from Inter, as on Linux.
 - One update from a folder the user may not write (ADR 0111), which must
   show the download offer instead of the swap. Jakob skipped it on
   2026-12-01 as too much effort for now.

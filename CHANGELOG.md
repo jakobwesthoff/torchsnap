@@ -602,6 +602,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Key caps with a symbol (`⌘`, `⌥`, `⌃`, `⇧`, `↵`, `⌫`, `⇥`, the arrows) are set
+  in the app's UI font, Inter, so they look the same on every platform.
+  Letters, digits and names such as `Esc` stay in Geist Mono.
 - The statistics on settings pages (Website Metadata, Frecency and the
   statistics of gadgets such as bangs, Calculator and Clipboard) are set in
   the size of a settings row's secondary line, 12 points, not in the 14 of a

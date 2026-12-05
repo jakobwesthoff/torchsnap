@@ -12,7 +12,7 @@ use gpui::{
 use torchsnap_ui_kit::tokens::TextSize;
 
 use crate::a11y::{Accessible, Role};
-use crate::assets::MONO_FONT_FAMILY;
+use crate::assets::{FONT_FAMILY, MONO_FONT_FAMILY};
 use crate::keys::spoken_cap;
 use crate::theme;
 
@@ -54,6 +54,21 @@ impl KeyCap {
     }
 }
 
+/// Geist Mono lacks `⌘`, `⌥` and `⌃`, and each platform fills the gap from
+/// a different system font, so the caps differ in look and width between
+/// them. Inter is embedded and has every symbol of a cap. A cap with any
+/// non-ASCII text uses it, so the glyphs of one group (`⌘⇧R`) come from
+/// one font. Callers pass one glyph or one name per cap; a mixed text such
+/// as `⌘K` goes to Inter as a whole. Letters, digits and names stay in
+/// Geist Mono.
+fn cap_font(text: &str) -> &'static str {
+    if text.is_ascii() {
+        MONO_FONT_FAMILY
+    } else {
+        FONT_FAMILY
+    }
+}
+
 impl RenderOnce for KeyCap {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
@@ -72,7 +87,7 @@ impl RenderOnce for KeyCap {
             .bg(palette.surface_subtle)
             // A one-pixel lower edge makes the cap look raised.
             .shadow(vec![BoxShadow::new(px(0.), px(1.), palette.border)])
-            .font_family(MONO_FONT_FAMILY)
+            .font_family(cap_font(&self.text))
             .text_scale(TextSize::Xs, &crate::theme::metrics(cx))
             .text_color(palette.text_muted)
             .child(self.text);
