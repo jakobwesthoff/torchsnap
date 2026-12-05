@@ -6,6 +6,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::*;
+use crate::thread::ThreadKind;
 
 fn write(
     collector: &Collector,
@@ -123,4 +124,135 @@ fn the_guard_lets_the_next_call_through_after_one_returns() {
     say(&collector, format_args!("one"));
     say(&collector, format_args!("two"));
     assert_eq!(collector.len(), 3, "the note and both records");
+}
+
+// ---- threads ---------------------------------------------------
+
+fn request(id: u64) -> ThreadKey {
+    ThreadKey::new(ThreadKind::Request, id)
+}
+
+fn with_pairs(pairs: &[(&'static str, &'static str)]) -> Arc<Record> {
+    let collector = Collector::new(true);
+    let pairs: Vec<(&str, KvValue<'_>)> = pairs
+        .iter()
+        .map(|(key, value)| (*key, KvValue::from(*value)))
+        .collect();
+    write(
+        &collector,
+        log::Level::Warn,
+        "t",
+        format_args!("m"),
+        &pairs.as_slice(),
+    );
+    last(&collector)
+}
+
+#[test]
+fn the_thread_key_value_puts_the_record_in_that_thread_and_is_no_field() {
+    let record = with_pairs(&[("thread", "install:abc"), ("n", "x")]);
+
+    assert_eq!(record.threads, [ThreadKey::new(ThreadKind::Install, "abc")]);
+    assert_eq!(record.fields, [("n".into(), Value::Text("x".into()))]);
+}
+
+#[test]
+fn a_comma_separated_value_puts_the_record_in_every_thread_of_it() {
+    let record = with_pairs(&[("thread", "request:12,session:3")]);
+
+    assert_eq!(
+        record.threads,
+        [request(12), ThreadKey::new(ThreadKind::Session, 3)]
+    );
+    assert_eq!(record.fields, []);
+}
+
+#[test]
+fn a_repeated_key_puts_the_record_in_every_thread_and_each_one_once() {
+    let record = with_pairs(&[
+        ("thread", "request:12"),
+        ("thread", "session:3"),
+        ("thread", "request:12"),
+    ]);
+
+    assert_eq!(
+        record.threads,
+        [request(12), ThreadKey::new(ThreadKind::Session, 3)]
+    );
+    assert_eq!(record.fields, []);
+}
+
+#[test]
+fn the_thread_gadget_and_fields_of_one_record_are_taken_together() {
+    let record = with_pairs(&[
+        ("gadget", "x"),
+        ("thread", "request:12"),
+        ("path", "/tmp/a"),
+    ]);
+
+    assert_eq!(record.gadget.as_deref(), Some("x"));
+    assert_eq!(record.threads, [request(12)]);
+    assert_eq!(
+        record.fields,
+        [("path".into(), Value::Text("/tmp/a".into()))]
+    );
+}
+
+#[test]
+fn a_value_that_is_no_key_stays_an_ordinary_field() {
+    for text in [
+        "banana:1",
+        "request",
+        "request:",
+        "request:1 2",
+        "plain words",
+        "request:12,banana:1",
+        "",
+    ] {
+        let record = with_pairs(&[("thread", text)]);
+
+        assert_eq!(record.threads, [], "{text:?}");
+        assert_eq!(
+            record.fields,
+            [("thread".into(), Value::Text(text.into()))],
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn a_thread_value_that_is_no_text_stays_an_ordinary_field() {
+    let collector = Collector::new(true);
+    let pairs: [(&str, KvValue<'_>); 1] = [("thread", KvValue::from(12i64))];
+    write(
+        &collector,
+        log::Level::Warn,
+        "t",
+        format_args!("m"),
+        &pairs.as_slice(),
+    );
+
+    let record = last(&collector);
+    assert_eq!(record.threads, []);
+    assert_eq!(record.fields, [("thread".into(), Value::Int(12))]);
+}
+
+#[test]
+fn the_key_values_of_a_record_come_as_gadget_threads_and_fields() {
+    let pairs: [(&str, KvValue<'_>); 3] = [
+        ("gadget", KvValue::from("x")),
+        ("thread", KvValue::from("request:12")),
+        ("n", KvValue::from(1i64)),
+    ];
+    let source = pairs.as_slice();
+    let record = log::Record::builder().key_values(&source).build();
+
+    assert_eq!(
+        record_key_values(&record),
+        KeyValues {
+            gadget: Some("x".into()),
+            threads: vec![request(12)],
+            fields: vec![("n".into(), Value::Int(1))],
+        }
+    );
 }

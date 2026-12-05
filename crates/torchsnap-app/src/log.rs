@@ -34,8 +34,8 @@ use std::sync::{Arc, OnceLock};
 use log::{Level, LevelFilter, Log, Metadata, Record};
 
 use torchsnap_console::{
-    CaptureBudget, FileRecord, LOG_STACK_ANCHOR, Level as ConsoleLevel, MAX_MESSAGE_BYTES, Origin,
-    Stack, Value, file_fields, file_text, record_key_values,
+    CaptureBudget, FileRecord, KeyValues, LOG_STACK_ANCHOR, Level as ConsoleLevel,
+    MAX_MESSAGE_BYTES, Origin, Stack, file_fields, file_text, file_threads, record_key_values,
 };
 
 use crate::file_log::{FILE_NAME, FileSink, LogFile, MAX_BYTES, StackKind, stderr_report};
@@ -104,7 +104,11 @@ fn max_level(stderr: bool, collecting: bool, file: Option<Level>) -> LevelFilter
 fn file_line_of(
     time: &str,
     record: &Record,
-    (gadget, key_values): &(Option<String>, Vec<(String, Value)>),
+    KeyValues {
+        gadget,
+        threads,
+        fields: key_values,
+    }: &KeyValues,
     stack: Option<&str>,
 ) -> String {
     let target = file_text(record.target(), MAX_FILE_TARGET_BYTES);
@@ -120,7 +124,11 @@ fn file_line_of(
         record.level(),
         file_text(&record.args().to_string(), MAX_MESSAGE_BYTES)
     );
-    for (key, value) in file_fields(Origin::Host, key_values) {
+    let threads = file_threads(threads);
+    for (key, value) in file_fields(Origin::Host, key_values)
+        .into_iter()
+        .chain(threads)
+    {
         line.push_str(&format!(" {key}={value}"));
     }
     if let Some(stack) = stack {
@@ -548,7 +556,7 @@ impl Logger {
         let pairs = self
             .feeds_file(record.metadata())
             .then(|| record_key_values(record));
-        let about_gadget = pairs.as_ref().is_some_and(|(gadget, _)| gadget.is_some());
+        let about_gadget = pairs.as_ref().is_some_and(|pairs| pairs.gadget.is_some());
         let stack = match given {
             Some(stack) => Some(stack.clone()),
             None => self.capture_for(record, about_gadget),

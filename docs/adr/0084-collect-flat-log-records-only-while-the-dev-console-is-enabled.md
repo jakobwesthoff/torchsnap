@@ -12,6 +12,8 @@ Amended by [87. Write records at the chosen level to a log file in release build
 
 Amended by [119. Hold the console's records in one ring for every level](0119-hold-the-console-s-records-in-one-ring-for-every-level.md)
 
+Amended by [120. Put console records into threads by a kind and an id](0120-put-console-records-into-threads-by-a-kind-and-an-id.md)
+
 ## Context
 
 Until now the log stream had three kinds of items: messages, span

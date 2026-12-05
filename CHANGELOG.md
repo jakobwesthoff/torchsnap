@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The developer console can group records by thread. A record can be in
+  any number of threads, each a kind and an id such as `request:12`. The row
+  shows its threads after the fields, each with a link icon, a click on
+  one shows only the records of that thread, a chip next to the operation
+  chip names the filter, and the key `T` filters by the selected record's first thread and
+  then by each next one. The line of a copied record and a line of
+  `torchsnap.log` carry `thread=request:12,session:3`. Code that uses the
+  `log` crate sets threads with `log::warn!(thread = "install:abc"; "...")`.
+  No part of Torchsnap puts a record into a thread yet.
+
 - Settings, Developer, has a log level "off". It writes nothing to the log
   file and does not create it; a file that exists stays. Switching the level
   takes effect at once. The crash report `crash.log` is written as before.

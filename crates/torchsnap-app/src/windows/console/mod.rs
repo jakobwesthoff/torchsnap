@@ -84,7 +84,10 @@ actions!(
         FilterBySource,
         /// Shows only the operation of the selected record.
         FilterByOperation,
-        /// Shows every source and every operation again.
+        /// Shows only a thread of the selected record: its first, and on
+        /// each further press the next one.
+        FilterByThread,
+        /// Shows every source, operation and thread again.
         ClearNarrowing,
         /// Copies the selected record's line.
         CopyRecord,
@@ -200,9 +203,9 @@ impl ConsoleWindow {
 
         let focus = cx.focus_handle();
         let subscriptions = vec![
-            // The operation chip and the "new" button come and go. When the
-            // one that has focus goes, focus returns to the window so that
-            // its keys keep working.
+            // The operation and thread chips and the "new" button come and
+            // go. When the one that has focus goes, focus returns to the
+            // window so that its keys keep working.
             keep_focus(&focus, window, cx),
             cx.subscribe_in(&model, window, Self::on_model_event),
             cx.observe(&columns, |_, _, cx| cx.notify()),
@@ -659,6 +662,20 @@ impl Render for ConsoleWindow {
                 })
         });
 
+        let thread_chip = view.thread().map(|thread| {
+            let model = model.clone();
+            let list_focus = self.list_focus.clone();
+            Button::new("console-thread", format!("thread {thread}  \u{d7}"))
+                .kind(ButtonKind::Outline)
+                .small()
+                .on_click(move |window, cx| {
+                    model.update(cx, |model, cx| model.set_thread(None, cx));
+                    // As with the operation chip: the chip goes with its
+                    // filter, and only the list carries the record keys.
+                    window.focus(&list_focus, cx);
+                })
+        });
+
         let copied_note = self.copied_record.map(|copy| {
             Accessible::labelled(Role::Status, "Record copied to the clipboard")
                 .apply(div().id(ElementId::NamedInteger("console-copied".into(), copy)))
@@ -678,6 +695,7 @@ impl Render for ConsoleWindow {
             .child(self.sources_select(cx))
             .child(FieldFrame::new(self.filter.clone()).grow())
             .children(operation_chip)
+            .children(thread_chip)
             .children(copied_note)
             .child(
                 counter_accessible(view)
@@ -794,6 +812,16 @@ impl Render for ConsoleWindow {
                                     |model, record, cx| {
                                         if record.op.is_some() {
                                             model.set_operation(record.op, cx);
+                                        }
+                                    },
+                                    cx,
+                                );
+                            }))
+                            .on_action(cx.listener(|this, _: &FilterByThread, _, cx| {
+                                this.filter_by_selection(
+                                    |model, record, cx| {
+                                        if let Some(next) = model.view().next_thread_of(record) {
+                                            model.set_thread(Some(next), cx);
                                         }
                                     },
                                     cx,

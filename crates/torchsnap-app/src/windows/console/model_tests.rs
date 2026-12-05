@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use gpui::{AppContext as _, Entity, TestAppContext};
+use torchsnap_core::console::{ThreadKey, ThreadKind};
 
 use super::*;
 use crate::ports::gadgets::GadgetsChange;
@@ -695,4 +696,59 @@ fn with_the_console_off_the_note_is_not_taken(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(fake.taken_notes(), 0);
     assert_eq!(fake.seen(), []);
+}
+
+#[gpui::test]
+fn a_thread_filter_rebuilds_the_list_and_clearing_it_brings_the_rows_back(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    let model = model(&fake, cx);
+    let in_thread = |message: &str, threads: &[ThreadKey]| {
+        let mut record = (*FakeConsole::record(Level::Info, None, message)).clone();
+        record.threads = threads.to_vec();
+        Arc::new(record)
+    };
+    let request = ThreadKey::new(ThreadKind::Request, 12);
+    fake.send(
+        vec![
+            in_thread("in", std::slice::from_ref(&request)),
+            in_thread("out", &[]),
+            in_thread("in again", std::slice::from_ref(&request)),
+        ],
+        0,
+    );
+    cx.run_until_parked();
+    let seen = events(&model, cx);
+
+    model.update(cx, |model, cx| model.set_thread(Some(request), cx));
+
+    assert_eq!(messages(&model, cx), ["in", "in again"]);
+    assert_eq!(*seen.lock().expect("single thread"), [ConsoleEvent::Reset]);
+
+    model.update(cx, |model, cx| model.set_thread(None, cx));
+
+    assert_eq!(messages(&model, cx), ["in", "out", "in again"]);
+}
+
+#[gpui::test]
+fn clearing_the_narrowing_drops_a_thread_filter_too(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    let model = model(&fake, cx);
+    let request = ThreadKey::new(ThreadKind::Request, 12);
+    let mut record = (*FakeConsole::record(Level::Info, None, "in")).clone();
+    record.threads = vec![request.clone()];
+    fake.send(
+        vec![
+            Arc::new(record),
+            FakeConsole::record(Level::Info, None, "out"),
+        ],
+        0,
+    );
+    cx.run_until_parked();
+    model.update(cx, |model, cx| model.set_thread(Some(request), cx));
+    assert_eq!(messages(&model, cx), ["in"]);
+
+    let cleared = model.update(cx, |model, cx| model.clear_narrowing(cx));
+
+    assert!(cleared, "the thread narrowed the list");
+    assert_eq!(messages(&model, cx), ["in", "out"]);
 }

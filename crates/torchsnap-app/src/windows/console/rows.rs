@@ -12,7 +12,9 @@ use gpui::{
     AnyElement, App, ElementId, Entity, Font, FontWeight, InteractiveElement, IntoElement,
     ParentElement, SharedString, StatefulInteractiveElement, Styled, StyledText, TextRun, div, px,
 };
-use torchsnap_core::console::{Level, Origin, Record, Row, Source, Value, View, format_duration};
+use torchsnap_core::console::{
+    Level, Origin, Record, Row, Source, ThreadKey, Value, View, format_duration,
+};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::controls::{Button, CopyButton};
@@ -260,6 +262,12 @@ pub(super) fn row_label(record: &Record, zone: ClockZone) -> String {
         parts.push(fields);
     }
     parts.extend(record.op.map(|op| format!("operation {op}")));
+    parts.extend(
+        record
+            .threads
+            .iter()
+            .map(|thread| format!("thread {thread}")),
+    );
     if !record.details.is_empty() {
         let names: Vec<_> = record.details.iter().map(|d| d.name()).collect();
         parts.push(format!("includes {}", names.join(" and ")));
@@ -275,6 +283,11 @@ fn source_accessible(source: &Source) -> Accessible {
 /// The operation cell filters the list to that operation.
 fn operation_accessible(op: torchsnap_core::console::OpId) -> Accessible {
     Accessible::labelled(Role::Button, format!("Only show operation {op}"))
+}
+
+/// A thread cell filters the list to that thread.
+fn thread_accessible(thread: &ThreadKey) -> Accessible {
+    Accessible::labelled(Role::Button, format!("Only show thread {thread}"))
 }
 
 /// The sentence the marker for dropped records draws.
@@ -332,6 +345,52 @@ fn field_item(
         .debug_selector(move || selector.clone())
         .max_w_full()
         .child(StyledText::new(text).with_runs(runs))
+}
+
+/// The Heroicon in front of every thread item.
+const THREAD_ICON: &str = "link";
+
+/// One thread of a record as `kind:id` in the accent tone of the operation
+/// number, led by a link icon, which also filters when it is clicked. It
+/// follows the fields on their line and wraps with them. The icon is
+/// drawing only: the item's accessible label names the thread.
+fn thread_item(
+    model: &Entity<ConsoleModel>,
+    seq: u64,
+    index: usize,
+    thread: &ThreadKey,
+    palette: &Colors,
+) -> impl IntoElement {
+    let model = model.clone();
+    let target = thread.clone();
+    let selector = format!("console-thread-{index}-{seq}");
+    let icon_selector = format!("console-thread-icon-{index}-{seq}");
+    thread_accessible(thread)
+        .apply(div().id(ElementId::Name(
+            format!("console-thread-{seq}-{index}").into(),
+        )))
+        .debug_selector(move || selector.clone())
+        .max_w_full()
+        .cursor_pointer()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(Metrics::space(1.))
+        .text_color(palette.accent_text)
+        .on_click(move |_, _, cx| {
+            model.update(cx, |model, cx| model.set_thread(Some(target.clone()), cx));
+        })
+        .child(
+            div()
+                .debug_selector(move || icon_selector.clone())
+                .flex_none()
+                .child(
+                    Icon::hero(&HeroIconAssets::new(), THREAD_ICON)
+                        .size(IconStep::Xs)
+                        .color(Color::TextMuted),
+                ),
+        )
+        .child(SharedString::from(thread.to_string()))
 }
 
 /// The Heroicon of the chip that marks a record with details.
@@ -526,8 +585,8 @@ fn record_row(
         );
     }
 
-    // Each field is an item of its own, so a long value wraps inside its
-    // item and the items wrap inside the column.
+    // Each field, detail chip and thread is an item of its own, so a long
+    // value wraps inside its item and the items wrap inside the column.
     let mono = gpui::font(theme.fonts.mono);
     let detail = div()
         .debug_selector(cell_selector("console-fields", seq))
@@ -547,8 +606,16 @@ fn record_row(
                 .details
                 .iter()
                 .map(|detail| detail_chip(seq, detail.name(), &palette, &theme.metrics)),
+        )
+        .children(
+            record
+                .threads
+                .iter()
+                .enumerate()
+                .map(|(index, thread)| thread_item(model, seq, index, thread, &palette)),
         );
-    let has_detail = !record.fields.is_empty() || !record.details.is_empty();
+    let has_detail =
+        !record.threads.is_empty() || !record.fields.is_empty() || !record.details.is_empty();
 
     let mut row = row_accessible(record, zone)
         .apply(div().id(id))

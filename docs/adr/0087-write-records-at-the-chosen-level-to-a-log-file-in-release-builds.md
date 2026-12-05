@@ -14,6 +14,8 @@ Amended by [118. Keep every field of a record and cut an oversized record to the
 
 Amended by [117. Let the user turn the log file off](0117-let-the-user-turn-the-log-file-off.md)
 
+Amended by [120. Put console records into threads by a kind and an id](0120-put-console-records-into-threads-by-a-kind-and-an-id.md)
+
 ## Context
 
 The developer console is opt-in (ADR 84). With the console off, a release

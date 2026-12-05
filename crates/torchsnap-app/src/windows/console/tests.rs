@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use gpui::{ClipboardItem, KeyBinding, TestAppContext, VisualTestContext, WindowHandle};
-use torchsnap_core::console::Record;
+use torchsnap_core::console::{Record, ThreadKey, ThreadKind};
 
 use super::*;
 use crate::shell::spec::ShellError;
@@ -1140,8 +1140,8 @@ fn the_table_has_the_keys_the_console_documents() {
     let mut keystrokes = table_keystrokes();
     keystrokes.sort();
     let mut expected = [
-        "up", "down", "pageup", "pagedown", "home", "end", "s", "o", "escape", "c", "w", "cmd-k",
-        "cmd-f",
+        "up", "down", "pageup", "pagedown", "home", "end", "s", "o", "t", "escape", "c", "w",
+        "cmd-k", "cmd-f",
     ];
     expected.sort();
     assert_eq!(keystrokes, expected);
@@ -1149,7 +1149,7 @@ fn the_table_has_the_keys_the_console_documents() {
 
 #[test]
 fn every_key_of_the_table_has_a_hint_and_every_hint_a_key() {
-    let hints = keys::hints(Some(&operation_record()), true);
+    let hints = keys::hints(Some(&threaded_record()), true);
     let hinted: Vec<String> = hints
         .iter()
         .flat_map(|hint| {
@@ -1169,6 +1169,13 @@ fn every_key_of_the_table_has_a_hint_and_every_hint_a_key() {
 /// A selected record the operation filter works on.
 fn operation_record() -> Record {
     Arc::unwrap_or_clone(sourced(1, None, Some(5)))
+}
+
+/// A selected record that all of the record filters work on.
+fn threaded_record() -> Record {
+    let mut record = operation_record();
+    record.threads = vec![ThreadKey::new(ThreadKind::Request, 12)];
+    record
 }
 
 #[test]
@@ -1406,9 +1413,18 @@ fn every_hint_lies_inside_the_window_at_any_width_with_a_record_selected(cx: &mu
     let fake = FakeConsole::new();
     open(&fake, cx).expect("opens");
     let (handle, visual) = window(cx);
-    // Only a record with an operation in a narrowed list shows every hint
-    // of the table.
-    fake.send((1..=3).map(|seq| sourced(seq, None, Some(5))).collect(), 0);
+    // Only a record with an operation and a thread in a narrowed list shows
+    // every hint of the table.
+    fake.send(
+        (1..=3)
+            .map(|seq| {
+                let mut record = Arc::unwrap_or_clone(sourced(seq, None, Some(5)));
+                record.threads = vec![ThreadKey::new(ThreadKind::Request, 12)];
+                Arc::new(record)
+            })
+            .collect(),
+        0,
+    );
     visual.run_until_parked();
     focus_list(handle, visual);
     visual.simulate_keystrokes("down o");
@@ -2839,4 +2855,384 @@ fn the_window_draws_in_the_theme_of_its_own_appearance(cx: &mut TestAppContext) 
     cx.update(|cx| Theme::sync(gpui::WindowAppearance::Dark, cx));
     open(&FakeConsole::new(), cx).expect("opens");
     assert_eq!(cx.update(|cx| Theme::of(cx).appearance), Appearance::Light);
+}
+
+// ---- threads ----------------------------------------------------
+
+fn request(id: u64) -> ThreadKey {
+    ThreadKey::new(ThreadKind::Request, id)
+}
+
+fn session(id: u64) -> ThreadKey {
+    ThreadKey::new(ThreadKind::Session, id)
+}
+
+fn in_threads(seq: u64, threads: &[ThreadKey]) -> Arc<Record> {
+    let mut record = Arc::unwrap_or_clone(sourced(seq, None, None));
+    record.threads = threads.to_vec();
+    Arc::new(record)
+}
+
+fn thread_filter(
+    handle: WindowHandle<ConsoleWindow>,
+    visual: &mut VisualTestContext,
+) -> Option<ThreadKey> {
+    handle
+        .read_with(visual, |window, cx| {
+            window.model.read(cx).view().thread().cloned()
+        })
+        .expect("alive")
+}
+
+/// Four records: 1 and 3 in request 12, 2 in request 13, 4 in both
+/// request 12 and session 3, and 5 in none.
+fn send_threaded(fake: &Arc<FakeConsole>, visual: &mut VisualTestContext) {
+    fake.send(
+        vec![
+            in_threads(1, &[request(12)]),
+            in_threads(2, &[request(13)]),
+            in_threads(3, &[request(12)]),
+            in_threads(4, &[request(12), session(3)]),
+            in_threads(5, &[]),
+        ],
+        0,
+    );
+    visual.run_until_parked();
+}
+
+#[gpui::test]
+fn t_shows_only_the_first_thread_of_the_selected_record(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    send_threaded(&fake, visual);
+    focus_list(handle, visual);
+
+    visual.simulate_keystrokes("down t");
+
+    assert_eq!(thread_filter(handle, visual), Some(request(12)));
+    assert_eq!(shown(handle, visual), 3);
+    assert_eq!(
+        selected(handle, visual),
+        Some(1),
+        "the record stays selected"
+    );
+}
+
+#[gpui::test]
+fn t_again_moves_to_the_next_thread_of_the_record_and_round_to_the_first(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    send_threaded(&fake, visual);
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("end up");
+    assert_eq!(selected(handle, visual), Some(4));
+
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        visual.simulate_keystrokes("t");
+        seen.push((thread_filter(handle, visual), shown(handle, visual)));
+    }
+
+    assert_eq!(
+        seen,
+        [
+            (Some(request(12)), 3),
+            (Some(session(3)), 1),
+            (Some(request(12)), 3)
+        ]
+    );
+    assert_eq!(selected(handle, visual), Some(4));
+}
+
+#[gpui::test]
+fn t_on_a_record_in_no_thread_changes_nothing(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    send_threaded(&fake, visual);
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("end t");
+
+    assert_eq!(selected(handle, visual), Some(5));
+    assert_eq!(thread_filter(handle, visual), None);
+    assert_eq!(shown(handle, visual), 5);
+}
+
+#[gpui::test]
+fn t_without_a_selection_changes_nothing(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    send_threaded(&fake, visual);
+    focus_list(handle, visual);
+
+    visual.simulate_keystrokes("t");
+
+    assert_eq!(thread_filter(handle, visual), None);
+}
+
+#[gpui::test]
+fn escape_after_t_shows_every_record_again(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    send_threaded(&fake, visual);
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down t");
+    assert_eq!(shown(handle, visual), 3);
+
+    visual.simulate_keystrokes("escape");
+
+    assert_eq!(thread_filter(handle, visual), None);
+    assert_eq!(shown(handle, visual), 5);
+    assert_eq!(selected(handle, visual), Some(1));
+}
+
+#[gpui::test]
+fn the_thread_hint_shows_for_a_record_in_a_thread_and_the_thread_narrows_the_list(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    send_threaded(&fake, visual);
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("end");
+    visual.run_until_parked();
+    assert!(!hint_shown(visual, "Only this thread"), "record 5");
+
+    visual.simulate_keystrokes("up");
+    visual.run_until_parked();
+    assert!(hint_shown(visual, "Only this thread"), "record 4");
+    assert!(!hint_shown(visual, "Show all"));
+
+    visual.simulate_keystrokes("t");
+    visual.run_until_parked();
+    assert!(
+        hint_shown(visual, "Show all"),
+        "the thread narrows the list"
+    );
+}
+
+#[test]
+fn the_thread_hint_follows_the_selected_record_and_sits_after_the_operation_hint() {
+    let labels = |record: Option<&Record>| -> Vec<&'static str> {
+        keys::hints(record, false)
+            .iter()
+            .map(|hint| hint.label)
+            .collect()
+    };
+    let plain = Arc::unwrap_or_clone(sourced(1, None, None));
+
+    assert!(!labels(None).contains(&"Only this thread"));
+    assert!(!labels(Some(&plain)).contains(&"Only this thread"));
+    assert!(!labels(Some(&operation_record())).contains(&"Only this thread"));
+    let with = labels(Some(&threaded_record()));
+    let operation_at = with
+        .iter()
+        .position(|label| *label == "Only this operation")
+        .expect("the operation hint");
+    assert_eq!(with[operation_at + 1], "Only this thread");
+}
+
+#[gpui::test]
+fn a_thread_chip_takes_room_from_the_filter_beside_the_operation_chip(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    send_threaded(&fake, visual);
+    let bare = visual.debug_bounds("field-frame").expect("laid out");
+    let counter = visual.debug_bounds("console-counter").expect("laid out");
+    assert_eq!(bare.right() + gpui::px(TOOLBAR_GAP), counter.left());
+
+    handle
+        .update(visual, |window, _, cx| {
+            window
+                .model
+                .update(cx, |model, cx| model.set_thread(Some(request(12)), cx));
+        })
+        .expect("alive");
+    visual.run_until_parked();
+    let with_thread = visual.debug_bounds("field-frame").expect("laid out");
+    assert!(
+        with_thread.size.width < bare.size.width,
+        "the chip is there"
+    );
+    let thread_width = bare.size.width - with_thread.size.width;
+
+    handle
+        .update(visual, |window, _, cx| {
+            window
+                .model
+                .update(cx, |model, cx| model.set_operation(Some(7), cx));
+        })
+        .expect("alive");
+    visual.run_until_parked();
+    let with_both = visual.debug_bounds("field-frame").expect("laid out");
+    assert!(
+        bare.size.width - with_both.size.width > thread_width,
+        "both chips take room: {bare:?} {with_thread:?} {with_both:?}"
+    );
+}
+
+#[gpui::test]
+fn the_list_keys_work_after_the_focused_thread_chip_clears_itself(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    send_threaded(&fake, visual);
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down t");
+    assert_eq!(thread_filter(handle, visual), Some(request(12)));
+    let list = handle
+        .read_with(visual, |window, _| window.list_focus.clone())
+        .expect("alive");
+
+    visual.simulate_keystrokes("cmd-f");
+    press(visual, "tab");
+    press(visual, "enter");
+
+    assert_eq!(
+        thread_filter(handle, visual),
+        None,
+        "the chip cleared itself"
+    );
+    assert!(
+        visual.update(|window, _| list.is_focused(window)),
+        "the list the chip filtered has focus"
+    );
+    assert_eq!(shown(handle, visual), 5);
+    visual.simulate_keystrokes("down");
+    assert_eq!(selected(handle, visual), Some(2));
+}
+
+/// A record in two threads with fields, in a window wide enough for them.
+fn console_with_threaded_rows(
+    cx: &mut TestAppContext,
+) -> (WindowHandle<ConsoleWindow>, &mut VisualTestContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (handle, visual) = window(cx);
+    visual.simulate_resize(gpui::size(gpui::px(900.), gpui::px(500.)));
+    let mut two = Arc::unwrap_or_clone(rich(1));
+    two.threads = vec![request(12), session(3)];
+    let mut one = Arc::unwrap_or_clone(rich(2));
+    one.threads = vec![request(13)];
+    one.fields.clear();
+    let mut short = Arc::unwrap_or_clone(in_threads(3, &[session(3)]));
+    short.fields = vec![(
+        "status".into(),
+        torchsnap_core::console::Value::Text("200".into()),
+    )];
+    fake.send(
+        vec![
+            Arc::new(two),
+            Arc::new(one),
+            Arc::new(short),
+            in_threads(4, &[]),
+        ],
+        0,
+    );
+    visual.run_until_parked();
+    focus_list(handle, visual);
+    (handle, visual)
+}
+
+#[gpui::test]
+fn the_threads_end_the_line_of_fields_each_as_an_item_of_its_own(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_threaded_rows(cx);
+    let first = cell(visual, "console-thread-0", 1);
+    let second = cell(visual, "console-thread-1", 1);
+    let path = cell(visual, "console-field-path", 1);
+
+    assert!(
+        path.bottom() <= first.top() || path.right() <= first.left(),
+        "the threads follow the last field"
+    );
+    assert!(
+        first.right() <= second.left(),
+        "the threads follow each other"
+    );
+    assert_eq!(f32::from(first.size.height), 16.0);
+}
+
+#[gpui::test]
+fn the_threads_come_after_a_short_field_on_the_same_line(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_threaded_rows(cx);
+    let fields = cell(visual, "console-fields", 3);
+    let status = cell(visual, "console-field-status", 3);
+    let thread = cell(visual, "console-thread-0", 3);
+
+    assert!(status.right() <= thread.left(), "after the field");
+    assert_eq!(status.top(), thread.top(), "on one line while they fit");
+    assert_eq!(status.left(), fields.left(), "the fields start the line");
+}
+
+#[gpui::test]
+fn a_record_with_no_field_shows_only_its_thread_items_on_the_line(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_threaded_rows(cx);
+    let fields = cell(visual, "console-fields", 2);
+    let thread = cell(visual, "console-thread-0", 2);
+
+    assert_eq!(thread.left(), fields.left());
+}
+
+#[gpui::test]
+fn every_thread_item_has_a_link_icon_before_its_text(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_threaded_rows(cx);
+    for index in 0..2 {
+        let item = cell(visual, &format!("console-thread-{index}"), 1);
+        let icon = cell(visual, &format!("console-thread-icon-{index}"), 1);
+
+        assert_eq!(icon.left(), item.left(), "the icon starts the item");
+        assert!(icon.right() < item.right(), "the text follows the icon");
+        assert!(icon.size.width <= item.size.width / 2.);
+    }
+}
+
+#[gpui::test]
+fn a_record_with_threads_and_no_field_still_draws_its_line_and_one_without_draws_none(
+    cx: &mut TestAppContext,
+) {
+    let (_, visual) = console_with_threaded_rows(cx);
+
+    assert!(visual.debug_bounds("console-thread-0-2").is_some());
+    assert!(visual.debug_bounds("console-thread-1-2").is_none());
+    assert!(visual.debug_bounds("console-fields-2").is_some());
+    assert!(visual.debug_bounds("console-fields-4").is_none());
+    assert!(visual.debug_bounds("console-thread-0-4").is_none());
+}
+
+#[gpui::test]
+fn a_click_on_a_thread_item_filters_by_that_thread(cx: &mut TestAppContext) {
+    let (handle, visual) = console_with_threaded_rows(cx);
+    let second = cell(visual, "console-thread-1", 1);
+
+    visual.simulate_click(second.center(), gpui::Modifiers::default());
+    visual.run_until_parked();
+
+    assert_eq!(thread_filter(handle, visual), Some(session(3)));
+    assert_eq!(shown(handle, visual), 2);
+}
+
+#[gpui::test]
+fn many_threads_wrap_with_the_fields_inside_the_list(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    visual.simulate_resize(gpui::size(gpui::px(700.), gpui::px(500.)));
+    let threads: Vec<_> = (0..12)
+        .map(|n| ThreadKey::new(ThreadKind::Install, format!("package-{n:04}")))
+        .collect();
+    fake.send(vec![in_threads(1, &threads)], 0);
+    visual.run_until_parked();
+
+    let list = visual.debug_bounds("console-list").expect("the list");
+    let fields = cell(visual, "console-fields", 1);
+    let last = cell(visual, "console-thread-11", 1);
+    assert!(fields.right() <= list.right());
+    assert!(last.right() <= list.right(), "{last:?} in {list:?}");
+    assert!(last.top() > fields.top(), "the items wrap to further lines");
 }

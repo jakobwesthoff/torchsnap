@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime};
 use super::*;
 use crate::collector::Limits;
 use crate::record::Value;
+use crate::thread::ThreadKind;
 
 fn record(level: Level, gadget: Option<&str>, message: &str) -> Arc<Record> {
     let mut record = Record::new(level, Origin::Host, "test", message);
@@ -776,4 +777,254 @@ fn copy_all_stays_one_line_per_record_whatever_the_details() {
     view.apply(batch(vec![Arc::new(with)], 0));
 
     assert_eq!(view.copy_all().lines().count(), 1);
+}
+
+// ---- threads -------------------------------------------------
+
+fn in_threads(message: &str, threads: &[ThreadKey]) -> Arc<Record> {
+    let mut record = Record::new(Level::Info, Origin::Host, "test", message);
+    record.threads = threads.to_vec();
+    Arc::new(record)
+}
+
+fn request(id: u64) -> ThreadKey {
+    ThreadKey::new(ThreadKind::Request, id)
+}
+
+fn session(id: u64) -> ThreadKey {
+    ThreadKey::new(ThreadKind::Session, id)
+}
+
+fn two_threads_interleaved() -> Vec<Arc<Record>> {
+    vec![
+        in_threads("a1", &[request(1)]),
+        in_threads("b1", &[request(2)]),
+        in_threads("none", &[]),
+        in_threads("a2", &[request(1)]),
+        in_threads("both", &[request(1), request(2)]),
+        in_threads("session", &[session(1)]),
+    ]
+}
+
+#[test]
+fn the_thread_filter_shows_the_records_whose_threads_contain_the_key() {
+    let mut view = View::new();
+    view.apply(batch(two_threads_interleaved(), 0));
+
+    view.set_thread(Some(request(1)));
+    assert_eq!(messages(&view), ["a1", "a2", "both"]);
+    view.set_thread(Some(request(2)));
+    assert_eq!(messages(&view), ["b1", "both"]);
+    view.set_thread(None);
+    assert_eq!(view.shown_count(), 6);
+}
+
+#[test]
+fn a_thread_of_another_kind_with_the_same_id_is_another_thread() {
+    let mut view = View::new();
+    view.apply(batch(two_threads_interleaved(), 0));
+
+    view.set_thread(Some(session(1)));
+
+    assert_eq!(messages(&view), ["session"]);
+}
+
+#[test]
+fn the_thread_filter_shows_the_records_of_a_thread_nobody_wrote_to_as_none() {
+    let mut view = View::new();
+    view.apply(batch(two_threads_interleaved(), 0));
+
+    view.set_thread(Some(request(99)));
+
+    assert_eq!(messages(&view), Vec::<String>::new());
+    assert_eq!(view.shown_count(), 0);
+}
+
+#[test]
+fn the_thread_filter_reads_back_and_the_counts_follow_it() {
+    let mut view = View::new();
+    assert_eq!(view.thread(), None);
+
+    view.set_thread(Some(request(1)));
+
+    assert_eq!(view.thread(), Some(&request(1)));
+}
+
+#[test]
+fn rows_that_arrive_while_a_thread_is_set_are_filtered_by_it() {
+    let mut view = View::new();
+    view.set_thread(Some(request(1)));
+
+    let applied = view.apply(batch(two_threads_interleaved(), 0));
+
+    assert_eq!(applied.added.len(), 3);
+    assert_eq!(messages(&view), ["a1", "a2", "both"]);
+}
+
+#[test]
+fn the_thread_filter_combines_with_the_operation_text_level_and_source_filters() {
+    let mut in_op = Record::new(Level::Info, Origin::Host, "test", "thread and op");
+    in_op.threads = vec![request(1)];
+    in_op.op = Some(5);
+    in_op.gadget = Some("a".into());
+    let mut view = View::new();
+    let mut records = two_threads_interleaved();
+    records.push(Arc::new(in_op));
+    view.apply(batch(records, 0));
+    view.set_thread(Some(request(1)));
+
+    view.set_operation(Some(5));
+    assert_eq!(messages(&view), ["thread and op"]);
+    view.set_operation(None);
+    view.set_text("a");
+    assert_eq!(messages(&view), ["a1", "a2", "thread and op"]);
+    view.set_text("");
+    view.set_level_shown(Level::Info, false);
+    assert_eq!(messages(&view), Vec::<String>::new());
+    view.set_level_shown(Level::Info, true);
+    view.only_source(&Source::Gadget("a".into()));
+    assert_eq!(messages(&view), ["thread and op"]);
+}
+
+#[test]
+fn a_thread_narrows() {
+    let mut view = View::new();
+    view.set_thread(Some(request(1)));
+    assert!(view.narrowed());
+    view.set_thread(None);
+    assert!(!view.narrowed());
+}
+
+#[test]
+fn clearing_the_narrowing_also_drops_the_thread() {
+    let mut view = View::new();
+    view.apply(batch(two_threads_interleaved(), 0));
+    view.set_text("b");
+    view.set_thread(Some(request(1)));
+    assert_eq!(messages(&view), ["both"]);
+
+    view.clear_narrowing();
+
+    assert_eq!(view.thread(), None);
+    assert_eq!(view.text(), "b");
+    assert_eq!(messages(&view), ["b1", "both"]);
+}
+
+#[test]
+fn the_text_filter_matches_a_thread_key_and_combines_with_the_thread_filter() {
+    let mut view = View::new();
+    view.apply(batch(two_threads_interleaved(), 0));
+
+    view.set_text("request:1");
+    assert_eq!(messages(&view), ["a1", "a2", "both"]);
+    view.set_text("request:2");
+    assert_eq!(messages(&view), ["b1", "both"]);
+    view.set_thread(Some(request(1)));
+    assert_eq!(messages(&view), ["both"]);
+}
+
+#[test]
+fn the_thread_filter_after_narrowing_gives_exact_rows() {
+    let mut mirror = Mirror::new();
+    mirror.apply(vec![
+        in_threads("error in thread", &[request(1)]),
+        in_threads("error elsewhere", &[request(2)]),
+        in_threads("error", &[]),
+    ]);
+    mirror.type_text("er");
+    mirror.view.set_thread(Some(request(1)));
+    mirror.view.refilter(&mut mirror.shown);
+    mirror.assert_exact("thread set");
+    assert_eq!(mirror.shown_messages(), ["error in thread"]);
+
+    mirror.type_text("err");
+    mirror.view.set_thread(None);
+    mirror.view.refilter(&mut mirror.shown);
+    mirror.assert_exact("thread cleared");
+    assert_eq!(mirror.shown.len(), 3);
+}
+
+#[test]
+fn a_batch_that_arrives_while_a_thread_is_set_keeps_the_rows_exact() {
+    let mut mirror = Mirror::new();
+    mirror.apply(two_threads_interleaved());
+    mirror.view.set_thread(Some(request(2)));
+    mirror.view.refilter(&mut mirror.shown);
+
+    mirror.apply(vec![
+        in_threads("late b", &[request(2)]),
+        in_threads("late a", &[request(1)]),
+    ]);
+
+    mirror.assert_exact("arrival");
+    assert_eq!(mirror.shown_messages(), ["b1", "both", "late b"]);
+}
+
+#[test]
+fn a_copy_line_ends_with_the_threads_after_the_operation() {
+    let mut record = full_record();
+    record.threads = vec![request(12), session(3)];
+
+    assert_eq!(
+        View::copy_line_in(&record, &chrono::Utc),
+        "2025-11-15 20:01:02.131 INFO hello-world host gadget.enable Enabled hello-world (12.4 ms) permissions=clipboard tasks=1 op=17 thread=request:12,session:3"
+    );
+}
+
+#[test]
+fn a_copy_line_of_a_record_in_no_thread_has_no_thread_field() {
+    assert!(!View::copy_line_in(&full_record(), &chrono::Utc).contains("thread="));
+}
+
+// ---- the next thread of a record ------------------------------
+
+#[test]
+fn a_record_in_one_thread_always_gives_that_thread() {
+    let mut view = View::new();
+    let record = in_threads("one", &[request(1)]);
+    assert_eq!(view.next_thread_of(&record), Some(request(1)));
+
+    view.set_thread(Some(request(1)));
+
+    assert_eq!(view.next_thread_of(&record), Some(request(1)));
+}
+
+#[test]
+fn a_record_in_no_thread_gives_none() {
+    let mut view = View::new();
+    let record = in_threads("none", &[]);
+    assert_eq!(view.next_thread_of(&record), None);
+
+    view.set_thread(Some(request(1)));
+
+    assert_eq!(view.next_thread_of(&record), None);
+}
+
+#[test]
+fn the_next_thread_goes_round_the_threads_of_the_record() {
+    let mut view = View::new();
+    let record = in_threads("three", &[request(1), session(2), request(3)]);
+    let mut seen = Vec::new();
+
+    for _ in 0..5 {
+        let next = view
+            .next_thread_of(&record)
+            .expect("the record has threads");
+        view.set_thread(Some(next.clone()));
+        seen.push(next);
+    }
+
+    assert_eq!(
+        seen,
+        [request(1), session(2), request(3), request(1), session(2)]
+    );
+}
+
+#[test]
+fn a_thread_filter_the_record_is_not_in_gives_its_first_thread() {
+    let mut view = View::new();
+    view.set_thread(Some(request(99)));
+    let record = in_threads("two", &[session(2), request(1)]);
+
+    assert_eq!(view.next_thread_of(&record), Some(session(2)));
 }

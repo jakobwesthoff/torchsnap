@@ -14,6 +14,7 @@ use super::detail::Detail;
 use super::file_fields::{field_cap, file_key};
 use super::record::{Level, OpId, Origin, Record, ToValue, Value, cut_middle};
 use super::stack::Stack;
+use super::thread::ThreadKey;
 
 // =========================================================
 // Log
@@ -28,12 +29,14 @@ use super::stack::Stack;
 pub const LOG_STACK_ANCHOR: &str = "console_log_stack_anchor";
 
 /// A cheap clone of the collector's entry for host code. It carries
-/// the gadget and the operation that the records it writes are about.
+/// the gadget, the operation and the threads that the records it writes are
+/// about.
 #[derive(Clone)]
 pub struct Log {
     collector: Collector,
     gadget: Option<Arc<str>>,
     op: Option<OpId>,
+    threads: Arc<[ThreadKey]>,
 }
 
 impl Log {
@@ -42,6 +45,7 @@ impl Log {
             collector,
             gadget: None,
             op: None,
+            threads: Arc::default(),
         }
     }
 
@@ -64,6 +68,20 @@ impl Log {
     #[must_use]
     pub fn with_op(&self, op: Option<OpId>) -> Log {
         Log { op, ..self.clone() }
+    }
+
+    /// A handle whose records are also in this thread, next to the threads
+    /// this handle is in already. A thread it is in is not added twice.
+    #[must_use]
+    pub fn with_thread(&self, key: ThreadKey) -> Log {
+        if self.threads.contains(&key) {
+            return self.clone();
+        }
+        let threads = self.threads.iter().cloned().chain([key]).collect();
+        Log {
+            threads,
+            ..self.clone()
+        }
     }
 
     pub fn gadget(&self) -> Option<&str> {
@@ -101,6 +119,7 @@ impl Log {
             level,
             message: &message,
             fields: &fields,
+            threads: &self.threads,
             duration,
             stack: stack.as_ref(),
         });
@@ -113,6 +132,7 @@ impl Log {
         record.fields = fields;
         record.duration = duration;
         record.op = self.op;
+        record.threads = self.threads.to_vec();
         self.collector.push(record);
     }
 
@@ -181,6 +201,7 @@ impl Log {
             level,
             message,
             fields,
+            threads: &self.threads,
             duration,
             stack: stack.as_ref(),
         });
@@ -266,6 +287,13 @@ impl Operation {
     /// its start.
     pub fn id(&self) -> Option<OpId> {
         self.inner.as_ref().map(|state| state.id)
+    }
+
+    /// The operation's end record is also in this thread.
+    #[must_use]
+    pub fn with_thread(mut self, key: ThreadKey) -> Self {
+        self.log = self.log.with_thread(key);
+        self
     }
 
     /// A handle that stamps this operation's id on its records.

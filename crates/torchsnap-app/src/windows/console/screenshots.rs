@@ -18,7 +18,7 @@ use gpui::{
     App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, px, size,
 };
 use image::RgbaImage;
-use torchsnap_core::console::{Level, Origin, Record, Value};
+use torchsnap_core::console::{Level, Origin, Record, ThreadKey, ThreadKind, Value};
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 use torchsnap_ui::theme::Theme;
 
@@ -319,8 +319,8 @@ fn console_midnight() {
 }
 
 /// The window at its minimum width with an operation filter and a selected
-/// record that has an operation: all ten hints of the strip, on three
-/// lines.
+/// record that has an operation: the ten hints a record without a thread
+/// shows, on three lines.
 fn narrowed_image(appearance: WindowAppearance) -> RgbaImage {
     let fake = FakeConsole::new();
     fake.hold(fixture());
@@ -368,4 +368,144 @@ fn console_narrowed_light() {
         &narrowed_image(WindowAppearance::Light),
         Tolerance::EXACT,
     );
+}
+
+/// Records of two threads that interleave (request 12 of the clipboard and
+/// session 3 of the calculator), one record in both, and one in neither.
+fn threads_fixture() -> Vec<Arc<Record>> {
+    let request = ThreadKey::new(ThreadKind::Request, 12);
+    let session = ThreadKey::new(ThreadKind::Session, 3);
+    let threaded =
+        |seq, seconds, level, gadget, message, fields: &[(&str, &str)], threads: &[&ThreadKey]| {
+            let mut record =
+                Arc::unwrap_or_clone(record(seq, seconds, level, gadget, message, fields));
+            record.threads = threads.iter().map(|thread| (*thread).clone()).collect();
+            record
+        };
+    let mut answered = threaded(
+        5,
+        50_404,
+        Level::Warn,
+        Some("clipboard"),
+        "The request was answered after a long wait",
+        &[("status", "200")],
+        &[&request, &session],
+    );
+    answered.duration = Some(Duration::from_millis(4200));
+    vec![
+        Arc::new(threaded(
+            1,
+            50_400,
+            Level::Info,
+            Some("clipboard"),
+            "Started the request",
+            &[("url", "https://example.org/feed")],
+            &[&request],
+        )),
+        Arc::new(threaded(
+            2,
+            50_401,
+            Level::Info,
+            Some("calculator"),
+            "Opened the history view",
+            &[("view", "history")],
+            &[&session],
+        )),
+        Arc::new(threaded(
+            3,
+            50_402,
+            Level::Debug,
+            Some("clipboard"),
+            "Waiting for the network",
+            &[("timeout", "5 s")],
+            &[&request],
+        )),
+        Arc::new(threaded(
+            4,
+            50_403,
+            Level::Info,
+            Some("calculator"),
+            "Changed the precision",
+            &[],
+            &[&session],
+        )),
+        Arc::new(answered),
+        Arc::new(threaded(
+            6,
+            50_405,
+            Level::Info,
+            None,
+            "Search finished",
+            &[("results", "12")],
+            &[],
+        )),
+        Arc::new(threaded(
+            7,
+            50_406,
+            Level::Info,
+            Some("calculator"),
+            "Closed the history view",
+            &[],
+            &[&session],
+        )),
+    ]
+}
+
+/// The thread fixture, with the record that is in both threads selected so
+/// that the strip offers the thread key. `filter` sets the thread filter,
+/// which puts its chip into the toolbar.
+fn threads_image(appearance: WindowAppearance, filter: Option<ThreadKey>) -> RgbaImage {
+    let fake = FakeConsole::new();
+    fake.hold(threads_fixture());
+    let port: Arc<dyn ConsolePort> = fake;
+    let build_port = port.clone();
+    capture(Scene::new(
+        size(px(900.), px(520.)),
+        appearance,
+        |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.set_global(ClockZone::Fixed(
+                chrono::FixedOffset::east_opt(0).expect("zero is an offset"),
+            ));
+            cx.bind_keys(crate::keymap::all_bindings());
+        },
+        move |window: &mut Window, cx: &mut App| {
+            let gadgets = install_models(&["calculator", "clipboard"], cx);
+            let loaded = crate::app_state::models(cx).gadgets;
+            drop(gadgets);
+            cx.new(|cx| ConsoleWindow::with_port(build_port, loaded, window, cx))
+        },
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<ConsoleWindow>| {
+            cx.run_until_parked();
+            handle
+                .update(cx, |console, _, cx| {
+                    console.model.update(cx, |model, cx| {
+                        model.set_thread(filter.clone(), cx);
+                        // The fifth record is the one in two threads. With
+                        // the session filter it is the third row left.
+                        let records = if filter.is_some() { 3 } else { 5 };
+                        for _ in 0..records {
+                            model.select(RecordSelectionMove::Next, 10, cx);
+                        }
+                    });
+                })
+                .expect("the window is open");
+            cx.run_until_parked();
+            drop(port);
+        },
+    ))
+}
+
+#[test]
+fn console_threads() {
+    check_both("console-threads", |appearance| {
+        threads_image(appearance, None)
+    });
+}
+
+#[test]
+fn console_threads_filtered() {
+    check_both("console-threads-filtered", |appearance| {
+        threads_image(appearance, Some(ThreadKey::new(ThreadKind::Session, 3)))
+    });
 }

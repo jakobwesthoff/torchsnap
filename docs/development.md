@@ -353,6 +353,16 @@ writes records follows these points.
   `GadgetState::start_request`. It notes the id, and the record of the
   guest call that started it gets the field `requests=#<id>`, which a
   later `completed #<id>` in a `gadget.update` record names again.
+- A record can be in threads (ADR 0120): the records of one thing across
+  calls, such as a request or an install, where an operation is one call.
+  Code that knows the console writes through `Log::with_thread(key)` or
+  `Operation::with_thread(key)` with a `ThreadKey` of a `ThreadKind`. A
+  producer that needs a thread of a new kind adds a variant to
+  `ThreadKind`. Crates that only use the `log` crate write
+  `log::warn!(thread = "install:abc"; "...")`, and the console's bridge
+  lifts the value (several keys with commas, or the key repeated) into the
+  record. The file line shows them as one field,
+  `thread=request:12,session:3`. A gadget's records cannot set threads.
 - A gadget's lines and the host records of its capability calls
   (`gadget.cap.*` targets) are limited to 600 lines and 320 KiB per 60 s
   and gadget, counted apart for the two classes, with 200 bytes charged

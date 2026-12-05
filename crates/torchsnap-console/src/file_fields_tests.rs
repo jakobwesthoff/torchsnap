@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::thread::ThreadKind;
 
 fn text(key: &str, value: &str) -> (String, Value) {
     (key.to_owned(), Value::Text(value.to_owned()))
@@ -206,4 +207,62 @@ fn a_key_with_a_line_break_gives_one_line_whose_fields_parse_back() {
     assert!(!line.contains('\n'));
     assert!(!line.contains(" stack="), "{line}");
     assert_eq!(line.matches('=').count(), 2, "{line}");
+}
+
+// ---- threads ---------------------------------------------------
+
+fn thread(kind: ThreadKind, id: &str) -> ThreadKey {
+    ThreadKey::new(kind, id)
+}
+
+#[test]
+fn a_record_in_no_thread_has_no_thread_field() {
+    assert_eq!(file_threads(&[]), None);
+}
+
+#[test]
+fn the_threads_are_one_comma_separated_field_in_their_order() {
+    let threads = [
+        thread(ThreadKind::Request, "12"),
+        thread(ThreadKind::Session, "3"),
+    ];
+
+    assert_eq!(
+        file_threads(&threads),
+        Some(kv("thread", "request:12,session:3"))
+    );
+    assert_eq!(
+        file_threads(&threads[..1]),
+        Some(kv("thread", "request:12"))
+    );
+}
+
+#[test]
+fn the_text_rule_applies_to_the_ids_of_the_threads() {
+    let threads = [thread(ThreadKind::Install, "a b\nERROR forged")];
+
+    let (key, value) = file_threads(&threads).expect("a field");
+
+    assert_eq!(key, "thread");
+    assert!(!value.contains('\n'), "{value}");
+    assert!(value.starts_with('"') && value.ends_with('"'), "{value}");
+}
+
+#[test]
+fn an_id_with_an_equals_sign_is_quoted_like_a_field_value() {
+    let threads = [thread(ThreadKind::Install, "a=b")];
+
+    assert_eq!(
+        file_threads(&threads),
+        Some(kv("thread", "\"install:a=b\""))
+    );
+}
+
+#[test]
+fn a_gadget_cannot_name_a_field_thread() {
+    let guest = file_fields(Origin::Guest, &[text("thread", "request:1")]);
+    let host = file_fields(Origin::Host, &[text("thread", "left over")]);
+
+    assert_eq!(guest[0].0, "thread_");
+    assert_eq!(host[0].0, "thread", "the host's own keys are its own");
 }

@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use super::*;
-use torchsnap_core::console::Origin;
+use torchsnap_core::console::{Origin, ThreadKind};
 
 fn record() -> Record {
     let mut record = Record::new(Level::Info, Origin::Host, "gadget.load", "Loaded");
@@ -152,4 +152,30 @@ fn under_one_millisecond_reads_fainter_than_one_to_ten() {
         assert_ne!(at(999), at(1_000));
         assert_ne!(at(0), at(5_000));
     }
+}
+
+#[test]
+fn a_row_reads_its_threads_after_the_operation() {
+    let mut record = record();
+    record.op = Some(7);
+    record.threads = vec![
+        ThreadKey::new(ThreadKind::Request, 12),
+        ThreadKey::new(ThreadKind::Session, 3),
+    ];
+
+    assert_eq!(
+        row_label(&record, ClockZone::Local),
+        format!(
+            "Info, {}, Torchsnap, Loaded, version=0.2.0 compile=38.0 ms, operation 7, thread request:12, thread session:3",
+            clock(&record, ClockZone::Local)
+        )
+    );
+}
+
+#[test]
+fn a_thread_cell_names_the_filter_it_sets() {
+    assert_eq!(
+        thread_accessible(&ThreadKey::new(ThreadKind::Install, "abc")),
+        Accessible::labelled(Role::Button, "Only show thread install:abc")
+    );
 }

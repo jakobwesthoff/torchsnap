@@ -15,11 +15,18 @@ use super::collector::Collector;
 use super::detail::Detail;
 use super::record::{Level, Origin, Record, Value};
 use super::stack::Stack;
+use super::thread::ThreadKey;
 
 /// The key-value that names the gadget a `log` record is about:
 /// `log::warn!(gadget = id.as_str(); "icon extraction failed")`.
 /// [`Collector::record_log`] is its only reader.
 pub const GADGET_KEY: &str = "gadget";
+
+/// The key-value that puts a `log` record into threads, as one `kind:id`
+/// or several separated by commas, or as the key repeated:
+/// `log::warn!(thread = "install:abc"; "download failed")`. A value that is
+/// no key, or no list of keys, stays an ordinary field.
+pub const THREAD_KEY: &str = "thread";
 
 thread_local! {
     /// Set while this thread is inside `record_log`.
@@ -47,15 +54,32 @@ impl Drop for Inside {
     }
 }
 
-struct Fields {
-    gadget: Option<String>,
-    fields: Vec<(String, Value)>,
+/// What the key-values of a `log` record say: the gadget it is about
+/// ([`GADGET_KEY`]), the threads it belongs to ([`THREAD_KEY`]) and the
+/// other pairs as fields.
+#[derive(Debug, Default, PartialEq)]
+pub struct KeyValues {
+    pub gadget: Option<String>,
+    pub threads: Vec<ThreadKey>,
+    pub fields: Vec<(String, Value)>,
 }
 
-impl<'kvs> VisitSource<'kvs> for Fields {
+impl<'kvs> VisitSource<'kvs> for KeyValues {
     fn visit_pair(&mut self, key: Key<'kvs>, value: KvValue<'kvs>) -> Result<(), log::kv::Error> {
         if key.as_str() == GADGET_KEY {
             self.gadget = Some(value.to_string());
+            return Ok(());
+        }
+        // Whatever a value is, it names threads only through its text, so a
+        // number or a flag is an ordinary field.
+        if key.as_str() == THREAD_KEY
+            && let Some(keys) = ThreadKey::parse_list(&value.to_string())
+        {
+            for key in keys {
+                if !self.threads.contains(&key) {
+                    self.threads.push(key);
+                }
+            }
             return Ok(());
         }
         let value = if let Some(flag) = value.to_bool() {
@@ -84,20 +108,16 @@ fn level(level: log::Level) -> Level {
     }
 }
 
-/// The gadget a `log` record is about ([`GADGET_KEY`]) and its other
-/// key-values as fields, the way the console takes them. The app's log
-/// file line is built from the same pairs.
-pub fn record_key_values(record: &log::Record<'_>) -> (Option<String>, Vec<(String, Value)>) {
-    let mut kv = Fields {
-        gadget: None,
-        fields: Vec::new(),
-    };
+/// The key-values of a `log` record the way the console takes them. The
+/// app's log file line is built from the same pairs.
+pub fn record_key_values(record: &log::Record<'_>) -> KeyValues {
+    let mut kv = KeyValues::default();
     // A key-value source that fails to visit leaves the pairs it got to.
     torchsnap_base::best_effort::discard(
         record.key_values().visit(&mut kv),
         "a key-value source that fails to visit leaves the pairs it got",
     );
-    (kv.gadget, kv.fields)
+    kv
 }
 
 impl Collector {
@@ -121,7 +141,11 @@ impl Collector {
         let Some(_inside) = Inside::enter() else {
             return;
         };
-        let (gadget, fields) = record_key_values(record);
+        let KeyValues {
+            gadget,
+            threads,
+            fields,
+        } = record_key_values(record);
 
         let mut stored = Record::new(
             level(record.level()),
@@ -130,6 +154,7 @@ impl Collector {
             record.args().to_string(),
         );
         stored.gadget = gadget;
+        stored.threads = threads;
         stored.fields = fields;
         stored.details.extend(stack.map(Detail::stack));
         self.push(stored);

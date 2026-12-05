@@ -17,12 +17,13 @@ mod record;
 mod stack;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
+mod thread;
 mod view;
 
 pub use collector::{Batch, Closed, Collector, FileRecord, Limits, STUCK_THRESHOLD, Subscription};
 pub use detail::{Detail, DetailBody, MAX_DETAIL_NAME_BYTES, MAX_DETAIL_TEXT_BYTES, MAX_DETAILS};
 pub use file_fields::{
-    MAX_FILE_FIELD_BYTES, MAX_TRAP_FIELD_BYTES, file_duration, file_fields, file_key,
+    MAX_FILE_FIELD_BYTES, MAX_TRAP_FIELD_BYTES, file_duration, file_fields, file_key, file_threads,
 };
 pub use file_limit::{
     FILE_LINES_PER_WINDOW, FILE_RETAINED_BYTES, FILE_WINDOW, LINE_OVERHEAD,
@@ -30,7 +31,7 @@ pub use file_limit::{
 };
 pub use file_text::{MAX_FILE_PRECUT_BYTES, file_text};
 pub use log::{LOG_STACK_ANCHOR, Log, Operation};
-pub use log_crate::{GADGET_KEY, record_key_values};
+pub use log_crate::{GADGET_KEY, KeyValues, THREAD_KEY, record_key_values};
 pub use needle::Needle;
 pub use record::{
     FIELDS_LEFT_OUT_KEY, Level, MAX_KEY_BYTES, MAX_MESSAGE_BYTES, MAX_TEXT_VALUE_BYTES, OpId,
@@ -39,4 +40,5 @@ pub use record::{
 pub use stack::{
     CaptureBudget, MAX_ERROR_CAPTURES_PER_SECOND, MAX_WARN_CAPTURES_PER_SECOND, SecondWindow, Stack,
 };
+pub use thread::{MAX_THREAD_ID_BYTES, ThreadKey, ThreadKind};
 pub use view::{Applied, MAX_ROWS, Row, Source, View};

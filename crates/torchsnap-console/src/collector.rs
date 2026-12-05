@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
 
-use super::file_fields::{file_duration, file_fields};
+use super::file_fields::{file_duration, file_fields, file_threads};
 use super::file_limit::{
     Admit, FILE_LINES_PER_WINDOW, FILE_WINDOW, FileLimiter, LimitClass, MAX_FILE_BYTES_PER_WINDOW,
     line_cost,
@@ -23,6 +23,7 @@ use super::file_text::file_text;
 use super::log::Log;
 use super::record::{Level, MAX_MESSAGE_BYTES, OpId, Origin, Record, Value};
 use super::stack::{CaptureBudget, Stack};
+use super::thread::ThreadKey;
 
 // =========================================================
 // Bound
@@ -126,6 +127,7 @@ pub(super) struct FileEntry<'a> {
     pub level: Level,
     pub message: &'a str,
     pub fields: &'a [(String, Value)],
+    pub threads: &'a [ThreadKey],
     pub duration: Option<Duration>,
     pub stack: Option<&'a Stack>,
 }
@@ -394,6 +396,7 @@ impl Collector {
             level,
             message,
             fields,
+            threads,
             duration,
             stack,
         } = entry;
@@ -424,7 +427,8 @@ impl Collector {
             }
         };
         let message = file_text(message, message_cap);
-        let fields = file_fields(origin, fields);
+        let mut fields = file_fields(origin, fields);
+        fields.extend(file_threads(threads));
         let duration = duration.map(file_duration);
         if let (Some(class), Some(gadget)) = (class, gadget) {
             let bytes = line_cost(&message, &fields, duration.as_deref());
@@ -585,6 +589,7 @@ impl Collector {
             level,
             message: &message,
             fields: &fields,
+            threads: &[],
             duration,
             stack: None,
         });
@@ -771,6 +776,7 @@ impl Collector {
                 level: record.level,
                 message: &record.message,
                 fields: &[],
+                threads: &[],
                 duration: None,
                 stack: None,
             });

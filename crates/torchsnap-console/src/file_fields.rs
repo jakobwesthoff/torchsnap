@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use super::file_text::file_text;
 use super::record::{MAX_KEY_BYTES, MAX_TEXT_VALUE_BYTES, Origin, Value, format_duration};
+use super::thread::ThreadKey;
 
 /// The longest value of a field in the file.
 pub const MAX_FILE_FIELD_BYTES: usize = MAX_TEXT_VALUE_BYTES;
@@ -28,11 +29,15 @@ pub(super) fn field_cap(origin: Origin, key: &str) -> usize {
     }
 }
 
+/// The key of the field that carries a record's threads on a line.
+const THREAD_FILE_KEY: &str = "thread";
+
 /// The words a line uses for its own parts. A gadget's key with one of them
-/// would forge a duration or a stack, so a trailing `_` tells them apart.
+/// would forge a duration, a stack or a thread, so a trailing `_` tells them
+/// apart.
 fn reserved(origin: Origin, key: String) -> String {
     let lower = key.to_ascii_lowercase();
-    if origin == Origin::Guest && matches!(lower.as_str(), "stack" | "duration") {
+    if origin == Origin::Guest && matches!(lower.as_str(), "stack" | "duration" | THREAD_FILE_KEY) {
         format!("{key}_")
     } else {
         key
@@ -95,6 +100,18 @@ pub fn file_fields(origin: Origin, fields: &[(String, Value)]) -> Vec<(String, S
             (key, text)
         })
         .collect()
+}
+
+/// The field a record's threads make on a line: `thread` and the keys as
+/// `kind:id`, comma-separated, through the text rule like any other value.
+/// `None` for a record in no thread.
+pub fn file_threads(threads: &[ThreadKey]) -> Option<(String, String)> {
+    if threads.is_empty() {
+        return None;
+    }
+    let keys: Vec<String> = threads.iter().map(ToString::to_string).collect();
+    let text = quoted(file_text(&keys.join(","), MAX_FILE_FIELD_BYTES));
+    Some((THREAD_FILE_KEY.to_owned(), text))
 }
 
 #[cfg(test)]

@@ -1936,3 +1936,79 @@ fn a_file_record_of_the_collector_with_a_stack_ends_its_line_with_it() {
         "{text}"
     );
 }
+
+#[test]
+fn a_log_crate_record_in_threads_writes_them_as_one_field_after_the_others_and_before_the_stack() {
+    let record = Record::builder()
+        .level(Level::Error)
+        .target("torchsnap_install")
+        .args(format_args!("download failed"))
+        .key_values(&[
+            ("attempt", "2"),
+            ("thread", "install:abc"),
+            ("thread", "request:12"),
+        ])
+        .build();
+
+    let line = file_line("2026-11-18T10:00:00+01:00", &record, Some("a | b=c"));
+
+    assert_eq!(
+        line,
+        "2026-11-18T10:00:00+01:00 ERROR torchsnap_install: download failed attempt=2 thread=install:abc,request:12 stack=a | b=c"
+    );
+}
+
+#[test]
+fn a_comma_separated_thread_value_is_the_same_line() {
+    let record = Record::builder()
+        .level(Level::Warn)
+        .target("torchsnap_install")
+        .args(format_args!("slow"))
+        .key_values(&[("thread", "install:abc,request:12")])
+        .build();
+
+    assert_eq!(
+        file_line("2026-11-18T10:00:00+01:00", &record, None),
+        "2026-11-18T10:00:00+01:00 WARN torchsnap_install: slow thread=install:abc,request:12"
+    );
+}
+
+#[test]
+fn a_thread_value_that_is_no_key_stays_the_field_it_was() {
+    let record = Record::builder()
+        .level(Level::Warn)
+        .target("torchsnap_app::tray")
+        .args(format_args!("slow"))
+        .key_values(&[("thread", "main worker")])
+        .build();
+
+    assert_eq!(
+        file_line("2026-11-18T10:00:00+01:00", &record, None),
+        "2026-11-18T10:00:00+01:00 WARN torchsnap_app::tray: slow thread=\"main worker\""
+    );
+}
+
+#[test]
+fn a_file_record_line_shows_its_thread_field_with_the_others() {
+    let line = record_line(
+        "2026-11-18T10:00:00+01:00",
+        &FileRecord {
+            origin: Origin::Host,
+            gadget: None,
+            target: "gadget.update".to_owned(),
+            level: ConsoleLevel::Warn,
+            message: "slow".to_owned(),
+            fields: vec![
+                ("count".to_owned(), "3".to_owned()),
+                ("thread".to_owned(), "request:12,session:3".to_owned()),
+            ],
+            duration: Some("12.4ms".to_owned()),
+            stack: None,
+        },
+    );
+
+    assert_eq!(
+        line,
+        "2026-11-18T10:00:00+01:00 WARN gadget.update: slow count=3 thread=request:12,session:3 duration=12.4ms"
+    );
+}

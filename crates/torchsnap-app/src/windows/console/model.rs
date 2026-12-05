@@ -17,7 +17,7 @@ use std::sync::Arc;
 use crate::tokens::GADGET_DOT_COUNT;
 use futures::StreamExt as _;
 use gpui::{Context, Entity, EventEmitter, Subscription, Task};
-use torchsnap_core::console::{Batch, Level, OpId, Record, Row, Source, View};
+use torchsnap_core::console::{Batch, Level, OpId, Record, Row, Source, ThreadKey, View};
 
 use crate::models::gadgets::GadgetsModel;
 use crate::ports::console::{ConsolePort, CrashNote};
@@ -447,8 +447,13 @@ impl ConsoleModel {
         self.refilter(cx);
     }
 
-    /// Shows every source and every operation again. The text and the
-    /// levels stay. A list that nothing narrows is left alone, so it keeps
+    pub fn set_thread(&mut self, thread: Option<ThreadKey>, cx: &mut Context<Self>) {
+        self.view.set_thread(thread);
+        self.refilter(cx);
+    }
+
+    /// Shows every source, every operation and every thread again. The text
+    /// and the levels stay. A list that nothing narrows is left alone, so it keeps
     /// its scroll position. Says whether the list was narrowed.
     pub fn clear_narrowing(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.view.narrowed() {

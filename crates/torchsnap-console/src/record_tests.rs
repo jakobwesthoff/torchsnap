@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::needle::Needle;
+use crate::thread::{MAX_THREAD_ID_BYTES, ThreadKind};
 
 #[test]
 fn text_within_the_cap_is_kept_whole() {
@@ -441,4 +442,86 @@ fn skipping_the_formatting_gives_the_answer_of_formatting_everything() {
             "{needle:?}"
         );
     }
+}
+
+// ---- threads ---------------------------------------------------
+
+fn threaded(threads: &[ThreadKey]) -> Record {
+    let mut record = Record::new(Level::Info, Origin::Host, "t", "m");
+    record.threads = threads.to_vec();
+    record
+}
+
+#[test]
+fn a_new_record_is_in_no_thread() {
+    assert_eq!(Record::new(Level::Info, Origin::Host, "t", "m").threads, []);
+}
+
+#[test]
+fn a_thread_id_is_cut_to_its_cap_on_the_way_in() {
+    let long = ThreadKey::new(ThreadKind::Install, "x".repeat(10 * MAX_THREAD_ID_BYTES));
+    let kept = ThreadKey::new(ThreadKind::Request, "12");
+
+    let capped = threaded(&[long, kept.clone()]).capped();
+
+    assert_eq!(capped.threads.len(), 2, "the count has no cap");
+    assert_eq!(capped.threads[0].kind, ThreadKind::Install);
+    assert!(capped.threads[0].id.len() <= MAX_THREAD_ID_BYTES);
+    assert_eq!(capped.threads[1], kept);
+}
+
+#[test]
+fn a_record_has_as_many_threads_as_it_was_given() {
+    let many: Vec<_> = (0..500)
+        .map(|n| ThreadKey::new(ThreadKind::Request, n))
+        .collect();
+
+    assert_eq!(threaded(&many).capped().threads, many);
+}
+
+#[test]
+fn the_ids_of_the_threads_count_against_the_byte_bound() {
+    let plain = threaded(&[]).payload_bytes();
+    let with = threaded(&[
+        ThreadKey::new(ThreadKind::Request, "12"),
+        ThreadKey::new(ThreadKind::Install, "abcdef"),
+    ])
+    .payload_bytes();
+
+    assert_eq!(with - plain, "request:12".len() + "install:abcdef".len());
+}
+
+#[test]
+fn the_text_filter_finds_a_thread_as_its_kind_and_id_text() {
+    let record = threaded(&[
+        ThreadKey::new(ThreadKind::Request, "12"),
+        ThreadKey::new(ThreadKind::Install, "Abc"),
+    ]);
+
+    for needle in [
+        "request:12",
+        "REQUEST",
+        "est:1",
+        "12",
+        "install:abc",
+        "t:12",
+    ] {
+        assert!(matches(&record, needle), "{needle}");
+    }
+    for needle in ["request:13", "12,install", "request:abc", "session"] {
+        assert!(!matches(&record, needle), "{needle}");
+    }
+}
+
+#[test]
+fn a_record_in_no_thread_is_not_found_by_a_thread_text() {
+    assert!(!matches(&threaded(&[]), "request:12"));
+}
+
+#[test]
+fn a_non_ascii_thread_id_is_found_ignoring_case() {
+    let record = threaded(&[ThreadKey::new(ThreadKind::Install, "Äpfel")]);
+
+    assert!(matches(&record, "install:äpfel"));
+    assert!(matches(&record, "ÄPF"));
 }

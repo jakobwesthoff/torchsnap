@@ -5,6 +5,7 @@
 use std::cell::Cell;
 
 use super::*;
+use crate::thread::ThreadKind;
 
 fn on() -> Collector {
     Collector::new(true)
@@ -538,4 +539,161 @@ fn a_file_only_record_goes_through_the_named_anchor() {
         &stack.text(),
         "a_file_only_record_goes_through_the_named_anchor",
     );
+}
+
+// ---- threads ---------------------------------------------------
+
+fn request(id: u64) -> ThreadKey {
+    ThreadKey::new(ThreadKind::Request, id)
+}
+
+fn session(id: u64) -> ThreadKey {
+    ThreadKey::new(ThreadKind::Session, id)
+}
+
+#[test]
+fn every_record_of_a_handle_with_a_thread_is_in_it() {
+    let collector = on();
+    let log = collector.log().with_thread(request(12));
+
+    log.write(Level::Info, "t", "one", vec![], None);
+    record!(log, Info, "t"; "two");
+
+    let records = after_note(&collector);
+    assert_eq!(records.len(), 2);
+    assert!(records.iter().all(|record| record.threads == [request(12)]));
+}
+
+#[test]
+fn a_handle_can_be_in_several_threads_and_a_repeated_one_counts_once() {
+    let collector = on();
+    let log = collector
+        .log()
+        .with_thread(request(12))
+        .with_thread(session(3))
+        .with_thread(request(12));
+
+    log.write(Level::Info, "t", "m", vec![], None);
+
+    assert_eq!(last(&collector).threads, [request(12), session(3)]);
+}
+
+#[test]
+fn a_thread_belongs_to_the_new_handle_and_not_to_the_one_it_came_from() {
+    let collector = on();
+    let log = collector.log();
+    let threaded = log.with_thread(request(12));
+
+    log.write(Level::Info, "t", "plain", vec![], None);
+    threaded.write(Level::Info, "t", "threaded", vec![], None);
+
+    let records = after_note(&collector);
+    assert_eq!(records[0].threads, []);
+    assert_eq!(records[1].threads, [request(12)]);
+}
+
+#[test]
+fn a_gadget_a_thread_and_an_operation_combine_on_one_handle() {
+    let collector = on();
+    let log = collector
+        .log()
+        .for_gadget("g")
+        .with_thread(request(12))
+        .with_op(Some(7));
+
+    log.write(Level::Info, "t", "m", vec![], None);
+
+    let record = last(&collector);
+    assert_eq!(record.gadget.as_deref(), Some("g"));
+    assert_eq!(record.op, Some(7));
+    assert_eq!(record.threads, [request(12)]);
+}
+
+#[test]
+fn the_end_record_of_an_operation_started_on_a_threaded_handle_is_in_the_thread() {
+    let collector = on();
+    let op = collector.log().with_thread(request(12)).op("gadget.update");
+
+    op.finish("done");
+
+    assert_eq!(last(&collector).threads, [request(12)]);
+}
+
+#[test]
+fn an_operation_can_join_threads_for_its_end_record() {
+    let collector = on();
+    let op = collector
+        .log()
+        .with_thread(request(12))
+        .op("gadget.update")
+        .with_thread(session(3));
+    let handle = op.log();
+
+    op.fail("failed", &"why");
+    handle.write(Level::Info, "t", "after", vec![], None);
+
+    let records = after_note(&collector);
+    assert_eq!(records[0].level, Level::Error);
+    assert_eq!(records[0].threads, [request(12), session(3)]);
+    assert_eq!(records[1].threads, [request(12), session(3)]);
+}
+
+#[test]
+fn an_operation_dropped_without_an_end_still_writes_its_threads() {
+    let collector = on();
+    drop(collector.log().op("gadget.update").with_thread(request(12)));
+
+    assert_eq!(last(&collector).threads, [request(12)]);
+}
+
+#[test]
+fn the_threads_of_a_record_reach_the_file_as_one_field_after_the_others() {
+    let (collector, seen) = file_mirrored(true);
+    let log = collector
+        .log()
+        .with_thread(request(12))
+        .with_thread(session(3));
+
+    log.write(
+        Level::Warn,
+        "t",
+        "m",
+        vec![("n".to_owned(), Value::Int(1))],
+        None,
+    );
+
+    assert_eq!(
+        written(&seen)[0].fields,
+        [
+            ("n".to_owned(), "1".to_owned()),
+            ("thread".to_owned(), "request:12,session:3".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn a_record_in_no_thread_has_no_thread_field_in_the_file() {
+    let (collector, seen) = file_mirrored(true);
+
+    collector.log().write(Level::Warn, "t", "m", vec![], None);
+
+    assert_eq!(written(&seen)[0].fields, []);
+}
+
+#[test]
+fn an_inert_operation_writes_its_threads_to_the_file() {
+    let (collector, seen) = file_mirrored(false);
+    let op = collector
+        .log()
+        .with_thread(request(12))
+        .op("gadget.compile")
+        .with_thread(session(3));
+
+    op.fail("failed", &"why");
+
+    assert_eq!(
+        written(&seen)[0].fields,
+        [("thread".to_owned(), "request:12,session:3".to_owned())]
+    );
+    assert!(!collector.holds_buffer());
 }

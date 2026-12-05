@@ -15,6 +15,7 @@ use chrono::TimeZone;
 use super::collector::{Batch, MAX_RECORDS};
 use super::needle::Needle;
 use super::record::{Level, OpId, Origin, Record, format_duration};
+use super::thread::ThreadKey;
 
 /// Rows the view keeps. The oldest go first. It is the number of records
 /// the collector's ring holds, so the window shows all of them.
@@ -74,6 +75,7 @@ pub struct View {
     source_counts: BTreeMap<Source, usize>,
     needle: Option<Needle>,
     op: Option<OpId>,
+    thread: Option<ThreadKey>,
     missed: u64,
     /// How the list a window keeps relates to the filters, see
     /// [`refilter`](View::refilter).
@@ -112,6 +114,7 @@ impl View {
             source_counts: BTreeMap::new(),
             needle: None,
             op: None,
+            thread: None,
             missed: 0,
             list: List::Exact,
         }
@@ -269,7 +272,8 @@ impl View {
     }
 
     /// Case-insensitive substring over message, target, gadget id and
-    /// the fields as `key=value`, as [`Record::matches`] defines it.
+    /// the fields as `key=value` and the threads as `kind:id`, as
+    /// [`Record::matches`] defines it.
     pub fn set_text(&mut self, text: &str) {
         let needle = Needle::new(text);
         if needle == self.needle {
@@ -301,21 +305,47 @@ impl View {
         self.list = List::Unknown;
     }
 
-    /// Whether the operation or a source that has records narrows the
-    /// list. A hidden source without a record left narrows nothing, so it
-    /// does not count.
+    pub fn thread(&self) -> Option<&ThreadKey> {
+        self.thread.as_ref()
+    }
+
+    /// Narrow the list to the records in one thread.
+    pub fn set_thread(&mut self, thread: Option<ThreadKey>) {
+        self.thread = thread;
+        self.list = List::Unknown;
+    }
+
+    /// The thread the keyboard filters by next for `record`. With no thread
+    /// filter, or one the record is not in, that is its first thread. With
+    /// one the record is in, it is the thread after it, and after the last
+    /// the first again, so repeated presses go round. `None` for a record
+    /// in no thread.
+    pub fn next_thread_of(&self, record: &Record) -> Option<ThreadKey> {
+        let current = self
+            .thread
+            .as_ref()
+            .and_then(|active| record.threads.iter().position(|thread| thread == active));
+        let next = current.map_or(0, |at| (at + 1) % record.threads.len());
+        record.threads.get(next).cloned()
+    }
+
+    /// Whether the operation, the thread or a source that has records
+    /// narrows the list. A hidden source without a record left narrows
+    /// nothing, so it does not count.
     pub fn narrowed(&self) -> bool {
         self.op.is_some()
+            || self.thread.is_some()
             || self
                 .source_counts
                 .keys()
                 .any(|source| self.hidden_sources.contains(source))
     }
 
-    /// Drops the operation and shows every source again. The text and the
-    /// levels stay.
+    /// Drops the operation and the thread and shows every source again. The
+    /// text and the levels stay.
     pub fn clear_narrowing(&mut self) {
         self.op = None;
+        self.thread = None;
         self.hidden_sources.clear();
         self.list = List::Unknown;
     }
@@ -328,6 +358,10 @@ impl View {
         self.levels_shown[record.level.index()]
             && !self.hidden_sources.contains(&Source::of(record))
             && self.op.is_none_or(|op| record.op == Some(op))
+            && self
+                .thread
+                .as_ref()
+                .is_none_or(|thread| record.threads.contains(thread))
             && self
                 .needle
                 .as_ref()
@@ -402,6 +436,10 @@ impl View {
         }
         if let Some(op) = record.op {
             write!(line, " op={op}").expect("writing to a String cannot fail");
+        }
+        if !record.threads.is_empty() {
+            let keys: Vec<String> = record.threads.iter().map(ToString::to_string).collect();
+            write!(line, " thread={}", keys.join(",")).expect("writing to a String cannot fail");
         }
         line
     }

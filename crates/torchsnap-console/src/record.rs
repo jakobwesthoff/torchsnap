@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime};
 use super::detail::{Detail, MAX_DETAILS};
 use super::file_fields::field_cap;
 use super::needle::{Needle, Printed};
+use super::thread::{MAX_THREAD_ID_BYTES, ThreadKey};
 
 /// A per-process operation number, never reused and never reset.
 pub type OpId = u64;
@@ -221,6 +222,11 @@ pub struct Record {
     pub duration: Option<Duration>,
     /// The operation the record was written under.
     pub op: Option<OpId>,
+    /// The threads the record belongs to, in the order they were given
+    /// (ADR 0120). An operation is one call, a thread is the records of one
+    /// thing across calls, so a record is in as many threads as there are
+    /// things it belongs to. The count has no cap: only host code sets them.
+    pub threads: Vec<ThreadKey>,
     /// Named text the row does not show and a copy includes, such as the
     /// stack of an error.
     pub details: Vec<Detail>,
@@ -246,6 +252,7 @@ impl Record {
             fields: Vec::new(),
             duration: None,
             op: None,
+            threads: Vec::new(),
             details: Vec::new(),
         }
     }
@@ -253,6 +260,9 @@ impl Record {
     /// Apply the caps every record gets on its way in.
     pub(super) fn capped(mut self) -> Self {
         self.message = cut_middle(self.message, MAX_MESSAGE_BYTES);
+        for thread in &mut self.threads {
+            thread.id = cut_middle(std::mem::take(&mut thread.id), MAX_THREAD_ID_BYTES);
+        }
         self.details.truncate(MAX_DETAILS);
         self.details = std::mem::take(&mut self.details)
             .into_iter()
@@ -299,24 +309,27 @@ impl Record {
     }
 
     /// What the record counts against the buffer's byte bound: message,
-    /// target, gadget, keys and text values. Struct and allocator
-    /// overhead is not counted.
+    /// target, gadget, keys and text values, and the text of its threads.
+    /// Struct and allocator overhead is not counted.
     pub(super) fn payload_bytes(&self) -> usize {
         let fields: usize = self.fields.iter().map(field_payload_bytes).sum();
         let details: usize = self.details.iter().map(Detail::payload_bytes).sum();
+        let threads: usize = self.threads.iter().map(ThreadKey::payload_bytes).sum();
         self.message.len()
             + self.target.len()
             + self.gadget.as_ref().map_or(0, String::len)
             + fields
             + details
+            + threads
     }
     /// Whether the console's text filter shows this record: the needle
-    /// occurs in the message, target, gadget id, a field key or a field
-    /// value, or runs across the `=` between a key and its value. A
-    /// needle does not run across any other two parts.
+    /// occurs in the message, target, gadget id, a field key, a field
+    /// value or a thread as its `kind:id` text, or runs across the `=`
+    /// between a key and its value. A needle does not run across any other
+    /// two parts.
     ///
-    /// `scratch` is the buffer for the values that are not text. The
-    /// caller reuses one for every record of a pass.
+    /// `scratch` is the buffer for the values that are not text and for the
+    /// threads. The caller reuses one for every record of a pass.
     pub fn matches(&self, needle: &Needle, scratch: &mut String) -> bool {
         needle.found_in(&self.message)
             || needle.found_in(&self.target)
@@ -325,6 +338,11 @@ impl Record {
                 .fields
                 .iter()
                 .any(|(key, value)| field_matches(needle, key, value, scratch))
+            || self.threads.iter().any(|thread| {
+                scratch.clear();
+                write!(scratch, "{thread}").expect("writing to a String cannot fail");
+                needle.found_in(scratch)
+            })
     }
 }
 
