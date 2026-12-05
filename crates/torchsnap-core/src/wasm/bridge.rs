@@ -123,6 +123,10 @@ pub struct WasmGadgetBridge {
     /// something happen in the window a cold compile opens.
     #[cfg(test)]
     before_instance: Mutex<Option<BeforeInstance>>,
+    /// Runs at the end of a start that succeeded, after the start's last
+    /// guest call, so a test can cut the start there.
+    #[cfg(test)]
+    after_start: Mutex<Option<BeforeInstance>>,
 }
 
 /// What a test runs in `enable()` before the instance exists.
@@ -768,6 +772,8 @@ impl WasmGadgetBridge {
             busy_times: BusyTimes::default(),
             #[cfg(test)]
             before_instance: Mutex::new(None),
+            #[cfg(test)]
+            after_start: Mutex::new(None),
         })
     }
 
@@ -1179,6 +1185,12 @@ impl WasmGadgetBridge {
         }
 
         self.spawn_scheduler(instance);
+
+        #[cfg(test)]
+        if let Some(hook) = &*self.after_start.lock().expect("not poisoned") {
+            hook(self);
+        }
+
         Ok(())
     }
 
@@ -1311,7 +1323,34 @@ impl Gadget for WasmGadgetBridge {
             self.slot.start_failed.store(true, Ordering::SeqCst);
         }
         self.slot.starting.store(false, Ordering::SeqCst);
-        started
+        started?;
+
+        // A cut that saw `starting` set may have stopped the instance after
+        // the start's last guest call: its abort is permanent, so the next
+        // call that runs past an epoch tick, runs SQL or waits in an import
+        // would trap and count as a crash. `abort_start` stores the flag
+        // before it reads `starting`, and `starting` is cleared above before
+        // the flag is read here, so every such cut is seen. The read can
+        // also see a cut that came after `starting` was cleared and did not
+        // stop the instance; that start is undone too, with the guest's
+        // `disable`. For a switch-off the queued off then finds the gadget
+        // not running; a coalesced off-then-on costs one more start.
+        //
+        // Not covered: a call that reaches the stopped instance between the
+        // cut and `take_instance` below traps and counts as a crash, and a
+        // cut that fetched the instance before it was taken can still cut
+        // the guest's `disable` (a failure record, no crash).
+        if self.slot.abort_requested.load(Ordering::SeqCst) {
+            self.slot.start_failed.store(true, Ordering::SeqCst);
+            // An empty slot means a crash or a disable took the instance
+            // already, and there is nothing left to undo.
+            if let Some(instance) = self.current_instance() {
+                let aborted = instance.is_aborted();
+                self.slot.fail_start(instance, !aborted);
+            }
+            anyhow::bail!(TURNED_OFF_WHILE_STARTING);
+        }
+        Ok(())
     }
 
     fn abort_start(&self) {
@@ -4933,6 +4972,86 @@ migrations = ["migrations/001_init.sql"]
             "{error:#}"
         );
         assert_start_undone(&bridge);
+    }
+
+    /// A minimal gadget whose start runs `at_the_end` after its last guest
+    /// call, and its records.
+    fn bridge_whose_start_ends_with(
+        tmp: &std::path::Path,
+        at_the_end: impl Fn(&WasmGadgetBridge) + Send + Sync + 'static,
+    ) -> (WasmGadgetBridge, crate::console::Collector) {
+        let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp);
+        *bridge.after_start.lock().expect("not poisoned") = Some(Box::new(at_the_end));
+        (bridge, collector)
+    }
+
+    #[test]
+    fn a_cut_after_the_starts_last_guest_call_undoes_the_start() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = bridge_whose_start_ends_with(tmp.path(), Gadget::abort_start);
+
+        let error = Gadget::enable(&bridge).expect_err("the start was cut");
+
+        assert!(
+            format!("{error:#}").contains("turned off while it started"),
+            "{error:#}"
+        );
+        assert_start_undone(&bridge);
+        assert_eq!(
+            guest_disables(&collector),
+            0,
+            "the cut stopped the store, so the guest's disable cannot run"
+        );
+    }
+
+    #[test]
+    fn a_gadget_whose_start_was_cut_late_starts_on_a_new_instance() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let cut: Arc<Mutex<Option<Arc<WasmGadgetInstance>>>> = Arc::default();
+        let kept = Arc::clone(&cut);
+        let (bridge, _collector) = bridge_whose_start_ends_with(tmp.path(), move |bridge| {
+            *kept.lock().expect("not poisoned") = bridge.current_instance();
+            Gadget::abort_start(bridge);
+        });
+        crate::best_effort::discard(
+            Gadget::enable(&bridge),
+            "the next start is what the test looks at",
+        );
+        *bridge.after_start.lock().expect("not poisoned") = None;
+
+        Gadget::enable(&bridge).expect("the next start runs");
+
+        let cut = cut
+            .lock()
+            .expect("not poisoned")
+            .clone()
+            .expect("the first start had an instance");
+        let running = bridge.current_instance().expect("the gadget runs");
+        assert!(
+            !Arc::ptr_eq(&running, &cut),
+            "the gadget runs on the instance the cut stopped"
+        );
+        assert!(!running.is_aborted());
+        bridge.disable();
+    }
+
+    #[test]
+    fn a_late_cut_after_the_instance_already_left_answers_the_error_without_an_undo() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = bridge_whose_start_ends_with(tmp.path(), |bridge| {
+            // A crash or a disable took the instance first.
+            drop(bridge.take_instance());
+            Gadget::abort_start(bridge);
+        });
+
+        let error = Gadget::enable(&bridge).expect_err("the start was cut");
+
+        assert!(
+            format!("{error:#}").contains("turned off while it started"),
+            "{error:#}"
+        );
+        assert_start_undone(&bridge);
+        assert_eq!(guest_disables(&collector), 0);
     }
 
     #[test]

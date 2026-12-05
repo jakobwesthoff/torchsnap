@@ -157,7 +157,6 @@ impl WasmGadgetInstance {
     }
 
     /// Whether `abort` was called.
-    #[cfg(test)]
     pub(crate) fn is_aborted(&self) -> bool {
         self.abort.is_set()
     }
