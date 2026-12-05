@@ -33,4 +33,3 @@ implausible".
 ## Relations
 
 - Relates to: [Add a directory-scan fallback when Spotlight results are implausible](01KXK8KXSAED0AH2Q0Z6EAMHG2-add-a-directory-scan-fallback-when-spotlight-results-are-implausible.md), the incident this check guards against.
-- Relates to: [Route app discovery diagnostics into the structured logging system](01KXK8KXSBGMZS1SZ3SA1MWJ3E-route-app-discovery-diagnostics-into-the-structured-logging-system.md), the warning for retained entries goes through that pipeline.
