@@ -2616,6 +2616,7 @@ mod tests {
         let before = shown(&fake);
         cx.update(session::hide);
         cx.update(session::show);
+        cx.run_until_parked();
         assert!(cx.update(|cx| session::is_visible(cx)));
         assert_eq!(
             cx.update(|cx| registry::created_count(crate::shell::spec::WindowId::Launcher, cx)),

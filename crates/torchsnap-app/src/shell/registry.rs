@@ -14,12 +14,12 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui::{AnyWindowHandle, App, AppContext as _, Global, Task, Window, WindowHandle};
+use gpui::{AnyWindowHandle, App, AppContext as _, AsyncApp, Global, Task, Window, WindowHandle};
 use torchsnap_core::control::host::{StatusReport, WindowInfo};
 use torchsnap_core::control::snapshot::LauncherSnapshot;
 use torchsnap_core::error::Chain;
 
-use torchsnap_platform::MainThreadPlatform;
+use torchsnap_platform::{MainThreadPlatform, RawWindowHandle, Rect};
 
 use super::fade;
 use super::present;
@@ -74,6 +74,9 @@ struct Registry {
     /// How many times each window was created, which for the launcher is
     /// how often it was shown.
     created: BTreeMap<WindowId, u64>,
+    /// The window each `created` count last counted, so a window counts
+    /// once however many times it is shown.
+    counted: BTreeMap<WindowId, AnyWindowHandle>,
     /// `on_window_closed` is subscribed once, by the first registration.
     watching_closes: bool,
 }
@@ -241,9 +244,15 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
             // The window may have lost key status while it faded out, and
             // a panel becomes key only through its presentation.
             if W::PRESENTATION == Presentation::Panel {
-                show_panel(handle, MainThreadPlatform::current().as_ref(), cx)?;
+                show_panel(
+                    handle,
+                    MainThreadPlatform::current().as_ref(),
+                    FollowUp::Revived,
+                    cx,
+                )?;
+            } else {
+                fade::revived::<W>(handle, cx);
             }
-            fade::revived::<W>(handle, cx);
         }
         return Ok(());
     }
@@ -282,47 +291,105 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
             torchsnap_ui::released::ignore_released(
                 handle.update(cx, |_, window, _| window.activate_window()),
             );
-            count_creation(W::ID, cx);
+            count_creation(W::ID, handle.into(), cx);
             Ok(())
         }
-        Presentation::Panel => {
-            show_panel(handle, platform.as_ref(), cx)?;
-            fade::shown::<W>(handle, cx);
-            count_creation(W::ID, cx);
-            Ok(())
-        }
+        Presentation::Panel => show_panel(handle, platform.as_ref(), FollowUp::Opened, cx),
     }
 }
 
-/// Puts the panel on the work area of the screen under the cursor and
-/// shows it without activating the app. A panel that cannot be shown is
-/// removed, since a hidden window the registry lists as open would make
-/// the next open a no-op.
 /// A window counts once it is on screen, so a panel that could not be
-/// shown does not count.
-fn count_creation(id: WindowId, cx: &mut App) {
-    *registry(cx).created.entry(id).or_default() += 1;
+/// shown does not count, and one that is shown again does not count twice.
+fn count_creation(id: WindowId, handle: AnyWindowHandle, cx: &mut App) {
+    let registry = registry(cx);
+    if registry.counted.insert(id, handle) != Some(handle) {
+        *registry.created.entry(id).or_default() += 1;
+    }
 }
 
+/// What runs once a panel is on screen.
+#[derive(Clone, Copy)]
+enum FollowUp {
+    /// A window that was just created.
+    Opened,
+    /// A window that was fading out and came back.
+    Revived,
+}
+
+/// Places the panel on the work area of the screen under the cursor and
+/// shows it without activating the app. A panel that has no frame is
+/// removed, since a hidden window the registry lists as open would make
+/// the next open a no-op.
+///
+/// AppKit runs GPUI's window callbacks from inside the placing and
+/// ordering front, and those callbacks need the `App` borrow. The native
+/// calls therefore run in a task, where no update is under way. The
+/// frame is decided here and the window's state changes (the fade, the
+/// count) follow in the task once the panel is shown.
 fn show_panel<W: WindowSpec>(
     handle: WindowHandle<W>,
     platform: Option<&MainThreadPlatform>,
+    follow_up: FollowUp,
     cx: &mut App,
 ) -> Result<(), ShellError> {
-    let shown = handle.update(cx, |view, window, _| {
-        let frame = platform
+    let frame = handle.update(cx, |view, _, _| {
+        platform
             .and_then(present::panel_screen)
-            .and_then(|screen| view.place(screen.work_area));
-        match frame {
-            Some(frame) => present::show_panel(window, platform, frame),
-            None => false,
-        }
+            .and_then(|screen| view.place(screen.work_area))
     });
-    if matches!(shown, Ok(true)) {
+    if let (Ok(Some(frame)), Some(platform)) = (frame, platform) {
+        let platform = platform.clone();
+        cx.spawn(async move |cx| present_panel(handle, &platform, frame, follow_up, cx))
+            .detach();
         return Ok(());
     }
     force_close(W::ID, cx);
     Err(ShellError::NotShown { window: W::ID })
+}
+
+/// The task of [`show_panel`]. It does nothing when the window is no
+/// longer the open one: it may have been hidden, be fading out or have
+/// been replaced since the task was queued.
+fn present_panel<W: WindowSpec>(
+    handle: WindowHandle<W>,
+    platform: &MainThreadPlatform,
+    frame: Rect,
+    follow_up: FollowUp,
+    cx: &mut AsyncApp,
+) {
+    // The raw handle is taken afresh before each native call and used at
+    // once, as the callbacks the first call runs could close the window.
+    let raw_handle = |cx: &mut AsyncApp| -> Option<RawWindowHandle> {
+        handle
+            .update(cx, |_, window, cx| {
+                let current = registry(cx).open.get(&W::ID) == Some(&handle.into());
+                current.then(|| present::window_handle(window)).flatten()
+            })
+            .ok()
+            .flatten()
+    };
+    let Some(raw) = raw_handle(cx) else {
+        return;
+    };
+    let mut shown = present::place_panel(platform, raw, frame);
+    if shown {
+        let Some(raw) = raw_handle(cx) else {
+            return;
+        };
+        shown = present::order_panel_front(platform, raw);
+    }
+    cx.update(|cx| {
+        if !shown {
+            // The refusal is logged by the native call.
+            force_close(W::ID, cx);
+            return;
+        }
+        match follow_up {
+            FollowUp::Opened => fade::shown::<W>(handle, cx),
+            FollowUp::Revived => fade::revived::<W>(handle, cx),
+        }
+        count_creation(W::ID, handle.into(), cx);
+    });
 }
 
 /// Re-reads `may_close` and enables or disables the close button to
@@ -630,12 +697,14 @@ pub fn is_open(id: WindowId, cx: &App) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
 
-    use gpui::{Context, IntoElement, Render, Styled as _, TestAppContext, WindowOptions, div};
+    use gpui::{
+        Context, IntoElement, Render, Styled as _, TestAppContext, WindowOptions, div, px, size,
+    };
 
     use torchsnap_platform::fake::Fake;
-    use torchsnap_platform::{Rect, Screen};
+    use torchsnap_platform::{MainThreadPlatform, NativeWindow, RawWindowHandle, Rect, Screen};
 
     use super::*;
     use crate::shell::present;
@@ -766,7 +835,8 @@ mod tests {
             Some(Rect::new(work_area.x, work_area.y, 100.0, 50.0))
         }
 
-        fn build(_: Self::Params, _: &mut Window, _: &mut Context<Self>) -> Self {
+        fn build(_: Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self {
+            note_panel_window(window, cx);
             Self
         }
 
@@ -813,7 +883,8 @@ mod tests {
             Some(Rect::new(work_area.x, work_area.y, 100.0, 50.0))
         }
 
-        fn build(_: Self::Params, _: &mut Window, _: &mut Context<Self>) -> Self {
+        fn build(_: Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self {
+            note_panel_window(window, cx);
             Self
         }
 
@@ -838,6 +909,7 @@ mod tests {
             register::<FadePanel>(cx);
             open(OpenRequest::Launcher, cx).expect("opens");
         });
+        cx.run_until_parked();
         (fake, Rc::new(Cell::new(0)))
     }
 
@@ -896,6 +968,7 @@ mod tests {
         let shown = show_count(&fake);
 
         cx.update(|cx| open(OpenRequest::Launcher, cx).expect("opens again"));
+        cx.run_until_parked();
         cx.update(|cx| {
             assert!(is_open(WindowId::Launcher, cx));
             assert!(!is_closing(WindowId::Launcher, cx));
@@ -1012,6 +1085,271 @@ mod tests {
         assert_eq!(closed.get(), 0);
     }
 
+    // =========================================================
+    // Native calls that re-enter GPUI, as AppKit's callbacks do
+    // =========================================================
+
+    thread_local! {
+        /// The window of the panel probe built last, which the fake's
+        /// native calls cannot name: they get a stand-in raw handle.
+        static PANEL_WINDOW: Cell<Option<AnyWindowHandle>> = const { Cell::new(None) };
+        /// How often the bounds observers of the panel probes ran.
+        static BOUNDS_RUNS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    fn note_panel_window<V: 'static>(window: &mut Window, cx: &mut Context<V>) {
+        PANEL_WINDOW.with(|slot| slot.set(Some(window.window_handle())));
+        cx.observe_window_bounds(window, |_, _, _| {
+            BOUNDS_RUNS.with(|runs| runs.set(runs.get() + 1));
+        })
+        .detach();
+    }
+
+    /// A fake whose `set_frame` and `show_without_activation` first run
+    /// `hook`, the way AppKit runs GPUI's callbacks synchronously from
+    /// inside those calls.
+    struct Reentrant {
+        fake: Fake,
+        hook: Box<dyn Fn()>,
+    }
+
+    impl NativeWindow for Reentrant {
+        fn prepare_panel(&self, window: RawWindowHandle) -> torchsnap_platform::PlatformResult<()> {
+            self.fake.prepare_panel(window)
+        }
+        fn set_frame(
+            &self,
+            window: RawWindowHandle,
+            frame: Rect,
+        ) -> torchsnap_platform::PlatformResult<()> {
+            (self.hook)();
+            self.fake.set_frame(window, frame)
+        }
+        fn show_without_activation(
+            &self,
+            window: RawWindowHandle,
+        ) -> torchsnap_platform::PlatformResult<()> {
+            (self.hook)();
+            self.fake.show_without_activation(window)
+        }
+        fn set_collection_behavior(
+            &self,
+            window: RawWindowHandle,
+        ) -> torchsnap_platform::PlatformResult<()> {
+            self.fake.set_collection_behavior(window)
+        }
+        fn set_close_enabled(
+            &self,
+            window: RawWindowHandle,
+            enabled: bool,
+        ) -> torchsnap_platform::PlatformResult<()> {
+            self.fake.set_close_enabled(window, enabled)
+        }
+        fn screens(&self) -> Vec<Screen> {
+            self.fake.screens()
+        }
+        fn cursor(&self) -> (f64, f64) {
+            self.fake.cursor()
+        }
+        fn main_screen_scale(&self) -> f64 {
+            self.fake.main_screen_scale()
+        }
+    }
+
+    /// Installs a recording fake whose window calls run `hook` first.
+    fn reentrant_platform(hook: impl Fn() + 'static) -> Fake {
+        let fake = Fake::new();
+        MainThreadPlatform {
+            window: Rc::new(Reentrant {
+                fake: fake.clone(),
+                hook: Box::new(hook),
+            }),
+            ..fake.main_thread()
+        }
+        .install();
+        BOUNDS_RUNS.with(|runs| runs.set(0));
+        fake
+    }
+
+    /// What GPUI's own callbacks do when AppKit calls them: update the
+    /// window through the async context, which fails while the app is
+    /// borrowed.
+    fn bounds_callback(
+        cx: &TestAppContext,
+        results: &Rc<RefCell<Vec<Result<(), String>>>>,
+    ) -> impl Fn() + 'static {
+        let async_cx = cx.to_async();
+        let results = results.clone();
+        move || {
+            let handle = PANEL_WINDOW
+                .with(Cell::get)
+                .expect("the panel is built before it is placed");
+            let result = handle
+                .update(&mut async_cx.clone(), |_, window, cx| {
+                    window.bounds_changed(cx)
+                })
+                .map_err(|error| error.to_string());
+            results.borrow_mut().push(result);
+        }
+    }
+
+    #[gpui::test]
+    fn the_native_show_runs_with_no_app_borrow(cx: &mut TestAppContext) {
+        let results = Rc::new(RefCell::new(Vec::new()));
+        reentrant_platform(bounds_callback(cx, &results));
+        cx.update(|cx| {
+            register::<PanelProbe>(cx);
+            open(OpenRequest::Launcher, cx).expect("opens");
+        });
+        cx.run_until_parked();
+
+        assert_eq!(
+            *results.borrow(),
+            [Ok(()), Ok(())],
+            "set_frame and show_without_activation each re-enter GPUI"
+        );
+        assert_eq!(BOUNDS_RUNS.with(Cell::get), 2);
+    }
+
+    #[gpui::test]
+    fn the_placement_resize_reaches_the_window(cx: &mut TestAppContext) {
+        let resizing = cx.clone();
+        reentrant_platform(move || {
+            let handle = PANEL_WINDOW
+                .with(Cell::get)
+                .expect("the panel is built before it is placed");
+            resizing.simulate_window_resize(handle, size(px(100.), px(50.)));
+        });
+        cx.update(|cx| {
+            register::<PanelProbe>(cx);
+            open(OpenRequest::Launcher, cx).expect("opens");
+        });
+        cx.run_until_parked();
+
+        let handle = PANEL_WINDOW.with(Cell::get).expect("the panel is built");
+        let viewport = cx
+            .update(|cx| handle.update(cx, |_, window, _| window.viewport_size()))
+            .expect("the window exists");
+        assert_eq!(viewport, size(px(100.), px(50.)));
+    }
+
+    #[gpui::test]
+    fn a_revived_panel_is_shown_with_no_app_borrow(cx: &mut TestAppContext) {
+        let results = Rc::new(RefCell::new(Vec::new()));
+        reentrant_platform(bounds_callback(cx, &results));
+        REVIVES.with(|count| count.set(0));
+        cx.update(|cx| {
+            torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
+            register::<FadePanel>(cx);
+            open(OpenRequest::Launcher, cx).expect("opens");
+        });
+        cx.run_until_parked();
+        close_faded(&Rc::new(Cell::new(0)), cx);
+        cx.update(|cx| open(OpenRequest::Launcher, cx).expect("opens again"));
+        cx.run_until_parked();
+
+        assert_eq!(REVIVES.with(Cell::get), 1);
+        assert_eq!(*results.borrow(), [Ok(()), Ok(()), Ok(()), Ok(())]);
+    }
+
+    #[gpui::test]
+    fn a_panel_shows_and_counts_only_after_the_next_turn(cx: &mut TestAppContext) {
+        let fake = fake_platform();
+        cx.update(|cx| {
+            register::<PanelProbe>(cx);
+            open(OpenRequest::Launcher, cx).expect("opens");
+            assert_eq!(created_count(WindowId::Launcher, cx), 0);
+        });
+        assert_eq!(show_count(&fake), 0, "the panel is not ordered front yet");
+        cx.run_until_parked();
+        cx.update(|cx| assert_eq!(created_count(WindowId::Launcher, cx), 1));
+        let calls = fake.calls();
+        assert_eq!(calls.len(), 3, "{calls:?}");
+        assert!(calls[1].starts_with("NativeWindow::set_frame"), "{calls:?}");
+        assert_eq!(calls[2], "NativeWindow::show_without_activation");
+    }
+
+    #[gpui::test]
+    fn a_panel_removed_before_its_show_task_runs_is_not_shown(cx: &mut TestAppContext) {
+        let fake = fake_platform();
+        cx.update(|cx| {
+            register::<PanelProbe>(cx);
+            open(OpenRequest::Launcher, cx).expect("opens");
+            force_close(WindowId::Launcher, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(show_count(&fake), 0);
+        cx.update(|cx| assert_eq!(created_count(WindowId::Launcher, cx), 0));
+    }
+
+    #[gpui::test]
+    fn a_panel_that_starts_closing_before_its_show_task_runs_is_not_shown(cx: &mut TestAppContext) {
+        let fake = fake_platform();
+        REVIVES.with(|count| count.set(0));
+        cx.update(|cx| {
+            torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
+            register::<FadePanel>(cx);
+            open(OpenRequest::Launcher, cx).expect("opens");
+            fade::close_faded(WindowId::Launcher, |_| {}, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(show_count(&fake), 0);
+        cx.update(|cx| {
+            assert_eq!(created_count(WindowId::Launcher, cx), 0);
+            assert!(is_closing(WindowId::Launcher, cx));
+        });
+    }
+
+    #[gpui::test]
+    fn a_panel_removed_while_it_is_placed_is_not_ordered_front(cx: &mut TestAppContext) {
+        let async_cx = cx.to_async();
+        let fake = reentrant_platform(move || {
+            // AppKit's callbacks of the placing could end in a close.
+            async_cx
+                .clone()
+                .update(|cx| force_close(WindowId::Launcher, cx));
+        });
+        cx.update(|cx| {
+            register::<PanelProbe>(cx);
+            open(OpenRequest::Launcher, cx).expect("opens");
+        });
+        cx.run_until_parked();
+        assert_eq!(show_count(&fake), 0);
+        cx.update(|cx| assert_eq!(created_count(WindowId::Launcher, cx), 0));
+    }
+
+    #[gpui::test]
+    fn a_panel_opened_again_before_its_show_task_runs_is_shown_once(cx: &mut TestAppContext) {
+        let fake = fake_platform();
+        cx.update(|cx| {
+            register::<PanelProbe>(cx);
+            open(OpenRequest::Launcher, cx).expect("opens");
+            force_close(WindowId::Launcher, cx);
+            open(OpenRequest::Launcher, cx).expect("opens again");
+        });
+        cx.run_until_parked();
+        assert_eq!(show_count(&fake), 1, "the first window's task showed it");
+        cx.update(|cx| assert_eq!(created_count(WindowId::Launcher, cx), 1));
+    }
+
+    #[gpui::test]
+    fn a_panel_revived_after_its_first_show_task_was_skipped_is_shown_and_counted(
+        cx: &mut TestAppContext,
+    ) {
+        let fake = fake_platform();
+        cx.update(|cx| {
+            torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
+            register::<FadePanel>(cx);
+            open(OpenRequest::Launcher, cx).expect("opens");
+            fade::close_faded(WindowId::Launcher, |_| {}, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| open(OpenRequest::Launcher, cx).expect("opens again"));
+        cx.run_until_parked();
+        assert_eq!(show_count(&fake), 1);
+        cx.update(|cx| assert_eq!(created_count(WindowId::Launcher, cx), 1));
+    }
+
     /// Installs a fresh recording fake as the main-thread platform.
     fn fake_platform() -> Fake {
         let fake = Fake::new();
@@ -1047,6 +1385,7 @@ mod tests {
             register::<PanelProbe>(cx);
             open(OpenRequest::Launcher, cx).expect("opens");
         });
+        cx.run_until_parked();
         let calls = fake.calls();
         assert_eq!(calls.len(), 3, "{calls:?}");
         assert_eq!(calls[0], "NativeWindow::prepare_panel");
@@ -1073,6 +1412,7 @@ mod tests {
             register::<PanelProbe>(cx);
             open(OpenRequest::Launcher, cx).expect("opens");
         });
+        cx.run_until_parked();
         let frame = fake
             .calls()
             .into_iter()
@@ -1082,17 +1422,19 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_failed_show_removes_the_panel_and_reports_it(cx: &mut TestAppContext) {
+    fn a_failed_show_removes_the_panel(cx: &mut TestAppContext) {
         let fake = fake_platform();
         fake.fail("NativeWindow::show_without_activation");
-        let result = cx.update(|cx| {
+        cx.update(|cx| {
             register::<PanelProbe>(cx);
-            let result = open(OpenRequest::Launcher, cx);
-            assert!(!is_open(WindowId::Launcher, cx));
-            result
+            open(OpenRequest::Launcher, cx).expect("the open is scheduled");
+            assert!(
+                is_open(WindowId::Launcher, cx),
+                "removed once the show fails"
+            );
         });
-        assert!(matches!(result, Err(ShellError::NotShown { .. })));
         cx.run_until_parked();
+        cx.update(|cx| assert!(!is_open(WindowId::Launcher, cx)));
         assert!(cx.windows().is_empty());
     }
 
@@ -1301,9 +1643,10 @@ mod tests {
         fake.fail("NativeWindow::show_without_activation");
         cx.update(|cx| {
             register::<PanelProbe>(cx);
-            open(OpenRequest::Launcher, cx).expect_err("the panel is not shown");
-            assert_eq!(created_count(WindowId::Launcher, cx), 0);
+            open(OpenRequest::Launcher, cx).expect("the open is scheduled");
         });
+        cx.run_until_parked();
+        cx.update(|cx| assert_eq!(created_count(WindowId::Launcher, cx), 0));
     }
 
     #[cfg(not(feature = "window-screenshot"))]

@@ -338,6 +338,12 @@ not have, or a `section` that is not a string answers `-1`; a window
 that GPUI could not open answers `-3`. Opening `main` shows the launcher
 and counts in `status.shownCount`.
 
+For the launcher the answer comes once the open is scheduled, a turn of
+the app's event loop before the panel is on screen. A panel whose native
+show is refused is removed and logged, and does not count in
+`status.shownCount`; the answer does not report it. A client that needs
+a newly created launcher on screen waits for `status.shownCount` to rise.
+
 ---
 
 ### `window.close`

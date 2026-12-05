@@ -16,6 +16,8 @@ Supersedes [34. Custom title bar for auxiliary windows with native controls hidd
 
 Amended by [97. Fade a panel with its root opacity and close it after the fade-out](0097-fade-a-panel-with-its-root-opacity-and-close-it-after-the-fade-out.md)
 
+Amended by [100. Show a panel from a task, outside the app borrow](0100-show-a-panel-from-a-task-outside-the-app-borrow.md)
+
 ## Context
 
 The tray, the app actions, the host services and the control channel

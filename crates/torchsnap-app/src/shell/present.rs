@@ -154,15 +154,6 @@ pub fn order_panel_front(platform: &MainThreadPlatform, handle: RawWindowHandle)
     })
 }
 
-/// Puts a panel at `frame` and orders it front as the key window without
-/// activating the app. Returns whether it is shown.
-pub fn show_panel(window: &Window, platform: Option<&MainThreadPlatform>, frame: Rect) -> bool {
-    let (Some(platform), Some(handle)) = (platform, window_handle(window)) else {
-        return false;
-    };
-    place_panel(platform, handle, frame) && order_panel_front(platform, handle)
-}
-
 // =========================================================
 // Activation
 // =========================================================

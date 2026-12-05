@@ -8,6 +8,8 @@ Accepted
 
 Amends [74. Open windows through a registry that presents them by kind](0074-open-windows-through-a-registry-that-presents-them-by-kind.md)
 
+Amended by [100. Show a panel from a task, outside the app borrow](0100-show-a-panel-from-a-task-outside-the-app-borrow.md)
+
 ## Context
 
 The launcher left the screen at once when it hid, which Jakob found

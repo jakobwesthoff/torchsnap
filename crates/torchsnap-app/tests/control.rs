@@ -189,6 +189,15 @@ impl Instance {
         self.call("status", Value::Null)["visible"] == true
     }
 
+    /// How often the launcher was shown. A window is visible as soon as
+    /// it is open, and counts once its panel is ordered front, a turn of
+    /// the app's event loop later.
+    fn shown_count(&self) -> u64 {
+        self.call("status", Value::Null)["shownCount"]
+            .as_u64()
+            .expect("a count")
+    }
+
     fn eventually(&self, what: &str, mut done: impl FnMut(&Self) -> bool) {
         let deadline = Instant::now() + SETTLE_TIMEOUT;
         while Instant::now() < deadline {
@@ -282,7 +291,7 @@ fn the_launcher_methods_drive_the_launcher() {
 
     app.call("show", Value::Null);
     app.eventually("the launcher showing", Instance::visible);
-    assert_eq!(app.call("status", Value::Null)["shownCount"], 1);
+    app.eventually("the launcher counted", |app| app.shown_count() == 1);
 
     let snapshot = app.call("snapshot", Value::Null);
     assert_eq!(
@@ -343,7 +352,7 @@ fn the_launcher_methods_drive_the_launcher() {
     app.eventually("the toggle showing", Instance::visible);
     app.call("toggle", Value::Null);
     app.eventually("the toggle hiding", |app| !app.visible());
-    assert_eq!(app.call("status", Value::Null)["shownCount"], 3);
+    assert_eq!(app.shown_count(), 3);
 }
 
 #[test]
@@ -421,6 +430,7 @@ fn a_window_screenshot_writes_a_png() {
     let app = Instance::start();
     app.call("window.open", json!({"id": "main"}));
     app.eventually("the launcher showing", Instance::visible);
+    app.eventually("the launcher counted", |app| app.shown_count() == 1);
     let path = app.profile.path().join("launcher.png");
 
     let reply = app.reply(
@@ -472,6 +482,7 @@ impl Instance {
     fn show_launcher(&self) {
         self.call("show", Value::Null);
         self.eventually("the launcher showing", Instance::visible);
+        self.eventually("the launcher counted", |app| app.shown_count() >= 1);
     }
 
     /// Types `text` and waits for a settled snapshot of that text in which
