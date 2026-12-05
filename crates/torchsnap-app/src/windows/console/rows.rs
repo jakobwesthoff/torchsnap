@@ -9,9 +9,8 @@
 use chrono::{DateTime, FixedOffset, Local};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ElementId, Entity, FontWeight, HighlightStyle, InteractiveElement,
-    IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, StyledText, div,
-    px,
+    AnyElement, App, ElementId, Entity, Font, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, StyledText, TextRun, div, px,
 };
 use torchsnap_core::console::{Level, Origin, Record, Row, Source, Value, View, format_duration};
 use torchsnap_ui::a11y::{Accessible, Role};
@@ -229,26 +228,51 @@ fn gap_text(missed: u64) -> String {
     format!("{missed} {noun} dropped before this point")
 }
 
+/// The text runs of a field text `key=value`. Key and sign are the dimmest
+/// tone and the value one step above it, so a field reads as detail under
+/// the message, which is in the primary tone.
+///
+/// The tones are runs of their own instead of highlights: a highlight
+/// blends its colour over the element's, and the dark palette's text tones
+/// are translucent white, which blends back to the primary tone.
+fn field_runs(key_len: usize, text_len: usize, font: &Font, palette: &Palette) -> Vec<TextRun> {
+    let run = |len, color| TextRun {
+        len,
+        font: font.clone(),
+        color,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let value_len = text_len - key_len - 1;
+    [
+        (key_len, palette.text_muted),
+        (1, palette.text_muted),
+        (value_len, palette.text_tertiary),
+    ]
+    .into_iter()
+    .filter(|(len, _)| *len > 0)
+    .map(|(len, color)| run(len, color))
+    .collect()
+}
+
 /// One field as `key=value` in one text, so the value can break inside a
 /// word at the item's width. The key, the sign and the value take a tone
 /// each.
-fn field_item(seq: u64, key: &str, value: &Value, palette: &Palette) -> impl IntoElement {
+fn field_item(
+    seq: u64,
+    key: &str,
+    value: &Value,
+    font: &Font,
+    palette: &Palette,
+) -> impl IntoElement {
     let text = format!("{key}={value}");
-    let tone = |color| HighlightStyle {
-        color: Some(color),
-        ..HighlightStyle::default()
-    };
-    let sign = key.len()..key.len() + 1;
-    let highlights = vec![
-        (0..key.len(), tone(palette.text_tertiary)),
-        (sign.clone(), tone(palette.text_muted)),
-        (sign.end..text.len(), tone(palette.text_secondary)),
-    ];
+    let runs = field_runs(key.len(), text.len(), font, palette);
     let selector = format!("console-field-{key}-{seq}");
     div()
         .debug_selector(move || selector.clone())
         .max_w_full()
-        .child(StyledText::new(text).with_highlights(highlights))
+        .child(StyledText::new(text).with_runs(runs))
 }
 
 /// The debug selector of a cell of record `seq`, which tests find it by.
@@ -390,6 +414,7 @@ fn record_row(
 
     // Each field is an item of its own, so a long value wraps inside its
     // item and the items wrap inside the column.
+    let mono = gpui::font(theme.fonts.mono);
     let detail = div()
         .debug_selector(cell_selector("console-fields", seq))
         .flex()
@@ -401,7 +426,7 @@ fn record_row(
             record
                 .fields
                 .iter()
-                .map(|(key, value)| field_item(seq, key, value, &palette)),
+                .map(|(key, value)| field_item(seq, key, value, &mono, &palette)),
         );
     let has_detail = !record.fields.is_empty();
 
@@ -588,6 +613,47 @@ mod tests {
     fn the_gap_marker_counts_its_records() {
         assert_eq!(gap_text(1), "1 record was dropped before this point");
         assert_eq!(gap_text(5), "5 records were dropped before this point");
+    }
+
+    #[test]
+    fn field_runs_cover_key_sign_and_value_in_dimmed_tones() {
+        let font = gpui::font("Test Mono");
+        for palette in [Palette::light(), Palette::dark()] {
+            // A multi-byte key and a value with a space: the lengths are bytes.
+            let (key, text) = ("schlüssel", "schlüssel=38.0 ms");
+            let runs = field_runs(key.len(), text.len(), &font, &palette);
+            let lens: Vec<_> = runs.iter().map(|run| run.len).collect();
+            assert_eq!(lens, [key.len(), 1, "38.0 ms".len()]);
+            let colors: Vec<_> = runs.iter().map(|run| run.color).collect();
+            assert_eq!(
+                colors,
+                [
+                    palette.text_muted,
+                    palette.text_muted,
+                    palette.text_tertiary
+                ]
+            );
+            for color in colors {
+                assert_ne!(color, palette.text_primary);
+                assert_ne!(color, palette.text_secondary);
+            }
+            assert!(runs.iter().all(|run| run.font == font));
+        }
+    }
+
+    #[test]
+    fn an_empty_key_or_value_leaves_no_empty_run() {
+        let font = gpui::font("Test Mono");
+        let palette = Palette::dark();
+        let lens = |key_len, text_len| -> Vec<usize> {
+            field_runs(key_len, text_len, &font, &palette)
+                .iter()
+                .map(|run| run.len)
+                .collect()
+        };
+        assert_eq!(lens(0, 4), [1, 3]);
+        assert_eq!(lens(3, 4), [3, 1]);
+        assert_eq!(lens(0, 1), [1]);
     }
 
     #[test]
