@@ -13,6 +13,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, div, px,
 };
 use torchsnap_core::console::{Level, Origin, Record, Row, Source, View, format_duration};
+use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::{ButtonSize, CopyButton};
 use torchsnap_ui::theme::{self, Palette};
 
@@ -26,7 +27,7 @@ pub(super) fn row(model: &Entity<ConsoleModel>, index: usize, cx: &mut App) -> A
     };
     match row {
         Some(Row::Record(record)) => record_row(model, &record, hovered == Some(record.seq), cx),
-        Some(Row::Gap { missed }) => gap_row(missed, cx),
+        Some(Row::Gap { missed }) => gap_row(index, missed, cx),
         None => div().into_any_element(),
     }
 }
@@ -74,15 +75,66 @@ fn duration_color(palette: &Palette, duration: std::time::Duration) -> gpui::Hsl
     }
 }
 
-fn gap_row(missed: u64, cx: &App) -> AnyElement {
-    let palette = theme::palette(cx);
-    let theme = theme::Theme::of(cx);
+/// `INFO` as `Info`, so a reader says a word instead of spelling capitals.
+fn level_word(level: Level) -> String {
+    let label = level.label();
+    let mut chars = label.chars();
+    chars
+        .next()
+        .map(|first| {
+            first
+                .to_uppercase()
+                .chain(chars.flat_map(char::to_lowercase))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// One record as a list option. The cells are drawn text no reader sees,
+/// so the label spells out the whole line: level, time, source, message,
+/// duration, fields and operation.
+fn row_accessible(record: &Record) -> Accessible {
+    let mut parts = vec![
+        level_word(record.level),
+        clock(record),
+        Source::of(record).label().to_owned(),
+        record.message.clone(),
+    ];
+    parts.extend(record.duration.map(format_duration));
+    let fields = fields_text(record);
+    if !fields.is_empty() {
+        parts.push(fields);
+    }
+    parts.extend(record.op.map(|op| format!("operation {op}")));
+    Accessible::labelled(Role::ListBoxOption, parts.join(", "))
+}
+
+/// The source cell filters the list to that source.
+fn source_accessible(source: &Source) -> Accessible {
+    Accessible::labelled(Role::Button, format!("Only show source {}", source.label()))
+}
+
+/// The operation cell filters the list to that operation.
+fn operation_accessible(op: torchsnap_core::console::OpId) -> Accessible {
+    Accessible::labelled(Role::Button, format!("Only show operation {op}"))
+}
+
+/// The sentence the marker for dropped records draws.
+fn gap_text(missed: u64) -> String {
     let noun = if missed == 1 {
         "record was"
     } else {
         "records were"
     };
-    div()
+    format!("{missed} {noun} dropped before this point")
+}
+
+fn gap_row(index: usize, missed: u64, cx: &App) -> AnyElement {
+    let palette = theme::palette(cx);
+    let theme = theme::Theme::of(cx);
+    let text = SharedString::from(gap_text(missed));
+    Accessible::labelled(Role::Group, text.clone())
+        .apply(div().id(ElementId::NamedInteger("console-gap".into(), index as u64)))
         .debug_selector(|| "console-gap".into())
         .flex()
         .items_center()
@@ -95,9 +147,7 @@ fn gap_row(missed: u64, cx: &App) -> AnyElement {
         .font_family(theme.fonts.mono)
         .text_size(px(11.))
         .text_color(palette.text_tertiary)
-        .child(SharedString::from(format!(
-            "{missed} {noun} dropped before this point"
-        )))
+        .child(text)
         .into_any_element()
 }
 
@@ -120,8 +170,8 @@ fn record_row(
     let source_target = source.clone();
     let id = ElementId::NamedInteger("console-row".into(), seq);
 
-    let source_cell = div()
-        .id(ElementId::NamedInteger("console-source".into(), seq))
+    let source_cell = source_accessible(&source)
+        .apply(div().id(ElementId::NamedInteger("console-source".into(), seq)))
         .flex_none()
         .w(px(96.))
         .overflow_hidden()
@@ -163,8 +213,8 @@ fn record_row(
     if let Some(op) = record.op {
         let op_model = model.clone();
         detail = detail.child(
-            div()
-                .id(ElementId::NamedInteger("console-op".into(), seq))
+            operation_accessible(op)
+                .apply(div().id(ElementId::NamedInteger("console-op".into(), seq)))
                 .cursor_pointer()
                 .text_color(palette.accent)
                 .on_click(move |_, _, cx| {
@@ -175,8 +225,8 @@ fn record_row(
     }
     let has_detail = !record.fields.is_empty() || record.op.is_some();
 
-    let mut row = div()
-        .id(id)
+    let mut row = row_accessible(record)
+        .apply(div().id(id))
         .debug_selector(move || selector.clone())
         .flex()
         .flex_row()
@@ -262,6 +312,53 @@ mod tests {
             ),
         ];
         record
+    }
+
+    #[test]
+    fn a_row_is_an_option_that_reads_the_whole_line() {
+        let mut record = record();
+        record.op = Some(7);
+        record.duration = Some(Duration::from_millis(38));
+        assert_eq!(
+            row_accessible(&record),
+            Accessible::labelled(
+                Role::ListBoxOption,
+                format!(
+                    "Info, {}, Torchsnap, Loaded, 38.0 ms, version=0.2.0 compile=38.0 ms, operation 7",
+                    clock(&record)
+                )
+            )
+        );
+    }
+
+    #[test]
+    fn a_minimal_row_leaves_out_what_the_record_lacks() {
+        let record = Record::new(Level::Warn, Origin::Host, "gadget.load", "Slow");
+        assert_eq!(
+            row_accessible(&record),
+            Accessible::labelled(
+                Role::ListBoxOption,
+                format!("Warn, {}, Torchsnap, Slow", clock(&record))
+            )
+        );
+    }
+
+    #[test]
+    fn the_cells_name_the_filter_they_set() {
+        assert_eq!(
+            source_accessible(&Source::Gadget("clipboard".into())),
+            Accessible::labelled(Role::Button, "Only show source clipboard")
+        );
+        assert_eq!(
+            operation_accessible(12),
+            Accessible::labelled(Role::Button, "Only show operation 12")
+        );
+    }
+
+    #[test]
+    fn the_gap_marker_counts_its_records() {
+        assert_eq!(gap_text(1), "1 record was dropped before this point");
+        assert_eq!(gap_text(5), "5 records were dropped before this point");
     }
 
     #[test]

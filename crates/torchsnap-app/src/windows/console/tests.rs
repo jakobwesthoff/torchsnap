@@ -248,6 +248,44 @@ fn the_counter_names_shown_total_and_missed() {
 }
 
 #[test]
+fn the_counter_is_a_status_with_its_text_as_the_label() {
+    let mut view = View::new();
+    view.apply(torchsnap_core::console::Batch {
+        records: vec![numbered(1, "a"), numbered(2, "b")],
+        missed: 3,
+    });
+    assert_eq!(
+        counter_accessible(&view),
+        Accessible::labelled(Role::Status, "2 of 2 records shown, 3 missed")
+    );
+}
+
+#[test]
+fn the_empty_note_is_a_status() {
+    assert_eq!(
+        empty_accessible("No records yet"),
+        Accessible::labelled(Role::Status, "No records yet")
+    );
+}
+
+#[test]
+fn the_new_rows_button_says_what_it_does() {
+    assert_eq!(
+        new_rows_label(1_204),
+        "1,204 new records below, jump to the newest"
+    );
+    assert_eq!(new_rows_label(1), "1 new record below, jump to the newest");
+}
+
+#[test]
+fn the_list_is_a_labelled_list_box() {
+    assert_eq!(
+        records_accessible(),
+        Accessible::labelled(Role::ListBox, "Log records")
+    );
+}
+
+#[test]
 fn an_empty_list_says_why() {
     let mut view = View::new();
     assert_eq!(empty_text(&view).as_deref(), Some("No records yet"));

@@ -20,6 +20,7 @@ use gpui::{
     Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions, actions, div, px, size,
 };
 use torchsnap_core::console::{Level, Source, View};
+use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
 use torchsnap_ui::controls::select::{Select, SelectOption};
 use torchsnap_ui::controls::{Button, ButtonSize, ButtonVariant, FilterPill};
@@ -320,6 +321,37 @@ fn empty_text(view: &View) -> Option<String> {
     })
 }
 
+/// The counter as a status, so a change of the numbers is a change of
+/// the label a reader announces.
+fn counter_accessible(view: &View) -> Accessible {
+    let missed = usize::try_from(view.missed()).unwrap_or(usize::MAX);
+    Accessible::labelled(
+        Role::Status,
+        format!(
+            "{} of {} records shown, {} missed",
+            grouped(view.shown_count()),
+            grouped(view.total_count()),
+            grouped(missed),
+        ),
+    )
+}
+
+/// The note over the empty list as a status.
+fn empty_accessible(text: &str) -> Accessible {
+    Accessible::labelled(Role::Status, text.to_owned())
+}
+
+/// The name of the button that jumps to rows below the viewport.
+fn new_rows_label(pending: usize) -> String {
+    let noun = if pending == 1 { "record" } else { "records" };
+    format!("{} new {noun} below, jump to the newest", grouped(pending))
+}
+
+/// The list the rows belong to, which gives their options a context.
+fn records_accessible() -> Accessible {
+    Accessible::labelled(Role::ListBox, "Log records")
+}
+
 fn source_value(source: &Source) -> String {
     match source {
         Source::Torchsnap => "torchsnap".to_owned(),
@@ -405,7 +437,8 @@ impl Render for ConsoleWindow {
             .child(div().flex_1().min_w_0().child(self.filter.clone()))
             .children(operation_chip)
             .child(
-                div()
+                counter_accessible(view)
+                    .apply(div().id("console-counter"))
                     .debug_selector(|| "console-counter".into())
                     .flex_none()
                     .text_size(px(12.))
@@ -414,7 +447,8 @@ impl Render for ConsoleWindow {
             );
 
         let empty = empty_text(view).map(|text| {
-            div()
+            empty_accessible(&text)
+                .apply(div().id("console-empty"))
                 .debug_selector(|| "console-empty".into())
                 .absolute()
                 .size_full()
@@ -436,6 +470,7 @@ impl Render for ConsoleWindow {
                 .justify_center()
                 .child(
                     Button::new("console-new-rows", format!("{} new", grouped(self.pending)))
+                        .aria_label(new_rows_label(self.pending))
                         .variant(ButtonVariant::Primary)
                         .size(ButtonSize::Small)
                         .on_click(move |_, cx| {
@@ -468,7 +503,11 @@ impl Render for ConsoleWindow {
                     .min_h_0()
                     .border_t_1()
                     .border_color(palette.border)
-                    .child(self.list.clone())
+                    .child(
+                        records_accessible()
+                            .apply(div().id("console-records").size_full())
+                            .child(self.list.clone()),
+                    )
                     .children(empty)
                     .children(new_pill),
             )

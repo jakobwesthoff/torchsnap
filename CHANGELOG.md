@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The GPUI launcher announces the selected result with its position, such
   as "Safari, 1 of 12", and "No results" for a query without a match, to
   screen readers.
+- The GPUI developer console names each record row, its source and
+  operation cells (which filter the list), the counter, the empty note
+  and the "new" button for screen readers.
 
 ### Changed
 
