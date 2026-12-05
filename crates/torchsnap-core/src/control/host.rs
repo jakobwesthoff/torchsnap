@@ -177,7 +177,7 @@ pub struct HostInfo {
 
 #[cfg(test)]
 pub(crate) mod testing {
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
 
     use super::*;
 
@@ -200,6 +200,9 @@ pub(crate) mod testing {
         pub windows: Mutex<Vec<WindowInfo>>,
         /// Where `socket_path` points; `/data/control.sock` when unset.
         pub socket: Mutex<Option<PathBuf>>,
+        /// Runs inside `socket_path`, before it answers. A test blocks in it
+        /// to hold the server start at the point where it asks for the path.
+        pub socket_path_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     }
 
     impl MockControlHost {
@@ -218,6 +221,11 @@ pub(crate) mod testing {
 
     impl ControlHost for MockControlHost {
         fn socket_path(&self) -> PathBuf {
+            // Cloned out so the hook can block without holding the lock.
+            let hook = self.socket_path_hook.lock().expect("not poisoned").clone();
+            if let Some(hook) = hook {
+                hook();
+            }
             self.socket
                 .lock()
                 .expect("not poisoned")

@@ -214,7 +214,15 @@ async fn serve(
     let mut ticks = tokio::time::interval(recheck);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
+        // `stop` signals shutdown and then removes the socket file. When the
+        // tick and the shutdown are both ready, picking the tick would see
+        // the missing file and bind it again after the stop, so the
+        // shutdown is polled first.
         tokio::select! {
+            biased;
+            _ = shutdown_rx.changed() => {
+                break;
+            }
             result = listener.accept() => {
                 match result {
                     Ok((stream, _addr)) => {
@@ -252,9 +260,6 @@ async fn serve(
                     ),
                     Err(e) => log::error!("control: cannot bind {} again: {e}", path.display()),
                 }
-            }
-            _ = shutdown_rx.changed() => {
-                break;
             }
         }
     }
@@ -646,9 +651,13 @@ pub fn start_control_server_reactor(
         handlers::register_all(&mut registry);
         let registry = Arc::new(registry);
 
-        // Start immediately if the setting is already enabled.
+        // Start immediately if the setting is already enabled. The lock is
+        // held from before the bind until the server is stored, so a
+        // `ControlHandle::stop` that comes while the socket file appears
+        // waits and then stops this server instead of finding none.
         if initial_enabled {
-            *server.lock().expect("not poisoned") = start_server(&registry, &host);
+            let mut current = server.lock().expect("not poisoned");
+            *current = start_server(&registry, &host);
         }
 
         // React to setting changes for the lifetime of the app.
@@ -1466,6 +1475,56 @@ mod server_tests {
         handle.stop();
 
         assert!(!socket.exists());
+    }
+
+    /// The socket file appears while the reactor still starts the server,
+    /// before the handle can reach it. A `stop` in that window must wait
+    /// for the start and then stop the server, or the server outlives the
+    /// quit with its socket in place.
+    #[tokio::test]
+    async fn the_handle_waits_for_a_starting_server_and_then_stops_it() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let host = Arc::new(MockControlHost::default());
+        *host.socket.lock().expect("not poisoned") = Some(socket.clone());
+
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel::<()>();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let release_rx = std::sync::Mutex::new(release_rx);
+        *host.socket_path_hook.lock().expect("not poisoned") = Some(Arc::new(move || {
+            entered_tx.send(()).expect("the test waits for it");
+            release_rx
+                .lock()
+                .expect("not poisoned")
+                .recv()
+                .expect("the test releases it");
+        }));
+
+        let store: Arc<dyn SettingsStore> = Arc::new(
+            FileSettingsStore::open(dir.path().join("settings.json")).expect("opens settings"),
+        );
+        store.set("controlChannel.enabled", json!(true));
+        let notifier = Arc::new(SettingsNotifier::new());
+        let handle = start_control_server_reactor(host, &notifier, &store);
+        entered_rx.recv().expect("the reactor starts the server");
+
+        let (stopped_tx, stopped_rx) = std::sync::mpsc::channel::<()>();
+        let stopping = handle.clone();
+        std::thread::spawn(move || {
+            stopping.stop();
+            stopped_tx.send(()).expect("the test waits for it");
+        });
+        assert_eq!(
+            stopped_rx.recv_timeout(Duration::from_millis(200)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+            "stop returned while the server was still starting"
+        );
+
+        release_tx.send(()).expect("the reactor waits for it");
+        stopped_rx
+            .recv()
+            .expect("stop returns once the start is done");
+        assert!(!socket.exists(), "the server it waited for was stopped");
     }
 
     #[tokio::test]
