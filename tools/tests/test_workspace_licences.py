@@ -39,10 +39,11 @@ class WorkspaceLicenceTest(unittest.TestCase):
             with self.subTest(manifest=manifest):
                 self.assertEqual(unlicensed, [], "declare `license` in their Cargo.toml")
 
-    def test_sign_update_is_in_the_root_workspace(self):
-        # Guards the test above: it must keep seeing the crate it was written for.
+    def test_the_tools_are_in_the_root_workspace(self):
+        # Guards the test above: it must keep seeing the crates it was written for.
         names = [p["name"] for p in workspace_packages("Cargo.toml")]
         self.assertIn("torchsnap-sign-update", names)
+        self.assertIn("torchsnap-gadget-tool", names)
 
 
 if __name__ == "__main__":

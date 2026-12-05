@@ -225,6 +225,7 @@ const CRATE_RULES: &[CrateRule] = &[
             "torchsnap-gadget-ui",
             "torchsnap-gadget-sql",
             "torchsnap-gadget-manifest",
+            "torchsnap-gadget-tool",
             "torchsnap-sign-update",
         ],
         direct_bans: &["objc2*"],
@@ -255,6 +256,7 @@ const CRATE_RULES: &[CrateRule] = &[
             "torchsnap-markdown",
             "torchsnap-sign-update",
             "torchsnap-gadget-manifest",
+            "torchsnap-gadget-tool",
         ],
         direct_bans: &[],
     },
@@ -263,6 +265,26 @@ const CRATE_RULES: &[CrateRule] = &[
     CrateRule {
         name: "torchsnap-gadget-manifest",
         transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
+        direct_bans: &[],
+    },
+    // The author tool checks a gadget's manifest with the host's own rules
+    // and nothing else of the product, so it names every other
+    // `torchsnap-*` crate as banned; `rule_gaps` fails on a crate the list
+    // does not name.
+    CrateRule {
+        name: "torchsnap-gadget-tool",
+        transitive_bans: &[
+            "gpui*",
+            "tauri*",
+            "torchsnap-core",
+            "torchsnap-platform",
+            "torchsnap-ui",
+            "torchsnap-app",
+            "torchsnap-markdown",
+            "torchsnap-gadget-ui",
+            "torchsnap-gadget-sql",
+            "torchsnap-sign-update",
+        ],
         direct_bans: &[],
     },
     CrateRule {
@@ -304,6 +326,10 @@ const UI_MAY_USE: &[&str] = &["torchsnap-markdown"];
 /// The `torchsnap-*` crates that the SQL rules crate may depend on: the
 /// model crate, whose limits it shares.
 const SQL_RULES_MAY_USE: &[&str] = &["torchsnap-gadget-ui"];
+
+/// The `torchsnap-*` crates that the author tool may depend on: the
+/// manifest rules, which are what it checks a gadget against.
+const GADGET_TOOL_MAY_USE: &[&str] = &["torchsnap-gadget-manifest"];
 
 /// The `torchsnap-*` crates of `graph` that the rule of `crate_name`
 /// neither bans nor allows (`may_use`, named `list` in the message). Every
@@ -349,6 +375,13 @@ fn crate_rule_violations(graph: &Graph) -> Vec<String> {
         "torchsnap-gadget-sql",
         SQL_RULES_MAY_USE,
         "SQL_RULES_MAY_USE",
+    ));
+    violations.extend(rule_gaps(
+        graph,
+        CRATE_RULES,
+        "torchsnap-gadget-tool",
+        GADGET_TOOL_MAY_USE,
+        "GADGET_TOOL_MAY_USE",
     ));
     violations
 }
@@ -1317,6 +1350,7 @@ mod planted {
         // The rule of the SQL rules crate names its bans too.
         let gaps = [
             "torchsnap-foo is neither banned for torchsnap-gadget-sql nor in SQL_RULES_MAY_USE",
+            "torchsnap-foo is neither banned for torchsnap-gadget-tool nor in GADGET_TOOL_MAY_USE",
             "torchsnap-foo is neither banned for torchsnap-ui nor in UI_MAY_USE",
         ];
         for user in ["torchsnap-ui", "torchsnap-app"] {
@@ -1338,8 +1372,22 @@ mod planted {
             violations,
             [
                 "torchsnap-foo is neither banned for torchsnap-gadget-sql nor in SQL_RULES_MAY_USE",
+                "torchsnap-foo is neither banned for torchsnap-gadget-tool nor in GADGET_TOOL_MAY_USE",
                 "torchsnap-foo is neither banned for torchsnap-ui nor in UI_MAY_USE",
             ]
+        );
+    }
+
+    /// The author tool may take the manifest rules and nothing else of the
+    /// product.
+    #[test]
+    fn the_author_tool_may_use_the_manifest_rules_only() {
+        let allowed = graph(&[("torchsnap-gadget-tool", "torchsnap-gadget-manifest")]);
+        assert!(crate_rule_violations(&allowed).is_empty());
+        let banned = graph(&[("torchsnap-gadget-tool", "torchsnap-core")]);
+        assert_eq!(
+            crate_rule_violations(&banned),
+            ["torchsnap-gadget-tool depends on torchsnap-core (banned: torchsnap-core)"]
         );
     }
 

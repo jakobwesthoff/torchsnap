@@ -10,8 +10,10 @@ root. Setting up a checkout and the common recipes are in the
 The app is four crates and the Markdown parser they share (ADR 0073).
 `gadgets/` is a second workspace with its own lockfile. The fixture
 crates in `crates/torchsnap-core/tests/fixtures` are standalone wasm
-crates, each with a `[workspace]` of its own. The root workspace has a
-sixth member, `tools/sign-update`, the release signing tool.
+crates, each with a `[workspace]` of its own. The root workspace has two
+more members, both tools: `tools/sign-update`, the release signing tool,
+and `tools/gadget-tool`, the gadget author tool (`cargo torchsnap build`
+and `cargo torchsnap pack`).
 
 | Crate | Holds |
 |-------|-------|
@@ -34,10 +36,11 @@ dependencies count, not dev-dependencies and build-dependencies.
 | `torchsnap-core` | `gpui*`, `tauri*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | |
 | `torchsnap-platform` | `gpui*`, `tauri*`, `torchsnap-core`, `torchsnap-ui`, `torchsnap-app` | |
 | `torchsnap-markdown` | `gpui*`, `tauri*`, every `torchsnap-*` crate | |
-| `torchsnap-ui` | `tauri*`, `torchsnap-core`, `torchsnap-platform`, `torchsnap-app`, `torchsnap-gadget-ui`, `torchsnap-gadget-sql`, `torchsnap-gadget-manifest`, `torchsnap-sign-update` | `objc2*` |
+| `torchsnap-ui` | `tauri*`, `torchsnap-core`, `torchsnap-platform`, `torchsnap-app`, `torchsnap-gadget-ui`, `torchsnap-gadget-sql`, `torchsnap-gadget-manifest`, `torchsnap-gadget-tool`, `torchsnap-sign-update` | `objc2*` |
 | `torchsnap-app` | `tauri*` | `objc2*` |
 | `torchsnap-gadget-sql` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-gadget-ui` | |
 | `torchsnap-gadget-manifest` | `gpui*`, `tauri*`, every `torchsnap-*` crate | |
+| `torchsnap-gadget-tool` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-gadget-manifest` | |
 
 So `torchsnap-app` is the only crate that sees core, platform and ui
 together, and calls into the operating system go through

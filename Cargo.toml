@@ -12,6 +12,7 @@ members = [
     "crates/torchsnap-markdown",
     "crates/torchsnap-ui",
     "crates/torchsnap-app",
+    "tools/gadget-tool",
     "tools/sign-update",
 ]
 exclude = ["gadgets", "crates/torchsnap-core/tests/fixtures"]
