@@ -1,0 +1,428 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// =========================================================
+// The subscriptions of a gadget
+//
+// A `gadget-update` carries the complete list of what the gadget
+// listens to. This module turns the list into running timers: a
+// key that stays with the same interval keeps its phase, a new or
+// changed one starts, a missing one stops.
+// =========================================================
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use super::bindings::torchsnap::gadget::ui_types::Subscription;
+use super::runtime::lane::Timers;
+
+/// The shortest period a gadget can ask for.
+pub(crate) const MIN_INTERVAL: Duration = Duration::from_millis(50);
+
+/// How many timers one gadget keeps. The ones after it in list order are
+/// dropped.
+pub(crate) const MAX_TIMERS: usize = 16;
+
+/// What a timer does when it fires: queue a tick for its key. `false`
+/// says that nobody listens any more, which ends the timer.
+pub(crate) type Fire = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+struct Running {
+    interval: Duration,
+    /// Set when the timer is replaced or removed, so a fire already
+    /// scheduled does nothing and does not arm the next one.
+    stopped: Arc<AtomicBool>,
+}
+
+pub(crate) struct TimerSet {
+    timers: Arc<dyn Timers>,
+    running: Mutex<BTreeMap<String, Running>>,
+    /// Keys and cases that were warned about while they stayed in the list.
+    warned: Mutex<BTreeSet<String>>,
+}
+
+impl TimerSet {
+    pub(crate) fn new(timers: Arc<dyn Timers>) -> Self {
+        Self {
+            timers,
+            running: Mutex::new(BTreeMap::new()),
+            warned: Mutex::new(BTreeSet::new()),
+        }
+    }
+
+    /// Makes `list` the running set. Returns the warnings the call earned:
+    /// one for each key or case that entered the list and the host does not
+    /// honour.
+    pub(crate) fn apply(&self, list: &[Subscription], fire: &Fire) -> Vec<String> {
+        let mut wanted: BTreeMap<String, Duration> = BTreeMap::new();
+        let mut in_list: BTreeSet<String> = BTreeSet::new();
+        let mut warnings = Vec::new();
+        let mut warned = self
+            .warned
+            .lock()
+            .expect("the timer lock is never poisoned");
+        let mut note = |name: String, text: String| {
+            if warned.insert(name.clone()) {
+                warnings.push(text);
+            }
+            in_list.insert(name);
+        };
+
+        for subscription in list {
+            match subscription {
+                Subscription::Every(timer) => {
+                    // The first entry of a key wins, so a list that repeats
+                    // a key does not flip the interval between two values.
+                    if wanted.contains_key(&timer.key) {
+                        continue;
+                    }
+                    if wanted.len() >= MAX_TIMERS {
+                        note(
+                            format!("timer {}", timer.key),
+                            format!(
+                                "The timer \"{}\" is dropped: a gadget keeps at most {MAX_TIMERS} timers",
+                                timer.key
+                            ),
+                        );
+                        continue;
+                    }
+                    let interval = Duration::from_millis(u64::from(timer.milliseconds))
+                        .max(MIN_INTERVAL);
+                    wanted.insert(timer.key.clone(), interval);
+                }
+                Subscription::Selection => note(
+                    "selection".to_owned(),
+                    "The subscription to the selection is dropped: the host does not deliver it yet"
+                        .to_owned(),
+                ),
+                Subscription::Setting(key) => note(
+                    format!("setting {key}"),
+                    format!(
+                        "The subscription to the setting \"{key}\" is dropped: a setting change reaches the gadget as an event anyway"
+                    ),
+                ),
+                Subscription::Extension(extension) => note(
+                    format!("extension {}", extension.kind),
+                    format!(
+                        "The subscription of kind \"{}\" is dropped: the host knows no such source",
+                        extension.kind
+                    ),
+                ),
+            }
+        }
+        warned.retain(|name| in_list.contains(name));
+        drop(warned);
+
+        let mut running = self
+            .running
+            .lock()
+            .expect("the timer lock is never poisoned");
+        running.retain(|key, timer| {
+            let keep = wanted.get(key) == Some(&timer.interval);
+            if !keep {
+                timer.stopped.store(true, Ordering::SeqCst);
+            }
+            keep
+        });
+        for (key, interval) in wanted {
+            if running.contains_key(&key) {
+                continue;
+            }
+            let stopped = Arc::new(AtomicBool::new(false));
+            arm(
+                Arc::clone(&self.timers),
+                key.clone(),
+                interval,
+                Arc::clone(&stopped),
+                Arc::clone(fire),
+            );
+            running.insert(key, Running { interval, stopped });
+        }
+        warnings
+    }
+
+    /// The keys of the running timers, for tests.
+    #[cfg(test)]
+    fn keys(&self) -> Vec<String> {
+        self.running
+            .lock()
+            .expect("the timer lock is never poisoned")
+            .keys()
+            .cloned()
+            .collect()
+    }
+}
+
+/// Arms the next fire of a timer. A fire that finds its timer stopped does
+/// nothing, and one that nobody listens to ends the timer.
+fn arm(
+    timers: Arc<dyn Timers>,
+    key: String,
+    interval: Duration,
+    stopped: Arc<AtomicBool>,
+    fire: Fire,
+) {
+    let again = Arc::clone(&timers);
+    timers.after(
+        interval,
+        Box::new(move || {
+            if stopped.load(Ordering::SeqCst) {
+                return;
+            }
+            if fire(&key) {
+                arm(again, key, interval, stopped, fire);
+            }
+        }),
+    );
+}
+
+impl Drop for TimerSet {
+    fn drop(&mut self) {
+        for running in self
+            .running
+            .get_mut()
+            .expect("the timer lock is never poisoned")
+            .values()
+        {
+            running.stopped.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+    use crate::wasm::bindings::torchsnap::gadget::ui_types::{Extension, Timer};
+
+    type Job = (Duration, Box<dyn FnOnce() + Send>);
+
+    #[derive(Default)]
+    struct ManualTimers {
+        jobs: Mutex<Vec<Job>>,
+    }
+
+    impl Timers for ManualTimers {
+        fn after(&self, delay: Duration, job: Box<dyn FnOnce() + Send>) {
+            self.jobs
+                .lock()
+                .expect("the test lock is never poisoned")
+                .push((delay, job));
+        }
+    }
+
+    impl ManualTimers {
+        /// Fires every job armed so far, once. Jobs they arm wait.
+        fn fire_all(&self) -> Vec<Duration> {
+            let jobs: Vec<_> = self
+                .jobs
+                .lock()
+                .expect("the test lock is never poisoned")
+                .drain(..)
+                .collect();
+            let delays = jobs.iter().map(|(delay, _)| *delay).collect();
+            for (_, job) in jobs {
+                job();
+            }
+            delays
+        }
+
+        fn armed(&self) -> usize {
+            self.jobs
+                .lock()
+                .expect("the test lock is never poisoned")
+                .len()
+        }
+    }
+
+    fn every(key: &str, milliseconds: u32) -> Subscription {
+        Subscription::Every(Timer {
+            key: key.to_owned(),
+            milliseconds,
+        })
+    }
+
+    struct Rig {
+        set: TimerSet,
+        timers: Arc<ManualTimers>,
+        fired: Arc<Mutex<Vec<String>>>,
+        alive: Arc<AtomicBool>,
+        fire: Fire,
+    }
+
+    fn rig() -> Rig {
+        let timers = Arc::new(ManualTimers::default());
+        let fired = Arc::new(Mutex::new(Vec::new()));
+        let alive = Arc::new(AtomicBool::new(true));
+        let fire: Fire = {
+            let fired = Arc::clone(&fired);
+            let alive = Arc::clone(&alive);
+            Arc::new(move |key| {
+                fired
+                    .lock()
+                    .expect("the test lock is never poisoned")
+                    .push(key.to_owned());
+                alive.load(Ordering::SeqCst)
+            })
+        };
+        Rig {
+            set: TimerSet::new(Arc::clone(&timers) as Arc<dyn Timers>),
+            timers,
+            fired,
+            alive,
+            fire,
+        }
+    }
+
+    impl Rig {
+        fn fired(&self) -> Vec<String> {
+            self.fired
+                .lock()
+                .expect("the test lock is never poisoned")
+                .clone()
+        }
+    }
+
+    #[test]
+    fn a_new_key_starts_a_timer_that_ticks_and_arms_itself_again() {
+        let rig = rig();
+        let warnings = rig.set.apply(&[every("poll", 500)], &rig.fire);
+
+        assert!(warnings.is_empty());
+        assert_eq!(rig.timers.fire_all(), vec![Duration::from_millis(500)]);
+        assert_eq!(rig.fired(), vec!["poll"]);
+        assert_eq!(rig.timers.armed(), 1, "the next period is armed");
+    }
+
+    #[test]
+    fn a_key_that_leaves_the_list_stops_and_its_armed_fire_does_nothing() {
+        let rig = rig();
+        rig.set.apply(&[every("poll", 500)], &rig.fire);
+
+        rig.set.apply(&[], &rig.fire);
+        rig.timers.fire_all();
+
+        assert!(rig.fired().is_empty());
+        assert_eq!(rig.timers.armed(), 0, "a stopped timer arms nothing");
+        assert!(rig.set.keys().is_empty());
+    }
+
+    #[test]
+    fn a_key_with_the_same_interval_keeps_its_timer() {
+        let rig = rig();
+        rig.set.apply(&[every("poll", 500)], &rig.fire);
+        rig.set.apply(&[every("poll", 500)], &rig.fire);
+
+        assert_eq!(rig.timers.armed(), 1, "no second timer for the same key");
+    }
+
+    #[test]
+    fn a_key_with_a_new_interval_replaces_its_timer() {
+        let rig = rig();
+        rig.set.apply(&[every("poll", 500)], &rig.fire);
+        rig.set.apply(&[every("poll", 900)], &rig.fire);
+
+        let delays = rig.timers.fire_all();
+        assert_eq!(delays.len(), 2);
+        assert_eq!(rig.fired(), vec!["poll"], "only the new timer ticks");
+        assert_eq!(rig.timers.armed(), 1);
+    }
+
+    #[test]
+    fn an_interval_below_the_floor_runs_at_the_floor() {
+        let rig = rig();
+        rig.set.apply(&[every("fast", 1)], &rig.fire);
+
+        assert_eq!(rig.timers.fire_all(), vec![MIN_INTERVAL]);
+    }
+
+    #[test]
+    fn the_seventeenth_timer_is_dropped_with_one_warning_naming_its_key() {
+        let rig = rig();
+        let list: Vec<Subscription> = (0..18)
+            .map(|index| every(&format!("t{index:02}"), 100))
+            .collect();
+
+        let warnings = rig.set.apply(&list, &rig.fire);
+
+        assert_eq!(rig.set.keys().len(), MAX_TIMERS);
+        assert!(rig.set.keys().contains(&"t15".to_owned()));
+        assert_eq!(warnings.len(), 2, "one warning for each dropped key");
+        assert!(warnings[0].contains("t16"), "{warnings:?}");
+        assert!(warnings[1].contains("t17"), "{warnings:?}");
+        assert!(
+            rig.set.apply(&list, &rig.fire).is_empty(),
+            "a key that stays in the list is warned about once"
+        );
+    }
+
+    #[test]
+    fn a_duplicate_key_keeps_the_first_entry() {
+        let rig = rig();
+        rig.set
+            .apply(&[every("poll", 500), every("poll", 900)], &rig.fire);
+
+        assert_eq!(rig.timers.fire_all(), vec![Duration::from_millis(500)]);
+    }
+
+    #[test]
+    fn selection_setting_and_extension_are_dropped_with_one_warning_each() {
+        let rig = rig();
+        let list = [
+            Subscription::Selection,
+            Subscription::Setting("theme".to_owned()),
+            Subscription::Extension(Extension {
+                kind: "clipboard".to_owned(),
+                args: Vec::new(),
+            }),
+        ];
+
+        let warnings = rig.set.apply(&list, &rig.fire);
+
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
+        assert!(warnings[0].contains("selection"));
+        assert!(warnings[1].contains("theme"));
+        assert!(warnings[2].contains("clipboard"));
+        assert!(rig.set.keys().is_empty());
+        assert!(rig.set.apply(&list, &rig.fire).is_empty());
+        assert_eq!(
+            rig.set.apply(&[], &rig.fire).len(),
+            0,
+            "leaving the list warns about nothing"
+        );
+        assert_eq!(
+            rig.set.apply(&list, &rig.fire).len(),
+            3,
+            "entering the list again warns again"
+        );
+    }
+
+    #[test]
+    fn a_fire_nobody_listens_to_ends_the_timer() {
+        let rig = rig();
+        rig.set.apply(&[every("poll", 500)], &rig.fire);
+        rig.alive.store(false, Ordering::SeqCst);
+
+        rig.timers.fire_all();
+
+        assert_eq!(rig.timers.armed(), 0);
+    }
+
+    #[test]
+    fn dropping_the_set_stops_its_timers() {
+        let rig = rig();
+        rig.set.apply(&[every("poll", 500)], &rig.fire);
+        let Rig {
+            set, timers, fired, ..
+        } = rig;
+        drop(set);
+
+        timers.fire_all();
+
+        assert!(fired.lock().expect("the test lock").is_empty());
+        assert_eq!(timers.armed(), 0);
+    }
+}

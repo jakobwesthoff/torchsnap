@@ -27,6 +27,7 @@ use super::runtime::WasmGadgetInstance;
 use super::runtime::clock::Clock;
 use super::runtime::lane::{Event, GadgetLane, LaneTarget, Queued, Timers, call_stamp};
 use super::runtime::requests::{Completion, RequestId, RequestTable};
+use super::timer_set::{Fire, TimerSet};
 
 pub(crate) type GuestLane = GadgetLane<GuestTarget>;
 
@@ -47,6 +48,10 @@ pub(crate) struct GuestTarget {
     links: Weak<dyn SlotLinks>,
     clock: Arc<dyn Clock>,
     console: Log,
+    /// The timers the gadget's subscriptions ask for. A fire becomes a
+    /// `Tick` on the lane that the link points to.
+    timers: TimerSet,
+    tick: Fire,
 }
 
 impl GuestTarget {
@@ -56,6 +61,8 @@ impl GuestTarget {
         links: Weak<dyn SlotLinks>,
         clock: Arc<dyn Clock>,
         console: Log,
+        timers: Arc<dyn Timers>,
+        link: Arc<LaneLink>,
     ) -> Self {
         Self {
             instance,
@@ -63,6 +70,16 @@ impl GuestTarget {
             links,
             clock,
             console,
+            timers: TimerSet::new(timers),
+            tick: Arc::new(move |key| link.tick(key)),
+        }
+    }
+
+    /// Makes the subscriptions of an update the running timers. The list is
+    /// complete, so every call that answers one replaces the last list.
+    fn apply_subscriptions(&self, update: &GadgetUpdate) {
+        for warning in self.timers.apply(&update.subscriptions, &self.tick) {
+            self.warn(&warning);
         }
     }
 
@@ -168,6 +185,7 @@ impl LaneTarget for GuestTarget {
                 return;
             }
         };
+        self.apply_subscriptions(update);
         // An action, a shortcut or a settings action runs alone and its
         // effects go back to the caller that waits for it, who judges them
         // as the entry point they came from.
@@ -258,6 +276,22 @@ impl LaneLink {
             self.lane.set(Arc::downgrade(lane)),
             "a link is bound once, right after its lane is built",
         );
+    }
+
+    /// A timer fired: tell the gadget. `false` when the lane is gone or
+    /// closed, which ends the timer.
+    pub(crate) fn tick(&self, key: &str) -> bool {
+        let Some(lane) = self.lane.get().and_then(Weak::upgrade) else {
+            return false;
+        };
+        if lane.is_closed() {
+            return false;
+        }
+        lane.enqueue(Queued {
+            event: Event::Tick(key.to_owned()),
+            stamp: None,
+        });
+        true
     }
 
     /// A request finished: tell the gadget, with the stamp it carries.

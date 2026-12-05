@@ -204,6 +204,8 @@ impl InstanceSlot {
                 Arc::downgrade(&links),
                 Arc::clone(&clock),
                 self.console.clone(),
+                Arc::new(RuntimeTimers),
+                Arc::clone(&link),
             )),
             clock,
             Arc::new(RuntimeTimers),
@@ -1608,6 +1610,89 @@ mod tests {
         Gadget::setting_changed(&bridge, "theme", serde_json::json!("dark"));
 
         assert_eq!(log_after_idle(&bridge), vec!["setting theme=\"dark\""]);
+    }
+
+    /// Runs the fixture's action `mode` and waits for its answer.
+    fn do_mode(bridge: &WasmGadgetBridge, mode: &str) {
+        ErasedSearch::execute(bridge, &serde_json::json!({ "Do": mode }).to_string())
+            .expect("the fixture takes the mode");
+    }
+
+    #[test]
+    fn a_subscribed_timer_ticks_the_gadget_on_its_lane() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, receiver) = async_bridge(tmp.path());
+
+        do_mode(&bridge, "fast-timer:50");
+
+        let (gadget, _, effects) = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("a tick arrives");
+        assert_eq!(gadget, "async-gadget");
+        assert_eq!(effects, vec![Effect::RefreshSearch]);
+    }
+
+    #[test]
+    fn a_list_without_the_timer_stops_it() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, receiver) = async_bridge(tmp.path());
+        do_mode(&bridge, "fast-timer:50");
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("a tick arrives");
+
+        do_mode(&bridge, "fast-timer:0");
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+        // A tick that was already queued may still arrive.
+        while receiver
+            .recv_timeout(std::time::Duration::from_millis(200))
+            .is_ok()
+        {}
+        assert!(
+            receiver
+                .recv_timeout(std::time::Duration::from_millis(300))
+                .is_err(),
+            "the stopped timer ticks no more"
+        );
+    }
+
+    #[test]
+    fn a_gadget_that_turns_off_keeps_no_timer_running() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, receiver) = async_bridge(tmp.path());
+        do_mode(&bridge, "fast-timer:50");
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("a tick arrives");
+
+        Gadget::disable(&bridge);
+
+        while receiver
+            .recv_timeout(std::time::Duration::from_millis(200))
+            .is_ok()
+        {}
+        assert!(
+            receiver
+                .recv_timeout(std::time::Duration::from_millis(300))
+                .is_err(),
+            "a closed lane takes no tick"
+        );
+    }
+
+    #[test]
+    fn the_seventeenth_timer_of_a_gadget_is_warned_about_by_key() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (context, collector) = LogContext::test_context_collecting();
+        let (bridge, _receiver) = async_bridge_in(tmp.path(), context);
+
+        do_mode(&bridge, "timers:17");
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+
+        let warned = warnings(&collector);
+        assert_eq!(warned.len(), 1, "{warned:?}");
+        assert!(warned[0].contains("t16"), "{warned:?}");
     }
 
     #[test]

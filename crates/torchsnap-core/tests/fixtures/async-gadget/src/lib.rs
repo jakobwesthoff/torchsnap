@@ -20,11 +20,14 @@ use torchsnap_gadget_sdk::prelude::*;
 enum Msg {
     Do(String),
     Done(String),
+    FastTick,
 }
 
 struct AsyncGadget {
     log: Vec<String>,
     timers: u32,
+    /// Period of the `fast` timer in milliseconds, 0 for none.
+    fast_ms: u32,
 }
 
 const HOUR: Duration = Duration::from_secs(3600);
@@ -127,6 +130,10 @@ impl AsyncGadget {
                 self.timers = argument.parse().unwrap_or(0);
                 Cmd::none()
             }
+            "fast-timer" => {
+                self.fast_ms = argument.parse().unwrap_or(0);
+                Cmd::none()
+            }
             other => {
                 self.log.push(format!("unknown mode {other}"));
                 Cmd::none()
@@ -143,6 +150,7 @@ impl Gadget for AsyncGadget {
             Self {
                 log: Vec::new(),
                 timers: 0,
+                fast_ms: 0,
             },
             Cmd::none(),
         ))
@@ -179,18 +187,30 @@ impl Gadget for AsyncGadget {
                     _ => Cmd::none(),
                 }
             }
+            GadgetEvent::Msg(Msg::FastTick) => Cmd::refresh_search(),
             _ => Cmd::none(),
         }
     }
 
     fn subscriptions(&self) -> Sub<Msg> {
-        Sub::batch((0..self.timers).map(|index| {
+        let hourly = Sub::batch((0..self.timers).map(|index| {
             Sub::every(
                 format!("t{index}"),
                 HOUR,
                 Msg::Done(format!("tick t{index}")),
             )
-        }))
+        }));
+        if self.fast_ms == 0 {
+            return hourly;
+        }
+        Sub::batch([
+            hourly,
+            Sub::every(
+                "fast",
+                Duration::from_millis(u64::from(self.fast_ms)),
+                Msg::FastTick,
+            ),
+        ])
     }
 
     fn stats(&self, item: &str) -> Result<StatsReply, String> {

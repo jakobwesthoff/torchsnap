@@ -294,6 +294,11 @@ impl<T: LaneTarget> GadgetLane<T> {
         self.shared.changed.notify_all();
     }
 
+    /// Whether the lane was closed: it takes nothing any more.
+    pub(crate) fn is_closed(&self) -> bool {
+        self.shared.lock().closed
+    }
+
     /// How many jobs wait in the queue.
     #[cfg(test)]
     fn wait_pending(&self, count: usize) {
