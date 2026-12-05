@@ -245,6 +245,32 @@ fn a_call_that_ends_in_time_is_not_stopped() {
     search(&instance, "grow-ok").expect("a quick call finishes within its limit");
 }
 
+/// The host skips a gadget's search by how long its running call has held
+/// the store, so the time is there exactly while a call holds it.
+#[test]
+fn running_for_counts_while_a_call_holds_the_store() {
+    let (_runtime, instance) = instance_under(GuestLimits::default());
+    let instance = Arc::new(instance);
+    assert_eq!(instance.running_for(), None, "no call runs");
+
+    let sleeping = Arc::clone(&instance);
+    let call = std::thread::spawn(move || search(&sleeping, "sleep-300ms"));
+    let waiting_since = Instant::now();
+    while instance.running_for().is_none() {
+        assert!(!call.is_finished(), "the call ended without being seen");
+        assert!(
+            waiting_since.elapsed() < Duration::from_secs(10),
+            "the call never took the store"
+        );
+        std::thread::yield_now();
+    }
+    call.join()
+        .expect("the call does not panic")
+        .expect("the call answers");
+
+    assert_eq!(instance.running_for(), None, "the call is over");
+}
+
 /// The budget of a call starts with the call. A budget that kept the start
 /// of the first call would find a later call past its ceiling.
 #[test]

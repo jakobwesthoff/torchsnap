@@ -90,6 +90,9 @@ pub struct WasmGadgetInstance {
 struct RunningCalls {
     count: Mutex<usize>,
     none: std::sync::Condvar,
+    /// When the call that holds the store took it. Calls of one instance
+    /// hold the store one at a time, so there is at most one.
+    holding_since: Mutex<Option<Instant>>,
 }
 
 /// Counts one guest call while it lives.
@@ -159,6 +162,16 @@ impl WasmGadgetInstance {
     /// Whether a guest call of this instance runs now.
     pub(crate) fn has_running_calls(&self) -> bool {
         *self.calls.count.lock().expect("call count not poisoned") > 0
+    }
+
+    /// How long the guest call that holds the store has held it, `None`
+    /// while no call does. The wait for the store is not counted.
+    pub(crate) fn running_for(&self) -> Option<Duration> {
+        self.calls
+            .holding_since
+            .lock()
+            .expect("call start not poisoned")
+            .map(|since| since.elapsed())
     }
 
     /// Whether `abort` was called.
@@ -280,7 +293,7 @@ struct GuestCall<'a> {
     store: MutexGuard<'a, Store<GadgetState>>,
     /// Keeps the epoch ticking while the call runs.
     _running: RunningCall,
-    _counted: CountedCall,
+    counted: CountedCall,
     /// The bounds the call ran under, to tell the user which one it hit.
     bounds: CallBounds,
 }
@@ -367,6 +380,14 @@ fn describe_duration(duration: Duration) -> String {
 
 impl Drop for GuestCall<'_> {
     fn drop(&mut self) {
+        // Cleared while the store is still held, so it never clears the
+        // start of the next call, which can only take the store after this.
+        *self
+            .counted
+            .0
+            .holding_since
+            .lock()
+            .expect("call start not poisoned") = None;
         let state = self.store.data_mut();
         state.current_op = None;
         state.request_access = RequestAccess::NONE;
@@ -391,6 +412,11 @@ impl WasmGadgetInstance {
     fn begin_call(&self, op: &Operation, export: GuestExport) -> GuestCall<'_> {
         let asked = Instant::now();
         let mut store = self.store.lock().expect("store not poisoned");
+        *self
+            .calls
+            .holding_since
+            .lock()
+            .expect("call start not poisoned") = Some(Instant::now());
         let waited = asked.elapsed();
         if waited > REPORTED_WAIT {
             op.field("wait", waited);
@@ -405,7 +431,7 @@ impl WasmGadgetInstance {
         GuestCall {
             store,
             _running: running,
-            _counted: counted,
+            counted,
             bounds: CallBounds {
                 time_limit: self.timing.limits().limit(export.class()),
                 memory_bytes: self.timing.limits().memory_bytes,

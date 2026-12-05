@@ -141,17 +141,24 @@ type BeforeInstance = Box<dyn Fn(&WasmGadgetBridge) + Send + Sync>;
 /// What a settings page shows for an action that failed without saying why.
 const SETTINGS_ACTION_FAILED: &str = "The settings action failed";
 
-/// How long a lane call has run when the host stops waiting behind it.
+/// How long a guest call has held the store when the host stops waiting
+/// behind it.
 #[derive(Clone, Copy)]
 struct BusyTimes {
-    /// A search is skipped, and a quitting app cuts the call at once.
-    skip: std::time::Duration,
+    /// A search is skipped. Every search that waits behind a call that does
+    /// not end keeps a blocking-pool thread until the call's limit, so the
+    /// searches typed in this time are all that wait; a shorter call is
+    /// waited for, so the query typed last still gets its answer.
+    skip_search: std::time::Duration,
+    /// A disable or quit cuts the call at once instead of waiting for it.
+    cut_at_once: std::time::Duration,
 }
 
 impl Default for BusyTimes {
     fn default() -> Self {
         Self {
-            skip: std::time::Duration::from_secs(2),
+            skip_search: std::time::Duration::from_millis(500),
+            cut_at_once: std::time::Duration::from_secs(2),
         }
     }
 }
@@ -663,10 +670,13 @@ impl WasmGadgetBridge {
         self
     }
 
-    /// Replaces the times a busy lane is waited behind.
+    /// Replaces both times a busy call is waited behind with `busy`.
     #[cfg(test)]
-    fn with_busy_times(mut self, skip: std::time::Duration) -> Self {
-        self.busy_times = BusyTimes { skip };
+    fn with_busy_times(mut self, busy: std::time::Duration) -> Self {
+        self.busy_times = BusyTimes {
+            skip_search: busy,
+            cut_at_once: busy,
+        };
         self
     }
 
@@ -1012,14 +1022,6 @@ impl WasmGadgetBridge {
     /// The host's notes about this gadget, once the host handed them over.
     pub fn host_notes(&self) -> Option<&crate::gadget_status::HostNotes> {
         self.slot.host_notes.get()
-    }
-
-    /// Whether the lane's running call has run for longer than `limit`.
-    fn lane_busy_longer_than(&self, limit: std::time::Duration) -> bool {
-        self.slot
-            .lane()
-            .and_then(|lane| lane.busy_for())
-            .is_some_and(|spent| spent > limit)
     }
 
     /// Write a record about this gadget for a bridge-level event
@@ -1484,11 +1486,10 @@ impl Gadget for WasmGadgetBridge {
         };
         let mut stopped = true;
         // A call that has run this long will not end in the few seconds a
-        // quit would wait for it.
-        let wait = if lane
-            .as_ref()
-            .and_then(|lane| lane.busy_for())
-            .is_some_and(|spent| spent > self.busy_times.skip)
+        // quit would wait for it, whether a lane call or a direct one.
+        let wait = if instance
+            .running_for()
+            .is_some_and(|spent| spent > self.busy_times.cut_at_once)
         {
             std::time::Duration::ZERO
         } else {
@@ -1750,6 +1751,12 @@ impl ErasedSearch for WasmGadgetBridge {
         matched_prefix: Option<&str>,
         order: SearchOrder,
     ) -> Option<GadgetResponse> {
+        // A start holds the instance slot while it compiles and
+        // instantiates, which runs guest code under the long call limit, and
+        // the gadget has nothing to answer before its start ends.
+        if self.slot.starting.load(Ordering::SeqCst) {
+            return None;
+        }
         let Some(instance) = self.current_instance() else {
             // A search runs per keystroke, so the expected gaps would write
             // a record per key.
@@ -1759,8 +1766,12 @@ impl ErasedSearch for WasmGadgetBridge {
             return None;
         };
         // Every keystroke would park another thread on the store behind a
-        // call that has run too long. No record: it would be one per key.
-        if self.lane_busy_longer_than(self.busy_times.skip) {
+        // call that has run too long, a lane call or a direct one. No
+        // record: it would be one per key.
+        if instance
+            .running_for()
+            .is_some_and(|spent| spent > self.busy_times.skip_search)
+        {
             return None;
         }
         match self.guest_result(&instance, instance.search(query, matched_prefix, order)) {
@@ -3498,8 +3509,9 @@ mod tests {
             crate::views::UiEvent::Action("\"Spin\"".into()),
             None,
         );
+        let instance = bridge.current_instance().expect("an instance");
         let since = std::time::Instant::now();
-        while lane.busy_for().is_none() {
+        while instance.running_for().is_none() {
             assert!(
                 since.elapsed() < std::time::Duration::from_secs(10),
                 "the loop never started"
@@ -4932,12 +4944,12 @@ migrations = ["migrations/001_init.sql"]
     fn a_disable_cuts_a_looping_action_once_the_idle_wait_is_over() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let (bridge, collector, causes) = cutting_bridge(tmp.path());
-        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        let instance = bridge.current_instance().expect("an instance");
 
         let running = Arc::clone(&bridge);
         let action = std::thread::spawn(move || ErasedSearch::execute(&*running, "loop"));
         let waiting_since = std::time::Instant::now();
-        while lane.busy_for().is_none() {
+        while instance.running_for().is_none() {
             assert!(
                 waiting_since.elapsed() < std::time::Duration::from_secs(10),
                 "the loop never started"
@@ -5251,11 +5263,11 @@ migrations = ["migrations/001_init.sql"]
                     std::time::Duration::from_secs(1),
                 ),
         );
-        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        let instance = bridge.current_instance().expect("an instance");
         let running = Arc::clone(&bridge);
         std::thread::spawn(move || ErasedSearch::execute(&*running, "loop"));
         let waiting_since = std::time::Instant::now();
-        while !lane.busy_for().is_some_and(|spent| spent > busy) {
+        while !instance.running_for().is_some_and(|spent| spent > busy) {
             assert!(
                 waiting_since.elapsed() < std::time::Duration::from_secs(10),
                 "the loop never ran for {busy:?}"
@@ -5330,6 +5342,153 @@ migrations = ["migrations/001_init.sql"]
             started.elapsed()
         );
         assert!(!bridge.instance_is_some());
+    }
+
+    // ---- a direct call that runs long ----------------------
+
+    /// A bounds-gadget bridge whose direct `search(query)` runs on a thread of
+    /// its own, with the busy times scaled down to `busy` and a disable that
+    /// would wait 5 s for a running call. Returns once the search has held the
+    /// store for longer than `busy`, with the search's thread.
+    fn bridge_behind_a_direct_search(
+        tmp: &std::path::Path,
+        busy: std::time::Duration,
+        query: &'static str,
+    ) -> (
+        Arc<WasmGadgetBridge>,
+        std::thread::JoinHandle<Option<GadgetResponse>>,
+    ) {
+        // A search limit far above the test's waits, so only a skip or a cut
+        // ends the call early.
+        let limits = crate::wasm::runtime::limits::GuestLimits {
+            quick: std::time::Duration::from_secs(30),
+            ..Default::default()
+        };
+        let (bridge, _collector, _causes) =
+            cutting_bridge_under(tmp, WasmRuntime::with_limits(limits).expect("runtime"));
+        let bridge = Arc::new(
+            Arc::try_unwrap(bridge)
+                .unwrap_or_else(|_| panic!("the bridge has one owner"))
+                .with_busy_times(busy)
+                .with_teardown_times(
+                    std::time::Duration::from_secs(5),
+                    std::time::Duration::from_secs(1),
+                ),
+        );
+        let instance = bridge.current_instance().expect("an instance");
+        let running = Arc::clone(&bridge);
+        let search = std::thread::spawn(move || running.search(query, None));
+        let waiting_since = std::time::Instant::now();
+        while instance.store.try_lock().is_ok() {
+            assert!(
+                !search.is_finished(),
+                "the search ended without ever holding the store"
+            );
+            assert!(
+                waiting_since.elapsed() < std::time::Duration::from_secs(10),
+                "the search never took the store"
+            );
+            std::thread::yield_now();
+        }
+        let holding_since = std::time::Instant::now();
+        while holding_since.elapsed() <= busy {
+            std::thread::yield_now();
+        }
+        (bridge, search)
+    }
+
+    #[test]
+    fn a_search_is_skipped_while_a_direct_search_has_run_too_long() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _looping) =
+            bridge_behind_a_direct_search(tmp.path(), std::time::Duration::from_millis(50), "loop");
+        let searching = Arc::clone(&bridge);
+
+        let answer = answers_within_three_seconds(move || searching.search("grow-ok", None));
+
+        assert!(answer.is_none(), "a skipped search gives no answer");
+        bridge.disable();
+    }
+
+    /// A call that has not run long yet is waited for: the search after it
+    /// answers for the query typed last.
+    #[test]
+    fn a_search_waits_for_a_call_that_has_not_run_long() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, sleeping) = bridge_behind_a_direct_search(
+            tmp.path(),
+            std::time::Duration::from_secs(10),
+            "sleep-300ms",
+        );
+        let searching = Arc::clone(&bridge);
+
+        answers_within_three_seconds(move || searching.search("grow-ok", None));
+
+        assert!(
+            sleeping.is_finished(),
+            "the second search ran only after the first one ended"
+        );
+        bridge.disable();
+    }
+
+    #[test]
+    fn a_disable_cuts_a_direct_call_that_ran_too_long_at_once() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _looping) =
+            bridge_behind_a_direct_search(tmp.path(), std::time::Duration::from_millis(50), "loop");
+        let started = std::time::Instant::now();
+        let quitting = Arc::clone(&bridge);
+
+        answers_within_three_seconds(move || {
+            Gadget::disable_by(
+                &*quitting,
+                std::time::Instant::now() + std::time::Duration::from_secs(5),
+            );
+        });
+
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(3),
+            "the idle wait of 5 s was not skipped: {:?}",
+            started.elapsed()
+        );
+        assert!(!bridge.instance_is_some());
+    }
+
+    /// A start holds the instance slot while it compiles and instantiates
+    /// the component, which runs guest code under the long call limit. A
+    /// search in that window answers at once instead of waiting for it.
+    #[test]
+    fn a_search_of_a_starting_gadget_answers_at_once() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = catalog_bridge(tmp.path());
+        bridge.disable();
+        let (entered, building) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let released = Mutex::new(released);
+        *bridge.slot.instantiating.lock().expect("not poisoned") = Some(Box::new(move || {
+            crate::best_effort::discard(entered.send(()), "the test may have stopped listening");
+            crate::best_effort::discard(
+                released.lock().expect("not poisoned").recv(),
+                "a test that failed drops the release",
+            );
+        }));
+        let bridge = Arc::new(bridge);
+        let starting = Arc::clone(&bridge);
+        let start = std::thread::spawn(move || Gadget::enable(&*starting));
+        building
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the start builds an instance");
+        let searching = Arc::clone(&bridge);
+
+        let answer = answers_within_three_seconds(move || searching.search("anything", None));
+
+        assert!(answer.is_none(), "a starting gadget gives no answer");
+        release.send(()).expect("the start waits");
+        start
+            .join()
+            .expect("the start does not panic")
+            .expect("enables");
+        bridge.disable();
     }
 
     #[test]

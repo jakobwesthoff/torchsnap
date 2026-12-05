@@ -345,7 +345,7 @@ Turning a gadget off drops the calls that wait for it, stops its timers
 and cancels its open requests. A call that is running gets up to 3
 seconds to end, then the host cuts it: a guest loop stops at the next
 50 ms tick, and a WASI wait or a SQL statement ends. A call that has
-already run for more than 2 seconds is cut at once. A gadget whose call
+already run for more than 2 seconds, a search included, is cut at once. A gadget whose call
 had to be cut gets no `stop`. A call that ends after the turn-off has no
 effect (ADR 0119).
 
@@ -1828,9 +1828,11 @@ the host included" or "grew past its memory limit of 256 MiB".
   memories and 16 tables.
 - **Data handed over.** What a gadget hands the host in one call, or
   returns as one result, is limited to 48 MiB.
-- **A busy gadget.** While a call on the gadget's lane has run for more
-  than 2 seconds, searches skip the gadget. Its catalog still matches:
-  the host keeps the published list and needs no call for it.
+- **A busy gadget.** While one of the gadget's calls (an `update`, a
+  `stats` call, a view call or a search) has run for more than 500 ms,
+  and while the gadget starts, searches skip the gadget. Its catalog
+  still matches: the host keeps the published list and needs no call for
+  it.
 - **Views.** A gadget has at most 8 sessions open at once. One tree holds
   at most 2 000 nodes and 2 MiB of text, 24 levels, 256 children per
   container and 4 KiB per action command; a key is 1 to 128 bytes and a

@@ -75,8 +75,13 @@ its footer under the gadget's name.
 action's failure: Settings show it as a red error under the item that stays
 until the next run.
 
-**Busy lane.** While a lane call has run for more than 2 seconds, `search` of
-that gadget is skipped. The catalog search does not call the gadget: it
+**Busy gadget.** While a call of the gadget, a lane call or a direct one
+such as a search, has held the gadget's store for more than 500 ms,
+`search` of that gadget is skipped, and so is every `search` while the gadget
+starts. Every search that waits behind a call that does not end keeps a
+blocking-pool thread until the call's limit, so only the searches of those
+500 ms wait; a shorter call is waited for, and the query typed last still
+gets the gadget's answer. The catalog search does not call the gadget: it
 reads the list the gadget published (ADR 121).
 
 **Turning a gadget off.** A turn-off closes the lane: queued calls are
@@ -88,8 +93,8 @@ group, and the host waits 1 second more. A gadget that
 still has not stopped gets one warn record, and its capabilities are released
 on a thread the host waits for at most 1 second more. A user disable
 therefore takes at most about 5 seconds. A call that has run for more than 2
-seconds is not waited for: the abort goes out at once, for a user disable as
-for quit. The thread that delivers a settings change is blocked for that
+seconds, on the lane or directly, is not waited for: the abort goes out at
+once, for a user disable as for quit. The thread that delivers a settings change is blocked for that
 time.
 
 A turn-off or quit while the gadget starts cuts the start. A start cut

@@ -224,7 +224,6 @@ struct State<T: LaneTarget> {
     pending: VecDeque<Job<T>>,
     draining: bool,
     closed: bool,
-    busy_since: Option<Instant>,
     /// A `Wake` job is queued.
     wake_queued: bool,
     /// A timer will queue a `Wake` job.
@@ -306,7 +305,6 @@ impl<T: LaneTarget> GadgetLane<T> {
                         pending: VecDeque::new(),
                         draining: false,
                         closed: false,
-                        busy_since: None,
                         wake_queued: false,
                         wake_timed: false,
                         consecutive_wakes: 0,
@@ -434,17 +432,6 @@ impl<T: LaneTarget> GadgetLane<T> {
     /// Asks for one call with no events, coalesced with one already asked.
     pub(crate) fn request_wake(&self) {
         self.shared.push(State::push_wake);
-    }
-
-    /// How long the running call has run, `None` when none runs.
-    pub(crate) fn busy_for(&self) -> Option<Duration> {
-        let busy_since = self.shared.lock().busy_since?;
-        Some(
-            self.shared
-                .clock
-                .now()
-                .saturating_duration_since(busy_since),
-        )
     }
 
     /// Drops the queue, answers waiting callers with `Closed` and refuses
@@ -914,11 +901,9 @@ impl<T: LaneTarget> Shared<T> {
                 };
                 let Some(turn) = next else {
                     state.draining = false;
-                    state.busy_since = None;
                     self.changed.notify_all();
                     return;
                 };
-                state.busy_since = Some(self.clock.now());
                 if matches!(turn, Turn::Gadget(Job::Wake)) {
                     state.wake_queued = false;
                 }
@@ -935,7 +920,6 @@ impl<T: LaneTarget> Shared<T> {
                 self.target
                     .warn("a lane job of the gadget panicked in host code");
             }
-            self.lock().busy_since = None;
         }
     }
 
@@ -1733,23 +1717,7 @@ mod tests {
         );
     }
 
-    // ─── busy, panic, close ──────────────────────────────
-
-    #[test]
-    fn busy_for_counts_a_running_call_and_is_none_otherwise() {
-        let rig = rig();
-        assert_eq!(rig.lane.busy_for(), None);
-        let release = hold_lane(&rig);
-
-        rig.clock.advance(Duration::from_secs(3));
-        let busy = rig.lane.busy_for().expect("a call runs");
-        release.send(()).unwrap();
-        rig.fake.wait_for_calls(1);
-        assert!(rig.lane.wait_idle(WAIT));
-
-        assert!(busy >= Duration::from_secs(3), "{busy:?}");
-        assert_eq!(rig.lane.busy_for(), None);
-    }
+    // ─── panic, close ──────────────────────────────────
 
     #[test]
     fn a_panic_in_the_target_answers_the_caller_and_the_next_job_still_runs() {
@@ -1762,7 +1730,6 @@ mod tests {
         assert_eq!(result.unwrap_err(), LaneError::Panicked);
         assert_eq!(rig.fake.wait_for_calls(1), vec![vec![action("fine")]]);
         assert!(rig.lane.wait_idle(WAIT));
-        assert_eq!(rig.lane.busy_for(), None);
         assert_eq!(rig.fake.ends.load(Ordering::SeqCst), 2, "end_call per call");
     }
 
