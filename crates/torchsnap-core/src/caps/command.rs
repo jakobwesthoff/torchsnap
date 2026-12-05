@@ -3854,6 +3854,11 @@ end if";
         );
     }
 
+    /// The shell notes its pid, starts a `sleep` that holds none of the
+    /// call's pipes, and exits. The call is left unpolled after its spawn
+    /// until the shell is waitable, so the readers have reached the end of
+    /// their files before the drain grace starts, however slow the machine
+    /// is.
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn a_detached_process_does_not_outlive_a_normal_exit() {
@@ -3863,20 +3868,35 @@ end if";
         let fifo_arg = fifo.to_string_lossy().into_owned();
         // The shell applies the redirections before it forks, so the
         // background process never holds the call's pipes. Redirecting
-        // inside the forked process leaves a window in which it does, and
-        // a loaded machine stretches that window past the drain grace.
+        // inside the forked process leaves a window in which it does.
         // The `sleep` keeps the fifo open, so the fifo ends when it is gone.
-        let script = "exec 3> \"$1\"; { sleep 1000 & } </dev/null >/dev/null 2>&1; exit 0";
-        let listener = listen(fifo);
+        let script =
+            "exec 3> \"$1\"; echo $$ >&3; { sleep 1000 & } </dev/null >/dev/null 2>&1; exit 0";
+        let mut call = std::pin::pin!(run_child_with_caps(
+            raw_call(
+                "/bin/sh",
+                &["-c", script, "sh", &fifo_arg],
+                None,
+                10_000,
+                1024
+            ),
+            tokio::sync::oneshot::channel().1,
+        ));
 
-        let result = run_raw(
-            "/bin/sh",
-            &["-c", script, "sh", &fifo_arg],
-            None,
-            10_000,
-            1024,
-        )
-        .await;
+        poll_once(call.as_mut()).await;
+        // The shell waits in `exec 3>` until the fifo has a reader, so it
+        // cannot exit, and be reaped, within the poll that spawns it.
+        let listener = listen(fifo);
+        let pid = hear_pid(&listener).await;
+        assert_eq!(
+            exited_unreaped(pid).await,
+            ChildEnd {
+                code: libc::CLD_EXITED,
+                status: 0
+            },
+            "the shell exits by itself"
+        );
+        let result = call.await;
 
         let result = result.expect("the shell exits normally");
         assert_eq!(result.exit_code, Some(0));
