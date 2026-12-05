@@ -201,7 +201,7 @@ fn it_opens_on_the_welcome_with_the_launcher_preview_and_no_way_back(cx: &mut Te
 
 #[gpui::test]
 fn the_forward_button_names_the_next_page(cx: &mut TestAppContext) {
-    app(&[], &[], cx);
+    app(&[(STORED.0, STORED.1())], &[], cx);
     let (handle, mut cx) = open(cx);
 
     let mut seen = Vec::new();
@@ -310,6 +310,29 @@ fn a_rejected_launcher_shortcut_is_named_on_the_last_page_instead_of_the_instruc
         cx,
     );
     assert_problem_instead_of_instruction(&mut visual);
+}
+
+#[gpui::test]
+fn the_last_page_is_headed_almost_set_while_the_shortcut_does_not_work(cx: &mut TestAppContext) {
+    let (rig, handle, mut visual) = done_with_problem(
+        ShortcutProblem::Rejected {
+            error: torchsnap_core::error::SharedError::msg("taken"),
+        },
+        cx,
+    );
+    assert_eq!(snapshot(handle, &mut visual)["heading"], "Almost set");
+
+    rig.shortcuts.replace([]);
+    visual.run_until_parked();
+    assert_eq!(snapshot(handle, &mut visual)["heading"], "You're set");
+}
+
+#[gpui::test]
+fn without_a_launcher_shortcut_the_last_page_is_headed_almost_set(cx: &mut TestAppContext) {
+    app(&[], &[], cx);
+    let (handle, mut visual) = open(cx);
+    go_to(4, handle, &mut visual);
+    assert_eq!(snapshot(handle, &mut visual)["heading"], "Almost set");
 }
 
 #[gpui::test]
@@ -1080,6 +1103,16 @@ fn the_last_page_has_no_mascot_without_the_export(cx: &mut TestAppContext) {
 }
 
 #[test]
+fn the_heading_element_carries_the_text_it_is_given() {
+    use gpui::{Element as _, Role, accesskit::Node};
+
+    let heading = heading(Page::Done, Page::Done.heading_for(false));
+    let mut node = Node::new(Role::Heading);
+    heading.write_a11y_info(&mut node);
+    assert_eq!(node.label(), Some("Almost set"));
+}
+
+#[test]
 fn every_page_heading_is_a_level_one_heading_with_its_own_id() {
     use gpui::{Element as _, Role, accesskit::Node};
     use std::collections::HashSet;
@@ -1087,7 +1120,7 @@ fn every_page_heading_is_a_level_one_heading_with_its_own_id() {
     let pages = [Page::Welcome, Page::Shortcut, Page::Choices, Page::Done];
     let mut ids = HashSet::new();
     for page in pages {
-        let heading = heading(page);
+        let heading = heading(page, page.heading());
         assert_eq!(heading.a11y_role(), Some(Role::Heading), "{page:?}");
         let mut node = Node::new(Role::Heading);
         heading.write_a11y_info(&mut node);

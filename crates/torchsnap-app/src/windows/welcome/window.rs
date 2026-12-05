@@ -59,7 +59,7 @@ impl WindowSpec for Welcome {
         serde_json::json!({
             "page": page.number(),
             "pages": super::model::Page::COUNT,
-            "heading": page.heading(),
+            "heading": self.heading_text(page, cx),
             "forwardLabel": page.forward_label(),
             "canGoBack": page.previous().is_some(),
             "automaticChecks": model.automatic_checks(),

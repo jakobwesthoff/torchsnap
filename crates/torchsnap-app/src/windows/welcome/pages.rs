@@ -20,6 +20,15 @@ impl Page {
         }
     }
 
+    /// The page's heading when the shortcut works (`shortcut_works`) and
+    /// when it does not. Only the last page tells the two apart.
+    pub fn heading_for(self, shortcut_works: bool) -> &'static str {
+        match self {
+            Self::Done if !shortcut_works => "Almost set",
+            other => other.heading(),
+        }
+    }
+
     /// The label of the forward button, which names the page it leads
     /// to. The last page has none.
     pub fn forward_label(self) -> Option<&'static str> {
@@ -62,12 +71,12 @@ pub const FADE: Duration = Duration::from_millis(280);
 ///
 /// The window is not rebuilt between pages, so nothing else tells a
 /// reader that the content changed.
-pub fn announcement(page: Page) -> String {
+pub fn announcement(page: Page, shortcut_works: bool) -> String {
     format!(
         "Page {} of {}: {}",
         page.number(),
         Page::COUNT,
-        page.heading()
+        page.heading_for(shortcut_works)
     )
 }
 
@@ -104,8 +113,30 @@ mod tests {
 
     #[test]
     fn a_page_is_announced_with_its_number_and_heading() {
-        assert_eq!(announcement(Page::Shortcut), "Page 2 of 4: Your shortcut");
-        assert_eq!(announcement(Page::Done), "Page 4 of 4: You're set");
+        assert_eq!(
+            announcement(Page::Shortcut, true),
+            "Page 2 of 4: Your shortcut"
+        );
+        assert_eq!(announcement(Page::Done, true), "Page 4 of 4: You're set");
+    }
+
+    #[test]
+    fn the_announcement_of_the_last_page_follows_its_heading() {
+        assert_eq!(announcement(Page::Done, false), "Page 4 of 4: Almost set");
+    }
+
+    #[test]
+    fn the_last_page_is_headed_almost_set_when_the_shortcut_failed() {
+        assert_eq!(Page::Done.heading_for(true), "You're set");
+        assert_eq!(Page::Done.heading_for(false), "Almost set");
+    }
+
+    #[test]
+    fn the_other_pages_keep_their_heading_whatever_the_shortcut_does() {
+        for page in [Page::Welcome, Page::Shortcut, Page::Choices] {
+            assert_eq!(page.heading_for(false), page.heading(), "{page:?}");
+            assert_eq!(page.heading_for(true), page.heading(), "{page:?}");
+        }
     }
 
     #[test]

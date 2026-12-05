@@ -210,6 +210,13 @@ impl Welcome {
         }
     }
 
+    /// The heading of `page`: the last page says "Almost set" while the
+    /// launcher shortcut does not work. The page, its announcement and the
+    /// snapshot all take their heading from here.
+    fn heading_text(&self, page: Page, cx: &App) -> &'static str {
+        page.heading_for(self.launcher_problem(cx).is_none())
+    }
+
     /// Moves focus to where a page starts: the forward button, so Return
     /// goes to the next page. The last page has none, and its heading
     /// takes focus instead of a button, so that a second Return cannot
@@ -271,7 +278,7 @@ impl Render for Welcome {
             .children((page != Page::Welcome).then(|| self.back_button()))
             .child(self.page_area(page, cx))
             .child(dots(page, cx))
-            .child(page_status(page));
+            .child(page_status(page, self.launcher_problem(cx).is_none()));
 
         let root = theme::window_root(cx)
             .key_context(CONTEXT)
@@ -368,7 +375,7 @@ impl Welcome {
             .flex_col()
             .items_center()
             .child(preview::launcher_preview(self.mascot.clone(), cx))
-            .child(heading(Page::Welcome).mt(px(20.)))
+            .child(heading(Page::Welcome, Page::Welcome.heading()).mt(px(20.)))
             .child(
                 div()
                     .mt(px(8.))
@@ -387,7 +394,7 @@ impl Welcome {
             .items_center()
             .w_full()
             .max_w(px(512.))
-            .child(heading(Page::Shortcut))
+            .child(heading(Page::Shortcut, Page::Shortcut.heading()))
             .child(
                 div()
                     .mt(px(8.))
@@ -433,7 +440,7 @@ impl Welcome {
             .items_center()
             .w_full()
             .max_w(px(512.))
-            .child(heading(Page::Choices))
+            .child(heading(Page::Choices, Page::Choices.heading()))
             .child(
                 div()
                     .mt(px(16.))
@@ -491,7 +498,7 @@ impl Welcome {
                     .child(image)
             }))
             .child(
-                heading(Page::Done)
+                heading(Page::Done, self.heading_text(Page::Done, cx))
                     .track_focus(&self.heading_focus)
                     .mt(px(8.)),
             )
@@ -576,8 +583,8 @@ impl Welcome {
 
 /// The page's heading. Only one page is in the tree at a time, so the
 /// page number alone keeps the id unique.
-fn heading(page: Page) -> Stateful<gpui::Div> {
-    a11y_text::heading(("welcome-heading", page.number()), 1, page.heading())
+fn heading(page: Page, text: &'static str) -> Stateful<gpui::Div> {
+    a11y_text::heading(("welcome-heading", page.number()), 1, text)
         .text_size(px(20.))
         .font_weight(FontWeight::SEMIBOLD)
 }
@@ -678,8 +685,8 @@ fn dots(page: Page, cx: &App) -> impl IntoElement {
 /// A node without size that says which page is showing. It is new with
 /// every page, so a reader announces it as a change. GPUI at the pin has
 /// no live region, so `Role::Status` is the closest announcement.
-fn page_status(page: Page) -> impl IntoElement {
-    Accessible::labelled(Role::Status, pages::announcement(page)).apply(
+fn page_status(page: Page, shortcut_works: bool) -> impl IntoElement {
+    Accessible::labelled(Role::Status, pages::announcement(page, shortcut_works)).apply(
         div()
             .id(ElementId::from(("welcome-page-status", page.number())))
             .size(px(0.))
