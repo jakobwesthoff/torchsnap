@@ -190,8 +190,11 @@ pub trait Gadget: ErasedSearch {
         anyhow::bail!("gadget does not handle custom messages")
     }
 
-    fn search_prefixes(&self) -> &[String] {
-        &[]
+    /// The prefixes the host routes to this gadget while it runs. A shared
+    /// slice, because a WASM gadget reports its own list when it starts and
+    /// the list changes with its runs.
+    fn search_prefixes(&self) -> std::sync::Arc<[String]> {
+        std::sync::Arc::from([])
     }
 
     /// The page Settings draw for this gadget (ADR 77). Without one

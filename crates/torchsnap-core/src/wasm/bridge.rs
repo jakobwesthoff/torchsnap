@@ -1015,8 +1015,8 @@ impl Gadget for WasmGadgetBridge {
         Ok(outcome_of(update.effects, &self.console))
     }
 
-    fn search_prefixes(&self) -> &[String] {
-        &self.manifest.gadget.prefixes
+    fn search_prefixes(&self) -> Arc<[String]> {
+        Arc::from(self.manifest.gadget.prefixes.as_slice())
     }
 
     /// Forward messages from the settings page to the WASM guest's

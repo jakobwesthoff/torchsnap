@@ -25,7 +25,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use anyhow::Context as _;
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
@@ -301,6 +301,11 @@ struct SlotLinks {
     shortcut_signal: mpsc::Sender<()>,
 }
 
+/// The next place in the order gadgets start in, shared by all slots. Only
+/// the order of two values matters, so one counter for the process serves
+/// every host.
+static NEXT_START: AtomicU64 = AtomicU64::new(1);
+
 struct GadgetSlot {
     gadget: Arc<dyn Gadget>,
 
@@ -337,6 +342,11 @@ struct GadgetSlot {
     /// set before the first start, so `running` decides whether a start
     /// or a `disable()` is due.
     running: Arc<AtomicBool>,
+
+    /// Where this gadget stands in the order the running gadgets started
+    /// in, 0 while it does not run. Two gadgets that claim the same
+    /// prefix: the one that started first keeps it.
+    start_order: AtomicU64,
 
     /// Held for the whole of every change delivered to the gadget, an
     /// `enable()` included, and by the exit of the app, so a `disable()`
@@ -389,6 +399,7 @@ impl GadgetSlot {
             crashes,
             shortcut_signal,
             running,
+            start_order: AtomicU64::new(0),
             lifecycle: std::sync::Mutex::new(()),
             shutting_down,
             console,
@@ -399,6 +410,18 @@ impl GadgetSlot {
     /// this flag — gadgets never manage their own enabled state.
     fn is_active(&self) -> bool {
         self.enabled.load(Ordering::Relaxed)
+    }
+
+    /// Records whether the gadget runs after a change was applied, and
+    /// when it started relative to the others. A gadget that keeps running
+    /// keeps its place.
+    fn note_start(&self) {
+        if !self.running.load(Ordering::SeqCst) {
+            self.start_order.store(0, Ordering::SeqCst);
+        } else if self.start_order.load(Ordering::SeqCst) == 0 {
+            self.start_order
+                .store(NEXT_START.fetch_add(1, Ordering::SeqCst), Ordering::SeqCst);
+        }
     }
 
     /// Start the gadget at launch, if its switch is still on.
@@ -467,6 +490,7 @@ impl GadgetSlot {
                     SlotChange::Setting(key) => self.gadget.setting_changed(key, value.clone()),
                 })
             }));
+            self.note_start();
             if let Err(payload) = outcome {
                 crate::record!(
                     self.console.for_gadget(self.gadget.id()),
@@ -1334,7 +1358,7 @@ impl GadgetHost {
             // Note: prefix match already checked is_active() internally
             let stripped = query[prefix.len()..].to_string();
             let source = gadget.id().to_string();
-            let prefix_owned = prefix.to_string();
+            let prefix_owned = prefix;
             let gadget = Arc::clone(gadget);
 
             let prefix_for_search = prefix_owned.clone();
@@ -1527,7 +1551,7 @@ impl GadgetHost {
     }
 
     /// Delegate to the standalone function for testability.
-    fn find_prefix_match<'a>(&'a self, query: &str) -> Option<(&'a Arc<dyn Gadget>, &'a str)> {
+    fn find_prefix_match<'a>(&'a self, query: &str) -> Option<(&'a Arc<dyn Gadget>, String)> {
         find_prefix_match(&self.slots, query)
     }
 
@@ -1878,23 +1902,55 @@ fn process_gadget_response(
 fn find_prefix_match<'a>(
     slots: &'a [GadgetSlot],
     query: &str,
-) -> Option<(&'a Arc<dyn Gadget>, &'a str)> {
-    let mut best: Option<(&Arc<dyn Gadget>, &str)> = None;
+) -> Option<(&'a Arc<dyn Gadget>, String)> {
+    let mut best: Option<(&Arc<dyn Gadget>, String)> = None;
     let mut best_len = 0;
 
-    for slot in slots {
-        if !slot.is_active() {
-            continue;
-        }
-        for prefix in slot.gadget.search_prefixes() {
-            if prefix.len() > best_len && query.starts_with(prefix.as_str()) {
-                best = Some((&slot.gadget, prefix.as_str()));
-                best_len = prefix.len();
-            }
+    for (prefix, owner) in prefix_owners(slots) {
+        if prefix.len() > best_len && query.starts_with(prefix.as_str()) {
+            best_len = prefix.len();
+            best = Some((&slots[owner].gadget, prefix));
         }
     }
 
     best
+}
+
+/// The slot that owns each prefix some active gadget claims. Two gadgets
+/// can claim the same prefix: a gadget that ships with the app wins, else
+/// the one that started first. The loser keeps its other prefixes.
+fn prefix_owners(slots: &[GadgetSlot]) -> std::collections::BTreeMap<String, usize> {
+    // Smaller wins: bundled before user, then earlier start, then slot
+    // order. A slot whose start has not been noted yet counts as the
+    // latest one.
+    let rank = |index: usize| {
+        let slot = &slots[index];
+        let bundled = matches!(
+            slot.source_kind,
+            GadgetSourceKind::Builtin | GadgetSourceKind::System
+        );
+        let order = match slot.start_order.load(Ordering::SeqCst) {
+            0 => u64::MAX,
+            order => order,
+        };
+        (!bundled, order, index)
+    };
+
+    let mut owners: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for (index, slot) in slots.iter().enumerate() {
+        if !slot.is_active() {
+            continue;
+        }
+        for prefix in slot.gadget.search_prefixes().iter() {
+            match owners.get(prefix) {
+                Some(&owner) if rank(owner) <= rank(index) => {}
+                _ => {
+                    owners.insert(prefix.clone(), index);
+                }
+            }
+        }
+    }
+    owners
 }
 
 /// Find the slot that `execute` and `handle_message` dispatch to.
@@ -2042,8 +2098,8 @@ pub(super) mod tests {
             &self.id
         }
 
-        fn search_prefixes(&self) -> &[String] {
-            &self.prefixes
+        fn search_prefixes(&self) -> Arc<[String]> {
+            Arc::from(self.prefixes.as_slice())
         }
 
         fn settings_page(&self) -> Option<crate::settings::page::SettingsPage> {
@@ -2369,6 +2425,96 @@ pub(super) mod tests {
         let (gadget, prefix) = find_prefix_match(&gadgets, "!google").unwrap();
         assert_eq!(gadget.id(), "enabled-short");
         assert_eq!(prefix, "!");
+    }
+
+    // =======================================================
+    // Who owns a prefix two gadgets claim
+    // =======================================================
+
+    fn kind_slot(id: &str, prefixes: &[&str], kind: GadgetSourceKind) -> GadgetSlot {
+        test_slot(Arc::new(MockGadget::new(id).with_prefixes(prefixes)), kind)
+    }
+
+    #[test]
+    fn a_bundled_gadget_keeps_a_prefix_a_user_gadget_claims_too() {
+        let slots = vec![
+            kind_slot("user", &["!"], GadgetSourceKind::User),
+            kind_slot("bundled", &["!"], GadgetSourceKind::System),
+        ];
+
+        let (gadget, prefix) = find_prefix_match(&slots, "!x").expect("someone owns it");
+
+        assert_eq!(gadget.id(), "bundled");
+        assert_eq!(prefix, "!");
+    }
+
+    #[test]
+    fn of_two_user_gadgets_the_one_that_started_first_keeps_the_prefix() {
+        let slots = vec![
+            kind_slot("later", &["!"], GadgetSourceKind::User),
+            kind_slot("earlier", &["!"], GadgetSourceKind::User),
+        ];
+        slots[1].start_order.store(1, Ordering::SeqCst);
+        slots[0].start_order.store(2, Ordering::SeqCst);
+
+        let (gadget, _) = find_prefix_match(&slots, "!x").expect("someone owns it");
+
+        assert_eq!(gadget.id(), "earlier");
+    }
+
+    #[test]
+    fn the_loser_of_a_prefix_keeps_its_other_prefixes() {
+        let slots = vec![
+            kind_slot("user", &["!", "u:"], GadgetSourceKind::User),
+            kind_slot("bundled", &["!"], GadgetSourceKind::Builtin),
+        ];
+
+        let (gadget, prefix) = find_prefix_match(&slots, "u:x").expect("the user's own prefix");
+
+        assert_eq!(gadget.id(), "user");
+        assert_eq!(prefix, "u:");
+        assert_eq!(
+            find_prefix_match(&slots, "!x").expect("owned").0.id(),
+            "bundled"
+        );
+    }
+
+    #[test]
+    fn a_gadget_that_started_gets_an_order_and_one_that_stopped_loses_it() {
+        let first = test_slot(Arc::new(MockGadget::new("first")), GadgetSourceKind::User);
+        let second = test_slot(Arc::new(MockGadget::new("second")), GadgetSourceKind::User);
+
+        first.running.store(true, Ordering::SeqCst);
+        first.note_start();
+        second.running.store(true, Ordering::SeqCst);
+        second.note_start();
+        let (one, two) = (
+            first.start_order.load(Ordering::SeqCst),
+            second.start_order.load(Ordering::SeqCst),
+        );
+        assert!(one > 0 && two > one, "{one} then {two}");
+
+        first.note_start();
+        assert_eq!(
+            first.start_order.load(Ordering::SeqCst),
+            one,
+            "kept while it runs"
+        );
+        first.running.store(false, Ordering::SeqCst);
+        first.note_start();
+        assert_eq!(first.start_order.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn starting_a_slot_notes_its_place_and_switching_it_off_clears_it() {
+        let slot = test_slot(Arc::new(MockGadget::new("g")), GadgetSourceKind::User);
+
+        slot.start();
+        assert!(slot.running.load(Ordering::SeqCst));
+        assert!(slot.start_order.load(Ordering::SeqCst) > 0);
+
+        slot.submit(SlotChange::Enabled, serde_json::Value::Bool(false));
+        assert_eq!(slot.start_order.load(Ordering::SeqCst), 0);
     }
 
     // =======================================================
