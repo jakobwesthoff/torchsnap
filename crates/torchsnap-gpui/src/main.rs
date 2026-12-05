@@ -28,6 +28,8 @@ mod mascot;
 mod native;
 mod placement;
 mod results;
+#[cfg(test)]
+mod screenshot;
 mod search_input;
 mod shell;
 mod slots;

@@ -2554,6 +2554,7 @@ dependencies = [
  "gpui_linux",
  "gpui_macos",
  "gpui_web",
+ "gpui_wgpu",
  "gpui_windows",
 ]
 
@@ -2618,6 +2619,7 @@ dependencies = [
  "etagere",
  "gpui",
  "gpui_util",
+ "image",
  "itertools",
  "log",
  "parking_lot",
@@ -6652,6 +6654,7 @@ dependencies = [
  "futures",
  "global-hotkey",
  "gpui",
+ "gpui_apple",
  "gpui_platform",
  "image",
  "objc2 0.6.5",
