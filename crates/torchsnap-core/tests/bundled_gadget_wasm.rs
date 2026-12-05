@@ -885,6 +885,22 @@ fn bangs_answers_from_the_bundled_bang_list() {
 // Awake with a keep-awake backend
 // ---------------------------------------------------------
 
+/// The pin below compiles only with core's `test-support`, which this
+/// crate's own tests get from feature unification in
+/// `cargo test --workspace` (torchsnap-app's dev-dependency turns it on).
+/// A run that requires every gadget build must not lose the pin to a
+/// narrower command.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_run_that_requires_the_gadget_builds_includes_awakes_backend_pin() {
+    if builds_required() && !cfg!(feature = "test-support") {
+        panic!(
+            "awake's backend pin needs core's test-support feature: run `cargo test --workspace` \
+             (as `just test` does) or pass `--features test-support`"
+        );
+    }
+}
+
 /// Awake with Amphetamine as its backend. Amphetamine's bundle exists
 /// below a test root (`FilesystemCap::below_root`) and a fake `osascript`
 /// is the only program on the command cap's search path
