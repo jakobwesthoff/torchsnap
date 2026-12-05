@@ -71,6 +71,58 @@ pub fn write_archive_without_manifest(
     (dir, archive_path)
 }
 
+/// Write an archive with the given `manifest.toml` and one more entry,
+/// `name`, that holds `content` and declares `declared` bytes of
+/// uncompressed size in both of its headers. `ZipWriter` writes true
+/// sizes, so the zip64 size fields of the entry are patched in place. For
+/// tests of readers that must not trust the size an archive claims.
+pub fn write_archive_declaring(
+    manifest_toml: &str,
+    name: &str,
+    content: &[u8],
+    declared: u64,
+) -> (tempfile::TempDir, std::path::PathBuf) {
+    use std::io::{Cursor, Write as _};
+
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut writer = zip::ZipWriter::new(&mut buf);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored)
+            .large_file(true);
+        writer.start_file("manifest.toml", options).expect("start");
+        writer.write_all(manifest_toml.as_bytes()).expect("write");
+        writer.start_file(name, options).expect("start");
+        writer.write_all(content).expect("write");
+        writer.finish().expect("finish");
+    }
+    let mut bytes = buf.into_inner();
+
+    // The zip64 extra field is `01 00 10 00`, then the uncompressed and
+    // the compressed size as 8 bytes each. The manifest's fields hold its
+    // own length, so only a field that carries `content.len()` twice
+    // belongs to the entry.
+    let truth = (content.len() as u64).to_le_bytes();
+    let mut patched = 0;
+    let mut at = 0;
+    while at + 20 <= bytes.len() {
+        if bytes[at..at + 4] == [0x01, 0x00, 0x10, 0x00]
+            && bytes[at + 4..at + 12] == truth
+            && bytes[at + 12..at + 20] == truth
+        {
+            bytes[at + 4..at + 12].copy_from_slice(&declared.to_le_bytes());
+            patched += 1;
+        }
+        at += 1;
+    }
+    assert!(patched >= 1, "the entry's zip64 size fields were found");
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("gadget.torchsnap");
+    std::fs::write(&path, bytes).expect("write archive");
+    (dir, path)
+}
+
 /// Write a loadable gadget archive with the given id and version,
 /// `extra_toml` appended to the manifest (typically a `[permissions]`
 /// or `[storage]` section) and a placeholder WASM entry.

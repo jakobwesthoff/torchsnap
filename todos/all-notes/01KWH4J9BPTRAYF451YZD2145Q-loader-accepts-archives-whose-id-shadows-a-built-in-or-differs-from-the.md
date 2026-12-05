@@ -77,4 +77,4 @@ becomes inconsistent.
    `archive_ops::remove_user_gadget` (`crates/torchsnap-core/src/gadget_install/archive_ops.rs`) as well.
 
 ## Relations
-- Relates to: [Cap the decompressed size of files read from gadget archives](01KWH4J9BPTRAYF451YZD2145G-cap-the-decompressed-size-of-files-read-from-gadget-archives.md), decompressed-size limits for archive entries
+- Relates to: [Fail an oversized gadget WASM component at install and cap directory source reads](01KWH4J9BPTRAYF451YZD2145G-fail-an-oversized-gadget-wasm-component-at-install-and-cap-directory.md), decompressed-size limits for archive entries

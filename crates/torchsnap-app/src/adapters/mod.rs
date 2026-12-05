@@ -20,6 +20,8 @@ pub mod host_services;
 pub mod install;
 pub mod launcher;
 pub mod maintenance;
+#[cfg(test)]
+mod recording_source;
 pub mod settings;
 pub mod shortcuts;
 pub mod update;

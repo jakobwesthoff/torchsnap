@@ -175,8 +175,10 @@ fn gadget_asset_bytes(registry: &GadgetSourceRegistry, rest: &str) -> Option<Vec
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .get(id)
         .cloned()?;
+    // An icon is held in memory and checked against its own limit, so
+    // the read stops there instead of decompressing a file of any size.
     source
-        .read_file(path)
+        .read_file_capped(path, gadget_icon::MAX_FILE_BYTES as u64)
         .inspect_err(|error| log::warn!("reading the icon file {path} of {id} failed: {error:#}"))
         .ok()
 }
@@ -602,6 +604,63 @@ mod tests {
         assert_eq!(icon.format, crate::ports::launcher::IconFormat::Webp);
         let unknown = "torchsnap-favicon://localhost/0000.webp";
         assert!(icon_bytes_of(&asset(unknown), &fixture.favicons, &fixture.registry).is_none());
+    }
+
+    #[test]
+    fn a_gadget_icon_file_is_read_under_the_icon_size_limit() {
+        use super::super::recording_source::RecordingSource;
+
+        let fixture = fixture(&[]);
+        let source = Arc::new(RecordingSource::new("heroicons:cube", b"picture"));
+        fixture
+            .registry
+            .write()
+            .expect("nothing else holds the registry")
+            .insert("recorded".to_owned(), source.clone());
+
+        let bytes = gadget_asset_bytes(&fixture.registry, "localhost/recorded/assets/icon.png");
+
+        assert_eq!(bytes, Some(b"picture".to_vec()));
+        assert_eq!(
+            source.capped_reads(),
+            [(
+                "assets/icon.png".to_owned(),
+                gadget_icon::MAX_FILE_BYTES as u64
+            )]
+        );
+        assert!(source.uncapped_reads().is_empty());
+    }
+
+    #[test]
+    fn a_gadget_icon_entry_that_declares_an_absurd_size_gives_none_without_panicking() {
+        use torchsnap_core::wasm::manifest::test_helpers::write_archive_declaring;
+        use torchsnap_core::wasm::source::ArchiveSource;
+
+        let fixture = fixture(&[]);
+        let png = encoded(8, image::ImageFormat::Png);
+        let manifest = r#"
+            [gadget]
+            id = "lying"
+            name = "Lying"
+            description = "Declares a size it does not have"
+            version = "1.0.0"
+            wasm = "lying.wasm"
+            icon = "heroicons:cube"
+        "#;
+        let (_dir, path) = write_archive_declaring(manifest, "icon.png", &png, u64::MAX);
+        let source: Arc<dyn GadgetSource> =
+            Arc::new(ArchiveSource::open(&path).expect("the archive opens"));
+        fixture
+            .registry
+            .write()
+            .expect("nothing else holds the registry")
+            .insert("lying".to_owned(), source);
+
+        let icon = asset("torchsnap-gadget://localhost/lying/icon.png");
+        let read =
+            icon_bytes_of(&icon, &fixture.favicons, &fixture.registry).expect("the icon is read");
+
+        assert_eq!(read.bytes, png);
     }
 
     #[test]

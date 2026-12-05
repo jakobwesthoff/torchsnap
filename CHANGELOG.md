@@ -445,6 +445,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as an option. Torchsnap now runs `/usr/bin/open` instead of the first
   `open` on the `PATH`, puts `--` before the value and gives it no
   standard input.
+- A crafted gadget archive can no longer stop Torchsnap from starting.
+  Reading a file out of an installed `.torchsnap` archive had no limit
+  on its decompressed size, so a few kilobytes of compressed data could
+  fill memory on every launch, and the sizes an archive declares were
+  trusted. Files are now refused above 32 MiB, the WASM component above
+  64 MiB, `manifest.toml` above 1 MiB, and an icon above its 1 MiB limit
+  while it is read. The archive's own size claim no longer sizes a
+  buffer.
 
 ## [0.16.0] - 2026-11-06
 

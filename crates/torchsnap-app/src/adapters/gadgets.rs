@@ -133,8 +133,10 @@ fn icon_bytes(source: &dyn GadgetSource) -> Option<Vec<u8>> {
             None
         });
     }
+    // The icon limit also bounds the read, so an entry that expands
+    // beyond it fails instead of filling memory.
     source
-        .read_file(path)
+        .read_file_capped(path, gadget_icon::MAX_FILE_BYTES as u64)
         .inspect_err(|error| log::warn!("reading the icon file {path} failed: {error:#}"))
         .ok()
 }
@@ -314,6 +316,43 @@ mod tests {
     fn an_asset_icon_reads_the_file_from_the_gadgets_source() {
         let dir = gadget_dir("assets/icon.webp", &[("assets/icon.webp", b"picture")]);
         let source = DirectorySource::open(dir.path()).expect("the gadget opens");
+        assert_eq!(icon_bytes(&source), Some(b"picture".to_vec()));
+    }
+
+    #[test]
+    fn the_icon_file_is_read_under_the_icon_size_limit() {
+        use super::super::recording_source::RecordingSource;
+
+        let source = RecordingSource::new("assets/icon.png", b"picture");
+
+        assert_eq!(icon_bytes(&source), Some(b"picture".to_vec()));
+        assert_eq!(
+            source.capped_reads(),
+            [(
+                "assets/icon.png".to_owned(),
+                gadget_icon::MAX_FILE_BYTES as u64
+            )]
+        );
+        assert!(source.uncapped_reads().is_empty());
+    }
+
+    #[test]
+    fn an_icon_entry_that_declares_an_absurd_size_is_read_without_panicking() {
+        use torchsnap_core::wasm::manifest::test_helpers::write_archive_declaring;
+        use torchsnap_core::wasm::source::ArchiveSource;
+
+        let manifest = r#"
+            [gadget]
+            id = "pictured"
+            name = "Pictured"
+            description = "Has an icon file"
+            version = "1.0.0"
+            wasm = "pictured.wasm"
+            icon = "icon.png"
+        "#;
+        let (_dir, path) = write_archive_declaring(manifest, "icon.png", b"picture", u64::MAX);
+        let source = ArchiveSource::open(&path).expect("the archive opens");
+
         assert_eq!(icon_bytes(&source), Some(b"picture".to_vec()));
     }
 

@@ -70,6 +70,66 @@ pub enum GadgetSourceKind {
 }
 
 // =========================================================
+// Size limits for files read out of a gadget
+//
+// A zip entry declares its own uncompressed size and the `zip`
+// crate checks it against nothing, while a deflate stream of a
+// few kilobytes can expand to gigabytes. Install caps only the
+// compressed archive, so every read of a decompressed file
+// carries its own cap.
+// =========================================================
+
+/// Largest WASM component read from an archive.
+const MAX_WASM_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Largest file read from an archive through [`GadgetSource::read_file`]:
+/// assets, migrations and data files.
+const MAX_ASSET_BYTES: u64 = 32 * 1024 * 1024;
+
+/// Largest `manifest.toml` of an archive.
+const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
+
+fn ensure_within_cap(path: &str, length: u64, cap: u64) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        length <= cap,
+        "gadget file `{path}` exceeds the {cap}-byte decompressed size limit"
+    );
+    Ok(())
+}
+
+/// How many bytes to reserve before reading an entry that declares
+/// `declared` bytes under a limit of `cap`. One byte past the cap is
+/// room for the sentinel that shows a file is too long, so the buffer
+/// never grows while reading. The declared size is the archive's own
+/// claim and only ever lowers the reservation.
+fn initial_capacity(declared: u64, cap: u64) -> usize {
+    let limit = cap.saturating_add(1);
+    usize::try_from(declared.min(limit)).unwrap_or(usize::MAX)
+}
+
+/// Read `reader` to its end, refusing more than `cap` bytes. The read
+/// stops one byte past the cap, so a deflate bomb never gets to fill
+/// memory. `declared` is the size the archive claims for the file, used
+/// only to reserve the buffer once for an honest entry. A failing read
+/// reports `read_failure` as its context; an over-long file reports the
+/// size limit alone.
+fn read_capped(
+    reader: &mut impl std::io::Read,
+    path: &str,
+    cap: u64,
+    declared: u64,
+    read_failure: &str,
+) -> anyhow::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(initial_capacity(declared, cap));
+    reader
+        .take(cap.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .with_context(|| read_failure.to_string())?;
+    ensure_within_cap(path, bytes.len() as u64, cap)?;
+    Ok(bytes)
+}
+
+// =========================================================
 // GadgetSource Trait
 // =========================================================
 
@@ -84,6 +144,19 @@ pub trait GadgetSource: Send + Sync {
     /// The `path` is relative to the gadget root (matching
     /// the paths used in `manifest.toml`).
     fn read_file(&self, path: &str) -> anyhow::Result<Vec<u8>>;
+
+    /// Read a file like [`GadgetSource::read_file`], but refuse one longer
+    /// than `cap` bytes. For a caller that holds the bytes in memory and
+    /// knows how large a legitimate file can be, such as an icon.
+    ///
+    /// The default reads the whole file first, which suits a directory
+    /// whose files the host trusts. [`ArchiveSource`] stops decompressing
+    /// at the cap.
+    fn read_file_capped(&self, path: &str, cap: u64) -> anyhow::Result<Vec<u8>> {
+        let bytes = self.read_file(path)?;
+        ensure_within_cap(path, bytes.len() as u64, cap)?;
+        Ok(bytes)
+    }
 
     /// Check whether a file exists at `path` without
     /// reading its bytes.
@@ -406,10 +479,15 @@ impl ArchiveSource {
                 )
             })?;
 
-            let mut toml_source = String::new();
-            entry
-                .read_to_string(&mut toml_source)
-                .context("read manifest.toml from the archive")?;
+            let bytes = read_capped(
+                &mut entry,
+                "manifest.toml",
+                MAX_MANIFEST_BYTES,
+                0,
+                "read manifest.toml from the archive",
+            )?;
+            let toml_source =
+                String::from_utf8(bytes).context("read manifest.toml from the archive")?;
 
             Manifest::parse(&toml_source).with_context(|| {
                 format!("parse manifest.toml in the archive at {}", path.display())
@@ -430,6 +508,10 @@ impl GadgetSource for ArchiveSource {
     }
 
     fn read_file(&self, path: &str) -> anyhow::Result<Vec<u8>> {
+        self.read_file_capped(path, MAX_ASSET_BYTES)
+    }
+
+    fn read_file_capped(&self, path: &str, cap: u64) -> anyhow::Result<Vec<u8>> {
         // Validate and normalize before touching the archive.
         // The guard rejects absolute / Windows / backslash /
         // NUL / traversal paths in one place; the normalized
@@ -443,12 +525,18 @@ impl GadgetSource for ArchiveSource {
             .by_name(&normalized_str)
             .with_context(|| format!("read the gadget file `{path}` from the archive"))?;
 
-        let mut buf = Vec::with_capacity(entry.size() as usize);
-        entry
-            .read_to_end(&mut buf)
-            .with_context(|| format!("decompress the gadget file `{path}`"))?;
+        let declared = entry.size();
+        read_capped(
+            &mut entry,
+            path,
+            cap,
+            declared,
+            &format!("decompress the gadget file `{path}`"),
+        )
+    }
 
-        Ok(buf)
+    fn read_wasm(&self) -> anyhow::Result<Vec<u8>> {
+        self.read_file_capped(&self.manifest().gadget.wasm, MAX_WASM_BYTES)
     }
 
     fn file_exists(&self, path: &str) -> anyhow::Result<bool> {
@@ -1021,7 +1109,9 @@ mod tests {
     // with ArchiveSource.
     // =====================================================
 
-    use crate::wasm::manifest::test_helpers::{write_archive, write_archive_without_manifest};
+    use crate::wasm::manifest::test_helpers::{
+        write_archive, write_archive_declaring, write_archive_without_manifest,
+    };
 
     // Each failing step of opening a gadget names itself as an
     // imperative context above the cause; logs and copied details show
@@ -1561,5 +1651,175 @@ mod tests {
         assert!(source.file_exists("b.txt").expect("b"));
         assert!(!source.file_exists("c.txt").expect("c missing"));
         assert_eq!(source.read_file("b.txt").expect("read b"), b"b");
+    }
+
+    // =====================================================
+    // Size limits
+    //
+    // An archive entry declares its own uncompressed size, and a
+    // deflate stream of a few kilobytes expands to megabytes, so
+    // these tests build entries of zeros, which deflate to about a
+    // thousandth of their size.
+    // =====================================================
+
+    #[test]
+    fn the_initial_capacity_never_trusts_a_declared_size_past_the_cap() {
+        assert_eq!(initial_capacity(5, 100), 5);
+        assert_eq!(initial_capacity(100, 100), 100);
+        // One byte of room for the sentinel, so reading never grows the buffer.
+        assert_eq!(initial_capacity(101, 100), 101);
+        assert_eq!(initial_capacity(102, 100), 101);
+        assert_eq!(initial_capacity(u64::MAX, 100), 101);
+        assert_eq!(
+            initial_capacity(1 << 62, MAX_ASSET_BYTES),
+            MAX_ASSET_BYTES as usize + 1
+        );
+        // A cap of `u64::MAX` must not overflow the sentinel byte.
+        assert_eq!(initial_capacity(7, u64::MAX), 7);
+    }
+
+    #[test]
+    fn a_directory_file_of_exactly_the_cap_reads_and_one_byte_more_is_refused() {
+        let (_dir, root) = make_gadget_dir(
+            MINIMAL_MANIFEST,
+            &[
+                ("gadget.wasm", b"wasm"),
+                ("ten.bin", &[7; 10]),
+                ("eleven.bin", &[7; 11]),
+            ],
+        );
+        let source = DirectorySource::open(&root).expect("open");
+
+        assert_eq!(
+            source.read_file_capped("ten.bin", 10).expect("at the cap"),
+            vec![7; 10]
+        );
+        let error = source
+            .read_file_capped("eleven.bin", 10)
+            .expect_err("one byte over the cap");
+        assert_eq!(
+            format!("{error:#}"),
+            "gadget file `eleven.bin` exceeds the 10-byte decompressed size limit"
+        );
+        assert!(source.read_file_capped("missing.bin", 10).is_err());
+    }
+
+    #[test]
+    fn an_archive_file_of_exactly_the_cap_reads_and_one_byte_more_is_refused() {
+        let (_dir, path) = write_archive(
+            MINIMAL_MANIFEST,
+            &[
+                ("gadget.wasm", b"wasm"),
+                ("ten.bin", &[7; 10]),
+                ("eleven.bin", &[7; 11]),
+            ],
+        );
+        let source = ArchiveSource::open(&path).expect("open");
+
+        assert_eq!(
+            source.read_file_capped("ten.bin", 10).expect("at the cap"),
+            vec![7; 10]
+        );
+        let error = source
+            .read_file_capped("eleven.bin", 10)
+            .expect_err("one byte over the cap");
+        assert_eq!(
+            format!("{error:#}"),
+            "gadget file `eleven.bin` exceeds the 10-byte decompressed size limit"
+        );
+    }
+
+    #[test]
+    fn an_archive_file_that_expands_past_the_asset_cap_is_refused() {
+        let at_cap = vec![0u8; MAX_ASSET_BYTES as usize];
+        let over_cap = vec![0u8; MAX_ASSET_BYTES as usize + 1];
+        let (_dir, path) = write_archive(
+            MINIMAL_MANIFEST,
+            &[
+                ("gadget.wasm", b"wasm"),
+                ("at.bin", &at_cap),
+                ("over.bin", &over_cap),
+            ],
+        );
+        let source = ArchiveSource::open(&path).expect("open");
+
+        assert_eq!(
+            source.read_file("at.bin").expect("at the cap").len(),
+            at_cap.len()
+        );
+        let error = source.read_file("over.bin").expect_err("a zip bomb");
+        assert_eq!(
+            format!("{error:#}"),
+            format!(
+                "gadget file `over.bin` exceeds the {MAX_ASSET_BYTES}-byte decompressed size limit"
+            )
+        );
+    }
+
+    #[test]
+    fn a_wasm_component_may_be_larger_than_an_asset() {
+        let wasm = vec![0u8; MAX_ASSET_BYTES as usize + 1];
+        let (_dir, path) = write_archive(MINIMAL_MANIFEST, &[("gadget.wasm", &wasm)]);
+        let source = ArchiveSource::open(&path).expect("open");
+
+        assert!(
+            source.read_file("gadget.wasm").is_err(),
+            "an asset of that size is refused"
+        );
+        assert_eq!(
+            source.read_wasm().expect("a component of that size").len(),
+            wasm.len()
+        );
+    }
+
+    #[test]
+    fn a_manifest_over_its_cap_is_refused_whatever_bytes_the_cut_falls_in() {
+        let filler = |unit: &str| unit.repeat(MAX_MANIFEST_BYTES as usize);
+        // Two-byte characters put byte `cap + 1` in the middle of one.
+        for unit in ["a", "\u{e9}"] {
+            let manifest = format!("{MINIMAL_MANIFEST}\n# {}\n", filler(unit));
+            let (_dir, path) = write_archive(&manifest, &[("gadget.wasm", b"wasm")]);
+
+            let Err(error) = ArchiveSource::open(&path) else {
+                panic!("a manifest of {} bytes opens", manifest.len())
+            };
+
+            assert!(
+                format!("{error:#}").ends_with(&format!(
+                    "gadget file `manifest.toml` exceeds the {MAX_MANIFEST_BYTES}-byte decompressed size limit"
+                )),
+                "{error:#}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_manifest_that_is_no_utf8_text_keeps_its_own_error() {
+        let (_dir, path) = write_archive_without_manifest(&[("manifest.toml", &[0xff, 0xfe])]);
+
+        let Err(error) = ArchiveSource::open(&path) else {
+            panic!("no text")
+        };
+
+        assert!(
+            format!("{error:#}").starts_with("read manifest.toml from the archive"),
+            "{error:#}"
+        );
+    }
+
+    // `Vec::with_capacity` panics for a size above `isize::MAX` and aborts
+    // the process when the allocator refuses a huge one, so a lying header
+    // must never size a buffer.
+    #[test]
+    fn a_header_that_declares_an_absurd_size_does_not_size_the_buffer() {
+        let (_dir, path) =
+            write_archive_declaring(MINIMAL_MANIFEST, "big.bin", b"0123456789", u64::MAX);
+        let source = ArchiveSource::open(&path).expect("the archive opens");
+
+        let bytes = source
+            .read_file_capped("big.bin", 1024)
+            .expect("ten bytes are within the cap");
+
+        assert_eq!(bytes, b"0123456789");
     }
 }
