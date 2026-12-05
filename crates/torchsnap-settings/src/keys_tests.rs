@@ -97,8 +97,6 @@ fn an_escape_mode_nobody_knows_reads_as_clear_and_is_reported() {
 #[test]
 fn a_console_level_becomes_the_file_level_of_the_same_name() {
     use torchsnap_console::Level;
-    // Each pair is spelled out: the console orders its levels from the
-    // most to the least verbose, `FileLevel::ALL` the other way round.
     let pairs = [
         (Level::Error, FileLevel::Error),
         (Level::Warn, FileLevel::Warn),
@@ -114,17 +112,7 @@ fn a_console_level_becomes_the_file_level_of_the_same_name() {
 #[test]
 fn the_levels_map_onto_the_consoles_in_the_same_order() {
     use torchsnap_console::Level;
-    let mapped = FileLevel::ALL.map(Level::from);
-    assert_eq!(
-        mapped,
-        [
-            Level::Error,
-            Level::Warn,
-            Level::Info,
-            Level::Debug,
-            Level::Trace
-        ]
-    );
+    assert_eq!(FileLevel::ALL.map(Level::from), Level::ALL);
 }
 
 #[test]

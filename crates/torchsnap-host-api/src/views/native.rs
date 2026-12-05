@@ -99,7 +99,7 @@ pub enum TaskSignal {
     /// A task panicked.
     Panicked,
     /// A task of the view ended in an error the console should show.
-    Warn(String),
+    Warning(String),
 }
 
 /// Where a finished task reports to, with the session it belongs to.
@@ -293,7 +293,7 @@ where
                         report(
                             &sink,
                             session,
-                            TaskSignal::Warn(format!(
+                            TaskSignal::Warning(format!(
                                 "The task `{key}` of the view {} failed: {text}",
                                 V::NAME
                             )),

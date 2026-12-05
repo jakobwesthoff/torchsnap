@@ -514,7 +514,7 @@ fn a_native_run_error_is_a_warning_naming_its_key() {
         .recv_timeout(WAIT_TIMEOUT)
         .expect("the error is reported")
     {
-        (ONE, TaskSignal::Warn(text)) => {
+        (ONE, TaskSignal::Warning(text)) => {
             assert!(
                 text.contains("sync") && text.contains("the work failed"),
                 "{text}"
@@ -856,7 +856,7 @@ fn a_run_task_that_succeeds_reports_nothing_and_leaves_its_key_free() {
         .recv_timeout(WAIT_TIMEOUT)
         .expect("the error is reported")
     {
-        (ONE, TaskSignal::Warn(text)) => assert!(text.contains("after"), "{text}"),
+        (ONE, TaskSignal::Warning(text)) => assert!(text.contains("after"), "{text}"),
         other => panic!("the warning of the later task, got {other:?}"),
     }
     assert!(signals.try_recv().is_err(), "{:?}", signals.try_recv());
@@ -890,7 +890,7 @@ fn a_cancelled_run_task_is_dropped_and_reports_nothing() {
         .recv_timeout(WAIT_TIMEOUT)
         .expect("the error is reported")
     {
-        (ONE, TaskSignal::Warn(text)) => assert!(text.contains("after"), "{text}"),
+        (ONE, TaskSignal::Warning(text)) => assert!(text.contains("after"), "{text}"),
         other => panic!("the warning of the later task, got {other:?}"),
     }
     assert!(signals.try_recv().is_err(), "{:?}", signals.try_recv());

@@ -116,26 +116,27 @@ setting_key!(
     false
 );
 
-/// The most verbose level the log file records.
+/// The most verbose level the log file records: the console's `Level`
+/// under the names the settings file stores, in the console's order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FileLevel {
-    Error,
-    Warn,
-    Info,
-    Debug,
     Trace,
+    Debug,
+    Info,
+    Warn,
+    Error,
 }
 
 impl FileLevel {
-    /// The levels in the order the Developer page lists them, the least
+    /// The levels in the order of the console's `Level::ALL`, the most
     /// verbose first.
     pub const ALL: [FileLevel; 5] = [
-        FileLevel::Error,
-        FileLevel::Warn,
-        FileLevel::Info,
-        FileLevel::Debug,
         FileLevel::Trace,
+        FileLevel::Debug,
+        FileLevel::Info,
+        FileLevel::Warn,
+        FileLevel::Error,
     ];
 
     /// The word the page shows and the settings file stores.

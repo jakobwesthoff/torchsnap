@@ -2263,7 +2263,7 @@ fn a_native_task_warning_goes_to_the_target() {
     let (id, _received) = open_session(&rig);
 
     rig.lane
-        .native_task(id, TaskSignal::Warn("the task `sync` failed".into()));
+        .native_task(id, TaskSignal::Warning("the task `sync` failed".into()));
 
     assert_eq!(*rig.fake.warns.lock().unwrap(), ["the task `sync` failed"]);
 }

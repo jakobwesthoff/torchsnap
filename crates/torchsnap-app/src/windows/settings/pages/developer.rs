@@ -193,8 +193,10 @@ impl Render for Developer {
         // Log file
         // =====================================================
 
+        // The page lists the least verbose level first.
         let options = FileLevel::ALL
             .iter()
+            .rev()
             .map(|level| SelectOption::new(level.label(), level.label()))
             .collect();
         let level_row = Row::new("developer-level-row", "Log level")

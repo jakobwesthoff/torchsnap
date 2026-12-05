@@ -533,7 +533,7 @@ impl<T: LaneTarget> GadgetLane<T> {
                     self.shared.start_drain(&mut state);
                 }
             }
-            TaskSignal::Warn(text) => self.shared.target.warn(&text),
+            TaskSignal::Warning(text) => self.shared.target.warn(&text),
         }
     }
 
