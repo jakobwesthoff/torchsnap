@@ -30,8 +30,8 @@ use torchsnap_core::views::{self as core_views, OpenRefused, SessionId, UiEvent}
 
 use crate::ports::launcher::{
     Action, ActionSlot, EntryIcon, IconBytes, InlineView, LauncherPort, OpenViewRequest,
-    PostAction, Route, SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewEnd, ViewEntry,
-    ViewInput, ViewMessage, ViewRefused, ViewSession, ViewSink, ViewTree,
+    PostAction, Route, SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewAsk, ViewEnd,
+    ViewEntry, ViewInput, ViewMessage, ViewRefused, ViewSession, ViewSink, ViewTree,
 };
 use crate::shared::gadget_icon;
 
@@ -168,6 +168,10 @@ impl LauncherPort for CoreLauncher {
                 prefix,
             },
         }
+    }
+
+    fn view_prefix(&self, gadget: &str, view: &str) -> Option<String> {
+        self.host.view_prefix(gadget, view)
     }
 
     fn open_view(
@@ -375,12 +379,19 @@ fn ui_slot(slot: Slot) -> ActionSlot {
 /// logged once per kind with its count.
 fn convert_effects(effects: &[Effect]) -> Result<PostAction, String> {
     let mut answer = PostAction::KeepOpen;
-    let mut view_requested = false;
+    let mut view_requested: Option<ViewAsk> = None;
     let mut failure: Option<&str> = None;
     let mut ignored: Vec<(&'static str, usize)> = Vec::new();
     for effect in effects {
         match effect {
-            Effect::OpenView(_) => view_requested = true,
+            // The first view asked for wins.
+            Effect::OpenView(request) if view_requested.is_none() => {
+                view_requested = Some(ViewAsk {
+                    view: request.view.clone(),
+                    argument: request.argument.clone(),
+                    query: request.query.clone().unwrap_or_default(),
+                });
+            }
             Effect::Dismiss => answer = PostAction::Dismiss,
             Effect::ShowMessage(text) if failure.is_none() => failure = Some(text),
             other => match ignored.iter_mut().find(|(name, _)| *name == other.name()) {
@@ -392,9 +403,9 @@ fn convert_effects(effects: &[Effect]) -> Result<PostAction, String> {
     for (name, count) in ignored {
         log::warn!("Dropped {count} {name} effect(s): the launcher cannot show them");
     }
-    if view_requested {
+    if let Some(ask) = view_requested {
         warn_unused_failure(failure);
-        return Ok(PostAction::ViewUnavailable);
+        return Ok(PostAction::OpenView(ask));
     }
     match (answer, failure) {
         (PostAction::KeepOpen, Some(text)) => Err(text.to_owned()),
@@ -895,6 +906,14 @@ mod tests {
         assert_eq!(utf16_to_char_indices("ab", &[7]), Vec::<usize>::new());
     }
 
+    fn history() -> ViewAsk {
+        ViewAsk {
+            view: "history".into(),
+            argument: None,
+            query: String::new(),
+        }
+    }
+
     #[test]
     fn effects_fold_into_what_the_launcher_acts_on() {
         let view = || Effect::OpenView(ViewRequest::named("history"));
@@ -902,19 +921,19 @@ mod tests {
         let cases: [(Vec<Effect>, Result<PostAction, String>); 12] = [
             (vec![], Ok(PostAction::KeepOpen)),
             (vec![Effect::Dismiss], Ok(PostAction::Dismiss)),
-            (vec![view()], Ok(PostAction::ViewUnavailable)),
-            // The user learns why nothing opened, so the view wins.
+            (vec![view()], Ok(PostAction::OpenView(history()))),
+            // The view opens; a dismiss beside it would hide it.
             (
                 vec![Effect::Dismiss, view()],
-                Ok(PostAction::ViewUnavailable),
+                Ok(PostAction::OpenView(history())),
             ),
             (
                 vec![view(), Effect::Dismiss],
-                Ok(PostAction::ViewUnavailable),
+                Ok(PostAction::OpenView(history())),
             ),
             (
                 vec![view(), message("done")],
-                Ok(PostAction::ViewUnavailable),
+                Ok(PostAction::OpenView(history())),
             ),
             // A message of a result action is its failure, the line the
             // footer shows under the entry's title.
@@ -949,7 +968,10 @@ mod tests {
             },
         ];
         let records = crate::test_support::log_capture::logged_during(|| {
-            assert_eq!(convert_effects(&effects), Ok(PostAction::ViewUnavailable));
+            assert_eq!(
+                convert_effects(&effects),
+                Ok(PostAction::OpenView(history()))
+            );
         });
         let warns: Vec<_> = records
             .iter()

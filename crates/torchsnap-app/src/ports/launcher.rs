@@ -161,7 +161,7 @@ impl Drop for SearchHandle {
 }
 
 /// What the launcher does after an action ran.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PostAction {
     /// Hide the launcher and reset it.
     Dismiss,
@@ -169,9 +169,17 @@ pub enum PostAction {
     KeepOpen,
     /// End the process (the "Quit Torchsnap" entry).
     Quit,
-    /// A gadget asked for a custom view, which the launcher cannot show
-    /// yet. The footer says so.
-    ViewUnavailable,
+    /// The gadget whose action ran asked for one of its views.
+    OpenView(ViewAsk),
+}
+
+/// A view an action asks its own gadget for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ViewAsk {
+    pub view: String,
+    pub argument: Option<String>,
+    /// The text the view opens with; empty when the action gave none.
+    pub query: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -410,6 +418,12 @@ pub trait LauncherPort: Send + Sync + 'static {
     /// Where `query` goes. In memory.
     fn route(&self, _query: &str) -> Route {
         Route::Plain
+    }
+
+    /// The prefix `gadget`'s view `view` declares, whether or not it
+    /// routes to the view. In memory.
+    fn view_prefix(&self, _gadget: &str, _view: &str) -> Option<String> {
+        None
     }
 
     /// Opens a view. Its messages go to `sink`.

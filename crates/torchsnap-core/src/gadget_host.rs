@@ -2086,6 +2086,20 @@ impl GadgetHost {
         route_of(&self.slots, query)
     }
 
+    /// The prefix `gadget`'s view `view` declares, while the gadget runs.
+    /// Whether it routes to the view is `route`'s to say: another gadget
+    /// may hold the same prefix.
+    pub fn view_prefix(&self, gadget: &str, view: &str) -> Option<String> {
+        let slot = self
+            .slots
+            .iter()
+            .find(|slot| slot.gadget.id() == gadget && slot.is_active())?;
+        slot.views()
+            .iter()
+            .find(|info| info.name == view)
+            .and_then(|info| info.prefix.clone())
+    }
+
     /// The sessions of the running gadget `gadget`.
     fn sessions_of(&self, gadget: &str) -> Option<Arc<dyn crate::views::ViewSessions>> {
         let slot = self
@@ -6944,6 +6958,22 @@ mod host_services_tests {
         let (sink, received, arrived) = collecting_sink();
         crate::runtime::block_on(host.search(query, Arc::clone(&sink)));
         (host, gadget, sink_slot, sink, received, arrived, services)
+    }
+
+    #[test]
+    fn a_views_declared_prefix_is_known_while_its_gadget_runs() {
+        let mut fixture = fixture();
+        let gadget =
+            Arc::new(MockGadget::new("notes").with_views(&[("list", Some("v ")), ("plain", None)]));
+        fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
+        let context = fixture.context();
+        fixture.host.initialize_and_start(context);
+        let host = &fixture.host;
+
+        assert_eq!(host.view_prefix("notes", "list").as_deref(), Some("v "));
+        assert_eq!(host.view_prefix("notes", "plain"), None);
+        assert_eq!(host.view_prefix("notes", "nope"), None);
+        assert_eq!(host.view_prefix("ghost", "list"), None);
     }
 
     #[test]

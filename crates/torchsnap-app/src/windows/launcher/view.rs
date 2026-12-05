@@ -16,11 +16,12 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{Context, Task};
+use gpui::{Context, Task, Window};
 use torchsnap_core::gadgets::UserStamp;
 use torchsnap_gadget_ui::filter::Filtered;
 
 use super::actions::Step;
+use super::escape::Activation;
 use super::view_stops::{self, StopGeometry, StopKey};
 use super::{FooterLine, Launcher, gadget_effects, session};
 use crate::ports::launcher::{
@@ -105,10 +106,32 @@ pub(super) enum ViewTrouble {
     RefusedForNewQuery(String),
 }
 
+/// What opens a view in the launcher.
+pub(super) struct ViewOpening {
+    pub(super) gadget: String,
+    pub(super) view: String,
+    pub(super) argument: Option<String>,
+    pub(super) query: String,
+    /// The interaction that opened it; `None` for a rebuild.
+    pub(super) stamp: Option<UserStamp>,
+    /// The view stack went back to the view.
+    pub(super) rebuild: bool,
+    pub(super) activation: Activation,
+    /// The stop to select in the first tree, when it holds it.
+    pub(super) remembered: Option<StopKey>,
+}
+
 /// The view the launcher shows.
 pub(super) struct OpenedView {
     pub(super) session: ViewSession,
     pub(super) view: String,
+    pub(super) argument: Option<String>,
+    pub(super) activation: Activation,
+    /// The view stack went back to this view.
+    pub(super) rebuild: bool,
+    /// The stop the view had selected when the stack left it, selected
+    /// again in the first tree if it holds it.
+    pub(super) remembered: Option<StopKey>,
     /// The text after the prefix.
     pub(super) query: String,
     /// The last good tree and its version.
@@ -240,6 +263,15 @@ impl OpenedView {
         self.selected = selected;
     }
 
+    /// Selects `stop` when the shown tree holds it.
+    fn select_if_present(&mut self, stop: StopKey) {
+        let (stops, _) = self.stops();
+        if let Some(position) = stops.iter().position(|candidate| *candidate == stop) {
+            self.selected_position = position;
+            self.selected = Some(stop);
+        }
+    }
+
     /// The stop the surface draws as selected.
     pub(super) fn surface_selection(&self) -> Option<SurfaceStop> {
         let tree = self.shown_tree()?;
@@ -284,7 +316,24 @@ pub(super) fn end_line(reason: ViewEnd, name: &str, crash_noticed: bool) -> Opti
 
 impl Launcher {
     /// The field's text changed: route it to a view or to a search.
-    pub(super) fn query_changed(&mut self, text: String, cx: &mut Context<Self>) {
+    pub(super) fn query_changed(
+        &mut self,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The user typed: a row remembered for a way back no longer counts.
+        self.remembered_row = None;
+        // A view no prefix opened takes what is typed as its query.
+        if self
+            .view
+            .as_ref()
+            .is_some_and(|open| !matches!(open.activation, Activation::Prefix { .. }))
+        {
+            self.query.clone_from(&text);
+            self.send_view_query(text, cx);
+            return;
+        }
         let route = session::session(cx).port.route(&text);
         match route {
             Route::View {
@@ -301,35 +350,76 @@ impl Launcher {
                 if same {
                     self.send_view_query(after, cx);
                 } else {
+                    // Typing the prefix is an interaction, as typing a
+                    // query is.
+                    let stamp = session::interaction(cx).bump();
                     self.close_view(cx);
-                    self.open_view(gadget, view, after, cx);
+                    self.stack.clear();
+                    self.open_view_with(
+                        ViewOpening {
+                            gadget,
+                            view,
+                            argument: None,
+                            query: after,
+                            stamp: Some(stamp),
+                            rebuild: false,
+                            activation: Activation::Prefix { prefix },
+                            remembered: None,
+                        },
+                        window,
+                        cx,
+                    );
                 }
             }
-            Route::Plain | Route::Search { .. } => {
+            Route::Search { prefix, .. } => {
                 self.close_view(cx);
+                self.stack.clear();
+                self.search_activation = Activation::Prefix { prefix };
+                self.start_search(text, cx);
+            }
+            Route::Plain => {
+                self.close_view(cx);
+                self.stack.clear();
+                self.search_activation = Activation::Plain;
                 self.start_search(text, cx);
             }
         }
     }
 
-    fn open_view(&mut self, gadget: String, view: String, query: String, cx: &mut Context<Self>) {
-        // Typing the prefix is an interaction, as typing a query is.
-        let stamp = session::interaction(cx).bump();
+    /// Opens a view in the result list's place.
+    pub(super) fn open_view_with(
+        &mut self,
+        opening: ViewOpening,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ViewOpening {
+            gadget,
+            view,
+            argument,
+            query,
+            stamp,
+            rebuild,
+            activation,
+            remembered,
+        } = opening;
         // The view takes the result list's place: its search goes.
         self.search = None;
         self.searching = false;
         self.results.clear();
         self.inline = None;
-        self.footer_line = None;
+        if !rebuild {
+            self.footer_line = None;
+        }
 
         let (sender, mut receiver) = futures::channel::mpsc::unbounded::<ViewMessage>();
         let request = OpenViewRequest {
             gadget: gadget.clone(),
             view: view.clone(),
-            argument: None,
+            argument: argument.clone(),
             query: query.clone(),
-            stamp: Some(stamp),
-            rebuild: false,
+            stamp,
+            rebuild,
         };
         let opened = session::session(cx).port.open_view(
             request,
@@ -354,11 +444,11 @@ impl Launcher {
             }
         };
         let id = session.id;
-        let pump = cx.spawn(async move |this, cx| {
+        let pump = cx.spawn_in(window, async move |this, cx| {
             use futures::StreamExt as _;
             while let Some(message) = receiver.next().await {
-                let applied = this.update(cx, |this, cx| {
-                    this.apply_view_message(id, message, cx);
+                let applied = this.update_in(cx, |this, window, cx| {
+                    this.apply_view_message(id, message, window, cx);
                     cx.notify();
                 });
                 if applied.is_err() {
@@ -370,6 +460,10 @@ impl Launcher {
         self.view = Some(OpenedView {
             session,
             view,
+            argument,
+            activation,
+            rebuild,
+            remembered,
             query,
             tree: None,
             tree_query: None,
@@ -504,6 +598,8 @@ impl Launcher {
             return;
         };
         open.scroll = geometry.scroll_to_show(&target, open.scroll, room);
+        // A move before the first tree overrides the stop remembered for it.
+        open.remembered = None;
         open.selected_position = stops.iter().position(|stop| *stop == target).unwrap_or(0);
         open.selected = Some(target);
         self.tell_view_selection(Some(stamp), cx);
@@ -576,7 +672,13 @@ impl Launcher {
 
     /// One message of the view's session `id`. A message of a session the
     /// launcher closed meanwhile is dropped.
-    fn apply_view_message(&mut self, id: u64, message: ViewMessage, cx: &mut Context<Self>) {
+    fn apply_view_message(
+        &mut self,
+        id: u64,
+        message: ViewMessage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(open) = self.view.as_mut().filter(|open| open.session.id == id) else {
             log::debug!("dropped a message of the closed view session {id}");
             return;
@@ -590,6 +692,8 @@ impl Launcher {
                 failed,
                 covered,
                 subscribes_selection,
+                effects,
+                stamp,
                 ..
             } => {
                 let name = gadget_effects::gadget_name(&gadget, cx);
@@ -602,32 +706,72 @@ impl Launcher {
                     self.footer_line = Some(FooterLine::error(line));
                 }
                 open.settle_selection(first_tree);
+                if first_tree && let Some(remembered) = open.remembered.take() {
+                    open.select_if_present(remembered);
+                }
                 if subscribes_selection && !open.subscribes_selection {
                     // The first tree that asks for the selection hears it.
                     open.told_selection = None;
                 }
                 open.subscribes_selection = subscribes_selection;
                 self.tell_view_selection(None, cx);
+                self.open_views_asked(&gadget, effects, stamp, window, cx);
             }
             ViewMessage::Failed { reason, .. } => {
+                let rebuild = self.view.as_ref().is_some_and(|open| open.rebuild);
                 // Nothing opened; the field keeps its text.
                 self.view = None;
                 let name = gadget_effects::gadget_name(&gadget, cx);
-                self.footer_line = Some(FooterLine::error(format!("{name}: {reason}")));
+                let line = FooterLine::error(format!("{name}: {reason}"));
+                if rebuild {
+                    // The level the stack went back to cannot show: one
+                    // more level back.
+                    self.go_back(window, cx);
+                }
+                self.footer_line = Some(line);
             }
             ViewMessage::Ended { reason, .. } => {
-                self.view = None;
+                let ended = self.view.take();
                 let name = gadget_effects::gadget_name(&gadget, cx);
                 let noticed = self.crash_noticed(&gadget, cx);
-                self.footer_line = end_line(reason, &name, noticed).map(FooterLine::error);
-                // The field keeps its text and shows the plain list for it,
-                // without routing it again: a view that failed may still
-                // route, and opening it again would loop without the user.
-                let text = self.query.clone();
-                let line = self.footer_line.take();
-                self.start_search(text, cx);
+                let line = end_line(reason, &name, noticed).map(FooterLine::error);
+                self.return_to_bottom(ended.map(|open| open.activation), window, cx);
                 self.footer_line = line;
             }
+        }
+    }
+
+    /// Opens the view a view's call asked for with `open-view`, when the
+    /// call answers the user's latest interaction.
+    fn open_views_asked(
+        &mut self,
+        gadget: &str,
+        effects: Vec<torchsnap_gadget_ui::Effect>,
+        stamp: Option<UserStamp>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let latest = session::interaction(cx).current();
+        let Some(stamp) = stamp.filter(|stamp| stamp.value == latest) else {
+            return;
+        };
+        let asked = effects.into_iter().find_map(|effect| match effect {
+            torchsnap_gadget_ui::Effect::OpenView(request) => Some(request),
+            _ => None,
+        });
+        if let Some(request) = asked {
+            self.open_requested_view(
+                super::view_stack::RequestedView {
+                    gadget: gadget.to_owned(),
+                    view: request.view,
+                    argument: request.argument,
+                    query: request.query.unwrap_or_default(),
+                },
+                super::view_stack::OpenOrigin::View,
+                stamp,
+                window,
+                cx,
+            );
         }
     }
 

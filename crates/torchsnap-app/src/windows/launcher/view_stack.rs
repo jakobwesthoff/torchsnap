@@ -1,0 +1,376 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The way back from a view: Escape, and the stack of what a view opened
+//! by an action or by another view came from.
+//!
+//! A view a typed prefix opened stands alone: Escape clears the text
+//! after the prefix, then removes the prefix. A view an action of the
+//! result list opened goes back to that list with its query and its
+//! selected row; one another view opened goes back to that view, which
+//! opens again from its gadget's state with the text and the selection it
+//! had. Writing a remembered text into the field never routes it: the
+//! launcher stores the text as its query first, so the field's change
+//! handler sees nothing new.
+
+use gpui::{Context, Window};
+use torchsnap_core::gadgets::UserStamp;
+
+use super::escape::{self, Activation, EscapeOutcome, EscapeState};
+use super::view::ViewOpening;
+use super::view_stops::StopKey;
+use super::{Launcher, Stop, session};
+
+/// The most view levels the stack keeps below the view that shows. A
+/// fifth replaces the top one.
+pub(super) const MAX_STACK: usize = 4;
+
+/// What a Back returns to.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum StackLevel {
+    /// The result list an action opened a view from: its query and the
+    /// row that was selected, by source and id.
+    Results {
+        query: String,
+        row: Option<(String, String)>,
+    },
+    /// A view that opened another view.
+    View {
+        gadget: String,
+        view: String,
+        argument: Option<String>,
+        /// The text the field held.
+        text: String,
+        /// The text after the prefix, the query the view had.
+        query: String,
+        selected: Option<StopKey>,
+        activation: Activation,
+    },
+}
+
+/// Where an `open-view` came from.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum OpenOrigin {
+    /// An action of the result list or its inline.
+    Results,
+    /// An action or an effect of the view that shows.
+    View,
+    /// A global shortcut.
+    Shortcut,
+}
+
+/// A view an `open-view` asks for.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct RequestedView {
+    pub(super) gadget: String,
+    pub(super) view: String,
+    pub(super) argument: Option<String>,
+    pub(super) query: String,
+}
+
+/// Shows the launcher on `gadget`'s view `view`, as a global shortcut asks.
+/// Escape at the view dismisses the launcher.
+pub fn show_with_view(gadget: String, view: String, argument: Option<String>, cx: &mut gpui::App) {
+    session::show(cx);
+    let Some(handle) = session::launcher_window(cx) else {
+        log::warn!("the view {view} of {gadget} found no launcher window to show in");
+        return;
+    };
+    let stamp = session::interaction(cx).bump();
+    torchsnap_ui::released::ignore_released(handle.update(cx, |launcher, window, cx| {
+        launcher.open_requested_view(
+            RequestedView {
+                gadget,
+                view,
+                argument,
+                query: String::new(),
+            },
+            OpenOrigin::Shortcut,
+            stamp,
+            window,
+            cx,
+        );
+    }));
+}
+
+impl Launcher {
+    /// Writes `text` into the field without routing it or starting a
+    /// search: the launcher takes it as its query first, so the field's
+    /// change handler finds nothing new.
+    pub(super) fn write_field(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.query = text.to_owned();
+        self.input
+            .update(cx, |input, cx| input.set_text(text, window, cx));
+    }
+
+    /// The field's text after the prefix, and how the launcher's state
+    /// came about.
+    fn escape_inputs(&self) -> (String, Activation) {
+        match &self.view {
+            Some(open) => (open.query.clone(), open.activation.clone()),
+            None => match &self.search_activation {
+                Activation::Prefix { prefix } => (
+                    self.query
+                        .strip_prefix(prefix.as_str())
+                        .unwrap_or_default()
+                        .to_owned(),
+                    self.search_activation.clone(),
+                ),
+                other => (self.query.clone(), other.clone()),
+            },
+        }
+    }
+
+    /// What Escape does now.
+    pub(super) fn escape_outcome(&self) -> EscapeOutcome {
+        let (query, activation) = self.escape_inputs();
+        escape::escape_outcome(&EscapeState {
+            overlay_open: false,
+            focus_in_surface: false,
+            query_after_prefix: &query,
+            activation: &activation,
+        })
+    }
+
+    /// The footer's words for Escape.
+    pub(super) fn escape_hint(&self) -> &'static str {
+        escape::hint(self.escape_outcome())
+    }
+
+    /// Escape.
+    pub(super) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.escape_outcome() {
+            EscapeOutcome::ClearQuery => {
+                // The prefix stays; the change routes as typing would.
+                let keep = match self.escape_inputs().1 {
+                    Activation::Prefix { prefix } => prefix,
+                    _ => String::new(),
+                };
+                self.input
+                    .update(cx, |input, cx| input.set_text(&keep, window, cx));
+            }
+            EscapeOutcome::RemovePrefix => {
+                self.input
+                    .update(cx, |input, cx| input.set_text("", window, cx));
+            }
+            EscapeOutcome::Dismiss => cx.defer(session::dismiss),
+            EscapeOutcome::Back => self.go_back(window, cx),
+            // Overlays and focusable content arrive with later steps.
+            EscapeOutcome::CloseOverlay | EscapeOutcome::FocusQuery => {}
+        }
+    }
+
+    /// One level down the stack: the view that shows closes, and the level
+    /// below shows again.
+    pub(super) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_view(cx);
+        match self.stack.pop() {
+            Some(StackLevel::Results { query, row }) => {
+                self.write_field(&query, window, cx);
+                self.search_activation = Activation::Plain;
+                self.start_search(query, cx);
+                self.remembered_row = row;
+            }
+            Some(StackLevel::View {
+                gadget,
+                view,
+                argument,
+                text,
+                query,
+                selected,
+                activation,
+            }) => {
+                self.write_field(&text, window, cx);
+                self.open_view_with(
+                    ViewOpening {
+                        gadget,
+                        view,
+                        argument,
+                        query,
+                        stamp: None,
+                        rebuild: true,
+                        activation,
+                        remembered: selected,
+                    },
+                    window,
+                    cx,
+                );
+            }
+            // Nothing below: the plain launcher.
+            None => {
+                self.write_field("", window, cx);
+                self.search_activation = Activation::Plain;
+                self.start_search(String::new(), cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// A session ended without the launcher closing it: every level of the
+    /// stack belongs to the same gadget, so all go, and the launcher shows
+    /// the bottom level. `ended` is how the ended view came about.
+    pub(super) fn return_to_bottom(
+        &mut self,
+        ended: Option<Activation>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let bottom = std::mem::take(&mut self.stack).into_iter().next();
+        let bottom_activation = match &bottom {
+            Some(StackLevel::View { activation, .. }) => Some(activation.clone()),
+            Some(StackLevel::Results { .. }) => Some(Activation::Action),
+            None => ended,
+        };
+        match (bottom, bottom_activation) {
+            (Some(StackLevel::Results { query, row }), _) => {
+                self.write_field(&query, window, cx);
+                self.search_activation = Activation::Plain;
+                self.start_search(query, cx);
+                self.remembered_row = row;
+            }
+            (_, Some(Activation::Shortcut)) => {
+                self.write_field("", window, cx);
+                self.search_activation = Activation::Plain;
+                self.start_search(String::new(), cx);
+            }
+            // A typed prefix keeps the field's text and shows the plain list
+            // for it without routing it again: a view that failed may still
+            // route, and opening it again would loop without the user.
+            _ => {
+                let text = self.query.clone();
+                self.search_activation = Activation::Plain;
+                self.start_search(text, cx);
+            }
+        }
+    }
+
+    /// Opens the view an `open-view` asked for. A view its gadget holds a
+    /// prefix for opens as if the prefix and the query were typed, with
+    /// the stack cleared; any other view stacks on what showed.
+    pub(super) fn open_requested_view(
+        &mut self,
+        request: RequestedView,
+        origin: OpenOrigin,
+        stamp: UserStamp,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let RequestedView {
+            gadget,
+            view,
+            argument,
+            query,
+        } = request;
+        if let Some(prefix) = self.view_prefix(&gadget, &view, cx) {
+            let text = format!("{prefix}{query}");
+            self.write_field(&text, window, cx);
+            self.close_view(cx);
+            self.stack.clear();
+            self.open_view_with(
+                ViewOpening {
+                    gadget,
+                    view,
+                    argument,
+                    query,
+                    stamp: Some(stamp),
+                    rebuild: false,
+                    activation: Activation::Prefix { prefix },
+                    remembered: None,
+                },
+                window,
+                cx,
+            );
+            return;
+        }
+        let activation = match origin {
+            OpenOrigin::Results => {
+                self.stack.clear();
+                self.stack.push(StackLevel::Results {
+                    query: self.query.clone(),
+                    row: self
+                        .selected_entry()
+                        .map(|entry| (entry.source.clone(), entry.id.clone())),
+                });
+                Activation::Action
+            }
+            OpenOrigin::View => {
+                if let Some(level) = self.view_level() {
+                    if self.stack.len() >= MAX_STACK {
+                        self.stack.pop();
+                    }
+                    self.stack.push(level);
+                }
+                Activation::FromView
+            }
+            OpenOrigin::Shortcut => {
+                self.stack.clear();
+                Activation::Shortcut
+            }
+        };
+        self.close_view(cx);
+        self.write_field(&query, window, cx);
+        self.open_view_with(
+            ViewOpening {
+                gadget,
+                view,
+                argument,
+                query,
+                stamp: Some(stamp),
+                rebuild: false,
+                activation,
+                remembered: None,
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// The prefix that routes to `gadget`'s view `view`, when the gadget
+    /// holds one: `route` of that prefix finds this very view.
+    fn view_prefix(&self, gadget: &str, view: &str, cx: &Context<Self>) -> Option<String> {
+        let port = &session::session(cx).port;
+        let prefix = port.view_prefix(gadget, view)?;
+        match port.route(&prefix) {
+            crate::ports::launcher::Route::View {
+                gadget: owner,
+                view: routed,
+                ..
+            } if owner == gadget && routed == view => Some(prefix),
+            _ => None,
+        }
+    }
+
+    /// The level the view that shows leaves on the stack.
+    fn view_level(&self) -> Option<StackLevel> {
+        let open = self.view.as_ref()?;
+        Some(StackLevel::View {
+            gadget: open.session.gadget.clone(),
+            view: open.view.clone(),
+            argument: open.argument.clone(),
+            text: self.query.clone(),
+            query: open.query.clone(),
+            selected: open.selected.clone(),
+            activation: open.activation.clone(),
+        })
+    }
+
+    /// Selects the row remembered for a way back once its search brings it
+    /// again.
+    pub(super) fn select_remembered_row(&mut self) {
+        let Some((source, id)) = &self.remembered_row else {
+            return;
+        };
+        let found = self
+            .results
+            .entries()
+            .iter()
+            .position(|entry| entry.source == *source && entry.id == *id);
+        if let Some(index) = found {
+            self.stop = Stop::Row;
+            self.user_moved = true;
+            self.list.select(index, self.results.len());
+            self.remembered_row = None;
+        }
+    }
+}

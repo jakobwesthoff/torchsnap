@@ -368,6 +368,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Escape behind a search prefix such as `:` first clears what was typed
+  after the prefix, then removes the prefix, and only then closes the
+  launcher.
 - For gadget authors: the gadget API is 0.9. The world gains the `ui`
   export, through which a gadget will describe and run its views, and the
   `ui-host` import; `define_gadget!` answers `ui` for a gadget without

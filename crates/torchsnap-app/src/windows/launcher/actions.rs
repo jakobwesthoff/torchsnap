@@ -113,6 +113,8 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         let stamp = session::interaction(cx).bump();
+        // A key that moves the selection overrides a row a Back remembered.
+        self.remembered_row = None;
         if self.view.is_some() {
             self.move_view_selection(action.0, stamp, cx);
             return;
@@ -147,18 +149,13 @@ impl Launcher {
     }
 
     fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
-        if self.query.is_empty() {
-            cx.defer(session::dismiss);
-        } else {
-            self.input
-                .update(cx, |input, cx| input.set_text("", window, cx));
-        }
+        self.escape(window, cx);
     }
 
     fn trap_tab(&mut self, _: &TrapTab, _: &mut Window, _: &mut Context<Self>) {}
 
-    fn run_slot_action(&mut self, action: &RunSlot, _: &mut Window, cx: &mut Context<Self>) {
-        self.run_slot(action.0, cx);
+    fn run_slot_action(&mut self, action: &RunSlot, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_slot(action.0, window, cx);
     }
 }
 

@@ -22,8 +22,8 @@ use super::super::session::LauncherWindow;
 use super::*;
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
-    ActionSlot, EntryIcon, IconBytes, LauncherPort, PostAction, SearchHandle, SearchMessage,
-    SearchSink, ViewEntry, ViewRefused, ViewSink,
+    Action, ActionSlot, EntryIcon, IconBytes, LauncherPort, PostAction, SearchHandle,
+    SearchMessage, SearchSink, SourcedEntry, ViewEntry, ViewRefused, ViewSink,
 };
 use crate::test_support::mock_launcher::ViewCall;
 
@@ -37,6 +37,12 @@ use crate::test_support::mock_launcher::ViewCall;
 struct ViewPort {
     routes: Vec<(String, String, String)>,
     refuse_opens: bool,
+    /// Prefixes that lead to a gadget's search.
+    search_prefixes: Vec<String>,
+    /// What every search answers.
+    entries: Vec<SourcedEntry>,
+    /// The prefix each view declares, by gadget and view.
+    declared: Vec<(String, String, String)>,
     state: Mutex<PortState>,
 }
 
@@ -47,6 +53,7 @@ struct PortState {
     sinks: HashMap<u64, ViewSink>,
     /// The stamp of each `send`, in order: its value, or `None`.
     stamps: Vec<Option<u64>>,
+    routes_asked: usize,
     next_id: u64,
     next_seq: u64,
 }
@@ -65,7 +72,7 @@ impl ViewPort {
                 })
                 .collect(),
             refuse_opens,
-            state: Mutex::default(),
+            ..Self::default()
         })
     }
 
@@ -93,6 +100,12 @@ impl ViewPort {
 impl LauncherPort for ViewPort {
     fn search(&self, query: String, sink: SearchSink) -> SearchHandle {
         self.state().searches.push(query);
+        if !self.entries.is_empty() {
+            sink(SearchMessage::Results {
+                source: "test".into(),
+                entries: self.entries.clone(),
+            });
+        }
         sink(SearchMessage::Done);
         SearchHandle::new(|| {})
     }
@@ -123,6 +136,17 @@ impl LauncherPort for ViewPort {
     }
 
     fn route(&self, query: &str) -> Route {
+        self.state().routes_asked += 1;
+        if let Some(prefix) = self
+            .search_prefixes
+            .iter()
+            .find(|prefix| query.starts_with(prefix.as_str()))
+        {
+            return Route::Search {
+                gadget: "emoji".into(),
+                prefix: prefix.clone(),
+            };
+        }
         self.routes
             .iter()
             .filter(|(prefix, _, _)| query.starts_with(prefix.as_str()))
@@ -132,6 +156,13 @@ impl LauncherPort for ViewPort {
                 view: view.clone(),
                 prefix: prefix.clone(),
             })
+    }
+
+    fn view_prefix(&self, gadget: &str, view: &str) -> Option<String> {
+        self.declared
+            .iter()
+            .find(|(owner, name, _)| owner == gadget && name == view)
+            .map(|(_, _, prefix)| prefix.clone())
     }
 
     fn open_view(
@@ -908,4 +939,375 @@ fn typing_that_filters_the_selected_item_away_tells_a_subscribed_view(cx: &mut T
         [(Some("result".to_owned()), None)],
         "the new query put the selection back on the inline"
     );
+}
+
+// =========================================================
+// Escape and the view stack (A18 to A24)
+// =========================================================
+
+use super::super::escape::{Activation, EscapeOutcome};
+use super::super::view_stack::{MAX_STACK, OpenOrigin, RequestedView, StackLevel};
+
+fn field(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> String {
+    launcher.read_with(cx, |launcher, cx| {
+        launcher.input.read(cx).text().to_string()
+    })
+}
+
+fn outcome(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> EscapeOutcome {
+    launcher.read_with(cx, |launcher, _| launcher.escape_outcome())
+}
+
+fn escape(cx: &mut VisualTestContext) {
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+}
+
+fn rows(titles: &[&str]) -> Vec<SourcedEntry> {
+    titles
+        .iter()
+        .enumerate()
+        .map(|(index, title)| SourcedEntry {
+            source: "test".into(),
+            id: (*title).into(),
+            title: (*title).into(),
+            subtitle: None,
+            icon: None,
+            score: 1000 - index as u32,
+            title_positions: Vec::new(),
+            subtitle_positions: Vec::new(),
+            actions: vec![Action::unlabeled(ActionSlot::Primary)],
+        })
+        .collect()
+}
+
+/// A port with the calculator's views, the `:` search prefix, three rows
+/// for every search, and `=` declared for the `calc` view.
+fn stack_port() -> Arc<ViewPort> {
+    Arc::new(ViewPort {
+        routes: vec![("=".into(), "calculator".into(), "calc".into())],
+        search_prefixes: vec![":".into()],
+        entries: rows(&["alpha", "beta", "gamma"]),
+        declared: vec![("calculator".into(), "calc".into(), "=".into())],
+        ..ViewPort::default()
+    })
+}
+
+fn request(view: &str, query: &str) -> RequestedView {
+    RequestedView {
+        gadget: "calculator".into(),
+        view: view.into(),
+        argument: None,
+        query: query.into(),
+    }
+}
+
+fn open_from(
+    launcher: &Entity<Launcher>,
+    view: RequestedView,
+    origin: OpenOrigin,
+    cx: &mut VisualTestContext,
+) {
+    launcher.update_in(cx, |launcher, window, cx| {
+        let stamp = session::interaction(cx).bump();
+        launcher.open_requested_view(view, origin, stamp, window, cx);
+    });
+    cx.run_until_parked();
+}
+
+fn opened(calls: &[ViewCall]) -> Vec<OpenViewRequest> {
+    calls
+        .iter()
+        .filter_map(|call| match call {
+            ViewCall::Open(request) => Some(request.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[gpui::test]
+fn escape_on_a_search_prefix_list_clears_the_query_then_the_prefix_then_dismisses(
+    cx: &mut TestAppContext,
+) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, ":smile", cx);
+
+    escape(cx);
+    assert_eq!(field(&launcher, cx), ":");
+    escape(cx);
+    assert_eq!(field(&launcher, cx), "");
+    assert_eq!(outcome(&launcher, cx), EscapeOutcome::Dismiss);
+}
+
+#[gpui::test]
+fn escape_on_a_prefix_view_clears_the_text_after_the_prefix_then_the_prefix(
+    cx: &mut TestAppContext,
+) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=2", cx);
+
+    escape(cx);
+    assert_eq!(field(&launcher, cx), "=");
+    assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_some()));
+    escape(cx);
+    assert_eq!(field(&launcher, cx), "");
+    assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_none()));
+}
+
+#[gpui::test]
+fn an_action_opened_view_goes_back_to_the_query_the_rows_and_the_row_it_came_from(
+    cx: &mut TestAppContext,
+) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "a", cx);
+    cx.simulate_keystrokes("down down");
+    port.calls();
+
+    open_from(&launcher, request("entry", ""), OpenOrigin::Results, cx);
+    let calls = port.calls();
+    assert_eq!(opened(&calls).len(), 1);
+    assert_eq!(field(&launcher, cx), "", "the field holds the view's query");
+    assert_eq!(outcome(&launcher, cx), EscapeOutcome::Back);
+    port.searches();
+
+    escape(cx);
+
+    assert_eq!(port.calls(), [ViewCall::Close(session(1))]);
+    assert_eq!(field(&launcher, cx), "a");
+    assert_eq!(port.searches(), ["a"]);
+    let selected = launcher.read_with(cx, |launcher, _| {
+        launcher.selected_entry().map(|entry| entry.id.clone())
+    });
+    assert_eq!(selected.as_deref(), Some("gamma"), "the third row again");
+}
+
+#[gpui::test]
+fn typing_in_a_view_an_action_opened_goes_to_the_view_without_routing(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "a", cx);
+    open_from(&launcher, request("entry", ""), OpenOrigin::Results, cx);
+    port.calls();
+    let routes = port.state().routes_asked;
+
+    type_query(&launcher, "=x", cx);
+
+    assert_eq!(
+        port.calls(),
+        [ViewCall::Send(session(1), ViewInput::Query("=x".into()))]
+    );
+    assert_eq!(
+        port.state().routes_asked,
+        routes,
+        "no route for a view's own text"
+    );
+}
+
+#[gpui::test]
+fn back_from_a_view_opened_view_rebuilds_the_previous_view_once_without_routing(
+    cx: &mut TestAppContext,
+) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        tree_update(1, 1, calc_tree(&["apple", "banana"], false), 0),
+    );
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down down");
+    open_from(&launcher, request("entry", ""), OpenOrigin::View, cx);
+    port.calls();
+    let routes = port.state().routes_asked;
+    let counter = launcher.update(cx, |_, cx| session::interaction(cx).current());
+
+    escape(cx);
+
+    let calls = port.calls();
+    assert_eq!(calls[0], ViewCall::Close(session(2)));
+    let reopened = opened(&calls);
+    assert_eq!(reopened.len(), 1, "exactly one open");
+    assert_eq!(reopened[0].view, "calc");
+    assert!(reopened[0].rebuild);
+    assert_eq!(reopened[0].stamp, None);
+    assert_eq!(port.state().routes_asked, routes, "no route");
+    assert_eq!(
+        launcher.update(cx, |_, cx| session::interaction(cx).current()),
+        counter,
+        "the counter stays"
+    );
+    assert_eq!(field(&launcher, cx), "=");
+
+    // The first tree of the rebuilt view selects the remembered item.
+    port.deliver(
+        3,
+        tree_update(3, 1, calc_tree(&["apple", "banana"], false), 0),
+    );
+    cx.run_until_parked();
+    assert_eq!(selected(&launcher, cx), Some(item_stop("banana")));
+    assert_eq!(
+        outcome(&launcher, cx),
+        EscapeOutcome::RemovePrefix,
+        "the typed prefix view at the bottom keeps its Escape"
+    );
+}
+
+#[gpui::test]
+fn a_remembered_item_the_rebuilt_view_no_longer_has_leaves_the_inline_selected(
+    cx: &mut TestAppContext,
+) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        tree_update(1, 1, calc_tree(&["apple", "banana"], false), 0),
+    );
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down down");
+    open_from(&launcher, request("entry", ""), OpenOrigin::View, cx);
+    escape(cx);
+
+    port.deliver(3, tree_update(3, 1, calc_tree(&["apple"], false), 0));
+    cx.run_until_parked();
+    assert_eq!(selected(&launcher, cx), Some(inline_stop()));
+}
+
+#[gpui::test]
+fn a_rebuild_that_fails_goes_one_more_level_back_with_the_gadgets_reason(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "a", cx);
+    open_from(&launcher, request("entry", ""), OpenOrigin::Results, cx);
+    open_from(&launcher, request("other", ""), OpenOrigin::View, cx);
+    escape(cx);
+    port.searches();
+
+    port.deliver(
+        3,
+        ViewMessage::Failed {
+            session: 3,
+            reason: "no entry".into(),
+        },
+    );
+    cx.run_until_parked();
+
+    assert_eq!(field(&launcher, cx), "a", "back at the result list");
+    assert_eq!(port.searches(), ["a"]);
+    assert_eq!(
+        launcher.read_with(cx, |launcher, _| launcher.footer_text()),
+        Some("calculator: no entry".to_owned())
+    );
+}
+
+#[gpui::test]
+fn a_full_stack_replaces_its_top_and_a_dismiss_clears_it(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "a", cx);
+    open_from(&launcher, request("v0", ""), OpenOrigin::Results, cx);
+    for level in 1..=6 {
+        open_from(
+            &launcher,
+            request(&format!("v{level}"), ""),
+            OpenOrigin::View,
+            cx,
+        );
+    }
+    let stack = launcher.read_with(cx, |launcher, _| launcher.stack.clone());
+    assert_eq!(stack.len(), MAX_STACK);
+    assert!(
+        matches!(&stack[0], StackLevel::Results { .. }),
+        "the bottom stays"
+    );
+
+    launcher.update_in(cx, |launcher, window, cx| launcher.reset(window, cx));
+    cx.run_until_parked();
+    launcher.read_with(cx, |launcher, _| {
+        assert!(launcher.stack.is_empty());
+        assert!(launcher.view.is_none());
+    });
+}
+
+#[gpui::test]
+fn a_view_with_a_prefix_opens_by_action_as_if_typed_and_clears_the_stack(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "a", cx);
+
+    open_from(&launcher, request("calc", "2"), OpenOrigin::Results, cx);
+
+    assert_eq!(field(&launcher, cx), "=2");
+    launcher.read_with(cx, |launcher, _| {
+        assert!(launcher.stack.is_empty());
+        assert!(matches!(
+            launcher.view.as_ref().map(|open| &open.activation),
+            Some(Activation::Prefix { .. })
+        ));
+    });
+    escape(cx);
+    assert_eq!(field(&launcher, cx), "=");
+    escape(cx);
+    assert_eq!(field(&launcher, cx), "");
+}
+
+#[gpui::test]
+fn an_open_with_an_argument_reaches_the_host(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    open_from(
+        &launcher,
+        RequestedView {
+            argument: Some("h7".into()),
+            ..request("entry", "")
+        },
+        OpenOrigin::Results,
+        cx,
+    );
+    let calls = port.calls();
+    assert_eq!(opened(&calls)[0].argument.as_deref(), Some("h7"));
+}
+
+#[gpui::test]
+fn escape_at_a_shortcut_opened_view_dismisses(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    open_from(&launcher, request("entry", ""), OpenOrigin::Shortcut, cx);
+    assert_eq!(outcome(&launcher, cx), EscapeOutcome::Dismiss);
+    type_query(&launcher, "x", cx);
+    assert_eq!(outcome(&launcher, cx), EscapeOutcome::ClearQuery);
+}
+
+#[gpui::test]
+fn an_ended_action_opened_view_returns_to_its_result_list(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "a", cx);
+    cx.simulate_keystrokes("down");
+    open_from(&launcher, request("entry", ""), OpenOrigin::Results, cx);
+    open_from(&launcher, request("other", ""), OpenOrigin::View, cx);
+    port.searches();
+
+    port.deliver(
+        2,
+        ViewMessage::Ended {
+            session: 2,
+            reason: ViewEnd::Crashed,
+        },
+    );
+    cx.run_until_parked();
+
+    launcher.read_with(cx, |launcher, _| {
+        assert!(launcher.view.is_none());
+        assert!(launcher.stack.is_empty());
+        assert_eq!(
+            launcher.footer_text().as_deref(),
+            Some("calculator: stopped working")
+        );
+    });
+    assert_eq!(field(&launcher, cx), "a");
+    assert_eq!(port.searches(), ["a"]);
 }

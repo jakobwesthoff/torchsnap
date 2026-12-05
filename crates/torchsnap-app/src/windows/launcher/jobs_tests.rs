@@ -27,7 +27,7 @@ use crate::ports::launcher::{Action, IconBytes, SearchSink};
 use crate::test_support::gate::FullImagePool;
 
 /// What a probe's `execute` does.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Outcome {
     Return(PostAction),
     Fail,
@@ -87,7 +87,7 @@ impl LauncherPort for Probe {
     ) -> Result<PostAction, SharedError> {
         self.record();
         match self.outcome {
-            Outcome::Return(post_action) => Ok(post_action),
+            Outcome::Return(ref post_action) => Ok(post_action.clone()),
             Outcome::Fail => Err(SharedError::msg("boom")),
             Outcome::Panic => panic!("the action exploded"),
         }
@@ -220,8 +220,13 @@ fn open(cx: &mut TestAppContext) -> WindowHandle<Launcher> {
 fn start_action(handle: WindowHandle<Launcher>, cx: &mut TestAppContext) {
     cx.update(|cx| {
         handle
-            .update(cx, |launcher, _, cx| {
-                launcher.run(Runnable::row(&action_entry()), ActionSlot::Primary, cx)
+            .update(cx, |launcher, window, cx| {
+                launcher.run(
+                    Runnable::row(&action_entry()),
+                    ActionSlot::Primary,
+                    window,
+                    cx,
+                )
             })
             .expect("the window exists");
     });

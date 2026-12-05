@@ -223,15 +223,23 @@ impl HostServices for GpuiHostServices {
             );
         });
     }
-    // Gadget views have no host (ADR 0078): the request is logged and the
-    // launcher stays as it is.
+    // A shortcut's view shows in the launcher; a text argument passes as
+    // it is, any other value as its JSON.
     fn show_launcher_with_gadget_view(
         &self,
         gadget_id: &str,
         view: &str,
-        _data: Option<serde_json::Value>,
+        data: Option<serde_json::Value>,
     ) {
-        log::warn!("gadget view {gadget_id}/{view} requested, not available");
+        let gadget = gadget_id.to_owned();
+        let view = view.to_owned();
+        let argument = data.map(|value| match value {
+            serde_json::Value::String(text) => text,
+            other => other.to_string(),
+        });
+        self.main_thread.post(move |cx| {
+            crate::windows::launcher::show_with_view(gadget, view, argument, cx);
+        });
     }
 
     fn on_launcher_shortcut(&self) {

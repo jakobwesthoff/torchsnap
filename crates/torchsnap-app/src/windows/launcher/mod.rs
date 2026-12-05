@@ -66,6 +66,7 @@ use torchsnap_ui::theme::{self, Palette};
 
 mod actions;
 mod announce;
+mod escape;
 mod gadget_effects;
 #[cfg(test)]
 mod inline_tests;
@@ -80,12 +81,14 @@ pub mod results;
 mod screenshots;
 pub mod session;
 mod view;
+mod view_stack;
 mod view_stops;
 mod window;
 
 use actions::LAUNCHER_CONTEXT;
 pub use actions::bindings;
 pub use gadget_effects::apply as apply_gadget_effects;
+pub use view_stack::show_with_view;
 
 // =========================================================
 // Geometry (analysis section 4.3, `src/launcher/layout.ts` at `548d921b`)
@@ -311,6 +314,12 @@ pub struct Launcher {
     /// The gadget's view that shows in the result list's place, while the
     /// field starts with its prefix.
     view: Option<view::OpenedView>,
+    /// How the result list came about: a typed search prefix or none.
+    search_activation: escape::Activation,
+    /// What Escape goes back to from a view an action or a view opened.
+    stack: Vec<view_stack::StackLevel>,
+    /// The row to select when a Back's search brings it again.
+    remembered_row: Option<(String, String)>,
     stop: Stop,
     /// The user moved the selection since the query last changed. Until
     /// then the selection follows the best answer: the inline view when
@@ -328,8 +337,7 @@ pub struct Launcher {
     search: Option<ActiveSearch>,
     /// The footer's line in place of the hints: an error for the last
     /// action that did not run to an end, `<title> failed: <message>` (ADR
-    /// 0062) or `<title>: view not available yet` for an entry that asks
-    /// for a gadget view, or a gadget's message; a warning for a key press
+    /// 0062), a view's trouble, or a gadget's message; a warning for a key press
     /// that was dropped because what it meant had just changed.
     footer_line: Option<FooterLine>,
     /// When a refresh last changed the row that is selected, so an Enter
@@ -406,15 +414,19 @@ impl Launcher {
             field
         });
 
-        let input_changed = cx.subscribe(&input, |this, input, event: &TextFieldEvent, cx| {
-            if *event != TextFieldEvent::Changed {
-                return;
-            }
-            let text = input.read(cx).text().to_string();
-            if text != this.query {
-                this.query_changed(text, cx);
-            }
-        });
+        let input_changed = cx.subscribe_in(
+            &input,
+            window,
+            |this, input, event: &TextFieldEvent, window, cx| {
+                if *event != TextFieldEvent::Changed {
+                    return;
+                }
+                let text = input.read(cx).text().to_string();
+                if text != this.query {
+                    this.query_changed(text, window, cx);
+                }
+            },
+        );
 
         // Focus loss hides the launcher, like `tauri://blur` does.
         let activation = cx.observe_window_activation(window, |_, window, cx| {
@@ -491,6 +503,9 @@ impl Launcher {
             list: ListState::default(),
             inline: None,
             view: None,
+            search_activation: escape::Activation::Plain,
+            stack: Vec::new(),
+            remembered_row: None,
             stop: Stop::Row,
             user_moved: false,
             inline_measure: None,
@@ -607,6 +622,10 @@ impl Launcher {
     /// The reset on dismiss: query, selection and error. The query is set
     /// through the input, which starts the (empty) search.
     pub fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A dismiss closes a view and forgets every way back.
+        self.close_view(cx);
+        self.stack.clear();
+        self.remembered_row = None;
         self.input
             .update(cx, |input, cx| input.set_text("", window, cx));
         self.start_search(String::new(), cx);
@@ -772,6 +791,8 @@ impl Launcher {
             SearchMessage::Note { gadget, text } => self.show_note(&gadget, &text, cx),
             SearchMessage::Done => {
                 self.searching = false;
+                // A row a Back remembered that did not come again is gone.
+                self.remembered_row = None;
                 // The search named no view of its own.
                 if self.inline.as_ref().is_some_and(|shown| shown.stale) {
                     self.inline = None;
@@ -779,6 +800,7 @@ impl Launcher {
             }
         }
         self.settle_selection();
+        self.select_remembered_row();
     }
 
     /// Shows the host's note about `gadget` in the footer for
@@ -882,11 +904,11 @@ impl Launcher {
 
     // ---- running actions ----
 
-    fn run_slot(&mut self, slot: ActionSlot, cx: &mut Context<Self>) {
+    fn run_slot(&mut self, slot: ActionSlot, window: &mut Window, cx: &mut Context<Self>) {
         let Some(target) = self.selected_runnable() else {
             return;
         };
-        self.run(target, slot, cx);
+        self.run(target, slot, window, cx);
     }
 
     /// Whether `target` changed under the selection less than
@@ -914,7 +936,13 @@ impl Launcher {
     /// (`Dismiss`) checks that the show it started in is still the one on
     /// screen; the footer line goes through the view, which is gone by
     /// then.
-    fn run(&mut self, target: Runnable, slot: ActionSlot, cx: &mut Context<Self>) {
+    fn run(
+        &mut self,
+        target: Runnable,
+        slot: ActionSlot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !target.actions.iter().any(|action| action.slot == slot) {
             return;
         }
@@ -936,21 +964,50 @@ impl Launcher {
         // The action is an interaction of its own. Its number is taken
         // here, on the key press, and not when the job runs.
         let stamp = session::interaction(cx).bump();
-        cx.spawn(async move |this, cx| {
-            let job = cx.update(|cx| match &target.address {
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(job) = cx.update(|_, cx| match &target.address {
                 Address::Row { source, id } => jobs.execute(source, id, slot, stamp, cx),
                 Address::Inline { owner, key, serial } => {
                     jobs.execute_inline(owner, key, *serial, slot, stamp, cx)
                 }
-            });
+            }) else {
+                // The window closed before the job started.
+                return;
+            };
             let footer_line = match job.await {
                 Ok(PostAction::Dismiss) => {
-                    return cx.update(|cx| session::dismiss_if_current(show, cx));
+                    return torchsnap_ui::released::ignore_released(
+                        cx.update(|_, cx| session::dismiss_if_current(show, cx)),
+                    );
                 }
                 Ok(PostAction::KeepOpen) => return,
-                Ok(PostAction::Quit) => return cx.update(|cx| cx.quit()),
-                Ok(PostAction::ViewUnavailable) => {
-                    format!("{}: view not available yet", target.title)
+                Ok(PostAction::Quit) => {
+                    return torchsnap_ui::released::ignore_released(cx.update(|_, cx| cx.quit()));
+                }
+                Ok(PostAction::OpenView(ask)) => {
+                    // A view an action asks for is its own gadget's.
+                    let gadget = match &target.address {
+                        Address::Row { source, .. } => source.clone(),
+                        Address::Inline { owner, .. } => owner.clone(),
+                    };
+                    let request = view_stack::RequestedView {
+                        gadget,
+                        view: ask.view,
+                        argument: ask.argument,
+                        query: ask.query,
+                    };
+                    return torchsnap_ui::released::ignore_released(this.update_in(
+                        cx,
+                        |this, window, cx| {
+                            this.open_requested_view(
+                                request,
+                                view_stack::OpenOrigin::Results,
+                                stamp,
+                                window,
+                                cx,
+                            );
+                        },
+                    ));
                 }
                 Err(message) => format!("{} failed: {message}", target.title),
             };
@@ -1482,8 +1539,8 @@ impl Launcher {
                             cx.notify();
                         }
                     }))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.run(Runnable::row(&clicked), ActionSlot::Primary, cx);
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.run(Runnable::row(&clicked), ActionSlot::Primary, window, cx);
                     }))
             })
             .collect();
@@ -1571,8 +1628,13 @@ impl Launcher {
             (Some(FooterLine { text, .. }), _) => Some(LauncherFooter::error(text.clone())),
             (None, Some(line)) => Some(LauncherFooter::error(line.to_owned())),
             (None, None) => {
-                let state = open.footer_state();
-                (!state.is_empty()).then(|| LauncherFooter::hints(state))
+                let mut state = open.footer_state();
+                // Escape's hint says what the key does in this view.
+                state.hints.push(slots::Hint {
+                    combo: torchsnap_ui::keys::Combo::key("Escape"),
+                    label: self.escape_hint().to_owned(),
+                });
+                Some(LauncherFooter::hints(state))
             }
         };
         div()
@@ -1666,8 +1728,8 @@ impl Launcher {
                     cx.notify();
                 }
             }))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.run(clicked.clone(), ActionSlot::Primary, cx);
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.run(clicked.clone(), ActionSlot::Primary, window, cx);
             }))
     }
 
@@ -1984,7 +2046,11 @@ mod tests {
             if entry_id.starts_with("failing") {
                 Err(torchsnap_core::error::SharedError::msg("boom"))
             } else if entry_id.starts_with("view") {
-                Ok(PostAction::ViewUnavailable)
+                Ok(PostAction::OpenView(crate::ports::launcher::ViewAsk {
+                    view: "things".into(),
+                    argument: None,
+                    query: String::new(),
+                }))
             } else if entry_id.starts_with("dismissing") {
                 Ok(PostAction::Dismiss)
             } else {
@@ -2523,7 +2589,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn an_entry_that_asks_for_a_view_says_so_in_the_footer(cx: &mut TestAppContext) {
+    fn an_entry_that_asks_for_a_view_opens_it_and_says_so_when_it_cannot(cx: &mut TestAppContext) {
         let backend = backend(entries(&[("view of things", &[ActionSlot::Primary])]));
         let (launcher, cx) = launcher(backend, cx);
         type_query(&launcher, "view", cx);
@@ -2533,11 +2599,9 @@ mod tests {
         launcher.read_with(cx, |launcher, _| {
             assert_eq!(
                 launcher.footer_text().as_deref(),
-                Some("view of things: view not available yet")
+                Some("test: the view could not open")
             );
         });
-        // The launcher stays open on its results.
-        assert!(!launcher.read_with(cx, |launcher, _| launcher.results.is_empty()));
     }
 
     /// The centre of result row `index`, a little right of the card's left
