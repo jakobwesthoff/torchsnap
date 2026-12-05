@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! What a caller of the controls imports to use their shared states:
-//! `use torchsnap_ui::prelude::*;`. Without it `.disabled(..)`,
+//! `use <this crate>::prelude::*;`. Without it `.disabled(..)`,
 //! `.selected(..)` and `.small()` do not resolve.
 
 pub use crate::traits::{ControlSize, Disableable, Selectable, Sizable};

@@ -4,11 +4,12 @@
 
 //! The states several controls share, each spelled one way on every
 //! control that has it. The controls offer these builders only through
-//! the traits, which `torchsnap_ui::prelude` brings into scope.
+//! the traits, which the crate's `prelude` brings into scope.
 //!
 //! The method names and signatures follow `component_traits.rs` and
 //! `sizing.rs` of `gpui-base` and `gpui-component` 0.8.1 (Apache-2.0, see
-//! `THIRD-PARTY-NOTICES`). The text and the type set are Torchsnap's own.
+//! `THIRD-PARTY-NOTICES`). The documentation text and the type set are
+//! original.
 
 /// A control that can be disabled. A disabled control takes no focus and
 /// runs no handler, and tells assistive technology so.
