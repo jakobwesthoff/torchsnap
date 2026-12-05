@@ -141,6 +141,8 @@ fn hide_window(reset: bool, cx: &mut App) -> bool {
     let Some(handle) = launcher_window(cx) else {
         return false;
     };
+    // The update fails only when the window is already gone, and then
+    // there is no query left to keep.
     let query = handle
         .update(cx, |launcher, window, cx| {
             launcher.snapshot(false, window, cx).query

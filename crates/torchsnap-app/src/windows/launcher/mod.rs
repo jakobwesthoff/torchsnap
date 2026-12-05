@@ -930,6 +930,7 @@ pub fn init(
 }
 
 fn show_on_start(cx: &mut App) {
+    // A developer hook: a variable that is unset or not UTF-8 means no query.
     let query = std::env::var("TORCHSNAP_GPUI_QUERY").ok();
     cx.spawn(async move |cx| {
         cx.background_executor()

@@ -246,7 +246,7 @@ fn extract_icons(
             app.bundle_id.as_deref().unwrap_or("")
         ));
 
-        let source_mtime = std::fs::metadata(&app.path).and_then(|m| m.modified()).ok();
+        let source_mtime = crate::icons::source_mtime(&app.path);
 
         if let Some(path) = icon_cache.ensure_icon("app-launcher", &key, source_mtime, || {
             discovery

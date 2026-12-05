@@ -14,6 +14,7 @@
 // miss or after the application has been updated.
 // =========================================================
 
+use std::path::Path;
 use std::sync::Arc;
 
 use image::DynamicImage;
@@ -50,7 +51,7 @@ fn resolve_with(
     extract: impl FnOnce(&str) -> anyhow::Result<Option<DynamicImage>>,
 ) -> Option<String> {
     let path = lookup(identifier)?;
-    let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    let mtime = super::source_mtime(Path::new(&path));
     let key = StorageKey::new(&format!("app-icon:{identifier}:{path}"));
     cache.ensure_icon(gadget_id, &key, mtime, || extract(&path))
 }

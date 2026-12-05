@@ -22,7 +22,7 @@
 // =========================================================
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use image::DynamicImage;
@@ -33,6 +33,26 @@ use super::icon_processing;
 
 /// Extension used for all cached icon files.
 const ICON_EXT: &str = "webp";
+
+// =========================================================
+// Source mtime
+// =========================================================
+
+/// The modification time of the file an icon comes from, for
+/// `IconCache::ensure_icon`. A source whose time cannot be read gives
+/// `None`, which counts any cached icon as current, so the cause is
+/// logged: it is the only trace of an icon that never refreshes.
+pub(crate) fn source_mtime(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .inspect_err(|error| {
+            log::debug!(
+                "read the modification time of {}: {error}; a cached icon counts as current",
+                path.display()
+            );
+        })
+        .ok()
+}
 
 // =========================================================
 // IconCache
@@ -162,6 +182,34 @@ impl IconCache {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mtime_of_an_existing_source_is_returned() {
+        let tmp = tempfile::tempdir().expect("temp dir");
+        assert!(source_mtime(tmp.path()).is_some());
+    }
+
+    #[test]
+    fn an_unreadable_source_mtime_is_none_and_logs_the_cause_at_debug() {
+        let tmp = tempfile::tempdir().expect("temp dir");
+        let missing = tmp.path().join("Gone.app");
+
+        let mut mtime = Some(SystemTime::UNIX_EPOCH);
+        let records = crate::log_capture::capture(|| mtime = source_mtime(&missing));
+
+        assert_eq!(mtime, None);
+        let debug: Vec<_> = records
+            .iter()
+            .filter(|record| record.level == log::Level::Debug)
+            .collect();
+        assert_eq!(debug.len(), 1, "{records:?}");
+        assert!(
+            debug[0].message.contains("Gone.app")
+                && debug[0].message.contains("No such file or directory"),
+            "{}",
+            debug[0].message
+        );
+    }
 
     #[test]
     fn a_cleanup_that_cannot_delete_an_icon_logs_the_cause_at_debug() {
