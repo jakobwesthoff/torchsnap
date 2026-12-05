@@ -51,6 +51,8 @@ struct Fake {
     stats_after_updates: Mutex<Vec<usize>>,
     wakes_to_ask: AtomicUsize,
     warns: Mutex<Vec<String>>,
+    /// The warnings of `warns` that were about a session, with its id.
+    session_warns: Mutex<Vec<(SessionId, String)>>,
     debugs: Mutex<Vec<String>>,
     /// Runs in each `debug`, as a target that writes its record
     /// through the lane would.
@@ -67,6 +69,8 @@ struct Fake {
     panic_on_session: AtomicBool,
     /// The gadget-wide effects of view calls.
     honoured_view: Mutex<Vec<torchsnap_gadget_ui::Effect>>,
+    /// The operation each `honour_view_effects` call named.
+    honoured_view_ops: Mutex<Vec<Option<OpId>>>,
     /// The answers that came after their caller gave up, with their
     /// events.
     late: Mutex<Vec<LateAnswer>>,
@@ -169,6 +173,7 @@ fn same() -> SessionOutcome {
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     }
 }
 
@@ -176,7 +181,7 @@ impl LaneTarget for Fake {
     type Update = Echo;
     type Stats = String;
 
-    fn update(&self, events: &[Queued]) -> Result<Echo, String> {
+    fn update(&self, events: &[Queued]) -> Called<Echo> {
         let events: Vec<Event> = events.iter().map(|q| q.event.clone()).collect();
         if let Some(hold) = self.hold.lock().unwrap().take() {
             hold.entered.send(()).unwrap();
@@ -207,13 +212,13 @@ impl LaneTarget for Fake {
         if let Some(trigger) = failing
             && events.contains(&trigger)
         {
-            return Err(format!("the target fails on {trigger:?}"));
+            return Called::from(Err(format!("the target fails on {trigger:?}")));
         }
-        Ok(Echo {
+        Called::from(Ok(Echo {
             events,
             wake,
             woken,
-        })
+        }))
     }
 
     fn open_session(&self, id: SessionId, _request: &OpenView) -> SessionOutcome {
@@ -264,7 +269,8 @@ impl LaneTarget for Fake {
         Ok(())
     }
 
-    fn honour_view_effects(&self, effects: Vec<torchsnap_gadget_ui::Effect>) {
+    fn honour_view_effects(&self, op: Option<OpId>, effects: Vec<torchsnap_gadget_ui::Effect>) {
+        self.honoured_view_ops.lock().unwrap().push(op);
         self.honoured_view.lock().unwrap().extend(effects);
     }
 
@@ -295,12 +301,18 @@ impl LaneTarget for Fake {
         self.after_close.load(Ordering::SeqCst)
     }
 
-    fn settle_late(&self, events: &[Queued], result: Result<Echo, String>, _took: Duration) {
+    fn settle_late(
+        &self,
+        events: &[Queued],
+        _op: Option<OpId>,
+        result: Result<Echo, String>,
+        _took: Duration,
+    ) {
         let events = events.iter().map(|queued| queued.event.clone()).collect();
         self.late.lock().unwrap().push((events, result));
     }
 
-    fn settle(&self, events: &[Queued], _result: &Result<Echo, String>) {
+    fn settle(&self, events: &[Queued], _op: Option<OpId>, _result: &Result<Echo, String>) {
         if let Some(hook) = &*self.on_settle.lock().unwrap() {
             hook();
         }
@@ -333,6 +345,14 @@ impl LaneTarget for Fake {
 
     fn warn(&self, message: &str) {
         self.warns.lock().unwrap().push(message.to_owned());
+    }
+
+    fn warn_session(&self, session: SessionId, message: &str) {
+        self.warn(message);
+        self.session_warns
+            .lock()
+            .unwrap()
+            .push((session, message.to_owned()));
     }
 
     fn debug(&self, message: &str) {
@@ -1181,6 +1201,7 @@ fn picture_reply(keys: &[&str], sent: &[&str], bytes: &Arc<[u8]>) -> SessionOutc
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     }
 }
 
@@ -1220,6 +1241,7 @@ fn link_reply(url: &str) -> SessionOutcome {
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     }
 }
 
@@ -1376,6 +1398,7 @@ fn a_close_during_an_open_that_fails_calls_nothing_after_it() {
     rig.fake.answer_sessions_with(SessionOutcome {
         reply: Err("cannot open".into()),
         wake_gadget: false,
+        op: None,
     });
     let (entered, release) = rig.fake.hold_next_call();
     let (sink, received) = view_sink();
@@ -1396,6 +1419,7 @@ fn an_open_that_fails_reports_the_reason_and_leaves_no_session() {
     rig.fake.answer_sessions_with(SessionOutcome {
         reply: Err("cannot open".into()),
         wake_gadget: false,
+        op: None,
     });
     let (sink, received) = view_sink();
     let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
@@ -1415,6 +1439,7 @@ fn an_update_returning_err_keeps_the_session_and_its_tree() {
     rig.fake.answer_sessions_with(SessionOutcome {
         reply: Err("no such entry".into()),
         wake_gadget: false,
+        op: None,
     });
     ViewSessions::send(&*rig.lane, id, query("a"), None);
     assert_eq!(
@@ -1447,6 +1472,7 @@ fn a_refused_tree_asks_the_next_call_to_send_it_again() {
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     });
     ViewSessions::send(&*rig.lane, id, query("a"), None);
     assert_eq!(
@@ -1457,6 +1483,7 @@ fn a_refused_tree_asks_the_next_call_to_send_it_again() {
     rig.fake.answer_sessions_with(SessionOutcome {
         reply: Err("busy".into()),
         wake_gadget: false,
+        op: None,
     });
     ViewSessions::send(&*rig.lane, id, query("b"), None);
     received.wait(3);
@@ -1497,6 +1524,7 @@ fn a_result_of_a_session_closed_meanwhile_is_discarded_but_its_wake_runs() {
             ..SessionReply::default()
         }),
         wake_gadget: true,
+        op: None,
     });
     let (entered, release) = rig.fake.hold_next_call();
     ViewSessions::send(&*rig.lane, id, query("a"), None);
@@ -1764,6 +1792,7 @@ fn an_open_that_fails_is_told_closed_and_forgotten() {
     rig.fake.answer_sessions_with(SessionOutcome {
         reply: Err("cannot open".into()),
         wake_gadget: false,
+        op: None,
     });
     let (sink, received) = view_sink();
     ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
@@ -1779,6 +1808,7 @@ fn an_open_that_fails_after_the_launcher_closed_is_told_closed_once() {
     rig.fake.answer_sessions_with(SessionOutcome {
         reply: Err("cannot open".into()),
         wake_gadget: false,
+        op: None,
     });
     let (entered, release) = rig.fake.hold_next_call();
     let (sink, _received) = view_sink();
@@ -1990,6 +2020,7 @@ fn waking(sessions: &[u64]) -> SessionOutcome {
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     }
 }
 
@@ -2075,6 +2106,7 @@ fn a_discarded_result_still_applies_its_wake_but_not_its_subscriptions() {
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     });
     let (entered, release) = rig.fake.hold_next_call();
     ViewSessions::send(&*rig.lane, first, query("a"), None);
@@ -2266,6 +2298,10 @@ fn a_native_task_warning_goes_to_the_target() {
         .native_task(id, TaskSignal::Warning("the task `sync` failed".into()));
 
     assert_eq!(*rig.fake.warns.lock().unwrap(), ["the task `sync` failed"]);
+    assert_eq!(
+        *rig.fake.session_warns.lock().unwrap(),
+        [(id, "the task `sync` failed".to_owned())]
+    );
 }
 
 #[test]
@@ -2281,6 +2317,7 @@ fn a_valid_tree_raises_the_version() {
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     });
     ViewSessions::send(&*rig.lane, id, query("a"), None);
     assert_eq!(received.wait(2)[1], "update 1 v1 c1 Update");
@@ -2375,6 +2412,7 @@ fn an_open_that_fails_after_the_lane_closed_is_owed_nothing() {
     rig.fake.answer_sessions_with(SessionOutcome {
         reply: Err("cannot open".into()),
         wake_gadget: false,
+        op: None,
     });
     let (entered, release) = rig.fake.hold_next_call();
     let (sink, _received) = view_sink();
@@ -2421,6 +2459,11 @@ fn a_second_close_of_the_lane_sends_no_second_end() {
 fn a_rebuild_keeps_its_message_and_hands_gadget_wide_effects_to_the_target() {
     use torchsnap_gadget_ui::Effect;
     let rig = rig();
+    let call = torchsnap_console::Collector::new(true)
+        .log()
+        .op("gadget.ui.open");
+    let op = call.id();
+    assert!(op.is_some(), "an enabled console numbers its operations");
     rig.fake.answer_sessions_with(SessionOutcome {
         reply: Ok(SessionReply {
             tree: TreeReply::Same,
@@ -2433,6 +2476,7 @@ fn a_rebuild_keeps_its_message_and_hands_gadget_wide_effects_to_the_target() {
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op,
     });
     let (sink, received) = view_sink();
     let mut open = request("list");
@@ -2447,10 +2491,20 @@ fn a_rebuild_keeps_its_message_and_hands_gadget_wide_effects_to_the_target() {
         *rig.fake.honoured_view.lock().unwrap(),
         [Effect::RerunQuery]
     );
+    assert_eq!(
+        *rig.fake.honoured_view_ops.lock().unwrap(),
+        [op],
+        "the gadget-wide effects name the operation of the view call"
+    );
     let warns = rig.fake.warns.lock().unwrap().clone();
     assert_eq!(
         warns,
         ["Dropped the dismiss effect of a view's rebuild: it has no meaning there"]
+    );
+    assert_eq!(
+        rig.fake.session_warns.lock().unwrap().len(),
+        1,
+        "the drop is about the session that asked for the rebuild"
     );
 }
 
@@ -2471,18 +2525,26 @@ fn a_held_back_footer_line_of_a_view_is_recorded() {
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     });
     let (sink, _messages) = tokio::sync::mpsc::unbounded_channel();
     let mut open = request("list");
     open.rebuild = true;
 
-    ViewSessions::open(&*rig.lane, open, sink).expect("opens");
+    let id = ViewSessions::open(&*rig.lane, open, sink).expect("opens");
     assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     let warns = rig.fake.warns.lock().unwrap().clone();
     assert!(
         warns.contains(&"Held back a view's footer line (one per 2 s): and again".to_owned()),
         "{warns:?}"
+    );
+    assert!(
+        rig.fake.session_warns.lock().unwrap().contains(&(
+            id,
+            "Held back a view's footer line (one per 2 s): and again".to_owned()
+        )),
+        "the line is about the session that held it"
     );
 }
 
@@ -2502,6 +2564,7 @@ fn the_footer_lines_held_since_the_last_record_are_named_when_the_view_closes() 
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     });
     let (sink, _messages) = tokio::sync::mpsc::unbounded_channel();
     let mut open = request("list");
@@ -2516,6 +2579,13 @@ fn the_footer_lines_held_since_the_last_record_are_named_when_the_view_closes() 
     assert!(
         warns.contains(&"1 more footer line of a view was held back before it ended".to_owned()),
         "{warns:?}"
+    );
+    assert!(
+        rig.fake.session_warns.lock().unwrap().contains(&(
+            id,
+            "1 more footer line of a view was held back before it ended".to_owned()
+        )),
+        "the line is about the session that ended"
     );
 }
 
@@ -2535,11 +2605,12 @@ fn the_footer_lines_held_since_the_last_record_are_named_when_the_gadget_goes() 
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     });
     let (sink, _messages) = tokio::sync::mpsc::unbounded_channel();
     let mut open = request("list");
     open.rebuild = true;
-    ViewSessions::open(&*rig.lane, open, sink).expect("opens");
+    let id = ViewSessions::open(&*rig.lane, open, sink).expect("opens");
     assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     rig.lane.close();
@@ -2548,6 +2619,13 @@ fn the_footer_lines_held_since_the_last_record_are_named_when_the_gadget_goes() 
     assert!(
         warns.contains(&"1 more footer line of a view was held back before it ended".to_owned()),
         "{warns:?}"
+    );
+    assert!(
+        rig.fake.session_warns.lock().unwrap().contains(&(
+            id,
+            "1 more footer line of a view was held back before it ended".to_owned()
+        )),
+        "the line is about the session that was open when the gadget went"
     );
 }
 
@@ -2562,6 +2640,7 @@ fn an_open_without_the_users_stamp_may_ask_only_what_a_rebuild_may() {
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     });
     let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
     // Neither a rebuild nor stamped: no user asked for this open.
@@ -2593,6 +2672,7 @@ fn wake_gadget_runs_one_gadget_scope_update_without_events() {
             ..SessionReply::default()
         }),
         wake_gadget: true,
+        op: None,
     });
     ViewSessions::send(&*rig.lane, id, query("a"), None);
 
@@ -2614,6 +2694,7 @@ fn subscribing(subscriptions: Vec<ViewSubscription>) -> SessionOutcome {
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     }
 }
 
@@ -2668,7 +2749,7 @@ fn a_seventeenth_session_timer_is_dropped_with_a_warning() {
             .map(|index| every(&format!("t{index:02}"), 500))
             .collect(),
     ));
-    open_session(&rig);
+    let (id, _received) = open_session(&rig);
     assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     assert_eq!(rig.timers.delays().len(), 16);
@@ -2678,6 +2759,15 @@ fn a_seventeenth_session_timer_is_dropped_with_a_warning() {
         warns[0].contains("a view keeps at most 16 timers"),
         "{warns:?}"
     );
+    let about: Vec<_> = rig
+        .fake
+        .session_warns
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(session, _)| *session)
+        .collect();
+    assert_eq!(about, [id], "the warning is about the view's session");
 }
 
 #[test]
@@ -2726,6 +2816,7 @@ fn a_refused_tree_still_updates_the_subscriptions() {
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     });
     open_session(&rig);
     assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
@@ -2755,6 +2846,7 @@ fn an_update_tells_the_launcher_whether_the_view_subscribes_to_the_selection() {
     rig.fake.answer_sessions_with(SessionOutcome {
         reply: Err("broke".into()),
         wake_gadget: false,
+        op: None,
     });
     ViewSessions::send(&*rig.lane, id, query("a"), None);
     rig.fake.wait_order(2);
@@ -2873,6 +2965,10 @@ fn the_65th_undelivered_message_is_dropped() {
         warns,
         ["Dropped a notify for 1 sessions: each holds 64 undelivered messages"]
     );
+    assert!(
+        rig.fake.session_warns.lock().unwrap().is_empty(),
+        "a notify reaches every session, so its warning is about none"
+    );
 
     rig.clock.advance(NOTIFY_DELAY);
     rig.timers.fire_all();
@@ -2914,8 +3010,8 @@ impl LaneTarget for Bare {
     type Update = ();
     type Stats = ();
 
-    fn update(&self, _events: &[Queued]) -> Result<(), String> {
-        Ok(())
+    fn update(&self, _events: &[Queued]) -> Called<()> {
+        Called::from(Ok(()))
     }
 
     fn stats(&self, _item: &str) -> Result<(), String> {
@@ -2926,9 +3022,16 @@ impl LaneTarget for Bare {
         false
     }
 
-    fn settle(&self, _events: &[Queued], _result: &Result<(), String>) {}
+    fn settle(&self, _events: &[Queued], _op: Option<OpId>, _result: &Result<(), String>) {}
 
-    fn settle_late(&self, _events: &[Queued], _result: Result<(), String>, _took: Duration) {}
+    fn settle_late(
+        &self,
+        _events: &[Queued],
+        _op: Option<OpId>,
+        _result: Result<(), String>,
+        _took: Duration,
+    ) {
+    }
 
     fn deliver(&self, _id: RequestId) -> bool {
         true
@@ -2955,7 +3058,7 @@ impl LaneTarget for Bare {
         Ok(())
     }
 
-    fn honour_view_effects(&self, _effects: Vec<torchsnap_gadget_ui::Effect>) {}
+    fn honour_view_effects(&self, _op: Option<OpId>, _effects: Vec<torchsnap_gadget_ui::Effect>) {}
 
     fn warn(&self, _message: &str) {}
 
@@ -3304,6 +3407,7 @@ fn an_activation_of_a_painted_action_is_taken_and_reaches_the_view_as_an_action(
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     });
     ViewSessions::send(&*rig.lane, id, query("a"), None);
     received.wait(2);

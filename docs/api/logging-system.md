@@ -311,6 +311,7 @@ target is the dotted name in the first column.
 | `gadget.shortcut` | Error | The handler of a gadget's global shortcut failed |
 | `shortcuts.register` | Warn | A global shortcut could not be registered, with the settings `key` |
 | `gadget.cap.command` | Warn | The spawn directory of a command call could not be removed |
+| `gadget.database` | Debug | The open of a gadget's database ended: `Opened the database of <name>` or `Did not open the database of <name>`, with the duration. The migration notes of `gadget.cap.sql` carry its operation |
 | `gadget.cap.sql` | Info | A gadget's database is still opening, its migrations have run for the seconds it names (after 2 s, then every 30 s); then, only after such a record, the database opened after the time it names, or the migrations were stopped by a turn-off |
 | `gadget.cap.sql` | Warn | Opening a gadget's database that got a "still opening" record failed after the time it names, with the error |
 | `console.enabled` | Info | The console was switched on: "Collecting records from now on" |
@@ -383,6 +384,35 @@ marker, the warning that the skipped version could not be saved and the swap
 records of the platform are in the same thread. A check that finds nothing,
 and a check that fails, know no version: they write no thread, and neither
 does the warning that the time of the last check could not be saved.
+
+Every `gadget.update` call that takes a timer tick is in the thread
+`timer:<key>`, `<key>` being the key the gadget gave the timer, and every
+call that takes a scheduled task is in `task:<name>`, together with the
+`gadget.task` record of the task. The warning about a tick the gadget could
+not take is in the timer's thread. Setting and stopping a timer write no
+record. A view's own timers set no thread.
+
+The records written after a call about what it caused carry that call's
+operation: the `gadget.task` record, the `gadget.lane` warning about an event
+the gadget could not take, the record of an action that answered after its
+caller stopped waiting, and the `gadget.effect` records of dropped effects,
+in a background call, a view call or a result action, and the records about
+the effects a view call asks of the gadget as a whole. A call that started
+while the console was off has no operation. The effects of a search that
+succeeded are dropped without one.
+
+The open of a gadget's database is the operation `gadget.database`. It writes
+one Debug record when the open ends, `Opened the database of <name>` or
+`Did not open the database of <name>`, with the duration. The `gadget.cap.sql`
+notes about the migrations carry the same operation, so the operation chip
+shows them together.
+
+The `gadget.lane` warnings about one view are in the thread `session:<n>`: the
+16-timer cap, the other subscribe warnings, the held footer lines (also those
+counted when the view ends or the gadget goes off), the drops of a view call's
+effects and the warnings a native view's call raised. A warning about the lane
+as a whole, such as a dropped notify for several sessions or a gadget that
+asked to be called again 200 times, is in no thread.
 
 A trap is one call, so the records after it share that call's operation and
 no thread: the error record of the failed call, the `gadget.crash` record

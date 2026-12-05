@@ -21,13 +21,13 @@ use torchsnap_gadget_ui::{Effect, ViewInfo};
 
 use super::guest_lane::{RuntimeTimers, ViewTrees, open_view_link, take_images, take_view};
 use super::runtime::clock::{Clock, SystemClock};
-use super::runtime::lane::{GadgetLane, LaneConfig, LaneTarget, Queued};
+use super::runtime::lane::{Called, GadgetLane, LaneConfig, LaneTarget, Queued};
 use super::runtime::requests::RequestId;
-use torchsnap_console::{Level, Log};
+use torchsnap_console::{Level, Log, OpId};
 use torchsnap_host_api::gadget_contract::GadgetEffectSink;
 use torchsnap_host_api::views::{
     EndReason, ErasedUi, HostView, NativeEvent, NativeReply, OpenView, QueuedEvent, SessionId,
-    SessionOutcome, SessionReply, TreeReply, UiQueued, ViewSessions,
+    SessionOutcome, SessionReply, TreeReply, UiQueued, ViewSessions, session_thread,
 };
 
 pub type NativeLane = GadgetLane<NativeUiTarget>;
@@ -46,7 +46,7 @@ impl NativeUiTarget {
     fn outcome(&self, id: SessionId, reply: Result<NativeReply, String>) -> SessionOutcome {
         let reply = reply.map(|native| {
             for warning in &native.warnings {
-                self.warn(warning);
+                self.warn_session(id, warning);
             }
             let tree = match &native.tree {
                 None => TreeReply::Same,
@@ -64,6 +64,7 @@ impl NativeUiTarget {
         SessionOutcome {
             reply,
             wake_gadget: false,
+            op: None,
         }
     }
 }
@@ -74,8 +75,8 @@ impl LaneTarget for NativeUiTarget {
 
     // The lane of a native gadget carries sessions only: nothing queues a
     // gadget-scope job on it.
-    fn update(&self, _events: &[Queued]) -> Result<(), String> {
-        Ok(())
+    fn update(&self, _events: &[Queued]) -> Called<()> {
+        Called::from(Ok(()))
     }
 
     fn stats(&self, _item: &str) -> Result<(), String> {
@@ -86,9 +87,16 @@ impl LaneTarget for NativeUiTarget {
         false
     }
 
-    fn settle(&self, _events: &[Queued], _result: &Result<(), String>) {}
+    fn settle(&self, _events: &[Queued], _op: Option<OpId>, _result: &Result<(), String>) {}
 
-    fn settle_late(&self, _events: &[Queued], _result: Result<(), String>, _took: Duration) {}
+    fn settle_late(
+        &self,
+        _events: &[Queued],
+        _op: Option<OpId>,
+        _result: Result<(), String>,
+        _took: Duration,
+    ) {
+    }
 
     fn deliver(&self, _id: RequestId) -> bool {
         false
@@ -133,7 +141,7 @@ impl LaneTarget for NativeUiTarget {
         self.ui.close(id);
     }
 
-    fn honour_view_effects(&self, effects: Vec<Effect>) {
+    fn honour_view_effects(&self, _op: Option<OpId>, effects: Vec<Effect>) {
         match &self.sink {
             // They are gadget-wide, so they carry no stamp.
             Some(sink) => sink.apply(&self.gadget_id, None, effects),
@@ -145,6 +153,16 @@ impl LaneTarget for NativeUiTarget {
 
     fn warn(&self, message: &str) {
         self.console.write(
+            Level::Warn,
+            "gadget.lane",
+            message.to_owned(),
+            Vec::new(),
+            None,
+        );
+    }
+
+    fn warn_session(&self, session: SessionId, message: &str) {
+        self.console.with_thread(session_thread(session)).write(
             Level::Warn,
             "gadget.lane",
             message.to_owned(),

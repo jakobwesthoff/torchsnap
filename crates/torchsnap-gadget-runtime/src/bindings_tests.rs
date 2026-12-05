@@ -112,7 +112,11 @@ fn every_wit_effect_decodes_to_the_model_effect_of_the_same_case() {
         }),
     ];
 
-    let outcome = outcome_of(vec![wit], &torchsnap_console::Collector::new(true).log());
+    let outcome = outcome_of(
+        vec![wit],
+        &torchsnap_console::Collector::new(true).log(),
+        None,
+    );
 
     assert_eq!(outcome.host, None);
     assert_eq!(
@@ -255,7 +259,7 @@ fn an_unknown_extension_drops_its_command_and_keeps_the_next() {
         vec![Wit::ShowMessage("kept".into())],
     ];
 
-    let outcome = outcome_of(groups, &collector.log().for_gadget("things"));
+    let outcome = outcome_of(groups, &collector.log().for_gadget("things"), None);
 
     assert_eq!(outcome.effects, [Effect::ShowMessage("kept".into())]);
     let records: Vec<_> = collector
@@ -275,6 +279,25 @@ fn an_unknown_extension_drops_its_command_and_keeps_the_next() {
 }
 
 #[test]
+fn the_record_of_dropped_commands_joins_the_operation_the_outcome_names() {
+    let collector = torchsnap_console::Collector::new(true);
+    let call = collector.log().op("gadget.update");
+    let op = call.id();
+    assert!(op.is_some(), "an enabled console numbers its operations");
+
+    let outcome = outcome_of(vec![vec![extension("later", false)]], &collector.log(), op);
+    call.finish("done");
+
+    assert_eq!(outcome.op, op);
+    let record = collector
+        .records()
+        .into_iter()
+        .find(|record| record.target == "gadget.effect")
+        .expect("the drop is written");
+    assert_eq!(record.op, op);
+}
+
+#[test]
 fn several_dropped_commands_make_one_record_with_the_counts_per_kind() {
     use torchsnap::gadget::ui_types::Effect as Wit;
 
@@ -286,7 +309,7 @@ fn several_dropped_commands_make_one_record_with_the_counts_per_kind() {
         vec![extension("a", false), Wit::RerunQuery, Wit::ClearProblem],
     ];
 
-    let outcome = outcome_of(groups, &collector.log());
+    let outcome = outcome_of(groups, &collector.log(), None);
 
     assert_eq!(outcome.effects.len(), 1);
     let records: Vec<_> = collector
@@ -310,7 +333,7 @@ fn the_record_of_dropped_commands_names_eight_kinds_and_counts_the_rest() {
         .collect();
     groups.push(vec![extension(&"x".repeat(300), false)]);
 
-    let outcome = outcome_of(groups, &collector.log());
+    let outcome = outcome_of(groups, &collector.log(), None);
 
     assert!(outcome.effects.is_empty());
     let records: Vec<_> = collector
@@ -342,6 +365,7 @@ fn a_long_kind_is_cut_in_the_record_of_dropped_commands() {
     let outcome = outcome_of(
         vec![vec![extension(&"y".repeat(500), false)]],
         &collector.log(),
+        None,
     );
     assert!(outcome.effects.is_empty());
     let message = collector
@@ -386,6 +410,7 @@ fn the_host_drops_a_command_by_the_rule_of_the_model_crate() {
         let outcome = outcome_of(
             vec![vec![effect]],
             &torchsnap_console::Collector::new(true).log(),
+            None,
         );
         assert_eq!(!outcome.effects.is_empty(), kept);
     }
@@ -398,7 +423,7 @@ fn an_optional_extension_leaves_its_command_whole() {
     let collector = torchsnap_console::Collector::new(true);
     let groups = vec![vec![Wit::Dismiss, extension("later", true)]];
 
-    let outcome = outcome_of(groups, &collector.log());
+    let outcome = outcome_of(groups, &collector.log(), None);
 
     assert_eq!(outcome.effects.len(), 2);
     assert!(
@@ -419,7 +444,7 @@ fn commands_without_an_extension_keep_their_effects_in_order() {
         vec![],
         vec![Wit::ShowMessage("m".into())],
     ];
-    let outcome = outcome_of(groups, &torchsnap_console::Collector::new(true).log());
+    let outcome = outcome_of(groups, &torchsnap_console::Collector::new(true).log(), None);
     assert_eq!(
         outcome.effects,
         [
@@ -433,7 +458,10 @@ fn commands_without_an_extension_keep_their_effects_in_order() {
 #[test]
 fn an_empty_wit_answer_is_an_outcome_without_effects() {
     let console = torchsnap_console::Collector::new(true).log();
-    assert_eq!(outcome_of(vec![], &console), native::NativeOutcome::none());
+    assert_eq!(
+        outcome_of(vec![], &console, None),
+        native::NativeOutcome::none()
+    );
 }
 
 #[test]

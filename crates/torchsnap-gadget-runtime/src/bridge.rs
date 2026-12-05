@@ -37,15 +37,14 @@ use super::manifest::prefix_rules::{self, PrefixContext};
 use super::manifest::{Manifest, api};
 use torchsnap_console::{Level, Log};
 
-use super::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use super::bindings::outcome_of;
 use super::guest_lane::{
-    GuestLane, GuestTarget, LaneLink, RuntimeTimers, SlotLinks, TickSource, ViewTrees,
+    GuestLane, GuestTarget, GuestUpdate, LaneLink, RuntimeTimers, SlotLinks, TickSource, ViewTrees,
 };
 use super::judge::judge_settings_action;
 use super::published_catalog::PublishedCatalog;
 use super::runtime::clock::SystemClock;
-use super::runtime::instance::{GuestCallFailed, is_guest_call_failure};
+use super::runtime::instance::{GuestCallFailed, Traced, is_guest_call_failure};
 use super::runtime::lane::{Event, GadgetLane, LaneConfig, LaneError, LaneTarget, Queued};
 use super::runtime::requests::RequestTable;
 use super::runtime::{CachedComponent, SqlConfig, WasmGadgetInstance, WasmRuntime};
@@ -678,7 +677,7 @@ impl InstanceSlot {
     /// owed, once per skip run.
     fn pay_owed_search(&self) {
         if self.search_owed.swap(false, Ordering::SeqCst) {
-            self.honour(None, vec![torchsnap_gadget_ui::Effect::RerunQuery]);
+            self.honour(None, None, vec![torchsnap_gadget_ui::Effect::RerunQuery]);
         }
     }
 
@@ -706,12 +705,13 @@ impl SlotLinks for InstanceSlot {
     fn honour(
         &self,
         stamp: Option<torchsnap_host_api::user_stamp::UserStamp>,
+        op: Option<torchsnap_console::OpId>,
         effects: Vec<torchsnap_gadget_ui::Effect>,
     ) {
         match self.effect_sink.get() {
             Some(sink) => sink.apply(&self.gadget_id, stamp, effects),
             None => torchsnap_console::record!(
-                self.console,
+                self.console.with_op(op),
                 Debug,
                 "gadget.effect",
                 count = effects.len() as u64;
@@ -1285,7 +1285,7 @@ impl WasmGadgetBridge {
         call: &str,
         event: Event,
         stamp: Option<torchsnap_host_api::user_stamp::UserStamp>,
-    ) -> anyhow::Result<GadgetUpdate> {
+    ) -> anyhow::Result<GuestUpdate> {
         let (Some(instance), Some(lane)) = (self.current_instance(), self.slot.lane()) else {
             self.log_dispatched_while_disabled(&format!("{call}()"));
             anyhow::bail!("{call}() called on disabled gadget");
@@ -1437,11 +1437,16 @@ impl WasmGadgetBridge {
         &self,
         cap: &torchsnap_caps::SqlStorageCap,
     ) -> anyhow::Result<torchsnap_storage::GuestDatabase> {
+        // No other operation spans the open: the guest's `enable` starts
+        // after it. This one holds the migration notes together with the
+        // end of the open, and the console's watchdog can name it while
+        // the migrations run.
+        let op = self.console.op("gadget.database");
         let watch = Arc::new(MigrationWatch {
             started: std::time::Instant::now(),
             every: self.migration_notices.every,
             timers: Arc::clone(&self.migration_notices.timers),
-            console: self.console.clone(),
+            console: self.console.with_op(op.id()),
             gadget_name: self.manifest.gadget.name.clone(),
             state: Mutex::default(),
         });
@@ -1452,6 +1457,12 @@ impl WasmGadgetBridge {
         self.probe.before_database(self);
         let opened = cap.open_cut_by(Some(&self.slot.abort_requested));
         watch.finish(&opened, self.slot.abort_requested.load(Ordering::SeqCst));
+        // The error of a failed open reaches the console through `start_up`.
+        let name = &self.manifest.gadget.name;
+        match &opened {
+            Ok(_) => op.finish_at(Level::Debug, format!("Opened the database of {name}")),
+            Err(_) => op.finish_at(Level::Debug, format!("Did not open the database of {name}")),
+        }
         opened
     }
 
@@ -1496,15 +1507,16 @@ impl WasmGadgetBridge {
         let mut wake = false;
         let lane = self.slot.lane();
         if instance.exports.gadget_events.is_some() {
-            let update = instance
-                .update(&[])
+            let Traced { result, op } = instance.update_traced(&[]);
+            let update = result
                 .context("ask the gadget for its first update")?
                 .map_err(|message| {
                     anyhow::anyhow!("the gadget's first update failed: {message}")
                 })?;
             wake = update.wake_gadget;
             if let Some(lane) = &lane {
-                lane.target().settle(&[], &Ok(update));
+                lane.target()
+                    .settle(&[], op, &Ok(GuestUpdate { update, op }));
             }
         }
         Ok(wake)
@@ -1776,10 +1788,11 @@ impl Gadget for WasmGadgetBridge {
             Event::SettingsAction(item.to_owned()),
             None,
         )?;
-        let judged = judge_settings_action(outcome_of(update.effects, &self.console).effects);
+        let outcome = outcome_of(update.update.effects, &self.console, update.op);
+        let judged = judge_settings_action(outcome.effects);
         for (name, count) in &judged.dropped {
             torchsnap_console::record!(
-                self.console,
+                self.console.with_op(update.op),
                 Warn,
                 "gadget.effect",
                 effect = *name,
@@ -1788,7 +1801,7 @@ impl Gadget for WasmGadgetBridge {
             );
         }
         if !judged.honoured.is_empty() {
-            self.slot.honour(None, judged.honoured);
+            self.slot.honour(None, update.op, judged.honoured);
         }
         // A blank text would read as success on the page, which shows the
         // message as the item's error only when there is one.
@@ -1888,7 +1901,7 @@ impl Gadget for WasmGadgetBridge {
             Event::Shortcut(shortcut_id.to_owned()),
             stamp,
         )?;
-        Ok(outcome_of(update.effects, &self.console))
+        Ok(outcome_of(update.update.effects, &self.console, update.op))
     }
 
     fn search_prefixes(&self) -> Arc<[String]> {
@@ -1951,7 +1964,7 @@ impl ErasedSearch for WasmGadgetBridge {
         stamp: Option<torchsnap_host_api::user_stamp::UserStamp>,
     ) -> anyhow::Result<NativeOutcome> {
         let update = self.run_alone("execute", Event::Action(command.to_owned()), stamp)?;
-        Ok(outcome_of(update.effects, &self.console))
+        Ok(outcome_of(update.update.effects, &self.console, update.op))
     }
 
     fn search(&self, query: &str, matched_prefix: Option<&str>) -> Option<GadgetResponse> {

@@ -163,10 +163,16 @@ const MAX_KIND_TEXT_BYTES: usize = 64;
 /// extension), is dropped whole, and the other commands stay. The drops of
 /// one call are one warn record with their counts per extension kind. A
 /// gadget has no way to ask for the host's own share (quit, devtools).
+///
+/// `op` is the console operation of the call that answered. The record of
+/// the drops joins it, and the outcome carries it on for what the host
+/// writes about the effects later.
 pub(crate) fn outcome_of(
     commands: Vec<Vec<torchsnap::gadget::ui_types::Effect>>,
     console: &torchsnap_console::Log,
+    op: Option<torchsnap_console::OpId>,
 ) -> native::NativeOutcome {
+    let console = &console.with_op(op);
     /// What one extension kind cost the call: commands and effects dropped.
     struct Dropped {
         kind: String,
@@ -243,6 +249,7 @@ pub(crate) fn outcome_of(
     native::NativeOutcome {
         effects,
         host: None,
+        op,
     }
 }
 

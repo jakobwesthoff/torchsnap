@@ -32,6 +32,7 @@ fn ok() -> SessionOutcome {
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     }
 }
 
@@ -275,6 +276,7 @@ fn valid(tag: &str) -> SessionOutcome {
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     }
 }
 
@@ -1006,6 +1008,30 @@ fn a_session_that_held_nothing_since_its_record_ends_without_one() {
     assert_eq!(held.end(SessionId(1)), None);
 }
 
+/// The gadget going off names each session's lines with the session, so
+/// the console can write them in the session's thread.
+#[test]
+fn ending_every_session_names_each_one_that_held_lines() {
+    let clock = crate::runtime::clock::FakeClock::new();
+    let notes = GadgetNotes::new(Arc::clone(&clock) as Arc<dyn crate::runtime::clock::Clock>);
+    let mut held = HeldLines::default();
+    let mut talkative = update_saying(2, None, &["one", "two", "three"]);
+    limit_lines(&notes, &mut held, clock.now(), &mut talkative);
+    let mut quiet = update_saying(1, None, &["one", "two"]);
+    limit_lines(&notes, &mut held, clock.now(), &mut quiet);
+
+    let ended = held.end_all();
+
+    assert_eq!(
+        ended,
+        [(
+            SessionId(2),
+            "1 more footer line of a view was held back before it ended".to_owned()
+        )]
+    );
+    assert!(held.end_all().is_empty(), "the sessions left the table");
+}
+
 #[test]
 fn a_held_back_failure_line_writes_no_record() {
     let clock = crate::runtime::clock::FakeClock::new();
@@ -1065,6 +1091,7 @@ fn reply_with(tree: Arc<ViewTree>) -> SessionOutcome {
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     }
 }
 
@@ -1282,6 +1309,7 @@ fn a_failed_call_asks_nothing_more_and_the_same_ask_runs_again() {
     let failed = SessionOutcome {
         reply: Err("the view failed".into()),
         wake_gadget: false,
+        op: None,
     };
     sessions.finish(SessionId(1), &work, Ok(Some(failed)), false);
     assert!(
@@ -1425,6 +1453,7 @@ fn pictures(tree_keys: Option<&[&str]>, images: Vec<(&str, Arc<[u8]>)>) -> Sessi
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     }
 }
 
@@ -1604,6 +1633,7 @@ fn a_bytes_key_and_an_asset_of_the_same_name_are_two_images() {
             ..SessionReply::default()
         }),
         wake_gadget: false,
+        op: None,
     };
     let shown = images_after(&mut sessions, outcome);
     assert_eq!(&*shown[&ImageSource::Key("asset:a.png".into())], b"bytes");
@@ -1854,6 +1884,7 @@ fn a_call_that_ends_after_its_slot_left_the_table_still_passes_on_its_wakes() {
             ..SessionReply::default()
         }),
         wake_gadget: true,
+        op: None,
     };
 
     let finished = sessions.finish(SessionId(1), &work, Ok(Some(outcome)), false);

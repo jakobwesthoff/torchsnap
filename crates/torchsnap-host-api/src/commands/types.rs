@@ -37,6 +37,10 @@ pub enum HostEffect {
 pub struct NativeOutcome {
     pub effects: Vec<Effect>,
     pub host: Option<HostEffect>,
+    /// The console operation of the call that answered, so the records the
+    /// host writes about these effects join it. `None` for a gadget that
+    /// has no such call and while the console is off.
+    pub op: Option<torchsnap_console::OpId>,
 }
 
 impl NativeOutcome {
@@ -45,6 +49,7 @@ impl NativeOutcome {
         Self {
             effects: Vec::new(),
             host: None,
+            op: None,
         }
     }
 
@@ -53,6 +58,7 @@ impl NativeOutcome {
         Self {
             effects: vec![Effect::Dismiss],
             host: None,
+            op: None,
         }
     }
 
@@ -61,6 +67,7 @@ impl NativeOutcome {
         Self {
             effects: vec![Effect::OpenSettings],
             host: None,
+            op: None,
         }
     }
 
@@ -69,6 +76,7 @@ impl NativeOutcome {
         Self {
             effects: vec![Effect::OpenView(ViewRequest::named(view))],
             host: None,
+            op: None,
         }
     }
 
@@ -79,6 +87,7 @@ impl NativeOutcome {
         Self {
             effects: Vec::new(),
             host: Some(host),
+            op: None,
         }
     }
 

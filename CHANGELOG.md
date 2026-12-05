@@ -26,8 +26,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warning about an unsaved switch) share the operation of the call that
   trapped, so the operation chip shows them together. The records of one
   gadget install are in the thread `install:<id>`, and those of one update of
-  Torchsnap are in `update:<version>`. Timers, tasks and database migrations
-  do not put records into threads yet.
+  Torchsnap are in `update:<version>`. A call that takes a timer tick is in
+  `timer:<key>`, and a call that takes a scheduled task is in `task:<name>`,
+  with the task's own record. The records written after a call about what it
+  caused (the record of a task, the warning about an event the gadget could not
+  take, the dropped effects and the record of a late answer) share the
+  operation of that call. The opening of a gadget's database is an operation
+  of its own, and the notes about its migrations share it. The warnings the
+  lane writes about one view, such as the timer cap and the held footer lines,
+  are in the thread `session:<n>`.
 
 - The developer console now also records the steps of an update and of a
   gadget install that went well, at the Info level. An update writes that the

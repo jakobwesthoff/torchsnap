@@ -526,6 +526,36 @@ fn a_warning_of_a_native_view_call_reaches_the_gadgets_console() {
         .expect("the warning is on the console");
     assert_eq!(record.target, "gadget.lane");
     assert_eq!(record.gadget.as_deref(), Some("notes"));
+    assert_eq!(
+        record.threads,
+        [torchsnap_host_api::views::session_thread(id)],
+        "the warning is about the session whose call raised it"
+    );
+}
+
+#[test]
+fn a_warning_about_a_session_is_in_its_thread_and_any_other_is_in_none() {
+    let collector = Collector::new(true);
+    let (target, _notes) = target_with(&collector, None, None);
+
+    target.warn_session(SessionId(4), "about a view");
+    target.warn("about the gadget");
+
+    let records = lane_records(&collector);
+    let threads: Vec<_> = records
+        .iter()
+        .map(|record| (record.message.as_str(), record.threads.clone()))
+        .collect();
+    assert_eq!(
+        threads,
+        [
+            (
+                "about a view",
+                vec![torchsnap_host_api::views::session_thread(SessionId(4))]
+            ),
+            ("about the gadget", vec![]),
+        ]
+    );
 }
 
 #[test]
@@ -533,14 +563,14 @@ fn the_lane_target_of_a_native_gadget_has_no_gadget_scope_work() {
     let collector = Collector::new(true);
     let (target, _notes) = target_with(&collector, None, None);
 
-    assert_eq!(target.update(&[]), Ok(()));
+    assert_eq!(target.update(&[]).result, Ok(()));
     assert_eq!(
         target.stats("anything"),
         Err("a native gadget's view lane has no stats".to_owned())
     );
     assert!(!NativeUiTarget::wants_wake(&()));
-    target.settle(&[], &Ok(()));
-    target.settle_late(&[], Err("late".into()), Duration::from_secs(1));
+    target.settle(&[], None, &Ok(()));
+    target.settle_late(&[], None, Err("late".into()), Duration::from_secs(1));
     assert!(
         !target.deliver(7),
         "no request of a native view is waited on"
@@ -634,7 +664,7 @@ fn gadget_wide_effects_of_a_native_view_go_to_the_hosts_sink_without_a_stamp() {
     let (sink, applied, _heard) = recording_sink();
     let (target, _notes) = target_with(&collector, Some(sink), None);
 
-    target.honour_view_effects(vec![Effect::RerunQuery]);
+    target.honour_view_effects(None, vec![Effect::RerunQuery]);
 
     assert_eq!(
         *applied.lock().unwrap(),
@@ -648,7 +678,7 @@ fn gadget_wide_effects_without_a_sink_are_dropped_with_a_debug_record() {
     let collector = Collector::new(true);
     let (target, _notes) = target_with(&collector, None, None);
 
-    target.honour_view_effects(vec![Effect::RerunQuery]);
+    target.honour_view_effects(None, vec![Effect::RerunQuery]);
 
     let records = lane_records(&collector);
     assert_eq!(records.len(), 1, "{records:?}");

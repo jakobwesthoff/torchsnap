@@ -419,6 +419,9 @@ pub struct SessionOutcome {
     pub reply: Result<SessionReply, String>,
     /// A gadget-scope task was woken: the lane calls the gadget next.
     pub wake_gadget: bool,
+    /// The console operation of the call, so the records the host writes
+    /// about its effects join it. `None` while the console is off.
+    pub op: Option<torchsnap_console::OpId>,
 }
 
 /// What the host does with the effects of one view call.

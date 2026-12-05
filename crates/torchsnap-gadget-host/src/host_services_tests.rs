@@ -3577,6 +3577,7 @@ fn outcome_of(effects: Vec<Effect>) -> NativeOutcome {
     NativeOutcome {
         effects,
         host: None,
+        op: None,
     }
 }
 
@@ -3815,10 +3816,29 @@ fn a_result_action_keeps_the_order_of_what_it_keeps() {
 }
 
 #[test]
+fn the_drop_records_of_a_result_action_join_the_operation_of_the_call_that_answered() {
+    let call = Collector::new(true).log().op("gadget.update");
+    let op = call.id();
+    assert!(op.is_some(), "an enabled console numbers its operations");
+    let mut outcome = outcome_of(vec![Effect::CloseView]);
+    outcome.op = op;
+
+    let (_, _, records) = execute_with(outcome);
+
+    let drops: Vec<_> = records
+        .iter()
+        .filter(|record| record.target == "gadget.effect")
+        .collect();
+    assert_eq!(drops.len(), 1, "{drops:?}");
+    assert_eq!(drops[0].op, op);
+}
+
+#[test]
 fn the_host_share_runs_before_the_effects_and_both_reach_their_targets() {
     let outcome = NativeOutcome {
         effects: Vec::new(),
         host: Some(HostEffect::ShowDevtools),
+        op: None,
     };
     let (calls, effects, _) = execute_with(outcome);
 

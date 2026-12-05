@@ -36,6 +36,7 @@ use std::time::{Duration, Instant};
 use super::clock::Clock;
 use super::requests::{RequestId, Stamp};
 use crate::gadget_notes::GadgetNotes;
+use torchsnap_console::OpId;
 use torchsnap_gadget_ui::link::ValidLink;
 use torchsnap_host_api::views::{
     Activated, CollectionExcerpt, EndReason, HostView, LinkRefused, MAX_WOKEN, OpenRefused,
@@ -106,13 +107,39 @@ pub fn call_stamp(events: &[Queued]) -> Option<Stamp> {
         .max_by_key(|stamp| stamp.value)
 }
 
+/// The console thread of a gadget's timer: the calls its ticks start are in
+/// it, whichever tick it is.
+pub(crate) fn timer_thread(key: &str) -> torchsnap_console::ThreadKey {
+    torchsnap_console::ThreadKey::new(torchsnap_console::ThreadKind::Timer, key)
+}
+
+/// The console thread of a scheduled task: every run of the task, and its
+/// record, is in it.
+pub(crate) fn task_thread(name: &str) -> torchsnap_console::ThreadKey {
+    torchsnap_console::ThreadKey::new(torchsnap_console::ThreadKind::Task, name)
+}
+
+/// What one guest call answered, with the console operation it ran under.
+/// `op` is `None` when the console was off or no call started.
+pub struct Called<U> {
+    pub result: Result<U, String>,
+    pub op: Option<OpId>,
+}
+
+impl<U> From<Result<U, String>> for Called<U> {
+    /// An answer of a target whose calls have no operation.
+    fn from(result: Result<U, String>) -> Self {
+        Self { result, op: None }
+    }
+}
+
 /// What the lane drives. The bridge implements it over the guest.
 pub trait LaneTarget: Send + Sync + 'static {
     type Update: Send + 'static;
     type Stats: Send + 'static;
 
     /// One guest call with these events, oldest first, or none.
-    fn update(&self, events: &[Queued]) -> Result<Self::Update, String>;
+    fn update(&self, events: &[Queued]) -> Called<Self::Update>;
 
     /// A stats call for a settings page item.
     fn stats(&self, item: &str) -> Result<Self::Stats, String>;
@@ -135,11 +162,19 @@ pub trait LaneTarget: Send + Sync + 'static {
 
     /// Applies what every call brings: the subscriptions, the effects of a
     /// background call. Runs before the result goes to a waiting caller.
-    fn settle(&self, events: &[Queued], result: &Result<Self::Update, String>);
+    /// `op` is the console operation of the call, which the records about
+    /// its answer join.
+    fn settle(&self, events: &[Queued], op: Option<OpId>, result: &Result<Self::Update, String>);
 
     /// The answer of a call whose caller gave up waiting, `took` after it
     /// started. Runs after `settle`.
-    fn settle_late(&self, events: &[Queued], result: Result<Self::Update, String>, took: Duration);
+    fn settle_late(
+        &self,
+        events: &[Queued],
+        op: Option<OpId>,
+        result: Result<Self::Update, String>,
+        took: Duration,
+    );
 
     /// Marks the outcome of a request as handed to the coming call.
     /// `false` when the request is gone, so its completion is dropped.
@@ -181,10 +216,48 @@ pub trait LaneTarget: Send + Sync + 'static {
     /// Gadget-wide effects a view call asked for (`rerun-query`,
     /// `report-problem`, `clear-problem`), carried out as a background
     /// call's are.
-    fn honour_view_effects(&self, effects: Vec<torchsnap_gadget_ui::Effect>);
+    fn honour_view_effects(&self, op: Option<OpId>, effects: Vec<torchsnap_gadget_ui::Effect>);
 
     fn warn(&self, message: &str);
+
+    /// A warning about one view session, so the target can write it in the
+    /// session's console thread. A target that has no threads takes it as
+    /// any other warning.
+    fn warn_session(&self, _session: SessionId, message: &str) {
+        self.warn(message);
+    }
+
     fn debug(&self, message: &str);
+}
+
+/// A warning of the lane, and the view session it is about when it is about
+/// one. The target writes a session's warning in the session's thread.
+struct Warning {
+    session: Option<SessionId>,
+    text: String,
+}
+
+impl Warning {
+    fn of_gadget(text: String) -> Self {
+        Self {
+            session: None,
+            text,
+        }
+    }
+
+    fn of_session(session: SessionId, text: String) -> Self {
+        Self {
+            session: Some(session),
+            text,
+        }
+    }
+
+    fn tell(&self, target: &impl LaneTarget) {
+        match self.session {
+            Some(session) => target.warn_session(session, &self.text),
+            None => target.warn(&self.text),
+        }
+    }
 }
 
 /// Runs a closure after a delay. The host's runtime in production, a test's
@@ -550,7 +623,7 @@ impl<T: LaneTarget> GadgetLane<T> {
                     self.shared.start_drain(&mut state);
                 }
             }
-            TaskSignal::Warning(text) => self.shared.target.warn(&text),
+            TaskSignal::Warning(text) => self.shared.target.warn_session(session, &text),
         }
     }
 
@@ -591,8 +664,8 @@ impl<T: LaneTarget> GadgetLane<T> {
         self.shared.changed.notify_all();
         drop(state);
         // Outside the lock: the record goes through the target.
-        for line in &held {
-            self.shared.target.warn(line);
+        for (session, line) in &held {
+            self.shared.target.warn_session(*session, line);
         }
     }
 
@@ -1242,6 +1315,12 @@ impl<T: LaneTarget> Shared<T> {
         }))
         .map_err(|_panic| ());
         self.target.end_call();
+        // The finish consumes the outcome; the gadget-wide effects it
+        // yields are written about under the operation of this call.
+        let call_op = outcome
+            .as_ref()
+            .ok()
+            .and_then(|outcome| outcome.as_ref()?.op);
         let mut state = self.lock();
         let now = self.clock.now();
         self.end_turn(&mut state, true);
@@ -1249,7 +1328,12 @@ impl<T: LaneTarget> Shared<T> {
         let mut finished = state.sessions.finish(id, &work, outcome, closed);
         self.tell_target_of_marks(&mut state);
         let gadget_effects = std::mem::take(&mut finished.gadget_effects);
-        let mut warnings = std::mem::take(&mut finished.warnings);
+        // What the session's own call and the lines it held back are about
+        // that session. The wakes are about the gadget's calls as a whole.
+        let mut warnings: Vec<Warning> = std::mem::take(&mut finished.warnings)
+            .into_iter()
+            .map(|text| Warning::of_session(id, text))
+            .collect();
         if !closed {
             if carried_an_event {
                 state.cross_wakes = 0;
@@ -1257,17 +1341,20 @@ impl<T: LaneTarget> Shared<T> {
             // What the call woke is applied also when its session closed
             // meanwhile and the rest of its result is discarded.
             if finished.wake || wants_gadget_call {
-                warnings.extend(self.wake_gadget_across(&mut state));
+                warnings.extend(self.wake_gadget_across(&mut state).map(Warning::of_gadget));
             }
             for woken in std::mem::take(&mut finished.wake_sessions) {
-                warnings.extend(self.wake_session(&mut state, woken, woken == id));
+                warnings.extend(
+                    self.wake_session(&mut state, woken, woken == id)
+                        .map(Warning::of_gadget),
+                );
             }
         }
         if let Some((sink, mut message)) = finished.message {
             if let Some(held) =
                 sessions::limit_lines(&self.notes, &mut state.held_lines, now, &mut message)
             {
-                warnings.push(held);
+                warnings.push(Warning::of_session(id, held));
             }
             torchsnap_base::best_effort::discard(
                 sink.send(message),
@@ -1277,16 +1364,16 @@ impl<T: LaneTarget> Shared<T> {
         if !state.sessions.has(id)
             && let Some(held) = state.held_lines.end(id)
         {
-            warnings.push(held);
+            warnings.push(Warning::of_session(id, held));
         }
         self.changed.notify_all();
         drop(state);
         // Outside the lock: honouring an effect calls into the host.
-        for line in &warnings {
-            self.target.warn(line);
+        for warning in &warnings {
+            warning.tell(&*self.target);
         }
         if !gadget_effects.is_empty() {
-            self.target.honour_view_effects(gadget_effects);
+            self.target.honour_view_effects(call_op, gadget_effects);
         }
     }
 
@@ -1369,8 +1456,8 @@ impl<T: LaneTarget> Shared<T> {
         }));
         self.target.end_call();
 
-        let result = match outcome {
-            Ok(result) => result,
+        let Called { result, op } = match outcome {
+            Ok(called) => called,
             Err(_) => {
                 if let Some(awaiter) = awaiter {
                     awaiter.answer(Err(LaneError::Panicked));
@@ -1388,7 +1475,7 @@ impl<T: LaneTarget> Shared<T> {
             }
             return;
         }
-        self.target.settle(&events, &result);
+        self.target.settle(&events, op, &result);
         self.after(result.as_ref().is_ok_and(T::wants_wake));
         let woken: Vec<SessionId> = result
             .as_ref()
@@ -1427,7 +1514,7 @@ impl<T: LaneTarget> Shared<T> {
                 Some(Err(_)) | None => return,
             };
             let took = self.clock.now().saturating_duration_since(started);
-            self.target.settle_late(&events, late, took);
+            self.target.settle_late(&events, op, late, took);
         }
     }
 }

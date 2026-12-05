@@ -199,6 +199,46 @@ fn a_guest_log_call_during_enable_carries_the_gadget_origin_guest_and_the_enable
 }
 
 #[test]
+fn an_update_hands_out_the_id_of_its_operation() {
+    let (instance, collector) = collecting_instance();
+    instance.enable().expect("enable");
+
+    let traced = instance.update_traced(&[]);
+
+    traced
+        .result
+        .expect("the call does not trap")
+        .expect("the gadget answers");
+    let written = collector
+        .records()
+        .iter()
+        .rfind(|record| record.target == "gadget.update")
+        .expect("the call writes its record")
+        .op;
+    assert!(traced.op.is_some(), "an enabled console numbers the call");
+    assert_eq!(traced.op, written);
+}
+
+#[test]
+fn an_update_under_a_console_that_is_off_has_no_operation() {
+    let runtime = test_runtime();
+    let component = compile_minimal(&runtime);
+    let console = torchsnap_console::Collector::new(false).log();
+    let instance = runtime
+        .instantiate(&gid("minimal"), &component, &console, test_caps())
+        .expect("instantiate");
+    instance.enable().expect("enable");
+
+    let traced = instance.update_traced(&[]);
+
+    traced
+        .result
+        .expect("the call does not trap")
+        .expect("the gadget answers");
+    assert_eq!(traced.op, None);
+}
+
+#[test]
 fn the_operation_slot_is_empty_between_guest_calls() {
     let (instance, _collector) = collecting_instance();
     instance.enable().expect("enable");

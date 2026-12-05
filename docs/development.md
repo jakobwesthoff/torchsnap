@@ -380,6 +380,35 @@ writes records follows these points.
   not be saved under it too. The operation chip and the `O` key then find
   the failed call and its crash records together. A call that started while
   the console was off has no id, and its crash records have none.
+- The records a guest call causes after it ended carry its operation. The
+  `Instance::update_traced`, `ui_open_traced` and `ui_update_traced` calls
+  hand out the id (`Traced::op`), `LaneTarget::update` passes it on as
+  `Called::op`, and `settle` and `settle_late` write the task record, the
+  failure warning, the effect drops and the late-answer record under it. A
+  caller that waited gets it in `GuestUpdate::op` and in
+  `NativeOutcome::op`, so `apply_effects` of the host writes its drops under
+  it too. `outcome_of` takes the id as a parameter. `SessionOutcome::op`
+  carries the id of a view call to `LaneTarget::honour_view_effects`, which
+  writes the host's records about the effects a view asks of the gadget as a
+  whole under it. A call started while the console was off and a search's
+  effect drops have no operation.
+- A timer tick is in the thread `timer:<key>` and a scheduled task in
+  `task:<name>` (`lane::timer_thread`, `lane::task_thread`): `Instance::update_traced`
+  adds the thread of each such event to the `gadget.update` operation, as it
+  adds `request:<id>` for a completion. The `gadget.task` record of a task
+  and the warning about a tick the gadget could not take are in the thread
+  too. A view's own timers (`UiEvent::Tick`) set no thread, as their keys
+  belong to the session. Setting or stopping a timer writes no record.
+- The open of a gadget's database is the operation `gadget.database`
+  (`WasmGadgetBridge::open_database`), which the guest's `enable` does not
+  cover. The `gadget.cap.sql` notes about its migrations carry it.
+- The lane tells its target a warning about one session with
+  `LaneTarget::warn_session`, which `GuestTarget` and `NativeUiTarget` write
+  in `session:<id>`. These are the warnings of `subscribe`, the held footer
+  lines (`HeldLines`, also those named when the gadget goes off), the drops
+  of a view call's effects and `native.warnings`. A warning about the lane
+  as a whole (a notify that dropped messages for several sessions, a
+  runaway of wakes) goes through `warn` and is in no thread.
 - A record can be in threads (ADR 0120): the records of one thing across
   calls, such as a request or an install, where an operation is one call.
   Code that knows the console writes through `Log::with_thread(key)` or

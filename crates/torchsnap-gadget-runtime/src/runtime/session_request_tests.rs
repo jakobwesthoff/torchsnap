@@ -62,7 +62,12 @@ impl SlotLinks for TestLinks {
             .push(format!("{error:#}"));
     }
 
-    fn honour(&self, _stamp: Option<UserStamp>, effects: Vec<Effect>) {
+    fn honour(
+        &self,
+        _stamp: Option<UserStamp>,
+        _op: Option<torchsnap_console::OpId>,
+        effects: Vec<Effect>,
+    ) {
         self.honoured
             .lock()
             .expect("never poisoned")

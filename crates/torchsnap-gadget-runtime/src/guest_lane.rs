@@ -22,13 +22,15 @@ use torchsnap_gadget_ui::Effect;
 use crate::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use crate::bindings::outcome_of;
 use crate::bindings::torchsnap::gadget::tree::Tree;
-use torchsnap_console::{Level, Log};
+use torchsnap_console::{Level, Log, OpId};
 
 use super::judge::judge_background;
 use super::runtime::WasmGadgetInstance;
 use super::runtime::clock::Clock;
+use super::runtime::instance::Traced;
 use super::runtime::lane::{
-    Event, GadgetLane, LaneTarget, Queued, TimerCancel, Timers, call_stamp,
+    Called, Event, GadgetLane, LaneTarget, Queued, TimerCancel, Timers, call_stamp, task_thread,
+    timer_thread,
 };
 use super::runtime::requests::{Completion, RequestId, RequestOwner, RequestTable, request_thread};
 use super::timer_set::{Fire, TimerSet};
@@ -48,8 +50,17 @@ pub(crate) trait SlotLinks: Send + Sync {
     fn guest_failed(&self, instance: &Arc<WasmGadgetInstance>, error: &anyhow::Error);
 
     /// Effects of a background call that the host honours. `stamp` is the
-    /// user interaction behind the call, when one is still recent.
-    fn honour(&self, stamp: Option<UserStamp>, effects: Vec<Effect>);
+    /// user interaction behind the call, when one is still recent, and `op`
+    /// is the console operation of the call.
+    fn honour(&self, stamp: Option<UserStamp>, op: Option<OpId>, effects: Vec<Effect>);
+}
+
+/// What a `gadget-events.update` answered, with the console operation of
+/// its call. A caller that waited for the call reads the operation to
+/// write what it makes of the effects under it.
+pub(crate) struct GuestUpdate {
+    pub(crate) update: GadgetUpdate,
+    pub(crate) op: Option<OpId>,
 }
 
 /// What the target needs to take a view's tree: the gadget whose icons
@@ -186,16 +197,17 @@ impl GuestTarget {
 
     /// Makes the subscriptions of an update the running timers. The list is
     /// complete, so every call that answers one replaces the last list.
-    fn apply_subscriptions(&self, update: &GadgetUpdate) {
+    fn apply_subscriptions(&self, update: &GadgetUpdate, op: Option<OpId>) {
+        let console = self.console.with_op(op);
         for warning in self.timers.apply(&update.subscriptions, &self.tick) {
-            self.warn(&warning);
+            console.write(Level::Warn, "gadget.lane", warning, Vec::new(), None);
         }
     }
 
     /// Nobody waits for a background call, so a failed one would vanish
     /// without a record. A direct event has a caller who reads the error,
     /// and a scheduled task has its own record.
-    fn warn_background_failure(&self, events: &[Queued], message: &str) {
+    fn warn_background_failure(&self, events: &[Queued], op: Option<OpId>, message: &str) {
         let described: Vec<String> = events
             .iter()
             .filter_map(|queued| background_label(&queued.event))
@@ -206,14 +218,18 @@ impl GuestTarget {
         let name = self.instance.gadget_name();
         let described = described.join(", ");
         // The warning is one of the records of each request whose
-        // completion the gadget could not take.
+        // completion the gadget could not take, and of each timer whose
+        // tick it could not take.
         let console = events
             .iter()
-            .filter_map(|queued| match queued.event {
-                Event::Completed(id) => Some(request_thread(id)),
+            .filter_map(|queued| match &queued.event {
+                Event::Completed(id) => Some(request_thread(*id)),
+                Event::Tick(key) => Some(timer_thread(key)),
                 _ => None,
             })
-            .fold(self.console.clone(), |log, thread| log.with_thread(thread));
+            .fold(self.console.with_op(op), |log, thread| {
+                log.with_thread(thread)
+            });
         torchsnap_console::record!(
             console,
             Warn,
@@ -242,25 +258,26 @@ impl GuestTarget {
     /// What a view call answered, as the lane takes it. A call that trapped
     /// has crashed the gadget by the time this returns, which ends its
     /// sessions; the text it leaves is not read.
-    fn session_outcome(
+    pub(crate) fn session_outcome(
         &self,
         id: SessionId,
-        result: anyhow::Result<
-            Result<crate::bindings::torchsnap::gadget::ui_types::ViewUpdate, String>,
-        >,
+        called: Traced<Result<crate::bindings::torchsnap::gadget::ui_types::ViewUpdate, String>>,
     ) -> SessionOutcome {
+        let Traced { result, op } = called;
         let update = match result {
             Ok(Ok(update)) => update,
             Ok(Err(text)) => {
                 return SessionOutcome {
                     reply: Err(text),
                     wake_gadget: false,
+                    op,
                 };
             }
             Err(error) => {
                 return SessionOutcome {
                     reply: Err(self.failure(error)),
                     wake_gadget: false,
+                    op,
                 };
             }
         };
@@ -277,7 +294,7 @@ impl GuestTarget {
         SessionOutcome {
             reply: Ok(SessionReply {
                 tree,
-                effects: outcome_of(update.effects, &self.console).effects,
+                effects: outcome_of(update.effects, &self.console, op).effects,
                 subscriptions: update
                     .subscriptions
                     .iter()
@@ -287,6 +304,7 @@ impl GuestTarget {
                 wake: update.wake.iter().copied().map(SessionId).collect(),
             }),
             wake_gadget: update.wake_gadget,
+            op,
         }
     }
 
@@ -420,14 +438,16 @@ fn background_label(event: &Event) -> Option<String> {
 }
 
 impl LaneTarget for GuestTarget {
-    type Update = GadgetUpdate;
+    type Update = GuestUpdate;
     type Stats = Tree;
 
-    fn update(&self, events: &[Queued]) -> Result<GadgetUpdate, String> {
-        match self.instance.update(events) {
-            Ok(answer) => answer,
+    fn update(&self, events: &[Queued]) -> Called<GuestUpdate> {
+        let Traced { result, op } = self.instance.update_traced(events);
+        let result = match result {
+            Ok(answer) => answer.map(|update| GuestUpdate { update, op }),
             Err(error) => Err(self.failure(error)),
-        }
+        };
+        Called { result, op }
     }
 
     fn stats(&self, item: &str) -> Result<Tree, String> {
@@ -437,19 +457,20 @@ impl LaneTarget for GuestTarget {
         }
     }
 
-    fn wants_wake(update: &GadgetUpdate) -> bool {
-        update.wake_gadget
+    fn wants_wake(update: &GuestUpdate) -> bool {
+        update.update.wake_gadget
     }
 
-    fn woken(update: &GadgetUpdate) -> Vec<SessionId> {
-        update.wake.iter().copied().map(SessionId).collect()
+    fn woken(update: &GuestUpdate) -> Vec<SessionId> {
+        update.update.wake.iter().copied().map(SessionId).collect()
     }
 
     fn after_close(&self) -> bool {
         self.instance.exports_gadget_events()
     }
 
-    fn settle(&self, events: &[Queued], result: &Result<GadgetUpdate, String>) {
+    fn settle(&self, events: &[Queued], op: Option<OpId>, result: &Result<GuestUpdate, String>) {
+        let console = self.console.with_op(op);
         // A task has no caller to tell, so the console is where its outcome
         // shows. A task that returns an error does not turn the gadget off;
         // a crash does, and the slot has written that record.
@@ -461,16 +482,17 @@ impl LaneTarget for GuestTarget {
         ] = events
         {
             let name = self.instance.gadget_name();
+            let console = console.with_thread(task_thread(task));
             match result {
                 Ok(_) => torchsnap_console::record!(
-                    self.console,
+                    console,
                     Info,
                     "gadget.task",
                     task = task.as_str();
                     "{name} ran task \"{task}\""
                 ),
                 Err(message) => torchsnap_console::record!(
-                    self.console,
+                    console,
                     Error,
                     "gadget.task",
                     task = task.as_str(),
@@ -480,13 +502,13 @@ impl LaneTarget for GuestTarget {
             }
         }
         let update = match result {
-            Ok(update) => update,
+            Ok(guest) => &guest.update,
             Err(message) => {
-                self.warn_background_failure(events, message);
+                self.warn_background_failure(events, op, message);
                 return;
             }
         };
-        self.apply_subscriptions(update);
+        self.apply_subscriptions(update, op);
         // An action, a shortcut or a settings action runs alone and its
         // effects go back to the caller that waits for it, who judges them
         // as the entry point they came from.
@@ -500,11 +522,11 @@ impl LaneTarget for GuestTarget {
         }
 
         let stamp = call_stamp(events).filter(|stamp| stamp.is_alive(self.clock.now()));
-        let effects = outcome_of(update.effects.clone(), &self.console).effects;
+        let effects = outcome_of(update.effects.clone(), &self.console, op).effects;
         let judged = judge_background(stamp.is_some(), effects);
         for (name, count) in &judged.dropped {
             torchsnap_console::record!(
-                self.console,
+                console,
                 Warn,
                 "gadget.effect",
                 effect = *name,
@@ -516,7 +538,7 @@ impl LaneTarget for GuestTarget {
             return;
         }
         match self.links.upgrade() {
-            Some(links) => links.honour(stamp, judged.honoured),
+            Some(links) => links.honour(stamp, op, judged.honoured),
             None => self.debug("the gadget was torn down before its effects were applied"),
         }
     }
@@ -528,7 +550,14 @@ impl LaneTarget for GuestTarget {
     /// apply, and what has no meaning without the caller goes. One record
     /// says what happened, since the caller already showed that the gadget
     /// was still working.
-    fn settle_late(&self, events: &[Queued], result: Result<GadgetUpdate, String>, took: Duration) {
+    fn settle_late(
+        &self,
+        events: &[Queued],
+        op: Option<OpId>,
+        result: Result<GuestUpdate, String>,
+        took: Duration,
+    ) {
+        let console = self.console.with_op(op);
         let what = match events.first().map(|queued| &queued.event) {
             Some(Event::Action(_)) => "An action",
             Some(Event::Shortcut(_)) => "A shortcut",
@@ -537,10 +566,10 @@ impl LaneTarget for GuestTarget {
         };
         let seconds = took.as_secs_f64();
         let update = match result {
-            Ok(update) => update,
+            Ok(guest) => guest.update,
             Err(message) => {
                 torchsnap_console::record!(
-                    self.console,
+                    console,
                     Warn,
                     "gadget.lane";
                     "{what} answered with an error after {seconds:.1} s, \
@@ -550,7 +579,7 @@ impl LaneTarget for GuestTarget {
             }
         };
         let stamp = call_stamp(events).filter(|stamp| stamp.is_alive(self.clock.now()));
-        let effects = outcome_of(update.effects, &self.console).effects;
+        let effects = outcome_of(update.effects, &self.console, op).effects;
         let judged = judge_background(stamp.is_some(), effects);
         let applied: Vec<&str> = judged.honoured.iter().map(Effect::name).collect();
         let dropped: Vec<&str> = judged.dropped.iter().map(|(name, _)| *name).collect();
@@ -562,7 +591,7 @@ impl LaneTarget for GuestTarget {
             }
         };
         torchsnap_console::record!(
-            self.console,
+            console,
             Warn,
             "gadget.lane";
             "{what} answered after {seconds:.1} s, when its caller had stopped waiting; \
@@ -574,7 +603,7 @@ impl LaneTarget for GuestTarget {
             return;
         }
         match self.links.upgrade() {
-            Some(links) => links.honour(stamp, judged.honoured),
+            Some(links) => links.honour(stamp, op, judged.honoured),
             None => self.debug("the gadget was torn down before its effects were applied"),
         }
     }
@@ -589,7 +618,7 @@ impl LaneTarget for GuestTarget {
 
     fn open_session(&self, id: SessionId, request: &OpenView) -> SessionOutcome {
         self.views.begin(id, request.surface);
-        self.session_outcome(id, self.instance.ui_open(id, request))
+        self.session_outcome(id, self.instance.ui_open_traced(id, request))
     }
 
     fn update_session(
@@ -598,7 +627,7 @@ impl LaneTarget for GuestTarget {
         events: &[UiQueued],
         host: &HostView,
     ) -> SessionOutcome {
-        self.session_outcome(id, self.instance.ui_update(id, events, host))
+        self.session_outcome(id, self.instance.ui_update_traced(id, events, host))
     }
 
     fn session_closed(&self, id: SessionId) {
@@ -613,10 +642,10 @@ impl LaneTarget for GuestTarget {
         self.table.cancel(request);
     }
 
-    fn honour_view_effects(&self, effects: Vec<Effect>) {
+    fn honour_view_effects(&self, op: Option<OpId>, effects: Vec<Effect>) {
         // They are gadget-wide, so they carry no stamp.
         match self.links.upgrade() {
-            Some(links) => links.honour(None, effects),
+            Some(links) => links.honour(None, op, effects),
             None => self.debug("the gadget was torn down before its effects were applied"),
         }
     }
@@ -643,6 +672,16 @@ impl LaneTarget for GuestTarget {
 
     fn warn(&self, message: &str) {
         self.console.write(
+            Level::Warn,
+            "gadget.lane",
+            message.to_owned(),
+            Vec::new(),
+            None,
+        );
+    }
+
+    fn warn_session(&self, session: SessionId, message: &str) {
+        self.console.with_thread(session_thread(session)).write(
             Level::Warn,
             "gadget.lane",
             message.to_owned(),

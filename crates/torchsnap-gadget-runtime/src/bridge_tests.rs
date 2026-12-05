@@ -2394,7 +2394,8 @@ fn the_warning_for_a_completion_the_gadget_could_not_take_is_in_the_thread_of_it
         },
     ];
 
-    rig.target.settle(&events, &Err("it trapped".to_owned()));
+    rig.target
+        .settle(&events, None, &Err("it trapped".to_owned()));
 
     let warned: Vec<_> = rig
         .collector
@@ -2416,7 +2417,7 @@ fn the_warning_for_a_failed_background_event_that_is_no_completion_is_in_no_thre
     let rig = target_rig("minimal-gadget", true);
 
     rig.target
-        .settle(&[setting_event()], &Err("it trapped".to_owned()));
+        .settle(&[setting_event()], None, &Err("it trapped".to_owned()));
 
     let warned: Vec<_> = rig
         .collector
@@ -4446,6 +4447,10 @@ fn a_late_action_answer_shows_its_line_and_drops_what_needs_its_caller() {
                 && message.ends_with("applied: show-message, rerun-query; dropped: open-settings")),
         "{lane_warnings:?}"
     );
+    // The line belongs to the operation of the call that answered late.
+    let line = record_saying(&collector, "gadget.lane", "An action answered after");
+    assert!(last_update_op(&collector).is_some());
+    assert_eq!(line.op, last_update_op(&collector));
     bridge.disable();
 }
 
@@ -6419,6 +6424,59 @@ fn migrations_that_run_long_write_a_record_and_one_when_the_database_opened() {
     bridge.disable();
 }
 
+/// The open of the database is one operation, so the notes about its
+/// migrations and the record of its end are found together under one id.
+#[test]
+fn the_migration_notes_and_the_end_of_the_open_share_one_operation() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, collector, _timers) = migrating_bridge(
+        tmp.path(),
+        one_table(),
+        std::time::Duration::from_secs(10),
+        |timers, _cut| assert!(timers.fire(), "a record is armed"),
+    );
+
+    Gadget::enable(&bridge).expect("enables");
+
+    let notes: Vec<_> = collector
+        .records()
+        .into_iter()
+        .filter(|record| {
+            record.target == "gadget.cap.sql"
+                && (record.message.contains("migrations") || record.message.contains("database"))
+        })
+        .collect();
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    let open = record_saying(&collector, "gadget.database", "database");
+    assert!(open.op.is_some(), "an enabled console numbers the open");
+    assert_eq!(notes[0].op, open.op);
+    assert_eq!(notes[1].op, open.op);
+    bridge.disable();
+}
+
+/// A turn-off cuts the open: its closing note and the end of the operation
+/// still belong together.
+#[test]
+fn the_note_of_a_cut_open_joins_the_operation_of_the_open() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, collector, _timers) = migrating_bridge(
+        tmp.path(),
+        one_table(),
+        std::time::Duration::from_secs(10),
+        |timers, cut| {
+            assert!(timers.fire(), "a record is armed");
+            cut.store(true, Ordering::SeqCst);
+        },
+    );
+
+    Gadget::enable(&bridge).expect_err("the start was cut");
+
+    let open = record_saying(&collector, "gadget.database", "database");
+    let closing = record_saying(&collector, "gadget.cap.sql", "Stopped the migrations");
+    assert!(open.op.is_some());
+    assert_eq!(closing.op, open.op);
+}
+
 #[test]
 fn migrations_that_run_on_write_a_record_each_time_and_one_at_the_end() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -6844,6 +6902,8 @@ struct RecordedLinks {
             Vec<Effect>,
         )>,
     >,
+    /// The operation each of the `honoured` calls named.
+    honoured_ops: Mutex<Vec<Option<torchsnap_console::OpId>>>,
     failures: Mutex<Vec<String>>,
 }
 
@@ -6858,8 +6918,10 @@ impl SlotLinks for RecordedLinks {
     fn honour(
         &self,
         stamp: Option<torchsnap_host_api::user_stamp::UserStamp>,
+        op: Option<torchsnap_console::OpId>,
         effects: Vec<Effect>,
     ) {
+        self.honoured_ops.lock().expect("not poisoned").push(op);
         self.honoured
             .lock()
             .expect("not poisoned")
@@ -6977,12 +7039,15 @@ fn setting_event() -> Queued {
 }
 
 /// An update whose commands are `effects`, one command each.
-fn update_of(effects: Vec<crate::bindings::torchsnap::gadget::ui_types::Effect>) -> GadgetUpdate {
-    GadgetUpdate {
-        effects: effects.into_iter().map(|effect| vec![effect]).collect(),
-        subscriptions: Vec::new(),
-        wake: Vec::new(),
-        wake_gadget: false,
+fn update_of(effects: Vec<crate::bindings::torchsnap::gadget::ui_types::Effect>) -> GuestUpdate {
+    GuestUpdate {
+        update: crate::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate {
+            effects: effects.into_iter().map(|effect| vec![effect]).collect(),
+            subscriptions: Vec::new(),
+            wake: Vec::new(),
+            wake_gadget: false,
+        },
+        op: None,
     }
 }
 
@@ -7045,7 +7110,8 @@ fn a_task_the_gadget_failed_writes_an_error_record_with_its_name_and_cause() {
         stamp: None,
     }];
 
-    rig.target.settle(&events, &Err("the disk is full".into()));
+    rig.target
+        .settle(&events, None, &Err("the disk is full".into()));
 
     let name = &rig.bridge.gadget_id;
     let records: Vec<_> = rig
@@ -7087,7 +7153,7 @@ fn the_effects_of_a_background_call_with_no_meaning_there_are_counted_and_the_re
         Wit::RerunQuery,
     ]);
 
-    rig.target.settle(&[setting_event()], &Ok(update));
+    rig.target.settle(&[setting_event()], None, &Ok(update));
 
     let warned: Vec<String> = rig
         .records("gadget.effect")
@@ -7137,7 +7203,7 @@ fn a_background_call_under_a_live_stamp_may_dismiss() {
     }];
 
     rig.target
-        .settle(&events, &Ok(update_of(vec![Wit::Dismiss])));
+        .settle(&events, None, &Ok(update_of(vec![Wit::Dismiss])));
 
     assert_eq!(rig.honoured(), vec![(Some(stamp), vec![Effect::Dismiss])]);
     assert!(rig.records("gadget.effect").is_empty());
@@ -7148,8 +7214,11 @@ fn effects_to_honour_after_the_gadget_was_torn_down_leave_a_debug_record() {
     use crate::bindings::torchsnap::gadget::ui_types::Effect as Wit;
     let rig = target_rig("minimal-gadget", false);
 
-    rig.target
-        .settle(&[setting_event()], &Ok(update_of(vec![Wit::RerunQuery])));
+    rig.target.settle(
+        &[setting_event()],
+        None,
+        &Ok(update_of(vec![Wit::RerunQuery])),
+    );
 
     assert_eq!(
         rig.records("gadget.lane"),
@@ -7180,7 +7249,7 @@ fn a_late_answer_names_the_call_it_belongs_to() {
 
     for (event, what) in cases {
         rig.target
-            .settle_late(&[call(event)], Err("too slow".into()), took);
+            .settle_late(&[call(event)], None, Err("too slow".into()), took);
 
         let last = rig.records("gadget.lane").pop().expect("a record");
         assert_eq!(
@@ -7209,6 +7278,7 @@ fn a_late_answer_applies_what_has_meaning_and_names_what_it_dropped() {
 
     rig.target.settle_late(
         &events,
+        None,
         Ok(update_of(vec![Wit::Dismiss, Wit::CloseView])),
         took,
     );
@@ -7239,6 +7309,7 @@ fn a_late_answer_with_nothing_to_apply_hands_nothing_on() {
 
     rig.target.settle_late(
         &events,
+        None,
         Ok(update_of(vec![Wit::CloseView])),
         std::time::Duration::from_secs(5),
     );
@@ -7268,6 +7339,7 @@ fn a_late_answer_after_the_gadget_was_torn_down_leaves_a_debug_record() {
 
     rig.target.settle_late(
         &events,
+        None,
         Ok(update_of(vec![Wit::Dismiss])),
         std::time::Duration::from_secs(1),
     );
@@ -7307,14 +7379,15 @@ fn a_dropped_completion_cancels_its_request() {
 fn the_effects_of_a_view_reach_the_slot_without_a_stamp_or_a_debug_record_when_it_is_gone() {
     let rig = target_rig("minimal-gadget", true);
     rig.target
-        .honour_view_effects(vec![Effect::RerunQuery, Effect::Dismiss]);
+        .honour_view_effects(None, vec![Effect::RerunQuery, Effect::Dismiss]);
     assert_eq!(
         rig.honoured(),
         vec![(None, vec![Effect::RerunQuery, Effect::Dismiss])]
     );
 
     let gone = target_rig("minimal-gadget", false);
-    gone.target.honour_view_effects(vec![Effect::RerunQuery]);
+    gone.target
+        .honour_view_effects(None, vec![Effect::RerunQuery]);
     assert_eq!(
         gone.records("gadget.lane"),
         [(
@@ -7441,4 +7514,333 @@ fn the_open_the_updates_and_the_close_of_a_session_are_in_its_thread() {
     assert!(updates.iter().all(|threads| threads.len() == 1));
     let closes = threads_of_records(&collector, "gadget.ui.close", "");
     assert_eq!(closes, [[first_thread], [second_thread]]);
+}
+
+// ----- the records after a call are written under its operation ------------
+
+/// The operation of the newest record the gadget's `update` calls wrote.
+fn last_update_op(collector: &torchsnap_console::Collector) -> Option<torchsnap_console::OpId> {
+    collector
+        .records()
+        .iter()
+        .rfind(|record| record.target == "gadget.update")
+        .expect("an update call wrote a record")
+        .op
+}
+
+/// The newest record of `target` that has the message `text`.
+fn record_saying(
+    collector: &torchsnap_console::Collector,
+    target: &str,
+    text: &str,
+) -> Arc<torchsnap_console::Record> {
+    collector
+        .records()
+        .into_iter()
+        .rfind(|record| record.target == target && record.message.contains(text))
+        .unwrap_or_else(|| panic!("no {target} record says {text:?}"))
+}
+
+#[test]
+fn the_record_of_a_task_that_ran_carries_the_operation_of_its_call() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (context, collector) = collecting_console();
+    let bridge = async_bridge_in(tmp.path(), context).0;
+
+    assert!(fire_task(&bridge.slot, "cleanup").is_continue());
+    log_after_idle(&bridge);
+
+    let record = record_saying(&collector, "gadget.task", "ran task");
+    let call = last_update_op(&collector);
+    assert!(call.is_some(), "an enabled console numbers the call");
+    assert_eq!(record.op, call);
+}
+
+/// An operation of the rig's console that a call could have run under.
+fn some_call(rig: &TargetRig) -> (torchsnap_console::Operation, torchsnap_console::OpId) {
+    let call = rig.collector.log().op("gadget.update");
+    let id = call
+        .id()
+        .expect("an enabled console numbers its operations");
+    (call, id)
+}
+
+/// The records of `target` the rig's console collected.
+fn collected(rig: &TargetRig, target: &str) -> Vec<Arc<torchsnap_console::Record>> {
+    rig.collector
+        .records()
+        .into_iter()
+        .filter(|record| record.target == target)
+        .collect()
+}
+
+#[test]
+fn the_records_of_a_failed_task_and_of_a_failed_background_event_join_the_call() {
+    let rig = target_rig("minimal-gadget", true);
+    let (call, op) = some_call(&rig);
+    let task = [Queued {
+        event: Event::Scheduled("nightly".into()),
+        stamp: None,
+    }];
+
+    rig.target
+        .settle(&task, Some(op), &Err("the disk is full".into()));
+    rig.target
+        .settle(&[setting_event()], Some(op), &Err("it failed".into()));
+    call.finish("done");
+
+    let tasks = collected(&rig, "gadget.task");
+    assert_eq!(
+        tasks.iter().map(|record| record.op).collect::<Vec<_>>(),
+        [Some(op)]
+    );
+    let lane = collected(&rig, "gadget.lane");
+    assert_eq!(
+        lane.iter().map(|record| record.op).collect::<Vec<_>>(),
+        [Some(op)]
+    );
+}
+
+#[test]
+fn the_record_of_a_task_that_ran_and_the_drops_of_its_effects_join_the_call() {
+    use crate::bindings::torchsnap::gadget::ui_types::Effect as Wit;
+    let rig = target_rig("minimal-gadget", true);
+    let (call, op) = some_call(&rig);
+    let task = [Queued {
+        event: Event::Scheduled("nightly".into()),
+        stamp: None,
+    }];
+
+    rig.target.settle(
+        &task,
+        Some(op),
+        &Ok(update_of(vec![Wit::CloseView, Wit::RerunQuery])),
+    );
+    call.finish("done");
+
+    assert_eq!(collected(&rig, "gadget.task")[0].op, Some(op));
+    let dropped = collected(&rig, "gadget.effect");
+    assert_eq!(dropped.len(), 1, "{dropped:?}");
+    assert_eq!(dropped[0].op, Some(op));
+    let links = rig.links.as_ref().expect("the links are alive");
+    assert_eq!(
+        *links.honoured_ops.lock().expect("not poisoned"),
+        [Some(op)]
+    );
+}
+
+#[test]
+fn the_records_of_a_late_answer_join_the_call() {
+    use crate::bindings::torchsnap::gadget::ui_types::Effect as Wit;
+    let rig = target_rig("minimal-gadget", true);
+    let (call, op) = some_call(&rig);
+    let action = [Queued {
+        event: Event::Action("go".into()),
+        stamp: Some(fresh_stamp()),
+    }];
+    let took = std::time::Duration::from_secs(2);
+
+    rig.target
+        .settle_late(&action, Some(op), Err("too slow".into()), took);
+    rig.target.settle_late(
+        &action,
+        Some(op),
+        Ok(update_of(vec![Wit::Dismiss, Wit::CloseView])),
+        took,
+    );
+    call.finish("done");
+
+    let lane = collected(&rig, "gadget.lane");
+    assert_eq!(lane.len(), 2, "{lane:?}");
+    assert!(lane.iter().all(|record| record.op == Some(op)), "{lane:?}");
+    let links = rig.links.as_ref().expect("the links are alive");
+    assert_eq!(
+        *links.honoured_ops.lock().expect("not poisoned"),
+        [Some(op)]
+    );
+}
+
+#[test]
+fn a_call_without_an_operation_writes_its_records_without_one() {
+    let rig = target_rig("minimal-gadget", true);
+    let task = [Queued {
+        event: Event::Scheduled("nightly".into()),
+        stamp: None,
+    }];
+
+    rig.target
+        .settle(&task, None, &Err("the disk is full".into()));
+
+    assert_eq!(collected(&rig, "gadget.task")[0].op, None);
+}
+
+#[test]
+fn the_effect_drops_of_a_view_call_join_its_operation() {
+    use crate::bindings::torchsnap::gadget::ui_types::{Effect as Wit, Extension, ViewUpdate};
+    let rig = target_rig("minimal-gadget", true);
+    let (call, op) = some_call(&rig);
+    let update = ViewUpdate {
+        render: None,
+        images: Vec::new(),
+        effects: vec![vec![Wit::Extension(Extension {
+            kind: "later".into(),
+            args: Vec::new(),
+        })]],
+        subscriptions: Vec::new(),
+        wake: Vec::new(),
+        wake_gadget: false,
+    };
+
+    rig.target.session_outcome(
+        torchsnap_host_api::views::SessionId(1),
+        crate::runtime::instance::Traced {
+            result: Ok(Ok(update)),
+            op: Some(op),
+        },
+    );
+    call.finish("done");
+
+    let dropped = collected(&rig, "gadget.effect");
+    assert_eq!(dropped.len(), 1, "{dropped:?}");
+    assert_eq!(dropped[0].op, Some(op));
+}
+
+// ----- timers and tasks are threads ----------------------------------------
+
+fn task_thread(name: &str) -> torchsnap_console::ThreadKey {
+    torchsnap_console::ThreadKey::new(torchsnap_console::ThreadKind::Task, name)
+}
+
+fn timer_thread(key: &str) -> torchsnap_console::ThreadKey {
+    torchsnap_console::ThreadKey::new(torchsnap_console::ThreadKind::Timer, key)
+}
+
+#[test]
+fn the_call_and_the_record_of_a_scheduled_task_are_in_the_thread_of_its_name() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (context, collector) = collecting_console();
+    let bridge = async_bridge_in(tmp.path(), context).0;
+
+    assert!(fire_task(&bridge.slot, "cleanup").is_continue());
+    log_after_idle(&bridge);
+
+    let call = record_saying(&collector, "gadget.update", "took 1 events");
+    assert_eq!(call.threads, [task_thread("cleanup")]);
+    let record = record_saying(&collector, "gadget.task", "ran task");
+    assert_eq!(record.threads, [task_thread("cleanup")]);
+}
+
+#[test]
+fn two_runs_of_a_task_share_its_thread_and_another_task_has_its_own() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (context, collector) = collecting_console();
+    let bridge = async_bridge_in(tmp.path(), context).0;
+
+    for name in ["cleanup", "cleanup", "other"] {
+        assert!(fire_task(&bridge.slot, name).is_continue());
+        log_after_idle(&bridge);
+    }
+
+    let threads: Vec<_> = collector
+        .records()
+        .iter()
+        .filter(|record| record.target == "gadget.task")
+        .map(|record| record.threads.clone())
+        .collect();
+    assert_eq!(
+        threads,
+        [
+            vec![task_thread("cleanup")],
+            vec![task_thread("cleanup")],
+            vec![task_thread("other")]
+        ]
+    );
+}
+
+#[test]
+fn the_call_of_a_timer_tick_is_in_the_thread_of_its_key() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (context, collector) = collecting_console();
+    let bridge = async_bridge_in(tmp.path(), context).0;
+    let lane = bridge.lane().expect("enabled");
+
+    lane.enqueue(Queued {
+        event: Event::Tick("fast".into()),
+        stamp: None,
+    });
+    log_after_idle(&bridge);
+
+    let call = record_saying(&collector, "gadget.update", "took 1 events");
+    assert_eq!(call.threads, [timer_thread("fast")]);
+}
+
+#[test]
+fn a_call_with_no_timer_or_task_event_is_in_neither_thread() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (context, collector) = collecting_console();
+    let bridge = async_bridge_in(tmp.path(), context).0;
+
+    Gadget::setting_changed(&bridge, "theme", serde_json::json!("dark"));
+    log_after_idle(&bridge);
+
+    let call = record_saying(&collector, "gadget.update", "took 1 events");
+    assert_eq!(call.threads, []);
+}
+
+#[test]
+fn the_warning_for_a_timer_tick_the_gadget_could_not_take_is_in_the_thread_of_the_timer() {
+    let rig = target_rig("minimal-gadget", true);
+    let tick = Queued {
+        event: Event::Tick("fast".into()),
+        stamp: None,
+    };
+
+    rig.target
+        .settle(&[tick], None, &Err("it failed".to_owned()));
+
+    let warned = collected(&rig, "gadget.lane");
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert_eq!(warned[0].threads, [timer_thread("fast")]);
+}
+
+#[test]
+fn a_warning_about_a_session_is_in_its_thread_and_any_other_is_in_none() {
+    let rig = target_rig("minimal-gadget", true);
+
+    rig.target
+        .warn_session(torchsnap_host_api::views::SessionId(4), "about a view");
+    rig.target.warn("about the gadget");
+
+    let threads: Vec<_> = collected(&rig, "gadget.lane")
+        .iter()
+        .map(|record| (record.message.clone(), record.threads.clone()))
+        .collect();
+    assert_eq!(
+        threads,
+        [
+            (
+                "about a view".to_owned(),
+                vec![torchsnap_host_api::views::session_thread(
+                    torchsnap_host_api::views::SessionId(4)
+                )]
+            ),
+            ("about the gadget".to_owned(), vec![]),
+        ]
+    );
+}
+
+#[test]
+fn the_gadget_wide_effects_of_a_view_call_reach_the_slot_under_its_operation() {
+    let rig = target_rig("minimal-gadget", true);
+    let (call, op) = some_call(&rig);
+
+    rig.target
+        .honour_view_effects(Some(op), vec![Effect::RerunQuery]);
+    call.finish("done");
+
+    let links = rig.links.as_ref().expect("the links are alive");
+    assert_eq!(
+        *links.honoured_ops.lock().expect("not poisoned"),
+        [Some(op)]
+    );
 }

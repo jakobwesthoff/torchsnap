@@ -1445,12 +1445,13 @@ impl HeldLines {
         }
     }
 
-    /// Every session ended, as the gadget was turned off.
-    pub(super) fn end_all(&mut self) -> Vec<String> {
+    /// Every session ended, as the gadget was turned off. Each line comes
+    /// with the session it is about.
+    pub(super) fn end_all(&mut self) -> Vec<(SessionId, String)> {
         let sessions: Vec<SessionId> = self.sessions.keys().copied().collect();
         sessions
             .into_iter()
-            .filter_map(|session| self.end(session))
+            .filter_map(|session| Some((session, self.end(session)?)))
             .collect()
     }
 

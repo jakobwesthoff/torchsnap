@@ -84,9 +84,22 @@ stays a later step
   exactly one call. A gadget install request sets `install:<id>` on its
   queueing, its staging, its review and its result, and an update run sets
   `update:<version>` on its check, download, install, restart and their
-  failures. The `timer`, `task` and `migration` kinds have no producer yet,
-  and the console shows and filters their threads from records of tests only
-  until they attach them.
+  failures. A timer tick sets `timer:<key>` and a scheduled task `task:<name>`
+  on the `gadget.update` call that takes it, and the `gadget.task` record of
+  a task is in `task:<name>`. The lane's warnings about one view session (its
+  timer cap, subscribe warnings, held footer lines and the warnings of a
+  native view's call) are in `session:<n>`. The records about what a guest
+  call caused (the lane's settle records, `gadget.task`, the effect drops and
+  the record of a late answer) carry that call's
+  operation, as the records after a trap do. The migration notes of a
+  gadget's database carry the operation `gadget.database` that spans the
+  open. The `migration` kind has no producer, and the console shows and
+  filters its threads from records of tests only until one attaches them.
+- Some records stay unlinked by decision (the thread plan of 2026-12-02):
+  setting or stopping a timer writes no record, the panic record of a
+  crashed process and the `app.crash` note of the next one share no id, a
+  retried `enable` names no earlier attempt, and the effect drops of a
+  successful search carry no operation.
 - Adding a kind touches `ThreadKind` only, and the console, the log file and
   the filter take it unchanged.
 - A record with many threads has a long line of fields. The row shows

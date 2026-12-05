@@ -27,7 +27,7 @@ use torchsnap_host_api::gadget_contract::GadgetMessage;
 use super::epoch::{AbortSignal, CallTiming, RunningCall};
 use super::exports::{GadgetExports, missing_export};
 use super::into_anyhow;
-use super::lane::{Event, Queued, call_stamp};
+use super::lane::{Event, Queued, call_stamp, task_thread, timer_thread};
 use super::limits::{CallClass, GuestExport};
 use super::requests::{RequestAccess, RequestOwner, RequestTable, request_thread};
 use super::slow::{Ended, SlowCallReport};
@@ -338,6 +338,21 @@ impl WasmGadgetInstance {
 // operation's id goes into `GadgetState` while the lock is held, so
 // the records the guest writes during the call carry it.
 // =========================================================
+
+/// What a guest call answered and the console operation it ran under, so
+/// the records the host writes about the answer can join the operation.
+/// `op` is `None` while the console is off and when the call never started.
+pub(crate) struct Traced<T> {
+    pub(crate) result: anyhow::Result<T>,
+    pub(crate) op: Option<torchsnap_console::OpId>,
+}
+
+impl<T> Traced<T> {
+    /// A call that failed before it began, so it has no operation.
+    fn untraced(result: anyhow::Result<T>) -> Self {
+        Self { result, op: None }
+    }
+}
 
 /// Waits shorter than this are not worth a field.
 const REPORTED_WAIT_THRESHOLD: Duration = Duration::from_millis(1);
@@ -733,12 +748,16 @@ impl WasmGadgetInstance {
     /// Call the guest's `gadget-events.update` export with `events`, oldest
     /// first, or with none. The outer `Result` is for traps; the inner one
     /// is the gadget's own answer. Requests the call starts inherit the
-    /// newest stamp among the events.
-    pub(crate) fn update(
+    /// newest stamp among the events. The answer comes with the id of the
+    /// call's operation, so what the host writes about its effects joins it.
+    pub(crate) fn update_traced(
         &self,
         events: &[Queued],
-    ) -> anyhow::Result<Result<wit_events::GadgetUpdate, String>> {
-        let guest = self.gadget_events()?;
+    ) -> Traced<Result<wit_events::GadgetUpdate, String>> {
+        let guest = match self.gadget_events() {
+            Ok(guest) => guest,
+            Err(error) => return Traced::untraced(Err(error)),
+        };
         let op = self.console.op("gadget.update");
         let mut call = self.begin_call(&op, GuestExport::GadgetEventsUpdate);
         // The completions are handed over now that the store is held: a
@@ -764,8 +783,11 @@ impl WasmGadgetInstance {
             );
         }
         for queued in &told {
-            if let Event::Completed(id) = queued.event {
-                op.add_thread(request_thread(id));
+            match &queued.event {
+                Event::Completed(id) => op.add_thread(request_thread(*id)),
+                Event::Tick(key) => op.add_thread(timer_thread(key)),
+                Event::Scheduled(task) => op.add_thread(task_thread(task)),
+                _ => {}
             }
         }
         call.data_mut().call_stamp = call_stamp(&told);
@@ -776,6 +798,7 @@ impl WasmGadgetInstance {
             .call_update(&mut *call, &request)
             .map_err(|trap| call.trapped(&op, "call the gadget's update()", trap));
         drop(call);
+        let id = op.id();
         match &result {
             Ok(Ok(_)) => op.finish_at(
                 Level::Debug,
@@ -790,7 +813,17 @@ impl WasmGadgetInstance {
                 error,
             ),
         }
-        result
+        Traced { result, op: id }
+    }
+
+    /// [`Self::update_traced`] without the operation, for the tests that
+    /// only read the answer.
+    #[cfg(test)]
+    pub(crate) fn update(
+        &self,
+        events: &[Queued],
+    ) -> anyhow::Result<Result<wit_events::GadgetUpdate, String>> {
+        self.update_traced(events).result
     }
 
     /// Ask a test fixture to run one of its probes: `method` and `payload`
@@ -893,13 +926,17 @@ impl WasmGadgetInstance {
     }
 
     /// Call the guest's `ui.open` for session `id`. The outer `Result` is
-    /// for traps; the inner one is the view's own answer.
-    pub(crate) fn ui_open(
+    /// for traps; the inner one is the view's own answer. The answer comes
+    /// with the id of the call's operation.
+    pub(crate) fn ui_open_traced(
         &self,
         id: SessionId,
         request: &OpenView,
-    ) -> anyhow::Result<Result<ui_types::ViewUpdate, String>> {
-        let guest = self.ui()?;
+    ) -> Traced<Result<ui_types::ViewUpdate, String>> {
+        let guest = match self.ui() {
+            Ok(guest) => guest,
+            Err(error) => return Traced::untraced(Err(error)),
+        };
         let op = self
             .console
             .op("gadget.ui.open")
@@ -937,18 +974,36 @@ impl WasmGadgetInstance {
             .call_open(&mut *call, id.0, &wit)
             .map_err(|trap| call.trapped(&op, "call the gadget's ui.open()", trap));
         drop(call);
-        self.finish_ui_op(op, "open a view", &result);
-        result
+        let traced = Traced {
+            op: op.id(),
+            result,
+        };
+        self.finish_ui_op(op, "open a view", &traced.result);
+        traced
     }
 
-    /// Call the guest's `ui.update` for session `id` with its events.
-    pub(crate) fn ui_update(
+    /// [`Self::ui_open_traced`] without the operation.
+    #[cfg(test)]
+    pub(crate) fn ui_open(
+        &self,
+        id: SessionId,
+        request: &OpenView,
+    ) -> anyhow::Result<Result<ui_types::ViewUpdate, String>> {
+        self.ui_open_traced(id, request).result
+    }
+
+    /// Call the guest's `ui.update` for session `id` with its events. The
+    /// answer comes with the id of the call's operation.
+    pub(crate) fn ui_update_traced(
         &self,
         id: SessionId,
         events: &[UiQueued],
         host: &HostView,
-    ) -> anyhow::Result<Result<ui_types::ViewUpdate, String>> {
-        let guest = self.ui()?;
+    ) -> Traced<Result<ui_types::ViewUpdate, String>> {
+        let guest = match self.ui() {
+            Ok(guest) => guest,
+            Err(error) => return Traced::untraced(Err(error)),
+        };
         let op = self
             .console
             .op("gadget.ui.update")
@@ -1023,8 +1078,23 @@ impl WasmGadgetInstance {
             .call_update(&mut *call, id.0, &wit, &state)
             .map_err(|trap| call.trapped(&op, "call the gadget's ui.update()", trap));
         drop(call);
-        self.finish_ui_op(op, "update a view", &result);
-        result
+        let traced = Traced {
+            op: op.id(),
+            result,
+        };
+        self.finish_ui_op(op, "update a view", &traced.result);
+        traced
+    }
+
+    /// [`Self::ui_update_traced`] without the operation.
+    #[cfg(test)]
+    pub(crate) fn ui_update(
+        &self,
+        id: SessionId,
+        events: &[UiQueued],
+        host: &HostView,
+    ) -> anyhow::Result<Result<ui_types::ViewUpdate, String>> {
+        self.ui_update_traced(id, events, host).result
     }
 
     /// Call the guest's `ui.close` for session `id`.
