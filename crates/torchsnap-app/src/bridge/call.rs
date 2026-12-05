@@ -4,4 +4,93 @@
 
 //! Running core futures and blocking calls from a model.
 //!
-//! TODO: `call` and `call_blocking` on core's runtime (F6).
+//! The work runs on core's tokio runtime; the model awaits a GPUI `Task`
+//! for its result and stores it. Dropping that task aborts the tokio
+//! task, so a model that goes away takes its calls with it.
+
+use std::future::Future;
+
+use gpui::{App, Task};
+use tokio::task::JoinHandle;
+
+use super::main_thread::BridgeError;
+
+/// Aborts the tokio task when the GPUI task awaiting it is dropped.
+struct AbortOnDrop<T>(JoinHandle<T>);
+
+impl<T> Drop for AbortOnDrop<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+fn await_join<T: Send + 'static>(cx: &App, join: JoinHandle<T>) -> Task<Result<T, BridgeError>> {
+    let mut guard = AbortOnDrop(join);
+    cx.background_executor()
+        .spawn(async move { (&mut guard.0).await.map_err(|_| BridgeError::TaskFailed) })
+}
+
+/// Runs `fut` on core's tokio runtime. Dropping the task aborts it.
+pub fn call<T: Send + 'static>(
+    cx: &App,
+    fut: impl Future<Output = T> + Send + 'static,
+) -> Task<Result<T, BridgeError>> {
+    await_join(cx, torchsnap_core::runtime::spawn(fut))
+}
+
+/// Runs `f` on core's blocking pool. Dropping the task drops the result;
+/// a job that already started runs to its end, since a thread cannot be
+/// interrupted.
+pub fn call_blocking<T: Send + 'static>(
+    cx: &App,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Task<Result<T, BridgeError>> {
+    await_join(cx, torchsnap_core::runtime::spawn_blocking(f))
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+    use tokio::sync::oneshot;
+
+    use super::*;
+
+    #[gpui::test]
+    async fn call_returns_the_futures_output(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let task = cx.update(|cx| call(cx, async { 6 * 7 }));
+        assert_eq!(task.await, Ok(42));
+    }
+
+    #[gpui::test]
+    async fn call_blocking_returns_the_closures_output(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let task = cx.update(|cx| call_blocking(cx, || "done"));
+        assert_eq!(task.await, Ok("done"));
+    }
+
+    #[gpui::test]
+    async fn dropping_the_task_aborts_the_core_future(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let (started_tx, started) = oneshot::channel::<()>();
+        let (guard, dropped) = oneshot::channel::<()>();
+        let task = cx.update(|cx| {
+            call(cx, async move {
+                // Held until the future is dropped; never sent.
+                let _guard = guard;
+                started_tx.send(()).ok();
+                std::future::pending::<()>().await;
+            })
+        });
+        started.await.expect("the future started");
+        drop(task);
+        assert!(dropped.await.is_err(), "the future was dropped");
+    }
+
+    #[gpui::test]
+    async fn a_panicking_job_is_a_failed_task(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let task = cx.update(|cx| call_blocking(cx, || -> u8 { panic!("the job fails") }));
+        assert_eq!(task.await, Err(BridgeError::TaskFailed));
+    }
+}
