@@ -16,6 +16,8 @@ mod guest_sql;
 mod sql_storage;
 
 pub use file_storage::{FileStorage, StorageKey};
-pub use guest_sql::{GuestDatabase, GuestSqlError};
+pub use guest_sql::{GADGET_BUDGET, GuestDatabase, GuestSqlError, SqlMemoryBound};
 // TODO(re-export): add `SqlRow` here when callers outside this module need direct row access.
+#[cfg(test)]
+pub(crate) use sql_storage::raw_connection;
 pub use sql_storage::{SqlStorage, SqlTransaction, SqlValue, StatementBounds};

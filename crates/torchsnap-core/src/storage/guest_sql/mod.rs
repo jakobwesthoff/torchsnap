@@ -31,6 +31,10 @@ use super::sql_storage::{
     BoundsGuard, StatementBounds, execute_on, open_confined, query_map_on, run_migrations,
 };
 
+pub(crate) mod alloc;
+
+pub use alloc::GADGET_BUDGET;
+
 /// How long a caller waits past a statement's deadline, or past the abort,
 /// for the statement to answer: the progress handler stops a loop at its
 /// next look, which comes well within this.
@@ -63,6 +67,23 @@ pub enum GuestSqlError {
     /// The database was given up before, or its worker ended without an
     /// answer.
     Unusable,
+    /// The statement needed more of SQLite's memory than the gadget's
+    /// connection may hold.
+    OutOfMemory { budget: usize },
+}
+
+/// Marks a statement whose allocation the gadget's memory budget refused.
+#[derive(Debug, thiserror::Error)]
+#[error("the gadget's memory budget refused an allocation")]
+struct BudgetRefused;
+
+/// The bound a gadget's statement hit when it needed more of SQLite's
+/// memory than its connection may hold. The call that ran it traps with
+/// this error, and the gadget is turned off.
+#[derive(Debug, thiserror::Error)]
+#[error("needed more than the {} MiB of memory its database may use", .budget / (1024 * 1024))]
+pub struct SqlMemoryBound {
+    pub budget: usize,
 }
 
 impl std::fmt::Display for GuestSqlError {
@@ -76,6 +97,7 @@ impl std::fmt::Display for GuestSqlError {
                 f.write_str("the statement ran past the call's time limit and was given up")
             }
             Self::Unusable => f.write_str("the gadget's database is no longer usable"),
+            Self::OutOfMemory { budget } => write!(f, "{}", SqlMemoryBound { budget: *budget }),
         }
     }
 }
@@ -150,6 +172,8 @@ type Job = Box<dyn FnOnce(&mut Connection) + Send>;
 pub struct GuestDatabase {
     jobs: Option<mpsc::Sender<Job>>,
     shared: Arc<Shared>,
+    /// The memory the worker's connection holds of SQLite's.
+    owner: Arc<alloc::Owner>,
     /// Disconnects when the worker has closed the connection and ended.
     exited: Mutex<mpsc::Receiver<()>>,
 }
@@ -157,13 +181,19 @@ pub struct GuestDatabase {
 impl GuestDatabase {
     /// Opens the database at `db_path` on a new worker and runs the
     /// `migrations` it has not run yet under `bounds`. A worker that is
-    /// given up counts in `abandoned_alive` until it ends.
+    /// given up counts in `abandoned_alive` until it ends. The connection
+    /// may hold `memory_budget` bytes of SQLite's memory.
     pub fn open(
         db_path: &Path,
         migrations: Vec<String>,
         bounds: StatementBounds,
         abandoned_alive: Arc<AtomicUsize>,
+        memory_budget: usize,
     ) -> Result<Self, GuestSqlError> {
+        // On the caller's thread, which names no owner: what SQLite
+        // allocates once per process when it initializes is nobody's.
+        alloc::ensure_installed().map_err(GuestSqlError::Failed)?;
+        let owner = alloc::Owner::new(memory_budget);
         let shared = Arc::new(Shared {
             worker: Mutex::new(Worker::Working),
             unusable: AtomicBool::new(false),
@@ -179,6 +209,7 @@ impl GuestDatabase {
         let worker_shared = Arc::clone(&shared);
         let worker_bounds = bounds.clone();
         let worker_cut = Arc::clone(&cut);
+        let worker_owner = Arc::clone(&owner);
         std::thread::Builder::new()
             .name("torchsnap-sql".into())
             .spawn(move || {
@@ -186,13 +217,16 @@ impl GuestDatabase {
                 // waits for the disconnect to know the file is closed.
                 let _exit_signal = exit_signal;
                 let _exit_mark = ExitMark(Arc::clone(&worker_shared));
-                let opened = open_and_migrate(
-                    &path,
-                    &migrations,
-                    &worker_bounds,
-                    &worker_cut,
-                    &worker_shared,
-                );
+                let _charge = alloc::charge_thread_to(Arc::clone(&worker_owner));
+                let opened = charged(&worker_owner, || {
+                    open_and_migrate(
+                        &path,
+                        &migrations,
+                        &worker_bounds,
+                        &worker_cut,
+                        &worker_shared,
+                    )
+                });
                 let mut conn = match opened {
                     Ok(conn) => {
                         crate::best_effort::discard(reply.send(Ok(())), "the opener gave up");
@@ -204,6 +238,9 @@ impl GuestDatabase {
                     }
                 };
                 serve(&mut conn, &job_queue, &worker_shared);
+                // The connection's memory goes back to its owner before the
+                // thread stops charging to it.
+                drop(conn);
             })
             .map_err(|error| {
                 GuestSqlError::Failed(
@@ -214,6 +251,7 @@ impl GuestDatabase {
         let database = Self {
             jobs: Some(jobs),
             shared,
+            owner,
             exited: Mutex::new(exited),
         };
         database.await_answer(&answer, &bounds, &cut)?;
@@ -289,8 +327,9 @@ impl GuestDatabase {
         let cut = Arc::new(AtomicBool::new(false));
         let job_cut = Arc::clone(&cut);
         let job_bounds = bounds.clone();
+        let owner = Arc::clone(&self.owner);
         let job: Job = Box::new(move |conn: &mut Connection| {
-            let result = work(conn, &job_bounds, &job_cut);
+            let result = charged(&owner, || work(conn, &job_bounds, &job_cut));
             crate::best_effort::discard(reply.send(result), "the caller gave the statement up");
         });
         if jobs.send(job).is_err() {
@@ -325,12 +364,12 @@ impl GuestDatabase {
                 // An answer that came in the last step is taken: a write
                 // that committed is not reported as given up.
                 if let Ok(result) = answer.try_recv() {
-                    return result.map_err(GuestSqlError::Failed);
+                    return result.map_err(|error| self.failed(error));
                 }
                 return Err(self.abandon(cut, turned_off));
             }
             match answer.recv_timeout(POLL.min(give_up_at - now)) {
-                Ok(result) => return result.map_err(GuestSqlError::Failed),
+                Ok(result) => return result.map_err(|error| self.failed(error)),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     self.shared.unusable.store(true, Ordering::SeqCst);
@@ -338,6 +377,22 @@ impl GuestDatabase {
                 }
             }
         }
+    }
+
+    fn failed(&self, error: anyhow::Error) -> GuestSqlError {
+        if error.downcast_ref::<BudgetRefused>().is_some() {
+            GuestSqlError::OutOfMemory {
+                budget: self.owner.budget(),
+            }
+        } else {
+            GuestSqlError::Failed(error)
+        }
+    }
+
+    /// Bytes of SQLite memory the connection holds.
+    #[cfg(test)]
+    pub(crate) fn memory_used(&self) -> usize {
+        self.owner.used()
     }
 
     /// Gives the running job up. The worker stops at its next look at
@@ -443,6 +498,17 @@ impl Drop for GuestDatabase {
 // =========================================================
 // The worker
 // =========================================================
+
+/// Runs `work` and marks its failure as the budget's when the budget
+/// refused an allocation meanwhile: SQLite reports that as out of memory,
+/// the same as a failure of the system's allocator.
+fn charged<T>(owner: &alloc::Owner, work: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
+    let refused_before = owner.refusals();
+    match work() {
+        Err(error) if owner.refusals() > refused_before => Err(error.context(BudgetRefused)),
+        other => other,
+    }
+}
 
 fn open_and_migrate(
     path: &Path,

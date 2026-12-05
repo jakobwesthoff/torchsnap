@@ -534,6 +534,13 @@ impl SqlTransaction<'_> {
 /// happens before the migrations because a gadget's migrations come from
 /// its manifest and are gadget SQL too.
 pub(super) fn open_confined(db_path: &std::path::Path) -> Result<Connection> {
+    // The memory bound of gadget databases must be in place before SQLite
+    // initializes in this process's first open. A host store opens whether
+    // or not it could be installed; a gadget database checks it itself.
+    crate::best_effort::discard(
+        super::guest_sql::alloc::ensure_installed(),
+        "a gadget database refuses to open without it and says so",
+    );
     if let Some(parent) = db_path.parent() {
         std::fs::create_dir_all(parent).context("create database directory")?;
     }
@@ -541,6 +548,16 @@ pub(super) fn open_confined(db_path: &std::path::Path) -> Result<Connection> {
     configure_connection(&conn).context("configure database connection")?;
     confine_connection(&conn).context("confine database connection")?;
     Ok(conn)
+}
+
+/// A connection to `db_path` outside any storage, for a test that looks at
+/// a database as another process would. The memory bound of gadget
+/// databases is installed first, as the first open of SQLite in a process
+/// must do.
+#[cfg(test)]
+pub(crate) fn raw_connection(db_path: &std::path::Path) -> Connection {
+    super::guest_sql::alloc::ensure_installed().expect("the memory bound installs");
+    Connection::open(db_path).expect("open the database")
 }
 
 /// Run the `migrations` that have not run yet, under `bounds` when given.

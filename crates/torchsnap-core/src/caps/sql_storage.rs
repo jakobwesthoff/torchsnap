@@ -88,6 +88,7 @@ impl SqlStorageCap {
             self.migrations.clone(),
             bounds,
             Arc::clone(&self.abandoned_alive),
+            crate::storage::GADGET_BUDGET,
         )
         .map_err(crate::storage::GuestSqlError::into_anyhow)
     }

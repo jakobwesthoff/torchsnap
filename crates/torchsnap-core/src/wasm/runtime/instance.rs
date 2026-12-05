@@ -307,6 +307,9 @@ pub(super) fn bound_hit(
     bounds: &CallBounds,
     error: &wasmtime::Error,
 ) -> Option<String> {
+    if let Some(memory) = error.downcast_ref::<crate::storage::SqlMemoryBound>() {
+        return Some(memory.to_string());
+    }
     match error.downcast_ref::<wasmtime::Trap>() {
         Some(wasmtime::Trap::Interrupt) if state.budget.aborted() => {
             Some("was stopped because the gadget was turned off".to_owned())

@@ -21,7 +21,9 @@ use std::sync::Arc;
 use wasmtime::component::Resource;
 use wasmtime::error::Context as _;
 
-use crate::storage::{GuestDatabase, GuestSqlError, SqlValue as HostSqlValue, StatementBounds};
+use crate::storage::{
+    GuestDatabase, GuestSqlError, SqlMemoryBound, SqlValue as HostSqlValue, StatementBounds,
+};
 use crate::wasm::bindings;
 
 use super::super::GadgetState;
@@ -108,9 +110,10 @@ impl GadgetState {
 
     /// What a failed SQL call gives the guest. A statement that was given
     /// up ends the call with a trap, which `bound_hit` explains by the
-    /// budget: the gadget is turned off as for any call past its limit. Any
-    /// other failure reaches the gadget as text, and the host records the
-    /// same text.
+    /// budget: the gadget is turned off as for any call past its limit. So
+    /// does a statement that needed more memory than the gadget's
+    /// connection may hold. Any other failure reaches the gadget as text,
+    /// and the host records the same text.
     fn sql_failure<T>(
         &mut self,
         call: &str,
@@ -125,6 +128,9 @@ impl GadgetState {
                     self.budget.mark_ceiling_reached();
                 }
                 Err(wasmtime::Trap::Interrupt.into())
+            }
+            GuestSqlError::OutOfMemory { budget } => {
+                Err(wasmtime::Error::new(SqlMemoryBound { budget }))
             }
             GuestSqlError::Failed(_) | GuestSqlError::Unusable => Ok(Err(message)),
         }
@@ -269,6 +275,7 @@ mod tests {
                     abort: None,
                 },
                 Arc::default(),
+                crate::storage::GADGET_BUDGET,
             )
             .expect("open database"),
         )

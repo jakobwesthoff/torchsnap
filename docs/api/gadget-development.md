@@ -1572,6 +1572,11 @@ own compute (see [Limits](#limits)). Its bounds:
   larger than 16777216 bytes"), and a statement has at most 256 columns.
 - A gadget can neither write nor read a single value over 16 MiB, so a
   larger value stored in another way cannot be read back.
+- Everything SQLite allocates for the gadget's connection counts against
+  128 MiB: the connection's cache, a statement's values and rows, sorts
+  and temporary tables. A statement that needs more fails with "needed
+  more than the 128 MiB of memory its database may use", the call ends,
+  and the gadget is turned off. The host's own databases are not counted.
 - Migrations run under the same bounds with 10 seconds as their
   deadline, so a table with more than 256 columns no longer opens.
 - One call of a built-in SQLite function (`instr`, `replace`, `like`,

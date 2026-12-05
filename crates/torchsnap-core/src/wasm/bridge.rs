@@ -4976,8 +4976,7 @@ migrations = ["migrations/001_init.sql"]
         // its instances'.
         bridge.enable().expect("the fixture enables");
         bridge.disable();
-        rusqlite::Connection::open(tmp.path().join("storage.sqlite3"))
-            .expect("open the database")
+        crate::storage::raw_connection(&tmp.path().join("storage.sqlite3"))
             .execute("INSERT INTO control (flag) VALUES ('fail-enable')", [])
             .expect("ask the next enable to fail");
 
@@ -5193,6 +5192,31 @@ migrations = ["migrations/001_init.sql"]
         assert!(
             !bridge.instance_is_some(),
             "the gadget whose statement was given up is turned off"
+        );
+    }
+
+    /// A row of nine values of 16 MB each needs more than the 128 MiB a
+    /// gadget's connection may hold, so SQLite runs out of memory building
+    /// it, and the gadget is turned off like one past its memory limit.
+    #[test]
+    fn a_gadget_whose_statement_needs_more_than_its_memory_is_turned_off() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = sql_transaction_bridge(tmp.path());
+        bridge.enable().expect("the fixture enables");
+        let instance = bridge.current_instance().expect("the gadget runs");
+        let wide_row = format!("SELECT {}", ["hex(zeroblob(8000000))"; 9].join(", "));
+
+        let answer = bridge.guest_result(&instance, instance.handle_message("run", &wide_row));
+
+        let error = answer.expect_err("the call traps");
+        assert!(
+            format!("{error:#}")
+                .contains("needed more than the 128 MiB of memory its database may use"),
+            "{error:#}"
+        );
+        assert!(
+            !bridge.instance_is_some(),
+            "the gadget past its memory is turned off"
         );
     }
 

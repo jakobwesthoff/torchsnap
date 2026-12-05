@@ -56,6 +56,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gadget is turned off, and its database does not open again until that
   statement has ended. A query returns at most 16 MiB of rows, a statement has at most
   256 columns, and a gadget cannot write or read a single value over 16 MiB.
+  A gadget's database may hold at most 128 MiB of SQLite's memory; a
+  statement that needs more fails, and the gadget is turned off. Torchsnap's
+  own databases are not counted against it.
   A gadget's database migrations stop after 10 seconds, and the 16 MiB and
   256-column limits apply to them too.
 - A gadget's memory and tables are limited to 256 MiB together, and the

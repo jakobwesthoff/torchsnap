@@ -34,6 +34,7 @@ fn open_in(dir: &tempfile::TempDir) -> GuestDatabase {
         vec![ITEMS.to_owned()],
         bounds_in(Duration::from_secs(10)),
         Arc::default(),
+        GADGET_BUDGET,
     )
     .expect("open the database")
 }
@@ -297,6 +298,7 @@ fn a_migration_sqlite_stops_fails_the_open_with_the_time_limit() {
         vec![format!("CREATE TABLE endless AS {ENDLESS_COUNT};")],
         bounds_in(Duration::from_millis(100)),
         Arc::default(),
+        GADGET_BUDGET,
     );
 
     match opened {
@@ -322,6 +324,7 @@ fn a_loop_free_migration_is_given_up_and_counted_until_it_ends() {
         )],
         bounds_in(Duration::from_millis(100)),
         Arc::clone(&alive),
+        GADGET_BUDGET,
     );
 
     assert!(
@@ -330,4 +333,59 @@ fn a_loop_free_migration_is_given_up_and_counted_until_it_ends() {
         opened.map(|_| ())
     );
     assert_eq!(alive.load(Ordering::SeqCst), 1);
+}
+
+// =========================================================
+// Memory
+// =========================================================
+
+/// The statement whose allocation the budget refused fails as the
+/// budget's; the connection's memory is back afterwards and it goes on.
+#[test]
+fn a_statement_past_the_memory_budget_fails_as_out_of_memory_and_the_database_goes_on() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        vec![ITEMS.to_owned()],
+        bounds_in(Duration::from_secs(10)),
+        Arc::default(),
+        32 * 1024 * 1024,
+    )
+    .expect("open the database");
+    let held_before = database.memory_used();
+
+    let wide = database.query(
+        format!("SELECT {}", ["hex(zeroblob(8000000))"; 3].join(", ")),
+        vec![],
+        bounds_in(Duration::from_secs(10)),
+    );
+
+    assert!(
+        matches!(wide, Err(GuestSqlError::OutOfMemory { budget }) if budget == 32 * 1024 * 1024),
+        "{wide:?}"
+    );
+    assert!(
+        database.memory_used() <= held_before + 64 * 1024,
+        "{} bytes still held, {held_before} before",
+        database.memory_used()
+    );
+    insert(&database, "after");
+    assert_eq!(count(&database), [[SqlValue::Integer(1)]]);
+}
+
+#[test]
+fn a_failure_of_another_kind_is_not_reported_as_out_of_memory() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+
+    let failed = database.query(
+        "SELECT * FROM missing".to_owned(),
+        vec![],
+        bounds_in(Duration::from_secs(10)),
+    );
+
+    assert!(
+        matches!(failed, Err(GuestSqlError::Failed(_))),
+        "{failed:?}"
+    );
 }
