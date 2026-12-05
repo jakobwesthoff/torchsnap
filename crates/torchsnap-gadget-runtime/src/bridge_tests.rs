@@ -19,6 +19,74 @@ use torchsnap_console::testing::{collecting_console, quiet_console};
 use torchsnap_gadget_source::source::DirectorySource;
 use torchsnap_gadget_ui::Effect;
 
+/// The probe of a bridge in a test: a start that reaches a window runs
+/// the hook the test set there.
+#[derive(Default)]
+struct TestProbe {
+    before_instance: Mutex<Option<BridgeHook>>,
+    before_database: Mutex<Option<BridgeHook>>,
+    instantiating: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+    after_guest_start: Mutex<Option<BridgeHook>>,
+    after_start: Mutex<Option<BridgeHook>>,
+    search_registered: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+    /// The request table of every instance the bridge built, kept so a
+    /// test can look into one after its start failed and the lane is gone.
+    built_tables: Mutex<Vec<Arc<RequestTable>>>,
+}
+
+type BridgeHook = Box<dyn Fn(&WasmGadgetBridge) + Send + Sync>;
+
+fn run_bridge_hook(hook: &Mutex<Option<BridgeHook>>, bridge: &WasmGadgetBridge) {
+    if let Some(hook) = &*hook.lock().expect("not poisoned") {
+        hook(bridge);
+    }
+}
+
+fn run_hook(hook: &Mutex<Option<Box<dyn Fn() + Send + Sync>>>) {
+    if let Some(hook) = &*hook.lock().expect("not poisoned") {
+        hook();
+    }
+}
+
+impl StartProbe for TestProbe {
+    fn before_instance(&self, bridge: &WasmGadgetBridge) {
+        run_bridge_hook(&self.before_instance, bridge);
+    }
+
+    fn before_database(&self, bridge: &WasmGadgetBridge) {
+        run_bridge_hook(&self.before_database, bridge);
+    }
+
+    fn instantiating(&self) {
+        run_hook(&self.instantiating);
+    }
+
+    fn instance_built(&self, requests: &Arc<RequestTable>) {
+        self.built_tables
+            .lock()
+            .expect("not poisoned")
+            .push(Arc::clone(requests));
+    }
+
+    fn after_guest_start(&self, bridge: &WasmGadgetBridge) {
+        run_bridge_hook(&self.after_guest_start, bridge);
+    }
+
+    fn after_start(&self, bridge: &WasmGadgetBridge) {
+        run_bridge_hook(&self.after_start, bridge);
+    }
+
+    fn search_registered(&self) {
+        run_hook(&self.search_registered);
+    }
+}
+
+/// `bridge` with a [`TestProbe`] installed, and the probe.
+fn probed(bridge: WasmGadgetBridge) -> (WasmGadgetBridge, Arc<TestProbe>) {
+    let probe = Arc::new(TestProbe::default());
+    (bridge.with_start_probe(Arc::clone(&probe) as _), probe)
+}
+
 pub(super) const FIXTURE_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
 
 fn test_runtime() -> Arc<WasmRuntime> {
@@ -955,6 +1023,7 @@ fn a_first_update_that_fails_fails_the_enable_and_undoes_the_start() {
 fn a_start_that_fails_after_the_guest_began_a_request_cancels_it() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = test_bridge("bad-prefix-gadget", tmp.path()).expect("bridge");
+    let (bridge, probe) = probed(bridge);
 
     let error = Gadget::enable(&bridge).expect_err("the prefix is refused");
 
@@ -967,7 +1036,7 @@ fn a_start_that_fails_after_the_guest_began_a_request_cancels_it() {
         1,
         "the guest's start began a request"
     );
-    let tables = bridge.slot.built_tables.lock().expect("not poisoned");
+    let tables = probe.built_tables.lock().expect("not poisoned");
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].open_requests(), 0, "the sleep is cancelled");
     assert_start_undone(&bridge);
@@ -2352,15 +2421,16 @@ fn two_searches_in_order(
     second: SearchOrder,
 ) -> (Option<GadgetResponse>, Option<GadgetResponse>) {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = Arc::new(bridge_with_manifest_extra(
+    let (bridge, probe) = probed(bridge_with_manifest_extra(
         "[permissions]\ninline-view = true\n",
         tmp.path(),
     ));
+    let bridge = Arc::new(bridge);
     Gadget::enable(&*bridge).expect("enables");
     let instance = bridge.slot.current_instance().expect("the gadget runs");
     let (registered_tx, registered) = std::sync::mpsc::channel();
     let registered_tx = Mutex::new(registered_tx);
-    *instance.search_registered.lock().expect("not poisoned") = Some(Box::new(move || {
+    *probe.search_registered.lock().expect("not poisoned") = Some(Box::new(move || {
         torchsnap_base::best_effort::discard(
             registered_tx.lock().expect("not poisoned").send(()),
             "the test listens until both searches registered",
@@ -3513,6 +3583,19 @@ fn catalog_ids(bridge: &WasmGadgetBridge) -> Vec<String> {
 }
 
 fn catalog_bridge(tmp: &std::path::Path) -> (WasmGadgetBridge, torchsnap_console::Collector) {
+    let (bridge, collector, _probe) = catalog_bridge_probed(tmp);
+    (bridge, collector)
+}
+
+/// [`catalog_bridge`] whose probe the test holds, set before its first
+/// start.
+fn catalog_bridge_probed(
+    tmp: &std::path::Path,
+) -> (
+    WasmGadgetBridge,
+    torchsnap_console::Collector,
+    Arc<TestProbe>,
+) {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("catalog-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
@@ -3520,8 +3603,9 @@ fn catalog_bridge(tmp: &std::path::Path) -> (WasmGadgetBridge, torchsnap_console
     let (context, collector) = collecting_console();
     let bridge = WasmGadgetBridge::new(manifest, test_runtime(), context, source, tmp, test_caps())
         .expect("bridge");
+    let (bridge, probe) = probed(bridge);
     Gadget::enable(&bridge).expect("the fixture enables");
-    (bridge, collector)
+    (bridge, collector, probe)
 }
 
 fn catalog_records(collector: &torchsnap_console::Collector, level: Level) -> Vec<String> {
@@ -3565,12 +3649,12 @@ fn the_catalog_published_at_enable_is_the_list_the_host_matches() {
 #[test]
 fn the_catalog_answers_while_a_start_builds_its_instance() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector) = catalog_bridge(tmp.path());
+    let (bridge, _collector, probe) = catalog_bridge_probed(tmp.path());
     bridge.disable();
     let (entered, building) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
     let released = Mutex::new(released);
-    *bridge.slot.instantiating.lock().expect("not poisoned") = Some(Box::new(move || {
+    *probe.instantiating.lock().expect("not poisoned") = Some(Box::new(move || {
         torchsnap_base::best_effort::discard(
             entered.send(()),
             "the test may have stopped listening",
@@ -4094,10 +4178,10 @@ fn a_search_owed_while_the_call_runs_is_asked_when_it_ends() {
 #[test]
 fn a_search_skipped_during_the_start_is_asked_again_once_started() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector) = catalog_bridge(tmp.path());
+    let (bridge, _collector, probe) = catalog_bridge_probed(tmp.path());
     bridge.disable();
     let applied = recording_sink(&bridge);
-    *bridge.before_instance.lock().expect("not poisoned") = Some(Box::new(|bridge| {
+    *probe.before_instance.lock().expect("not poisoned") = Some(Box::new(|bridge| {
         assert!(bridge.search("anything", None).is_none());
     }));
 
@@ -4113,12 +4197,12 @@ fn a_search_skipped_during_the_start_is_asked_again_once_started() {
 #[test]
 fn a_search_of_a_starting_gadget_answers_at_once() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _collector) = catalog_bridge(tmp.path());
+    let (bridge, _collector, probe) = catalog_bridge_probed(tmp.path());
     bridge.disable();
     let (entered, building) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
     let released = Mutex::new(released);
-    *bridge.slot.instantiating.lock().expect("not poisoned") = Some(Box::new(move || {
+    *probe.instantiating.lock().expect("not poisoned") = Some(Box::new(move || {
         torchsnap_base::best_effort::discard(
             entered.send(()),
             "the test may have stopped listening",
@@ -4260,7 +4344,8 @@ fn a_quit_cuts_a_start_that_still_runs() {
 fn a_switch_that_goes_off_before_the_instance_exists_still_cuts_the_start() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge");
-    *bridge.before_instance.lock().expect("not poisoned") = Some(Box::new(Gadget::abort_start));
+    let (bridge, probe) = probed(bridge);
+    *probe.before_instance.lock().expect("not poisoned") = Some(Box::new(Gadget::abort_start));
 
     let error = Gadget::enable(&bridge).expect_err("the start was cut before it began");
 
@@ -4278,7 +4363,8 @@ fn bridge_whose_start_ends_with(
     at_the_end: impl Fn(&WasmGadgetBridge) + Send + Sync + 'static,
 ) -> (WasmGadgetBridge, torchsnap_console::Collector) {
     let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp);
-    *bridge.after_start.lock().expect("not poisoned") = Some(Box::new(at_the_end));
+    let (bridge, probe) = probed(bridge);
+    *probe.after_start.lock().expect("not poisoned") = Some(Box::new(at_the_end));
     (bridge, collector)
 }
 
@@ -4307,7 +4393,8 @@ fn a_cut_after_the_starts_last_guest_call_undoes_the_start() {
 fn a_cut_during_the_guests_start_ends_the_start_before_the_describe() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp.path());
-    *bridge.after_guest_start.lock().expect("not poisoned") = Some(Box::new(Gadget::abort_start));
+    let (bridge, probe) = probed(bridge);
+    *probe.after_guest_start.lock().expect("not poisoned") = Some(Box::new(Gadget::abort_start));
 
     let error = Gadget::enable(&bridge).expect_err("the start was cut");
 
@@ -4330,15 +4417,17 @@ fn a_gadget_whose_start_was_cut_late_starts_on_a_new_instance() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let cut: Arc<Mutex<Option<Arc<WasmGadgetInstance>>>> = Arc::default();
     let kept = Arc::clone(&cut);
+    let cuts_the_first_start = AtomicBool::new(true);
     let (bridge, _collector) = bridge_whose_start_ends_with(tmp.path(), move |bridge| {
-        *kept.lock().expect("not poisoned") = bridge.current_instance();
-        Gadget::abort_start(bridge);
+        if cuts_the_first_start.swap(false, Ordering::SeqCst) {
+            *kept.lock().expect("not poisoned") = bridge.current_instance();
+            Gadget::abort_start(bridge);
+        }
     });
     torchsnap_base::best_effort::discard(
         Gadget::enable(&bridge),
         "the next start is what the test looks at",
     );
-    *bridge.after_start.lock().expect("not poisoned") = None;
 
     Gadget::enable(&bridge).expect("the next start runs");
 
@@ -4406,7 +4495,8 @@ fn records_of_a_start_that_runs(
 ) -> Vec<(Level, String)> {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp.path());
-    *bridge.before_instance.lock().expect("not poisoned") = Some(Box::new(during_start));
+    let (bridge, probe) = probed(bridge);
+    *probe.before_instance.lock().expect("not poisoned") = Some(Box::new(during_start));
     Gadget::enable(&bridge).expect("enables");
     bridge.disable();
     bridge_records(&collector)
@@ -5358,19 +5448,9 @@ fn bridge_whose_migrations_are_cut_by(
             .to_owned(),
         std::time::Duration::from_secs(10),
     );
+    let (bridge, probe) = probed(bridge);
+    *probe.before_database.lock().expect("not poisoned") = Some(Box::new(cut));
     let bridge = Arc::new(bridge);
-    let weak = Arc::downgrade(&bridge);
-    bridge
-        .slot
-        .caps
-        .sql_storage
-        .as_ref()
-        .expect("the fixture has SQL")
-        .set_before_migrations(Box::new(move || {
-            if let Some(bridge) = weak.upgrade() {
-                cut(&bridge);
-            }
-        }));
     let (sender, answer) = std::sync::mpsc::channel();
     let starting = Arc::clone(&bridge);
     std::thread::spawn(move || {
@@ -5432,7 +5512,8 @@ fn a_quit_cuts_a_start_while_its_migrations_run() {
 fn a_switch_that_goes_off_before_the_database_opens_opens_none() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector) = sql_transaction_bridge(tmp.path());
-    *bridge.before_instance.lock().expect("not poisoned") = Some(Box::new(Gadget::abort_start));
+    let (bridge, probe) = probed(bridge);
+    *probe.before_instance.lock().expect("not poisoned") = Some(Box::new(Gadget::abort_start));
 
     let error = Gadget::enable(&bridge).expect_err("the start was cut before it began");
 
@@ -5773,9 +5854,15 @@ fn migrating_bridge(
     )
     .expect("bridge construction")
     .with_migration_timers(Arc::clone(&timers) as _);
+    let (bridge, probe) = probed(bridge);
     let hand = Arc::clone(&timers);
     let cut = Arc::clone(&bridge.slot.abort_requested);
-    storage.set_before_migrations(Box::new(move || during(&hand, &cut)));
+    let during = Mutex::new(Some(during));
+    *probe.before_database.lock().expect("not poisoned") = Some(Box::new(move |_| {
+        if let Some(during) = during.lock().expect("not poisoned").take() {
+            during(&hand, &cut);
+        }
+    }));
     (bridge, collector, timers)
 }
 
@@ -6161,8 +6248,9 @@ fn a_settings_action_on_a_gadget_that_is_off_is_an_error() {
 fn a_cut_that_lands_while_the_instance_is_built_ends_the_start() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp.path());
+    let (bridge, probe) = probed(bridge);
     let cut = Arc::clone(&bridge.slot.abort_requested);
-    *bridge.slot.instantiating.lock().expect("not poisoned") =
+    *probe.instantiating.lock().expect("not poisoned") =
         Some(Box::new(move || cut.store(true, Ordering::SeqCst)));
 
     let error = Gadget::enable(&bridge).expect_err("the start was cut");
@@ -6183,7 +6271,8 @@ fn a_cut_that_lands_while_the_instance_is_built_ends_the_start() {
 fn a_start_whose_instance_left_the_slot_meanwhile_opens_no_lane() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector) = test_bridge_collecting("minimal-gadget", tmp.path());
-    *bridge.after_guest_start.lock().expect("not poisoned") = Some(Box::new(|bridge| {
+    let (bridge, probe) = probed(bridge);
+    *probe.after_guest_start.lock().expect("not poisoned") = Some(Box::new(|bridge| {
         drop(bridge.take_instance());
     }));
 

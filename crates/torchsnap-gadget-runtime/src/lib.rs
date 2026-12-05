@@ -28,6 +28,7 @@ pub mod manifest;
 pub mod native_ui;
 pub mod published_catalog;
 pub mod runtime;
+pub(crate) mod start_probe;
 pub(crate) mod timer_set;
 pub(crate) mod ui_tree;
 pub(crate) mod view_images;

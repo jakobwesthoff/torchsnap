@@ -71,11 +71,10 @@ pub struct WasmGadgetInstance {
     /// as its generation and its sequence inside that generation. A pair
     /// cannot be raised atomically, so a lock holds it.
     newest_search: Mutex<Option<(torchsnap_host_api::entry_store::SearchGeneration, u64)>>,
-    /// Runs once a search has compared its order with the newest one,
-    /// before it waits for the store, so a test can line two searches up
-    /// without sleeping.
-    #[cfg(test)]
-    pub(crate) search_registered: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+    /// Told when a search has compared its order with the newest one,
+    /// before it waits for the store. Set by the slot that builds the
+    /// instance.
+    probe: std::sync::OnceLock<Arc<dyn crate::start_probe::StartProbe>>,
     /// Sets the time limit of every guest call.
     timing: Arc<CallTiming>,
     /// Where the instance's slow calls are reported.
@@ -157,8 +156,7 @@ impl WasmGadgetInstance {
             exports,
             console,
             newest_search: Mutex::new(None),
-            #[cfg(test)]
-            search_registered: Mutex::new(None),
+            probe: std::sync::OnceLock::new(),
             slow_report,
             timing,
             abort,
@@ -195,6 +193,15 @@ impl WasmGadgetInstance {
         torchsnap_base::best_effort::discard(
             self.calls.on_idle.set(Box::new(on_idle)),
             "the bridge sets the hook once per instance",
+        );
+    }
+
+    /// Tells `probe` when a search of the instance has registered its order.
+    /// Set once, by the bridge when it builds the instance.
+    pub(crate) fn set_probe(&self, probe: Arc<dyn crate::start_probe::StartProbe>) {
+        torchsnap_base::best_effort::discard(
+            self.probe.set(probe),
+            "the bridge sets the probe once per instance",
         );
     }
 
@@ -1118,9 +1125,8 @@ impl WasmGadgetInstance {
             *newest = (*newest).max(Some(key));
         }
 
-        #[cfg(test)]
-        if let Some(hook) = &*self.search_registered.lock().expect("not poisoned") {
-            hook();
+        if let Some(probe) = self.probe.get() {
+            probe.search_registered();
         }
 
         if skip_now {

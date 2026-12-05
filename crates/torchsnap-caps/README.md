@@ -35,7 +35,7 @@ The mapping of these errors to the WIT errors of a gadget lives in
 
 The `test-support` feature adds `FilesystemCap::below_root`, which reads below
 a test root, `CommandCap::with_search_path`, which gives the command cap a
-search path of a test, and a few constructors and hooks the host's tests use.
+search path of a test, and a few more constructors the host's tests use.
 Only dev-dependencies enable it.
 
 ## Getting started

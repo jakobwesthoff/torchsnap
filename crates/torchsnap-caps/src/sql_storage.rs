@@ -81,10 +81,6 @@ pub struct SqlStorageCap {
     given_up: Arc<GivenUpWorkers>,
     /// The host's notes about the gadget, set once its host knows them.
     host_notes: std::sync::OnceLock<torchsnap_host_api::gadget_status::HostNotes>,
-    /// Run once by the next `open`, right before the migrations start, so a
-    /// test can turn the gadget off while they run.
-    #[cfg(any(test, feature = "test-support"))]
-    before_migrations: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl SqlStorageCap {
@@ -96,14 +92,7 @@ impl SqlStorageCap {
             max_bytes: torchsnap_storage::DatabaseLimits::GADGET.max_bytes,
             given_up: Arc::default(),
             host_notes: std::sync::OnceLock::new(),
-            #[cfg(any(test, feature = "test-support"))]
-            before_migrations: std::sync::Mutex::new(None),
         }
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn set_before_migrations(&self, hook: Box<dyn FnOnce() + Send>) {
-        *self.before_migrations.lock().expect("not poisoned") = Some(hook);
     }
 
     /// The cap with `max_bytes` as the size its database may grow to.
@@ -157,10 +146,6 @@ impl SqlStorageCap {
     pub fn open_cut_by(&self, abort: Option<&Arc<AtomicBool>>) -> Result<GuestDatabase> {
         if self.given_up.running() > 0 {
             anyhow::bail!("the gadget's previous SQL statement is still ending");
-        }
-        #[cfg(any(test, feature = "test-support"))]
-        if let Some(hook) = self.before_migrations.lock().expect("not poisoned").take() {
-            hook();
         }
         let bounds = StatementBounds {
             deadline: Instant::now() + self.migration_limit,

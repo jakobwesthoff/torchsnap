@@ -46,6 +46,7 @@ use super::runtime::instance::{GuestCallFailed, is_guest_call_failure};
 use super::runtime::lane::{Event, GadgetLane, LaneConfig, LaneError, LaneTarget, Queued};
 use super::runtime::requests::RequestTable;
 use super::runtime::{CachedComponent, SqlConfig, WasmGadgetInstance, WasmRuntime};
+use super::start_probe::{StartProbe, Unobserved};
 use torchsnap_gadget_source::source::GadgetSource;
 use torchsnap_host_api::views::{EndReason, ViewSessions};
 
@@ -121,23 +122,9 @@ pub struct WasmGadgetBridge {
     busy_times: BusyTimes,
     /// When the console hears of migrations that still run.
     migration_notices: MigrationNotices,
-    /// Runs in `enable()` before the instance exists, so a test can make
-    /// something happen in the window a cold compile opens.
-    #[cfg(test)]
-    before_instance: Mutex<Option<BeforeInstance>>,
-    /// Runs at the end of a start that succeeded, after the start's last
-    /// guest call, so a test can cut the start there.
-    #[cfg(test)]
-    after_start: Mutex<Option<BeforeInstance>>,
-    /// Runs right after the guest's `start` returned, so a test can cut the
-    /// start there.
-    #[cfg(test)]
-    after_guest_start: Mutex<Option<BeforeInstance>>,
+    /// Told where a start has got to, so a test can hold or cut it there.
+    probe: Arc<dyn StartProbe>,
 }
-
-/// What a test runs in `enable()` before the instance exists.
-#[cfg(test)]
-type BeforeInstance = Box<dyn Fn(&WasmGadgetBridge) + Send + Sync>;
 
 /// What a settings page shows for an action that failed without saying why.
 const SETTINGS_ACTION_FAILED: &str = "The settings action failed";
@@ -419,15 +406,10 @@ struct InstanceSlot {
     /// host turns the gadget off only once `enable()` returned, so calls
     /// that passed its gate before find the slot empty.
     start_failed: AtomicBool,
-    /// The request table of every instance this slot built, kept so a test
-    /// can look into one after its start failed and the lane is gone.
-    #[cfg(test)]
-    built_tables: Mutex<Vec<Arc<RequestTable>>>,
-    /// Runs while `ensure_instance` holds the instance lock, before the
-    /// component is instantiated, so a test can hold a start inside the
-    /// window a cold compile opens.
-    #[cfg(test)]
-    instantiating: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+    /// Told when `ensure_instance` holds the instance lock before it
+    /// instantiates the component, and of each instance's request table.
+    /// The bridge and its instances share it.
+    probe: Arc<dyn StartProbe>,
 }
 
 impl InstanceSlot {
@@ -439,10 +421,7 @@ impl InstanceSlot {
             return Ok(Arc::clone(existing));
         }
 
-        #[cfg(test)]
-        if let Some(hook) = &*self.instantiating.lock().expect("not poisoned") {
-            hook();
-        }
+        self.probe.instantiating();
 
         let instance = self
             .cached
@@ -478,11 +457,8 @@ impl InstanceSlot {
                 }
             }
         });
-        #[cfg(test)]
-        self.built_tables
-            .lock()
-            .expect("not poisoned")
-            .push(Arc::clone(&table));
+        self.probe.instance_built(&table);
+        instance.set_probe(Arc::clone(&self.probe));
         let arc = Arc::new(instance);
         let links: Arc<dyn SlotLinks> = Arc::clone(self) as Arc<dyn SlotLinks>;
         // Held until the gadget has started and answered its first update,
@@ -863,6 +839,17 @@ impl WasmGadgetBridge {
         self
     }
 
+    /// Replaces the probe the start tells where it has got to, before the
+    /// first start.
+    #[cfg(test)]
+    fn with_start_probe(mut self, probe: Arc<dyn StartProbe>) -> Self {
+        Arc::get_mut(&mut self.slot)
+            .expect("no start has shared the slot yet")
+            .probe = Arc::clone(&probe);
+        self.probe = probe;
+        self
+    }
+
     /// Say how this gadget's prefixes relate to the bundled gadgets', so
     /// `enable` can refuse one that sits under a bundled prefix.
     #[must_use]
@@ -963,10 +950,7 @@ impl WasmGadgetBridge {
             abort_requested: Arc::new(AtomicBool::new(false)),
             search_owed: AtomicBool::new(false),
             start_failed: AtomicBool::new(false),
-            #[cfg(test)]
-            built_tables: Mutex::new(Vec::new()),
-            #[cfg(test)]
-            instantiating: Mutex::new(None),
+            probe: Arc::new(Unobserved),
         });
 
         Ok(Self {
@@ -983,12 +967,7 @@ impl WasmGadgetBridge {
             teardown_times: TeardownTimes::default(),
             busy_times: BusyTimes::default(),
             migration_notices: MigrationNotices::default(),
-            #[cfg(test)]
-            before_instance: Mutex::new(None),
-            #[cfg(test)]
-            after_start: Mutex::new(None),
-            #[cfg(test)]
-            after_guest_start: Mutex::new(None),
+            probe: Arc::new(Unobserved),
         })
     }
 
@@ -1330,10 +1309,7 @@ impl WasmGadgetBridge {
             .check_gadget_api()
             .map_err(|mismatch| self.api_mismatch_error(&mismatch))?;
 
-        #[cfg(test)]
-        if let Some(hook) = &*self.before_instance.lock().expect("not poisoned") {
-            hook(self);
-        }
+        self.probe.before_instance(self);
 
         // A start cut before its database opens leaves the database alone:
         // the migrations of a gadget the user no longer wants do not run.
@@ -1400,10 +1376,7 @@ impl WasmGadgetBridge {
             return Err(e);
         }
 
-        #[cfg(test)]
-        if let Some(hook) = &*self.after_guest_start.lock().expect("not poisoned") {
-            hook(self);
-        }
+        self.probe.after_guest_start(self);
 
         // A cut that stopped the instance makes every later guest call of
         // the start a trap, so the start ends at the next look here. The
@@ -1428,10 +1401,7 @@ impl WasmGadgetBridge {
 
         self.spawn_scheduler(instance);
 
-        #[cfg(test)]
-        if let Some(hook) = &*self.after_start.lock().expect("not poisoned") {
-            hook(self);
-        }
+        self.probe.after_start(self);
 
         Ok(())
     }
@@ -1467,6 +1437,7 @@ impl WasmGadgetBridge {
         // Ends the records however the open ends, an unwinding one included,
         // so no timer goes on re-arming for an open that is gone.
         let _ended = MigrationWatchEnd(Arc::clone(&watch));
+        self.probe.before_database(self);
         let opened = cap.open_cut_by(Some(&self.slot.abort_requested));
         watch.finish(&opened, self.slot.abort_requested.load(Ordering::SeqCst));
         opened
