@@ -291,6 +291,19 @@ impl BlockingPool {
         }
     }
 
+    /// The counter of the image pool that goes up when room frees, for a
+    /// caller whose picture the pool refused
+    /// (`ImagePool::places_freed`). `None` for a pool that refuses nothing
+    /// for want of a place.
+    pub fn places_freed(self) -> Option<tokio::sync::watch::Receiver<u64>> {
+        match self {
+            Self::ImageDecode => Some(ImagePool::shared().places_freed()),
+            #[cfg(any(test, feature = "test-support"))]
+            Self::ImageDecodeOn(PrivatePool(pool)) => Some(pool.places_freed()),
+            _ => None,
+        }
+    }
+
     /// Asks the image pool to judge its running jobs by how long they
     /// have run (`ImagePool::check_overdue`), for a waiter whose deadline
     /// passed. Any other pool has no hung jobs to hand on.
@@ -417,6 +430,30 @@ mod tests {
         let (private, _clock) = PrivatePool::on_manual_clock(1);
         BlockingPool::ImageDecodeOn(private).check_overdue();
         assert_eq!(private.pool().pending(), 0);
+    }
+
+    /// Only the image pools free places a refused picture waits for.
+    #[gpui::test]
+    async fn only_the_image_pools_tell_when_a_place_frees(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        assert!(BlockingPool::ImageDecode.places_freed().is_some());
+        for pool in [
+            BlockingPool::Core,
+            BlockingPool::TestExecutor,
+            BlockingPool::Failing,
+            BlockingPool::Deferred,
+        ] {
+            assert!(pool.places_freed().is_none());
+        }
+
+        let private = PrivatePool::new(1);
+        let mut freed = BlockingPool::ImageDecodeOn(private)
+            .places_freed()
+            .expect("a private image pool tells");
+        freed.borrow_and_update();
+        let job = private.pool().spawn(|| ()).expect("the pool has room");
+        job.await.expect("the job ends");
+        assert!(freed.has_changed().expect("the pool lives"));
     }
 
     #[gpui::test]

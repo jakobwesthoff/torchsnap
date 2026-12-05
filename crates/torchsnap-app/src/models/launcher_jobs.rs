@@ -795,9 +795,9 @@ mod tests {
     /// The pool's only turn is held by gadget A's hung decode and gadget
     /// B's icon waits for it. A's deadline passes first: A's waiter has
     /// the pool judge its jobs, A's decode has run past `HUNG_AFTER`, so B
-    /// gets the turn, and the pool takes no more jobs of A.
+    /// gets the turn, and A's next icon decodes in A's other place.
     #[gpui::test]
-    async fn a_hung_icon_decode_of_one_gadget_does_not_delay_anothers_and_gets_no_more_jobs(
+    async fn a_hung_icon_decode_of_one_gadget_does_not_delay_anothers_or_its_next_icon(
         cx: &mut TestAppContext,
     ) {
         cx.executor().allow_parking();
@@ -832,11 +832,11 @@ mod tests {
         quick_arrivals.wait_within(1, HANDOVER_LIMIT);
         assert!(matches!(other.await, IconLoad::Ready(_)));
         let again = cx
-            .update(|cx| jobs_a.icon("gadget-a", icon("hang/2.png"), 36, cx))
+            .update(|cx| jobs_a.icon("gadget-a", icon("a.png"), 36, cx))
             .await;
         assert!(
-            matches!(again, IconLoad::Unavailable),
-            "the pool took another job of gadget A"
+            matches!(again, IconLoad::Ready(_)),
+            "gadget A's other place did not take its next icon"
         );
         assert_eq!(port.hung_reads.load(Ordering::SeqCst), 1);
         hang.open();

@@ -216,6 +216,10 @@ impl HostNotes {
         }
     }
 
+    pub fn gadget_id(&self) -> &str {
+        &self.gadget_id
+    }
+
     /// Set or replace the note of `kind`, see [`ProblemNotes::set_host_note`].
     pub fn set(&self, kind: HostNoteKind, text: impl Into<String>) {
         self.notes
@@ -483,6 +487,9 @@ pub(crate) fn apply_enabled_setting(
         if !running.load(Ordering::SeqCst) {
             crashes.clear(gadget.id());
             problems.clear(gadget.id());
+            // The pool first, so a note it brings up to date after the
+            // start finds no hung decode in the gadget's places.
+            crate::runtime::ImagePool::shared().gadget_started(gadget.id());
             problems.clear_host_notes_on_start(gadget.id());
             start_gadget(gadget, active, running, failures);
         }
@@ -769,6 +776,59 @@ mod tests {
 
         assert_eq!(failure_of(&failures), None);
         assert_eq!(gadget.disables.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn turning_a_gadget_on_gives_it_the_picture_places_its_hung_decodes_held() {
+        use crate::runtime::{DecodeSource, ImagePool, PoolRefused};
+        let gadget = TestGadget::new();
+        let pool = ImagePool::shared();
+        let source = DecodeSource::Gadget(gadget.id().to_owned());
+        let (entered, entered_at) = mpsc::channel();
+        let (gate, at) = mpsc::channel::<()>();
+        let at = Arc::new(Mutex::new(at));
+        let jobs: Vec<_> = (0..2)
+            .map(|_| {
+                let (entered, at) = (entered.clone(), Arc::clone(&at));
+                pool.spawn_for(source.clone(), move || {
+                    crate::best_effort::discard(entered.send(()), "the test may be over");
+                    let at = at.lock().expect("not poisoned");
+                    crate::best_effort::discard(at.recv_timeout(GATE_TIMEOUT), "an opened gate");
+                })
+                .expect("room")
+            })
+            .collect();
+        for _ in 0..2 {
+            entered_at
+                .recv_timeout(GATE_TIMEOUT)
+                .expect("the job starts");
+        }
+        for id in pool.running_ids(&source) {
+            pool.mark_job(&source, id);
+        }
+        assert!(matches!(
+            pool.spawn_for(source.clone(), || ()),
+            Err(PoolRefused)
+        ));
+
+        apply_enabled_setting(
+            &gadget,
+            &AtomicBool::new(false),
+            &AtomicBool::new(false),
+            &EnableFailures::default(),
+            &CrashNotes::default(),
+            &ProblemNotes::default(),
+            true,
+        );
+
+        assert!(
+            pool.spawn_for(source, || ()).is_ok(),
+            "the start freed no place"
+        );
+        drop(gate);
+        for job in jobs {
+            crate::runtime::block_on(job).expect("the job ends");
+        }
     }
 
     #[test]

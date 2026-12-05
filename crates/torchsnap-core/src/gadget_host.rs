@@ -547,11 +547,13 @@ impl GadgetSlot {
         let enabled = Arc::new(AtomicBool::new(true));
         let running = Arc::new(AtomicBool::new(false));
         let shutting_down = Arc::new(AtomicBool::new(false));
-        gadget.set_host_notes(crate::gadget_status::HostNotes::new(
+        let host_notes = crate::gadget_status::HostNotes::new(
             gadget.id(),
             Arc::clone(&problems),
             console.for_gadget(gadget.id()),
-        ));
+        );
+        crate::runtime::ImagePool::shared().watch_gadget(host_notes.clone());
+        gadget.set_host_notes(host_notes);
         gadget.set_crash_hook(crash_hook(
             gadget.id().to_string(),
             CrashHookState {

@@ -844,13 +844,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   picture that does not decode. Before, a file of a few KB could make the
   app allocate hundreds of MiB.
 - A gadget or website whose icon makes the image decoder hang no longer
-  stops the icons of every other gadget and website. Each gadget and each
-  website decodes one picture at a time, a decode that has itself run for 15
-  seconds makes way for the next picture of someone else, and a gadget
-  whose picture hung gets no pictures decoded for a minute, twice as long
-  after each further hang, at most half an hour. Time a picture spends
-  waiting for its turn does not count toward the 15 seconds. All icons of one website share its turn, however
-  many icon files the site serves.
+  stops the icons of every other gadget and website. Each gadget decodes
+  two pictures at a time and each website one, and a decode that has
+  itself run for 15 seconds makes way for the next picture of someone
+  else. A gadget with one such decode goes on with the other; with two, it
+  gets no pictures until one of them ends or it is turned off and on, and
+  its card in Settings and its console say which of the two it is. Time a
+  picture spends waiting for its turn does not count toward the 15
+  seconds. All icons of one website share its turn, however many icon
+  files the site serves.
 - The SDK's test fakes hold a gadget's tests to the host's size limits. A
   file read over 16 MiB fails with the host's `io` error, an HTTP body
   over the request's `max_body_size` or 16 MiB reaches the gadget as the
