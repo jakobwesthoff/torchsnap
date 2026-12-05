@@ -46,11 +46,11 @@ pub fn platform(_sinks: &PlatformSinks) -> Platform {
         // launches to `sinks.on_launch`.
         single_instance: unsupported.clone(),
         bundle: Arc::new(bundle::MacBundleInstaller::new()),
-        // TODO: app and settings discovery and system info (F8e).
+        // TODO: app and settings discovery (F8e).
         app_discovery: unsupported.clone(),
         settings_discovery: unsupported.clone(),
         icons: Arc::new(icons::MacIcons),
-        system: unsupported,
+        system: Arc::new(system::MacSystemInfo),
     }
 }
 

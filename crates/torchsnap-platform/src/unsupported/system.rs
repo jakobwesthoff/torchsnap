@@ -10,7 +10,7 @@ impl SystemInfo for Unsupported {
     fn locale(&self) -> Option<String> {
         None
     }
-    fn os_version(&self) -> PlatformResult<String> {
+    fn os_version(&self) -> PlatformResult<(u32, u32, u32)> {
         Err(PlatformError::Unsupported {
             operation: "SystemInfo::os_version",
         })

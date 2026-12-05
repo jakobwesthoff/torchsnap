@@ -247,8 +247,8 @@ pub trait Icons: Send + Sync {
 pub trait SystemInfo: Send + Sync {
     /// BCP 47 tag of the user's preferred locale.
     fn locale(&self) -> Option<String>;
-    /// The OS version as dotted numbers, such as `15.4.1`.
-    fn os_version(&self) -> PlatformResult<String>;
+    /// The OS version as (major, minor, patch), such as `(15, 4, 1)`.
+    fn os_version(&self) -> PlatformResult<(u32, u32, u32)>;
 }
 
 // =========================================================
