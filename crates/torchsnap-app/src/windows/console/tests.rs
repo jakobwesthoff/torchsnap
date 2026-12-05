@@ -1787,6 +1787,7 @@ fn clipboard_text(visual: &mut VisualTestContext) -> Option<String> {
 
 #[gpui::test]
 fn a_row_with_details_shows_one_chip_per_detail_and_a_plain_row_none(cx: &mut TestAppContext) {
+    let _serial = crate::log::stack_serial();
     let (_, visual) = open_with_detailed(cx);
 
     assert!(visual.debug_bounds("console-detail-request-2").is_some());
@@ -1816,6 +1817,7 @@ fn a_row_with_details_says_so_in_its_label() {
 
 #[gpui::test]
 fn c_copies_the_line_and_every_detail_of_the_selected_record(cx: &mut TestAppContext) {
+    let _serial = crate::log::stack_serial();
     let (handle, visual) = open_with_detailed(cx);
     focus_list(handle, visual);
 
@@ -1838,6 +1840,7 @@ fn c_copies_the_line_and_every_detail_of_the_selected_record(cx: &mut TestAppCon
 
 #[gpui::test]
 fn the_row_button_of_a_record_with_details_copies_the_same_text(cx: &mut TestAppContext) {
+    let _serial = crate::log::stack_serial();
     let (handle, visual) = open_with_detailed(cx);
     focus_list(handle, visual);
     visual.simulate_keystrokes("down down");
@@ -1855,6 +1858,7 @@ fn the_row_button_of_a_record_with_details_copies_the_same_text(cx: &mut TestApp
 
 #[gpui::test]
 fn a_record_without_details_still_copies_at_once_as_one_line(cx: &mut TestAppContext) {
+    let _serial = crate::log::stack_serial();
     let fake = FakeConsole::new();
     open(&fake, cx).expect("opens");
     let (handle, visual) = window(cx);
@@ -1873,6 +1877,7 @@ fn a_record_without_details_still_copies_at_once_as_one_line(cx: &mut TestAppCon
 
 #[gpui::test]
 fn copy_all_stays_one_line_per_record_with_details_in_the_list(cx: &mut TestAppContext) {
+    let _serial = crate::log::stack_serial();
     let (handle, visual) = open_with_detailed(cx);
 
     let copied = handle
@@ -1884,6 +1889,7 @@ fn copy_all_stays_one_line_per_record_with_details_in_the_list(cx: &mut TestAppC
 
 #[gpui::test]
 fn a_second_copy_while_one_waits_replaces_it(cx: &mut TestAppContext) {
+    let _serial = crate::log::stack_serial();
     let fake = FakeConsole::new();
     open(&fake, cx).expect("opens");
     let (handle, visual) = window(cx);

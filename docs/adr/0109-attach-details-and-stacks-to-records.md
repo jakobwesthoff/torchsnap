@@ -25,7 +25,9 @@ launcher open) could not be traced to code without a debugger.
 - A stack is captured when the record is written and turned into text only
   when somebody reads it, and never on the thread that logs or draws.
   Capturing and resolving share one lock in std, so no capture is taken
-  while any thread resolves, and none inside std's backtrace code.
+  while any thread resolves, and none inside std's backtrace code. A
+  resolution that starts between that check and the capture still makes the
+  capturing thread wait for the lock until it ends.
 - Error records capture always, warn records only while the console
   collects. A host record about a gadget captures only while the console
   collects. Info and below never capture. Each writer of records takes at

@@ -719,6 +719,7 @@ mod tests {
 
     #[test]
     fn a_logger_writes_only_warn_and_error_records_into_the_file() {
+        let _serial = stack_serial();
         let dir = tempfile::tempdir().expect("a temp dir");
         let path = dir.path().join("logs/torchsnap.log");
         let logger = Logger::new(false);
@@ -736,6 +737,7 @@ mod tests {
 
     #[test]
     fn a_guest_record_becomes_a_file_line_naming_the_gadget() {
+        let _serial = stack_serial();
         let dir = tempfile::tempdir().expect("a temp dir");
         let path = dir.path().join("torchsnap.log");
         let logger = Logger::new(false);
@@ -808,6 +810,7 @@ mod tests {
 
     #[test]
     fn host_and_guest_records_of_the_collector_reach_the_file_as_one_line_each() {
+        let _serial = stack_serial();
         let dir = tempfile::tempdir().expect("a temp dir");
         let path = dir.path().join("torchsnap.log");
         let logger: &'static Logger = Box::leak(Box::new(Logger::new(false)));
@@ -1021,6 +1024,7 @@ mod tests {
 
     #[test]
     fn a_panic_record_is_one_error_line_with_its_stack_in_the_file() {
+        let _serial = stack_serial();
         let dir = tempfile::tempdir().expect("a temp dir");
         let path = dir.path().join("torchsnap.log");
         let logger = Logger::new(false);
