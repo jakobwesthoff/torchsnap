@@ -1,0 +1,29 @@
+---
+title: "Find out why the statistics on a settings page sit without padding"
+kind: investigation
+component: ui
+status: needs-discussion
+horizon: next
+origin: discussion
+tags: [ux, rendering, gpui-rewrite]
+---
+# Find out why the statistics on a settings page sit without padding
+
+Jakob, 2026-12-01, using the rewrite on the Mac: the statistics on the Website Metadata settings page look wrong, as they have no padding. Find out why, then discuss with Jakob and choose the fix together. The question to answer first: is this a general problem of the kit's components inside a settings section, or a misconfiguration of this one item?
+
+## What the code shows (read 2026-12-01, not yet checked against a picture)
+
+- The page's stats item is drawn by `stats_elements` in `crates/torchsnap-app/src/windows/settings/page_view.rs` (around line 1043). Its header ("Statistics" and the Refresh button) is a host `Row`, which brings the row's own insets. The statistics themselves are a primitive tree pushed into the section as they are (`TreeElement::new(...)`, around line 1078), with no row or inset around it.
+- The tree comes from `stats_tree` in `crates/torchsnap-app/src/windows/settings/pages/host_pages.rs` (around line 122): the kit's `facts` component (`gadgets/ui-kit/src/components/facts.rs`) with `FactsLayout::Rows`, one fact per line of the maintenance model.
+- A gadget's own stats item takes the same path (`page_view.rs` `stats_tree` around line 72, and a gadget's tree), so the same gap would show on every page with a stats item.
+
+## To find out
+
+- A picture of the Website Metadata page (and a gadget page with a stats item, such as the calculator's or the clipboard history's), light and dark, with the insets marked.
+- Whether `facts` is meant to carry no padding of its own (a kit component placed by its container) and the settings section must give a tree item the row inset, or whether `facts` should pad itself; check how the launcher's views place `facts`, where it looks right.
+- Whether other tree items on settings pages (the view item of ADR 109) share the gap.
+- A screenshot scene for the fixed state, so it cannot come back unnoticed.
+
+## Decisions
+
+- Jakob, 2026-12-01 (chat): file it, find out why, discuss it with him, then choose the solution together.
