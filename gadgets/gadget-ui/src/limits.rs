@@ -25,3 +25,14 @@ pub const SQL_COLUMNS: usize = 256;
 /// gadget update may grow the file 16 MiB past it, or past the file's size
 /// if that is larger.
 pub const SQL_DATABASE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The most nodes one tree may hold.
+pub const TREE_NODES: usize = 2_000;
+
+/// The longest image one view may send. A longer one is never sent and
+/// shows the host's placeholder.
+pub const IMAGE_BYTES: u64 = 8 * 1024 * 1024;
+
+/// The most image bytes the host keeps for one session: the bytes of every
+/// key its trees name, from the tree the launcher shows to the newest.
+pub const LIVE_IMAGE_BYTES: u64 = 32 * 1024 * 1024;

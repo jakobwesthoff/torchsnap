@@ -330,8 +330,8 @@ fn an_unchanged_tree_is_sent_as_none_and_resend_sends_it_again() {
 fn a_task_from_a_view_is_dropped_with_a_warning() {
     started();
     <NotesWiring as UiGuest>::open(1, request("list", "")).expect("opens");
-    let answer =
-        update_session::<Notes, ListView>(1, vec![action(&ListMsg::Spawn)], false).expect("open");
+    let answer = update_session::<Notes, ListView>(1, vec![action(&ListMsg::Spawn)], &state())
+        .expect("open");
     assert_eq!(answer.dropped_tasks, ["mine"]);
     let warned = Fakes::current().take_logs().into_iter().any(|record| {
         record

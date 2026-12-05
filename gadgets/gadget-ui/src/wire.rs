@@ -30,6 +30,39 @@ pub struct WireTree {
     pub props: Vec<Prop>,
 }
 
+impl WireTree {
+    /// The nodes the collection's items take: each item and every node it
+    /// refers to, its accessories and its cell. 0 without a collection.
+    pub fn item_nodes(&self) -> usize {
+        fn below(tree: &WireTree, index: u32) -> usize {
+            let Some(node) = tree.nodes.get(index as usize) else {
+                return 0;
+            };
+            let referred = node.props.iter().flat_map(|prop| match &prop.value {
+                crate::Value::Nodes(nodes) => nodes.clone(),
+                _ => Vec::new(),
+            });
+            1 + node
+                .children
+                .iter()
+                .copied()
+                .chain(referred)
+                .map(|child| below(tree, child))
+                .sum::<usize>()
+        }
+        self.nodes
+            .iter()
+            .find(|node| node.kind == "ts.collection")
+            .map_or(0, |collection| {
+                collection
+                    .children
+                    .iter()
+                    .map(|&item| below(self, item))
+                    .sum()
+            })
+    }
+}
+
 // The wire names of a closed set of values, and the way back.
 macro_rules! wire_names {
     ($type:ty { $($variant:ident => $name:literal),+ $(,)? }) => {

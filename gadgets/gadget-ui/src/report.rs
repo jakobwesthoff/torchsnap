@@ -35,7 +35,7 @@ pub struct Caps {
 impl Caps {
     /// The limits the host enforces.
     pub const HOST: Caps = Caps {
-        nodes: 2_000,
+        nodes: crate::limits::TREE_NODES,
         depth: 24,
         container_children: 256,
         key_bytes: 128,
@@ -148,6 +148,9 @@ pub enum DiagnosticKind {
     /// The tree names more images than the host takes; the rest show its
     /// placeholder.
     ImagesCut,
+    /// The tree holds over 1 000 nodes besides a collection's items, so a
+    /// long collection gets a shorter window than it asks for.
+    CrowdedWindow,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

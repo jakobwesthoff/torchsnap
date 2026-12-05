@@ -111,8 +111,8 @@ pub mod ui {
         TextStyle, TimeNode, TimeStyle, Tone,
     };
     pub use crate::panes::{
-        Alt, Code, Detail, Image, ImageFit, ImageRef, Markdown, Scroll, Share, Split, code, detail,
-        image, markdown, scroll, split, with_detail,
+        Alt, Code, Detail, Image, ImageFit, ImageRef, ImageUse, Markdown, Scroll, Share, Split,
+        code, detail, image, image_uses, markdown, scroll, split, with_detail,
     };
     pub use crate::report::{Caps, Checked, Diagnostic, DiagnosticKind, Refusal, RefusalKind};
     pub use crate::text::{clean_block_text, clean_text, is_blank};

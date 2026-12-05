@@ -11,6 +11,11 @@
 //! then `View::view` and `View::subscriptions` once, and sends the tree
 //! only when it changed.
 //!
+//! `view` returns the whole list; the call installs the host's window
+//! around it (the model crate's `window::scope`), so a long collection
+//! carries only the items the host asked for. The image bytes a tree
+//! names go out once per session, within the host's budget.
+//!
 //! The view gets the gadget value as its context. A call takes the value
 //! out of its cell once and lends it to the view, so a `to_gadget` the
 //! view returned runs `Gadget::update` after the view's own call, never
@@ -18,13 +23,19 @@
 
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::Range;
+use std::sync::Arc;
 
 use serde::Serialize;
+use torchsnap_gadget_ui::limits::{IMAGE_BYTES, LIVE_IMAGE_BYTES, TREE_NODES};
+use torchsnap_gadget_ui::ui::{self, ImageRef};
+use torchsnap_gadget_ui::window::{self, WindowRequest};
 use torchsnap_gadget_ui::wire::WireTree;
 use torchsnap_gadget_ui::{Cmd, Effect, Event, OpenRequest, Prop, Value, View, ViewInfo};
 
+use crate::torchsnap::gadget::tree as wit_tree;
 use crate::torchsnap::gadget::ui_types as wit;
 use crate::{Gadget, GadgetEvent, data, effects, executor, runtime, tree};
 
@@ -95,6 +106,10 @@ struct Session {
     /// The hash of the tree the host holds, so an unchanged tree is not
     /// sent again.
     last_hash: Option<u64>,
+    /// The launcher's text after the prefix, as the last event said.
+    query: String,
+    /// The image keys whose bytes the host holds, with their lengths.
+    sent: HashMap<String, usize>,
 }
 
 thread_local! {
@@ -145,13 +160,22 @@ pub(crate) struct Answer {
     pub(crate) wake_gadget: bool,
     /// The keys of tasks the view asked for, which the SDK dropped.
     pub(crate) dropped_tasks: Vec<String>,
+    /// Image bytes the host does not hold yet, by key.
+    pub(crate) images: Vec<(String, Arc<[u8]>)>,
 }
 
 impl Answer {
     fn into_wit(self) -> wit::ViewUpdate {
         wit::ViewUpdate {
             render: self.tree.map(tree::to_wit),
-            images: Vec::new(),
+            images: self
+                .images
+                .into_iter()
+                .map(|(key, bytes)| wit_tree::ImageBytes {
+                    key,
+                    bytes: bytes.to_vec(),
+                })
+                .collect(),
             effects: effects::encode_effects(self.effects),
             subscriptions: self.subscriptions,
             wake: Vec::new(),
@@ -264,28 +288,229 @@ fn absorb<G: Gadget, M>(gadget: &mut G, view: &'static str, cmd: Cmd<M>, answer:
     }
 }
 
-/// Build the tree and the subscriptions of the model, and decide whether
-/// the tree goes out.
-fn render<V: View>(model: &V, last_hash: &mut Option<u64>, resend: bool, answer: &mut Answer) {
+/// What the host asked of one call besides its events.
+struct Ask {
+    window: WindowRequest,
+    /// The host refused the last tree, so the tree goes out again and
+    /// every image it names with it.
+    resend: bool,
+    /// The items the launcher shows, whose images go out first.
+    visible: Option<Range<u32>>,
+    /// Image keys whose bytes reached the host and were dropped there.
+    missing: Vec<String>,
+}
+
+/// Build the tree and the subscriptions of the model, decide whether the
+/// tree goes out, and pick the image bytes that go with it.
+fn render<V: View>(
+    model: &V,
+    last_hash: &mut Option<u64>,
+    sent: &mut HashMap<String, usize>,
+    ask: Ask,
+    answer: &mut Answer,
+) {
     answer.subscriptions = effects::encode_subscriptions(model.subscriptions());
+    let build = |window: WindowRequest| {
+        let node = window::scope(window, || model.view());
+        let tree = node.encode_with(data::encode);
+        (node, tree)
+    };
     // A message that does not encode is a bug of the view's message type.
     // The host then keeps the tree it shows.
-    let tree = match model.view().encode_with(data::encode) {
-        Ok(tree) => tree,
-        Err(error) => {
-            crate::warn!(view = V::NAME; "The tree of the view {} is not sent: {error}", V::NAME);
-            return;
-        }
+    let fail = |error: torchsnap_gadget_ui::EncodeError| {
+        crate::warn!(view = V::NAME; "The tree of the view {} is not sent: {error}", V::NAME);
     };
+    let (mut node, tree) = build(ask.window.clone());
+    let mut tree = match tree {
+        Ok(tree) => tree,
+        Err(error) => return fail(error),
+    };
+
+    // The window keeps its own items under 1 000 nodes, but the rest of
+    // the tree can take the whole tree past the host's cap. The view then
+    // runs once more with a window that fits beside the rest.
+    if tree.nodes.len() > TREE_NODES {
+        let other = tree.nodes.len() - tree.item_nodes();
+        let budget = TREE_NODES
+            .saturating_sub(other)
+            .min(window::WINDOW_NODES as usize) as u32;
+        crate::warn!(
+            view = V::NAME;
+            "The tree of the view {} has {} nodes, over the {TREE_NODES} the host takes; the SDK ran the view again with a window of at most {budget} nodes",
+            V::NAME,
+            tree.nodes.len()
+        );
+        let (again, retried) = build(WindowRequest {
+            node_budget: budget,
+            ..ask.window.clone()
+        });
+        tree = match retried {
+            Ok(tree) => tree,
+            Err(error) => return fail(error),
+        };
+        node = again;
+    }
+
+    send_images::<V>(&node, sent, &ask, answer);
     let hash = tree_hash(&tree);
-    if resend || *last_hash != Some(hash) {
+    if ask.resend || *last_hash != Some(hash) {
         *last_hash = Some(hash);
         answer.tree = Some(tree);
     }
 }
 
-/// Open session `id` of the view `V`.
-pub(crate) fn open<G, V>(id: u64, request: OpenRequest) -> Result<Answer, String>
+/// Put the bytes of the images `node` names that the host does not hold
+/// into `answer`, while every key the tree names stays within the host's
+/// live budget. Visible items go first, then the margin below them, then
+/// the margin above. A key that does not fit stays unsent and shows the
+/// placeholder until a later call has room.
+fn send_images<V: View>(
+    node: &ui::Node<V::Msg>,
+    sent: &mut HashMap<String, usize>,
+    ask: &Ask,
+    answer: &mut Answer,
+) {
+    if ask.resend {
+        sent.clear();
+    }
+    for key in &ask.missing {
+        sent.remove(key);
+    }
+    let mut uses = ui::image_uses(node);
+    let named: HashSet<&str> = uses
+        .iter()
+        .filter_map(|used| used.source.key_ref())
+        .collect();
+    sent.retain(|key, _| named.contains(key.as_str()));
+
+    // Images outside the collection show beside the visible items, so they
+    // share the first place with them.
+    let order = |item: Option<u32>| -> (u8, u32) {
+        match (item, &ask.visible) {
+            (None, _) => (0, 0),
+            (Some(index), None) => (0, index),
+            (Some(index), Some(visible)) if visible.contains(&index) => (0, index - visible.start),
+            (Some(index), Some(visible)) if index >= visible.end => (1, index - visible.end),
+            (Some(index), Some(visible)) => (2, visible.start - index),
+        }
+    };
+    uses.sort_by_key(|used| order(used.item));
+
+    let mut live: usize = sent.values().sum();
+    let mut too_large = HashSet::new();
+    for used in uses {
+        let ImageRef::Bytes { key, bytes } = used.source else {
+            continue;
+        };
+        if sent.contains_key(key.as_str()) {
+            continue;
+        }
+        if bytes.len() as u64 > IMAGE_BYTES {
+            if too_large.insert(key.as_str()) {
+                crate::warn!(
+                    view = V::NAME;
+                    "The image {key:?} of the view {} has {} bytes, over the 8 MiB the host takes; it is not sent",
+                    V::NAME,
+                    bytes.len()
+                );
+            }
+            continue;
+        }
+        if (live + bytes.len()) as u64 > LIVE_IMAGE_BYTES {
+            continue;
+        }
+        live += bytes.len();
+        sent.insert(key.clone(), bytes.len());
+        answer.images.push((key.clone(), bytes.clone()));
+    }
+}
+
+/// The window an open asks for: the first items, or the ones around the
+/// key the host remembered for this view.
+fn open_ask(query: &str, remembered: Option<String>, select: Option<String>) -> Ask {
+    Ask {
+        window: WindowRequest {
+            selected: remembered,
+            select,
+            opening: true,
+            query: query.to_owned(),
+            ..WindowRequest::default()
+        },
+        resend: false,
+        visible: None,
+        missing: Vec::new(),
+    }
+}
+
+/// The window an update asks for, from the host state.
+fn update_ask(
+    state: &wit::HostState,
+    query: &str,
+    query_changed: bool,
+    select: Option<String>,
+) -> Ask {
+    let defaults = WindowRequest::default();
+    let collection = state.collection.as_ref();
+    let visible = collection.and_then(|collection| {
+        let start = int_prop(&collection.props, "visible-start")?;
+        let count = int_prop(&collection.props, "visible-count")?;
+        Some(start..start.saturating_add(count))
+    });
+    Ask {
+        window: WindowRequest {
+            start: collection.map_or(defaults.start, |collection| collection.start),
+            count: collection.map_or(defaults.count, |collection| collection.count),
+            selected: collection.and_then(|collection| collection.selected.clone()),
+            select,
+            query_changed,
+            query: query.to_owned(),
+            ..defaults
+        },
+        resend: state.resend,
+        visible,
+        missing: texts_prop(&state.props, "images-missing"),
+    }
+}
+
+/// The key of the last `select` effect a call's commands asked for.
+fn selected_by(effects: &[Effect]) -> Option<String> {
+    effects.iter().rev().find_map(|effect| match effect {
+        Effect::Select(key) => Some(key.clone()),
+        _ => None,
+    })
+}
+
+fn text_prop(props: &[wit_tree::Prop], name: &str) -> Option<String> {
+    props.iter().find_map(|prop| match &prop.value {
+        wit_tree::Value::Text(text) if prop.name == name => Some(text.clone()),
+        _ => None,
+    })
+}
+
+fn int_prop(props: &[wit_tree::Prop], name: &str) -> Option<u32> {
+    props.iter().find_map(|prop| match prop.value {
+        wit_tree::Value::Int(value) if prop.name == name => u32::try_from(value).ok(),
+        _ => None,
+    })
+}
+
+fn texts_prop(props: &[wit_tree::Prop], name: &str) -> Vec<String> {
+    props
+        .iter()
+        .find_map(|prop| match &prop.value {
+            wit_tree::Value::Texts(texts) if prop.name == name => Some(texts.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// Open session `id` of the view `V`. `remembered` is the key the host
+/// kept selected for this view when the view stack left it.
+pub(crate) fn open<G, V>(
+    id: u64,
+    request: OpenRequest,
+    remembered: Option<String>,
+) -> Result<Answer, String>
 where
     G: Gadget,
     V: View<Context = G>,
@@ -294,20 +519,28 @@ where
         return Err(format!("the session {id} is open already"));
     }
     let answer = runtime::with_gadget::<G, _>(|gadget| {
+        let query = request.query.clone();
         let (model, cmd) = V::open(&*gadget, request)?;
         let mut answer = Answer::default();
         absorb(gadget, V::NAME, cmd, &mut answer);
-        let mut last_hash = None;
-        render(&model, &mut last_hash, false, &mut answer);
+        let mut session = Session {
+            view: V::NAME,
+            model: Box::new(()),
+            last_hash: None,
+            query,
+            sent: HashMap::new(),
+        };
+        let ask = open_ask(&session.query, remembered, selected_by(&answer.effects));
+        render(
+            &model,
+            &mut session.last_hash,
+            &mut session.sent,
+            ask,
+            &mut answer,
+        );
+        session.model = Box::new(model);
         SESSIONS.with(|sessions| {
-            sessions.borrow_mut().insert(
-                id,
-                Session {
-                    view: V::NAME,
-                    model: Box::new(model),
-                    last_hash,
-                },
-            );
+            sessions.borrow_mut().insert(id, session);
         });
         Ok(answer)
     })
@@ -386,8 +619,13 @@ fn event<V: View>(model: &V, event: wit::Event) -> Option<Event<V::Msg>> {
     })
 }
 
-/// Run every event of session `id` through `View::update`, then render.
-pub(crate) fn update<G, V>(id: u64, events: Vec<wit::Event>, resend: bool) -> Result<Answer, String>
+/// Run every event of session `id` through `View::update`, then render
+/// the window `state` asks for.
+pub(crate) fn update<G, V>(
+    id: u64,
+    events: Vec<wit::Event>,
+    state: &wit::HostState,
+) -> Result<Answer, String>
 where
     G: Gadget,
     V: View<Context = G>,
@@ -403,14 +641,27 @@ where
             .downcast_mut::<V>()
             .expect("a session holds the model of its own view");
         let mut answer = Answer::default();
+        let mut query_changed = false;
         for wit_event in events {
+            if let wit::Event::QueryChanged(query) = &wit_event {
+                session.query.clone_from(query);
+                query_changed = true;
+            }
             let Some(event) = event(&*model, wit_event) else {
                 continue;
             };
             let cmd = model.update(&*gadget, event);
             absorb(gadget, V::NAME, cmd, &mut answer);
         }
-        render(&*model, &mut session.last_hash, resend, &mut answer);
+        let select = selected_by(&answer.effects);
+        let ask = update_ask(state, &session.query, query_changed, select);
+        render(
+            &*model,
+            &mut session.last_hash,
+            &mut session.sent,
+            ask,
+            &mut answer,
+        );
         answer
     })
     .map_err(|why| why.to_string());
@@ -461,11 +712,12 @@ where
     G: Gadget,
     V: View<Context = G>,
 {
+    let remembered = text_prop(&request.props, "collection-selected");
     let mut open_request = OpenRequest::new(request.query);
     if let Some(argument) = request.argument {
         open_request = open_request.with_argument(argument);
     }
-    open::<G, V>(id, open_request).map(Answer::into_wit)
+    open::<G, V>(id, open_request, remembered).map(Answer::into_wit)
 }
 
 /// `ui.update` for a session of the view `V`.
@@ -478,7 +730,7 @@ where
     G: Gadget,
     V: View<Context = G>,
 {
-    update::<G, V>(id, events, state.resend).map(Answer::into_wit)
+    update::<G, V>(id, events, &state).map(Answer::into_wit)
 }
 
 /// `ui.close` for a session of the view `V`.
@@ -493,3 +745,7 @@ where
 #[cfg(test)]
 #[path = "views_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "views_window_tests.rs"]
+mod window_tests;

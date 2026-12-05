@@ -629,7 +629,22 @@ impl<M> Node<M> {
             kind: crate::RefusalKind::ActionNotEncodable,
             detail: error.to_string(),
         })?;
-        crate::validate::validate_view(&wire, &crate::Caps::HOST)
+        let mut checked = crate::validate::validate_view(&wire, &crate::Caps::HOST)?;
+        // The window keeps a collection's items within 1 000 nodes; the
+        // rest of the tree beyond as many leaves the window less room than
+        // it asks for, and the SDK shortens it.
+        let other = wire.nodes.len() - wire.item_nodes();
+        if other > crate::window::WINDOW_NODES as usize {
+            checked.diagnostics.push(crate::Diagnostic {
+                kind: crate::DiagnosticKind::CrowdedWindow,
+                path: "/".to_owned(),
+                detail: format!(
+                    "the tree has {other} nodes besides the collection's items, over the {} a window may take, so a long list gets a shorter window",
+                    crate::window::WINDOW_NODES
+                ),
+            });
+        }
+        Ok(checked)
     }
 }
 

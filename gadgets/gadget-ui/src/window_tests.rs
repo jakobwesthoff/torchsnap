@@ -584,3 +584,41 @@ fn a_scope_ends_with_its_call_and_restores_the_outer_one() {
     assert_eq!(collection_of(outer).offset, 100);
     assert_eq!(alone(list(&keys, 0)).offset, 0, "no scope after the call");
 }
+
+#[test]
+fn validate_view_with_warns_when_the_rest_of_the_tree_crowds_the_window() {
+    let keys = keys(10);
+    let crowded = |texts: usize| -> ui::Node<Msg> {
+        let mut detail = ui::vstack();
+        for chunk in 0..texts.div_ceil(200) {
+            let mut inner = ui::vstack();
+            for n in 0..200.min(texts - chunk * 200) {
+                inner = inner.child(ui::text(format!("line {n}")));
+            }
+            detail = detail.child(inner);
+        }
+        ui::with_detail(list(&keys, 0), Some(ui::detail("k0", detail))).into()
+    };
+    let warned = |node: ui::Node<Msg>| {
+        node.validate_view_with(|message| Ok(message.to_string()))
+            .expect("valid")
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.kind == DiagnosticKind::CrowdedWindow)
+    };
+    assert!(warned(crowded(1_100)));
+    assert!(!warned(crowded(900)));
+}
+
+#[test]
+fn item_nodes_count_items_with_their_accessories() {
+    let keys = keys(4);
+    let wire = encode(
+        ui::vstack()
+            .child(ui::text("above"))
+            .child(list(&keys, 2))
+            .into(),
+    );
+    assert_eq!(wire.item_nodes(), 12);
+    assert_eq!(encode(ui::text("x").into()).item_nodes(), 0);
+}

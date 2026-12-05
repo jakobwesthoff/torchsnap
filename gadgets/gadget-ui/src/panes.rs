@@ -324,3 +324,53 @@ impl Cell {
         Self(image(source, alt).into())
     }
 }
+
+/// One image a tree names, and the item whose cell shows it.
+#[derive(Debug, Clone, Copy)]
+pub struct ImageUse<'n> {
+    pub source: &'n ImageRef,
+    /// The item's index in the whole list, for an image in a collection's
+    /// cell; `None` for an image anywhere else.
+    pub item: Option<u32>,
+}
+
+/// Every image `node` names, in tree order.
+pub fn image_uses<M>(node: &Node<M>) -> Vec<ImageUse<'_>> {
+    let mut uses = Vec::new();
+    collect_images(node, None, &mut uses);
+    uses
+}
+
+fn collect_images<'n, M>(node: &'n Node<M>, item: Option<u32>, uses: &mut Vec<ImageUse<'n>>) {
+    match node.kind() {
+        Kind::Image(image) => uses.push(ImageUse {
+            source: &image.source,
+            item,
+        }),
+        Kind::Stack(stack) => {
+            for child in &stack.children {
+                collect_images(child, item, uses);
+            }
+        }
+        Kind::Inline(inline) => collect_images(inline.content(), item, uses),
+        Kind::Collection(collection) => {
+            for (position, entry) in collection.items.iter().enumerate() {
+                if let Some(cell) = entry.cell_ref() {
+                    let index = collection.offset + position as u32;
+                    collect_images(cell.content(), Some(index), uses);
+                }
+            }
+        }
+        Kind::Split(split) => {
+            collect_images(&split.first, item, uses);
+            collect_images(&split.second, item, uses);
+        }
+        Kind::Detail(detail) => {
+            if let Some(content) = &detail.content {
+                collect_images(content, item, uses);
+            }
+        }
+        Kind::Scroll(scroll) => collect_images(&scroll.child, item, uses),
+        _ => {}
+    }
+}

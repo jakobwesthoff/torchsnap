@@ -91,7 +91,7 @@ where
         s.next_session += 1;
         s.next_session
     });
-    let answer = views::open::<V::Context, V>(id, request)?;
+    let answer = views::open::<V::Context, V>(id, request, None)?;
     let mut session = TestSession {
         id,
         tree: placeholder(),
@@ -278,7 +278,12 @@ where
     }
 
     fn call(&mut self, cause: Cause, event: wit::Event) -> Cmd<V::Msg> {
-        let answer = views::update::<V::Context, V>(self.id, vec![event], false)
+        let state = wit::HostState {
+            resend: false,
+            collection: None,
+            props: Vec::new(),
+        };
+        let answer = views::update::<V::Context, V>(self.id, vec![event], &state)
             .unwrap_or_else(|why| panic!("the call did not reach the view: {why}"));
         self.check(cause, answer)
     }

@@ -437,3 +437,41 @@ fn an_inline_refuses_the_new_kinds_until_it_can_draw_them() {
         assert_eq!(refusal(&wire), RefusalKind::LaterStep);
     }
 }
+
+#[test]
+fn image_uses_lists_every_image_with_the_item_whose_cell_shows_it() {
+    let keys: Vec<String> = (0..1_000).map(|n| format!("k{n}")).collect();
+    let grid = ui::grid::<Msg>("Shots", ui::CellSize::Small, ui::Aspect::Square).items(
+        &keys,
+        |key| key.as_str(),
+        |key| {
+            ui::item(key.as_str(), key.as_str()).cell(ui::Cell::image(
+                ImageRef::key(key.as_str()),
+                Alt::decorative(),
+            ))
+        },
+    );
+    let detail = ui::detail(
+        "k500",
+        ui::scroll("s", ui::image(ImageRef::asset("big.png"), Alt::text("Big"))),
+    );
+    let request = crate::window::WindowRequest {
+        start: 500,
+        count: 2,
+        ..crate::window::WindowRequest::default()
+    };
+    let node: ui::Node<Msg> =
+        crate::window::scope(request, || ui::with_detail(grid, Some(detail)).into());
+    let uses: Vec<(Option<&str>, Option<u32>)> = ui::image_uses(&node)
+        .into_iter()
+        .map(|used| (used.source.key_ref(), used.item))
+        .collect();
+    assert_eq!(
+        uses,
+        [
+            (Some("k500"), Some(500)),
+            (Some("k501"), Some(501)),
+            (None, None)
+        ]
+    );
+}
