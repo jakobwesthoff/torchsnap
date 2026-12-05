@@ -506,3 +506,85 @@ fn the_display_nodes_of_a_view_start_where_its_inline_content_and_status_line_do
         "the hint keeps the room an inline's content keeps from the field"
     );
 }
+
+// ----- groups and labelled icons --------------------------------------------
+
+#[test]
+fn a_group_lets_its_children_speak_and_a_labelled_icon_is_an_image() {
+    let say = |node: ui::Content| speech(&content_of(node), NOW);
+    // Content of an inline holds no group, so a view holds this one.
+    let grouped: ui::Node<String> = ui::vstack()
+        .child(ui::group("Details").child(ui::text("a")))
+        .into();
+    let grouped = view_of(grouped, 50);
+    assert_eq!(speech(&grouped.header()[0], NOW), Speech::Children);
+    assert_eq!(
+        say(ui::icon(Icon::HeroIcon("pin".into()))
+            .label("Pinned")
+            .into()),
+        Speech::Image("Pinned".into())
+    );
+    assert_eq!(
+        say(ui::icon(Icon::HeroIcon("pin".into())).into()),
+        Speech::Hidden
+    );
+}
+
+#[test]
+fn a_labelled_accessory_icon_is_heard_and_a_decorative_one_is_not() {
+    assert_eq!(
+        accessory_icon_words(Some(&"Pinned".to_owned())).as_deref(),
+        Some("Pinned")
+    );
+    assert_eq!(accessory_icon_words(None), None);
+}
+
+#[test]
+fn the_group_sizes_of_the_model_and_the_ui_crate_agree() {
+    use torchsnap_ui::layout::section::Section;
+    assert_eq!(HOST.group_title, Section::TITLE_BLOCK_HEIGHT);
+    assert_eq!(HOST.group_border, Section::BORDER);
+    assert_eq!(HOST.group_hairline, Section::HAIRLINE);
+}
+
+#[gpui::test]
+fn a_group_draws_its_children_in_a_titled_section(cx: &mut TestAppContext) {
+    cx.update(torchsnap_ui::theme::init);
+    let node: ui::Node<String> = ui::vstack()
+        .child(
+            ui::group("Details")
+                .key("details")
+                .child(ui::text("Size").key("size")),
+        )
+        .into();
+    let view = Arc::new(view_of(node, 50));
+    let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
+        ViewSurface::new(
+            Arc::clone(&view),
+            HashMap::new(),
+            Arc::new(SystemClock),
+            6.0 * ROW_HEIGHT,
+        )
+        .into_any_element()
+    });
+    let size = cx
+        .debug_bounds("view-text:/details/size")
+        .expect("the group's child is drawn");
+    assert!(
+        f32::from(size.size.height) > 0.0,
+        "the child takes room: {size:?}"
+    );
+}
+
+#[test]
+fn the_icons_inside_a_group_are_found_for_the_icon_cache() {
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::group("Details").child(ui::icon(Icon::HeroIcon("pin".into())).small()))
+        .into();
+    let view = view_of(node, 50);
+    let icons: Vec<String> = view_icons(&view)
+        .into_iter()
+        .map(|(icon, _)| icon.clone())
+        .collect();
+    assert_eq!(icons, ["pin"]);
+}

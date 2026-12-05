@@ -339,6 +339,12 @@ fn list_icon(icon: Option<Option<&InlineIcon>>) -> ListIcon {
     }
 }
 
+/// What a reader hears for an accessory icon: its label, or nothing for a
+/// decorative one.
+fn accessory_icon_words(label: Option<&String>) -> Option<String> {
+    label.cloned()
+}
+
 /// The ui crate's height class for the model's.
 fn row_height(size: torchsnap_gadget_ui::ui::RowSize) -> RowHeight {
     match size {
@@ -876,11 +882,17 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                     )
                     .tone(badge_tone(*tone)),
                 ),
-                ValidAccessory::Icon { icon, .. } => row.accessory(drawer.icon(
-                    icon.as_ref(),
-                    IconSize::Small,
-                    torchsnap_gadget_ui::ui::Tone::Muted,
-                )),
+                ValidAccessory::Icon { icon, label, .. } => {
+                    let drawn = drawer.icon(
+                        icon.as_ref(),
+                        IconSize::Small,
+                        torchsnap_gadget_ui::ui::Tone::Muted,
+                    );
+                    match accessory_icon_words(label.as_ref()) {
+                        Some(words) => row.spoken_accessory(words, drawn),
+                        None => row.accessory(drawn),
+                    }
+                }
                 // A kind of a later vocabulary level takes no room.
                 _ => row,
             };

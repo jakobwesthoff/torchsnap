@@ -31,6 +31,7 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::badge::{Badge, Tone as BadgeTone};
 use torchsnap_ui::controls::time_label::{self, TimeLabel, TimeSource};
+use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::text::highlight::highlight_ranges;
 use torchsnap_ui::theme::{Metrics, Palette, TextSize};
 
@@ -125,11 +126,12 @@ pub fn node_icons<I>(node: &ValidNode<I>) -> Vec<(&I, IconSize)> {
 
 pub(super) fn collect_icons<'a, I>(node: &'a ValidNode<I>, found: &mut Vec<(&'a I, IconSize)>) {
     match node.kind() {
-        ValidKind::Stack { children, .. } => {
+        ValidKind::Stack { children, .. } | ValidKind::Group { children, .. } => {
             for child in children {
                 collect_icons(child, found);
             }
         }
+        ValidKind::Scroll { child, .. } => collect_icons(child, found),
         ValidKind::Icon {
             icon: Some(icon),
             size,
@@ -173,6 +175,8 @@ pub(super) enum Speech {
     },
     /// A stack: its children speak.
     Children,
+    /// An icon that carries meaning: an image named by its label.
+    Image(String),
     /// Icons, dividers and spacers repeat or decorate.
     Hidden,
 }
@@ -180,7 +184,11 @@ pub(super) enum Speech {
 /// The speech of `node`. A time says the text it shows, as of `now`.
 pub(super) fn speech<I>(node: &ValidNode<I>, now: time_label::Now) -> Speech {
     match node.kind() {
-        ValidKind::Stack { .. } => Speech::Children,
+        // A group's section names itself by its title.
+        ValidKind::Stack { .. } | ValidKind::Group { .. } => Speech::Children,
+        ValidKind::Icon {
+            label: Some(label), ..
+        } => Speech::Image(label.clone()),
         ValidKind::Text {
             content,
             style: TextStyle::Title,
@@ -263,6 +271,11 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                 .child(drawn)
                 .into_any_element(),
             Speech::Facts(_) => drawn,
+            Speech::Image(label) => Accessible::labelled(Role::Image, label)
+                .apply(div().id(id))
+                .flex_none()
+                .child(drawn)
+                .into_any_element(),
             Speech::Progress { label, fraction } => {
                 let accessible = Accessible::labelled(Role::ProgressIndicator, label);
                 let accessible = match fraction {
@@ -322,6 +335,16 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                 }
                 .into_any_element()
             }
+            ValidKind::Group {
+                title, children, ..
+            } => Section::new(child_id(node, "group"))
+                .title(title.clone())
+                .children(
+                    children
+                        .iter()
+                        .map(|child| self.node(child, Axis::Vertical, window, cx)),
+                )
+                .into_any_element(),
             ValidKind::Divider { .. } => match parent_axis {
                 Axis::Vertical => div().w_full().h(px(HOST.divider)),
                 Axis::Horizontal => div().w(px(HOST.divider)).h(px(HOST.text_body)),
