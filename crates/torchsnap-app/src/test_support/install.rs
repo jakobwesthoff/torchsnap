@@ -37,7 +37,7 @@ pub fn unloaded_archive(id: &str) -> PathBuf {
 struct State {
     queue: Vec<InstallRequestView>,
     pending: HashMap<GadgetId, PendingGadget>,
-    /// What the next call of an operation (`uninstall`, `undo`, `confirm`,
+    /// What the next call of an operation (`uninstall`, `confirm`,
     /// `dismiss`, `restart`) answers
     /// with, once.
     failures: BTreeMap<&'static str, PortError>,
@@ -132,7 +132,7 @@ impl FakeInstall {
     }
 
     /// Makes the next `operation` (`"uninstall"`, `"uninstall-unloaded"`,
-    /// `"undo"`, `"confirm"`, `"dismiss"` or `"restart"`) fail.
+    /// `"confirm"`, `"dismiss"` or `"restart"`) fail.
     pub fn script_failure(&self, operation: &'static str, error: PortError) {
         self.lock().failures.insert(operation, error);
     }
@@ -215,10 +215,6 @@ impl InstallPort for FakeInstall {
             self.announce(InstallChange::Pending(pending));
         }
         Ok(())
-    }
-
-    fn undo(&self, id: &GadgetId) -> Result<(), PortError> {
-        self.operation("undo", id.as_str())
     }
 
     fn submit(&self, paths: &[PathBuf], origin: InstallOrigin) {

@@ -97,6 +97,10 @@ own list in the related todo.
   ones; the 20 stories with a Linux reference and no macOS one are
   recorded in the same run. Every scene keeps both appearances, light and
   dark, so each is recorded and looked through in both.
+  The same run covers the docs site's macOS screenshots of the Gadgets
+  page, `settings-gadgets-pending-{dark,light}.png` in
+  torchsnap-docs-gpui-rewrite, which still show the Undo button that the
+  restart step of 2026-11-30 removed.
 
 ## Done when
 

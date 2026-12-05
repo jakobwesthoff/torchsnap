@@ -1311,6 +1311,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The Undo button on the Gadgets page. An install, update or uninstall
+  still takes effect after a restart, and a change that waits can no
+  longer be taken back. Installing the old archive again reverts an update
+  or an uninstall. A gadget with a waiting change shows Uninstall like any
+  other, and one removed on restart shows no button. Replacing or
+  uninstalling a gadget no longer leaves a `.<id>.torchsnap.prev` file in
+  the gadgets folder.
 - For gadget authors: the `nodes` case of the WIT's property `value`,
   which nothing used.
 - For gadget authors: the `sql-storage`, `settings` and `frecency`

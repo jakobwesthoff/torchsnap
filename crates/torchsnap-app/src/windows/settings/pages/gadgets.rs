@@ -184,16 +184,20 @@ pub(super) fn switch_disabled(loaded: bool, change: Option<&PendingGadget>) -> b
 /// What fills the slot after the switch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Trailing {
-    /// Takes back the change that waits for a restart.
-    Undo,
     Uninstall,
     /// Says why the gadget cannot be uninstalled.
     Badge(GadgetSourceKind),
+    /// A gadget that is removed on restart has nothing left to offer.
+    Nothing,
 }
 
 fn trailing(row: &GadgetRow) -> Trailing {
-    if row.change.is_some() {
-        Trailing::Undo
+    if row
+        .change
+        .as_ref()
+        .is_some_and(|change| change.kind == PendingKind::Uninstalled)
+    {
+        Trailing::Nothing
     } else if row.source == GadgetSourceKind::User {
         Trailing::Uninstall
     } else {
@@ -560,33 +564,11 @@ fn render_row(
         .into_any_element()
 }
 
-/// Undo, Uninstall or the source badge.
+/// Uninstall, the source badge or nothing.
 fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) -> AnyElement {
     let id = row.id.clone();
     let name = &row.name;
     match trailing(row) {
-        Trailing::Undo => {
-            let installs = installs.cloned();
-            div()
-                .debug_selector({
-                    let id = id.clone();
-                    move || format!("gadget-undo-{id}")
-                })
-                .child(TooltipButton::new(
-                    SharedString::from(format!("undo-tip-{id}")),
-                    "Undo this change before it takes effect",
-                    Button::new(SharedString::from(format!("undo-{id}")), "Undo")
-                        .aria_label(format!("Undo the change to {name}"))
-                        .variant(ButtonVariant::Outline)
-                        .small()
-                        .on_click(move |_, cx| {
-                            if let Some(installs) = &installs {
-                                installs.update(cx, |model, cx| model.undo(&id, cx));
-                            }
-                        }),
-                ))
-                .into_any_element()
-        }
         Trailing::Uninstall => {
             let installs = installs.cloned();
             div()
@@ -609,6 +591,7 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
                 ))
                 .into_any_element()
         }
+        Trailing::Nothing => div().into_any_element(),
         Trailing::Badge(kind) => {
             let (label, tooltip) = badge_text(kind);
             div()

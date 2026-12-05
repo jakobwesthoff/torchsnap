@@ -30,7 +30,7 @@ and `cargo torchsnap pack`).
 | `torchsnap-gadget-runtime` | The runtime for WASM gadgets: wasmtime host, host API, lanes, bridge and the fixtures its tests load. |
 | `torchsnap-builtin-gadgets` | The gadgets compiled into the app (commands, system commands, app launcher, system preferences, clipboard manager) and the platform traits they take. |
 | `torchsnap-gadget-host` | The gadget host: registration, lifecycle, settings dispatch, shortcuts, search routing and actions of all gadgets. |
-| `torchsnap-install` | Gadget installation: the queue, staging, the permission review, replace, undo and uninstall. |
+| `torchsnap-install` | Gadget installation: the queue, staging, the permission review, replace and uninstall. |
 | `torchsnap-control` | The control server: JSON-RPC over a Unix socket that drives a running app. |
 | `torchsnap-updates` | The updater (feed, download, signature check, extraction, update state machine) and the welcome state. |
 | `torchsnap-test-support` | Helpers shared by the tests of the crates: a capturing logger, a read-only directory guard and the compile-cache directories that gadget bridge tests share. Dev-dependency only. |
@@ -732,7 +732,7 @@ does today.
   placeholder, and `apply` sets them on an element.
   `Accessible::new(role)` is for a control that a visible text names.
   `Accessible::labelled(role, label)` is for one that has no such text,
-  and a control that repeats on a page, such as Undo or Uninstall, takes
+  and a control that repeats on a page, such as Uninstall, takes
   `Button::aria_label` with the thing it acts on. `Button::icon` requires
   the label.
 - The states that several controls share have one spelling, a trait of

@@ -5,7 +5,7 @@
 //! `InstallPort`, the install model's way into core's install queue and
 //! the changes that wait for a restart.
 //!
-//! Installing, uninstalling and undoing take effect after a restart:
+//! Installing and uninstalling take effect after a restart:
 //! core's set of loaded gadgets is frozen after start. A model that
 //! shows the result therefore reads `pending`, not the gadget list.
 
@@ -56,10 +56,6 @@ pub trait InstallPort: Send + Sync + 'static {
     /// next start. Refused when a loaded gadget has the id or a change
     /// for it waits. Does file work: blocks.
     fn uninstall_unloaded(&self, path: &Path) -> Result<(), PortError>;
-
-    /// Takes back the install, replace or uninstall of `id` made since
-    /// start. Does file work: blocks.
-    fn undo(&self, id: &GadgetId) -> Result<(), PortError>;
 
     /// Queues the archives at `paths`, absolute, and starts staging
     /// them. A path that is no `.torchsnap` file is ignored; the same

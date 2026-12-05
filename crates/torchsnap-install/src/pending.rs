@@ -19,13 +19,10 @@
 //! | none (registered) | replace | `Replaced` from the registered version |
 //! | none (archive did not load) | replace | `Replaced` without a `previous_version` |
 //! | `Replaced` | replace | `Replaced`, same `previous_version` |
-//! | `Replaced` | undo | none |
 //! | `Installed` | uninstall, not registered | none |
 //! | any | uninstall, registered | `Uninstalled` |
 //! | `Uninstalled` | fresh install | `Reinstalled` |
 //! | `Reinstalled` | replace | `Reinstalled` with the new manifest |
-//! | `Reinstalled` | undo | `Uninstalled` |
-//! | `Uninstalled` | undo | none |
 //!
 //! An archive on disk that did not load at startup counts as the startup
 //! archive: replacing or uninstalling it is recorded like that of a
@@ -54,8 +51,9 @@ pub enum PendingChange {
     /// running until restart.
     Uninstalled,
     /// The gadget registered at startup was uninstalled and then
-    /// installed again. Its data is still deleted on restart; undoing
-    /// this returns to `Uninstalled`.
+    /// installed again. The uninstall marker stays, so the restart deletes
+    /// the old gadget's data and loads the new archive on empty data. A
+    /// `Replaced` gadget keeps its data.
     Reinstalled { manifest: Manifest },
 }
 
@@ -172,11 +170,6 @@ impl PendingChanges {
                 (id.clone(), kind)
             })
             .collect()
-    }
-
-    /// Drop the record, used when undo restored the startup state.
-    pub fn forget(&mut self, gadget_id: &GadgetId) {
-        self.changes.remove(gadget_id);
     }
 }
 

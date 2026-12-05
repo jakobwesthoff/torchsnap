@@ -16,8 +16,7 @@ use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_install::{
     GadgetInstaller, InstallOrigin, InstallPaths, InstallQueue, InstallRequestId,
     InstallRequestView, PendingGadget, QueueContext, RegisteredGadgets, StagingArea,
-    process_in_background, process_uninstall_markers, remove_stale_backups, submit_inputs,
-    take_reopen_marker,
+    process_in_background, process_uninstall_markers, submit_inputs, take_reopen_marker,
 };
 
 use crate::bridge::pump;
@@ -76,8 +75,7 @@ pub struct Startup {
 
 /// The install steps that run before the gadget host starts (start
 /// step 12): finishes the uninstalls of the last session, takes the
-/// reopen marker, deletes the replace backups and clears the staging
-/// directory. Nothing runs yet that could hold what these remove.
+/// reopen marker and clears the staging directory. Nothing runs yet that could hold what these remove.
 ///
 /// A step that fails is logged and the next one still runs: a gadget
 /// directory that cannot be read must not keep Settings from reopening.
@@ -100,9 +98,6 @@ pub fn run_startup(
         log::warn!("failed to take the reopen marker: {error:#}");
         false
     });
-    if let Err(error) = remove_stale_backups(&paths) {
-        log::warn!("failed to delete the replace backups: {error:#}");
-    }
     if let Err(error) = StagingArea::new(app_cache_dir.join(STAGING_DIR)).sweep() {
         log::warn!("failed to clear the install staging directory: {error:#}");
     }
@@ -141,13 +136,6 @@ impl InstallPort for CoreInstall {
             .uninstall_unloaded(path)
             .map(|_| ())
             .map_err(|error| PortError::caused_by("The gadget was not uninstalled", error))
-    }
-
-    fn undo(&self, id: &GadgetId) -> Result<(), PortError> {
-        self.installer
-            .undo(id)
-            .map(|_| ())
-            .map_err(|error| PortError::caused_by("The change was not undone", error))
     }
 
     fn submit(&self, paths: &[PathBuf], origin: InstallOrigin) {

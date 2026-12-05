@@ -1,6 +1,6 @@
 # torchsnap-install
 
-Installing, replacing, undoing and uninstalling user gadgets. Every
+Installing, replacing and uninstalling user gadgets. Every
 install arrives through one queue, whatever the entry point is: the
 settings picker, the drop zone, Finder or the command line.
 
@@ -11,12 +11,13 @@ staging directory and opens the copy (`ArchiveSource::open` validates the
 zip and parses the manifest), and the queue offers a review. The review
 (`review`, `permission_groups`) lists what the gadget asks for in words a
 person reads, grouped by what it touches. On confirmation
-`GadgetInstaller` publishes the archive as `gadgets/<id>.torchsnap`. A
-replace keeps the current archive as `.<id>.torchsnap.prev` for undo.
+`GadgetInstaller` publishes the archive as `gadgets/<id>.torchsnap`; a
+replace renames the new copy over the old archive, so a loaded gadget
+keeps reading the file it opened.
 
 The set of loaded gadgets is frozen after start, so every change is
 recorded in `PendingChanges` and takes effect at the next start. An
-uninstall leaves a marker. `archive_ops::process_uninstall_markers`
+uninstall removes the archive and leaves a marker. `archive_ops::process_uninstall_markers`
 deletes the gadget's state, settings and usage history at the next start,
 before any gadget loads.
 
@@ -27,15 +28,13 @@ macOS extended attributes that say where a downloaded archive came from.
 ## Getting started
 
 1. Run the start-up steps before the gadget host starts. They finish the
-   uninstalls of the last session, take the marker that reopens Settings
-   and delete the replace backups. `StagingArea::sweep` clears the staging
-   directory.
+   uninstalls of the last session and take the marker that reopens
+   Settings. `StagingArea::sweep` clears the staging directory.
 
    ```rust
    let paths = InstallPaths::new(app_data_dir);
    let removed = process_uninstall_markers(&paths, settings)?;
    let reopen_settings = take_reopen_marker(&paths)?;
-   remove_stale_backups(&paths)?;
    ```
 
 2. Create the installer and start the queue.

@@ -261,25 +261,6 @@ fn the_model_names_the_id_of_an_archive_in_the_gadgets_directory(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn an_undo_goes_to_the_port_and_a_failure_shows(cx: &mut TestAppContext) {
-    let rig = rig(FakeInstall::new(Vec::new(), []), cx);
-    rig.model
-        .update(cx, |model, cx| model.undo(&gid("weather"), cx));
-    cx.run_until_parked();
-    assert_eq!(rig.fake.calls(), ["undo weather"]);
-
-    rig.fake
-        .script_failure("undo", PortError::new("Nothing to undo"));
-    rig.model
-        .update(cx, |model, cx| model.undo(&gid("weather"), cx));
-    cx.run_until_parked();
-    let message = rig
-        .model
-        .read_with(cx, |model, _| model.error().map(|e| e.message.clone()));
-    assert_eq!(message.as_deref(), Some("Nothing to undo"));
-}
-
-#[gpui::test]
 fn a_job_the_pool_lost_shows_its_sentence_and_the_background_task_text(cx: &mut TestAppContext) {
     let rig = rig_on(FakeInstall::new(Vec::new(), []), BlockingPool::FAILING, cx);
 

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::paths::UNINSTALL_UNFINISHED;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 
 fn temp_paths() -> (tempfile::TempDir, InstallPaths) {
@@ -12,12 +13,12 @@ fn temp_paths() -> (tempfile::TempDir, InstallPaths) {
 }
 
 #[test]
-fn publish_fresh_leaves_only_the_final_archive() {
+fn publish_leaves_only_the_final_archive() {
     let (_root, paths) = temp_paths();
     let source = tempfile::NamedTempFile::new().expect("create source file");
     std::fs::write(source.path(), b"archive bytes").expect("write source");
 
-    publish_fresh(&paths, source.path(), &gid("weather")).expect("publish should succeed");
+    publish(&paths, source.path(), &gid("weather")).expect("publish should succeed");
 
     let entries: Vec<_> = std::fs::read_dir(&paths.gadgets_dir)
         .expect("gadgets dir exists")
@@ -76,7 +77,7 @@ fn with_gadget_state(paths: &InstallPaths, id: &str) {
 }
 
 #[test]
-fn uninstalling_a_registered_gadget_keeps_its_archive_for_undo() {
+fn uninstalling_a_registered_gadget_removes_its_archive_and_leaves_its_data_and_a_marker() {
     let (_root, paths) = temp_paths();
     std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
     std::fs::write(paths.archive(&gid("weather")), b"archive").expect("write archive");
@@ -84,25 +85,12 @@ fn uninstalling_a_registered_gadget_keeps_its_archive_for_undo() {
 
     remove_user_gadget(&paths, &gid("weather"), true).expect("removal should succeed");
 
-    assert!(!paths.archive(&gid("weather")).exists());
-    assert_eq!(read(&paths.backup(&gid("weather"))), b"archive");
+    let entries: Vec<_> = std::fs::read_dir(&paths.gadgets_dir)
+        .expect("gadgets dir exists")
+        .map(|e| e.expect("dir entry").file_name())
+        .collect();
+    assert_eq!(entries, vec![".weather.uninstall"]);
     assert!(paths.home(&gid("weather")).join("storage.sqlite3").exists());
-    assert!(paths.uninstall_marker(&gid("weather")).exists());
-}
-
-/// After a replace the backup already holds the archive that loaded
-/// at startup; uninstalling keeps that one and drops the newer copy.
-#[test]
-fn uninstalling_after_a_replace_keeps_the_startup_backup() {
-    let (_root, paths) = temp_paths();
-    std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
-    std::fs::write(paths.archive(&gid("weather")), b"v1").expect("write archive");
-    publish_replace(&paths, source_file(b"v2").path(), &gid("weather")).expect("replace");
-
-    remove_user_gadget(&paths, &gid("weather"), true).expect("removal should succeed");
-
-    assert!(!paths.archive(&gid("weather")).exists());
-    assert_eq!(read(&paths.backup(&gid("weather"))), b"v1");
 }
 
 #[test]
@@ -110,12 +98,10 @@ fn uninstalling_a_gadget_that_never_loaded_leaves_nothing_behind() {
     let (_root, paths) = temp_paths();
     std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
     std::fs::write(paths.archive(&gid("weather")), b"v2").expect("write archive");
-    std::fs::write(paths.backup(&gid("weather")), b"v1").expect("write backup");
 
     remove_user_gadget(&paths, &gid("weather"), false).expect("removal should succeed");
 
     assert!(!paths.archive(&gid("weather")).exists());
-    assert!(!paths.backup(&gid("weather")).exists());
     assert!(!paths.uninstall_marker(&gid("weather")).exists());
 }
 
@@ -264,7 +250,126 @@ fn startup_processing_without_a_gadgets_dir_does_nothing() {
 }
 
 // =========================================================
-// Replace, backup and undo
+// Crash points of an uninstall
+// =========================================================
+
+fn files_of(paths: &InstallPaths) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(&paths.gadgets_dir)
+        .expect("gadgets dir exists")
+        .map(|e| {
+            e.expect("dir entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+/// A stop right after the marker was written leaves the gadget's archive
+/// in place. The marker says the uninstall is unfinished, so the start
+/// removes the archive with the data instead of loading it on empty data.
+#[test]
+fn a_start_after_a_stop_with_the_marker_written_and_the_archive_left_finishes_the_uninstall() {
+    let (_root, paths) = temp_paths();
+    std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
+    std::fs::write(paths.archive(&gid("weather")), b"v1").expect("write archive");
+    with_gadget_state(&paths, "weather");
+    std::fs::write(
+        paths.uninstall_marker(&gid("weather")),
+        UNINSTALL_UNFINISHED,
+    )
+    .expect("write marker");
+
+    process_uninstall_markers(&paths, &MemorySettings::with_keys(&[])).expect("start");
+
+    assert!(files_of(&paths).is_empty());
+    assert!(!paths.home(&gid("weather")).exists());
+}
+
+#[test]
+fn a_start_after_a_stop_with_the_archive_removed_and_the_marker_unfinished_deletes_the_data() {
+    let (_root, paths) = temp_paths();
+    std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
+    with_gadget_state(&paths, "weather");
+    std::fs::write(
+        paths.uninstall_marker(&gid("weather")),
+        UNINSTALL_UNFINISHED,
+    )
+    .expect("write marker");
+
+    process_uninstall_markers(&paths, &MemorySettings::with_keys(&[])).expect("start");
+
+    assert!(files_of(&paths).is_empty());
+    assert!(!paths.home(&gid("weather")).exists());
+}
+
+#[test]
+fn a_start_after_a_stop_with_the_directory_form_left_removes_it() {
+    let (_root, paths) = temp_paths();
+    std::fs::create_dir_all(paths.directory(&gid("weather"))).expect("directory form");
+    std::fs::write(
+        paths.uninstall_marker(&gid("weather")),
+        UNINSTALL_UNFINISHED,
+    )
+    .expect("write marker");
+
+    process_uninstall_markers(&paths, &MemorySettings::with_keys(&[])).expect("start");
+
+    assert!(files_of(&paths).is_empty());
+}
+
+/// An uninstall that fails at the archive has written its marker first,
+/// unfinished, so the next start completes what the failed call began.
+#[test]
+fn an_uninstall_that_cannot_remove_the_archive_leaves_an_unfinished_marker() {
+    let (_root, paths) = temp_paths();
+    // A non-empty directory under the archive's name makes `remove_file` fail.
+    std::fs::create_dir_all(paths.archive(&gid("weather")).join("inside")).expect("blocker");
+    with_gadget_state(&paths, "weather");
+
+    assert!(remove_user_gadget(&paths, &gid("weather"), true).is_err());
+
+    assert_eq!(
+        read(&paths.uninstall_marker(&gid("weather"))),
+        UNINSTALL_UNFINISHED
+    );
+    assert!(paths.home(&gid("weather")).join("storage.sqlite3").exists());
+}
+
+/// After a failed uninstall the same session may install the id again.
+/// Its archive must outlive the start, which an unfinished marker would
+/// not allow.
+#[test]
+fn publishing_after_a_failed_uninstall_finishes_its_marker_so_the_archive_survives_the_start() {
+    let (_root, paths) = temp_paths();
+    std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
+    std::fs::write(
+        paths.uninstall_marker(&gid("weather")),
+        UNINSTALL_UNFINISHED,
+    )
+    .expect("write marker");
+
+    publish(&paths, source_file(b"v2").path(), &gid("weather")).expect("install");
+    process_uninstall_markers(&paths, &MemorySettings::with_keys(&[])).expect("start");
+
+    assert_eq!(read(&paths.archive(&gid("weather"))), b"v2");
+}
+
+#[test]
+fn a_finished_uninstall_leaves_an_empty_marker() {
+    let (_root, paths) = temp_paths();
+    std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
+    std::fs::write(paths.archive(&gid("weather")), b"v1").expect("write archive");
+
+    remove_user_gadget(&paths, &gid("weather"), true).expect("uninstall");
+
+    assert_eq!(read(&paths.uninstall_marker(&gid("weather"))), b"");
+}
+
+// =========================================================
+// Publishing over an archive
 // =========================================================
 
 fn source_file(contents: &[u8]) -> tempfile::NamedTempFile {
@@ -278,38 +383,26 @@ fn read(path: &std::path::Path) -> Vec<u8> {
 }
 
 #[test]
-fn replace_backs_up_the_current_archive_and_publishes_the_new_one() {
+fn publishing_over_an_archive_replaces_it_and_leaves_no_other_file() {
     let (_root, paths) = temp_paths();
     std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
     std::fs::write(paths.archive(&gid("weather")), b"v1").expect("write installed archive");
-    let v2 = source_file(b"v2");
 
-    publish_replace(&paths, v2.path(), &gid("weather")).expect("replace should succeed");
+    publish(&paths, source_file(b"v2").path(), &gid("weather")).expect("replace should succeed");
 
+    let entries: Vec<_> = std::fs::read_dir(&paths.gadgets_dir)
+        .expect("gadgets dir exists")
+        .map(|e| e.expect("dir entry").file_name())
+        .collect();
+    assert_eq!(entries, vec!["weather.torchsnap"]);
     assert_eq!(read(&paths.archive(&gid("weather"))), b"v2");
-    assert_eq!(read(&paths.backup(&gid("weather"))), b"v1");
 }
 
-/// The backup holds what ran when the session started, so a second
-/// replace must not overwrite it with the intermediate version.
-#[test]
-fn a_second_replace_keeps_the_original_backup() {
-    let (_root, paths) = temp_paths();
-    std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
-    std::fs::write(paths.archive(&gid("weather")), b"v1").expect("write installed archive");
-    publish_replace(&paths, source_file(b"v2").path(), &gid("weather")).expect("first replace");
-
-    publish_replace(&paths, source_file(b"v3").path(), &gid("weather")).expect("second replace");
-
-    assert_eq!(read(&paths.archive(&gid("weather"))), b"v3");
-    assert_eq!(read(&paths.backup(&gid("weather"))), b"v1");
-}
-
-/// Renaming keeps the inode, so a running gadget that holds the old
-/// archive open keeps reading the same bytes after the replace.
+/// The rename unlinks the old archive, so a running gadget that holds it
+/// open keeps reading the same bytes after the replace.
 #[cfg(unix)]
 #[test]
-fn replace_keeps_the_old_archive_readable_through_an_open_handle() {
+fn publishing_over_an_archive_keeps_the_old_one_readable_through_an_open_handle() {
     use std::io::Read as _;
 
     let (_root, paths) = temp_paths();
@@ -318,7 +411,7 @@ fn replace_keeps_the_old_archive_readable_through_an_open_handle() {
     let mut open_handle =
         std::fs::File::open(paths.archive(&gid("weather"))).expect("open archive");
 
-    publish_replace(&paths, source_file(b"v2").path(), &gid("weather")).expect("replace");
+    publish(&paths, source_file(b"v2").path(), &gid("weather")).expect("replace");
 
     let mut contents = Vec::new();
     open_handle
@@ -328,150 +421,37 @@ fn replace_keeps_the_old_archive_readable_through_an_open_handle() {
 }
 
 #[test]
-fn restoring_the_backup_puts_it_back_in_place() {
+fn removing_an_archive_leaves_an_open_handle_readable() {
+    use std::io::Read as _;
+
     let (_root, paths) = temp_paths();
     std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
     std::fs::write(paths.archive(&gid("weather")), b"v1").expect("write installed archive");
-    publish_replace(&paths, source_file(b"v2").path(), &gid("weather")).expect("replace");
+    let mut open_handle =
+        std::fs::File::open(paths.archive(&gid("weather"))).expect("open archive");
 
-    let restored = restore_backup(&paths, &gid("weather")).expect("restore should succeed");
-
-    assert!(restored);
-    assert_eq!(read(&paths.archive(&gid("weather"))), b"v1");
-    assert!(!paths.backup(&gid("weather")).exists());
-}
-
-#[test]
-fn restoring_without_a_backup_reports_it() {
-    let (_root, paths) = temp_paths();
-
-    assert!(!restore_backup(&paths, &gid("weather")).expect("restore should succeed"));
-}
-
-#[test]
-fn removing_the_archive_and_the_marker() {
-    let (_root, paths) = temp_paths();
-    publish_fresh(&paths, source_file(b"v1").path(), &gid("weather")).expect("fresh install");
-    std::fs::write(paths.uninstall_marker(&gid("weather")), b"").expect("write marker");
-
-    remove_archive(&paths, &gid("weather")).expect("remove archive");
-    remove_marker(&paths, &gid("weather")).expect("remove marker");
-
-    assert!(!paths.archive(&gid("weather")).exists());
-    assert!(!paths.uninstall_marker(&gid("weather")).exists());
-    // Both are fine to call when there is nothing to remove.
-    remove_archive(&paths, &gid("weather")).expect("remove absent archive");
-    remove_marker(&paths, &gid("weather")).expect("remove absent marker");
-}
-
-#[test]
-fn startup_removes_leftover_backups_only() {
-    let (_root, paths) = temp_paths();
-    std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
-    std::fs::write(paths.backup(&gid("weather")), b"v1").expect("write backup");
-    std::fs::write(paths.archive(&gid("weather")), b"v2").expect("write archive");
-    std::fs::write(paths.uninstall_marker(&gid("calendar")), b"").expect("write marker");
-
-    remove_stale_backups(&paths).expect("sweep should succeed");
-
-    assert!(!paths.backup(&gid("weather")).exists());
-    assert!(paths.archive(&gid("weather")).exists());
-    assert!(paths.uninstall_marker(&gid("calendar")).exists());
-}
-
-// A stop between the backup rename and the step after it leaves a backup
-// with no archive and no marker. The next start runs the same two steps
-// as `run_startup`: the uninstall markers, then the backup sweep.
-fn start(paths: &InstallPaths) {
-    process_uninstall_markers(paths, &MemorySettings::with_keys(&[])).expect("markers");
-    remove_stale_backups(paths).expect("sweep");
-}
-
-#[test]
-fn a_stop_after_the_backup_rename_of_a_replace_keeps_the_old_archive() {
-    let (_root, paths) = temp_paths();
-    std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
-    std::fs::write(paths.archive(&gid("weather")), b"v1").expect("write archive");
-    std::fs::rename(
-        paths.archive(&gid("weather")),
-        paths.backup(&gid("weather")),
-    )
-    .expect("rename");
-
-    start(&paths);
-
-    assert_eq!(read(&paths.archive(&gid("weather"))), b"v1");
-    assert!(!paths.backup(&gid("weather")).exists());
-}
-
-#[test]
-fn a_stop_after_the_backup_rename_of_an_uninstall_keeps_the_gadget_whole() {
-    let (_root, paths) = temp_paths();
-    std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
-    std::fs::write(paths.archive(&gid("weather")), b"v1").expect("write archive");
-    with_gadget_state(&paths, "weather");
-    std::fs::rename(
-        paths.archive(&gid("weather")),
-        paths.backup(&gid("weather")),
-    )
-    .expect("rename");
-
-    start(&paths);
-
-    assert_eq!(read(&paths.archive(&gid("weather"))), b"v1");
-    assert!(paths.home(&gid("weather")).join("storage.sqlite3").exists());
-}
-
-#[test]
-fn a_finished_uninstall_leaves_no_archive_after_the_next_start() {
-    let (_root, paths) = temp_paths();
-    std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
-    std::fs::write(paths.archive(&gid("weather")), b"v1").expect("write archive");
-    with_gadget_state(&paths, "weather");
     remove_user_gadget(&paths, &gid("weather"), true).expect("uninstall");
 
-    start(&paths);
-
-    assert!(!paths.archive(&gid("weather")).exists());
-    assert!(!paths.backup(&gid("weather")).exists());
-    assert!(!paths.uninstall_marker(&gid("weather")).exists());
-    assert!(!paths.home(&gid("weather")).exists());
+    let mut contents = Vec::new();
+    open_handle
+        .read_to_end(&mut contents)
+        .expect("read through old handle");
+    assert_eq!(contents, b"v1");
 }
 
+/// A copy that fails leaves the archive in place: the old file is only
+/// replaced by the rename of a complete copy.
 #[test]
-fn an_uninstall_whose_cleanup_failed_is_not_undone_by_the_backup_sweep() {
-    let (_root, paths) = temp_paths();
-    std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
-    std::fs::write(paths.archive(&gid("weather")), b"v1").expect("write archive");
-    remove_user_gadget(&paths, &gid("weather"), true).expect("uninstall");
-
-    // The marker step failed at this start, so its marker is still there.
-    remove_stale_backups(&paths).expect("sweep");
-
-    assert!(!paths.archive(&gid("weather")).exists());
-    assert!(!paths.backup(&gid("weather")).exists());
-    assert!(paths.uninstall_marker(&gid("weather")).exists());
-}
-
-#[test]
-fn a_replace_whose_copy_fails_puts_the_archive_back() {
+fn a_publish_whose_copy_fails_leaves_the_archive_alone() {
     let (_root, paths) = temp_paths();
     std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
     std::fs::write(paths.archive(&gid("weather")), b"v1").expect("write archive");
 
     let missing = paths.app_data_dir.join("no-such-source");
-    let result = publish_replace(&paths, &missing, &gid("weather"));
+    let result = publish(&paths, &missing, &gid("weather"));
 
     assert!(result.is_err());
     assert_eq!(read(&paths.archive(&gid("weather"))), b"v1");
-    assert!(!paths.backup(&gid("weather")).exists());
-}
-
-#[test]
-fn startup_backup_sweep_without_a_gadgets_dir_does_nothing() {
-    let (_root, paths) = temp_paths();
-
-    remove_stale_backups(&paths).expect("sweep should succeed");
 }
 
 // =========================================================

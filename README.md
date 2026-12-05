@@ -28,8 +28,8 @@ Torchsnap then shows a review with the gadget's details and every
 permission it declares. Nothing is installed until you confirm.
 
 Installs, updates and uninstalls take effect after a restart. Until
-then the Gadgets list shows each pending change with an **Undo**
-button, and a bar above the list offers **Restart now**.
+then the Gadgets list shows each pending change, and a bar above the
+list offers **Restart now**.
 
 Installed user gadgets live under
 `<app_data_dir>/gadgets/<id>.torchsnap` and their host-managed state

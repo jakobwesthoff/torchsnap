@@ -12,7 +12,7 @@ use std::path::Path;
 
 use anyhow::Context;
 
-use super::paths::{BACKUP_SUFFIX, InstallPaths, UNINSTALL_MARKER_SUFFIX};
+use super::paths::{InstallPaths, UNINSTALL_MARKER_SUFFIX, UNINSTALL_UNFINISHED};
 use super::store::strip_gadget_settings;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_host_api::frecency::FrecencyStore;
@@ -25,23 +25,16 @@ fn is_entry(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 
-/// Whether a backup of `gadget_id` is waiting to be restored.
-pub fn has_backup(paths: &InstallPaths, gadget_id: &GadgetId) -> bool {
-    is_entry(&paths.backup(gadget_id))
-}
-
-/// Place `source` at `gadgets/<id>.torchsnap`.
+/// Place `source` at `gadgets/<id>.torchsnap`, over the archive that is
+/// there, if any.
 ///
 /// The copy goes to a dot-prefixed temp file in the same directory
 /// first and is then renamed into place. Rename within one filesystem
 /// is atomic, so a crash mid-copy leaves only the temp file, which
 /// startup discovery skips because it is not a plain `*.torchsnap`
-/// entry.
-pub fn publish_fresh(
-    paths: &InstallPaths,
-    source: &Path,
-    gadget_id: &GadgetId,
-) -> anyhow::Result<()> {
+/// entry. The rename unlinks the old archive instead of writing into it,
+/// so a running gadget that holds it open keeps reading the same bytes.
+pub fn publish(paths: &InstallPaths, source: &Path, gadget_id: &GadgetId) -> anyhow::Result<()> {
     std::fs::create_dir_all(&paths.gadgets_dir).context("create the user gadgets directory")?;
 
     let tmp_path = paths
@@ -50,64 +43,13 @@ pub fn publish_fresh(
     std::fs::copy(source, &tmp_path).context("copy the archive into its staging location")?;
     std::fs::rename(&tmp_path, paths.archive(gadget_id))
         .context("move the staged archive into place")?;
-    Ok(())
-}
 
-/// Swap the archive at `gadgets/<id>.torchsnap` for `source`, keeping
-/// the current one as `.<id>.torchsnap.prev` for undo.
-///
-/// The backup is written only if none exists yet, so it always holds
-/// what was on disk before the first replace of this session: the
-/// version that runs until restart, or the first pending install. The
-/// current archive is renamed rather than copied, which keeps its
-/// inode, so a running gadget holding it open keeps reading the same
-/// bytes.
-pub fn publish_replace(
-    paths: &InstallPaths,
-    source: &Path,
-    gadget_id: &GadgetId,
-) -> anyhow::Result<()> {
-    let archive = paths.archive(gadget_id);
-    let backup = paths.backup(gadget_id);
-    let backed_up = !is_entry(&backup) && is_entry(&archive);
-    if backed_up {
-        std::fs::rename(&archive, &backup).context("keep the replaced archive as a backup")?;
-    }
-    let published = publish_fresh(paths, source, gadget_id);
-    if published.is_err() && backed_up {
-        // Without this the gadget would have no archive until an undo.
-        // A stop before this line is covered by `remove_stale_backups`.
-        std::fs::rename(&backup, &archive).context("put the replaced archive back")?;
-    }
-    published
-}
-
-/// Put `.<id>.torchsnap.prev` back as `<id>.torchsnap`. Returns
-/// false when there is no backup to restore.
-pub fn restore_backup(paths: &InstallPaths, gadget_id: &GadgetId) -> anyhow::Result<bool> {
-    let backup = paths.backup(gadget_id);
-    if !is_entry(&backup) {
-        return Ok(false);
-    }
-    std::fs::rename(&backup, paths.archive(gadget_id)).context("restore the backed-up archive")?;
-    Ok(true)
-}
-
-/// Delete `<id>.torchsnap` if it exists.
-pub fn remove_archive(paths: &InstallPaths, gadget_id: &GadgetId) -> anyhow::Result<()> {
-    let archive = paths.archive(gadget_id);
-    if is_entry(&archive) {
-        std::fs::remove_file(&archive).context("remove the installed archive")?;
-    }
-    Ok(())
-}
-
-/// Delete the uninstall marker if it exists, cancelling the cleanup
-/// the next startup would do.
-pub fn remove_marker(paths: &InstallPaths, gadget_id: &GadgetId) -> anyhow::Result<()> {
+    // An uninstall that failed half way left its marker unfinished. The
+    // archive published now is the gadget's, so the marker only has to
+    // delete the old data.
     let marker = paths.uninstall_marker(gadget_id);
-    if marker.exists() {
-        std::fs::remove_file(&marker).context("remove the uninstall marker")?;
+    if std::fs::read(&marker).is_ok_and(|held| held == UNINSTALL_UNFINISHED) {
+        std::fs::write(&marker, b"").context("finish the uninstall marker")?;
     }
     Ok(())
 }
@@ -122,35 +64,35 @@ pub struct Removal {
 /// Take a user gadget off disk.
 ///
 /// For a gadget whose archive was on disk at startup (`registered`,
-/// whether it loaded or not), that archive is kept as
-/// `.<id>.torchsnap.prev` so the uninstall can be undone until restart:
-/// if a replace already put it there, the newer archive is simply
-/// deleted. An uninstall marker then tells the next
-/// startup to delete the gadget's data and settings; the gadget keeps
-/// running until restart, and deleting them now would pull data out
-/// from under the live instance, which can write it back. A gadget that
-/// only existed as an install of this session has no data yet, so its
-/// archive and any backup are deleted outright and no marker is needed.
+/// whether it loaded or not), an uninstall marker tells the next startup
+/// to delete the gadget's data and settings. The gadget keeps running
+/// until restart, and deleting them now would pull data out from under
+/// the live instance, which can write it back. A gadget that only
+/// existed as an install of this session has no data yet, so its archive
+/// is deleted and no marker is needed.
 ///
-/// A hand-placed directory form is deleted in either case and cannot
-/// be restored by undo.
+/// The marker is written first and marked unfinished, the files go next,
+/// and the marker is emptied last. A stop in between leaves a marker that
+/// tells the next startup to remove what is still there
+/// ([`process_uninstall_markers`]), so no stop leaves a gadget that loads
+/// on emptied data or data that nothing deletes. The archive is removed,
+/// not moved: a running gadget keeps reading the open file, and the entry
+/// is gone for the next start's discovery.
 pub fn remove_user_gadget(
     paths: &InstallPaths,
     gadget_id: &GadgetId,
     registered: bool,
 ) -> anyhow::Result<Removal> {
+    let marker = paths.uninstall_marker(gadget_id);
+    if registered {
+        std::fs::create_dir_all(&paths.gadgets_dir).context("create the user gadgets directory")?;
+        std::fs::write(&marker, UNINSTALL_UNFINISHED).context("write the uninstall marker")?;
+    }
+
     let archive = paths.archive(gadget_id);
-    let backup = paths.backup(gadget_id);
     let archive_removed = is_entry(&archive);
     if archive_removed {
-        if registered && !is_entry(&backup) {
-            std::fs::rename(&archive, &backup).context("keep the gadget archive for undo")?;
-        } else {
-            std::fs::remove_file(&archive).context("remove the gadget archive")?;
-        }
-    }
-    if !registered && is_entry(&backup) {
-        std::fs::remove_file(&backup).context("remove the replaced archive's backup")?;
+        std::fs::remove_file(&archive).context("remove the gadget archive")?;
     }
 
     let directory = paths.directory(gadget_id);
@@ -160,9 +102,7 @@ pub fn remove_user_gadget(
     }
 
     if registered {
-        std::fs::create_dir_all(&paths.gadgets_dir).context("create the user gadgets directory")?;
-        std::fs::write(paths.uninstall_marker(gadget_id), b"")
-            .context("write the uninstall marker")?;
+        std::fs::write(&marker, b"").context("finish the uninstall marker")?;
     }
 
     Ok(Removal {
@@ -187,44 +127,6 @@ pub fn take_reopen_marker(paths: &InstallPaths) -> anyhow::Result<bool> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e).context("remove the reopen marker"),
     }
-}
-
-/// Settle the backups the previous session left: delete each one, or
-/// put it back as the archive when it is all the gadget has left.
-///
-/// Undo only works until restart, and after a restart the archive on
-/// disk is the one that runs, so a backup beside an archive is stale.
-/// A backup with neither an archive nor an uninstall marker is what a
-/// stop between the backup rename and the step after it leaves: the
-/// replace or uninstall never took effect, and deleting the backup
-/// would lose the gadget. Run this after [`process_uninstall_markers`],
-/// which deletes the backups of the uninstalls it finishes.
-pub fn remove_stale_backups(paths: &InstallPaths) -> anyhow::Result<()> {
-    let entries = match std::fs::read_dir(&paths.gadgets_dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e).context("read the user gadgets directory"),
-    };
-    for entry in entries.filter_map(|entry| entry.ok()) {
-        let file_name = entry.file_name();
-        let Some(backed_up) = file_name
-            .to_str()
-            .and_then(|name| name.strip_prefix('.')?.strip_suffix(BACKUP_SUFFIX))
-        else {
-            continue;
-        };
-        // A backup whose name is no gadget id is stale, whatever it holds.
-        let restorable = GadgetId::new(backed_up).ok().filter(|gadget_id| {
-            !is_entry(&paths.archive(gadget_id)) && !is_entry(&paths.uninstall_marker(gadget_id))
-        });
-        if let Some(gadget_id) = restorable {
-            std::fs::rename(entry.path(), paths.archive(&gadget_id))
-                .context("restore the archive an interrupted change left as a backup")?;
-        } else {
-            std::fs::remove_file(entry.path()).context("remove a stale replace backup")?;
-        }
-    }
-    Ok(())
 }
 
 /// Finish every uninstall from the previous session: delete the
@@ -263,6 +165,21 @@ pub fn process_uninstall_markers(
     gadget_ids.sort();
 
     for gadget_id in &gadget_ids {
+        // An unfinished marker comes from an uninstall that a stop cut
+        // short, so the files it should have removed go first.
+        let marker = paths.uninstall_marker(gadget_id);
+        if std::fs::read(&marker).is_ok_and(|held| held == UNINSTALL_UNFINISHED) {
+            let archive = paths.archive(gadget_id);
+            if is_entry(&archive) {
+                std::fs::remove_file(&archive)
+                    .with_context(|| format!("remove the archive of `{gadget_id}`"))?;
+            }
+            let directory = paths.directory(gadget_id);
+            if directory.exists() {
+                std::fs::remove_dir_all(&directory)
+                    .with_context(|| format!("remove the directory of `{gadget_id}`"))?;
+            }
+        }
         let home = paths.home(gadget_id);
         if home.exists() {
             std::fs::remove_dir_all(&home)
@@ -273,13 +190,6 @@ pub fn process_uninstall_markers(
         // history, so the old one goes with the gadget.
         FrecencyStore::forget_gadget(&paths.app_data_dir, gadget_id)
             .with_context(|| format!("delete the usage history of `{gadget_id}`"))?;
-        // The backup of an uninstalled gadget goes before its marker, so
-        // the backup sweep that follows finds no backup it would restore.
-        let backup = paths.backup(gadget_id);
-        if is_entry(&backup) {
-            std::fs::remove_file(&backup)
-                .with_context(|| format!("remove the kept archive of `{gadget_id}`"))?;
-        }
         std::fs::remove_file(paths.uninstall_marker(gadget_id))
             .with_context(|| format!("remove the uninstall marker of `{gadget_id}`"))?;
     }

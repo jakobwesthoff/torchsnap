@@ -22,10 +22,6 @@ fn paths_derive_from_the_app_data_dir() {
         Path::new("/data/gadget-home/weather")
     );
     assert_eq!(
-        paths.backup(&gid("weather")),
-        Path::new("/data/gadgets/.weather.torchsnap.prev")
-    );
-    assert_eq!(
         paths.uninstall_marker(&gid("weather")),
         Path::new("/data/gadgets/.weather.uninstall")
     );
@@ -63,7 +59,6 @@ fn a_path_that_is_not_exactly_an_archive_of_the_gadgets_directory_has_no_id() {
         "/data/gadgets/weather",
         "/data/gadgets/weather.TORCHSNAP",
         "/data/gadgets/.weather.torchsnap",
-        "/data/gadgets/.weather.torchsnap.prev",
         "/data/gadgets/.weather.torchsnap.tmp",
         "/data/gadgets/.torchsnap",
         "/data/gadgets/Weather.torchsnap",

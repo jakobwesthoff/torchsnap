@@ -99,16 +99,6 @@ fn replacing_an_archive_that_did_not_load_remembers_no_running_version() {
 }
 
 #[test]
-fn forgetting_a_replace_removes_the_record() {
-    let mut pending = PendingChanges::default();
-    pending.record_replace(&gid("weather"), Some("1.0.0"), manifest("1.1.0"));
-
-    pending.forget(&gid("weather"));
-
-    assert!(pending.get(&gid("weather")).is_none());
-}
-
-#[test]
 fn uninstalling_a_pending_install_removes_the_record() {
     let mut pending = PendingChanges::default();
     pending.record_install(&gid("weather"), manifest("1.0.0"));
@@ -136,9 +126,8 @@ fn uninstalling_a_registered_gadget_is_remembered() {
     }
 }
 
-/// Undoing a reinstall has to return to "uninstalled", not to the
-/// version that loaded at startup, so the state stays distinct
-/// from a plain install.
+/// The uninstall marker stays after the install, so the restart deletes
+/// the data: the state stays distinct from a plain install or replace.
 #[test]
 fn reinstalling_after_uninstall_is_recorded_as_a_reinstall() {
     let mut pending = PendingChanges::default();

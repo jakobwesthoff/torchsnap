@@ -176,8 +176,8 @@ rest of the host treats them interchangeably.
 
 ### Install and uninstall
 
-`crates/torchsnap-install/src/` handles installing, replacing,
-undoing and uninstalling user gadgets at runtime (ADR 0051). Each
+`crates/torchsnap-install/src/` handles installing, replacing
+and uninstalling user gadgets at runtime (ADR 0051). Each
 submodule's header comment has the details.
 
 **Entry points.** The settings file picker and drop zone
@@ -217,18 +217,16 @@ declares fewer SQL migrations. Confirming re-runs the decision under
 the queue and pending-changes locks.
 
 **Filesystem steps** (`archive_ops.rs`). A fresh install publishes the
-staged copy as `gadgets/<id>.torchsnap`. The first replace of an id in
-a session keeps the current archive as `gadgets/.<id>.torchsnap.prev`
-so undo can restore it. Uninstall moves the startup archive to that
-backup, removes anything installed since, and writes
-`gadgets/.<id>.uninstall`. At the next startup, before settings are
+staged copy as `gadgets/<id>.torchsnap`, and a replace renames the new
+copy over the old archive. Uninstall removes the archive and writes
+`gadgets/.<id>.uninstall`. A loaded gadget keeps reading the file it
+opened. At the next startup, before settings are
 initialized and before any gadget loads, each marker's
 `gadget-home/<id>/` tree and `enabled.<id>` / `gadgets.<id>.*`
-settings keys are deleted, and leftover backups and staged copies are
-removed.
+settings keys are deleted, and leftover staged copies are removed.
 
 **Pending changes.** `PendingChanges` reports every change since
-startup, which the Gadgets page shows with an Undo and a restart bar.
+startup, which the Gadgets page shows with a restart bar.
 "Restart now" writes `<app_data_dir>/.reopen-gadget-settings`
 (`write_reopen_marker`) and restarts; the next start consumes it
 (`take_reopen_marker`) and opens Settings on the Gadgets page.

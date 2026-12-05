@@ -16,6 +16,8 @@ Amends [36. Plugin trust model and deferred signing](0036-plugin-trust-model-and
 
 Amended by [66. Bind command grants to what the install review shows](0066-bind-command-grants-to-what-the-install-review-shows.md)
 
+Amended by [110. Defer the restart after a gadget install and drop the undo](0110-defer-the-restart-after-a-gadget-install-and-drop-the-undo.md)
+
 ## Context
 
 ADR 35 installs a `.torchsnap` chosen in the file picker or dropped on

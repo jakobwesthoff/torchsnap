@@ -217,11 +217,23 @@ fn the_shared_rule_disables_for_an_unloaded_gadget_or_a_removal_only() {
 }
 
 #[test]
-fn the_trailing_slot_holds_undo_then_uninstall_then_the_source_badge() {
-    let pending = Some(change(PendingKind::Replaced, None, None));
+fn the_trailing_slot_holds_uninstall_or_the_source_badge_and_stays_empty_for_a_removal() {
+    for kind in [
+        PendingKind::Installed,
+        PendingKind::Replaced,
+        PendingKind::Reinstalled,
+    ] {
+        let pending = Some(change(kind, None, None));
+        assert_eq!(
+            trailing(&row(GadgetSourceKind::User, pending)),
+            Trailing::Uninstall,
+            "{kind:?}"
+        );
+    }
+    let removal = Some(change(PendingKind::Uninstalled, None, None));
     assert_eq!(
-        trailing(&row(GadgetSourceKind::User, pending)),
-        Trailing::Undo
+        trailing(&row(GadgetSourceKind::User, removal)),
+        Trailing::Nothing
     );
     assert_eq!(
         trailing(&row(GadgetSourceKind::User, None)),
@@ -441,7 +453,6 @@ fn a_user_gadget_has_uninstall_and_pressing_it_asks_the_port(cx: &mut TestAppCon
     );
     let mut cx = open_gadgets(cx);
     assert!(has(&mut cx, "uninstall", "weather"));
-    assert!(!has(&mut cx, "undo", "weather"));
 
     click_on(&mut cx, "uninstall", "weather");
 
@@ -449,7 +460,7 @@ fn a_user_gadget_has_uninstall_and_pressing_it_asks_the_port(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-fn a_gadget_with_a_pending_change_has_undo_in_place_of_uninstall(cx: &mut TestAppContext) {
+fn a_gadget_with_a_pending_replace_still_has_uninstall(cx: &mut TestAppContext) {
     let rig = app(
         cx,
         vec![description("weather", "Weather", GadgetSourceKind::User)],
@@ -457,12 +468,25 @@ fn a_gadget_with_a_pending_change_has_undo_in_place_of_uninstall(cx: &mut TestAp
         vec![("weather", pending_gadget(PendingKind::Replaced))],
     );
     let mut cx = open_gadgets(cx);
-    assert!(has(&mut cx, "undo", "weather"));
+    assert!(has(&mut cx, "uninstall", "weather"));
+
+    click_on(&mut cx, "uninstall", "weather");
+
+    assert_eq!(rig.install.calls(), ["uninstall weather"]);
+}
+
+#[gpui::test]
+fn a_gadget_removed_on_restart_has_no_button(cx: &mut TestAppContext) {
+    app(
+        cx,
+        vec![description("weather", "Weather", GadgetSourceKind::User)],
+        Vec::new(),
+        vec![("weather", pending_gadget(PendingKind::Uninstalled))],
+    );
+    let mut cx = open_gadgets(cx);
+
+    assert!(has(&mut cx, "switch", "weather"));
     assert!(!has(&mut cx, "uninstall", "weather"));
-
-    click_on(&mut cx, "undo", "weather");
-
-    assert_eq!(rig.install.calls(), ["undo weather"]);
 }
 
 #[gpui::test]
@@ -480,7 +504,6 @@ fn gadgets_that_cannot_be_removed_have_a_badge_and_no_button(cx: &mut TestAppCon
     for id in ["clipboard-manager", "calculator"] {
         assert!(has(&mut cx, "switch", id));
         assert!(!has(&mut cx, "uninstall", id));
-        assert!(!has(&mut cx, "undo", id));
     }
 }
 
@@ -493,7 +516,7 @@ fn an_install_waiting_for_the_restart_gets_a_row_without_a_working_switch(cx: &m
         vec![("forecast", pending_gadget(PendingKind::Installed))],
     );
     let mut cx = open_gadgets(cx);
-    assert!(has(&mut cx, "undo", "forecast"));
+    assert!(has(&mut cx, "uninstall", "forecast"));
 
     click_on(&mut cx, "switch", "forecast");
 
@@ -504,13 +527,13 @@ fn an_install_waiting_for_the_restart_gets_a_row_without_a_working_switch(cx: &m
 fn an_install_during_the_session_adds_its_row_at_once(cx: &mut TestAppContext) {
     let rig = app(cx, Vec::new(), Vec::new(), Vec::new());
     let mut cx_window = open_gadgets(cx);
-    assert!(!has(&mut cx_window, "undo", "forecast"));
+    assert!(!has(&mut cx_window, "uninstall", "forecast"));
 
     rig.install
         .set_pending([("forecast", pending_gadget(PendingKind::Installed))]);
     cx_window.run_until_parked();
 
-    assert!(has(&mut cx_window, "undo", "forecast"));
+    assert!(has(&mut cx_window, "uninstall", "forecast"));
 }
 
 #[gpui::test]
@@ -717,7 +740,7 @@ fn the_banner_of_a_failed_load_whose_id_a_loaded_gadget_has_offers_no_uninstall(
 }
 
 #[gpui::test]
-fn a_failed_load_removed_on_restart_gives_its_banner_to_a_row_with_undo(cx: &mut TestAppContext) {
+fn a_failed_load_removed_on_restart_gives_its_banner_to_a_row(cx: &mut TestAppContext) {
     use crate::test_support::gadgets::load_failure_at;
     use crate::test_support::install::unloaded_archive;
     let rig = app(cx, Vec::new(), Vec::new(), Vec::new());
@@ -741,9 +764,8 @@ fn a_failed_load_removed_on_restart_gives_its_banner_to_a_row_with_undo(cx: &mut
         cx.debug_bounds("gadget-load-failure-0").is_none(),
         "the row stands in for the banner"
     );
-    assert!(has(&mut cx, "undo", "weather"));
+    assert!(!has(&mut cx, "uninstall", "weather"));
 
-    click_on(&mut cx, "undo", "weather");
     rig.install.set_pending([]);
     cx.run_until_parked();
 

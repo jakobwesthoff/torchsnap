@@ -3505,12 +3505,10 @@ gadget **code** which lives under
 | `<app_data_dir>/gadget-home/<id>/sql/storage.sqlite3`             | Per-gadget SQLite database. |
 | `<resource_dir>/gadgets/`                                         | App-bundle gadgets (read-only). |
 
-Uninstalling a user gadget moves `gadgets/<id>.torchsnap` aside at
-once (to `gadgets/.<id>.torchsnap.prev`, kept for undo) and leaves a
-marker. The gadget keeps running until the next start, and the
-uninstall can be undone until then. The next start deletes
-`gadget-home/<id>/` and the gadget's settings before any gadget loads,
-and removes the kept archive.
+Uninstalling a user gadget removes `gadgets/<id>.torchsnap` at once
+and leaves a marker. The gadget keeps running until the next start.
+The next start deletes `gadget-home/<id>/` and the gadget's settings
+before any gadget loads.
 See ADR 0035 (distribution), ADR 0051 (install review) and ADR 0018
 (SQL storage).
 

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Installing, replacing, undoing and uninstalling user gadgets.
+//! Installing, replacing and uninstalling user gadgets.
 //!
 //! Ported from `src-tauri/src/gadget_install` at 08644bdb with the
 //! Tauri state, commands and events replaced by plain structs and
@@ -29,13 +29,10 @@
 //!    the file the user picked can no longer change what lands.
 //! 2. Decide from the registry and the changes made since startup
 //!    (`decision::decide_install`).
-//! 3. Publish the archive as `gadgets/<id>.torchsnap`, either
-//!    fresh or as a replace that keeps the current archive as
-//!    `.<id>.torchsnap.prev` for undo, and record it in
-//!    `PendingChanges`. An archive that is on disk without a
-//!    record for its id did not load at startup, and an install
-//!    over it is a replace. Replacing never touches the gadget's
-//!    data or settings.
+//! 3. Publish the archive as `gadgets/<id>.torchsnap` and record it in
+//!    `PendingChanges`. An archive that is on disk without a record for
+//!    its id did not load at startup, and an install over it is a
+//!    replace. Replacing never touches the gadget's data or settings.
 //!
 //! Uninstall steps:
 //!
@@ -44,9 +41,8 @@
 //!    disk that did not load can be removed, built-in, system and
 //!    dev gadgets cannot. The Gadgets page offers the last one on
 //!    the banner of a failed load (`GadgetInstaller::uninstall_unloaded`).
-//! 2. Keep the archive that was on disk at startup, loaded or not,
-//!    as the backup for undo, remove any archive installed since
-//!    and the directory form, and leave an uninstall marker
+//! 2. Remove the archive and the directory form, and leave an uninstall
+//!    marker for an archive that was on disk at startup, loaded or not
 //!    (`archive_ops::remove_user_gadget`).
 //!    The gadget keeps running until restart, so its state tree,
 //!    settings and usage history are deleted by the next startup
@@ -54,8 +50,8 @@
 //! 3. Record the uninstall in `PendingChanges`.
 //!
 //! The start order calls `process_uninstall_markers` before settings and
-//! gadget initialisation, then `take_reopen_marker`, `remove_stale_backups`
-//! and `StagingArea::sweep`.
+//! gadget initialisation, then `take_reopen_marker` and
+//! `StagingArea::sweep`.
 
 pub mod archive_ops;
 pub mod arrival;
@@ -72,7 +68,7 @@ pub mod staging;
 pub mod store;
 pub mod submission;
 
-pub use archive_ops::{process_uninstall_markers, remove_stale_backups, take_reopen_marker};
+pub use archive_ops::{process_uninstall_markers, take_reopen_marker};
 pub use arrival::QueueArrival;
 pub use intake::InstallOrigin;
 pub use paths::InstallPaths;
@@ -99,7 +95,6 @@ use decision::{
 use pending::PendingChange;
 
 use torchsnap_gadget_manifest::GadgetId;
-use torchsnap_gadget_source::source::{ArchiveSource, GadgetSource};
 
 // =========================================================
 // Response types
@@ -129,18 +124,6 @@ pub struct InstalledGadgetInfo {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UninstallResult {
-    pub requires_restart: bool,
-}
-
-/// Result of undoing an install. `restored_version` is the version
-/// back on disk after undoing a replace; `None` means the undone
-/// install left no archive for the gadget, or the archive that came back
-/// did not load and has no version to read. `requires_restart` is false
-/// when the gadget is back to what loaded at startup.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UndoResult {
-    pub restored_version: Option<String>,
     pub requires_restart: bool,
 }
 
@@ -215,7 +198,7 @@ fn pending_overview(
 
 /// The install state one process shares: where gadgets live, what was
 /// registered at startup, and the changes made since. The settings
-/// screens call `uninstall` and `undo`, the install queue calls
+/// screens call `uninstall`, the install queue calls
 /// `install_staged` through its context, and every change is published
 /// on the `watch` of `subscribe_pending`.
 ///
@@ -275,8 +258,7 @@ impl GadgetInstaller {
         if pending.get(&gadget_id).is_some() {
             anyhow::bail!("a change for `{gadget_id}` is waiting for a restart");
         }
-        // The uninstall deletes the directory form of the id for good, and
-        // an undo cannot bring it back.
+        // The uninstall deletes the directory form of the id for good.
         let directory = self.paths.directory(&gadget_id);
         if std::fs::symlink_metadata(&directory).is_ok() {
             anyhow::bail!(
@@ -291,15 +273,6 @@ impl GadgetInstaller {
             &gadget_id,
             true,
         );
-        self.publish(&pending);
-        result
-    }
-
-    /// Undo the install, replace or uninstall of `gadget_id` made in
-    /// this session.
-    pub fn undo(&self, gadget_id: &GadgetId) -> anyhow::Result<UndoResult> {
-        let mut pending = self.lock_pending();
-        let result = undo(&self.paths, &self.registered, &mut pending, gadget_id);
         self.publish(&pending);
         result
     }
@@ -375,22 +348,21 @@ fn install_staged(
         InstallDecision::Reject { reason, .. } => anyhow::bail!(reason),
         InstallDecision::Fresh => {
             // Without a record for the id, an archive on disk is the one
-            // that did not load at startup. It becomes the backup, so an
-            // undo brings it back instead of leaving nothing.
+            // that did not load at startup, and the install replaces it.
             let unloaded = pending.get(&gadget_id).is_none() && archive_present(paths, &gadget_id);
             if unloaded {
-                archive_ops::publish_replace(paths, staged.path(), &gadget_id)
+                archive_ops::publish(paths, staged.path(), &gadget_id)
                     .with_context(|| format!("replace `{gadget_id}` with the new version"))?;
                 pending.record_replace(&gadget_id, None, manifest.clone());
             } else {
-                archive_ops::publish_fresh(paths, staged.path(), &gadget_id)
+                archive_ops::publish(paths, staged.path(), &gadget_id)
                     .with_context(|| format!("install `{gadget_id}`"))?;
                 pending.record_install(&gadget_id, manifest.clone());
             }
             (None, None)
         }
         InstallDecision::Replace { previous, relation } => {
-            archive_ops::publish_replace(paths, staged.path(), &gadget_id)
+            archive_ops::publish(paths, staged.path(), &gadget_id)
                 .with_context(|| format!("replace `{gadget_id}` with the new version"))?;
             pending.record_replace(&gadget_id, Some(&previous.gadget.version), manifest.clone());
             (Some(previous.gadget.version), Some(relation))
@@ -406,121 +378,6 @@ fn install_staged(
         requires_restart: true,
     })
 }
-
-// =========================================================
-// Undo
-// =========================================================
-
-/// Reverse the install, replace or uninstall of `gadget_id` made in
-/// this session. The backup written by the first replace decides what
-/// comes back; without one, the install was fresh and its archive
-/// is removed.
-fn undo(
-    paths: &InstallPaths,
-    registered: &RegisteredGadgets,
-    pending: &mut PendingChanges,
-    gadget_id: &GadgetId,
-) -> anyhow::Result<UndoResult> {
-    let Some(change) = pending.get(gadget_id).cloned() else {
-        anyhow::bail!("nothing to undo for `{gadget_id}` in this session");
-    };
-
-    let restored_version = match change {
-        // The backup is the archive that loaded at startup, so the
-        // startup state is back and nothing is pending any more.
-        PendingChange::Replaced { .. } => {
-            archive_ops::restore_backup(paths, gadget_id)
-                .with_context(|| format!("restore the backup of `{gadget_id}`"))?;
-            pending.forget(gadget_id);
-            restored_version(paths, registered, gadget_id)
-        }
-        // A backup here is the first install of this session, replaced
-        // since; without one the install was the only one and goes.
-        PendingChange::Installed { .. } => {
-            if archive_ops::has_backup(paths, gadget_id) {
-                // The record needs the manifest of the archive that comes
-                // back. Reading it from the backup first means an unreadable
-                // one fails the undo before any file has moved.
-                let manifest = manifest_of_archive(&paths.backup(gadget_id))
-                    .with_context(|| format!("read the manifest of the backup of `{gadget_id}`"))?;
-                archive_ops::restore_backup(paths, gadget_id)
-                    .with_context(|| format!("restore the backup of `{gadget_id}`"))?;
-                let version = manifest.gadget.version.clone();
-                pending.record_install(gadget_id, manifest);
-                Some(version)
-            } else {
-                archive_ops::remove_archive(paths, gadget_id)
-                    .with_context(|| format!("remove the archive of `{gadget_id}`"))?;
-                pending.forget(gadget_id);
-                None
-            }
-        }
-        // Back to "uninstalled": the startup archive stays in its backup
-        // and the uninstall marker stays in place.
-        PendingChange::Reinstalled { .. } => {
-            archive_ops::remove_archive(paths, gadget_id)
-                .with_context(|| format!("remove the archive of `{gadget_id}`"))?;
-            // A reinstall only follows an uninstall, which left the backup
-            // and the marker, whether or not the gadget had loaded.
-            pending.record_uninstall(gadget_id, true);
-            None
-        }
-        // Uninstall kept the startup archive as a backup; putting it back
-        // and removing the marker leaves nothing for the next start.
-        PendingChange::Uninstalled => {
-            if !archive_ops::restore_backup(paths, gadget_id)
-                .with_context(|| format!("restore the backup of `{gadget_id}`"))?
-            {
-                anyhow::bail!(
-                    "the uninstall of `{gadget_id}` cannot be undone: it was installed as a directory, which is not kept"
-                );
-            }
-            archive_ops::remove_marker(paths, gadget_id)
-                .with_context(|| format!("remove the uninstall marker of `{gadget_id}`"))?;
-            pending.forget(gadget_id);
-            restored_version(paths, registered, gadget_id)
-        }
-    };
-
-    // Anything still recorded for the gadget (an earlier install, or
-    // an uninstall that a reinstall had covered) only takes effect on
-    // restart; without a record the startup state is back.
-    Ok(UndoResult {
-        restored_version,
-        requires_restart: pending.get(gadget_id).is_some(),
-    })
-}
-
-/// The version of the archive that an undo put back. It is information
-/// for the caller only: the files are back when this runs, so a manifest
-/// that cannot be read is logged and answers `None` instead of failing an
-/// undo that has happened. An archive that did not load at startup is not
-/// read: its manifest is why it did not load.
-fn restored_version(
-    paths: &InstallPaths,
-    registered: &RegisteredGadgets,
-    gadget_id: &GadgetId,
-) -> Option<String> {
-    registered.get(gadget_id)?;
-    match manifest_of_archive(&paths.archive(gadget_id)) {
-        Ok(manifest) => Some(manifest.gadget.version),
-        Err(e) => {
-            log::warn!("failed to read the version of the restored `{gadget_id}`: {e:#}");
-            None
-        }
-    }
-}
-
-fn manifest_of_archive(archive: &Path) -> anyhow::Result<torchsnap_gadget_manifest::Manifest> {
-    Ok(ArchiveSource::open(archive)
-        .context("read the archive")?
-        .manifest()
-        .clone())
-}
-
-// =========================================================
-// Uninstall
-// =========================================================
 
 /// Whether `gadgets/<id>.torchsnap` is on disk, as a file or as a link to
 /// one. A link counts because discovery loads through links and every
@@ -564,9 +421,8 @@ fn uninstall_with(
         );
     }
 
-    // Whether the archive that was on disk at startup is in play: it is
-    // kept as the backup and the gadget's data waits for the marker. That
-    // holds for a gadget that loaded, and for an archive that did not
+    // Whether the archive that was on disk at startup is in play: the
+    // gadget's data waits for the marker. That holds for a gadget that loaded, and for an archive that did not
     // load, which shows as an archive without a registration or a record,
     // or as a record other than a plain install of this session.
     let startup_archive = registration.is_some()

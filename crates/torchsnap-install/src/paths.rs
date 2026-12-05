@@ -12,8 +12,13 @@ use std::path::{Path, PathBuf};
 use torchsnap_gadget_manifest::GadgetId;
 
 pub const UNINSTALL_MARKER_SUFFIX: &str = ".uninstall";
+/// What an uninstall marker holds while the uninstall still removes the
+/// gadget's files. A marker that holds it at the next start belongs to an
+/// uninstall that a crash cut short, so the start finishes it. A finished
+/// uninstall leaves the marker empty, which lets an archive installed
+/// afterwards survive the start.
+pub const UNINSTALL_UNFINISHED: &[u8] = b"removing";
 const ARCHIVE_SUFFIX: &str = ".torchsnap";
-pub const BACKUP_SUFFIX: &str = ".torchsnap.prev";
 
 #[derive(Debug, Clone)]
 pub struct InstallPaths {
@@ -70,14 +75,6 @@ impl InstallPaths {
     /// The gadget's state tree, `gadget-home/<id>/`.
     pub fn home(&self, gadget_id: &GadgetId) -> PathBuf {
         self.gadget_home_dir.join(gadget_id.as_str())
-    }
-
-    /// Copy of the archive that was replaced in this session,
-    /// `gadgets/.<id>.torchsnap.prev`, kept so the replace can be
-    /// undone. The leading dot keeps it out of startup discovery.
-    pub fn backup(&self, gadget_id: &GadgetId) -> PathBuf {
-        self.gadgets_dir
-            .join(format!(".{gadget_id}{BACKUP_SUFFIX}"))
     }
 
     /// Marker left by uninstall, `gadgets/.<id>.uninstall`. The leading

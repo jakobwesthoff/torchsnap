@@ -6,7 +6,7 @@ tags: [ux]
 ---
 # Mark gadgets with pending changes in the Settings sidebar
 
-The Gadgets page in Settings shows installs, updates and uninstalls that wait for a restart. Those rows are dimmed, carry a note such as "Removed on restart", and offer Undo (`crates/torchsnap-app/src/windows/settings/pages/gadgets.rs`, from the pending changes of the install model). The sidebar does not reflect this: a gadget that is removed on restart still has its settings entry under "Gadgets", looking like any other.
+The Gadgets page in Settings shows installs, updates and uninstalls that wait for a restart. Those rows are dimmed, carry a note such as "Removed on restart" (`crates/torchsnap-app/src/windows/settings/pages/gadgets.rs`, from the pending changes of the install model). The sidebar does not reflect this: a gadget that is removed on restart still has its settings entry under "Gadgets", looking like any other.
 
 ## Proposal
 

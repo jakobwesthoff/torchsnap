@@ -9,7 +9,7 @@ tags: [migration]
 
 Hot install, hot uninstall and hot reload all need the same infrastructure: a runtime gadget-registration API on `GadgetHost`, because core freezes the gadget set after start.
 
-It would replace the restart-based flow of ADR 0051 as it runs in the GPUI app today. An install, update or uninstall is recorded as a pending change by `crates/torchsnap-core/src/gadget_install/` and applies on the next start. The Gadgets page of Settings (`crates/torchsnap-app/src/windows/settings/pages/gadgets.rs`) labels such a gadget "Installs on restart", "Updates to <version> on restart" or "Removed on restart", with Undo, and the restart bar (`crates/torchsnap-app/src/windows/settings/install/bars.rs`) offers "Restart now". `InstallPort` (`crates/torchsnap-app/src/ports/install.rs`) documents the reason: "core's set of loaded gadgets is frozen after start". That flow is the known-good fallback this work would replace.
+It would replace the restart-based flow of ADR 0051 as it runs in the GPUI app today. An install, update or uninstall is recorded as a pending change by `crates/torchsnap-core/src/gadget_install/` and applies on the next start. The Gadgets page of Settings (`crates/torchsnap-app/src/windows/settings/pages/gadgets.rs`) labels such a gadget "Installs on restart", "Updates to <version> on restart" or "Removed on restart", and the restart bar (`crates/torchsnap-app/src/windows/settings/install/bars.rs`) offers "Restart now". `InstallPort` (`crates/torchsnap-app/src/ports/install.rs`) documents the reason: "core's set of loaded gadgets is frozen after start". That flow is the known-good fallback this work would replace.
 
 ## The three capabilities
 

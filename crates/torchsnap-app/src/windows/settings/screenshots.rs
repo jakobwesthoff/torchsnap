@@ -481,7 +481,7 @@ fn settings_gadgets_unloaded() {
 }
 
 /// The same gadget after Uninstall: its row waits for the restart and
-/// offers Undo, and the banner is gone.
+/// has no button, and the banner is gone.
 #[test]
 fn settings_gadgets_unloaded_removed() {
     check_both("settings-gadgets-unloaded-removed", |appearance| {

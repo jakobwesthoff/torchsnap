@@ -64,21 +64,23 @@ fn nothing_is_queued_or_pending_at_the_start() {
 }
 
 #[test]
-fn an_uninstall_leaves_a_pending_change_that_undo_takes_back() {
-    let (install, _dir) = started();
+fn an_uninstall_leaves_a_pending_change() {
+    let (install, dir) = started();
 
     install.uninstall(&gid("weather")).expect("uninstalls");
     assert_eq!(
         install.pending().get("weather").map(|gadget| gadget.kind),
         Some(PendingKind::Uninstalled)
     );
-
-    install.undo(&gid("weather")).expect("undoes");
-    assert!(install.pending().is_empty());
+    assert!(
+        !InstallPaths::new(&dir.path().join("data"))
+            .archive(&gid("weather"))
+            .exists()
+    );
 }
 
 #[test]
-fn a_failed_load_is_uninstalled_by_its_archive_path_and_the_undo_restores_it() {
+fn a_failed_load_is_uninstalled_by_its_archive_path() {
     let (install, dir) = started();
     let paths = InstallPaths::new(&dir.path().join("data"));
     let (_built, broken) = archive_with_manifest("tides", "nightly", "");
@@ -92,10 +94,6 @@ fn a_failed_load_is_uninstalled_by_its_archive_path_and_the_undo_restores_it() {
         Some(PendingKind::Uninstalled)
     );
     assert!(!path.exists());
-
-    install.undo(&gid("tides")).expect("undoes");
-    assert!(install.pending().is_empty());
-    assert!(path.exists());
 }
 
 #[test]
@@ -130,13 +128,6 @@ fn a_refused_uninstall_carries_the_reason_as_detail() {
 
     assert_eq!(error.message, "The gadget was not uninstalled");
     assert!(error.detail().is_some_and(|detail| !detail.is_empty()));
-}
-
-#[test]
-fn undoing_a_gadget_without_a_change_is_refused() {
-    let (install, _dir) = started();
-    let error = install.undo(&gid("weather")).expect_err("nothing to undo");
-    assert_eq!(error.message, "The change was not undone");
 }
 
 /// The next change of `changes`, within five seconds.
@@ -355,8 +346,7 @@ fn leftovers() -> Leftovers {
     // An uninstall of the last session: marker, state tree, settings.
     std::fs::write(paths.uninstall_marker(&gid("weather")), b"").expect("marker");
     std::fs::create_dir_all(paths.home(&gid("weather"))).expect("state tree");
-    // A replace backup and a staged copy nobody can refer to now.
-    std::fs::write(paths.backup(&gid("forecast")), b"old").expect("backup");
+    // A staged copy nobody can refer to now.
     let staging = cache.join(STAGING_DIR);
     std::fs::create_dir_all(&staging).expect("staging dir");
     std::fs::write(staging.join("one.torchsnap"), b"staged").expect("staged copy");
@@ -380,7 +370,6 @@ fn the_start_finishes_last_sessions_uninstalls_and_sweeps_what_it_left() {
     assert!(!paths.uninstall_marker(&gid("weather")).exists(), "marker");
     assert!(!paths.home(&gid("weather")).exists(), "state tree");
     assert_eq!(left.store.get("enabled.weather"), None, "settings");
-    assert!(!paths.backup(&gid("forecast")).exists(), "backup");
     assert!(!left.cache.join(STAGING_DIR).exists(), "staging");
 }
 

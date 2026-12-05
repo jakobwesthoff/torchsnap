@@ -50,7 +50,7 @@ pub struct InstallModel {
     requests: Vec<InstallRequestView>,
     pending: HashMap<GadgetId, PendingGadget>,
     arrival: QueueArrival,
-    /// Why the last uninstall or undo failed, until dismissed.
+    /// Why the last uninstall failed, until dismissed.
     error: Option<PortError>,
     /// The archives of failed loads whose uninstall runs.
     unloading: HashSet<PathBuf>,
@@ -183,13 +183,6 @@ impl InstallModel {
             }));
         })
         .detach();
-    }
-
-    /// Takes back a change made since start, before it applies.
-    pub fn undo(&mut self, id: &GadgetId, cx: &mut Context<Self>) {
-        self.run(id, "Failed to undo the change", cx, |port, id| {
-            port.undo(id)
-        });
     }
 
     /// Queues archives the user picked or dropped in the settings
