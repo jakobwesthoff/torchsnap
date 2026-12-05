@@ -65,4 +65,4 @@ The `gallery` module shows one story per component state.
 - `src/test_support/` (feature `test-support`): the layout probe and the
   screenshot harness.
 - `docs/development.md`, "Visual tests and the gallery".
-- ADR 0073: why the crate may not depend on core.
+- ADR 0073: which crates this one may depend on.

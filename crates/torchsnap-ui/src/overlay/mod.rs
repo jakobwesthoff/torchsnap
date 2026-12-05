@@ -3,8 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Overlays: tooltip, popover, modal and focus trap.
-//!
-//! TODO: F3b, U2 and U3 fills this module.
 
 pub mod focus_trap;
 pub mod modal;

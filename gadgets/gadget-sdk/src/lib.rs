@@ -24,10 +24,10 @@
 //! alongside the trait bindings. Two options are non-default
 //! here:
 //!
-//! - `pub_export_macro: true` — emits `#[macro_export]` and a
+//! - `pub_export_macro: true`: emits `#[macro_export]` and a
 //!   `pub use` re-export so downstream crates can reach the
 //!   macro through `torchsnap_gadget_sdk::bindings::export!`.
-//! - `default_bindings_module: "::torchsnap_gadget_sdk"` — sets
+//! - `default_bindings_module: "::torchsnap_gadget_sdk"`: sets
 //!   the absolute path baked into the generated macro's
 //!   recursive self-call. Without this, the recursive call
 //!   resolves against the *caller's* crate root and fails to

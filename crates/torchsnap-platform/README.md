@@ -57,4 +57,4 @@ as `Opener::open_url`, so a log line says what failed.
 - `src/fake/mod.rs`: `Fake` and `FakeState`, which scripts what the fake answers.
 - `src/macos/`: the real implementations.
 - `docs/development.md`, "Platform services": the same steps for a new service.
-- ADR 0073: why the crate may not depend on core or GPUI.
+- ADR 0073: which crates this one may depend on (neither core nor GPUI).

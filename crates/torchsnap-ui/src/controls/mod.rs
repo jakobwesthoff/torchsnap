@@ -2,9 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Controls, one file per control, each re-exported here by its owner.
-//!
-//! TODO: F3a, F3b and each control's owner fills this module.
+//! Controls, one file per control, each re-exported here.
 
 pub mod badge;
 pub mod button;

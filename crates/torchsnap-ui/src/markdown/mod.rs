@@ -3,8 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Draws a [`torchsnap_markdown::Document`] as blocks of text.
-//!
-//! TODO: U5 fills this module.
 
 mod link_box;
 pub mod view;
