@@ -26,6 +26,17 @@ All in `crates/torchsnap-app/src/windows/console/mod.rs`:
 
 He wants it discussed how, and the end result built from clean components: the toolbar and header laid out by kit components (a text field with the same look and size as the select, a header cell that shares its column's inset), not "just made to look finished" by tuning values in this window. Bring options to the discussion: use the kit's text field and select with a shared control height in one toolbar component; build the header from one header component that takes the column's padding and the dot indent.
 
+## Decided (Jakob, asqr round 133, 2026-12-01)
+
+Options paper and pictures: Linux logbook `design/console-toolbar/options.md` and `design/console-toolbar/pictures/` (sheets of the toolbar, the header and the settings fields).
+
+- A `FieldFrame` that frames a `TextField` and draws its box with the same helper as the select's trigger, so field and select match by construction; no `Toolbar` component; no look on `TextField` itself.
+- Field and select share a visible height of 24 pt (the select's box today, like small buttons, pills and the operation chip); settings fields shrink from 28 to 24, their rows keep their height. Jakob's note: "warum muss das fest definiert sein und wir geben dem ding nicht einfach eine unserer größenklassen mit?" The plan answers it: the size comes from a size class the caller passes, not a fixed number.
+- The console's filter fills the row.
+- The table header: `ColumnSpec::lead`, the room before a column's text that a marker in the rows takes, read by the width, the header and the rows.
+- Settings and the text field story move onto `FieldFrame` in the same change; no magnifier or clear button now.
+- Next: a build plan, shown to Jakob step by step.
+
 ## Evidence
 
 - [R23, the toolbar](_assets/01M8RP3EXMQKNB7EGM496G3W47-lay-out-the-console-toolbar-and-table-header-with-kit-components-so-the/R23.png) and [the whole picture](_assets/01M8RP3EXMQKNB7EGM496G3W47-lay-out-the-console-toolbar-and-table-header-with-kit-components-so-the/R23-full.png) (`console-light.png`).
@@ -34,3 +45,4 @@ He wants it discussed how, and the end result built from clean components: the t
 ## Decisions
 
 - 2026-12-01, Jakob, asqr round 106: file it (Todo anlegen). His note: "ja aber auch hier will ich diskutieren wie. das soll am ende durch saubere komponenten gelayoutet werden und nicht "einfach nur fertig gemacht" werden"
+- 2026-12-01, Jakob, asqr round 133: FieldFrame with the select's box, 24 pt through a size class, filter fills the row, header `lead`, settings and story included; plan first.
