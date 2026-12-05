@@ -12,7 +12,7 @@ Raised while planning the search pins of the bundled gadgets (2026-11-20). `crat
 
 ## Context
 
-- `with_enabled_gadget` (around line 97) asks `built_gadget` for `target/bundled-gadgets/<id>.torchsnap` or `gadgets/target/wasm32-wasip2/release/<wasm>`. With neither present it prints `skipping <id>: no build found` with `eprintln!` and returns, so the test passes.
+- `with_enabled_gadget_in` (around line 126) asks `built_gadget` for `target/bundled-gadgets/<id>.torchsnap` or `gadgets/target/wasm32-wasip2/release/<wasm>`. With neither present it prints `skipping <id>: no build found` with `eprintln!` and returns, so the test passes.
 - libtest captures the output of passing tests, so the note shows only with `-- --show-output`.
 - `cargo test` builds no gadget, and `just fullcycle` (`just/quality.just`, recipe `fullcycle`: fmt-check, lint, check, test, bundle-smoke) runs the tests before `bundle-smoke` stages any gadget. On a checkout without a gadget build, fullcycle's run of this file skips every test.
 - The search pins add a second skip of the same kind: the bangs pin of the bundled bang list runs only when `gadgets/bangs/assets/bang.json` exists (gitignored, fetched by `just ensure-bang-data`).
@@ -30,7 +30,3 @@ An environment variable, for example `TORCHSNAP_REQUIRE_GADGET_BUILDS=1`, makes 
 
 - With the variable set and no build present, the harness fails and names the missing gadget; without it, it skips as today.
 - A test or a recorded run shows both outcomes.
-
-## Relations
-
-- Relates to: [Test the search answers of every bundled gadget from its built component](01M7XFCSTSZ5G6YCRJKYKCVRT3-test-the-search-answers-of-every-bundled-gadget-from-its-built-component.md), adds the skipping tests this policy covers

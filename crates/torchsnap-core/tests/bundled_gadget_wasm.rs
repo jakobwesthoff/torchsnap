@@ -2,12 +2,15 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The calculator and bangs gadgets as built `.wasm`, loaded through the
-//! host's bridge. `bundled_gadget_pages.rs` only reads their manifests;
-//! these tests also run the component, so a gadget that stops answering
-//! `settings_stats` or `settings_clear_history` fails here and not on a
-//! user's settings page. They ask what the page asks: `Gadget::stats` and
-//! `Gadget::settings_action` with the item's name.
+//! The bundled gadgets (calculator, emoji-picker, bangs, open-url and
+//! awake) as built `.wasm`, loaded through the host's bridge.
+//! `bundled_gadget_pages.rs` only reads their manifests; these tests also
+//! run the component. The settings tests ask what the settings page asks
+//! (`Gadget::stats` and `Gadget::settings_action` with the item's name),
+//! so a gadget that stops answering `settings_stats` or
+//! `settings_clear_history` fails here and not on a user's settings page.
+//! The search tests pin what each gadget answers to a search, so a change
+//! to how an answer travels from the component shows as a changed row.
 //!
 //! The component comes from one of two places, in this order:
 //!
@@ -15,11 +18,17 @@
 //!    `just stage-bundled-gadgets`.
 //! 2. `gadgets/target/wasm32-wasip2/release/<crate>.wasm`, left by
 //!    `cargo build --release` in `gadgets/`, combined with the gadget's
-//!    own manifest and migrations.
+//!    own manifest, migrations and assets.
 //!
 //! Neither is built by `cargo test`. With neither present a test prints a
 //! skip note and passes, so the host's gates stay runnable on a checkout
 //! that never built a gadget.
+//!
+//! Capabilities are provisioned as the host does, with these doubles:
+//! frecency on a store in the test's temporary directory, a filesystem
+//! and an HTTP cap that permit nothing, and an opener and a clipboard
+//! that go nowhere. Every domain a test searches is seeded into the
+//! website metadata cache first, so no test opens a network connection.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -444,6 +453,27 @@ fn the_bangs_page_declares_the_refresh_action_without_running_it() {
 
 use torchsnap_core::commands::types::{GadgetResponse, ScoredEntry};
 use torchsnap_core::gadgets::ErasedSearch;
+
+/// The bundled gadgets whose search this file pins. A gadget added to
+/// `gadgets/bundled.toml` fails the guard below until it gets pins here.
+const SEARCH_PINNED: &[&str] = &["calculator", "emoji-picker", "bangs", "open-url", "awake"];
+
+#[test]
+fn every_bundled_gadget_has_a_search_pin() {
+    #[derive(serde::Deserialize)]
+    struct Bundled {
+        gadgets: Vec<String>,
+    }
+    let text = std::fs::read_to_string(repository_root().join("gadgets/bundled.toml"))
+        .expect("the bundled gadget list reads");
+    let mut bundled = toml::from_str::<Bundled>(&text)
+        .expect("the bundled gadget list parses")
+        .gadgets;
+    bundled.sort();
+    let mut pinned: Vec<String> = SEARCH_PINNED.iter().map(|id| (*id).to_owned()).collect();
+    pinned.sort();
+    assert_eq!(bundled, pinned);
+}
 
 fn row_text(entry: &ScoredEntry) -> String {
     format!(

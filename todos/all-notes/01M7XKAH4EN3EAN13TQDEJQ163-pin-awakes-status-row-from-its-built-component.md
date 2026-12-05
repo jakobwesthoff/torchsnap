@@ -2,7 +2,6 @@
 title: "Pin awake's status row from its built component"
 kind: chore
 component: gadgets
-status: blocked
 origin: implementation
 tags: [gpui-rewrite, testing]
 ---
@@ -31,7 +30,3 @@ The feature is on in `cargo test --workspace`, since torchsnap-app's dev-depende
 
 - The row test passes from the built component, and fails when the row's title, subtitle, icon or `Start` action changes in `gadgets/awake/src/lib.rs`.
 - Neither seam is reachable without `test-support`, and the allowlist tests of `caps/filesystem.rs` and `caps/command.rs` still pass.
-
-## Relations
-
-- Depends on: [Test the search answers of every bundled gadget from its built component](01M7XFCSTSZ5G6YCRJKYKCVRT3-test-the-search-answers-of-every-bundled-gadget-from-its-built-component.md)
