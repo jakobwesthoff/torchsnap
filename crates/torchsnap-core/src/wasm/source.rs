@@ -284,33 +284,43 @@ fn existing_inside_root(root: &Path, relative: &Path) -> anyhow::Result<Option<P
     })
 }
 
-/// Open `canonical` for reading, which must be a regular file. Opening a
-/// FIFO for reading blocks until a writer shows up, so the type is checked
-/// before the open. The open itself is non-blocking and the type is checked
-/// again on the handle, which covers a file swapped for a FIFO in between.
+/// Open `canonical` for reading, which must be a regular file, and return
+/// the handle with its length. Opening a FIFO for reading blocks until a
+/// writer shows up, so the type is checked before the open. The open itself
+/// is non-blocking, and the handle's type is checked again, which covers a
+/// file swapped for a FIFO in between. `canonical` holds no symlink, so one
+/// at its last component is a swap after resolution and is not followed.
 fn open_regular_file(
     canonical: &Path,
     label: &str,
     open_failure: &str,
-) -> anyhow::Result<std::fs::File> {
-    let not_regular = || anyhow::anyhow!("gadget file `{label}` is not a regular file");
-
+) -> anyhow::Result<(std::fs::File, u64)> {
     let kind = std::fs::metadata(canonical).with_context(|| open_failure.to_string())?;
-    anyhow::ensure!(kind.is_file(), not_regular());
+    anyhow::ensure!(kind.is_file(), not_a_regular_file(label));
 
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt as _;
-        options.custom_flags(libc::O_NONBLOCK);
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
     }
     let file = options
         .open(canonical)
         .with_context(|| open_failure.to_string())?;
-    let opened = file.metadata().with_context(|| open_failure.to_string())?;
-    anyhow::ensure!(opened.is_file(), not_regular());
-    Ok(file)
+    let length = regular_length(&file, label, open_failure)?;
+    Ok((file, length))
+}
+
+/// The length of the file behind `file`, which must be a regular file.
+fn regular_length(file: &std::fs::File, label: &str, failure: &str) -> anyhow::Result<u64> {
+    let opened = file.metadata().with_context(|| failure.to_string())?;
+    anyhow::ensure!(opened.is_file(), not_a_regular_file(label));
+    Ok(opened.len())
+}
+
+fn not_a_regular_file(label: &str) -> anyhow::Error {
+    anyhow::anyhow!("gadget file `{label}` is not a regular file")
 }
 
 /// Read the regular file at the canonical path `canonical`, refusing more
@@ -322,11 +332,7 @@ fn read_directory_file(
     cap: u64,
     read_failure: &str,
 ) -> anyhow::Result<Vec<u8>> {
-    let mut file = open_regular_file(canonical, label, read_failure)?;
-    let declared = file
-        .metadata()
-        .with_context(|| read_failure.to_string())?
-        .len();
+    let (mut file, declared) = open_regular_file(canonical, label, read_failure)?;
     read_capped(&mut file, label, cap, declared, read_failure)
 }
 
@@ -2194,6 +2200,46 @@ mod tests {
         let result = answers_within(10, move || source.read_file("pipe"));
 
         let error = result.expect_err("a FIFO has no bytes to read");
+        assert_eq!(
+            format!("{error:#}"),
+            "gadget file `pipe` is not a regular file"
+        );
+    }
+
+    /// The canonical path a read starts from holds no symlink, so a link at
+    /// its last component means the file was swapped after the path was
+    /// resolved.
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_swapped_in_after_resolution_is_not_followed() {
+        let (_dir, root) = make_gadget_dir(MINIMAL_MANIFEST, &[("target.txt", b"inside")]);
+        std::os::unix::fs::symlink(root.join("target.txt"), root.join("link.txt"))
+            .expect("create symlink");
+
+        let result =
+            open_regular_file(&root.join("link.txt"), "link.txt", "read link.txt").map(|_| ());
+
+        assert!(result.is_err(), "the link was followed");
+    }
+
+    /// A FIFO opened without blocking is what the handle check meets when a
+    /// file is swapped for one between the type check and the open.
+    #[cfg(unix)]
+    #[test]
+    fn the_handle_check_refuses_a_fifo_opened_without_blocking() {
+        use std::os::unix::fs::OpenOptionsExt as _;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let fifo = dir.path().join("pipe");
+        make_fifo(&fifo);
+        let handle = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&fifo)
+            .expect("a FIFO opens for reading without a writer when non-blocking");
+
+        let error = regular_length(&handle, "pipe", "read pipe").expect_err("a FIFO");
+
         assert_eq!(
             format!("{error:#}"),
             "gadget file `pipe` is not a regular file"
