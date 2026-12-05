@@ -88,8 +88,10 @@ struct InsecureArchiveUrl(Url);
 struct ForeignOffer;
 
 /// The staging directory could not be created inside the staging root.
+/// The update window shows the chain as `<root>: <OS error>`, so `Display`
+/// is the root alone.
 #[derive(Debug, thiserror::Error)]
-#[error("create a staging directory in {}", root.display())]
+#[error("{}", root.display())]
 struct StagingDirectory {
     root: PathBuf,
     #[source]

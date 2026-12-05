@@ -116,11 +116,13 @@ impl MacLoginItem {
             "{} is not an absolute path",
             executable.display()
         );
+        // Settings shows these contexts as the start of its line, so they
+        // read as sentences ("could not write ...") and not as steps.
         let agents_dir = plist.parent().expect("the plist path has a directory");
         std::fs::create_dir_all(agents_dir)
-            .with_context(|| format!("create {}", agents_dir.display()))?;
+            .with_context(|| format!("could not create {}", agents_dir.display()))?;
         std::fs::write(plist, launch_agent_plist(&executable.to_string_lossy()))
-            .with_context(|| format!("write {}", plist.display()))
+            .with_context(|| format!("could not write {}", plist.display()))
     }
 }
 
@@ -128,7 +130,7 @@ impl MacLoginItem {
 fn remove_plist(plist: &Path) -> anyhow::Result<()> {
     match std::fs::remove_file(plist) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-            Err(error).with_context(|| format!("remove {}", plist.display()))
+            Err(error).with_context(|| format!("could not remove {}", plist.display()))
         }
         _ => Ok(()),
     }
@@ -293,8 +295,11 @@ mod tests {
             chain(&error)
         );
         assert!(
-            chain(&error).contains("create"),
-            "the step is named: {}",
+            chain(&error).starts_with(&format!(
+                "LoginItem::set_enabled failed: could not create {}: ",
+                blocker.display()
+            )),
+            "the Settings line keeps the old sentence: {}",
             chain(&error)
         );
     }
@@ -317,13 +322,21 @@ mod tests {
             "{}",
             chain(&error)
         );
-        assert!(chain(&error).contains("remove"), "{}", chain(&error));
+        assert!(
+            chain(&error).starts_with(&format!(
+                "LoginItem::set_enabled failed: could not remove {}: ",
+                plist.display()
+            )),
+            "the Settings line keeps the old sentence: {}",
+            chain(&error)
+        );
     }
 
     #[test]
     fn a_plist_that_cannot_be_written_keeps_the_os_error_as_its_source() {
         let dir = tempfile::tempdir().expect("temp dir is creatable");
-        std::fs::create_dir(dir.path().join("Torchsnap.plist")).expect("creates");
+        let plist = dir.path().join("Torchsnap.plist");
+        std::fs::create_dir(&plist).expect("creates");
 
         let error = item(dir.path())
             .set_enabled(true)
@@ -334,6 +347,13 @@ mod tests {
             "{}",
             chain(&error)
         );
-        assert!(chain(&error).contains("write"), "{}", chain(&error));
+        assert!(
+            chain(&error).starts_with(&format!(
+                "LoginItem::set_enabled failed: could not write {}: ",
+                plist.display()
+            )),
+            "the Settings line keeps the old sentence: {}",
+            chain(&error)
+        );
     }
 }

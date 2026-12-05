@@ -639,4 +639,41 @@ mod tests {
                 .starts_with("Torchsnap is running straight from the disk image")
         );
     }
+
+    /// A cause the way the platform builds one: an OS error under two
+    /// contexts.
+    fn contexted_cause() -> Cause {
+        use anyhow::Context as _;
+        let io: Result<(), std::io::Error> = Err(std::io::Error::from_raw_os_error(13));
+        io.context("/Applications")
+            .context("outer step")
+            .expect_err("the io error is an error")
+            .into()
+    }
+
+    #[test]
+    fn a_staging_sentence_carries_every_context_of_the_cause() {
+        let sentence = InstallError::Staging(contexted_cause()).sentence();
+
+        assert_eq!(
+            sentence,
+            "Torchsnap could not prepare the update: outer step: /Applications: \
+             Permission denied (os error 13)"
+        );
+    }
+
+    #[test]
+    fn a_replace_sentence_carries_every_context_of_the_cause() {
+        let sentence = InstallError::Replace {
+            source: contexted_cause(),
+            kept_backup: None,
+        }
+        .sentence();
+
+        assert_eq!(
+            sentence,
+            "Torchsnap could not replace itself: outer step: /Applications: \
+             Permission denied (os error 13)"
+        );
+    }
 }

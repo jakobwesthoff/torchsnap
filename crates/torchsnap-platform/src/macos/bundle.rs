@@ -93,9 +93,7 @@ impl MacBundleInstaller {
     /// `policy` asks for one.
     fn requirement(&self, policy: SignaturePolicy) -> anyhow::Result<Option<String>> {
         match policy {
-            SignaturePolicy::MatchRunningApp => (self.designated_requirement)()
-                .map(Some)
-                .context("read the designated requirement of the running app"),
+            SignaturePolicy::MatchRunningApp => (self.designated_requirement)().map(Some),
             SignaturePolicy::AnyValid => Ok(None),
         }
     }
@@ -157,8 +155,9 @@ fn staging_root_among(
     device: fn(&Path) -> io::Result<u64>,
 ) -> PlatformResult<PathBuf> {
     let found = || -> anyhow::Result<PathBuf> {
-        let bundle_device =
-            device(bundle).with_context(|| format!("read the volume of {}", bundle.display()))?;
+        // The context is the path alone: the update window shows this
+        // chain as `<path>: <OS error>`.
+        let bundle_device = device(bundle).with_context(|| bundle.display().to_string())?;
         candidates
             .iter()
             .find(|candidate| device(candidate).is_ok_and(|id| id == bundle_device))
@@ -422,17 +421,13 @@ fn privileged_install_command(
     let Some(parent) = bundle.parent() else {
         anyhow::bail!("{} has no parent folder", bundle.display());
     };
-    let template = quoted(&parent.join(".torchsnap-update.XXXXXX"))
-        .context("quote the work directory template")?;
+    let template = quoted(&parent.join(".torchsnap-update.XXXXXX"))?;
     // The pattern stays outside the quotes so the shell expands it.
-    let stale = format!(
-        "{}/.torchsnap-update.*",
-        quoted(parent).context("quote the app's folder")?
-    );
+    let stale = format!("{}/.torchsnap-update.*", quoted(parent)?);
     let version = sh_quote(version);
-    let bundle = quoted(bundle).context("quote the app's path")?;
-    let staged = quoted(staged).context("quote the staged path")?;
-    let kept = quoted(kept).context("quote the kept path")?;
+    let bundle = quoted(bundle)?;
+    let staged = quoted(staged)?;
+    let kept = quoted(kept)?;
     let swap = sh_quote(SWAP_BUNDLE_JXA);
     let requirement = requirement
         .map(|requirement| format!(" -R {}", sh_quote(&format!("={requirement}"))))
@@ -731,10 +726,10 @@ impl MacBundleInstaller {
                 path.display()
             );
         }
-        let staged_device = (self.device)(staged)
-            .with_context(|| format!("read the volume of {}", staged.display()))?;
-        let bundle_device = (self.device)(bundle)
-            .with_context(|| format!("read the volume of {}", bundle.display()))?;
+        // The context is the path alone: the update window shows this
+        // chain as `<path>: <OS error>`.
+        let staged_device = (self.device)(staged).with_context(|| staged.display().to_string())?;
+        let bundle_device = (self.device)(bundle).with_context(|| bundle.display().to_string())?;
         anyhow::ensure!(
             staged_device == bundle_device,
             "{} is on another volume than {}",
@@ -1803,6 +1798,27 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_privileged_command_says_only_what_is_wrong_with_the_path() {
+        let absolute = Path::new("/Applications/T.app");
+        let relative = Path::new("-rf");
+        let not_utf8 = PathBuf::from(std::ffi::OsStr::from_bytes(b"/Applications/T\xff.app"));
+
+        let relative_staged = privileged_install_command(absolute, relative, absolute, "1", None)
+            .expect_err("a relative path");
+        let not_utf8_kept = privileged_install_command(absolute, absolute, &not_utf8, "1", None)
+            .expect_err("a path that is not UTF-8");
+
+        assert_eq!(
+            format!("{relative_staged:#}"),
+            "-rf is not an absolute path"
+        );
+        assert_eq!(
+            format!("{not_utf8_kept:#}"),
+            format!("{} is not valid UTF-8", not_utf8.display())
+        );
+    }
+
+    #[test]
     fn privileged_install_command_refuses_paths_that_are_not_utf8() {
         let absolute = Path::new("/Applications/T.app");
         let not_utf8 = PathBuf::from(std::ffi::OsStr::from_bytes(b"/Applications/T\xff.app"));
@@ -1964,10 +1980,9 @@ mod tests {
             "the OS error is a source: {}",
             chain(&error)
         );
-        assert!(
-            chain(&error).contains("/missing/T.app"),
-            "the path is named: {}",
-            chain(&error)
+        assert_eq!(
+            chain(&error),
+            "BundleInstaller::staging_root failed: /missing/T.app: entity not found"
         );
     }
 
@@ -2115,6 +2130,40 @@ mod tests {
         assert_eq!(version_of(&paths.bundle), "old");
         assert_eq!(version_of(&paths.staged), "new");
         assert!(!backup_path(&paths.staged).exists());
+    }
+
+    #[test]
+    fn install_names_the_path_whose_volume_it_cannot_read() {
+        let paths = layout(tempfile::tempdir().expect("temp dir"), "Torchsnap.app");
+        let installer = MacBundleInstaller {
+            escalate: Box::new(never_escalates),
+            device: |path| {
+                if path.ends_with("stage/Torchsnap.app") {
+                    Err(io::Error::from(io::ErrorKind::NotFound))
+                } else {
+                    lstat_device(path)
+                }
+            },
+            fallback_dir: None,
+            designated_requirement: test_requirement,
+        };
+
+        let error = installer
+            .install(
+                &paths.staged,
+                &paths.bundle,
+                TEST_VERSION,
+                SignaturePolicy::MatchRunningApp,
+            )
+            .expect_err("the staged bundle has no volume");
+
+        assert_eq!(
+            chain(&error),
+            format!(
+                "BundleInstaller::install failed: {}: entity not found",
+                paths.staged.display()
+            )
+        );
     }
 
     #[test]
@@ -2312,11 +2361,7 @@ mod tests {
 
         assert_eq!(
             summary(result),
-            Err(ErrorSummary::not_replaced(
-                INSTALL,
-                "read the designated requirement of the running app: not signed",
-                None
-            ))
+            Err(ErrorSummary::not_replaced(INSTALL, "not signed", None))
         );
         assert_eq!(version_of(&paths.bundle), "old");
     }
@@ -2571,10 +2616,7 @@ mod tests {
             .verify_staged(&bundle, SignaturePolicy::MatchRunningApp);
         assert_eq!(
             summary(result),
-            Err(ErrorSummary::failed(
-                VERIFY_STAGED,
-                "read the designated requirement of the running app: not signed"
-            ))
+            Err(ErrorSummary::failed(VERIFY_STAGED, "not signed"))
         );
     }
 

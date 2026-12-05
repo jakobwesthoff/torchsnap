@@ -1172,7 +1172,7 @@ fn a_staging_directory_that_cannot_be_created_names_the_root() {
     let (result, _) = harness.install(&offer);
     let (sentence, detail) = install_texts(&result.unwrap_err());
     let prefix = format!(
-        "Torchsnap could not prepare the update: create a staging directory in {}: \
+        "Torchsnap could not prepare the update: {}: \
          No such file or directory (os error 2)",
         root.display()
     );
