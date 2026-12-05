@@ -66,8 +66,7 @@ pub fn main_thread(sinks: &PlatformSinks) -> PlatformResult<MainThreadPlatform> 
         window: Rc::new(window::MacWindow::new(mtm)),
         hotkeys: Rc::new(hotkeys::MacHotkeys::new(sinks.on_hotkey.clone())),
         // TODO: the status item (F8c), reporting to `sinks.on_tray`.
-        tray: unsupported.clone(),
-        // TODO: the key event monitor (F8b).
-        key_capture: unsupported,
+        tray: unsupported,
+        key_capture: Rc::new(key_capture::MacKeyCapture::new(mtm)),
     })
 }
