@@ -14,9 +14,10 @@
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt as _, Context, MouseButton, SharedString, Task, Window, div,
-    prelude::*, px,
+    Animation, AnimationExt as _, Context, ElementId, MouseButton, SharedString, Task, Text,
+    Window, div, prelude::*, px,
 };
+use torchsnap_ui::a11y_text;
 use torchsnap_ui::theme::Theme;
 
 /// How long the text stays after the last double click.
@@ -96,6 +97,19 @@ impl MascotInfoOverlay {
     }
 }
 
+impl MascotInfoOverlay {
+    /// The shown text as a node for assistive technology. Each step has its
+    /// own overlay id, and the text is keyed by it, so a restarted overlay
+    /// never repeats the id of the one before.
+    fn text_node(&self) -> Text {
+        a11y_text::text(
+            &ElementId::from(("mascot-info", self.step)),
+            "text",
+            self.text.clone(),
+        )
+    }
+}
+
 impl Default for MascotInfoOverlay {
     fn default() -> Self {
         Self::new()
@@ -122,7 +136,7 @@ impl Render for MascotInfoOverlay {
             // The overlay swallows presses, so a click on it never
             // reaches the click-outside handler behind the card.
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_press))
-            .child(self.text.clone());
+            .child(self.text_node());
 
         if self.phase == Phase::Hidden {
             return div().hidden().into_any_element();
@@ -226,5 +240,16 @@ mod tests {
         cx.executor().advance_clock(FADE);
         cx.run_until_parked();
         assert_eq!(phase(&overlay, cx), Phase::Hidden);
+    }
+
+    #[gpui::test]
+    fn the_shown_text_is_a_node_keyed_by_the_step_of_the_overlay(cx: &mut TestAppContext) {
+        let overlay = overlay(false, cx);
+        show(&overlay, cx);
+        let first = overlay.read_with(cx, |overlay, _| overlay.text_node());
+        assert_eq!(first.text().as_ref(), "Snappy waves.");
+        show(&overlay, cx);
+        let second = overlay.read_with(cx, |overlay, _| overlay.text_node());
+        assert_ne!(first.id(), second.id());
     }
 }

@@ -41,12 +41,21 @@ pub fn heading(
     string: impl Into<SharedString>,
 ) -> Stateful<Div> {
     let string: SharedString = string.into();
+    heading_node(id, level, string.clone()).child(string)
+}
+
+/// The heading node without content, for a heading whose visible text is
+/// styled by the caller. `name` is what a reader says.
+pub fn heading_node(
+    id: impl Into<ElementId>,
+    level: usize,
+    name: impl Into<SharedString>,
+) -> Stateful<Div> {
     gpui::div()
         .id(id)
         .role(Role::Heading)
         .aria_level(level)
-        .aria_label(string.clone())
-        .child(string)
+        .aria_label(name)
 }
 
 #[cfg(test)]

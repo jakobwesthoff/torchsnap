@@ -23,6 +23,7 @@ use gpui::{
 
 use super::parse::{Block, Document, Inline};
 use crate::a11y::{Accessible, Role};
+use crate::a11y_text;
 use crate::theme::{Colors, Metrics, TextSize, Theme};
 
 /// What a click on a link calls: the URL, which the parser has already
@@ -152,6 +153,23 @@ fn highlight_link(styled: &mut StyledInlines, index: usize, colors: &Colors) {
     });
 }
 
+/// The text of `inlines` without styling, as a reader says it.
+fn flat_text(inlines: &[Inline]) -> String {
+    inlines.iter().map(|inline| inline.text.as_str()).collect()
+}
+
+/// A run of text without a link. GPUI's `StyledText` carries no node, so
+/// the wrapper holds the text as the value of a label, as `gpui::Text`
+/// does for unstyled strings.
+fn plain_text_accessible(text: &str) -> Accessible {
+    Accessible::new(Role::Label).valued(text.to_owned())
+}
+
+/// A code block is one node named by its source.
+fn code_accessible(code: &str) -> Accessible {
+    Accessible::labelled(Role::Code, code.to_owned())
+}
+
 /// What the links of one text element keep between frames.
 #[derive(Default)]
 struct LinkStops {
@@ -168,11 +186,22 @@ struct Build {
     base: TextStyle,
     on_open: OpenLink,
     scroll: Option<ScrollHandle>,
-    /// Numbers the text elements, whose click state needs distinct ids.
+    /// Numbers every element that needs an id of its own, so that ids stay
+    /// unique within one view.
     next: Cell<usize>,
 }
 
 impl Build {
+    fn number(&self) -> usize {
+        let n = self.next.get();
+        self.next.set(n + 1);
+        n
+    }
+
+    fn node_id(&self, kind: &str) -> ElementId {
+        (self.id.clone(), format!("{kind}-{}", self.number())).into()
+    }
+
     fn blocks(&self, blocks: &[Block], window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
         blocks
             .iter()
@@ -191,21 +220,34 @@ impl Build {
                 };
                 let mut base = self.base.clone();
                 base.font_weight = FontWeight::SEMIBOLD;
-                div()
-                    .debug_selector(|| "markdown-heading".into())
-                    .child(self.text(inlines, size, base, window, cx))
-                    .into_any_element()
+                a11y_text::heading_node(
+                    self.node_id("heading"),
+                    usize::from(*level),
+                    flat_text(inlines),
+                )
+                .debug_selector(|| "markdown-heading".into())
+                .child(self.text(inlines, size, base, false, window, cx))
+                .into_any_element()
             }
             Block::Paragraph(inlines) => div()
                 .debug_selector(|| "markdown-paragraph".into())
-                .child(self.text(inlines, metrics.text_sm, self.base.clone(), window, cx))
+                .child(self.text(
+                    inlines,
+                    metrics.text_sm,
+                    self.base.clone(),
+                    true,
+                    window,
+                    cx,
+                ))
                 .into_any_element(),
-            Block::List { start, items } => div()
+            Block::List { start, items } => Accessible::new(Role::List)
+                .apply(div().id(self.node_id("list")))
                 .flex()
                 .flex_col()
                 .gap(Metrics::space(1.))
                 .children(items.iter().enumerate().map(|(index, item)| {
-                    div()
+                    Accessible::new(Role::ListItem)
+                        .apply(div().id(self.node_id("item")))
                         .flex()
                         .items_start()
                         .child(
@@ -229,7 +271,8 @@ impl Build {
                         )
                 }))
                 .into_any_element(),
-            Block::CodeBlock(code) => div()
+            Block::CodeBlock(code) => code_accessible(code)
+                .apply(div().id(self.node_id("code")))
                 .debug_selector(|| "markdown-code-block".into())
                 .p(Metrics::space(2.))
                 .rounded(metrics.radius_md)
@@ -248,12 +291,14 @@ impl Build {
     /// A link is clicked with the pointer through the text itself. For the
     /// keyboard each link also gets a focusable node of no size, in reading
     /// order, that opens it on Enter or Space. The text shows which link
-    /// has focus.
+    /// has focus. `expose` makes a run of plain text a node of its own;
+    /// a heading passes false as its own node already names the text.
     fn text(
         &self,
         inlines: &[Inline],
         size: TextSize,
         mut base: TextStyle,
+        expose: bool,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
@@ -262,15 +307,19 @@ impl Build {
         let mut styled = style_inlines(inlines, &base, self.theme.fonts.mono, &self.theme.colors);
         if styled.links.is_empty() {
             let StyledInlines { text, runs, .. } = styled;
-            return div()
+            let plain = div()
                 .text_size(size.size)
                 .line_height(size.line_height)
-                .child(StyledText::new(SharedString::from(text)).with_runs(runs))
+                .child(StyledText::new(SharedString::from(text.clone())).with_runs(runs));
+            if !expose {
+                return plain.into_any_element();
+            }
+            return plain_text_accessible(&text)
+                .apply(plain.id(self.node_id("plain")))
                 .into_any_element();
         }
 
-        let n = self.next.get();
-        self.next.set(n + 1);
+        let n = self.number();
         let stops = window.use_keyed_state((self.id.clone(), format!("links-{n}")), cx, |_, _| {
             LinkStops::default()
         });
@@ -454,6 +503,28 @@ mod tests {
             out.runs[2].background_color,
             Some(Colors::light().surface_inset)
         );
+    }
+
+    #[test]
+    fn plain_text_is_a_label_valued_with_the_text_and_code_is_named_by_its_source() {
+        assert_eq!(
+            plain_text_accessible("Fixes a crash."),
+            Accessible::new(Role::Label).valued("Fixes a crash.")
+        );
+        assert_eq!(
+            code_accessible("cargo test"),
+            Accessible::labelled(Role::Code, "cargo test")
+        );
+    }
+
+    #[test]
+    fn the_flat_text_of_a_heading_drops_the_styling() {
+        let bold = Inline {
+            text: "now".into(),
+            bold: true,
+            ..Inline::default()
+        };
+        assert_eq!(flat_text(&[plain("Ships "), bold]), "Ships now");
     }
 
     #[test]
