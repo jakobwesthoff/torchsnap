@@ -27,7 +27,7 @@ pub const WHOLE_NODES: u32 = 1_000;
 pub const WINDOW_NODES: u32 = 1_000;
 
 /// The most items one window holds: the validator's cap of a list.
-pub const WINDOW_ITEMS: u32 = 512;
+pub const WINDOW_ITEMS: u32 = crate::limits::LIST_ITEMS as u32;
 
 /// How many items a window holds when no host asked for one.
 pub const DEFAULT_COUNT: u32 = 50;

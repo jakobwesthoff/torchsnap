@@ -48,7 +48,7 @@ impl Caps {
         tree_text_bytes: 2 * 1024 * 1024,
         line_graphemes: 256,
         block_chars: 128_000,
-        items: 512,
+        items: crate::limits::LIST_ITEMS,
         action_payload: 4 * 1024,
     };
 }

@@ -5,19 +5,21 @@
 // =========================================================
 // Calculator Gadget (WASM port)
 //
-// Evaluates math expressions using `evalexpr`.
+// Evaluates math expressions using `evalexpr`. Three ways in, all
+// answered from one gadget value:
 //
-// Two modes:
-//
-// - Prefix mode (`=`, the gadget's `PREFIXES`): `search`
-//   answers the history rows that match the typed
-//   expression. Enter and Cmd+C on a row copy its result.
-//
-// - Heuristic mode (no prefix): `search` detects
-//   math-looking queries via regex heuristics, evaluates them
-//   and answers with an inline view above the results: the
-//   value over the expression. Enter and Cmd+C copy the value.
-//   A query that does not evaluate answers nothing.
+// - Math typed without a prefix (`2+2`): `search` detects
+//   math-looking queries via regex heuristics, evaluates them and
+//   answers with an inline view above the results: the value over the
+//   expression. Enter and Cmd+C copy the value; "Open in Calculator"
+//   continues in the calculator view. A query that does not evaluate
+//   answers nothing.
+// - `=` routes to the calculator view (`CalcView`): the current result
+//   as an inline above the history list, which the host's matcher
+//   filters as the user types.
+// - A history row's secondary action opens the entry view
+//   (`EntryView`) on top of the calculator view; Escape on an empty
+//   field goes back.
 //
 // History is persisted to per-gadget SQLite through the
 // `sql_storage` host service. Retention cleanup is the
@@ -36,15 +38,13 @@ use std::sync::LazyLock;
 use evalexpr::{Node, Operator, Value, build_operator_tree};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use torchsnap_gadget_sdk::limits::LIST_ITEMS;
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::sql_storage::{SqlHandle, SqlValue};
 
 // =========================================================
 // Constants
 // =========================================================
-
-/// Maximum number of history entries returned by a search.
-const HISTORY_LIMIT: i64 = 100;
 
 /// The score of the inline view: a query that evaluates as math can
 /// only mean the answer.
@@ -66,48 +66,32 @@ const MATH_PREFIX_FUNCTIONS: &[&str] = &[
 // =========================================================
 
 /// The settings the calculator reads on every call, kept in step with
-/// the host's store by `GadgetEvent::SettingChanged`.
+/// the host's store by `GadgetEvent::SettingChanged`. Both views get
+/// this value as their context.
 struct CalculatorPlugin {
     heuristic_enabled: bool,
     history_enabled: bool,
     retention_days: u32,
 }
 
-define_gadget!(CalculatorPlugin);
+define_gadget!(CalculatorPlugin, views: [CalcView, EntryView]);
 
-/// What the actions of a history row and of the inline view do: copy
-/// the result and record it in the history, like the views' `copy`
-/// message. `result_type` is `"number"` or `"boolean"`, what the
-/// history records the result as.
+/// What the actions of the inline view in search do.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum Command {
+    /// Copy the result and record it in the history. `result_type` is
+    /// `"number"` or `"boolean"`, what the history records the result as.
     Copy {
         expression: String,
         result: String,
         result_type: String,
     },
-}
-
-/// A history row shows the expression with its result below. Enter
-/// and Cmd+C both copy it.
-fn history_row(id: String, expression: String, result: String) -> ui::Item<Command> {
-    // The history keeps no result type a row could show, so a row
-    // copies as a number.
-    let copy = || Command::Copy {
-        expression: expression.clone(),
-        result: result.clone(),
-        result_type: "number".to_owned(),
-    };
-    ui::item(id, expression.as_str())
-        .subtitle(result.as_str())
-        .icon(Icon::HeroIcon("clock".into()))
-        .primary("Copy to Clipboard", copy())
-        .copy(copy())
+    /// Continue in the calculator view with this expression.
+    OpenCalculator(String),
 }
 
 impl Gadget for CalculatorPlugin {
     type Msg = Command;
-    const PREFIXES: &'static [&'static str] = &["="];
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
         // Seed the value from the settings store (or from the
@@ -144,6 +128,11 @@ impl Gadget for CalculatorPlugin {
                     Err(failure) => Cmd::show_message(failure),
                 }
             }
+            // The host writes `=` and the expression into the field, as
+            // if typed, and opens the calculator view on it.
+            GadgetEvent::Msg(Command::OpenCalculator(expression)) => {
+                Cmd::open_view(ViewRequest::new::<CalcView>().query(expression))
+            }
             GadgetEvent::SettingChanged { key, value } => {
                 self.apply_setting(&key, value);
                 Cmd::none()
@@ -155,8 +144,11 @@ impl Gadget for CalculatorPlugin {
                     "retention-cleanup" => cleanup_expired_history(self.retention_days),
                     other => Err(format!("unknown task: {other}")),
                 };
-                if let Err(failure) = outcome {
-                    error!("{failure}");
+                match outcome {
+                    // An open calculator view may still list the rows
+                    // that went.
+                    Ok(()) => notify::<CalcView>(&CalcMsg::HistoryChanged),
+                    Err(failure) => error!("{failure}"),
                 }
                 Cmd::none()
             }
@@ -165,7 +157,10 @@ impl Gadget for CalculatorPlugin {
             // action's error.
             GadgetEvent::SettingsAction(action) => match action.as_str() {
                 "settings_clear_history" => match clear_history() {
-                    Ok(()) => Cmd::none(),
+                    Ok(()) => {
+                        notify::<CalcView>(&CalcMsg::HistoryChanged);
+                        Cmd::none()
+                    }
                     Err(failure) => Cmd::show_message(failure),
                 },
                 other => {
@@ -186,17 +181,17 @@ impl Gadget for CalculatorPlugin {
         }
     }
 
-    // Calculator is purely query-driven: it keeps no catalog
-    // entries, so it stays out of the always-on result list.
+    // The calculator keeps no catalog entries and has no search prefix:
+    // `=` belongs to its view, so `search` only ever sees queries
+    // without a prefix.
     fn search(
         &self,
         query: &str,
         matched_prefix: Option<&str>,
     ) -> (SearchResponse<Command>, Cmd<Command>) {
         let response = match matched_prefix {
-            Some("=") => prefix_mode_search(self.history_enabled, query),
             None => heuristic_mode_search(self.heuristic_enabled, query),
-            _ => SearchResponse::nothing(),
+            Some(_) => SearchResponse::nothing(),
         };
         (response, Cmd::none())
     }
@@ -227,20 +222,6 @@ impl CalculatorPlugin {
     }
 }
 
-// =========================================================
-// Search mode dispatch
-// =========================================================
-
-/// Prefix-mode search (`=` typed). Answers the history rows that
-/// match the typed expression, or no rows when history is disabled.
-fn prefix_mode_search(history_enabled: bool, query: &str) -> SearchResponse<Command> {
-    if !history_enabled {
-        return SearchResponse::results(vec![]);
-    }
-    let db = sql_storage::connection();
-    SearchResponse::results(query_history(&db, query))
-}
-
 /// Heuristic-mode search (no prefix). A math-looking query that
 /// evaluates is answered with its value above the results; anything
 /// else, a failed evaluation included, takes no part in the query.
@@ -249,17 +230,31 @@ fn heuristic_mode_search(enabled: bool, query: &str) -> SearchResponse<Command> 
         return SearchResponse::nothing();
     }
     match try_extract_math(query).map(|expr| (expr, evaluate(expr))) {
-        Some((expr, Ok(result))) => {
-            SearchResponse::inline(result_inline(expr, &result).scored(INLINE_SCORE))
-        }
+        Some((expr, Ok(result))) => SearchResponse::inline(
+            result_inline(expr, &result, |copy| Command::Copy {
+                expression: copy.expression,
+                result: copy.result,
+                result_type: copy.result_type,
+            })
+            .secondary(
+                "Open in Calculator",
+                Command::OpenCalculator(expr.to_owned()),
+            )
+            .scored(INLINE_SCORE),
+        ),
         _ => SearchResponse::nothing(),
     }
 }
 
-/// The value of `expression` in display size over the expression.
-/// A comparison's `true` or `false` stands in the accent tone, so it
-/// does not read as a number.
-fn result_inline(expression: &str, result: &EvalResult) -> ui::Inline<Command> {
+/// The value of `expression` in display size over the expression,
+/// shared by search and both views; `copy` builds the copy message of
+/// the scope it is used in. A comparison's `true` or `false` stands in
+/// the accent tone, so it does not read as a number.
+fn result_inline<M>(
+    expression: &str,
+    result: &EvalResult,
+    copy: impl Fn(CopyPayload) -> M,
+) -> ui::Inline<M> {
     let value = ui::text(result.value.as_str()).display();
     let value = if result.result_type == "boolean" {
         value.accent()
@@ -270,14 +265,266 @@ fn result_inline(expression: &str, result: &EvalResult) -> ui::Inline<Command> {
         .gap(ui::Gap::Medium)
         .child(value)
         .child(ui::text(expression).caption().muted());
-    let copy = || Command::Copy {
+    let payload = || CopyPayload {
         expression: expression.to_owned(),
         result: result.value.clone(),
         result_type: result.result_type.to_owned(),
     };
     ui::inline("result", result.value.as_str(), content)
-        .primary("Copy to Clipboard", copy())
-        .copy(copy())
+        .primary("Copy to Clipboard", copy(payload()))
+        .copy(copy(payload()))
+}
+
+// =========================================================
+// The calculator view, behind `=`
+// =========================================================
+
+/// The messages of both views. A history row's actions mean nothing
+/// outside a view, so they are apart from the gadget's `Command`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+enum CalcMsg {
+    Copy {
+        expression: String,
+        result: String,
+        result_type: String,
+    },
+    /// Open one history entry on top of this view.
+    ShowEntry(String),
+    Remove(String),
+    /// Sent with `notify` when the history table changed under a view.
+    HistoryChanged,
+}
+
+fn calc_copy(copy: CopyPayload) -> CalcMsg {
+    CalcMsg::Copy {
+        expression: copy.expression,
+        result: copy.result,
+        result_type: copy.result_type,
+    }
+}
+
+/// Copies and records like the inline in search; Enter in a view is the
+/// user's, so the launcher closes.
+fn copy_from_view(calculator: &CalculatorPlugin, message: CalcMsg) -> Cmd<CalcMsg> {
+    let CalcMsg::Copy {
+        expression,
+        result,
+        result_type,
+    } = message
+    else {
+        return Cmd::none();
+    };
+    let payload = CopyPayload {
+        expression,
+        result,
+        result_type,
+    };
+    match copy_method(calculator.history_enabled, payload) {
+        Ok(()) => Cmd::dismiss(),
+        Err(failure) => Cmd::show_message(failure),
+    }
+}
+
+struct CalcView {
+    query: String,
+    /// `None` while the query is empty.
+    outcome: Option<Result<EvalResult, String>>,
+    history: Vec<HistoryRow>,
+}
+
+impl CalcView {
+    /// The SQL query is local and synchronous: it blocks only this
+    /// gadget's lane, never the launcher.
+    fn reload_history(&mut self, calculator: &CalculatorPlugin) -> Cmd<CalcMsg> {
+        if !calculator.history_enabled {
+            self.history.clear();
+            return Cmd::none();
+        }
+        match query_history(&sql_storage::connection()) {
+            Ok(rows) => {
+                self.history = rows;
+                Cmd::none()
+            }
+            Err(failure) => Cmd::show_message(failure),
+        }
+    }
+
+    fn take_query(&mut self, query: String) {
+        self.outcome = (!query.trim().is_empty()).then(|| evaluate(&query));
+        self.query = query;
+    }
+}
+
+impl View for CalcView {
+    const NAME: &'static str = "calc";
+    /// The host reads this through `ui.describe` after `start`, and from
+    /// then on routes every query starting with `=` here.
+    const PREFIX: Option<&'static str> = Some("=");
+
+    type Context = CalculatorPlugin;
+    type Msg = CalcMsg;
+
+    /// The host opens the view when `=` is typed, when "Open in
+    /// Calculator" asks for it, and again when the user comes back from
+    /// the entry view, with the query the field held then.
+    fn open(
+        calculator: &CalculatorPlugin,
+        request: OpenRequest,
+    ) -> Result<(Self, Cmd<CalcMsg>), String> {
+        let mut view = CalcView {
+            query: String::new(),
+            outcome: None,
+            history: Vec::new(),
+        };
+        view.take_query(request.query);
+        let cmd = view.reload_history(calculator);
+        Ok((view, cmd))
+    }
+
+    fn update(&mut self, calculator: &CalculatorPlugin, event: Event<CalcMsg>) -> Cmd<CalcMsg> {
+        match event {
+            // Only the result is computed again: the host's matcher
+            // filters the history.
+            Event::Query(query) => {
+                self.take_query(query);
+                Cmd::none()
+            }
+            Event::Msg(copy @ CalcMsg::Copy { .. }) => copy_from_view(calculator, copy),
+            // The host remembers this view, its query and the selected
+            // row, and opens the entry view on top.
+            Event::Msg(CalcMsg::ShowEntry(id)) => {
+                Cmd::open_view(ViewRequest::new::<EntryView>().argument(id))
+            }
+            Event::Msg(CalcMsg::HistoryChanged) => self.reload_history(calculator),
+            // `Gadget::update` stored the new value before this arrives.
+            Event::SettingChanged { key, .. } if key == "historyEnabled" => {
+                self.reload_history(calculator)
+            }
+            _ => Cmd::none(),
+        }
+    }
+
+    fn view(&self) -> ui::Node<CalcMsg> {
+        // The current result is an inline above the list: the first stop,
+        // so Enter copies it. An error is an inline without actions,
+        // still a stop, so a screen reader reads it.
+        let current: Option<ui::Inline<CalcMsg>> = match &self.outcome {
+            Some(Ok(result)) => Some(result_inline(&self.query, result, calc_copy)),
+            Some(Err(message)) => Some(ui::inline(
+                "error",
+                message.as_str(),
+                ui::content::error(message.as_str(), self.query.as_str()),
+            )),
+            None => None,
+        };
+        // The newest history goes out whole, and the matcher ranks the
+        // rows against the query without a call per key.
+        let history = ui::list("History")
+            .items(&self.history, |row| row.id.as_str(), history_item)
+            .filter_matcher()
+            .empty(ui::empty("No calculations yet").description("Copied results show up here"));
+        ui::vstack()
+            .gap(ui::Gap::Small)
+            .when_some(current, |stack, inline| stack.child(inline))
+            .when(self.outcome.is_none(), |stack| {
+                stack.child(
+                    ui::text("Type a math expression, such as 2 + 3 * 4 or sqrt(144)")
+                        .caption()
+                        .muted(),
+                )
+            })
+            .child(history)
+            .into()
+    }
+
+    fn subscriptions(&self) -> Sub<CalcMsg> {
+        Sub::setting("historyEnabled")
+    }
+}
+
+/// Enter and Cmd+C copy a history row; Cmd+Enter opens its entry view.
+fn history_item(row: &HistoryRow) -> ui::Item<CalcMsg> {
+    ui::item(row.id.as_str(), row.expression.as_str())
+        .subtitle(row.result.as_str())
+        .icon(Icon::HeroIcon("clock".into()))
+        .accessory(ui::Accessory::time(row.computed_at_unix))
+        .primary("Copy to Clipboard", calc_copy(row.copy_payload()))
+        .copy(calc_copy(row.copy_payload()))
+        .secondary("Show Details", CalcMsg::ShowEntry(row.id.clone()))
+}
+
+// =========================================================
+// The entry view, on top of the calculator view
+// =========================================================
+
+/// One past calculation. Escape on an empty field goes back to the
+/// calculator view, which the host opens again with its query and
+/// selects this entry's row.
+struct EntryView {
+    /// `None` when the row was deleted between the list and this view.
+    entry: Option<HistoryRow>,
+}
+
+impl View for EntryView {
+    const NAME: &'static str = "entry";
+
+    type Context = CalculatorPlugin;
+    type Msg = CalcMsg;
+
+    fn open(_: &CalculatorPlugin, request: OpenRequest) -> Result<(Self, Cmd<CalcMsg>), String> {
+        let id = request.argument.ok_or("no history entry named")?;
+        let entry = load_history_row(&sql_storage::connection(), &id)?;
+        Ok((EntryView { entry }, Cmd::none()))
+    }
+
+    // The field filters nothing here, so `Event::Query` does nothing.
+    fn update(&mut self, calculator: &CalculatorPlugin, event: Event<CalcMsg>) -> Cmd<CalcMsg> {
+        match event {
+            Event::Msg(copy @ CalcMsg::Copy { .. }) => copy_from_view(calculator, copy),
+            // Back to the calculator view, which reads the history again
+            // when the host opens it once more. One entry can be copied
+            // again, so removing it asks for no confirmation.
+            Event::Msg(CalcMsg::Remove(id)) => {
+                match delete_history_row(&sql_storage::connection(), &id) {
+                    Ok(()) => Cmd::close(),
+                    Err(failure) => Cmd::show_message(failure),
+                }
+            }
+            _ => Cmd::none(),
+        }
+    }
+
+    fn view(&self) -> ui::Node<CalcMsg> {
+        let Some(row) = &self.entry else {
+            // An empty list's empty state is a stop, so a screen reader
+            // reaches the sentence.
+            let nothing: [HistoryRow; 0] = [];
+            return ui::list("History entry")
+                .items(&nothing, |row| row.id.as_str(), history_item)
+                .empty(ui::empty("This calculation is no longer in the history"))
+                .into();
+        };
+        let kind = match row.result_type {
+            "boolean" => "Boolean",
+            _ => "Number",
+        };
+        ui::vstack()
+            .gap(ui::Gap::Medium)
+            .child(
+                result_inline(&row.expression, &row.as_result(), calc_copy).delete(
+                    Action::labeled("Remove from History", CalcMsg::Remove(row.id.clone())),
+                ),
+            )
+            .child(ui::facts([
+                ("Expression", ui::FactValue::from(row.expression.as_str())),
+                ("Type", ui::FactValue::from(kind)),
+                (
+                    "Calculated",
+                    ui::time(row.computed_at_unix).relative().into(),
+                ),
+            ]))
+            .into()
+    }
 }
 
 // =========================================================
@@ -595,46 +842,96 @@ fn save_to_history(db: &SqlHandle, expression: &str, result: &EvalResult) -> Res
     Ok(())
 }
 
-/// Query history entries, optionally filtered by an
-/// expression substring. Returns entries ordered by most
-/// recent first.
-fn query_history(db: &SqlHandle, filter: &str) -> Vec<Scored<Command>> {
-    // `result_type` is not fetched: a row has no field to carry it,
-    // so every history row renders as a number.
-    let (sql_text, params) = if filter.is_empty() {
-        (
-            "SELECT id, expression, result FROM calc_history \
-             ORDER BY computed_at DESC LIMIT ?"
-                .to_string(),
-            vec![SqlValue::Integer(HISTORY_LIMIT)],
-        )
-    } else {
-        (
-            "SELECT id, expression, result FROM calc_history \
-             WHERE expression LIKE ? \
-             ORDER BY computed_at DESC LIMIT ?"
-                .to_string(),
-            vec![
-                SqlValue::Text(format!("%{filter}%")),
-                SqlValue::Integer(HISTORY_LIMIT),
-            ],
-        )
-    };
+// =========================================================
+// History storage
+// =========================================================
 
-    let rows = match db.query(&sql_text, &params) {
-        Ok(r) => r,
-        Err(_) => return vec![],
-    };
+/// One row of the history, with the kind its result was stored as.
+#[derive(Debug, Clone, PartialEq)]
+struct HistoryRow {
+    id: String,
+    expression: String,
+    result: String,
+    result_type: &'static str,
+    computed_at_unix: i64,
+}
 
-    rows.into_iter()
-        .filter_map(|columns| {
-            // Each row carries id, expression, result as Text columns.
-            let id = expect_text(columns.first())?;
-            let expression = expect_text(columns.get(1))?;
-            let result = expect_text(columns.get(2))?;
-            Some(history_row(id, expression, result).scored(0))
+impl HistoryRow {
+    fn copy_payload(&self) -> CopyPayload {
+        CopyPayload {
+            expression: self.expression.clone(),
+            result: self.result.clone(),
+            result_type: self.result_type.to_owned(),
+        }
+    }
+
+    fn as_result(&self) -> EvalResult {
+        EvalResult {
+            value: self.result.clone(),
+            result_type: self.result_type,
+        }
+    }
+
+    /// Columns in the order of [`HISTORY_COLUMNS`].
+    fn from_columns(columns: &[SqlValue]) -> Option<Self> {
+        let integer = |value: Option<&SqlValue>| match value? {
+            SqlValue::Integer(number) => Some(*number),
+            _ => None,
+        };
+        Some(HistoryRow {
+            id: expect_text(columns.first())?,
+            expression: expect_text(columns.get(1))?,
+            result: expect_text(columns.get(2))?,
+            result_type: result_kind(&expect_text(columns.get(3)).unwrap_or_default()),
+            computed_at_unix: integer(columns.get(4)).unwrap_or_default(),
         })
-        .collect()
+    }
+}
+
+/// What a history row is read as, the stored kind included.
+const HISTORY_COLUMNS: &str =
+    "id, expression, result, result_type, CAST(strftime('%s', computed_at) AS INTEGER)";
+
+/// The newest history, at most as many rows as a view's list holds:
+/// older rows would be cut by the host anyway, and the matcher filters
+/// what is sent.
+fn query_history(db: &SqlHandle) -> Result<Vec<HistoryRow>, String> {
+    let rows = db
+        .query(
+            &format!(
+                "SELECT {HISTORY_COLUMNS} FROM calc_history ORDER BY computed_at DESC LIMIT ?"
+            ),
+            &[SqlValue::Integer(
+                i64::try_from(LIST_ITEMS).expect("the list cap fits an integer"),
+            )],
+        )
+        .map_err(|e| format!("read the history: {e}"))?;
+    Ok(rows
+        .iter()
+        .filter_map(|columns| HistoryRow::from_columns(columns))
+        .collect())
+}
+
+/// One history row by its id; `None` when it is gone.
+fn load_history_row(db: &SqlHandle, id: &str) -> Result<Option<HistoryRow>, String> {
+    let rows = db
+        .query(
+            &format!("SELECT {HISTORY_COLUMNS} FROM calc_history WHERE id = ?"),
+            &[SqlValue::Text(id.to_owned())],
+        )
+        .map_err(|e| format!("read a history entry: {e}"))?;
+    Ok(rows
+        .first()
+        .and_then(|columns| HistoryRow::from_columns(columns)))
+}
+
+fn delete_history_row(db: &SqlHandle, id: &str) -> Result<(), String> {
+    db.execute(
+        "DELETE FROM calc_history WHERE id = ?",
+        &[SqlValue::Text(id.to_owned())],
+    )
+    .map_err(|e| format!("remove a history entry: {e}"))?;
+    Ok(())
 }
 
 fn expect_text(value: Option<&SqlValue>) -> Option<String> {
@@ -667,11 +964,21 @@ mod tests {
         );
     }
 
+    fn row(id: &str, expression: &str, result: &str, result_type: &'static str) -> HistoryRow {
+        HistoryRow {
+            id: id.into(),
+            expression: expression.into(),
+            result: result.into(),
+            result_type,
+            computed_at_unix: 1_700_000_000,
+        }
+    }
+
     #[test]
-    fn history_rows_copy_on_enter_and_on_cmd_c() {
-        let row = history_row("1".into(), "6*7".into(), "42".into());
-        let actions = row.actions();
-        let command = Command::Copy {
+    fn history_rows_copy_on_enter_and_on_cmd_c_and_show_details_on_cmd_enter() {
+        let item = history_item(&row("1", "6*7", "42", "number"));
+        let actions = item.actions();
+        let command = CalcMsg::Copy {
             expression: "6*7".into(),
             result: "42".into(),
             result_type: "number".into(),
@@ -682,7 +989,9 @@ mod tests {
         let copy = actions.copy.as_ref().expect("copy slot filled");
         assert_eq!(copy.label, None);
         assert_eq!(copy.command, command);
-        assert_eq!(actions.secondary, None);
+        let details = actions.secondary.as_ref().expect("details");
+        assert_eq!(details.label.as_deref(), Some("Show Details"));
+        assert_eq!(details.command, CalcMsg::ShowEntry("1".into()));
     }
 
     // ----- the gadget against the fakes ----------------------
@@ -694,13 +1003,17 @@ mod tests {
         testing::start::<CalculatorPlugin>().expect("the calculator starts")
     }
 
-    fn history_titles(gadget: &testing::TestGadget<CalculatorPlugin>, filter: &str) -> Vec<String> {
-        let (response, _) = testing::search_with_prefix(gadget, "=", filter);
-        response
-            .rows()
-            .iter()
-            .map(|row| row.item.title_text().to_owned())
-            .collect()
+    /// The titles of the calculator view's history, as a fresh `=` lists it.
+    fn history_titles(gadget: &testing::TestGadget<CalculatorPlugin>) -> Vec<String> {
+        let session =
+            testing::open::<CalcView>(gadget, OpenRequest::new("")).expect("the view opens");
+        let titles = session
+            .item_titles()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        session.close();
+        titles
     }
 
     fn copy(expression: &str, result: &str) -> GadgetEvent<Command> {
@@ -781,13 +1094,16 @@ mod tests {
     }
 
     #[test]
-    fn a_prefix_other_than_equals_takes_no_part() {
+    fn a_search_behind_any_prefix_takes_no_part() {
         let gadget = started();
-        assert!(
-            testing::search_with_prefix(&gadget, "?", "6*7")
-                .0
-                .is_nothing()
-        );
+        for prefix in ["?", "="] {
+            assert!(
+                testing::search_with_prefix(&gadget, prefix, "6*7")
+                    .0
+                    .is_nothing(),
+                "{prefix}"
+            );
+        }
     }
 
     /// The inline view of the answer to `query`, as the host takes it.
@@ -816,7 +1132,13 @@ mod tests {
         let primary = actions.primary.as_ref().expect("Enter copies");
         assert_eq!(primary.label.as_deref(), Some("Copy to Clipboard"));
         assert!(actions.copy.is_some(), "Cmd+C copies");
-        assert!(actions.secondary.is_none());
+        assert_eq!(
+            actions
+                .secondary
+                .as_ref()
+                .and_then(|open| open.label.as_deref()),
+            Some("Open in Calculator")
+        );
     }
 
     #[test]
@@ -899,11 +1221,14 @@ mod tests {
     fn the_inline_view_is_the_value_over_its_expression() {
         let command =
             r#""{\"Copy\":{\"expression\":\"2+2\",\"result\":\"4\",\"result_type\":\"number\"}}""#;
+        let open = r#""{\"OpenCalculator\":\"2+2\"}""#;
         let expected = [
             format!(
                 "ts.inline #result title=\"4\" score=1000 \
                  action.primary.label=\"Copy to Clipboard\" \
-                 action.primary.command={command} action.copy.command={command}"
+                 action.primary.command={command} \
+                 action.secondary.label=\"Open in Calculator\" \
+                 action.secondary.command={open} action.copy.command={command}"
             ),
             r#"  ts.stack axis="vertical" gap="medium" align="start""#.to_owned(),
             r#"    ts.text text="4" style="display" tone="normal""#.to_owned(),
@@ -937,22 +1262,19 @@ mod tests {
         let cmd = testing::update(&mut gadget, copy("2+2", "4"));
         assert_eq!(cmd.effects(), [Effect::Dismiss]);
         assert_eq!(testing::clipboard_text().as_deref(), Some("4"));
-        assert_eq!(history_titles(&gadget, ""), ["2+2"]);
-        assert_eq!(history_titles(&gadget, "2+"), ["2+2"]);
-        assert!(history_titles(&gadget, "9").is_empty());
+        assert_eq!(history_titles(&gadget), ["2+2"]);
     }
 
     #[test]
-    fn with_history_off_a_copy_is_not_recorded_and_the_prefix_answers_no_rows() {
+    fn with_history_off_a_copy_is_not_recorded_and_the_view_lists_nothing() {
         let mut gadget = testing::start_with::<CalculatorPlugin>(|fakes| {
             fakes.set_setting("historyEnabled", "false");
         })
         .expect("starts");
         let _ = testing::update(&mut gadget, copy("2+2", "4"));
         assert_eq!(testing::clipboard_text().as_deref(), Some("4"));
-        let (response, _) = testing::search_with_prefix(&gadget, "=", "");
-        assert!(!response.is_nothing(), "the prefix claims the query");
-        assert!(response.rows().is_empty());
+        assert!(history_titles(&gadget).is_empty());
+        assert_eq!(stats_rows(&gadget)["rows"][0]["value"], "0");
     }
 
     #[test]
@@ -967,7 +1289,7 @@ mod tests {
             other => panic!("expected the failure message, got {other:?}"),
         }
         assert!(errors().is_empty());
-        assert!(history_titles(&gadget, "").is_empty());
+        assert!(history_titles(&gadget).is_empty());
     }
 
     fn stats_rows(gadget: &testing::TestGadget<CalculatorPlugin>) -> serde_json::Value {
@@ -1009,7 +1331,7 @@ mod tests {
             GadgetEvent::SettingsAction("settings_clear_history".into()),
         );
         assert!(cmd.effects().is_empty(), "{cmd:?}");
-        assert!(history_titles(&gadget, "").is_empty());
+        assert!(history_titles(&gadget).is_empty());
         assert_eq!(
             stats_rows(&gadget),
             json!({ "rows": [{ "label": "History entries", "value": "0" }] })
@@ -1085,7 +1407,7 @@ mod tests {
             GadgetEvent::Scheduled("retention-cleanup".into()),
         );
         assert!(cmd.effects().is_empty());
-        assert_eq!(history_titles(&gadget, ""), ["fresh"]);
+        assert_eq!(history_titles(&gadget), ["fresh"]);
     }
 
     #[test]
@@ -1112,11 +1434,11 @@ mod tests {
 
     #[test]
     fn history_rows_show_the_expression_over_its_result() {
-        let row = history_row("7".into(), "6*7".into(), "42".into());
-        assert_eq!(row.key(), "7");
-        assert_eq!(row.title_text(), "6*7");
-        assert_eq!(row.subtitle_text(), Some("42"));
-        assert_eq!(row.icon_ref(), Some(&Icon::HeroIcon("clock".into())));
+        let item = history_item(&row("7", "6*7", "42", "number"));
+        assert_eq!(item.key(), "7");
+        assert_eq!(item.title_text(), "6*7");
+        assert_eq!(item.subtitle_text(), Some("42"));
+        assert_eq!(item.icon_ref(), Some(&Icon::HeroIcon("clock".into())));
     }
 
     #[test]
@@ -1245,5 +1567,267 @@ mod tests {
     #[test]
     fn heuristic_no_match_version_string() {
         assert!(try_extract_math("v1.2.3").is_none());
+    }
+
+    // ----- the views ------------------------------------------
+
+    fn calc_view(
+        gadget: &testing::TestGadget<CalculatorPlugin>,
+        query: &str,
+    ) -> testing::TestSession<CalcView> {
+        testing::open::<CalcView>(gadget, OpenRequest::new(query)).expect("the view opens")
+    }
+
+    /// Writes `count` history rows, the newest last, as copies would.
+    fn seed_history(count: usize) {
+        let db = sql_storage::connection();
+        for index in 0..count {
+            db.execute(
+                "INSERT INTO calc_history (id, expression, result, result_type, computed_at, content_hash) \
+                 VALUES (?, ?, ?, 'number', strftime('%Y-%m-%dT%H:%M:%fZ', '2024-01-01', ?), ?)",
+                &[
+                    SqlValue::Text(format!("id{index:04}")),
+                    SqlValue::Text(format!("{index}+0")),
+                    SqlValue::Text(index.to_string()),
+                    SqlValue::Text(format!("+{index} seconds")),
+                    SqlValue::Text(format!("hash{index}")),
+                ],
+            )
+            .expect("a history row inserts");
+        }
+    }
+
+    #[test]
+    fn the_calculator_has_no_search_prefix_and_its_view_takes_equals() {
+        assert!(<CalculatorPlugin as Gadget>::PREFIXES.is_empty());
+        let views = <CalculatorPlugin as torchsnap_gadget_sdk::GadgetViews>::views();
+        let prefixes: Vec<(&str, Option<&str>)> = views
+            .iter()
+            .map(|view| (view.name.as_str(), view.prefix.as_deref()))
+            .collect();
+        assert_eq!(prefixes, [("calc", Some("=")), ("entry", None)]);
+    }
+
+    #[test]
+    fn typing_an_expression_shows_its_result_first() {
+        let gadget = started();
+        let mut session = calc_view(&gadget, "");
+        assert!(session.tree().inline().is_none(), "nothing typed yet");
+
+        let _ = session.query("6*7");
+
+        let inline = session.tree().inline().expect("the result");
+        assert_eq!((inline.key(), inline.title()), ("result", "42"));
+        assert!(
+            session.outline()[0].starts_with("option \"42"),
+            "the first stop"
+        );
+    }
+
+    #[test]
+    fn an_expression_that_does_not_evaluate_shows_its_error_as_a_stop_without_actions() {
+        let gadget = started();
+        let session = calc_view(&gadget, "2+");
+        let inline = session.tree().inline().expect("the error");
+        assert_eq!(inline.key(), "error");
+        assert!(inline.actions().primary.is_none());
+    }
+
+    #[test]
+    fn copying_from_the_view_dismisses_and_records_the_history() {
+        let gadget = started();
+        let mut session = calc_view(&gadget, "6*7");
+
+        let cmd = session.run_slot("result", Slot::Primary);
+
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        assert_eq!(testing::clipboard_text().as_deref(), Some("42"));
+        session.close();
+        assert_eq!(history_titles(&gadget), ["6*7"]);
+    }
+
+    #[test]
+    fn a_history_row_opens_the_entry_view_on_top() {
+        let mut gadget = started();
+        let _ = testing::update(&mut gadget, copy("1+1", "2"));
+        let mut session = calc_view(&gadget, "");
+        let key = session.item_keys()[0].to_owned();
+
+        let cmd = session.run_slot(&key, Slot::Secondary);
+
+        assert_eq!(
+            cmd.effects(),
+            [Effect::OpenView(
+                ViewRequest::new::<EntryView>().argument(key.clone())
+            )]
+        );
+        session.close();
+        let entry = testing::open::<EntryView>(&gadget, OpenRequest::new("").with_argument(key))
+            .expect("the entry view opens");
+        assert_eq!(entry.tree().inline().expect("the result").title(), "2");
+    }
+
+    #[test]
+    fn copying_a_result_from_the_entry_view_dismisses_the_launcher() {
+        let mut gadget = started();
+        let _ = testing::update(&mut gadget, copy("1+1", "2"));
+        let key = calc_view(&gadget, "").item_keys()[0].to_owned();
+        let mut entry =
+            testing::open::<EntryView>(&gadget, OpenRequest::new("").with_argument(key))
+                .expect("the entry view opens");
+
+        let cmd = entry.run_slot("result", Slot::Copy);
+
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        assert_eq!(testing::clipboard_text().as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn the_whole_history_is_listed_newest_first_for_the_matcher() {
+        let gadget = started();
+        seed_history(150);
+        let session = calc_view(&gadget, "");
+        let collection = session.collection().expect("the history list");
+        assert_eq!(collection.total(), 150);
+        assert_eq!(
+            collection.filter(),
+            ui::Filter::Matcher,
+            "the host filters it"
+        );
+        assert_eq!(session.items()[0].key(), "id0149", "the newest first");
+    }
+
+    #[test]
+    fn at_most_a_lists_worth_of_history_is_read() {
+        let gadget = started();
+        seed_history(600);
+        let session = calc_view(&gadget, "");
+        assert_eq!(session.collection().expect("the history list").total(), 512);
+    }
+
+    #[test]
+    fn a_stored_boolean_reaches_the_row_and_the_entry_view() {
+        let mut gadget = started();
+        let _ = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Command::Copy {
+                expression: "2<3".into(),
+                result: "true".into(),
+                result_type: "boolean".into(),
+            }),
+        );
+        let session = calc_view(&gadget, "");
+        let item = session.items()[0];
+        assert_eq!(
+            item.actions()
+                .primary
+                .as_ref()
+                .map(|action| action.command.clone()),
+            Some(
+                serde_json::to_string(&CalcMsg::Copy {
+                    expression: "2<3".into(),
+                    result: "true".into(),
+                    result_type: "boolean".into(),
+                })
+                .expect("encodes")
+            )
+        );
+    }
+
+    #[test]
+    fn the_inline_from_search_offers_open_in_calculator() {
+        let mut gadget = started();
+        let (response, _) = testing::search(&gadget, "2+2");
+        let open = response
+            .inline
+            .as_ref()
+            .and_then(|inline| inline.inline.actions().secondary.as_ref())
+            .map(|action| action.command.clone())
+            .expect("a secondary action");
+
+        let cmd = testing::update(&mut gadget, GadgetEvent::Msg(open));
+
+        assert_eq!(
+            cmd.effects(),
+            [Effect::OpenView(
+                ViewRequest::new::<CalcView>().query("2+2")
+            )]
+        );
+    }
+
+    #[test]
+    fn removing_an_entry_closes_the_entry_view() {
+        let mut gadget = started();
+        let _ = testing::update(&mut gadget, copy("1+1", "2"));
+        let key = calc_view(&gadget, "").item_keys()[0].to_owned();
+        let mut entry =
+            testing::open::<EntryView>(&gadget, OpenRequest::new("").with_argument(key.clone()))
+                .expect("the entry view opens");
+
+        let cmd = entry.run_slot("result", Slot::Delete);
+
+        assert_eq!(cmd.effects(), [Effect::Close]);
+        assert!(history_titles(&gadget).is_empty());
+    }
+
+    #[test]
+    fn an_entry_deleted_meanwhile_shows_the_empty_state() {
+        let gadget = started();
+        let entry = testing::open::<EntryView>(&gadget, OpenRequest::new("").with_argument("gone"))
+            .expect("the entry view opens");
+        assert_eq!(
+            entry.outline(),
+            ["option \"This calculation is no longer in the history\" 1 of 1"]
+        );
+    }
+
+    #[test]
+    fn clearing_the_history_notifies_open_calc_views() {
+        let mut gadget = started();
+        let _ = testing::update(&mut gadget, copy("1+1", "2"));
+        let mut session = calc_view(&gadget, "");
+
+        let _ = testing::update(
+            &mut gadget,
+            GadgetEvent::SettingsAction("settings_clear_history".into()),
+        );
+
+        let notified = Fakes::current().notified();
+        assert_eq!(notified.len(), 1, "{notified:?}");
+        let _ = session.notify(&CalcMsg::HistoryChanged);
+        assert!(
+            session.item_keys().is_empty(),
+            "the view read the history again"
+        );
+    }
+
+    #[test]
+    fn the_retention_cleanup_notifies_open_calc_views() {
+        let mut gadget = started();
+        let _ = testing::update(
+            &mut gadget,
+            GadgetEvent::Scheduled("retention-cleanup".into()),
+        );
+        assert_eq!(Fakes::current().notified().len(), 1);
+    }
+
+    #[test]
+    fn switching_the_history_off_empties_an_open_view() {
+        let mut gadget = started();
+        let _ = testing::update(&mut gadget, copy("1+1", "2"));
+        let mut session = calc_view(&gadget, "");
+        assert_eq!(session.item_keys().len(), 1);
+        assert_eq!(session.subscriptions(), Sub::setting("historyEnabled"));
+
+        let _ = testing::update(
+            &mut gadget,
+            GadgetEvent::SettingChanged {
+                key: "historyEnabled".into(),
+                value: json!(false),
+            },
+        );
+        let _ = session.setting("historyEnabled", json!(false));
+
+        assert!(session.item_keys().is_empty());
     }
 }

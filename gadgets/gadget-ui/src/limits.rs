@@ -29,6 +29,10 @@ pub const SQL_DATABASE_BYTES: u64 = 256 * 1024 * 1024;
 /// The most nodes one tree may hold.
 pub const TREE_NODES: usize = 2_000;
 
+/// The most items one list of a view holds; the host cuts the rest. A
+/// gadget that reads its items from a store asks for no more than this.
+pub const LIST_ITEMS: usize = 512;
+
 /// The longest image one view may send. A longer one is never sent and
 /// shows the host's placeholder.
 pub const IMAGE_BYTES: u64 = 8 * 1024 * 1024;

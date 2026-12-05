@@ -625,6 +625,37 @@ fn answered_entries(
     }
 }
 
+/// The first tree of a session of `gadget`'s view `view` opened on
+/// `query`.
+fn first_view_tree(
+    bridge: &WasmGadgetBridge,
+    view: &str,
+    query: &str,
+) -> std::sync::Arc<torchsnap_gadget_ui::ui::ValidView<torchsnap_core::commands::types::EntryIcon>>
+{
+    use torchsnap_core::views::{OpenView, ViewMessage};
+    let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
+    Gadget::view_sessions(bridge)
+        .expect("a running gadget with views has sessions")
+        .open(
+            OpenView {
+                view: view.to_owned(),
+                argument: None,
+                query: query.to_owned(),
+                stamp: None,
+                rebuild: false,
+            },
+            sink,
+        )
+        .expect("the view opens");
+    match messages.blocking_recv() {
+        Some(ViewMessage::Update {
+            tree: Some(tree), ..
+        }) => tree,
+        other => panic!("the first message of {view} is no tree: {other:?}"),
+    }
+}
+
 /// The title of the inline view a gadget offered, if any.
 fn offered_inline(bridge: &WasmGadgetBridge, query: &str) -> Option<String> {
     match ErasedSearch::search(bridge, query, None)? {
@@ -637,9 +668,21 @@ fn offered_inline(bridge: &WasmGadgetBridge, query: &str) -> Option<String> {
 }
 
 #[test]
-fn the_calculator_prefix_with_no_history_answers_an_empty_list_that_evicts() {
+fn the_calculator_answers_no_search_behind_equals_and_its_view_takes_it() {
     with_enabled_gadget("calculator", |bridge| {
-        assert_eq!(answered_rows(bridge, "", Some("=")), Some(Vec::new()));
+        assert_eq!(answered_rows(bridge, "", Some("=")), None);
+        assert!(Gadget::search_prefixes(bridge).is_empty());
+        let views: Vec<(String, Option<String>)> = Gadget::views(bridge)
+            .iter()
+            .map(|view| (view.name.clone(), view.prefix.clone()))
+            .collect();
+        assert_eq!(
+            views,
+            [
+                ("calc".to_owned(), Some("=".to_owned())),
+                ("entry".to_owned(), None)
+            ]
+        );
     });
 }
 
@@ -653,7 +696,7 @@ fn the_calculator_without_a_prefix_answers_an_inline_view_and_no_batch() {
 }
 
 #[test]
-fn the_calculator_prefix_answers_the_history_rows_that_match() {
+fn the_calculator_view_lists_the_history_newest_first_with_its_actions() {
     with_enabled_gadget_in("calculator", |bridge, data| {
         let db =
             rusqlite::Connection::open(data.join("gadget-home/calculator/sql/storage.sqlite3"))
@@ -683,16 +726,38 @@ fn the_calculator_prefix_answers_the_history_rows_that_match() {
         }
         drop(db);
 
-        let rows = answered_rows(bridge, "", Some("=")).expect("a batch");
+        let tree = first_view_tree(bridge, "calc", "");
+        let collection = tree.collection().expect("the history list");
+        let rows: Vec<String> = collection
+            .items()
+            .iter()
+            .filter_map(|slot| slot.item())
+            .map(|item| {
+                let actions: Vec<String> = item
+                    .actions()
+                    .iter()
+                    .map(|(slot, action)| format!("{slot:?} {:?} {}", action.label, action.command))
+                    .collect();
+                format!(
+                    "{} | {} | {:?} | {}",
+                    item.key(),
+                    item.title(),
+                    item.subtitle(),
+                    actions.join(" / ")
+                )
+            })
+            .collect();
         assert_eq!(
             rows,
             vec![
-            r#"01H0000000000000000000000B | 6*7 | Some("42") | Some(HeroIcon("clock")) | 0 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Copy to Clipboard"), command: "{\"Copy\":{\"expression\":\"6*7\",\"result\":\"42\",\"result_type\":\"number\"}}" }), secondary: None, copy: Some(Action { label: None, command: "{\"Copy\":{\"expression\":\"6*7\",\"result\":\"42\",\"result_type\":\"number\"}}" }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
-            r#"01H0000000000000000000000A | 2+2 | Some("4") | Some(HeroIcon("clock")) | 0 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Copy to Clipboard"), command: "{\"Copy\":{\"expression\":\"2+2\",\"result\":\"4\",\"result_type\":\"number\"}}" }), secondary: None, copy: Some(Action { label: None, command: "{\"Copy\":{\"expression\":\"2+2\",\"result\":\"4\",\"result_type\":\"number\"}}" }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
-        ]
+                r#"01H0000000000000000000000B | 6*7 | Some("42") | Primary Some("Copy to Clipboard") {"Copy":{"expression":"6*7","result":"42","result_type":"number"}} / Secondary Some("Show Details") {"ShowEntry":"01H0000000000000000000000B"} / Copy None {"Copy":{"expression":"6*7","result":"42","result_type":"number"}}"#.to_owned(),
+                r#"01H0000000000000000000000A | 2+2 | Some("4") | Primary Some("Copy to Clipboard") {"Copy":{"expression":"2+2","result":"4","result_type":"number"}} / Secondary Some("Show Details") {"ShowEntry":"01H0000000000000000000000A"} / Copy None {"Copy":{"expression":"2+2","result":"4","result_type":"number"}}"#.to_owned(),
+            ]
         );
-        let filtered = answered_rows(bridge, "6*", Some("=")).expect("a batch");
-        assert_eq!(filtered.len(), 1, "{filtered:?}");
+        assert_eq!(
+            collection.filter(),
+            torchsnap_gadget_ui::ui::Filter::Matcher
+        );
     });
 }
 

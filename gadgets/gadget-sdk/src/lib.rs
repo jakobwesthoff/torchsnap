@@ -116,7 +116,7 @@ pub use settings_page::StatsReply;
 pub use torchsnap::gadget::ui_types as wit_ui_types;
 pub use torchsnap_gadget_ui::{
     Action, Actions, Cmd, Effect, Event, Icon, Never, OpenRequest, Scored, SearchResponse, Slot,
-    Sub, View, ViewInfo, ViewRequest, ui,
+    Sub, View, ViewInfo, ViewRequest, limits, ui,
 };
 pub use views::{GadgetViews, ThenReply, ViewExt, notify, to_gadget};
 

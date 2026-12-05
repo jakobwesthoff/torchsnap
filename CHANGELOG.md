@@ -35,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   within 400 ms after the frame changed or took the selection is ignored
   with "Changed, press again". The setting "Detect math expressions
   without prefix" turns it off.
+- Typing `=` opens the calculator in the launcher: the result of what
+  follows `=` stands above the history, the newest 512 calculations, which
+  narrows as you type, by expression and by result. Enter or Cmd+C copies
+  a result, Cmd+Return on a history row opens it with its details and
+  "Remove from History", and Escape goes back. "Open in Calculator"
+  (Cmd+Return) on the answer above the results continues there.
 - A gadget whose name has control or invisible characters, is longer than
   40 characters, or looks like "Torchsnap", a native gadget or a bundled
   gadget (also with look-alike letters from other scripts) is not loaded,
