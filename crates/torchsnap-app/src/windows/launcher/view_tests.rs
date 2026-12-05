@@ -3310,7 +3310,7 @@ fn a_dismiss_closes_the_views_session_at_once_and_draws_the_view_until_the_windo
         "a closed session hears nothing more: {calls:?}"
     );
     assert!(
-        window.debug_bounds("gadget-view-room").is_some(),
+        window.debug_bounds("view-area").is_some(),
         "the fading window still shows the view"
     );
 
@@ -3610,9 +3610,7 @@ fn a_click_on_the_confirmations_backdrop_runs_nothing(cx: &mut TestAppContext) {
         .debug_bounds("modal-scrim")
         .expect("the overlay is drawn");
     let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
-    let room = cx
-        .debug_bounds("gadget-view-room")
-        .expect("the room is drawn");
+    let room = cx.debug_bounds("view-area").expect("the room is drawn");
     assert_eq!(backdrop, card, "the backdrop covers the search row too");
 
     // Where the first book's row lies, then the field, under the backdrop.
@@ -4676,9 +4674,7 @@ fn view_scroll(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> f32 {
 
 /// Turns the wheel over the view's room by `delta`.
 fn wheel(delta: gpui::ScrollDelta, cx: &mut VisualTestContext) {
-    let room = cx
-        .debug_bounds("gadget-view-room")
-        .expect("the room is drawn");
+    let room = cx.debug_bounds("view-area").expect("the room is drawn");
     cx.simulate_event(gpui::ScrollEvent {
         position: room.center(),
         delta,
@@ -4817,7 +4813,7 @@ fn a_scrollbar_drag_scrolls_the_view_and_asks_for_the_window_there(cx: &mut Test
 /// Whether every place the room shows is held by the shown tree.
 fn shown_places_held(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
     launcher.update(cx, |launcher, _| {
-        let room = launcher.list_window_height();
+        let room = launcher.list_viewport_height();
         launcher
             .view
             .as_mut()
@@ -4880,9 +4876,7 @@ fn a_grids_caption_stays_in_sight_under_the_room_wherever_the_grid_is_scrolled(
 ) {
     let port = calc();
     let (launcher, cx) = on_grid(&port, 200, false, cx);
-    let room = cx
-        .debug_bounds("gadget-view-room")
-        .expect("the room is drawn");
+    let room = cx.debug_bounds("view-area").expect("the room is drawn");
     let caption = cx
         .debug_bounds("view-grid-caption")
         .expect("the selected cell's caption shows with the selection at the top");
@@ -5160,9 +5154,7 @@ fn the_delete_key_with_a_control_of_the_card_focused_asks_and_return_confirms(
 fn a_click_on_a_view_row_leaves_the_arrows_to_the_selection(cx: &mut TestAppContext) {
     let port = calc();
     let (launcher, cx) = on_fruit(&port, false, cx);
-    let room = cx
-        .debug_bounds("gadget-view-room")
-        .expect("the room is drawn");
+    let room = cx.debug_bounds("view-area").expect("the room is drawn");
     cx.simulate_click(
         gpui::point(room.center().x, room.origin.y + gpui::px(120.0)),
         gpui::Modifiers::default(),
@@ -5333,7 +5325,7 @@ fn the_list_of_a_split_pages_in_its_pane_below_what_stands_above(cx: &mut TestAp
         assert!(above > 0.0, "the title stands above the split");
     });
     let (_, pane, _, _) = box_of(cx, "view-split-first");
-    let known = launcher.read_with(cx, |launcher, _| launcher.list_window_height());
+    let known = launcher.read_with(cx, |launcher, _| launcher.list_viewport_height());
     assert_eq!(known, pane);
 }
 
@@ -6629,7 +6621,7 @@ fn the_footer_draws_one_hairline_above_the_facts_with_a_divider_or_without(
 
 /// The height of the area the view is drawn in.
 fn view_area_height(cx: &mut VisualTestContext) -> f32 {
-    box_of(cx, "gadget-view-room").1
+    box_of(cx, "view-area").1
 }
 
 #[gpui::test]
@@ -6719,12 +6711,12 @@ fn the_detail_of_another_item_starts_at_its_top(cx: &mut TestAppContext) {
 fn a_view_pages_by_the_height_of_the_pane_its_list_scrolls_in(cx: &mut TestAppContext) {
     let (_port, launcher, cx) = on_split_detail(vec![photo()], 3, cx);
     let (_, pane, _, _) = box_of(cx, "view-split-first");
-    let known = launcher.read_with(cx, |launcher, _| launcher.list_window_height());
+    let known = launcher.read_with(cx, |launcher, _| launcher.list_viewport_height());
     assert_eq!(known, pane);
     // Without a split the list's pane is what the display nodes leave.
     let (_port, launcher, cx) = on_inline_over_list(cx);
     let (_, pane, _, _) = box_of(cx, "view-list-pane");
-    let known = launcher.read_with(cx, |launcher, _| launcher.list_window_height());
+    let known = launcher.read_with(cx, |launcher, _| launcher.list_viewport_height());
     assert_eq!(known, pane);
 }
 
@@ -6732,7 +6724,7 @@ fn a_view_pages_by_the_height_of_the_pane_its_list_scrolls_in(cx: &mut TestAppCo
 fn before_its_first_frame_a_view_pages_by_the_whole_card(cx: &mut TestAppContext) {
     let (_port, launcher, cx) = on_split_detail(vec![photo()], 3, cx);
     let (laid_out, card) = launcher.update(cx, |launcher, _| {
-        let laid_out = launcher.list_window_height();
+        let laid_out = launcher.list_viewport_height();
         // The state of a view that no frame has laid out yet.
         launcher
             .view
@@ -6742,7 +6734,7 @@ fn before_its_first_frame_a_view_pages_by_the_whole_card(cx: &mut TestAppContext
             .list_viewport = None;
         (laid_out, launcher.frame_card_height())
     });
-    let before = launcher.read_with(cx, |launcher, _| launcher.list_window_height());
+    let before = launcher.read_with(cx, |launcher, _| launcher.list_viewport_height());
     assert_eq!(before, card);
     assert!(laid_out < card, "{laid_out} in a card of {card}");
 }
@@ -6776,7 +6768,7 @@ fn a_picture_above_a_list_shrinks_to_leave_the_list_a_row_and_stays_put_while_it
         .key("photo")
         .into();
     let (_port, _launcher, cx) = on_view_over_list(vec![picture], cx);
-    let (_, area, area_top, area_bottom) = box_of(cx, "gadget-view-room");
+    let (_, area, area_top, area_bottom) = box_of(cx, "view-area");
     let (width, height, top, bottom) = box_of(cx, "view-image:/photo");
     assert!(
         height < area,
@@ -6813,7 +6805,7 @@ fn display_nodes_above_a_list_take_their_natural_height_and_the_list_the_rest(
 ) {
     let title = ui::text("Notes of today").key("title").into();
     let (_port, _launcher, cx) = on_view_over_list(vec![title], cx);
-    let (_, _, area_top, area_bottom) = box_of(cx, "gadget-view-room");
+    let (_, _, area_top, area_bottom) = box_of(cx, "view-area");
     let (_, _, _, title_bottom) = box_of(cx, "view-text:/title");
     let (_, list_height, list_top, list_bottom) = box_of(cx, "view-list-pane");
     assert!(list_top >= title_bottom, "the list starts under the title");
@@ -6871,7 +6863,7 @@ fn long_code_in_a_view_without_a_list_takes_the_area_and_scrolls_itself(cx: &mut
         .child(ui::code(long_text(1000)).key("code"))
         .into();
     let (_port, _launcher, cx) = on_node(node, cx);
-    let (_, area, _, _) = box_of(cx, "gadget-view-room");
+    let (_, area, _, _) = box_of(cx, "view-area");
     let (_, code, _, _) = box_of(cx, "view-code:/code");
     assert!(code <= area, "{code} in an area of {area}");
     assert!(
@@ -6918,7 +6910,7 @@ fn what_does_not_fit_a_view_without_a_list_is_clipped_and_a_scroll_node_scrolls(
     // Forty lines are taller than the area. Bare, the last one lies outside
     // it and a wheel moves nothing; in a scroll node the area scrolls.
     let (_port, _launcher, cx) = on_node(lines_view(false, 0), cx);
-    let (_, area, area_top, _) = box_of(cx, "gadget-view-room");
+    let (_, area, area_top, _) = box_of(cx, "view-area");
     let (_, _, _, last_bottom) = box_of(cx, "view-text:/lines/l39");
     assert!(last_bottom > area_top + area, "the last line is clipped");
     // The text keeps its own height, it does not give way to the area.
@@ -6928,7 +6920,7 @@ fn what_does_not_fit_a_view_without_a_list_is_clipped_and_a_scroll_node_scrolls(
         "the text keeps its height: {kept} in an area of {area}"
     );
     let top = first_line_top(cx, false);
-    let room = cx.debug_bounds("gadget-view-room").expect("the area");
+    let room = cx.debug_bounds("view-area").expect("the area");
     wheel_at(room.center(), cx);
     assert_eq!(
         first_line_top(cx, false),
@@ -6938,7 +6930,7 @@ fn what_does_not_fit_a_view_without_a_list_is_clipped_and_a_scroll_node_scrolls(
 
     let (_port, _launcher, cx) = on_node(lines_view(true, 0), cx);
     let (_, scroll_height, _, _) = box_of(cx, "view-scroll:/log");
-    let (_, area, _, _) = box_of(cx, "gadget-view-room");
+    let (_, area, _, _) = box_of(cx, "view-area");
     assert!(
         scroll_height <= area,
         "{scroll_height} in an area of {area}"
@@ -7090,7 +7082,7 @@ fn a_list_the_gadget_sends_whole_or_a_room_without_places_asks_for_no_window(
 ) {
     let port = calc();
     let (launcher, cx) = on_letters(&port, None, cx);
-    let room = launcher.read_with(cx, |launcher, _| launcher.list_window_height());
+    let room = launcher.read_with(cx, |launcher, _| launcher.list_viewport_height());
     let places = |launcher: &Entity<Launcher>, room: f32, cx: &mut VisualTestContext| {
         launcher.update(cx, |launcher, _| {
             let open = launcher.view.as_mut().expect("a view");

@@ -350,7 +350,7 @@ pub struct Launcher {
     inline_measure: Option<InlineMeasure>,
     /// Where the inline view's times read the present.
     time_source: Arc<dyn TimeSource>,
-    /// The tallest card the window has room for, fixed when the window is
+    /// The tallest card the window holds, fixed when the window is
     /// placed. `None` until then, and then the list shows a full page.
     card_height: Option<f64>,
     hover: HoverGate,
@@ -1431,21 +1431,21 @@ impl Launcher {
     }
 
     /// How many rows a page has next to a notice of `notice` points and
-    /// an inline frame of `inline` points: as many as the room allows, up
-    /// to [`PAGE_SIZE`], and at least one. Room for the tallest footer is
-    /// always reserved, so a row count does not change when the footer
-    /// comes, goes or wraps. Before placement the room is the window's
-    /// first size, a full page.
+    /// an inline frame of `inline` points: as many as the card's height
+    /// holds, up to [`PAGE_SIZE`], and at least one. The height of the
+    /// tallest footer is always reserved, so a row count does not change
+    /// when the footer comes, goes or wraps. Before placement the card is
+    /// the window's first size, a full page.
     fn page_rows(&self, notice: f32, inline: f32) -> usize {
-        let window_height = self
+        let card_height = self
             .card_height
             .unwrap_or_else(|| f64::from(full_page_card(notice, PAGE_SIZE)));
         let fixed = SearchRow::HEIGHT + notice + 1.0 + inline + LauncherFooter::MAX_HEIGHT;
-        ResultStops::rows_in((window_height - f64::from(fixed)) as f32).clamp(1, PAGE_SIZE)
+        ResultStops::rows_in((card_height - f64::from(fixed)) as f32).clamp(1, PAGE_SIZE)
     }
 
     /// Fits the list to a work area of `work_height` and fixes the card
-    /// room for as long as the window shows. The window is sized for the
+    /// height for as long as the window shows. The window is sized for the
     /// tallest card that fits, so typing changes the card inside it and
     /// never the window: AppKit keeps a resized window's bottom edge, and
     /// each resize would move the mascot and the search row.
@@ -1454,27 +1454,27 @@ impl Launcher {
             work_height,
             f64::from(CARD_TOP_OFFSET),
         ));
-        // The room shrinks to the full page's card, the window's size. A
-        // notice that comes later takes its room from the rows, and one
+        // The card shrinks to the full page's card, the window's size. A
+        // notice that comes later takes its height from the rows, and one
         // that goes leaves the rows as they are. All heights are whole
-        // points, so the page's rows fit this room exactly.
+        // points, so the page's rows fit this height exactly.
         self.card_height = Some(f64::from(self.full_page_card_height()));
         self.apply_card_height();
     }
 
-    /// Fits the page to the room the window has left for rows. The inline
-    /// frame takes its room from the rows, so the window, sized for a full
+    /// Fits the page to the height the card has left for rows. The inline
+    /// frame takes its height from the rows, so the window, sized for a full
     /// page without one, never changes for it.
     fn apply_card_height(&mut self) {
         let rows = self.page_rows(self.notice_height(), self.inline_height());
         self.list.set_page_size(rows, self.results.len());
     }
 
-    /// The card height the window holds room for: the room fixed by the
-    /// last placement, or before the first one the card of a full page.
+    /// The card height the window holds: the height fixed by the last
+    /// placement, or before the first one the card of a full page.
     fn frame_card_height(&self) -> f32 {
         match self.card_height {
-            Some(window_height) => window_height as f32,
+            Some(card_height) => card_height as f32,
             None => self.full_page_card_height(),
         }
     }

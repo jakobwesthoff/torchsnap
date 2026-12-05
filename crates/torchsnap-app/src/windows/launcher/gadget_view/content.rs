@@ -1040,7 +1040,7 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             .into_any_element()
     }
 
-    /// An image: a box across the width at 4:3, at most the room high,
+    /// An image: a box across the width at 4:3, at most as high as its parent lets it be,
     /// with the decoded picture fitted into it. While the picture is on its
     /// way the box is the loading state, which shows after the debounce; a
     /// picture that is missing or refused leaves a tinted placeholder.

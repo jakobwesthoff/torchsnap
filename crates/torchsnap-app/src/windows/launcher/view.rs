@@ -52,7 +52,7 @@ pub(super) const BUSY_AFTER: Duration = Duration::from_millis(150);
 /// row.
 pub(super) const SELECTION_REST: Duration = Duration::from_millis(50);
 
-/// How long a place the room shows may wait for its item before it draws a
+/// How long a place the viewport shows may wait for its item before it draws a
 /// stand-in. A window that arrives within it draws its items with no
 /// stand-in drawn first.
 pub(super) const STAND_IN_AFTER: Duration = Duration::from_millis(120);
@@ -237,9 +237,9 @@ pub(super) struct OpenedView {
     /// asked for, though the list has them: the next ask leaves out the
     /// page above the visible places.
     short_window: bool,
-    /// Since when the room shows a place the tree does not hold.
+    /// Since when the viewport shows a place the tree does not hold.
     pub(super) missing_since: Option<Instant>,
-    /// The scrollbar beside the view's room.
+    /// The scrollbar beside the view's viewport.
     pub(super) scrollbar: ViewScrollbar,
     /// The scroll of the detail the surface shows, for Ctrl+D and Ctrl+U.
     pub(super) detail_scroll: gadget_view::DetailScroll,
@@ -406,7 +406,7 @@ impl OpenedView {
         self.detail_scroll.borrow().scroll_half_page(down, cx);
     }
 
-    /// Whether the shown list is a grid, which has a caption under the room.
+    /// Whether the shown list is a grid, which has a caption under the viewport.
     pub(super) fn shows_grid(&self) -> bool {
         self.shown_tree()
             .and_then(|tree| tree.collection())
@@ -428,17 +428,17 @@ impl OpenedView {
             })
     }
 
-    /// The view's whole height and the furthest it scrolls in `room`, as
+    /// The view's whole height and the furthest it scrolls in `viewport`, as
     /// the stops' geometry knows them.
-    fn scroll_extent(&mut self, window_height: f32) -> (f32, f32) {
+    fn scroll_extent(&mut self, viewport: f32) -> (f32, f32) {
         let (stops, layout) = self.stops();
         let geometry = StopGeometry {
             stops: &stops,
             layout: layout.as_ref(),
             measure: self.measure,
         };
-        let most = geometry.max_scroll(window_height);
-        (most + window_height, most)
+        let most = geometry.max_scroll(viewport);
+        (most + viewport, most)
     }
 
     /// The height of one wheel line: the shown list's row or cell height,
@@ -450,8 +450,8 @@ impl OpenedView {
             })
     }
 
-    /// Scrolls just enough to show the selected stop in `room`.
-    fn scroll_selected_into_view(&mut self, window_height: f32) {
+    /// Scrolls just enough to show the selected stop in `viewport`.
+    fn scroll_selected_into_view(&mut self, viewport: f32) {
         let (stops, layout) = self.stops();
         let Some(selected) = self.selected.clone() else {
             return;
@@ -461,7 +461,7 @@ impl OpenedView {
             layout: layout.as_ref(),
             measure: self.measure,
         };
-        self.scroll = geometry.scroll_to_show(&selected, self.scroll, window_height);
+        self.scroll = geometry.scroll_to_show(&selected, self.scroll, viewport);
     }
 
     /// Selects `stop` at `position` among `stops`.
@@ -477,12 +477,12 @@ impl OpenedView {
     /// for a list held whole, a tree that answers an older query, or while
     /// the window asked for last still covers the visible places with half
     /// a page to spare.
-    fn window_to_ask(&mut self, window_height: f32) -> Option<ViewWindow> {
+    fn window_to_ask(&mut self, viewport: f32) -> Option<ViewWindow> {
         let WindowedPlaces {
             visible,
             held,
             total,
-        } = self.windowed_places(window_height)?;
+        } = self.windowed_places(viewport)?;
         let page = u32::try_from(visible.len()).unwrap_or(u32::MAX).max(1);
         let near_start = held.start > 0 && visible.start < held.start + page / 2;
         let near_end = held.end < total && visible.end + page / 2 > held.end;
@@ -533,11 +533,11 @@ impl OpenedView {
         delivered < expected
     }
 
-    /// The places of a list the gadget sends in windows: those the room
+    /// The places of a list the gadget sends in windows: those the viewport
     /// shows and those the shown tree holds. `None` for a list held whole,
     /// one the launcher filters, a tree that answers an older query, or a
-    /// room that shows no place of the list.
-    fn windowed_places(&mut self, window_height: f32) -> Option<WindowedPlaces> {
+    /// viewport that shows no place of the list.
+    fn windowed_places(&mut self, viewport: f32) -> Option<WindowedPlaces> {
         if self.tree_query.as_deref() != Some(self.query.as_str()) {
             return None;
         }
@@ -549,7 +549,7 @@ impl OpenedView {
         let list_scroll = (self.scroll - self.measure.list_top).max(0.0);
         let visible = layout
             .geometry
-            .items_in(list_scroll..list_scroll + window_height);
+            .items_in(list_scroll..list_scroll + viewport);
         if visible.is_empty() {
             return None;
         }
@@ -562,19 +562,19 @@ impl OpenedView {
         })
     }
 
-    /// Whether the room shows a place the tree does not hold.
-    fn misses_shown_places(&mut self, window_height: f32) -> bool {
-        self.windowed_places(window_height).is_some_and(|places| {
+    /// Whether the viewport shows a place the tree does not hold.
+    fn misses_shown_places(&mut self, viewport: f32) -> bool {
+        self.windowed_places(viewport).is_some_and(|places| {
             places.visible.start < places.held.start || places.visible.end > places.held.end
         })
     }
 
-    /// Whether the places the room shows and the tree does not hold draw
+    /// Whether the places the viewport shows and the tree does not hold draw
     /// their stand-ins at `now`.
-    pub(super) fn stand_ins_due(&mut self, now: Instant, window_height: f32) -> bool {
+    pub(super) fn stand_ins_due(&mut self, now: Instant, viewport: f32) -> bool {
         self.missing_since
             .is_some_and(|since| now.saturating_duration_since(since) >= STAND_IN_AFTER)
-            && self.misses_shown_places(window_height)
+            && self.misses_shown_places(viewport)
     }
 
     /// Puts the selection where it belongs after the tree or the query
@@ -1126,7 +1126,7 @@ impl Launcher {
         stamp: UserStamp,
         cx: &mut Context<Self>,
     ) {
-        let window_height = self.list_window_height();
+        let viewport = self.list_viewport_height();
         let now = cx.background_executor().now();
         if self.confirm.is_some() {
             return;
@@ -1155,14 +1155,14 @@ impl Launcher {
             (Step::Left | Step::Right, None) => None,
             (Step::Next, selected) => view_stops::step(&stops, selected.as_ref(), 1),
             (Step::Previous, selected) => view_stops::step(&stops, selected.as_ref(), -1),
-            (Step::PageDown, Some(selected)) => geometry.page_down(selected, window_height),
-            (Step::PageUp, Some(selected)) => geometry.page_up(selected, window_height),
+            (Step::PageDown, Some(selected)) => geometry.page_down(selected, viewport),
+            (Step::PageUp, Some(selected)) => geometry.page_up(selected, viewport),
             (Step::PageDown | Step::PageUp, None) => stops.first(),
         };
         let Some(target) = target else {
             return;
         };
-        open.scroll = geometry.scroll_to_show(&target, open.scroll, window_height);
+        open.scroll = geometry.scroll_to_show(&target, open.scroll, viewport);
         let position = stops.position(&target).unwrap_or(0);
         open.select(Some(target), position, &stops);
         self.tell_view_selection(Some(stamp), cx);
@@ -1211,11 +1211,11 @@ impl Launcher {
 
     /// Scrolls the view to `offset`, within its height.
     pub(super) fn scroll_view_to(&mut self, offset: f32, cx: &mut Context<Self>) {
-        let window_height = self.list_window_height();
+        let viewport = self.list_viewport_height();
         let Some(open) = &mut self.view else {
             return;
         };
-        let (_, most) = open.scroll_extent(window_height);
+        let (_, most) = open.scroll_extent(viewport);
         let scroll = offset.clamp(0.0, most);
         if scroll != open.scroll {
             open.scroll = scroll;
@@ -1227,7 +1227,7 @@ impl Launcher {
     /// Applies the offset the scrollbar asked for and leaves it the
     /// metrics of this render.
     pub(super) fn follow_view_scrollbar(&mut self, cx: &mut Context<Self>) {
-        let window_height = self.list_window_height();
+        let viewport = self.list_viewport_height();
         let Some(asked) = self.view.as_ref().map(|open| open.scrollbar.take_asked()) else {
             return;
         };
@@ -1237,10 +1237,10 @@ impl Launcher {
         let Some(open) = &mut self.view else {
             return;
         };
-        let (content, _) = open.scroll_extent(window_height);
+        let (content, _) = open.scroll_extent(viewport);
         open.scrollbar.set_metrics(Metrics {
             content,
-            viewport: window_height,
+            viewport,
             offset: open.scroll,
         });
     }
@@ -1249,17 +1249,17 @@ impl Launcher {
     /// places need, if they need one, and times the stand-ins of the shown
     /// places the tree does not hold.
     pub(super) fn ask_view_window(&mut self, cx: &mut Context<Self>) {
-        let window_height = self.list_window_height();
+        let viewport = self.list_viewport_height();
         let now = cx.background_executor().now();
         let Some(open) = self.view.as_mut().filter(|open| !open.closed) else {
             return;
         };
-        if let Some(window) = open.window_to_ask(window_height) {
+        if let Some(window) = open.window_to_ask(viewport) {
             session::session(cx)
                 .port
                 .collection_window(&open.session, window);
         }
-        if !open.misses_shown_places(window_height) {
+        if !open.misses_shown_places(viewport) {
             open.missing_since = None;
             open.stand_in_timer = None;
         } else if open.missing_since.is_none() {
@@ -1272,7 +1272,7 @@ impl Launcher {
     }
 
     /// The view's layout as GPUI laid it out. A layout that differs from
-    /// the known one draws once more, so the rows the room shows follow it.
+    /// the known one draws once more, so the rows the viewport shows follow it.
     pub(super) fn view_measured(&mut self, measure: SurfaceMeasure, cx: &mut Context<Self>) {
         let Some(open) = &mut self.view else {
             return;
@@ -1281,9 +1281,9 @@ impl Launcher {
             open.measure = measure;
             // The frame of a tree with fewer places is the first to
             // measure its height; the scroll stays within it.
-            let window_height = self.list_window_height();
+            let viewport = self.list_viewport_height();
             if let Some(open) = &mut self.view {
-                let (_, most) = open.scroll_extent(window_height);
+                let (_, most) = open.scroll_extent(viewport);
                 open.scroll = open.scroll.min(most);
             }
             self.ask_view_window(cx);
@@ -1295,7 +1295,7 @@ impl Launcher {
     /// last frame laid it out, and before the first frame the whole card's,
     /// which is more than the pane can have. The surface keeps what stands
     /// above the list short enough to leave the list one row.
-    pub(super) fn list_window_height(&self) -> f32 {
+    pub(super) fn list_viewport_height(&self) -> f32 {
         self.view
             .as_ref()
             .and_then(|open| open.measure.list_viewport)
@@ -1374,7 +1374,7 @@ impl Launcher {
             } => {
                 let name = gadget_effects::gadget_name(&gadget, cx);
                 let now = cx.background_executor().now();
-                let window_height = self.list_window_height();
+                let viewport = self.list_viewport_height();
                 let Some(open) = self.view.as_mut() else {
                     return;
                 };
@@ -1449,10 +1449,10 @@ impl Launcher {
                         .asked_window
                         .is_some_and(|(start, count)| open.came_short(start, count));
                     open.asked_window = None;
-                    let (_, most) = open.scroll_extent(window_height);
+                    let (_, most) = open.scroll_extent(viewport);
                     open.scroll = open.scroll.min(most);
                     if matches!(open.selected, Some(StopKey::Pending(_))) {
-                        open.scroll_selected_into_view(window_height);
+                        open.scroll_selected_into_view(viewport);
                     }
                 }
                 self.tell_view_selection(None, cx);
@@ -1632,7 +1632,7 @@ impl Launcher {
     /// the view shows it. The move holds the dwell when the gadget's call
     /// was its own change, not the answer to the user's input.
     fn select_asked(&mut self, key: &str, gadget_initiated: bool, cx: &mut Context<Self>) {
-        let window_height = self.list_window_height();
+        let viewport = self.list_viewport_height();
         let now = cx.background_executor().now();
         let Some(open) = &mut self.view else {
             return;
@@ -1660,7 +1660,7 @@ impl Launcher {
             layout: layout.as_ref(),
             measure: open.measure,
         };
-        open.scroll = geometry.scroll_to_show(&target, open.scroll, window_height);
+        open.scroll = geometry.scroll_to_show(&target, open.scroll, viewport);
         open.remembered = None;
         open.selected_index = select_index.or_else(|| stops.place(&target));
         open.selected_position = position;

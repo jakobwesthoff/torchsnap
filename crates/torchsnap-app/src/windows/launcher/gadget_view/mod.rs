@@ -186,7 +186,7 @@ pub struct ViewSurface<I: Eq + Hash + Clone + 'static> {
     filtered: Option<Arc<Filtered>>,
     selected: Option<SurfaceStop>,
     scroll: f32,
-    window_height: f32,
+    viewport: f32,
     /// Where the list starts below the surface's top, as the last frame
     /// laid it out.
     list_top: f32,
@@ -227,14 +227,14 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         view: Arc<ValidView<I>>,
         icons: HashMap<I, InlineIcon>,
         time_source: Arc<dyn TimeSource>,
-        window_height: f32,
+        viewport: f32,
     ) -> Self {
         Self {
             view,
             filtered: None,
             selected: None,
             scroll: 0.0,
-            window_height,
+            viewport,
             list_top: 0.0,
             list_viewport: None,
             stand_ins: false,
@@ -287,8 +287,8 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
     /// The list's own scroll and visible height, for a list that scrolls
     /// apart from the surface.
     #[must_use]
-    pub fn list_viewport(mut self, scroll: f32, window_height: f32) -> Self {
-        self.list_viewport = Some((scroll.max(0.0), window_height));
+    pub fn list_viewport(mut self, scroll: f32, viewport: f32) -> Self {
+        self.list_viewport = Some((scroll.max(0.0), viewport));
         self
     }
 
@@ -1099,10 +1099,10 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         // The list scrolls with the surface, unless it has a viewport of
         // its own: the room shows it from the surface's scroll less the
         // list's own top.
-        let (scroll, window_height) = self
+        let (scroll, viewport) = self
             .list_viewport
-            .unwrap_or((self.scroll - self.list_top, self.window_height));
-        let Built { rows, above, below } = built(&geometry, scroll, window_height);
+            .unwrap_or((self.scroll - self.list_top, self.viewport));
+        let Built { rows, above, below } = built(&geometry, scroll, viewport);
         if let LayoutGeometry::Grid(grid) = layout {
             let frame = GridFrame {
                 collection,

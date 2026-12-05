@@ -206,12 +206,12 @@ impl Launcher {
         let Some(from) = from else {
             return;
         };
-        let window_height = self.list.page_size() as f32 * ResultStops::row_height();
+        let page_height = self.list.page_size() as f32 * ResultStops::row_height();
         let geometry = rows.geometry();
         let target = if down {
-            geometry.page_down(&from, window_height)
+            geometry.page_down(&from, page_height)
         } else {
-            geometry.page_up(&from, window_height)
+            geometry.page_up(&from, page_height)
         };
         match target.map(|target| (rows.row_of(&target), target)) {
             Some((Some(row), _)) => {

@@ -50,8 +50,8 @@ impl RenderOnce for ViewPanel {
             .child(div().h(px(1.)).bg(palette.border))
             .child(
                 div()
-                    .id("gadget-view-room")
-                    .debug_selector(|| "gadget-view-room".into())
+                    .id("view-area")
+                    .debug_selector(|| "view-area".into())
                     // Focus on a control of the view takes the arrows and
                     // Return from the launcher's bindings, in the very key
                     // that follows a Tab.
@@ -83,13 +83,13 @@ impl Launcher {
     pub(super) fn view_panel(&mut self, window: &Window, cx: &mut Context<Self>) -> ViewPanel {
         self.follow_view_scrollbar(cx);
         let in_content = self.content_focused(window, cx);
-        let list_window = self.list_window_height();
+        let list_viewport = self.list_viewport_height();
         let filtered = self.view.as_mut().and_then(view::OpenedView::filtered);
         let now = cx.background_executor().now();
         let stand_ins = self
             .view
             .as_mut()
-            .is_some_and(|open| open.stand_ins_due(now, list_window));
+            .is_some_and(|open| open.stand_ins_due(now, list_viewport));
         let open = self
             .view
             .as_ref()
@@ -112,7 +112,7 @@ impl Launcher {
                 Arc::clone(tree),
                 icons,
                 self.time_source.clone(),
-                list_window,
+                list_viewport,
             )
             .session(open.session.id)
             .detail_scroll(open.detail_scroll.clone())
@@ -169,9 +169,9 @@ impl Launcher {
         let surface = surface.map(|surface| {
             surface
                 .pane_overlay(scrollbar)
-                .list_viewport(list_scroll, list_window)
+                .list_viewport(list_scroll, list_viewport)
         });
-        // A grid names its selected cell on a line under the room, which
+        // A grid names its selected cell on a line under the list, which
         // stays in sight however far the grid scrolls.
         let caption = open.shows_grid().then(|| {
             let line = open
