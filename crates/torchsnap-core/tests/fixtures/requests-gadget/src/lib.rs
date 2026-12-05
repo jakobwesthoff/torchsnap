@@ -48,6 +48,21 @@ fn try_sleep() -> String {
     }
 }
 
+/// What the settings action `item` answers.
+fn settings_action_effects(item: &str) -> Vec<Effect> {
+    match item {
+        "blank" => vec![Effect::ShowMessage("  ".to_owned())],
+        "dismiss" => vec![Effect::Dismiss],
+        "problem" => vec![Effect::ReportProblem("it broke".to_owned())],
+        "refresh" => vec![Effect::RefreshSearch],
+        "two-messages" => vec![
+            Effect::ShowMessage("first failure".to_owned()),
+            Effect::ShowMessage("second failure".to_owned()),
+        ],
+        _ => Vec::new(),
+    }
+}
+
 impl LifecycleGuest for RequestsGadget {
     fn enable() -> Result<(), String> {
         Ok(())
@@ -107,9 +122,18 @@ impl GadgetEventsGuest for RequestsGadget {
         }
     }
 
-    fn update(_events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
+    fn update(events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
+        // A settings action answers the effects its name says, unfiltered:
+        // the SDK would have judged some of them before the host sees them.
+        let effects = events
+            .iter()
+            .flat_map(|event| match event {
+                GadgetEvent::SettingsAction(item) => settings_action_effects(item),
+                _ => Vec::new(),
+            })
+            .collect();
         Ok(GadgetUpdate {
-            effects: Vec::new(),
+            effects,
             subscriptions: Vec::new(),
             wake: Vec::new(),
             wake_gadget: false,

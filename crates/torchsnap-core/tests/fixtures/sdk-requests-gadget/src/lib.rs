@@ -6,8 +6,7 @@
 // SDK requests gadget
 //
 // Sleeps from `start` and fetches a URL on command or when the
-// shortcut `ping` is pressed. A settings action answers the effect
-// its name says. The answer to a finished fetch is
+// shortcut `ping` is pressed. The answer to a finished fetch is
 // `dismiss`. It uses the `requests` import and no other
 // capability, and its manifest declares no website metadata.
 // =========================================================
@@ -66,17 +65,6 @@ impl Gadget for SdkRequests {
         match event {
             GadgetEvent::Msg(Msg::Fetch(url)) => fetch("fetch", url),
             GadgetEvent::Shortcut(_) => fetch("shortcut", NOWHERE.to_owned()),
-            GadgetEvent::SettingsAction(item) => match item.as_str() {
-                "problem" => Cmd::report_problem("it broke"),
-                "refresh" => Cmd::refresh_search(),
-                "dismiss" => Cmd::dismiss(),
-                "blank" => Cmd::show_message("  "),
-                "two-messages" => Cmd::batch([
-                    Cmd::show_message("first failure"),
-                    Cmd::show_message("second failure"),
-                ]),
-                _ => Cmd::none(),
-            },
             GadgetEvent::Msg(Msg::Done(text)) if text.starts_with("fetched") => Cmd::dismiss(),
             _ => Cmd::none(),
         }

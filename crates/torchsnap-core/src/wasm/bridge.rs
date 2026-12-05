@@ -38,6 +38,7 @@ use crate::console::{Level, Log};
 use super::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use super::bindings::outcome_of;
 use super::guest_lane::{GuestLane, GuestTarget, LaneLink, RuntimeTimers, SlotLinks};
+use super::judge::judge_settings_action;
 use super::runtime::clock::SystemClock;
 use super::runtime::instance::{GuestCallFailed, is_guest_call_failure};
 use super::runtime::lane::{Event, GadgetLane, LaneConfig, LaneError, LaneTarget, Queued};
@@ -123,6 +124,9 @@ pub struct WasmGadgetBridge {
 /// What a test runs in `enable()` before the instance exists.
 #[cfg(test)]
 type BeforeInstance = Box<dyn Fn(&WasmGadgetBridge) + Send + Sync>;
+
+/// What a settings page shows for an action that failed without saying why.
+const SETTINGS_ACTION_FAILED: &str = "The settings action failed";
 
 /// How long a lane call has run when the host stops waiting behind it.
 #[derive(Clone, Copy)]
@@ -1321,21 +1325,39 @@ impl Gadget for WasmGadgetBridge {
             .collect())
     }
 
-    /// The text of the `show-message` effect is the failure the action
-    /// reports; no other effect has a place on a settings page.
+    /// The text of the first `show-message` is the failure the action
+    /// reports. A problem report and a request to search again go to the
+    /// host as the effects of a call with no user stamp. The other effects
+    /// have no place on a settings page.
     fn settings_action(&self, item: &str) -> anyhow::Result<crate::gadgets::SettingsActionReply> {
         let update = self.run_alone(
             "settings_action",
             Event::SettingsAction(item.to_owned()),
             None,
         )?;
-        let message = outcome_of(update.effects, &self.console)
-            .effects
-            .into_iter()
-            .find_map(|effect| match effect {
-                crate::commands::types::Effect::ShowMessage(text) => Some(text),
-                _ => None,
-            });
+        let judged = judge_settings_action(outcome_of(update.effects, &self.console).effects);
+        for (name, count) in &judged.dropped {
+            crate::record!(
+                self.console,
+                Warn,
+                "gadget.effect",
+                effect = *name,
+                count = *count as u64;
+                "Dropped {count} {name} effect(s) of a settings action: they have no meaning there"
+            );
+        }
+        if !judged.honoured.is_empty() {
+            self.slot.honour(None, judged.honoured);
+        }
+        // A blank text would read as success on the page, which shows the
+        // message as the item's error only when there is one.
+        let message = judged.message.map(|text| {
+            if text.trim().is_empty() {
+                SETTINGS_ACTION_FAILED.to_owned()
+            } else {
+                text
+            }
+        });
         Ok(crate::gadgets::SettingsActionReply { message })
     }
 
@@ -2184,6 +2206,152 @@ mod tests {
         Gadget::set_effect_sink(&bridge, Arc::new(RecordingSink(Mutex::new(sender))));
         Gadget::enable(&bridge).expect("the fixture enables");
         (bridge, receiver)
+    }
+
+    /// The requests fixture `fixture`, enabled, with an http cap open to
+    /// every origin and a sink that records what the gadget's background
+    /// calls ask the host to do.
+    fn requests_bridge(
+        fixture: &str,
+        dir: &std::path::Path,
+        context: LogContext,
+    ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
+        let caps = Arc::new(crate::caps::ProvisionedCaps {
+            http: Some(Arc::new(crate::caps::HttpCap::with_client(
+                vec!["*".into()],
+                Arc::new(crate::network::Http::new()),
+            ))),
+            ..test_caps_inner()
+        });
+        let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
+            DirectorySource::open(std::path::Path::new(FIXTURE_ROOT).join(fixture))
+                .expect("open the fixture"),
+        );
+        let manifest = source.manifest().clone();
+        let bridge = WasmGadgetBridge::new(manifest, test_runtime(), context, source, dir, caps)
+            .expect("bridge construction");
+        let (sender, receiver) = std::sync::mpsc::channel();
+        Gadget::set_effect_sink(&bridge, Arc::new(RecordingSink(Mutex::new(sender))));
+        Gadget::enable(&bridge).expect("the fixture enables");
+        (bridge, receiver)
+    }
+
+    #[test]
+    fn a_stamped_shortcut_lends_its_stamp_to_the_request_it_starts() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, receiver) = requests_bridge(
+            "sdk-requests-gadget",
+            tmp.path(),
+            LogContext::test_context(),
+        );
+        let stamp = crate::gadgets::UserStamp {
+            value: 9,
+            user_event_at: std::time::Instant::now(),
+        };
+
+        Gadget::handle_shortcut_stamped(&bridge, "ping", Some(stamp)).expect("the shortcut runs");
+
+        let (gadget, applied, effects) = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the dismiss of the finished request arrives");
+        assert_eq!(gadget, "sdk-requests-gadget");
+        assert_eq!(applied, Some(stamp));
+        assert_eq!(effects, vec![Effect::Dismiss]);
+    }
+
+    /// The warnings the console holds about effects.
+    fn effect_warnings(collector: &crate::console::Collector) -> Vec<String> {
+        collector
+            .records()
+            .iter()
+            .filter(|record| record.level == Level::Warn && record.target == "gadget.effect")
+            .map(|record| record.message.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_settings_action_that_reports_a_problem_hands_it_to_the_host() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, receiver) =
+            requests_bridge("requests-gadget", tmp.path(), LogContext::test_context());
+
+        let reply = Gadget::settings_action(&bridge, "problem").expect("the action runs");
+
+        assert_eq!(reply.message, None, "a problem is no failure of the action");
+        let (gadget, applied, effects) = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the problem reaches the host");
+        assert_eq!(gadget, "requests-gadget");
+        assert_eq!(applied, None);
+        assert_eq!(effects, vec![Effect::ReportProblem("it broke".to_owned())]);
+    }
+
+    #[test]
+    fn a_settings_action_that_asks_to_search_again_hands_it_to_the_host() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, receiver) =
+            requests_bridge("requests-gadget", tmp.path(), LogContext::test_context());
+
+        Gadget::settings_action(&bridge, "refresh").expect("the action runs");
+
+        let (_, applied, effects) = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the refresh reaches the host");
+        assert_eq!(applied, None);
+        assert_eq!(effects, vec![Effect::RefreshSearch]);
+    }
+
+    #[test]
+    fn a_settings_action_drops_an_effect_it_has_no_use_for_and_warns_once_by_kind() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (context, collector) = LogContext::test_context_collecting();
+        let (bridge, receiver) = requests_bridge("requests-gadget", tmp.path(), context);
+
+        let reply = Gadget::settings_action(&bridge, "dismiss").expect("the action runs");
+
+        assert_eq!(reply.message, None);
+        assert!(receiver.try_recv().is_err(), "a dismiss reaches nobody");
+        let warned = effect_warnings(&collector);
+        assert_eq!(warned.len(), 1, "{warned:?}");
+        assert!(warned[0].contains("dismiss"), "{warned:?}");
+    }
+
+    #[test]
+    fn a_second_message_of_a_settings_action_is_dropped_with_a_warning() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (context, collector) = LogContext::test_context_collecting();
+        let (bridge, _receiver) = requests_bridge("requests-gadget", tmp.path(), context);
+
+        let reply = Gadget::settings_action(&bridge, "two-messages").expect("the action runs");
+
+        assert_eq!(reply.message.as_deref(), Some("first failure"));
+        let warned = effect_warnings(&collector);
+        assert_eq!(warned.len(), 1, "{warned:?}");
+        assert!(warned[0].contains("show-message"), "{warned:?}");
+    }
+
+    #[test]
+    fn a_blank_message_of_a_settings_action_is_still_a_failure() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("requests-gadget", tmp.path());
+
+        let reply = Gadget::settings_action(&bridge, "blank").expect("the action runs");
+
+        assert_eq!(reply.message.as_deref(), Some("The settings action failed"));
+    }
+
+    #[test]
+    fn stats_wait_behind_the_setting_change_queued_before_them() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _receiver) = async_bridge(tmp.path());
+
+        // No wait for the lane to go idle: the stats call has to queue
+        // behind the change.
+        Gadget::setting_changed(&bridge, "volume", serde_json::json!(7));
+        let rows = Gadget::stats(&bridge, "log").expect("the fixture answers stats");
+
+        let logged: Vec<&str> = rows.iter().map(|row| row.value.as_str()).collect();
+        assert_eq!(logged, ["setting volume=7"]);
     }
 
     #[test]

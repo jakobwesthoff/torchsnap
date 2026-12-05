@@ -9,3 +9,7 @@ test sees which exports the host lets start a request.
   as the row `start`. The item `log` answers what `describe` recorded, one
   row per line.
 - A search for `go` starts a sleep and answers nothing.
+- A settings action answers effects by its name, as the guest gives them:
+  `blank` a `show-message` of white space, `dismiss` a `dismiss`, `problem`
+  a `report-problem` ("it broke"), `refresh` a `refresh-search` and
+  `two-messages` two `show-message` effects.

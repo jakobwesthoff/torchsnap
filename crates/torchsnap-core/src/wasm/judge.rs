@@ -25,6 +25,47 @@ pub(crate) struct Judged {
     pub(crate) dropped: Vec<(&'static str, usize)>,
 }
 
+/// What the host does with the effects a settings page action answered.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct JudgedAction {
+    /// The text of the first `show-message`: the action's failure.
+    pub(crate) message: Option<String>,
+    /// The effects that concern the gadget as a whole, in the order the
+    /// gadget gave them.
+    pub(crate) honoured: Vec<Effect>,
+    /// How many effects of each kind were dropped, in order of first
+    /// appearance. The caller writes one warn record per kind.
+    pub(crate) dropped: Vec<(&'static str, usize)>,
+}
+
+/// Judges the effects of a settings page action. The user is in Settings,
+/// so a `show-message` is the action's failure and `open-settings` has
+/// nothing left to open. A problem report and a request to search again
+/// concern the gadget and are honoured as in a background call. Everything
+/// else, a second message included, is dropped.
+pub(crate) fn judge_settings_action(effects: Vec<Effect>) -> JudgedAction {
+    let mut judged = JudgedAction::default();
+    for effect in effects {
+        match effect {
+            Effect::ShowMessage(text) if judged.message.is_none() => {
+                judged.message = Some(text);
+            }
+            Effect::RefreshSearch | Effect::ReportProblem(_) => judged.honoured.push(effect),
+            Effect::OpenSettings => {}
+            other => note_dropped(&mut judged.dropped, other.name()),
+        }
+    }
+    judged
+}
+
+/// Counts one more dropped effect of kind `name`.
+fn note_dropped(dropped: &mut Vec<(&'static str, usize)>, name: &'static str) {
+    match dropped.iter_mut().find(|(known, _)| *known == name) {
+        Some((_, count)) => *count += 1,
+        None => dropped.push((name, 1)),
+    }
+}
+
 /// Judges the effects of a background call. `stamped` is whether the call
 /// descends from a user event that is still recent: then a `dismiss` or a
 /// `show-message` is the answer to what the user just did. Without it only
@@ -45,11 +86,7 @@ pub(crate) fn judge_background(stamped: bool, effects: Vec<Effect>) -> Judged {
             judged.honoured.push(effect);
             continue;
         }
-        let name = effect.name();
-        match judged.dropped.iter_mut().find(|(known, _)| *known == name) {
-            Some((_, count)) => *count += 1,
-            None => judged.dropped.push((name, 1)),
-        }
+        note_dropped(&mut judged.dropped, effect.name());
     }
     judged
 }
@@ -124,6 +161,48 @@ mod tests {
                 "extension"
             ]
         );
+    }
+
+    #[test]
+    fn a_settings_action_takes_the_first_message_and_the_gadget_wide_effects() {
+        let judged = judge_settings_action(every_effect());
+
+        assert_eq!(judged.message.as_deref(), Some("done"));
+        assert_eq!(
+            judged.honoured,
+            vec![Effect::RefreshSearch, Effect::ReportProblem("lost".into())]
+        );
+        let names: Vec<_> = judged.dropped.iter().map(|(name, _)| *name).collect();
+        assert_eq!(
+            names,
+            [
+                "dismiss",
+                "close",
+                "open-view",
+                "set-query",
+                "select",
+                "extension"
+            ],
+            "open-settings has nothing to open on a settings page and is not reported"
+        );
+    }
+
+    #[test]
+    fn a_second_message_of_a_settings_action_is_dropped_and_counted() {
+        let judged = judge_settings_action(vec![
+            Effect::ShowMessage("first".into()),
+            Effect::ShowMessage("second".into()),
+            Effect::ShowMessage("third".into()),
+        ]);
+
+        assert_eq!(judged.message.as_deref(), Some("first"));
+        assert!(judged.honoured.is_empty());
+        assert_eq!(judged.dropped, vec![("show-message", 2)]);
+    }
+
+    #[test]
+    fn a_settings_action_with_no_effects_gives_an_empty_verdict() {
+        assert_eq!(judge_settings_action(Vec::new()), JudgedAction::default());
     }
 
     #[test]
