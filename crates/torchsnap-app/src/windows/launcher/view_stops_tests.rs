@@ -285,6 +285,10 @@ fn a_stops_footer_lists_its_filled_slots_under_its_title() {
     assert_eq!(launcher_slot(Slot::OpenSettings), ActionSlot::OpenSettings);
 }
 
+fn stop_path(stop: &StopKey, view: &ValidView<EntryIcon>, slot: ActionSlot) -> Option<String> {
+    stop_action(stop, view, slot).map(|action| action.path)
+}
+
 #[test]
 fn a_slots_path_is_the_stops_own_and_an_unfilled_slot_has_none() {
     let view = calc_view(&names(&["apple"]), &names(&["hammer"]));
@@ -341,4 +345,29 @@ fn a_stops_fingerprint_follows_what_it_shows_and_a_missing_stop_has_none() {
     assert_eq!(stop_fingerprint(&item_stop("pear"), &before), None);
     assert!(stop_fingerprint(&StopKey::Inline("result".into()), &before).is_some());
     assert_eq!(stop_fingerprint(&StopKey::Empty, &before), None);
+}
+
+#[test]
+fn a_stop_action_says_whether_it_asks_for_a_confirmation() {
+    let books = names(&["dune"]);
+    let node: ui::Node<String> = ui::list("Books")
+        .items(
+            &books,
+            |book| book.as_str(),
+            |book| {
+                ui::item(book.as_str(), book.as_str())
+                    .primary("Open", format!("open {book}"))
+                    .delete(
+                        torchsnap_gadget_ui::Action::new(format!("delete {book}")).destructive(),
+                    )
+            },
+        )
+        .into();
+    let view = view_of(node);
+    let dune = item_stop("dune");
+    let delete = stop_action(&dune, &view, ActionSlot::Delete).expect("filled");
+    let open = stop_action(&dune, &view, ActionSlot::Primary).expect("filled");
+    assert!(delete.destructive);
+    assert!(!open.destructive);
+    assert_eq!(delete.path, open.path, "both run on the same stop");
 }

@@ -110,6 +110,13 @@ impl Launcher {
 
     /// The field's text after the prefix, and how the launcher's state
     /// came about.
+    /// Whether a host overlay waits in the view's place.
+    fn overlay_open(&self) -> bool {
+        self.view
+            .as_ref()
+            .is_some_and(|open| open.confirm.is_some())
+    }
+
     fn escape_inputs(&self) -> (String, Activation) {
         match &self.view {
             Some(open) => (open.query.clone(), open.activation.clone()),
@@ -130,7 +137,7 @@ impl Launcher {
     pub(super) fn escape_outcome(&self) -> EscapeOutcome {
         let (query, activation) = self.escape_inputs();
         escape::escape_outcome(&EscapeState {
-            overlay_open: false,
+            overlay_open: self.overlay_open(),
             focus_in_surface: false,
             query_after_prefix: &query,
             activation: &activation,
@@ -160,8 +167,9 @@ impl Launcher {
             }
             EscapeOutcome::Dismiss => cx.defer(session::dismiss),
             EscapeOutcome::Back => self.go_back(window, cx),
-            // Overlays and focusable content arrive with later steps.
-            EscapeOutcome::CloseOverlay | EscapeOutcome::FocusQuery => {}
+            EscapeOutcome::CloseOverlay => self.cancel_confirmation(cx),
+            // Focus never leaves the field yet (D14).
+            EscapeOutcome::FocusQuery => {}
         }
     }
 

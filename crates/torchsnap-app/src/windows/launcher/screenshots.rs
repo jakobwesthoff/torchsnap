@@ -385,6 +385,8 @@ enum ViewScene {
     Busy,
     /// The host refused the tree for a new query.
     Error,
+    /// A destructive Delete waits for the user's confirmation.
+    Confirm,
 }
 
 /// The tree of `scene`, as the host's validator passes it.
@@ -407,15 +409,24 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
                 },
             ))
             .into(),
-        ViewScene::Sections => {
+        ViewScene::Sections | ViewScene::Confirm => {
             let today = [("Standup notes", "Team"), ("Grocery list", "Home")];
             let older = [("Trip ideas", "Travel")];
+            // The confirmation scene's notes delete after asking.
+            let deletes = matches!(scene, ViewScene::Confirm);
             let row = |(title, tag): &(&str, &str)| {
-                ui::item(*title, *title)
+                let row = ui::item(*title, *title)
                     .subtitle("Edited 2 hours ago")
                     .icon(torchsnap_gadget_ui::Icon::HeroIcon("document-text".into()))
                     .accessory(ui::Accessory::badge(*tag, ui::Tone::Accent))
-                    .primary("Open", format!("open {title}"))
+                    .primary("Open", format!("open {title}"));
+                if deletes {
+                    row.delete(
+                        torchsnap_gadget_ui::Action::new(format!("delete {title}")).destructive(),
+                    )
+                } else {
+                    row
+                }
             };
             ui::list("Notes")
                 .section("Today", &today, |(title, _)| title, row)
@@ -531,6 +542,23 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                 }
                 ViewScene::Calc | ViewScene::Sections | ViewScene::Empty => {
                     backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                }
+                ViewScene::Confirm => {
+                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    cx.run_until_parked();
+                    // The tree has to be painted before its action runs.
+                    handle
+                        .update(cx, |_, window, _| window.refresh())
+                        .expect("the window is open");
+                    cx.run_until_parked();
+                    handle
+                        .update(cx, |_, window, cx| {
+                            window.dispatch_action(
+                                Box::new(super::actions::RunSlot(ActionSlot::Delete)),
+                                cx,
+                            );
+                        })
+                        .expect("the window is open");
                 }
             }
             cx.run_until_parked();
@@ -1241,6 +1269,26 @@ fn launcher_view_busy_dark() {
         &references(),
         "launcher-view-busy-dark",
         &launcher_view(WindowAppearance::Dark, ViewScene::Busy),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_confirm_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-confirm-light",
+        &launcher_view(WindowAppearance::Light, ViewScene::Confirm),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_confirm_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-confirm-dark",
+        &launcher_view(WindowAppearance::Dark, ViewScene::Confirm),
         Tolerance::EXACT,
     );
 }

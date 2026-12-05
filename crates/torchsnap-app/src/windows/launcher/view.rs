@@ -21,6 +21,7 @@ use torchsnap_core::gadgets::UserStamp;
 use torchsnap_gadget_ui::filter::Filtered;
 
 use super::actions::Step;
+use super::confirm::Confirmation;
 use super::escape::{self, Activation, EscapeOutcome, EscapeState};
 use super::view_stack::{OpenOrigin, RequestedView};
 use super::view_stops::{self, StopGeometry, StopKey};
@@ -30,7 +31,7 @@ use crate::ports::launcher::{
     OpenViewRequest, Route, ViewEnd, ViewInput, ViewMessage, ViewRefused, ViewSession, ViewTree,
 };
 use crate::shared::gadget_view::{self, ListLayout, SurfaceMeasure, SurfaceStop};
-use crate::shared::launcher_parts::slots::FooterState;
+use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::views::activation::UserActivation;
@@ -178,6 +179,8 @@ pub(super) struct OpenedView {
     /// input: a `select`, or a tree that did not answer them and took the
     /// selected key away.
     host_moved: bool,
+    /// The destructive action that waits for the user's confirmation.
+    pub(super) confirm: Option<Confirmation>,
     /// Draws the busy indicator once [`BUSY_AFTER`] has passed.
     busy_timer: Option<Task<()>>,
     /// Hands the session's messages to the launcher.
@@ -311,6 +314,16 @@ impl OpenedView {
 
     /// The footer for the selected stop: its filled slots.
     pub(super) fn footer_state(&self) -> FooterState {
+        if let Some(confirm) = &self.confirm {
+            // Return confirms; Escape's hint, "Cancel", follows.
+            return FooterState {
+                primary: Some(slots::Hint {
+                    combo: slots::slot_key(ActionSlot::Primary),
+                    label: confirm.label.clone(),
+                }),
+                hints: Vec::new(),
+            };
+        }
         let (actions, title) = self.selected_actions();
         FooterState::for_entry(&actions, &title)
     }
@@ -568,6 +581,7 @@ impl Launcher {
             last_change: None,
             input_at: None,
             host_moved: false,
+            confirm: None,
             busy_timer: Some(self.busy_timer(cx)),
             _pump: pump,
         });
@@ -590,6 +604,8 @@ impl Launcher {
             return;
         };
         open.user_input(now);
+        // Typing answers no confirmation: it goes unanswered.
+        open.confirm = None;
         open.query.clone_from(&query);
         // A new query selects its initial stop again.
         open.settle_selection(true);
@@ -668,7 +684,7 @@ impl Launcher {
     ) {
         let room = self.view_room();
         let now = cx.background_executor().now();
-        let Some(open) = &mut self.view else {
+        let Some(open) = self.view.as_mut().filter(|open| open.confirm.is_none()) else {
             return;
         };
         open.user_input(now);
@@ -700,7 +716,7 @@ impl Launcher {
     /// The pointer arrived on a stop of the view: it takes the selection.
     pub(super) fn hover_view_stop(&mut self, stop: SurfaceStop, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
-        let Some(open) = &mut self.view else {
+        let Some(open) = self.view.as_mut().filter(|open| open.confirm.is_none()) else {
             return;
         };
         let Some(key) = open
@@ -810,6 +826,18 @@ impl Launcher {
                 // first tree of a rebuild that lacks the remembered stop.
                 if !first_tree && !answers_input && open.selected != before {
                     open.host_moved = true;
+                }
+                // A tree that took the stop away or changed what it reads
+                // or runs ends the confirmation unanswered; one that left it
+                // as it was, such as a timer's tick, keeps it.
+                let stop_changed = open.confirm.as_ref().is_some_and(|confirm| {
+                    open.shown_tree().is_some_and(|tree| {
+                        view_stops::stop_fingerprint(&confirm.stop, tree)
+                            .is_none_or(|print| Some(print) != confirm.fingerprint)
+                    })
+                });
+                if stop_changed {
+                    open.confirm = None;
                 }
                 if first_tree && let Some(remembered) = open.remembered.take() {
                     open.select_if_present(remembered.clone());
@@ -1023,16 +1051,24 @@ impl Launcher {
         let Some(open) = &mut self.view else {
             return;
         };
+        // While a confirmation waits, Return confirms it and the other
+        // slot keys do nothing.
+        if open.confirm.is_some() {
+            if slot == ActionSlot::Primary {
+                self.confirm_view_action(activation, cx);
+            }
+            return;
+        }
         let Some((version, tree)) = open.painted.clone() else {
             return;
         };
-        let Some(path) = open
-            .selected
-            .as_ref()
-            .and_then(|stop| view_stops::stop_path(stop, &tree, slot))
-        else {
+        let Some((stop, action)) = open.selected.clone().and_then(|stop| {
+            let action = view_stops::stop_action(&stop, &tree, slot)?;
+            Some((stop, action))
+        }) else {
             return;
         };
+        let path = action.path;
         if open.in_dwell(now) {
             // The footer clears itself on a key press, after the action of
             // the key ran, so the line is set once that is over.
@@ -1046,6 +1082,25 @@ impl Launcher {
             return;
         }
         open.user_input(now);
+        if action.destructive {
+            let (actions, title) = view_stops::stop_actions(&stop, &tree).unwrap_or_default();
+            let label = actions
+                .iter()
+                .find(|filled| filled.slot == slot)
+                .map(|filled| slots::action_label(filled, &title))
+                .unwrap_or_else(|| title.clone());
+            open.confirm = Some(Confirmation {
+                version,
+                fingerprint: view_stops::stop_fingerprint(&stop, &tree),
+                path,
+                slot,
+                stop,
+                label,
+                title,
+            });
+            cx.notify();
+            return;
+        }
         let id = open.session.id;
         self.send_held_selection(id, cx);
         let Some(open) = &self.view else {
@@ -1057,6 +1112,54 @@ impl Launcher {
                 .activate(&open.session, version, &path, slot, activation);
         if !ran {
             log::debug!("the host dropped the activation of {path} in view session {id}");
+        }
+    }
+
+    /// Runs the destructive action that waited, as the user's fresh
+    /// `activation` confirmed it: the action of the tree version the user
+    /// saw when it opened, which the host drops when it no longer holds it.
+    fn confirm_view_action(&mut self, activation: UserActivation, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let Some(open) = &mut self.view else {
+            return;
+        };
+        let Some(confirmation) = open.confirm.take() else {
+            return;
+        };
+        open.user_input(now);
+        let id = open.session.id;
+        self.send_held_selection(id, cx);
+        let Some(open) = &self.view else {
+            return;
+        };
+        let ran = session::session(cx).port.activate(
+            &open.session,
+            confirmation.version,
+            &confirmation.path,
+            confirmation.slot,
+            activation,
+        );
+        if !ran {
+            log::debug!(
+                "the host dropped the confirmed activation of {} in view session {id}",
+                confirmation.path
+            );
+        }
+        cx.notify();
+    }
+
+    /// The Confirm button: a click is the user's input that confirms.
+    pub(super) fn click_confirm(&mut self, cx: &mut Context<Self>) {
+        let activation = UserActivation::from_user_input(session::interaction(cx).bump());
+        self.confirm_view_action(activation, cx);
+    }
+
+    /// Closes the confirmation without running its action.
+    pub(super) fn cancel_confirmation(&mut self, cx: &mut Context<Self>) {
+        if let Some(open) = &mut self.view
+            && open.confirm.take().is_some()
+        {
+            cx.notify();
         }
     }
 

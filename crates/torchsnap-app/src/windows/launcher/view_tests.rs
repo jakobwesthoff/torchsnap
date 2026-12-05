@@ -1427,7 +1427,9 @@ fn activations(calls: &[ViewCall]) -> Vec<(u64, String, ActionSlot)> {
 }
 
 fn path_of(tree: &ViewTree, stop: &StopKey, slot: ActionSlot) -> String {
-    view_stops::stop_path(stop, tree, slot).expect("the stop fills the slot")
+    view_stops::stop_action(stop, tree, slot)
+        .expect("the stop fills the slot")
+        .path
 }
 
 /// A launcher on `=` whose first tree, answering the open, is the fruit
@@ -2278,4 +2280,250 @@ fn a_dismiss_of_the_latest_interaction_hides_the_launcher(cx: &mut TestAppContex
     );
     window.run_until_parked();
     assert!(!cx.update(|cx| session::is_visible(cx)));
+}
+
+// =========================================================
+// Confirming a destructive action (A32 to A34)
+// =========================================================
+
+/// Books with a destructive Delete each; `subtitle` is what each row reads
+/// below its title.
+fn trash_view(books: &[&str], subtitle: &str) -> Arc<ViewTree> {
+    let books: Vec<String> = books.iter().map(|book| (*book).to_owned()).collect();
+    let node: ui::Node<String> = ui::list("Books")
+        .items(
+            &books,
+            |book| book.as_str(),
+            |book| {
+                ui::item(book.as_str(), book.as_str())
+                    .subtitle(subtitle)
+                    .primary("Open", format!("open {book}"))
+                    .delete(
+                        torchsnap_gadget_ui::Action::new(format!("delete {book}")).destructive(),
+                    )
+            },
+        )
+        .into();
+    Arc::new(
+        node.validate_view_with(|message| Ok(message.clone()))
+            .expect("a valid view")
+            .value
+            .map_icons(&mut |icon| match icon {
+                Icon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
+                _ => None,
+            }),
+    )
+}
+
+/// A launcher on `=` showing the books, painted and past any dwell.
+fn on_trash<'a>(
+    port: &Arc<ViewPort>,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Launcher>, &'a mut VisualTestContext) {
+    let (launcher, cx) = launcher(port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            Some(trash_view(&["dune", "emma"], "paperback")),
+            Vec::new(),
+            None,
+            true,
+        ),
+    );
+    cx.run_until_parked();
+    cx.executor().advance_clock(CHANGE_DWELL);
+    cx.run_until_parked();
+    port.calls();
+    (launcher, cx)
+}
+
+fn waiting(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
+    launcher.read_with(cx, |launcher, _| {
+        launcher
+            .view
+            .as_ref()
+            .is_some_and(|open| open.confirm.is_some())
+    })
+}
+
+fn announced(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Option<String> {
+    launcher.read_with(cx, |launcher, _| launcher.announcement_text())
+}
+
+#[gpui::test]
+fn a_destructive_slot_asks_first_and_says_so_to_assistive_technology(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+
+    press(cx, "cmd-backspace");
+
+    assert!(activations(&port.calls()).is_empty(), "nothing runs yet");
+    assert!(waiting(&launcher, cx));
+    assert_eq!(
+        announced(&launcher, cx).as_deref(),
+        Some("Delete: dune? Confirm with Return, cancel with Escape")
+    );
+    assert_eq!(outcome(&launcher, cx), EscapeOutcome::CloseOverlay);
+    assert_eq!(field(&launcher, cx), "=", "the key went to the overlay");
+}
+
+#[gpui::test]
+fn return_runs_the_captured_action_with_a_fresh_stamp(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    press(cx, "cmd-backspace");
+    // A timer's tick sends the same stop in a newer tree.
+    port.deliver(
+        1,
+        view_update(
+            1,
+            2,
+            Some(trash_view(&["dune", "emma"], "paperback")),
+            Vec::new(),
+            None,
+            false,
+        ),
+    );
+    cx.run_until_parked();
+    let before = latest(&launcher, cx);
+
+    press(cx, "enter");
+
+    let tree = trash_view(&["dune", "emma"], "paperback");
+    assert_eq!(
+        activations(&port.calls()),
+        [(
+            1,
+            path_of(&tree, &item_stop("dune"), ActionSlot::Delete),
+            ActionSlot::Delete
+        )],
+        "the version the user saw"
+    );
+    assert!(
+        latest(&launcher, cx) > before,
+        "the confirmation is an interaction"
+    );
+    assert!(!waiting(&launcher, cx));
+    assert_eq!(announced(&launcher, cx), None);
+}
+
+#[gpui::test]
+fn escape_cancels_the_confirmation_without_running(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    press(cx, "cmd-backspace");
+
+    escape(cx);
+
+    assert!(!waiting(&launcher, cx));
+    assert!(activations(&port.calls()).is_empty());
+    assert_eq!(field(&launcher, cx), "=", "Escape only closed the overlay");
+    assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_some()));
+}
+
+#[gpui::test]
+fn a_tree_that_takes_the_stop_away_or_changes_it_closes_the_overlay_unanswered(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    press(cx, "cmd-backspace");
+    port.deliver(
+        1,
+        view_update(
+            1,
+            2,
+            Some(trash_view(&["emma"], "paperback")),
+            Vec::new(),
+            None,
+            false,
+        ),
+    );
+    cx.run_until_parked();
+    assert!(!waiting(&launcher, cx), "the stop went");
+
+    press(cx, "cmd-backspace");
+    assert!(waiting(&launcher, cx), "asks again for emma");
+    port.deliver(
+        1,
+        view_update(
+            1,
+            3,
+            Some(trash_view(&["emma"], "hardcover")),
+            Vec::new(),
+            None,
+            false,
+        ),
+    );
+    cx.run_until_parked();
+    assert!(!waiting(&launcher, cx), "the stop reads otherwise");
+    assert!(activations(&port.calls()).is_empty());
+}
+
+#[gpui::test]
+fn a_tick_tree_that_leaves_the_stop_unchanged_keeps_the_overlay(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    press(cx, "cmd-backspace");
+    port.deliver(
+        1,
+        view_update(
+            1,
+            2,
+            Some(trash_view(&["dune", "emma", "ulysses"], "paperback")),
+            Vec::new(),
+            None,
+            false,
+        ),
+    );
+    cx.run_until_parked();
+    assert!(waiting(&launcher, cx));
+}
+
+#[gpui::test]
+fn the_confirm_button_runs_the_action_and_cancel_runs_nothing(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    press(cx, "cmd-backspace");
+    launcher.update(cx, |launcher, cx| launcher.cancel_confirmation(cx));
+    cx.run_until_parked();
+    assert!(!waiting(&launcher, cx));
+    assert!(activations(&port.calls()).is_empty());
+
+    press(cx, "cmd-backspace");
+    launcher.update(cx, |launcher, cx| launcher.click_confirm(cx));
+    cx.run_until_parked();
+    assert_eq!(activations(&port.calls()).len(), 1);
+}
+
+#[gpui::test]
+fn while_the_overlay_waits_arrows_do_nothing_and_typing_leaves_it_unanswered(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    press(cx, "cmd-backspace");
+
+    press(cx, "down");
+    assert_eq!(selected(&launcher, cx), Some(item_stop("dune")));
+    assert!(waiting(&launcher, cx));
+
+    type_query(&launcher, "=d", cx);
+    assert!(!waiting(&launcher, cx));
+    assert!(activations(&port.calls()).is_empty());
+}
+
+#[gpui::test]
+fn a_view_without_a_tree_is_no_empty_result_list_to_announce(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=2", cx);
+    assert_eq!(
+        announced(&launcher, cx),
+        None,
+        "the view is no empty result list"
+    );
 }

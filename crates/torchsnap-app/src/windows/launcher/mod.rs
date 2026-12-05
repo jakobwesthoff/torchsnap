@@ -66,6 +66,7 @@ use torchsnap_ui::theme::{self, Palette};
 
 mod actions;
 mod announce;
+mod confirm;
 mod escape;
 mod gadget_effects;
 #[cfg(test)]
@@ -611,6 +612,24 @@ impl Launcher {
     fn show_footer_line(&mut self, line: String, cx: &mut Context<Self>) {
         self.footer_line = Some(FooterLine::error(line));
         cx.notify();
+    }
+
+    /// What the status node says: a view's waiting confirmation while a
+    /// view shows, else "No results" for a search that found nothing.
+    fn announcement_text(&self) -> Option<String> {
+        match &self.view {
+            Some(open) => open
+                .confirm
+                .as_ref()
+                .map(confirm::Confirmation::announcement),
+            None => announce::announcement(
+                self.results.entries(),
+                self.live_inline().is_some(),
+                &self.query,
+                self.searching,
+            )
+            .map(str::to_owned),
+        }
     }
 
     /// The text of the footer's line, if one shows.
@@ -1302,7 +1321,11 @@ impl Launcher {
         let mut context = KeyContext::default();
         context.add(LAUNCHER_CONTEXT);
         if let Some(open) = &self.view {
-            // A view's stop binds the keys of the slots it fills.
+            // A view's stop binds the keys of the slots it fills; a waiting
+            // confirmation leaves only Return and Escape.
+            if open.confirm.is_some() {
+                return context;
+            }
             for action in open.selected_actions().0 {
                 context.add(slots::slot_context_key(action.slot));
             }
@@ -1367,12 +1390,7 @@ impl Render for Launcher {
             .child(self.mascot_info.clone());
 
         let live_inline = self.live_inline();
-        let announcement = announce::announcement(
-            self.results.entries(),
-            live_inline.is_some(),
-            &self.query,
-            self.searching,
-        );
+        let announcement = self.announcement_text();
         let active_option = announce::active_option(
             self.results.entries(),
             live_inline,
@@ -1407,7 +1425,7 @@ impl Render for Launcher {
                     .left(px(SHADOW_PADDING))
                     .w(px(CARD_WIDTH))
                     .child(card)
-                    .children(announcement.map(announce::status_node))
+                    .children(announcement.as_deref().map(announce::status_node))
                     .children(mascot_element),
             );
         motion::window_fade(root, window, cx)
@@ -1631,6 +1649,25 @@ impl Launcher {
                     );
                 })
         });
+        let confirmation = open.confirm.as_ref().map(|waiting| {
+            let confirm = cx.weak_entity();
+            let cancel = cx.weak_entity();
+            confirm::overlay(
+                waiting,
+                palette,
+                &theme::Theme::of(cx).metrics,
+                move |_, cx| {
+                    torchsnap_ui::released::ignore_released(
+                        confirm.update(cx, |this, cx| this.click_confirm(cx)),
+                    );
+                },
+                move |_, cx| {
+                    torchsnap_ui::released::ignore_released(
+                        cancel.update(cx, |this, cx| this.cancel_confirmation(cx)),
+                    );
+                },
+            )
+        });
         let footer = match (&self.footer_line, open.trouble_line()) {
             (
                 Some(FooterLine {
@@ -1667,6 +1704,7 @@ impl Launcher {
                         this.scroll_view(delta, cx);
                     }))
                     .children(surface)
+                    .children(confirmation)
                     .children(busy.map(|bar| {
                         div()
                             .absolute()

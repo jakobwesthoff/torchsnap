@@ -282,32 +282,49 @@ pub(super) fn stop_actions(stop: &StopKey, tree: &ViewTree) -> Option<(Vec<Actio
     }
 }
 
-/// Where the action in `slot` of `stop` runs: the stop's path in `tree`,
-/// when the stop fills the slot. An empty state has only its Enter action.
-pub(super) fn stop_path(stop: &StopKey, tree: &ViewTree, slot: ActionSlot) -> Option<String> {
-    let fills = |actions: &torchsnap_gadget_ui::Actions<String>| {
+/// The action in `slot` of a stop: where it runs and whether it asks for
+/// a confirmation first.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct StopAction {
+    pub(super) path: String,
+    pub(super) destructive: bool,
+}
+
+/// The action in `slot` of `stop` in `tree`, when the stop fills the
+/// slot. An empty state has only its Enter action.
+pub(super) fn stop_action(stop: &StopKey, tree: &ViewTree, slot: ActionSlot) -> Option<StopAction> {
+    let destructive = |actions: &torchsnap_gadget_ui::Actions<String>| {
         actions
             .iter()
-            .any(|(filled, _)| launcher_slot(filled) == slot)
+            .find(|(filled, _)| launcher_slot(*filled) == slot)
+            .map(|(_, action)| action.destructive)
     };
     match stop {
-        StopKey::Inline(key) => tree
-            .inline()
-            .filter(|inline| inline.key() == key && fills(inline.actions()))
-            .map(|inline| inline.path().to_owned()),
+        StopKey::Inline(key) => {
+            let inline = tree.inline().filter(|inline| inline.key() == key)?;
+            Some(StopAction {
+                path: inline.path().to_owned(),
+                destructive: destructive(inline.actions())?,
+            })
+        }
         StopKey::Item(key) => tree.collection().and_then(|collection| {
-            collection
+            let item = collection
                 .items()
                 .iter()
                 .filter_map(|slot| slot.item())
-                .find(|item| item.key() == key && fills(item.actions()))
-                .map(|item| item.path().to_owned())
+                .find(|item| item.key() == key)?;
+            Some(StopAction {
+                path: item.path().to_owned(),
+                destructive: destructive(item.actions())?,
+            })
         }),
         StopKey::Inert(_) => None,
         StopKey::Empty => tree.collection().and_then(|collection| {
-            let empty = collection.empty()?;
-            (slot == ActionSlot::Primary && empty.action().is_some())
-                .then(|| collection.empty_path())
+            let action = collection.empty()?.action()?;
+            (slot == ActionSlot::Primary).then(|| StopAction {
+                path: collection.empty_path(),
+                destructive: action.destructive,
+            })
         }),
     }
 }
