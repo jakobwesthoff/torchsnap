@@ -154,6 +154,19 @@ impl From<FileLevel> for crate::console::Level {
     }
 }
 
+impl From<crate::console::Level> for FileLevel {
+    fn from(level: crate::console::Level) -> Self {
+        use crate::console::Level;
+        match level {
+            Level::Error => Self::Error,
+            Level::Warn => Self::Warn,
+            Level::Info => Self::Info,
+            Level::Debug => Self::Debug,
+            Level::Trace => Self::Trace,
+        }
+    }
+}
+
 setting_key!(
     /// The most verbose level the log file records (ADR 0111).
     LogFileLevel,

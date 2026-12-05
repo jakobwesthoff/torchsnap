@@ -14,6 +14,7 @@ use futures::{FutureExt as _, StreamExt as _};
 use gpui::{App, Global};
 use torchsnap_core::console::{self, Batch, Collector, Level, Stack, Value};
 use torchsnap_core::settings::SettingsStore;
+use torchsnap_core::settings::keys::{self, SettingKey as _};
 use torchsnap_core::settings::notifier::SettingsNotifier;
 
 use crate::log::RecordSink;
@@ -229,6 +230,12 @@ fn install(dir: &Path, store: &dyn SettingsStore, cx: &mut App) {
     crate::log::mirror_records(&collector);
     crate::log::set_collecting(collector.is_enabled());
     follow_setting(&notifier, collector.is_enabled());
+    crate::log::set_file_level_of_console(collector.file_level());
+    follow_file_level(
+        &notifier,
+        collector.file_level(),
+        crate::log::set_file_level_of_console,
+    );
 
     cx.set_global(EarlyConsole {
         collector,
@@ -255,11 +262,58 @@ fn follow_setting(notifier: &SettingsNotifier, initial: bool) {
     });
 }
 
+/// Follows `logFile.level` for the logger, whose `log` macros format down
+/// to the level the file takes. Core's follower sets the collector's. The
+/// value is watched as plain JSON: a typed watch panics on a value that is
+/// no level, which would end this task and leave the level where it was.
+fn follow_file_level(
+    notifier: &SettingsNotifier,
+    initial: Level,
+    apply: impl Fn(Level) + Send + 'static,
+) {
+    let initial = serde_json::to_value(keys::FileLevel::from(initial)).unwrap_or_default();
+    let mut watch =
+        notifier.watch_with_initial::<serde_json::Value>(keys::LogFileLevel::KEY, initial);
+    torchsnap_core::runtime::spawn(async move {
+        while let Some(value) = watch.changed().await {
+            // A value that is no level reads as the default; core's own
+            // follower reports it, so this one stays quiet.
+            let level = keys::read::<keys::LogFileLevel>(Some(&value))
+                .unwrap_or_else(|(default, _wrong)| default);
+            apply(level.into());
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[tokio::test]
+    async fn the_logger_follows_the_log_file_level_and_survives_a_bad_value() {
+        let notifier = SettingsNotifier::new();
+        let (told, mut levels) = tokio::sync::mpsc::unbounded_channel();
+        follow_file_level(&notifier, Level::Warn, move |level| {
+            told.send(level).expect("the test listens");
+        });
+        let mut next = async || {
+            tokio::time::timeout(Duration::from_secs(10), levels.recv())
+                .await
+                .expect("the follower answers")
+                .expect("the channel is open")
+        };
+
+        notifier.notify("logFile.level", serde_json::json!("debug"));
+        assert_eq!(next().await, Level::Debug);
+        notifier.notify("logFile.level", serde_json::json!("verbose"));
+        assert_eq!(next().await, Level::Warn);
+        notifier.notify("logFile.level", serde_json::Value::Null);
+        assert_eq!(next().await, Level::Warn);
+        notifier.notify("logFile.level", serde_json::json!("trace"));
+        assert_eq!(next().await, Level::Trace, "the follower is still alive");
+    }
 
     fn console(dir: &tempfile::TempDir, enabled: bool) -> CoreConsole {
         CoreConsole::new(Collector::new(enabled), dir.path().to_path_buf())

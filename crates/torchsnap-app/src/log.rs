@@ -28,7 +28,7 @@
 
 use std::io::Write as _;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
@@ -67,21 +67,32 @@ fn sink_threshold(target: &str) -> Level {
     }
 }
 
-/// Whether the log file takes a record. Warnings and errors of
-/// dependencies count: a GPUI or wasmtime failure is as much part of a
-/// field report as Torchsnap's own.
-fn file_takes(level: Level) -> bool {
-    level <= Level::Warn
+/// Whether the log file takes a record of `level` from `target` when the
+/// user chose `chosen` as its most verbose level. Torchsnap's own crates
+/// follow the choice. A dependency never goes below warn, whatever the
+/// choice, so GPUI's or wasmtime's debug output does not fill the files,
+/// and a choice of error limits it to errors too.
+fn file_takes(chosen: Level, level: Level, target: &str) -> bool {
+    let most_verbose = if target.starts_with("torchsnap") {
+        chosen
+    } else {
+        chosen.min(Level::Warn)
+    };
+    level <= most_verbose
 }
 
 /// The level the `log` macros check before they format anything.
-fn max_level(stderr: bool, collecting: bool, file: bool) -> LevelFilter {
-    match (collecting, stderr, file) {
-        (true, _, _) => LevelFilter::Trace,
-        (false, true, _) => LevelFilter::Info,
-        (false, false, true) => LevelFilter::Warn,
-        (false, false, false) => LevelFilter::Off,
+fn max_level(stderr: bool, collecting: bool, file: Option<Level>) -> LevelFilter {
+    if collecting {
+        return LevelFilter::Trace;
     }
+    let to_stderr = if stderr {
+        LevelFilter::Info
+    } else {
+        LevelFilter::Off
+    };
+    let to_file = file.map_or(LevelFilter::Off, |chosen| chosen.to_level_filter());
+    to_stderr.max(to_file)
 }
 
 /// One line of the log file. The time is a parameter so a test can pin it.
@@ -248,6 +259,8 @@ struct Logger {
     sink: OnceLock<Arc<dyn RecordSink>>,
     collecting: AtomicBool,
     file: OnceLock<FileSink>,
+    /// The most verbose level the file takes, as `Level as usize`.
+    file_level: AtomicUsize,
     /// How many stacks the records of the `log` crate may capture per
     /// second.
     capture: CaptureBudget,
@@ -260,6 +273,7 @@ impl Logger {
             sink: OnceLock::new(),
             collecting: AtomicBool::new(false),
             file: OnceLock::new(),
+            file_level: AtomicUsize::new(Level::Warn as usize),
             capture: CaptureBudget::new(),
         }
     }
@@ -271,6 +285,40 @@ impl Logger {
 
     fn has_file(&self) -> bool {
         self.file.get().is_some()
+    }
+
+    /// The most verbose level the user chose for the file.
+    fn chosen_file_level(&self) -> Level {
+        match self.file_level.load(Ordering::Relaxed) {
+            1 => Level::Error,
+            2 => Level::Warn,
+            3 => Level::Info,
+            4 => Level::Debug,
+            _ => Level::Trace,
+        }
+    }
+
+    /// The level the `log` macros format down to, from the state of the
+    /// logger. The state moves from several threads (the settings
+    /// followers, the start), and each change recomputes and stores the
+    /// level, so the two steps run under one lock: without it a change
+    /// that computed from the older state could store last and leave the
+    /// macros at a level nobody chose.
+    fn refresh_max_level(&self) {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _held = LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        log::set_max_level(max_level(
+            self.stderr,
+            self.collecting(),
+            self.has_file().then(|| self.chosen_file_level()),
+        ));
+    }
+
+    fn set_file_level(&self, level: Level) {
+        self.file_level.store(level as usize, Ordering::Relaxed);
+        self.refresh_max_level();
     }
 
     /// A warn or error record of the gadget runtime or of a gadget as one
@@ -316,7 +364,12 @@ impl Logger {
     }
 
     fn feeds_file(&self, metadata: &Metadata) -> bool {
-        self.has_file() && file_takes(metadata.level())
+        self.has_file()
+            && file_takes(
+                self.chosen_file_level(),
+                metadata.level(),
+                metadata.target(),
+            )
     }
 
     fn collecting(&self) -> bool {
@@ -428,11 +481,7 @@ static LOGGER: Logger = Logger::new(cfg!(debug_assertions));
 /// Installs the logger. A second call keeps the first logger.
 pub fn init() {
     if log::set_logger(&LOGGER).is_ok() {
-        log::set_max_level(max_level(
-            LOGGER.stderr,
-            LOGGER.collecting(),
-            LOGGER.has_file(),
-        ));
+        LOGGER.refresh_max_level();
     }
 }
 
@@ -440,11 +489,7 @@ pub fn init() {
 /// counts. Records are forwarded once [`set_collecting`] is on.
 pub fn attach_sink(sink: Arc<dyn RecordSink>) {
     if LOGGER.sink.set(sink).is_ok() {
-        log::set_max_level(max_level(
-            LOGGER.stderr,
-            LOGGER.collecting(),
-            LOGGER.has_file(),
-        ));
+        LOGGER.refresh_max_level();
     }
 }
 
@@ -452,11 +497,24 @@ pub fn attach_sink(sink: Arc<dyn RecordSink>) {
 /// records and the macros format at every level.
 pub fn set_collecting(on: bool) {
     LOGGER.collecting.store(on, Ordering::Relaxed);
-    log::set_max_level(max_level(
-        LOGGER.stderr,
-        LOGGER.collecting(),
-        LOGGER.has_file(),
-    ));
+    LOGGER.refresh_max_level();
+}
+
+/// Follows the `logFile.level` setting: the most verbose level the log
+/// file takes.
+pub fn set_file_level(level: Level) {
+    LOGGER.set_file_level(level);
+}
+
+/// [`set_file_level`] for the console's level type, which core uses.
+pub fn set_file_level_of_console(level: ConsoleLevel) {
+    set_file_level(match level {
+        ConsoleLevel::Error => Level::Error,
+        ConsoleLevel::Warn => Level::Warn,
+        ConsoleLevel::Info => Level::Info,
+        ConsoleLevel::Debug => Level::Debug,
+        ConsoleLevel::Trace => Level::Trace,
+    });
 }
 
 /// Logs a panic as an error with its stack. The panic hook calls this for
@@ -481,11 +539,7 @@ pub fn attach_file(dir: &Path) {
     match FileSink::start(file) {
         Ok(sink) => {
             if LOGGER.attach_file(sink) {
-                log::set_max_level(max_level(
-                    LOGGER.stderr,
-                    LOGGER.collecting(),
-                    LOGGER.has_file(),
-                ));
+                LOGGER.refresh_max_level();
             }
         }
         Err(error) => log::warn!("the log file cannot be started: {error}"),
@@ -705,26 +759,159 @@ mod tests {
 
     #[test]
     fn the_macro_level_follows_build_and_collection() {
-        assert_eq!(max_level(false, false, false), LevelFilter::Off);
-        assert_eq!(max_level(true, false, false), LevelFilter::Info);
-        assert_eq!(max_level(false, true, false), LevelFilter::Trace);
-        assert_eq!(max_level(true, true, false), LevelFilter::Trace);
+        assert_eq!(max_level(false, false, None), LevelFilter::Off);
+        assert_eq!(max_level(true, false, None), LevelFilter::Info);
+        assert_eq!(max_level(false, true, None), LevelFilter::Trace);
+        assert_eq!(max_level(true, true, None), LevelFilter::Trace);
     }
 
     #[test]
-    fn a_log_file_keeps_the_macros_at_warn_when_nothing_else_asks_for_more() {
-        assert_eq!(max_level(false, false, true), LevelFilter::Warn);
-        assert_eq!(max_level(true, false, true), LevelFilter::Info);
-        assert_eq!(max_level(false, true, true), LevelFilter::Trace);
+    fn a_log_file_keeps_the_macros_at_its_level_when_nothing_else_asks_for_more() {
+        for (chosen, filter) in [
+            (Level::Error, LevelFilter::Error),
+            (Level::Warn, LevelFilter::Warn),
+            (Level::Info, LevelFilter::Info),
+            (Level::Debug, LevelFilter::Debug),
+            (Level::Trace, LevelFilter::Trace),
+        ] {
+            assert_eq!(max_level(false, false, Some(chosen)), filter, "{chosen}");
+        }
+        assert_eq!(max_level(true, false, Some(Level::Warn)), LevelFilter::Info);
+        assert_eq!(
+            max_level(true, false, Some(Level::Debug)),
+            LevelFilter::Debug
+        );
+        assert_eq!(
+            max_level(false, true, Some(Level::Warn)),
+            LevelFilter::Trace
+        );
     }
 
     #[test]
-    fn the_file_takes_warn_and_error_of_every_target() {
-        assert!(file_takes(Level::Error));
-        assert!(file_takes(Level::Warn));
-        assert!(!file_takes(Level::Info));
-        assert!(!file_takes(Level::Debug));
-        assert!(!file_takes(Level::Trace));
+    fn the_file_follows_the_choice_for_own_crates_and_never_goes_below_warn_for_dependencies() {
+        let levels = [
+            Level::Error,
+            Level::Warn,
+            Level::Info,
+            Level::Debug,
+            Level::Trace,
+        ];
+        for chosen in levels {
+            for level in levels {
+                assert_eq!(
+                    file_takes(chosen, level, "torchsnap_app::tray"),
+                    level <= chosen,
+                    "own, chosen {chosen}, record {level}"
+                );
+                assert_eq!(
+                    file_takes(chosen, level, "wgpu_core::device"),
+                    level <= chosen.min(Level::Warn),
+                    "dependency, chosen {chosen}, record {level}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_debug_record_of_an_own_crate_is_written_at_level_debug_and_one_of_a_dependency_is_not() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("torchsnap.log");
+        let logger = Logger::new(false);
+        logger.attach_file(file_sink(&path));
+        write(
+            &logger,
+            Level::Debug,
+            "torchsnap_app::tray",
+            "before the choice",
+        );
+        logger.set_file_level(Level::Debug);
+
+        write(&logger, Level::Debug, "torchsnap_app::tray", "own debug");
+        write(
+            &logger,
+            Level::Debug,
+            "wgpu_core::device",
+            "dependency debug",
+        );
+        write(&logger, Level::Warn, "wgpu_core::device", "dependency warn");
+        write(&logger, Level::Trace, "torchsnap_app::tray", "own trace");
+
+        let text = flushed_file(&logger, &path);
+        assert!(
+            text.contains("DEBUG torchsnap_app::tray: own debug"),
+            "{text}"
+        );
+        assert!(
+            text.contains("WARN wgpu_core::device: dependency warn"),
+            "{text}"
+        );
+        assert!(!text.contains("before the choice"), "{text}");
+        assert!(!text.contains("dependency debug"), "{text}");
+        assert!(!text.contains("own trace"), "{text}");
+    }
+
+    #[test]
+    fn the_logger_answers_enabled_by_the_chosen_level() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let logger = Logger::new(false);
+        logger.attach_file(file_sink(&dir.path().join("torchsnap.log")));
+        let own = |level| {
+            Metadata::builder()
+                .level(level)
+                .target("torchsnap_core::icons")
+                .build()
+        };
+
+        logger.set_file_level(Level::Error);
+        assert!(logger.enabled(&own(Level::Error)));
+        assert!(!logger.enabled(&own(Level::Warn)));
+        logger.set_file_level(Level::Info);
+        assert!(logger.enabled(&own(Level::Info)));
+        assert!(!logger.enabled(&own(Level::Debug)));
+    }
+
+    #[test]
+    fn the_macro_level_ends_up_matching_the_final_state_after_changes_from_many_threads() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let logger = std::sync::Arc::new(Logger::new(false));
+        logger.attach_file(file_sink(&dir.path().join("torchsnap.log")));
+        let levels = [
+            Level::Error,
+            Level::Warn,
+            Level::Info,
+            Level::Debug,
+            Level::Trace,
+        ];
+
+        for round in 0..50 {
+            let workers: Vec<_> = (0..4)
+                .map(|worker| {
+                    let logger = std::sync::Arc::clone(&logger);
+                    std::thread::spawn(move || {
+                        for step in 0..50 {
+                            if worker % 2 == 0 {
+                                logger.collecting.store(step % 2 == 0, Ordering::Relaxed);
+                                logger.refresh_max_level();
+                            } else {
+                                logger.set_file_level(levels[(step + worker + round) % 5]);
+                            }
+                        }
+                    })
+                })
+                .collect();
+            for worker in workers {
+                worker.join().expect("a worker ends");
+            }
+            assert_eq!(
+                log::max_level(),
+                max_level(
+                    logger.stderr,
+                    logger.collecting(),
+                    Some(logger.chosen_file_level())
+                ),
+                "round {round}"
+            );
+        }
     }
 
     #[test]
