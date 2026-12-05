@@ -1,0 +1,102 @@
+---
+title: "Design the gadget UI as layout primitives in the host and components in the SDK"
+kind: investigation
+component: gadget-sdk
+status: needs-discussion
+impact: high
+origin: discussion
+tags: [gpui-rewrite, api-design]
+---
+# Design the gadget UI as layout primitives in the host and components in the SDK
+
+Jakob wants gadget views built from layout primitives the host renders
+(flex stacks with grow, shrink, min and max, scroll containers, text,
+images, the virtual list), with the higher components (a list entry with
+title and subtitle, facts, a detail pane) in the SDK, built from those
+primitives. Today the host fixes the arrangement of a view and renders
+high-level kinds itself. Settled on 2026-11-24 to design this together
+after refactor round 8; nothing is built before that talk.
+
+## How it came up (2026-11-24, evening)
+
+- The layout item (ADR 0132) found that a view without a split scrolled
+  its whole column (display nodes, inline, list) as one block
+  (`windows/launcher/gadget_view/mod.rs`, `.mt(px(-self.scroll))`), so a
+  picture above the list had no definite-height ancestor and needed the
+  window height as a cap. Jakob expected a flex column in which the list
+  takes the rest and scrolls alone; that was decided for the round.
+- He then asked whether a gadget could build such a view itself from
+  base components, and reproduce the old behaviour by putting everything
+  into a scroll container ("das alte Verhalten sollte sich theoretisch
+  sogar abbilden lassen ... einen Scroll-Container nimmt und den ganzen
+  Kram dann da reinsteckt"), with rules for what does not work, as in
+  browser flexbox ("Potenziell funktionieren dann natürlich virtuelle
+  Listen nicht ... aber da könnte man ja entsprechende Regeln für
+  definieren").
+- His direction (2026-11-24 22:44): "Wir bilden die Grundkomponenten ab
+  und nicht diese High-Level-Komponenten. Und die High-Level-Komponenten,
+  die ein Gadget zeichnen will, einfach nur es dem Autor leichter zu
+  machen von Gadgets, weil sich ja die Strukturen durchaus wiederholen ...
+  die packen wir ins SDK." Example: the list entry with title and
+  subtitle "muss dann ja eigentlich unsere Gadget UI gar nicht mehr
+  können, sondern das muss dann nur noch das SDK können und das kann es
+  dann als inneres Element für zum Beispiel eine unserer virtuellen
+  Listen benutzen". He expects views to become much more flexible
+  without much more complexity, and parts of today's host code to move
+  into the SDK.
+
+## State today (2026-11-24)
+
+- Layout vocabulary (`gadgets/gadget-ui`): `ts.stack` with axis, gap
+  (0/4/8/16 pt) and cross-axis align; `ts.spacer` (drawn as `flex_1`);
+  `ts.scroll` with exactly one child, placed as display content
+  (`validate.rs`, the `ts.scroll` arm); `ts.split` with two children and
+  a width share (third, two-fifths, half); image `fit`; text
+  `max_lines`; code `wrap`. No grow, shrink, min or max on any node.
+- A view's arrangement is fixed by the host: display nodes above, the
+  inline, nodes between, the list, nodes below, the status line. At most
+  one `ts.collection` per view, at view level or in a split's first pane;
+  it cannot sit inside a `ts.scroll`.
+- A list has one row height per list (`RowSize` classes,
+  `gadgets/gadget-ui/src/geometry.rs`); SDK, core and launcher compute
+  the window from it without measuring.
+
+## Lead's assessment (asqr 01M87R9QTVFT, 2026-11-24)
+
+- For: a smaller, more stable host; new components ship with the SDK and
+  need no new host, which fits "an older gadget runs on a newer host";
+  the host becomes a plain flex engine, matching ADR 0132; fewer node
+  kinds shrink the repeated per-kind code the size review found.
+- To settle in the design:
+  1. Interaction stays in the host: selection by arrow keys, Return,
+     actions, focus, hover and accessibility hang on high-level kinds
+     today (`ts.item` is a stop with actions). Primitives need an
+     explicit "selectable, with actions" primitive.
+  2. Look only through tokens: primitives take named sizes and text
+     styles, no points or colours, or every gadget looks different.
+  3. Virtual list rows built from primitives still need a height known
+     before layout; the list declares it and clips its rows (see the row
+     height todo).
+  4. Cost: a tree of primitives is larger than one of high-level nodes;
+     the virtual list sends only its window, so this looks bearable, not
+     measured.
+  5. Migration: the bundled gadgets and the SDK; the gadget API level and
+     the released-API check (`gadgets/released-api/`).
+
+## Open questions
+
+- The primitive set and its props, and which rules refuse what (for
+  example a virtual list directly inside a scroll container that grows
+  with its content).
+- Which of today's kinds become SDK components and which stay host
+  primitives.
+- How it lands relative to the strict JSON wire, the gadget-ui split and
+  the platform duplications (see Relations).
+
+## Relations
+
+- Part of: [Review the rewrite architecture and code size before further refactors](01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors.md)
+- Relates to: [Decide whether a gadget may set its list row height in points](01M87QQADG6JK6EXT81DG9021W-decide-whether-a-gadget-may-set-its-list-row-height-in-points.md), the row height of a list built from primitives
+- Relates to: [Send the gadget UI tree across WIT as strict JSON with one declaration per node kind](01M87AY71AY3WJG708SCF1XA0S-send-the-gadget-ui-tree-across-wit-as-strict-json-with-one-declaration.md), the kinds it would declare
+- Relates to: [Split gadget-ui into an author crate and a host crate](01M87AY6ZPKXWB1A324AHFFH31-split-gadget-ui-into-an-author-crate-and-a-host-crate.md), where the boundary lies
+- Relates to: [Remove the duplications in the gadget platform crates](01M87AJKB830XKPQZZ6YBB93N1-remove-the-duplications-in-the-gadget-platform-crates.md), its builder and vocabulary parts
