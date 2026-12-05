@@ -1605,7 +1605,7 @@ impl ErasedSearch for WasmGadgetBridge {
             // an answer without rows or an inline view. An empty rows tree
             // passes through, so the host can forward it and evict the
             // gadget's stale rows in the launcher.
-            Ok((answer, wake)) => {
+            Ok(Some((answer, wake))) => {
                 if wake && let Some(lane) = self.slot.lane() {
                     lane.request_wake();
                 }
@@ -1630,6 +1630,9 @@ impl ErasedSearch for WasmGadgetBridge {
                 }
                 converted.response
             }
+            // A newer search overtook this one: the gadget was not asked,
+            // so nothing it sent before is evicted or taken back.
+            Ok(None) => None,
             // The instance wrote the Error.
             Err(_) => None,
         }
@@ -3515,6 +3518,61 @@ mod tests {
             Gadget::handle_shortcut(&bridge, "id").expect("the press is taken"),
             NativeOutcome::none()
         );
+    }
+
+    /// A search that a newer one overtook while it waited for the store was
+    /// not asked. For a gadget that may show an inline view, an answer
+    /// without one would take the view on screen back.
+    #[test]
+    fn an_overtaken_search_of_an_inline_gadget_answers_nothing() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = Arc::new(bridge_with_manifest_extra(
+            "[permissions]\ninline-view = true\n",
+            tmp.path(),
+        ));
+        Gadget::enable(&*bridge).expect("enables");
+        let instance = bridge.slot.current_instance().expect("the gadget runs");
+        let (registered_tx, registered) = std::sync::mpsc::channel();
+        let registered_tx = Mutex::new(registered_tx);
+        *instance.search_registered.lock().expect("not poisoned") = Some(Box::new(move || {
+            crate::best_effort::discard(
+                registered_tx.lock().expect("not poisoned").send(()),
+                "the test listens until both searches registered",
+            );
+        }));
+        let wait = std::time::Duration::from_secs(10);
+        let search = |query: &'static str| {
+            let bridge = Arc::clone(&bridge);
+            std::thread::spawn(move || ErasedSearch::search(&*bridge, query, None))
+        };
+
+        // Both searches register before either reaches the store, so the
+        // first one is overtaken whichever of them takes the store first.
+        let store = instance.store.lock().expect("store not poisoned");
+        let first = search("a");
+        registered
+            .recv_timeout(wait)
+            .expect("the first search registers");
+        let second = search("ab");
+        registered
+            .recv_timeout(wait)
+            .expect("the second search registers");
+        drop(store);
+
+        let first = first.join().expect("the first search does not panic");
+        let second = second.join().expect("the second search does not panic");
+        assert!(first.is_none(), "the overtaken search answered {first:?}");
+        assert!(
+            matches!(
+                second,
+                Some(GadgetResponse::WithInline {
+                    inline: crate::commands::types::InlineAnswer::None,
+                    results: None,
+                })
+            ),
+            "{second:?}"
+        );
+        bridge.disable();
     }
 
     #[test]

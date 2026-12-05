@@ -56,13 +56,17 @@ use crate::wasm::bindings::torchsnap::gadget::ui_types;
 /// behind a chain of stale ones. Each `search()` entry
 /// monotonically increments this counter and re-reads it
 /// after acquiring the mutex; if a newer call registered
-/// during the wait, the older one short-circuits with an
-/// empty result instead of running.
+/// during the wait, the older one returns without running
+/// and answers nothing.
 pub struct WasmGadgetInstance {
     pub(crate) store: Mutex<Store<GadgetState>>,
     pub(crate) exports: GadgetExports,
     pub(crate) console: Log,
     pub(crate) search_generation: AtomicU64,
+    /// Runs once a search has registered its generation, before it waits
+    /// for the store, so a test can line two searches up without sleeping.
+    #[cfg(test)]
+    pub(crate) search_registered: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     /// Sets the time limit of every guest call.
     timing: Arc<CallTiming>,
     /// Ends the running call at its next epoch look.
@@ -121,6 +125,8 @@ impl WasmGadgetInstance {
             exports,
             console,
             search_generation: AtomicU64::new(0),
+            #[cfg(test)]
+            search_registered: Mutex::new(None),
             timing,
             abort,
             calls: Arc::default(),
@@ -745,13 +751,14 @@ impl WasmGadgetInstance {
     /// [`WasmGadgetInstance`]: each call registers its own
     /// generation, then re-checks after acquiring the store
     /// mutex. When a newer call has overtaken us during the
-    /// wait — typical when a previous call is mid-way through
-    /// a long blocking host import — we return an empty
-    /// `Results` payload instead of executing the stale guest
-    /// call. The launcher's per-search generation check
-    /// would discard our result anyway, so
-    /// the work would be pure waste and would block the
-    /// user's actually-current query from progressing.
+    /// wait (typical when a previous call is mid-way through
+    /// a long blocking host import), the stale guest call does
+    /// not run and the answer is `None`: the gadget was not
+    /// asked, so its rows and its inline view stay as they are.
+    /// An empty answer would read as "no inline view now" and
+    /// take back the view on screen. The launcher's per-search
+    /// generation check would discard the stale result anyway,
+    /// and running it would hold up the current query.
     ///
     /// A search runs per keystroke in every gadget, so a call that
     /// succeeds writes no record of its own: the search layer writes
@@ -763,14 +770,21 @@ impl WasmGadgetInstance {
         &self,
         query: &str,
         matched_prefix: Option<&str>,
-    ) -> anyhow::Result<(crate::wasm::ui_tree::SearchAnswer, bool)> {
+    ) -> anyhow::Result<Option<(crate::wasm::ui_tree::SearchAnswer, bool)>> {
         use crate::wasm::ui_tree::SearchAnswer;
 
+        // A component without the export offers nothing, so an empty answer
+        // takes nothing back.
         let Some(guest) = &self.exports.search else {
-            return Ok((SearchAnswer::default(), false));
+            return Ok(Some((SearchAnswer::default(), false)));
         };
 
         let my_gen = self.search_generation.fetch_add(1, Ordering::AcqRel) + 1;
+
+        #[cfg(test)]
+        if let Some(hook) = &*self.search_registered.lock().expect("not poisoned") {
+            hook();
+        }
 
         let op = self.console.op("gadget.search");
         op.field("query", query);
@@ -779,7 +793,7 @@ impl WasmGadgetInstance {
         if self.search_generation.load(Ordering::Acquire) > my_gen {
             drop(call);
             op.discard();
-            return Ok((SearchAnswer::default(), false));
+            return Ok(None);
         }
 
         let response = guest
@@ -789,7 +803,7 @@ impl WasmGadgetInstance {
         match response {
             Ok(response) => {
                 op.discard();
-                Ok(crate::wasm::bindings::lift_search_response(response))
+                Ok(Some(crate::wasm::bindings::lift_search_response(response)))
             }
             Err(error) => {
                 op.fail(
