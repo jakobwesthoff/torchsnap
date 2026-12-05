@@ -32,6 +32,8 @@ use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::badge::{Badge, Tone as BadgeTone};
 use torchsnap_ui::controls::time_label::{self, TimeLabel, TimeSource};
 use torchsnap_ui::layout::section::Section;
+use torchsnap_ui::scroll::ScrollView;
+use torchsnap_ui::text::code_view::{CODE_LINE_HEIGHT, CodeView, code_list};
 use torchsnap_ui::text::highlight::highlight_ranges;
 use torchsnap_ui::theme::{Metrics, Palette, TextSize};
 
@@ -184,8 +186,12 @@ pub(super) enum Speech {
 /// The speech of `node`. A time says the text it shows, as of `now`.
 pub(super) fn speech<I>(node: &ValidNode<I>, now: time_label::Now) -> Speech {
     match node.kind() {
-        // A group's section names itself by its title.
-        ValidKind::Stack { .. } | ValidKind::Group { .. } => Speech::Children,
+        // A group's section names itself by its title, and code and scroll
+        // areas are nodes of their own.
+        ValidKind::Stack { .. }
+        | ValidKind::Group { .. }
+        | ValidKind::Code { .. }
+        | ValidKind::Scroll { .. } => Speech::Children,
         ValidKind::Icon {
             label: Some(label), ..
         } => Speech::Image(label.clone()),
@@ -243,6 +249,15 @@ pub(super) struct Drawer<'a, I> {
     pub(super) icons: &'a HashMap<I, InlineIcon>,
     pub(super) time_source: &'a Arc<dyn TimeSource>,
     pub(super) spoken: bool,
+    /// What the state the drawer keeps for a node is keyed under, before
+    /// the node's key path: the session, so another session of the same
+    /// view starts fresh.
+    pub(super) state: SharedString,
+    /// The surface's visible height, which a code or scroll area outside
+    /// a pane grows to at most.
+    pub(super) room: f32,
+    /// Code and scroll areas fill the pane they stand in.
+    pub(super) fill: bool,
 }
 
 impl<I: Eq + Hash> Drawer<'_, I> {
@@ -383,6 +398,8 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                 style,
                 ..
             } => self.time(node, "time", *unix_seconds, *style, window, cx),
+            ValidKind::Scroll { child, .. } => self.scroll(node, child, window, cx),
+            ValidKind::Code { text, wrap, .. } => self.code(node, text, *wrap, window, cx),
             // TODO: draw the scroll, code, markdown and image nodes of a
             // view (01M7V7S7GEAMJ0HYW73H71H8DN-add-large-collections-the-grid-and-the-detail-pane-to-launcher-views.md).
             // A kind of a later vocabulary level, or one the validator
@@ -420,6 +437,74 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                 text.line_clamp(usize::try_from(lines).unwrap_or(usize::MAX))
             })
             .child(text)
+    }
+
+    /// The key the state of `node` is kept under: the session's, then the
+    /// node's key path. A node whose key path an earlier node took keeps
+    /// its state by its place in the tree.
+    fn state_id(&self, kind: &str, node: &ValidNode<I>) -> SharedString {
+        let key = node.state_key().unwrap_or(node.path());
+        SharedString::from(format!("view-{kind}:{}:{key}", self.state))
+    }
+
+    /// A scroll area: it fills a pane, and elsewhere it is as tall as its
+    /// child up to the room and scrolls the rest.
+    fn scroll(
+        &self,
+        node: &ValidNode<I>,
+        child: &ValidNode<I>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let drawn = self.node(child, Axis::Vertical, window, cx);
+        let view = ScrollView::new(ElementId::from(self.state_id("scroll", node))).child(drawn);
+        let path = node.path().to_owned();
+        let area = div()
+            .debug_selector(move || format!("view-scroll:{path}"))
+            .w_full();
+        if self.fill {
+            area.size_full().min_h_0().child(view).into_any_element()
+        } else {
+            area.child(view.fit_content(self.room)).into_any_element()
+        }
+    }
+
+    /// Code: it fills a pane, and elsewhere it is as tall as its lines up to
+    /// the room. Only the lines in view are laid out; the list of lines is
+    /// kept across frames while the text stays the same.
+    fn code(
+        &self,
+        node: &ValidNode<I>,
+        text: &str,
+        wrap: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let mut hasher = std::hash::DefaultHasher::new();
+        text.hash(&mut hasher);
+        wrap.hash(&mut hasher);
+        let id = SharedString::from(format!(
+            "{}:{:x}",
+            self.state_id("code", node),
+            std::hash::Hasher::finish(&hasher)
+        ));
+        let list = window.use_keyed_state(ElementId::from(id.clone()), cx, {
+            let text = text.to_owned();
+            move |_, _| code_list(id, &text, wrap)
+        });
+        let lines = list.read(cx).row_count();
+        let path = node.path().to_owned();
+        let area = div()
+            .debug_selector(move || format!("view-code:{path}"))
+            .w_full();
+        let area = if self.fill {
+            area.size_full().min_h_0()
+        } else {
+            // With wrapping the line count is the least height; what wraps
+            // further scrolls inside.
+            area.h(px((lines as f32 * CODE_LINE_HEIGHT).min(self.room)))
+        };
+        area.child(CodeView::new(list, cx)).into_any_element()
     }
 
     pub(super) fn icon(&self, icon: Option<&I>, size: IconSize, tone: Tone) -> AnyElement {

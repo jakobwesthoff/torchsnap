@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Gadget views draw a titled group (`ui::group`) as a bordered section
   in the launcher, and a screen reader says the label of an icon that
   has one, also as a row's accessory.
+- Gadget views draw code (`ui::code`), which lays out only the lines in
+  view, and scroll areas (`ui::scroll`). Outside a split's pane each is
+  as tall as its content up to the launcher's room and scrolls the rest.
+  A scroll area keeps its position while the view's other nodes come and
+  go, as long as its key stays.
 - Clipboard History opens in the launcher again, from its entry and with
   Cmd+Shift+V: the history, newest first, beside a preview of the
   selected entry with its type and when it was copied. Enter copies an

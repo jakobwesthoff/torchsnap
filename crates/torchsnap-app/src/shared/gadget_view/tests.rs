@@ -12,7 +12,7 @@ use gpui::{IntoElement, TestAppContext};
 use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::ui::geometry::LayoutGeometry;
 use torchsnap_gadget_ui::ui::layout::{HOST, ROW_HEIGHT, SECTION_HEADER_HEIGHT};
-use torchsnap_gadget_ui::ui::{self, Gap, RowSize, TextStyle, Tone, ValidView};
+use torchsnap_gadget_ui::ui::{self, Gap, RowSize, TextStyle, Tone, ValidKind, ValidView};
 use torchsnap_gadget_ui::window::{self, WindowRequest};
 use torchsnap_ui::controls::badge::Tone as BadgeTone;
 use torchsnap_ui::controls::time_label::{Now, SystemClock};
@@ -587,4 +587,174 @@ fn the_icons_inside_a_group_are_found_for_the_icon_cache() {
         .map(|(icon, _)| icon.clone())
         .collect();
     assert_eq!(icons, ["pin"]);
+}
+
+// ----- code and scroll areas --------------------------------------------------
+
+/// `node` drawn as a view of session 1 in a probe whose room is `room`.
+fn drawn_view(
+    cx: &mut TestAppContext,
+    node: ui::Node<String>,
+    room: f32,
+) -> &mut gpui::VisualTestContext {
+    cx.update(torchsnap_ui::theme::init);
+    let view = Arc::new(view_of(node, 50));
+    let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
+        ViewSurface::new(
+            Arc::clone(&view),
+            HashMap::new(),
+            Arc::new(SystemClock),
+            room,
+        )
+        .session(1)
+        .into_any_element()
+    });
+    cx
+}
+
+fn lines(count: usize) -> String {
+    (0..count)
+        .map(|line| format!("line {line}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn code_and_scroll_areas_speak_for_themselves() {
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::code("let x = 1;").key("code"))
+        .child(ui::scroll("log", ui::text("a")))
+        .into();
+    let view = view_of(node, 50);
+    // A view without a list or an inline is one header node, its stack.
+    let ValidKind::Stack { children, .. } = view.header()[0].kind() else {
+        panic!("the root stack stands whole");
+    };
+    assert_eq!(children.len(), 2);
+    for node in children {
+        assert_eq!(speech(node, NOW), Speech::Children, "{}", node.path());
+    }
+}
+
+#[gpui::test]
+fn code_outside_a_pane_is_as_tall_as_its_lines(cx: &mut TestAppContext) {
+    let node: ui::Node<String> = ui::vstack().child(ui::code(lines(5)).key("code")).into();
+    let cx = drawn_view(cx, node, 6.0 * ROW_HEIGHT);
+    let code = cx
+        .debug_bounds("view-code:/code")
+        .expect("the code is drawn");
+    assert_eq!(f32::from(code.size.height), 5.0 * 20.0);
+}
+
+#[gpui::test]
+fn long_code_outside_a_pane_takes_the_room_and_scrolls_itself(cx: &mut TestAppContext) {
+    let node: ui::Node<String> = ui::vstack().child(ui::code(lines(1000)).key("code")).into();
+    let cx = drawn_view(cx, node, 6.0 * ROW_HEIGHT);
+    let code = cx
+        .debug_bounds("view-code:/code")
+        .expect("the code is drawn");
+    assert_eq!(f32::from(code.size.height), 6.0 * ROW_HEIGHT);
+}
+
+#[gpui::test]
+fn a_scroll_area_outside_a_pane_is_as_tall_as_a_short_child(cx: &mut TestAppContext) {
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::scroll("log", ui::text("one line").key("only")))
+        .into();
+    let cx = drawn_view(cx, node, 6.0 * ROW_HEIGHT);
+    let area = cx
+        .debug_bounds("view-scroll:/log")
+        .expect("the scroll area is drawn");
+    assert_eq!(f32::from(area.size.height), HOST.text_body);
+}
+
+/// A view of a scroll area keyed `log` with 40 lines of text, after
+/// `before` texts without a key.
+fn log_view(before: usize) -> Arc<ValidView<String>> {
+    let texts: Vec<ui::Node<String>> = (0..40)
+        .map(|line| {
+            ui::text(format!("line {line}"))
+                .key(format!("l{line}"))
+                .into()
+        })
+        .collect();
+    let node: ui::Node<String> = ui::vstack()
+        .children((0..before).map(|index| ui::Node::from(ui::text(format!("note {index}")))))
+        .child(ui::scroll("log", ui::vstack().key("lines").children(texts)))
+        .into();
+    Arc::new(view_of(node, 50))
+}
+
+/// Draws the view `shown` holds, for session `session`, in a room of three
+/// rows; a test swaps the view or the session between frames.
+fn swappable(
+    cx: &mut TestAppContext,
+    shown: std::rc::Rc<std::cell::RefCell<(Arc<ValidView<String>>, u64)>>,
+) -> &mut gpui::VisualTestContext {
+    cx.update(torchsnap_ui::theme::init);
+    let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
+        let (view, session) = shown.borrow().clone();
+        ViewSurface::new(
+            view,
+            HashMap::new(),
+            Arc::new(SystemClock),
+            3.0 * ROW_HEIGHT,
+        )
+        .session(session)
+        .into_any_element()
+    });
+    cx
+}
+
+/// How far the scroll area `log` is scrolled: the distance its first line
+/// moved up from the area's top.
+fn log_scrolled(cx: &mut gpui::VisualTestContext) -> f32 {
+    let area = cx
+        .debug_bounds("view-scroll:/log")
+        .expect("the area is drawn");
+    let first = cx
+        .debug_bounds("view-text:/log/lines/l0")
+        .expect("the first line is laid out");
+    f32::from(area.top() - first.top())
+}
+
+fn wheel_over_log(cx: &mut gpui::VisualTestContext, dy: f32) {
+    let area = cx
+        .debug_bounds("view-scroll:/log")
+        .expect("the area is drawn");
+    cx.simulate_event(gpui::ScrollEvent {
+        position: area.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(dy))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_scroll_area_keeps_its_offset_when_a_sibling_without_a_key_appears(cx: &mut TestAppContext) {
+    let shown = std::rc::Rc::new(std::cell::RefCell::new((log_view(0), 1)));
+    let cx = swappable(cx, std::rc::Rc::clone(&shown));
+    wheel_over_log(cx, -60.0);
+    let scrolled = log_scrolled(cx);
+    assert!(scrolled > 0.0, "the wheel scrolled the area");
+
+    shown.borrow_mut().0 = log_view(1);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert_eq!(log_scrolled(cx), scrolled);
+}
+
+#[gpui::test]
+fn another_session_of_the_same_view_starts_at_the_top(cx: &mut TestAppContext) {
+    let shown = std::rc::Rc::new(std::cell::RefCell::new((log_view(0), 1)));
+    let cx = swappable(cx, std::rc::Rc::clone(&shown));
+    wheel_over_log(cx, -60.0);
+    assert!(log_scrolled(cx) > 0.0);
+
+    shown.borrow_mut().1 = 2;
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert_eq!(log_scrolled(cx), 0.0);
 }

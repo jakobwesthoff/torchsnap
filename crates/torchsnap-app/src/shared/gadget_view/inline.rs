@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::Arc;
 
-use gpui::{App, ClickEvent, MouseMoveEvent, Window, canvas, div, prelude::*, px};
+use gpui::{App, ClickEvent, MouseMoveEvent, SharedString, Window, canvas, div, prelude::*, px};
 use torchsnap_gadget_ui::ui::layout::{HOST, INLINE_MAX_HEIGHT, INLINE_MIN_HEIGHT};
 use torchsnap_gadget_ui::ui::{Axis, ValidNode};
 use torchsnap_ui::a11y::{Accessible, Role};
@@ -116,6 +116,9 @@ impl<I: Eq + Hash + 'static> RenderOnce for InlineFrame<I> {
             icons: &self.icons,
             time_source: &self.time_source,
             spoken: false,
+            state: SharedString::new_static("inline"),
+            room: INLINE_MAX_HEIGHT,
+            fill: false,
         };
         let content = drawer.node(&self.content, Axis::Vertical, window, cx);
         let measure = self.on_measure;

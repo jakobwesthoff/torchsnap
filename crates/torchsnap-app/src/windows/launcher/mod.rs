@@ -1749,6 +1749,7 @@ impl Launcher {
             let hover = cx.weak_entity();
             let click = cx.weak_entity();
             ViewSurface::new(Arc::clone(tree), icons, self.time_source.clone(), room)
+                .session(open.session.id)
                 .filtered(filtered.clone())
                 .selected(open.surface_selection())
                 .scroll(open.scroll)

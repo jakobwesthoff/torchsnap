@@ -109,6 +109,8 @@ pub struct ViewSurface<I: Eq + Hash + Clone + 'static> {
     stand_ins: bool,
     /// The list's width, which sets a grid's columns.
     list_width: f32,
+    /// What the nodes' state is keyed under; see [`ViewSurface::session`].
+    state: SharedString,
     on_measure: Option<MeasureHandler>,
     icons: HashMap<I, InlineIcon>,
     time_source: Arc<dyn TimeSource>,
@@ -136,6 +138,7 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
             list_viewport: None,
             stand_ins: false,
             list_width: LIST_WIDTH,
+            state: SharedString::new_static("view"),
             on_measure: None,
             icons,
             time_source,
@@ -193,6 +196,14 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
     #[must_use]
     pub fn stand_ins(mut self, shown: bool) -> Self {
         self.stand_ins = shown;
+        self
+    }
+
+    /// The session the view belongs to. The state the surface keeps for
+    /// its nodes, such as a scroll area's offset, is the session's own.
+    #[must_use]
+    pub fn session(mut self, id: u64) -> Self {
+        self.state = SharedString::from(format!("session-{id}"));
         self
     }
 
@@ -380,6 +391,9 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             icons: &self.icons,
             time_source: &self.time_source,
             spoken: true,
+            state: self.state.clone(),
+            room: self.room,
+            fill: false,
         };
         // The display nodes stand inset from the window's edge, where the
         // inline frame's content and the status line start; the rows and
