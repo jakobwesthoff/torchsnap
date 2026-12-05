@@ -152,6 +152,24 @@ pub trait Gadget: ErasedSearch {
 
     fn disable(&self) {}
 
+    /// The app is quitting: stop taking new work. Called for every gadget
+    /// before any `disable_by`, so all of them wind down while the first
+    /// one is waited for. The default does nothing.
+    fn begin_shutdown(&self) {}
+
+    /// `disable()` that gives a call still running until `deadline` to
+    /// finish, and cuts it then. The default is a plain `disable()`.
+    fn disable_by(&self, deadline: std::time::Instant) {
+        let _ = deadline;
+        self.disable();
+    }
+
+    /// The switch went off while `enable()` still runs: cut the start so
+    /// the pending `disable` does not wait for it. Called before the
+    /// change waits for the slot's lifecycle lock. The default does
+    /// nothing.
+    fn abort_start(&self) {}
+
     /// Whether `disable()` does anything. The host waits for a gadget's
     /// `enable()` still in flight at quit so that `disable()` runs after
     /// it, and skips that wait for a gadget with nothing to disable.

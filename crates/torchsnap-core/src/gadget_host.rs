@@ -433,6 +433,12 @@ impl GadgetSlot {
     /// is draining this slot's dispatcher, this returns at once and
     /// that caller applies the change after the ones before it.
     fn submit(&self, change: SlotChange, value: serde_json::Value) {
+        // A switch that goes off while `enable()` runs would wait for the
+        // lifecycle lock, which the start holds until it ends. Cutting the
+        // start here lets the lock go sooner.
+        if matches!(change, SlotChange::Enabled) && value == serde_json::Value::Bool(false) {
+            self.gadget.abort_start();
+        }
         self.dispatcher.enqueue(change, value);
 
         // A panic is caught per change. Left to unwind, it would keep
@@ -1753,6 +1759,15 @@ fn disable_slots(slots: &[GadgetSlot]) {
     for slot in slots {
         slot.shutting_down.store(true, Ordering::SeqCst);
     }
+    // Every gadget starts winding down before the first one is waited for,
+    // and all of them share one deadline, so a slow gadget does not add its
+    // wait to the next one's.
+    for slot in slots {
+        if slot.gadget.has_disable() {
+            slot.gadget.begin_shutdown();
+        }
+    }
+    let deadline = std::time::Instant::now() + QUIT_WAIT;
     for slot in slots {
         if !slot.gadget.has_disable() {
             continue;
@@ -1763,10 +1778,14 @@ fn disable_slots(slots: &[GadgetSlot]) {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if slot.running.swap(false, Ordering::SeqCst) {
             slot.enabled.store(false, Ordering::SeqCst);
-            slot.gadget.disable();
+            slot.gadget.disable_by(deadline);
         }
     }
 }
+
+/// How long a quitting app waits for the calls gadgets still run before it
+/// cuts them.
+const QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Hand a settings change to the slot of the gadget its key belongs
 /// to; keys of no registered gadget are ignored.
@@ -3115,6 +3134,11 @@ pub(super) mod tests {
             /// The most `enable()` and `disable()` calls that ran at once.
             max_in_flight: AtomicUsize,
             has_disable: bool,
+            /// What `begin_shutdown`, `disable_by` and `abort_start` saw, in
+            /// order, each with its place in the order of all such calls.
+            teardown: Mutex<Vec<(&'static str, usize)>>,
+            /// The deadline `disable_by` got.
+            deadline: Mutex<Option<std::time::Instant>>,
         }
 
         impl Default for RecordingGadget {
@@ -3134,11 +3158,29 @@ pub(super) mod tests {
                     in_flight: AtomicUsize::new(0),
                     max_in_flight: AtomicUsize::new(0),
                     has_disable: true,
+                    teardown: Mutex::new(Vec::new()),
+                    deadline: Mutex::new(None),
                 }
             }
         }
 
+        /// Numbers the teardown calls of all recorders, so a test can tell
+        /// which gadget's call came first.
+        static TEARDOWN_ORDER: AtomicUsize = AtomicUsize::new(0);
+
         impl RecordingGadget {
+            fn note_teardown(&self, call: &'static str) {
+                let place = TEARDOWN_ORDER.fetch_add(1, Ordering::SeqCst);
+                self.teardown
+                    .lock()
+                    .expect("not poisoned")
+                    .push((call, place));
+            }
+
+            fn teardown_calls(&self) -> Vec<(&'static str, usize)> {
+                self.teardown.lock().expect("not poisoned").clone()
+            }
+
             fn begin(&self, event: &'static str) {
                 let running = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
                 self.max_in_flight.fetch_max(running, Ordering::SeqCst);
@@ -3198,6 +3240,20 @@ pub(super) mod tests {
 
             fn has_disable(&self) -> bool {
                 self.has_disable
+            }
+
+            fn begin_shutdown(&self) {
+                self.note_teardown("begin_shutdown");
+            }
+
+            fn disable_by(&self, deadline: std::time::Instant) {
+                self.note_teardown("disable_by");
+                *self.deadline.lock().expect("not poisoned") = Some(deadline);
+                self.disable();
+            }
+
+            fn abort_start(&self) {
+                self.note_teardown("abort_start");
             }
 
             fn set_crash_hook(&self, hook: CrashHook) {
@@ -3915,6 +3971,71 @@ pub(super) mod tests {
 
             assert_eq!(f.disables(), 0);
             assert_eq!(f.enables(), 0);
+        }
+
+        #[test]
+        fn quit_begins_every_shutdown_before_any_gadget_is_disabled_under_one_deadline() {
+            let first = fixture(RecordingGadget::default(), true).already_running();
+            let second = fixture(
+                RecordingGadget {
+                    id: "second",
+                    ..RecordingGadget::default()
+                },
+                true,
+            )
+            .already_running();
+            let (one, two) = (Arc::clone(&first.gadget), Arc::clone(&second.gadget));
+            let slots: Vec<GadgetSlot> = [first, second]
+                .into_iter()
+                .map(|fixture| {
+                    Arc::try_unwrap(fixture.slot)
+                        .unwrap_or_else(|_| panic!("the fixture holds the only slot handle"))
+                })
+                .collect();
+
+            disable_slots(&slots);
+
+            let (a, b) = (one.teardown_calls(), two.teardown_calls());
+            let names =
+                |calls: &[(&'static str, usize)]| calls.iter().map(|c| c.0).collect::<Vec<_>>();
+            assert_eq!(names(&a), ["begin_shutdown", "disable_by"]);
+            assert_eq!(names(&b), ["begin_shutdown", "disable_by"]);
+            let (da, db) = (
+                one.deadline
+                    .lock()
+                    .expect("not poisoned")
+                    .expect("a deadline"),
+                two.deadline
+                    .lock()
+                    .expect("not poisoned")
+                    .expect("a deadline"),
+            );
+            assert_eq!(da, db, "one shared deadline");
+            let latest_begin = a[0].1.max(b[0].1);
+            let earliest_disable = a[1].1.min(b[1].1);
+            assert!(
+                latest_begin < earliest_disable,
+                "every shutdown begins before the first disable: {a:?} {b:?}"
+            );
+        }
+
+        #[test]
+        fn switching_a_gadget_off_cuts_its_start_before_it_waits_for_the_lifecycle() {
+            let (gadget, gate) = RecordingGadget::default().with_enable_gate();
+            let f = fixture(gadget, true);
+            let starting = {
+                let slot = Arc::clone(&f.slot);
+                std::thread::spawn(move || slot.start())
+            };
+            gate.wait_until_started();
+
+            f.slot
+                .submit(SlotChange::Enabled, serde_json::Value::Bool(false));
+
+            let calls: Vec<&str> = f.gadget.teardown_calls().iter().map(|c| c.0).collect();
+            assert_eq!(calls, ["abort_start"], "while enable() still runs");
+            gate.release();
+            starting.join().expect("the start thread ends");
         }
 
         #[test]
