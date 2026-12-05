@@ -1,0 +1,792 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for the GPUI release recipes of just/release.just. The recipes run
+# for real, with `just`, in a scratch git repository: its Justfile imports
+# a copy of release.just and stubs the recipes the release calls
+# (`fullcycle`, `bundle`, `sign-bundle`, `notarize-app`), the tools of
+# `tools/` and the commands that need Apple, the network or GitHub
+# (`codesign`, `spctl`, `xcrun`, `security`, `cargo`, `curl`, `gh`). The
+# remote is a bare repository next to the scratch repository. Nothing
+# reaches a real keychain, key, notary service or release; the credential
+# file is one the test writes with made-up values.
+
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+REPO = pathlib.Path(__file__).resolve().parent.parent.parent
+RELEASE_JUST = REPO / "just/release.just"
+
+# The removal package deletes the Tauri recipes and renames the GPUI ones
+# by dropping `-gpui`; this is the one place the tests name them.
+BUILD = "release-build-gpui"
+PUBLISH = "release-publish-gpui"
+TAURI_BUILD = "release-build"
+TAURI_PUBLISH = "release-publish"
+
+VERSION = "0.17.0"
+IDENTITY = "Developer ID Application: Example (TEAM123456)"
+PASSWORD = "made-up-password-7731"
+KEY_TEXT = "MADE-UP-KEY-TEXT-5520"
+
+
+def today():
+    return subprocess.run(["date", "+%F"], capture_output=True, text=True, check=True).stdout.strip()
+
+
+STUB_JUSTFILE = """\
+import 'just/release.just'
+
+BUNDLE_OUT := "target/bundle"
+
+fullcycle:
+    #!/usr/bin/env bash
+    echo "fullcycle api_key=${APPLE_API_KEY:-unset} password=${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-unset}" >> "$STUB_LOG"
+
+bundle:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    echo "bundle api_key=${APPLE_API_KEY:-unset}" >> "$STUB_LOG"
+    app=target/bundle/Torchsnap.app
+    rm -rf target/bundle
+    mkdir -p "$app/Contents/MacOS"
+    cat > "$app/Contents/Info.plist" <<PLIST
+    <?xml version="1.0" encoding="UTF-8"?>
+    <plist version="1.0"><dict>
+    <key>CFBundleShortVersionString</key><string>${STUB_BUNDLE_VERSION:-0.17.0}</string>
+    </dict></plist>
+    PLIST
+    cp "$STUB_BINARY" "$app/Contents/MacOS/torchsnap"
+    chmod +x "$app/Contents/MacOS/torchsnap"
+    if [ -n "${STUB_APPLEDOUBLE:-}" ]; then echo apple > "$app/Contents/MacOS/._stray"; fi
+    if [ -n "${STUB_DIRTY:-}" ]; then echo changed >> CHANGELOG.md; fi
+
+sign-bundle:
+    #!/usr/bin/env bash
+    echo "sign-bundle identity=${APPLE_SIGNING_IDENTITY:-unset} api_key=${APPLE_API_KEY:-unset}" >> "$STUB_LOG"
+
+notarize-app:
+    #!/usr/bin/env bash
+    echo "notarize-app api_key=${APPLE_API_KEY:-unset}" >> "$STUB_LOG"
+    [ -z "${STUB_NOTARIZE_APP_FAIL:-}" ]
+"""
+
+# Executables of the scratch `tools/` directory.
+TOOLS = {
+    "build-dmg": """\
+#!/usr/bin/env bash
+echo "build-dmg $*" >> "$STUB_LOG"
+while [ $# -gt 0 ]; do
+    if [ "$1" = --out ]; then echo "stub dmg" > "$2"; fi
+    shift
+done
+""",
+    "notarize": """\
+#!/usr/bin/env bash
+echo "notarize $* api_key=${APPLE_API_KEY:-unset}" >> "$STUB_LOG"
+exit "${STUB_NOTARIZE_EXIT:-0}"
+""",
+    "verify-bundle": """\
+#!/usr/bin/env bash
+echo "verify-bundle $*" >> "$STUB_LOG"
+[ -z "${STUB_VERIFY_BUNDLE_FAIL:-}" ]
+""",
+    "release-feed": """\
+#!/usr/bin/env bash
+echo "release-feed $*" >> "$STUB_LOG"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --version) version="$2" ;;
+        --commit) commit="$2" ;;
+        --dmg-sha256) sha="$2" ;;
+        --signature) signature="$(tr -d '[:space:]' < "$2")" ;;
+    esac
+    shift
+done
+jq -n --arg v "$version" --arg c "$commit" --arg s "$sha" --arg sig "$signature" \\
+    '{version: $v, commit: $c, dmg_sha256: $s, notes: "notes", platforms: {"darwin-aarch64": {signature: $sig}}}'
+""",
+}
+
+# The binary inside the bundle: only `--verify-update` is of interest.
+APP_BINARY = """\
+#!/usr/bin/env bash
+echo "verify-update $*" >> "$STUB_LOG"
+exit "${STUB_VERIFY_UPDATE_EXIT:-0}"
+"""
+
+# Commands found through PATH.
+COMMANDS = {
+    "cargo": """\
+#!/usr/bin/env bash
+echo "cargo $*" >> "$STUB_LOG"
+case "$1" in
+    metadata)
+        printf '{"packages":[{"name":"torchsnap-app","version":"%s"}]}' "$STUB_APP_VERSION"
+        ;;
+    run)
+        echo "cargo-run password=${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:+set} key_in_env=${KEY_MARKER:-no}" >> "$STUB_LOG"
+        [ -z "${STUB_SIGN_FAIL:-}" ] || exit 1
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --file) file="$2" ;;
+                --version) version="$2" ;;
+            esac
+            shift
+        done
+        echo "SIGNATURE-FOR-$version" > "$file.sig"
+        ;;
+esac
+""",
+    "codesign": """\
+#!/usr/bin/env bash
+echo "codesign $*" >> "$STUB_LOG"
+""",
+    "spctl": """\
+#!/usr/bin/env bash
+echo "spctl $*" >> "$STUB_LOG"
+[ -n "${STUB_SPCTL_FAIL:-}" ] || echo "source=Notarized Developer ID" >&2
+""",
+    "xcrun": """\
+#!/usr/bin/env bash
+echo "xcrun $*" >> "$STUB_LOG"
+[ -z "${STUB_STAPLE_FAIL:-}" ]
+""",
+    "security": """\
+#!/usr/bin/env bash
+echo '  1) ABCDEF "Developer ID Application: Example (TEAM123456)"'
+""",
+    "curl": """\
+#!/usr/bin/env bash
+echo "curl $*" >> "$STUB_LOG"
+case "$*" in
+    *"-w"*) printf 200; exit 0 ;;
+esac
+[ -n "${STUB_FEED_VERSION:-}" ] || exit 22
+printf '{"version":"%s"}' "$STUB_FEED_VERSION"
+""",
+    "gh": """\
+#!/usr/bin/env bash
+echo "gh $*" >> "$STUB_LOG"
+case "$*" in
+    "release view"*) echo "${STUB_ASSETS:-Torchsnap.app.tar.gz,Torchsnap.app.tar.gz.sig,Torchsnap.dmg,release.json}" ;;
+    "repo view --json nameWithOwner"*) echo "jakobwesthoff/torchsnap" ;;
+    "repo view --json visibility"*) echo PRIVATE ;;
+    "api "*) echo "${STUB_LATEST_TAG:-v0.17.0}" ;;
+esac
+""",
+}
+
+
+def write_executable(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(0o755)
+
+
+def git(cwd, *args):
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout
+
+
+class ReleaseCase(unittest.TestCase):
+    """A scratch repository on `main`, in sync with its bare remote."""
+
+    def setUp(self):
+        self.scratch = pathlib.Path(tempfile.mkdtemp(prefix="release-recipe-test-"))
+        self.addCleanup(shutil.rmtree, self.scratch, ignore_errors=True)
+        self.repo = self.scratch / "repo"
+        self.origin = self.scratch / "origin.git"
+        self.stubs = self.scratch / "stubs"
+        self.home = self.scratch / "home"
+        self.home.mkdir()
+        self.log = self.scratch / "calls.log"
+        self.log.touch()
+
+        for name, text in COMMANDS.items():
+            write_executable(self.stubs / name, text)
+        for name, text in TOOLS.items():
+            write_executable(self.repo / "tools" / name, text)
+        binary = self.scratch / "binary"
+        write_executable(binary, APP_BINARY)
+        self.binary = binary
+
+        (self.repo / "just").mkdir(exist_ok=True)
+        shutil.copy(RELEASE_JUST, self.repo / "just/release.just")
+        (self.repo / "Justfile").write_text(STUB_JUSTFILE)
+        (self.repo / "packaging/updater").mkdir(parents=True)
+        (self.repo / "packaging/updater/pubkey.txt").write_text("PUBKEY\n")
+        (self.repo / "packaging/macos").mkdir(parents=True)
+        (self.repo / "packaging/macos/min-macos").write_text("11.0\n")
+        (self.repo / "Cargo.lock").write_text(
+            f'[[package]]\nname = "other"\nversion = "9.9.9"\n\n'
+            f'[[package]]\nname = "torchsnap-app"\nversion = "{VERSION}"\n'
+        )
+        (self.repo / ".gitignore").write_text("target/\n")
+        self.write_changelog()
+
+        git(self.scratch, "init", "--bare", "-b", "main", str(self.origin))
+        git(self.repo, "init", "-b", "main")
+        git(self.repo, "config", "user.email", "test@example.com")
+        git(self.repo, "config", "user.name", "Test")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-m", "release candidate")
+        git(self.repo, "remote", "add", "origin", str(self.origin))
+        git(self.repo, "push", "-u", "origin", "main")
+
+        self.key_path = self.scratch / "updater.key"
+        self.key_path.write_text(KEY_TEXT)
+        self.api_key_path = self.scratch / "AuthKey.p8"
+        self.api_key_path.write_text("api")
+        self.env_file = self.scratch / "release.env"
+        self.write_env_file()
+
+    def write_changelog(self, version=VERSION, date=None, link=True):
+        date = date or today()
+        text = f"## [Unreleased]\n\n## [{version}] - {date}\n\n### Added\n\n- Something.\n\n"
+        if link:
+            text += f"[{version}]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v{version}\n"
+        (self.repo / "CHANGELOG.md").write_text(text)
+
+    def commit_and_push(self, message="more"):
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-m", message)
+        git(self.repo, "push", "origin", "main")
+
+    def write_env_file(self, drop=(), **override):
+        values = {
+            "APPLE_SIGNING_IDENTITY": IDENTITY,
+            "APPLE_API_ISSUER": "issuer-uuid",
+            "APPLE_API_KEY": "KEYID",
+            "APPLE_API_KEY_PATH": str(self.api_key_path),
+            "TORCHSNAP_UPDATER_KEY_PATH": str(self.key_path),
+            "TAURI_SIGNING_PRIVATE_KEY_PASSWORD": PASSWORD,
+            "KEY_MARKER": "leaked",
+        }
+        values.update(override)
+        lines = [f'{k}="{v}"' for k, v in values.items() if k not in drop]
+        self.env_file.write_text("\n".join(lines) + "\n")
+
+    def env(self, **extra):
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("APPLE_", "TORCHSNAP_", "TAURI_"))}
+        env.update(
+            PATH=f"{self.stubs}:{env['PATH']}",
+            HOME=str(self.home),
+            STUB_LOG=str(self.log),
+            STUB_BINARY=str(self.binary),
+            STUB_APP_VERSION=VERSION,
+            STUB_FEED_VERSION="0.16.0",
+            TORCHSNAP_RELEASE_ENV=str(self.env_file),
+        )
+        env.update(extra)
+        return env
+
+    def run_recipe(self, recipe, version=VERSION, **env):
+        return subprocess.run(
+            ["just", recipe, version],
+            cwd=self.repo, capture_output=True, text=True, env=self.env(**env),
+        )
+
+    def build(self, version=VERSION, **env):
+        return self.run_recipe(BUILD, version, **env)
+
+    def calls(self):
+        return self.log.read_text().splitlines()
+
+    def calls_starting(self, prefix):
+        return [c for c in self.calls() if c.startswith(prefix)]
+
+    def index_of(self, prefix):
+        for i, call in enumerate(self.calls()):
+            if call.startswith(prefix):
+                return i
+        self.fail(f"no call starting with {prefix!r} in {self.calls()}")
+
+    @property
+    def dist(self):
+        return self.repo / "target/release-dist"
+
+    def assert_build_fails(self, result, message):
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn(message, result.stderr)
+        self.assertFalse((self.dist / "release.json").exists(), "a failed build must not stage a release.json")
+
+
+# =========================================================
+# release-build-gpui
+# =========================================================
+
+
+class BuildHappyPathTest(ReleaseCase):
+    def test_a_release_is_staged(self):
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in ("Torchsnap.dmg", "Torchsnap.app.tar.gz", "Torchsnap.app.tar.gz.sig", "release.json"):
+            self.assertTrue((self.dist / name).is_file(), name)
+        self.assertIn(f"just release-publish-gpui {VERSION}", result.stdout)
+
+    def test_the_steps_run_in_the_documented_order(self):
+        self.build()
+        order = [
+            "fullcycle", "bundle", "sign-bundle", "notarize-app", "cargo-run",
+            "verify-update", "build-dmg", "codesign", "notarize ", "release-feed",
+        ]
+        positions = [self.index_of(step) for step in order]
+        self.assertEqual(positions, sorted(positions), self.calls())
+
+    def test_the_update_archive_is_checked_by_the_binary_it_contains(self):
+        self.build()
+        [call] = self.calls_starting("verify-update")
+        archive = "target/release-dist/Torchsnap.app.tar.gz"
+        self.assertEqual(call, f"verify-update --verify-update {archive} {archive}.sig {VERSION}")
+
+    def test_the_archive_has_one_top_level_directory(self):
+        self.build()
+        listing = subprocess.run(
+            ["tar", "-tzf", str(self.dist / "Torchsnap.app.tar.gz")], capture_output=True, text=True, check=True
+        ).stdout.splitlines()
+        self.assertEqual(listing[0], "Torchsnap.app/")
+        self.assertTrue(all(line.startswith("Torchsnap.app/") for line in listing), listing)
+
+    def test_the_archive_and_the_unpacked_app_are_checked_signed_and_stapled(self):
+        self.build()
+        checks = self.calls_starting("verify-bundle")
+        self.assertEqual(len(checks), 2, checks)
+        self.assertTrue(all(c.endswith("--signed --stapled") for c in checks), checks)
+        self.assertTrue(checks[0].startswith("verify-bundle target/bundle/Torchsnap.app"))
+        self.assertEqual(len(self.calls_starting("spctl -a -vv -t exec")), 2)
+        self.assertEqual(len(self.calls_starting("spctl -a -vv -t open --context context:primary-signature")), 1)
+
+    def test_the_dmg_is_signed_notarized_and_stapled(self):
+        self.build()
+        dmg = "target/release-dist/Torchsnap.dmg"
+        self.assertIn(f"build-dmg --app target/bundle/Torchsnap.app --out {dmg}", self.calls())
+        [sign] = self.calls_starting("codesign")
+        self.assertIn(f"--sign {IDENTITY} {dmg}", sign)
+        self.assertIn("--timestamp", sign)
+        [notarize] = self.calls_starting("notarize ")
+        self.assertTrue(notarize.startswith(f"notarize {dmg} --staple {dmg}"), notarize)
+
+    def test_the_feed_gets_the_pubkey_file_and_the_minimum_macos(self):
+        self.build()
+        [call] = self.calls_starting("release-feed")
+        self.assertIn("--pubkey-file packaging/updater/pubkey.txt", call)
+        self.assertIn("--min-macos 11.0", call)
+        self.assertIn("--signature target/release-dist/Torchsnap.app.tar.gz.sig", call)
+        self.assertIn("--repo jakobwesthoff/torchsnap", call)
+
+    def test_release_json_names_version_commit_and_checksum_of_the_staged_files(self):
+        self.build()
+        feed = subprocess.run(
+            ["jq", "-r", ".version, .commit, .dmg_sha256", str(self.dist / "release.json")],
+            capture_output=True, text=True, check=True,
+        ).stdout.split()
+        sha = subprocess.run(
+            ["shasum", "-a", "256", str(self.dist / "Torchsnap.dmg")], capture_output=True, text=True, check=True
+        ).stdout.split()[0]
+        self.assertEqual(feed, [VERSION, git(self.repo, "rev-parse", "HEAD").strip(), sha])
+
+    def test_a_prerelease_version_is_accepted(self):
+        self.write_changelog(version="0.17.0-beta.1")
+        (self.repo / "Cargo.lock").write_text(
+            '[[package]]\nname = "torchsnap-app"\nversion = "0.17.0-beta.1"\n'
+        )
+        self.commit_and_push()
+        result = self.build("0.17.0-beta.1", STUB_APP_VERSION="0.17.0-beta.1", STUB_BUNDLE_VERSION="0.17.0-beta.1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class BuildCredentialsTest(ReleaseCase):
+    def test_the_build_and_the_tests_run_without_credentials(self):
+        self.build()
+        for step in ("fullcycle", "bundle"):
+            [call] = self.calls_starting(f"{step} ")
+            self.assertIn("api_key=unset", call)
+        [fullcycle] = self.calls_starting("fullcycle")
+        self.assertIn("password=unset", fullcycle)
+
+    def test_signing_and_notarizing_run_with_credentials(self):
+        self.build()
+        [sign] = self.calls_starting("sign-bundle")
+        self.assertIn(f"identity={IDENTITY}", sign)
+        self.assertIn("api_key=KEYID", sign)
+        self.assertIn("api_key=KEYID", self.calls_starting("notarize-app")[0])
+        self.assertIn("api_key=KEYID", self.calls_starting("notarize ")[0])
+
+    def test_the_update_signer_gets_the_key_by_path_and_the_password_by_environment(self):
+        self.build()
+        [run] = [c for c in self.calls_starting("cargo run")]
+        self.assertIn(f"--key-file {self.key_path}", run)
+        self.assertIn("--pubkey-file packaging/updater/pubkey.txt", run)
+        self.assertIn(f"--version {VERSION}", run)
+        self.assertNotIn(PASSWORD, run)
+        self.assertIn("password=set", self.calls_starting("cargo-run")[0])
+
+    def test_no_secret_value_reaches_output_or_the_recorded_calls(self):
+        result = self.build()
+        everything = result.stdout + result.stderr + self.log.read_text()
+        self.assertNotIn(PASSWORD, everything)
+        self.assertNotIn(KEY_TEXT, everything)
+
+    def test_the_sourced_file_does_not_leak_into_the_recipe_environment(self):
+        # KEY_MARKER stands for any variable of the credential file: the
+        # build steps run without it.
+        self.build()
+        for call in self.calls_starting("fullcycle") + self.calls_starting("bundle"):
+            self.assertNotIn("leaked", call)
+
+    def test_a_missing_credential_file_fails(self):
+        self.env_file.unlink()
+        self.assert_build_fails(self.build(), "not found (see README")
+
+    def test_each_missing_variable_is_named(self):
+        for var in (
+            "APPLE_SIGNING_IDENTITY", "APPLE_API_ISSUER", "APPLE_API_KEY",
+            "APPLE_API_KEY_PATH", "TORCHSNAP_UPDATER_KEY_PATH",
+        ):
+            with self.subTest(var=var):
+                self.write_env_file(drop=(var,))
+                self.assert_build_fails(self.build(), f"{var} is not set")
+
+    def test_a_missing_password_fails_and_either_variable_name_works(self):
+        self.write_env_file(drop=("TAURI_SIGNING_PRIVATE_KEY_PASSWORD",))
+        self.assert_build_fails(self.build(), "TORCHSNAP_UPDATER_KEY_PASSWORD nor TAURI_SIGNING_PRIVATE_KEY_PASSWORD")
+        self.write_env_file(drop=("TAURI_SIGNING_PRIVATE_KEY_PASSWORD",), TORCHSNAP_UPDATER_KEY_PASSWORD=PASSWORD)
+        self.assertEqual(self.build().returncode, 0)
+
+    def test_ad_hoc_signing_is_refused(self):
+        self.write_env_file(APPLE_SIGNING_IDENTITY="-")
+        self.assert_build_fails(self.build(), "needs a Developer ID")
+
+    def test_an_identity_missing_from_the_keychain_is_refused(self):
+        self.write_env_file(APPLE_SIGNING_IDENTITY="Developer ID Application: Someone Else (XXXX)")
+        self.assert_build_fails(self.build(), "is not in the keychain")
+
+    def test_missing_key_files_are_refused(self):
+        self.api_key_path.unlink()
+        self.assert_build_fails(self.build(), "API key file")
+        self.api_key_path.write_text("api")
+        self.key_path.unlink()
+        self.assert_build_fails(self.build(), "updater key")
+
+    def test_a_failed_credential_check_runs_nothing_expensive(self):
+        self.write_env_file(drop=("APPLE_API_KEY",))
+        self.build()
+        self.assertEqual(self.calls_starting("fullcycle"), [])
+
+
+class BuildPreconditionsTest(ReleaseCase):
+    def test_a_version_that_is_not_semver_fails(self):
+        self.assert_build_fails(self.build("0.17"), "is not a semver version")
+
+    def test_not_on_main_fails(self):
+        git(self.repo, "checkout", "-b", "feature")
+        self.assert_build_fails(self.build(), "not on main")
+
+    def test_a_dirty_tree_fails(self):
+        (self.repo / "untracked.txt").write_text("x")
+        self.assert_build_fails(self.build(), "uncommitted or untracked")
+
+    def test_a_main_that_differs_from_origin_fails(self):
+        (self.repo / "more.txt").write_text("x")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-m", "unpushed")
+        self.assert_build_fails(self.build(), "main differs from origin/main")
+
+    def test_an_existing_tag_fails(self):
+        git(self.repo, "tag", f"v{VERSION}")
+        self.assert_build_fails(self.build(), f"tag v{VERSION} already exists")
+
+    def test_a_tag_only_on_the_remote_fails(self):
+        git(self.repo, "tag", f"v{VERSION}")
+        git(self.repo, "push", "origin", f"v{VERSION}")
+        git(self.repo, "tag", "-d", f"v{VERSION}")
+        self.assert_build_fails(self.build(), f"tag v{VERSION} already exists")
+
+    def test_a_crate_version_other_than_the_requested_one_fails(self):
+        self.assert_build_fails(self.build(STUB_APP_VERSION="0.16.0"), "has version '0.16.0'")
+
+    def test_a_stale_lockfile_entry_fails(self):
+        (self.repo / "Cargo.lock").write_text('[[package]]\nname = "torchsnap-app"\nversion = "0.16.0"\n')
+        self.commit_and_push()
+        self.assert_build_fails(self.build(), "Cargo.lock has version '0.16.0'")
+
+    def test_a_changelog_section_of_another_day_fails(self):
+        self.write_changelog(date="2020-01-01")
+        self.commit_and_push()
+        self.assert_build_fails(self.build(), "has no section")
+
+    def test_a_missing_changelog_link_fails(self):
+        self.write_changelog(link=False)
+        self.commit_and_push()
+        self.assert_build_fails(self.build(), "has no link definition")
+
+    def test_a_failed_precondition_builds_nothing(self):
+        self.build(STUB_APP_VERSION="0.16.0")
+        self.assertEqual(self.calls_starting("fullcycle"), [])
+        self.assertEqual(self.calls_starting("bundle"), [])
+
+
+class BuildFeedCheckTest(ReleaseCase):
+    def test_a_version_below_the_live_one_fails(self):
+        self.assert_build_fails(self.build(STUB_FEED_VERSION="0.18.0"), "is not greater than 0.18.0")
+
+    def test_the_live_version_itself_fails(self):
+        self.assert_build_fails(self.build(STUB_FEED_VERSION=VERSION), "is not greater than")
+
+    def test_numbers_compare_as_numbers_not_as_text(self):
+        # 0.17.0 against 0.9.0 is greater numerically, smaller as text.
+        self.assertEqual(self.build(STUB_FEED_VERSION="0.9.0").returncode, 0)
+
+    def test_a_release_is_greater_than_its_own_prerelease(self):
+        self.assertEqual(self.build(STUB_FEED_VERSION="0.17.0-beta.2").returncode, 0)
+
+    def test_a_prerelease_is_smaller_than_its_release(self):
+        self.write_changelog(version="0.17.0-beta.1")
+        (self.repo / "Cargo.lock").write_text('[[package]]\nname = "torchsnap-app"\nversion = "0.17.0-beta.1"\n')
+        self.commit_and_push()
+        result = self.build("0.17.0-beta.1", STUB_APP_VERSION="0.17.0-beta.1", STUB_FEED_VERSION=VERSION)
+        self.assert_build_fails(result, "is not greater than")
+
+    def test_an_unreachable_feed_fails_by_default(self):
+        self.assert_build_fails(self.build(STUB_FEED_VERSION=""), "could not fetch")
+
+    def test_the_skip_variable_builds_without_the_feed(self):
+        result = self.build(STUB_FEED_VERSION="", TORCHSNAP_RELEASE_SKIP_FEED_CHECK="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("skipped the live feed check", result.stdout)
+
+    def test_a_feed_without_a_version_fails(self):
+        (self.stubs / "curl").write_text("#!/usr/bin/env bash\necho '{}'\n")
+        self.assert_build_fails(self.build(), "has no version")
+
+
+class BuildFailureTest(ReleaseCase):
+    def test_a_failing_verify_update_stops_before_the_dmg(self):
+        result = self.build(STUB_VERIFY_UPDATE_EXIT="1")
+        self.assert_build_fails(result, "rejects its own update archive")
+        self.assertEqual(self.calls_starting("build-dmg"), [])
+
+    def test_a_failing_gatekeeper_check_fails(self):
+        self.assert_build_fails(self.build(STUB_SPCTL_FAIL="1"), "does not accept")
+
+    def test_a_missing_stapled_ticket_fails(self):
+        self.assert_build_fails(self.build(STUB_STAPLE_FAIL="1"), "has no stapled ticket")
+
+    def test_a_rejected_bundle_check_fails(self):
+        self.assert_build_fails(self.build(STUB_VERIFY_BUNDLE_FAIL="1"), "tools/verify-bundle rejects")
+
+    def test_a_bundle_with_another_version_fails(self):
+        self.assert_build_fails(self.build(STUB_BUNDLE_VERSION="0.16.0"), "reports version 0.16.0")
+
+    def test_appledouble_entries_in_the_archive_fail(self):
+        self.assert_build_fails(self.build(STUB_APPLEDOUBLE="1"), "AppleDouble")
+
+    def test_a_failing_update_signer_fails(self):
+        self.assert_build_fails(self.build(STUB_SIGN_FAIL="1"), "")
+
+    def test_a_failed_notarization_of_the_app_fails(self):
+        self.assert_build_fails(self.build(STUB_NOTARIZE_APP_FAIL="1"), "")
+        self.assertEqual(self.calls_starting("cargo run"), [])
+
+    def test_a_failed_notarization_of_the_dmg_fails(self):
+        self.assert_build_fails(self.build(STUB_NOTARIZE_EXIT="1"), "")
+
+    def test_a_build_that_changes_a_tracked_file_fails(self):
+        self.assert_build_fails(self.build(STUB_DIRTY="1"), "the build changed tracked files")
+        self.assertEqual(self.calls_starting("cargo run"), [])
+
+    def test_a_stale_staging_directory_is_replaced(self):
+        self.dist.mkdir(parents=True)
+        (self.dist / "stale.txt").write_text("old")
+        self.assertEqual(self.build().returncode, 0)
+        self.assertFalse((self.dist / "stale.txt").exists())
+
+
+# =========================================================
+# release-publish-gpui
+# =========================================================
+
+
+class PublishTest(ReleaseCase):
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(self.build().returncode, 0)
+        self.log.write_text("")
+
+    def publish(self, version=VERSION, **env):
+        env.setdefault("STUB_FEED_VERSION", version)
+        env.setdefault("TORCHSNAP_FEED_POLL_INTERVAL", "0")
+        env.setdefault("TORCHSNAP_FEED_POLL_TIMEOUT", "0")
+        return self.run_recipe(PUBLISH, version, **env)
+
+    def test_the_staged_release_is_tagged_pushed_and_created(self):
+        result = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"v{VERSION}", git(self.origin, "tag"))
+        [create] = self.calls_starting("gh release create")
+        for asset in ("Torchsnap.dmg", "Torchsnap.app.tar.gz", "Torchsnap.app.tar.gz.sig", "release.json"):
+            self.assertIn(f"target/release-dist/{asset}", create)
+        self.assertIn("--latest", create)
+        self.assertIn("--verify-tag", create)
+
+    def test_the_notes_carry_the_changelog_section_and_the_checksum(self):
+        self.publish()
+        notes = (self.dist / "notes.md").read_text()
+        self.assertTrue(notes.startswith("notes\n"))
+        self.assertIn("SHA-256 of `Torchsnap.dmg`", notes)
+
+    def test_the_website_deploy_starts_and_the_feed_is_polled_with_a_cache_buster(self):
+        result = self.publish()
+        self.assertTrue(any(c.startswith("gh workflow run deploy.yml") for c in self.calls()))
+        polls = [c for c in self.calls_starting("curl") if "updates/latest.json?t=" in c]
+        self.assertTrue(polls, self.calls())
+        self.assertIn(f"serves v{VERSION}", result.stdout)
+
+    def test_a_feed_that_never_updates_is_reported_and_does_not_fail_the_publish(self):
+        result = self.publish(STUB_FEED_VERSION="0.16.0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("still serves '0.16.0'", result.stdout)
+        self.assertIn(f"Published https://github.com/jakobwesthoff/torchsnap/releases/tag/v{VERSION}", result.stdout)
+
+    def test_nothing_staged_fails(self):
+        shutil.rmtree(self.dist)
+        result = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("nothing staged", result.stderr)
+
+    def test_another_version_than_the_staged_one_fails(self):
+        result = self.publish("0.18.0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("staged release is 0.17.0", result.stderr)
+        self.assertEqual(self.calls_starting("gh release create"), [])
+
+    def test_a_moved_head_fails(self):
+        (self.repo / "later.txt").write_text("x")
+        self.commit_and_push("later")
+        result = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("HEAD moved", result.stderr)
+        self.assertEqual(git(self.origin, "tag").strip(), "")
+
+    def test_a_changed_dmg_fails(self):
+        (self.dist / "Torchsnap.dmg").write_text("tampered")
+        result = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("changed since release-build-gpui", result.stderr)
+
+    def test_a_signature_that_does_not_match_the_feed_fails(self):
+        (self.dist / "Torchsnap.app.tar.gz.sig").write_text("OTHER\n")
+        result = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not match release.json", result.stderr)
+
+    def test_a_missing_archive_signature_fails(self):
+        (self.dist / "Torchsnap.app.tar.gz.sig").unlink()
+        result = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("is missing", result.stderr)
+
+    def test_an_existing_tag_fails(self):
+        git(self.repo, "tag", f"v{VERSION}")
+        result = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("already exists", result.stderr)
+
+    def test_wrong_assets_on_the_release_fail(self):
+        result = self.publish(STUB_ASSETS="Torchsnap.dmg")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("has assets 'Torchsnap.dmg'", result.stderr)
+
+    def test_a_release_that_is_not_latest_fails(self):
+        result = self.publish(STUB_LATEST_TAG="v0.16.0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("latest release is v0.16.0", result.stderr)
+
+
+class PublishPrereleaseTest(ReleaseCase):
+    def test_a_prerelease_is_not_latest_and_leaves_the_feed_and_the_website_alone(self):
+        version = "0.17.0-beta.1"
+        self.write_changelog(version=version)
+        (self.repo / "Cargo.lock").write_text(f'[[package]]\nname = "torchsnap-app"\nversion = "{version}"\n')
+        self.commit_and_push()
+        built = self.build(version, STUB_APP_VERSION=version, STUB_BUNDLE_VERSION=version)
+        self.assertEqual(built.returncode, 0, built.stderr)
+        self.log.write_text("")
+        result = self.run_recipe(PUBLISH, version)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [create] = self.calls_starting("gh release create")
+        self.assertIn("--prerelease --latest=false", create)
+        self.assertFalse(any("workflow run" in c for c in self.calls()))
+        self.assertEqual(self.calls_starting("curl"), [])
+
+
+# =========================================================
+# The recipe text
+# =========================================================
+
+
+def recipe_body(name):
+    """The shell body of a recipe, `{{ ... }}` replaced by a placeholder word."""
+    text = RELEASE_JUST.read_text()
+    match = re.search(rf"^{re.escape(name)} [^\n]*:\n((?:    [^\n]*\n|\n)+)", text, re.MULTILINE)
+    assert match, name
+    lines = [line[4:] if line.startswith("    ") else line for line in match.group(1).splitlines()]
+    return re.sub(r"\{\{[^}]*\}\}", "placeholder", "\n".join(lines) + "\n")
+
+
+class RecipeTextTest(unittest.TestCase):
+    def test_both_generations_of_recipes_are_present(self):
+        text = RELEASE_JUST.read_text()
+        for name in (TAURI_BUILD, TAURI_PUBLISH, BUILD, PUBLISH):
+            self.assertRegex(text, rf"(?m)^{re.escape(name)} version:")
+
+    def test_the_gpui_recipes_do_not_use_the_tauri_toolchain(self):
+        for name in (BUILD, PUBLISH):
+            body = recipe_body(name)
+            for forbidden in ("tauri", "bun ", "src-tauri", "package.json", "just install", "just build "):
+                self.assertNotIn(forbidden, body, f"{name} mentions {forbidden!r}")
+
+    def test_the_build_goes_through_just_bundle_so_the_path_check_always_runs(self):
+        body = recipe_body(BUILD)
+        self.assertRegex(body, r"(?m)^just bundle$")
+        self.assertNotIn("cargo build --release -p torchsnap-app", body)
+
+    def test_the_build_runs_the_archive_check_of_the_binary(self):
+        self.assertIn("--verify-update", recipe_body(BUILD))
+
+    def test_the_credential_file_is_never_read_out_loud(self):
+        for name in (BUILD, PUBLISH):
+            body = recipe_body(name)
+            self.assertNotRegex(body, r"(cat|echo|printf)[^\n|]*\$\{?(env_file|TORCHSNAP_UPDATER_KEY_PATH|APPLE_API_KEY_PATH)")
+            self.assertNotRegex(body, r"set -x|set -.*x\b")
+
+    def test_the_rendered_scripts_pass_shellcheck(self):
+        shellcheck = shutil.which("shellcheck")
+        if not shellcheck:
+            self.skipTest("needs shellcheck")
+        for name in (BUILD, PUBLISH):
+            with self.subTest(recipe=name):
+                result = subprocess.run(
+                    [shellcheck, "-s", "bash", "-"], input=recipe_body(name), capture_output=True, text=True
+                )
+                self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_just_parses_the_file_with_the_new_recipes(self):
+        if not shutil.which("just"):
+            self.skipTest("needs just")
+        result = subprocess.run(
+            ["just", "--justfile", str(REPO / "Justfile"), "--summary"], cwd=REPO, capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in (TAURI_BUILD, TAURI_PUBLISH, BUILD, PUBLISH):
+            self.assertIn(name, result.stdout.split())
+
+
+if __name__ == "__main__":
+    unittest.main()
