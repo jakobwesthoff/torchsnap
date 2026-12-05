@@ -30,13 +30,15 @@ use torchsnap_gadget_sql::limits::{MigrationTooLarge, TOO_LARGE};
 use super::SqlValue;
 use super::sql_storage::SchemaNotChecked;
 use super::sql_storage::{
-    BoundsGuard, ClockSlot, GuestStatement, StatementBounds, execute_on, migrate_bounded,
-    open_confined, query_map_on,
+    BoundsGuard, ClockSlot, GuestStatement, StatementBounds, WorkerSeams, execute_looking,
+    migrate_bounded, open_confined, query_map_looking,
 };
 
 pub(crate) mod alloc;
 mod busy;
 mod size;
+
+pub(crate) use busy::SleepStep;
 
 pub use alloc::GADGET_BUDGET;
 
@@ -301,9 +303,6 @@ pub struct GuestDatabase {
     max_bytes: u64,
     /// Disconnects when the worker has closed the connection and ended.
     exited: Mutex<mpsc::Receiver<()>>,
-    /// Where the worker's connection finds the bounds of its statement.
-    #[cfg(test)]
-    clock: Arc<ClockSlot>,
 }
 
 impl GuestDatabase {
@@ -317,6 +316,26 @@ impl GuestDatabase {
         bounds: StatementBounds,
         given_up: Arc<GivenUpWorkers>,
         limits: DatabaseLimits,
+    ) -> Result<Self, GuestSqlError> {
+        Self::open_with(
+            db_path,
+            migrations,
+            bounds,
+            given_up,
+            limits,
+            WorkerSeams::default(),
+        )
+    }
+
+    /// [`GuestDatabase::open`] with the way the worker waits for a lock and
+    /// looks at the schema given.
+    pub(crate) fn open_with(
+        db_path: &Path,
+        migrations: Vec<String>,
+        bounds: StatementBounds,
+        given_up: Arc<GivenUpWorkers>,
+        limits: DatabaseLimits,
+        seams: WorkerSeams,
     ) -> Result<Self, GuestSqlError> {
         // On the caller's thread, which names no owner: what SQLite
         // allocates once per process when it initializes is nobody's.
@@ -339,7 +358,7 @@ impl GuestDatabase {
         let worker_bounds = bounds.clone();
         let worker_cut = Arc::clone(&cut);
         let worker_owner = Arc::clone(&owner);
-        let clock = Arc::new(ClockSlot::default());
+        let clock = Arc::new(ClockSlot::new(seams));
         let worker_clock = Arc::clone(&clock);
         std::thread::Builder::new()
             .name("torchsnap-sql".into())
@@ -394,8 +413,6 @@ impl GuestDatabase {
             owner,
             max_bytes: limits.max_bytes,
             exited: Mutex::new(exited),
-            #[cfg(test)]
-            clock,
         };
         database.await_answer(&answer, &bounds, &cut)?;
         Ok(database)
@@ -410,7 +427,7 @@ impl GuestDatabase {
     ) -> Result<usize, GuestSqlError> {
         self.run(bounds, move |conn, bounds, guest| {
             let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
-            let executed = execute_on(conn, &sql, &params);
+            let executed = execute_looking(conn, &sql, &params, guest.clock.schema_look());
             guard.report(executed)
         })
     }
@@ -424,9 +441,14 @@ impl GuestDatabase {
     ) -> Result<Vec<Vec<SqlValue>>, GuestSqlError> {
         self.run(bounds, move |conn, bounds, guest| {
             let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
-            let queried = query_map_on(conn, &sql, &params, Some(bounds), |row| {
-                Ok(row.columns().to_vec())
-            });
+            let queried = query_map_looking(
+                conn,
+                &sql,
+                &params,
+                Some(bounds),
+                guest.clock.schema_look(),
+                |row| Ok(row.columns().to_vec()),
+            );
             guard.report(queried)
         })
     }
@@ -639,18 +661,6 @@ impl GuestDatabase {
     #[cfg(test)]
     pub(crate) fn give_back(&self, held: usize) {
         self.owner.unhold(held);
-    }
-
-    /// Waits until a statement of the connection waited for a lock, for at
-    /// most `limit`, and returns whether one did.
-    #[cfg(test)]
-    pub(crate) fn wait_for_a_busy_wait(&self, limit: Duration) -> bool {
-        let (calls, called) = &self.clock.1;
-        let calls = calls.lock().unwrap_or_else(PoisonError::into_inner);
-        let (calls, _) = called
-            .wait_timeout_while(calls, limit, |calls| *calls == 0)
-            .unwrap_or_else(PoisonError::into_inner);
-        *calls > 0
     }
 
     /// The size bounds that sit on the worker's connection.

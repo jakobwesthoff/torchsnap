@@ -5,6 +5,7 @@
 use std::sync::atomic::AtomicUsize;
 
 use super::*;
+use crate::sql_storage::LockWait;
 
 const ITEMS: &str = "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL);";
 
@@ -43,14 +44,45 @@ fn bounds_in(limit: Duration) -> StatementBounds {
 }
 
 fn open_in(dir: &tempfile::TempDir) -> GuestDatabase {
-    GuestDatabase::open(
+    open_with_seams(dir, WorkerSeams::default())
+}
+
+fn open_with_seams(dir: &tempfile::TempDir, seams: WorkerSeams) -> GuestDatabase {
+    GuestDatabase::open_with(
         &dir.path().join("storage.sqlite3"),
         vec![ITEMS.to_owned()],
         bounds_in(Duration::from_secs(10)),
         Arc::default(),
         DatabaseLimits::GADGET,
+        seams,
     )
     .expect("open the database")
+}
+
+/// Tells the test each time a statement pauses for a lock, and then waits
+/// the step as the host does.
+struct SignalingWait(Mutex<mpsc::Sender<()>>);
+
+impl LockWait for SignalingWait {
+    fn pause(&self) {
+        torchsnap_base::best_effort::discard(
+            self.0.lock().expect("not poisoned").send(()),
+            "a test that stopped listening is already over",
+        );
+        SleepStep.pause();
+    }
+}
+
+/// A look at the schema that runs the real one, which clears the schema
+/// change it noted, and then fails.
+fn failing_look(
+    conn: &Connection,
+) -> rusqlite::Result<Option<torchsnap_gadget_sql::internal_index::InternalIndex>> {
+    torchsnap_base::best_effort::discard(
+        torchsnap_gadget_sql::internal_index::refuse_schema_after(conn),
+        "the real look only clears the note of the change; this one fails either way",
+    );
+    Err(rusqlite::Error::InvalidQuery)
 }
 
 fn insert(database: &GuestDatabase, name: &str) {
@@ -580,9 +612,13 @@ fn a_rename_that_makes_an_indexed_table_an_internal_one_ends_the_database() {
 #[test]
 fn a_look_at_the_schema_that_fails_ends_the_database() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let file = dir.path().join("storage.sqlite3");
-    let database = open_in(&dir);
-    crate::sql_storage::failing_looks::fail_for(&file);
+    let database = open_with_seams(
+        &dir,
+        WorkerSeams {
+            look: failing_look,
+            ..WorkerSeams::default()
+        },
+    );
 
     let failed = database
         .execute(
@@ -2249,16 +2285,22 @@ fn a_statement_waiting_for_a_lock_ends_at_its_deadline() {
 #[test]
 fn a_statement_gets_a_lock_that_is_released_while_it_waits() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let database = Arc::new(open_in(&dir));
+    let (paused_tx, paused) = mpsc::channel();
+    let database = Arc::new(open_with_seams(
+        &dir,
+        WorkerSeams {
+            wait: Arc::new(SignalingWait(Mutex::new(paused_tx))),
+            ..WorkerSeams::default()
+        },
+    ));
     let lock = hold_the_write_lock(&dir);
     let waiting = {
         let database = Arc::clone(&database);
         std::thread::spawn(move || insert_within(&database, bounds_in(Duration::from_secs(10))))
     };
-    assert!(
-        database.wait_for_a_busy_wait(Duration::from_secs(10)),
-        "the statement never waited for the lock"
-    );
+    paused
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the statement never waited for the lock");
 
     lock.execute_batch("COMMIT").expect("release the lock");
 

@@ -509,29 +509,81 @@ pub(super) struct GuestStatement<'a> {
 }
 
 /// The bounds of the running statement, for code that runs inside it:
-/// the busy handler of a gadget's connection and its migrations' stop.
-#[derive(Default)]
-pub(super) struct ClockSlot(
-    Mutex<Option<StatementClock>>,
-    /// How often the connection's busy handler was called, and a signal
-    /// on each call, for tests that must know a statement waits for a lock.
-    #[cfg(test)]
-    pub(super) (Mutex<usize>, std::sync::Condvar),
-);
+/// the busy handler of a gadget's connection and its migrations' stop. The
+/// slot also holds how the worker waits for a lock and how it looks at the
+/// schema after a statement, which both are the same for every statement
+/// of the connection.
+pub(super) struct ClockSlot {
+    clock: Mutex<Option<StatementClock>>,
+    seams: WorkerSeams,
+}
+
+impl Default for ClockSlot {
+    fn default() -> Self {
+        Self::new(WorkerSeams::default())
+    }
+}
 
 impl ClockSlot {
+    pub(super) fn new(seams: WorkerSeams) -> Self {
+        Self {
+            clock: Mutex::new(None),
+            seams,
+        }
+    }
+
     fn set(&self, clock: Option<StatementClock>) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = clock;
+        *self.clock.lock().unwrap_or_else(PoisonError::into_inner) = clock;
     }
 
     /// The bounds of the statement that runs, `None` between statements.
     pub(super) fn current(&self) -> Option<StatementClock> {
-        self.0
+        self.clock
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
+
+    /// Lets the busy handler of the connection wait one step for a lock.
+    pub(super) fn pause_for_lock(&self) {
+        self.seams.wait.pause();
+    }
+
+    /// The look at the schema that follows a statement of the guest.
+    pub(super) fn schema_look(&self) -> SchemaLook {
+        self.seams.look
+    }
 }
+
+/// The two points where the worker of a gadget's database reaches beyond
+/// SQLite, which the production values fill and a test replaces.
+#[derive(Clone)]
+pub(crate) struct WorkerSeams {
+    pub(crate) wait: std::sync::Arc<dyn LockWait>,
+    pub(crate) look: SchemaLook,
+}
+
+impl Default for WorkerSeams {
+    fn default() -> Self {
+        Self {
+            wait: std::sync::Arc::new(super::guest_sql::SleepStep),
+            look: torchsnap_gadget_sql::internal_index::refuse_schema_after,
+        }
+    }
+}
+
+/// How a statement waits one step while another connection holds the lock
+/// it needs.
+pub(crate) trait LockWait: Send + Sync {
+    fn pause(&self);
+}
+
+/// What follows a statement of the guest that changed the schema: the index
+/// or trigger on an internal table of a full-text table it left, if any.
+pub(crate) type SchemaLook =
+    fn(
+        &Connection,
+    ) -> rusqlite::Result<Option<torchsnap_gadget_sql::internal_index::InternalIndex>>;
 
 #[derive(Clone)]
 pub(super) struct StatementClock {
@@ -665,6 +717,22 @@ pub(super) fn migrate_bounded(
 // =========================================================
 
 pub(super) fn execute_on(conn: &Connection, sql: &str, params: &[SqlValue]) -> Result<usize> {
+    execute_looking(
+        conn,
+        sql,
+        params,
+        torchsnap_gadget_sql::internal_index::refuse_schema_after,
+    )
+}
+
+/// [`execute_on`] with the look at the schema that follows the statement
+/// given.
+pub(super) fn execute_looking(
+    conn: &Connection,
+    sql: &str,
+    params: &[SqlValue],
+    look: SchemaLook,
+) -> Result<usize> {
     let (expanded_sql, flat_params) =
         expand_params(sql, params).context("expand the SQL parameters")?;
     let param_refs: Vec<&dyn rusqlite::types::ToSql> = flat_params
@@ -674,7 +742,7 @@ pub(super) fn execute_on(conn: &Connection, sql: &str, params: &[SqlValue]) -> R
     let changed = torchsnap_gadget_sql::statement::prepare_one(conn, &expanded_sql)
         .and_then(|mut statement| statement.execute(param_refs.as_slice()))
         .context("execute SQL statement")?;
-    refuse_a_schema_with_an_internal_index(conn)?;
+    refuse_a_schema_with_an_internal_index(conn, look)?;
     Ok(changed)
 }
 
@@ -683,17 +751,8 @@ pub(super) fn execute_on(conn: &Connection, sql: &str, params: &[SqlValue]) -> R
 /// it got there, ends the statement with an error that the database takes
 /// for its end (`GuestDatabase`). A statement of the host's own stores sees
 /// no change here, since only a gadget's authorizer records one.
-fn refuse_a_schema_with_an_internal_index(conn: &Connection) -> Result<()> {
-    let looked = torchsnap_gadget_sql::internal_index::refuse_schema_after(conn);
-    #[cfg(test)]
-    let looked = if conn
-        .path()
-        .is_some_and(|path| failing_looks::contains(std::path::Path::new(path)))
-    {
-        Err(rusqlite::Error::InvalidQuery)
-    } else {
-        looked
-    };
+fn refuse_a_schema_with_an_internal_index(conn: &Connection, look: SchemaLook) -> Result<()> {
+    let looked = look(conn);
     // The change is noted once, so a look that fails leaves the schema
     // unchecked: the database ends as it does for a hit.
     match looked {
@@ -711,17 +770,31 @@ fn refuse_a_schema_with_an_internal_index(conn: &Connection) -> Result<()> {
 #[error("the schema could not be checked after the statement")]
 pub(super) struct SchemaNotChecked;
 
-/// The databases, by file, whose look at the schema fails, for a test of
-/// what the database does then.
-#[cfg(test)]
-#[path = "sql_storage_failing_looks_tests.rs"]
-pub(super) mod failing_looks;
-
 pub(super) fn query_map_on<T>(
     conn: &Connection,
     sql: &str,
     params: &[SqlValue],
     bounds: Option<&StatementBounds>,
+    f: impl FnMut(&SqlRow) -> Result<T>,
+) -> Result<Vec<T>> {
+    query_map_looking(
+        conn,
+        sql,
+        params,
+        bounds,
+        torchsnap_gadget_sql::internal_index::refuse_schema_after,
+        f,
+    )
+}
+
+/// [`query_map_on`] with the look at the schema that follows the query
+/// given.
+pub(super) fn query_map_looking<T>(
+    conn: &Connection,
+    sql: &str,
+    params: &[SqlValue],
+    bounds: Option<&StatementBounds>,
+    look: SchemaLook,
     mut f: impl FnMut(&SqlRow) -> Result<T>,
 ) -> Result<Vec<T>> {
     let (expanded_sql, flat_params) =
@@ -760,7 +833,7 @@ pub(super) fn query_map_on<T>(
         }
         result.push(f(&sql_row)?);
     }
-    refuse_a_schema_with_an_internal_index(conn)?;
+    refuse_a_schema_with_an_internal_index(conn, look)?;
     Ok(result)
 }
 

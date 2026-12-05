@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use rusqlite::{Connection, ffi};
 
-use super::super::sql_storage::ClockSlot;
+use super::super::sql_storage::{ClockSlot, LockWait};
 
 /// How long a statement waits for a lock in all, as long as the host's own
 /// stores wait.
@@ -26,6 +26,15 @@ const LOCK_WAIT: Duration = Duration::from_secs(5);
 
 /// How long one step of the wait sleeps.
 const STEP: Duration = Duration::from_millis(10);
+
+/// Waits a step by sleeping it.
+pub(crate) struct SleepStep;
+
+impl LockWait for SleepStep {
+    fn pause(&self) {
+        std::thread::sleep(STEP);
+    }
+}
 
 /// Installs the handler on `conn`. It replaces the connection's
 /// `busy_timeout`, which shares its place, so `PRAGMA busy_timeout` reads 0
@@ -57,14 +66,6 @@ unsafe extern "C" fn wait_for_lock(slot: *mut c_void, count: c_int) -> c_int {
         // SAFETY: the slot `install` was given, alive while the connection
         // is open.
         let slot = unsafe { &*slot.cast::<ClockSlot>() };
-        #[cfg(test)]
-        {
-            let (calls, called) = &slot.1;
-            *calls
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) += 1;
-            called.notify_all();
-        }
         if let Some(clock) = slot.current()
             && clock.ran_out()
         {
@@ -75,7 +76,7 @@ unsafe extern "C" fn wait_for_lock(slot: *mut c_void, count: c_int) -> c_int {
         if waited >= LOCK_WAIT {
             return false;
         }
-        std::thread::sleep(STEP);
+        slot.pause_for_lock();
         true
     });
     c_int::from(wait.unwrap_or(false))
