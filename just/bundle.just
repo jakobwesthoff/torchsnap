@@ -8,6 +8,14 @@
 # Where `bundle` leaves Torchsnap.app.
 BUNDLE_OUT := "target/bundle"
 
+# The mascot pack `tools/bundle-app` copies into the bundle (ADR 0092).
+# `packaging/macos/resources.manifest` names the same path.
+MASCOT_PACK := "target/mascot/mascots.pack"
+
+# Pack the mascot set for the app bundle
+stage-mascot-pack:
+    tools/build-mascot-pack assets/mascot "{{ MASCOT_PACK }}"
+
 # The release binary is built outside the home directory: the Metal
 # shader compile and the build scripts write their working paths into
 # the binary, and a path below $HOME would reach every download.
@@ -40,6 +48,7 @@ bundle:
     [ -n "$version" ] || { echo "no torchsnap-app version in cargo metadata" >&2; exit 1; }
 
     just stage-bundled-gadgets
+    just stage-mascot-pack
     CARGO_TARGET_DIR="$target_dir" cargo build --release -p torchsnap-app --bin torchsnap
 
     tools/bundle-app \
@@ -78,6 +87,7 @@ bundle-smoke:
     [ -n "$version" ] || { echo "no torchsnap-app version in cargo metadata" >&2; exit 1; }
 
     just stage-bundled-gadgets
+    just stage-mascot-pack
     cargo build -p torchsnap-app --bin torchsnap
 
     tools/bundle-app \

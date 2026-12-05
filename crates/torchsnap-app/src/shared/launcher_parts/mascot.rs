@@ -10,12 +10,11 @@
 //! `windows/launcher/mascot_lifecycle.rs`. Placement follows
 //! `src/launcher/placement.ts`.
 
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::RenderImage;
 use serde::Deserialize;
-use torchsnap_platform::{ResourceName, Resources};
+use torchsnap_platform::{MascotStore, ResourceName, Resources};
 
 use self::error_context::Context as _;
 
@@ -80,20 +79,17 @@ pub struct MascotInfo {
     pub box_left: Option<f32>,
 }
 
-/// The two directories of the mascot export.
-#[derive(Debug, Clone)]
-pub struct MascotDirs {
-    pub images: PathBuf,
-    pub derived: PathBuf,
-}
-
-impl MascotDirs {
-    /// `None` when either directory exists nowhere.
-    pub fn from_resources(resources: &dyn Resources) -> Option<Self> {
-        Some(Self {
-            images: resources.resolve(ResourceName::MascotImages)?,
-            derived: resources.resolve(ResourceName::MascotDerived)?,
-        })
+/// Opens the mascot set the resolver names: the pack of a bundle, or the
+/// directory of a checkout in debug builds. `None` when it exists nowhere
+/// or cannot be read; the launcher then shows no mascot.
+pub fn open_store(resources: &dyn Resources) -> Option<Arc<MascotStore>> {
+    let path = resources.resolve(ResourceName::Mascots)?;
+    match MascotStore::open(&path) {
+        Ok(store) => Some(Arc::new(store)),
+        Err(error) => {
+            log::warn!("the mascot set is unreadable: {error}");
+            None
+        }
     }
 }
 
@@ -160,17 +156,19 @@ pub fn file_size_for(size: f32, scale: f32) -> u32 {
         .unwrap_or(FILE_SIZES[FILE_SIZES.len() - 1])
 }
 
-/// The file of `variant` at `file_size` in the export's image directory.
-pub fn image_path(images_dir: &Path, variant: &str, file_size: u32) -> PathBuf {
-    images_dir.join(format!("snappy-{variant}-{file_size}.webp"))
+/// The name of `variant` at `file_size` in the mascot store.
+pub fn image_name(variant: &str, file_size: u32) -> String {
+    format!("snappy-{variant}-{file_size}.webp")
 }
 
 /// Decodes one mascot file into the BGRA frame GPUI paints. `mirrored`
-/// flips it for the sidekick, since GPUI elements have no transforms.
-pub fn decode(path: &Path, mirrored: bool) -> Result<Arc<RenderImage>, String> {
-    let bytes = std::fs::read(path).context(|| format!("read {}", path.display()))?;
+/// flips it for the sidekick, since GPUI elements have no transforms. The
+/// decoder reads the store's bytes in place, so only this one image is
+/// paged in from a pack.
+pub fn decode(store: &MascotStore, name: &str, mirrored: bool) -> Result<Arc<RenderImage>, String> {
+    let bytes = store.read(name).context(|| format!("read {name}"))?;
     let decoded = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP)
-        .context(|| format!("decode {}", path.display()))?;
+        .context(|| format!("decode {name}"))?;
     let mut rgba = decoded.into_rgba8();
     if mirrored {
         image::imageops::flip_horizontal_in_place(&mut rgba);
@@ -196,6 +194,7 @@ mod error_context {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::mascot_set::{dir_store, pack_path, pack_store};
 
     fn info(character: &str, group: &str, nsfw: bool) -> MascotInfo {
         MascotInfo {
@@ -270,10 +269,10 @@ mod tests {
 
     #[test]
     fn a_mirrored_decode_is_the_plain_decode_flipped_left_to_right() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/mascot");
-        let path = image_path(&dir, "original", 96);
-        let plain = decode(&path, false).expect("the export has the file");
-        let mirrored = decode(&path, true).expect("the export has the file");
+        let store = dir_store();
+        let name = image_name("original", 96);
+        let plain = decode(&store, &name, false).expect("the export has the file");
+        let mirrored = decode(&store, &name, true).expect("the export has the file");
         let size = plain.size(0);
         let (width, height) = (size.width.0 as usize, size.height.0 as usize);
         let (plain, mirrored) = (
@@ -296,24 +295,69 @@ mod tests {
     }
 
     #[test]
-    fn the_dirs_come_from_the_resolver_by_name() {
-        let tmp = tempfile::tempdir().expect("tempdir");
-        let fake = torchsnap_platform::fake::Fake::new();
-        assert!(MascotDirs::from_resources(&fake).is_none());
-        for sub in ["mascot/images", "mascot/derived"] {
-            std::fs::create_dir_all(tmp.path().join(sub)).expect("create dir");
-        }
-        fake.state().resource_dir = Some(tmp.path().to_owned());
-        let dirs = MascotDirs::from_resources(&fake).expect("both directories exist");
-        assert_eq!(dirs.images, tmp.path().join("mascot/images"));
-        assert_eq!(dirs.derived, tmp.path().join("mascot/derived"));
+    fn a_decode_from_the_pack_equals_a_decode_from_the_directory() {
+        let name = image_name("original", 192);
+        let from_dir = decode(&dir_store(), &name, false).expect("decodes from the directory");
+        let from_pack = decode(&pack_store(), &name, false).expect("decodes from the pack");
+        assert_eq!(from_dir.size(0), from_pack.size(0));
+        assert_eq!(from_dir.as_bytes(0), from_pack.as_bytes(0));
     }
 
     #[test]
-    fn an_image_path_names_the_variant_and_size() {
-        assert_eq!(
-            image_path(Path::new("/res/mascot/images"), "original", 192),
-            Path::new("/res/mascot/images/snappy-original-192.webp")
-        );
+    fn every_variant_of_the_export_decodes_from_the_pack_at_every_size() {
+        let store = pack_store();
+        let infos: std::collections::BTreeMap<String, MascotInfo> = serde_json::from_slice(
+            &store
+                .read("mascots.json")
+                .expect("the pack holds mascots.json"),
+        )
+        .expect("mascots.json parses");
+        assert!(infos.len() > 100, "{} variants", infos.len());
+        for variant in infos.keys() {
+            for size in FILE_SIZES {
+                store
+                    .read(&image_name(variant, size))
+                    .unwrap_or_else(|error| panic!("{variant} {size}: {error}"));
+            }
+        }
+        // Decoding all of them is slow in a debug build; one per size shows
+        // that the entry ranges hold whole images.
+        for size in FILE_SIZES {
+            decode(&store, &image_name("original", size), false).expect("decodes");
+        }
+    }
+
+    #[test]
+    fn a_missing_image_is_an_error_naming_it() {
+        let error = decode(&pack_store(), "snappy-nobody-96.webp", false)
+            .map(|_| ())
+            .expect_err("the pack has no such image");
+        assert!(error.contains("snappy-nobody-96.webp"), "{error}");
+    }
+
+    #[test]
+    fn the_names_follow_the_export() {
+        assert_eq!(image_name("original", 192), "snappy-original-192.webp");
+    }
+
+    #[test]
+    fn the_store_comes_from_the_resolver_by_name() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let fake = torchsnap_platform::fake::Fake::new();
+        assert!(open_store(&fake).is_none());
+        fake.state().resource_dir = Some(tmp.path().to_owned());
+        assert!(open_store(&fake).is_none(), "no pack in the directory yet");
+        std::fs::copy(pack_path(), tmp.path().join("mascots.pack")).expect("copy the pack");
+        let store = open_store(&fake).expect("the pack opens");
+        assert!(store.read("mascots.json").is_ok());
+    }
+
+    #[test]
+    fn an_unreadable_pack_gives_no_store() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        std::fs::write(tmp.path().join("mascots.pack"), b"not a zip").expect("write");
+        let fake = torchsnap_platform::fake::Fake::new();
+        fake.state().resource_dir = Some(tmp.path().to_owned());
+        assert!(open_store(&fake).is_none());
     }
 }

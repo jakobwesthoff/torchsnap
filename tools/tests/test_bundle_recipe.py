@@ -55,6 +55,20 @@ class BundleRecipeTest(unittest.TestCase):
     def test_the_recipe_builds_only_the_torchsnap_binary_in_release(self):
         self.assertRegex(RECIPE, r"cargo build --release -p torchsnap-app --bin torchsnap")
 
+    def test_both_bundle_recipes_pack_the_mascots_before_assembling(self):
+        for recipe in ("bundle:", "bundle-smoke:"):
+            body = RECIPE[RECIPE.index(recipe):]
+            self.assertLess(
+                body.index("just stage-mascot-pack"),
+                body.index("tools/bundle-app"),
+                recipe,
+            )
+
+    def test_the_pack_recipe_writes_where_the_manifest_reads(self):
+        manifest = (REPO / "packaging/macos/resources.manifest").read_text()
+        path = re.search(r'MASCOT_PACK := "([^"]+)"', RECIPE).group(1)
+        self.assertIn(f"{path} mascots.pack", manifest)
+
 
 if __name__ == "__main__":
     unittest.main()

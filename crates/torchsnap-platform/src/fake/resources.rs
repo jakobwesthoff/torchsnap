@@ -22,13 +22,13 @@ mod tests {
     #[test]
     fn resolves_names_below_the_configured_directory() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        std::fs::create_dir_all(tmp.path().join("mascot/images")).expect("create dir");
+        std::fs::write(tmp.path().join("mascots.pack"), b"pack").expect("create pack");
         let fake = Fake::new();
-        assert_eq!(fake.resolve(ResourceName::MascotImages), None);
+        assert_eq!(fake.resolve(ResourceName::Mascots), None);
         fake.state().resource_dir = Some(tmp.path().to_owned());
         assert_eq!(
-            fake.resolve(ResourceName::MascotImages),
-            Some(tmp.path().join("mascot/images"))
+            fake.resolve(ResourceName::Mascots),
+            Some(tmp.path().join("mascots.pack"))
         );
         assert_eq!(fake.resolve(ResourceName::Gadgets), None);
     }

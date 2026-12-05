@@ -108,11 +108,15 @@ mod tests {
     fn bundle(root: &Path, names: &[ResourceName]) -> PathBuf {
         let contents = root.join("Torchsnap.app/Contents");
         fs::create_dir_all(contents.join("MacOS")).expect("create MacOS");
-        for name in names {
-            fs::create_dir_all(contents.join("Resources").join(name.bundle_path()))
-                .expect("create resource");
-        }
         fs::create_dir_all(contents.join("Resources")).expect("create Resources");
+        for name in names {
+            let path = contents.join("Resources").join(name.bundle_path());
+            match name {
+                // The pack is a file, the other names are directories.
+                ResourceName::Mascots => fs::write(&path, b"pack").expect("create pack"),
+                _ => fs::create_dir_all(&path).expect("create resource"),
+            }
+        }
         contents.join("MacOS/torchsnap")
     }
 
@@ -127,13 +131,13 @@ mod tests {
     #[test]
     fn the_bundle_of_the_running_binary_is_found() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let exe = bundle(tmp.path(), &[ResourceName::MascotImages]);
+        let exe = bundle(tmp.path(), &[ResourceName::Mascots]);
         let resources = MacResources::with_places(None, Some(exe), None);
         let dir = tmp.path().join("Torchsnap.app/Contents/Resources");
         assert_eq!(resources.resource_dir(), Some(dir.clone()));
         assert_eq!(
-            resources.resolve(ResourceName::MascotImages),
-            Some(dir.join("mascot/images"))
+            resources.resolve(ResourceName::Mascots),
+            Some(dir.join("mascots.pack"))
         );
     }
 
@@ -149,17 +153,15 @@ mod tests {
     #[test]
     fn the_override_wins_over_the_bundle_and_falls_through_for_missing_names() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let exe = bundle(
-            tmp.path(),
-            &[ResourceName::MascotImages, ResourceName::Gadgets],
-        );
+        let exe = bundle(tmp.path(), &[ResourceName::Mascots, ResourceName::Gadgets]);
         let over = tmp.path().join("override");
-        fs::create_dir_all(over.join("mascot/images")).expect("create override");
+        fs::create_dir_all(&over).expect("create override dir");
+        fs::write(over.join("mascots.pack"), b"pack").expect("create override");
         let resources = MacResources::with_places(Some(over.clone()), Some(exe), None);
         assert_eq!(resources.resource_dir(), Some(over.clone()));
         assert_eq!(
-            resources.resolve(ResourceName::MascotImages),
-            Some(over.join("mascot/images"))
+            resources.resolve(ResourceName::Mascots),
+            Some(over.join("mascots.pack"))
         );
         let bundled = tmp.path().join("Torchsnap.app/Contents/Resources/gadgets");
         assert_eq!(resources.resolve(ResourceName::Gadgets), Some(bundled));
@@ -180,24 +182,29 @@ mod tests {
     #[test]
     fn the_checkout_is_the_last_choice() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let exe = bundle(tmp.path(), &[ResourceName::MascotImages]);
-        let repo = checkout(
-            tmp.path(),
-            &[ResourceName::MascotImages, ResourceName::MascotDerived],
-        );
-        let resources = MacResources::with_places(None, Some(exe), Some(repo.clone()));
+        let exe = bundle(tmp.path(), &[ResourceName::Mascots]);
+        let repo = checkout(tmp.path(), &[ResourceName::Mascots]);
+        let resources = MacResources::with_places(None, Some(exe), Some(repo));
         assert_eq!(
-            resources.resolve(ResourceName::MascotImages),
+            resources.resolve(ResourceName::Mascots),
             Some(
                 tmp.path()
-                    .join("Torchsnap.app/Contents/Resources/mascot/images")
+                    .join("Torchsnap.app/Contents/Resources/mascots.pack")
             )
         );
+        assert_eq!(resources.resolve(ResourceName::Gadgets), None);
+    }
+
+    #[test]
+    fn a_bundle_without_the_pack_falls_back_to_the_checkout_directory() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let exe = bundle(tmp.path(), &[]);
+        let repo = checkout(tmp.path(), &[ResourceName::Mascots]);
+        let resources = MacResources::with_places(None, Some(exe), Some(repo.clone()));
         assert_eq!(
-            resources.resolve(ResourceName::MascotDerived),
+            resources.resolve(ResourceName::Mascots),
             Some(repo.join("assets/mascot"))
         );
-        assert_eq!(resources.resolve(ResourceName::Gadgets), None);
     }
 
     #[test]

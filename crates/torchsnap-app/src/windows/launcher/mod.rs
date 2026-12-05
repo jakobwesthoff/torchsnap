@@ -35,7 +35,7 @@ use crate::ports::launcher::{
     ActionSlot, EntryIcon, LauncherPort, PostAction, SearchHandle, SearchMessage, SourcedEntry,
 };
 use crate::shared::launcher_parts::icons::{self, IconCache, IconKey, IconState};
-use crate::shared::launcher_parts::mascot::{self, MascotDirs};
+use crate::shared::launcher_parts::mascot;
 use crate::shared::launcher_parts::mascot_info_overlay::MascotInfoOverlay;
 use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shared::launcher_parts::{
@@ -886,7 +886,7 @@ pub fn init(
         .with_gadgets(gadgets),
     );
     mascot_lifecycle::init(
-        MascotDirs::from_resources(cx.global::<AppState>().platform.resources.as_ref()),
+        mascot::open_store(cx.global::<AppState>().platform.resources.as_ref()),
         cx,
     );
     registry::register::<Launcher>(cx);
@@ -946,6 +946,7 @@ mod tests {
     use super::session::LauncherWindow;
     use crate::ports::launcher::{Action, IconBytes, LauncherPort, SearchSink};
     use crate::shared::launcher_parts::slots::ALL_SLOTS;
+    use crate::test_support::mascot_set::dir_store;
 
     /// Answers every search at once with the entries whose title contains
     /// the query, and records what `execute` was asked to run.
@@ -2371,11 +2372,7 @@ mod tests {
     // ---- mascot info overlay ----
 
     fn show_a_mascot_with_alt(alt: &str, cx: &mut VisualTestContext) {
-        let path = mascot::image_path(
-            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/mascot"),
-            "original",
-            192,
-        );
+        let name = mascot::image_name("original", 192);
         let prepared = crate::models::launcher_session::PreparedMascot {
             mode: mascot::MascotMode::Center,
             variant: "original".into(),
@@ -2388,7 +2385,7 @@ mod tests {
                 ground_anchor: None,
                 box_left: None,
             }),
-            image: mascot::decode(&path, false).expect("the export has the file"),
+            image: mascot::decode(&dir_store(), &name, false).expect("the export has the file"),
             file_size: 192,
             random: true,
         };

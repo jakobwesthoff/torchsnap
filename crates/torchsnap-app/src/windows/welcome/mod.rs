@@ -37,7 +37,7 @@ use self::model::{Page, WelcomeModel};
 use self::pages::{FADE, fade_step};
 use crate::app_state::{self, AppState};
 use crate::models::settings::SettingsModel;
-use crate::shared::launcher_parts::mascot::{self, MascotDirs};
+use crate::shared::launcher_parts::mascot;
 use crate::shared::shortcut_section::{ShortcutSection, ShortcutSpec};
 use crate::shell::key_source::PlatformKeySource;
 use crate::shell::registry;
@@ -177,14 +177,10 @@ impl Welcome {
 
 /// Snappy, the plain one, at `size` points on this window's display.
 fn load_mascot(size: f32, window: &Window, cx: &App) -> Option<Arc<RenderImage>> {
-    let dirs = MascotDirs::from_resources(cx.global::<AppState>().platform.resources.as_ref())?;
+    let store = mascot::open_store(cx.global::<AppState>().platform.resources.as_ref())?;
     let file_size = mascot::file_size_for(size, window.scale_factor());
-    let path = mascot::image_path(
-        &dirs.images,
-        torchsnap_core::mascot::pools::ORIGINAL_MASCOT,
-        file_size,
-    );
-    match mascot::decode(&path, false) {
+    let name = mascot::image_name(torchsnap_core::mascot::pools::ORIGINAL_MASCOT, file_size);
+    match mascot::decode(&store, &name, false) {
         Ok(image) => Some(image),
         Err(error) => {
             log::warn!("the welcome shows no mascot: {error}");

@@ -78,7 +78,6 @@ impl RenderOnce for LauncherMascot {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
-    use std::path::Path;
     use std::rc::Rc;
 
     use gpui::{Modifiers, MouseButton, MouseDownEvent, TestAppContext};
@@ -86,6 +85,7 @@ mod tests {
 
     use super::*;
     use crate::shared::launcher_parts::mascot::{self, MascotMode};
+    use crate::test_support::mascot_set::dir_store;
 
     /// A mascot at the top left of a card-sized box, and a counter of the
     /// double clicks it reports.
@@ -96,12 +96,8 @@ mod tests {
         gpui::Point<gpui::Pixels>,
         &mut gpui::VisualTestContext,
     ) {
-        let path = mascot::image_path(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/mascot"),
-            "original",
-            96,
-        );
-        let image = mascot::decode(&path, false).expect("the export has the file");
+        let image = mascot::decode(&dir_store(), &mascot::image_name("original", 96), false)
+            .expect("the export has the file");
         let infos = Rc::new(Cell::new(0));
         let counted = infos.clone();
         let (bounds, cx) = probe(cx, move || {

@@ -157,11 +157,9 @@ impl Pack {
             reason,
         };
         let file = File::open(path).map_err(open_error)?;
-        // SAFETY: the map is read only. A pack that is replaced by rename,
-        // as the bundle installer and the update do, leaves this map on the
-        // old file. Truncating the file in place while the app runs would
-        // fault a read of the cut pages (SIGBUS); nothing in Torchsnap
-        // writes a pack in place.
+        // SAFETY: the map is read only. Another process truncating the file
+        // while it is mapped would fault a read of the cut pages (SIGBUS);
+        // nothing in Torchsnap writes a pack in place.
         let map = unsafe { Mmap::map(&file) }.map_err(open_error)?;
 
         let mut archive =
