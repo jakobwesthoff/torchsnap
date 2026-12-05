@@ -1338,39 +1338,54 @@ mod tests {
 
     #[test]
     fn a_burst_of_long_lines_rotates_the_file_and_keeps_every_line_whole() {
-        // Its warnings carry stacks that the writer resolves, see above.
-        let _serial = stack_serial();
+        // Info records, as an info record never captures a stack. A warning
+        // of an own crate ends with one whenever the second's capture budget
+        // and the resolutions on other threads of the process allow it, so
+        // which lines of a warning burst carry a stack is up to the timing.
+        // The logger's own setter keeps the level away from the process-wide
+        // one the other tests log through.
         let dir = tempfile::tempdir().expect("a temp dir");
         let path = dir.path().join("torchsnap.log");
         let file = LogFile::new(path.clone(), 16 * 1024, Box::new(|_| {}));
-        let logger = Logger::new(false);
+        let logger = Logger::with_max_setter(false, |_| {});
         logger.attach_file(FileSink::start(file).expect("the writer starts"));
+        logger.set_file_level(Level::Info);
+        let filler = "x".repeat(4000);
 
         for n in 0..40 {
             write(
                 &logger,
-                Level::Warn,
+                Level::Info,
                 "torchsnap_app",
-                &format!("burst {n:02} {}", "x".repeat(4000)),
+                &format!("burst {n:02} {filler}"),
             );
         }
 
         let current = flushed_file(&logger, &path);
         let older = std::fs::read_to_string(dir.path().join("torchsnap.log.1"))
             .expect("one older generation");
-        for line in current.lines().chain(older.lines()) {
-            assert!(
-                line.contains(" WARN torchsnap_app: burst "),
-                "{}",
-                &line[..60]
-            );
-            assert!(line.ends_with('x'), "a line is never cut by the rotation");
-        }
-        assert!(
-            current.contains("burst 39 "),
-            "the newest line is in the file"
-        );
-        assert!(current.len() <= 16 * 1024 + 4200 && older.len() <= 16 * 1024 + 4200);
+        let numbers: Vec<usize> = older
+            .lines()
+            .chain(current.lines())
+            .map(|line| {
+                let head = line.get(..60).unwrap_or(line);
+                let (number, rest) = line
+                    .split_once(" INFO torchsnap_app: burst ")
+                    .and_then(|(_, message)| message.split_once(' '))
+                    .unwrap_or_else(|| panic!("a line of the burst: {head}"));
+                assert!(
+                    rest == filler,
+                    "a line is never cut by the rotation: {head} ends after {} bytes of filler",
+                    rest.len()
+                );
+                number.parse().expect("the number of a burst line")
+            })
+            .collect();
+        // Oldest first, `.1` and the current file hold one unbroken run of
+        // lines that ends with the newest.
+        let first = *numbers.first().expect("the two files hold lines");
+        assert_eq!(numbers, (first..40).collect::<Vec<_>>());
+        assert!(current.len() <= 16 * 1024 && older.len() <= 16 * 1024);
     }
 
     #[test]
