@@ -31,6 +31,10 @@ async fn watch_values_from_a_std_thread_reach_a_foreground_task(cx: &mut TestApp
         seen
     });
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a foreign thread stands in for core's tokio sender at a real pace"
+    )]
     thread::spawn(move || {
         for value in 1..=3u32 {
             thread::sleep(Duration::from_millis(20));

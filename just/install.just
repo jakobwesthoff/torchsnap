@@ -33,7 +33,8 @@ install-packages:
 # `gadgets/` resolve independently because the two trees target
 # different triples.
 
-# Fetch Rust dependencies for both the src-tauri/ and gadgets/ workspaces
+# Fetch Rust dependencies for the root, src-tauri/ and gadgets/ workspaces
 install-crates:
+    cargo fetch --manifest-path Cargo.toml
     cargo fetch --manifest-path src-tauri/Cargo.toml
     cargo fetch --manifest-path gadgets/Cargo.toml

@@ -5,6 +5,11 @@
 //! The ports implemented over core: the one place in the app that names
 //! core handle types (`GadgetHost`, `SettingsStore` and the like).
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "adapters are the one place that implements ports over core"
+)]
+
 pub mod control_host;
 pub mod core;
 pub mod host_services;

@@ -16,6 +16,14 @@ import 'just/bangs.just'
 import 'just/doctor.just'
 import 'just/maintenance.just'
 import 'just/tools.just'
+import 'just/rewrite.just'
+
+# Recipe files the GPUI rewrite's release packages create. Until each
+# exists, its optional import keeps every other recipe working.
+import? 'just/bundle.just'
+import? 'just/sign.just'
+import? 'just/dmg.just'
+import? 'just/rehearse.just'
 
 # Show available recipes
 default:
