@@ -129,8 +129,8 @@ type:
 A manifest whose `[settings-page]` breaks one of these rules is
 rejected, and the message names the section, the item and its type:
 
-- an item whose `type` is missing or unknown, and a field that its
-  type does not have;
+- an item whose `type` is missing or unknown, a required field that
+  is missing, and a field that its type does not have;
 - a `key` that `[settings]` does not declare, a `shortcut` that
   `[shortcuts]` does not declare, and a key or shortcut used by two
   items;
@@ -144,12 +144,14 @@ rejected, and the message names the section, the item and its type:
 - a choice with fewer than two options, two options with the same
   value, or a default that is not one of the values;
 - a condition on a key that `[settings]` does not declare, with both
-  or neither of `is` and `is-not`, or with a value whose type differs
-  from the key's default; an empty `enabled-when` array;
-- an empty `label`, `title`, `text`, `confirm`, `placeholder` or
-  `message`; a `message` that does not start with `settings_`
-  followed by at least one more character; a link whose `url` is not
-  `http` or `https`.
+  or neither of `is` and `is-not`, with a value that is not a
+  boolean, number or string, or with a value whose type differs from
+  the key's default; an empty `enabled-when` array;
+- a string field that is set but empty or only whitespace, which
+  covers every label, description, title, text, placeholder, confirm
+  question, message, option value, unit and format label; a `message`
+  that does not start with `settings_` followed by at least one more
+  character; a link whose `url` is not `http` or `https` with a host.
 
 An unknown item type rejects the manifest instead of being skipped. An
 older host refuses a gadget that uses a newer item type.
