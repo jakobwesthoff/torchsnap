@@ -167,6 +167,40 @@ const MACHINERY: [&str; 18] = [
     "torchsnap-app/src/log.rs",
 ];
 
+/// Frames that only the panic and logging machinery sits on top of: the
+/// panic runtime that calls the hook, and the `log` crate's entry functions
+/// that call the logger. They are std and `log` code, so unlike the frames
+/// of this workspace they print a symbol path or a registry path in every
+/// build, whatever the working directory (std prints a path below the
+/// working directory as `./...`, which no marker of this workspace's own
+/// files can follow). Every frame above the topmost one belongs to the
+/// machinery that captured the stack, whatever it prints; the frames below
+/// are still told apart by [`MACHINERY`].
+///
+/// Each entry also counts as machinery itself, so a frame that carries one
+/// is skipped even when no [`MACHINERY`] marker matches it (a `log_impl`
+/// instantiated with a logger of its own prints no `log::__private_api`).
+///
+/// Limit: a capture on a thread that unwinds a panic, through no `log`
+/// frame, lies above the `panic_with_hook` of that panic, so its stack
+/// starts at the panic's site. The app captures only in the panic hook and
+/// through the `log` macros.
+const ANCHORS: [&str; 6] = [
+    "std::panicking::panic_with_hook",
+    "std::panicking::panic_handler",
+    "rust_begin_unwind",
+    "core::panicking::",
+    "log::__private_api",
+    "/__private_api.rs",
+];
+
+fn is_machinery(frame: &str) -> bool {
+    MACHINERY
+        .iter()
+        .chain(&ANCHORS)
+        .any(|marker| frame.contains(marker))
+}
+
 /// The frames of a `Backtrace` in its `Display` form: the symbol, with the
 /// source position appended in parentheses when the next line has one.
 pub(crate) fn frames_of(backtrace: &str) -> Vec<String> {
@@ -198,11 +232,18 @@ pub fn file_stack(backtrace: &str) -> String {
     // The machinery sits on top of the code that captured or panicked: the
     // capture, the hook or logger, the panic runtime. The stack starts at
     // the first frame after that run, so the machinery that lies further
-    // down (a `catch_unwind`, the test harness) stays.
-    let first = frames
+    // down (a `catch_unwind`, the test harness) stays. The run begins at
+    // the topmost anchor when there is one: the frames above it are the
+    // machinery's own, which print a path that depends on where the process
+    // runs.
+    let run_start = frames
         .iter()
-        .position(|frame| !MACHINERY.iter().any(|marker| frame.contains(marker)))
-        .unwrap_or(frames.len());
+        .position(|frame| ANCHORS.iter().any(|anchor| frame.contains(anchor)))
+        .unwrap_or(0);
+    let first = frames[run_start..]
+        .iter()
+        .position(|frame| !is_machinery(frame))
+        .map_or(frames.len(), |offset| run_start + offset);
     let mut text = String::new();
     for frame in frames[first..].iter().take(STACK_FRAMES) {
         let escaped = file_text(frame, STACK_BYTES);
@@ -1319,6 +1360,400 @@ mod tests {
         assert!(!stack.contains("panic_fmt"), "{stack}");
         assert_eq!(stack.matches(" | ").count(), 2, "{stack}");
         assert!(!stack.contains('\n'));
+    }
+
+    // ---- the path forms a captured stack prints -------------------
+    //
+    // std prints a source path relative to the current directory when the
+    // path lies below it, so one capture reads differently by where the
+    // process runs: `cargo test` runs in the package directory, an app
+    // opened from Finder in `/`, and a build without path remapping keeps
+    // the checkout's own path.
+
+    #[derive(Clone, Copy)]
+    enum PathForm {
+        Absolute,
+        Remapped,
+        CrateRelative,
+        ReleaseAppAtTheRoot,
+        DebugAppAtTheRoot,
+    }
+
+    impl PathForm {
+        /// A source file of `torchsnap-app`, as std prints it in this form.
+        fn app(self, file: &str) -> String {
+            match self {
+                Self::Absolute => format!("/Users/dev/torchsnap/crates/torchsnap-app/{file}"),
+                Self::Remapped => format!("/torchsnap/crates/torchsnap-app/{file}"),
+                Self::CrateRelative => format!("./{file}"),
+                Self::ReleaseAppAtTheRoot => format!("./torchsnap/crates/torchsnap-app/{file}"),
+                Self::DebugAppAtTheRoot => {
+                    format!("./Users/dev/torchsnap/crates/torchsnap-app/{file}")
+                }
+            }
+        }
+    }
+
+    const STD: &str = "/rustc/48a229ceaefd4985c50990b14116b6d856af0985/library";
+
+    /// The text of `Backtrace`'s `Display`: a symbol and, when there is
+    /// one, its position on the line below.
+    fn backtrace_of(frames: &[(&str, String)]) -> String {
+        let mut text = String::new();
+        for (number, (symbol, position)) in frames.iter().enumerate() {
+            text.push_str(&format!("{number:4}: {symbol}\n"));
+            if !position.is_empty() {
+                text.push_str(&format!("             at {position}\n"));
+            }
+        }
+        text
+    }
+
+    /// Where a panic hook's stack starts, with the frames of a real capture
+    /// (a hook installed by `crash::install`, a `panic!` in a test): our
+    /// frames print as a bare name and a position, std's as a symbol path.
+    fn hook_stack(form: PathForm) -> String {
+        backtrace_of(&[
+            ("{closure#0}", form.app("src/crash.rs:251:41")),
+            (
+                "<alloc::boxed::Box<dyn for<'a, 'b> core::ops::function::Fn<(&'a std::panic::PanicHookInfo<'b>,), Output = ()> + core::marker::Sync + core::marker::Send> as core::ops::function::Fn<(&std::panic::PanicHookInfo,)>>::call",
+                format!("{STD}/alloc/src/boxed.rs:2333:9"),
+            ),
+            (
+                "std::panicking::panic_with_hook",
+                format!("{STD}/std/src/panicking.rs:823:13"),
+            ),
+            (
+                "std::panicking::panic_handler::{closure#0}",
+                format!("{STD}/std/src/panicking.rs:688:13"),
+            ),
+            (
+                "std::sys::backtrace::__rust_end_short_backtrace::<std::panicking::panic_handler::{closure#0}, !>",
+                format!("{STD}/std/src/sys/backtrace.rs:182:18"),
+            ),
+            (
+                "__rustc::rust_begin_unwind",
+                format!("{STD}/std/src/panicking.rs:679:5"),
+            ),
+            (
+                "core::panicking::panic_fmt",
+                format!("{STD}/core/src/panicking.rs:80:14"),
+            ),
+            ("{closure#0}", form.app("tests/crash_hook.rs:135:75")),
+            ("in_scope", form.app("tests/crash_hook.rs:135:9")),
+            (
+                "std::panicking::catch_unwind::do_call::<(), !>",
+                format!("{STD}/std/src/panicking.rs:576:43"),
+            ),
+        ])
+    }
+
+    /// Where a `log::error!` stack starts, with the frames of a real
+    /// capture: the logger's own frames, then the `log` crate's, whose
+    /// registry path is remapped by the build tool.
+    fn log_stack(form: PathForm) -> String {
+        let registry = "/kache/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35";
+        backtrace_of(&[
+            ("capture_for", form.app("src/log.rs:288:9")),
+            ("emit", form.app("src/log.rs:314:26")),
+            (
+                "log_impl<log::__private_api::GlobalLogger>",
+                format!("{registry}/src/__private_api.rs:83:12"),
+            ),
+            (
+                "log<(), log::__private_api::GlobalLogger>",
+                format!("{registry}/src/__private_api.rs:96:5"),
+            ),
+            ("the_logging_test", form.app("tests/stack_lines.rs:33:5")),
+            (
+                "std::panicking::catch_unwind::do_call::<(), !>",
+                format!("{STD}/std/src/panicking.rs:576:43"),
+            ),
+        ])
+    }
+
+    fn assert_first_frame(stack: &str, expected: &str) {
+        let first = stack.split(" | ").next().expect("a frame");
+        assert!(first.starts_with(expected), "{stack}");
+    }
+
+    #[test]
+    fn a_panic_stack_starts_at_the_panicking_code_in_the_absolute_form() {
+        let stack = file_stack(&hook_stack(PathForm::Absolute));
+        assert_first_frame(
+            &stack,
+            "{closure#0} (/Users/dev/torchsnap/crates/torchsnap-app/tests/",
+        );
+    }
+
+    #[test]
+    fn a_panic_stack_starts_at_the_panicking_code_in_the_remapped_form() {
+        let stack = file_stack(&hook_stack(PathForm::Remapped));
+        assert_first_frame(
+            &stack,
+            "{closure#0} (/torchsnap/crates/torchsnap-app/tests/",
+        );
+    }
+
+    #[test]
+    fn a_panic_stack_starts_at_the_panicking_code_in_the_crate_relative_form() {
+        let stack = file_stack(&hook_stack(PathForm::CrateRelative));
+        assert_first_frame(&stack, "{closure#0} (./tests/crash_hook.rs:135:75)");
+    }
+
+    #[test]
+    fn a_panic_stack_starts_at_the_panicking_code_of_a_release_app_started_at_the_root() {
+        let stack = file_stack(&hook_stack(PathForm::ReleaseAppAtTheRoot));
+        assert_first_frame(
+            &stack,
+            "{closure#0} (./torchsnap/crates/torchsnap-app/tests/",
+        );
+    }
+
+    #[test]
+    fn a_panic_stack_starts_at_the_panicking_code_of_a_debug_app_started_at_the_root() {
+        let stack = file_stack(&hook_stack(PathForm::DebugAppAtTheRoot));
+        assert_first_frame(
+            &stack,
+            "{closure#0} (./Users/dev/torchsnap/crates/torchsnap-app/tests/",
+        );
+    }
+
+    #[test]
+    fn a_log_stack_starts_at_the_logging_code_in_the_absolute_form() {
+        let stack = file_stack(&log_stack(PathForm::Absolute));
+        assert_first_frame(&stack, "the_logging_test (");
+    }
+
+    #[test]
+    fn a_log_stack_starts_at_the_logging_code_in_the_remapped_form() {
+        let stack = file_stack(&log_stack(PathForm::Remapped));
+        assert_first_frame(&stack, "the_logging_test (");
+    }
+
+    #[test]
+    fn a_log_stack_starts_at_the_logging_code_in_the_crate_relative_form() {
+        let stack = file_stack(&log_stack(PathForm::CrateRelative));
+        assert_first_frame(&stack, "the_logging_test (./tests/stack_lines.rs:33:5)");
+    }
+
+    #[test]
+    fn a_log_stack_starts_at_the_logging_code_of_a_release_app_started_at_the_root() {
+        let stack = file_stack(&log_stack(PathForm::ReleaseAppAtTheRoot));
+        assert_first_frame(&stack, "the_logging_test (");
+    }
+
+    #[test]
+    fn a_log_stack_starts_at_the_logging_code_of_a_debug_app_started_at_the_root() {
+        let stack = file_stack(&log_stack(PathForm::DebugAppAtTheRoot));
+        assert_first_frame(&stack, "the_logging_test (");
+    }
+
+    // Robustness fixtures, not captures: a build without line tables or with
+    // inlining folds the frames of std's panic path away, so a stack can
+    // reach the hook's frame without the anchors above the one under test.
+
+    #[test]
+    fn a_panic_stack_without_panic_with_hook_starts_at_the_panicking_code() {
+        let stack = file_stack(&backtrace_of(&[
+            (
+                "{closure#0}",
+                PathForm::CrateRelative.app("src/crash.rs:251:41"),
+            ),
+            (
+                "std::panicking::panic_handler::{closure#0}",
+                format!("{STD}/std/src/panicking.rs:688:13"),
+            ),
+            (
+                "__rustc::rust_begin_unwind",
+                format!("{STD}/std/src/panicking.rs:679:5"),
+            ),
+            (
+                "core::panicking::panic_fmt",
+                format!("{STD}/core/src/panicking.rs:80:14"),
+            ),
+            (
+                "the_panicking_function",
+                PathForm::CrateRelative.app("src/lib.rs:7:5"),
+            ),
+        ]));
+        assert_first_frame(&stack, "the_panicking_function (");
+    }
+
+    #[test]
+    fn a_panic_stack_without_the_panic_handler_starts_at_the_panicking_code() {
+        let stack = file_stack(&backtrace_of(&[
+            (
+                "{closure#0}",
+                PathForm::CrateRelative.app("src/crash.rs:251:41"),
+            ),
+            (
+                "__rustc::rust_begin_unwind",
+                format!("{STD}/std/src/panicking.rs:679:5"),
+            ),
+            (
+                "core::panicking::panic_fmt",
+                format!("{STD}/core/src/panicking.rs:80:14"),
+            ),
+            (
+                "the_panicking_function",
+                PathForm::CrateRelative.app("src/lib.rs:7:5"),
+            ),
+        ]));
+        assert_first_frame(&stack, "the_panicking_function (");
+    }
+
+    #[test]
+    fn a_panic_stack_that_reaches_only_core_panicking_starts_at_the_panicking_code() {
+        let stack = file_stack(&backtrace_of(&[
+            (
+                "{closure#0}",
+                PathForm::CrateRelative.app("src/crash.rs:251:41"),
+            ),
+            (
+                "core::panicking::panic_fmt",
+                format!("{STD}/core/src/panicking.rs:80:14"),
+            ),
+            (
+                "the_panicking_function",
+                PathForm::CrateRelative.app("src/lib.rs:7:5"),
+            ),
+        ]));
+        assert_first_frame(&stack, "the_panicking_function (");
+    }
+
+    #[test]
+    fn a_panic_any_stack_starts_at_the_panicking_code() {
+        // `panic_any` reaches the hook through `begin_panic`, a generic that
+        // is instantiated in our crate and so prints as a bare name.
+        let toolchain = "/Users/dev/.rustup/toolchains/1.98.1-aarch64-apple-darwin/lib/rustlib/src/rust/library";
+        let stack = file_stack(&backtrace_of(&[
+            (
+                "{closure#0}",
+                PathForm::CrateRelative.app("src/crash.rs:251:41"),
+            ),
+            (
+                "std::panicking::panic_with_hook",
+                format!("{STD}/std/src/panicking.rs:823:13"),
+            ),
+            (
+                "{closure#0}",
+                format!("{toolchain}/std/src/panicking.rs:762:13"),
+            ),
+            (
+                "__rust_end_short_backtrace<begin_panic<&str>::{closure_env#0}, !>",
+                format!("{toolchain}/std/src/sys/backtrace.rs:182:18"),
+            ),
+            (
+                "begin_panic<&str>",
+                format!("{toolchain}/std/src/panicking.rs:762:5"),
+            ),
+            (
+                "panic_any<&str>",
+                format!("{toolchain}/std/src/panic.rs:150:5"),
+            ),
+            (
+                "the_panicking_function",
+                PathForm::CrateRelative.app("src/lib.rs:7:5"),
+            ),
+        ]));
+        assert_first_frame(&stack, "the_panicking_function (");
+    }
+
+    #[test]
+    fn a_log_frame_of_a_custom_logger_is_skipped_with_the_log_crate_frames() {
+        let registry = "/kache/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.35";
+        let stack = file_stack(&backtrace_of(&[
+            ("capture_for", PathForm::Absolute.app("src/log.rs:288:9")),
+            (
+                "log_impl<&Custom>",
+                format!("{registry}/src/__private_api.rs:83:12"),
+            ),
+            (
+                "log<(), &Custom>",
+                format!("{registry}/src/__private_api.rs:96:5"),
+            ),
+            (
+                "the_logging_function",
+                PathForm::Absolute.app("src/lib.rs:7:5"),
+            ),
+        ]));
+        assert_first_frame(&stack, "the_logging_function (");
+    }
+
+    #[test]
+    fn a_capture_inside_a_catch_unwind_keeps_the_frames_of_its_caller() {
+        let stack = file_stack(&backtrace_of(&[
+            (
+                "torchsnap_core::console::stack::Stack::capture_unbudgeted",
+                "/Users/dev/torchsnap/crates/torchsnap-core/src/console/stack.rs:150:9".to_owned(),
+            ),
+            (
+                "the_capturing_function",
+                PathForm::CrateRelative.app("src/lib.rs:7:5"),
+            ),
+            (
+                "std::panicking::catch_unwind::do_call::<(), !>",
+                format!("{STD}/std/src/panicking.rs:576:43"),
+            ),
+            (
+                "std::panic::catch_unwind::<(), !>",
+                format!("{STD}/std/src/panic.rs:359:14"),
+            ),
+        ]));
+        assert_first_frame(&stack, "the_capturing_function (");
+        assert!(stack.contains("catch_unwind"), "{stack}");
+    }
+
+    #[test]
+    fn a_stack_without_an_anchor_skips_its_leading_machinery() {
+        let stack = file_stack(&backtrace_of(&[
+            (
+                "std::backtrace::Backtrace::create",
+                format!("{STD}/std/src/backtrace.rs:331:13"),
+            ),
+            (
+                "torchsnap_core::console::stack::Stack::capture_unbudgeted",
+                "/Users/dev/torchsnap/crates/torchsnap-core/src/console/stack.rs:150:9".to_owned(),
+            ),
+            (
+                "the_capturing_function",
+                PathForm::CrateRelative.app("src/lib.rs:7:5"),
+            ),
+        ]));
+        assert_first_frame(&stack, "the_capturing_function (");
+    }
+
+    // A limit, not a wish: a capture on an unwinding thread that goes
+    // through no `log` crate frame sits above the `panic_with_hook` of the
+    // panic being unwound, so the stack starts at that panic's site.
+    // Production captures only in the hook and through the log macros.
+    #[test]
+    fn a_capture_while_unwinding_starts_at_the_original_panic_site_which_is_a_known_limit() {
+        let stack = file_stack(&backtrace_of(&[
+            (
+                "torchsnap_core::console::stack::Stack::capture_unbudgeted",
+                "/Users/dev/torchsnap/crates/torchsnap-core/src/console/stack.rs:150:9".to_owned(),
+            ),
+            (
+                "<Guard as core::ops::drop::Drop>::drop",
+                PathForm::CrateRelative.app("src/lib.rs:12:9"),
+            ),
+            ("rust_panic", format!("{STD}/std/src/panicking.rs:884:9")),
+            (
+                "std::panicking::panic_with_hook",
+                format!("{STD}/std/src/panicking.rs:823:13"),
+            ),
+            (
+                "core::panicking::panic_fmt",
+                format!("{STD}/core/src/panicking.rs:80:14"),
+            ),
+            (
+                "the_panicking_function",
+                PathForm::CrateRelative.app("src/lib.rs:7:5"),
+            ),
+        ]));
+        assert_first_frame(&stack, "the_panicking_function (");
     }
 
     #[test]
