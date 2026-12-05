@@ -7,7 +7,12 @@ publish = false
 description = "Torchsnap's gadget installation: archive intake, review of the permissions, the install queue, staging and uninstall"
 
 [dependencies]
-torchsnap-core = { path = "../torchsnap-core" }
+torchsnap-base = { path = "../torchsnap-base" }
+torchsnap-settings = { path = "../torchsnap-settings" }
+torchsnap-caps = { path = "../torchsnap-caps" }
+torchsnap-gadget-source = { path = "../torchsnap-gadget-source" }
+torchsnap-host-api = { path = "../torchsnap-host-api" }
+torchsnap-network = { path = "../torchsnap-network" }
 torchsnap-gadget-manifest = { version = "0.1.0", path = "../../gadgets/gadget-manifest" }
 anyhow = "1"
 log = { version = "0.4.35", features = ["kv"] }

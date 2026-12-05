@@ -21,8 +21,8 @@ use reqwest::header::ACCEPT;
 use reqwest::redirect;
 use url::Url;
 
-use torchsnap_core::error::Cause;
-use torchsnap_core::runtime;
+use torchsnap_base::error::Cause;
+use torchsnap_base::runtime;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// The longest wait for the next bytes of a response, so a stalled

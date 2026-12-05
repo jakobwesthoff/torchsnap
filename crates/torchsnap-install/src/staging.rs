@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 
-use torchsnap_core::gadget_source::source::{ArchiveSource, GadgetSource};
 use torchsnap_gadget_manifest::Manifest;
+use torchsnap_gadget_source::source::{ArchiveSource, GadgetSource};
 
 /// Largest archive file accepted for installation. Bundled gadgets
 /// are well under 1 MiB, so this leaves wide headroom while bounding
@@ -91,7 +91,7 @@ impl StagingArea {
                 manifest,
             }),
             Err(e) => {
-                torchsnap_core::best_effort::remove_file(&staged_path);
+                torchsnap_base::best_effort::remove_file(&staged_path);
                 Err(e)
             }
         }
@@ -159,7 +159,7 @@ impl StagedArchive {
     }
 
     pub fn discard(self) {
-        torchsnap_core::best_effort::remove_file(&self.path);
+        torchsnap_base::best_effort::remove_file(&self.path);
     }
 }
 

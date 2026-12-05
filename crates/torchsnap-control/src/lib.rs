@@ -42,8 +42,8 @@ pub use host::ControlHost;
 #[cfg(not(unix))]
 use unsupported::ControlServer;
 
-use torchsnap_core::settings::SettingsStore;
-use torchsnap_core::settings::notifier::{SettingsNotifier, SettingsWatch};
+use torchsnap_settings::SettingsStore;
+use torchsnap_settings::notifier::{SettingsNotifier, SettingsWatch};
 
 // =========================================================
 // ControlServer
@@ -125,7 +125,7 @@ fn bind_over_with(
     path: &std::path::Path,
     mut link: impl FnMut(&std::path::Path, &std::path::Path) -> std::io::Result<()>,
 ) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
-    torchsnap_core::best_effort::remove_file(path);
+    torchsnap_base::best_effort::remove_file(path);
     sweep_stale_private_dirs(path, own_uid(), process_runs);
     match bind_restricted_with(path, restrict_to_owner, &mut link) {
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -133,7 +133,7 @@ fn bind_over_with(
                 "control: {} was bound again during the takeover, replacing it once more",
                 path.display()
             );
-            torchsnap_core::best_effort::remove_file(path);
+            torchsnap_base::best_effort::remove_file(path);
             bind_restricted_with(path, restrict_to_owner, &mut link)
         }
         other => other,
@@ -197,7 +197,7 @@ impl ControlServer {
         self.shutdown_tx = Some(shutdown_tx);
         *self.bound.lock().expect("not poisoned") = Some((path.clone(), id));
 
-        torchsnap_core::runtime::spawn(serve(
+        torchsnap_base::runtime::spawn(serve(
             listener,
             path,
             Service {
@@ -214,7 +214,7 @@ impl ControlServer {
 
     fn stop(&mut self) {
         if let Some(tx) = self.shutdown_tx.take() {
-            torchsnap_core::best_effort::discard(tx.send(true), "the receiver may be gone");
+            torchsnap_base::best_effort::discard(tx.send(true), "the receiver may be gone");
         }
         if let Some((path, id)) = lock_ignoring_poison(&self.bound).take() {
             remove_socket_if(&path, id);
@@ -409,7 +409,7 @@ async fn handle_connection(
                 let mut response_bytes =
                     serde_json::to_vec(&response).expect("a `serde_json::Value` always serializes");
                 response_bytes.push(b'\n');
-                torchsnap_core::best_effort::discard(
+                torchsnap_base::best_effort::discard(
                     writer.write_all(&response_bytes).await,
                     "a client that went away needs no reply",
                 );
@@ -423,7 +423,7 @@ async fn handle_connection(
                 // launcher's search run on (ADR 69).
                 let registry = Arc::clone(&registry);
                 let host = Arc::clone(&host);
-                let dispatched = torchsnap_core::runtime::spawn_blocking(move || {
+                let dispatched = torchsnap_base::runtime::spawn_blocking(move || {
                     process_request(&line, &registry, host.as_ref())
                 })
                 .await;
@@ -542,12 +542,12 @@ fn bind_restricted_with(
 ) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
     let private_dir = private_dir(path);
     // A run that crashed under the same pid may have left it behind.
-    torchsnap_core::best_effort::remove_dir_all(&private_dir);
+    torchsnap_base::best_effort::remove_dir_all(&private_dir);
     std::fs::DirBuilder::new()
         .mode(0o700)
         .create(&private_dir)?;
     let result = bind_and_move(&private_dir.join("control.sock"), path, restrict, link);
-    torchsnap_core::best_effort::remove_dir_all(&private_dir);
+    torchsnap_base::best_effort::remove_dir_all(&private_dir);
     result
 }
 
@@ -736,7 +736,7 @@ pub fn start_control_server_reactor(
         notifier.watch_with_initial("controlChannel.enabled", Value::from(initial_enabled));
 
     let handle = ControlHandle::new();
-    torchsnap_core::runtime::spawn(run_reactor(
+    torchsnap_base::runtime::spawn(run_reactor(
         handle.clone(),
         host,
         enabled_watch,

@@ -40,7 +40,7 @@ use super::provenance::read_provenance;
 use super::review::{InstallReview, build_review};
 use super::staging::{StagedArchive, StagingArea};
 use super::{GadgetInstaller, InstalledGadgetInfo, install_staged};
-use torchsnap_core::paths::{GadgetPaths, PlatformPaths};
+use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
 use torchsnap_gadget_manifest::Manifest;
 
 pub type RequestId = String;
@@ -109,7 +109,7 @@ fn command_rule_problem(context: &QueueContext, manifest: &Manifest) -> Option<S
         gadget_data: context.installer.paths().home(gadget_id),
         gadget_archive: context.installer.paths().archive(gadget_id),
     };
-    torchsnap_core::caps::check_command_rules(rules, &paths, &paths.gadget_data)
+    torchsnap_caps::check_command_rules(rules, &paths, &paths.gadget_data)
         .err()
         .map(|e| format!("{e:#}"))
 }

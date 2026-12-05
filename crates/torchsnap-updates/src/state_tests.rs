@@ -11,7 +11,7 @@ use super::super::backend::{CheckError, InstallError};
 use super::super::download::DownloadError;
 use super::super::{failure_detail, failure_sentence};
 use super::*;
-use torchsnap_core::settings::store::FileSettingsStore;
+use torchsnap_settings::store::FileSettingsStore;
 
 fn available(version: &str, location_problem: Option<LocationProblem>) -> Phase {
     Phase::Available(Available {
@@ -1297,7 +1297,7 @@ impl SettingsStore for HoldsTheSkippedVersionRead {
         self.store.entries()
     }
 
-    fn save(&self) -> Result<(), torchsnap_core::settings::store::SettingsStoreError> {
+    fn save(&self) -> Result<(), torchsnap_settings::store::SettingsStoreError> {
         self.store.save()
     }
 
@@ -1307,7 +1307,7 @@ impl SettingsStore for HoldsTheSkippedVersionRead {
 
     fn subscribe(
         &self,
-    ) -> tokio::sync::broadcast::Receiver<torchsnap_core::settings::store::SettingChange> {
+    ) -> tokio::sync::broadcast::Receiver<torchsnap_settings::store::SettingChange> {
         self.store.subscribe()
     }
 }
@@ -1823,7 +1823,7 @@ fn a_check_and_a_skip_announce_their_keys() {
     rig.machine.run_check(Trigger::Manual);
     assert_eq!(
         announced.try_recv().expect("lastCheck announced"),
-        torchsnap_core::settings::store::SettingChange {
+        torchsnap_settings::store::SettingChange {
             key: LAST_CHECK_KEY.to_string(),
             value: json!(NOW),
         }
@@ -1832,7 +1832,7 @@ fn a_check_and_a_skip_announce_their_keys() {
     rig.machine.skip("0.12.0");
     assert_eq!(
         announced.try_recv().expect("skippedVersion announced"),
-        torchsnap_core::settings::store::SettingChange {
+        torchsnap_settings::store::SettingChange {
             key: SKIPPED_VERSION_KEY.to_string(),
             value: json!("0.12.0"),
         }
@@ -1916,7 +1916,7 @@ fn a_stored_last_check_postpones_the_first_scheduled_check() {
 
 #[test]
 fn the_update_keys_are_the_update_machines() {
-    use torchsnap_core::settings::keys::{
+    use torchsnap_settings::keys::{
         SettingKey, UpdatesAutomaticChecks, UpdatesLastCheck, UpdatesSkippedVersion,
     };
     assert_eq!(UpdatesAutomaticChecks::KEY, AUTOMATIC_CHECKS_KEY);

@@ -6,7 +6,7 @@
 
 use anyhow::Context;
 
-use torchsnap_core::settings::store::SettingsStore;
+use torchsnap_settings::store::SettingsStore;
 
 /// Remove every setting the host writes for a gadget and persist the
 /// result.

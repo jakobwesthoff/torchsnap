@@ -98,8 +98,8 @@ use decision::{
 };
 use pending::PendingChange;
 
-use torchsnap_core::gadget_source::source::{ArchiveSource, GadgetSource};
 use torchsnap_gadget_manifest::validate_gadget_id;
+use torchsnap_gadget_source::source::{ArchiveSource, GadgetSource};
 
 // =========================================================
 // Response types

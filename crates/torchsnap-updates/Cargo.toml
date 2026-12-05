@@ -12,7 +12,8 @@ description = "Torchsnap's updater: feed, download, verification, extraction and
 test-update-trust = []
 
 [dependencies]
-torchsnap-core = { path = "../torchsnap-core" }
+torchsnap-base = { path = "../torchsnap-base" }
+torchsnap-settings = { path = "../torchsnap-settings" }
 anyhow = "1"
 base64 = "0.23"
 chrono = { version = "0.4.44", default-features = false, features = ["clock"] }

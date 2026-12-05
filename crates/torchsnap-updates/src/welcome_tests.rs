@@ -4,7 +4,7 @@
 
 use super::*;
 use serde_json::json;
-use torchsnap_core::settings::FileSettingsStore;
+use torchsnap_settings::FileSettingsStore;
 
 fn store_in(dir: &tempfile::TempDir) -> FileSettingsStore {
     FileSettingsStore::open(dir.path().join("settings.json")).expect("empty dir opens")

@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex};
 
 use url::Url;
 
-use torchsnap_core::error::Chain;
+use torchsnap_base::error::Chain;
 
 use super::backend::{
     BundleSwap, CheckContext, CheckError, CheckOutcome, InstallError, Offer, Progress,

@@ -332,7 +332,7 @@ fn rejects_a_bundle_without_info_plist() {
         matches!(&error, ExtractError::BundleFile { file, .. } if file == "Contents/Info.plist"),
         "{error:?}"
     );
-    assert!(torchsnap_core::error::find_source::<plist::Error>(&error).is_some());
+    assert!(torchsnap_base::error::find_source::<plist::Error>(&error).is_some());
 }
 
 #[test]
@@ -344,7 +344,7 @@ fn rejects_a_missing_executable() {
         matches!(&error, ExtractError::BundleFile { file, .. } if file == "executable torchsnap"),
         "{error:?}"
     );
-    let io = torchsnap_core::error::find_source::<io::Error>(&error)
+    let io = torchsnap_base::error::find_source::<io::Error>(&error)
         .expect("the io error is the source");
     assert_eq!(io.kind(), io::ErrorKind::NotFound);
 }

@@ -29,7 +29,7 @@ use std::time::Duration;
 use anyhow::Context;
 use serde_json::Value;
 
-use torchsnap_core::settings::SettingsStore;
+use torchsnap_settings::SettingsStore;
 
 /// Bumped when the welcome changes enough to be shown again to
 /// everyone who saw an earlier one.

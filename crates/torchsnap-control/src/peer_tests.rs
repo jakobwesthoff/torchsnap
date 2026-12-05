@@ -57,14 +57,14 @@ async fn status_reply(path: &std::path::Path) -> String {
     let (reader, mut writer) = stream.into_split();
     // A server that already closed the connection makes the write
     // fail; the reply below tells the outcome either way.
-    torchsnap_core::best_effort::discard(
+    torchsnap_base::best_effort::discard(
         writer
             .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"status\"}\n")
             .await,
         "a client that went away needs no reply",
     );
     let mut line = String::new();
-    torchsnap_core::best_effort::discard(
+    torchsnap_base::best_effort::discard(
         BufReader::new(reader).read_line(&mut line).await,
         "a client that went away needs no reply",
     );

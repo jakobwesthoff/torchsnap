@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use torchsnap_core::gadget_source::source::ArchiveSource;
+use torchsnap_gadget_source::source::ArchiveSource;
 use torchsnap_gadget_source::test_helpers::archive_with_manifest;
 
 #[test]

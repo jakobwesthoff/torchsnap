@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use torchsnap_core::gadget_source::source::{MAX_ASSET_BYTES, MAX_WASM_BYTES};
+use torchsnap_gadget_source::source::{MAX_ASSET_BYTES, MAX_WASM_BYTES};
 use torchsnap_gadget_source::test_helpers::{
     archive_with_manifest, write_archive, write_archive_declaring, write_archive_without_manifest,
 };

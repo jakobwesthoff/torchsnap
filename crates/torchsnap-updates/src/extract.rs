@@ -45,7 +45,7 @@ use flate2::read::GzDecoder;
 use semver::Version;
 use tar::EntryType;
 
-use torchsnap_core::error::Cause;
+use torchsnap_base::error::Cause;
 
 /// More than ten times the unpacked size of the 0.16.0 bundle.
 pub const MAX_UNPACKED_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -124,7 +124,7 @@ fn extract_with_limits(
     });
     if result.is_err() {
         // Best effort: the error that matters is the one being returned.
-        torchsnap_core::best_effort::remove_dir_all(staging);
+        torchsnap_base::best_effort::remove_dir_all(staging);
     }
     result
 }

@@ -21,7 +21,7 @@ use base64::engine::general_purpose::STANDARD;
 use minisign_verify::{PublicKey, Signature};
 use semver::Version;
 
-use torchsnap_core::error::Cause;
+use torchsnap_base::error::Cause;
 
 #[derive(Debug, thiserror::Error)]
 pub enum VerifyError {

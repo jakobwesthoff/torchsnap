@@ -350,7 +350,7 @@ async fn a_socket_another_process_bound_instead_of_ours_is_left_alone() {
     // successor removes the file and tries again.
     let mut successor = None;
     for _ in 0..20 {
-        torchsnap_core::best_effort::remove_file(&socket);
+        torchsnap_base::best_effort::remove_file(&socket);
         if let Ok(listener) = StdListener::bind(&socket) {
             successor = Some(listener);
             break;

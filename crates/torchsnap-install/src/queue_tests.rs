@@ -10,7 +10,7 @@ use crate::review::ReviewAction;
 use crate::staging::StagingArea;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use torchsnap_core::gadget_source::source::{ArchiveSource, GadgetSource};
+use torchsnap_gadget_source::source::{ArchiveSource, GadgetSource};
 use torchsnap_gadget_source::test_helpers::{
     archive_with_manifest, write_archive, write_archive_without_manifest,
 };
@@ -33,7 +33,7 @@ impl Fixture {
                 registered,
             ),
             staging: StagingArea::new(root.path().join("staging")),
-            platform: Some(Arc::new(torchsnap_core::paths::PlatformPaths {
+            platform: Some(Arc::new(torchsnap_base::paths::PlatformPaths {
                 home: root.path().join("home"),
                 xdg_config: root.path().join("config"),
                 xdg_data: root.path().join("xdg-data"),

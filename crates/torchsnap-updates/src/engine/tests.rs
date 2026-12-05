@@ -18,7 +18,7 @@ use crate::backend::{SignaturePolicy, SwapError};
 use crate::download::{DownloadError, Response};
 use crate::location::LocationProblem;
 use crate::testkit::{RawEntry, TestKey, bundle_archive, bundle_entries, gzip, tar_bytes};
-use torchsnap_core::error::{Chain, find_source};
+use torchsnap_base::error::{Chain, find_source};
 
 const ARCHIVE_URL: &str =
     "https://github.com/jakobwesthoff/torchsnap/releases/download/v0.17.0/Torchsnap.app.tar.gz";

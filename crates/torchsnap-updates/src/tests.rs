@@ -49,7 +49,7 @@ fn any_other_failure_falls_back_to_its_chain() {
 
 #[test]
 fn a_shared_failure_reads_through_its_deref() {
-    let shared = torchsnap_core::error::SharedError::new(InstallError::AuthorizationCancelled);
+    let shared = torchsnap_base::error::SharedError::new(InstallError::AuthorizationCancelled);
     assert_eq!(
         failure_sentence(&shared),
         "Installing the update needs an administrator password, and none was given."

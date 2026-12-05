@@ -7539,7 +7539,8 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
- "torchsnap-core",
+ "torchsnap-base",
+ "torchsnap-settings",
  "torchsnap-test-support",
 ]
 
@@ -7768,9 +7769,12 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
- "torchsnap-core",
+ "torchsnap-base",
+ "torchsnap-caps",
  "torchsnap-gadget-manifest",
  "torchsnap-gadget-source",
+ "torchsnap-host-api",
+ "torchsnap-network",
  "torchsnap-settings",
  "torchsnap-test-support",
  "ulid",
@@ -7935,7 +7939,8 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
- "torchsnap-core",
+ "torchsnap-base",
+ "torchsnap-settings",
  "torchsnap-test-support",
  "url",
 ]

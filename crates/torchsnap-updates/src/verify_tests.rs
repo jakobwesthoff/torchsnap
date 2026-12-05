@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::testkit::{REAL_FEED_0_16_0, TestKey};
-use torchsnap_core::error::find_source;
+use torchsnap_base::error::find_source;
 
 const DATA: &[u8] = b"pretend this is Torchsnap.app.tar.gz";
 
@@ -52,7 +52,7 @@ fn rejects_a_signature_made_with_another_key() {
         .expect_err("another key's signature must not verify");
     assert!(matches!(error, VerifyError::Invalid(_)), "{error:?}");
     assert_eq!(
-        torchsnap_core::error::Chain(&error).to_string(),
+        torchsnap_base::error::Chain(&error).to_string(),
         "signature check failed: \
              The signature was created with a different key than the one provided"
     );
@@ -199,7 +199,7 @@ fn real_0_16_0_signature_decodes_and_matches_the_release_key() {
     .expect_err("empty data cannot match the real archive");
     assert!(matches!(error, VerifyError::Invalid(_)), "{error:?}");
     assert_eq!(
-        torchsnap_core::error::Chain(&error).to_string(),
+        torchsnap_base::error::Chain(&error).to_string(),
         "signature check failed: The signature verification failed"
     );
 }

@@ -274,9 +274,9 @@ fn a_refused_connection_keeps_the_transport_error_as_its_source() {
     );
     let error = result.expect_err("nothing listens on the port any more");
     assert!(
-        torchsnap_core::error::find_source::<reqwest::Error>(&error).is_some(),
+        torchsnap_base::error::find_source::<reqwest::Error>(&error).is_some(),
         "{}",
-        torchsnap_core::error::Chain(&error)
+        torchsnap_base::error::Chain(&error)
     );
 }
 
