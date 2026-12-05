@@ -147,7 +147,7 @@ fn the_frame_draws_its_content_and_reports_its_height(cx: &mut TestAppContext) {
             let measured = measured.clone();
             let content = torchsnap_ui::primitive::TreeElement::new(
                 render_root(&answer),
-                Rc::new(tree(&answer)),
+                Arc::new(tree(&answer)),
                 owner(&answer, false),
             )
             .no_stops()

@@ -17,11 +17,11 @@
 //! [`ViewKeyboard`]. A tree's nodes are named by their host path, the
 //! renderer's path without the root segment of the view.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{App, Context, Pixels, Point, Task, Window};
+use gpui::{App, Context, Pixels, Point, SharedString, Task, Window};
 use torchsnap_core::gadgets::UserStamp;
 use torchsnap_ui::primitive::report::FocusedStop;
 use torchsnap_ui::primitive::stops::TabStop;
@@ -30,6 +30,7 @@ use torchsnap_ui_kit::{Primitive, path};
 
 use super::actions::Step;
 use super::confirm::{ConfirmTarget, Confirmation};
+use super::content_images::ImageRequest;
 use super::escape::{self, Activation, EscapeOutcome, EscapeState};
 use super::view_excerpts::CollectionAsks;
 use super::view_keyboard::ViewKeyboard;
@@ -160,6 +161,15 @@ pub(super) struct OpenedView {
     pub(super) query: String,
     /// The last good tree and its version.
     pub(super) tree: Option<(u64, Arc<ViewTree>)>,
+    /// The picture icons of `tree` with the sides they are drawn at, walked
+    /// once per tree for the frames that draw it.
+    pub(super) tree_icons: Arc<[(torchsnap_ui_kit::Icon, f32)]>,
+    /// The pictures the last frame drew, by path, against which the next
+    /// frame tells a picture it drew on its way although the launcher held
+    /// it.
+    drawn_images: HashMap<SharedString, ImageRequest>,
+    /// The pictures of `tree` its frames redrew for once.
+    late_redraws: view_owner::LateRedraws,
     /// The image bytes the session holds, as of its last update.
     pub(super) images: ViewImages,
     /// The query the last good tree answered.
@@ -233,6 +243,8 @@ impl OpenedView {
     ) -> Option<String> {
         let answered = self.outstanding.covered(covered);
         if let Some(tree) = tree {
+            self.tree_icons = view_owner::tree_icons(&tree.tree).into();
+            self.late_redraws.forget();
             self.tree = Some((version, tree));
             // A tree that answers none of the queries sent still answers
             // the one before them while one of them is on its way.
@@ -697,6 +709,9 @@ impl Launcher {
             remembered,
             query,
             tree: None,
+            tree_icons: Arc::default(),
+            drawn_images: HashMap::new(),
+            late_redraws: view_owner::LateRedraws::default(),
             images: ViewImages::default(),
             tree_query: None,
             trouble: None,
@@ -1000,6 +1015,15 @@ impl Launcher {
             }
         }
         let requests = view_owner::image_requests(&open.keyboard.report, window.scale_factor());
+        let drawn = view_owner::drawn_by_path(&requests);
+        let late = {
+            let images = self.content_images.read(cx);
+            view_owner::drawn_late(&open.drawn_images, &drawn, |request| {
+                images.holds(&open.session.gadget, &open.images, request)
+            })
+        };
+        let pictures_late = open.late_redraws.redraw(late);
+        open.drawn_images = drawn;
         let (owner, held) = (open.session.gadget.clone(), Arc::clone(&open.images));
         let overflows = open.keyboard.detail_overflows();
         let overflow_changed =
@@ -1024,7 +1048,7 @@ impl Launcher {
         }
         // The frame is still being drawn, and GPUI drops a notify made
         // during a draw; the deferred one redraws once it is over.
-        if overflow_changed || focus_changed {
+        if overflow_changed || focus_changed || pictures_late {
             let this = cx.weak_entity();
             cx.defer(move |cx| {
                 torchsnap_ui::released::ignore_released(this.update(cx, |_, cx| cx.notify()));

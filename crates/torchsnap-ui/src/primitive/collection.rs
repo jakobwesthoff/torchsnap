@@ -490,8 +490,9 @@ pub(crate) enum Shape {
     Grid { min_cell_width: f32, aspect: f32 },
 }
 
-/// A virtual list or grid as one scrolling element. The scroll offset
-/// lives under the collection's path while it is drawn.
+/// A virtual list or grid as one scrolling element. Its scroll offset,
+/// focus handle, rest and widest row live under the collection's key path
+/// while it is drawn, so unkeyed nodes moving around it keep them.
 pub(super) struct Collection<'a, A> {
     pub(super) shape: Shape,
     pub(super) header_height: f32,
@@ -523,16 +524,16 @@ impl<A: Clone + 'static> Collection<'_, A> {
         cx: &mut App,
     ) -> AnyElement {
         let handle = window
-            .use_keyed_state(context.part("scroll"), cx, |_, _| ScrollHandle::new())
+            .use_keyed_state(context.state("scroll"), cx, |_, _| ScrollHandle::new())
             .read(cx)
             .clone();
         // The collection is a tab stop, whose rows the arrows walk.
-        let focus = context.stop_handle(window, cx);
+        let focus = context.stop_handle(context.state("focus"), window, cx);
         // Whether a frame laid the collection out under its path: the
         // first frame under a path has no viewport yet, so it asks for the
         // next one, which has. A collection laid out at a width or height
         // of 0 has its viewport too and asks for no more frames.
-        let laid_out = window.use_keyed_state(context.part("laid-out"), cx, |_, _| false);
+        let laid_out = window.use_keyed_state(context.state("laid-out"), cx, |_, _| false);
         let known = *laid_out.read(cx);
         if !known {
             window.request_animation_frame();
@@ -576,8 +577,8 @@ impl<A: Clone + 'static> Collection<'_, A> {
         // remembered item. Before it, no row is out of view.
         let selected = owner.selected_index(&context.path);
         let reveal = owner.reveal(&context.path);
-        let followed = window.use_keyed_state(context.part("followed"), cx, |_, _| None::<u64>);
-        let rest = window.use_keyed_state(context.part("rest"), cx, |_, _| None::<Rest>);
+        let followed = window.use_keyed_state(context.state("followed"), cx, |_, _| None::<u64>);
+        let rest = window.use_keyed_state(context.state("rest"), cx, |_, _| None::<Rest>);
         if known {
             // An offset past the end, such as a shorter tree's, is the
             // end, before a row is revealed from it.
@@ -633,7 +634,7 @@ impl<A: Clone + 'static> Collection<'_, A> {
         // wider one comes into view.
         let widest = self
             .scroll_x
-            .then(|| window.use_keyed_state(context.part("widest"), cx, |_, _| 0.0_f32));
+            .then(|| window.use_keyed_state(context.state("widest"), cx, |_, _| 0.0_f32));
         let content_width = widest.as_ref().map(|widest| width.max(*widest.read(cx)));
 
         let mut drawn = Vec::with_capacity(visible.len());
@@ -656,8 +657,9 @@ impl<A: Clone + 'static> Collection<'_, A> {
                         // An item's path is its key, or its index in the
                         // whole collection, so it keeps its state as the
                         // excerpt moves.
-                        let mut item_context =
-                            context.child(torchsnap_ui_kit::path::key_of(item), index as usize);
+                        let mut item_context = context
+                            .in_element(false)
+                            .child(torchsnap_ui_kit::path::key_of(item), index as usize);
                         item_context.selected_item = selected == Some(index);
                         // The placeholder holds no actionable to take the
                         // selection, so it is drawn in the selected state
@@ -711,7 +713,7 @@ impl<A: Clone + 'static> Collection<'_, A> {
             };
             drawn.push(element);
         }
-        let steps = window.use_keyed_state(context.part("wheel"), cx, |_, _| RowSteps::default());
+        let steps = window.use_keyed_state(context.state("wheel"), cx, |_, _| RowSteps::default());
         let wheel = {
             let (lines, handle, scroll_x) = (lines.clone(), handle.clone(), self.scroll_x);
             move |event: &ScrollEvent, window: &mut Window, cx: &mut App| {

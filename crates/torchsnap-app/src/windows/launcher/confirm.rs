@@ -127,7 +127,7 @@ const ROOT: &str = "confirm";
 /// keyboard over it, which keeps the selected button, and the report of
 /// the frame that drew it, which holds the buttons' focus handle.
 pub(super) struct ConfirmKeys {
-    dialog: Rc<Primitive<Answer>>,
+    dialog: Arc<Primitive<Answer>>,
     keyboard: Keyboard,
     report: FrameReport,
     /// Whether the focus went onto the buttons since the question opened.
@@ -137,7 +137,7 @@ pub(super) struct ConfirmKeys {
 impl Default for ConfirmKeys {
     fn default() -> Self {
         Self {
-            dialog: Rc::new(Primitive::from(DivProps::default())),
+            dialog: Arc::new(Primitive::from(DivProps::default())),
             keyboard: Keyboard::new(ROOT),
             report: FrameReport::default(),
             focused_once: false,
@@ -154,7 +154,7 @@ impl ConfirmKeys {
         let mut keyboard = Keyboard::new(ROOT);
         keyboard.settle(&dialog, &|_, _| None, true);
         *self = Self {
-            dialog: Rc::new(dialog),
+            dialog: Arc::new(dialog),
             keyboard,
             ..Self::default()
         };
@@ -341,7 +341,7 @@ impl Launcher {
         let framed = cx.weak_entity();
         let tree = TreeElement::new(
             ROOT,
-            Rc::clone(&keys.dialog),
+            Arc::clone(&keys.dialog),
             Rc::new(owner) as Rc<dyn TreeOwner<Answer>>,
         )
         .report_to(keys.report.clone())

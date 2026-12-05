@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! A `time`: a point in time written out by the host, which keeps a
-//! relative one current.
+//! relative one current, in its colour per state like a `text`'s.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -41,7 +41,7 @@ pub(super) fn render<A: Clone + 'static>(
     };
     if written_style != time_label::TimeStyle::Relative {
         let written = time_label::format_time(written_style, props.unix_seconds, owner.now());
-        return frame.child(written).into_any_element();
+        return look::with_pointer_colours(frame.child(written), &props.color_in, context, &theme);
     }
     // A relative time ages, so it is a view of its own that redraws every
     // minute while it is drawn.
@@ -55,7 +55,7 @@ pub(super) fn render<A: Clone + 'static>(
         label.unix_seconds = unix_seconds;
         label.now = now;
     });
-    frame.child(label).into_any_element()
+    look::with_pointer_colours(frame.child(label), &props.color_in, context, &theme)
 }
 
 /// A relative time that redraws every [`TICK`] while it is drawn, read

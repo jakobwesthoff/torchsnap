@@ -31,7 +31,7 @@ pub(super) fn render<A: Clone + 'static>(
         return scroll_container(props, context, owner, &theme, window, cx);
     }
     let element = style::apply_layout(div(), &props.layout);
-    let element = style::apply_sizing(element, &props.sizing);
+    let element = sized(element, props, context);
     let mut element = look::apply_look(element, &props.look, context, &theme);
     if let Some(key) = &props.key {
         let key = key.clone();
@@ -49,7 +49,13 @@ pub(super) fn render<A: Clone + 'static>(
         (false, true) => element.overflow_y_hidden(),
         (false, false) => element,
     };
-    let mut children = children(&props.children, context, owner, window, cx);
+    let mut children = children(
+        &props.children,
+        &context.in_div(&props.layout),
+        owner,
+        window,
+        cx,
+    );
     children
         .extend(look::focus_ring(&props.look, context, &theme).map(IntoElement::into_any_element));
     if context.group.is_some() && props.look.pressed.is_some() {
@@ -59,6 +65,16 @@ pub(super) fn render<A: Clone + 'static>(
     element.children(children).into_any_element()
 }
 
+/// Sizes the `div`'s element in its parent, or, when an actionable or an
+/// animate around it took its sizing over, fills that one's element.
+fn sized<E: Styled, A>(element: E, props: &DivProps<Primitive<A>>, context: &Context) -> E {
+    if context.fills_wrapper {
+        style::fill_wrapper(element)
+    } else {
+        style::apply_sizing(element, &props.sizing, context.grid)
+    }
+}
+
 // =========================================================
 // Scroll container
 // =========================================================
@@ -66,10 +82,11 @@ pub(super) fn render<A: Clone + 'static>(
 // A `div` that scrolls on an axis is drawn as a `ScrollView`: the view
 // takes the div's sizing like any box, and its content area carries the
 // layout and the look. The div keeps its scroll handle and its focus
-// handle in keyed state under the node's path, which holds its key: a new
-// tree with the same key keeps them, and a new key starts over. A
-// scrolling div always has a key (its `check`). The scroll handle goes to
-// the frame report, so the owner can scroll the div from the keyboard.
+// handle in keyed state under the node's key path: a new tree with the
+// same keys above it keeps them, wherever unkeyed nodes moved, and a new
+// key starts over. A scrolling div always has a key (its `check`). The
+// scroll handle goes to the frame report, so the owner can scroll the div
+// from the keyboard.
 
 fn scroll_container<A: Clone + 'static>(
     props: &DivProps<Primitive<A>>,
@@ -81,9 +98,9 @@ fn scroll_container<A: Clone + 'static>(
 ) -> AnyElement {
     // The focus handle makes the content area a stop the keyboard can
     // reach; the owner moves the focus along the stops of `stops`.
-    let focus = context.stop_handle(window, cx);
+    let focus = context.stop_handle(context.state("focus"), window, cx);
     let handle = window
-        .use_keyed_state(context.part("scroll"), cx, |_, _| ScrollHandle::new())
+        .use_keyed_state(context.state("scroll"), cx, |_, _| ScrollHandle::new())
         .read(cx)
         .clone();
     if let Some(report) = &context.report {
@@ -95,7 +112,7 @@ fn scroll_container<A: Clone + 'static>(
     if let Some(focus) = &focus {
         view = view.track_focus(focus);
     }
-    let view = style::apply_sizing(view, &props.sizing);
+    let view = sized(view, props, context);
 
     let layout = props.layout;
     let look = props.look;
@@ -113,7 +130,7 @@ fn scroll_container<A: Clone + 'static>(
     // A tabgroup's member below scrolls itself into this area.
     let inner = Context {
         scroller: Some(handle),
-        ..context.clone()
+        ..context.in_div(&props.layout)
     };
     view.children(children(&props.children, &inner, owner, window, cx))
         .into_any_element()

@@ -352,12 +352,6 @@ const ALLOWED: &[Allowed] = &[
     },
     Allowed {
         rule: "G4",
-        file: "torchsnap-ui/src/loading/shimmer.rs",
-        what: "band",
-        reason: "the band's left edge and width follow the animation's phase",
-    },
-    Allowed {
-        rule: "G4",
         file: "torchsnap-ui/src/scroll/columns.rs",
         what: "handle",
         reason: "the resize handle straddles the gap between two columns",

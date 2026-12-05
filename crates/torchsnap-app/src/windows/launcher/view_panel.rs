@@ -91,7 +91,7 @@ fn waiting_rows(root: &SharedString) -> AnyElement {
     let rows = placeholder_rows(EntrySize::Single, PAGE_SIZE + 1);
     TreeElement::new(
         format!("{root}:waiting"),
-        Rc::new(rows),
+        Arc::new(rows),
         Rc::new(WaitingOwner) as Rc<dyn TreeOwner<String>>,
     )
     .no_stops()
@@ -159,12 +159,9 @@ impl Launcher {
                 let launcher = cx.weak_entity();
                 let owner =
                     self.view_owner(launcher.clone(), *version, Arc::clone(tree), window, cx);
-                // TODO: `TreeElement` takes its tree behind an `Rc`, so each
-                // frame copies the view's tree once; sharing the host's
-                // `Arc` needs the element to take one.
                 TreeElement::new(
                     open.keyboard.root().clone(),
-                    Rc::new(tree.tree.clone()),
+                    Arc::clone(&tree.tree),
                     Rc::new(owner) as Rc<dyn TreeOwner<String>>,
                 )
                 .report_to(open.keyboard.report.clone())
@@ -211,7 +208,7 @@ impl Launcher {
     }
 
     /// The owner of this frame of the view's tree `version`.
-    fn view_owner(
+    pub(super) fn view_owner(
         &self,
         launcher: gpui::WeakEntity<Launcher>,
         version: u64,
@@ -253,8 +250,8 @@ impl Launcher {
                 rows: keyboard.keyboard.selected_rows(),
                 reveals: keyboard.keyboard.reveals(),
             },
-            images: view_owner::shown_by_path(&requests, &shown),
-            icons: self.icon_pictures(&tree.tree, &tree.icons, window),
+            images: view_owner::FramePictures::new(requests, shown),
+            icons: self.icon_pictures(&open.tree_icons, &tree.icons, window),
             time_source: self.time_source.clone(),
             tree,
             card: self.card_bounds.get().map(|bounds| ModalArea {
@@ -264,11 +261,11 @@ impl Launcher {
         }
     }
 
-    /// The picture icons of `content` the icon cache holds, at the sizes
-    /// the content draws them.
+    /// The picture icons of a tree the icon cache holds, at the sizes the
+    /// tree draws them: `icons` from `view_owner::tree_icons`.
     pub(super) fn icon_pictures(
         &self,
-        content: &torchsnap_ui_kit::Primitive<String>,
+        icons: &[(torchsnap_ui_kit::Icon, f32)],
         entries: &std::collections::HashMap<
             torchsnap_ui_kit::Icon,
             crate::ports::launcher::EntryIcon,
@@ -276,10 +273,10 @@ impl Launcher {
         window: &Window,
     ) -> IconPictures {
         let scale = window.scale_factor();
-        let pictures = view_owner::tree_icons(content)
-            .into_iter()
+        let pictures = icons
+            .iter()
             .filter_map(|(icon, side)| {
-                let entry = entries.get(&icon)?;
+                let entry = entries.get(icon)?;
                 let pixels = (side * scale).round() as u32;
                 let picture = match self.icons.peek(&IconKey::new(entry.clone(), pixels)) {
                     Some(IconState::Ready(image)) => Picture::Ready(image.clone()),

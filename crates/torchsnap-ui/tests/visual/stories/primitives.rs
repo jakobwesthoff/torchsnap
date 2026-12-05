@@ -105,7 +105,7 @@ pub(super) fn block(text: &str) -> Block {
 
 pub(crate) fn drawn(tree: Primitive<String>) -> AnyElement {
     let owner = Rc::new(StoryHost) as Rc<dyn TreeOwner<String>>;
-    TreeElement::new("story", Rc::new(tree), owner).into_any_element()
+    TreeElement::new("story", Arc::new(tree), owner).into_any_element()
 }
 
 fn text(text: &str, size: TextSize, color: Color) -> Primitive<String> {

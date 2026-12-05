@@ -3,13 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! A `text`: its size, weight, family and colour in the state of the
-//! actionable above, a line limit and highlights.
+//! actionable above, under the pointer and pressed, a line limit and
+//! highlights.
 
 use std::rc::Rc;
 
-use gpui::{
-    AnyElement, App, IntoElement, ParentElement, SharedString, Styled, StyledText, Window, div,
-};
+use gpui::{AnyElement, App, ParentElement, SharedString, Styled, StyledText, Window, div};
 use torchsnap_ui_kit::primitives::TextProps;
 use torchsnap_ui_kit::tokens::TextAlign;
 
@@ -52,7 +51,7 @@ pub(super) fn render<A: Clone + 'static>(
     };
     let text = SharedString::from(props.text.clone().into_string());
     if props.highlights.is_empty() {
-        return element.child(text).into_any_element();
+        return look::with_pointer_colours(element.child(text), &props.color_in, context, &theme);
     }
     // The look of a match in a list row's title.
     let highlight = gpui::HighlightStyle {
@@ -61,12 +60,10 @@ pub(super) fn render<A: Clone + 'static>(
         ..Default::default()
     };
     let ranges = highlight_ranges(&text, &props.highlights);
-    element
-        .child(
-            StyledText::new(text)
-                .with_highlights(ranges.into_iter().map(|range| (range, highlight))),
-        )
-        .into_any_element()
+    let element = element.child(
+        StyledText::new(text).with_highlights(ranges.into_iter().map(|range| (range, highlight))),
+    );
+    look::with_pointer_colours(element, &props.color_in, context, &theme)
 }
 
 /// The byte ranges of `text` that the UTF-16 code unit offsets

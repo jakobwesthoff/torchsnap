@@ -1175,6 +1175,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A gadget's picture that changes at the same place in a new tree, such
+  as a cell that shows another photo, shows the new picture in the first
+  frame instead of the old one until something else redrew the view, and
+  a picture the launcher already holds no longer waits for an unrelated
+  redraw. The same holds for a search's inline view.
+- In a gadget's view, an unkeyed node that appears above a scrolling
+  `div`, a list, a grid or a tabgroup, such as a banner, no longer resets
+  its scroll offset or takes its focus away.
+- For gadget authors: a grid child's `span` and `start` count along the
+  grid's columns or rows only: `span: 2` in three columns is two columns
+  of one row, no longer also two rows, and `start: 3` is the third
+  column of the next row, no longer the third row. Under an `actionable`
+  or a pulsing `animate`, a `div`'s `grow`, `span`, `start`, shares of
+  the parent and minimum sizes take effect, as they do without them.
+  A sliding `animate`'s child takes its share of the track it slides
+  along, so an indeterminate `ui::progress` shows its bar, which had no
+  width.
+- For gadget authors: the `hover` and `pressed` colours of a `text`'s,
+  `time`'s or `icon`'s `color_in` take effect under the pointer; a
+  disabled actionable keeps its leaves in their disabled colour.
+- Tab under a gadget view's dialog no longer reaches the list or the
+  buttons behind it.
 - Cmd+, in the launcher runs the selected entry's "Open settings"
   action when it has one, once per press, as the footer says. It opened
   Torchsnap's settings instead. Without such an action it still opens

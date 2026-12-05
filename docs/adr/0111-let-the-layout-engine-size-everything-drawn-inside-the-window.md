@@ -69,7 +69,7 @@ reason:
 - Overlay placement from the measured window and trigger bounds, and the
   height a select asks the popover for before its list is laid out.
 - Animation progress, which layout cannot animate: the switch thumb's
-  travel, the emblem's rise and the shimmer band.
+  travel and the emblem's rise.
 - Design tokens that are sizes of their own components: the sidebar's
   space under its last item, the install review's scroll cap with the
   room of the focus ring on both sides, and the column resize handle that

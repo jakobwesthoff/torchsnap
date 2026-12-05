@@ -70,6 +70,28 @@ pub fn tab_stops<A>(tree: &Primitive<A>, root: &str, documents: Documents<'_>) -
     tab_stops_of(Stops::of(tree, root).reachable(), documents)
 }
 
+/// Whether `tree` shows an overlay, as the kit's walk finds one: through
+/// `div`s, `animate`s and tabgroups, not inside an actionable or a row or
+/// cell of a list or grid, which are leaves. The renderer asks it every
+/// frame, so it looks only where the walk takes an overlay as one; the
+/// shared cases test that the two agree.
+pub fn shows_overlay<A>(tree: &Primitive<A>) -> bool {
+    match tree {
+        Primitive::Overlay(_) => true,
+        Primitive::Div(props) => props.children.iter().any(shows_overlay),
+        Primitive::Animate(props) => shows_overlay(&props.child),
+        Primitive::Tabgroup(props) => shows_overlay(&props.child),
+        Primitive::Actionable(_)
+        | Primitive::VirtualList(_)
+        | Primitive::VirtualGrid(_)
+        | Primitive::Text(_)
+        | Primitive::Time(_)
+        | Primitive::Icon(_)
+        | Primitive::Image(_)
+        | Primitive::Markdown(_) => false,
+    }
+}
+
 /// Stops the kit's walk found, in the renderer's shape.
 pub fn tab_stops_of<A>(walked: &[Stop<'_, A>], documents: Documents<'_>) -> Vec<TabStop> {
     let mut stops = Vec::new();

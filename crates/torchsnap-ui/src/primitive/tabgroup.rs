@@ -12,6 +12,10 @@
 //! member scrolls itself into the nearest scroll area (`actionable`). The
 //! group starts at the generation it is first drawn with, so a view that
 //! opens leaves its scroll areas at their start.
+//!
+//! The group's focus handle and the generation its member last scrolled
+//! into view on live under its key path, so unkeyed nodes moving around
+//! the group keep them.
 
 use std::rc::Rc;
 
@@ -31,12 +35,12 @@ pub(super) fn render<A: Clone + 'static>(
     let mut inner = context.child(path::key_of(&props.child), 0);
     inner.in_tabgroup = true;
     inner.stop_focus = torchsnap_ui_kit::stops::tabgroup_is_stop(props)
-        .then(|| context.stop_handle(window, cx))
+        .then(|| context.stop_handle(context.state("focus"), window, cx))
         .flatten();
     let generation = owner.reveal(&context.path);
     inner.reveal = Some(Reveal {
         generation,
-        shown: window.use_keyed_state(context.part("revealed"), cx, move |_, _| generation),
+        shown: window.use_keyed_state(context.state("revealed"), cx, move |_, _| generation),
     });
     draw(&props.child, &inner, owner, window, cx)
 }

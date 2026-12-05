@@ -201,44 +201,22 @@ impl Launcher {
         let selected = !shown.stale && self.stop == Stop::Inline;
         let view = &shown.view;
         let root: gpui::SharedString = inline_view::render_root(view).into();
-        let requests = view_owner::image_requests(&self.inline_report, window.scale_factor());
-        let shown_images = self
-            .content_images
-            .read(cx)
-            .shown(&view.owner, &view.images);
-        let owner = InlineOwner {
-            markdown: view.markdown.clone(),
-            images: view_owner::shown_by_path(&requests, &shown_images),
-            icons: self.icon_pictures(&view.content, &view.icons, window),
-            content_prefix: inline_view::content_prefix(view).into(),
-            selected,
-            time_source: self.time_source.clone(),
-        };
+        let owner = self.inline_owner(shown, selected, window, cx);
         let content = {
-            let report = self.inline_report.clone();
-            let content_images = self.content_images.clone();
-            let (gadget, held) = (view.owner.clone(), Arc::clone(&view.images));
+            let launcher = cx.weak_entity();
             torchsnap_ui::primitive::TreeElement::new(
                 root,
-                Rc::new(inline_view::tree(view)),
+                Arc::clone(&shown.tree),
                 Rc::new(owner) as Rc<dyn torchsnap_ui::primitive::TreeOwner<String>>,
             )
             // The focus stays in the query field; the view is a stop of the
             // launcher's own selection.
             .no_stops()
             .report_to(self.inline_report.clone())
-            // The pictures the frame drew are decoded for their boxes.
             .on_frame(move |window, cx| {
-                let requests = view_owner::image_requests(&report, window.scale_factor());
-                content_images.update(cx, |images, cx| {
-                    images.want(
-                        &gadget,
-                        &held,
-                        requests.into_iter().map(|(_, request)| request).collect(),
-                        window,
-                        cx,
-                    );
-                });
+                torchsnap_ui::released::ignore_released(
+                    launcher.update(cx, |this, cx| this.inline_frame(window, cx)),
+                );
             })
             .into_any_element()
         };
@@ -273,6 +251,66 @@ impl Launcher {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.run(clicked.clone(), ActionSlot::Primary, window, cx);
             }))
+    }
+
+    /// The owner of this frame of `shown`'s tree, drawn selected or not.
+    pub(super) fn inline_owner(
+        &self,
+        shown: &ShownInline,
+        selected: bool,
+        window: &Window,
+        cx: &App,
+    ) -> InlineOwner {
+        let view = &shown.view;
+        let requests = view_owner::image_requests(&self.inline_report, window.scale_factor());
+        let shown_images = self
+            .content_images
+            .read(cx)
+            .shown(&view.owner, &view.images);
+        InlineOwner {
+            markdown: view.markdown.clone(),
+            images: view_owner::FramePictures::new(requests, shown_images),
+            icons: self.icon_pictures(&shown.icons, &view.icons, window),
+            content_prefix: inline_view::content_prefix(view).into(),
+            selected,
+            time_source: self.time_source.clone(),
+        }
+    }
+
+    /// A frame of the inline view is laid out: the pictures it drew are
+    /// decoded for their boxes, and one it drew on its way although the
+    /// launcher held it draws in the next frame.
+    fn inline_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.inline.as_ref().map(|shown| Arc::clone(&shown.view)) else {
+            return;
+        };
+        let requests = view_owner::image_requests(&self.inline_report, window.scale_factor());
+        let drawn = view_owner::drawn_by_path(&requests);
+        let late = {
+            let images = self.content_images.read(cx);
+            view_owner::drawn_late(&self.inline_drawn_images, &drawn, |request| {
+                images.holds(&view.owner, &view.images, request)
+            })
+        };
+        let late = self.inline_late_redraws.redraw(late);
+        self.inline_drawn_images = drawn;
+        self.content_images.update(cx, |images, cx| {
+            images.want(
+                &view.owner,
+                &view.images,
+                requests.into_iter().map(|(_, request)| request).collect(),
+                window,
+                cx,
+            );
+        });
+        // The frame is still being drawn, and GPUI drops a notify made
+        // during a draw; the deferred one redraws once it is over.
+        if late {
+            let this = cx.weak_entity();
+            cx.defer(move |cx| {
+                torchsnap_ui::released::ignore_released(this.update(cx, |_, cx| cx.notify()));
+            });
+        }
     }
 
     /// The icon of a result row, and its picture once the icon cache holds

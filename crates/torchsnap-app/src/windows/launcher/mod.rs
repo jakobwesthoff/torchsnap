@@ -187,9 +187,14 @@ struct ActiveSearch {
 /// the frame away; until then the view is `stale` and cannot be selected
 /// or run.
 struct ShownInline {
-    /// Shared with the frame each render draws, so drawing does not copy
-    /// the content.
     view: Arc<InlineView>,
+    /// What the renderer draws of the view (`inline_view::tree`), built
+    /// once and shared with each frame, so drawing does not copy the
+    /// content.
+    tree: Arc<torchsnap_ui_kit::Primitive<String>>,
+    /// The picture icons of the content with the sides they are drawn at,
+    /// walked once for the frames that draw it.
+    icons: Arc<[(torchsnap_ui_kit::Icon, f32)]>,
     stale: bool,
 }
 
@@ -355,6 +360,12 @@ pub struct Launcher {
     /// The last frame of the inline view's content, which holds the boxes
     /// its pictures are decoded for.
     inline_report: torchsnap_ui::primitive::report::FrameReport,
+    /// The pictures the inline view's last frame drew, by path, against
+    /// which the next frame tells a picture it drew on its way although
+    /// the launcher held it.
+    inline_drawn_images: HashMap<gpui::SharedString, content_images::ImageRequest>,
+    /// The pictures of the inline view its frames redrew for once.
+    inline_late_redraws: view_owner::LateRedraws,
     /// Where the inline view's times read the present.
     time_source: Arc<dyn TimeSource>,
     /// The tallest card the window holds, fixed when the window is
@@ -597,6 +608,8 @@ impl Launcher {
             user_moved: false,
             inline_measure: None,
             inline_report: Default::default(),
+            inline_drawn_images: HashMap::new(),
+            inline_late_redraws: view_owner::LateRedraws::default(),
             time_source: Arc::new(SystemClock),
             card_height: None,
             hover: HoverGate::default(),
@@ -968,7 +981,10 @@ impl Launcher {
         if !self.inline_measure.as_ref().is_some_and(measured_this) {
             self.inline_measure = None;
         }
+        self.inline_late_redraws.forget();
         self.inline = view.map(|view| ShownInline {
+            tree: Arc::new(inline_view::tree(&view)),
+            icons: view_owner::tree_icons(&view.content).into(),
             view: Arc::new(view),
             stale: false,
         });
@@ -1738,23 +1754,24 @@ impl Launcher {
         // The picture icons of the search's inline view and of the open
         // view's tree, at the sizes they are drawn.
         let scale = window.scale_factor();
-        let tree_assets = |content: &torchsnap_ui_kit::Primitive<String>,
+        let tree_assets = |icons: &[(torchsnap_ui_kit::Icon, f32)],
                            entries: &HashMap<torchsnap_ui_kit::Icon, EntryIcon>,
                            owner: &str| {
-            view_owner::tree_icons(content)
-                .into_iter()
+            icons
+                .iter()
                 .filter_map(|(icon, side)| {
-                    let entry = entries.get(&icon)?.clone();
+                    let entry = entries.get(icon)?.clone();
                     Some((entry, (side * scale).round() as u32, owner.to_owned()))
                 })
                 .collect::<Vec<_>>()
         };
-        let inline = self.inline.iter().flat_map(|shown| {
-            tree_assets(&shown.view.content, &shown.view.icons, &shown.view.owner)
-        });
+        let inline = self
+            .inline
+            .iter()
+            .flat_map(|shown| tree_assets(&shown.icons, &shown.view.icons, &shown.view.owner));
         let view = self.view.iter().flat_map(|open| {
             open.shown_tree()
-                .map(|tree| tree_assets(&tree.tree, &tree.icons, &open.session.gadget))
+                .map(|tree| tree_assets(&open.tree_icons, &tree.icons, &open.session.gadget))
                 .unwrap_or_default()
         });
         let inline = inline.chain(view);

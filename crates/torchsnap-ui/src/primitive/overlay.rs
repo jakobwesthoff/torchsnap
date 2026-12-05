@@ -15,8 +15,10 @@
 //! still takes Escape, so the window behind does not close under it. The
 //! overlay binds no other key: Tab and the arrows go on to the owner, whose
 //! keyboard reaches only the overlay's stops while it shows
-//! (`keyboard::Keyboard::stops`). The owner takes Escape with the focus
-//! outside the dialog.
+//! (`keyboard::Keyboard::stops`). GPUI's Tab walks every focus handle of
+//! the window, so the stops behind the scrim take none while the overlay
+//! shows (`Context::behind_overlay`). The owner takes Escape with the
+//! focus outside the dialog.
 
 use std::rc::Rc;
 
@@ -56,10 +58,15 @@ pub(super) fn render<A: Clone + 'static>(
     }
 
     // The dialog stands over the view, outside any scroll area the overlay
-    // sits in, so nothing in it scrolls one.
+    // sits in, so nothing in it scrolls one. Its stops are the ones Tab
+    // reaches while it shows, each its own, as the kit's walk gathers them,
+    // even in a tabgroup, which the host refuses an overlay in.
     let inner = Context {
         scroller: None,
-        ..context.clone()
+        behind_overlay: false,
+        in_tabgroup: false,
+        stop_focus: None,
+        ..context.in_element(false)
     };
     let child = only_child(&props.child, &inner, owner, window, cx);
     let modal_area = owner.modal_area();

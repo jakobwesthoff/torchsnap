@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! An `icon`: a Heroicon in its colour, an emoji, or a picture from the
-//! owner, which shows the placeholder of a picture until it is there. A
-//! spin of the `animate` above turns a Heroicon.
+//! An `icon`: a Heroicon in its colour per state, an emoji, or a picture
+//! from the owner, which shows the placeholder of a picture until it is
+//! there. A spin of the `animate` above turns a Heroicon.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -42,13 +42,19 @@ pub(super) fn render<A: Clone + 'static>(
         .justify_center();
     let picture: AnyElement = match &props.icon {
         Icon::HeroIcon(name) => {
+            // An SVG takes its colour from its own style, not from the
+            // frame's, so the state colours go on the glyph.
             let glyph = svg()
                 .path(hero_icon_path(&HeroIconAssets, name))
                 .size(side)
                 .text_color(colour);
             match context.spin.clone() {
-                None => glyph.into_any_element(),
-                Some(id) => glyph
+                None => look::with_pointer_colours(glyph, &props.color_in, context, &theme),
+                // TODO: a spinning glyph shows no pressed colour. GPUI keeps
+                // the pressed state of an element with an id only, and an
+                // SVG with an id (`Stateful<Svg>`) can no longer be rotated,
+                // which only `Svg` itself offers.
+                Some(id) => look::with_hover_colour(glyph, &props.color_in, context, &theme)
                     .with_animation(
                         id,
                         gpui::Animation::new(SPIN_PERIOD).repeat(),

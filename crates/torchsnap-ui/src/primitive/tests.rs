@@ -156,7 +156,7 @@ fn draw(
 ) -> &mut VisualTestContext {
     let (_, cx) = probe(cx, move || {
         let owner = host.clone() as Rc<dyn TreeOwner<String>>;
-        TreeElement::new("test", Rc::new(tree.clone()), owner).into_any_element()
+        TreeElement::new("test", Arc::new(tree.clone()), owner).into_any_element()
     });
     cx
 }
@@ -303,7 +303,7 @@ struct Swappable {
 impl gpui::Render for Swappable {
     fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
         let owner = Rc::new(TestHost::default()) as Rc<dyn TreeOwner<String>>;
-        TreeElement::new("test", Rc::new(self.tree.borrow().clone()), owner)
+        TreeElement::new("test", Arc::new(self.tree.borrow().clone()), owner)
     }
 }
 
@@ -546,7 +546,7 @@ fn an_actionable_asks_its_owner_for_its_state_by_path(cx: &mut TestAppContext) {
     );
     let (_, cx) = probe(cx, move || {
         let owner = Rc::new(ByPath) as Rc<dyn TreeOwner<String>>;
-        TreeElement::new("test", Rc::new(tree.clone()), owner).into_any_element()
+        TreeElement::new("test", Arc::new(tree.clone()), owner).into_any_element()
     });
     let selection = Colors::light().selection;
     let painted = cx.update(|window, _| {
@@ -570,6 +570,11 @@ fn disabled_wins_over_focused_and_selected() {
     };
     let scope = |selected, focused, disabled| Context {
         path: "test".into(),
+        root: "test".into(),
+        key_path: "".into(),
+        grid: None,
+        fills_wrapper: false,
+        behind_overlay: false,
         group: None,
         state: ActionableState {
             selected,
@@ -1050,7 +1055,7 @@ fn draw_reporting(
     let filled = report.clone();
     let (_, cx) = probe(cx, move || {
         let owner = host.clone() as Rc<dyn TreeOwner<String>>;
-        TreeElement::new("test", Rc::new(tree.clone()), owner)
+        TreeElement::new("test", Arc::new(tree.clone()), owner)
             .report_to(filled.clone())
             .into_any_element()
     });
@@ -1099,7 +1104,7 @@ fn a_report_forgets_what_the_last_frame_did_not_draw(cx: &mut TestAppContext) {
     let swapped = tree.clone();
     let (_, cx) = probe(cx, move || {
         let owner = Rc::new(TestHost::default()) as Rc<dyn TreeOwner<String>>;
-        TreeElement::new("test", Rc::new(swapped.borrow().clone()), owner)
+        TreeElement::new("test", Arc::new(swapped.borrow().clone()), owner)
             .report_to(filled.clone())
             .into_any_element()
     });
@@ -1305,7 +1310,7 @@ fn a_tree_drawn_without_stops_takes_no_focus_handle(cx: &mut TestAppContext) {
     let filled = report.clone();
     let (_, cx) = probe(cx, move || {
         let owner = Rc::new(TestHost::default()) as Rc<dyn TreeOwner<String>>;
-        TreeElement::new("test", Rc::new(tree_of_every_stop()), owner)
+        TreeElement::new("test", Arc::new(tree_of_every_stop()), owner)
             .no_stops()
             .report_to(filled.clone())
             .into_any_element()
@@ -1332,7 +1337,7 @@ fn the_links_of_a_tree_drawn_without_stops_are_no_tab_stops(cx: &mut TestAppCont
     let filled = report.clone();
     let (_, cx) = probe(cx, move || {
         let owner = Rc::new(TestHost::default()) as Rc<dyn TreeOwner<String>>;
-        TreeElement::new("test", Rc::new(tree.clone()), owner)
+        TreeElement::new("test", Arc::new(tree.clone()), owner)
             .no_stops()
             .report_to(filled.clone())
             .into_any_element()
@@ -1398,12 +1403,9 @@ fn tab_order(report: &report::FrameReport, cx: &mut VisualTestContext) -> Vec<St
     order
 }
 
-/// Whether the case's tree holds an overlay. Under one, the launcher's
-/// focus trap keeps Tab inside, which the window of a test does not have.
-fn shows_overlay(case: &serde_json::Value) -> bool {
-    case["tree"].to_string().contains("\"overlay\"")
-}
-
+/// Under an overlay, the stops behind it take no focus handle, so Tab in
+/// a window without the launcher's focus trap stays with the overlay's
+/// stops too.
 #[gpui::test]
 fn tab_visits_the_stops_of_every_accepted_shared_case_in_the_walk_s_order(cx: &mut TestAppContext) {
     let mut wrong = Vec::new();
@@ -1411,9 +1413,6 @@ fn tab_visits_the_stops_of_every_accepted_shared_case_in_the_walk_s_order(cx: &m
         let Some(expected) = case.get("stops") else {
             continue;
         };
-        if shows_overlay(&case) {
-            continue;
-        }
         let (report, cx) = draw_reporting(cx, Rc::default(), case_tree(&name, &case));
         let order = serde_json::json!(tab_order(&report, cx));
         if &order != expected {
@@ -1427,9 +1426,9 @@ fn tab_visits_the_stops_of_every_accepted_shared_case_in_the_walk_s_order(cx: &m
 fn every_stop_of_the_walk_and_no_other_node_takes_a_focus_handle(cx: &mut TestAppContext) {
     let mut wrong = Vec::new();
     for (name, case) in shared_cases() {
-        if shows_overlay(&case) {
+        let Some(_) = case.get("tree") else {
             continue;
-        }
+        };
         let tree = case_tree(&name, &case);
         let mut walked: Vec<String> = stops::tab_stops(&tree, "test", &|_, source| {
             Some(Arc::new(torchsnap_markdown::parse(source)))
@@ -1454,6 +1453,30 @@ fn every_stop_of_the_walk_and_no_other_node_takes_a_focus_handle(cx: &mut TestAp
             wrong.push(format!("{name}: {handles:?}, the walk {walked:?}"));
         }
     }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+#[test]
+fn the_renderer_finds_an_overlay_where_the_kit_s_walk_does() {
+    let mut wrong = Vec::new();
+    for (name, case) in shared_cases() {
+        let Some(_) = case.get("tree") else {
+            continue;
+        };
+        let tree = case_tree(&name, &case);
+        let walked = torchsnap_ui_kit::stops::Stops::of(&tree, "test")
+            .overlay
+            .is_some();
+        if stops::shows_overlay(&tree) != walked {
+            wrong.push(format!("{name}: the walk says {walked}"));
+        }
+    }
+    assert!(
+        shared_cases()
+            .iter()
+            .any(|(_, case)| case["tree"].to_string().contains("\"overlay\"")),
+        "the cases hold an overlay"
+    );
     assert_eq!(wrong, Vec::<String>::new());
 }
 
@@ -1486,7 +1509,7 @@ fn a_click_into_a_tree_drawn_without_stops_leaves_the_focus_where_it_was(cx: &mu
             let owner = host.clone() as Rc<dyn TreeOwner<String>>;
             gpui::div()
                 .child(gpui::div().track_focus(&field).w(px(40.0)).h(px(20.0)))
-                .child(TreeElement::new("test", Rc::new(selectable_entry()), owner).no_stops())
+                .child(TreeElement::new("test", Arc::new(selectable_entry()), owner).no_stops())
                 .into_any_element()
         }
     });
@@ -1529,7 +1552,7 @@ fn on_frame_runs_once_the_report_holds_the_frame(cx: &mut TestAppContext) {
         let owner = Rc::new(TestHost::default()) as Rc<dyn TreeOwner<String>>;
         let reading = filled.clone();
         let saw = saw.clone();
-        TreeElement::new("test", Rc::new(selectable_entry()), owner)
+        TreeElement::new("test", Arc::new(selectable_entry()), owner)
             .report_to(filled.clone())
             .on_frame(move |_, _| saw.set(reading.bounds("test/entry").is_some()))
             .into_any_element()
@@ -2665,7 +2688,7 @@ struct KeyboardView {
 impl gpui::Render for KeyboardView {
     fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
         let owner = self.host.clone() as Rc<dyn TreeOwner<String>>;
-        TreeElement::new("test", Rc::new(self.tree.borrow().clone()), owner)
+        TreeElement::new("test", Arc::new(self.tree.borrow().clone()), owner)
             .report_to(self.host.report.clone())
     }
 }
@@ -2935,7 +2958,7 @@ fn a_grid_draws_no_cell_before_it_knows_its_width(cx: &mut TestAppContext) {
     let (owner, filled) = (host.clone(), report.clone());
     let (_, cx) = probe(cx, move || {
         let owner = owner.clone() as Rc<dyn TreeOwner<String>>;
-        TreeElement::new("test", Rc::new(grid_of_images(1_000, 200.0)), owner)
+        TreeElement::new("test", Arc::new(grid_of_images(1_000, 200.0)), owner)
             .report_to(filled.clone())
             .into_any_element()
     });
@@ -3136,3 +3159,12 @@ fn the_longest_list_the_host_takes_draws_its_last_row_in_bounded_time(cx: &mut T
         "eleven frames took {elapsed:?}"
     );
 }
+
+#[path = "state_key_tests.rs"]
+mod state_key;
+
+#[path = "sizing_tests.rs"]
+mod sizing;
+
+#[path = "colour_tests.rs"]
+mod colour;

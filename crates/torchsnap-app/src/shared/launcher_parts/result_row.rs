@@ -159,7 +159,7 @@ impl RenderOnce for ResultRow {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let tree = TreeElement::new(
             self.id.clone(),
-            Rc::new(list_entry(self.entry())),
+            Arc::new(list_entry(self.entry())),
             Rc::new(RowOwner {
                 selected: self.selected,
                 picture: self.picture.clone(),

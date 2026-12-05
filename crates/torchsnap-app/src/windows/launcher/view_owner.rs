@@ -61,26 +61,114 @@ pub(super) fn image_requests(
         .collect()
 }
 
-/// The pictures of `requests` that are decoded or failed, by the path that
-/// drew each. A path it leaves out is still on its way.
-pub(super) fn shown_by_path(
+/// The pictures an owner hands out for a frame, from what the frame before
+/// drew. The frame before tells each image's box, which the decode is
+/// for; the image at a path may show another source in the new tree, so
+/// a picture goes by the source asked for, never by the path alone.
+#[derive(Default)]
+pub(super) struct FramePictures {
+    /// What the frame before drew at each path.
+    drawn: HashMap<SharedString, ImageRequest>,
+    /// The decoded and the failed pictures the launcher holds for it.
+    shown: Arc<HashMap<ImageRequest, ShownImage>>,
+}
+
+impl FramePictures {
+    pub(super) fn new(
+        requests: Vec<(SharedString, ImageRequest)>,
+        shown: Arc<HashMap<ImageRequest, ShownImage>>,
+    ) -> Self {
+        Self {
+            drawn: requests.into_iter().collect(),
+            shown,
+        }
+    }
+
+    /// The picture of `source` for the image at `path`: the frame before's
+    /// picture there when it drew the same source, else the one the
+    /// launcher holds of `source` at that box, else on its way. A path the
+    /// frame before did not draw has no box yet; the frame that draws it
+    /// asks for the decode, and `Launcher::view_frame` redraws when the
+    /// launcher holds it already.
+    pub(super) fn get(&self, path: &str, source: &ImageSource) -> Picture {
+        let Some(drawn) = self.drawn.get(path) else {
+            return Picture::Loading;
+        };
+        match self.shown.get(&handed_out(drawn, source)) {
+            Some(ShownImage::Ready(picture)) => Picture::Ready(Arc::clone(picture)),
+            Some(ShownImage::Failed) => Picture::Failed,
+            None => Picture::Loading,
+        }
+    }
+}
+
+/// The pictures a frame drew, by path, from its requests. A path drawn
+/// more than once in a frame keeps its last box.
+pub(super) fn drawn_by_path(
     requests: &[(SharedString, ImageRequest)],
-    shown: &HashMap<ImageRequest, ShownImage>,
-) -> HashMap<SharedString, Picture> {
-    requests
-        .iter()
-        .filter_map(|(path, request)| {
-            let picture = match shown.get(request)? {
-                ShownImage::Ready(picture) => Picture::Ready(Arc::clone(picture)),
-                ShownImage::Failed => Picture::Failed,
-            };
-            Some((path.clone(), picture))
+) -> HashMap<SharedString, ImageRequest> {
+    requests.iter().cloned().collect()
+}
+
+/// What [`FramePictures::get`] asks the launcher for when the frame before
+/// drew `drawn` at the path and the new tree shows `source` there: the
+/// decode of `source` for the same box.
+fn handed_out(drawn: &ImageRequest, source: &ImageSource) -> ImageRequest {
+    ImageRequest {
+        source: source.clone(),
+        ..drawn.clone()
+    }
+}
+
+/// The pictures a frame that drew `now` drew on its way although the
+/// launcher holds them, decoded or failed, for the boxes the frame gave
+/// them: at a path the frame before did not draw, or where what the frame
+/// before tells ([`FramePictures`]) found nothing held. Nothing else
+/// redraws for a decode that is not coming.
+pub(super) fn drawn_late(
+    before: &HashMap<SharedString, ImageRequest>,
+    now: &HashMap<SharedString, ImageRequest>,
+    holds: impl Fn(&ImageRequest) -> bool,
+) -> Vec<(SharedString, ImageRequest)> {
+    now.iter()
+        .filter(|(path, request)| {
+            let drawn = before
+                .get(*path)
+                .is_some_and(|drawn| holds(&handed_out(drawn, &request.source)));
+            !drawn && holds(request)
         })
+        .map(|(path, request)| (path.clone(), request.clone()))
         .collect()
 }
 
+/// The pictures a tree's frames drew late ([`drawn_late`]) and redrew for.
+/// Each redraws once for as long as the tree shows: a box that changes
+/// with what it shows, such as a picture whose decode lays out taller than
+/// its placeholder, would otherwise redraw for ever.
+#[derive(Default)]
+pub(super) struct LateRedraws(HashSet<(SharedString, ImageRequest)>);
+
+impl LateRedraws {
+    /// Whether a frame that drew `late` redraws: one of them has not been
+    /// redrawn for yet.
+    pub(super) fn redraw(&mut self, late: Vec<(SharedString, ImageRequest)>) -> bool {
+        // Every picture is noted, so none of them redraws again later.
+        let mut redraw = false;
+        for picture in late {
+            redraw |= self.0.insert(picture);
+        }
+        redraw
+    }
+
+    /// A new tree shows: its pictures may redraw again.
+    pub(super) fn forget(&mut self) {
+        self.0.clear();
+    }
+}
+
 /// Every picture icon of `tree` with the side it is drawn at, in points,
-/// for the launcher to look up and load.
+/// for the launcher to look up and load. A tree's walk, so the launcher
+/// keeps the result for as long as it shows the tree.
 pub(super) fn tree_icons<A>(tree: &Primitive<A>) -> Vec<(Icon, f32)> {
     let mut icons = Vec::new();
     tree.walk(&mut |node| {
@@ -152,7 +240,7 @@ pub(super) struct ViewOwner {
     pub(super) tree: Arc<ViewTree>,
     pub(super) root: SharedString,
     pub(super) selection: Selection,
-    pub(super) images: HashMap<SharedString, Picture>,
+    pub(super) images: FramePictures,
     pub(super) icons: IconPictures,
     pub(super) time_source: Arc<dyn TimeSource>,
     /// The card around the view, which an overlay of the view darkens
@@ -205,8 +293,8 @@ impl TreeOwner<String> for ViewOwner {
         self.selection.reveals.get(stop_path).copied().unwrap_or(0)
     }
 
-    fn image(&self, path: &str, _: &ImageSource) -> Picture {
-        self.images.get(path).cloned().unwrap_or(Picture::Loading)
+    fn image(&self, path: &str, source: &ImageSource) -> Picture {
+        self.images.get(path, source)
     }
 
     fn icon_image(&self, icon: &Icon, side: f32) -> Picture {
@@ -250,7 +338,7 @@ impl TreeOwner<String> for ViewOwner {
 pub(super) struct InlineOwner {
     /// The host's parse of the content's markdown, by the host's path.
     pub(super) markdown: HashMap<String, Arc<Document>>,
-    pub(super) images: HashMap<SharedString, Picture>,
+    pub(super) images: FramePictures,
     pub(super) icons: IconPictures,
     /// What the renderer's path of a content node has before the host's
     /// path of it (`inline_view::content_prefix`).
@@ -278,8 +366,8 @@ impl TreeOwner<String> for InlineOwner {
         None
     }
 
-    fn image(&self, path: &str, _: &ImageSource) -> Picture {
-        self.images.get(path).cloned().unwrap_or(Picture::Loading)
+    fn image(&self, path: &str, source: &ImageSource) -> Picture {
+        self.images.get(path, source)
     }
 
     fn icon_image(&self, icon: &Icon, side: f32) -> Picture {
@@ -303,3 +391,7 @@ impl TreeOwner<String> for InlineOwner {
         self.time_source.now()
     }
 }
+
+#[cfg(test)]
+#[path = "view_owner_tests.rs"]
+mod tests;

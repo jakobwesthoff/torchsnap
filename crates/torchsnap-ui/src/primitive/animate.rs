@@ -8,6 +8,13 @@
 //! A pulse is what a placeholder does, so it shows its child only once the
 //! host's loading wait has passed, as every placeholder of the host does:
 //! content that arrives within the wait never flashes a placeholder.
+//!
+//! A pulse draws elements of its own around the child, so they take over
+//! the child's sizing in the parent and the child fills them, as below an
+//! actionable (`super::wrap`). A slide's track fills its parent, since the
+//! child moves across the parent; it takes only the child's grid
+//! placement, and the child keeps its sizes against the track. A spin
+//! draws no element of its own.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -20,11 +27,10 @@ use torchsnap_ui_kit::Primitive;
 use torchsnap_ui_kit::primitives::AnimateProps;
 use torchsnap_ui_kit::tokens::Animation;
 
-use super::{Context, TreeOwner, only_child};
+use super::{Context, TreeOwner, only_child, style};
 use crate::theme::Theme;
 
-/// One cycle of a `pulse` and of a `slide`, as long as a sweep of the
-/// loading shimmer.
+/// One cycle of a `pulse` and of a `slide`.
 const PULSE_PERIOD: Duration = Duration::from_millis(1400);
 
 /// The part of its parent's width a sliding child starts left of the
@@ -49,12 +55,19 @@ pub(super) fn render<A: Clone + 'static>(
             only_child(&props.child, &inner, owner, window, cx)
         }
         Animation::Pulse => {
-            let child = only_child(&props.child, context, owner, window, cx);
+            let (waiting, taken) = super::wrap(div(), &props.child, context);
+            let child = only_child(&props.child, &context.in_element(taken), owner, window, cx);
             // The wait is no motion, so it holds under Reduce Motion too.
             let pulse = if still {
                 child
             } else {
-                div()
+                let pulsing = div().flex().flex_col();
+                let pulsing = if taken {
+                    style::fill_wrapper(pulsing)
+                } else {
+                    pulsing
+                };
+                pulsing
                     .child(child)
                     .with_animation(id, pulse(), |element, opacity| element.opacity(opacity))
                     .into_any_element()
@@ -65,30 +78,33 @@ pub(super) fn render<A: Clone + 'static>(
             // The child keeps its room while it waits, so nothing moves when
             // it appears.
             let shown = crate::loading::Debounce::passed(&wait, cx);
-            div()
+            waiting
                 .when(!shown, |waiting| waiting.opacity(0.0))
                 .child(pulse)
                 .into_any_element()
         }
         _ if still => only_child(&props.child, context, owner, window, cx),
         Animation::Slide => {
-            let child = only_child(&props.child, context, owner, window, cx);
+            let child = only_child(&props.child, &context.in_element(false), owner, window, cx);
+            // The mover is as wide as the track, so a child sized by a share
+            // of its parent takes a share of the track.
             let mover = div()
                 .absolute()
                 .top_0()
                 .bottom_0()
+                .w_full()
                 .child(child)
                 .with_animation(
                     id,
                     gpui::Animation::new(PULSE_PERIOD).repeat(),
                     |element, progress| element.left(gpui::relative(slide_offset(progress))),
                 );
-            div()
-                .relative()
-                .size_full()
-                .overflow_hidden()
-                .child(mover)
-                .into_any_element()
+            let track = div().relative().size_full().overflow_hidden();
+            let track = match &props.child {
+                Primitive::Div(child) => style::apply_placement(track, &child.sizing, context.grid),
+                _ => track,
+            };
+            track.child(mover).into_any_element()
         }
     }
 }

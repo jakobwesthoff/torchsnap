@@ -11,6 +11,13 @@
 //! The pointer moving over it goes to the owner. The selected member of a
 //! tabgroup scrolls itself into the nearest scroll area on a new reveal
 //! generation of the group.
+//!
+//! Its element stands between the parent and the child, so it takes over
+//! the child's sizing in the parent (`super::wrap`): a span, a growth or a
+//! share of the parent on the child places the actionable, and the child
+//! fills it. A row or cell of a list or grid places nothing, so there the
+//! element is the cell and the child sizes itself in it as it would in
+//! the cell.
 
 use std::rc::Rc;
 
@@ -34,6 +41,11 @@ pub(super) fn render<A: Clone + 'static>(
     state.disabled |= props.disabled;
     state.selected |= context.selected_item;
     let group: SharedString = format!("actionable:{}", context.path).into();
+    let (mut element, taken) = if context.fills_cell {
+        (div().size_full(), false)
+    } else {
+        super::wrap(div(), &props.child, context)
+    };
     let inner = Context {
         group: Some(group.clone()),
         state,
@@ -42,17 +54,14 @@ pub(super) fn render<A: Clone + 'static>(
         fills_cell: false,
         stop_focus: None,
         leaf: true,
-        ..context.clone()
+        ..context.in_element(taken)
     };
     let child = only_child(&props.child, &inner, owner, window, cx);
     let selector = props.key.clone();
-    let mut element = div();
-    if context.fills_cell {
-        element = element.size_full();
-    }
     // The neighbour search and the reveal go by what the actionable
-    // shows, its one child: the element around it is a block that
-    // stretches across its parent, wider than a narrow child.
+    // shows, its one child: a child whose sizing the element did not take,
+    // such as a text, stands narrower in the element stretched across the
+    // parent.
     let report = context.report.clone();
     let reveal = context
         .reveal
@@ -85,7 +94,9 @@ pub(super) fn render<A: Clone + 'static>(
     // makes a disabled actionable no stop of its own.
     let focus = match (&context.stop_focus, context.in_tabgroup) {
         (Some(focus), _) => Some(focus.clone()),
-        (None, false) if !props.disabled => context.stop_handle(window, cx),
+        // Two lone actionables may share a key path, such as a button keyed
+        // "open" in each of two cards, so the handle goes by the full path.
+        (None, false) if !props.disabled => context.stop_handle(context.part("focus"), window, cx),
         (None, _) => None,
     };
     if let Some(focus) = &focus {

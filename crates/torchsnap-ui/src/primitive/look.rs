@@ -3,13 +3,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Looks that depend on the state of the nearest actionable: the base look
-//! with a deviation per state. Selected, focused and disabled come from
-//! the owner through the context; hover and pressed come from GPUI's
-//! pointer tracking through the actionable's group.
+//! with a deviation per state, and the colour of a text, time or icon per
+//! state. Selected, focused and disabled come from the owner through the
+//! context; hover and pressed come from GPUI's pointer tracking through
+//! the actionable's group.
 
 use gpui::{
-    Canvas, Div, InteractiveElement, Stateful, StatefulInteractiveElement, StyleRefinement, Styled,
-    div, px,
+    AnyElement, Canvas, Div, Element, InteractiveElement, SharedString, Stateful,
+    StatefulInteractiveElement, StyleRefinement, Styled, div, px,
 };
 use torchsnap_ui_kit::Edges;
 use torchsnap_ui_kit::tokens::{Color, Look, States, Style};
@@ -31,6 +32,68 @@ pub(super) fn in_state<T: Copy>(base: T, states: &States<T>, context: &Context) 
 /// The colour of a text, time or icon in the context's state.
 pub(super) fn color_in(color: Color, colors: &States<Color>, context: &Context) -> Color {
     in_state(color, colors, context)
+}
+
+/// `element`, a text's or time's box or an icon's glyph, with the hover
+/// and the pressed colour of `colors` keyed to the group of the actionable
+/// above, as a `div`'s look takes them; GPUI refines them on top of the
+/// colour of the owner's state, pressed over hover. A disabled actionable
+/// runs nothing, so its leaves keep that colour under the pointer.
+///
+/// GPUI lays a text out with its colour before the frame knows where the
+/// group is, and carries the group's hover and pressed state from frame to
+/// frame only for an element with an id, so a leaf with either colour
+/// takes the id of its path.
+pub(super) fn with_pointer_colours<E>(
+    element: E,
+    colors: &States<Color>,
+    context: &Context,
+    theme: &Theme,
+) -> AnyElement
+where
+    E: Element + InteractiveElement + Styled,
+{
+    let Some(group) =
+        pointer_group(context).filter(|_| colors.hover.is_some() || colors.pressed.is_some())
+    else {
+        return element.into_any();
+    };
+    let element = with_hover_colour(element, colors, context, theme).id(context.id());
+    match colors.pressed {
+        // GPUI watches the button only of an element with a hitbox, which
+        // a hover colour or a listener gives it.
+        Some(pressed) => {
+            let pressed = style::colour(pressed, theme);
+            element
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, _| {})
+                .group_active(group, move |style| style.text_color(pressed))
+                .into_any()
+        }
+        None => element.into_any(),
+    }
+}
+
+/// `element` with the hover colour of `colors` alone, as
+/// [`with_pointer_colours`] gives it.
+pub(super) fn with_hover_colour<E: InteractiveElement>(
+    element: E,
+    colors: &States<Color>,
+    context: &Context,
+    theme: &Theme,
+) -> E {
+    match (pointer_group(context), colors.hover) {
+        (Some(group), Some(hover)) => {
+            let hover = style::colour(hover, theme);
+            element.group_hover(group, move |style| style.text_color(hover))
+        }
+        _ => element,
+    }
+}
+
+/// The group whose pointer states a leaf's colour follows: the nearest
+/// actionable's, unless it is disabled.
+fn pointer_group(context: &Context) -> Option<SharedString> {
+    context.group.clone().filter(|_| !context.state.disabled)
 }
 
 /// `deviation` on top of `base`: what the deviation sets replaces, the

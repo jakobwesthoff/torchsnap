@@ -201,9 +201,12 @@ pub fn apply_layout<E: Styled>(element: E, layout: &Layout) -> E {
         .pl(definite(padding.left))
 }
 
-/// How a `div` sizes itself in its parent. The grid placement applies to
-/// columns and rows alike; the parent's tracks decide which one counts.
-pub fn apply_sizing<E: Styled>(element: E, sizing: &Sizing) -> E {
+/// How a `div` sizes itself in its parent, whose grid tracks, if it is a
+/// grid, are `grid`. The span and the start apply along those tracks
+/// only: in CSS's grid a placement on the other axis is no default, so a
+/// span of two columns would also take two rows. A flex parent places by
+/// neither.
+pub fn apply_sizing<E: Styled>(element: E, sizing: &Sizing, grid: Option<Tracks>) -> E {
     let mut element = element
         .flex_grow(sizing.grow)
         .flex_shrink(sizing.shrink)
@@ -219,18 +222,47 @@ pub fn apply_sizing<E: Styled>(element: E, sizing: &Sizing) -> E {
     if sizing.max.height != Size::Auto {
         element = element.max_h(length(sizing.max.height));
     }
-    if sizing.span != 1 {
-        element = element.col_span(sizing.span).row_span(sizing.span);
-    }
     if let Some(aspect) = sizing.aspect {
         element = element.aspect_ratio(aspect);
+    }
+    apply_placement(element, sizing, grid)
+}
+
+/// The grid placement of `sizing`, the span and the start, along the
+/// parent's tracks `grid`.
+pub fn apply_placement<E: Styled>(element: E, sizing: &Sizing, grid: Option<Tracks>) -> E {
+    let Some(tracks) = grid else {
+        return element;
+    };
+    let mut element = element;
+    if sizing.span != 1 {
+        element = match tracks {
+            Tracks::Columns => element.col_span(sizing.span),
+            Tracks::Rows => element.row_span(sizing.span),
+        };
     }
     if let Some(start) = sizing.start {
         // `check` keeps the line within 1 to 25.
         let start = i16::try_from(start).unwrap_or(i16::MAX);
-        element = element.col_start(start).row_start(start);
+        element = match tracks {
+            Tracks::Columns => element.col_start(start),
+            Tracks::Rows => element.row_start(start),
+        };
     }
     element
+}
+
+/// Sizes the one child of a column, the element of an `actionable` or an
+/// `animate` that took over the child's sizing, to fill it: along the
+/// column it grows and shrinks to the column's height, down to nothing,
+/// and across it the column stretches it. Where the column takes its size
+/// from the child, the child keeps its own.
+pub fn fill_wrapper<E: Styled>(element: E) -> E {
+    element
+        .flex_grow(1.0)
+        .flex_shrink(1.0)
+        .flex_basis(Length::Auto)
+        .min_h(px(0.0))
 }
 
 /// One look of a `div`: its fill, borders and radius. Sides with

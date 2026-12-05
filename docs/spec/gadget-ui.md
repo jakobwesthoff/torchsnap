@@ -80,7 +80,11 @@ launcher holds and hands what the user does to the launcher, which sends
 a command to the gadget's session. The host runs the action its own table
 holds for the actionable's path, not the command in the tree drawn. An
 inline view's owner only shows: the launcher runs the inline's actions
-from its own keys and clicks.
+from its own keys and clicks. Both hand an image the picture of the
+source the tree drawn names, decoded for the box the frame before gave
+the image, never the picture another source left at the same path; a
+picture the launcher already holds for a new box or path draws in the
+next frame.
 
 ### State
 
@@ -88,11 +92,20 @@ from its own keys and clicks.
   it.
 - **State only an element needs**, such as a scroll offset or a focus
   handle, comes from `window.use_keyed_state(id, …)`. GPUI keeps it while
-  the element is drawn in consecutive frames and drops it after. The id
-  is the view session and the node's key path, the keys of its keyed
-  ancestors and its own key (ADR 0106). A gadget gives every element with
-  state (scrolling `div`, actionable, tab group) a key that stays the same
-  from tree to tree.
+  the element is drawn in consecutive frames and drops it after. For a
+  scrolling `div`, a list, a grid and a tab group the id is the view
+  session and the node's key path, the keys of its keyed ancestors and
+  its own key (ADR 0106): a new tree that moves unkeyed nodes around one,
+  such as a banner that appears above it, keeps its scroll offset, its
+  focus and, for a list or grid, the rest it scrolled to and the width of
+  its widest row. The host refuses two lists or grids with one key path;
+  two scrolling `div`s or tab groups with one key path share that state,
+  so a gadget keeps their key paths unique. A lone actionable's key path
+  need not be unique (two cards may each hold a button keyed `open`), so
+  its focus goes by its path, as does the state of an `overlay`, an
+  `animate`, a `time` and an `image`, which have no key. A gadget gives every element with state (scrolling
+  `div`, actionable, tab group) a key that stays the same from tree to
+  tree.
 - **State the owner reads**, which is the selection of each tab group and
   the active group, lives in the owner's `Render` entity. For a gadget view
   the owner is the launcher, which reads it for Return, the footer,
@@ -133,7 +146,24 @@ rules of the host's own.
 - A `div` lays out as flex or as grid. The grid has N equal columns or rows
   (`repeat(N, minmax(min, 1fr))`, where `min` is `zero` or `content`, the
   two minimums GPUI's grid offers), and a child can span cells and name
-  its start line. Free track sizes are not offered.
+  its start line. Free track sizes are not offered. A child's `span` and
+  `start` count along the grid's tracks only, columns or rows: `span: 2`
+  in a grid of columns takes two columns of one row, and `start: 3` the
+  third column of the row it lands in. Under a flex parent they do
+  nothing.
+- An `actionable` and a pulsing `animate` draw an element of their own
+  around their child, which takes over the child's sizing in the parent:
+  its span and start, grow, shrink, basis, sizes, minimum and maximum
+  sizes and aspect, as the child would have them there, and the child
+  fills it. A `div` that clips or scrolls on an axis gives that element
+  the minimum size 0 there unless it names one. So a `div` with `grow`
+  under an actionable takes the free room of its flex row, and a spanning
+  `div` makes the actionable span. In a row or cell of a list or grid,
+  which places nothing, the actionable is the cell, and its child sizes
+  itself in it as it would in the cell. A sliding `animate` fills its parent, since its child moves
+  across the parent: it takes only the child's span and start, and the
+  child keeps its sizes against the parent. A `spin` and a tabgroup draw
+  no element of their own.
 - `overflow` is set per axis with CSS's values: `visible` (the content
   shows outside the `div`, the default), `hidden` (cut at the edge),
   `scroll` (scrolls, the scrollbar and its track always show) and `auto`
@@ -208,7 +238,13 @@ A `div` can name a deviation of its look for each state: `hover`,
 nearest actionable ancestor, so the text inside a row can change its colour
 when the row is selected. The host decides which state applies; the
 gadget decides how each state looks, the focus look included. A `text`,
-`time` or `icon` names its colour per state in `color_in`.
+`time` or `icon` names its colour per state in `color_in`, the same five
+states. Of `selected`, `focused` and `disabled`, the last that applies
+wins, in that order; `hover` goes on top while the pointer is over the
+actionable and `pressed` on top of that while it is pressed, except under
+a disabled actionable, which runs nothing and keeps its leaves in the
+colour of its state. A spinning icon takes no `pressed` colour: GPUI
+cannot rotate an icon that tracks the pressed state.
 
 With `focus_ring` the host draws its focus ring round the `div` while the
 actionable above is focused and not disabled: 2 points wide, 2 points
@@ -417,9 +453,10 @@ goes.
 
 The renderer gives every stop a focus handle that Tab stops at, so Tab
 and Shift+Tab move between the stops in the order GPUI keeps for them,
-inside the launcher card's focus trap. A tree drawn without stops, as an
-inline view is, takes no focus handle, and the focus stays in the search
-field.
+inside the launcher card's focus trap. GPUI's Tab visits every handle of
+the window, so while the tree shows an overlay the stops behind it take
+none. A tree drawn without stops, as an inline view is, takes no focus
+handle, and the focus stays in the search field.
 
 A selection lives under its stop's key path, the keys of the stop's keyed
 ancestors and its own, so it survives a new tree that moves unkeyed nodes

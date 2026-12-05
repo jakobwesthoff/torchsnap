@@ -6,8 +6,10 @@
 //! `torchsnap_ui_kit::Primitive`, with the look taken from the theme.
 //!
 //! The renderer walks the tree from its root down. A [`Context`] goes
-//! along: the node's path, which names its element and its state, and the
-//! state of the nearest actionable above it, which a look in a state
+//! along: the node's path, which names its element, its key path, which
+//! names the state of a scrolling `div`, a list, a grid or a tabgroup,
+//! the parent's grid tracks, which a child's grid placement goes by, and
+//! the state of the nearest actionable above it, which a look in a state
 //! depends on. Each primitive has a module with one `render` function;
 //! [`draw`] picks it, generated from the kit's list of primitives, so a
 //! primitive the renderer does not draw fails to compile.
@@ -48,6 +50,7 @@ use gpui::{
 use torchsnap_markdown::Document;
 use torchsnap_ui_kit::primitives::*;
 use torchsnap_ui_kit::text::Block;
+use torchsnap_ui_kit::tokens::Tracks;
 use torchsnap_ui_kit::{Action, Icon, Primitive, Slot, path};
 
 use self::report::FrameReport;
@@ -184,7 +187,9 @@ type OnFrame = Rc<dyn Fn(&mut Window, &mut App)>;
 /// A tree drawn for its owner, as an element to put into a window.
 #[derive(IntoElement)]
 pub struct TreeElement<A: Clone + 'static> {
-    tree: Rc<Primitive<A>>,
+    /// Shared with the owner, so a frame draws the tree it holds without
+    /// copying it.
+    tree: Arc<Primitive<A>>,
     owner: Rc<dyn TreeOwner<A>>,
     /// The first segment of every path in the tree, so two trees in one
     /// window keep their state apart.
@@ -199,7 +204,7 @@ pub struct TreeElement<A: Clone + 'static> {
 impl<A: Clone + 'static> TreeElement<A> {
     pub fn new(
         root: impl Into<SharedString>,
-        tree: Rc<Primitive<A>>,
+        tree: Arc<Primitive<A>>,
         owner: Rc<dyn TreeOwner<A>>,
     ) -> Self {
         Self {
@@ -250,8 +255,9 @@ impl<A: Clone + 'static> RenderOnce for TreeElement<A> {
         if let Some(report) = &self.report {
             report.start_frame();
         }
-        let context =
-            Context::root(self.root, self.report, self.stops).child(path::key_of(&self.tree), 0);
+        let behind_overlay = stops::shows_overlay(&self.tree);
+        let context = Context::root(self.root, self.report, self.stops, behind_overlay)
+            .child(path::key_of(&self.tree), 0);
         let tree = draw(&self.tree, &context, &self.owner, window, cx);
         match self.on_frame {
             None => tree,
@@ -278,8 +284,26 @@ impl<A: Clone + 'static> RenderOnce for TreeElement<A> {
 pub struct Context {
     /// The node's path: the keys of its keyed ancestors and its own, the
     /// position for a node without one. Names its element, and the state
-    /// GPUI keeps for it from frame to frame.
+    /// GPUI keeps for it from frame to frame unless that goes by
+    /// `key_path`.
     path: SharedString,
+    /// The first segment of every path, the tree's own.
+    root: SharedString,
+    /// The node's key path: the keys of its keyed ancestors and its own,
+    /// without the positions of the unkeyed ones. The state of a scrolling
+    /// `div`, a list, a grid and a tabgroup lives under it, so a new tree
+    /// that moves unkeyed nodes around one, such as a banner that appears
+    /// above, keeps it. Two of them under one key path share it; the host
+    /// refuses two lists or grids there. Two lone actionables may share a
+    /// key path, so an actionable's focus stays under `path`.
+    key_path: SharedString,
+    /// The tracks of the grid `div` the node's element stands in, which its
+    /// span and start apply along; `None` in a flex parent or any other
+    /// element.
+    grid: Option<Tracks>,
+    /// Set below an `actionable` or an `animate` whose element took over
+    /// the node's sizing in the parent: the node fills that element.
+    fills_wrapper: bool,
     /// The GPUI group of the nearest actionable, which its hover and
     /// pressed looks key on: GPUI tracks the pointer, so they are no flag
     /// here.
@@ -312,6 +336,10 @@ pub struct Context {
     /// Whether a stop of the tree takes a focus handle, false in a tree
     /// drawn with [`TreeElement::no_stops`].
     stops: bool,
+    /// Set outside the overlay of a tree that shows one: GPUI's Tab walks
+    /// every focus handle of the window, so a stop behind the scrim takes
+    /// none, and Tab stays with the overlay's stops.
+    behind_overlay: bool,
     /// The scroll handle of the nearest scrolling `div` above the node,
     /// which a tabgroup's selected member scrolls into view.
     scroller: Option<ScrollHandle>,
@@ -330,9 +358,18 @@ struct Reveal {
 }
 
 impl Context {
-    fn root(root: SharedString, report: Option<FrameReport>, stops: bool) -> Self {
+    fn root(
+        root: SharedString,
+        report: Option<FrameReport>,
+        stops: bool,
+        behind_overlay: bool,
+    ) -> Self {
         Self {
-            path: root,
+            path: root.clone(),
+            root,
+            key_path: SharedString::default(),
+            grid: None,
+            fills_wrapper: false,
             group: None,
             state: ActionableState::default(),
             spin: None,
@@ -342,34 +379,61 @@ impl Context {
             fills_cell: false,
             stop_focus: None,
             stops,
+            behind_overlay,
             scroller: None,
             reveal: None,
             report,
         }
     }
 
-    /// The context of the child at `position`, keyed `key` or not.
+    /// The context of the child at `position`, keyed `key` or not. The
+    /// child stands where the node's element stands, as below a tabgroup;
+    /// a primitive that draws an element of its own around its children
+    /// sets their `grid` and `fills_wrapper`.
     fn child(&self, key: Option<&str>, position: usize) -> Self {
         Self {
             path: path::child(&self.path, key, position).into(),
+            key_path: path::key_path_child(&self.key_path, key).into(),
             stop_focus: None,
             fills_cell: false,
             ..self.clone()
         }
     }
 
-    /// A focus handle kept for this node from frame to frame, under its
-    /// path, that Tab stops at, and none in a tree drawn without stops or
-    /// in a leaf. The handle goes to the frame report, so the owner can
-    /// move the focus to the stop.
-    fn stop_handle(&self, window: &mut Window, cx: &mut App) -> Option<FocusHandle> {
+    /// The context of the children of a `div` laid out by `layout`: they
+    /// stand in the `div`'s element, a grid's children along its tracks.
+    fn in_div(&self, layout: &Layout) -> Self {
+        Self {
+            grid: match layout.display {
+                torchsnap_ui_kit::tokens::Display::Grid(grid) => Some(grid.tracks),
+                torchsnap_ui_kit::tokens::Display::Flex => None,
+            },
+            fills_wrapper: false,
+            ..self.clone()
+        }
+    }
+
+    /// The context of what a primitive draws inside an element of its own
+    /// other than a `div`'s, such as an actionable's child: no grid places
+    /// it, and it fills the element when the element took over its sizing.
+    fn in_element(&self, fills_wrapper: bool) -> Self {
+        Self {
+            grid: None,
+            fills_wrapper,
+            ..self.clone()
+        }
+    }
+
+    /// A focus handle kept for this node from frame to frame under `id`,
+    /// that Tab stops at, and none in a tree drawn without stops, in a leaf
+    /// or behind an overlay. The handle goes to the frame report, so the
+    /// owner can move the focus to the stop.
+    fn stop_handle(&self, id: ElementId, window: &mut Window, cx: &mut App) -> Option<FocusHandle> {
         if !self.takes_stops() {
             return None;
         }
         let handle = window
-            .use_keyed_state(self.part("focus"), cx, |_, cx| {
-                cx.focus_handle().tab_stop(true)
-            })
+            .use_keyed_state(id, cx, |_, cx| cx.focus_handle().tab_stop(true))
             .read(cx)
             .clone();
         if let Some(report) = &self.report {
@@ -379,9 +443,9 @@ impl Context {
     }
 
     /// Whether a stop here takes a focus handle: not in a tree drawn
-    /// without stops, nor in a leaf.
+    /// without stops, nor in a leaf, nor behind an overlay.
     fn takes_stops(&self) -> bool {
-        self.stops && !self.leaf
+        self.stops && !self.leaf && !self.behind_overlay
     }
 
     /// The element id of the node, from its path.
@@ -392,6 +456,14 @@ impl Context {
     /// The id of a part of the node, such as the label of a relative time.
     fn part(&self, part: &'static str) -> ElementId {
         ElementId::Name(format!("{}:{part}", self.path).into())
+    }
+
+    /// The id of a part of the node's state that goes by its key path, such
+    /// as a list's scroll offset. A full path has a `/` after the root and
+    /// a key path a `#`, which a key cannot hold unescaped, so neither id
+    /// names the other.
+    fn state(&self, part: &'static str) -> ElementId {
+        ElementId::Name(format!("{}#{}:{part}", self.root, self.key_path).into())
     }
 }
 
@@ -450,6 +522,56 @@ fn only_child<A: Clone + 'static>(
     let mut inner = context.child(path::key_of(child), 0);
     inner.stop_focus = context.stop_focus.clone();
     draw(child, &inner, owner, window, cx)
+}
+
+/// The sizing in its parent of the element `primitive` draws as, which an
+/// `actionable` or an `animate` around it takes over for its own element:
+/// a `div`'s, also through the elements that take it over in turn, an
+/// actionable, a pulse and a spin, and through a tabgroup, which draws as
+/// its child. A sliding `animate` fills its parent by design and others
+/// size themselves, so they have none.
+///
+/// A `div` that clips or scrolls on an axis has the minimum size 0 there,
+/// as CSS gives it; the element in its place has no overflow of its own,
+/// so it gets that minimum explicitly unless the `div` names one.
+fn sizing_of<A>(primitive: &Primitive<A>) -> Option<Sizing> {
+    use torchsnap_ui_kit::Size;
+    use torchsnap_ui_kit::tokens::{Animation, OverflowMode};
+
+    match primitive {
+        Primitive::Div(props) => {
+            let mut sizing = props.sizing;
+            let zero = Size::Points(0.0);
+            if props.overflow.x != OverflowMode::Visible && sizing.min.width == Size::Auto {
+                sizing.min.width = zero;
+            }
+            if props.overflow.y != OverflowMode::Visible && sizing.min.height == Size::Auto {
+                sizing.min.height = zero;
+            }
+            Some(sizing)
+        }
+        Primitive::Actionable(props) => sizing_of(&props.child),
+        Primitive::Tabgroup(props) => sizing_of(&props.child),
+        Primitive::Animate(props) if props.animation != Animation::Slide => sizing_of(&props.child),
+        _ => None,
+    }
+}
+
+/// Sizes `element`, the element an actionable or an animate draws around
+/// `child`, in its parent: by the child's sizing ([`sizing_of`]), or, below
+/// another such element, to fill that one. It is a column whose one child
+/// stretches across it, as a block's would, and fills it along it when
+/// the child's sizing was taken. Returns whether it was, which the child
+/// is drawn with.
+fn wrap<E: Styled, A>(element: E, child: &Primitive<A>, context: &Context) -> (E, bool) {
+    let element = element.flex().flex_col();
+    if context.fills_wrapper {
+        return (style::fill_wrapper(element), true);
+    }
+    match sizing_of(child) {
+        Some(sizing) => (style::apply_sizing(element, &sizing, context.grid), true),
+        None => (element, false),
+    }
 }
 
 #[cfg(test)]

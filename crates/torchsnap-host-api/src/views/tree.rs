@@ -25,7 +25,9 @@ use crate::commands::types::EntryIcon;
 /// A view's tree as the host took it.
 #[derive(Debug, Clone)]
 pub struct ViewTree {
-    pub tree: Primitive<String>,
+    /// Shared with each frame the launcher draws of it, so drawing does
+    /// not copy the tree.
+    pub tree: Arc<Primitive<String>>,
     /// Shared on its own, so a session keeps the tables of the versions it
     /// may still activate without keeping their trees.
     pub actions: Arc<ViewActions>,
@@ -129,7 +131,7 @@ impl ViewTree {
         drop(sources);
         drop(indexed);
         ViewTree {
-            tree,
+            tree: Arc::new(tree),
             actions: Arc::new(ViewActions {
                 actionables,
                 overlay,

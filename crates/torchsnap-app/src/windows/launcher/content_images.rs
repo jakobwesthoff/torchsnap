@@ -165,23 +165,38 @@ impl ContentImages {
         if drawn_owner != owner {
             return Arc::default();
         }
+        Arc::new(self.shown_of(owner, images, requests))
+    }
+
+    /// Whether the launcher holds `request` of `owner`'s view, decoded or
+    /// failed, whichever frame asks.
+    pub(super) fn holds(&self, owner: &str, images: &ViewImages, request: &ImageRequest) -> bool {
+        !self.shown_of(owner, images, [request]).is_empty()
+    }
+
+    /// The decoded and the failed pictures among `requests` of `owner`'s
+    /// view, as [`ContentImages::shown`] tells them.
+    fn shown_of<'r>(
+        &self,
+        owner: &str,
+        images: &ViewImages,
+        requests: impl IntoIterator<Item = &'r ImageRequest>,
+    ) -> HashMap<ImageRequest, ShownImage> {
         let cache = self.caches.get(owner);
-        Arc::new(
-            requests
-                .iter()
-                .filter_map(|request| {
-                    let Some(key) = ContentKey::of(request, images) else {
-                        return Some((request.clone(), ShownImage::Failed));
-                    };
-                    let shown = match cache?.peek(&key.cached())? {
-                        ImageState::Ready(picture) => ShownImage::Ready(Arc::clone(picture)),
-                        ImageState::Failed => ShownImage::Failed,
-                        ImageState::Loading => return None,
-                    };
-                    Some((request.clone(), shown))
-                })
-                .collect(),
-        )
+        requests
+            .into_iter()
+            .filter_map(|request| {
+                let Some(key) = ContentKey::of(request, images) else {
+                    return Some((request.clone(), ShownImage::Failed));
+                };
+                let shown = match cache?.peek(&key.cached())? {
+                    ImageState::Ready(picture) => ShownImage::Ready(Arc::clone(picture)),
+                    ImageState::Failed => ShownImage::Failed,
+                    ImageState::Loading => return None,
+                };
+                Some((request.clone(), shown))
+            })
+            .collect()
     }
 
     /// A frame of `owner`'s view drew `requests`; the pictures it lacks are

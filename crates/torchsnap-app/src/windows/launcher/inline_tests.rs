@@ -1737,14 +1737,124 @@ fn a_search_inline_draws_its_package_picture_and_the_hosts_markdown(cx: &mut Tes
             .content_images
             .read(cx)
             .shown(&view.owner, &view.images);
-        super::view_owner::shown_by_path(&requests, &shown)
+        let (path, request) = requests
+            .iter()
+            .find(|(path, _)| path.ends_with("/pic/#0"))
+            .expect("the picture was drawn")
+            .clone();
+        let pictures = super::view_owner::FramePictures::new(requests, shown);
+        (path.clone(), pictures.get(&path, &request.source))
     });
     assert!(
-        decoded
-            .iter()
-            .any(|(path, picture)| path.ends_with("/pic/#0")
-                && matches!(picture, torchsnap_ui::primitive::Picture::Ready(_))),
-        "the picture is decoded for the box it is drawn in: {decoded:?}"
+        matches!(decoded.1, torchsnap_ui::primitive::Picture::Ready(_)),
+        "the picture at {} is decoded for the box it is drawn in: {:?}",
+        decoded.0,
+        decoded.1
     );
     assert!(cx.debug_bounds("markdown-paragraph").is_some());
+}
+
+/// An 8 by 6 picture of one `colour`, as PNG bytes: as wide for its
+/// height as the cells that show it, which a decoded picture would grow
+/// otherwise.
+fn png_of(colour: [u8; 4]) -> Vec<u8> {
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(8, 6, image::Rgba(colour)))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .expect("encoding to memory cannot fail");
+    png
+}
+
+/// The package pictures `files` in unkeyed 80 by 60 point cells, one above
+/// the other, so each cell's path is its position.
+fn pictures_inline(files: &[&str], images: &[(&str, &[u8])]) -> InlineView {
+    use torchsnap_ui_kit::primitives::Sizing;
+    use torchsnap_ui_kit::{Dimensions, Size};
+
+    let mut view = answer("pictures", 1, &[ActionSlot::Primary]);
+    let cell = |file: &str| {
+        Tree::from(DivProps {
+            sizing: Sizing {
+                size: Dimensions {
+                    width: Size::Points(80.0),
+                    height: Size::Points(60.0),
+                },
+                ..Sizing::default()
+            },
+            children: vec![Tree::from(ImageProps {
+                source: ImageSource::Asset(file.into()),
+                alt: Alt::Text(torchsnap_ui_kit::text::Line::sanitized("A picture")),
+                fit: Default::default(),
+            })],
+            ..DivProps::default()
+        })
+    };
+    view.content = column(
+        files.iter().map(|file| cell(file)).collect(),
+        4.0,
+        Align::Start,
+    );
+    view.images = Arc::new(
+        images
+            .iter()
+            .map(|(file, bytes)| (ImageSource::Asset((*file).into()), Arc::from(*bytes)))
+            .collect(),
+    );
+    view
+}
+
+/// As a view's owner does, the inline view's owner hands out the new
+/// source's decode in the first frame of a view whose cell shows another
+/// picture than the frame before.
+#[gpui::test]
+fn an_inline_cell_swapped_to_another_decoded_picture_draws_it_in_the_frame_of_the_swap(
+    cx: &mut TestAppContext,
+) {
+    use torchsnap_ui::primitive::{Picture, TreeOwner as _};
+
+    let (red, blue) = (png_of([255, 0, 0, 255]), png_of([0, 0, 255, 255]));
+    let images: [(&str, &[u8]); 2] = [("a.png", &red), ("b.png", &blue)];
+    let port = Arc::new(InlinePort::default());
+    let view = pictures_inline(&["a.png", "b.png"], &images);
+    let (launcher, cx) = answered(&port, rows(3), Some(view), cx);
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+    }
+    cx.run_until_parked();
+
+    let mut swapped = pictures_inline(&["b.png"], &images);
+    let drawn = launcher.update_in(cx, |launcher, window, cx| {
+        let shown = launcher.inline.as_ref().expect("the view shows");
+        let requests =
+            super::view_owner::image_requests(&launcher.inline_report, window.scale_factor());
+        let held = launcher
+            .content_images
+            .read(cx)
+            .shown(&shown.view.owner, &shown.view.images);
+        let [(first, _), (_, b)] = &requests[..] else {
+            panic!("two pictures drawn: {requests:?}");
+        };
+        let decoded = match held.get(b) {
+            Some(super::content_images::ShownImage::Ready(picture)) => Arc::clone(picture),
+            _ => panic!("b is decoded"),
+        };
+        // The launcher keys a decode by the bytes it was made of, so the
+        // new view holds the same bytes.
+        swapped.images = Arc::clone(&shown.view.images);
+        let swapped = ShownInline {
+            tree: Arc::new(super::inline_view::tree(&swapped)),
+            icons: Arc::default(),
+            view: Arc::new(swapped),
+            stale: false,
+        };
+        let owner = launcher.inline_owner(&swapped, false, window, cx);
+        let drawn = owner.image(first, &ImageSource::Asset("b.png".into()));
+        (drawn, decoded, format!("{requests:?}"))
+    });
+    let (drawn, decoded, requests) = drawn;
+    assert!(
+        matches!(&drawn, Picture::Ready(picture) if Arc::ptr_eq(picture, &decoded)),
+        "the first cell draws b's decode, not a's: {drawn:?}, drawn before: {requests}"
+    );
 }

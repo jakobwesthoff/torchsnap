@@ -5,8 +5,6 @@
 //! Stories of the layout components. The sample texts are demo content,
 //! not strings of the product.
 
-use std::time::Duration;
-
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
 
 use super::{Story, sample_text};
@@ -22,7 +20,6 @@ use torchsnap_ui::layout::sidebar::{Sidebar, SidebarGroup, SidebarItem};
 use torchsnap_ui::layout::split_pane::{SplitPane, SplitShare};
 use torchsnap_ui::layout::stat_row::StatRow;
 use torchsnap_ui::layout::window_chrome::WindowChrome;
-use torchsnap_ui::loading::Loading;
 use torchsnap_ui::prelude::*;
 
 pub const STORIES: &[Story] = &[
@@ -42,7 +39,6 @@ pub const STORIES: &[Story] = &[
     Story::new("Sidebar", "long names", sidebar_long_names).sized(240.0, 200.0),
     Story::new("Split pane", "two fifths", split_two_fifths).sized(680.0, 200.0),
     Story::new("Detail pane", "text", detail_pane_text).sized(420.0, 160.0),
-    Story::new("Detail pane", "loading", detail_pane_loading).sized(420.0, 260.0),
     Story::new("Window chrome", "titled", window_chrome).sized(420.0, 200.0),
     Story::new("Window chrome", "untitled", window_chrome_untitled).sized(420.0, 200.0),
 ];
@@ -286,7 +282,7 @@ fn split_two_fifths(_: &mut Window, cx: &mut App) -> AnyElement {
         .into_any_element()
 }
 
-fn detail_pane(window: &mut Window, cx: &mut App, loading: bool) -> AnyElement {
+fn detail_pane_text(window: &mut Window, cx: &mut App) -> AnyElement {
     let scroll = window
         .use_keyed_state("story-detail-scroll", cx, |_, _| gpui::ScrollHandle::new())
         .read(cx)
@@ -295,27 +291,11 @@ fn detail_pane(window: &mut Window, cx: &mut App, loading: bool) -> AnyElement {
         .use_keyed_state("story-detail-focus", cx, |_, cx| cx.focus_handle())
         .read(cx)
         .clone();
-    let content = if loading {
-        // Past the debounce, so the story shows the state.
-        div()
-            .size_full()
-            .p(px(12.))
-            .child(Loading::ghost("story-detail-loading").elapsed(Duration::from_millis(750)))
-    } else {
-        div()
-            .p(px(12.))
-            .child(sample_text("Copied an hour ago from the notes app.", cx))
-    };
+    let content = div()
+        .p(px(12.))
+        .child(sample_text("Copied an hour ago from the notes app.", cx));
     div()
-        .h(px(if loading { 220. } else { 128. }))
+        .h(px(128.))
         .child(DetailPane::new("story-detail", "Detail", &focus, &scroll).child(content))
         .into_any_element()
-}
-
-fn detail_pane_text(window: &mut Window, cx: &mut App) -> AnyElement {
-    detail_pane(window, cx, false)
-}
-
-fn detail_pane_loading(window: &mut Window, cx: &mut App) -> AnyElement {
-    detail_pane(window, cx, true)
 }

@@ -14,6 +14,7 @@
 
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::text::label::{StepStyled, TextStep};
@@ -230,7 +231,7 @@ struct Field {
 #[derive(Default)]
 struct StatsBlock {
     /// The tree of the last good load.
-    tree: Option<Rc<StatsTree>>,
+    tree: Option<Arc<StatsTree>>,
     error: Option<String>,
     loading: bool,
     /// A load was started at some point, so a page shown while its
@@ -490,7 +491,7 @@ impl PageView {
         block.task = None;
         match result {
             Ok(tree) => {
-                block.tree = Some(Rc::new(tree));
+                block.tree = Some(Arc::new(tree));
                 block.error = None;
             }
             // The tree of the last good load stays above the failure.
@@ -1033,7 +1034,7 @@ impl PageView {
                     format!("stats-{}-{}", pos.0, pos.1),
                     torchsnap_ui::primitive::TreeElement::new(
                         root,
-                        Rc::clone(tree),
+                        Arc::clone(tree),
                         Rc::new(StatsOwner) as Rc<dyn torchsnap_ui::primitive::TreeOwner<String>>,
                     ),
                 )
@@ -1190,7 +1191,7 @@ impl PageView {
     }
 
     #[cfg(test)]
-    pub(crate) fn stat_tree(&self, pos: Pos) -> Option<Rc<StatsTree>> {
+    pub(crate) fn stat_tree(&self, pos: Pos) -> Option<Arc<StatsTree>> {
         self.stats.get(&pos)?.tree.clone()
     }
 
