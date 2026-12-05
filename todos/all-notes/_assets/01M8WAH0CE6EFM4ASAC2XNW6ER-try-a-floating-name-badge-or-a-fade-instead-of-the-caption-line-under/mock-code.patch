@@ -1,0 +1,619 @@
+diff --git a/crates/torchsnap-app/src/windows/launcher/screenshots.rs b/crates/torchsnap-app/src/windows/launcher/screenshots.rs
+index 30dfe713d..f0599f824 100644
+--- a/crates/torchsnap-app/src/windows/launcher/screenshots.rs
++++ b/crates/torchsnap-app/src/windows/launcher/screenshots.rs
+@@ -890,20 +890,35 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
+         }
+         ViewScene::Grid => {
+             let emoji = [
+-                ("🦀", "crab"),
+-                ("🐙", "octopus"),
+-                ("🦑", "squid"),
+-                ("🐠", "tropical fish"),
+-                ("🐡", "blowfish"),
+-                ("🐬", "dolphin"),
+-                ("🐳", "spouting whale"),
+-                ("🦭", "seal"),
+-                ("🐚", "spiral shell"),
+-                ("🪸", "coral"),
+-                ("🦐", "shrimp"),
+-                ("🦞", "lobster"),
+-                ("🐟", "fish"),
+-                ("🦈", "shark"),
++                ("🦀", "crab"), ("🐙", "octopus"), ("🦑", "squid"), ("🐠", "tropical fish"),
++                ("🐡", "blowfish"), ("🐬", "dolphin"), ("🐳", "spouting whale"),
++                ("🐚", "spiral shell"), ("🪸", "coral"), ("🦐", "shrimp"),
++                ("🦞", "lobster"), ("🐟", "fish"), ("🦭", "seal"), ("🦈", "shark"),
++                ("🐋", "whale"), ("🐢", "turtle"), ("🐊", "crocodile"), ("🦦", "otter"),
++                ("🦩", "flamingo"), ("🦆", "duck"),
++                ("🐧", "penguin"), ("🦢", "swan"), ("🐸", "frog"), ("🦎", "lizard"),
++                ("🐍", "snake"), ("🐉", "dragon"), ("🦕", "sauropod"), ("🦖", "t-rex"),
++                ("🐘", "elephant"), ("🦏", "rhinoceros"),
++                ("🦛", "hippopotamus"), ("🐪", "camel"), ("🦒", "giraffe"),
++                ("🦘", "kangaroo"), ("🦬", "bison"), ("🐂", "ox"), ("🐄", "cow"),
++                ("🐎", "horse"), ("🐖", "pig"), ("🐏", "ram"),
++                ("🐑", "ewe"), ("🦙", "llama"), ("🐐", "goat"), ("🦌", "deer"),
++                ("🐕", "dog"), ("🐩", "poodle"), ("🐈", "cat"), ("🐓", "rooster"),
++                ("🦃", "turkey"), ("🦚", "peacock"),
++                ("🦜", "parrot"), ("🦅", "eagle"), ("🐇", "rabbit"), ("🦝", "raccoon"),
++                ("🦨", "skunk"), ("🦡", "badger"), ("🐁", "mouse"), ("🐀", "rat"),
++                ("🐿️", "chipmunk"), ("🦔", "hedgehog"),
++                ("🦇", "bat"), ("🐻", "bear"), ("🐨", "koala"), ("🐼", "panda"),
++                ("🦥", "sloth"), ("🦫", "beaver"), ("🦄", "unicorn"), ("🐺", "wolf"),
++                ("🦊", "fox"), ("🦁", "lion"),
++                ("🐯", "tiger"), ("🐆", "leopard"), ("🐒", "monkey"), ("🦍", "gorilla"),
++                ("🦧", "orangutan"), ("🐗", "boar"), ("🐃", "water buffalo"),
++                ("🦓", "zebra"), ("🦤", "dodo"), ("🦉", "owl"),
++                ("🐝", "honeybee"), ("🐞", "lady beetle"), ("🦋", "butterfly"),
++                ("🐌", "snail"), ("🐛", "bug"), ("🐜", "ant"), ("🦗", "cricket"),
++                ("🦂", "scorpion"), ("🦟", "mosquito"), ("🪲", "beetle"),
++                ("🪱", "worm"), ("🐣", "hatching chick"), ("🐥", "front-facing chick"),
++                ("🐦", "bird"), ("🐲", "dragon face"), ("🐾", "paw prints"),
+             ];
+             let grid = grid(Grid::new(
+                 "emoji",
+@@ -937,7 +952,10 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
+             // `sea` matches the seal's shortcode, so its letters are marked
+             // after the colon; a shortcode match leaves the name unmarked.
+             let caption = emoji_caption(":seal:", vec![1, 2, 3], "seal", Vec::new());
+-            column(0.0, vec![pane, caption])
++            match std::env::var("GRIDMOCK").ok().as_deref() {
++                Some(v) if v.starts_with("badge-") => column(0.0, vec![pane]),
++                _ => column(0.0, vec![pane, caption]),
++            }
+         }
+         ViewScene::RowsDouble => {
+             let notes = [
+@@ -1375,9 +1393,8 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
+                     backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                     // The keys take the grid's columns from a drawn frame.
+                     draw_frames(cx, handle, 3);
+-                    // From the crab to the seal, the eighth cell, which the
+-                    // caption names.
+-                    for _ in 0..7 {
++                    // From the crab to the seal, which the caption names.
++                    for _ in 0..12 {
+                         handle
+                             .update(cx, |_, window, cx| {
+                                 window.dispatch_action(
+@@ -1390,6 +1407,21 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
+                             .expect("the window is open");
+                         draw_frames(cx, handle, 1);
+                     }
++                    if std::env::var("GRIDMOCK_END").is_ok() {
++                        handle
++                            .update(cx, |_, window, cx| {
++                                window.dispatch_event(
++                                    gpui::InputEvent::to_platform_input(gpui::ScrollEvent {
++                                        position: point(px(WINDOW_WIDTH / 2.0), px(450.0)),
++                                        delta: gpui::ScrollDelta::Lines(point(0.0, -100.0)),
++                                        ..Default::default()
++                                    }),
++                                    cx,
++                                );
++                            })
++                            .expect("the window is open");
++                        draw_frames(cx, handle, 3);
++                    }
+                 }
+                 ViewScene::Confirm => {
+                     backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+@@ -2069,6 +2101,21 @@ fn launcher_view_list_end() {
+     });
+ }
+ 
++#[test]
++fn gridmock_pictures() {
++    let Ok(prefix) = std::env::var("GRIDMOCK_OUT") else {
++        return;
++    };
++    for (name, appearance) in [
++        ("light", WindowAppearance::Light),
++        ("dark", WindowAppearance::Dark),
++    ] {
++        launcher_view(appearance, ViewScene::Grid)
++            .save(format!("{prefix}-{name}.png"))
++            .expect("the picture is written");
++    }
++}
++
+ #[test]
+ fn launcher_view_grid() {
+     check_both("launcher-view-grid", |appearance| {
+diff --git a/crates/torchsnap-app/src/windows/launcher/view_panel.rs b/crates/torchsnap-app/src/windows/launcher/view_panel.rs
+index a37b79505..dbab37b87 100644
+--- a/crates/torchsnap-app/src/windows/launcher/view_panel.rs
++++ b/crates/torchsnap-app/src/windows/launcher/view_panel.rs
+@@ -55,7 +55,10 @@ impl RenderOnce for ViewPanel {
+             (true, false) => area.key_context(CONTENT_FOCUS),
+             (false, false) => area,
+         };
++        let area_overlay = torchsnap_ui::gridmock::overlay(torchsnap_ui::gridmock::Placement::Area, cx);
++        let footer_overlay = torchsnap_ui::gridmock::overlay(torchsnap_ui::gridmock::Placement::Footer, cx);
+         v_flex()
++            .relative()
+             .flex_1()
+             .min_h_0()
+             .child(div().h(px(1.)).bg(palette.border))
+@@ -65,6 +68,7 @@ impl RenderOnce for ViewPanel {
+                     .min_h_0()
+                     .overflow_hidden()
+                     .children(self.tree)
++                    .children(area_overlay)
+                     .children(self.busy.map(|bar| {
+                         div()
+                             .absolute()
+@@ -75,6 +79,7 @@ impl RenderOnce for ViewPanel {
+                     })),
+             )
+             .children(self.footer)
++            .children(footer_overlay)
+     }
+ }
+ 
+diff --git a/crates/torchsnap-ui/src/gridmock.rs b/crates/torchsnap-ui/src/gridmock.rs
+new file mode 100644
+index 000000000..403680e8a
+--- /dev/null
++++ b/crates/torchsnap-ui/src/gridmock.rs
+@@ -0,0 +1,368 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++//! Throwaway picture mocks for the emoji picker's cut-off last row. The
++//! `GRIDMOCK` environment variable picks a variant; nothing here is meant
++//! to be committed.
++
++use std::sync::atomic::{AtomicU32, Ordering};
++
++use gpui::{
++    AnyElement, App, BoxShadow, Div, FontWeight, Hsla, IntoElement, ParentElement, Styled,
++    div, linear_color_stop, linear_gradient, px,
++};
++use torchsnap_ui_kit::tokens::TextSize;
++
++use crate::flex::{h_flex, v_flex};
++use crate::text::label::ScaleStyled;
++use crate::theme::radix::ACCENT;
++use crate::theme::{Appearance, Theme};
++
++const EMOJI: &str = "\u{1F9AD}";
++const NAME: &str = "seal";
++const GAP: f32 = 12.0;
++
++/// The variant the environment names.
++pub fn variant() -> Option<String> {
++    std::env::var("GRIDMOCK").ok()
++}
++
++fn is(name: &str) -> bool {
++    variant().as_deref() == Some(name)
++}
++
++/// Points the grid rests below its top, off any row edge.
++pub fn nudge() -> f32 {
++    std::env::var("GRIDMOCK_NUDGE")
++        .ok()
++        .and_then(|value| value.parse().ok())
++        .unwrap_or(0.0)
++}
++
++pub fn fit_square() -> bool {
++    is("fit-square")
++}
++
++/// Where the grid ended up, as the collection last drew it: the offset
++/// and the last offset, in points, as `f32` bits.
++static SCROLLED: AtomicU32 = AtomicU32::new(0);
++static END: AtomicU32 = AtomicU32::new(0);
++
++pub fn report(scrolled: f32, end: f32) {
++    SCROLLED.store(scrolled.to_bits(), Ordering::Relaxed);
++    END.store(end.to_bits(), Ordering::Relaxed);
++}
++
++/// Points below the last row that the grid scrolls through, so the last
++/// row clears a badge.
++pub fn bottom_inset() -> f32 {
++    match variant().as_deref() {
++        Some("badge-specimen") => 48.0 + GAP + GAP,
++        Some("badge-scrim") => 72.0,
++        Some("badge-tab") => TAB_HEIGHT + 8.0,
++        Some("badge-sticker") => 84.0 + 8.0,
++        Some("badge-ticket") => 44.0 + GAP + GAP,
++        _ => 0.0,
++    }
++}
++
++const TAB_HEIGHT: f32 = 36.0;
++const CAPTION_HEIGHT: f32 = 28.0;
++
++pub enum Placement {
++    /// Inside the area the view is drawn in.
++    Area,
++    /// Over the footer's top border.
++    Footer,
++}
++
++struct Look {
++    dark: bool,
++    surface: Hsla,
++    border: Hsla,
++    text: Hsla,
++    muted: Hsla,
++    accent_text: Hsla,
++    metrics: crate::theme::Metrics,
++}
++
++impl Look {
++    /// Warm in light, plain black in dark, where a tint reads as a glow.
++    fn shade(&self, step: u8, alpha: f32) -> Hsla {
++        if self.dark {
++            gpui::black().opacity(alpha * 2.5)
++        } else {
++            self.step(step).opacity(alpha)
++        }
++    }
++
++    fn step(&self, step: u8) -> Hsla {
++        ACCENT.step(step, self.dark)
++    }
++}
++
++fn look(cx: &App) -> Look {
++    let theme = Theme::of(cx);
++    Look {
++        dark: theme.appearance == Appearance::Dark,
++        surface: theme.colors.surface,
++        border: theme.colors.border,
++        text: theme.colors.text,
++        muted: theme.colors.text_muted,
++        accent_text: theme.colors.accent_text,
++        metrics: theme.metrics,
++    }
++}
++
++/// `:seal:` with the query's letters in the accent text colour.
++fn code(look: &Look, size: TextSize, weight: FontWeight) -> Div {
++    h_flex()
++        .text_scale(size, &look.metrics)
++        .font_weight(weight)
++        .text_color(look.text)
++        .child(div().child(":"))
++        .child(div().text_color(look.accent_text).child("sea"))
++        .child(div().child("l:"))
++}
++
++fn name(look: &Look, size: TextSize) -> Div {
++    div()
++        .text_scale(size, &look.metrics)
++        .text_color(look.muted)
++        .child(NAME)
++}
++
++fn emoji(size: f32) -> Div {
++    div()
++        .flex_none()
++        .flex()
++        .items_center()
++        .justify_center()
++        .text_size(px(size))
++        .child(EMOJI)
++}
++
++fn disc(_look: &Look, diameter: f32, glyph: f32, fill: Hsla) -> Div {
++    emoji(glyph)
++        .size(px(diameter))
++        .rounded_full()
++        .bg(fill)
++}
++
++pub fn overlay(placement: Placement, cx: &App) -> Option<AnyElement> {
++    let look = look(cx);
++    let variant = variant()?;
++    match (placement, variant.as_str()) {
++        (Placement::Area, "fade-clear") => Some(fade(&look)),
++        (Placement::Area, "badge-specimen") => Some(specimen(&look)),
++        (Placement::Area, "badge-scrim") => Some(scrim(&look)),
++        (Placement::Area, "badge-sticker") => Some(sticker(&look)),
++        (Placement::Area, "badge-ticket") => Some(ticket(&look)),
++        (Placement::Footer, "badge-tab") => Some(tab(&look)),
++        _ => None,
++    }
++}
++
++// =========================================================
++// fade-clear
++// =========================================================
++
++/// The grid's bottom 48 points fade into the surface above the caption.
++/// The fade thins out as the grid nears its end, where nothing is below.
++fn fade(look: &Look) -> AnyElement {
++    const FADE: f32 = 48.0;
++    let scrolled = f32::from_bits(SCROLLED.load(Ordering::Relaxed));
++    let end = f32::from_bits(END.load(Ordering::Relaxed));
++    let left = ((end - scrolled) / FADE).clamp(0.0, 1.0);
++    div()
++        .absolute()
++        .left_0()
++        .w_full()
++        .bottom(px(CAPTION_HEIGHT))
++        .h(px(FADE))
++        .bg(linear_gradient(
++            0.0,
++            linear_color_stop(look.surface.opacity(left), 0.0),
++            linear_color_stop(look.surface.opacity(0.0), 1.0),
++        ))
++        .into_any_element()
++}
++
++// =========================================================
++// badge-specimen
++// =========================================================
++
++/// A specimen label: the emoji on a tinted disc, the shortcode, the name.
++fn specimen(look: &Look) -> AnyElement {
++    let shadow = vec![
++        BoxShadow::new(px(0.), px(1.), look.shade(12, 0.22)).blur_radius(px(1.)),
++        BoxShadow::new(px(0.), px(4.), look.shade(11, 0.20)).blur_radius(px(8.)),
++    ];
++    let capsule = h_flex()
++        .items_center()
++        .gap(px(10.))
++        .h(px(48.))
++        .pl(px(4.))
++        .pr(px(18.))
++        .rounded_full()
++        .bg(look.surface)
++        .border_1()
++        .border_color(look.step(6))
++        .shadow(shadow)
++        .child(disc(look, 38.0, 28.0, look.step(3)))
++        .child(code(look, TextSize::Base, FontWeight::MEDIUM))
++        .child(name(look, TextSize::Base));
++    div()
++        .absolute()
++        .left(px(GAP))
++        .bottom(px(GAP))
++        .child(capsule)
++        .into_any_element()
++}
++
++// =========================================================
++// badge-scrim
++// =========================================================
++
++/// No box: a scrim that rises 72 points over the grid, opaque at the
++/// bottom, with the badge on the opaque part.
++fn scrim(look: &Look) -> AnyElement {
++    let badge = h_flex()
++        .items_center()
++        .gap(px(10.))
++        .pl(px(16.))
++        .h(px(38.))
++        .child(emoji(30.0).size(px(36.)))
++        .child(code(look, TextSize::Lg, FontWeight::MEDIUM))
++        .child(name(look, TextSize::Base));
++    v_flex()
++        .absolute()
++        .left_0()
++        .bottom_0()
++        .w_full()
++        .h(px(72.))
++        .child(div().flex_1().bg(linear_gradient(
++            0.0,
++            linear_color_stop(look.surface, 0.0),
++            linear_color_stop(look.surface.opacity(0.0), 1.0),
++        )))
++        .child(div().flex_none().h(px(38.)).bg(look.surface).child(badge))
++        .into_any_element()
++}
++
++// =========================================================
++// badge-tab
++// =========================================================
++
++/// A tab that grows out of the footer's top border: its own border runs
++/// up the sides and across the top, and it is open to the footer below.
++fn tab(look: &Look) -> AnyElement {
++    let radius = look.metrics.radius_lg;
++    let tab = h_flex()
++        .items_center()
++        .gap(px(8.))
++        .px(px(14.))
++        .h(px(TAB_HEIGHT + 1.0))
++        .pb(px(1.))
++        .rounded_tl(radius)
++        .rounded_tr(radius)
++        .bg(look.surface)
++        .border_t_1()
++        .border_l_1()
++        .border_r_1()
++        .border_color(look.border)
++        .child(emoji(20.0).size(px(24.)))
++        .child(code(look, TextSize::Base, FontWeight::MEDIUM))
++        .child(name(look, TextSize::Base));
++    div()
++        .absolute()
++        .left(px(16.))
++        .bottom(px(crate::layout::hint_bar::HintBar::HEIGHT - 1.0))
++        .child(tab)
++        .into_any_element()
++}
++
++// =========================================================
++// badge-sticker
++// =========================================================
++
++/// A sticker: a big emoji on an accent disc with a surface-coloured
++/// ring, overlapping the corner, with a small solid label tucked behind.
++fn sticker(look: &Look) -> AnyElement {
++    let shadow = |alpha: f32| {
++        vec![
++            BoxShadow::new(px(0.), px(2.), look.shade(12, alpha)).blur_radius(px(2.)),
++            BoxShadow::new(px(0.), px(6.), look.shade(11, alpha)).blur_radius(px(12.)),
++        ]
++    };
++    let label = v_flex()
++        .justify_center()
++        .gap(px(0.))
++        .h(px(40.))
++        .pl(px(90.))
++        .pr(px(16.))
++        .rounded(px(12.))
++        .bg(look.surface)
++        .border_2()
++        .border_color(look.step(6))
++        .shadow(shadow(0.18))
++        .child(code(look, TextSize::Base, FontWeight::SEMIBOLD))
++        .child(name(look, TextSize::Xs));
++    let sticker = emoji(54.0)
++        .size(px(84.))
++        .rounded_full()
++        .bg(look.step(4))
++        .border(px(3.))
++        .border_color(look.surface)
++        .shadow(shadow(0.30));
++    // The label is drawn first and the disc over its left end.
++    div()
++        .absolute()
++        .left(px(8.))
++        .bottom(px(8.))
++        .w(px(250.))
++        .h(px(84.))
++        .child(div().absolute().left(px(0.)).bottom(px(10.)).child(label))
++        .child(div().absolute().left(px(0.)).bottom(px(0.)).child(sticker))
++        .into_any_element()
++}
++
++// =========================================================
++// badge-ticket
++// =========================================================
++
++/// A claim ticket: an emoji stub and a text body, divided by a dotted
++/// perforation.
++fn ticket(look: &Look) -> AnyElement {
++    let shadow = vec![
++        BoxShadow::new(px(0.), px(1.), look.shade(12, 0.22)).blur_radius(px(1.)),
++        BoxShadow::new(px(0.), px(4.), look.shade(11, 0.20)).blur_radius(px(8.)),
++    ];
++    let mut perforation = v_flex().items_center().justify_center().gap(px(3.)).px(px(1.));
++    for _ in 0..8 {
++        perforation = perforation.child(div().size(px(2.)).rounded_full().bg(look.step(7)));
++    }
++    let stub = emoji(26.0).w(px(52.)).h_full().bg(look.step(3)).rounded_l(px(9.));
++    let body = v_flex()
++        .justify_center()
++        .px(px(14.))
++        .child(code(look, TextSize::Base, FontWeight::MEDIUM))
++        .child(name(look, TextSize::Xs));
++    let ticket = h_flex()
++        .h(px(44.))
++        .rounded(px(10.))
++        .bg(look.surface)
++        .border_1()
++        .border_color(look.step(6))
++        .shadow(shadow)
++        .child(stub)
++        .child(perforation)
++        .child(body);
++    div()
++        .absolute()
++        .left(px(GAP))
++        .bottom(px(GAP))
++        .child(ticket)
++        .into_any_element()
++}
+diff --git a/crates/torchsnap-ui/src/lib.rs b/crates/torchsnap-ui/src/lib.rs
+index adc0605bd..b067b649c 100644
+--- a/crates/torchsnap-ui/src/lib.rs
++++ b/crates/torchsnap-ui/src/lib.rs
+@@ -13,6 +13,7 @@ pub mod actions;
+ pub mod assets;
+ pub mod controls;
+ pub mod flex;
++pub mod gridmock;
+ pub mod focus_ring;
+ pub mod icon;
+ pub mod image;
+diff --git a/crates/torchsnap-ui/src/primitive/collection.rs b/crates/torchsnap-ui/src/primitive/collection.rs
+index d64674dee..81562e610 100644
+--- a/crates/torchsnap-ui/src/primitive/collection.rs
++++ b/crates/torchsnap-ui/src/primitive/collection.rs
+@@ -553,7 +553,12 @@ impl<A: Clone + 'static> Collection<'_, A> {
+                 aspect,
+             } => {
+                 let columns = (width / min_cell_width).floor().max(1.0);
+-                (columns as u32, width / columns / aspect)
++                if crate::gridmock::fit_square() && height > 0.0 {
++                    let rows = (height / (width / columns)).round().max(1.0);
++                    (columns as u32, height / rows)
++                } else {
++                    (columns as u32, width / columns / aspect)
++                }
+             }
+         };
+         // A grid's rows take their height from its width, so a grid draws
+@@ -565,13 +570,17 @@ impl<A: Clone + 'static> Collection<'_, A> {
+             Shape::Grid { .. } if !known || row_height <= 0.0 => 0,
+             _ => self.total,
+         };
+-        let lines = Rc::new(lines(
+-            total,
+-            per_row,
+-            self.sections,
+-            row_height,
+-            self.header_height,
+-        ));
++        let lines = {
++            let mut lines = lines(
++                total,
++                per_row,
++                self.sections,
++                row_height,
++                self.header_height,
++            );
++            lines.height += crate::gridmock::bottom_inset();
++            Rc::new(lines)
++        };
+         let header_height = self.header_height;
+         let mut scrolled = -f32::from(handle.offset().y);
+ 
+@@ -602,7 +611,11 @@ impl<A: Clone + 'static> Collection<'_, A> {
+                 }
+                 followed.update(cx, |followed, _| *followed = Some(reveal));
+             }
+-            if self.snap {
++            let nudge = crate::gridmock::nudge();
++            if nudge > 0.0 {
++                scrolled = nudge;
++                handle.set_offset(point(handle.offset().x, px(-nudge)));
++            } else if self.snap {
+                 // The list stays where the wheel or a revealed row left
+                 // it; any other offset goes to the nearest line top
+                 // (`Lines::rest_at`).
+@@ -638,6 +651,7 @@ impl<A: Clone + 'static> Collection<'_, A> {
+                 );
+             }
+         }
++        crate::gridmock::report(scrolled, lines.end(height));
+         let visible = lines.in_view(scrolled, height);
+ 
+         // A row the list has not drawn has no width yet, so the content is
+@@ -690,6 +704,15 @@ impl<A: Clone + 'static> Collection<'_, A> {
+                         item_context.fills_cell = true;
+                         let cell = draw(item, &item_context, owner, window, cx);
+                         let frame = div().w(share).h_full();
++                        let (frame, cell) = if crate::gridmock::fit_square() {
++                            let side = width / per_row as f32;
++                            (
++                                frame.flex().items_center().justify_center(),
++                                div().flex_none().size(px(side)).child(cell).into_any_element(),
++                            )
++                        } else {
++                            (frame, cell)
++                        };
+                         let frame = match &widest {
+                             // The cell keeps its item's whole width: the
+                             // frame holds it in a column as wide as the
