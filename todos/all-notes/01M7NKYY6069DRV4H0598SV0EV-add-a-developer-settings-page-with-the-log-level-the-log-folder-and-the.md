@@ -17,9 +17,7 @@ Jakob asked for it on 2026-11-17 (chat, after the log file decisions): "können 
 - Below it the log file's path and a button that shows the folder in Finder (through `OpenerJobs::reveal_path`, ADR 0106).
 - The control channel switch moves there from the General page (`ControlChannelEnabled`, `settings/pages/general.rs` around line 402).
 
-## Open before planning
-
-Whether the developer console switch (`DevConsoleEnabled`, also on General) moves too (asked 2026-11-17).
+- The developer console switch (`DevConsoleEnabled`, also on General) moves there too (Jakob, 2026-11-17 21:59).
 
 ## Relations
 

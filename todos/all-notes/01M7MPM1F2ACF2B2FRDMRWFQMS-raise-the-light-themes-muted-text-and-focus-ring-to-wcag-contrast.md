@@ -40,6 +40,8 @@ Changed colours change the visual references; regenerate them with `just test-vi
 
 - 2026-11-17 21:52, Jakob (asqr 01M7NKVCW6BJJRF0HF0N4Q7SKF, from the renders in `plans/design-renders/2026-11-17-contrast/` of the rewrite logbook): light `text_muted` and `placeholder` #6e7787 (4.51:1 on white), white on `error` #e7000b (4.77:1), dark `placeholder` #818490 (4.57:1). The focus ring is not decided yet: #d94000 (4.48:1) is "immer noch nicht deutlich genug"; he wants a clearly darker ring and, for text fields, the ring drawn with a gap outside the field and a corner radius like the button's ring ("für textfelder muss da optisch padding rein, sonst sieht das furchbar aus und vielleicht roundness wie beim button?"). A second render round shows darker rings and the offset ring.
 
+- 2026-11-17 21:59, Jakob (asqr 01M7NMQ9CNNTFNGHA72GQ3B35Q): light focus ring #9c3900 (7.00:1 on white); at text fields the ring sits 2 px outside the field with the corner radius grown by the offset. The dark ring stays open: #ff6900 cannot be seen around orange controls ("da müssen wir uns was anderes ausdenken"); a further render round decides it.
+
 ## Relations
 
 - Relates to: [Make Torchsnap's GPUI windows accessible](01KMH2C7PEM81PX3TWGQHSZ4TJ-make-torchsnaps-gpui-windows-accessible.md), which lists contrast only as an unmeasured check
