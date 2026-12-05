@@ -35,7 +35,7 @@ use torchsnap_gadget_sdk::website_metadata::Metadata;
 const URL_SCORE: u32 = 500;
 
 struct OpenUrlPlugin;
-define_legacy_gadget!(OpenUrlPlugin);
+define_gadget!(OpenUrlPlugin);
 
 // =========================================================
 // URL detection
@@ -128,21 +128,6 @@ fn detect_url(query: &str) -> Option<DetectedUrl> {
 }
 
 // =========================================================
-// Lifecycle — stateless, query-only gadget
-// =========================================================
-
-impl Lifecycle for OpenUrlPlugin {
-    fn enable() -> Result<(), String> {
-        info!("Open URL enabled");
-        Ok(())
-    }
-
-    fn disable() {
-        info!("Open URL disabled");
-    }
-}
-
-// =========================================================
 // Search
 // =========================================================
 
@@ -171,13 +156,41 @@ fn site_icon(favicon: Option<String>) -> Icon {
     favicon.map_or_else(|| Icon::HeroIcon("globe-alt".to_string()), Icon::AssetIcon)
 }
 
-// Query-only gadget: `entries()` keeps the trait's empty default.
-impl Search for OpenUrlPlugin {
-    type Command = Command;
+// The gadget keeps no state: every query is answered from the host's
+// website metadata.
+impl Gadget for OpenUrlPlugin {
+    type Msg = Command;
 
-    fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse<Command> {
-        let Some(detected) = detect_url(&query) else {
-            return SearchResponse::nothing();
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
+        info!("Open URL enabled");
+        Ok((OpenUrlPlugin, Cmd::none()))
+    }
+
+    fn stop(self) {
+        info!("Open URL disabled");
+    }
+
+    fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
+        match event {
+            GadgetEvent::Msg(Command::OpenUrl(url)) => match opener::open_url(&url) {
+                Ok(()) => Cmd::dismiss(),
+                Err(error) => Cmd::show_message(format!("open URL: {error:?}")),
+            },
+            GadgetEvent::Msg(Command::CopyUrl(url)) => match clipboard::write_text(&url) {
+                Ok(()) => Cmd::dismiss(),
+                Err(error) => Cmd::show_message(format!("copy URL to clipboard: {error}")),
+            },
+            _ => Cmd::none(),
+        }
+    }
+
+    fn search(
+        &self,
+        query: &str,
+        _matched_prefix: Option<&str>,
+    ) -> (SearchResponse<Command>, Cmd<Command>) {
+        let Some(detected) = detect_url(query) else {
+            return (SearchResponse::nothing(), Cmd::none());
         };
 
         // `Blocking` mode is correct here: for bare domains
@@ -206,7 +219,7 @@ impl Search for OpenUrlPlugin {
                     // Bare domain that's unreachable — suppress so
                     // typo-words ending in `.com` don't litter
                     // results with entries that go nowhere.
-                    return SearchResponse::nothing();
+                    return (SearchResponse::nothing(), Cmd::none());
                 }
             }
             Metadata::Pending => unreachable!("lookup_blocking never returns Pending"),
@@ -214,24 +227,9 @@ impl Search for OpenUrlPlugin {
 
         let entry = url_row(detected.domain, title, &detected.full_url, icon).scored(URL_SCORE);
 
-        SearchResponse::results(vec![entry])
-    }
-
-    fn execute(command: Command) -> Result<Cmd<Never>, String> {
-        match command {
-            Command::OpenUrl(url) => {
-                opener::open_url(&url).map_err(|e| format!("open URL: {e:?}"))?;
-            }
-            Command::CopyUrl(url) => {
-                clipboard::write_text(&url).map_err(|e| format!("copy URL to clipboard: {e}"))?;
-            }
-        }
-        Ok(Cmd::dismiss())
+        (SearchResponse::results(vec![entry]), Cmd::none())
     }
 }
-
-impl_noop_messaging!(OpenUrlPlugin);
-impl_noop_tasks!(OpenUrlPlugin);
 
 // =========================================================
 // Tests
@@ -240,6 +238,178 @@ impl_noop_tasks!(OpenUrlPlugin);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use torchsnap_gadget_sdk::testing::{self, Fakes};
+    use torchsnap_gadget_sdk::torchsnap::host::website_metadata::{CacheEntry, LookupResult};
+
+    fn started() -> testing::TestGadget<OpenUrlPlugin> {
+        testing::start::<OpenUrlPlugin>().expect("open-url starts")
+    }
+
+    fn answer(gadget: &testing::TestGadget<OpenUrlPlugin>, query: &str) -> SearchResponse<Command> {
+        testing::search(gadget, query).0
+    }
+
+    fn hit(title: Option<&str>, favicon: Option<&str>) -> LookupResult {
+        LookupResult::Hit(CacheEntry {
+            title: title.map(str::to_owned),
+            description: None,
+            favicon: favicon.map(str::to_owned),
+        })
+    }
+
+    fn error_records() -> usize {
+        Fakes::current()
+            .take_logs()
+            .into_iter()
+            .filter(|record| matches!(record.level, torchsnap_gadget_sdk::logging::Level::Error))
+            .count()
+    }
+
+    #[test]
+    fn a_site_the_host_knows_shows_its_title_and_favicon() {
+        let gadget = started();
+        Fakes::current().set_website(
+            "example.com",
+            hit(
+                Some("Example Domain"),
+                Some("torchsnap-favicon://localhost/e.png"),
+            ),
+        );
+        let response = answer(&gadget, "example.com/page");
+        let rows = response.rows();
+        assert_eq!(rows.len(), 1);
+        let row = &rows[0].item;
+        assert_eq!(row.key(), "example.com");
+        assert_eq!(row.title_text(), "Example Domain");
+        assert_eq!(row.subtitle_text(), Some("Open https://example.com/page"));
+        assert_eq!(
+            row.icon_ref(),
+            Some(&Icon::AssetIcon(
+                "torchsnap-favicon://localhost/e.png".into()
+            ))
+        );
+        assert_eq!(rows[0].score, URL_SCORE);
+    }
+
+    #[test]
+    fn a_site_without_a_title_is_titled_by_its_domain() {
+        let gadget = started();
+        Fakes::current().set_website("example.com", hit(None, None));
+        let response = answer(&gadget, "example.com");
+        let rows = response.rows();
+        assert_eq!(rows[0].item.title_text(), "example.com");
+        assert_eq!(
+            rows[0].item.icon_ref(),
+            Some(&Icon::HeroIcon("globe-alt".into()))
+        );
+    }
+
+    #[test]
+    fn a_reachable_site_without_data_gets_the_globe_and_its_domain() {
+        let gadget = started();
+        Fakes::current().set_website("quiet.example.com", LookupResult::ReachableNoData);
+        let response = answer(&gadget, "quiet.example.com");
+        let rows = response.rows();
+        assert_eq!(rows[0].item.title_text(), "quiet.example.com");
+        assert_eq!(
+            rows[0].item.icon_ref(),
+            Some(&Icon::HeroIcon("globe-alt".into()))
+        );
+    }
+
+    #[test]
+    fn an_unreachable_bare_domain_is_suppressed() {
+        let gadget = started();
+        Fakes::current().set_website("typo.example.com", LookupResult::Unreachable);
+        assert!(testing::search(&gadget, "typo.example.com").0.is_nothing());
+    }
+
+    #[test]
+    fn an_unreachable_site_with_a_typed_scheme_still_gets_a_row() {
+        let gadget = started();
+        Fakes::current().set_website("localhost", LookupResult::Unreachable);
+        let response = answer(&gadget, "http://localhost:8080");
+        let rows = response.rows();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].item.title_text(), "localhost");
+    }
+
+    #[test]
+    fn a_lookup_the_test_did_not_set_up_counts_as_unreachable_and_is_reported() {
+        let gadget = started();
+        assert!(testing::search(&gadget, "unset.example.com").0.is_nothing());
+        assert_eq!(answer(&gadget, "https://unset.example.com").rows().len(), 1);
+        assert!(error_records() >= 1, "the SDK reports the denied lookup");
+    }
+
+    #[test]
+    fn text_that_is_no_url_takes_no_part() {
+        let gadget = started();
+        assert!(testing::search(&gadget, "hello world").0.is_nothing());
+    }
+
+    #[test]
+    fn opening_a_url_asks_the_opener_and_dismisses() {
+        let mut gadget = started();
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Command::OpenUrl("https://example.com".into())),
+        );
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        assert_eq!(
+            Fakes::current().opened(),
+            [torchsnap_gadget_sdk::testing::Opened::Url(
+                "https://example.com".into()
+            )]
+        );
+    }
+
+    #[test]
+    fn copying_a_url_writes_the_clipboard_and_dismisses() {
+        let mut gadget = started();
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Command::CopyUrl("https://example.com".into())),
+        );
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        assert_eq!(
+            testing::clipboard_text().as_deref(),
+            Some("https://example.com")
+        );
+    }
+
+    #[test]
+    fn a_failing_opener_shows_the_error_and_writes_no_record_of_its_own() {
+        let mut gadget = started();
+        Fakes::current().fail_opener(true);
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Command::OpenUrl("https://example.com".into())),
+        );
+        match cmd.effects() {
+            [Effect::ShowMessage(text)] => assert!(text.starts_with("open URL: "), "{text}"),
+            other => panic!("expected the failure message, got {other:?}"),
+        }
+        assert_eq!(error_records(), 0);
+    }
+
+    #[test]
+    fn a_failing_clipboard_shows_the_error_and_writes_no_record_of_its_own() {
+        let mut gadget = started();
+        Fakes::current().fail_clipboard(true);
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Command::CopyUrl("https://example.com".into())),
+        );
+        match cmd.effects() {
+            [Effect::ShowMessage(text)] => {
+                assert!(text.starts_with("copy URL to clipboard: "), "{text}")
+            }
+            other => panic!("expected the failure message, got {other:?}"),
+        }
+        assert_eq!(error_records(), 0);
+    }
 
     #[test]
     fn url_actions_open_on_enter_and_copy_on_cmd_c() {

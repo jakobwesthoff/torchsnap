@@ -13,5 +13,8 @@ url = "2"
 addr = "0.15"
 serde = { version = "1.0.229", features = ["derive"] }
 
+[dev-dependencies]
+torchsnap-gadget-sdk = { path = "../gadget-sdk", features = ["testing"] }
+
 [lib]
 crate-type = ["cdylib"]
