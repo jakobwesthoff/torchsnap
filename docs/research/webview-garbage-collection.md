@@ -1,5 +1,8 @@
 # Forcing Garbage Collection in a Tauri Webview
 
+> Historical. Torchsnap has no webview any more (ADR 0073). This research
+> is kept as written.
+
 > **Status as of 2026-04-30 — superseded by a non-GC fix on macOS**
 >
 > The macOS-specific memory problem that motivated this research was

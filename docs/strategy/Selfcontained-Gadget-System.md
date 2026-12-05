@@ -1,6 +1,10 @@
 # Self-Contained Gadget System — Strategy Document
 
-> Living document. Updated as design decisions are made during discussion.
+> Historical. This document was written for the Tauri host and the React
+> gadget frontends, which are gone (ADR 0073, ADR 0078). Its frontend
+> sections describe a design that no longer exists. For the current
+> gadget model read `docs/Gadget-Architecture/` and
+> `docs/api/gadget-development.md`.
 
 **Testing policy:** All new code in the WASM gadget system must have extensive
 test coverage. Every struct, every validation path, every error case. This is
