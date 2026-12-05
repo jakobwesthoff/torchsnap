@@ -254,6 +254,24 @@ impl VirtualList {
         cx.notify();
     }
 
+    /// Scrolls just far enough to show row `ix`. A row that is in view
+    /// leaves the list where it is. A list that follows its tail stops
+    /// following when `ix` is above the tail, and the rows that arrive
+    /// next are counted as pending.
+    pub fn scroll_to_row(&mut self, ix: usize, cx: &mut Context<Self>) {
+        match &self.rows {
+            Rows::Variable(state) => {
+                // A following list snaps back to its end on each layout.
+                // Pausing keeps the revealed row in place, and the list
+                // resumes by itself if the row is at the end.
+                state.pause_following_tail();
+                state.scroll_to_reveal_item(ix);
+            }
+            Rows::Uniform(handle) => handle.scroll_to_item(ix, ScrollStrategy::Nearest),
+        }
+        cx.notify();
+    }
+
     /// Called after each layout: when the user scrolled back to the end,
     /// the hint about rows below goes. The list resumes following inside
     /// its own layout, so a scroll handler would see it one frame late.
@@ -589,6 +607,85 @@ mod tests {
             assert!(at_end(&list, cx));
             list.update(cx, |l, cx| l.rows_removed_from_start(500, cx));
             assert_eq!(list.read_with(cx, |l, _| l.row_count()), 0);
+        }
+    }
+
+    // ---- revealing a row ----
+
+    /// The top of row `ix` from the top of the content.
+    fn row_top(mode: Mode, ix: usize) -> f32 {
+        (0..ix).map(|row| row_height(mode, row)).sum()
+    }
+
+    fn row_is_visible(
+        mode: Mode,
+        ix: usize,
+        list: &Entity<VirtualList>,
+        cx: &mut VisualTestContext,
+    ) -> bool {
+        let offset = metrics(list, cx).offset;
+        let top = row_top(mode, ix);
+        top >= offset - 0.5 && top + row_height(mode, ix) <= offset + VIEWPORT + 0.5
+    }
+
+    #[gpui::test]
+    fn revealing_a_row_that_is_in_view_does_not_move_the_list(cx: &mut TestAppContext) {
+        for mode in MODES {
+            let (list, _, cx) = mount(cx, mode, 50, false);
+            wheel(cx, 60.0);
+            let before = metrics(&list, cx).offset;
+            // The viewport holds rows from `before` to `before + 100`.
+            let inside = (0..50)
+                .find(|&ix| row_is_visible(mode, ix, &list, cx))
+                .expect("some row is in view");
+            list.update(cx, |l, cx| l.scroll_to_row(inside, cx));
+            settle(cx);
+            assert_eq!(metrics(&list, cx).offset, before, "row {inside}");
+        }
+    }
+
+    #[gpui::test]
+    fn revealing_a_row_outside_the_view_scrolls_it_in(cx: &mut TestAppContext) {
+        for mode in MODES {
+            let (list, _, cx) = mount(cx, mode, 50, false);
+            list.update(cx, |l, cx| l.scroll_to_row(30, cx));
+            settle(cx);
+            assert!(row_is_visible(mode, 30, &list, cx), "scrolled down to 30");
+            list.update(cx, |l, cx| l.scroll_to_row(2, cx));
+            settle(cx);
+            assert!(row_is_visible(mode, 2, &list, cx), "scrolled back up to 2");
+        }
+    }
+
+    #[gpui::test]
+    fn revealing_a_row_above_the_tail_stops_a_following_list_following(cx: &mut TestAppContext) {
+        for mode in MODES {
+            let (list, events, cx) = mount(cx, mode, 50, true);
+            assert!(list.read_with(cx, |l, _| l.is_following_tail()));
+            list.update(cx, |l, cx| l.scroll_to_row(5, cx));
+            settle(cx);
+            assert!(row_is_visible(mode, 5, &list, cx));
+            assert!(!list.read_with(cx, |l, _| l.is_following_tail()));
+            // New rows now arrive out of sight, and the view stays on row 5.
+            let before = metrics(&list, cx).offset;
+            append(&list, 4, cx);
+            assert_eq!(
+                *events.borrow(),
+                [VirtualListEvent::RowsBelow { pending: 4 }]
+            );
+            assert_eq!(metrics(&list, cx).offset, before);
+        }
+    }
+
+    #[gpui::test]
+    fn revealing_the_last_row_keeps_a_following_list_following(cx: &mut TestAppContext) {
+        for mode in MODES {
+            let (list, _, cx) = mount(cx, mode, 50, true);
+            list.update(cx, |l, cx| l.scroll_to_row(49, cx));
+            settle(cx);
+            assert!(list.read_with(cx, |l, _| l.is_following_tail()));
+            append(&list, 3, cx);
+            assert!(at_end(&list, cx));
         }
     }
 
