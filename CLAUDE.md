@@ -206,11 +206,12 @@ Record decisions in `docs/adr/`:
   the feed", has the commands.
 - Release order (README "Making a release"): version bump and CHANGELOG
   section committed and pushed, `release-build`, the maintainer tries
-  the DMG, `release-publish`, torchsnap-docs `main` fast-forwarded to
-  `next` and pushed (not for a pre-release), then check
+  the DMG, `release-publish`, torchsnap-docs and torchsnap-web `main`
+  fast-forwarded to `next` and pushed (not for a pre-release), then check
   `https://torchsnap.app/updates/latest.json`.
-- Docs changes for unreleased work go to torchsnap-docs' `next` branch,
-  never its `main` (torchsnap-docs ADR 0003).
+- Docs and website changes for unreleased work go to the `next` branch
+  of torchsnap-docs or torchsnap-web, never their `main`
+  (torchsnap-docs ADR 0003, torchsnap-web ADR 0010).
 - From `release-build` until `release-publish` has finished, change
   nothing in the main checkout: `release-build` refuses a build that
   changed tracked files, and `release-publish` refuses when `HEAD`

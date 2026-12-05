@@ -420,8 +420,9 @@ The steps run in this order; each one checks what the earlier ones left.
    links, and drops raw HTML and images. A link keeps its target only
    when it is an `http` or `https` URL. A test in `torchsnap-ui` checks
    that every dated section parses.
-3. Commit and push to `main`. The torchsnap-docs changes for the
-   release are on its `next` branch and stay unpublished until step 7.
+3. Commit and push to `main`. The torchsnap-docs and torchsnap-web
+   changes for the release are on their `next` branches and stay
+   unpublished until step 7.
 4. `just release-build <version>` checks that the working tree is clean
    and `main` equals `origin/main`, that no tag `v<version>` exists, all
    of the above, and that the version is greater than the one the live
@@ -457,9 +458,11 @@ The steps run in this order; each one checks what the earlier ones left.
    If starting the deploy fails, the release is published anyway; run
    that command by hand. If the feed is late, the recipe reports it and
    does not fail.
-7. Publish the documentation for the release: in torchsnap-docs,
-   fast-forward `main` to `next` and push `main`, which deploys
-   docs.torchsnap.app (torchsnap-docs README "Releasing", its ADR 0003).
+7. Publish the documentation and the website for the release: in
+   torchsnap-docs and in torchsnap-web, fast-forward `main` to `next`
+   and push `main`, which deploys docs.torchsnap.app and torchsnap.app
+   (torchsnap-docs README "Releasing" and its ADR 0003, torchsnap-web
+   `web/README.md` "Releasing" and its ADR 0010).
 8. Once the deploy has finished, check that
    `https://torchsnap.app/updates/latest.json` names the new version.
    GitHub Pages sends it with `cache-control: max-age=600`, so installed
