@@ -598,7 +598,7 @@ fn every_connection_opens_through_the_storage() {
 /// Nothing frees SQLite's memory from outside a connection: with SQLite's
 /// page caches apart, a call that frees another connection's pages is
 /// gone from the build, and a soft heap limit would make SQLite free them
-/// on its own. Test modules are left out, so a test that names a pragma
+/// on its own. Test files are left out, so a test that names a pragma
 /// does not count.
 #[test]
 fn nothing_asks_sqlite_to_free_memory_of_other_connections() {
@@ -609,6 +609,12 @@ fn nothing_asks_sqlite_to_free_memory_of_other_connections() {
     ];
     let mut found = Vec::new();
     for (path, text) in scanned_sources() {
+        let in_test_file = path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().ends_with("_tests.rs"));
+        if in_test_file {
+            continue;
+        }
         let code = without_test_module(&text);
         for call in &calls {
             if code.contains(call.as_str()) {
