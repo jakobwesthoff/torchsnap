@@ -29,6 +29,11 @@ pub struct AppColors {
     /// are not mistaken for a level. Each is readable against the theme's
     /// `surface` as a graphic (3:1).
     pub gadget_dots: [Hsla; GADGET_DOT_COUNT],
+
+    /// The rim round the Snappy emblem on the General page. The emblem's
+    /// outline is near black and vanishes on the dark surface, so a pale
+    /// rim keeps the ears and head readable; light has none.
+    pub emblem_rim: Hsla,
 }
 
 impl AppColors {
@@ -61,6 +66,8 @@ impl AppColors {
                 rgb(0xd97706).into(),
                 rgb(0xdc2626).into(),
             ],
+
+            emblem_rim: gpui::transparent_black(),
         }
     }
 
@@ -91,6 +98,8 @@ impl AppColors {
                 rgb(0xfbbf24).into(),
                 rgb(0xf87171).into(),
             ],
+
+            emblem_rim: Hsla::from(rgb(0xf3efe2)).alpha(0.75),
         }
     }
 
@@ -180,6 +189,21 @@ mod tests {
                 assert!(ratio >= 3.0, "dot {i} has a contrast of {ratio}");
             }
         }
+    }
+
+    #[test]
+    fn the_emblem_has_no_rim_in_light_and_a_pale_one_in_dark() {
+        let light = AppColors::light().emblem_rim;
+        assert_eq!(light.a, 0.0, "the light surface needs no rim");
+
+        let dark = AppColors::dark().emblem_rim;
+        assert_eq!(dark.a, 0.75);
+        let rim = gpui::Rgba::from(dark);
+        let surface = gpui::Rgba::from(Colors::dark().surface);
+        assert!(
+            contrast(rim, surface) >= 3.0,
+            "the rim stands out from the dark surface"
+        );
     }
 
     #[test]
