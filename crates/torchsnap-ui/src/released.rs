@@ -8,7 +8,21 @@
 
 /// Drops the result of an `update` on a view that may have been
 /// released.
-pub fn ignore_released<T>(result: gpui::Result<T>) {
+///
+/// The closure of the update returns `()`. A closure that returns a
+/// `Result` of its own would have that failure dropped here as well, so
+/// its caller handles it inside the closure, which this signature
+/// enforces:
+///
+/// ```compile_fail
+/// // The update's closure returns a `Result<(), String>`, so the call has
+/// // type `gpui::Result<Result<(), String>>`, which is not
+/// // `gpui::Result<()>`.
+/// fn drops_the_inner_failure(update: gpui::Result<Result<(), String>>) {
+///     torchsnap_ui::released::ignore_released(update);
+/// }
+/// ```
+pub fn ignore_released(result: gpui::Result<()>) {
     #[expect(
         clippy::let_underscore_must_use,
         reason = "an update of a released view fails, and the view is gone"
