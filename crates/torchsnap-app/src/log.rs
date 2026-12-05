@@ -146,7 +146,16 @@ const FRAME_SEPARATOR: &str = " | ";
 /// the two read differently: a build with debug info prints a bare function
 /// name and a position, a build with only a symbol table prints the full
 /// path. So the list holds symbol paths and source paths.
-const MACHINERY: [&str; 18] = [
+///
+/// A record written through core's `console::Log` captures its stack inside
+/// the collector, called straight from the caller's code, so no runtime frame
+/// sits below that machinery and [`ANCHORS`] cannot find its end. Its frames
+/// are `capture_stack` (a name no other function has) and the functions of
+/// `console/log.rs` and `console/stack.rs`, which hold the logging API only.
+/// The entries start at `/console/` so that the path matches whether std
+/// prints it absolute, remapped or relative to the working directory, and
+/// only `torchsnap-core` has such a directory.
+const MACHINERY: [&str; 20] = [
     "std::backtrace",
     "std::panicking",
     "core::panicking",
@@ -162,7 +171,9 @@ const MACHINERY: [&str; 18] = [
     "/library/std/",
     "/library/core/",
     "/library/alloc/",
-    "torchsnap-core/src/console/stack.rs",
+    "capture_stack",
+    "/console/log.rs",
+    "/console/stack.rs",
     "torchsnap-app/src/crash.rs",
     "torchsnap-app/src/log.rs",
 ];
@@ -183,8 +194,9 @@ const MACHINERY: [&str; 18] = [
 ///
 /// Limit: a capture on a thread that unwinds a panic, through no `log`
 /// frame, lies above the `panic_with_hook` of that panic, so its stack
-/// starts at the panic's site. The app captures only in the panic hook and
-/// through the `log` macros.
+/// starts at the panic's site. The app captures only in the panic hook,
+/// through the `log` macros and through core's `console::Log` (whose frames
+/// [`MACHINERY`] marks).
 const ANCHORS: [&str; 6] = [
     "std::panicking::panic_with_hook",
     "std::panicking::panic_handler",
@@ -1394,6 +1406,13 @@ mod tests {
         }
     }
 
+    impl PathForm {
+        /// A source file of `torchsnap-core`, as std prints it in this form.
+        fn core(self, file: &str) -> String {
+            self.app(file).replace("torchsnap-app", "torchsnap-core")
+        }
+    }
+
     const STD: &str = "/rustc/48a229ceaefd4985c50990b14116b6d856af0985/library";
 
     /// The text of `Backtrace`'s `Display`: a symbol and, when there is
@@ -1679,6 +1698,96 @@ mod tests {
             ),
         ]));
         assert_first_frame(&stack, "the_logging_function (");
+    }
+
+    /// The stack of a record written through core's `console::Log`: the
+    /// capture, the `Log` method the caller called, then the caller. The
+    /// collector's `capture_stack` sits between them in a build that keeps
+    /// the frames of small inlined functions, and is missing from a real
+    /// capture of a debug build, so both shapes are tested.
+    fn console_log_stack(form: PathForm, collector_frame: bool, writer: &[(&str, &str)]) -> String {
+        let mut frames = vec![("capture_for", form.core("src/console/stack.rs:210:9"))];
+        if collector_frame {
+            frames.push(("capture_stack", form.core("src/console/collector.rs:517:9")));
+        }
+        frames.extend(
+            writer
+                .iter()
+                .map(|(symbol, position)| (*symbol, form.core(position))),
+        );
+        frames.push(("the_logging_function", form.app("src/lib.rs:7:5")));
+        backtrace_of(&frames)
+    }
+
+    fn assert_console_log_stack_starts_at_the_caller(form: PathForm) {
+        for collector_frame in [true, false] {
+            let direct = file_stack(&console_log_stack(
+                form,
+                collector_frame,
+                &[("write<&str, &str>", "src/console/log.rs:85:36")],
+            ));
+            assert_first_frame(&direct, "the_logging_function (");
+            let operation = file_stack(&console_log_stack(
+                form,
+                collector_frame,
+                &[
+                    ("write_to_file", "src/console/log.rs:155:21"),
+                    ("fail", "src/console/log.rs:387:17"),
+                ],
+            ));
+            assert_first_frame(&operation, "the_logging_function (");
+        }
+    }
+
+    #[test]
+    fn a_console_log_stack_starts_at_the_caller_in_the_absolute_form() {
+        assert_console_log_stack_starts_at_the_caller(PathForm::Absolute);
+    }
+
+    #[test]
+    fn a_console_log_stack_starts_at_the_caller_in_the_remapped_form() {
+        assert_console_log_stack_starts_at_the_caller(PathForm::Remapped);
+    }
+
+    #[test]
+    fn a_console_log_stack_starts_at_the_caller_in_the_form_of_a_process_in_the_core_directory() {
+        assert_console_log_stack_starts_at_the_caller(PathForm::CrateRelative);
+    }
+
+    #[test]
+    fn a_console_log_stack_starts_at_the_caller_of_a_release_app_started_at_the_root() {
+        assert_console_log_stack_starts_at_the_caller(PathForm::ReleaseAppAtTheRoot);
+    }
+
+    #[test]
+    fn a_console_log_stack_starts_at_the_caller_of_a_debug_app_started_at_the_root() {
+        assert_console_log_stack_starts_at_the_caller(PathForm::DebugAppAtTheRoot);
+    }
+
+    #[test]
+    fn a_collector_function_that_called_log_write_stays_on_the_stack() {
+        // Other functions of `collector.rs` write records too (the tracker
+        // of a call that hangs); the file is no machinery, only the capture.
+        let stack = file_stack(&backtrace_of(&[
+            (
+                "capture_for",
+                PathForm::Absolute.core("src/console/stack.rs:210:9"),
+            ),
+            (
+                "capture_stack",
+                PathForm::Absolute.core("src/console/collector.rs:517:9"),
+            ),
+            ("write", PathForm::Absolute.core("src/console/log.rs:85:21")),
+            (
+                "report_a_hung_call",
+                PathForm::Absolute.core("src/console/collector.rs:820:13"),
+            ),
+            (
+                "thread_start",
+                format!("{STD}/std/src/sys/thread/unix.rs:123:17"),
+            ),
+        ]));
+        assert_first_frame(&stack, "report_a_hung_call (");
     }
 
     #[test]
