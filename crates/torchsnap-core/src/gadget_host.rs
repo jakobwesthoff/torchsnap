@@ -546,17 +546,31 @@ impl GadgetSlot {
         self.submit(SlotChange::Start, serde_json::Value::Null);
     }
 
+    /// Cuts the start that runs, unless the queue already holds a newer
+    /// switch back on. An off the drain already took is left alone: the
+    /// drain applies it itself, and what runs by now may be a start the
+    /// user wanted after it.
+    fn cut_start_for_pending_off(&self) {
+        if self.dispatcher.pending(&SlotChange::Enabled) == Some(serde_json::Value::Bool(false)) {
+            self.gadget.abort_start();
+        }
+    }
+
     /// Deliver a settings change to this gadget. When another caller
     /// is draining this slot's dispatcher, this returns at once and
     /// that caller applies the change after the ones before it.
     fn submit(&self, change: SlotChange, value: serde_json::Value) {
         // A switch that goes off while `enable()` runs would wait for the
         // lifecycle lock, which the start holds until it ends. Cutting the
-        // start here lets the lock go sooner.
-        if matches!(change, SlotChange::Enabled) && value == serde_json::Value::Bool(false) {
-            self.gadget.abort_start();
-        }
+        // start lets the lock go sooner. The change is queued first, so a
+        // switch back on that follows it coalesces over the off before the
+        // decision to cut is taken.
+        let switched_off =
+            matches!(change, SlotChange::Enabled) && value == serde_json::Value::Bool(false);
         self.dispatcher.enqueue(change, value);
+        if switched_off {
+            self.cut_start_for_pending_off();
+        }
 
         // A panic is caught per change. Left to unwind, it would keep
         // the dispatcher's drain flag set and silence this gadget for
@@ -4410,6 +4424,55 @@ pub(super) mod tests {
 
             let calls: Vec<&str> = f.gadget.teardown_calls().iter().map(|c| c.0).collect();
             assert_eq!(calls, ["abort_start"], "while enable() still runs");
+            gate.release();
+            starting.join().expect("the start thread ends");
+        }
+
+        #[test]
+        fn a_pending_off_cuts_the_start_that_runs() {
+            let f = fixture(RecordingGadget::default(), true);
+            f.slot.dispatcher.enqueue(SlotChange::Enabled, json!(false));
+
+            f.slot.cut_start_for_pending_off();
+
+            let calls: Vec<&str> = f.gadget.teardown_calls().iter().map(|c| c.0).collect();
+            assert_eq!(calls, ["abort_start"]);
+        }
+
+        #[test]
+        fn a_switch_back_on_queued_after_the_off_keeps_the_start() {
+            let f = fixture(RecordingGadget::default(), true);
+            f.slot.dispatcher.enqueue(SlotChange::Enabled, json!(false));
+            f.slot.dispatcher.enqueue(SlotChange::Enabled, json!(true));
+
+            f.slot.cut_start_for_pending_off();
+
+            assert!(f.gadget.teardown_calls().is_empty());
+        }
+
+        #[test]
+        fn an_off_a_drain_already_took_cuts_nothing() {
+            let f = fixture(RecordingGadget::default(), true);
+
+            f.slot.cut_start_for_pending_off();
+
+            assert!(f.gadget.teardown_calls().is_empty());
+        }
+
+        #[test]
+        fn a_switch_off_is_queued_before_the_start_is_cut() {
+            let (gadget, gate) = RecordingGadget::default().with_enable_gate();
+            let f = fixture(gadget, true);
+            let starting = f.start_on_thread();
+            gate.wait_until_started();
+
+            f.slot.submit(SlotChange::Enabled, json!(false));
+
+            assert_eq!(
+                f.slot.dispatcher.pending(&SlotChange::Enabled),
+                Some(json!(false)),
+                "the start's drain has not reached the off yet"
+            );
             gate.release();
             starting.join().expect("the start thread ends");
         }
