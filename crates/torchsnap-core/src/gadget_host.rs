@@ -136,7 +136,13 @@ fn dispatch_shortcut(services: &dyn HostServices, console: &Log, target: &Shortc
             Ok(PostAction::ShowCustomUI { view, data }) => {
                 services.show_launcher_with_gadget_view(gadget_id, &view, data);
             }
-            Ok(_) => {}
+            // No launcher is open to dismiss or keep open, so only the
+            // host's share of the action matters.
+            Ok(post_action) => {
+                if let (Some(effect), _) = split_post_action(post_action) {
+                    apply_host_effect(services, gadget_id, effect);
+                }
+            }
             Err(e) => {
                 crate::record!(
                     console.for_gadget(gadget_id),
@@ -162,6 +168,17 @@ enum HostEffect {
     ShowSettings,
     OpenGadgetSettings,
     ShowDevtools,
+}
+
+/// Do the host's share of a gadget's `PostAction` for `gadget_id`.
+fn apply_host_effect(services: &dyn HostServices, gadget_id: &str, effect: HostEffect) {
+    match effect {
+        HostEffect::Quit => services.quit(),
+        HostEffect::ShowSettings => services.show_settings(None),
+        // Settings sections are keyed by gadget id.
+        HostEffect::OpenGadgetSettings => services.show_settings(Some(gadget_id)),
+        HostEffect::ShowDevtools => services.show_devtools(),
+    }
 }
 
 /// Split a gadget's `PostAction` into the host's share and what the
@@ -1215,13 +1232,8 @@ impl GadgetHost {
 
         let gadget_slot = find_dispatch_target(&self.slots, source)?;
         let (effect, forwarded) = split_post_action(gadget_slot.gadget.execute(&command)?);
-        match effect {
-            Some(HostEffect::Quit) => services.quit(),
-            Some(HostEffect::ShowSettings) => services.show_settings(None),
-            // Settings sections are keyed by gadget id.
-            Some(HostEffect::OpenGadgetSettings) => services.show_settings(Some(source)),
-            Some(HostEffect::ShowDevtools) => services.show_devtools(),
-            None => {}
+        if let Some(effect) = effect {
+            apply_host_effect(services, source, effect);
         }
         Ok(forwarded)
     }
@@ -3466,6 +3478,36 @@ mod host_services_tests {
             fixture.services.calls(),
             vec!["emit ShortcutProblemsChanged"]
         );
+    }
+
+    #[test]
+    fn a_gadget_shortcut_carries_out_the_host_effect_its_post_action_asks_for() {
+        for (post_action, effect) in [
+            (PostAction::Quit, "quit"),
+            (PostAction::ShowSettings, "show_settings None"),
+            (PostAction::OpenSettings, "show_settings Some(\"things\")"),
+            (PostAction::ShowDevtools, "show_devtools"),
+        ] {
+            let mut fixture = fixture();
+            fixture
+                .store
+                .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+            fixture.add_gadget(Arc::new(ShortcutGadget {
+                id: "things",
+                on_press: Mutex::new(Some(post_action)),
+            }));
+            fixture.host.register_all_shortcuts(&fixture.services());
+
+            press(&fixture.services, "gadgets.things.openShortcut");
+
+            assert_eq!(
+                fixture.services.calls(),
+                vec![
+                    "emit ShortcutProblemsChanged".to_string(),
+                    effect.to_string()
+                ],
+            );
+        }
     }
 
     #[test]

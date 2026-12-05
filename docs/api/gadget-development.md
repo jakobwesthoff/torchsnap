@@ -209,26 +209,29 @@ ever needs `use torchsnap_gadget_sdk::prelude::*;`:
 
 | Trait              | WIT export      | Methods                                           |
 |--------------------|-----------------|---------------------------------------------------|
-| `LifecycleGuest`   | `lifecycle`     | `enable`, `disable`, `on_setting_changed`         |
+| `Lifecycle`        | `lifecycle`     | `enable`, `disable`, `on_setting_changed`, `shortcut_pressed` (optional) |
 | `Search`           | `search`        | `entries` (optional), `search`, `execute`; associated type `Command` |
 | `Messaging`        | `messaging`     | `handle`; associated type `Request`               |
 | `TasksGuest`       | `tasks`         | `run_task`                                        |
 
-`LifecycleGuest` and `TasksGuest` are the `wit_bindgen`-generated
-guest traits. `Search` and `Messaging` are typed layers the SDK puts
-in front of the generated `SearchGuest` and `MessagingGuest`: a
+`TasksGuest` is the `wit_bindgen`-generated guest trait. `Lifecycle`,
+`Search` and `Messaging` are typed layers the SDK puts in front of the
+generated `LifecycleGuest`, `SearchGuest` and `MessagingGuest`. A
+gadget without shortcuts leaves `shortcut_pressed` out, since the trait
+has a default that answers with an error. A
 blanket impl provides the generated trait for every type that
 implements the typed one, and converts between the gadget's own types
 and the JSON strings the WIT carries (see
 [Actions and `execute()`](#actions-and-execute) and
 [Messaging](#messaging)).
 
-`SearchGuest` and `MessagingGuest` are exported from the crate root,
-not from the prelude. A gadget may implement one of them by hand
+`LifecycleGuest`, `SearchGuest` and `MessagingGuest` are exported from
+the crate root, not from the prelude. A gadget may implement one of them by hand
 instead of the typed trait, using the generated entry and response
 types from `torchsnap_gadget_sdk::wit_search`. A type cannot
 implement both `Search` and `SearchGuest`: the two impls conflict and
-the gadget does not compile (E0119). `impl_noop_messaging!` is such
+the gadget does not compile (E0119). The same holds for `Lifecycle`
+and `LifecycleGuest`. `impl_noop_messaging!` is such
 a hand-written `MessagingGuest`.
 
 All methods are **free associated functions on the implementing
@@ -530,11 +533,10 @@ calling the gadget.
 ## Messaging
 
 The WIT `messaging::handle-message` export is the single entry
-point the host calls when it needs backend work from a gadget. Two
-kinds of call arrive: the messages a settings page sends (names
-starting with `settings_`) and the press of a `[shortcuts]` entry,
-which arrives as `shortcut_pressed` with the payload
-`{"id": "<shortcut id>"}`.
+point the host calls when it needs backend work from a gadget. The
+messages a settings page sends arrive here, with names starting with
+`settings_`. The press of a `[shortcuts]` entry has an export of its
+own (see [`[shortcuts]`](#shortcuts)).
 
 Implement the SDK's `Messaging` trait with one `Request` enum that
 lists every method the host may call. The SDK decodes each call
@@ -915,10 +917,12 @@ and `[[permissions.command]]` `path-under` roots / per-rule
 A table of shortcut ids to `{ label, default }`. The combo lives under
 the settings key `shortcut.<id>`, which a `shortcut` item of the
 settings page edits. When the user presses the combo, the host calls
-the gadget's `messaging::handle-message` with the method
-`shortcut_pressed` and the payload `{"id": "<shortcut id>"}`. The reply
-ends in `PostAction::Nothing`: a press cannot dismiss the launcher or
-open a view.
+the gadget's `lifecycle::shortcut-pressed` with the shortcut id. In the
+SDK, implement `Lifecycle::shortcut_pressed(id) -> Result<PostAction, String>`.
+`PostAction::OpenSettings` opens the gadget's section in Settings, as
+it does after `execute()`. `Nothing`, `Dismiss` and `KeepOpen` do
+nothing, since a press has no open launcher to change. An `Err` is
+logged as an error record.
 
 `default` is an accelerator, such as `CmdOrCtrl+Shift+V`. The host parses
 it with the `global-hotkey` crate's `HotKey` parser:

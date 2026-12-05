@@ -144,7 +144,7 @@ enum AuthState {
 // Lifecycle
 // =========================================================
 
-impl LifecycleGuest for ZeroTierPlugin {
+impl Lifecycle for ZeroTierPlugin {
     fn enable() -> Result<(), String> {
         RUNTIME.with(|cell| {
             let mut runtime = cell.borrow_mut();

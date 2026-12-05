@@ -5,11 +5,12 @@
 // =========================================================
 // Shortcut Test Gadget
 //
-// Test-only WASM gadget that remembers the last `shortcut_pressed`
-// message the host sent it. The bridge discards a press's reply, so
-// the tests read the remembered message back through the `last`
-// method. A press of the shortcut `refuse` makes the guest answer
-// with an error. Every other guest export is a no-op.
+// Test-only WASM gadget that remembers the id of the last
+// `shortcut-pressed` call. A press of `open-history` answers with the
+// `open-settings` post-action, a press of `refuse` with an error and
+// every other press with `nothing`. The tests read the remembered id
+// back through the `last` message. Every other guest export is a
+// no-op.
 //
 // Rebuild via `just build-test-fixtures`; the committed
 // `shortcut_gadget.wasm` is what the tests load.
@@ -33,8 +34,7 @@ struct ShortcutPlugin;
 
 export!(ShortcutPlugin);
 
-/// The last `shortcut_pressed` message as `method:payload`, or
-/// `none` before the first one.
+/// The id of the last press, or `none` before the first one.
 static LAST_PRESS: Mutex<Option<String>> = Mutex::new(None);
 
 impl LifecycleGuest for ShortcutPlugin {
@@ -45,6 +45,15 @@ impl LifecycleGuest for ShortcutPlugin {
     fn disable() {}
 
     fn on_setting_changed(_key: String, _value: String) {}
+
+    fn shortcut_pressed(id: String) -> Result<PostAction, String> {
+        *LAST_PRESS.lock().expect("single-threaded guest") = Some(id.clone());
+        match id.as_str() {
+            "open-history" => Ok(PostAction::OpenSettings),
+            "refuse" => Err("refused".to_string()),
+            _ => Ok(PostAction::Nothing),
+        }
+    }
 }
 
 impl SearchGuest for ShortcutPlugin {
@@ -62,22 +71,13 @@ impl SearchGuest for ShortcutPlugin {
 }
 
 impl MessagingGuest for ShortcutPlugin {
-    fn handle_message(method: String, payload: String) -> Result<String, String> {
+    fn handle_message(method: String, _payload: String) -> Result<String, String> {
         match method.as_str() {
-            "shortcut_pressed" => {
-                *LAST_PRESS.lock().expect("single-threaded guest") =
-                    Some(format!("{method}:{payload}"));
-                if payload.contains("\"refuse\"") {
-                    return Err("refused".to_string());
-                }
-                Ok("null".to_string())
-            }
             "last" => {
                 let last = LAST_PRESS.lock().expect("single-threaded guest").clone();
-                // The reply must be JSON, and the recorded text holds
-                // quotes, so it goes out with them escaped.
+                // The reply must be JSON, so the id goes out as a string.
                 let text = last.unwrap_or_else(|| "none".to_string());
-                Ok(format!("\"{}\"", text.replace('"', "\\\"")))
+                Ok(format!("\"{text}\""))
             }
             other => Err(format!("unknown method: {other}")),
         }

@@ -50,7 +50,7 @@ use torchsnap_gadget_sdk::prelude::*;
 struct TemplatePlugin;
 define_gadget!(TemplatePlugin);
 
-impl LifecycleGuest for TemplatePlugin {
+impl Lifecycle for TemplatePlugin {
     fn enable() -> Result<(), String> {
         // Read each setting once at startup so internal state
         // matches whatever the user configured (or whatever

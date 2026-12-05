@@ -37,6 +37,10 @@ impl LifecycleGuest for WebsiteMetadataPlugin {
     fn enable() -> Result<(), String> { Ok(()) }
     fn disable() {}
     fn on_setting_changed(_key: String, _value: String) {}
+
+    fn shortcut_pressed(id: String) -> Result<PostAction, String> {
+        Err(format!("declares no shortcuts: {id}"))
+    }
 }
 
 impl SearchGuest for WebsiteMetadataPlugin {

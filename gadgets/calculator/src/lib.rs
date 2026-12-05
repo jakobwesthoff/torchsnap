@@ -82,7 +82,7 @@ thread_local! {
 struct CalculatorPlugin;
 define_gadget!(CalculatorPlugin);
 
-impl LifecycleGuest for CalculatorPlugin {
+impl Lifecycle for CalculatorPlugin {
     fn enable() -> Result<(), String> {
         // Seed the in-memory cache from the settings store
         // (or from the manifest defaults if the store has no

@@ -49,7 +49,7 @@ define_gadget!(BangsPlugin);
 // clears the pending-URL cell.
 // =========================================================
 
-impl LifecycleGuest for BangsPlugin {
+impl Lifecycle for BangsPlugin {
     fn enable() -> Result<(), String> {
         let db = sql_storage::connection();
         match check_has_data(&db) {

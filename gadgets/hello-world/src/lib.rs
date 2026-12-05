@@ -34,7 +34,7 @@ thread_local! {
     static PETNAMES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
-impl LifecycleGuest for HelloWorld {
+impl Lifecycle for HelloWorld {
     fn enable() -> Result<(), String> {
         let op = logging::op("Generated petnames");
         let names = petnames::generate_petnames(50_000);

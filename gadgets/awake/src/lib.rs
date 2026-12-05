@@ -75,7 +75,7 @@ impl Runtime {
 // Lifecycle
 // =========================================================
 
-impl LifecycleGuest for AwakeGadget {
+impl Lifecycle for AwakeGadget {
     fn enable() -> Result<(), String> {
         RUNTIME.with(|cell| {
             let mut runtime = cell.borrow_mut();

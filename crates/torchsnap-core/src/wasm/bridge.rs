@@ -533,10 +533,6 @@ impl WasmGadgetBridge {
     }
 }
 
-/// The message a shortcut press arrives as. Names starting with
-/// `shortcut_` belong to the host, like `settings_`.
-const SHORTCUT_PRESSED_MESSAGE: &str = "shortcut_pressed";
-
 impl Gadget for WasmGadgetBridge {
     fn id(&self) -> &str {
         self.manifest.gadget.id.as_str()
@@ -633,30 +629,21 @@ impl Gadget for WasmGadgetBridge {
         let _ = instance.on_setting_changed(key, &json);
     }
 
-    /// Delivers the press as the host-reserved message
-    /// `shortcut_pressed` with payload `{"id": "<shortcut id>"}`
-    /// (ADR 77). The guest's reply is a JSON value, which carries no
-    /// `PostAction`, so a delivered press always ends in
-    /// `PostAction::Nothing`.
+    /// Calls the guest's `shortcut-pressed` export (ADR 77) and returns
+    /// the post action it answers with.
     fn handle_shortcut(&self, shortcut_id: &str) -> anyhow::Result<PostAction> {
         let Some(instance) = self.current_instance() else {
             self.log_dispatched_while_disabled(&format!("handle_shortcut({shortcut_id})"));
             anyhow::bail!("handle_shortcut() called on disabled gadget");
         };
-        let payload = serde_json::json!({ "id": shortcut_id }).to_string();
-        instance
-            .handle_message(SHORTCUT_PRESSED_MESSAGE, &payload)
-            .context("invoke guest handle-message")?
-            .map_err(|e| anyhow::anyhow!("gadget error: {e}"))?;
-        Ok(PostAction::Nothing)
+        instance.shortcut_pressed(shortcut_id)
     }
 
     fn search_prefixes(&self) -> &[String] {
         &self.manifest.gadget.prefixes
     }
 
-    /// Forward messages from the settings page and pressed
-    /// shortcuts to the WASM guest's
+    /// Forward messages from the settings page to the WASM guest's
     /// `messaging::handle-message` export.
     ///
     /// The streaming `_channel` parameter is intentionally
@@ -1045,8 +1032,7 @@ mod tests {
         );
     }
 
-    /// What the shortcut fixture's guest last received as a
-    /// `shortcut_pressed` message, as `method:payload`.
+    /// The id of the press the shortcut fixture's guest saw last.
     fn last_press_seen_by_guest(bridge: &WasmGadgetBridge) -> serde_json::Value {
         let sink: Arc<dyn crate::sinks::MessageSink> = Arc::new(|_| Ok(()));
         Gadget::handle_message(bridge, "last", serde_json::Value::Null, sink)
@@ -1054,7 +1040,7 @@ mod tests {
     }
 
     #[test]
-    fn a_shortcut_press_reaches_the_gadget_as_a_shortcut_pressed_message() {
+    fn a_shortcut_press_reaches_the_gadget_and_returns_its_post_action() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
         bridge.ensure_instance().expect("instantiate");
@@ -1063,11 +1049,21 @@ mod tests {
         let post_action =
             Gadget::handle_shortcut(&bridge, "open-history").expect("the press is delivered");
 
+        assert!(matches!(post_action, PostAction::OpenSettings));
+        assert_eq!(last_press_seen_by_guest(&bridge), "open-history");
+    }
+
+    #[test]
+    fn a_press_the_gadget_answers_with_nothing_returns_nothing() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
+        bridge.ensure_instance().expect("instantiate");
+
+        let post_action =
+            Gadget::handle_shortcut(&bridge, "quick-add").expect("the press is delivered");
+
         assert!(matches!(post_action, PostAction::Nothing));
-        assert_eq!(
-            last_press_seen_by_guest(&bridge),
-            r#"shortcut_pressed:{"id":"open-history"}"#
-        );
+        assert_eq!(last_press_seen_by_guest(&bridge), "quick-add");
     }
 
     #[test]

@@ -7,10 +7,10 @@ backend handler. It runs *parallel* to the search pipeline: a search
 query never travels through this path, and a custom message never
 travels through the search path.
 
-Two callers exist. The settings page of a gadget sends the messages its
+One caller exists: the settings page of a gadget sends the messages its
 `stats` and `action` items name, with names starting with `settings_`
-(ADR 0077). A pressed `[shortcuts]` entry arrives as `shortcut_pressed`
-(`gadgets/gadget-sdk/src/messaging.rs`).
+(ADR 0077). A pressed `[shortcuts]` entry has its own export,
+`lifecycle.shortcut-pressed`, and does not use this channel.
 
 End-to-end shape of a settings page message:
 

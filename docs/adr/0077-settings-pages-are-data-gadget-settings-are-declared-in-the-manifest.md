@@ -170,8 +170,9 @@ older host refuses a gadget that uses a newer item type.
   restores the stored value.
 - Stats and actions go through the gadget's messaging channel, with
   the item's `message` as method name and `{}` as payload. Method
-  names that start with `settings_` are reserved for these calls. The
-  WIT interface does not change.
+  names that start with `settings_` are reserved for these calls. No
+  WIT export exists for them. The Rust SDK offers `StatsReply` and
+  `ActionReply`, which write the reply shapes below.
 - A stats reply is `{"rows": [{"label": "..", "value": ".."}]}`, with
   values the gadget has formatted as strings. Stats load when the page
   appears, after every action and on refresh.
@@ -181,12 +182,16 @@ older host refuses a gadget that uses a newer item type.
 
 ### Shortcut presses
 
-A press of a shortcut declared in `[shortcuts]` reaches a WASM gadget
-as `handle-message` with the method `shortcut_pressed` and the payload
-`{"id": "<shortcut id>"}`. Method names that start with `shortcut_`
-are reserved for the host, like `settings_`. The reply is a JSON
-value the host ignores: a press does not return a `PostAction`. A
-gadget error is logged. The WIT interface does not change.
+A press of a shortcut declared in `[shortcuts]` calls the guest export
+`lifecycle.shortcut-pressed(id) -> result<post-action, string>` with
+the shortcut's id. The host carries out the returned `post-action`
+like the one of a search entry's `execute`; `open-settings` opens the
+gadget's section in Settings, and `nothing`, `dismiss` and `keep-open`
+do nothing, since a press has no open launcher to change. A gadget
+error is logged. The `post-action` enum is defined in the `types`
+interface, which `lifecycle` and `search` both use. The Rust SDK's
+`Lifecycle` trait gives `shortcut_pressed` a default that answers with
+an error, so a gadget without shortcuts implements nothing.
 
 ### Out of the schema
 

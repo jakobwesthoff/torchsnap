@@ -131,7 +131,7 @@ fn detect_url(query: &str) -> Option<DetectedUrl> {
 // Lifecycle — stateless, query-only gadget
 // =========================================================
 
-impl LifecycleGuest for OpenUrlPlugin {
+impl Lifecycle for OpenUrlPlugin {
     fn enable() -> Result<(), String> {
         info!("Open URL enabled");
         Ok(())

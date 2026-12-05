@@ -658,28 +658,6 @@ interface path-resolver {
   resolve: func(template: string) -> result<string, resolve-error>;
 }
 
-/// ─── Guest exports (implemented by gadgets) ─────────────
-interface lifecycle {
-  /// Activate the gadget. Returning `err(string)` signals the
-  /// host that initialization failed — the gadget will be
-  /// disabled and no further calls dispatched to it. The
-  /// error string is logged to the gadget's devtools stream.
-  enable: func() -> result<_, string>;
-
-  disable: func();
-
-  /// Called by the host whenever a setting in this gadget's
-  /// namespace changes. `key` is relative (matching the
-  /// `settings::get` argument); `value` is the new
-  /// JSON-encoded value, same encoding as `settings::get`.
-  ///
-  /// The host's existing CoalescingDispatcher (ADR 0026)
-  /// runs *before* the change reaches the gadget, so rapid
-  /// successive writes to the same key are deduplicated to
-  /// the most recent value before this callback fires.
-  on-setting-changed: func(key: string, value: string);
-}
-
 /// Shared types referenced by multiple imports/exports.
 ///
 /// Pulled out into a dedicated interface so cross-direction
@@ -728,6 +706,23 @@ interface types {
     command: string,
   }
 
+  /// What the host does after a gadget finished an `execute()` or
+  /// answered a `shortcut-pressed`.
+  enum post-action {
+    /// Leave things as they are.
+    nothing,
+    /// Hide the launcher.
+    dismiss,
+    /// Keep the launcher open.
+    keep-open,
+    /// Hide the launcher and open the Settings window on this
+    /// gadget's section. A gadget without a settings section of
+    /// its own gets the Gadgets page. A typical use is the
+    /// primary action of a "configuration required" entry, or a
+    /// shortcut that opens the gadget's settings.
+    open-settings,
+  }
+
   /// The actions of an entry, one optional field per slot. The
   /// slot alone decides how the user runs the action; an empty
   /// slot has no key and no footer hint.
@@ -748,8 +743,39 @@ interface types {
   }
 }
 
+/// ─── Guest exports (implemented by gadgets) ─────────────
+interface lifecycle {
+  use types.{post-action};
+
+  /// Activate the gadget. Returning `err(string)` signals the
+  /// host that initialization failed — the gadget will be
+  /// disabled and no further calls dispatched to it. The
+  /// error string is logged to the gadget's devtools stream.
+  enable: func() -> result<_, string>;
+
+  disable: func();
+
+  /// Called by the host whenever a setting in this gadget's
+  /// namespace changes. `key` is relative (matching the
+  /// `settings::get` argument); `value` is the new
+  /// JSON-encoded value, same encoding as `settings::get`.
+  ///
+  /// The host's existing CoalescingDispatcher (ADR 0026)
+  /// runs *before* the change reaches the gadget, so rapid
+  /// successive writes to the same key are deduplicated to
+  /// the most recent value before this callback fires.
+  on-setting-changed: func(key: string, value: string);
+
+  /// A global shortcut the gadget declared in `[shortcuts]` was
+  /// pressed. `id` is the shortcut's id from the manifest. The host
+  /// carries out the returned `post-action` the way it does for
+  /// `search.execute`; without a launcher to hide or keep open,
+  /// `dismiss` and `keep-open` do nothing. `err(string)` is logged.
+  shortcut-pressed: func(id: string) -> result<post-action, string>;
+}
+
 interface search {
-  use types.{entry-icon, entry-actions};
+  use types.{entry-icon, entry-actions, post-action};
 
   record catalog-entry {
     id: string,
@@ -801,21 +827,6 @@ interface search {
     inline-ui(view-response),
   }
 
-  /// What the launcher does after `execute()` succeeds.
-  enum post-action {
-    /// Leave the launcher as it is.
-    nothing,
-    /// Hide the launcher.
-    dismiss,
-    /// Keep the launcher open.
-    keep-open,
-    /// Hide the launcher and open the Settings window on this
-    /// gadget's section. A gadget without a settings section of
-    /// its own gets the Gadgets page. A typical use is the
-    /// primary action of a "configuration required" entry.
-    open-settings,
-  }
-
   /// Return catalog entries for host-side fuzzy matching.
   entries: func() -> list<catalog-entry>;
 
@@ -831,9 +842,7 @@ interface search {
 /// Host ↔ gadget RPC.
 ///
 /// The host calls this guest export for the messages of a
-/// gadget's settings page (names starting with `settings_`)
-/// and for a pressed shortcut (`shortcut_pressed`, payload
-/// `{"id": "<shortcut id>"}`).
+/// gadget's settings page (names starting with `settings_`).
 ///
 /// Both `payload` and the success arm of `result` are
 /// JSON-encoded strings — same encoding convention as the
