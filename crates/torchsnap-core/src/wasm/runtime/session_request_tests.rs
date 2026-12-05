@@ -47,6 +47,8 @@ const WAIT: Duration = Duration::from_secs(10);
 #[derive(Default)]
 struct TestLinks {
     failures: Mutex<Vec<String>>,
+    /// The effects of the gadget scope's calls the host honoured.
+    honoured: Mutex<Vec<Effect>>,
 }
 
 impl SlotLinks for TestLinks {
@@ -57,7 +59,12 @@ impl SlotLinks for TestLinks {
             .push(format!("{error:#}"));
     }
 
-    fn honour(&self, _stamp: Option<UserStamp>, _effects: Vec<Effect>) {}
+    fn honour(&self, _stamp: Option<UserStamp>, effects: Vec<Effect>) {
+        self.honoured
+            .lock()
+            .expect("never poisoned")
+            .extend(effects);
+    }
 }
 
 type TimerJob = Box<dyn FnOnce() + Send>;
@@ -66,6 +73,29 @@ type TimerJob = Box<dyn FnOnce() + Send>;
 #[derive(Default)]
 struct HandTimers {
     jobs: Mutex<Vec<(Duration, TimerJob)>>,
+}
+
+impl HandTimers {
+    fn delays(&self) -> Vec<Duration> {
+        self.jobs
+            .lock()
+            .expect("never poisoned")
+            .iter()
+            .map(|(delay, _)| *delay)
+            .collect()
+    }
+
+    fn fire_all(&self) {
+        let jobs: Vec<_> = self
+            .jobs
+            .lock()
+            .expect("never poisoned")
+            .drain(..)
+            .collect();
+        for (_, job) in jobs {
+            job();
+        }
+    }
 }
 
 impl Timers for HandTimers {
@@ -82,6 +112,7 @@ struct Rig {
     table: Arc<RequestTable>,
     clock: Arc<FakeClock>,
     links: Arc<TestLinks>,
+    timers: Arc<HandTimers>,
     collector: Collector,
     server: httpmock::MockServer,
 }
@@ -121,7 +152,8 @@ fn rig() -> Rig {
     let collector = Collector::new(true);
     let links = Arc::new(TestLinks::default());
     let as_links: Arc<dyn SlotLinks> = Arc::clone(&links) as Arc<dyn SlotLinks>;
-    let timers: Arc<dyn Timers> = Arc::new(HandTimers::default());
+    let hand_timers = Arc::new(HandTimers::default());
+    let timers: Arc<dyn Timers> = Arc::clone(&hand_timers) as Arc<dyn Timers>;
     let target = GuestTarget::new(
         Arc::clone(&instance),
         Arc::clone(&table),
@@ -151,6 +183,7 @@ fn rig() -> Rig {
         table,
         clock,
         links,
+        timers: hand_timers,
         collector,
         server: httpmock::MockServer::start(),
     }
@@ -576,4 +609,83 @@ fn a_task_of_a_rebuild_has_no_stamp() {
         unreachable!("matched above");
     };
     assert_eq!(told, None);
+}
+
+// =========================================================
+// Wakes between owners
+// =========================================================
+
+use super::lane::{Event, Queued};
+
+impl Rig {
+    /// An action of the gadget scope, as a user's `{"Name":..}` would reach
+    /// `Gadget::update`.
+    fn gadget_acts(&self, message: serde_json::Value) {
+        self.lane.enqueue(Queued {
+            event: Event::Action(message.to_string()),
+            stamp: None,
+        });
+    }
+}
+
+#[test]
+fn a_gadget_task_that_wakes_a_session_gets_the_session_a_call_with_no_events() {
+    let rig = rig();
+    let (session, mut messages) = rig.open(None, None);
+    rig.act(session, json!("WaitForGate"), None);
+    assert!(rig.lane.wait_idle(WAIT));
+
+    rig.gadget_acts(json!("OpenGate"));
+
+    until(&mut messages, with_status("gate opened"));
+}
+
+#[test]
+fn a_gadget_task_woken_by_a_closing_session_runs_in_the_next_gadget_call() {
+    let rig = rig();
+    let (session, _messages) = rig.open(None, None);
+    rig.act(session, json!("HoldClose"), None);
+    rig.gadget_acts(json!("WaitForClose"));
+    assert!(rig.lane.wait_idle(WAIT));
+    assert!(
+        rig.links
+            .honoured
+            .lock()
+            .expect("never poisoned")
+            .is_empty()
+    );
+
+    ViewSessions::close(&*rig.lane, session);
+
+    assert!(rig.lane.wait_idle(WAIT));
+    assert_eq!(
+        *rig.links.honoured.lock().expect("never poisoned"),
+        [Effect::RefreshSearch],
+        "the gadget's task ran after the close dropped what it waited for"
+    );
+}
+
+#[test]
+fn two_owners_waking_each_other_with_no_request_between_are_paced_by_the_floor() {
+    let rig = rig();
+    let (session, _messages) = rig.open(None, None);
+    rig.act(session, json!("Ping"), None);
+    rig.gadget_acts(json!("Pong"));
+    assert!(rig.lane.wait_idle(WAIT));
+
+    rig.gadget_acts(json!("Kick"));
+    assert!(rig.lane.wait_idle(WAIT));
+
+    assert_eq!(
+        rig.timers.delays(),
+        [Duration::from_millis(50)],
+        "the spin stopped at the floor after eight wakes"
+    );
+    rig.timers.fire_all();
+    assert!(rig.lane.wait_idle(WAIT));
+    assert_eq!(
+        rig.timers.delays(),
+        [Duration::from_millis(50)],
+        "and goes on at that pace"
+    );
 }

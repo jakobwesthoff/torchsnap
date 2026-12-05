@@ -64,6 +64,7 @@ impl NativeUiTarget {
                 subscriptions: native.subscriptions,
                 images,
                 named_images,
+                wake: Vec::new(),
                 markdown: markdown.documents,
                 links: markdown.links,
             }

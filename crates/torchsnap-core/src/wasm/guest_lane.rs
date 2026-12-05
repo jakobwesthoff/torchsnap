@@ -202,10 +202,6 @@ impl GuestTarget {
                 };
             }
         };
-        if let Some(line) = ignored_wake(update.wake.len()) {
-            self.console
-                .write(Level::Debug, "gadget.ui", line, Vec::new(), None);
-        }
         let tree = match &update.render {
             None => TreeReply::Same,
             Some(tree) => self.view_tree(&WireTree::from(tree.clone())),
@@ -228,6 +224,7 @@ impl GuestTarget {
                     .collect(),
                 images,
                 named_images,
+                wake: update.wake.iter().copied().map(SessionId).collect(),
                 markdown: markdown.documents,
                 links: markdown.links,
             }),
@@ -371,11 +368,6 @@ pub(crate) fn open_view_link(
     Ok(())
 }
 
-/// The sessions whose tasks woke, which no session has yet.
-fn ignored_wake(wake: usize) -> Option<String> {
-    (wake > 0).then(|| format!("ignored the wake of {wake} sessions: sessions run no tasks yet"))
-}
-
 /// How a warning names an event nobody waits for, `None` for the events
 /// whose caller reads the error or that report on their own.
 fn background_label(event: &Event) -> Option<String> {
@@ -408,6 +400,14 @@ impl LaneTarget for GuestTarget {
 
     fn wants_wake(update: &GadgetUpdate) -> bool {
         update.wake_gadget
+    }
+
+    fn woken(update: &GadgetUpdate) -> Vec<SessionId> {
+        update.wake.iter().copied().map(SessionId).collect()
+    }
+
+    fn after_close(&self) -> bool {
+        self.instance.exports_gadget_events()
     }
 
     fn settle(&self, events: &[Queued], result: &Result<GadgetUpdate, String>) {
@@ -724,13 +724,6 @@ mod tests {
         ] {
             assert_eq!(background_label(&event), None, "{event:?}");
         }
-    }
-
-    #[test]
-    fn woken_sessions_are_ignored_with_a_debug_record() {
-        let line = ignored_wake(3).expect("a record");
-        assert!(line.contains("3 sessions"), "{line}");
-        assert_eq!(ignored_wake(0), None);
     }
 
     // ----- markdown links ---------------------------------------------------

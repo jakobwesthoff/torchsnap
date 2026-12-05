@@ -37,8 +37,8 @@ use super::clock::Clock;
 use super::requests::{RequestId, Stamp};
 use crate::gadget_notes::GadgetNotes;
 use crate::views::{
-    Activated, CollectionWindow, EndReason, HostView, LinkRefused, OpenRefused, OpenView,
-    QueuedEvent, SessionId, SessionOutcome, UiEvent, UiQueued, ViewSessions, ViewSink,
+    Activated, CollectionWindow, EndReason, HostView, LinkRefused, MOST_WOKEN, OpenRefused,
+    OpenView, QueuedEvent, SessionId, SessionOutcome, UiEvent, UiQueued, ViewSessions, ViewSink,
 };
 use torchsnap_gadget_ui::link::ValidLink;
 
@@ -100,6 +100,18 @@ pub(crate) trait LaneTarget: Send + Sync + 'static {
     /// Whether the update asks to be called again because tasks are still
     /// ready.
     fn wants_wake(update: &Self::Update) -> bool;
+
+    /// The sessions whose tasks the update woke.
+    fn woken(_update: &Self::Update) -> Vec<SessionId> {
+        Vec::new()
+    }
+
+    /// Whether the gadget is to be called once more after a view's close,
+    /// since dropping the view's tasks can have woken a task of another
+    /// owner.
+    fn after_close(&self) -> bool {
+        false
+    }
 
     /// Applies what every call brings: the subscriptions, the effects of a
     /// background call. Runs before the result goes to a waiting caller.
@@ -220,6 +232,20 @@ impl Default for LaneConfig {
 /// How many self-wakes in a row are a gadget that never settles.
 const RUNAWAY_WAKES: u32 = 200;
 
+/// How many wakes of another owner, since the last call that carried an
+/// event, run at once.
+const IMMEDIATE_CROSS_WAKES: u32 = 8;
+
+/// Counts a wake of another owner, and words the record once, at the 200th.
+fn count_cross_wake<T: LaneTarget>(state: &mut State<T>) -> Option<String> {
+    state.cross_wakes += 1;
+    (state.cross_wakes == RUNAWAY_WAKES).then(|| {
+        format!(
+            "the gadget's views and tasks keep waking each other: {RUNAWAY_WAKES} wakes in a row without an event"
+        )
+    })
+}
+
 pub(crate) struct GadgetLane<T: LaneTarget> {
     shared: Arc<Shared<T>>,
 }
@@ -248,6 +274,9 @@ struct State<T: LaneTarget> {
     /// A timer will queue a `Wake` job.
     wake_timed: bool,
     consecutive_wakes: u32,
+    /// How many times a call woke another owner since the last call that
+    /// carried an event.
+    cross_wakes: u32,
     /// A held lane queues without draining until `open`.
     opened: bool,
     sessions: Sessions,
@@ -332,6 +361,7 @@ impl<T: LaneTarget> GadgetLane<T> {
                         wake_queued: false,
                         wake_timed: false,
                         consecutive_wakes: 0,
+                        cross_wakes: 0,
                         opened,
                         sessions,
                         last_session: None,
@@ -875,17 +905,7 @@ impl<T: LaneTarget> Shared<T> {
             }
             state.consecutive_wakes += 1;
             let runaway = state.consecutive_wakes == RUNAWAY_WAKES;
-            if !state.wake_timed && !state.closed {
-                state.wake_timed = true;
-                let shared = Arc::clone(self);
-                self.timers.after(
-                    self.config.wake_floor,
-                    Box::new(move || {
-                        shared.lock().wake_timed = false;
-                        shared.push(State::push_wake);
-                    }),
-                );
-            }
+            self.arm_gadget_floor(&mut state);
             runaway
         };
         if runaway {
@@ -893,6 +913,72 @@ impl<T: LaneTarget> Shared<T> {
                 "the gadget asked to be called again {RUNAWAY_WAKES} times in a row"
             ));
         }
+    }
+
+    /// A call of the gadget scope runs once the floor has passed, unless
+    /// one waits for it already.
+    fn arm_gadget_floor(self: &Arc<Self>, state: &mut State<T>) {
+        if state.wake_timed || state.closed {
+            return;
+        }
+        state.wake_timed = true;
+        let shared = Arc::clone(self);
+        self.timers.after(
+            self.config.wake_floor,
+            Box::new(move || {
+                shared.lock().wake_timed = false;
+                shared.push(State::push_wake);
+            }),
+        );
+    }
+
+    /// A call of a session woke tasks of the gadget scope, or closing a
+    /// session may have. The first eight such wakes since the last call that
+    /// carried an event run at once; the others wait for the floor, so two
+    /// owners that wake each other with no request between them cannot keep
+    /// the lane busy. Returns the record the 200th one writes.
+    fn wake_gadget_across(self: &Arc<Self>, state: &mut State<T>) -> Option<String> {
+        let warning = count_cross_wake(state);
+        if state.cross_wakes <= IMMEDIATE_CROSS_WAKES {
+            state.push_wake();
+        } else {
+            self.arm_gadget_floor(state);
+        }
+        warning
+    }
+
+    /// Tasks of session `id` were woken, by another owner or, when `own`,
+    /// by the session's own call that left tasks ready. Another owner's
+    /// wake counts as in [`Self::wake_gadget_across`]; a session's wake of
+    /// itself always waits for the floor, since only it spins.
+    fn wake_session(
+        self: &Arc<Self>,
+        state: &mut State<T>,
+        id: SessionId,
+        own: bool,
+    ) -> Option<String> {
+        if !state.sessions.is_open(id) {
+            return None;
+        }
+        let warning = if own { None } else { count_cross_wake(state) };
+        if !own && state.cross_wakes <= IMMEDIATE_CROSS_WAKES {
+            state.sessions.mark_woken(id);
+        } else if state.sessions.arm_wake_timer(id) {
+            let shared = Arc::clone(self);
+            // The handle is not kept: a timer that fires after the session
+            // or the lane ended finds nothing to do.
+            let _timer = self.timers.after(
+                self.config.wake_floor,
+                Box::new(move || {
+                    let mut state = shared.lock();
+                    if !state.closed && state.sessions.wake_timer_fired(id) {
+                        shared.changed.notify_all();
+                        shared.start_drain(&mut state);
+                    }
+                }),
+            );
+        }
+        warning
     }
 
     /// A timer of session `id` fired: its view hears a `tick`. `false` when
@@ -1058,7 +1144,10 @@ impl<T: LaneTarget> Shared<T> {
         // A completion whose request was cancelled meanwhile is not told. A
         // batch of nothing else asks for no call: the view has nothing to
         // hear, and no window or image wants one either.
-        if let SessionWork::Update { events, host, ask } = &mut work {
+        if let SessionWork::Update {
+            events, host, ask, ..
+        } = &mut work
+        {
             let before = events.len();
             events.retain(|queued| match queued.event {
                 QueuedEvent::Completed(request) => self.target.deliver(request),
@@ -1071,6 +1160,9 @@ impl<T: LaneTarget> Shared<T> {
                 return;
             }
         }
+        let carried_an_event =
+            matches!(&work, SessionWork::Update { events, .. } if !events.is_empty());
+        let wants_gadget_call = matches!(work, SessionWork::Close) && self.target.after_close();
         let outcome = catch_unwind(AssertUnwindSafe(|| {
             crate::panics::recovering(|| match &work {
                 SessionWork::Open(request) => Some(self.target.open_session(id, request)),
@@ -1091,11 +1183,21 @@ impl<T: LaneTarget> Shared<T> {
         let closed = state.closed;
         let mut finished = state.sessions.finish(id, &work, outcome, closed);
         self.tell_target_of_marks(&mut state);
-        if finished.wake && !closed {
-            state.push_wake();
-        }
         let gadget_effects = std::mem::take(&mut finished.gadget_effects);
         let mut warnings = std::mem::take(&mut finished.warnings);
+        if !closed {
+            if carried_an_event {
+                state.cross_wakes = 0;
+            }
+            // What the call woke is applied also when its session closed
+            // meanwhile and the rest of its result is discarded.
+            if finished.wake || wants_gadget_call {
+                warnings.extend(self.wake_gadget_across(&mut state));
+            }
+            for woken in std::mem::take(&mut finished.wake_sessions) {
+                warnings.extend(self.wake_session(&mut state, woken, woken == id));
+            }
+        }
         if let Some((sink, mut message)) = finished.message {
             if let Some(held) =
                 sessions::limit_lines(&self.notes, &mut state.held_lines, now, &mut message)
@@ -1223,6 +1325,28 @@ impl<T: LaneTarget> Shared<T> {
         }
         self.target.settle(&events, &result);
         self.after(result.as_ref().is_ok_and(T::wants_wake));
+        let woken: Vec<SessionId> = result
+            .as_ref()
+            .map(|update| T::woken(update).into_iter().take(MOST_WOKEN).collect())
+            .unwrap_or_default();
+        if !events.is_empty() || !woken.is_empty() {
+            let mut warnings = Vec::new();
+            {
+                let mut state = self.lock();
+                if !state.closed {
+                    if !events.is_empty() {
+                        state.cross_wakes = 0;
+                    }
+                    for session in woken {
+                        warnings.extend(self.wake_session(&mut state, session, false));
+                    }
+                    self.changed.notify_all();
+                }
+            }
+            for line in &warnings {
+                self.target.warn(line);
+            }
+        }
         // The gadget scope took its setting changes, so a view that reads
         // the value from the gadget finds the new one.
         self.tell_sessions_settings(&events);
@@ -1262,6 +1386,7 @@ mod tests {
     struct Echo {
         events: Vec<Event>,
         wake: bool,
+        woken: Vec<SessionId>,
     }
 
     /// A call the test holds inside the target until it lets it go.
@@ -1307,6 +1432,10 @@ mod tests {
         late: Mutex<Vec<LateAnswer>>,
         /// `closed:<id>` and `forgotten:<id>`, as the lane told the target.
         marks: Mutex<Vec<String>>,
+        /// The sessions the next gadget-scope call says it woke.
+        sessions_to_wake: Mutex<Vec<SessionId>>,
+        /// What `after_close` answers.
+        after_close: AtomicBool,
         /// The events of each session update, the host's own among them.
         session_batches: Mutex<Vec<Vec<QueuedEvent>>>,
         /// The completions the lane left to the target.
@@ -1429,7 +1558,12 @@ mod tests {
                 [Event::Action(command)] => format!("gadget:{command}"),
                 _ => "gadget".to_owned(),
             });
-            Ok(Echo { events, wake })
+            let woken = std::mem::take(&mut *self.sessions_to_wake.lock().unwrap());
+            Ok(Echo {
+                events,
+                wake,
+                woken,
+            })
         }
 
         fn open_session(&self, id: SessionId, _request: &OpenView) -> SessionOutcome {
@@ -1492,6 +1626,14 @@ mod tests {
 
         fn wants_wake(update: &Echo) -> bool {
             update.wake
+        }
+
+        fn woken(update: &Echo) -> Vec<SessionId> {
+            update.woken.clone()
+        }
+
+        fn after_close(&self) -> bool {
+            self.after_close.load(Ordering::SeqCst)
         }
 
         fn settle_late(&self, events: &[Queued], result: Result<Echo, String>, _took: Duration) {
@@ -1954,6 +2096,7 @@ mod tests {
                 Ok(Echo {
                     events: vec![action("slow")],
                     wake: false,
+                    woken: Vec::new(),
                 })
             )],
             "the late answer is handed to the target"
@@ -3154,6 +3297,257 @@ mod tests {
             batches(&rig),
             [vec![QueuedEvent::Ui(UiEvent::Message("changed".into()))]]
         );
+    }
+
+    // ----- wakes between owners -----
+
+    /// An answer that says the call woke tasks of `sessions`.
+    fn waking(sessions: &[u64]) -> SessionOutcome {
+        SessionOutcome {
+            reply: Ok(SessionReply {
+                wake: sessions.iter().map(|id| SessionId(*id)).collect(),
+                ..SessionReply::default()
+            }),
+            wake_gadget: false,
+        }
+    }
+
+    /// Opens session `id` without the launcher's guard, beside the first.
+    fn also_open(rig: &Rig, id: u64) -> Arc<Received> {
+        let (sink, received) = view_sink();
+        rig.lane
+            .shared
+            .lock()
+            .sessions
+            .force_open_for_test(SessionId(id), sink);
+        received
+    }
+
+    fn calls_of(rig: &Rig, call: &str) -> usize {
+        rig.fake
+            .order_so_far()
+            .iter()
+            .filter(|done| done.as_str() == call)
+            .count()
+    }
+
+    #[test]
+    fn a_gadget_call_that_woke_a_session_gets_the_session_a_call_with_no_events() {
+        let rig = rig();
+        let (id, _received) = open_session(&rig);
+        rig.fake.sessions_to_wake.lock().unwrap().push(id);
+
+        rig.lane.enqueue(queued(action("go")));
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(batches(&rig), [Vec::<QueuedEvent>::new()]);
+        assert_eq!(rig.fake.order_so_far(), ["open:1", "gadget:go", "update:1"]);
+    }
+
+    #[test]
+    fn wake_honours_only_the_first_eight_entries() {
+        let rig = rig();
+        let (_first, _received) = open_session(&rig);
+        let _nine = also_open(&rig, 9);
+        let mut padded: Vec<SessionId> = (100..108).map(SessionId).collect();
+        padded.push(SessionId(9));
+        *rig.fake.sessions_to_wake.lock().unwrap() = padded;
+
+        rig.lane.enqueue(queued(action("padded")));
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(calls_of(&rig, "update:9"), 0, "the ninth entry is not read");
+
+        rig.fake.sessions_to_wake.lock().unwrap().push(SessionId(9));
+        rig.lane.enqueue(queued(action("honest")));
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(calls_of(&rig, "update:9"), 1);
+    }
+
+    #[test]
+    fn an_unknown_foreign_or_closed_session_in_wake_is_ignored() {
+        let rig = rig();
+        let (closed, _received) = open_session(&rig);
+        let release = hold_lane(&rig);
+        ViewSessions::close(&*rig.lane, closed);
+        *rig.fake.sessions_to_wake.lock().unwrap() = vec![closed, SessionId(99)];
+
+        rig.lane.enqueue(queued(action("go")));
+        release.send(()).unwrap();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(calls_of(&rig, "update:1"), 0);
+        assert_eq!(calls_of(&rig, "update:99"), 0);
+    }
+
+    #[test]
+    fn a_discarded_result_still_applies_its_wake_but_not_its_subscriptions() {
+        let rig = rig();
+        let (first, _received) = open_session(&rig);
+        let _second = also_open(&rig, 2);
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Ok(SessionReply {
+                wake: vec![SessionId(2)],
+                subscriptions: vec![crate::views::ViewSubscription::Every {
+                    key: "t".into(),
+                    milliseconds: 1_000,
+                }],
+                ..SessionReply::default()
+            }),
+            wake_gadget: false,
+        });
+        let (entered, release) = rig.fake.hold_next_call();
+        ViewSessions::send(&*rig.lane, first, query("a"), None);
+        entered.recv_timeout(WAIT).expect("the update runs");
+        ViewSessions::close(&*rig.lane, first);
+
+        release.send(()).unwrap();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(calls_of(&rig, "update:2"), 1, "the other session was woken");
+        assert!(
+            rig.timers.delays().is_empty(),
+            "no timer of a closed session"
+        );
+    }
+
+    #[test]
+    fn a_session_naming_itself_is_called_again_after_the_floor() {
+        let rig = rig();
+        let (id, _received) = open_session(&rig);
+        rig.fake.answer_sessions_with(waking(&[id.0]));
+
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+        assert!(rig.lane.wait_idle(WAIT));
+
+        assert_eq!(calls_of(&rig, "update:1"), 1, "not again at once");
+        assert_eq!(rig.timers.delays(), [Duration::from_millis(50)]);
+        rig.timers.fire_all();
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(calls_of(&rig, "update:1"), 2);
+        assert_eq!(batches(&rig).last(), Some(&Vec::new()), "no events");
+    }
+
+    #[test]
+    fn two_sessions_waking_each_other_run_eight_calls_at_once_and_wait_for_the_floor_after() {
+        let rig = rig();
+        let (first, _received) = open_session(&rig);
+        let _second = also_open(&rig, 2);
+        for call in 0..9 {
+            rig.fake
+                .answer_sessions_with(waking(&[if call % 2 == 0 { 2 } else { 1 }]));
+        }
+
+        ViewSessions::send(&*rig.lane, first, query("a"), None);
+        assert!(rig.lane.wait_idle(WAIT));
+
+        let updates = calls_of(&rig, "update:1") + calls_of(&rig, "update:2");
+        assert_eq!(updates, 9, "the query's call and eight wakes");
+        assert_eq!(rig.timers.delays(), [Duration::from_millis(50)]);
+        rig.timers.fire_all();
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(calls_of(&rig, "update:1") + calls_of(&rig, "update:2"), 10);
+    }
+
+    #[test]
+    fn a_call_that_carries_an_event_starts_the_count_of_cross_wakes_again() {
+        let rig = rig();
+        let (first, _received) = open_session(&rig);
+        let _second = also_open(&rig, 2);
+        for call in 0..3 {
+            rig.fake
+                .answer_sessions_with(waking(&[if call % 2 == 0 { 2 } else { 1 }]));
+        }
+        ViewSessions::send(&*rig.lane, first, query("a"), None);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(rig.lane.shared.lock().cross_wakes, 3);
+
+        ViewSessions::send(&*rig.lane, first, query("b"), None);
+        assert!(rig.lane.wait_idle(WAIT));
+
+        assert_eq!(rig.lane.shared.lock().cross_wakes, 0);
+    }
+
+    #[test]
+    fn two_hundred_cross_wakes_write_one_warning() {
+        let rig = rig();
+        let (first, _received) = open_session(&rig);
+        let _second = also_open(&rig, 2);
+        for call in 0..230 {
+            rig.fake
+                .answer_sessions_with(waking(&[if call % 2 == 0 { 2 } else { 1 }]));
+        }
+        ViewSessions::send(&*rig.lane, first, query("a"), None);
+        assert!(rig.lane.wait_idle(WAIT));
+
+        for _ in 0..205 {
+            rig.timers.fire_all();
+            assert!(rig.lane.wait_idle(WAIT));
+        }
+
+        let warns = rig.fake.warns.lock().unwrap().clone();
+        assert_eq!(warns.len(), 1, "{warns:?}");
+        assert!(warns[0].contains("keep waking each other"), "{warns:?}");
+        assert!(warns[0].contains("200"), "{warns:?}");
+    }
+
+    #[test]
+    fn a_view_that_never_settles_writes_one_warning_at_two_hundred_wakes_of_itself() {
+        let rig = rig();
+        let (id, _received) = open_session(&rig);
+        for _ in 0..230 {
+            rig.fake.answer_sessions_with(waking(&[id.0]));
+        }
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+        assert!(rig.lane.wait_idle(WAIT));
+
+        for _ in 0..205 {
+            rig.timers.fire_all();
+            assert!(rig.lane.wait_idle(WAIT));
+        }
+
+        let warns = rig.fake.warns.lock().unwrap().clone();
+        assert_eq!(warns.len(), 1, "{warns:?}");
+        assert!(
+            warns[0].contains("asked to be called again 200 times in a row"),
+            "{warns:?}"
+        );
+    }
+
+    #[test]
+    fn a_close_the_target_wants_a_gadget_call_after_makes_exactly_one() {
+        let rig = rig();
+        rig.fake.after_close.store(true, Ordering::SeqCst);
+        let (id, _received) = open_session(&rig);
+
+        ViewSessions::close(&*rig.lane, id);
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(rig.fake.calls_so_far(), [Vec::<Event>::new()]);
+    }
+
+    #[test]
+    fn a_close_the_target_wants_no_gadget_call_after_makes_none() {
+        let rig = rig();
+        let (id, _received) = open_session(&rig);
+
+        ViewSessions::close(&*rig.lane, id);
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(rig.fake.calls_so_far().is_empty());
+    }
+
+    #[test]
+    fn an_update_without_launcher_events_reports_the_last_covered_as_zero() {
+        let rig = rig();
+        let (id, received) = open_session(&rig);
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+        received.wait(2);
+        rig.fake.sessions_to_wake.lock().unwrap().push(id);
+
+        rig.lane.enqueue(queued(action("go")));
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(received.wait(3)[2], "update 1 v0 c0 Update");
     }
 
     #[test]

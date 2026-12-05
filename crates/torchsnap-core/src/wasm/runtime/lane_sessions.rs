@@ -32,8 +32,9 @@ use super::Timers;
 use crate::gadgets::UserStamp;
 use crate::views::{
     Activated, CallKind, CollectionWindow, EndReason, HostView, LinkRefused, MAX_SESSIONS,
-    OpenRefused, OpenView, QueuedEvent, SessionId, SessionOutcome, StoreKey, TreeReply, UiEvent,
-    UiQueued, UpdateEntry, ViewImages, ViewMarkdown, ViewMessage, ViewSink, judge_view_effects,
+    MOST_WOKEN, OpenRefused, OpenView, QueuedEvent, SessionId, SessionOutcome, StoreKey, TreeReply,
+    UiEvent, UiQueued, UpdateEntry, ViewImages, ViewMarkdown, ViewMessage, ViewSink,
+    judge_view_effects,
 };
 use crate::wasm::timer_set::{Fire, TimerSet};
 
@@ -198,6 +199,12 @@ struct Slot {
     markdown: ViewMarkdown,
     /// The lane told its target that the session ended.
     marked_closed: bool,
+    /// Another owner woke the session's tasks: its next call has no event.
+    woken: bool,
+    /// A timer will set `woken`.
+    wake_timed: bool,
+    /// How many calls in a row named the session itself in their `wake`.
+    own_wake_run: u32,
 }
 
 /// The image bytes a session holds for the trees the launcher may still
@@ -423,6 +430,9 @@ pub(super) struct Finished {
     pub(super) message: Option<(ViewSink, ViewMessage)>,
     /// The gadget scope asks for a call without events.
     pub(super) wake: bool,
+    /// The sessions whose tasks the call woke, the session itself among
+    /// them when it still has tasks ready, as far as the host reads them.
+    pub(super) wake_sessions: Vec<SessionId>,
     /// Gadget-wide effects the call asked for, which the target honours.
     pub(super) gadget_effects: Vec<torchsnap_gadget_ui::Effect>,
     /// What the host did not take of the call's effects and subscriptions,
@@ -517,6 +527,9 @@ impl Sessions {
                 images: ImageStore::default(),
                 markdown: ViewMarkdown::default(),
                 marked_closed: false,
+                woken: false,
+                wake_timed: false,
+                own_wake_run: 0,
             },
         );
         Ok(())
@@ -793,6 +806,7 @@ impl Sessions {
             Phase::Opening(_) | Phase::Closing => true,
             Phase::Open => {
                 !slot.pending.is_empty()
+                    || slot.woken
                     || slot.window.asked
                     || !slot.images.ready(slot.version).is_empty()
             }
@@ -848,6 +862,7 @@ impl Sessions {
                 {
                     slot.window.reset();
                 }
+                slot.woken = false;
                 Some(SessionWork::Update {
                     events,
                     host: HostView {
@@ -923,10 +938,16 @@ impl Sessions {
             };
         };
         let wake = outcome.wake_gadget;
+        let wake_sessions: Vec<SessionId> = match &outcome.reply {
+            Ok(reply) => reply.wake.iter().copied().take(MOST_WOKEN).collect(),
+            Err(_) => Vec::new(),
+        };
+        let named_itself = wake_sessions.contains(&id);
         let Some(slot) = self.slots.get_mut(&id) else {
             return Finished {
                 message: None,
                 wake,
+                wake_sessions,
                 ..Finished::default()
             };
         };
@@ -940,6 +961,7 @@ impl Sessions {
                 Finished {
                     message: None,
                     wake,
+                    wake_sessions,
                     ..Finished::default()
                 }
             }
@@ -969,9 +991,11 @@ impl Sessions {
                             },
                         );
                         warnings.extend(judged.dropped);
+                        warnings.extend(note_own_wake(slot, named_itself));
                         Finished {
                             message: Some((slot.sink.clone(), message)),
                             wake,
+                            wake_sessions,
                             gadget_effects: judged.gadget,
                             warnings,
                         }
@@ -994,7 +1018,12 @@ impl Sessions {
                     }
                 }
             }
-            (SessionWork::Update { events, host, ask }, Phase::Open) => {
+            (
+                SessionWork::Update {
+                    events, host, ask, ..
+                },
+                Phase::Open,
+            ) => {
                 let covered = events.iter().map(|queued| queued.seq).max().unwrap_or(0);
                 let stamp = events
                     .iter()
@@ -1072,9 +1101,11 @@ impl Sessions {
                     ),
                 };
                 warnings.extend(judged.dropped);
+                warnings.extend(note_own_wake(slot, named_itself));
                 Finished {
                     message: Some((slot.sink.clone(), message)),
                     wake,
+                    wake_sessions,
                     gadget_effects: judged.gadget,
                     warnings,
                 }
@@ -1084,6 +1115,7 @@ impl Sessions {
             _ => Finished {
                 message: None,
                 wake,
+                wake_sessions,
                 ..Finished::default()
             },
         }
@@ -1126,6 +1158,45 @@ impl Sessions {
         }
     }
 
+    /// Whether session `id` is open: its tasks may be woken.
+    pub(super) fn is_open(&self, id: SessionId) -> bool {
+        self.slots
+            .get(&id)
+            .is_some_and(|slot| matches!(slot.phase, Phase::Open))
+    }
+
+    /// Another owner woke the tasks of session `id`: its next call has no
+    /// event to carry them. `false` when the session is not open.
+    pub(super) fn mark_woken(&mut self, id: SessionId) -> bool {
+        match self.slots.get_mut(&id) {
+            Some(slot) if matches!(slot.phase, Phase::Open) => {
+                slot.woken = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// A floor timer for the wake of session `id` is wanted. `true` when
+    /// none runs yet, so the caller arms it.
+    pub(super) fn arm_wake_timer(&mut self, id: SessionId) -> bool {
+        match self.slots.get_mut(&id) {
+            Some(slot) if matches!(slot.phase, Phase::Open) && !slot.wake_timed => {
+                slot.wake_timed = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The floor timer of session `id` fired.
+    pub(super) fn wake_timer_fired(&mut self, id: SessionId) -> bool {
+        if let Some(slot) = self.slots.get_mut(&id) {
+            slot.wake_timed = false;
+        }
+        self.mark_woken(id)
+    }
+
     /// What the target has not heard yet of the sessions' phases, emptied.
     pub(super) fn take_marks(&mut self) -> Vec<Mark> {
         std::mem::take(&mut self.marks)
@@ -1161,9 +1232,29 @@ impl Sessions {
                 images: ImageStore::default(),
                 markdown: ViewMarkdown::default(),
                 marked_closed: false,
+                woken: false,
+                wake_timed: false,
+                own_wake_run: 0,
             },
         );
     }
+}
+
+/// How many calls in a row may name their own session in `wake` before the
+/// console says so.
+const RUNAWAY_OWN_WAKES: u32 = 200;
+
+/// Counts the calls in a row whose result named the session itself, and
+/// words the record once, at the 200th.
+fn note_own_wake(slot: &mut Slot, named_itself: bool) -> Option<String> {
+    if !named_itself {
+        slot.own_wake_run = 0;
+        return None;
+    }
+    slot.own_wake_run += 1;
+    (slot.own_wake_run == RUNAWAY_OWN_WAKES).then(|| {
+        format!("a view of the gadget asked to be called again {RUNAWAY_OWN_WAKES} times in a row")
+    })
 }
 
 /// The session ended: the target hears of it once.

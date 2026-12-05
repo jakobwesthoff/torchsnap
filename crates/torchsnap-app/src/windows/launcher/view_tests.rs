@@ -2332,6 +2332,83 @@ fn a_changed_stop_holds_enter_for_the_dwell_then_runs(cx: &mut TestAppContext) {
     assert_eq!(activations(&port.calls()).len(), 1);
 }
 
+/// The update of a call whose only event was the completion of a task's
+/// request: it carries the stamp the request inherited, is the user's change
+/// while it carries one and the gadget's own without, and reports no launcher
+/// event as covered.
+fn completion_update(
+    session: u64,
+    version: u64,
+    tree: Arc<ViewTree>,
+    effects: Vec<torchsnap_gadget_ui::Effect>,
+    stamp: Option<UserStamp>,
+) -> ViewMessage {
+    let origin = stamp.map_or(Origin::Gadget, Origin::User);
+    view_update(session, version, Some(tree), effects, origin)
+}
+
+#[gpui::test]
+fn a_stamped_completion_that_changes_the_selected_row_is_the_users_change_and_holds_no_enter(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+    let inherited = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        1,
+        completion_update(
+            1,
+            2,
+            fruit_view("5", &["apple"]),
+            Vec::new(),
+            Some(inherited),
+        ),
+    );
+    cx.run_until_parked();
+    port.calls();
+
+    // The completion carries the stamp of the user's input, so its tree
+    // is the user's change and Enter is not held.
+    cx.executor().advance_clock(Duration::from_millis(1));
+    press(cx, "enter");
+    assert_eq!(activations(&port.calls()).len(), 1, "no dwell holds Enter");
+    assert_eq!(
+        launcher.read_with(cx, |launcher, _| launcher.footer_text()),
+        None
+    );
+}
+
+#[gpui::test]
+fn an_unstamped_completion_update_answers_no_input_so_its_select_is_dropped_and_its_tree_takes_the_dwell(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple", "cherry"], cx);
+    let before = selected(&launcher, cx);
+
+    // A sleep's completion carries no stamp, so its select is the host's
+    // doing and its tree is not an answer to the user.
+    port.deliver(
+        1,
+        completion_update(
+            1,
+            2,
+            fruit_view("5", &["apple", "cherry"]),
+            vec![torchsnap_gadget_ui::Effect::Select("cherry".into())],
+            None,
+        ),
+    );
+    cx.run_until_parked();
+    port.calls();
+
+    assert_eq!(selected(&launcher, cx), before, "the select was dropped");
+    press(cx, "enter");
+    assert!(
+        activations(&port.calls()).is_empty(),
+        "the changed stop holds Enter for the dwell"
+    );
+}
+
 #[gpui::test]
 fn a_changed_stop_holds_enter_through_a_later_tree_that_leaves_it_as_it_is(
     cx: &mut TestAppContext,

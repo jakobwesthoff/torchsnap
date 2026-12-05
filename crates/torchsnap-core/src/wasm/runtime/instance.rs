@@ -573,6 +573,12 @@ impl Drop for GuestCall<'_> {
 }
 
 impl WasmGadgetInstance {
+    /// Whether the component exports `gadget-events`, so the gadget scope
+    /// can be called.
+    pub(crate) fn exports_gadget_events(&self) -> bool {
+        self.exports.gadget_events.is_some()
+    }
+
     pub(crate) fn gadget_name(&self) -> &str {
         self.console.gadget().unwrap_or("gadget")
     }

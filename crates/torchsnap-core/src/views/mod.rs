@@ -304,6 +304,9 @@ pub(crate) struct SessionReply {
     /// What a valid tree names, so the session keeps only those bytes.
     /// `None` when the call sent no valid tree.
     pub(crate) named_images: Option<std::collections::HashSet<StoreKey>>,
+    /// Other sessions of the gadget, and the session itself, whose tasks
+    /// the call woke. At most `MOST_WOKEN` entries are read.
+    pub(crate) wake: Vec<SessionId>,
     /// The parsed markdown nodes of a valid tree, by node path.
     pub(crate) markdown: std::collections::HashMap<String, Arc<torchsnap_markdown::Document>>,
     /// The links of a valid tree's markdown by `<node path>#link<n>`.
@@ -439,6 +442,9 @@ pub(crate) fn judge_view_effects(kind: CallKind, effects: Vec<Effect>) -> Judged
 
 /// The most sessions one gadget may have, closing ones counted.
 pub(crate) const MAX_SESSIONS: usize = 8;
+
+/// How many entries of a result's `wake` list the host reads.
+pub(crate) const MOST_WOKEN: usize = 8;
 
 #[cfg(test)]
 mod tests {
