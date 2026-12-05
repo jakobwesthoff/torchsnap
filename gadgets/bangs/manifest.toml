@@ -22,15 +22,7 @@ schemes = ["https", "http"]
 [permissions.http]
 origins = ["https://duckduckgo.com"]
 
-[frontend]
-settings-bundle = "frontend/dist/settings.js"
-settings-css = "frontend/dist/settings.css"
-
-[frontend.settings]
-component = "BangsSettings"
-
-# The settings page the host draws (ADR 77). The `[frontend.settings]`
-# panel above stays until the React settings window is removed.
+# The settings page the host draws (ADR 77).
 [[settings-page.section]]
 title = "Database"
 [[settings-page.section.item]]

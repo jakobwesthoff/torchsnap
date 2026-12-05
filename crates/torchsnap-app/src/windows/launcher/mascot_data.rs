@@ -30,7 +30,7 @@ use crate::shared::launcher_parts::mascot::MascotInfo;
 /// core's registry.
 const OCCASIONS_JSON: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../src/mascot/occasions.json"
+    "/../../assets/mascot/occasions.json"
 ));
 
 /// The plain Snappy: shown with `randomMascots` off and the fallback

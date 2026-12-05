@@ -35,15 +35,3 @@ migrations = [
 [[tasks]]
 id = "heartbeat"
 schedule = "*/5 * * * *"
-
-[frontend]
-launcher-bundle = "frontend/dist/launcher.js"
-launcher-css = "frontend/dist/launcher.css"
-settings-bundle = "frontend/dist/settings.js"
-settings-css = "frontend/dist/settings.css"
-
-[frontend.views]
-demo = "DemoView"
-
-[frontend.settings]
-component = "DemoSettings"

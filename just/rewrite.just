@@ -5,8 +5,7 @@
 # Quality gates of the root Cargo workspace: `torchsnap-core`,
 # `torchsnap-platform`, `torchsnap-ui` and `torchsnap-app`, the GPUI
 # build of Torchsnap (ADR 0073). `quality.just` hangs each recipe into
-# its aggregate, so `just fullcycle` runs them next to the gadget and
-# frontend gates.
+# its aggregate, so `just fullcycle` runs them next to the gadget gates.
 
 # Run the tests of the root workspace (core, platform, ui, app)
 test-workspace:

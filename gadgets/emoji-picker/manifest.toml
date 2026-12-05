@@ -22,10 +22,3 @@ frecency = true
 #
 # No `[[tasks]]` — no background work; frecency eviction is
 # handled by the host on startup.
-
-[frontend]
-launcher-bundle = "frontend/dist/launcher.js"
-launcher-css = "frontend/dist/launcher.css"
-
-[frontend.views]
-picker = "EmojiGrid"

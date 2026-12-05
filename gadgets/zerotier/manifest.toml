@@ -50,10 +50,3 @@ read = [
     # macOS UI's saved-networks list (user `~/Library`).
     "${xdg-config}/ZeroTier/saved_networks.json",
 ]
-
-[frontend]
-settings-bundle = "frontend/dist/settings.js"
-settings-css = "frontend/dist/settings.css"
-
-[frontend.settings]
-component = "ZeroTierSettings"

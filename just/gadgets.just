@@ -24,22 +24,15 @@ build-gadgets:
         fi
     done
 
-# If the gadget has a frontend (package.json), builds it first with
-# Vite. Then compiles the WASM binary and copies the artifact to the
-# gadget root so DirectorySource can find it via the manifest's `wasm`
-# path during development.
+# Compiles the WASM binary and copies the artifact to the gadget root
+# so DirectorySource can find it via the manifest's `wasm` path during
+# development.
 
 # Build a single WASM gadget by name
 build-gadget name:
     #!/usr/bin/env bash
     set -euo pipefail
     dir="gadgets/{{ name }}"
-
-    # Build frontend if present.
-    if [ -f "$dir/frontend/package.json" ]; then
-        echo "Building frontend for {{ name }}..."
-        (cd "$dir/frontend" && bun install && bun run build)
-    fi
 
     # Run cargo from inside the gadget workspace so
     # `gadgets/.cargo/config.toml` (which sets the default
@@ -86,13 +79,6 @@ build-gadget name:
 #   `Cargo.lock`     — Rust build manifests, not runtime config
 # - `src/`           — Rust source, only the compiled binary
 #                       ships
-# - `frontend/node_modules/` — JS dependencies
-# - `frontend/src/`  — TypeScript source, only the bundled
-#                       `frontend/dist/` output ships
-# - `frontend/styles/` — Tailwind input compiled into
-#                         `frontend/dist/*.css`
-# - `frontend/{package.json,tsconfig.json,vite.config.ts,env.d.ts,bun.lock}`
-#                    — frontend build config
 # - `.gitignore`,
 #   `.git/`          — VCS metadata
 # - `*.torchsnap`    — never include a stale archive in a new
@@ -105,8 +91,8 @@ package-gadget name:
     dir="gadgets/{{ name }}"
 
     # Sanity check: the WASM binary must exist at the path
-    # the manifest declares, or the archive would package the
-    # frontend without the WASM that drives it.
+    # the manifest declares, or the archive would hold a gadget
+    # the host cannot run.
     wasm_file=$(tools/toml-get "$dir/manifest.toml" gadget.wasm)
     if [ ! -f "$dir/$wasm_file" ]; then
         echo "Error: WASM binary not found: $dir/$wasm_file"
@@ -131,14 +117,6 @@ package-gadget name:
         -x 'Cargo.toml' \
         -x 'Cargo.lock' \
         -x 'src/*' \
-        -x 'frontend/node_modules/*' \
-        -x 'frontend/src/*' \
-        -x 'frontend/styles/*' \
-        -x 'frontend/package.json' \
-        -x 'frontend/tsconfig.json' \
-        -x 'frontend/vite.config.ts' \
-        -x 'frontend/env.d.ts' \
-        -x 'frontend/bun.lock' \
         -x '.gitignore' \
         -x '.git/*' \
         -x '*.torchsnap'
@@ -146,8 +124,8 @@ package-gadget name:
     echo "Packaged → $archive"
 
 # Stage the curated set of bundled WASM gadgets into
-# `target/bundled-gadgets/` so Tauri's bundler can embed them
-# as resources. The list comes from `gadgets/bundled.toml`:
+# `target/bundled-gadgets/` so `tools/bundle-app` can copy them
+# into the bundle's resources. The list comes from `gadgets/bundled.toml`:
 # each entry must match a subdirectory under `gadgets/`.
 #
 # Behaviour:
@@ -166,7 +144,7 @@ package-gadget name:
 # content did not change, with its timestamp, so cargo does not
 # recompile the app for a gadget build that changed nothing (ADR 68).
 
-# Stage whitelisted gadgets into target/bundled-gadgets/ for Tauri bundling
+# Stage whitelisted gadgets into target/bundled-gadgets/ for the app bundle
 stage-bundled-gadgets:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -196,8 +174,7 @@ stage-bundled-gadgets:
     done
 
     # Build each listed gadget, then stage the archives.
-    # `build-gadget` is idempotent and handles frontend + WASM +
-    # packaging.
+    # `build-gadget` is idempotent and handles WASM + packaging.
     archives=()
     for id in "${ids[@]}"; do
         just build-gadget "$id"

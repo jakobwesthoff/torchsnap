@@ -30,8 +30,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: oven-sh/setup-bun@v2
-
       - uses: taiki-e/install-action@v2
         with:
           tool: just,wasm-tools
