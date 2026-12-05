@@ -273,8 +273,10 @@ impl Messaging for CalculatorPlugin {
     fn handle(request: Request) -> Result<serde_json::Value, String> {
         match request {
             Request::Copy(payload) => copy_method(payload),
-            Request::SettingsStats => history_entry_count().map(settings_stats_reply),
-            Request::SettingsClearHistory => clear_history().map(|()| json!({})),
+            Request::SettingsStats => {
+                history_entry_count().map(|count| settings_stats_reply(count).into())
+            }
+            Request::SettingsClearHistory => clear_history().map(|()| ActionReply::done().into()),
         }
     }
 }
@@ -336,8 +338,8 @@ fn history_entry_count() -> Result<i64, String> {
 }
 
 /// The rows the host's settings page shows under Statistics.
-fn settings_stats_reply(entry_count: i64) -> serde_json::Value {
-    json!({ "rows": [{ "label": "History entries", "value": entry_count.to_string() }] })
+fn settings_stats_reply(entry_count: i64) -> StatsReply {
+    StatsReply::new().row("History entries", entry_count.to_string())
 }
 
 fn clear_history() -> Result<(), String> {
@@ -739,7 +741,7 @@ mod tests {
     #[test]
     fn the_settings_stats_reply_lists_the_history_entries_as_a_row() {
         assert_eq!(
-            settings_stats_reply(1234),
+            serde_json::Value::from(settings_stats_reply(1234)),
             json!({ "rows": [{ "label": "History entries", "value": "1234" }] })
         );
     }

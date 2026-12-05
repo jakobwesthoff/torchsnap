@@ -55,6 +55,7 @@ pub mod logging;
 pub mod messaging;
 pub mod search;
 pub mod settings;
+pub mod settings_page;
 pub mod sql_storage;
 pub mod website_metadata;
 
@@ -126,6 +127,7 @@ pub mod prelude {
     //! hand-written impls and are imported from the crate root
     //! directly.
     pub use super::messaging::Messaging;
+    pub use super::settings_page::{ActionReply, StatsReply};
     pub use super::{
         Action, Actions, CatalogEntry, EntryIcon, PostAction, ScoredEntry, Search, SearchResponse,
         Slot, ViewResponse,

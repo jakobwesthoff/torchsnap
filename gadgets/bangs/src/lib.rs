@@ -23,7 +23,6 @@
 // =========================================================
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 
 use torchsnap_gadget_sdk::http::{HttpMethod, HttpRequest};
 use torchsnap_gadget_sdk::prelude::*;
@@ -202,8 +201,12 @@ impl Messaging for BangsPlugin {
     fn handle(request: Request) -> Result<serde_json::Value, String> {
         let db = sql_storage::connection();
         match request {
-            Request::SettingsStats => query_stats(&db).map(|stats| settings_stats_reply(&stats)),
-            Request::SettingsRefresh => try_import_from_network(&db).map(|()| json!({})),
+            Request::SettingsStats => {
+                query_stats(&db).map(|stats| settings_stats_reply(&stats).into())
+            }
+            Request::SettingsRefresh => {
+                try_import_from_network(&db).map(|()| ActionReply::done().into())
+            }
         }
     }
 }
@@ -536,14 +539,13 @@ struct BangStats {
 
 /// The rows of the host's settings page: only the figures the
 /// database holds, in the order the former React panel showed them.
-fn settings_stats_reply(stats: &BangStats) -> serde_json::Value {
-    let mut rows = Vec::new();
-    let mut row = |label: &str, value: String| rows.push(json!({ "label": label, "value": value }));
+fn settings_stats_reply(stats: &BangStats) -> StatsReply {
+    let mut reply = StatsReply::new();
     if let Some(count) = stats.bang_count {
-        row("Total bangs", group_thousands(count));
+        reply = reply.row("Total bangs", group_thousands(count));
     }
     if let Some(count) = stats.domain_count {
-        row("Unique services", group_thousands(count));
+        reply = reply.row("Unique services", group_thousands(count));
     }
     if let Some(source) = &stats.source {
         let text = if source == "network" {
@@ -551,12 +553,12 @@ fn settings_stats_reply(stats: &BangStats) -> serde_json::Value {
         } else {
             "Built-in fallback"
         };
-        row("Source", text.to_owned());
+        reply = reply.row("Source", text);
     }
     if let Some(date) = &stats.import_date {
-        row("Imported", import_date_text(date));
+        reply = reply.row("Imported", import_date_text(date));
     }
-    json!({ "rows": rows })
+    reply
 }
 
 /// `1234567` as `1,234,567`.
@@ -667,7 +669,8 @@ mod tests {
         }
     }
 
-    fn rows_of(reply: serde_json::Value) -> Vec<(String, String)> {
+    fn rows_of(reply: StatsReply) -> Vec<(String, String)> {
+        let reply = serde_json::Value::from(reply);
         reply["rows"]
             .as_array()
             .expect("rows is a list")

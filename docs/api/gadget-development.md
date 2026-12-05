@@ -559,8 +559,12 @@ impl Messaging for CalculatorPlugin {
     fn handle(request: Request) -> Result<serde_json::Value, String> {
         match request {
             Request::Copy(payload) => copy_method(payload),
-            Request::SettingsStats => history_entry_count().map(settings_stats_reply),
-            Request::SettingsClearHistory => clear_history().map(|()| json!({})),
+            Request::SettingsStats => {
+                history_entry_count().map(|count| settings_stats_reply(count).into())
+            }
+            Request::SettingsClearHistory => {
+                clear_history().map(|()| ActionReply::done().into())
+            }
         }
     }
 }
@@ -697,7 +701,10 @@ section and the item, for example `section 2 "History", item 1 (slider
 starts with `settings_` and the gadget answers it through
 [Messaging](#messaging). A `stats` message answers
 `{"rows": [{"label": "...", "value": "..."}]}`, an `action` message
-`{}` or `{"message": "..."}`. `Err(string)` shows as the item's error.
+`{}` or `{"message": "..."}`. The SDK writes these shapes: `StatsReply::new().row(label, value)`
+collects the rows and `ActionReply::done()` or `ActionReply::message(text)`
+answers an action. Both convert into the `serde_json::Value` that `handle`
+returns, and the prelude exports them. `Err(string)` shows as the item's error.
 A gadget has 10 seconds to answer a settings page message. After that the
 call fails with "The gadget did not answer in time".
 
