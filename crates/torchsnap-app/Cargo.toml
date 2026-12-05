@@ -52,6 +52,7 @@ tempfile = "3"
 thiserror = "2.0.21"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 torchsnap-control = { path = "../torchsnap-control" }
+torchsnap-console = { path = "../torchsnap-console" }
 torchsnap-core = { version = "0.16.0", path = "../torchsnap-core" }
 torchsnap-gadget-ui = { path = "../../gadgets/gadget-ui" }
 torchsnap-install = { path = "../torchsnap-install" }

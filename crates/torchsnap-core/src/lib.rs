@@ -14,10 +14,11 @@
 // `torchsnap_core::<module>` paths valid.
 use torchsnap_base::fs_read;
 pub use torchsnap_base::{app_dirs, best_effort, error, panics, paths, runtime, unicode};
+pub use torchsnap_console as console;
+pub use torchsnap_console::record;
 
 pub mod caps;
 pub mod commands;
-pub mod console;
 pub mod entry_store;
 pub mod frecency;
 pub mod gadget_contract;

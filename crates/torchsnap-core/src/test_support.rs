@@ -4,7 +4,7 @@
 
 //! Helpers the tests of this crate share.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::console::{Collector, Log};
@@ -31,13 +31,6 @@ impl Clock for FakeClock {
     fn now(&self) -> Instant {
         *self.now.lock().expect("clock lock is never poisoned")
     }
-}
-
-/// Tests that resolve a console stack or expect a capture take this lock: a
-/// resolution in another test would make the capture decline.
-pub(crate) fn stack_serial() -> MutexGuard<'static, ()> {
-    static LOCK: Mutex<()> = Mutex::new(());
-    LOCK.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The console handle of a collector that is off, for tests that

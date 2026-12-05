@@ -4,7 +4,7 @@
 
 use super::super::file_limit::LINE_OVERHEAD;
 use super::*;
-use crate::console::record::MAX_MESSAGE_BYTES;
+use crate::record::MAX_MESSAGE_BYTES;
 
 fn record(level: Level, message: impl Into<String>) -> Record {
     Record::new(level, Origin::Host, "test", message)
@@ -1156,7 +1156,7 @@ fn with_no_mirror_and_the_console_off_nothing_is_tracked() {
 
 #[test]
 fn every_way_an_operation_ends_stops_its_watch() {
-    type End = fn(crate::console::Operation);
+    type End = fn(crate::Operation);
     let endings: [(&str, End); 6] = [
         ("finish", |op| op.finish("done")),
         ("finish_at", |op| op.finish_at(Level::Warn, "slow")),
@@ -1182,7 +1182,7 @@ fn every_way_an_operation_ends_stops_its_watch() {
 
 #[test]
 fn an_end_line_is_written_after_the_watch_of_its_operation_is_gone() {
-    type End = fn(crate::console::Operation);
+    type End = fn(crate::Operation);
     let endings: [(&str, End); 3] = [
         ("finish_at", |op| op.finish_at(Level::Warn, "slow")),
         ("fail", |op| op.fail("broke", &"why")),
@@ -1420,7 +1420,7 @@ fn a_gadget_that_floods_debug_lines_still_gets_its_error_into_the_file() {
 
 // ---- stacks of host records ----------------------------------
 
-use crate::test_support::stack_serial;
+use torchsnap_test_support::stack_serial;
 
 fn stacks_of(seen: &SeenRecords) -> Vec<bool> {
     taken(seen).iter().map(|r| r.stack.is_some()).collect()

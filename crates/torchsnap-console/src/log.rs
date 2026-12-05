@@ -45,7 +45,7 @@ impl Log {
         }
     }
 
-    /// One atomic load. The [`record!`](crate::record) macro asks this
+    /// One atomic load. The [`record!`](macro@crate::record) macro asks this
     /// before it formats anything.
     pub fn enabled(&self) -> bool {
         self.collector.is_enabled()
@@ -197,15 +197,15 @@ impl Log {
 #[macro_export]
 macro_rules! record {
     ($log:expr, $level:ident, $target:expr $(, $key:ident = $value:expr)* ; $($format:tt)+) => {{
-        let log: &$crate::console::Log = &$log;
-        if log.wants($crate::console::Level::$level) {
+        let log: &$crate::Log = &$log;
+        if log.wants($crate::Level::$level) {
             log.write(
-                $crate::console::Level::$level,
+                $crate::Level::$level,
                 $target,
                 ::std::format!($($format)+),
                 ::std::vec![$((
                     ::std::stringify!($key).to_owned(),
-                    $crate::console::ToValue::to_value(&$value),
+                    $crate::ToValue::to_value(&$value),
                 )),*],
                 ::std::option::Option::None,
             );

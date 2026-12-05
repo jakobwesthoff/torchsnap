@@ -11,5 +11,14 @@
 pub mod log_capture;
 mod read_only_dir;
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 #[cfg(unix)]
 pub use read_only_dir::ReadOnlyDir;
+
+/// Tests that resolve a console stack or expect a capture take this lock: a
+/// resolution in another test would make the capture decline.
+pub fn stack_serial() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+}

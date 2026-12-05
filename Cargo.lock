@@ -7427,6 +7427,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "torchsnap-console",
  "torchsnap-control",
  "torchsnap-core",
  "torchsnap-gadget-ui",
@@ -7452,6 +7453,18 @@ dependencies = [
  "torchsnap-gadget-manifest",
  "torchsnap-test-support",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "torchsnap-console"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "log",
+ "tokio",
+ "torchsnap-base",
+ "torchsnap-test-support",
 ]
 
 [[package]]
@@ -7506,6 +7519,7 @@ dependencies = [
  "tokio",
  "toml 1.2.1+spec-1.1.0",
  "torchsnap-base",
+ "torchsnap-console",
  "torchsnap-control",
  "torchsnap-gadget-manifest",
  "torchsnap-gadget-sql",

@@ -156,7 +156,7 @@ fn stderr_mirror() -> Option<Mirror> {
     cfg!(debug_assertions).then(|| {
         Box::new(|line: &str| {
             // A failed write to stderr has nowhere left to be reported.
-            crate::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 writeln!(std::io::stderr().lock(), "{line}"),
                 "a failed write to stderr has nowhere left to be reported",
             );
@@ -820,7 +820,7 @@ impl Collector {
     /// collector lives. Needs a tokio runtime, which is core's.
     pub fn spawn_watchdog(&self) {
         let weak: Weak<Shared> = Arc::downgrade(&self.shared);
-        crate::runtime::spawn(async move {
+        torchsnap_base::runtime::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_secs(1));
             loop {
                 tick.tick().await;

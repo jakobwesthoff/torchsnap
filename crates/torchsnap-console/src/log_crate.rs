@@ -93,7 +93,7 @@ pub fn record_key_values(record: &log::Record<'_>) -> (Option<String>, Vec<(Stri
         fields: Vec::new(),
     };
     // A key-value source that fails to visit leaves the pairs it got to.
-    crate::best_effort::discard(
+    torchsnap_base::best_effort::discard(
         record.key_values().visit(&mut kv),
         "a key-value source that fails to visit leaves the pairs it got",
     );

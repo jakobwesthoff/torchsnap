@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::test_support::stack_serial;
+use torchsnap_test_support::stack_serial;
 
 #[test]
 fn a_window_admits_its_limit_per_second_and_starts_over_with_the_next() {

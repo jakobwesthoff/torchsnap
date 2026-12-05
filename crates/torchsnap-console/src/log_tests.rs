@@ -217,7 +217,7 @@ fn operation_ids_keep_counting_across_off_and_on() {
 // ---- operations and the log file -------------------------------
 
 use super::super::collector::FileRecord;
-use crate::test_support::stack_serial;
+use torchsnap_test_support::stack_serial;
 
 fn file_mirrored(enabled: bool) -> (Collector, Arc<Mutex<Vec<FileRecord>>>) {
     let seen: Arc<Mutex<Vec<FileRecord>>> = Arc::default();

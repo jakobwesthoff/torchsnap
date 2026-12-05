@@ -6,7 +6,7 @@ use super::*;
 use crate::file_log::MAX_BYTES;
 use crate::test_support::log_capture::stack_serial;
 use std::sync::Mutex;
-use torchsnap_core::console::Level as ConsoleLevel;
+use torchsnap_console::Level as ConsoleLevel;
 
 /// One line of the log file, its key-values read from `record`.
 fn file_line(time: &str, record: &Record, stack: Option<&str>) -> String {
@@ -351,11 +351,8 @@ fn the_longest_real_line_costs_no_more_than_the_limit_charges() {
 
     let line = record_line(&crate::file_log::timestamp(), &record);
 
-    let charged = torchsnap_core::console::line_cost(
-        &record.message,
-        &record.fields,
-        record.duration.as_deref(),
-    );
+    let charged =
+        torchsnap_console::line_cost(&record.message, &record.fields, record.duration.as_deref());
     assert!(
         line.len() <= charged,
         "a line of {} bytes is charged {charged}",
@@ -549,7 +546,7 @@ fn host_and_guest_records_of_the_collector_reach_the_file_as_one_line_each() {
     let path = dir.path().join("torchsnap.log");
     let logger: &'static Logger = Box::leak(Box::new(Logger::new(false)));
     logger.attach_file(file_sink(&path));
-    let collector = torchsnap_core::console::Collector::new(false);
+    let collector = torchsnap_console::Collector::new(false);
     mirror_into(logger, &collector);
 
     collector.log().for_gadget("zerotier").write(
@@ -558,7 +555,7 @@ fn host_and_guest_records_of_the_collector_reach_the_file_as_one_line_each() {
         "zerotier could not run a command",
         vec![(
             "trap".to_owned(),
-            torchsnap_core::console::Value::Text("wasm backtrace:\n  0: frame".to_owned()),
+            torchsnap_console::Value::Text("wasm backtrace:\n  0: frame".to_owned()),
         )],
         None,
     );
@@ -745,9 +742,15 @@ impl PathForm {
 }
 
 impl PathForm {
-    /// A source file of `torchsnap-core`, as std prints it in this form.
-    fn core(self, file: &str) -> String {
-        self.app(file).replace("torchsnap-app", "torchsnap-core")
+    /// A source file of `torchsnap-console`, as std prints it in this form.
+    /// The process runs in the app's directory, and std prints a path
+    /// relative only when it lies below that directory, so the console's
+    /// files print absolute where the app's own print as `./src/...`.
+    fn console(self, file: &str) -> String {
+        match self {
+            Self::CrateRelative => Self::Absolute.console(file),
+            _ => self.app(file).replace("torchsnap-app", "torchsnap-console"),
+        }
     }
 }
 
@@ -1039,20 +1042,20 @@ fn a_log_frame_of_a_custom_logger_is_skipped_with_the_log_crate_frames() {
     assert_first_frame(&stack, "the_logging_function (");
 }
 
-/// The stack of a record written through core's `console::Log`: the
+/// The stack of a record written through `torchsnap_console::Log`: the
 /// capture, the `Log` method the caller called, then the caller. The
 /// collector's `capture_stack` sits between them in a build that keeps
 /// the frames of small inlined functions, and is missing from a real
 /// capture of a debug build, so both shapes are tested.
 fn console_log_stack(form: PathForm, collector_frame: bool, writer: &[(&str, &str)]) -> String {
-    let mut frames = vec![("capture_for", form.core("src/console/stack.rs:210:9"))];
+    let mut frames = vec![("capture_for", form.console("src/stack.rs:210:9"))];
     if collector_frame {
-        frames.push(("capture_stack", form.core("src/console/collector.rs:517:9")));
+        frames.push(("capture_stack", form.console("src/collector.rs:517:9")));
     }
     frames.extend(
         writer
             .iter()
-            .map(|(symbol, position)| (*symbol, form.core(position))),
+            .map(|(symbol, position)| (*symbol, form.console(position))),
     );
     frames.push(("the_logging_function", form.app("src/lib.rs:7:5")));
     backtrace_of(&frames)
@@ -1063,15 +1066,15 @@ fn assert_console_log_stack_starts_at_the_caller(form: PathForm) {
         let direct = file_stack(&console_log_stack(
             form,
             collector_frame,
-            &[("write<&str, &str>", "src/console/log.rs:85:36")],
+            &[("write<&str, &str>", "src/log.rs:85:36")],
         ));
         assert_first_frame(&direct, "the_logging_function (");
         let operation = file_stack(&console_log_stack(
             form,
             collector_frame,
             &[
-                ("write_to_file", "src/console/log.rs:155:21"),
-                ("fail", "src/console/log.rs:387:17"),
+                ("write_to_file", "src/log.rs:155:21"),
+                ("fail", "src/log.rs:387:17"),
             ],
         ));
         assert_first_frame(&operation, "the_logging_function (");
@@ -1089,7 +1092,7 @@ fn a_console_log_stack_starts_at_the_caller_in_the_remapped_form() {
 }
 
 #[test]
-fn a_console_log_stack_starts_at_the_caller_in_the_form_of_a_process_in_the_core_directory() {
+fn a_console_log_stack_starts_at_the_caller_in_the_form_of_a_process_in_the_app_directory() {
     assert_console_log_stack_starts_at_the_caller(PathForm::CrateRelative);
 }
 
@@ -1111,7 +1114,7 @@ fn assert_a_capture_frame_without_a_position_does_not_lead(name: &str) {
         (name, String::new()),
         (
             "write<&str, &str>",
-            PathForm::Remapped.core("src/console/log.rs:85:36"),
+            PathForm::Remapped.console("src/log.rs:85:36"),
         ),
         (
             "the_logging_function",
@@ -1138,7 +1141,7 @@ fn capture_for_without_a_position_does_not_lead_a_console_log_stack() {
 
 // ---- the anchor of core's console log ---------------------------
 
-const ANCHOR: &str = torchsnap_core::console::LOG_STACK_ANCHOR;
+const ANCHOR: &str = torchsnap_console::LOG_STACK_ANCHOR;
 
 #[test]
 fn a_frame_above_the_console_log_anchor_does_not_lead_whatever_it_is_called() {
@@ -1149,7 +1152,7 @@ fn a_frame_above_the_console_log_anchor_does_not_lead_whatever_it_is_called() {
         (ANCHOR, String::new()),
         (
             "write<&str, &str>",
-            PathForm::Remapped.core("src/console/log.rs:85:36"),
+            PathForm::Remapped.console("src/log.rs:85:36"),
         ),
         (
             "the_logging_function",
@@ -1164,12 +1167,12 @@ fn a_frame_above_the_console_log_anchor_does_not_lead_in_a_file_no_marker_names(
     let stack = file_stack(&backtrace_of(&[
         (
             "some_new_capture_helper",
-            PathForm::Remapped.core("src/console/collector.rs:518:9"),
+            PathForm::Remapped.console("src/collector.rs:518:9"),
         ),
-        (ANCHOR, PathForm::Remapped.core("src/console/log.rs:87:36")),
+        (ANCHOR, PathForm::Remapped.console("src/log.rs:87:36")),
         (
             "write<&str, &str>",
-            PathForm::Remapped.core("src/console/log.rs:95:36"),
+            PathForm::Remapped.console("src/log.rs:95:36"),
         ),
         (
             "the_logging_function",
@@ -1179,11 +1182,11 @@ fn a_frame_above_the_console_log_anchor_does_not_lead_in_a_file_no_marker_names(
     assert_first_frame(&stack, "the_logging_function (");
 }
 
-// A frame of core's `console/log.rs` can lose its position the way a
+// A frame of the `log.rs` of `torchsnap-console` can lose its position the way a
 // capture frame can; below the anchor its bare name is all there is.
 
 fn anchor_frame() -> (&'static str, String) {
-    (ANCHOR, PathForm::Remapped.core("src/console/log.rs:87:36"))
+    (ANCHOR, PathForm::Remapped.console("src/log.rs:87:36"))
 }
 
 fn the_logging_function() -> (&'static str, String) {
@@ -1248,7 +1251,7 @@ fn a_run_of_log_api_frames_with_and_without_positions_does_not_lead() {
         anchor_frame(),
         (
             "write<&str, alloc::string::String>",
-            PathForm::Remapped.core("src/console/log.rs:95:36"),
+            PathForm::Remapped.console("src/log.rs:95:36"),
         ),
         ("write_end", String::new()),
         ("fail<&str>", String::new()),
@@ -1265,7 +1268,7 @@ fn a_callers_own_fail_with_a_position_stays_on_the_stack() {
         anchor_frame(),
         (
             "write<&str, &str>",
-            PathForm::Remapped.core("src/console/log.rs:95:36"),
+            PathForm::Remapped.console("src/log.rs:95:36"),
         ),
         (
             "fail<&str>",
@@ -1293,7 +1296,7 @@ fn a_positionless_write_is_kept_when_no_console_log_anchor_leads_the_run() {
     let stack = file_stack(&backtrace_of(&[
         (
             "capture_unbudgeted",
-            PathForm::Remapped.core("src/console/stack.rs:162:23"),
+            PathForm::Remapped.console("src/stack.rs:162:23"),
         ),
         ("write<&str, &str>", String::new()),
         the_logging_function(),
@@ -1324,19 +1327,19 @@ fn a_positionless_caller_named_like_the_log_api_is_dropped_which_is_a_known_limi
 fn the_symbol_paths_of_core_s_log_frames_do_not_lead_a_stack() {
     let stack = file_stack(&backtrace_of(&[
         (
-            "torchsnap_core::console::stack::Stack::capture_unbudgeted",
+            "torchsnap_console::stack::Stack::capture_unbudgeted",
             String::new(),
         ),
         (
-            "torchsnap_core::console::log::Log::write::<&str, alloc::string::String>",
+            "torchsnap_console::log::Log::write::<&str, alloc::string::String>",
             String::new(),
         ),
         (
-            "torchsnap_core::console::log::Operation::write_end",
+            "torchsnap_console::log::Operation::write_end",
             String::new(),
         ),
         (
-            "torchsnap_core::console::log::Operation::fail::<&str>",
+            "torchsnap_console::log::Operation::fail::<&str>",
             String::new(),
         ),
         ("the_logging_function", String::new()),
@@ -1348,23 +1351,23 @@ fn the_symbol_paths_of_core_s_log_frames_do_not_lead_a_stack() {
 fn the_symbol_path_of_an_operation_drop_does_not_lead_a_stack() {
     let stack = file_stack(&backtrace_of(&[
         (
-            "torchsnap_core::console::stack::Stack::capture_unbudgeted",
+            "torchsnap_console::stack::Stack::capture_unbudgeted",
             String::new(),
         ),
         (
-            "torchsnap_core::console::log::Log::write::<&str, alloc::string::String>",
+            "torchsnap_console::log::Log::write::<&str, alloc::string::String>",
             String::new(),
         ),
         (
-            "torchsnap_core::console::log::Operation::write_end",
+            "torchsnap_console::log::Operation::write_end",
             String::new(),
         ),
         (
-            "<torchsnap_core::console::log::Operation as core::ops::drop::Drop>::drop",
+            "<torchsnap_console::log::Operation as core::ops::drop::Drop>::drop",
             String::new(),
         ),
         (
-            "core::ptr::drop_in_place<torchsnap_core::console::log::Operation>",
+            "core::ptr::drop_in_place<torchsnap_console::log::Operation>",
             String::new(),
         ),
         ("the_logging_function", String::new()),
@@ -1377,11 +1380,11 @@ fn the_anchor_in_a_symbol_path_ends_the_machinery() {
     let stack = file_stack(&backtrace_of(&[
         ("some_new_capture_helper", String::new()),
         (
-            "torchsnap_core::console::log::Log::console_log_stack_anchor",
+            "torchsnap_console::log::Log::console_log_stack_anchor",
             String::new(),
         ),
         (
-            "torchsnap_core::console::log::Log::write::<&str, &str>",
+            "torchsnap_console::log::Log::write::<&str, &str>",
             String::new(),
         ),
         ("the_logging_function", String::new()),
@@ -1395,7 +1398,7 @@ fn the_anchor_in_a_symbol_path_ends_the_machinery() {
 fn a_callers_symbol_path_ending_in_fail_stays_on_the_stack() {
     let stack = file_stack(&backtrace_of(&[
         (
-            "torchsnap_core::console::stack::Stack::capture_unbudgeted",
+            "torchsnap_console::stack::Stack::capture_unbudgeted",
             String::new(),
         ),
         ("torchsnap_app::gadgets::host::fail::<&str>", String::new()),
@@ -1411,16 +1414,16 @@ fn a_collector_function_that_called_log_write_stays_on_the_stack() {
     let stack = file_stack(&backtrace_of(&[
         (
             "capture_for",
-            PathForm::Absolute.core("src/console/stack.rs:210:9"),
+            PathForm::Absolute.console("src/stack.rs:210:9"),
         ),
         (
             "capture_stack",
-            PathForm::Absolute.core("src/console/collector.rs:517:9"),
+            PathForm::Absolute.console("src/collector.rs:517:9"),
         ),
-        ("write", PathForm::Absolute.core("src/console/log.rs:85:21")),
+        ("write", PathForm::Absolute.console("src/log.rs:85:21")),
         (
             "report_a_hung_call",
-            PathForm::Absolute.core("src/console/collector.rs:820:13"),
+            PathForm::Absolute.console("src/collector.rs:820:13"),
         ),
         (
             "thread_start",
@@ -1434,8 +1437,8 @@ fn a_collector_function_that_called_log_write_stays_on_the_stack() {
 fn a_capture_inside_a_catch_unwind_keeps_the_frames_of_its_caller() {
     let stack = file_stack(&backtrace_of(&[
         (
-            "torchsnap_core::console::stack::Stack::capture_unbudgeted",
-            "/Users/dev/torchsnap/crates/torchsnap-core/src/console/stack.rs:150:9".to_owned(),
+            "torchsnap_console::stack::Stack::capture_unbudgeted",
+            "/Users/dev/torchsnap/crates/torchsnap-console/src/stack.rs:150:9".to_owned(),
         ),
         (
             "the_capturing_function",
@@ -1462,8 +1465,8 @@ fn a_stack_without_an_anchor_skips_its_leading_machinery() {
             format!("{STD}/std/src/backtrace.rs:331:13"),
         ),
         (
-            "torchsnap_core::console::stack::Stack::capture_unbudgeted",
-            "/Users/dev/torchsnap/crates/torchsnap-core/src/console/stack.rs:150:9".to_owned(),
+            "torchsnap_console::stack::Stack::capture_unbudgeted",
+            "/Users/dev/torchsnap/crates/torchsnap-console/src/stack.rs:150:9".to_owned(),
         ),
         (
             "the_capturing_function",
@@ -1481,8 +1484,8 @@ fn a_stack_without_an_anchor_skips_its_leading_machinery() {
 fn a_capture_above_the_panic_with_hook_of_an_unwound_panic_starts_at_the_panic_site() {
     let stack = file_stack(&backtrace_of(&[
         (
-            "torchsnap_core::console::stack::Stack::capture_unbudgeted",
-            "/Users/dev/torchsnap/crates/torchsnap-core/src/console/stack.rs:150:9".to_owned(),
+            "torchsnap_console::stack::Stack::capture_unbudgeted",
+            "/Users/dev/torchsnap/crates/torchsnap-console/src/stack.rs:150:9".to_owned(),
         ),
         (
             "<Guard as core::ops::drop::Drop>::drop",

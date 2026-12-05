@@ -33,7 +33,7 @@ use std::sync::{Arc, OnceLock};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
 
-use torchsnap_core::console::{
+use torchsnap_console::{
     CaptureBudget, FileRecord, LOG_STACK_ANCHOR, Level as ConsoleLevel, MAX_MESSAGE_BYTES, Origin,
     Stack, Value, file_fields, file_text, record_key_values,
 };
@@ -142,19 +142,19 @@ const FRAME_SEPARATOR: &str = " | ";
 /// name and a position, a build with only a symbol table prints the full
 /// path. So the list holds symbol paths and source paths.
 ///
-/// A record written through core's `console::Log` is captured in a
+/// A record written through `torchsnap_console::Log` is captured in a
 /// function named [`LOG_STACK_ANCHOR`], which [`ANCHORS`] lists, so the
 /// frames above it need no entry here. The capture names
 /// (`capture_stack`, `capture_within`, `capture_unbudgeted`, `capture_for`)
-/// and `/console/stack.rs` stay for a capture with no anchor below it, such
-/// as a direct `Stack::capture_unbudgeted`. Core's `console/log.rs` holds
-/// the logging API only, so its frames are machinery too: by source path
-/// in a build with line tables, by symbol path in a build with only a
-/// symbol table.
+/// and `torchsnap-console/src/stack.rs` stay for a capture with no anchor
+/// below it, such as a direct `Stack::capture_unbudgeted`. The `log.rs` of
+/// `torchsnap-console` holds the logging API only, so its frames are
+/// machinery too: by source path in a build with line tables, by symbol
+/// path in a build with only a symbol table.
 ///
-/// The path entries start at `/console/` so that the path matches whether
-/// std prints it absolute, remapped or relative to the working directory,
-/// and only `torchsnap-core` has such a directory.
+/// The path entries start at the crate's directory name so that the path
+/// matches whether std prints it absolute, remapped or relative to the
+/// working directory.
 const MACHINERY: [&str; 24] = [
     "std::backtrace",
     "std::panicking",
@@ -163,8 +163,8 @@ const MACHINERY: [&str; 24] = [
     "rust_begin_unwind",
     "core::ops::function",
     "alloc::boxed",
-    "torchsnap_core::console::stack::",
-    "torchsnap_core::console::log::",
+    "torchsnap_console::stack::",
+    "torchsnap_console::log::",
     "torchsnap_app::crash::install",
     "torchsnap_app::log::Logger",
     "<torchsnap_app::log::Logger",
@@ -176,8 +176,8 @@ const MACHINERY: [&str; 24] = [
     "capture_within",
     "capture_unbudgeted",
     "capture_for",
-    "/console/log.rs",
-    "/console/stack.rs",
+    "torchsnap-console/src/log.rs",
+    "torchsnap-console/src/stack.rs",
     "torchsnap-app/src/crash.rs",
     "torchsnap-app/src/log.rs",
 ];
@@ -250,8 +250,8 @@ impl Frame {
     }
 }
 
-/// The functions of core's `console/log.rs` that lie between the capture
-/// and the caller's code: the record paths of [`Log`](torchsnap_core::console::Log)
+/// The functions of the `log.rs` of `torchsnap-console` that lie between the capture
+/// and the caller's code: the record paths of [`Log`](torchsnap_console::Log)
 /// and the end of an `Operation`. Their names are too common to be
 /// machinery anywhere but directly below the log anchor.
 const LOG_API_FRAMES: [&str; 7] = [
@@ -699,11 +699,11 @@ pub fn attach_file(dir: &Path) {
 /// the collector needs a mirror of its own. Without a log file there is
 /// nothing to mirror into, and the collector keeps asking gadgets to log
 /// only for the console.
-pub fn mirror_records(collector: &torchsnap_core::console::Collector) {
+pub fn mirror_records(collector: &torchsnap_console::Collector) {
     mirror_into(&LOGGER, collector);
 }
 
-fn mirror_into(logger: &'static Logger, collector: &torchsnap_core::console::Collector) {
+fn mirror_into(logger: &'static Logger, collector: &torchsnap_console::Collector) {
     if !logger.has_file() {
         return;
     }
