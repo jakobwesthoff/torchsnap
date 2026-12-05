@@ -16,7 +16,7 @@ Merged: R1 bundle assembly and the macOS floor (3e49a76f, 5d3a8ca5, c2044f5c, 83
 ## Scope (what remains)
 
 - R5 release recipes (`just/release.just` rewrite, lands right before the cutover): `release-build` and `release-publish` with the new tools, version only bumped in `torchsnap-app`, release notes and `release.json` feed content, polling `latest.json` with cache busting for up to 20 minutes after the web deploy and printing a manual check on timeout. The Homebrew cask bump of README step 9 stays; the cask changes are the todo "Update the Homebrew cask for the GPUI app".
-- R12 ADRs and release docs: collect the texts the packages wrote and finish them (0086 sign-update, 0087 dmgbuild, 0088 macOS minimum file, 0089 updater engine, 0090 bridge; the ADR registry is the docs plan section 1; 0077, 0079, 0080 and 0086 to 0089 are still "Proposed").
+- R12 ADRs and release docs: collect the texts the packages wrote and finish them (0086 sign-update, 0087 dmgbuild, 0088 macOS minimum file, 0089 updater engine, 0090 bridge; the ADR registry is the docs plan section 1; all accepted on 2026-11-16).
 - Doc notes still to deliver: "how update archives are signed", "release procedure", "release.env variables".
 - Run `release-build` with the sandbox disabled (project rule).
 

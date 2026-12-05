@@ -4,7 +4,7 @@ Date: 2026-11-15
 
 ## Status
 
-Proposed
+Accepted
 
 Amends [53. Deliver updates through a signed feed on torchsnap.app](0053-deliver-updates-through-a-signed-feed-on-torchsnap-app.md)
 

@@ -4,7 +4,7 @@ Date: 2026-11-15
 
 ## Status
 
-Proposed
+Accepted
 
 Amends [35. Plugin distribution via bundled and user-installable archives](0035-plugin-distribution-via-bundled-and-user-installable-archives.md)
 
