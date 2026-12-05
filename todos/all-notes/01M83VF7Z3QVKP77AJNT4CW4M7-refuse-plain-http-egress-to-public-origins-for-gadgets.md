@@ -1,0 +1,29 @@
+---
+title: "Refuse plain http egress to public origins for gadgets"
+kind: feature
+component: gadget-host
+horizon: someday
+origin: idea
+tags: [gpui-rewrite, security, capabilities]
+---
+# Refuse plain http egress to public origins for gadgets
+
+Idea from the netredir work (2026-11-21, a redirect todo that was deleted when its work landed), approved for filing by Jakob on 2026-11-23. A gadget that lists an `http://` origin in `[permissions.http]` sends its requests, and whatever the user's data they carry, unencrypted over the internet. The host could refuse a plain `http://` origin whenever the destination is not local.
+
+## Goal
+
+The HTTP grant refuses an `http://` URL unless the host is `localhost` or a loopback or private address, at the same places the grant already decides: the request URL and every redirect hop (`crates/torchsnap-core/src/caps/http.rs`, the origin check and the redirect check, which already treat private destinations and the `localhost` entry). The install review flags an `http://` origin that the rule would refuse, and the manifest rules (`gadgets/gadget-manifest`) could refuse it at parse time so the SDK harness fails the author's test, too.
+
+## Open questions
+
+- Whether any gadget has a real need for plain http to a public host (a device on the LAN is private and stays allowed; a public IoT endpoint or a test server is not).
+- Whether the refusal is a manifest rule, a runtime refusal as `http-error.permission-denied`, or both. A runtime refusal needs the doc sentence of that error in the 1.0 lockstep todo.
+- How an upgrade-to-https redirect (an `http://` URL answered with a redirect to `https://`) is treated: the first hop is the plain one.
+
+## Revisit when
+
+A gadget or a user asks for http to a public host, or when the HTTP grant is next reworked.
+
+## Relations
+
+- Relates to: [Fold the API review into the 1.0 lockstep before the freeze](01M7YR14P0P6J3BVEC4KSV357Y-fold-the-api-review-into-the-1-0-lockstep-before-the-freeze.md)

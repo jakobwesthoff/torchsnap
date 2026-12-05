@@ -27,6 +27,10 @@ Jakob, 2026-11-22, seen in the clipboard history view's detail pane (U5's split 
 
 Layout tests pin: facts at the bottom with their natural height; content filling the rest; no scrollbar for a one-line text, a single emoji or a small image; a scrollbar for long text. The split references are re-rendered and Jakob approves them.
 
+## Decisions
+
+- 2026-11-23, Jakob: the loading state of the detail pane (150 ms debounce, one generic component in `torchsnap-ui`) is decided in the todo linked under Relations; this todo only gives the pane its room, and the loading state fills the content area it lays out.
+
 ## Relations
 
-- Relates to: [Show the clipboard preview loading state only after a delay, centred in the detail pane](01M80785QD4ZK0B20FKB8HPE7S-show-the-clipboard-preview-loading-state-only-after-a-delay-centred-in.md)
+- Relates to: [Build one generic loading component and use it for the detail pane and image placeholders](01M80785QD4ZK0B20FKB8HPE7S-build-one-generic-loading-component-and-use-it-for-the-detail-pane-and.md)
