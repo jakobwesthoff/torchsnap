@@ -40,8 +40,7 @@ pub fn platform(_sinks: &PlatformSinks) -> Platform {
         login_item: unsupported.clone(),
         // TODO: Reduce Motion (F8a).
         appearance: unsupported.clone(),
-        // TODO: bundle resources (F2b); the app resolves them itself until then.
-        resources: unsupported.clone(),
+        resources: Arc::new(resources::MacResources::new()),
         // TODO: the single-instance endpoint (F8a), which forwards later
         // launches to `sinks.on_launch`.
         single_instance: unsupported.clone(),
