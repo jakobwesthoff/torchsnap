@@ -184,9 +184,19 @@ const CRATE_RULES: &[CrateRule] = &[
         ],
         direct_bans: &[],
     },
+    // The other `torchsnap-*` crates by name, because the ui crate may use
+    // the ones in `UI_MAY_USE`. `ui_rule_gaps` fails on a crate in
+    // neither list.
     CrateRule {
         name: "torchsnap-ui",
-        transitive_bans: &["tauri*", "torchsnap-*"],
+        transitive_bans: &[
+            "tauri*",
+            "torchsnap-core",
+            "torchsnap-platform",
+            "torchsnap-app",
+            "torchsnap-gadget-ui",
+            "torchsnap-sign-update",
+        ],
         direct_bans: &["objc2*"],
     },
     CrateRule {
@@ -226,6 +236,34 @@ fn dependency_violations(graph: &Graph, rules: &[CrateRule]) -> Vec<String> {
     violations
 }
 
+/// The `torchsnap-*` crates that `torchsnap-ui` may depend on: host-only
+/// crates free of GPUI and of the product's domain.
+const UI_MAY_USE: &[&str] = &["torchsnap-markdown"];
+
+/// The `torchsnap-*` crates of `graph` that the ui crate's rule neither
+/// bans nor allows. Every crate of the workspace counts, used by the ui
+/// crate or not, so a new crate is sorted into one of the two lists when
+/// it is added.
+fn ui_rule_gaps(graph: &Graph, rules: &[CrateRule]) -> Vec<String> {
+    let ui = rules
+        .iter()
+        .find(|rule| rule.name == "torchsnap-ui")
+        .expect("the table has a rule for the ui crate");
+    graph
+        .keys()
+        .filter(|name| name.starts_with("torchsnap-") && *name != ui.name)
+        .filter(|name| !UI_MAY_USE.contains(&name.as_str()))
+        .filter(|name| !ui.transitive_bans.iter().any(|ban| matches_ban(name, ban)))
+        .map(|name| format!("{name} is neither banned for torchsnap-ui nor in UI_MAY_USE"))
+        .collect()
+}
+
+fn crate_rule_violations(graph: &Graph) -> Vec<String> {
+    let mut violations = dependency_violations(graph, CRATE_RULES);
+    violations.extend(ui_rule_gaps(graph, CRATE_RULES));
+    violations
+}
+
 #[test]
 fn crates_depend_only_in_the_allowed_direction() {
     for target in SHIPPED_TARGETS {
@@ -237,7 +275,7 @@ fn crates_depend_only_in_the_allowed_direction() {
                 rule.name
             );
         }
-        let violations = dependency_violations(&graph, CRATE_RULES);
+        let violations = crate_rule_violations(&graph);
         assert!(violations.is_empty(), "{target}: {violations:#?}");
     }
 }
@@ -1059,6 +1097,38 @@ mod planted {
     fn ui_depending_on_another_torchsnap_crate_is_caught() {
         let graph = graph(&[("torchsnap-ui", "torchsnap-core")]);
         assert_eq!(dependency_violations(&graph, CRATE_RULES).len(), 1);
+    }
+
+    #[test]
+    fn ui_may_depend_on_the_markdown_crate() {
+        let graph = graph(&[("torchsnap-ui", "torchsnap-markdown")]);
+        assert!(crate_rule_violations(&graph).is_empty());
+    }
+
+    #[test]
+    fn ui_depending_on_the_model_crate_is_caught() {
+        let graph = graph(&[("torchsnap-ui", "torchsnap-gadget-ui")]);
+        assert_eq!(
+            crate_rule_violations(&graph),
+            ["torchsnap-ui depends on torchsnap-gadget-ui (banned: torchsnap-gadget-ui)"]
+        );
+    }
+
+    /// The named bans do not catch a crate they do not name, so a new
+    /// `torchsnap-*` crate fails until it is sorted into the bans or into
+    /// `UI_MAY_USE`, whether the ui crate uses it or not.
+    #[test]
+    fn a_new_torchsnap_crate_fails_until_the_ui_rule_names_it() {
+        let used_by_ui = graph(&[("torchsnap-ui", "torchsnap-foo")]);
+        assert_eq!(
+            crate_rule_violations(&used_by_ui),
+            ["torchsnap-foo is neither banned for torchsnap-ui nor in UI_MAY_USE"]
+        );
+        let used_by_app = graph(&[("torchsnap-app", "torchsnap-foo")]);
+        assert_eq!(
+            crate_rule_violations(&used_by_app),
+            ["torchsnap-foo is neither banned for torchsnap-ui nor in UI_MAY_USE"]
+        );
     }
 
     #[test]
