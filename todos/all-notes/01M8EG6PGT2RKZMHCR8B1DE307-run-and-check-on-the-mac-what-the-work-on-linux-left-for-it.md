@@ -17,15 +17,15 @@ own list in the related todo.
 
 ## On the Mac
 
+The macOS reference pictures of every story and window scene were
+re-recorded on the Mac at `18f8930f` (2026-12-01, asqr round 101) and
+committed; the items below are what remains.
+
 - The macOS gates (`just fullcycle`) over every commit made on Linux. The
   Linux gates ran on them; the macOS ones have not since the move.
 - `just test-tools`: the tool tests that need macOS are skipped on Linux,
   among them the release recipe tests that phase 0 of the gadget UI plan
   changed (`92ae5ae3`); they ran only on Linux, where they skip.
-- The macOS references of the `Primitives` screenshot stories
-  (`crates/torchsnap-ui/tests/visual/stories/primitives.rs`), which only
-  have Linux references: `just test-visual-update`, look at the twelve
-  new PNGs, commit them. Until then `just test-visual` fails on the Mac.
 - The "Rescan now" buttons of the application and the system settings
   gadgets (2026-11-29, built on Linux with fake discoveries): press both,
   compare the counts with the real applications and panes, install or
@@ -38,27 +38,6 @@ own list in the related todo.
   binding in the launcher's context drops the app's `OpenSettings` for
   that key); check that the menu bar's Settings item still shows Cmd+,
   and opens Torchsnap's settings outside the launcher.
-- The round 45b contrast steps (`fb66452e`: muted text gray 11,
-  placeholder gray 10, error text red 11, focus ring accent 10, the light
-  sidebar's selection and hover) changed 184 macOS references: badges,
-  banners, buttons and key caps with focus, column headers, the console,
-  disclosures, the hint bar, every `launcher-*`, rows, selects, every
-  `settings-*`, the shortcut recorder, the sidebar, switches, text
-  fields, theme text and every `welcome-*`. Re-record them all on the Mac
-  and look at a sample; seven changed Linux references have no macOS
-  copy yet (`components-badges`, `launcher-icon-kinds`,
-  `launcher-view-list-end`, `launcher-view-list-with-detail-image-failed`,
-  `launcher-view-placeholder-selected`,
-  `primitives-pictures-that-do-not-come`, `primitives-text-in-a-row`).
-- Later colour and component changes made on Linux changed more macOS
-  references, each listed in its commit's report in the logbook: round 86
-  (`524fbdd6`: badge fill step 4 in a selected row; launcher-view-sections,
-  launcher-view-confirm, components-group, -list-entries,
-  -list-with-detail), the long text story (`2fa45ff5`: components-long-text,
-  new) and accent text orange 11 (`39d840c5`: 82 references, among them
-  every launcher scene with a search highlight, badges, banners, markdown
-  views and the welcome page). Re-record every reference whose Linux copy
-  changed since the move, as the item above says, and look at them.
 - The identifier step N8 (gadget ids and item ids as types, 2026-11-30)
   changed signatures across the host crates; code under
   `cfg(target_os = "macos")` was edited by hand and never compiled on
@@ -69,28 +48,13 @@ own list in the related todo.
   window and replace the unreferenced `devtools-console-*.png` and
   `devtools-flat-*.png`. Check on the way which modifier the console's
   keys use (the page writes Cmd).
-- The macOS references of the launcher scenes that changed on Linux:
-  `launcher-view-grid-{light,dark}` (the emoji caption in `base` on a
-  28 pt row, `e413b4c2`) and `launcher-view-placeholders-{light,dark}`
-  (a list scrolled down rests with its bottom row whole, `f72b47d4`)
-  still show the old look. Re-record them and every other scene whose
-  Linux reference changed since the move, and look at each.
 - The corners of a filled `div` with a light border and a radius: on
   Linux the fill shows past the border at the rounded corners, clearest
   in `primitives-tones-and-fills-light` (the accent box). Check whether
   the macOS rendering does the same, which says whether the cause is
   GPUI's quad drawing or the Linux renderer.
 
-- Re-render the whole macOS reference sets, once, when the rewrite is at
-  a sensible point and there is Mac time (Jakob, asqr round 96,
-  2026-11-30): `crates/torchsnap-ui/tests/references/` and
-  `crates/torchsnap-app/tests/references/` for macOS, stories and window
-  scenes. Until then the macOS files stay as they are and lag the Linux
-  ones; the 20 stories with a Linux reference and no macOS one are
-  recorded in the same run. Every scene keeps both appearances, light and
-  dark, so each is recorded and looked through in both.
-  The same run covers the docs site's macOS screenshots of the Gadgets
-  page, `settings-gadgets-pending-{dark,light}.png` in
+- The docs site's macOS screenshots of the Gadgets page, `settings-gadgets-pending-{dark,light}.png` in
   torchsnap-docs-gpui-rewrite, which still show the Undo button that the
   restart step of 2026-11-30 removed.
 
