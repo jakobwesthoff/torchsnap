@@ -186,7 +186,8 @@ impl GadgetState {
     /// does a statement that needed more memory than the gadget's
     /// connection may hold. Any other failure, a statement stopped at its
     /// deadline or by the turn-off included, reaches the gadget as a
-    /// `sql-error` (cut to 4 KiB), and the host records the same text.
+    /// `sql-error` (cut to 4 KiB). The record of the call holds the text
+    /// before that cut.
     fn sql_failure<T>(
         &mut self,
         call: &str,

@@ -79,6 +79,13 @@ fn bucket_weight(age_ms: i64) -> u32 {
 // FrecencyTarget — trait for score application
 // =========================================================
 
+/// Whether `item_id` is a view's item, stored as `view:<view>:<key>`. The
+/// prefix is reserved for them, byte for byte, so a key of the result list
+/// never starts with it.
+pub(crate) fn is_view_item(item_id: &str) -> bool {
+    item_id.starts_with("view:")
+}
+
 /// Types that can receive a frecency score bonus.
 ///
 /// Implemented by `SourcedEntry` and `ScoredEntry` so that
@@ -242,9 +249,15 @@ impl FrecencyStore {
     /// Batch-compute frecency scores for multiple items.
     ///
     /// Returns a map from item_id to score. Items with no events
-    /// are omitted from the map. Chunks the IN clause at 500 items
-    /// defensively.
+    /// are omitted from the map, and so are ids in the prefix of the views:
+    /// a result row cannot be a view's item, and its bonus would be the
+    /// view item's. Chunks the IN clause at 500 items defensively.
     pub fn scores(&self, gadget_id: &str, item_ids: &[&str]) -> HashMap<String, u32> {
+        let item_ids: Vec<&str> = item_ids
+            .iter()
+            .copied()
+            .filter(|item_id| !is_view_item(item_id))
+            .collect();
         if !self.is_enabled() || item_ids.is_empty() {
             return HashMap::new();
         }
@@ -324,7 +337,7 @@ impl FrecencyStore {
         for (item_id, ts) in rows {
             let key = match &view_prefix {
                 Some(prefix) => item_id.strip_prefix(prefix.as_str()).map(str::to_owned),
-                None => (!item_id.starts_with("view:")).then_some(item_id),
+                None => (!is_view_item(&item_id)).then_some(item_id),
             };
             if let Some(key) = key {
                 grouped.entry(key).or_default().push(ts);
@@ -676,6 +689,49 @@ mod tests {
         assert!(store.top_items("p", Some("pi_ker"), 10).is_empty());
         assert!(store.top_items("p", Some("pi%"), 10).is_empty());
         assert!(store.top_items("p", Some("PICKER"), 10).is_empty());
+    }
+
+    /// A result row that takes a frecency bonus.
+    struct Row {
+        id: &'static str,
+        bonus: u32,
+    }
+
+    impl FrecencyTarget for Row {
+        fn item_id(&self) -> &str {
+            self.id
+        }
+
+        fn boost_score(&mut self, bonus: u32) {
+            self.bonus += bonus;
+        }
+    }
+
+    // The items of a view are stored as `view:<view>:<key>`. A result row
+    // whose own key is that text would take the bonus of the view's item.
+    #[test]
+    fn a_result_row_in_the_prefix_of_the_views_takes_no_bonus_from_a_view_item() {
+        let (store, _dir) = test_store();
+        record_events(&store, "p", "view:picker:a", 5);
+        record_events(&store, "p", "plain", 5);
+        let mut rows = [
+            Row {
+                id: "view:picker:a",
+                bonus: 0,
+            },
+            Row {
+                id: "plain",
+                bonus: 0,
+            },
+        ];
+
+        store.apply_scores("p", &mut rows);
+
+        assert_eq!(rows[0].bonus, 0, "the row is not the view's item");
+        assert!(rows[1].bonus > 0, "an ordinary row keeps its bonus");
+        let scored = store.scores("p", &["view:picker:a", "plain"]);
+        assert!(!scored.contains_key("view:picker:a"), "{scored:?}");
+        assert!(scored.contains_key("plain"), "{scored:?}");
     }
 
     /// `n` events of `item` for `gadget`, a millisecond apart, so the item

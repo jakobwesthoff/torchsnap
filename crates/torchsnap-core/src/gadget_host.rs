@@ -2472,7 +2472,7 @@ impl GadgetHost {
             slot,
         ) {
             Ok(command) => {
-                if !records_use(entry_id) {
+                if slot != Slot::OpenSettings && !records_use(entry_id) {
                     crate::record!(
                         self.console.for_gadget(source),
                         Warn,
@@ -2775,7 +2775,7 @@ fn view_frecency_key(
 /// `view:<view>:<key>`, so a row whose key starts with it would count for
 /// the item of a view of that name.
 fn records_use(entry_id: &str) -> bool {
-    !entry_id.starts_with("view:")
+    !crate::frecency::is_view_item(entry_id)
 }
 
 /// Resolve the command in `slot` of the stored entry and record the
@@ -8850,6 +8850,57 @@ mod host_services_tests {
             records[0].message.contains(effect) && records[0].message.contains(entry_point),
             "{}",
             records[0].message
+        );
+    }
+
+    /// Execute `slot` of the entry `entry_id` of `gadget-a`, a row with a
+    /// primary and an open-settings action, and return the records written.
+    fn records_of_executing(entry_id: &str, slot: Slot) -> Vec<Arc<crate::console::Record>> {
+        let mut fixture = fixture();
+        fixture.add_gadget(Arc::new(MockGadget::new("gadget-a")));
+        let collector = Collector::new(true);
+        fixture.host.set_console(collector.log());
+        let generation = fixture.host.entry_store.begin_search();
+        let mut entry = scored_entry(entry_id, 1);
+        entry.actions = EntryActions {
+            open_settings: Some(Action::unlabeled("settings".to_string())),
+            ..EntryActions::new().primary("Do", "do-it".to_string())
+        };
+        fixture
+            .host
+            .entry_store
+            .insert(generation, "gadget-a", &[entry]);
+        fixture
+            .host
+            .execute("gadget-a", entry_id, slot, None, &*fixture.services)
+            .expect("executes");
+        collector.records().into_iter().skip(1).collect()
+    }
+
+    #[test]
+    fn running_a_row_in_the_prefix_of_the_views_warns_that_it_is_not_recorded() {
+        let records = records_of_executing("view:picker:a", Slot::Primary);
+
+        let warns: Vec<_> = records
+            .iter()
+            .filter(|record| record.message.contains("not recorded for frecency"))
+            .collect();
+        assert_eq!(warns.len(), 1, "{records:#?}");
+        assert_eq!(warns[0].level, crate::console::Level::Warn);
+    }
+
+    // Opening the settings of a row inspects it and records no use, so the
+    // note that the row is not recorded would describe something that did
+    // not happen.
+    #[test]
+    fn opening_the_settings_of_a_row_in_the_prefix_of_the_views_warns_of_nothing() {
+        let records = records_of_executing("view:picker:a", Slot::OpenSettings);
+
+        assert!(
+            records
+                .iter()
+                .all(|record| !record.message.contains("not recorded for frecency")),
+            "{records:#?}"
         );
     }
 

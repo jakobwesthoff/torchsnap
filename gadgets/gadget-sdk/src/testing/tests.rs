@@ -651,6 +651,45 @@ fn the_fake_refuses_an_index_on_an_internal_table_of_a_full_text_table() {
     );
 }
 
+/// The name of the index is the gadget's own text, so the refusal that
+/// quotes it after a rename is cut as every other SQL error text is.
+#[test]
+fn the_fake_cuts_the_refusal_that_quotes_a_huge_index_name() {
+    use torchsnap_gadget_sql::failure::MAX_TEXT_BYTES;
+    fakes();
+    let db = sql_storage::connection();
+    db.execute("CREATE VIRTUAL TABLE bar USING fts3(body)", &[])
+        .expect("creates");
+    db.execute(
+        "CREATE TABLE foo_stat (id INTEGER PRIMARY KEY, value BLOB)",
+        &[],
+    )
+    .expect("creates");
+    // Far past the cap, and small enough for the schema row SQLite writes
+    // for the index.
+    let name = "x".repeat(100_000);
+    db.execute(
+        &format!("CREATE INDEX \"{name}\" ON foo_stat(length(hex(value)))"),
+        &[],
+    )
+    .expect("no full-text table named foo exists yet");
+
+    let refused = db
+        .execute("ALTER TABLE bar RENAME TO foo", &[])
+        .expect_err("the host refuses it after it ran")
+        .to_string();
+
+    assert!(
+        refused.contains("is not allowed"),
+        "the refusal is the host's: {refused:.200}"
+    );
+    assert!(
+        refused.len() <= MAX_TEXT_BYTES,
+        "the text is {} bytes",
+        refused.len()
+    );
+}
+
 #[test]
 fn the_fake_refuses_a_rename_that_makes_an_indexed_table_an_internal_one() {
     fakes();

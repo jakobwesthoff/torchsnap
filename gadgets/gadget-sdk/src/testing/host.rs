@@ -777,8 +777,10 @@ pub mod sql_storage {
     fn after_a_statement(connection: &rusqlite::Connection) -> Result<(), SqlError> {
         match torchsnap_gadget_sql::internal_index::refuse_schema_after(connection) {
             Ok(None) => Ok(()),
-            Ok(Some(index)) => Err(SqlError::Other(format!(
-                "execute: execute SQL statement: {index}"
+            // The index or trigger name is the gadget's own text.
+            Ok(Some(index)) => Err(SqlError::Other(torchsnap_gadget_sql::failure::cap_text(
+                format!("execute: execute SQL statement: {index}"),
+                torchsnap_gadget_sql::failure::MAX_TEXT_BYTES,
             ))),
             Err(error) => Err(failed("execute", "look at the schema", &error)),
         }
