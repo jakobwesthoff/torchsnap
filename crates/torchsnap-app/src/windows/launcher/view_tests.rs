@@ -4231,23 +4231,42 @@ fn a_focused_button_that_leaves_the_card_hands_focus_to_the_field(cx: &mut TestA
     assert_ne!(selected(&launcher, cx), before, "the arrows work again");
 }
 
+/// Presses and releases `key`, as the platform reports a key press. GPUI
+/// turns Return and Space into a focused button's click on the release;
+/// `simulate_keystrokes` sends only the press.
+fn press_and_release(cx: &mut VisualTestContext, key: &str) {
+    let keystroke = gpui::Keystroke::parse(key).expect("the test names a valid key");
+    cx.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(gpui::KeyUpEvent { keystroke });
+    cx.run_until_parked();
+}
+
 #[gpui::test]
-fn return_with_a_button_of_the_confirmation_focused_confirms_nothing(cx: &mut TestAppContext) {
+fn return_and_space_press_the_focused_buttons_of_the_confirmation(cx: &mut TestAppContext) {
     let port = calc();
     let (launcher, cx) = on_trash(&port, cx);
     press(cx, "cmd-backspace");
     assert!(waiting(&launcher, cx));
 
+    // The overlay's buttons come after the view's content: Cancel, then
+    // the action.
     cx.simulate_keystrokes("tab");
-    assert!(
-        in_content(&launcher, cx),
-        "Tab reached the overlay's Cancel"
-    );
-    press(cx, "enter");
+    assert!(in_content(&launcher, cx), "Tab reached Cancel");
+    press_and_release(cx, "enter");
+    assert!(!waiting(&launcher, cx), "Return pressed Cancel");
+    assert!(activations(&port.calls()).is_empty(), "Return confirmed");
 
-    assert!(
-        activations(&port.calls()).is_empty(),
-        "Return ran the launcher's primary slot, which confirms"
+    press(cx, "cmd-backspace");
+    cx.simulate_keystrokes("tab tab");
+    press_and_release(cx, "space");
+    assert_eq!(
+        activations(&port.calls()).len(),
+        1,
+        "Space pressed the action's button"
     );
 }
 
