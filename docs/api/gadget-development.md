@@ -1261,7 +1261,7 @@ holds the effects the start asked for.
 
 | Driver | What it does |
 |---|---|
-| `search(&gadget, query)`, `search_with_prefix(&gadget, prefix, query)` | Calls `search` and returns its response and `Cmd`. Fails the test when the host would refuse the rows or the inline view, naming the rule; the repairs the host would make are printed. |
+| `search(&gadget, query)`, `search_with_prefix(&gadget, prefix, query)` | Calls `search` and returns its response and `Cmd`. Fails the test when the host would refuse the rows or the inline view, naming the rule, or repair them (see [Repairs](#repairs)). |
 | `update(&mut gadget, event)` | Delivers an event and returns the `Cmd` the host would act on, with the effects of the tasks it started that finished without waiting on the host. |
 | `stats(&gadget, item)` | Calls `stats`. |
 | `catalog(&gadget)` | Returns the list `catalog` declares. Fails the test when it differs from the list the SDK published last ("the catalog changed since it was last published"), when the host would refuse the published tree, or when an action's message does not survive its JSON. |
@@ -1294,6 +1294,29 @@ search answer as the host takes them, with the repairs it made.
 snapshot tests, and `testing::content_text(&content)` lists the texts of
 a validated view in reading order.
 
+### Repairs
+
+A repair is anything the host's validator reports about a tree it
+accepts and shows:
+
+- data it cuts or drops: a text or a list past its limit, a highlight
+  outside its text, images past the cap, an item whose key is unusable or
+  repeated, an action too large;
+- a node or property it ignores or finds in the wrong place;
+- a value it clamps;
+- content taller than its frame, which the frame clips.
+
+The user sees the repaired tree, not the one the gadget sent, so
+`search` and `search_with_prefix` fail the test on a repair. The failure
+names the tree (the rows or the inline view of the answer to the query)
+and each repair. A test about a repair sets
+`Fakes::current().allow_repairs(true)` after `testing::start`, which
+begins a fresh state without it; `testing::restart` keeps it.
+`testing::repairs()` lists the repairs the drivers saw, oldest first,
+also in a test that allows them. The validator keeps the first 16
+repairs of each tree, and `Validated::omitted` counts the rest of a
+search answer.
+
 ### The fakes
 
 `Fakes::current()` reads what the gadget did and sets what the host
@@ -1303,8 +1326,8 @@ answers: the clipboard (`clipboard_text`, `clipboard_writes`,
 `put_asset`, `assets_read`), the platform and path variables
 (`set_platform`, `set_path_variable`), HTTP (`http_requests`,
 `http_urls`), website metadata (`set_website`), requests
-(`started_requests`, `cancelled_requests`) and logging (`set_log_level`,
-`take_logs`). SQL runs on the in-memory database, so a test reads and
+(`started_requests`, `cancelled_requests`), logging (`set_log_level`,
+`take_logs`) and repairs (`allow_repairs`, `repairs`). SQL runs on the in-memory database, so a test reads and
 writes it through `sql_storage::connection()`. The state of the fakes
 belongs to the test's thread; `testing::start` and `testing::fakes()`
 begin a fresh one.

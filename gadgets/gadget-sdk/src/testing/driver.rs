@@ -23,11 +23,11 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::fmt;
 use std::time::Duration;
 
-use torchsnap_gadget_ui::ui::{self, Caps};
+use torchsnap_gadget_ui::ui::{self, Caps, Diagnostic};
 use torchsnap_gadget_ui::{Cmd, Effect, SearchResponse, Sub};
 
-use super::state::{self, StartedRequest};
-use super::{Fakes, manifest};
+use super::state::{self, Repair, StartedRequest};
+use super::{Fakes, answer, manifest};
 use crate::runtime::{self, Dropped, Entry};
 use crate::torchsnap::host::command_types::{CommandError, CommandResult};
 use crate::torchsnap::host::http_types::{HttpError, HttpResponse};
@@ -217,14 +217,22 @@ fn search_for<G: Gadget>(
             });
         }
     }
-    // The host validates every answer: a tree it refuses fails the test
-    // with the rule, and its repairs are named in the test's output.
-    match super::validate(&done.value) {
-        Ok(checked) => {
-            for diagnostic in &checked.diagnostics {
-                eprintln!(
-                    "the host repairs the answer to {query:?}: {:?} at {}: {}",
-                    diagnostic.kind, diagnostic.path, diagnostic.detail
+    // The host validates every answer: a tree it refuses or repairs fails
+    // the test, naming the rule or the repairs.
+    match answer::checked_trees(&done.value) {
+        Ok(trees) => {
+            if let Some(rows) = &trees.rows {
+                check_repairs(
+                    &format!("the rows of the answer to {query:?}"),
+                    &rows.diagnostics,
+                    rows.omitted,
+                );
+            }
+            if let Some(inline) = &trees.inline {
+                check_repairs(
+                    &format!("the inline view of the answer to {query:?}"),
+                    &inline.diagnostics,
+                    inline.omitted,
                 );
             }
         }
@@ -641,6 +649,45 @@ pub(super) fn fail_on_unknown_views(effects: &[Effect]) {
 fn checked<M>(cmd: Cmd<M>) -> Cmd<M> {
     fail_on_unknown_views(cmd.effects());
     cmd
+}
+
+/// The host shows a repaired tree, which is not the one the gadget sent,
+/// so a repair fails the test unless the test allows repairs. Each one is
+/// recorded first, so `testing::repairs()` lists it either way. `tree`
+/// names the tree as the failure does, `omitted` counts the repairs the
+/// validator did not keep.
+pub(super) fn check_repairs(tree: &str, diagnostics: &[Diagnostic], omitted: usize) {
+    if diagnostics.is_empty() {
+        return;
+    }
+    let allowed = state::with(|s| {
+        s.repairs
+            .extend(diagnostics.iter().map(|diagnostic| Repair {
+                tree: tree.to_owned(),
+                diagnostic: diagnostic.clone(),
+            }));
+        s.allow_repairs
+    });
+    if allowed {
+        return;
+    }
+    let mut cases: Vec<String> = diagnostics
+        .iter()
+        .map(|diagnostic| {
+            format!(
+                "{:?} at {}: {}",
+                diagnostic.kind, diagnostic.path, diagnostic.detail
+            )
+        })
+        .collect();
+    if omitted > 0 {
+        cases.push(format!("and {omitted} more"));
+    }
+    panic!(
+        "the host repairs {tree}: {}. A test about a repair allows it with \
+         Fakes::current().allow_repairs(true) after testing::start",
+        cases.join("; ")
+    );
 }
 
 pub(super) fn fail_on_drops(dropped: &[Dropped]) {

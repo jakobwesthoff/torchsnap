@@ -7,8 +7,8 @@
 
 use serde::Serialize;
 use torchsnap_gadget_ui::ui::{
-    self, Caps, Diagnostic, FactValue, Refusal, RefusalKind, ValidInline, ValidKind, ValidNode,
-    ValidResults,
+    self, Caps, Checked, Diagnostic, FactValue, Refusal, RefusalKind, ValidInline, ValidKind,
+    ValidNode, ValidResults,
 };
 use torchsnap_gadget_ui::{Icon, SearchResponse};
 
@@ -23,8 +23,11 @@ pub struct Validated {
     pub inline: Option<ValidInline<Icon>>,
     /// The repairs the validator made to both trees, such as a cut text or
     /// a dropped highlight. The host shows the repaired trees and writes
-    /// these to the gadget's console.
+    /// these to the gadget's console. The validator keeps the first 16 of
+    /// each tree.
     pub diagnostics: Vec<Diagnostic>,
+    /// How many further repairs the validator counted but did not keep.
+    pub omitted: usize,
 }
 
 /// Check `response` as the host does after the gadget's `search`: the
@@ -32,7 +35,38 @@ pub struct Validated {
 /// tree is the host's refusal, with the rule it broke; the host then shows
 /// none of that tree.
 pub fn validate<M: Serialize>(response: &SearchResponse<M>) -> Result<Validated, Refusal> {
+    let trees = checked_trees(response)?;
     let mut diagnostics = Vec::new();
+    let mut omitted = 0;
+    let rows = trees.rows.map(|checked| {
+        diagnostics.extend(checked.diagnostics);
+        omitted += checked.omitted;
+        checked.value
+    });
+    let inline = trees.inline.map(|checked| {
+        diagnostics.extend(checked.diagnostics);
+        omitted += checked.omitted;
+        checked.value
+    });
+    Ok(Validated {
+        rows,
+        inline,
+        diagnostics,
+        omitted,
+    })
+}
+
+/// Both trees of a search answer as the validator checked them, each with
+/// its own repairs: the host names the tree a repair belongs to.
+pub(super) struct CheckedTrees {
+    pub rows: Option<Checked<ValidResults<Icon>>>,
+    pub inline: Option<Checked<ValidInline<Icon>>>,
+}
+
+/// Encode and check both trees of `response` with [`Caps::HOST`].
+pub(super) fn checked_trees<M: Serialize>(
+    response: &SearchResponse<M>,
+) -> Result<CheckedTrees, Refusal> {
     let rows = match &response.results {
         None => None,
         Some(rows) => {
@@ -43,24 +77,14 @@ pub fn validate<M: Serialize>(response: &SearchResponse<M>) -> Result<Validated,
                     detail: format!("the row `{}`: {}", dropped.key, dropped.error),
                 });
             }
-            let checked = ui::validate_results(&encoded.tree, &Caps::HOST)?;
-            diagnostics.extend(checked.diagnostics);
-            Some(checked.value)
+            Some(ui::validate_results(&encoded.tree, &Caps::HOST)?)
         }
     };
     let inline = match &response.inline {
         None => None,
-        Some(inline) => {
-            let checked = inline.validate_with(|message| data::encode(message))?;
-            diagnostics.extend(checked.diagnostics);
-            Some(checked.value)
-        }
+        Some(inline) => Some(inline.validate_with(|message| data::encode(message))?),
     };
-    Ok(Validated {
-        rows,
-        inline,
-        diagnostics,
-    })
+    Ok(CheckedTrees { rows, inline })
 }
 
 /// The inline view as indented text, as the host receives it: one line

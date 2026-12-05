@@ -13,6 +13,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use torchsnap_gadget_ui::ui::Diagnostic;
 use torchsnap_gadget_ui::wire::WireTree;
 
 use crate::logging::{Field, Level};
@@ -29,6 +30,15 @@ pub struct LogRecord {
     pub message: String,
     pub fields: Vec<Field>,
     pub duration: Option<u64>,
+}
+
+/// One repair the host's validator made to a tree a driver checked.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Repair {
+    /// Which tree, as a failure names it: `the inline view of the answer
+    /// to "2+2"`, `the catalog`, `the tree of the view calc`.
+    pub tree: String,
+    pub diagnostic: Diagnostic,
 }
 
 /// One call the opener fake recorded.
@@ -143,6 +153,10 @@ pub(crate) struct State {
     pub next_session: u64,
     /// The names of the views the started gadget lists.
     pub views: Vec<String>,
+    /// Whether a tree the host repairs passes the drivers.
+    pub allow_repairs: bool,
+    /// Every repair the drivers saw, oldest first.
+    pub repairs: Vec<Repair>,
 }
 
 impl Default for State {
@@ -173,6 +187,8 @@ impl Default for State {
             notified: Vec::new(),
             next_session: 0,
             views: Vec::new(),
+            allow_repairs: false,
+            repairs: Vec::new(),
         }
     }
 }

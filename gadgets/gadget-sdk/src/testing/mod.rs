@@ -60,7 +60,7 @@ pub use answer::{Validated, content_text, dump, validate};
 pub use driver::*;
 pub use session::{TestSession, open};
 use state::Held;
-pub use state::{LogRecord, Opened, StartedRequest};
+pub use state::{LogRecord, Opened, Repair, StartedRequest};
 
 /// The text of the error a fake returns for a call nobody faked.
 pub(crate) fn not_faked(call: &str) -> String {
@@ -259,9 +259,34 @@ impl Fakes {
     pub fn notified(&self) -> Vec<(Option<u64>, String)> {
         state::with(|s| s.notified.clone())
     }
+
+    // ---- repairs --------------------------------------------
+
+    /// Let the drivers pass a tree the host repairs (or fail the test
+    /// again). A repair is anything the host's validator reports about a
+    /// tree it accepts and shows: data it cuts or drops, a node or property
+    /// it ignores, a value it clamps, content taller than its frame. The
+    /// user sees the repaired tree, so a test fails on a repair unless it
+    /// is about one. It lasts until the next fresh state (`testing::start`,
+    /// `testing::fakes()`), so a test sets it after `testing::start`.
+    pub fn allow_repairs(&self, allowed: bool) {
+        state::with(|s| s.allow_repairs = allowed);
+    }
+
+    /// Every repair the drivers saw on these fakes, oldest first, also in
+    /// a test that allows them: the first 16 of each tree, as the host
+    /// keeps them.
+    pub fn repairs(&self) -> Vec<Repair> {
+        state::with(|s| s.repairs.clone())
+    }
 }
 
 /// The last text the gadget wrote to the clipboard fake.
 pub fn clipboard_text() -> Option<String> {
     Fakes::current().clipboard_text()
+}
+
+/// Every repair the drivers saw on the fakes of this thread, oldest first.
+pub fn repairs() -> Vec<Repair> {
+    Fakes::current().repairs()
 }
