@@ -409,10 +409,8 @@ gadget's section in Settings, `open-view` calls
 `HostServices::show_launcher_with_gadget_view`, and `refresh-search`,
 `report-problem` and `clear-problem` go to the host as from any call. Every other effect is
 dropped with a `gadget.effect` warn record. A failed call is an error
-record `gadget.shortcut`.
-<!-- docs-rewrite: changes with U4 -->
-No window draws gadget views yet, so the app logs the request for a
-view (ADR 0078).
+record `gadget.shortcut`. The app shows the launcher on the view the
+request names, with its argument and query (ADR 0124).
 
 ### Shortcut reactor
 

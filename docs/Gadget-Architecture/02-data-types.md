@@ -245,7 +245,6 @@ variant effect {
 }
 ```
 
-<!-- docs-rewrite: changes with U4 (open-view) -->
 `GadgetHost::execute` holds the effects of a result action against the
 result entry point (`apply_effects` in `gadget_host.rs`). It keeps
 `dismiss`, `open-view` and `show-message` for the launcher, runs
@@ -256,15 +255,15 @@ on `refresh-search`. An action of an inline view takes the same path
 `refresh-search`, `report-problem` and `clear-problem`. Every other
 effect is dropped with one `gadget.effect` warn record per kind. The launcher adapter turns the kept effects into
 its `PostAction` (`convert_effects`): `dismiss` hides the launcher, and
-`open-view` shows the footer note that the view is not available yet
-(ADR 0078). A `show-message` is the action's failure: the launcher shows
+`open-view` opens the gadget's view on top of the result list, or says
+`<gadget>: this view is not available` for one the gadget does not list
+(ADR 0124). A `show-message` is the action's failure: the launcher shows
 `<entry title> failed: <text>` in its footer. The table of every entry
 point is in the author guide,
 [Effects](../api/gadget-development.md#effects).
 
-<!-- docs-rewrite: changes with U4 -->
-`view-request` carries `view`, `argument`, `query` and `props`. No
-window draws gadget views yet.
+`view-request` carries `view`, `argument`, `query` and `props`; the
+launcher opens the view with the argument and the query (ADR 0124).
 
 A failure of the call itself (an `err` from `update`, a trap, a call
 that does not answer in time) reaches the launcher as the error of the

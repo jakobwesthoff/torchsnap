@@ -6,17 +6,17 @@ The host (the `torchsnap-core` crate) loads them at runtime, mediates
 every capability they reach for, and streams their search results to
 the launcher.
 
-<!-- docs-rewrite: changes with U4, U6 and U7 (each takes the WIT's next version) -->
-The WIT is two packages, both at 0.8.0 (ADR 0117). `torchsnap:host`
+<!-- docs-rewrite: changes with U7 (the WIT's next version) -->
+The WIT is two packages, both at 0.9.0 (ADR 0117). `torchsnap:host`
 (`wit/deps/host/host.wit`) holds the services a gadget imports and uses
 no gadget type. `torchsnap:gadget` holds the gadget's exports and the
 types they share. Until the packages reach 1.0.0, each change to a
 package's WIT takes its next minor, and the bundled gadgets, the other
 gadgets of the `gadgets/` workspace and the test fixtures are rebuilt
 with it (ADR 0115). `HOST_GADGET_API` (`wasm/manifest/api.rs`) is the
-`major.minor` both packages share, `"0.8"`. The Rust SDK crate
+`major.minor` both packages share, `"0.9"`. The Rust SDK crate
 `torchsnap-gadget-sdk` and the model crate `torchsnap-gadget-ui` carry
-the same version, 0.8.0 (ADR 0056).
+the same version, 0.9.0 (ADR 0056).
 
 A small number of capabilities (clipboard, app launcher, system
 preferences, system commands) still ship as **Builtin** native Rust
@@ -63,20 +63,20 @@ From `torchsnap-gadget.wit`:
 
 ```
 world gadget {
-  import torchsnap:host/logging@0.8.0;
-  import torchsnap:host/clipboard@0.8.0;
-  import torchsnap:host/sql-storage@0.8.0;
-  import torchsnap:host/frecency@0.8.0;
-  import torchsnap:host/settings@0.8.0;
-  import torchsnap:host/opener@0.8.0;
-  import torchsnap:host/http-types@0.8.0;
-  import torchsnap:host/filesystem@0.8.0;
-  import torchsnap:host/assets@0.8.0;
-  import torchsnap:host/command-types@0.8.0;
-  import torchsnap:host/platform@0.8.0;
-  import torchsnap:host/path-resolver@0.8.0;
-  import torchsnap:host/website-metadata@0.8.0;
-  import torchsnap:host/requests@0.8.0;
+  import torchsnap:host/logging@0.9.0;
+  import torchsnap:host/clipboard@0.9.0;
+  import torchsnap:host/sql-storage@0.9.0;
+  import torchsnap:host/frecency@0.9.0;
+  import torchsnap:host/settings@0.9.0;
+  import torchsnap:host/opener@0.9.0;
+  import torchsnap:host/http-types@0.9.0;
+  import torchsnap:host/filesystem@0.9.0;
+  import torchsnap:host/assets@0.9.0;
+  import torchsnap:host/command-types@0.9.0;
+  import torchsnap:host/platform@0.9.0;
+  import torchsnap:host/path-resolver@0.9.0;
+  import torchsnap:host/website-metadata@0.9.0;
+  import torchsnap:host/requests@0.9.0;
   import tree;             // type-only
   import ui-types;         // type-only
   import catalog;          // publish (the gadget's always-on entries)
@@ -384,11 +384,14 @@ as a `Note` for the footer; `Done` terminates the stream. See
 
 ## Gadget views and settings pages
 
-<!-- docs-rewrite: changes with U4 (launcher views) -->
-The one view a gadget draws in the launcher is its inline view above
-the results: display nodes in a frame, behind the `inline-view`
-permission, one winner per search (ADR 0114, ADR 0120). A gadget is
-Rust plus `manifest.toml`, with no `frontend/` folder (ADR 0078).
+A gadget draws in the launcher in two ways (ADR 0114). Its inline view
+stands above the results: display nodes in a frame, behind the
+`inline-view` permission, one winner per search (ADR 0120). Its views
+take the result list's place: each is a session in the Elm shape that
+the gadget lists in `define_gadget!(.., views: [..])` and exports
+through the `ui` interface, opened by its prefix, by an action, by a
+shortcut or by another view (ADR 0124). A gadget is Rust plus
+`manifest.toml`, with no `frontend/` folder (ADR 0078).
 
 A gadget's settings page is data (ADR 0077). Its `stats` items call
 `Gadget::stats` and its `action` items `Gadget::settings_action`. For a

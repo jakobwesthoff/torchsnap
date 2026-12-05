@@ -13,10 +13,10 @@ gadget exports and the types the exports share (ADR 0117). The Rust SDK
 types in front of them. When this guide and the WIT disagree, the WIT
 wins.
 
-<!-- docs-rewrite: changes with U4, U6 and U7 (each takes the WIT's next version) -->
-The gadget API is at version 0.8: both packages, the SDK crate
+<!-- docs-rewrite: changes with U7 (the WIT's next version) -->
+The gadget API is at version 0.9: both packages, the SDK crate
 `torchsnap-gadget-sdk` and the model crate `torchsnap-gadget-ui` are
-`0.8.0` (ADR 0056), and a manifest declares `api = "0.8"`. Until the
+`0.9.0` (ADR 0056), and a manifest declares `api = "0.9"`. Until the
 packages reach 1.0.0, every
 change to a package's WIT takes its next minor version, and a gadget
 built against the previous minor no longer loads: rebuild it against the
@@ -764,10 +764,10 @@ launcher does next:
   for a view, and of several messages it shows the first. The test
   drivers fail an action that returns a message beside any other
   effect, so return the message alone.
-- `Cmd::open_view(..)` asks for a view of the gadget.
-  <!-- docs-rewrite: changes with U4 -->
-  No window draws gadget views yet: the launcher stays open and shows
-  `<entry title>: view not available yet` in its footer.
+- `Cmd::open_view(..)` opens a view of the gadget in the result list's
+  place (ADR 0124). Escape on an empty field brings the result list back
+  with its query and the row the action ran on. A view the gadget does
+  not list shows `<gadget>: this view is not available` in the footer.
 
 An action that has work to wait for (a request, a command) answers at
 once, usually with `Cmd::dismiss()`, and starts that work as a task in
@@ -818,11 +818,9 @@ under [Work that takes time](#work-that-takes-time), the settings page
 action under [Settings page](#settings-page).
 
 A shortcut has no open launcher: `open-settings` opens the gadget's
-section in Settings, and `open-view` asks the host to show the launcher
-with the view.
-<!-- docs-rewrite: changes with U4 -->
-No window draws gadget views yet, so a shortcut's `open-view` shows
-nothing; the app logs the request.
+section in Settings, and `open-view` shows the launcher on the view, with
+the request's argument and query; Escape on its empty field closes the
+launcher.
 
 ---
 
@@ -1356,7 +1354,7 @@ description = "Short one-liner"
 version     = "0.1.0"
 wasm        = "mygadget_gadget.wasm" # gadget-relative path to the component
 icon        = "heroicons:bolt"       # or "emoji:🧮", a data URL, or a gadget-relative path to a WebP image
-api         = "0.8"                  # optional; written by `just build-gadget`
+api         = "0.9"                  # optional; written by `just build-gadget`
 level       = 1                      # optional; written by `just build-gadget`
 ```
 
@@ -1373,7 +1371,7 @@ Install an updated version of the gadget.", and the install review
 refuses it with the same sentence. A gadget built for a newer API than
 the host's reads "<Gadget> needs a newer version of Torchsnap. Update
 Torchsnap." The log gets a warn record for the gadget's developer with
-the versions: "built for gadget API 0.7, this Torchsnap needs 0.8,
+the versions: "built for gadget API 0.8, this Torchsnap needs 0.9,
 rebuild the gadget against the current SDK". Without `api` the host
 reads the version from a versioned import of another API, such as
 `torchsnap:gadget/...@0.3.0`, and shows the same message.
@@ -2343,7 +2341,7 @@ description = "Evaluate math expressions with history tracking"
 version = "0.1.0"
 wasm = "calculator_gadget.wasm"
 icon = "heroicons:calculator"
-api = "0.8"
+api = "0.9"
 level = 1
 
 [permissions]
