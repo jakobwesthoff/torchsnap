@@ -307,7 +307,7 @@ launcher's frontend for these, so the answer can take up to two seconds.
 |-------|------|-------------|
 | `query` | string | Text in the search input. A gadget can change it without a new search, so it can differ from the text the results belong to |
 | `searching` | boolean | The last search started has not finished |
-| `results` | array | The result list on screen, in display order: `source`, `id`, `title`, `subtitle` (string or null). Empty while a gadget view replaces the list |
+| `results` | array | The result list on screen, in display order: `source`, `id`, `title`, `subtitle` (string or null) and, in the GPUI build, `icon` (`asset:<path>`, `heroicon:<name>` or `emoji:<text>`, or null) and `actions` (the filled slots, such as `primary` or `reveal`). Empty while a gadget view replaces the list |
 | `selectedIndex` | number or null | Index into `results`; `null` when no list is shown, the inline view holds the selection, or nothing is selected |
 | `inlineView` | object or null | The inline gadget view above the list: `gadgetId`, `view` |
 | `inlineViewSelected` | boolean | The inline view holds the selection |

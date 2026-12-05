@@ -116,6 +116,14 @@ pub fn slot_context_key(slot: ActionSlot) -> &'static str {
     }
 }
 
+/// The slot's name on the control channel: its context key without the
+/// `slot_` prefix.
+pub fn slot_name(slot: ActionSlot) -> &'static str {
+    slot_context_key(slot)
+        .strip_prefix("slot_")
+        .expect("every context key starts with slot_")
+}
+
 /// What the launcher shows for an action: the gadget's label, else the
 /// slot's default, else the entry title. `primary` and `secondary` have no
 /// default because their meaning differs per gadget.
@@ -267,6 +275,22 @@ mod tests {
         keys.sort();
         keys.dedup();
         assert_eq!(keys.len(), ALL_SLOTS.len());
+    }
+
+    #[test]
+    fn slot_names_drop_the_context_prefix() {
+        let names: Vec<&str> = ALL_SLOTS.iter().map(|slot| slot_name(*slot)).collect();
+        assert_eq!(
+            names,
+            [
+                "primary",
+                "secondary",
+                "copy",
+                "reveal",
+                "delete",
+                "open_settings"
+            ]
+        );
     }
 
     #[test]
