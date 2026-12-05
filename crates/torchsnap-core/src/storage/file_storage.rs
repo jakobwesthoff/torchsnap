@@ -115,6 +115,7 @@ impl FileStorage {
     ///
     /// Useful for scoping storage per gadget or per content type
     /// without creating a whole new directory tree.
+    #[must_use]
     pub fn scoped(&self, subdir: &str) -> Self {
         Self {
             base_dir: self.base_dir.join(subdir),

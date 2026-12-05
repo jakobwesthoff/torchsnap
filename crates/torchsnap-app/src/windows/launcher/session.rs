@@ -75,11 +75,13 @@ impl LauncherWindow {
 
     /// Runs the jobs on GPUI's test executor, which a test steps itself.
     #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
     pub fn on_test_executor(mut self) -> Self {
         self.jobs = self.jobs.on_test_executor();
         self
     }
 
+    #[must_use]
     pub fn with_gadgets(mut self, gadgets: Entity<GadgetsModel>) -> Self {
         self.gadgets = Some(gadgets);
         self

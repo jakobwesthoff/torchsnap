@@ -43,6 +43,7 @@ impl Log {
     }
 
     /// A handle whose records are all about this gadget.
+    #[must_use]
     pub fn for_gadget(&self, id: &str) -> Log {
         Log {
             gadget: Some(Arc::from(id)),
@@ -51,6 +52,7 @@ impl Log {
     }
 
     /// A handle whose records are all written under this operation.
+    #[must_use]
     pub fn with_op(&self, op: Option<OpId>) -> Log {
         Log { op, ..self.clone() }
     }

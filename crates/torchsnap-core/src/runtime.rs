@@ -358,6 +358,7 @@ impl ImagePool {
     }
 
     /// The pool with `grace` in place of [`START_GRACE`].
+    #[must_use]
     pub fn with_start_grace(mut self, grace: Duration) -> Self {
         self.grace = grace;
         self

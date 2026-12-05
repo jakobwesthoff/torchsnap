@@ -76,3 +76,4 @@ tokio = { version = "1.50.0", features = ["macros", "rt"] }
 let_underscore_must_use = "deny"
 map_err_ignore = "deny"
 unused_result_ok = "deny"
+return_self_not_must_use = "warn"

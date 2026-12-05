@@ -124,6 +124,7 @@ impl MainThread {
     }
 
     /// The same queue with another `ask` timeout, for tests.
+    #[must_use]
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self

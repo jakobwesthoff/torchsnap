@@ -49,6 +49,7 @@ impl StagingArea {
     }
 
     #[cfg(test)]
+    #[must_use]
     pub fn with_limit(mut self, max_bytes: u64) -> Self {
         self.max_bytes = max_bytes;
         self

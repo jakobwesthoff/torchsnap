@@ -114,6 +114,7 @@ pub struct LogContext {
 
 impl LogContext {
     /// The same context writing its console records through `console`.
+    #[must_use]
     pub fn with_console(self, console: crate::console::Log) -> Self {
         Self { console, ..self }
     }

@@ -71,6 +71,7 @@ impl LauncherJobs {
 
     /// The same jobs with an icon deadline of `deadline`.
     #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
     pub fn with_icon_deadline(self, deadline: Duration) -> Self {
         Self {
             icon_deadline: deadline,
@@ -80,6 +81,7 @@ impl LauncherJobs {
 
     /// The same jobs on GPUI's test executor.
     #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
     pub fn on_test_executor(self) -> Self {
         Self {
             pool: BlockingPool::TestExecutor,

@@ -78,6 +78,7 @@ impl SettingsInit {
     ///     .ensure("retentionDays", 30)
     ///     .ensure("trackImages", true)
     /// ```
+    #[must_use]
     pub fn ensure(mut self, key: &str, default: impl Into<Value>) -> Self {
         self.entries
             .entry(key.to_string())

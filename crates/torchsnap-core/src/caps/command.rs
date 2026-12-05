@@ -280,6 +280,7 @@ impl CommandCap {
     /// Write this capability's records through `console`, the
     /// gadget's handle, and write the notes of the load-time check
     /// that were waiting for it.
+    #[must_use]
     pub fn with_console(mut self, console: Log) -> Self {
         for note in self.load_notes.drain(..) {
             console.write(Level::Warn, "gadget.cap.command", note, Vec::new(), None);

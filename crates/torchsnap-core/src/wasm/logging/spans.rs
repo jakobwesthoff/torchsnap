@@ -338,12 +338,14 @@ impl SpanBuilder {
     // because `SpanGuard::child` covers the common case of nesting under
     // a guard already in hand.
     #[allow(dead_code)]
+    #[must_use]
     pub fn parent(mut self, parent_id: u64) -> Self {
         self.parent_id = Some(parent_id);
         self
     }
 
     /// Add a metadata key-value pair.
+    #[must_use]
     pub fn meta(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.metadata.push((key.into(), value.into()));
         self

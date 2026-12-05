@@ -259,12 +259,14 @@ impl PageView {
 
     /// Draws `shortcut` items through `renderer`. Without one they show
     /// their stored accelerator as text.
+    #[must_use]
     pub fn with_shortcut_renderer(mut self, renderer: ShortcutRenderer) -> Self {
         self.shortcut = Some(renderer);
         self
     }
 
     /// Opens links through `opener` instead of the system's.
+    #[must_use]
     pub fn with_link_opener(mut self, opener: LinkOpener) -> Self {
         self.open_link = opener;
         self

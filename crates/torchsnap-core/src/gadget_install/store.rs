@@ -68,6 +68,7 @@ mod memory {
             }
         }
 
+        #[must_use]
         pub fn failing_save(mut self) -> Self {
             self.fail_save = true;
             self

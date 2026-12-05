@@ -133,12 +133,14 @@ impl<C> EntryActions<C> {
     }
 
     /// The Enter action. The launcher has no default label for it.
+    #[must_use]
     pub fn primary(mut self, label: impl Into<String>, command: C) -> Self {
         self.primary = Some(Action::labeled(label, command));
         self
     }
 
     /// The Cmd+Enter action. The launcher has no default label for it.
+    #[must_use]
     pub fn secondary(mut self, label: impl Into<String>, command: C) -> Self {
         self.secondary = Some(Action::labeled(label, command));
         self

@@ -40,6 +40,7 @@ impl HostSource {
 
     /// Answers a key that is missing or holds the wrong type with
     /// `defaults`, which is what the host does for its own keys.
+    #[must_use]
     pub fn with_defaults(mut self, defaults: HashMap<String, Value>) -> Self {
         self.defaults = defaults;
         self

@@ -46,11 +46,13 @@ impl LauncherNotice {
 
     /// Names the notice's elements `<ids>`, `<ids>-text`, `<ids>-open` and
     /// `<ids>-dismiss`, for a second kind of notice.
+    #[must_use]
     pub fn ids(mut self, ids: &'static str) -> Self {
         self.ids = ids;
         self
     }
 
+    #[must_use]
     pub fn open_label(mut self, label: impl Into<SharedString>) -> Self {
         self.open_label = label.into();
         self
@@ -58,16 +60,19 @@ impl LauncherNotice {
 
     /// The full text for assistive technology, when the visible line is
     /// shorter than what the notice has to say.
+    #[must_use]
     pub fn description(mut self, description: impl Into<SharedString>) -> Self {
         self.description = Some(description.into());
         self
     }
 
+    #[must_use]
     pub fn on_open(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_open = Some(Rc::new(handler));
         self
     }
 
+    #[must_use]
     pub fn on_dismiss(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_dismiss = Some(Rc::new(handler));
         self
