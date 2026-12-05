@@ -12,6 +12,7 @@ use gpui::{
     App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, px, size,
 };
 use image::RgbaImage;
+use torchsnap_gadget_ui::ui::layout::ROW_HEIGHT;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 use torchsnap_ui::theme::Theme;
@@ -278,8 +279,9 @@ fn launcher_inline(
 // Gadget views
 // =========================================================
 
-/// Opens the calculator's view behind `=` and keeps its sink for the
-/// scene to deliver the view's messages.
+/// Opens the view a scene's query names, the calculator's behind `=`, an
+/// emoji picker's behind `:` and a notes list behind `notes `, and keeps its
+/// sink for the scene to deliver the view's messages.
 #[derive(Default)]
 struct ViewFixtureBackend {
     sink: std::sync::Mutex<Option<crate::ports::launcher::ViewSink>>,
@@ -324,14 +326,19 @@ impl LauncherPort for ViewFixtureBackend {
     }
 
     fn route(&self, query: &str) -> crate::ports::launcher::Route {
-        if query.starts_with('=') {
-            crate::ports::launcher::Route::View {
-                gadget: "calculator".into(),
-                view: "calc".into(),
-                prefix: "=".into(),
-            }
+        let (gadget, view, prefix) = if query.starts_with('=') {
+            ("calculator", "calc", "=")
+        } else if query.starts_with(':') {
+            ("emoji-picker", "picker", ":")
+        } else if query.starts_with("notes ") {
+            ("notes", "list", "notes ")
         } else {
-            crate::ports::launcher::Route::Plain
+            return crate::ports::launcher::Route::Plain;
+        };
+        crate::ports::launcher::Route::View {
+            gadget: gadget.into(),
+            view: view.into(),
+            prefix: prefix.into(),
         }
     }
 
@@ -387,6 +394,26 @@ enum ViewScene {
     Error,
     /// A destructive Delete waits for the user's confirmation.
     Confirm,
+    /// A list of 10 000 scrolled to place 5 000, which the tree does not
+    /// hold, past the wait before its stand-ins draw.
+    Placeholders,
+    /// An emoji grid with its third cell selected and named by the caption.
+    Grid,
+    /// A list of double-height rows with long subtitles.
+    RowsDouble,
+}
+
+/// The query that opens the view `scene` shows.
+fn scene_query(scene: ViewScene) -> &'static str {
+    match scene {
+        ViewScene::Calc | ViewScene::Busy | ViewScene::Error => "=2+2",
+        ViewScene::Grid => ":sea",
+        ViewScene::Sections
+        | ViewScene::Empty
+        | ViewScene::Confirm
+        | ViewScene::Placeholders
+        | ViewScene::RowsDouble => "notes ",
+    }
 }
 
 /// The tree of `scene`, as the host's validator passes it.
@@ -433,6 +460,90 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
                 .section("Older", &older, |(title, _)| *title, row)
                 .into()
         }
+        ViewScene::Placeholders => {
+            let letters: Vec<String> = (0..10_000).map(|n| format!("Note {n}")).collect();
+            let request = torchsnap_gadget_ui::window::WindowRequest {
+                start: 0,
+                count: 50,
+                ..torchsnap_gadget_ui::window::WindowRequest::default()
+            };
+            let tree = torchsnap_gadget_ui::window::scope(request, || {
+                let node: ui::Node<String> = ui::list("Notes")
+                    .items(
+                        &letters,
+                        |name| name.as_str(),
+                        |name| {
+                            ui::item(name.as_str(), name.as_str())
+                                .subtitle("Edited 2 hours ago")
+                                .primary("Open", format!("open {name}"))
+                        },
+                    )
+                    .into();
+                node.validate_view_with(|message| Ok(message.clone()))
+                    .expect("the fixture is valid")
+                    .value
+            });
+            return Arc::new(tree.map_icons(&mut |_| None));
+        }
+        ViewScene::Grid => {
+            let emoji = [
+                ("🦀", "crab"),
+                ("🐙", "octopus"),
+                ("🦑", "squid"),
+                ("🐠", "tropical fish"),
+                ("🐡", "blowfish"),
+                ("🐬", "dolphin"),
+                ("🐳", "spouting whale"),
+                ("🦭", "seal"),
+                ("🐚", "spiral shell"),
+                ("🪸", "coral"),
+                ("🦐", "shrimp"),
+                ("🦞", "lobster"),
+                ("🐟", "fish"),
+                ("🦈", "shark"),
+            ];
+            ui::grid("Emoji", ui::CellSize::Small, ui::Aspect::Square)
+                .items(
+                    &emoji,
+                    |(glyph, _)| *glyph,
+                    |(glyph, name)| {
+                        ui::item(*glyph, format!(":{}:", name.replace(' ', "_")))
+                            .subtitle(*name)
+                            .icon(torchsnap_gadget_ui::Icon::Emoji((*glyph).to_owned()))
+                            .primary("Copy to Clipboard", format!("copy {glyph}"))
+                    },
+                )
+                .into()
+        }
+        ViewScene::RowsDouble => {
+            let notes = [
+                (
+                    "Standup notes",
+                    "Agenda for Thursday: the launcher views, the grid of emoji and what the detail pane shows",
+                ),
+                (
+                    "Grocery list",
+                    "Apples, oat milk, coffee beans, the good bread from the corner bakery",
+                ),
+                (
+                    "Trip ideas",
+                    "A week by the sea in May, or the mountains in September when it is quiet",
+                ),
+            ];
+            ui::list("Notes")
+                .rows(ui::RowSize::Double)
+                .items(
+                    &notes,
+                    |(title, _)| *title,
+                    |(title, body)| {
+                        ui::item(*title, *title)
+                            .subtitle(*body)
+                            .icon(torchsnap_gadget_ui::Icon::HeroIcon("document-text".into()))
+                            .primary("Open", format!("open {title}"))
+                    },
+                )
+                .into()
+        }
         ViewScene::Empty => {
             let nothing: [(&str, &str); 0] = [];
             ui::list("Notes")
@@ -455,6 +566,7 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
             .value
             .map_icons(&mut |icon| match icon {
                 torchsnap_gadget_ui::Icon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
+                torchsnap_gadget_ui::Icon::Emoji(glyph) => Some(EntryIcon::Emoji(glyph)),
                 _ => None,
             }),
     )
@@ -481,7 +593,7 @@ fn scene_update(
     }
 }
 
-/// The launcher on the calculator's view, showing `scene`.
+/// The launcher on the view `scene` shows, opened by its query.
 fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
     let backend = Arc::new(ViewFixtureBackend::default());
     let in_setup = Arc::clone(&backend);
@@ -507,7 +619,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
         drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
             handle
                 .update(cx, |launcher, window, cx| {
-                    launcher.set_query("=2+2", window, cx);
+                    launcher.set_query(scene_query(scene), window, cx);
                 })
                 .expect("the window is open");
             cx.run_until_parked();
@@ -540,8 +652,49 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                         1,
                     ));
                 }
-                ViewScene::Calc | ViewScene::Sections | ViewScene::Empty => {
+                ViewScene::Calc
+                | ViewScene::Sections
+                | ViewScene::Empty
+                | ViewScene::RowsDouble => {
                     backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                }
+                ViewScene::Placeholders => {
+                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    cx.run_until_parked();
+                    handle
+                        .update(cx, |launcher, _, cx| {
+                            launcher.scroll_view(5_000.0 * ROW_HEIGHT, cx);
+                        })
+                        .expect("the window is open");
+                    cx.run_until_parked();
+                    // As the busy scene does, the wait lies in the past.
+                    handle
+                        .update(cx, |launcher, _, cx| {
+                            let long_ago =
+                                cx.background_executor().now() - super::view::STAND_IN_AFTER * 2;
+                            if let Some(open) = launcher.view.as_mut() {
+                                open.missing_since = Some(long_ago);
+                            }
+                            cx.notify();
+                        })
+                        .expect("the window is open");
+                }
+                ViewScene::Grid => {
+                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    cx.run_until_parked();
+                    for _ in 0..2 {
+                        handle
+                            .update(cx, |_, window, cx| {
+                                window.dispatch_action(
+                                    Box::new(super::actions::MoveSelection(
+                                        super::actions::Step::Right,
+                                    )),
+                                    cx,
+                                );
+                            })
+                            .expect("the window is open");
+                        cx.run_until_parked();
+                    }
                 }
                 ViewScene::Confirm => {
                     backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
@@ -1189,6 +1342,66 @@ fn launcher_inline_long_dark() {
         &references(),
         "launcher-inline-long-dark",
         &launcher_inline(WindowAppearance::Dark, fixture_long_view, 0),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_placeholders_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-placeholders-light",
+        &launcher_view(WindowAppearance::Light, ViewScene::Placeholders),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_placeholders_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-placeholders-dark",
+        &launcher_view(WindowAppearance::Dark, ViewScene::Placeholders),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_grid_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-grid-light",
+        &launcher_view(WindowAppearance::Light, ViewScene::Grid),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_grid_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-grid-dark",
+        &launcher_view(WindowAppearance::Dark, ViewScene::Grid),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_rows_double_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-rows-double-light",
+        &launcher_view(WindowAppearance::Light, ViewScene::RowsDouble),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_rows_double_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-rows-double-dark",
+        &launcher_view(WindowAppearance::Dark, ViewScene::RowsDouble),
         Tolerance::EXACT,
     );
 }

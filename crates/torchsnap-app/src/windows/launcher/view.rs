@@ -230,7 +230,7 @@ pub(super) struct OpenedView {
     /// the same places are not asked for twice.
     asked_window: Option<(u32, u32)>,
     /// Since when the room shows a place the tree does not hold.
-    missing_since: Option<Instant>,
+    pub(super) missing_since: Option<Instant>,
     /// The scrollbar beside the view's room.
     pub(super) scrollbar: ViewScrollbar,
     /// Draws the stand-ins once a place has waited [`STAND_IN_AFTER`].
