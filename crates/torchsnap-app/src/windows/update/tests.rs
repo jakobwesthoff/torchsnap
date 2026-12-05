@@ -1,0 +1,602 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The update window's tests (architecture section 9.1): every button
+//! over the fake update port, the keys, the notes, the link and download
+//! calls, release after close, tab order and the fixed size.
+
+use std::sync::Arc;
+
+use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
+use torchsnap_core::updates::location::LocationProblem;
+use torchsnap_core::updates::release_notes::ReleaseNotes;
+use torchsnap_core::updates::state::{Available, InstallOutcome, Phase};
+use torchsnap_platform::fake::Fake;
+
+use super::*;
+use crate::app_state::AppState;
+use crate::shell::testing;
+use crate::test_support::update::{FakeUpdate, install_model};
+
+const DOWNLOAD_URL: &str = "https://example.invalid/Torchsnap.dmg";
+
+fn release(version: &str, date: Option<&str>, notes: &str) -> ReleaseNotes {
+    ReleaseNotes {
+        version: version.into(),
+        date: date.map(Into::into),
+        notes: notes.into(),
+    }
+}
+
+fn offer(problem: Option<LocationProblem>, gadgets: usize) -> Phase {
+    Phase::Available(Available {
+        installed: "0.16.0".into(),
+        version: "0.18.0".into(),
+        releases: vec![
+            release("0.18.0", Some("2026-12-01"), "### Added\n\n- A new gadget."),
+            release("0.17.0", None, "### Fixed\n\n- A crash."),
+        ],
+        pending_gadget_changes: gadgets,
+        location_problem: problem,
+        download_url: DOWNLOAD_URL.into(),
+    })
+}
+
+struct Rig {
+    fake: Arc<FakeUpdate>,
+    platform: Fake,
+}
+
+/// The app over a fake update port and the platform fakes, with the
+/// window registered but not open.
+fn app(phase: Phase, cx: &mut TestAppContext) -> Rig {
+    let fake = FakeUpdate::new(phase);
+    let platform = Fake::new();
+    let opener = platform.platform().opener;
+    let state_platform = platform.platform();
+    cx.update(|cx| {
+        cx.set_global(AppState::new(state_platform));
+        install_model(&fake, cx);
+        init_with(opener, cx);
+        cx.bind_keys(bindings());
+    });
+    Rig { fake, platform }
+}
+
+fn open(cx: &mut TestAppContext) -> (WindowHandle<UpdateWindow>, VisualTestContext) {
+    cx.update(|cx| registry::open(OpenRequest::Update, cx))
+        .expect("opens");
+    let handle = cx
+        .update(|cx| registry::window_handle::<UpdateWindow>(cx))
+        .expect("the window is open");
+    let visual = VisualTestContext::from_window(handle.into(), cx);
+    visual.run_until_parked();
+    (handle, visual)
+}
+
+fn is_open(cx: &mut TestAppContext) -> bool {
+    cx.update(|cx| registry::is_open(WindowId::Update, cx))
+}
+
+fn snapshot(handle: WindowHandle<UpdateWindow>, cx: &mut VisualTestContext) -> serde_json::Value {
+    handle
+        .read_with(cx, |window, cx| window.snapshot(cx))
+        .expect("the window is open")
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let bounds = cx.debug_bounds(selector).expect(selector);
+    cx.simulate_click(bounds.center(), Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn clipboard(cx: &mut VisualTestContext) -> Option<String> {
+    cx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+}
+
+// =========================================================
+// What each phase shows
+// =========================================================
+
+#[gpui::test]
+fn each_phase_shows_its_title_and_buttons(cx: &mut TestAppContext) {
+    let rig = app(Phase::Idle, cx);
+    let (handle, mut cx) = open(cx);
+    let cases = [
+        (Phase::Idle, "Check for Updates", vec!["Close", "Check Now"]),
+        (Phase::Checking, "Checking for updates...", vec!["Close"]),
+        (
+            Phase::UpToDate {
+                installed: "0.16.0".into(),
+            },
+            "You're up to date",
+            vec!["OK"],
+        ),
+        (
+            offer(None, 0),
+            "Torchsnap 0.18.0 is available",
+            vec!["Skip This Version", "Later", "Install and Restart"],
+        ),
+        (
+            Phase::Unsupported {
+                version: "0.18.0".into(),
+                needs_macos: "14.0".into(),
+            },
+            "Torchsnap 0.18.0 needs macOS 14.0",
+            vec!["OK"],
+        ),
+        (
+            Phase::Downloading {
+                version: "0.18.0".into(),
+                downloaded: 10,
+                total: Some(100),
+            },
+            "Downloading Torchsnap 0.18.0",
+            vec![],
+        ),
+        (
+            Phase::Installing {
+                version: "0.18.0".into(),
+            },
+            "Installing Torchsnap 0.18.0",
+            vec![],
+        ),
+        (
+            Phase::Failed {
+                message: "no network".into(),
+            },
+            "The update did not work",
+            vec!["Close", "Try Again"],
+        ),
+    ];
+    for (phase, title, buttons) in cases {
+        rig.fake.announce_phase(phase);
+        cx.run_until_parked();
+        let snapshot = snapshot(handle, &mut cx);
+        assert_eq!(snapshot["title"], title);
+        assert_eq!(snapshot["choices"], serde_json::json!(buttons));
+        assert!(cx.debug_bounds("update-title").is_some(), "{title}");
+    }
+}
+
+#[gpui::test]
+fn an_offer_lists_every_release_with_its_date_and_the_gadget_hint(cx: &mut TestAppContext) {
+    app(offer(None, 2), cx);
+    let (handle, mut cx) = open(cx);
+    assert_eq!(snapshot(handle, &mut cx)["releases"], 2);
+    assert!(cx.debug_bounds("update-release-0").is_some());
+    assert!(cx.debug_bounds("update-release-1").is_some());
+    assert!(cx.debug_bounds("update-hint").is_some(), "2 gadget changes");
+    let heading = handle
+        .read_with(&cx, |window, _| window.notes[0].heading.clone())
+        .expect("open");
+    assert_eq!(heading, "0.18.0 (2026-12-01)");
+}
+
+#[gpui::test]
+fn an_offer_without_pending_changes_shows_no_hint(cx: &mut TestAppContext) {
+    app(offer(None, 0), cx);
+    let (_, mut cx) = open(cx);
+    assert!(cx.debug_bounds("update-hint").is_none());
+}
+
+#[gpui::test]
+fn a_download_shows_a_percent_and_without_a_length_the_megabytes(cx: &mut TestAppContext) {
+    let rig = app(
+        Phase::Downloading {
+            version: "0.18.0".into(),
+            downloaded: 420,
+            total: Some(1000),
+        },
+        cx,
+    );
+    let (handle, mut cx) = open(cx);
+    assert!(cx.debug_bounds("update-progress").is_some());
+    assert_eq!(snapshot(handle, &mut cx)["progress"], "42%");
+    rig.fake.announce_phase(Phase::Downloading {
+        version: "0.18.0".into(),
+        downloaded: 5_000_000,
+        total: None,
+    });
+    cx.run_until_parked();
+    assert_eq!(snapshot(handle, &mut cx)["progress"], "5.0 MB");
+}
+
+#[gpui::test]
+fn a_new_offer_replaces_the_notes_and_leaving_the_offer_drops_them(cx: &mut TestAppContext) {
+    let rig = app(offer(None, 0), cx);
+    let (handle, mut cx) = open(cx);
+    rig.fake.announce_phase(Phase::Available(Available {
+        installed: "0.16.0".into(),
+        version: "0.19.0".into(),
+        releases: vec![release("0.19.0", None, "- One.")],
+        pending_gadget_changes: 0,
+        location_problem: None,
+        download_url: DOWNLOAD_URL.into(),
+    }));
+    cx.run_until_parked();
+    assert_eq!(snapshot(handle, &mut cx)["releases"], 1);
+    rig.fake.announce_phase(Phase::Checking);
+    cx.run_until_parked();
+    assert_eq!(snapshot(handle, &mut cx)["releases"], 0);
+}
+
+// =========================================================
+// Buttons
+// =========================================================
+
+#[gpui::test]
+fn check_now_and_try_again_start_a_manual_check(cx: &mut TestAppContext) {
+    let rig = app(Phase::Idle, cx);
+    let (_, mut cx) = open(cx);
+    click(&mut cx, "update-choice-check-now");
+    rig.fake.announce_phase(Phase::Failed {
+        message: "no network".into(),
+    });
+    cx.run_until_parked();
+    click(&mut cx, "update-choice-retry");
+    assert_eq!(rig.fake.calls(), ["check Manual", "check Manual"]);
+    assert!(is_open(&mut cx), "a check keeps the window");
+}
+
+#[gpui::test]
+fn install_asks_the_model_to_install_and_keeps_the_window(cx: &mut TestAppContext) {
+    let rig = app(offer(None, 0), cx);
+    rig.fake.set_install_outcome(InstallOutcome::Failed);
+    let (_, mut cx) = open(cx);
+    click(&mut cx, "update-choice-install");
+    assert_eq!(rig.fake.calls(), ["install"]);
+    assert!(is_open(&mut cx));
+}
+
+#[gpui::test]
+fn a_failed_install_stays_on_the_failure_with_a_retry(cx: &mut TestAppContext) {
+    let rig = app(offer(None, 0), cx);
+    let (handle, mut cx) = open(cx);
+    click(&mut cx, "update-choice-install");
+    rig.fake.announce_phase(Phase::Failed {
+        message: "Could not reach github.com.".into(),
+    });
+    cx.run_until_parked();
+    let snapshot = snapshot(handle, &mut cx);
+    assert_eq!(snapshot["state"], "failed");
+    assert_eq!(snapshot["primary"], "Try Again");
+    assert!(cx.debug_bounds("update-failure").is_some());
+}
+
+#[gpui::test]
+fn skip_this_version_skips_and_closes(cx: &mut TestAppContext) {
+    let rig = app(offer(None, 0), cx);
+    let (_, mut cx) = open(cx);
+    click(&mut cx, "update-choice-skip");
+    let mut calls = rig.fake.calls();
+    calls.sort();
+    assert_eq!(
+        calls,
+        ["skip", "window_closed"],
+        "the order of the two is free"
+    );
+    assert!(!is_open(&mut cx));
+}
+
+#[gpui::test]
+fn later_closes_and_tells_the_model_so_the_offer_stays(cx: &mut TestAppContext) {
+    let rig = app(offer(None, 0), cx);
+    let (_, mut cx) = open(cx);
+    let model = cx.update(|_, cx| crate::update::model(cx));
+    click(&mut cx, "update-choice-later");
+    assert!(!is_open(&mut cx));
+    assert_eq!(rig.fake.calls(), ["window_closed"]);
+    assert_eq!(
+        model.read_with(&cx, |model, _| model.phase().clone()),
+        offer(None, 0),
+        "the offer stays"
+    );
+}
+
+#[gpui::test]
+fn ok_closes_the_window(cx: &mut TestAppContext) {
+    let rig = app(
+        Phase::UpToDate {
+            installed: "0.16.0".into(),
+        },
+        cx,
+    );
+    let (_, mut cx) = open(cx);
+    click(&mut cx, "update-choice-ok");
+    assert!(!is_open(&mut cx));
+    assert_eq!(rig.fake.calls(), ["window_closed"]);
+}
+
+#[gpui::test]
+fn closing_during_a_download_keeps_the_phase_and_the_work(cx: &mut TestAppContext) {
+    let downloading = Phase::Downloading {
+        version: "0.18.0".into(),
+        downloaded: 10,
+        total: Some(100),
+    };
+    let rig = app(downloading.clone(), cx);
+    let (_, mut cx) = open(cx);
+    let model = cx.update(|_, cx| crate::update::model(cx));
+    cx.update(|_, cx| cx.defer(|cx| _ = registry::close(WindowId::Update, cx)));
+    cx.run_until_parked();
+    assert!(!is_open(&mut cx));
+    assert_eq!(rig.fake.calls(), ["window_closed"], "no cancel, no check");
+    assert_eq!(
+        model.read_with(&cx, |model, _| model.phase().clone()),
+        downloading
+    );
+}
+
+// =========================================================
+// Downloading by hand and links
+// =========================================================
+
+#[gpui::test]
+fn a_copy_that_cannot_update_offers_the_download_and_the_reason(cx: &mut TestAppContext) {
+    let rig = app(offer(Some(LocationProblem::Translocated), 3), cx);
+    let (handle, mut cx) = open(cx);
+    assert_eq!(snapshot(handle, &mut cx)["primary"], "Download");
+    assert!(cx.debug_bounds("update-choice-install").is_none());
+    assert!(
+        cx.debug_bounds("update-hint").is_some(),
+        "the location reason"
+    );
+    click(&mut cx, "update-choice-download");
+    assert!(
+        rig.platform
+            .calls()
+            .contains(&format!("Opener::open_url {DOWNLOAD_URL}"))
+    );
+    assert!(is_open(&mut cx), "the download leaves the window");
+}
+
+#[gpui::test]
+fn a_failing_opener_is_survived(cx: &mut TestAppContext) {
+    let rig = app(offer(Some(LocationProblem::DiskImage), 0), cx);
+    rig.platform.fail("Opener::open_url");
+    let (_, mut cx) = open(cx);
+    click(&mut cx, "update-choice-download");
+    assert!(is_open(&mut cx));
+}
+
+#[gpui::test]
+fn a_link_of_the_notes_opens_through_the_opener(cx: &mut TestAppContext) {
+    let rig = app(offer(None, 0), cx);
+    let (_, mut cx) = open(cx);
+    cx.update(|_, cx| {
+        let opener = cx.global::<Services>().opener.clone();
+        open_url(&opener, "https://torchsnap.app/docs", cx);
+    });
+    cx.run_until_parked();
+    assert!(
+        rig.platform
+            .calls()
+            .contains(&"Opener::open_url https://torchsnap.app/docs".to_owned())
+    );
+}
+
+// =========================================================
+// Copying
+// =========================================================
+
+#[gpui::test]
+fn the_notes_copy_button_copies_every_release(cx: &mut TestAppContext) {
+    app(offer(None, 0), cx);
+    let (_, mut cx) = open(cx);
+    click(&mut cx, "copy-idle");
+    let text = clipboard(&mut cx).expect("the notes were copied");
+    assert!(text.contains("## 0.18.0\n\n### Added"));
+    assert!(text.contains("## 0.17.0\n\n### Fixed"));
+}
+
+#[gpui::test]
+fn the_failure_can_be_copied(cx: &mut TestAppContext) {
+    app(
+        Phase::Failed {
+            message: "Could not reach github.com.".into(),
+        },
+        cx,
+    );
+    let (_, mut cx) = open(cx);
+    click(&mut cx, "copy-idle");
+    assert_eq!(
+        clipboard(&mut cx).as_deref(),
+        Some("Could not reach github.com.")
+    );
+}
+
+// =========================================================
+// Keys
+// =========================================================
+
+fn press(cx: &mut VisualTestContext, keys: &str) {
+    cx.simulate_keystrokes(keys);
+    cx.run_until_parked();
+}
+
+/// A key down and its release: a focused button runs its handler on the
+/// release, which `simulate_keystrokes` does not send.
+fn press_and_release(cx: &mut VisualTestContext, key: &str) {
+    let keystroke = gpui::Keystroke::parse(key).expect("a valid key");
+    cx.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(gpui::KeyUpEvent { keystroke });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn escape_closes_in_every_phase_even_while_work_runs(cx: &mut TestAppContext) {
+    let rig = app(
+        Phase::Installing {
+            version: "0.18.0".into(),
+        },
+        cx,
+    );
+    let (_, mut cx) = open(cx);
+    press(&mut cx, "escape");
+    assert!(!is_open(&mut cx));
+    assert_eq!(rig.fake.calls(), ["window_closed"]);
+}
+
+#[gpui::test]
+fn return_presses_the_primary_button_while_the_window_has_focus(cx: &mut TestAppContext) {
+    let rig = app(offer(None, 0), cx);
+    let (_, mut cx) = open(cx);
+    press(&mut cx, "enter");
+    assert_eq!(rig.fake.calls(), ["install"]);
+}
+
+#[gpui::test]
+fn return_on_a_focused_button_presses_that_button_and_not_the_primary(cx: &mut TestAppContext) {
+    let rig = app(offer(None, 0), cx);
+    let (_, mut cx) = open(cx);
+    // The tab stops are the notes copy button, Skip, Later and Install;
+    // the second one after the root is Skip This Version.
+    press(&mut cx, "tab");
+    press(&mut cx, "tab");
+    press_and_release(&mut cx, "enter");
+    let mut calls = rig.fake.calls();
+    calls.sort();
+    assert_eq!(
+        calls,
+        ["skip", "window_closed"],
+        "Return ran the focused Skip, not Install"
+    );
+}
+
+#[gpui::test]
+fn return_does_nothing_while_a_check_runs(cx: &mut TestAppContext) {
+    let rig = app(Phase::Checking, cx);
+    let (_, mut cx) = open(cx);
+    press(&mut cx, "enter");
+    assert!(rig.fake.calls().is_empty());
+    assert!(is_open(&mut cx));
+}
+
+#[gpui::test]
+fn return_on_the_failure_tries_again(cx: &mut TestAppContext) {
+    let rig = app(
+        Phase::Failed {
+            message: "no network".into(),
+        },
+        cx,
+    );
+    let (_, mut cx) = open(cx);
+    press(&mut cx, "enter");
+    assert_eq!(rig.fake.calls(), ["check Manual"]);
+}
+
+// =========================================================
+// Opening and the model's requests
+// =========================================================
+
+#[gpui::test]
+fn the_models_window_request_opens_the_window_once(cx: &mut TestAppContext) {
+    let rig = app(Phase::Idle, cx);
+    assert!(!is_open(cx));
+    rig.fake.announce_show_window();
+    cx.run_until_parked();
+    assert!(is_open(cx));
+    rig.fake.announce_show_window();
+    cx.run_until_parked();
+    let created = cx.update(|cx| registry::created_count(WindowId::Update, cx));
+    assert_eq!(created, 1, "the second request only shows the window");
+}
+
+#[gpui::test]
+fn opening_again_keeps_one_window_in_the_phase_it_shows(cx: &mut TestAppContext) {
+    app(offer(None, 0), cx);
+    let (handle, mut cx) = open(cx);
+    let app: &mut TestAppContext = &mut cx;
+    app.update(|cx| registry::open(OpenRequest::Update, cx))
+        .expect("reopens");
+    cx.run_until_parked();
+    assert_eq!(snapshot(handle, &mut cx)["state"], "available");
+    let created = cx.update(|_, cx| registry::created_count(WindowId::Update, cx));
+    assert_eq!(created, 1);
+}
+
+// =========================================================
+// Window contract (architecture 9.1)
+// =========================================================
+
+#[test]
+fn the_bindings_parse() {
+    // `KeyBinding::new` panics on a keystroke it cannot parse.
+    assert_eq!(bindings().len(), 4);
+}
+
+#[gpui::test]
+fn every_binding_has_a_handler(cx: &mut TestAppContext) {
+    app(offer(None, 0), cx);
+    let (handle, mut cx) = open(cx);
+    let focus = handle
+        .read_with(&cx, |window, cx| window.focus_handle(cx))
+        .expect("the window is open");
+    cx.update(|window, _| testing::assert_bindings_have_handlers(window, &focus, &bindings()));
+}
+
+#[gpui::test]
+fn a_closed_window_releases_its_root(cx: &mut TestAppContext) {
+    app(offer(None, 0), cx);
+    testing::assert_released_after_close::<UpdateWindow>(OpenRequest::Update, cx, || {});
+}
+
+#[gpui::test]
+fn tab_walks_the_notes_copy_and_the_buttons_in_order_and_back(cx: &mut TestAppContext) {
+    app(offer(None, 0), cx);
+    let (_, mut cx) = open(cx);
+    let forward = testing::tab_order(&mut cx, true);
+    // Copy release notes, Skip This Version, Later, Install and Restart.
+    assert_eq!(forward.len(), 4);
+    let mut backward = testing::tab_order(&mut cx, false);
+    backward.reverse();
+    assert_eq!(forward, backward);
+}
+
+#[gpui::test]
+fn the_failure_view_tabs_through_its_copy_button_and_both_buttons(cx: &mut TestAppContext) {
+    app(
+        Phase::Failed {
+            message: "no network".into(),
+        },
+        cx,
+    );
+    let (_, mut cx) = open(cx);
+    assert_eq!(testing::tab_order(&mut cx, true).len(), 3);
+}
+
+#[gpui::test]
+fn the_window_has_its_size_and_the_notes_take_what_the_chrome_leaves(cx: &mut TestAppContext) {
+    app(offer(None, 0), cx);
+    let (_, mut cx) = open(cx);
+    let size = cx.update(|window, _| window.bounds().size);
+    assert_eq!(f32::from(size.width), WINDOW_SIZE.0);
+    assert_eq!(f32::from(size.height), WINDOW_SIZE.1);
+    let notes = cx.debug_bounds("update-notes").expect("the notes area");
+    assert!(f32::from(notes.size.height) > 150.0, "{notes:?}");
+
+    cx.simulate_resize(gpui::size(
+        gpui::px(MINIMUM_SIZE.0),
+        gpui::px(MINIMUM_SIZE.1),
+    ));
+    cx.run_until_parked();
+    let notes = cx.debug_bounds("update-notes").expect("the notes area");
+    assert!(f32::from(notes.size.height) > 60.0, "{notes:?}");
+    for selector in [
+        "update-choice-skip",
+        "update-choice-later",
+        "update-choice-install",
+    ] {
+        let bounds = cx.debug_bounds(selector).expect("the button is laid out");
+        assert!(
+            f32::from(bounds.right()) <= MINIMUM_SIZE.0,
+            "{selector} fits the minimum width"
+        );
+    }
+}

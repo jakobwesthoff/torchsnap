@@ -30,6 +30,7 @@ use crate::models::settings::SettingsModel;
 use crate::models::update::{UpdateModel, UpdateModelEvent};
 use crate::ports::update::UpdatePort;
 use crate::shell::registry;
+use crate::shell::spec::OpenRequest;
 
 struct UpdateGlobal(Entity<UpdateModel>);
 
@@ -102,6 +103,13 @@ fn follow_pending_changes(cx: &mut App) -> Arc<AtomicUsize> {
     count
 }
 
+/// The update model, `None` before start step 15 or when core did not
+/// start.
+pub fn try_model(cx: &App) -> Option<Entity<UpdateModel>> {
+    cx.try_global::<UpdateGlobal>()
+        .map(|global| global.0.clone())
+}
+
 /// Builds the model over `port` and makes the app quit through
 /// `on_installed` once an install has put the new bundle in place.
 pub fn init_with(
@@ -113,8 +121,12 @@ pub fn init_with(
 ) -> Entity<UpdateModel> {
     let model = cx.new(|cx| UpdateModel::with_pool(port, settings, pool, cx));
     cx.subscribe(&model, move |_, event, cx| {
-        if *event == UpdateModelEvent::Installed {
-            on_installed(cx);
+        match event {
+            UpdateModelEvent::Installed => on_installed(cx),
+            // `open` logs a failure itself.
+            UpdateModelEvent::ShowWindow => {
+                registry::open(OpenRequest::Update, cx).ok();
+            }
         }
     })
     .detach();

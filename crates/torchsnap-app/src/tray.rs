@@ -11,11 +11,13 @@
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use gpui::{App, Global};
+use gpui::{App, Entity, Global};
+use torchsnap_core::updates::state::Phase;
 use torchsnap_platform::{MainThreadPlatform, Tray, TrayEvent, TrayMenuItem};
 
 use crate::app_state;
 use crate::keymap;
+use crate::models::update::UpdateModel;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 
@@ -163,12 +165,42 @@ fn install(tray: Rc<dyn Tray>, cx: &mut App) {
     // developer tools.
     shown.set_developer_tools(shown.view.developer_tools);
     cx.set_global(shown);
+    observe_update(cx);
+}
+
+/// Relabels "Check for Updates..." as the update model's phase changes,
+/// and once for the phase it has now. Without a model or a shown tray
+/// there is nothing to follow.
+pub fn observe_update(cx: &mut App) {
+    let Some(model) = crate::update::try_model(cx) else {
+        return;
+    };
+    sync_update_label(&model, cx);
+    cx.observe(&model, |model, cx| sync_update_label(&model, cx))
+        .detach();
+}
+
+fn sync_update_label(model: &Entity<UpdateModel>, cx: &mut App) {
+    let waiting_update = match model.read(cx).phase() {
+        Phase::Available(available) => Some(available.version.clone()),
+        _ => None,
+    };
+    let Some(shown) = cx.try_global::<Shown>() else {
+        return;
+    };
+    // The tray's other facts stay as they are.
+    let view = TrayView {
+        waiting_update,
+        ..shown.view.clone()
+    };
+    sync(view, cx);
 }
 
 /// Brings the tray in line with `view`, touching only what changed.
 ///
-/// TODO: observe `UpdateModel` (R8m) and `SettingsModel` (F6) and call
-/// this from their observers; until they exist nothing calls it.
+/// TODO: observe `SettingsModel` (F6) for the developer tools flag and
+/// call this from its observer; until it exists nothing calls it for
+/// that flag.
 pub fn sync(view: TrayView, cx: &mut App) {
     let Some(shown) = cx.try_global::<Shown>() else {
         return;
@@ -186,6 +218,15 @@ pub fn sync(view: TrayView, cx: &mut App) {
         shown.set_developer_tools(view.developer_tools);
     }
     cx.global_mut::<Shown>().view = view;
+}
+
+/// Starts a manual check. The model asks for its window itself, once
+/// the check is under way, so the tray opens nothing here.
+fn check_for_updates(cx: &mut App) {
+    match crate::update::try_model(cx) {
+        Some(model) => model.update(cx, |model, cx| model.check_now(cx)),
+        None => log::warn!("there is no update model, so the tray cannot check for updates"),
+    }
 }
 
 /// Runs what a tray click or menu choice asks for. Called on the main
@@ -207,8 +248,7 @@ pub fn handle(event: TrayEvent, cx: &mut App) {
 fn run(action: TrayAction, cx: &mut App) {
     let request = match action {
         TrayAction::OpenLauncher => OpenRequest::Launcher,
-        // TODO: `UpdateModel::check_now` before the window opens (R8m).
-        TrayAction::CheckForUpdates => OpenRequest::Update,
+        TrayAction::CheckForUpdates => return check_for_updates(cx),
         TrayAction::OpenSettings => OpenRequest::Settings { section: None },
         TrayAction::OpenConsole => OpenRequest::Console,
         TrayAction::Quit => return app_state::quit(cx),
@@ -222,12 +262,17 @@ mod tests {
     use std::cell::{Cell, RefCell};
 
     use gpui::TestAppContext;
+    use torchsnap_core::updates::state::{Available, Phase};
     use torchsnap_platform::fake::Fake;
 
     use super::*;
     use crate::app_state::AppState;
+    use crate::bridge::call::BlockingPool;
+    use crate::ports::update::UpdatePort;
     use crate::shell::registry::LauncherControl;
     use crate::shell::spec::WindowId;
+    use crate::test_support::settings::{FakeSettings, settings_model};
+    use crate::test_support::update::FakeUpdate;
 
     thread_local! {
         static OPENED: RefCell<Vec<OpenRequest>> = const { RefCell::new(Vec::new()) };
@@ -363,18 +408,128 @@ mod tests {
     #[gpui::test]
     fn each_item_opens_what_the_architecture_table_says(cx: &mut TestAppContext) {
         installed(cx);
-        for id in [OPEN_LAUNCHER, CHECK_UPDATES, SETTINGS, DEVELOPER_TOOLS] {
+        for id in [OPEN_LAUNCHER, SETTINGS, DEVELOPER_TOOLS] {
             choose(cx, id);
         }
         assert_eq!(
             opened(),
             [
                 OpenRequest::Launcher,
-                OpenRequest::Update,
                 OpenRequest::Settings { section: None },
                 OpenRequest::Console,
             ]
         );
+    }
+
+    /// The update model over a fake port, as `update::init` makes it.
+    fn update_model(phase: Phase, cx: &mut TestAppContext) -> Arc<FakeUpdate> {
+        let fake = FakeUpdate::new(phase);
+        let port: Arc<dyn UpdatePort> = fake.clone();
+        cx.update(|cx| {
+            let settings = settings_model(FakeSettings::new([]), cx);
+            crate::update::init_with(port, settings, BlockingPool::TestExecutor, |_| {}, cx);
+        });
+        fake
+    }
+
+    fn offer(version: &str) -> Phase {
+        Phase::Available(Available {
+            installed: "0.16.0".into(),
+            version: version.into(),
+            releases: vec![],
+            pending_gadget_changes: 0,
+            location_problem: None,
+            download_url: "https://example.invalid/Torchsnap.dmg".into(),
+        })
+    }
+
+    fn labels_set(fake: &Fake) -> Vec<String> {
+        fake.calls()
+            .into_iter()
+            .filter(|call| call.starts_with("Tray::set_label check-updates="))
+            .collect()
+    }
+
+    #[gpui::test]
+    fn check_for_updates_starts_a_manual_check_and_opens_no_window_itself(cx: &mut TestAppContext) {
+        installed(cx);
+        let update = update_model(Phase::Idle, cx);
+        choose(cx, CHECK_UPDATES);
+        cx.run_until_parked();
+        assert_eq!(update.calls(), ["check Manual"]);
+        assert!(opened().is_empty(), "the model asks for the window");
+    }
+
+    #[gpui::test]
+    fn check_for_updates_without_a_model_does_nothing(cx: &mut TestAppContext) {
+        installed(cx);
+        choose(cx, CHECK_UPDATES);
+        assert!(opened().is_empty());
+    }
+
+    #[gpui::test]
+    fn an_offer_relabels_the_item_and_the_end_of_it_restores_the_label(cx: &mut TestAppContext) {
+        let fake = installed(cx);
+        let update = update_model(Phase::Idle, cx);
+        cx.update(observe_update);
+        assert!(labels_set(&fake).is_empty(), "nothing to change yet");
+
+        update.announce_phase(offer("0.17.0"));
+        cx.run_until_parked();
+        assert_eq!(
+            labels_set(&fake),
+            ["Tray::set_label check-updates=Update to 0.17.0..."]
+        );
+
+        update.announce_phase(Phase::Idle);
+        cx.run_until_parked();
+        assert_eq!(
+            labels_set(&fake).last().map(String::as_str),
+            Some("Tray::set_label check-updates=Check for Updates...")
+        );
+    }
+
+    #[gpui::test]
+    fn an_offer_that_waits_at_start_labels_the_item_at_once(cx: &mut TestAppContext) {
+        let fake = installed(cx);
+        update_model(offer("0.17.0"), cx);
+        cx.update(observe_update);
+        assert_eq!(
+            labels_set(&fake),
+            ["Tray::set_label check-updates=Update to 0.17.0..."]
+        );
+    }
+
+    #[gpui::test]
+    fn the_relabel_keeps_the_developer_tools_flag(cx: &mut TestAppContext) {
+        let fake = installed(cx);
+        let update = update_model(Phase::Idle, cx);
+        cx.update(observe_update);
+        let on = TrayView {
+            developer_tools: true,
+            ..TrayView::default()
+        };
+        cx.update(|cx| sync(on, cx));
+        update.announce_phase(offer("0.17.0"));
+        cx.run_until_parked();
+        assert!(!fake.state().hidden_tray_items.contains(DEVELOPER_TOOLS));
+    }
+
+    #[gpui::test]
+    fn progress_phases_leave_the_label_alone(cx: &mut TestAppContext) {
+        let fake = installed(cx);
+        let update = update_model(Phase::Idle, cx);
+        cx.update(observe_update);
+        for phase in [
+            Phase::Checking,
+            Phase::Failed {
+                message: "x".into(),
+            },
+        ] {
+            update.announce_phase(phase);
+            cx.run_until_parked();
+        }
+        assert!(labels_set(&fake).is_empty());
     }
 
     #[gpui::test]

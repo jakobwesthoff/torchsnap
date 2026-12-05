@@ -161,6 +161,7 @@ impl StartSteps for AppStart {
             windows::launcher::init(launcher, models.launcher_session, models.settings, cx);
         }
         windows::settings::init(cx);
+        windows::update::init(cx);
         if let Some(console) = self.console.take() {
             windows::console::init(console, cx);
         }

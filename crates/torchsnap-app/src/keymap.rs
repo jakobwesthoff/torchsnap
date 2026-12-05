@@ -39,6 +39,7 @@ pub fn all_bindings() -> Vec<KeyBinding> {
     bindings.extend(windows::launcher::bindings());
     bindings.extend(windows::settings::bindings());
     bindings.extend(windows::welcome::bindings());
+    bindings.extend(windows::update::bindings());
     bindings
 }
 
