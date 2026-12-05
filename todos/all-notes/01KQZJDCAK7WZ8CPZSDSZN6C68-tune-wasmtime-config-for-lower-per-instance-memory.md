@@ -192,7 +192,6 @@ on `wasm32-wasip2`.
 ## Relations
 
 - Relates to: [Switch the wasmtime engine to the pooling allocator](01KQZ0FRSMRSVMMNJ6QCM9CBJP-switch-the-wasmtime-engine-to-the-pooling-allocator.md), the largest single host-side win.
-- Relates to: [Evict idle gadget instances when the launcher is hidden](01KQZ0FRSMRSVMMNJ6QCM9CBJQ-evict-idle-gadget-instances-when-the-launcher-is-hidden.md), orthogonal, covering the many-idle-gadgets case instead of per-instance footprint.
 - Relates to: [Integrate wasm-opt into the gadget build pipeline](01KPKBVDHEXAEJA64E3X7PM3BN-integrate-wasm-opt-into-the-gadget-build-pipeline.md), a binary-size todo to do first.
 - Relates to: [Tune the gadget Cargo release profile for size](01KQZJDCAK7WZ8CPZSDSZN6C64-tune-the-gadget-cargo-release-profile-for-size.md), a binary-size todo to do first.
 - Relates to: [Audit and slim heavy gadget dependencies](01KQZJDCAK7WZ8CPZSDSZN6C65-audit-and-slim-heavy-gadget-dependencies.md), a binary-size todo to do first.
