@@ -272,10 +272,6 @@ fn a_backslash_matches_a_literal_backslash_in_a_name() {
 /// cannot reach a file here. Every pattern it sets aside on this
 /// system must be denied for every file a gadget could ask for.
 #[test]
-#[cfg_attr(
-    not(target_os = "macos"),
-    ignore = "`${home}/Library/**` stays readable off macOS, see 01M8AEDBSX8D71F6WW9FVNK93E-decide-whether-a-grant-the-review-sets-aside-may-still-read-files-on.md"
-)]
 fn nothing_the_review_sets_aside_is_readable_here() {
     use torchsnap_base::paths::{Platform, is_for_other_system};
 

@@ -34,7 +34,7 @@ use anyhow::Context as _;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 
 use torchsnap_base::fs_read::{self, FileReadError};
-use torchsnap_base::paths::PathResolver;
+use torchsnap_base::paths::{PathResolver, Platform, is_for_other_system};
 use torchsnap_gadget_manifest::PermissionError;
 
 // =========================================================
@@ -279,7 +279,8 @@ impl FilesystemCap {
 /// Compile a manifest's `read = [...]` patterns into a
 /// `FsAllowlist`. Called by `FilesystemCap::new`.
 ///
-/// For each pattern:
+/// A pattern `is_for_other_system` names foreign on the running system
+/// is left out, so it matches nothing. For each other pattern:
 /// 1. Substitute `${...}` tokens via the resolver.
 /// 2. Canonicalize the static prefix (everything up to the
 ///    first glob metacharacter), walking up through
@@ -303,6 +304,13 @@ fn compile_fs_patterns(
     let mut canonical_patterns = Vec::with_capacity(patterns.len());
 
     for pattern in patterns {
+        // The install review sets a pattern for another system aside, so
+        // the user never confirms it as a grant here. It grants nothing
+        // here either, even where a directory of that name exists, such
+        // as a `~/Library` a Linux user created.
+        if is_for_other_system(pattern, Platform::current()) {
+            continue;
+        }
         let substituted = resolver.substitute_variables(pattern).map_err(|source| {
             PermissionError::PatternSubstitutionFailed {
                 pattern: pattern.clone(),

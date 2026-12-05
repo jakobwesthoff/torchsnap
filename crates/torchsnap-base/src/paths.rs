@@ -128,9 +128,10 @@ const UNIX_ONLY: [&str; 3] = ["/var/lib/", "/etc/", "/usr/share/"];
 /// Whether a path pattern can only exist on another operating system.
 ///
 /// The decision rests on the text of the pattern alone. A prefix is
-/// foreign only where no such directory is expected: a Linux user who
-/// created `~/Library` can still read there while the review sets
-/// `${home}/Library/` grants aside.
+/// foreign only where no such directory is expected. The install review
+/// sets such a grant aside, and the filesystem capability grants nothing
+/// for it, also where a directory of that name exists, such as a
+/// `~/Library` a Linux user created.
 pub fn is_for_other_system(pattern: &str, platform: Platform) -> bool {
     // A backslash is an ordinary character in a pattern on macOS and
     // Linux, so only a drive letter marks a Windows pattern.
