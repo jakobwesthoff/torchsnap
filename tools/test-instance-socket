@@ -13,7 +13,9 @@
 # crates/torchsnap-platform/src/macos/single_instance.rs, kept here once so
 # a change of the app's socket directory is a change of this file only.
 # The socket lies in `ts-<hash>/` below the user's temporary directory, which
-# `getconf DARWIN_USER_TEMP_DIR` prints with a trailing slash.
+# `getconf DARWIN_USER_TEMP_DIR` prints with a trailing slash. When the system
+# names no usable directory the app falls back to `/tmp`; this tool then
+# refuses rather than compute that fallback.
 #
 # Usage:
 #   tools/test-instance-socket <absolute profile directory>

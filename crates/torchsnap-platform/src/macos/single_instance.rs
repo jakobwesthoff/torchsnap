@@ -8,7 +8,8 @@
 //! process finds an answering peer, sends it argv and the working
 //! directory as one JSON line and exits. The endpoint is a file in the
 //! app's data directory, or in a short `ts-<hash>/` directory below the
-//! user's temporary directory (`/var/folders/.../T/`, mode 0700) when
+//! user's temporary directory (`/var/folders/.../T/`, which only the
+//! user can write; the guard refuses it otherwise) when
 //! `TORCHSNAP_PROFILE_DIR` names a throw-away profile or the data
 //! directory path is too long for a socket (`sun_path` holds 104 bytes
 //! including the terminating NUL). Only when the system names no
