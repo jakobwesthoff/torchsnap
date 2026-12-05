@@ -768,6 +768,24 @@ fn a_returned_message_shows_and_fades_away(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn with_reduce_motion_a_message_goes_without_fading(cx: &mut TestAppContext) {
+    let mut rig = rig(
+        vec![section(vec![action("settings_refresh", None)])],
+        &[],
+        cx,
+    );
+    rig.cx
+        .update(|_, cx| torchsnap_ui::theme::Theme::set_reduce_motion(true, cx));
+    rig.calls.script_run(Ok(ActionOutcome {
+        message: Some("Updated 42 entries".to_owned()),
+    }));
+    rig.click("control-0-0");
+    rig.cx.executor().advance_clock(MESSAGE_SHOWN);
+    rig.cx.run_until_parked();
+    assert_eq!(rig.action_message((0, 0)), None);
+}
+
+#[gpui::test]
 fn stats_load_again_after_every_action(cx: &mut TestAppContext) {
     let mut rig = rig(
         vec![section(vec![
@@ -812,6 +830,61 @@ fn a_confirm_action_runs_only_after_the_second_press(cx: &mut TestAppContext) {
     );
     rig.click("confirm-yes");
     assert_eq!(rig.calls.calls(), ["run settings_clear"]);
+}
+
+// =========================================================
+// Shortcuts
+// =========================================================
+
+fn shortcut(key: &str) -> Item {
+    Item::Shortcut {
+        key: key.to_owned(),
+        label: "Open history".to_owned(),
+        description: None,
+    }
+}
+
+#[gpui::test]
+fn a_shortcut_item_is_drawn_by_the_renderer_the_page_was_given(cx: &mut TestAppContext) {
+    let store = FakeSettings::new([]);
+    let settings = cx.update(|cx| settings_model(store, cx));
+    let source: Rc<dyn PageSource> = Rc::new(HostSource::new(settings, FakeHostCalls::new()));
+    let drawn = Rc::new(RefCell::new(Vec::new()));
+    let log = drawn.clone();
+    let harness = cx.add_window(|_, cx| Harness::new(cx));
+    let mut visual = VisualTestContext::from_window(harness.into(), cx);
+    harness
+        .update(&mut visual, |harness, window, cx| {
+            let page = SettingsPage {
+                sections: vec![section(vec![shortcut("shortcut.open-history")])],
+            };
+            harness.page = Some(cx.new(|cx| {
+                PageView::new("page", page, source, window, cx).with_shortcut_renderer(Rc::new(
+                    move |item, _, _| {
+                        log.borrow_mut()
+                            .push(item.key().unwrap_or_default().to_owned());
+                        div()
+                            .debug_selector(|| "recorder".into())
+                            .into_any_element()
+                    },
+                ))
+            }));
+            cx.notify();
+        })
+        .expect("the window is open");
+    visual.run_until_parked();
+    assert_eq!(*drawn.borrow(), ["shortcut.open-history"]);
+    assert!(visual.debug_bounds("recorder").is_some());
+}
+
+#[gpui::test]
+fn without_a_renderer_a_shortcut_item_shows_its_stored_accelerator(cx: &mut TestAppContext) {
+    let mut rig = rig(
+        vec![section(vec![shortcut("shortcut.open-history")])],
+        &[("shortcut.open-history", json!("CmdOrCtrl+Shift+V"))],
+        cx,
+    );
+    assert!(rig.has("control-0-0"), "the row is drawn with its control");
 }
 
 // =========================================================

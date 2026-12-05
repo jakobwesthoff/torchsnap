@@ -34,7 +34,6 @@ use torchsnap_ui::text::text_field::{Submit, TextField, TextFieldEvent};
 use torchsnap_ui::theme::{self, Theme};
 
 use crate::app_state::AppState;
-use crate::bridge::call::call_blocking;
 use crate::ports::PortError;
 
 mod values;
@@ -571,17 +570,17 @@ fn stored_text(source: &dyn PageSource, item: &Item, cx: &App) -> String {
 }
 
 /// The system's way of opening a link: the opener of the platform, on a
-/// pool thread because it waits for the system to start the handler.
+/// background thread because it waits for the system to start the handler.
 fn open_in_system(url: &str, cx: &mut App) {
     let opener = cx.global::<AppState>().platform.opener.clone();
     let url = url.to_owned();
-    let opening = call_blocking(cx, move || opener.open_url(&url));
-    cx.spawn(async move |_| match opening.await {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => log::warn!("opening a link from a settings page failed: {error}"),
-        Err(error) => log::warn!("opening a link from a settings page failed: {error}"),
-    })
-    .detach();
+    cx.background_executor()
+        .spawn(async move {
+            if let Err(error) = opener.open_url(&url) {
+                log::warn!("opening a link from a settings page failed: {error}");
+            }
+        })
+        .detach();
 }
 
 // =========================================================
