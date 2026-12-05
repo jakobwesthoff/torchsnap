@@ -23,6 +23,7 @@ mod fs_read;
 pub mod gadget_host;
 pub mod gadget_install;
 pub mod gadget_loader;
+pub mod gadget_name;
 pub mod gadget_status;
 pub mod gadgets;
 pub mod host;

@@ -160,6 +160,9 @@ pub fn load_wasm_gadgets(
     let mut count: usize = 0;
 
     let bundled_ids = bundled_dev_ids(console);
+    // Bundled gadgets load first, so their names are protected for the
+    // user's gadgets by the time those are checked.
+    let mut protected = fixed_protected_names();
     let mut ctx = GadgetLoadContext {
         bundled_prefixes: Arc::default(),
         bundled_ids,
@@ -192,6 +195,20 @@ pub fn load_wasm_gadgets(
                     }
                 };
 
+            let id = source.manifest().gadget.id.as_str();
+            let display_name = source.manifest().gadget.name.as_str();
+            if let Err(error) = crate::gadget_name::check_display_name(display_name, id, &protected)
+            {
+                let error = anyhow::Error::new(error).context("refuse the gadget's display name");
+                log_loader_error(console, &path, source_kind, &error);
+                ctx.host.record_load_failure(load_failure(
+                    display_name.to_owned(),
+                    Some(&path),
+                    error,
+                ));
+                continue;
+            }
+
             // Dedup across roots: the System/Dev/User ordering
             // means the first registration of a given id wins.
             // Subsequent appearances are skipped with a warning
@@ -216,6 +233,12 @@ pub fn load_wasm_gadgets(
             let name = source.manifest().gadget.name.clone();
             match load_single_wasm_gadget(&mut ctx, source, source_kind) {
                 Ok(gadget_id) => {
+                    if is_bundled_gadget(&ctx.bundled_ids, source_kind, &gadget_id) {
+                        protected.push(crate::gadget_name::ProtectedName::new(
+                            Some(&gadget_id),
+                            &name,
+                        ));
+                    }
                     crate::record!(
                         console.for_gadget(&gadget_id),
                         Info,
@@ -256,13 +279,9 @@ fn prefix_context_for(
     prefixes: &[String],
 ) -> crate::wasm::manifest::prefix_rules::PrefixContext {
     use crate::wasm::manifest::prefix_rules::PrefixContext;
-    use crate::wasm::source::GadgetSourceKind;
     // The id list names gadgets of the repository. A gadget of the same
     // id in the user's directory is somebody else's.
-    let is_bundled = source_kind == GadgetSourceKind::System
-        || (source_kind == GadgetSourceKind::Dev
-            && ctx.bundled_ids.iter().any(|id| id == gadget_id));
-    if !is_bundled {
+    if !is_bundled_gadget(&ctx.bundled_ids, source_kind, gadget_id) {
         return PrefixContext::Other(Arc::clone(&ctx.bundled_prefixes));
     }
     ctx.bundled_prefixes
@@ -270,6 +289,29 @@ fn prefix_context_for(
         .expect("no thread panics holding the list")
         .extend(prefixes.iter().cloned());
     PrefixContext::Bundled(Arc::clone(&ctx.bundled_prefixes))
+}
+
+/// Whether a gadget ships with the app: it loads from the system root,
+/// or from the repository (the Dev root) under an id of `bundled.toml`.
+/// A gadget of the same id in the user's directory is somebody else's.
+fn is_bundled_gadget(
+    bundled_ids: &[String],
+    source_kind: crate::wasm::source::GadgetSourceKind,
+    gadget_id: &str,
+) -> bool {
+    use crate::wasm::source::GadgetSourceKind;
+    source_kind == GadgetSourceKind::System
+        || (source_kind == GadgetSourceKind::Dev && bundled_ids.iter().any(|id| id == gadget_id))
+}
+
+/// The names no gadget may take before any gadget has loaded: the
+/// app's and the native gadgets'.
+fn fixed_protected_names() -> Vec<crate::gadget_name::ProtectedName> {
+    use crate::gadget_name::ProtectedName;
+    std::iter::once("Torchsnap")
+        .chain(crate::gadgets::native_gadget_labels())
+        .map(|name| ProtectedName::new(None, name))
+        .collect()
 }
 
 /// The ids of `gadgets/bundled.toml`, which a debug build reads because
@@ -1006,6 +1048,72 @@ mod tests {
         assert_eq!(failures.len(), 1, "{failures:#?}");
         assert_eq!(failures[0].name, "Minimal Test Gadget");
         assert!(!failures[0].reason().contains('\n'));
+    }
+
+    /// Loads the minimal gadget with its display name replaced by `name`
+    /// and returns the host's load failure for it, if any.
+    fn failure_of_minimal_gadget_named(name: &str) -> Option<crate::gadget_host::LoadFailure> {
+        let mut fixture = fixture();
+        install_minimal(fixture.dir.path(), "minimal-gadget");
+        let manifest = fixture
+            .dir
+            .path()
+            .join("gadgets/minimal-gadget/manifest.toml");
+        let text = std::fs::read_to_string(&manifest).expect("read manifest");
+        assert!(
+            text.contains("Minimal Test Gadget"),
+            "the fixture name moved"
+        );
+        let text = text.replace("Minimal Test Gadget", name);
+        std::fs::write(&manifest, text).expect("write manifest");
+
+        load_wasm_gadgets(
+            &mut fixture.host,
+            &LogContext::test_context(),
+            &new_registry(),
+            fixture.dir.path(),
+            None,
+            &fixture.context,
+        )
+        .expect("scan succeeds");
+
+        fixture.host.load_failures().first().cloned()
+    }
+
+    #[test]
+    fn a_gadget_named_like_torchsnap_or_a_native_gadget_does_not_load() {
+        for name in [
+            "Torchsnap",
+            "TORCHSNAP",
+            "Clipboard",
+            "App Launcher",
+            "System Settings",
+        ] {
+            let failure =
+                failure_of_minimal_gadget_named(name).unwrap_or_else(|| panic!("{name} loaded"));
+            assert_eq!(failure.name, name);
+            assert!(
+                failure.reason().contains("the name looks like"),
+                "{}",
+                failure.reason()
+            );
+        }
+    }
+
+    #[test]
+    fn a_gadget_with_a_name_that_cleaning_changes_does_not_load() {
+        let failure = failure_of_minimal_gadget_named("Mini\u{200b}mal")
+            .expect("the name has an invisible character");
+        assert!(
+            failure.reason().contains("control, direction or invisible"),
+            "{}",
+            failure.reason()
+        );
+    }
+
+    #[test]
+    fn a_gadget_with_an_ordinary_name_still_loads() {
+        assert!(failure_of_minimal_gadget_named("Weather & Time").is_none());
     }
 
     /// Loads the minimal gadget with `extra` appended to its manifest and
