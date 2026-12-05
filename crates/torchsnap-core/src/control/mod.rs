@@ -112,9 +112,33 @@ fn bind_over(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListene
             path.display()
         );
     }
+    bind_over_with(path, |private, path| std::fs::hard_link(private, path))
+}
+
+/// [`bind_over`] without the log line, with the link step given.
+///
+/// The previous owner's own check for a missing socket file can bind the
+/// path between our removal of it and our link, which then fails with
+/// `AlreadyExists`. This process is the newer instance, so it removes that
+/// socket and binds once more. A second collision is reported.
+#[cfg(unix)]
+fn bind_over_with(
+    path: &std::path::Path,
+    mut link: impl FnMut(&std::path::Path, &std::path::Path) -> std::io::Result<()>,
+) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
     crate::best_effort::remove_file(path);
     sweep_stale_private_dirs(path, own_uid(), process_runs);
-    bind_restricted(path, restrict_to_owner)
+    match bind_restricted_with(path, restrict_to_owner, &mut link) {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            log::info!(
+                "control: {} was bound again during the takeover, replacing it once more",
+                path.display()
+            );
+            crate::best_effort::remove_file(path);
+            bind_restricted_with(path, restrict_to_owner, &mut link)
+        }
+        other => other,
+    }
 }
 
 /// Binds `path` again after its file went missing. Unlike `bind_over` it
@@ -1535,6 +1559,53 @@ mod takeover_tests {
 
         assert!(!removed);
         assert!(socket.exists(), "the successor's socket was removed");
+    }
+
+    /// Binds `socket` over a previous owner whose own rebind tick links a
+    /// socket of its own at the path in each of the first `races` link
+    /// steps, so the successor's link finds the path taken. Returns the
+    /// result and how often the link step ran.
+    fn take_over_with_racing_rebinds(
+        socket: &std::path::Path,
+        races: usize,
+    ) -> (std::io::Result<(tokio::net::UnixListener, SocketId)>, usize) {
+        let calls = std::cell::Cell::new(0);
+        let racers = std::cell::RefCell::new(Vec::new());
+        let result = bind_over_with(socket, |private, path| {
+            calls.set(calls.get() + 1);
+            if calls.get() <= races {
+                racers.borrow_mut().push(StdListener::bind(path)?);
+            }
+            std::fs::hard_link(private, path)
+        });
+        (result, calls.get())
+    }
+
+    // The previous owner's rebind tick can link its socket between the
+    // takeover's removal of the path and its own link. The takeover is
+    // the newer instance and must not give up because of that.
+    #[tokio::test]
+    async fn a_takeover_tries_again_when_a_rebind_linked_the_path_first() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+
+        let (result, link_steps) = take_over_with_racing_rebinds(&socket, 1);
+
+        let (_listener, id) = result.expect("the second try binds");
+        assert_eq!(link_steps, 2);
+        assert_eq!(SocketId::of(&socket), Some(id));
+    }
+
+    #[tokio::test]
+    async fn a_takeover_gives_up_after_one_more_try() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+
+        let (result, link_steps) = take_over_with_racing_rebinds(&socket, 2);
+
+        let error = result.expect_err("the path stays taken");
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(link_steps, 2);
     }
 
     #[tokio::test]
