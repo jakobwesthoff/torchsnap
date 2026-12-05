@@ -34,7 +34,8 @@ use std::sync::{Arc, OnceLock};
 use log::{Level, LevelFilter, Log, Metadata, Record};
 
 use torchsnap_core::console::{
-    CaptureBudget, FileRecord, Level as ConsoleLevel, MAX_MESSAGE_BYTES, Origin, Stack, file_text,
+    CaptureBudget, FileRecord, Level as ConsoleLevel, MAX_MESSAGE_BYTES, Origin, Stack,
+    file_fields, file_text, record_key_values,
 };
 
 use crate::file_log::{FILE_NAME, FileSink, LogFile, MAX_BYTES, stderr_report};
@@ -88,12 +89,23 @@ fn max_level(stderr: bool, collecting: bool, file: bool) -> LevelFilter {
 /// field, so a reader that splits on ` key=value` takes the rest of the
 /// line as the stack: its frames contain `=`.
 fn file_line(time: &str, record: &Record, stack: Option<&str>) -> String {
+    let (gadget, key_values) = record_key_values(record);
+    let target = file_text(record.target(), FILE_TARGET_BYTES);
+    let source = match gadget {
+        Some(gadget) => format!(
+            "{target} [gadget:{}]",
+            file_text(&gadget, FILE_TARGET_BYTES)
+        ),
+        None => target,
+    };
     let mut line = format!(
-        "{time} {} {}: {}",
+        "{time} {} {source}: {}",
         record.level(),
-        file_text(record.target(), FILE_TARGET_BYTES),
         file_text(&record.args().to_string(), MAX_MESSAGE_BYTES)
     );
+    for (key, value) in file_fields(Origin::Host, &key_values) {
+        line.push_str(&format!(" {key}={value}"));
+    }
     if let Some(stack) = stack {
         line.push_str(" stack=");
         line.push_str(stack);
@@ -213,6 +225,9 @@ fn record_line(time: &str, record: &FileRecord) -> String {
     line.push_str(&record.message);
     for (key, value) in &record.fields {
         line.push_str(&format!(" {key}={value}"));
+    }
+    if let Some(duration) = &record.duration {
+        line.push_str(&format!(" duration={duration}"));
     }
     line
 }
@@ -752,6 +767,7 @@ mod tests {
                 level: ConsoleLevel::Error,
                 message: "the request failed".to_owned(),
                 fields: Vec::new(),
+                duration: None,
                 stack: None,
             },
         );
@@ -841,7 +857,7 @@ mod tests {
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines.len(), 2, "{text}");
         assert!(
-            lines[0].contains(" ERROR gadget.execute [gadget:zerotier]: zerotier could not run a command trap=wasm backtrace:\\n  0: frame"),
+            lines[0].contains(" ERROR gadget.execute [gadget:zerotier]: zerotier could not run a command trap=\"wasm backtrace:\\n  0: frame\""),
             "{}",
             lines[0]
         );
@@ -1003,6 +1019,83 @@ mod tests {
         assert!(
             stack.contains("and\\\\more"),
             "the backslash is escaped: {stack}"
+        );
+    }
+
+    #[test]
+    fn a_file_record_line_shows_its_fields_and_duration_after_the_message() {
+        let line = record_line(
+            "2026-11-18T10:00:00+01:00",
+            &FileRecord {
+                origin: Origin::Host,
+                gadget: Some("g".to_owned()),
+                target: "gadget.cap.http".to_owned(),
+                level: ConsoleLevel::Warn,
+                message: "fetch failed".to_owned(),
+                fields: vec![
+                    ("count".to_owned(), "3".to_owned()),
+                    ("note".to_owned(), "\"two words\"".to_owned()),
+                ],
+                duration: Some("12.4ms".to_owned()),
+                stack: None,
+            },
+        );
+
+        assert_eq!(
+            line,
+            "2026-11-18T10:00:00+01:00 WARN gadget.cap.http [gadget:g]: fetch failed count=3 note=\"two words\" duration=12.4ms"
+        );
+    }
+
+    #[test]
+    fn a_log_crate_warn_shows_its_key_values_and_hides_a_query() {
+        let record = Record::builder()
+            .level(Level::Warn)
+            .target("torchsnap_app::search")
+            .args(format_args!("search failed"))
+            .key_values(&[("query", "secret"), ("domain", "example.org")])
+            .build();
+
+        let line = file_line("2026-11-18T10:00:00+01:00", &record, None);
+
+        assert_eq!(
+            line,
+            "2026-11-18T10:00:00+01:00 WARN torchsnap_app::search: search failed query=<hidden> domain=example.org"
+        );
+        assert!(!line.contains("secret"));
+    }
+
+    #[test]
+    fn a_log_crate_record_about_a_gadget_names_it_like_a_host_record_does() {
+        let record = Record::builder()
+            .level(Level::Warn)
+            .target("torchsnap_core::icons")
+            .args(format_args!("icon extraction failed"))
+            .key_values(&[("gadget", "emoji"), ("size", "32")])
+            .build();
+
+        let line = file_line("2026-11-18T10:00:00+01:00", &record, None);
+
+        assert_eq!(
+            line,
+            "2026-11-18T10:00:00+01:00 WARN torchsnap_core::icons [gadget:emoji]: icon extraction failed size=32"
+        );
+    }
+
+    #[test]
+    fn fields_come_before_the_stack_on_a_file_line() {
+        let record = Record::builder()
+            .level(Level::Error)
+            .target("torchsnap_app::update")
+            .args(format_args!("failed"))
+            .key_values(&[("attempt", "2")])
+            .build();
+
+        let line = file_line("2026-11-18T10:00:00+01:00", &record, Some("a | b=c"));
+
+        assert_eq!(
+            line,
+            "2026-11-18T10:00:00+01:00 ERROR torchsnap_app::update: failed attempt=2 stack=a | b=c"
         );
     }
 
@@ -1175,6 +1268,7 @@ mod tests {
                 level: ConsoleLevel::Error,
                 message: "failed".to_owned(),
                 fields: Vec::new(),
+                duration: None,
                 stack: Some(Stack::capture_unbudgeted()),
             },
         );

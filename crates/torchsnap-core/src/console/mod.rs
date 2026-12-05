@@ -7,6 +7,7 @@
 
 mod collector;
 mod detail;
+mod file_fields;
 mod file_limit;
 mod file_text;
 mod log;
@@ -20,13 +21,19 @@ pub use collector::{
     Batch, Closed, Collector, FileRecord, Limits, RingLimits, STUCK_AFTER, Subscription,
 };
 pub use detail::{Detail, DetailBody, MAX_DETAIL_NAME_BYTES, MAX_DETAIL_TEXT_BYTES, MAX_DETAILS};
-pub use file_limit::{FILE_BYTES_PER_WINDOW, FILE_LINES_PER_WINDOW, FILE_WINDOW};
+pub use file_fields::{
+    FILE_FIELD_BYTES, HIDDEN_FIELDS, HIDDEN_VALUE, TRAP_FIELD_BYTES, file_duration, file_fields,
+    file_key,
+};
+pub use file_limit::{
+    FILE_BYTES_PER_WINDOW, FILE_LINES_PER_WINDOW, FILE_RETAINED_BYTES, FILE_WINDOW, LINE_OVERHEAD,
+};
 pub use file_text::{FILE_PRECUT_BYTES, file_text};
 pub use log::{Log, Operation};
-pub use log_crate::GADGET_KEY;
+pub use log_crate::{GADGET_KEY, record_key_values};
 pub use record::{
-    LOGGED_FIELDS, Level, MAX_FIELDS, MAX_KEY_BYTES, MAX_MESSAGE_BYTES, MAX_TEXT_VALUE_BYTES, OpId,
-    Origin, Record, ToValue, Value, cut_middle, format_duration,
+    Level, MAX_FIELDS, MAX_KEY_BYTES, MAX_MESSAGE_BYTES, MAX_TEXT_VALUE_BYTES, OpId, Origin,
+    Record, ToValue, Value, cut_middle, format_duration,
 };
 pub use stack::{
     CaptureBudget, ERROR_CAPTURES_PER_SECOND, SecondWindow, Stack, WARN_CAPTURES_PER_SECOND,

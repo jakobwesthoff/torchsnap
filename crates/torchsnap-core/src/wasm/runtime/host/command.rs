@@ -191,8 +191,9 @@ fn emit_command_audit(
     } else {
         Level::Warn
     };
-    // A failed call says why in its message, so the log file (which takes no
-    // field but the trap) names the reason without the arguments.
+    // A failed call says why in its message. The log file shows the fields
+    // too, but writes `argv` as `<hidden>`: the arguments hold what a person
+    // typed.
     let message = match &error {
         Some(error) => format!("{binary} {status_label}: {error}"),
         None => format!("ran {binary}"),
@@ -375,7 +376,8 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_denied_command_with_the_console_off_reaches_the_file_with_its_reason_and_no_argv() {
+    async fn a_denied_command_with_the_console_off_reaches_the_file_with_its_reason_and_a_hidden_argv()
+     {
         let root = tempfile::tempdir().expect("tempdir");
         let collector = Collector::new(false);
         let seen: Arc<std::sync::Mutex<Vec<crate::console::FileRecord>>> = Arc::default();
@@ -397,7 +399,16 @@ mod tests {
             records[0].message.contains("permission-denied"),
             "{records:?}"
         );
-        assert!(records[0].fields.is_empty());
+        let argv = records[0]
+            .fields
+            .iter()
+            .find(|(key, _)| key == "argv")
+            .expect("the key is shown");
+        assert_eq!(argv.1, "<hidden>");
+        assert!(
+            records[0].fields.iter().any(|(key, _)| key == "binary"),
+            "the other fields are shown: {records:?}"
+        );
         assert!(
             !format!("{records:?}").contains("--secret-argument"),
             "{records:?}"

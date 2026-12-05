@@ -84,6 +84,22 @@ fn level(level: log::Level) -> Level {
     }
 }
 
+/// The gadget a `log` record is about ([`GADGET_KEY`]) and its other
+/// key-values as fields, the way the console takes them. The app's log
+/// file line is built from the same pairs.
+pub fn record_key_values(record: &log::Record<'_>) -> (Option<String>, Vec<(String, Value)>) {
+    let mut kv = Fields {
+        gadget: None,
+        fields: Vec::new(),
+    };
+    // A key-value source that fails to visit leaves the pairs it got to.
+    crate::best_effort::discard(
+        record.key_values().visit(&mut kv),
+        "a key-value source that fails to visit leaves the pairs it got",
+    );
+    (kv.gadget, kv.fields)
+}
+
 impl Collector {
     /// Store a record of the `log` crate. Level and target map over,
     /// the arguments are formatted and the key-values become fields.
@@ -105,15 +121,7 @@ impl Collector {
         let Some(_inside) = Inside::enter() else {
             return;
         };
-        let mut kv = Fields {
-            gadget: None,
-            fields: Vec::new(),
-        };
-        // A key-value source that fails to visit leaves the pairs it got to.
-        crate::best_effort::discard(
-            record.key_values().visit(&mut kv),
-            "a key-value source that fails to visit leaves the pairs it got",
-        );
+        let (gadget, fields) = record_key_values(record);
 
         let mut stored = Record::new(
             level(record.level()),
@@ -121,8 +129,8 @@ impl Collector {
             record.target(),
             record.args().to_string(),
         );
-        stored.gadget = kv.gadget;
-        stored.fields = kv.fields;
+        stored.gadget = gadget;
+        stored.fields = fields;
         stored.details.extend(stack.map(Detail::stack));
         self.push(stored);
     }

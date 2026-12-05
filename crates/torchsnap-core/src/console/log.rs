@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 
 use super::collector::{Collector, FileEntry};
 use super::detail::Detail;
-use super::record::{Level, OpId, Origin, Record, ToValue, Value, logged_field_cap};
+use super::file_fields::{HIDDEN_VALUE, field_cap, file_key, is_hidden};
+use super::record::{Level, MAX_FIELDS, OpId, Origin, Record, ToValue, Value, cut_middle};
 
 // =========================================================
 // Log
@@ -89,6 +90,7 @@ impl Log {
             level,
             message: &message,
             fields: &fields,
+            duration,
             stack: stack.as_ref(),
         });
         if !self.enabled() {
@@ -113,7 +115,13 @@ impl Log {
                 log: self.clone(),
                 target,
                 inner: None,
-                cold: Mutex::new(Cold::default()),
+                cold: Mutex::new(Cold {
+                    // The clock is read for a failure the file takes, not for
+                    // the watch: the tracker is full under the load where a
+                    // duration matters most.
+                    started: self.wants(Level::Error).then(Instant::now),
+                    ..Cold::default()
+                }),
                 watched: self.collector.watch_inert_for_file(target, self.gadget()),
                 ended: false,
             };
@@ -136,7 +144,14 @@ impl Log {
 
     /// Writes to the log file only, never to the console: the end of an
     /// operation that began while the console was off.
-    fn write_to_file(&self, level: Level, target: &str, message: &str, fields: &[(String, Value)]) {
+    fn write_to_file(
+        &self,
+        level: Level,
+        target: &str,
+        message: &str,
+        fields: &[(String, Value)],
+        duration: Option<Duration>,
+    ) {
         let stack = self.collector.capture_stack(level, self.gadget.is_some());
         self.collector.file_feed(FileEntry {
             origin: Origin::Host,
@@ -145,6 +160,7 @@ impl Log {
             level,
             message,
             fields,
+            duration,
             stack: stack.as_ref(),
         });
     }
@@ -200,6 +216,9 @@ struct OperationState {
 struct Cold {
     failed_step: Option<String>,
     fields: Vec<(String, Value)>,
+    /// When the operation began, read only when the log file takes a
+    /// failure of it.
+    started: Option<Instant>,
 }
 
 /// Something that takes time. It collects fields while it runs and
@@ -260,15 +279,18 @@ impl Operation {
     pub fn field(&self, key: &str, value: impl ToValue) {
         if let Some(mut progress) = self.progress() {
             progress.fields.push((key.to_owned(), value.to_value()));
-        } else if logged_field_cap(key).is_some() && self.log.wants(Level::Warn) {
-            self.cold().fields.push((key.to_owned(), value.to_value()));
+        } else if self.log.wants(Level::Error) {
+            let mut cold = self.cold();
+            if cold.fields.len() < MAX_FIELDS {
+                cold.fields.push((key.to_owned(), cold_value(key, &value)));
+            }
         }
     }
 
     /// Run `step` and add the field `<name>=<duration>`. The order of
     /// the fields is the order of the steps.
     pub fn time<R>(&self, name: &str, step: impl FnOnce() -> R) -> R {
-        if self.inner.is_none() {
+        if self.inner.is_none() && self.cold().started.is_none() {
             return step();
         }
         let started = Instant::now();
@@ -284,7 +306,7 @@ impl Operation {
         if result.is_err() {
             if let Some(mut progress) = self.progress() {
                 progress.failed_step = Some(name.to_owned());
-            } else if self.log.wants(Level::Warn) {
+            } else if self.log.wants(Level::Error) {
                 self.cold().failed_step = Some(name.to_owned());
             }
         }
@@ -358,11 +380,33 @@ impl Operation {
                 );
             }
             None => {
-                let fields = std::mem::take(&mut self.cold().fields);
-                self.log
-                    .write_to_file(level, self.target, &message, &fields);
+                let (fields, started) = {
+                    let mut cold = self.cold();
+                    (std::mem::take(&mut cold.fields), cold.started)
+                };
+                self.log.write_to_file(
+                    level,
+                    self.target,
+                    &message,
+                    &fields,
+                    started.map(|started| started.elapsed()),
+                );
             }
         }
+    }
+}
+
+/// A field of an operation that began while the console was off. It is
+/// kept for the log file only if the operation fails, so nothing is held
+/// that the file would not show: the text of a hidden field is never read,
+/// and a long text is cut now rather than when it is written.
+fn cold_value(key: &str, value: &impl ToValue) -> Value {
+    if is_hidden(key) {
+        return Value::Text(HIDDEN_VALUE.to_owned());
+    }
+    match value.to_value() {
+        Value::Text(text) => Value::Text(cut_middle(text, field_cap(Origin::Host, &file_key(key)))),
+        other => other,
     }
 }
 
@@ -614,11 +658,12 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_inert_operation_writes_its_step_chain_and_trap_to_the_file_only() {
+    fn a_failed_inert_operation_writes_its_step_chain_fields_and_duration_to_the_file_only() {
         let (collector, seen) = file_mirrored(false);
         let op = collector.log().for_gadget("g").op("gadget.compile");
         op.field("query", "secret-query");
         op.field("trap", "wasm backtrace: frame 1");
+        op.field("count", 3);
         op.try_time("compile", || Err::<(), _>("boom"))
             .expect_err("the step fails");
 
@@ -633,12 +678,91 @@ mod tests {
             records[0].message,
             "g could not be compiled (compile): root cause"
         );
+        let fields: Vec<_> = records[0]
+            .fields
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
         assert_eq!(
-            records[0].fields,
-            [("trap", "wasm backtrace: frame 1".to_owned())]
+            fields[..3],
+            [
+                ("query", "<hidden>"),
+                ("trap", "\"wasm backtrace: frame 1\""),
+                ("count", "3"),
+            ]
         );
+        assert_eq!(fields[3].0, "compile", "the timed step is a field");
+        assert!(fields[3].1.ends_with("s"), "{fields:?}");
+        assert!(records[0].duration.is_some(), "the operation was timed");
         assert!(!format!("{records:?}").contains("secret-query"));
         assert!(!collector.holds_buffer());
+    }
+
+    #[test]
+    fn an_inert_operation_never_holds_the_text_of_a_hidden_field() {
+        struct Typed;
+        impl ToValue for Typed {
+            fn to_value(&self) -> Value {
+                panic!("the text of a hidden field is never read");
+            }
+        }
+        let (collector, _seen) = file_mirrored(false);
+        let op = collector.log().op("gadget.search");
+
+        op.field("query", Typed);
+
+        assert_eq!(
+            op.cold().fields,
+            [("query".to_owned(), Value::Text("<hidden>".into()))]
+        );
+    }
+
+    #[test]
+    fn an_inert_operation_holds_sixteen_fields_and_cuts_a_long_text_when_it_is_set() {
+        let (collector, _seen) = file_mirrored(false);
+        let op = collector.log().op("gadget.search");
+
+        for n in 0..1000 {
+            op.field(&format!("k{n}"), "x".repeat(10_000_000 / 1000));
+        }
+        op.field("trap", "y".repeat(10_000_000));
+
+        let cold = op.cold();
+        assert_eq!(cold.fields.len(), 16);
+        let Value::Text(first) = &cold.fields[0].1 else {
+            panic!("a text field");
+        };
+        assert!(first.len() <= 512, "{}", first.len());
+    }
+
+    #[test]
+    fn a_long_trap_of_an_inert_operation_keeps_the_host_cap() {
+        let (collector, _seen) = file_mirrored(false);
+        let op = collector.log().op("gadget.compile");
+
+        op.field("trap", "y".repeat(10_000_000));
+
+        let cold = op.cold();
+        let Value::Text(trap) = &cold.fields[0].1 else {
+            panic!("a text field");
+        };
+        assert!(trap.len() > 512 && trap.len() <= 4096, "{}", trap.len());
+    }
+
+    #[test]
+    fn the_failure_of_an_inert_operation_has_a_duration_even_when_the_tracker_is_full() {
+        let (collector, seen) = file_mirrored(false);
+        let log = collector.log();
+        let held: Vec<_> = (0..400).map(|_| log.op("gadget.search")).collect();
+
+        let op = log.op("gadget.enable");
+        op.fail("failed", &"why");
+
+        let records = written(&seen);
+        let last = records.last().expect("the failure is written");
+        assert_eq!(last.target, "gadget.enable");
+        assert!(last.duration.is_some(), "{last:?}");
+        drop(held);
     }
 
     #[test]
@@ -704,8 +828,15 @@ mod tests {
 
         let records = written(&seen);
         assert_eq!(records.len(), 1);
-        assert_eq!(records[0].fields, [("trap", "backtrace".to_owned())]);
+        assert_eq!(
+            records[0].fields,
+            [
+                ("query".to_owned(), "<hidden>".to_owned()),
+                ("trap".to_owned(), "backtrace".to_owned())
+            ]
+        );
         assert!(!format!("{records:?}").contains("secret-query"));
+        assert!(records[0].duration.is_some(), "a live operation is timed");
     }
 
     #[test]

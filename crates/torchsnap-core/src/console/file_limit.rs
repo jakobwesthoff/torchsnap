@@ -2,23 +2,35 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The share of the log file a gadget can take (ADR 0101). The file keeps
-//! two generations of 1 MiB, and a gadget that logs in a loop, or that
-//! triggers a warning of the host at will, must not push the host's own
-//! records out of it.
+//! The share of the log file a gadget can take (ADR 0101). The app keeps
+//! ten files of 5 MiB, and a gadget that logs in a loop, or that triggers
+//! a warning of the host at will, must not push the host's own records
+//! out of them.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 /// Lines one gadget may add to the file per window and class. A person
-/// reading the file needs a line or two per problem, and 30 per minute
+/// reading the file needs a line or two per problem, and 600 per minute
 /// is more than a healthy gadget writes.
-pub const FILE_LINES_PER_WINDOW: u32 = 30;
+pub const FILE_LINES_PER_WINDOW: u32 = 600;
 
-/// Bytes one gadget may add per window and class. With the two classes
-/// and the edge of a fixed window (twice the budget around a boundary) one
-/// gadget needs about half an hour to replace the whole 2 MiB.
-pub const FILE_BYTES_PER_WINDOW: usize = 16 * 1024;
+/// Bytes one gadget may add per window and class, each line counted with
+/// its [`LINE_OVERHEAD`]. With the two classes and the edge of a fixed
+/// window (twice the budget around a boundary) a gadget writes at most
+/// four budgets a minute, which takes more than half an hour to replace
+/// [`FILE_RETAINED_BYTES`].
+pub const FILE_BYTES_PER_WINDOW: usize = 320 * 1024;
+
+/// What a line costs besides its message and fields: the time, the level,
+/// the source and the separators. A line can be up to 195 bytes longer
+/// than the text the limiter sees, so every line is charged this much.
+pub const LINE_OVERHEAD: usize = 200;
+
+/// The new text it takes to rotate a host line out of the log file. The
+/// app keeps ten files of 5 MiB, and a line written at the end of the
+/// current file survives nine more rotations: 45 MiB.
+pub const FILE_RETAINED_BYTES: usize = 9 * 5 * 1024 * 1024;
 
 /// The length of a window.
 pub const FILE_WINDOW: Duration = Duration::from_secs(60);
@@ -112,7 +124,30 @@ mod tests {
     }
 
     #[test]
-    fn thirty_lines_pass_and_the_rest_of_the_window_is_dropped() {
+    fn a_window_takes_600_lines_and_320_kib_per_gadget_and_class() {
+        assert_eq!(FILE_LINES_PER_WINDOW, 600);
+        assert_eq!(FILE_BYTES_PER_WINDOW, 320 * 1024);
+        assert_eq!(FILE_WINDOW, Duration::from_secs(60));
+    }
+
+    #[test]
+    fn a_gadget_needs_more_than_thirty_minutes_to_replace_the_retained_files() {
+        // The worst case: both classes write a full budget, twice around
+        // the edge of a fixed window. The budget counts the overhead of a
+        // line, so a line is charged what it is written at.
+        let classes = 2;
+        let around_the_edge = 2;
+        let per_minute = classes * around_the_edge * FILE_BYTES_PER_WINDOW;
+        let minutes = FILE_RETAINED_BYTES as f64 / per_minute as f64;
+        assert!(minutes > 30.0, "{minutes} minutes");
+        assert!(
+            FILE_LINES_PER_WINDOW as usize * LINE_OVERHEAD < FILE_BYTES_PER_WINDOW,
+            "the line budget alone must not use up the byte budget"
+        );
+    }
+
+    #[test]
+    fn the_line_budget_passes_and_the_rest_of_the_window_is_dropped() {
         let mut limiter = FileLimiter::default();
         let start = Instant::now();
         for _ in 0..FILE_LINES_PER_WINDOW {

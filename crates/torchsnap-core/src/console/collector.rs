@@ -14,8 +14,10 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
 
+use super::file_fields::{file_duration, file_fields};
 use super::file_limit::{
-    Admit, FILE_BYTES_PER_WINDOW, FILE_LINES_PER_WINDOW, FILE_WINDOW, FileLimiter, LimitClass,
+    Admit, FILE_BYTES_PER_WINDOW, FILE_LINES_PER_WINDOW, FILE_WINDOW, FileLimiter, LINE_OVERHEAD,
+    LimitClass,
 };
 use super::file_text::file_text;
 use super::log::Log;
@@ -112,9 +114,11 @@ pub struct FileRecord {
     pub target: String,
     pub level: Level,
     pub message: String,
-    /// The allow-listed fields of a host record ([`LOGGED_FIELDS`]
-    /// (super::record::LOGGED_FIELDS)), never those of a guest record.
-    pub fields: Vec<(&'static str, String)>,
+    /// The fields as the line shows them (see [`file_fields`]): at most 16,
+    /// the value of a hidden key replaced.
+    pub fields: Vec<(String, String)>,
+    /// How long the record's operation took, as `12.4ms`.
+    pub duration: Option<String>,
     /// Where an error of the host was written, for the line of the log
     /// file to end with. Only errors that are not about a gadget carry
     /// one: what a gadget can provoke stays out of the file's budget. The
@@ -131,6 +135,7 @@ pub(super) struct FileEntry<'a> {
     pub level: Level,
     pub message: &'a str,
     pub fields: &'a [(String, Value)],
+    pub duration: Option<Duration>,
     pub stack: Option<&'a Stack>,
 }
 
@@ -378,6 +383,7 @@ impl Collector {
             level: Level::Warn,
             message: message.to_owned(),
             fields: Vec::new(),
+            duration: None,
             stack: None,
         });
     }
@@ -395,6 +401,7 @@ impl Collector {
             level,
             message,
             fields,
+            duration,
             stack,
         } = entry;
         if !level.is_important() {
@@ -424,8 +431,18 @@ impl Collector {
             }
         };
         let message = file_text(message, message_cap);
+        let fields = file_fields(origin, fields);
+        let duration = duration.map(file_duration);
         if let (Some(class), Some(gadget)) = (class, gadget) {
-            let bytes = message.len();
+            let bytes = LINE_OVERHEAD
+                + message.len()
+                + fields
+                    .iter()
+                    .map(|(key, value)| key.len() + value.len() + 2)
+                    .sum::<usize>()
+                + duration
+                    .as_ref()
+                    .map_or(0, |text| " duration=".len() + text.len());
             let admit = self
                 .shared
                 .file_limiter
@@ -454,22 +471,6 @@ impl Collector {
                 ),
             }
         }
-        let fields = match origin {
-            Origin::Host => fields
-                .iter()
-                .filter_map(|(key, value)| {
-                    let (name, cap) = super::record::LOGGED_FIELDS
-                        .iter()
-                        .find(|(name, _)| *name == key)?;
-                    let text = match value {
-                        Value::Text(text) => file_text(text, *cap),
-                        other => file_text(&other.to_string(), *cap),
-                    };
-                    Some((*name, text))
-                })
-                .collect(),
-            Origin::Guest => Vec::new(),
-        };
         mirror(&FileRecord {
             origin,
             gadget: gadget.map(|id| file_text(id, FILE_LABEL_BYTES)),
@@ -477,6 +478,7 @@ impl Collector {
             level,
             message,
             fields,
+            duration,
             stack: stack
                 .filter(|_| level == Level::Error && gadget.is_none())
                 .cloned(),
@@ -600,7 +602,8 @@ impl Collector {
             target: "gadget.log",
             level,
             message: &message,
-            fields: &[],
+            fields: &fields,
+            duration,
             stack: None,
         });
         if !self.is_enabled() {
@@ -788,6 +791,7 @@ impl Collector {
                 level: record.level,
                 message: &record.message,
                 fields: &[],
+                duration: None,
                 stack: None,
             });
             self.push(record);
@@ -1098,6 +1102,7 @@ mod tests {
                 level: Level::Warn,
                 message: "API mismatch".to_owned(),
                 fields: Vec::new(),
+                duration: None,
                 stack: None,
             }]
         );
@@ -1151,7 +1156,7 @@ mod tests {
     }
 
     #[test]
-    fn a_host_record_hands_over_only_its_allow_listed_fields() {
+    fn a_host_record_hands_over_its_fields_with_query_command_and_argv_hidden() {
         let (collector, seen) = host_mirrored(false);
         let backtrace = "frame\n".repeat(400);
 
@@ -1162,23 +1167,50 @@ mod tests {
             vec![
                 ("command".to_owned(), Value::Text("secret-command".into())),
                 ("trap".to_owned(), Value::Text(backtrace)),
-                ("argv".to_owned(), Value::Text("[\"a\"]".into())),
+                ("argv".to_owned(), Value::Text("[\"secret-arg\"]".into())),
+                ("count".to_owned(), Value::Int(3)),
             ],
             None,
         );
 
         let records = taken(&seen);
-        assert_eq!(records[0].fields.len(), 1);
-        let (key, value) = &records[0].fields[0];
-        assert_eq!(*key, "trap");
-        assert!(value.len() > 2048 && value.len() <= 4096, "{}", value.len());
-        assert!(!value.contains('\n'), "one line");
+        let fields = &records[0].fields;
+        assert_eq!(fields.len(), 4, "{fields:?}");
+        assert_eq!(fields[0], ("command".to_owned(), "<hidden>".to_owned()));
+        assert_eq!(fields[1].0, "trap");
+        let trap = &fields[1].1;
+        assert!(
+            trap.len() > 2048 && trap.len() <= 4096 + 2,
+            "{}",
+            trap.len()
+        );
+        assert!(!trap.contains('\n'), "one line");
+        assert_eq!(fields[2], ("argv".to_owned(), "<hidden>".to_owned()));
+        assert_eq!(fields[3], ("count".to_owned(), "3".to_owned()));
         let all = format!("{records:?}");
-        assert!(!all.contains("secret-command"), "{all}");
+        assert!(
+            !all.contains("secret-command") && !all.contains("secret-arg"),
+            "{all}"
+        );
     }
 
     #[test]
-    fn a_guest_field_named_trap_never_reaches_the_file_mirror() {
+    fn the_duration_of_a_host_record_reaches_the_file() {
+        let (collector, seen) = host_mirrored(false);
+
+        collector.log().write(
+            Level::Warn,
+            "t",
+            "slow",
+            vec![],
+            Some(Duration::from_micros(12_400)),
+        );
+
+        assert_eq!(taken(&seen)[0].duration.as_deref(), Some("12.4ms"));
+    }
+
+    #[test]
+    fn a_guest_record_carries_its_fields_and_duration_to_the_file() {
         let (collector, seen) = host_mirrored(false);
 
         collector.record_guest(
@@ -1186,15 +1218,89 @@ mod tests {
             None,
             Level::Warn,
             "x".into(),
-            vec![("trap".to_owned(), Value::Text("forged".into()))],
-            None,
+            vec![
+                ("trap".to_owned(), Value::Text("t".repeat(10_000))),
+                ("query".to_owned(), Value::Text("secret-query".into())),
+                ("domain".to_owned(), Value::Text("example.org".into())),
+            ],
+            Some(Duration::from_millis(3)),
         );
 
-        assert!(taken(&seen)[0].fields.is_empty());
+        let record = &taken(&seen)[0];
+        assert_eq!(record.fields.len(), 3, "{:?}", record.fields);
+        assert!(
+            record.fields[0].1.len() <= 512 + 2,
+            "a gadget's trap gets the gadget cap, not the host's: {}",
+            record.fields[0].1.len()
+        );
+        assert_eq!(
+            record.fields[1],
+            ("query".to_owned(), "<hidden>".to_owned())
+        );
+        assert_eq!(
+            record.fields[2],
+            ("domain".to_owned(), "example.org".to_owned())
+        );
+        assert_eq!(record.duration.as_deref(), Some("3.0ms"));
     }
 
     #[test]
-    fn a_record_with_the_console_on_keeps_every_field_in_the_ring_and_only_trap_in_the_file() {
+    fn a_gadget_that_names_a_key_with_a_line_break_cannot_forge_a_line() {
+        let (collector, seen) = host_mirrored(false);
+
+        collector.record_guest(
+            "g",
+            None,
+            Level::Warn,
+            "x".into(),
+            vec![("a\nERROR forged".to_owned(), Value::Text("v".into()))],
+            None,
+        );
+
+        assert_eq!(taken(&seen)[0].fields[0].0, "a_ERROR_forged");
+    }
+
+    #[test]
+    fn a_record_with_more_than_sixteen_fields_writes_sixteen_to_the_file() {
+        let (collector, seen) = host_mirrored(false);
+        let fields: Vec<_> = (0..40).map(|n| (format!("k{n}"), Value::Int(n))).collect();
+
+        collector
+            .log()
+            .write(Level::Warn, "t", "many", fields.clone(), None);
+        collector.record_guest("g", None, Level::Warn, "many".into(), fields, None);
+
+        let records = taken(&seen);
+        assert_eq!(records[0].fields.len(), 16);
+        assert_eq!(records[1].fields.len(), 16);
+    }
+
+    #[test]
+    fn the_limiter_counts_the_fields_of_a_gadget_line() {
+        let (collector, seen) = host_mirrored(false);
+        let fields: Vec<_> = (0..16)
+            .map(|n| (format!("k{n}"), Value::Text("v".repeat(500))))
+            .collect();
+
+        for _ in 0..FILE_LINES_PER_WINDOW {
+            collector.record_guest("g", None, Level::Warn, "m".into(), fields.clone(), None);
+        }
+
+        let written = taken(&seen)
+            .iter()
+            .filter(|record| record.origin == Origin::Guest)
+            .count();
+        // A line carries about 8 KiB of fields, so the byte budget ends
+        // the window long before the line budget.
+        assert!(
+            written <= FILE_BYTES_PER_WINDOW / (16 * 500) + 1,
+            "{written} lines of 8 KB against {FILE_BYTES_PER_WINDOW} bytes"
+        );
+    }
+
+    #[test]
+    fn a_record_with_the_console_on_keeps_every_field_in_the_ring_and_hides_the_query_in_the_file()
+    {
         let (collector, seen) = host_mirrored(true);
 
         collector.log().write(
@@ -1208,8 +1314,15 @@ mod tests {
             None,
         );
 
-        assert_eq!(taken(&seen)[0].fields, [("trap", "backtrace".to_owned())]);
+        assert_eq!(
+            taken(&seen)[0].fields,
+            [
+                ("query".to_owned(), "<hidden>".to_owned()),
+                ("trap".to_owned(), "backtrace".to_owned())
+            ]
+        );
         let record = collector.records().pop().expect("the ring holds it");
+        assert_eq!(record.fields[0].1, Value::Text("secret-query".into()));
         assert_eq!(record.fields.len(), 2);
     }
 
@@ -1290,10 +1403,12 @@ mod tests {
     fn the_byte_budget_counts_the_message_as_written_after_escaping() {
         let (collector, seen) = host_mirrored(false);
 
-        // 200 raw bytes escape to well over the 1 KiB cap, so each line is
-        // written at the cap and 16 of them use the 16 KiB budget.
-        for _ in 0..30 {
-            collector.record_guest("g", None, Level::Warn, "\u{1}".repeat(200), vec![], None);
+        // 300 raw bytes escape to well over the 1 KiB cap, so each line is
+        // written at the cap and the budget holds as many of them as one
+        // line and its fixed cost take.
+        let fits = FILE_BYTES_PER_WINDOW / (1024 + LINE_OVERHEAD);
+        for _ in 0..FILE_LINES_PER_WINDOW.min(fits as u32 + 20) {
+            collector.record_guest("g", None, Level::Warn, "\u{1}".repeat(300), vec![], None);
         }
 
         let written = taken(&seen)
@@ -1301,8 +1416,8 @@ mod tests {
             .filter(|record| record.message.starts_with("\\u{1}"))
             .count();
         assert!(
-            written <= 17,
-            "30 lines of 1 KiB each would be 30 KiB against a 16 KiB budget, {written} were written"
+            written <= fits + 1,
+            "{written} lines of 1 KiB against a budget for {fits}"
         );
     }
 
@@ -1362,7 +1477,7 @@ mod tests {
     fn a_gadget_flood_is_cut_to_its_budget_and_the_host_records_about_it_still_pass() {
         let (collector, seen) = host_mirrored(false);
 
-        for n in 0..40 {
+        for n in 0..FILE_LINES_PER_WINDOW + 10 {
             collector.record_guest("g", None, Level::Warn, format!("line {n}"), vec![], None);
         }
         let log = collector.log().for_gadget("g");
@@ -1390,7 +1505,7 @@ mod tests {
         let (collector, seen) = host_mirrored(false);
         let log = collector.log().for_gadget("g");
 
-        for n in 0..40 {
+        for n in 0..FILE_LINES_PER_WINDOW + 10 {
             log.write(
                 Level::Warn,
                 "gadget.cap.http",
