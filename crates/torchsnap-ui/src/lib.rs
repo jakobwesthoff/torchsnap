@@ -15,6 +15,7 @@ pub mod gallery;
 pub mod icon;
 pub mod layout;
 pub mod markdown;
+pub mod motion;
 pub mod overlay;
 pub(crate) mod roving;
 pub mod scroll;
