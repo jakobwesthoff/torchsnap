@@ -14,6 +14,12 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::overlay::tooltip::Tooltip;
 use torchsnap_ui::theme::{self, Palette};
 
+/// Hints stand on at most this many lines; the rest of a longer footer
+/// is clipped.
+const MAX_LINES: usize = 2;
+/// Space between two lines of hints.
+const LINE_GAP: f32 = 4.0;
+
 #[derive(IntoElement)]
 pub struct LauncherFooter {
     content: FooterContent,
@@ -27,6 +33,14 @@ enum FooterContent {
 impl LauncherFooter {
     /// `border-t py-2.5` around a row of key caps.
     pub const HEIGHT: f32 = 1.0 + 10.0 + KeyBindingPill::HEIGHT + 10.0;
+
+    /// The footer's height with hints on [`MAX_LINES`] lines, which is
+    /// the room a card reserves for it.
+    pub const MAX_HEIGHT: f32 = 1.0
+        + 10.0
+        + MAX_LINES as f32 * KeyBindingPill::HEIGHT
+        + (MAX_LINES - 1) as f32 * LINE_GAP
+        + 10.0;
 
     /// The primary hint on the left, the other hints on the right. The
     /// caller leaves out a footer whose state is empty.
@@ -56,37 +70,40 @@ impl RenderOnce for LauncherFooter {
 
 /// `border-t px-5 py-2.5`: primary hint left, the other hints right.
 ///
-/// When the hints are wider than the footer, the labels shrink and end in
-/// an ellipsis, as the key caps stay whole. A label that wrapped would
-/// make the footer taller than `HEIGHT`.
+/// When the hints are wider than the footer, the right group moves onto
+/// a second line, and a group wider than the footer wraps hint by hint.
+/// The footer grows by that line, as the Tauri footer does.
 fn hints_footer(state: FooterState, palette: &Palette) -> Stateful<Div> {
-    let has_primary = state.primary.is_some();
     hints_accessible(&state)
         .apply(div().id("launcher-footer"))
         .debug_selector(|| "launcher-footer".into())
         .flex()
+        .flex_wrap()
         .items_center()
-        .justify_between()
-        .gap(px(16.))
+        .gap_x(px(16.))
+        .gap_y(px(LINE_GAP))
         .border_t(px(1.))
         .border_color(palette.border)
         .px(px(20.))
         .py(px(10.))
+        .max_h(px(LauncherFooter::MAX_HEIGHT))
+        .overflow_hidden()
         .children(
             state
                 .primary
                 .map(|primary| hint("footer-hint-primary".into(), primary, palette)),
         )
-        // An empty left item keeps the hints on the right when there is
-        // no primary hint.
-        .when(!has_primary, |footer| footer.child(div()))
+        // `ml_auto` keeps the group on the right, also when it stands on a
+        // line of its own or there is no primary hint.
         .child(
             div()
+                .ml_auto()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .justify_end()
-                .gap(px(16.))
-                .min_w_0()
+                .gap_x(px(16.))
+                .gap_y(px(LINE_GAP))
                 .children(
                     state
                         .hints
@@ -118,9 +135,10 @@ fn hint(id: ElementId, hint: Hint, palette: &Palette) -> impl IntoElement {
         .text_size(px(12.))
         .line_height(px(16.))
         .text_color(palette.text_muted)
-        .min_w_0()
+        .max_w_full()
         .debug_selector(|| selector)
         .child(div().flex_none().child(KeyBindingPill::new(&hint.combo)))
+        // A label wider than the whole footer is the one case that is cut.
         .child(
             div()
                 .min_w_0()
@@ -248,16 +266,53 @@ mod tests {
         ] {
             hints.push(cx.debug_bounds(selector).expect("a secondary hint"));
         }
-        for pair in hints.windows(2) {
-            assert!(
-                pair[0].right() <= pair[1].left(),
-                "{:?} runs into {:?}",
-                pair[0],
-                pair[1]
-            );
+        for (index, hint) in hints.iter().enumerate() {
+            for other in &hints[index + 1..] {
+                assert!(!hint.intersects(other), "{hint:?} runs into {other:?}");
+            }
+            assert!(hint.right() <= footer.right(), "{hint:?} leaves {footer:?}");
         }
-        let last = hints.last().expect("hints");
-        assert!(last.right() <= footer.right(), "{last:?} leaves {footer:?}");
+    }
+
+    /// The Tauri footer keeps every label whole and grows by a line when
+    /// the hints do not fit.
+    #[gpui::test]
+    fn hints_wider_than_the_footer_grow_it_by_a_line(cx: &mut TestAppContext) {
+        let state = FooterState {
+            primary: Some(hint_of(ActionSlot::Primary, "Safari")),
+            hints: vec![
+                hint_of(ActionSlot::Copy, "Copy"),
+                hint_of(ActionSlot::Reveal, "Reveal in Finder"),
+                hint_of(ActionSlot::OpenSettings, "Open settings"),
+            ],
+        };
+        let (footer, _) = torchsnap_ui::test_support::probe(cx, move || {
+            div()
+                .w(px(420.))
+                .child(LauncherFooter::hints(state.clone()))
+                .into_any_element()
+        });
+        let height = f32::from(footer.size.height);
+        assert!(
+            height > LauncherFooter::HEIGHT && height <= LauncherFooter::MAX_HEIGHT,
+            "{height} is not between one and two lines"
+        );
+    }
+
+    #[gpui::test]
+    fn a_label_of_any_length_stays_within_the_tallest_footer(cx: &mut TestAppContext) {
+        let long = "Open the selected document in the editor that was used last".repeat(3);
+        let state = FooterState {
+            primary: Some(hint_of(ActionSlot::Primary, &long)),
+            hints: vec![hint_of(ActionSlot::Copy, &long)],
+        };
+        let height = laid_out_height(cx, move || {
+            div()
+                .w(px(420.))
+                .child(LauncherFooter::hints(state.clone()))
+                .into_any_element()
+        });
+        assert!(height <= LauncherFooter::MAX_HEIGHT, "{height}");
     }
 
     #[gpui::test]
