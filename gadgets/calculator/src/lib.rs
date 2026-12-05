@@ -191,12 +191,6 @@ impl Gadget for CalculatorPlugin {
     fn handle_message(&mut self, method: &str, payload: &str) -> Result<String, String> {
         let reply = match messaging::decode_request::<Request>(method, payload)? {
             Request::Copy(payload) => copy_method(self.history_enabled, payload)?,
-            Request::SettingsStats => {
-                history_entry_count().map(|count| settings_stats_reply(count).into())?
-            }
-            Request::SettingsClearHistory => {
-                clear_history().map(|()| ActionReply::done().into())?
-            }
         };
         messaging::to_response(&reply)
     }
@@ -262,19 +256,13 @@ fn heuristic_mode_search(enabled: bool, query: &str) -> SearchResponse<Command> 
 // =========================================================
 
 /// Every message the calculator answers: `copy` from its former
-/// launcher views, and the two of its settings page.
+/// launcher views.
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "method", content = "payload", rename_all = "snake_case")]
 enum Request {
     /// Copy a result to the clipboard and record it in the
     /// history.
     Copy(CopyPayload),
-    /// Statistics for the host's settings page: rows of label and
-    /// value text.
-    SettingsStats,
-    /// Wipe the history table for the host's settings page, which asks
-    /// for confirmation first. Answers `{}`.
-    SettingsClearHistory,
 }
 
 /// Payload of `copy`. Field names are the JSON keys of the message.
@@ -688,26 +676,6 @@ mod tests {
     }
 
     #[test]
-    fn unprefixed_settings_messages_are_unknown() {
-        for method in ["stats", "clear_history"] {
-            messaging::decode_request::<Request>(method, "{}")
-                .expect_err("only the settings page's prefixed names are methods");
-        }
-    }
-
-    #[test]
-    fn the_host_settings_page_sends_its_own_prefixed_messages() {
-        assert_eq!(
-            messaging::decode_request("settings_stats", "{}"),
-            Ok(Request::SettingsStats)
-        );
-        assert_eq!(
-            messaging::decode_request("settings_clear_history", "{}"),
-            Ok(Request::SettingsClearHistory)
-        );
-    }
-
-    #[test]
     fn the_settings_stats_reply_lists_the_history_entries_as_a_row() {
         assert_eq!(
             serde_json::Value::from(settings_stats_reply(1234)),
@@ -899,19 +867,6 @@ mod tests {
         .expect("copies");
         assert_eq!(reply, r#"{"copied":true,"saved":true}"#);
         assert_eq!(history_titles(&gadget, ""), ["6*7"]);
-    }
-
-    #[test]
-    fn the_settings_page_asks_for_statistics_and_clears_the_history() {
-        let mut gadget = started();
-        let _ = testing::update(&mut gadget, copy("2+2", "4"));
-        let stats = testing::message(&mut gadget, "settings_stats", "{}").expect("stats");
-        assert_eq!(
-            stats,
-            r#"{"rows":[{"label":"History entries","value":"1"}]}"#
-        );
-        testing::message(&mut gadget, "settings_clear_history", "{}").expect("clears");
-        assert!(history_titles(&gadget, "").is_empty());
     }
 
     fn stats_rows(gadget: &testing::TestGadget<CalculatorPlugin>) -> serde_json::Value {

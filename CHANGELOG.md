@@ -82,9 +82,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `action` items of a gadget's settings page take an optional `button`,
   the caption of the button (default "Run"). The calculator's and the
   bangs' actions and the Clear actions of the host pages use it.
-- The Rust SDK has `StatsReply` and `ActionReply`, which write the JSON
-  replies of the settings page's `stats` and `action` messages. The
-  calculator and the bangs gadget use them.
+- The Rust SDK has `StatsReply`, the rows a settings page `stats` item
+  shows. A gadget returns it from `Gadget::stats`. The calculator, the
+  bangs and the template gadget use it.
 - Release builds of the GPUI app write warnings and errors to
   `~/Library/Logs/Torchsnap/torchsnap.log`, also while the developer
   console is off. The file is created at the first record, is rotated at
@@ -254,12 +254,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SDK hands it to every later call, `stop` takes it back, `update`
   receives an action on a result, a setting change, a shortcut press or a
   scheduled task as a `GadgetEvent`, and `search` answers from it. The
-  trait has a `stats` method too, but Torchsnap does not call it yet: the
-  settings page's statistics still reach a gadget through its
-  `handle_message`. `define_gadget!` wires the type, so no `thread_local!`
-  is needed and nothing needs a stub for what the gadget does not use. A
-  failed action returns `Cmd::show_message` and the launcher shows it as
-  the action's error. The old `Lifecycle`, `Search` and `Messaging` traits still work
+  trait has a `stats` method, which answers the settings page's
+  `stats` items, and a settings page `action` item reaches `update` as
+  `GadgetEvent::SettingsAction`. `define_gadget!` wires the type, so no
+  `thread_local!` is needed and nothing needs a stub for what the gadget
+  does not use. A failed action returns `Cmd::show_message`: the launcher
+  shows it as the action's error, and the settings page as the item's. The old `Lifecycle`, `Search` and `Messaging` traits still work
   behind `define_legacy_gadget!` for now, and every gadget in the
   repository uses `Gadget`.
 - The SDK has a `testing` feature that answers every host service from a

@@ -2,20 +2,26 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Replies to the messages of a gadget's settings page.
+//! The reply to a `stats` item of a gadget's settings page.
 //!
-//! A `stats` item of the page asks for rows of label and value, an
-//! `action` item asks to run something and may get a text to show
-//! under its row (ADR 77). Both reply as JSON through
-//! [`Messaging::handle`](crate::messaging::Messaging::handle), and
-//! these types write the JSON the host reads:
+//! A `stats` item asks for rows of label and value (ADR 77). The gadget
+//! answers in [`Gadget::stats`](crate::Gadget::stats), by the item's
+//! `message` value from the manifest:
 //!
 //! ```ignore
-//! Request::SettingsStats => Ok(StatsReply::new()
-//!     .row("History entries", count.to_string())
-//!     .into()),
-//! Request::SettingsClearHistory => clear_history().map(|()| ActionReply::done().into()),
+//! fn stats(&self, item: &str) -> Result<StatsReply, String> {
+//!     match item {
+//!         "settings_stats" => Ok(StatsReply::new()
+//!             .row("History entries", history_entry_count()?.to_string())),
+//!         other => StatsReply::unknown_item(other),
+//!     }
+//! }
 //! ```
+//!
+//! An `action` item reaches
+//! [`Gadget::update`](crate::Gadget::update) as
+//! [`GadgetEvent::SettingsAction`](crate::GadgetEvent::SettingsAction)
+//! and needs no reply type.
 
 use serde::Serialize;
 use serde_json::Value;
@@ -62,35 +68,6 @@ impl From<StatsReply> for Value {
     }
 }
 
-/// What an `action` item answers: nothing to say, or a text the host
-/// shows under the row.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ActionReply {
-    Done,
-    Message(String),
-}
-
-impl ActionReply {
-    /// The action ran and has nothing to report.
-    pub fn done() -> Self {
-        Self::Done
-    }
-
-    /// The action ran and the host shows `text` under its row.
-    pub fn message(text: impl Into<String>) -> Self {
-        Self::Message(text.into())
-    }
-}
-
-impl From<ActionReply> for Value {
-    fn from(reply: ActionReply) -> Value {
-        match reply {
-            ActionReply::Done => serde_json::json!({}),
-            ActionReply::Message(text) => serde_json::json!({ "message": text }),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -123,18 +100,5 @@ mod tests {
     #[test]
     fn stats_without_rows_serialize_as_an_empty_list() {
         assert_eq!(Value::from(StatsReply::new()), json!({ "rows": [] }));
-    }
-
-    #[test]
-    fn a_finished_action_replies_with_an_empty_object() {
-        assert_eq!(Value::from(ActionReply::done()), json!({}));
-    }
-
-    #[test]
-    fn an_action_message_is_carried_verbatim() {
-        assert_eq!(
-            Value::from(ActionReply::message("Imported 1,234 bangs \"now\"")),
-            json!({ "message": "Imported 1,234 bangs \"now\"" })
-        );
     }
 }

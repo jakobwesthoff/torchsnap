@@ -146,7 +146,6 @@ pub mod prelude {
     //! are meant for hand-written impls and are imported from the
     //! crate root directly.
     pub use super::messaging::Messaging;
-    pub use super::settings_page::ActionReply;
     pub use super::{
         Action, Actions, Cmd, Effect, EntryIcon, Icon, Never, Scored, Search, SearchResponse, Slot,
         ViewRequest, ui,

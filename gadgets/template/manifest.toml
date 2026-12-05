@@ -41,7 +41,7 @@ schedule = "*/5 * * * *"
 # The settings page the host draws from these tables (ADR 77). Each
 # item that stores a value names a key of `[settings]` above; the
 # `stats` item names the message the gadget answers with the rows
-# to show (see `Messaging` in `src/lib.rs`).
+# to show (see `Gadget::stats` in `src/lib.rs`).
 [[settings-page.section]]
 title = "Greeting"
 [[settings-page.section.item]]

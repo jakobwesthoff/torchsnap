@@ -359,6 +359,23 @@ fn the_calculator_answers_an_unknown_settings_action_with_an_error() {
 }
 
 #[test]
+fn the_calculator_refuses_a_settings_call_that_names_no_kind() {
+    with_enabled_gadget("calculator", |bridge| {
+        let error = Gadget::handle_message(
+            bridge,
+            "settings_stats",
+            json!({}),
+            Arc::new(DiscardingSink),
+        )
+        .expect_err("the payload names no kind");
+        assert!(
+            format!("{error:#}").contains("names no `kind`"),
+            "{error:#}"
+        );
+    });
+}
+
+#[test]
 fn the_calculator_answers_an_unknown_statistics_item_with_an_error() {
     with_enabled_gadget("calculator", |bridge| {
         let error = ask_stats(bridge, "settings_nope").expect_err("no such item");

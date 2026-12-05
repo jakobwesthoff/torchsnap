@@ -956,27 +956,28 @@ fn a_settings_call_that_is_not_valid_never_reaches_the_gadget() {
 }
 
 #[test]
-fn a_call_with_a_kind_skips_the_hook_and_one_without_is_still_the_hooks() {
+fn a_settings_call_never_reaches_the_hook_and_another_method_always_does() {
     start_counter();
     settings_call("settings_counts", STATS_CALL).expect("stats");
     settings_call("settings_x", ACTION_CALL).expect("action");
-    assert_eq!(seen(), ["settings-action:settings_x"]);
     assert_eq!(
         settings_call("echo", ACTION_CALL),
         Ok(format!("echo:{ACTION_CALL}"))
     );
-    assert_eq!(
-        settings_call("settings_legacy", "{}"),
-        Ok("settings_legacy:{}".to_string())
-    );
-    assert_eq!(
-        seen(),
-        [
-            "settings-action:settings_x",
-            "message:echo",
-            "message:settings_legacy"
-        ]
-    );
+    assert_eq!(seen(), ["settings-action:settings_x", "message:echo"]);
+}
+
+#[test]
+fn a_settings_call_that_names_no_kind_is_refused_and_never_reaches_the_gadget() {
+    start_counter();
+    for payload in ["{}", r#"{"other":1}"#] {
+        let error = settings_call("settings_legacy", payload).expect_err(payload);
+        assert!(
+            error.contains("invalid settings call `settings_legacy`") && error.contains("kind"),
+            "{payload}: {error}"
+        );
+    }
+    assert!(seen().is_empty(), "{:?}", seen());
 }
 
 #[test]

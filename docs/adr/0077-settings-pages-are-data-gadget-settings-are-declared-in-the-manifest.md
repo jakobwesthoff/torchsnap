@@ -170,16 +170,20 @@ older host refuses a gadget that uses a newer item type.
   left. An invalid draft shows a note under the field, and Escape
   restores the stored value.
 - Stats and actions go through the gadget's messaging channel, with
-  the item's `message` as method name and `{}` as payload. Method
-  names that start with `settings_` are reserved for these calls. No
-  WIT export exists for them. The Rust SDK offers `StatsReply` and
-  `ActionReply`, which write the reply shapes below.
+  the item's `message` as method name. The payload names the kind of
+  item, `{"kind":"stats"}` or `{"kind":"action"}`, since both kinds
+  share the method names. Method names that start with `settings_` are
+  reserved for these calls. No WIT export exists for them. The Rust
+  SDK turns a stats call into `Gadget::stats` and an action call into
+  `GadgetEvent::SettingsAction`, and writes the reply shapes below.
 - A stats reply is `{"rows": [{"label": "..", "value": ".."}]}`, with
   values the gadget has formatted as strings. Stats load when the page
   appears, after every action and on refresh.
 - An action reply is `null`, `{}` or `{"message": ".."}`. The message
   shows under the row, and so does a gadget error. A call without an
-  answer after 10 seconds counts as failed.
+  answer after 10 seconds counts as failed. The Rust SDK answers `{}`
+  for an action that worked and fails the call with the text of its
+  `show_message` for one that did not.
 - The button of an action item says its `button` text, or "Run" when
   the item sets none. The same text is the button's accessible name.
 
@@ -205,7 +209,8 @@ only when a gadget needs a new one.
 ## Consequences
 
 - A gadget describes its settings page in `manifest.toml` and answers
-  the `settings_` messages in `handle-message`. It needs no frontend
+  the `settings_` items through `Gadget::stats` and
+  `GadgetEvent::SettingsAction`. It needs no frontend
   bundle for its settings.
 - A mistake in the page fails the manifest load with a message that
   names the section and item.

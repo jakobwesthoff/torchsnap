@@ -12,7 +12,6 @@ use torchsnap_gadget_ui::Effect;
 
 use crate::exports::torchsnap::gadget::search as wit_search;
 use crate::runtime::{self, Entry};
-use crate::settings_page::ActionReply;
 use crate::wit_ui_types::Effect as WitEffect;
 use crate::{Gadget, GadgetEvent, data, effects, search};
 
@@ -119,25 +118,29 @@ pub fn run_task<G: Gadget>(task_id: String) -> Result<(), String> {
 /// page never shows an error without a text.
 const BLANK_FAILURE: &str = "The settings action failed";
 
+/// The answer of an action that worked: the page reads an empty object as
+/// nothing to report.
+const ACTION_DONE: &str = "{}";
+
 enum SettingsKind {
     Stats,
     Action,
 }
 
-/// What the payload of a `settings_` call says about its item. `None`
-/// when it names no kind at all.
-fn settings_kind(method: &str, payload: &str) -> Result<Option<SettingsKind>, String> {
+/// What the payload of a `settings_` call says about its item.
+fn settings_kind(method: &str, payload: &str) -> Result<SettingsKind, String> {
     let invalid = |why: &str| format!("invalid settings call `{method}`: {why}");
     let payload: serde_json::Value =
         serde_json::from_str(payload).map_err(|error| invalid(&error.to_string()))?;
-    let object = payload
+    let kind = payload
         .as_object()
-        .ok_or_else(|| invalid("the payload is not an object"))?;
-    match object.get("kind").map(|kind| kind.as_str()) {
-        None => Ok(None),
-        Some(Some("stats")) => Ok(Some(SettingsKind::Stats)),
-        Some(Some("action")) => Ok(Some(SettingsKind::Action)),
-        Some(_) => Err(invalid("`kind` is neither \"stats\" nor \"action\"")),
+        .ok_or_else(|| invalid("the payload is not an object"))?
+        .get("kind")
+        .ok_or_else(|| invalid("the payload names no `kind`"))?;
+    match kind.as_str() {
+        Some("stats") => Ok(SettingsKind::Stats),
+        Some("action") => Ok(SettingsKind::Action),
+        _ => Err(invalid("`kind` is neither \"stats\" nor \"action\"")),
     }
 }
 
@@ -146,9 +149,8 @@ pub fn handle_message<G: Gadget>(method: String, payload: String) -> Result<Stri
         return runtime::message::<G>(&method, &payload);
     }
     match settings_kind(&method, &payload)? {
-        Some(SettingsKind::Stats) => settings_stats::<G>(&method),
-        Some(SettingsKind::Action) => settings_action::<G>(&method),
-        None => runtime::message::<G>(&method, &payload),
+        SettingsKind::Stats => settings_stats::<G>(&method),
+        SettingsKind::Action => settings_action::<G>(&method),
     }
 }
 
@@ -179,7 +181,7 @@ fn settings_action<G: Gadget>(item: &str) -> Result<String, String> {
             _ => None,
         });
     let Some(failure) = messages.next() else {
-        return Ok(serde_json::Value::from(ActionReply::done()).to_string());
+        return Ok(ACTION_DONE.to_owned());
     };
     for _ in messages {
         crate::warn!(

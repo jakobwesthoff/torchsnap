@@ -116,10 +116,9 @@ pub trait Gadget: Sized + 'static {
         Vec::new()
     }
 
-    /// A message of the host's `messaging` export, which settings page
-    /// items and a few gadgets still use. Interim: settings messages
-    /// become `stats` and `GadgetEvent::SettingsAction` in a later
-    /// step, and this method goes with `messaging.handle-message`.
+    /// A message of the host's `messaging` export that is not a settings
+    /// page call, which a few gadgets still use. Interim: this method
+    /// goes with `messaging.handle-message`.
     #[doc(hidden)]
     fn handle_message(&mut self, method: &str, _payload: &str) -> Result<String, String> {
         Err(format!("gadget does not handle messages: {method}"))

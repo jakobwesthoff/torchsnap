@@ -6,10 +6,11 @@
 //!
 //! The host calls the gadget's `messaging::handle-message` export with
 //! a method name and a JSON-encoded payload and reads back its
-//! JSON-encoded response. The settings page sends the messages its
-//! `stats` and `action` items name (ADR 77, names starting with
-//! `settings_`), and a pressed `[shortcuts]` entry arrives as
-//! `shortcut_pressed`.
+//! JSON-encoded response. Interim: a later step removes this export and
+//! these types with it. The settings page's `stats` and `action` items
+//! (names starting with `settings_`) do not come this way: they reach
+//! [`Gadget::stats`](crate::Gadget::stats) and
+//! [`GadgetEvent::SettingsAction`](crate::GadgetEvent::SettingsAction).
 //!
 //! Implement [`Messaging`] with one enum that lists every method the
 //! gadget answers. The SDK decodes each call into that enum before
@@ -19,17 +20,17 @@
 //! #[derive(Deserialize)]
 //! #[serde(tag = "method", content = "payload", rename_all = "snake_case")]
 //! enum Request {
-//!     SettingsStats,
-//!     SettingsClearHistory,
+//!     Refresh,
+//!     Forget { id: String },
 //! }
 //!
-//! impl Messaging for Calculator {
+//! impl Messaging for ZeroTier {
 //!     type Request = Request;
 //!
 //!     fn handle(request: Request) -> Result<serde_json::Value, String> {
 //!         match request {
-//!             Request::SettingsStats => { /* {"rows": [...]} */ }
-//!             Request::SettingsClearHistory => { /* {} */ }
+//!             Request::Refresh => { /* {} */ }
+//!             Request::Forget { id } => { /* {} */ }
 //!         }
 //!     }
 //! }

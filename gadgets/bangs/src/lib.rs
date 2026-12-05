@@ -19,12 +19,11 @@
 //
 // The settings page's "Refresh bang database" action triggers a
 // fresh network download on demand via the `settings_refresh`
-// message.
+// action.
 // =========================================================
 
 use serde::{Deserialize, Serialize};
 
-use torchsnap_gadget_sdk::messaging;
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::sql_storage::{SqlHandle, SqlValue, query_all, query_one};
 use torchsnap_gadget_sdk::torchsnap::host::http_types::{HttpMethod, HttpRequest};
@@ -186,36 +185,6 @@ impl Gadget for BangsPlugin {
 
         (SearchResponse::results(vec![entry]), Cmd::none())
     }
-
-    fn handle_message(&mut self, method: &str, payload: &str) -> Result<String, String> {
-        let db = sql_storage::connection();
-        let reply: serde_json::Value = match messaging::decode_request::<Request>(method, payload)?
-        {
-            Request::SettingsStats => {
-                query_stats(&db).map(|stats| settings_stats_reply(&stats).into())?
-            }
-            Request::SettingsRefresh => {
-                try_import_from_network(&db).map(|()| ActionReply::done().into())?
-            }
-        };
-        messaging::to_response(&reply)
-    }
-}
-
-// =========================================================
-// Messaging (settings UI RPC)
-// =========================================================
-
-/// Every message the bangs settings page sends.
-#[derive(Debug, Deserialize, PartialEq)]
-#[serde(tag = "method", content = "payload", rename_all = "snake_case")]
-enum Request {
-    /// Statistics for the host's settings page: rows of label and
-    /// value text.
-    SettingsStats,
-    /// Refresh for the host's settings page. A failed download is the
-    /// message's error, which the page shows under the button.
-    SettingsRefresh,
 }
 
 // =========================================================
@@ -619,7 +588,6 @@ fn query_stats(db: &SqlHandle) -> Result<BangStats, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use torchsnap_gadget_sdk::messaging;
 
     // ----- the gadget against the fakes ----------------------
 
@@ -654,9 +622,9 @@ mod tests {
         .expect("bangs starts")
     }
 
-    fn stats_rows(gadget: &mut testing::TestGadget<BangsPlugin>) -> Vec<(String, String)> {
-        let reply = testing::message(gadget, "settings_stats", "{}").expect("stats answer");
-        let value: serde_json::Value = serde_json::from_str(&reply).expect("JSON");
+    fn stats_rows(gadget: &testing::TestGadget<BangsPlugin>) -> Vec<(String, String)> {
+        let reply = testing::stats(gadget, "settings_stats").expect("the stats item answers");
+        let value = serde_json::Value::from(reply);
         value["rows"]
             .as_array()
             .expect("rows")
@@ -687,8 +655,8 @@ mod tests {
 
     #[test]
     fn an_empty_database_without_network_imports_the_bundled_bangs() {
-        let mut gadget = started_offline();
-        let rows = stats_rows(&mut gadget);
+        let gadget = started_offline();
+        let rows = stats_rows(&gadget);
         assert_eq!(row_value(&rows, "Total bangs").as_deref(), Some("2"));
         assert_eq!(row_value(&rows, "Unique services").as_deref(), Some("2"));
         assert_eq!(
@@ -708,7 +676,7 @@ mod tests {
             "the second start read nothing"
         );
         assert_eq!(
-            row_value(&stats_rows(&mut gadget), "Total bangs").as_deref(),
+            row_value(&stats_rows(&gadget), "Total bangs").as_deref(),
             Some("2")
         );
     }
@@ -739,11 +707,11 @@ mod tests {
 
     #[test]
     fn a_reachable_network_is_the_first_source() {
-        let mut gadget = testing::start_with::<BangsPlugin>(|fakes| {
+        let gadget = testing::start_with::<BangsPlugin>(|fakes| {
             fakes.respond_http(NETWORK_URL, ok(BANGS));
         })
         .expect("bangs starts");
-        let rows = stats_rows(&mut gadget);
+        let rows = stats_rows(&gadget);
         assert_eq!(
             row_value(&rows, "Source").as_deref(),
             Some("Downloaded from DuckDuckGo")
@@ -753,7 +721,7 @@ mod tests {
 
     #[test]
     fn a_network_that_answers_an_error_falls_back_to_the_bundled_bangs() {
-        let mut gadget = testing::start_with::<BangsPlugin>(|fakes| {
+        let gadget = testing::start_with::<BangsPlugin>(|fakes| {
             fakes.respond_http(
                 NETWORK_URL,
                 HttpResponse {
@@ -765,7 +733,7 @@ mod tests {
             fakes.put_asset(BUNDLED_BANG_PATH, BANGS.as_bytes());
         })
         .expect("bangs starts");
-        let rows = stats_rows(&mut gadget);
+        let rows = stats_rows(&gadget);
         assert_eq!(
             row_value(&rows, "Source").as_deref(),
             Some("Built-in fallback")
@@ -839,51 +807,6 @@ mod tests {
         assert!(testing::search(&gadget, "rust").0.is_nothing());
     }
 
-    #[test]
-    fn refreshing_downloads_again_and_replaces_the_data() {
-        let mut gadget = started_offline();
-        Fakes::current().respond_http(
-            NETWORK_URL,
-            ok(r#"[{"t":"x","s":"X","u":"https://x.test/?q={{{s}}}","d":"x.test"}]"#),
-        );
-        let reply = testing::message(&mut gadget, "settings_refresh", "{}").expect("refreshes");
-        assert_eq!(reply, "{}");
-        let rows = stats_rows(&mut gadget);
-        assert_eq!(row_value(&rows, "Total bangs").as_deref(), Some("1"));
-        assert_eq!(
-            row_value(&rows, "Source").as_deref(),
-            Some("Downloaded from DuckDuckGo")
-        );
-    }
-
-    #[test]
-    fn a_refresh_that_cannot_download_fails_with_the_reason_and_keeps_the_data() {
-        let mut gadget = started_offline();
-        let error = testing::message(&mut gadget, "settings_refresh", "{}")
-            .expect_err("no network in the test");
-        assert!(error.contains("fetch bang.js"), "{error}");
-        assert_eq!(
-            row_value(&stats_rows(&mut gadget), "Total bangs").as_deref(),
-            Some("2")
-        );
-    }
-
-    fn stats_pairs(gadget: &testing::TestGadget<BangsPlugin>) -> Vec<(String, String)> {
-        let reply = testing::stats(gadget, "settings_stats").expect("the stats item answers");
-        let value = serde_json::Value::from(reply);
-        value["rows"]
-            .as_array()
-            .expect("rows")
-            .iter()
-            .map(|row| {
-                (
-                    row["label"].as_str().expect("label").to_owned(),
-                    row["value"].as_str().expect("value").to_owned(),
-                )
-            })
-            .collect()
-    }
-
     fn settings_action(
         gadget: &mut testing::TestGadget<BangsPlugin>,
         action: &str,
@@ -894,7 +817,7 @@ mod tests {
     #[test]
     fn the_statistics_item_reads_the_database() {
         let gadget = started_offline();
-        let rows = stats_pairs(&gadget);
+        let rows = stats_rows(&gadget);
         assert_eq!(row_value(&rows, "Total bangs").as_deref(), Some("2"));
     }
 
@@ -916,7 +839,7 @@ mod tests {
         );
         let cmd = settings_action(&mut gadget, "settings_refresh");
         assert!(cmd.effects().is_empty(), "{cmd:?}");
-        let rows = stats_pairs(&gadget);
+        let rows = stats_rows(&gadget);
         assert_eq!(row_value(&rows, "Total bangs").as_deref(), Some("1"));
         assert_eq!(
             row_value(&rows, "Source").as_deref(),
@@ -933,7 +856,7 @@ mod tests {
             other => panic!("expected the failure message, got {other:?}"),
         }
         assert_eq!(
-            row_value(&stats_pairs(&gadget), "Total bangs").as_deref(),
+            row_value(&stats_rows(&gadget), "Total bangs").as_deref(),
             Some("2")
         );
     }
@@ -1021,26 +944,6 @@ mod tests {
         assert_eq!(row.key(), "!ddg");
     }
 
-    #[test]
-    fn unprefixed_settings_messages_are_unknown() {
-        for method in ["stats", "refresh"] {
-            messaging::decode_request::<Request>(method, "{}")
-                .expect_err("only the settings page's prefixed names are methods");
-        }
-    }
-
-    #[test]
-    fn the_host_settings_page_sends_its_own_prefixed_messages() {
-        assert_eq!(
-            messaging::decode_request("settings_stats", "{}"),
-            Ok(Request::SettingsStats)
-        );
-        assert_eq!(
-            messaging::decode_request("settings_refresh", "{}"),
-            Ok(Request::SettingsRefresh)
-        );
-    }
-
     fn stats(source: Option<&str>) -> BangStats {
         BangStats {
             import_date: Some("2026-11-15T10:30:00Z".into()),
@@ -1106,11 +1009,6 @@ mod tests {
     #[test]
     fn an_import_date_that_is_no_timestamp_shows_as_it_is() {
         assert_eq!(import_date_text("yesterday"), "yesterday");
-    }
-
-    #[test]
-    fn unknown_settings_request_is_rejected() {
-        messaging::decode_request::<Request>("reimport", "{}").expect_err("not a bangs method");
     }
 
     // ---- find_bang_token ----------------------------------

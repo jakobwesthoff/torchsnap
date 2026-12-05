@@ -28,9 +28,8 @@
 //   `GadgetEvent::Setting`
 // - A settings page declared in `manifest.toml`
 //   (`[[settings-page.section]]`, ADR 77) whose statistics
-//   block the gadget answers through `handle_message`: the
-//   host sends `settings_stats` and the SDK decodes it
-//   into a `Request` variant
+//   block the gadget answers in `Gadget::stats`, by the `message`
+//   value of the manifest's `stats` item
 // - Per-gadget SQLite storage via the `sql_storage::connection` host
 //   import and a `[storage.sql]` block in `manifest.toml`
 //   listing migration files. The host creates the database
@@ -52,7 +51,6 @@
 //   `manifest.toml`.
 // =========================================================
 
-use torchsnap_gadget_sdk::messaging;
 use torchsnap_gadget_sdk::prelude::*;
 
 /// The gadget's state. This one keeps none: its data lives in the SQL
@@ -209,35 +207,18 @@ impl Gadget for TemplatePlugin {
             actions: Actions::new().primary("Open", Command::Demo),
         }]
     }
-
-    fn handle_message(&mut self, method: &str, payload: &str) -> Result<String, String> {
-        match messaging::decode_request::<Request>(method, payload)? {
-            Request::SettingsStats => messaging::to_response(&stats_rows(logged_rows()?)),
-        }
-    }
 }
 
 // =========================================================
-// Messages from the settings page
+// The settings page
 //
-// The `stats` item of the settings page in `manifest.toml`
-// names the message `settings_stats`, which the host sends
-// when the page opens and when the user refreshes the block.
-// `handle_message` decodes each message into the `Request` enum
-// below, and rejects an unknown method or a payload that does
-// not fit its variant. A `stats` item takes
-// `{"rows": [{"label": ..., "value": ...}]}`, an `action` item
-// `{}` or `{"message": ...}`; `Err(string)` shows as the
-// item's error.
+// The `stats` item of the settings page in `manifest.toml` names
+// the message `settings_stats`. The host asks for it when the page
+// opens and when the user refreshes the block, and `stats` above
+// answers with one row per figure, each value as the text the
+// page shows. An `action` item would reach `update` as
+// `GadgetEvent::SettingsAction`.
 // =========================================================
-
-/// Every message the template's settings page sends.
-#[derive(Debug, serde::Deserialize, PartialEq)]
-#[serde(tag = "method", content = "payload", rename_all = "snake_case")]
-enum Request {
-    /// The rows of the Statistics block.
-    SettingsStats,
-}
 
 /// How many rows `enable_log` holds: `start` and the heartbeat task each
 /// append one.
@@ -246,13 +227,6 @@ fn logged_rows() -> Result<i64, String> {
     let row = sql_storage::query_one(&db, "SELECT COUNT(*) FROM enable_log", &[])
         .map_err(|e| format!("query: {e}"))?;
     Ok(row.and_then(|r| r.integer(0)).unwrap_or(0))
-}
-
-/// The Statistics block: one row per figure, each value as the
-/// text the page shows. `enable()` and the heartbeat task both
-/// append to `enable_log`.
-fn stats_rows(log_rows: i64) -> serde_json::Value {
-    serde_json::json!({ "rows": [{ "label": "Rows in enable_log", "value": log_rows.to_string() }] })
 }
 
 // =========================================================
@@ -374,16 +348,6 @@ mod tests {
         testing::start::<TemplatePlugin>().expect("the template starts")
     }
 
-    /// The count the settings page shows under Statistics.
-    fn logged_rows(gadget: &mut testing::TestGadget<TemplatePlugin>) -> String {
-        let reply = testing::message(gadget, "settings_stats", "{}").expect("stats answer");
-        let value: serde_json::Value = serde_json::from_str(&reply).expect("JSON");
-        value["rows"][0]["value"]
-            .as_str()
-            .expect("a text value")
-            .to_owned()
-    }
-
     fn records_at(level: Level) -> Vec<String> {
         Fakes::current()
             .take_logs()
@@ -439,8 +403,8 @@ mod tests {
 
     #[test]
     fn starting_records_one_row_in_the_log_table() {
-        let mut gadget = started();
-        assert_eq!(logged_rows(&mut gadget), "1");
+        let gadget = started();
+        assert_eq!(counted_rows(&gadget), "1");
     }
 
     #[test]
@@ -448,14 +412,14 @@ mod tests {
         let mut gadget = started();
         let cmd = testing::update(&mut gadget, GadgetEvent::Scheduled("heartbeat".into()));
         assert!(cmd.effects().is_empty());
-        assert_eq!(logged_rows(&mut gadget), "2");
+        assert_eq!(counted_rows(&gadget), "2");
     }
 
     #[test]
     fn an_unknown_task_records_no_row_and_an_error() {
         let mut gadget = started();
         let _ = testing::update(&mut gadget, GadgetEvent::Scheduled("nightly".into()));
-        assert_eq!(logged_rows(&mut gadget), "1");
+        assert_eq!(counted_rows(&gadget), "1");
         let errors = records_at(Level::Error);
         assert!(
             errors.iter().any(|m| m.contains("unknown task: nightly")),
@@ -562,22 +526,6 @@ mod tests {
             testing::search_with_prefix(&gadget, "tpl:", "")
                 .0
                 .is_nothing()
-        );
-    }
-
-    #[test]
-    fn settings_stats_decodes_from_the_empty_payload_the_page_sends() {
-        assert_eq!(
-            messaging::decode_request("settings_stats", "{}"),
-            Ok(Request::SettingsStats)
-        );
-    }
-
-    #[test]
-    fn the_stats_rows_show_the_count_as_text() {
-        assert_eq!(
-            stats_rows(3),
-            serde_json::json!({ "rows": [{ "label": "Rows in enable_log", "value": "3" }] })
         );
     }
 
