@@ -49,6 +49,9 @@ pub struct FakeState {
     pub resource_dir: Option<PathBuf>,
     pub instance_role: InstanceRole,
     pub bundle_path: Option<PathBuf>,
+    /// Errors the `BundleInstaller` methods return instead of succeeding,
+    /// by operation (`BundleInstaller::install`).
+    pub bundle_errors: BTreeMap<&'static str, PlatformError>,
     pub apps: Vec<DiscoveredApp>,
     pub settings_panes: Vec<SettingsPane>,
     pub file_icons: HashMap<PathBuf, Vec<u8>>,
@@ -87,6 +90,7 @@ impl Default for FakeState {
             resource_dir: None,
             instance_role: InstanceRole::Primary,
             bundle_path: None,
+            bundle_errors: BTreeMap::new(),
             apps: Vec::new(),
             settings_panes: Vec::new(),
             file_icons: HashMap::new(),
