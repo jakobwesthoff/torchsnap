@@ -58,6 +58,17 @@ pub fn heading_node(
         .aria_label(name)
 }
 
+/// A line that interrupts a reader, such as an error under a field. The
+/// node is named by the string, as a heading is.
+pub fn alert(id: impl Into<ElementId>, string: impl Into<SharedString>) -> Stateful<Div> {
+    let string: SharedString = string.into();
+    gpui::div()
+        .id(id)
+        .role(Role::Alert)
+        .aria_label(string.clone())
+        .child(string)
+}
+
 #[cfg(test)]
 mod tests {
     use gpui::{Element, accesskit::Node};
@@ -84,6 +95,15 @@ mod tests {
         assert_ne!(ids[0], ids[1]);
         assert_ne!(ids[0], ids[2]);
         assert_ne!(ids[1], ids[2]);
+    }
+
+    #[test]
+    fn an_alert_is_a_node_named_by_its_string() {
+        let alert = alert("failure", "Could not save");
+        assert_eq!(Element::a11y_role(&alert), Some(Role::Alert));
+        let mut node = Node::new(Role::Alert);
+        Element::write_a11y_info(&alert, &mut node);
+        assert_eq!(node.label(), Some("Could not save"));
     }
 
     #[test]

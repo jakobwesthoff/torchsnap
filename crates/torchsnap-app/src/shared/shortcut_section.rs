@@ -14,12 +14,12 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, px,
+    App, AppContext as _, Context, Div, ElementId, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Stateful, Styled as _, Subscription, Window, div, px,
 };
 use serde_json::Value;
 use torchsnap_core::shortcuts::ShortcutProblem;
-use torchsnap_ui::a11y::{Accessible, Role};
+use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::shortcut_recorder::{
     KeySource, ShortcutRecorder, ShortcutRecorderEvent,
 };
@@ -184,20 +184,22 @@ fn selectable(id: &SharedString, part: &str, element: impl IntoElement) -> impl 
     div().debug_selector(move || selector).child(element)
 }
 
+/// A problem or save error below the recorder, as an alert named by its
+/// text. `part` keeps the id unique within the section.
+fn note_line(id: &SharedString, part: &str, text: String) -> Stateful<Div> {
+    a11y_text::alert(
+        ElementId::from(SharedString::from(format!("{id}-{part}"))),
+        text,
+    )
+}
+
 impl Render for ShortcutSection {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = theme::palette(cx);
         let note = |part: &str, text: String| {
-            Accessible::new(Role::Alert).apply(
-                div()
-                    .id(ElementId::from(SharedString::from(format!(
-                        "{}-{part}",
-                        self.id
-                    ))))
-                    .text_size(px(12.))
-                    .text_color(palette.error)
-                    .child(text),
-            )
+            note_line(&self.id, part, text)
+                .text_size(px(12.))
+                .text_color(palette.error)
         };
         let problem = self.shown_problem(cx).map(|text| note("problem", text));
         let save_error = self
@@ -237,8 +239,13 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::sync::Arc;
 
-    use gpui::{KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext};
+    use gpui::{
+        Element, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext,
+        accesskit::Node,
+    };
     use serde_json::json;
+
+    use torchsnap_ui::a11y::Role;
 
     use super::*;
     use crate::test_support::settings::{FakeSettings, settings_model};
@@ -553,6 +560,16 @@ mod tests {
     // =========================================================
     // The problem note
     // =========================================================
+
+    #[test]
+    fn a_note_is_an_alert_named_by_its_text() {
+        let note = note_line(&"clip".into(), "problem", "Taken by Launcher".to_owned());
+        assert_eq!(Element::a11y_role(&note), Some(Role::Alert));
+        let mut node = Node::new(Role::Alert);
+        Element::write_a11y_info(&note, &mut node);
+        assert_eq!(node.label(), Some("Taken by Launcher"));
+        assert_eq!(Element::id(&note), Some(ElementId::from("clip-problem")));
+    }
 
     #[gpui::test]
     fn no_problem_renders_no_note(cx: &mut TestAppContext) {

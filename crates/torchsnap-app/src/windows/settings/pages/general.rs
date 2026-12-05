@@ -19,9 +19,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, Global, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
-    px,
+    AnyElement, App, AppContext as _, Context, Div, Entity, Global, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, Stateful, Styled as _, Subscription,
+    Window, div, px,
 };
 use torchsnap_core::control::host::BuildInfo;
 use torchsnap_core::settings::keys::{
@@ -29,7 +29,7 @@ use torchsnap_core::settings::keys::{
     UpdatesAutomaticChecks,
 };
 use torchsnap_platform::{MainThreadPlatform, Opener};
-use torchsnap_ui::a11y::{Accessible, Role};
+use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::{Button, ButtonSize};
 use torchsnap_ui::controls::shortcut_recorder::KeySource;
 use torchsnap_ui::controls::switch::Switch;
@@ -249,6 +249,12 @@ fn selectable(id: &'static str, element: impl IntoElement) -> impl IntoElement {
     div().debug_selector(|| id.to_owned()).child(element)
 }
 
+/// The reason launch at login did not change, as an alert named by its
+/// text.
+fn login_error_line(error: &str) -> Stateful<Div> {
+    a11y_text::alert("general-launch-error", error.to_owned())
+}
+
 impl Render for General {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = theme::palette(cx);
@@ -284,16 +290,12 @@ impl Render for General {
             .title("Startup")
             .child(login_row)
             .children(self.login_error(cx).map(|error| {
-                Accessible::new(Role::Alert).apply(
-                    div()
-                        .id("general-launch-error")
-                        .debug_selector(|| "general-launch-error".to_owned())
-                        .px(px(16.))
-                        .pb(px(8.))
-                        .text_size(px(12.))
-                        .text_color(palette.error)
-                        .child(error.to_owned()),
-                )
+                login_error_line(error)
+                    .debug_selector(|| "general-launch-error".to_owned())
+                    .px(px(16.))
+                    .pb(px(8.))
+                    .text_size(px(12.))
+                    .text_color(palette.error)
             }));
 
         // =====================================================
@@ -423,9 +425,11 @@ impl Render for General {
 mod tests {
     use std::cell::{Cell, RefCell};
 
-    use gpui::{Modifiers, TestAppContext, VisualTestContext};
+    use gpui::{Element, Modifiers, TestAppContext, VisualTestContext, accesskit::Node};
     use serde_json::json;
     use torchsnap_platform::fake::Fake;
+
+    use torchsnap_ui::a11y::Role;
 
     use super::*;
     use crate::models::settings::QUIET_PERIOD;
@@ -572,6 +576,15 @@ mod tests {
     // =========================================================
     // Launch at login
     // =========================================================
+
+    #[test]
+    fn the_login_error_is_an_alert_named_by_its_text() {
+        let line = login_error_line("Could not register the login item");
+        assert_eq!(Element::a11y_role(&line), Some(Role::Alert));
+        let mut node = Node::new(Role::Alert);
+        Element::write_a11y_info(&line, &mut node);
+        assert_eq!(node.label(), Some("Could not register the login item"));
+    }
 
     #[gpui::test]
     fn the_switch_waits_for_the_system_and_then_shows_its_state(cx: &mut TestAppContext) {

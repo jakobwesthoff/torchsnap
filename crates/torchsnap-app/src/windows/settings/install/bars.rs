@@ -8,10 +8,11 @@
 use std::path::PathBuf;
 
 use gpui::{
-    App, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, PathPromptOptions,
-    Styled, div, px,
+    App, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    PathPromptOptions, Styled, Text, div, px,
 };
 use torchsnap_core::gadget_install::InstallOrigin;
+use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::{Button, ButtonSize, ButtonVariant};
 use torchsnap_ui::controls::drop_zone::DropZone;
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
@@ -91,7 +92,7 @@ pub fn drop_area(installs: &Entity<InstallModel>, cx: &App) -> impl IntoElement 
                         .line_height(px(20.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(palette.text_secondary)
-                        .child("Drop a .torchsnap file here, or"),
+                        .child(drop_text()),
                 )
                 .child(picker),
         );
@@ -99,6 +100,15 @@ pub fn drop_area(installs: &Entity<InstallModel>, cx: &App) -> impl IntoElement 
         .id("install-drop-slot")
         .debug_selector(|| "install-drop-zone".into())
         .child(zone)
+}
+
+/// The line beside the file picker, as a text node.
+fn drop_text() -> Text {
+    a11y_text::text(
+        &ElementId::from("install-drop"),
+        "text",
+        "Drop a .torchsnap file here, or",
+    )
 }
 
 /// Asks for files with the system's open panel. The panel cannot filter
@@ -128,6 +138,16 @@ fn pick_files(installs: &Entity<InstallModel>, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_drop_line_is_a_text_node_below_the_drop_zone() {
+        let line = drop_text();
+        assert_eq!(line.text().as_ref(), "Drop a .torchsnap file here, or");
+        assert_eq!(
+            line.id(),
+            Some(&ElementId::from((ElementId::from("install-drop"), "text")))
+        );
+    }
 
     #[test]
     fn the_restart_text_counts_the_changes() {
