@@ -71,6 +71,29 @@ fn is_host_label(label: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
+/// A label a URL parser takes for a number: decimal digits, or `0x` and
+/// any number of hex digits (WHATWG's "ends in a number" test).
+fn is_numeric_label(label: &str) -> bool {
+    let decimal = !label.is_empty() && label.bytes().all(|byte| byte.is_ascii_digit());
+    let hex = label
+        .get(..2)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("0x"))
+        && label[2..].bytes().all(|byte| byte.is_ascii_hexdigit());
+    decimal || hex
+}
+
+/// Four decimal parts of 0 to 255 without a leading zero.
+fn is_dotted_quad(name: &str) -> bool {
+    let parts: Vec<&str> = name.split('.').collect();
+    parts.len() == 4
+        && parts.iter().all(|part| {
+            part.len() <= 3
+                && part.bytes().all(|byte| byte.is_ascii_digit())
+                && (*part == "0" || !part.starts_with('0'))
+                && part.parse::<u16>().is_ok_and(|octet| octet <= 255)
+        })
+}
+
 fn is_host_name(host: &str) -> bool {
     if host.is_empty() || host.len() > MAX_HOST_BYTES {
         return false;
@@ -78,7 +101,15 @@ fn is_host_name(host: &str) -> bool {
     // One trailing dot names the root and is accepted; an empty label
     // anywhere else is not.
     let name = host.strip_suffix('.').unwrap_or(host);
-    name.split('.').all(is_host_label)
+    if !name.split('.').all(is_host_label) {
+        return false;
+    }
+    // A name whose last label is a number is an IPv4 address to a URL
+    // parser, which reads `127.1`, `0x7f.1` and `2130706433` as addresses
+    // other than the text shows. Only the spelling every parser reads the
+    // same way is accepted.
+    let last = name.rsplit('.').next().unwrap_or(name);
+    !is_numeric_label(last) || is_dotted_quad(name)
 }
 
 fn is_ipv6_literal(inside: &str) -> bool {

@@ -22,6 +22,38 @@ pub(crate) const ACCEPTED: &[(&str, &str)] = &[
     ("https://example.com/caf\u{e9}", "example.com"),
     ("https://192.168.0.1:65535/", "192.168.0.1"),
     ("https://a-b.c-d.example/", "a-b.c-d.example"),
+    ("https://1.1.1.1/", "1.1.1.1"),
+    ("https://0.0.0.0/", "0.0.0.0"),
+    ("https://255.255.255.255:8080/", "255.255.255.255"),
+    ("https://1.2.3.4./", "1.2.3.4."),
+    ("https://3com.com/", "3com.com"),
+    ("https://123.example.com/", "123.example.com"),
+    ("https://a.0xg/", "a.0xg"),
+    ("https://0x.example/", "0x.example"),
+];
+
+/// Hosts a URL parser reads as an IPv4 address other than the one the
+/// text spells, or refuses: the host shown for the link would name a
+/// host the link does not go to.
+pub(crate) const NUMERIC_HOSTS: &[&str] = &[
+    "16843009",
+    "16843009.",
+    "0x7f.1",
+    "0x7f.0x0.0x0.0x1",
+    "0X7F",
+    "0x",
+    "127.1",
+    "0177.0.0.1",
+    "01.2.3.4",
+    "1.2.3",
+    "1.2.3.4.5",
+    "1.2.3.4.5.",
+    "1.2.3.256",
+    "1.2.3.1000",
+    "1.2.3.04",
+    "0.0.0.00",
+    "example.123",
+    "example.0x1f",
 ];
 
 /// Links the rule refuses, with the reason.
@@ -89,6 +121,11 @@ pub(crate) fn refused() -> Vec<(String, LinkError)> {
         .map(|(link, error)| (link.to_owned(), error))
         .collect();
     all.extend(owned);
+    all.extend(
+        NUMERIC_HOSTS
+            .iter()
+            .map(|host| (format!("https://{host}/"), LinkError::Host)),
+    );
     all
 }
 
@@ -158,4 +195,29 @@ fn the_shown_host_never_includes_a_userinfo_part() {
     ] {
         assert!(link::parse(url).is_err(), "{url}");
     }
+}
+
+#[test]
+fn numeric_hosts_that_a_url_parser_reads_as_an_address_are_refused() {
+    let accepted: Vec<&str> = NUMERIC_HOSTS
+        .iter()
+        .copied()
+        .filter(|host| link::parse(&format!("https://{host}/")).is_ok())
+        .collect();
+    assert!(
+        accepted.is_empty(),
+        "accepted though a URL parser reads them as another address: {accepted:?}"
+    );
+}
+
+#[test]
+fn a_canonical_dotted_quad_is_accepted_and_shown_as_written() {
+    let refused: Vec<&str> = ["1.1.1.1", "192.168.1.1", "10.0.0.255", "0.0.0.0"]
+        .into_iter()
+        .filter(|quad| {
+            !link::parse(&format!("https://{quad}:8080/x"))
+                .is_ok_and(|parsed| parsed.host() == *quad)
+        })
+        .collect();
+    assert!(refused.is_empty(), "{refused:?}");
 }

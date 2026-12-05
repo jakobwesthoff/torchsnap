@@ -84,8 +84,9 @@ const MAX_LABEL_BYTES: usize = 63;
 /// links through: `http` or `https` (compared case-insensitively, as
 /// browsers do), at most 2 048 bytes, no whitespace, control character
 /// or backslash, no user-info part before the host, and a host that is
-/// an ASCII name (an IDN only as punycode) or a bracketed IPv6 address,
-/// with a port of at most 65535 when there is one.
+/// an ASCII name (an IDN only as punycode), a dotted quad of four decimal
+/// parts of 0 to 255 without leading zeros (no other spelling of a number)
+/// or a bracketed IPv6 address, with a port of at most 65535 when there is one.
 ///
 /// The host is the part of a link people read before they click, so
 /// `https://apple.com@evil.example/` must not pass for `apple.com`.
@@ -145,19 +146,47 @@ pub fn is_safe_link(url: &str) -> bool {
 }
 
 /// An ASCII host name of dot-separated labels of letters, digits and
-/// hyphens, with one trailing dot allowed.
+/// hyphens, with one trailing dot allowed. A name whose last label is a
+/// number is accepted only as a canonical dotted quad: a URL parser reads
+/// `127.1`, `0x7f.1` and `2130706433` as addresses other than the text
+/// shows.
 fn is_host_name(host: &str) -> bool {
     if host.is_empty() || host.len() > MAX_HOST_BYTES || !host.is_ascii() {
         return false;
     }
     let name = host.strip_suffix('.').unwrap_or(host);
-    name.split('.').all(|label| {
+    let labels_fit = name.split('.').all(|label| {
         !label.is_empty()
             && label.len() <= MAX_LABEL_BYTES
             && label
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-    })
+    });
+    let last = name.rsplit('.').next().unwrap_or(name);
+    labels_fit && (!is_numeric_label(last) || is_dotted_quad(name))
+}
+
+/// A label a URL parser takes for a number: decimal digits, or `0x` and
+/// any number of hex digits.
+fn is_numeric_label(label: &str) -> bool {
+    let decimal = !label.is_empty() && label.bytes().all(|byte| byte.is_ascii_digit());
+    let hex = label
+        .get(..2)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("0x"))
+        && label[2..].bytes().all(|byte| byte.is_ascii_hexdigit());
+    decimal || hex
+}
+
+/// Four decimal parts of 0 to 255 without a leading zero.
+fn is_dotted_quad(name: &str) -> bool {
+    let parts: Vec<&str> = name.split('.').collect();
+    parts.len() == 4
+        && parts.iter().all(|part| {
+            part.len() <= 3
+                && part.bytes().all(|byte| byte.is_ascii_digit())
+                && (*part == "0" || !part.starts_with('0'))
+                && part.parse::<u16>().is_ok_and(|octet| octet <= 255)
+        })
 }
 
 fn collect_blocks<'a>(parent: &'a AstNode<'a>, depth: usize, out: &mut Vec<Block>) {
@@ -588,6 +617,52 @@ mod tests {
         ] {
             assert!(is_safe_link(url), "{url}");
         }
+    }
+
+    #[test]
+    fn is_safe_link_refuses_numeric_hosts_a_url_parser_reads_as_another_address() {
+        let accepted: Vec<&str> = [
+            "16843009",
+            "16843009.",
+            "0x7f.1",
+            "0x7f.0x0.0x0.0x1",
+            "0X7F",
+            "0x",
+            "127.1",
+            "0177.0.0.1",
+            "01.2.3.4",
+            "1.2.3",
+            "1.2.3.4.5",
+            "1.2.3.4.5.",
+            "1.2.3.256",
+            "1.2.3.1000",
+            "1.2.3.04",
+            "0.0.0.00",
+            "example.123",
+            "example.0x1f",
+        ]
+        .into_iter()
+        .filter(|host| is_safe_link(&format!("https://{host}/")))
+        .collect();
+        assert!(accepted.is_empty(), "{accepted:?}");
+    }
+
+    #[test]
+    fn is_safe_link_accepts_canonical_quads_and_names_that_only_contain_digits() {
+        let refused: Vec<&str> = [
+            "1.1.1.1",
+            "0.0.0.0",
+            "255.255.255.255",
+            "1.2.3.4.",
+            "3com.com",
+            "123.example.com",
+            "a.0xg",
+            "0x.example",
+        ]
+        .into_iter()
+        .filter(|host| !is_safe_link(&format!("https://{host}:8080/")))
+        .collect();
+        assert!(refused.is_empty(), "{refused:?}");
     }
 
     #[test]

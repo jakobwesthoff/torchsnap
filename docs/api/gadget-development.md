@@ -1132,7 +1132,10 @@ content or the collection's detail.
 - `ui::markdown(source)` is drawn from Torchsnap's own parse of `source`,
   never from the source as written. A link opens when the gadget's
   `[permissions.opener]` schemes include its scheme and the host's link
-  rule accepts it; otherwise it keeps its text without a target. A click
+  rule accepts it; otherwise it keeps its text without a target. The rule
+  accepts a host of digits only as a dotted quad such as `192.168.1.1`:
+  `127.1`, `0x7f.1` and `2130706433` are refused, because a URL parser
+  reads them as other addresses than the text shows. A click
   right after the view changed on its own is held back like Enter, and
   the footer says "Changed, press again". Tab reaches the links in
   reading order, and a focused link shows "Opens <host>" in the footer.
