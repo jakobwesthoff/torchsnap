@@ -82,9 +82,8 @@ impl GeneralHost for AppHost {
         })
     }
 
-    // TODO: R8b: call `UpdateModel::check_now` here.
-    fn check_for_updates(&self, _cx: &mut App) {
-        log::warn!("Check for Updates is not connected to the update model yet");
+    fn check_for_updates(&self, cx: &mut App) {
+        crate::update::check_for_updates(cx);
     }
 
     // TODO: WW registers the welcome window. Until it does, the registry
@@ -436,6 +435,8 @@ mod tests {
     use crate::shell::testing::tab_order;
     use crate::test_support::settings::{FakeSettings, settings_model};
     use crate::test_support::shortcuts::{FakeShortcuts, shortcuts_model};
+    use crate::test_support::update::{FakeUpdate, install_model};
+    use torchsnap_core::updates::state::Phase;
 
     struct NoKeys;
 
@@ -854,6 +855,22 @@ mod tests {
         assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
         assert_eq!(info.git_hash, env!("TORCHSNAP_GIT_HASH"));
         assert_ne!(info.git_hash, "gpui", "the placeholder is gone");
+    }
+
+    #[gpui::test]
+    fn the_app_host_starts_a_manual_update_check(cx: &mut TestAppContext) {
+        let update = FakeUpdate::new(Phase::Idle);
+        cx.update(|cx| {
+            install_model(&update, cx);
+            AppHost.check_for_updates(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(update.calls(), ["check Manual"]);
+    }
+
+    #[gpui::test]
+    fn the_app_host_survives_a_check_without_an_update_model(cx: &mut TestAppContext) {
+        cx.update(|cx| AppHost.check_for_updates(cx));
     }
 
     #[gpui::test]

@@ -110,6 +110,16 @@ pub fn try_model(cx: &App) -> Option<Entity<UpdateModel>> {
         .map(|global| global.0.clone())
 }
 
+/// Starts a manual check, for every control that offers one. The model
+/// asks for its window itself once the check is under way, so callers
+/// open nothing.
+pub fn check_for_updates(cx: &mut App) {
+    match try_model(cx) {
+        Some(model) => model.update(cx, |model, cx| model.check_now(cx)),
+        None => log::warn!("there is no update model, so no check for updates can start"),
+    }
+}
+
 /// Builds the model over `port` and makes the app quit through
 /// `on_installed` once an install has put the new bundle in place.
 pub fn init_with(

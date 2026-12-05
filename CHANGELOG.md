@@ -161,6 +161,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In the GPUI build, "Check for Updates" in the settings General page did
+  nothing. It starts a manual check and opens the update window now.
 - In the GPUI build, "Developer Tools..." never showed in the tray menu.
   It shows while the developer console is on, also when the app starts
   with the console on, and hides when it is switched off.
