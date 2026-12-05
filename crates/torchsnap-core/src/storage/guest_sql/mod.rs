@@ -450,10 +450,16 @@ impl GuestDatabase {
         self.owner.unhold(held);
     }
 
-    /// How often a statement of the connection waited for a lock.
+    /// Waits until a statement of the connection waited for a lock, for at
+    /// most `limit`, and returns whether one did.
     #[cfg(test)]
-    pub(crate) fn busy_waits(&self) -> usize {
-        self.clock.1.load(Ordering::SeqCst)
+    pub(crate) fn wait_for_a_busy_wait(&self, limit: Duration) -> bool {
+        let (calls, called) = &self.clock.1;
+        let calls = calls.lock().unwrap_or_else(PoisonError::into_inner);
+        let (calls, _) = called
+            .wait_timeout_while(calls, limit, |calls| *calls == 0)
+            .unwrap_or_else(PoisonError::into_inner);
+        *calls > 0
     }
 
     /// How many allocations the connection's budget refused so far.

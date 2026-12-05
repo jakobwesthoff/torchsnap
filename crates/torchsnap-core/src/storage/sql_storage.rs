@@ -514,10 +514,10 @@ pub(super) struct GuestStatement<'a> {
 #[derive(Default)]
 pub(super) struct ClockSlot(
     Mutex<Option<StatementClock>>,
-    /// How often the connection's busy handler was called, for tests that
-    /// must know a statement waits for a lock.
+    /// How often the connection's busy handler was called, and a signal
+    /// on each call, for tests that must know a statement waits for a lock.
     #[cfg(test)]
-    pub(super) std::sync::atomic::AtomicUsize,
+    pub(super) (Mutex<usize>, std::sync::Condvar),
 );
 
 impl ClockSlot {

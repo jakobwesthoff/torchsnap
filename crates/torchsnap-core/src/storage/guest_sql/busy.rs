@@ -58,7 +58,13 @@ unsafe extern "C" fn wait_for_lock(slot: *mut c_void, count: c_int) -> c_int {
         // is open.
         let slot = unsafe { &*slot.cast::<ClockSlot>() };
         #[cfg(test)]
-        slot.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        {
+            let (calls, called) = &slot.1;
+            *calls
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) += 1;
+            called.notify_all();
+        }
         if let Some(clock) = slot.current()
             && clock.ran_out()
         {

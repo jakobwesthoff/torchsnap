@@ -1166,7 +1166,7 @@ fn a_statement_gets_a_lock_that_is_released_while_it_waits() {
         std::thread::spawn(move || insert_within(&database, bounds_in(Duration::from_secs(10))))
     };
     assert!(
-        wait_until(Duration::from_secs(10), || database.busy_waits() > 0),
+        database.wait_for_a_busy_wait(Duration::from_secs(10)),
         "the statement never waited for the lock"
     );
 
