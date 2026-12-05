@@ -195,6 +195,8 @@ fn heuristic_mode_search(query: &str) -> SearchResponse<Command> {
         return SearchResponse::nothing();
     }
 
+    // TODO(01M7V7W0VK9W001NX91FQWVQM6-show-a-gadget-drawn-inline-view-above-the-results-and-give-the.md):
+    // the evaluation is discarded until the inline view can show it.
     if let Some(expr) = try_extract_math(query) {
         let _ = evaluate(expr);
     }
