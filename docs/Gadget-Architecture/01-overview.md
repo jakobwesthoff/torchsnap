@@ -1,15 +1,22 @@
 # Gadget Architecture Overview
 
-Torchsnap gadgets are sandboxed WebAssembly components conforming to the
-`torchsnap:gadget@0.3.0` world defined in
-`gadgets/gadget-sdk/wit/torchsnap-gadget.wit`. The host (the
-`torchsnap-core` crate) loads them at runtime, mediates every
-capability they reach for, and streams their search results to the
-launcher.
+Torchsnap gadgets are sandboxed WebAssembly components built against
+the `gadget` world in `gadgets/gadget-sdk/wit/torchsnap-gadget.wit`.
+The host (the `torchsnap-core` crate) loads them at runtime, mediates
+every capability they reach for, and streams their search results to
+the launcher.
 
-The WIT package and the Rust SDK crate `torchsnap-gadget-sdk` share one
-version number, currently 0.3.0. When either changes incompatibly, both
-move to the same new version (ADR 0056, ADR 0078).
+<!-- docs-rewrite: changes with U3 (WIT 0.6.0) -->
+The WIT is two packages, both at 0.5.0 (ADR 0117). `torchsnap:host`
+(`wit/deps/host/host.wit`) holds the services a gadget imports and uses
+no gadget type. `torchsnap:gadget` holds the gadget's exports and the
+types they share. Until the packages reach 1.0.0, each change to a
+package's WIT takes its next minor, and the bundled gadgets, the other
+gadgets of the `gadgets/` workspace and the test fixtures are rebuilt
+with it (ADR 0115). `HOST_GADGET_API` (`wasm/manifest/api.rs`) is the
+`major.minor` both packages share, `"0.5"`. The Rust SDK crate
+`torchsnap-gadget-sdk` and the model crate `torchsnap-gadget-ui` carry
+the same version, 0.5.0 (ADR 0056).
 
 A small number of capabilities (clipboard, app launcher, system
 preferences, system commands) still ship as **Builtin** native Rust
@@ -17,12 +24,14 @@ gadgets compiled into the host binary. Everything new is WASM. Both
 kinds implement the same `Gadget` trait
 (`crates/torchsnap-core/src/gadgets/mod.rs`), whose supertrait `ErasedSearch`
 holds `entries()`, `search()` and `execute()` with action commands
-as opaque strings. Native gadgets implement `Gadget` plus the typed
-`Search` trait, and a blanket impl turns `Search` into
-`ErasedSearch`. For WASM gadgets, both traits are implemented by
-`WasmGadgetBridge` (`crates/torchsnap-core/src/wasm/bridge.rs`), which forwards
-every call across the WIT boundary and passes command strings
-through unchanged.
+as opaque strings. `execute()` answers a `NativeOutcome`: the effects
+on the gadget's own UI and an optional share the host carries out
+itself (quit, open Settings, open the developer console). Native
+gadgets implement `Gadget` plus the typed `Search` trait, and a blanket
+impl turns `Search` into `ErasedSearch`. For WASM gadgets, both traits
+are implemented by `WasmGadgetBridge`
+(`crates/torchsnap-core/src/wasm/bridge.rs`), which forwards every call
+across the WIT boundary and passes command strings through unchanged.
 
 ## Component model
 
@@ -48,37 +57,61 @@ through unchanged.
 
 ## The `gadget` world
 
-A gadget imports host capabilities and exports the four guest
-interfaces the host calls into. The full set, from
-`torchsnap-gadget.wit`:
+From `torchsnap-gadget.wit`:
 
 ```
 world gadget {
-  import logging;
-  import clipboard;
-  import sql-storage;
-  import frecency;
-  import settings;
-  import opener;
-  import http;
-  import filesystem;
-  import assets;
-  import command;
-  import platform;
-  import path-resolver;
+  import torchsnap:host/logging@0.5.0;
+  import torchsnap:host/clipboard@0.5.0;
+  import torchsnap:host/sql-storage@0.5.0;
+  import torchsnap:host/frecency@0.5.0;
+  import torchsnap:host/settings@0.5.0;
+  import torchsnap:host/opener@0.5.0;
+  import torchsnap:host/http-types@0.5.0;
+  import torchsnap:host/filesystem@0.5.0;
+  import torchsnap:host/assets@0.5.0;
+  import torchsnap:host/command-types@0.5.0;
+  import torchsnap:host/platform@0.5.0;
+  import torchsnap:host/path-resolver@0.5.0;
+  import torchsnap:host/website-metadata@0.5.0;
+  import torchsnap:host/requests@0.5.0;
   import types;
-  import website-metadata;
+  import tree;
+  import ui-types;
 
-  export lifecycle;   // enable / disable / on-setting-changed
-  export search;      // entries / search / execute
-  export messaging;   // handle-message (settings page RPC)
-  export tasks;       // run-task (cron-scheduled)
+  export lifecycle;        // enable / disable (required)
+  export gadget-events;    // describe / update / stats
+  export setting-events;   // on-setting-changed (not called)
+  export shortcuts;        // shortcut-pressed (not called)
+  export search;           // entries / search / execute (execute not called)
+  export messaging;        // handle-message (not called)
+  export tasks;            // run-task (not called)
 }
 ```
 
-Gadgets that don't use messaging or scheduled tasks emit no-op
-implementations via `impl_noop_messaging!` / `impl_noop_tasks!` from
-the SDK, since both exports are world-mandated.
+Only `lifecycle` is required. The host loads every other export when
+the component has it, checks each present interface on its own, and
+names the interface in the error when its types differ (ADR 0117).
+`instance.exports.check_manifest` (`wasm/runtime/exports.rs`) refuses a
+gadget whose manifest declares `[[tasks]]` or `[shortcuts]` without
+`gadget-events`, or prefixes without `search`.
+
+<!-- docs-rewrite: changes with R6 -->
+The host calls `gadget-events` for actions, settings actions, setting
+changes, shortcuts and scheduled tasks. It does not call
+`search.execute`, `setting-events`, `shortcuts`, `messaging` or
+`tasks`; they stay in the WIT until a later step removes them. The Rust
+SDK's `define_gadget!` implements every export from one `Gadget` value
+(`gadgets/gadget-sdk/src/adapter.rs`).
+
+Requests run outside the guest call that starts them (ADR 0116). A
+guest starts one through `requests.start-http`, `start-command`,
+`start-metadata` or `start-sleep`, which return an id at once; the host
+runs the work in the instance's request table
+(`wasm/runtime/requests.rs`) and later delivers a `completed(id)` event
+through `gadget-events.update`, after which the guest reads the outcome
+with `take-http`, `take-command` or `take-metadata`. `http-types` and
+`command-types` hold only the records of those requests.
 
 ## Distribution
 
@@ -173,9 +206,9 @@ reload/lifecycle is not yet implemented.
 A gadget (whether archived or a directory) contains:
 
 - `manifest.toml`, typed by `wasm::manifest::Manifest`. Declares
-  `[gadget]` metadata, `[settings]` defaults, `[shortcuts]`,
-  `[settings-page]`, `[storage.sql]` migrations, `[[tasks]]`, and the
-  per-capability `[permissions.*]` blocks. `[frontend]` tables still
+  `[gadget]` metadata (with `api` and `level`), `[settings]` defaults,
+  `[shortcuts]`, `[settings-page]`, `[storage.sql]` migrations,
+  `[[tasks]]`, and the `[permissions]` grants. `[frontend]` tables still
   parse and are ignored (ADR 0078).
 - The compiled WASM component referenced by `[gadget] wasm = "..."`.
 - Optional bundled assets readable through the `assets` host
@@ -196,7 +229,7 @@ The `${gadget-data}` substitution variable resolves to the gadget's
 code root. See ADR 0018 (SQL storage) and ADR 0035 for the layout
 contract.
 
-## Lifecycle (ADR 0033, ADR 0044)
+## Lifecycle (ADR 0033, ADR 0044, ADR 0119)
 
 The host splits load and run into two phases so disabled gadgets cost
 only a disk-cached compiled artifact, not a live store.
@@ -212,39 +245,91 @@ only a disk-cached compiled artifact, not a live store.
    on first enable.
 2. **Instantiate on enable.** When the gadget is enabled (at startup
    if its `enabled.<gadget-id>` setting is true, or later when the
-   user toggles it on), the bridge calls `WasmRuntime::instantiate`
-   to build a fresh `WasmGadgetInstance`
-   (`crates/torchsnap-core/src/wasm/runtime/instance.rs`) with its own wasmtime
-   `Store`, materializes the SQL database (creating files and running
-   `[storage.sql]` migrations the first time), wires up host
-   capability state on the instance from manifest permissions, then
-   invokes the guest's `lifecycle::enable`.
-3. **Disable** drops the instance, reclaiming the store and all
-   guest linear memory. The `CachedComponent`'s disk-backed mmap stays
-   so a later re-enable doesn't re-compile.
-4. **Setting changes** flow through a host-side
+   user toggles it on), `WasmGadgetBridge::start_up` checks the
+   manifest's `api` and `level` and, for a gadget that does not ship
+   with the app, its prefixes against the bundled ones. It then
+   instantiates the component: the interface gate
+   (`wasm/interface_gate.rs`) checks every import against the
+   provisioned capabilities first, and the bridge builds a fresh
+   `WasmGadgetInstance` (`crates/torchsnap-core/src/wasm/runtime/instance.rs`) with
+   its own wasmtime `Store`, materializes the SQL database (creating
+   files and running `[storage.sql]` migrations the first time) and
+   wires up capability state from the manifest's permissions. After
+   `check_manifest`, it invokes the guest's `lifecycle::enable`.
+3. **Finish the start.** `finish_start` calls `gadget-events.describe`
+   for the gadget's prefixes, checks them with the prefix rules
+   (`wasm/manifest/prefix_rules.rs`), writes a warn record when they
+   differ from the manifest's, and stores them as the prefixes the host
+   routes by. It then calls `gadget-events.update` with no events,
+   which carries the effects of the guest's start, and opens the lane.
+   A component without `gadget-events` keeps its manifest's prefixes.
+   Last, the bridge spawns the scheduler for `[[tasks]]`.
+4. **Disable.** `begin_shutdown` cuts a start that still runs, stops
+   the scheduler and closes the lane: queued calls are dropped, timers
+   stop and open requests are cancelled. `disable_by` then waits up to
+   3 seconds for a running call; a call still running is aborted (an
+   abort flag stops a guest loop at the next 50 ms epoch tick, and a
+   WASI wait and a SQL statement end on it) and the bridge waits 1
+   second more. A call that has run for more than 2 seconds is aborted
+   at once. When the gadget went quiet without an abort, the bridge
+   calls the guest's `lifecycle::disable`; after an abort it writes the
+   warn record "<gadget> did not stop in time and was turned off" and
+   releases the capabilities on a thread it waits for at most 1 second.
+   Then it drops the instance, reclaiming the store and all guest linear
+   memory. The
+   `CachedComponent`'s disk-backed mmap stays so a later re-enable
+   doesn't re-compile. At quit `GadgetHost` begins the shutdown of every
+   gadget first and waits for all of them under one shared deadline of
+   3 seconds (`QUIT_WAIT`).
+5. **The lane.** Everything that reaches a running gadget goes through
+   its lane (`wasm/runtime/lane.rs`, `wasm/guest_lane.rs`): actions,
+   settings actions, shortcuts, setting changes, timer ticks, scheduled
+   tasks and request completions. One drain thread feeds them to
+   `gadget-events.update` one call at a time. An action, a settings
+   action, a shortcut and a scheduled task each run alone in their own
+   call; ticks, setting changes and completions that wait together run
+   in one call, oldest first. `gadget-events.stats` runs on the lane
+   too. `search` and `entries` are direct calls and do not go through
+   it. A caller that waits for a lane call waits at most 3 seconds for
+   it to start, then the call's limit plus 2 seconds.
+6. **Setting changes** flow through a host-side
    `CoalescingDispatcher` (ADR 0026) that deduplicates rapid writes
-   to the same key, then call `lifecycle::on-setting-changed(key,
-   json)` on the live instance. `key` is namespace-relative (the
-   `gadgets.<id>.` prefix is stripped).
-5. **Execute** is invoked when the user runs an action of a result.
+   to the same key, then reach the lane as a setting event, which the
+   guest gets as `setting-changed(key, json)` in `gadget-events.update`.
+   `key` is namespace-relative (the `gadgets.<id>.` prefix is
+   stripped).
+7. **Execute** is invoked when the user runs an action of a result.
    Each action sits in a fixed slot and carries a command, which the
-   gadget set in `search()` or `entries()`. The host passes the
-   command of the triggered slot back to `search::execute(command)`.
-   See [02-data-types.md](02-data-types.md#execution) for the
-   complete type contract and post-action semantics.
-6. **Scheduled tasks.** If the manifest declares `[[tasks]]`, the
+   gadget set in `search()` or `entries()`. The bridge sends the
+   command of the triggered slot as an `action` event that runs alone
+   on the lane, and the host holds the effects the guest answers
+   against the result entry point. See
+   [02-data-types.md](02-data-types.md#execution) for the type contract
+   and the effects.
+8. **Scheduled tasks.** If the manifest declares `[[tasks]]`, the
    bridge spawns a tokio scheduler loop that walks every parsed cron
-   expression and invokes `tasks::run-task(task-id)` on the live
-   instance. The loop is co-operatively shut down via an
-   `AtomicBool` flag on disable.
+   expression and queues a `scheduled(task-id)` event on the lane at
+   each fire without waiting for the guest. The loop ends when the
+   gadget has no lane any more, and `stop_scheduler` shuts it down
+   through an `AtomicBool` flag on disable.
+9. **Background effects.** A call that no user waits for (a tick, a
+   setting change, a completion, a scheduled task) still answers with
+   effects. `judge_background` (`wasm/judge.rs`) keeps
+   `refresh-search` and `report-problem`, and `dismiss` and
+   `show-message` when the call carries a live user stamp, and the
+   bridge hands what it kept to the host's `GadgetEffectSink`. The
+   timers a gadget subscribes to run in a `TimerSet`
+   (`wasm/timer_set.rs`).
+
+The time and memory bounds of every call are in ADR 0118
+(`wasm/runtime/limits.rs`, `epoch.rs`, `wasi_bounds.rs`).
 
 ## Enable / disable gating
 
 The host owns the enabled state (ADR 0025). Each gadget is wrapped in
 a `GadgetSlot` that holds an `AtomicBool` for the enabled flag plus
 the `CoalescingDispatcher` that serializes the gadget's switch changes
-and `on-setting-changed` calls (ADR 0067). The enabled key
+and setting changes (ADR 0067). The enabled key
 lives at `enabled.<gadget-id>` in the top-level settings namespace,
 outside the `gadgets.<id>.*` prefix and unreachable from the gadget
 itself. The host intercepts changes to that key and drives
@@ -262,6 +347,11 @@ its key is on (ADR 0064). For a WASM gadget the kept error is the
 guest's own message, or the trap's root cause when the guest trapped;
 the log keeps the whole chain.
 
+A gadget whose component crashes (a trap, or a call that runs past a
+bound of ADR 0118) is turned off: the crash switches it off in the
+stored settings, and `gadget_status.rs` keeps the cause for Settings
+until the gadget is turned on again or the app restarts (ADR 0112).
+
 ## Search dispatch
 
 Three modes coexist (ADR 0023, ADR 0024):
@@ -277,55 +367,65 @@ Three modes coexist (ADR 0023, ADR 0024):
   prefixes (e.g. `=` for the calculator, `!` for bangs). When the
   query starts with one, only that gadget's `search` runs and the
   matched prefix is forwarded so the gadget sees the original
-  trigger character (ADR 0012).
+  trigger character (ADR 0012). A WASM gadget's prefixes are the ones
+  it described when it started; two running gadgets that claim the same
+  prefix are ranked by `prefix_owners` in `gadget_host.rs` (ADR 0119).
 
 Results stream to a `ResultSink` as `SearchMessage`s
 (`crates/torchsnap-core/src/commands/types.rs`). The launcher merges
 per-source batches into a single sorted list with the same ordering as
 `cmp_sort_key`. Catalog and query results share the `SearchResults`
-variant; `Done` terminates the stream. The core still tags responses as
-custom or inline views (ADR 0008, ADR 0021), but no window draws a
+variant; a gadget's refreshed answer arrives as `Refreshed`; `Done`
+terminates the stream. The core still tags a native gadget's responses
+as custom or inline views (ADR 0008, ADR 0021), but no window draws a
 gadget view (ADR 0078): the launcher shows the `results` of every
 response. See [03-search-pipeline.md](03-search-pipeline.md).
 
-## Gadget views
+## Gadget views and settings pages
 
+<!-- docs-rewrite: changes with U3 -->
 Custom gadget views are out of scope until their UI is designed
 (ADR 0078). A gadget is Rust plus `manifest.toml`, with no `frontend/`
-folder. The `messaging::handle-message` export answers the messages of
-the gadget's settings page. These calls are
-request/response only, with no streaming, using JSON-encoded payloads on
-both sides. See [05-gadget-messaging.md](05-gadget-messaging.md) for the
-messaging contract.
+folder.
+
+A gadget's settings page is data (ADR 0077). Its `stats` items call
+`Gadget::stats` and its `action` items `Gadget::settings_action`. For a
+WASM gadget the bridge answers them with `gadget-events.stats` and a
+`settings-action` event of `gadget-events.update`; a native gadget
+answers them through `handle_message`. See
+[05-gadget-messaging.md](05-gadget-messaging.md).
 
 ## Host capabilities
 
-Every host import is gated by the manifest. A capability the
-manifest doesn't grant is unreachable; the host returns
-`permission-denied(...)` (or the interface's equivalent variant) at
-call time.
+The interface gate (`wasm/interface_gate.rs`) judges every import of a
+component by package and interface before the instance is built (ADR
+0117). It skips `wasi:` imports, lets the type-only interfaces and
+`logging`, `platform`, `assets` and `requests` through, requires the
+capability of the same name for the other services, and refuses any
+other name. A component that imports a service its manifest does not
+grant does not start. A request checks the grant of the service it uses
+when it starts.
 
 | Interface | Manifest gate | Notes |
 |---|---|---|
 | `logging` | always | Flat structured log records with typed fields and `logging::op` for timed work, routed to the host's collector. |
 | `clipboard` | `[permissions] clipboard = true` | Write-only (`write-text`). Read intentionally not exposed. |
-| `settings` | always | Scoped to `gadgets.<id>.*`; JSON-encoded values. |
+| `settings` | `[permissions] settings = true` | Scoped to `gadgets.<id>.*`; JSON-encoded values. |
 | `frecency` | `[permissions] frecency = true` | Read-only top-N by score; tracking happens automatically host-side. |
 | `assets` | always | Spatial guarantee: paths validated to stay inside the gadget root. |
 | `platform` | always | OS / arch detection. |
-| `path-resolver` | always | `${...}` substitution against host-resolved paths. |
-| `sql-storage` | `[storage.sql]` declared | Per-gadget SQLite at `gadget-home/<id>/sql/storage.sqlite3`. |
+| `path-resolver` | `[permissions] path-resolver = true` | `${...}` substitution against host-resolved paths. |
+| `sql-storage` | `[permissions] sql-storage = true` and `[storage.sql]` | Per-gadget SQLite at `gadget-home/<id>/sql/storage.sqlite3`. |
 | `opener` | `[permissions.opener]` | Per-capability flags: `schemes`, `open-path`, `reveal-path`. |
-| `http` | `[permissions.http] origins` | Origin allowlist or `"*"` for trust-all. |
 | `filesystem` | `[permissions.filesystem] read` | Globs canonicalized; symlinks resolved before match. |
-| `command` | `[[permissions.command]]` | Per-binary argv-shape rules; no shell wrapping. |
-| `website-metadata` | `[permissions] website-metadata = true` | Host-shared cache; favicons returned as `entry-icon`. |
+| `website-metadata` | `[permissions] website-metadata = true` | Host-shared cache; `lookup` reads the cache only, a favicon is an optional asset reference. |
+| `requests` | always; each start checks its grant | `start-http` needs `[permissions.http] origins` (an allowlist or `"*"`), `start-command` a matching `[[permissions.command]]` rule, `start-metadata` the `website-metadata` grant, `start-sleep` nothing. |
 
 The `${gadget-data}`, `${gadget-archive}`, `${home}`,
 `${xdg-config}`, `${xdg-data}` substitution variables are recognized
 in `[permissions.command]` `path-under` roots, literal argv values,
 per-rule `cwd`, and `[permissions.filesystem] read` patterns. See the
-relevant ADR (0029–0032, 0037–0040) for each capability's design
+relevant ADRs (0029 to 0032, 0037 to 0040) for each capability's design
 rationale.
 
 ## Logging
@@ -344,22 +444,24 @@ has the record model, the host events, the limits and the file formats.
 ## SDK ergonomics
 
 `torchsnap-gadget-sdk` (`gadgets/gadget-sdk/src/`) re-exports the
-generated bindings and adds higher-level helpers on top of the raw
-WIT interfaces:
+generated bindings and puts its own types in front of the raw WIT
+interfaces. The model types it shares with the host (`Cmd`, `Effect`,
+`Sub`, `ui::item`, `SearchResponse`, `Actions`) live in the crate
+`gadgets/gadget-ui/`, which `torchsnap-core` takes as a path dependency
+too.
 
-- `prelude::*` brings the typed `Search` and `Messaging` traits, the
-  `LifecycleGuest` and `TasksGuest` guest traits, the SDK's entry
-  and action types (`CatalogEntry`, `ScoredEntry`, `SearchResponse`,
-  `ViewResponse`, `Actions`, `Action`, `Slot`, `EntryIcon`,
-  `PostAction`), the flat host import aliases, and the
-  `define_gadget!` / `impl_noop_*!` macros into scope. The generated
-  `SearchGuest` and `MessagingGuest` stay at the crate root for
-  gadgets that implement them by hand.
-- `Search` is generic over the gadget's own `Command` type. The SDK
-  encodes each action's command to JSON for the WIT and decodes it
-  again before `execute()` runs.
-- `Messaging` decodes each call into the gadget's own
-  `Request` enum before `handle()` runs.
+- A gadget implements `Gadget` (`gadget.rs`) on the type that holds its
+  state: `start`, `stop`, `update`, `subscriptions`, `search`, `stats`
+  and the constant `PREFIXES`. `define_gadget!` keeps the value between
+  calls and implements every export of the world from it
+  (`adapter.rs`, `runtime/`).
+- The `Msg` of a gadget is encoded to JSON as the command of each
+  action and decoded again before `update` gets `GadgetEvent::Msg`.
+- `Cmd::task` and `Cmd::run` start futures that await
+  `http::fetch_async`, `command::run_async`,
+  `website_metadata::lookup_async` and `time::sleep`. A small executor
+  (`executor.rs`) polls them only inside a guest call made for their
+  owner.
 - `settings::get` / `get_or` / `get_or_else` fold the JSON parse
   into the lookup.
 - `sql_storage::Row` plus `query_one` / `query_all` give typed column
@@ -367,6 +469,8 @@ WIT interfaces:
 - `command`, `logging`, `website_metadata` modules wrap
   the raw imports with conveniences (typed builders, the `trace!` to
   `error!` macros and `logging::op`, etc.).
+- The `testing` feature answers every host service from native fakes,
+  so a gadget's tests run on the host target (`testing/`).
 
 A minimal gadget is roughly:
 
@@ -374,10 +478,15 @@ A minimal gadget is roughly:
 use torchsnap_gadget_sdk::prelude::*;
 
 struct MyGadget;
-torchsnap_gadget_sdk::define_gadget!(MyGadget);
-impl_noop_messaging!(MyGadget);
-impl_noop_tasks!(MyGadget);
 
-impl LifecycleGuest for MyGadget { /* enable / disable / on_setting_changed */ }
-impl Search for MyGadget { /* type Command; entries / search / execute */ }
+impl Gadget for MyGadget {
+    type Msg = Msg;
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> { /* … */ }
+    // search / update / stats as needed
+}
+
+define_gadget!(MyGadget);
 ```
+
+[`docs/api/gadget-development.md`](../api/gadget-development.md) is the
+author's guide.
