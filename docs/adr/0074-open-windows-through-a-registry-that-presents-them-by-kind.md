@@ -6,6 +6,10 @@ Date: 2026-11-15
 
 Accepted
 
+Supersedes [2. Use platform abstraction trait for launcher window behavior](0002-use-platform-abstraction-trait-for-launcher-window-behavior.md)
+
+Supersedes [3. Use programmatic window creation](0003-use-programmatic-window-creation.md)
+
 ## Context
 
 The tray, the app actions, the host services and the control channel

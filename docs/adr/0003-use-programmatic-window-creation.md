@@ -4,7 +4,7 @@ Date: 2026-03-24
 
 ## Status
 
-Accepted
+Superseded by [74. Open windows through a registry that presents them by kind](0074-open-windows-through-a-registry-that-presents-them-by-kind.md)
 
 ## Context
 
