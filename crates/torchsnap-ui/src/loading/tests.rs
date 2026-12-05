@@ -133,15 +133,30 @@ fn the_state_is_drawn_once_the_debounce_has_passed(cx: &mut TestAppContext) {
     }
 }
 
+/// Keeps a weak handle on every [`Wait`] that is created, so a test can ask
+/// whether one is still alive without owning it.
+fn watch_waits(cx: &mut TestAppContext) -> Rc<std::cell::RefCell<Vec<gpui::WeakEntity<Wait>>>> {
+    let waits = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let recorded = waits.clone();
+    cx.update(|cx| {
+        cx.observe_new(move |_: &mut Wait, _, cx| {
+            recorded.borrow_mut().push(cx.weak_entity());
+        })
+        .detach();
+    });
+    waits
+}
+
 #[gpui::test]
 fn content_that_arrives_in_time_never_shows_the_state(cx: &mut TestAppContext) {
+    let waits = watch_waits(cx);
     let (host, renders, cx) = open(cx, false, Duration::ZERO);
-    assert_eq!(LIVE_WAITS.with(Cell::get), 1);
+    assert_eq!(waits.borrow().len(), 1, "one wait was created");
+    assert!(waits.borrow()[0].upgrade().is_some(), "the wait is alive");
     pass(cx, LOADING_AFTER - Duration::from_millis(50));
     arrive(&host, true, cx);
-    assert_eq!(
-        LIVE_WAITS.with(Cell::get),
-        0,
+    assert!(
+        waits.borrow()[0].upgrade().is_none(),
         "the finished wait, and with it its timer, is still alive"
     );
     // The clock passes without a draw of the test's own: a timer that

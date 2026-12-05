@@ -124,24 +124,8 @@ struct Wait {
     width: Rc<Cell<f32>>,
 }
 
-#[cfg(test)]
-thread_local! {
-    /// How many waits of this test's thread exist, for the test that a
-    /// finished wait is released along with its timer.
-    static LIVE_WAITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-impl Drop for Wait {
-    fn drop(&mut self) {
-        LIVE_WAITS.with(|live| live.set(live.get() - 1));
-    }
-}
-
 impl Wait {
     fn new() -> Self {
-        #[cfg(test)]
-        LIVE_WAITS.with(|live| live.set(live.get() + 1));
         Self {
             shape: Shape::Block,
             after: LOADING_AFTER,
