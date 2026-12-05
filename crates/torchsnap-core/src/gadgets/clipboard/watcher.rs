@@ -135,6 +135,8 @@ mod tests {
             Arc::new(AtomicBool::new(true)),
             Arc::new(QuietClipboard),
             Arc::new(|_| {}),
+            crate::gadgets::clipboard::preview::Previews::system(),
+            Arc::default(),
         );
         let notified: Arc<Mutex<Vec<String>>> = Arc::default();
         let into = Arc::clone(&notified);

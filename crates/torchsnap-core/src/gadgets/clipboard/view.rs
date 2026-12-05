@@ -19,21 +19,23 @@
 // the gadget is off.
 // =========================================================
 
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread;
 
 use anyhow::{Context as _, Result};
 use clipboard_rs::{Clipboard, ClipboardContent, ClipboardContext};
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_ui::ui::{self, Accessory, FactValue};
+use torchsnap_gadget_ui::ui::{self, Accessory, Alt, FactValue, ImageRef};
 use torchsnap_gadget_ui::{Action, Cmd, Event, Icon, OpenRequest, Sub, View};
 
 use crate::platform::clipboard::ClipboardPlatform;
 use crate::views::ViewHost;
 
 use super::formats::captured_to_clipboard_contents;
+use super::preview::{Preview, PreviewJob, Previews};
 use super::schema::{
     ClipboardHistoryEntry, ClipboardListEntry, DISPLAY_TEXT_MAX_CHARS, FormatData,
 };
@@ -50,6 +52,107 @@ pub(super) type Writer = Arc<dyn Fn(Vec<ClipboardContent>) + Send + Sync>;
 /// in one node.
 const MAX_FILE_FACTS: usize = 64;
 
+/// How many ready previews the views keep for an entry selected again.
+const READY_PREVIEWS: usize = 4;
+
+/// The previews of the history's sessions: the decodes a detail waits for,
+/// by ticket, and the last few ready previews, by entry.
+#[derive(Default)]
+pub(super) struct PreviewBook {
+    waiting: Mutex<HashMap<u64, Decoding>>,
+    ready: Mutex<VecDeque<(String, Preview)>>,
+    next_ticket: AtomicU64,
+}
+
+/// Where the decode a detail waits for stands.
+enum Decoding {
+    Running,
+    /// `None` when no preview could be made.
+    Done(Option<Preview>),
+}
+
+impl PreviewBook {
+    /// A ticket for a detail that starts to wait for a preview.
+    fn wait(&self) -> u64 {
+        let ticket = self.next_ticket.fetch_add(1, Ordering::Relaxed);
+        self.waiting().insert(ticket, Decoding::Running);
+        ticket
+    }
+
+    /// Record the outcome of `ticket`. `false` when its detail gave up
+    /// waiting, which then hears nothing.
+    fn settle(&self, ticket: u64, preview: Option<Preview>) -> bool {
+        match self.waiting().get_mut(&ticket) {
+            Some(decoding) => {
+                *decoding = Decoding::Done(preview);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The outcome of `ticket` once its decode ended; the ticket is done
+    /// with then.
+    fn take(&self, ticket: u64) -> Option<Option<Preview>> {
+        let mut waiting = self.waiting();
+        match waiting.remove(&ticket) {
+            Some(Decoding::Done(preview)) => Some(preview),
+            Some(Decoding::Running) => {
+                waiting.insert(ticket, Decoding::Running);
+                None
+            }
+            None => None,
+        }
+    }
+
+    fn abandon(&self, ticket: u64) {
+        self.waiting().remove(&ticket);
+    }
+
+    fn ready(&self, id: &str) -> Option<Preview> {
+        self.ready_previews()
+            .iter()
+            .find(|(ready, _)| ready == id)
+            .map(|(_, preview)| preview.clone())
+    }
+
+    pub(super) fn keep(&self, id: &str, preview: Preview) {
+        let mut ready = self.ready_previews();
+        ready.retain(|(kept, _)| kept != id);
+        ready.push_front((id.to_owned(), preview));
+        ready.truncate(READY_PREVIEWS);
+    }
+
+    /// Drop the preview of a removed entry.
+    pub(super) fn forget(&self, id: &str) {
+        self.ready_previews().retain(|(kept, _)| kept != id);
+    }
+
+    /// Drop every ready preview, when the history is cleared or the gadget
+    /// turned off.
+    pub(super) fn forget_all(&self) {
+        self.ready_previews().clear();
+    }
+
+    #[cfg(test)]
+    pub(super) fn waiting_count(&self) -> usize {
+        self.waiting().len()
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_ready(&self, id: &str) -> bool {
+        self.ready(id).is_some()
+    }
+
+    fn waiting(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Decoding>> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn ready_previews(&self) -> std::sync::MutexGuard<'_, VecDeque<(String, Preview)>> {
+        self.ready.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 /// What the history view shares with the clipboard gadget.
 pub struct ClipboardViews {
     state: StateCell,
@@ -57,6 +160,8 @@ pub struct ClipboardViews {
     /// Gives a paste the marker that keeps the watcher from recording it.
     platform: Arc<dyn ClipboardPlatform>,
     write: Writer,
+    previews: Previews,
+    book: Arc<PreviewBook>,
     /// The host that holds these views, for `notify_all`.
     host: Weak<ViewHost<HistoryView>>,
 }
@@ -68,6 +173,8 @@ impl ClipboardViews {
         bring_to_front: Arc<AtomicBool>,
         platform: Arc<dyn ClipboardPlatform>,
         write: Writer,
+        previews: Previews,
+        book: Arc<PreviewBook>,
     ) -> Arc<ViewHost<HistoryView>> {
         Arc::new_cyclic(|host| {
             ViewHost::new(Arc::new(ClipboardViews {
@@ -75,6 +182,8 @@ impl ClipboardViews {
                 bring_to_front,
                 platform,
                 write,
+                previews,
+                book,
                 host: host.clone(),
             }))
         })
@@ -92,6 +201,43 @@ impl ClipboardViews {
     fn changed(&self) {
         if let Some(host) = self.host.upgrade() {
             host.notify_all(&HistoryMsg::HistoryChanged);
+        }
+    }
+
+    /// The preview of `entry`'s stored image: a ready one at once, else
+    /// one the pool decodes while the detail waits. An entry without an
+    /// image has none.
+    fn preview(&self, entry: &ClipboardHistoryEntry) -> PreviewState {
+        let Some(FormatData::Asset { path }) = entry.formats.get("image") else {
+            return PreviewState::None;
+        };
+        if let Some(preview) = self.book.ready(&entry.id) {
+            return PreviewState::Ready(preview);
+        }
+        let ticket = self.book.wait();
+        let book = Arc::clone(&self.book);
+        let host = self.host.clone();
+        let id = entry.id.clone();
+        let job = self.previews.start(PathBuf::from(path), move |preview| {
+            if let Some(preview) = &preview {
+                book.keep(&id, preview.clone());
+            }
+            if book.settle(ticket, preview)
+                && let Some(host) = host.upgrade()
+            {
+                host.notify_all(&HistoryMsg::PreviewReady(ticket));
+            }
+        });
+        match job {
+            Some(job) => PreviewState::Pending(Pending {
+                ticket,
+                book: Arc::clone(&self.book),
+                _job: job,
+            }),
+            None => {
+                self.book.abandon(ticket);
+                PreviewState::Unavailable
+            }
         }
     }
 
@@ -142,6 +288,8 @@ pub enum HistoryMsg {
     /// The watcher stored a copy, an entry was pasted to the front or
     /// removed, or the settings page cleared the history.
     HistoryChanged,
+    /// The decode of a detail's preview with this ticket ended.
+    PreviewReady(u64),
     Paste(String),
     Delete(String),
 }
@@ -157,6 +305,31 @@ pub struct HistoryView {
 /// The selected entry, loaded when the selection rests on it.
 struct Detail {
     entry: ClipboardHistoryEntry,
+    preview: PreviewState,
+}
+
+/// The preview of the detail's stored image.
+enum PreviewState {
+    /// The entry carries no image.
+    None,
+    Pending(Pending),
+    Ready(Preview),
+    /// The image could not be previewed.
+    Unavailable,
+}
+
+/// A preview the detail waits for. Dropping it, when the selection moves
+/// on or the session closes, gives the preview up and cancels its decode.
+struct Pending {
+    ticket: u64,
+    book: Arc<PreviewBook>,
+    _job: PreviewJob,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.book.abandon(self.ticket);
+    }
 }
 
 impl HistoryView {
@@ -183,7 +356,10 @@ impl HistoryView {
         };
         match views.state().and_then(|state| state.load_full_entry(&id)) {
             Ok(entry) => {
-                self.detail = entry.map(|entry| Detail { entry });
+                self.detail = entry.map(|entry| Detail {
+                    preview: views.preview(&entry),
+                    entry,
+                });
                 Cmd::none()
             }
             Err(error) => Cmd::show_message(format!("Loading the entry failed: {error:#}")),
@@ -245,6 +421,19 @@ impl View for HistoryView {
             // Sent once the selection rests, so holding an arrow key loads
             // one entry, not one per row passed.
             Event::Selected { stop } => self.select(views, stop),
+            Event::Msg(HistoryMsg::PreviewReady(ticket)) => {
+                if let Some(detail) = &mut self.detail
+                    && let PreviewState::Pending(pending) = &detail.preview
+                    && pending.ticket == ticket
+                    && let Some(preview) = views.book.take(ticket)
+                {
+                    detail.preview = match preview {
+                        Some(preview) => PreviewState::Ready(preview),
+                        None => PreviewState::Unavailable,
+                    };
+                }
+                Cmd::none()
+            }
             Event::Msg(HistoryMsg::Paste(id)) => match views.paste(&id) {
                 Ok(()) => Cmd::dismiss(),
                 Err(error) => Cmd::show_message(format!("Copying the entry failed: {error:#}")),
@@ -254,6 +443,7 @@ impl View for HistoryView {
             Event::Msg(HistoryMsg::Delete(id)) => {
                 match views.state().and_then(|state| state.delete_entry(&id)) {
                     Ok(()) => {
+                        views.book.forget(&id);
                         self.reload(views);
                         views.changed();
                         Cmd::none()
@@ -304,9 +494,8 @@ fn history_row(entry: &ClipboardListEntry) -> ui::Item<HistoryMsg> {
 fn detail_tree(detail: &Detail) -> ui::Detail<HistoryMsg> {
     let entry = &detail.entry;
     let body: ui::Node<HistoryMsg> = match entry.primary_format.as_str() {
-        // TODO: a downscaled preview of the stored image.
-        "image" => ui::text("No preview").muted().into(),
-        "files" => files_body(entry),
+        "image" => image_body(entry, &detail.preview),
+        "files" => files_body(entry, &detail.preview),
         _ if !entry.display_text.is_empty() => {
             ui::code(entry.display_text.as_str()).wrap(true).into()
         }
@@ -319,6 +508,12 @@ fn detail_tree(detail: &Detail) -> ui::Detail<HistoryMsg> {
     let mut facts = vec![("Type", FactValue::from(format_label(&entry.primary_format)))];
     if let Some(seconds) = unix_seconds(&entry.captured_at) {
         facts.push(("Copied", ui::time(seconds).relative().into()));
+    }
+    if entry.primary_format == "image"
+        && let PreviewState::Ready(preview) = &detail.preview
+    {
+        let size = format!("{} × {}", preview.width, preview.height);
+        facts.push(("Size", size.into()));
     }
     ui::detail(
         entry.id.as_str(),
@@ -336,8 +531,28 @@ fn markup_text(markup: &str) -> String {
     markup.chars().take(DISPLAY_TEXT_MAX_CHARS).collect()
 }
 
-/// The copied files, each by its name and folder, under their count.
-fn files_body(entry: &ClipboardHistoryEntry) -> ui::Node<HistoryMsg> {
+/// The image under the entry's own key, which the host keeps while a tree
+/// names it.
+fn preview_image(entry: &ClipboardHistoryEntry, preview: &Preview, alt: &str) -> ui::Image {
+    ui::image(
+        ImageRef::bytes(format!("clip-{}", entry.id), Arc::clone(&preview.png)),
+        Alt::text(alt),
+    )
+}
+
+fn image_body(entry: &ClipboardHistoryEntry, preview: &PreviewState) -> ui::Node<HistoryMsg> {
+    match preview {
+        PreviewState::Ready(preview) => {
+            ui::scroll("preview", preview_image(entry, preview, "Copied image")).into()
+        }
+        PreviewState::Pending(_) => ui::text("Loading preview").muted().into(),
+        PreviewState::None | PreviewState::Unavailable => ui::text("No preview").muted().into(),
+    }
+}
+
+/// The copied files, each by its name and folder, under their count, and
+/// the Finder icon when the copy carries one.
+fn files_body(entry: &ClipboardHistoryEntry, preview: &PreviewState) -> ui::Node<HistoryMsg> {
     let paths: Vec<String> = match entry.formats.get("files") {
         Some(FormatData::Json { document }) => {
             serde_json::from_value(document.clone()).unwrap_or_default()
@@ -357,7 +572,10 @@ fn files_body(entry: &ClipboardHistoryEntry) -> ui::Node<HistoryMsg> {
     });
     let mut body = ui::vstack()
         .gap(ui::Gap::Small)
-        .child(ui::icon(Icon::HeroIcon("document-duplicate".into())))
+        .child(match preview {
+            PreviewState::Ready(icon) => ui::Node::from(preview_image(entry, icon, "File icon")),
+            _ => ui::icon(Icon::HeroIcon("document-duplicate".into())).into(),
+        })
         .child(ui::text(count(paths.len(), "file", "files")).muted())
         .child(ui::facts(facts));
     let rest = paths.len().saturating_sub(MAX_FILE_FACTS);

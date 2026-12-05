@@ -7,14 +7,18 @@
 
 use std::sync::Mutex as StdMutex;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc;
 
 use torchsnap_gadget_ui::ui::{
-    Caps, FactValue, ValidKind, ValidNode, ValidPane, ValidView, validate_view,
+    Caps, FactValue, ImageSource, ValidKind, ValidNode, ValidPane, ValidView, validate_view,
 };
 use torchsnap_gadget_ui::{Effect, Icon};
 
 use super::*;
 use crate::gadgets::clipboard::formats::CapturedFormat;
+use crate::gadgets::clipboard::preview::{Deadline, Decode, Previews, read_preview};
+use crate::gadgets::clipboard::schema::PLUGIN_ID;
+use crate::runtime::{DecodeSource, ImagePool};
 use crate::storage::SqlValue;
 use crate::views::{ErasedUi, HostView, NativeReply, OpenView, SessionId, UiEvent};
 
@@ -44,27 +48,51 @@ struct Rig {
     cell: StateCell,
     bring_to_front: Arc<AtomicBool>,
     pasted: Arc<StdMutex<Vec<Vec<ClipboardContent>>>>,
-    notified: Arc<StdMutex<Vec<String>>>,
+    notified: StdMutex<mpsc::Receiver<String>>,
+    book: Arc<PreviewBook>,
+    pool: &'static ImagePool,
     _dir: tempfile::TempDir,
 }
 
+/// A pool of one thread of the test's own, so a held job cannot reach
+/// another test.
+fn private_pool() -> &'static ImagePool {
+    Box::leak(Box::new(ImagePool::new(1)))
+}
+
+fn never() -> Deadline {
+    Arc::new(|| Box::pin(std::future::pending()))
+}
+
+/// The view with the bounded decode, whose previews are never given up.
 fn rig() -> Rig {
+    rig_with(Arc::new(read_preview), never())
+}
+
+fn rig_with(decode: Decode, deadline: Deadline) -> Rig {
     let dir = tempfile::tempdir().expect("tempdir");
     let state = Arc::new(SharedState::open(dir.path()).expect("a fresh temp dir holds a database"));
     let cell: StateCell = Arc::new(std::sync::Mutex::new(Some(Arc::clone(&state))));
     let bring_to_front = Arc::new(AtomicBool::new(true));
     let pasted: Arc<StdMutex<Vec<Vec<ClipboardContent>>>> = Arc::default();
     let into = Arc::clone(&pasted);
+    let pool = private_pool();
+    let book = Arc::new(PreviewBook::default());
     let host = ClipboardViews::host(
         Arc::clone(&cell),
         Arc::clone(&bring_to_front),
         Arc::new(QuietClipboard),
         Arc::new(move |contents| into.lock().unwrap().push(contents)),
+        Previews::new(pool, decode, deadline),
+        Arc::clone(&book),
     );
-    let notified: Arc<StdMutex<Vec<String>>> = Arc::default();
-    let into = Arc::clone(&notified);
+    let (sender, notified) = mpsc::channel();
+    let sender = StdMutex::new(sender);
     host.bind(Arc::new(move |_session, text| {
-        into.lock().unwrap().push(text.to_owned());
+        crate::best_effort::discard(
+            sender.lock().unwrap().send(text.to_owned()),
+            "a finished test stops listening",
+        );
     }));
     Rig {
         host,
@@ -72,7 +100,9 @@ fn rig() -> Rig {
         cell,
         bring_to_front,
         pasted,
-        notified,
+        notified: StdMutex::new(notified),
+        book,
+        pool,
         _dir: dir,
     }
 }
@@ -132,10 +162,36 @@ impl Rig {
 
     /// The notifies sent so far, emptied, as the lane hands them back.
     fn take_notified(&self) -> Vec<UiEvent> {
-        std::mem::take(&mut *self.notified.lock().unwrap())
-            .into_iter()
+        self.notified
+            .lock()
+            .unwrap()
+            .try_iter()
             .map(UiEvent::Message)
             .collect()
+    }
+
+    /// The next notify, as the lane hands it back, waited for at most ten
+    /// seconds.
+    fn next_notified(&self) -> UiEvent {
+        UiEvent::Message(
+            self.notified
+                .lock()
+                .unwrap()
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("a notify comes"),
+        )
+    }
+}
+
+/// The request that opens the history without a query.
+fn rig_request() -> OpenView {
+    OpenView {
+        view: "history".into(),
+        argument: None,
+        query: String::new(),
+        stamp: None,
+        rebuild: false,
+        remembered: None,
     }
 }
 
@@ -556,21 +612,361 @@ fn long_markup_is_cut_to_the_block_text_the_host_takes() {
     assert_eq!(lines[0].len(), "code wrap=true ".len() + 128_000);
 }
 
+// ----- the image preview ----------------------------------------------------
+
+/// A PNG of `width` x `height`, as the watcher stores a copied image.
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let image = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(width, height, |x, y| {
+        image::Rgb([(x % 256) as u8, (y % 256) as u8, 64])
+    }));
+    let mut png = Vec::new();
+    image
+        .write_to(std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .expect("encode");
+    png
+}
+
+/// A decode that waits until the test drops the returned sender, then
+/// decodes, counting its runs.
+fn held_decode() -> (
+    mpsc::Sender<()>,
+    Arc<std::sync::atomic::AtomicUsize>,
+    Decode,
+) {
+    let (release, held) = mpsc::channel::<()>();
+    let held = StdMutex::new(held);
+    let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&runs);
+    let decode: Decode = Arc::new(move |path| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        crate::best_effort::discard(held.lock().unwrap().recv(), "the test ends the hold");
+        read_preview(path)
+    });
+    (release, runs, decode)
+}
+
 #[test]
-fn an_image_entry_has_no_preview_yet() {
-    let rig = rig();
+fn an_image_entry_shows_its_preview_once_the_pool_made_it() {
+    let (release, runs, decode) = held_decode();
+    let rig = rig_with(decode, never());
     rig.store(
         "img",
-        "Image (3×2)",
-        &[("image", b"not decoded here")],
+        "Image (2400×1350)",
+        &[("image", &png(2400, 1350))],
         "2026-11-01T10:00:00.000Z",
     );
     rig.open("");
 
+    let (_, loading) = detail(&valid(&rig.select("img"))).expect("a detail");
+    assert_eq!(
+        loading,
+        [
+            "text Loading preview".to_owned(),
+            "divider".into(),
+            "fact Type: Image".into(),
+            "fact Copied: <time>".into(),
+        ]
+    );
+
+    drop(release);
+    let ready = rig.update(&[rig.next_notified()]);
+
+    let (_, lines) = detail(&valid(&ready)).expect("a detail");
+    assert_eq!(
+        lines,
+        [
+            format!(
+                "image Some({:?}) Some(\"Copied image\")",
+                ImageSource::Key("clip-img".into())
+            ),
+            "divider".into(),
+            "fact Type: Image".into(),
+            "fact Copied: <time>".into(),
+            "fact Size: 2400 × 1350".into(),
+        ]
+    );
+    let (key, bytes) = &ready.images[0];
+    assert_eq!(key, "clip-img");
+    let preview = image::load_from_memory(bytes).expect("a PNG");
+    assert_eq!((preview.width(), preview.height()), (2048, 1152));
+    assert_eq!(runs.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn an_image_selected_again_shows_its_preview_without_a_second_decode() {
+    let rig = rig();
+    rig.store(
+        "img",
+        "Image (30×20)",
+        &[("image", &png(30, 20))],
+        "2026-11-01T10:00:00.000Z",
+    );
+    rig.store_text("text", "apple", "2026-11-01T11:00:00.000Z");
+    rig.open("");
+    rig.select("img");
+    rig.update(&[rig.next_notified()]);
+    rig.select("text");
+
+    let again = rig.select("img");
+
+    let (_, lines) = detail(&valid(&again)).expect("a detail");
+    assert!(lines[0].starts_with("image Some"), "{lines:?}");
+    assert!(rig.take_notified().is_empty(), "no second decode");
+}
+
+#[test]
+fn a_preview_reaches_only_the_session_that_waits_for_it() {
+    let (release, _, decode) = held_decode();
+    let rig = rig_with(decode, never());
+    rig.store(
+        "img",
+        "Image (30×20)",
+        &[("image", &png(30, 20))],
+        "2026-11-01T10:00:00.000Z",
+    );
+    rig.store_text("text", "apple", "2026-11-01T11:00:00.000Z");
+    rig.open("");
+    let two = SessionId(2);
+    rig.host
+        .open(two, &rig_request())
+        .expect("a second session opens");
+    rig.host
+        .update(
+            two,
+            &[UiEvent::Selected(Some("text".into()))],
+            &HostView::default(),
+        )
+        .expect("updates");
+    rig.select("img");
+
+    drop(release);
+    let ready = rig.next_notified();
+
+    let other = rig
+        .host
+        .update(two, std::slice::from_ref(&ready), &HostView::default())
+        .expect("updates");
+    assert!(other.tree.is_none(), "the other session keeps its detail");
+    let (_, lines) = detail(&valid(&rig.update(&[ready]))).expect("a detail");
+    assert!(lines[0].starts_with("image Some"), "{lines:?}");
+}
+
+#[test]
+fn moving_on_or_closing_gives_up_the_preview_a_detail_waited_for() {
+    let (release, _, decode) = held_decode();
+    let rig = rig_with(decode, never());
+    rig.store(
+        "img",
+        "Image (30×20)",
+        &[("image", &png(30, 20))],
+        "2026-11-01T10:00:00.000Z",
+    );
+    rig.store_text("text", "apple", "2026-11-01T11:00:00.000Z");
+    rig.open("");
+
+    rig.select("img");
+    assert_eq!(rig.book.waiting_count(), 1);
+    let (_, text) = detail(&valid(&rig.select("text"))).expect("a detail");
+    assert_eq!(text[0], "code wrap=true apple");
+    assert_eq!(
+        rig.book.waiting_count(),
+        0,
+        "moving on gives the preview up"
+    );
+
+    rig.select("img");
+    assert_eq!(rig.book.waiting_count(), 1);
+    rig.host.close(ONE);
+    assert_eq!(rig.book.waiting_count(), 0, "closing gives the preview up");
+    drop(release);
+}
+
+#[test]
+fn an_image_that_cannot_be_decoded_has_no_preview() {
+    let rig = rig();
+    rig.store(
+        "img",
+        "Image (3×2)",
+        &[("image", b"not a picture")],
+        "2026-11-01T10:00:00.000Z",
+    );
+    rig.open("");
+    let (_, loading) = detail(&valid(&rig.select("img"))).expect("a detail");
+    assert_eq!(loading[0], "text Loading preview");
+
+    let (_, lines) = detail(&valid(&rig.update(&[rig.next_notified()]))).expect("a detail");
+
+    assert_eq!(lines[0], "text No preview");
+    assert!(
+        !lines.iter().any(|line| line.starts_with("fact Size")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn previews_past_the_deadline_end_without_a_picture_and_a_queued_one_too() {
+    let (release, runs, decode) = held_decode();
+    let (fire, armed) = tokio::sync::watch::channel(false);
+    let deadline: Deadline = Arc::new(move || {
+        let mut armed = armed.clone();
+        Box::pin(async move {
+            crate::best_effort::discard(armed.wait_for(|fired| *fired).await, "never dropped");
+        })
+    });
+    let rig = rig_with(decode, deadline);
+    rig.store(
+        "first",
+        "Image (30×20)",
+        &[("image", &png(30, 20))],
+        "2026-11-01T10:00:00.000Z",
+    );
+    rig.store(
+        "second",
+        "Image (20×30)",
+        &[("image", &png(20, 30))],
+        "2026-11-01T11:00:00.000Z",
+    );
+    rig.open("");
+    let two = SessionId(2);
+    rig.host.open(two, &rig_request()).expect("opens");
+    rig.select("first");
+    // The clipboard's share runs one decode at a time, so this one waits.
+    rig.host
+        .update(
+            two,
+            &[UiEvent::Selected(Some("second".into()))],
+            &HostView::default(),
+        )
+        .expect("updates");
+
+    fire.send(true).expect("the waiters listen");
+    let notifies = [rig.next_notified(), rig.next_notified()];
+
+    let (_, first) = detail(&valid(&rig.update(&notifies))).expect("a detail");
+    assert_eq!(first[0], "text No preview");
+    let second = rig
+        .host
+        .update(two, &notifies, &HostView::default())
+        .expect("updates");
+    let (_, second) = detail(&valid(&second)).expect("a detail");
+    assert_eq!(second[0], "text No preview");
+    assert_eq!(
+        runs.load(Ordering::SeqCst),
+        1,
+        "the queued decode never ran"
+    );
+    drop(release);
+}
+
+#[test]
+fn an_image_the_pool_refuses_has_no_preview_at_once() {
+    let rig = rig();
+    rig.store(
+        "img",
+        "Image (30×20)",
+        &[("image", &png(30, 20))],
+        "2026-11-01T10:00:00.000Z",
+    );
+    rig.open("");
+    // One running job and a full queue in the clipboard's share.
+    let (release, held) = mpsc::channel::<()>();
+    let held = Arc::new(StdMutex::new(held));
+    let jobs: Vec<_> = (0..=crate::runtime::MAX_WAITING_PER_SOURCE)
+        .map(|_| {
+            let held = Arc::clone(&held);
+            rig.pool
+                .spawn_for(DecodeSource::Gadget(PLUGIN_ID.into()), move || {
+                    crate::best_effort::discard(
+                        held.lock().unwrap().recv(),
+                        "the test ends the hold",
+                    );
+                })
+                .expect("the share has room")
+        })
+        .collect();
+
     let (_, lines) = detail(&valid(&rig.select("img"))).expect("a detail");
 
     assert_eq!(lines[0], "text No preview");
-    assert_eq!(lines[2], "fact Type: Image");
+    assert_eq!(rig.book.waiting_count(), 0);
+    drop(release);
+    drop(jobs);
+}
+
+#[test]
+fn a_files_entry_shows_its_finder_icon_as_its_preview() {
+    let rig = rig();
+    rig.store(
+        "file",
+        "a.txt",
+        &[("files", br#"["/tmp/x/a.txt"]"#), ("image", &png(32, 32))],
+        "2026-11-01T10:00:00.000Z",
+    );
+    rig.open("");
+    let (_, loading) = detail(&valid(&rig.select("file"))).expect("a detail");
+    assert_eq!(
+        loading[0],
+        format!("icon Some({:?})", hero("document-duplicate"))
+    );
+
+    let (_, lines) = detail(&valid(&rig.update(&[rig.next_notified()]))).expect("a detail");
+
+    assert_eq!(
+        lines[..3],
+        [
+            format!(
+                "image Some({:?}) Some(\"File icon\")",
+                ImageSource::Key("clip-file".into())
+            ),
+            "text 1 file".to_owned(),
+            "fact a.txt: /tmp/x".into(),
+        ]
+    );
+    assert!(
+        !lines.iter().any(|line| line.starts_with("fact Size")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn removing_an_entry_forgets_its_preview() {
+    let rig = rig();
+    rig.store(
+        "img",
+        "Image (30×20)",
+        &[("image", &png(30, 20))],
+        "2026-11-01T10:00:00.000Z",
+    );
+    rig.open("");
+    rig.select("img");
+    rig.update(&[rig.next_notified()]);
+    assert!(rig.book.has_ready("img"));
+
+    rig.update(&[action(&HistoryMsg::Delete("img".into()))]);
+
+    assert!(!rig.book.has_ready("img"));
+}
+
+#[test]
+fn the_book_keeps_the_last_four_previews() {
+    let book = PreviewBook::default();
+    let preview = |byte: u8| Preview {
+        png: Arc::from(&[byte][..]),
+        width: 1,
+        height: 1,
+    };
+    for (n, id) in ["a", "b", "c", "d", "e"].into_iter().enumerate() {
+        book.keep(id, preview(n as u8));
+    }
+    assert!(!book.has_ready("a"), "the oldest went");
+    book.keep("b", preview(9));
+    book.keep("f", preview(10));
+    assert!(book.has_ready("b"), "keeping again makes it the newest");
+    assert!(!book.has_ready("c"));
+    assert_eq!(&book.ready("b").expect("kept").png[..], &[9]);
+
+    book.forget_all();
+    assert!(!book.has_ready("f"));
 }
 
 // ----- the actions ----------------------------------------------------------

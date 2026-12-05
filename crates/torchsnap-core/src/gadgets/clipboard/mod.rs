@@ -11,6 +11,7 @@
 //
 // Module layout:
 //   formats  - format-agnostic extraction and conversion logic
+//   preview  - bounded previews of stored images, on the image pool
 //   schema   - database migrations, serialized types, constants
 //   storage  - SharedState (SQL + file storage)
 //   view     - the history view with its detail pane
@@ -26,6 +27,7 @@
 // =========================================================
 
 mod formats;
+mod preview;
 mod schema;
 mod search;
 mod settings_page;
@@ -50,7 +52,7 @@ use crate::views::{ErasedUi, ViewHost};
 
 use self::schema::PLUGIN_ID;
 use self::storage::SharedState;
-use self::view::{ClipboardViews, HistoryMsg, HistoryView, StateCell};
+use self::view::{ClipboardViews, HistoryMsg, HistoryView, PreviewBook, StateCell};
 use self::watcher::WatcherHandler;
 
 use super::{Gadget, Search, SettingsActionReply, StatLine};
@@ -96,6 +98,9 @@ pub struct ClipboardGadget {
     /// The history view's host. The host reads `ui()` once, before the
     /// first `enable()`, so it is built with the gadget.
     views: Arc<ViewHost<HistoryView>>,
+
+    /// The ready previews the views keep, which go with the entries.
+    previews: Arc<PreviewBook>,
 
     /// Shared lifecycle state for the watcher, accessible from
     /// both the enable/disable path and background threads.
@@ -157,17 +162,21 @@ impl ClipboardGadget {
     ) -> Self {
         let state: StateCell = Arc::default();
         let bring_to_front = Arc::new(AtomicBool::new(true));
+        let previews = Arc::new(PreviewBook::default());
         let views = ClipboardViews::host(
             Arc::clone(&state),
             Arc::clone(&bring_to_front),
             Arc::clone(&platform),
             write,
+            preview::Previews::system(),
+            Arc::clone(&previews),
         );
         Self {
             caps,
             platform,
             state,
             views,
+            previews,
             lifecycle: Arc::new(Mutex::new(WatcherLifecycle {
                 watcher_shutdown: None,
                 running: false,
@@ -444,6 +453,7 @@ impl Gadget for ClipboardGadget {
         // Operations already running hold their own `Arc` and finish;
         // the database closes when the last one does.
         self.state.lock().expect("state not poisoned").take();
+        self.previews.forget_all();
     }
 
     fn setting_changed(&self, key: &str, value: serde_json::Value) {
@@ -479,6 +489,7 @@ impl Gadget for ClipboardGadget {
         match item {
             "settings_clear_history" => {
                 self.state()?.clear_all()?;
+                self.previews.forget_all();
                 self.views.notify_all(&HistoryMsg::HistoryChanged);
                 Ok(SettingsActionReply::default())
             }
@@ -729,11 +740,14 @@ mod tests {
             )
             .expect("store an entry");
 
+        gadget.previews.keep("e1", a_preview());
+
         let reply = gadget
             .settings_action("settings_clear_history")
             .expect("an enabled gadget answers");
 
         assert_eq!(reply, SettingsActionReply::default());
+        assert!(!gadget.previews.has_ready("e1"));
         assert!(state.search_history(None).expect("reads").is_empty());
         assert_eq!(
             *notified.lock().expect("not poisoned"),
@@ -763,15 +777,25 @@ mod tests {
     }
 
     #[test]
-    fn disable_releases_the_database() {
+    fn disable_releases_the_database_and_the_previews() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (gadget, _) = enabled(dir.path());
         assert!(gadget.stats("settings_stats").is_ok());
+        gadget.previews.keep("e1", a_preview());
 
         gadget.disable();
 
         assert!(gadget.state.lock().expect("state not poisoned").is_none());
         assert!(gadget.stats("settings_stats").is_err());
+        assert!(!gadget.previews.has_ready("e1"));
+    }
+
+    fn a_preview() -> preview::Preview {
+        preview::Preview {
+            png: Arc::from(&b"png"[..]),
+            width: 1,
+            height: 1,
+        }
     }
 
     /// The shortcut's answer opens the history on the lane a running
