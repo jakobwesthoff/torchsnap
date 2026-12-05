@@ -256,8 +256,30 @@ impl ConsoleWindow {
 
     /// Moves the selection and scrolls its row into view. Scrolling stops
     /// the list from following the tail when the row lies above it.
+    ///
+    /// A selection that the user scrolled out of view is brought back
+    /// first and does not move: the key press that finds it gone would
+    /// otherwise select a neighbour the user cannot see. Home and End name
+    /// their target and always jump. A page is as many rows as are in
+    /// view, at least one.
     fn select(&mut self, step: Step, cx: &mut Context<Self>) {
-        let row = self.model.update(cx, |model, cx| model.select(step, cx));
+        let steps_from_the_selection = !matches!(step, Step::First | Step::Last);
+        if steps_from_the_selection
+            && let Some(selected) = self.model.read(cx).selected_index()
+            && self.list.read(cx).row_is_in_view(selected) == Some(false)
+        {
+            self.list
+                .update(cx, |list, cx| list.scroll_to_row(selected, cx));
+            return;
+        }
+        let page = self
+            .list
+            .read(cx)
+            .rows_in_view()
+            .map_or(model::PAGE_ROWS, |rows| rows.max(1));
+        let row = self
+            .model
+            .update(cx, |model, cx| model.select(step, page, cx));
         if let Some(row) = row {
             self.list.update(cx, |list, cx| list.scroll_to_row(row, cx));
         }

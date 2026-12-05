@@ -395,16 +395,33 @@ fn the_list_is_one_tab_stop_and_the_arrow_keys_select_in_it(cx: &mut TestAppCont
     assert_eq!(selected(handle, visual), Some(3));
 }
 
+fn rows_in_view(handle: WindowHandle<ConsoleWindow>, visual: &mut VisualTestContext) -> usize {
+    handle
+        .read_with(visual, |window, cx| window.list.read(cx).rows_in_view())
+        .expect("alive")
+        .expect("the list was laid out")
+}
+
 #[gpui::test]
-fn page_keys_move_by_a_page(cx: &mut TestAppContext) {
+fn page_keys_move_by_the_rows_in_view(cx: &mut TestAppContext) {
     let fake = FakeConsole::new();
     open(&fake, cx).expect("opens");
     let (handle, visual) = window(cx);
-    feed(&fake, 1, 40, visual);
+    feed(&fake, 1, 200, visual);
     focus_list(handle, visual);
 
-    visual.simulate_keystrokes("home pagedown");
-    assert_eq!(selected(handle, visual), Some(1 + model::PAGE_ROWS as u64));
+    visual.simulate_keystrokes("home");
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    let page = rows_in_view(handle, visual);
+    assert_ne!(
+        page,
+        model::PAGE_ROWS,
+        "the fixed page is not the one in view"
+    );
+
+    visual.simulate_keystrokes("pagedown");
+    assert_eq!(selected(handle, visual), Some(1 + page as u64));
     visual.simulate_keystrokes("pageup");
     assert_eq!(selected(handle, visual), Some(1));
 }
@@ -1294,5 +1311,96 @@ fn dragging_the_handle_over_a_long_buffer_builds_only_rows_near_the_viewport(
     assert!(
         built < 20 * 200,
         "{built} rows were built for 20 drag steps over 10,000 records"
+    );
+}
+
+// =========================================================
+// Revealing a selection that scrolled out of view
+// =========================================================
+
+fn wheel(visual: &mut VisualTestContext, dy: f32) {
+    let list = visual.debug_bounds("console-list").expect("the list");
+    visual.simulate_event(gpui::ScrollEvent {
+        position: list.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(dy))),
+        ..Default::default()
+    });
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+}
+
+/// 300 records with the first one selected and the list scrolled to the
+/// end, so that the selection is out of view.
+fn selection_scrolled_away(
+    cx: &mut TestAppContext,
+) -> (WindowHandle<ConsoleWindow>, &mut VisualTestContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    feed(&fake, 1, 300, visual);
+    visual.update(|window, _| window.refresh());
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("home");
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    assert_eq!(selected(handle, visual), Some(1));
+    wheel(visual, -100_000.0);
+    assert!(
+        !row_in_view(visual, 1),
+        "the wheel took the selection out of view"
+    );
+    (handle, visual)
+}
+
+#[gpui::test]
+fn down_brings_a_scrolled_away_selection_into_view_before_it_moves(cx: &mut TestAppContext) {
+    let (handle, visual) = selection_scrolled_away(cx);
+
+    visual.simulate_keystrokes("down");
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    assert_eq!(
+        selected(handle, visual),
+        Some(1),
+        "the first press only reveals"
+    );
+    assert!(row_in_view(visual, 1));
+
+    visual.simulate_keystrokes("down");
+    assert_eq!(selected(handle, visual), Some(2), "the second press moves");
+}
+
+#[gpui::test]
+fn up_and_the_page_keys_reveal_first_too(cx: &mut TestAppContext) {
+    for key in ["up", "pagedown", "pageup"] {
+        let (handle, visual) = selection_scrolled_away(cx);
+        visual.simulate_keystrokes(key);
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+        assert_eq!(selected(handle, visual), Some(1), "{key} only reveals");
+        assert!(row_in_view(visual, 1), "{key} reveals the selection");
+        cx.update(|cx| registry::force_close(WindowId::Console, cx));
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn home_and_end_still_jump_from_a_scrolled_away_selection(cx: &mut TestAppContext) {
+    let (handle, visual) = selection_scrolled_away(cx);
+    visual.simulate_keystrokes("end");
+    assert_eq!(selected(handle, visual), Some(300), "End names its target");
+}
+
+#[gpui::test]
+fn a_selected_row_taller_than_the_list_does_not_block_the_arrow_keys(cx: &mut TestAppContext) {
+    let (handle, visual) = console_with_rich_rows(cx, 700.0);
+    // The rows are taller than the list: each one covers it.
+    visual.simulate_keystrokes("down");
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    assert_eq!(
+        selected(handle, visual),
+        Some(2),
+        "the tall row 1 does not hold the selection"
     );
 }

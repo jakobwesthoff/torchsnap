@@ -19,7 +19,7 @@ Jakob reported it on 2026-11-16 from the Developer Tools window of the bundle bu
 
 ## Steps
 
-Done: the Page key caps (`PgUp`/`PgDn`), the level pill colours, the content-sized columns (timestamp on one line), the wrapping of messages and fields, the copy icon and the resizable Source column with its header. Open: "Bring an off-screen console selection into view before the arrow keys move it" (Page keys then page by the rows in view). "Compare the GPUI console with the Tauri console feature by feature" finds what Jakob did not get to; its findings become further steps.
+Done: the Page key caps (`PgUp`/`PgDn`), the level pill colours, the content-sized columns (timestamp on one line), the wrapping of messages and fields, the copy icon, the resizable Source column with its header and the reveal of an off-screen selection (Page keys page by the rows in view). Open: "Compare the GPUI console with the Tauri console feature by feature" finds what Jakob did not get to; its findings become further steps.
 
 ## Relations
 

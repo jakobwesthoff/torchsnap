@@ -46,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `c` copies its line with a "Copied" confirmation. The selected row is
   marked and shows a copy icon at the end of its first line, which
   copies the line and turns into a check mark for a moment.
+  After the list was scrolled so that the selection is out of view, the
+  first Up, Down, PgUp or PgDn only scrolls it back and the next press
+  moves it. PgUp and PgDn move by the rows in view.
 - A strip under the GPUI developer console list shows its keys as key
   caps with a label each: Up and Down, PgUp and PgDn, Home and End,
   Command K to clear and Command F to filter. While a record is
