@@ -12,28 +12,38 @@
 // `policy::authorize_migration`, which refuses `BEGIN`, `COMMIT`, `END` and
 // `ROLLBACK`: a file that committed half-way and failed afterwards would
 // keep its writes without counting as run, and add them again at every
-// open. Each statement of a file compiles to at most
-// `limits::MAX_MIGRATION_INSTRUCTIONS`, which keeps the work of one that its
-// caller gave up finite where no deadline reaches.
+// open.
+//
+// A file runs statement by statement, and `stop` is asked before each: a
+// statement without a loop never meets the progress handler, and SQLite
+// forgets an interrupt that comes between two statements, so a file of many
+// short statements would otherwise run to its end after its caller gave it
+// up. The work past `stop` is therefore at most one statement, which
+// compiles to at most `limits::MAX_MIGRATION_INSTRUCTIONS`.
 // =========================================================
 
 use anyhow::Context as _;
-use rusqlite::Connection;
+use rusqlite::fallible_iterator::FallibleIterator as _;
 use rusqlite::limits::Limit;
+use rusqlite::{Batch, Connection};
 
 use crate::limits::{MIGRATION_SIZE_LIMITS, MigrationTooLarge};
 
 /// Runs the migrations of `migrations` (a name for errors, and the SQL)
-/// that `conn` has not run yet. `conn` carries the gadget's authorizer
-/// before and after.
-pub fn run(conn: &Connection, migrations: &[(&str, &str)]) -> anyhow::Result<()> {
+/// that `conn` has not run yet, and stops before the next statement once
+/// `stop` says so. `conn` carries the gadget's authorizer before and after.
+pub fn run(
+    conn: &Connection,
+    migrations: &[(&str, &str)],
+    stop: &dyn Fn() -> bool,
+) -> anyhow::Result<()> {
     let applied = applied(conn, migrations.len())?;
     let pending = &migrations[applied..];
     if pending.is_empty() {
         return Ok(());
     }
     let previous = set_limits(conn, &MIGRATION_SIZE_LIMITS)?;
-    let migrated = migrate(conn, pending, migrations.len());
+    let migrated = migrate(conn, pending, migrations.len(), stop);
     let limits_restored = set_limits(conn, &previous).map(drop);
     let restored = conn
         .authorizer(Some(crate::policy::authorize_guest))
@@ -71,25 +81,38 @@ fn applied(conn: &Connection, declared: usize) -> anyhow::Result<usize> {
 
 /// Runs `pending` in a transaction of its own and sets `user_version` to
 /// `declared`, or rolls back.
-fn migrate(conn: &Connection, pending: &[(&str, &str)], declared: usize) -> anyhow::Result<()> {
+fn migrate(
+    conn: &Connection,
+    pending: &[(&str, &str)],
+    declared: usize,
+    stop: &dyn Fn() -> bool,
+) -> anyhow::Result<()> {
     as_host(conn)?;
     // Every batch writes `user_version`, so the transaction takes the
     // write lock up front: a deferred one that read first fails without a
     // retry when another connection wrote meanwhile.
     conn.execute_batch("BEGIN IMMEDIATE")
         .context("begin the migrations' transaction")?;
-    run_pending(conn, pending, declared).map_err(|error| roll_back(conn, error))
+    run_pending(conn, pending, declared, stop).map_err(|error| roll_back(conn, error))
 }
 
-fn run_pending(conn: &Connection, pending: &[(&str, &str)], declared: usize) -> anyhow::Result<()> {
+fn run_pending(
+    conn: &Connection,
+    pending: &[(&str, &str)],
+    declared: usize,
+    stop: &dyn Fn() -> bool,
+) -> anyhow::Result<()> {
     for (name, sql) in pending {
         conn.authorizer(Some(crate::policy::authorize_migration))
             .context("install the allowlists of a migration")?;
-        conn.execute_batch(sql).map_err(|error| {
+        run_file(conn, sql, stop).map_err(|error| {
             // SQLite reports a program past the instruction limit as out of
             // memory.
-            let too_large = error.sqlite_error_code() == Some(rusqlite::ErrorCode::OutOfMemory);
-            let error = anyhow::Error::new(error).context(format!("run migration {name}"));
+            let too_large = error
+                .downcast_ref::<rusqlite::Error>()
+                .and_then(rusqlite::Error::sqlite_error_code)
+                == Some(rusqlite::ErrorCode::OutOfMemory);
+            let error = error.context(format!("run migration {name}"));
             if too_large {
                 error.context(MigrationTooLarge)
             } else {
@@ -109,6 +132,25 @@ fn run_pending(conn: &Connection, pending: &[(&str, &str)], declared: usize) -> 
         .context("count the migrations in user_version")?;
     conn.execute_batch("COMMIT")
         .context("commit the migrations")
+}
+
+/// Runs the statements of `sql` one by one, each stepped once as
+/// `Connection::execute_batch` steps it, and asks `stop` before each.
+fn run_file(conn: &Connection, sql: &str, stop: &dyn Fn() -> bool) -> anyhow::Result<()> {
+    // With a NUL at its end SQLite parses the text in place and counts
+    // `SQLITE_LIMIT_SQL_LENGTH` per statement; without it, it copies the
+    // whole rest of the file for every statement it prepares.
+    let terminated = format!("{sql}\0");
+    let mut statements = Batch::new(conn, &terminated);
+    loop {
+        if stop() {
+            anyhow::bail!("the migration was stopped before its end");
+        }
+        let Some(mut statement) = statements.next()? else {
+            return Ok(());
+        };
+        statement.raw_query().next()?;
+    }
 }
 
 /// Rolls back the migrations' transaction if it is still open and returns

@@ -164,7 +164,8 @@ impl Manifest {
             .iter()
             .map(|(name, sql)| (*name, sql.as_str()))
             .collect();
-        torchsnap_gadget_sql::migrate::run(&shared_connection(), &named)
+        // The fake has no deadline, so nothing stops its migrations.
+        torchsnap_gadget_sql::migrate::run(&shared_connection(), &named, &|| false)
             .map_err(|error| format!("apply migrations: {error:#}"))
     }
 }

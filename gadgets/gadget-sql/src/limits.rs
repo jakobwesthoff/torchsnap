@@ -64,10 +64,10 @@ pub const STATEMENT_SIZE_LIMITS: [(Limit, i32); 2] = [
 /// power of two too.
 pub const MAX_MIGRATION_INSTRUCTIONS: i32 = 32_768;
 
-/// The longest SQL text SQLite takes in one go during a migration: the
-/// largest migration file the host reads (`MAX_ASSET_BYTES` in
-/// `torchsnap-core`). SQLite gets the rest of the file with each statement
-/// it prepares, so a smaller limit would refuse a file, not a statement.
+/// The longest SQL text of one statement of a gadget's migration, with the
+/// comments and whitespace before it: the largest migration file the host
+/// reads (`MAX_ASSET_BYTES` in `torchsnap-core`). A migration file runs
+/// with a NUL at its end, so SQLite counts the length per statement.
 pub const MAX_MIGRATION_SQL_BYTES: i32 = 32 * 1024 * 1024;
 
 /// The limits on the size of one statement of a gadget's migration.

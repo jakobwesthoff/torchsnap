@@ -798,10 +798,11 @@ fn a_migration_statement_past_the_migration_instruction_limit_is_refused() {
     assert!(table_names().is_empty(), "{:?}", table_names());
 }
 
-/// SQLite refuses a text longer than the limit before it parses it, and
-/// each statement of a migration is prepared with the rest of its file.
+/// SQLite counts the SQL length of a migration per statement, up to the
+/// largest file the host reads; text after a statement up to the next one,
+/// comments and whitespace, counts with the next.
 #[test]
-fn a_migration_longer_than_the_largest_file_the_host_reads_is_refused() {
+fn a_migration_statement_longer_than_the_largest_file_the_host_reads_is_refused() {
     let largest = 32 * 1024 * 1024;
     let comment = "-- padding\n";
     let at_the_limit = format!(
@@ -813,9 +814,9 @@ fn a_migration_longer_than_the_largest_file_the_host_reads_is_refused() {
 
     let past_the_limit = format!("CREATE TABLE early (x);\n{}", " ".repeat(largest));
     let error = load_migrations("past-the-sql-limit", &[&past_the_limit])
-        .expect_err("the file is too long");
+        .expect_err("the statement is too long");
 
-    assert!(error.contains("statement too long"), "{error}");
+    assert!(error.contains("string or blob too big"), "{error}");
     assert!(table_names().is_empty(), "{:?}", table_names());
 }
 

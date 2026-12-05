@@ -5,8 +5,13 @@
 use rusqlite::Connection;
 use rusqlite::limits::Limit;
 
-use super::run;
+use super::run as run_stoppable;
 use crate::limits::{MAX_MIGRATION_INSTRUCTIONS, MIGRATION_TOO_LARGE, MigrationTooLarge};
+
+/// [`run_stoppable`] with nothing that stops it, as the SDK's fake runs.
+fn run(conn: &Connection, migrations: &[(&str, &str)]) -> anyhow::Result<()> {
+    run_stoppable(conn, migrations, &|| false)
+}
 
 /// A connection with the confinement and the rules of a gadget's, as the
 /// host and the SDK's fake open one.
@@ -371,4 +376,57 @@ fn the_limits_of_the_migrations_are_lifted_afterwards() {
 
     assert!(failed.is_err());
     assert_eq!(limits(&conn), before);
+}
+
+/// `stop` is asked before each statement, and the migrations roll back
+/// from where it said so.
+#[test]
+fn the_migrations_stop_before_the_statement_where_stop_says_so() {
+    let conn = gadget_connection();
+    let asked = std::cell::Cell::new(0);
+    let stop = || {
+        asked.set(asked.get() + 1);
+        asked.get() > 2
+    };
+
+    let error = run_stoppable(
+        &conn,
+        &[(
+            "a.sql",
+            "CREATE TABLE first (x); CREATE TABLE second (x); CREATE TABLE third (x);",
+        )],
+        &stop,
+    )
+    .expect_err("stopped");
+
+    assert!(
+        format!("{error:#}")
+            .contains("run migration a.sql: the migration was stopped before its end"),
+        "{error:#}"
+    );
+    assert_eq!(asked.get(), 3);
+    assert!(tables(&conn).is_empty(), "{:?}", tables(&conn));
+    assert_eq!(user_version(&conn), 0);
+    assert_gadget_rules_are_back(&conn);
+}
+
+/// Each statement is stepped once, as `execute_batch` steps it: a query in
+/// a migration runs and its rows are not read.
+#[test]
+fn a_query_in_a_migration_runs_once() {
+    let conn = gadget_connection();
+
+    run(
+        &conn,
+        &[(
+            "a.sql",
+            "CREATE TABLE a (x); SELECT * FROM a; PRAGMA table_info(a); INSERT INTO a VALUES (1);",
+        )],
+    )
+    .expect("runs");
+
+    let rows: i64 = conn
+        .query_row("SELECT count(*) FROM a", [], |row| row.get(0))
+        .expect("count");
+    assert_eq!(rows, 1);
 }

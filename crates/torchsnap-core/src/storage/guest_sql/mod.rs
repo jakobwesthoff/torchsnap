@@ -664,7 +664,22 @@ fn open_and_migrate(
         &mut conn,
         Some(bounds),
         Some(GuestStatement { cut, clock }),
-        |conn| torchsnap_gadget_sql::migrate::run(conn, &named).context("run database migrations"),
+        |conn| {
+            // The bounds of the migrations sit in `clock` while they run; one
+            // that ran out marks itself, so the error names the deadline or
+            // the turn-off as the progress handler's does.
+            let stop = || {
+                clock.current().is_some_and(|bounds| {
+                    let out = bounds.ran_out();
+                    if out {
+                        bounds.mark_interrupted();
+                    }
+                    out
+                })
+            };
+            torchsnap_gadget_sql::migrate::run(conn, &named, &stop)
+                .context("run database migrations")
+        },
     )?;
     // SQLite never lowers the bound below the pages the file has, so what
     // the migrations added stays and nothing more can be added.

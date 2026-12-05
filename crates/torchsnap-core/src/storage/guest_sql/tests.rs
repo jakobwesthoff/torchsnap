@@ -352,6 +352,37 @@ fn a_loop_free_migration_is_given_up_and_counted_until_it_ends() {
     );
 }
 
+/// 200 000 short statements: none has a loop for the progress handler, and
+/// an interrupt that comes between two of them is forgotten. The migrations
+/// stop before the next statement once the open passed its deadline, and
+/// what comes after the statements never runs.
+#[test]
+fn migrations_of_many_short_statements_stop_at_the_deadline() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let alive = Arc::new(AtomicUsize::new(0));
+    let started = Instant::now();
+
+    let opened = GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        vec![format!(
+            "{}CREATE TABLE after_the_statements (x);",
+            "SELECT(1);".repeat(200_000)
+        )],
+        bounds_in(Duration::from_millis(100)),
+        Arc::clone(&alive),
+        DatabaseLimits::GADGET,
+    );
+
+    assert!(opened.is_err(), "the migrations ran to their end");
+    assert!(
+        wait_until(Duration::from_secs(5), || alive.load(Ordering::SeqCst) == 0),
+        "the given-up migrations still run {:?} after the open began",
+        started.elapsed()
+    );
+    assert!(!has_table(&dir, "after_the_statements"));
+    assert_eq!(read_back(&dir, "PRAGMA user_version"), 0);
+}
+
 // =========================================================
 // Migrations
 //
@@ -1325,8 +1356,8 @@ fn a_migration_statement_past_the_migration_instruction_limit_says_it_is_too_lar
     assert!(!has_table(&dir, "log"));
 }
 
-/// SQLite gets the rest of a migration file with each statement, so the
-/// SQL length of a migration is the largest file the host reads.
+/// A statement of a migration may be as long as the largest file the host
+/// reads.
 #[test]
 fn a_migration_takes_sql_as_long_as_the_largest_migration_file() {
     assert_eq!(

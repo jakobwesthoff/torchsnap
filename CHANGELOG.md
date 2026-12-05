@@ -800,10 +800,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gadget's SQL". A function call takes at most 127 arguments, a statement
   at most 1 MiB of SQL and 16 384 instructions, and triggers fire each
   other at most 16 levels deep; a migration's statement may compile to
-  32 768 instructions and the SQL of a migration file be 32 MiB long, as on
-  the host. Before, such a test passed while the host
-  refused the statement. The rules are in the crate
-  `torchsnap-gadget-sql`, which the host uses as well.
+  32 768 instructions and be 32 MiB long, as on the host. Before, such a
+  test passed while the host refused the statement. The rules are in the
+  crate `torchsnap-gadget-sql`, which the host uses as well.
 - A gadget built for a newer gadget API or level gets "<Gadget> needs a
   newer version of Torchsnap. Update Torchsnap." in Settings and in the
   install review even when its manifest uses something this version does
