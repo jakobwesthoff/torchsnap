@@ -12,9 +12,10 @@
 // blocking pool.
 // =========================================================
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
+use serde_json::Value;
 
 use super::handler::ControlError;
 use super::snapshot::LauncherSnapshot;
@@ -24,6 +25,14 @@ pub trait ControlHost: Send + Sync + 'static {
     fn socket_path(&self) -> PathBuf;
 
     fn status(&self) -> Result<StatusReport, ControlError>;
+
+    /// How often the launcher was shown since the host started, which
+    /// `status` reports as `shownCount`. A harness that waits for a show
+    /// compares it with the value it read before. `None` for a host that
+    /// does not count.
+    fn shown_count(&self) -> Option<u64> {
+        None
+    }
 
     /// Position the launcher on the monitor under the cursor and show
     /// it. An error when the launcher is not ready to be shown.
@@ -48,6 +57,47 @@ pub trait ControlHost: Send + Sync + 'static {
     fn windows(&self) -> Vec<WindowInfo>;
 
     fn info(&self) -> Result<HostInfo, ControlError>;
+
+    /// Opens the window `id` (a label from `windows`, or the window's
+    /// name in lower case), with `params` for the windows that take any.
+    /// An open window is brought forward.
+    fn window_open(&self, id: &str, params: Option<&Value>) -> Result<(), ControlError> {
+        let _ = (id, params);
+        Err(no_windows())
+    }
+
+    /// Closes the window `id`. `false` when the window refused to close or
+    /// was not open.
+    fn window_close(&self, id: &str) -> Result<bool, ControlError> {
+        let _ = id;
+        Err(no_windows())
+    }
+
+    /// The structured state of the open window `id`.
+    fn window_snapshot(&self, id: &str) -> Result<Value, ControlError> {
+        let _ = id;
+        Err(no_windows())
+    }
+
+    /// Renders the open window `id` to a PNG file at `path`.
+    fn window_screenshot(&self, id: &str, path: &Path) -> Result<(), ControlError> {
+        let _ = (id, path);
+        Err(no_windows())
+    }
+
+    /// A method the host adds to the built-in ones, such as the update
+    /// commands, which live with the model that answers them. `None` when
+    /// the host has no such method.
+    fn command(&self, method: &str, params: &Value) -> Option<Result<Value, ControlError>> {
+        let _ = (method, params);
+        None
+    }
+}
+
+fn no_windows() -> ControlError {
+    ControlError::InvalidState {
+        message: "this host has no window commands".to_string(),
+    }
 }
 
 // =========================================================
@@ -140,6 +190,13 @@ pub(crate) mod testing {
         /// Called methods answer with this error when set.
         pub fail_with: Mutex<Option<fn() -> ControlError>>,
         pub status: Mutex<Option<StatusReport>>,
+        /// `status` reports this as `shownCount` when set.
+        pub shown: Mutex<Option<u64>>,
+        /// What `window_close` answers, oldest first; `true` when empty.
+        pub close_answers: Mutex<Vec<bool>>,
+        pub window_snapshot: Mutex<Option<Value>>,
+        /// What `command` answers for the method `extra`; unknown otherwise.
+        pub extra: Mutex<Option<(String, Value)>>,
         pub snapshot: Mutex<Option<LauncherSnapshot>>,
         pub windows: Mutex<Vec<WindowInfo>>,
         /// Where `socket_path` points; `/data/control.sock` when unset.
@@ -184,6 +241,10 @@ pub(crate) mod testing {
                 }))
         }
 
+        fn shown_count(&self) -> Option<u64> {
+            *self.shown.lock().expect("not poisoned")
+        }
+
         fn show(&self) -> Result<(), ControlError> {
             self.record("show")
         }
@@ -216,6 +277,48 @@ pub(crate) mod testing {
 
         fn windows(&self) -> Vec<WindowInfo> {
             std::mem::take(&mut *self.windows.lock().expect("not poisoned"))
+        }
+
+        fn window_open(&self, id: &str, params: Option<&Value>) -> Result<(), ControlError> {
+            let params = params.map_or_else(|| "none".to_string(), Value::to_string);
+            self.record(format!("window_open {id} {params}"))
+        }
+
+        fn window_close(&self, id: &str) -> Result<bool, ControlError> {
+            self.record(format!("window_close {id}"))?;
+            let mut answers = self.close_answers.lock().expect("not poisoned");
+            Ok(if answers.is_empty() {
+                true
+            } else {
+                answers.remove(0)
+            })
+        }
+
+        fn window_snapshot(&self, id: &str) -> Result<Value, ControlError> {
+            self.record(format!("window_snapshot {id}"))?;
+            Ok(self
+                .window_snapshot
+                .lock()
+                .expect("not poisoned")
+                .take()
+                .expect("the test configured a window snapshot"))
+        }
+
+        fn window_screenshot(&self, id: &str, path: &Path) -> Result<(), ControlError> {
+            self.record(format!("window_screenshot {id} {}", path.display()))
+        }
+
+        fn command(&self, method: &str, params: &Value) -> Option<Result<Value, ControlError>> {
+            let extra = self.extra.lock().expect("not poisoned");
+            let (name, answer) = extra.as_ref()?;
+            if name != method {
+                return None;
+            }
+            self.calls
+                .lock()
+                .expect("not poisoned")
+                .push(format!("command {method} {params}"));
+            Some(Ok(answer.clone()))
         }
 
         fn info(&self) -> Result<HostInfo, ControlError> {
