@@ -33,8 +33,8 @@ primitives, gadget API 0.12), phase 3 (the host's own UI, the clipboard
 and the bundled gadgets) and step 4.1 (the API 0.11 node kinds removed).
 Dropped: step 4.2, the reset of the released copy, as the release
 commit's `just api-snapshot` refreshes it and a new minor before 1.0 needs
-no accepted breaks (ADR 119). Open: step 4.3, the gadget docs; step 4.4,
-the count of the code.
+no accepted breaks (ADR 119). Step 4.4, the count of the code, is below (2026-11-29). Open: step 4.3,
+the gadget docs.
 
 ## Code size
 
@@ -55,6 +55,25 @@ The count of `tools/count-gadget-ui-code` on 2026-11-27, after phase 0
 | launcher `view.rs`, `view_stops.rs`, `view_panel.rs`, `view_stack.rs`, `inline_view.rs`, `confirm.rs` | 3 455 | 2 872 |
 | `torchsnap-ui` parts (list row, badge, modal, loading, scroll view, code view) | 1 365 | 1 086 |
 | total | 19 417 | 15 977 |
+
+The count after the switch and the review fixes, 2026-11-29 at `9aa61435`
+(the same tool and method; the places follow the code: `gadget_view/` and
+`view_stops.rs` are gone, the renderer `torchsnap-ui/src/primitive/` and
+the kit `gadgets/ui-kit/src` are new):
+
+| Place | Lines | Without comments | Before |
+|---|---|---|---|
+| `gadgets/gadget-ui/src` | 2 412 | 1 812 | 5 668 / 4 504 |
+| `gadgets/gadget-ui-host/src` | 2 034 | 1 668 | 4 791 / 4 029 |
+| `gadgets/ui-kit/src` (new) | 5 083 | 3 971 | none |
+| launcher: `view.rs`, `view_owner.rs`, `view_keyboard.rs`, `view_excerpts.rs`, `view_panel.rs`, `view_stack.rs`, `inline_view.rs`, `confirm.rs` | 3 628 | 2 940 | 7 593 / 6 358 (with `gadget_view/`, `view_stops.rs`) |
+| `torchsnap-ui/src/primitive` (new renderer) | 4 129 | 3 130 | none |
+| `torchsnap-ui` parts (badge, modal, loading, scroll view, code view; the list row is gone) | 907 | 694 | 1 365 / 1 086 |
+| total | 18 193 | 14 215 | 19 417 / 15 977 |
+
+So the gadget UI code is 6 % smaller (11 % without comments), with the
+renderer, the kit and the shared stop walk now one implementation for
+host and SDK instead of two.
 
 ## Relations
 

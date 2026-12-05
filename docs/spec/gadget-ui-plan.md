@@ -184,7 +184,9 @@ Done in `8640c595`.
 3. The docs: `docs/Gadget-Architecture/`, `docs/api/gadget-development.md`
    and the gadget pages of `../torchsnap-docs`. Open.
 4. Count the code again with the script of step 1.1 and report the
-   difference per place. Open.
+   difference per place. Done on 2026-11-29 at `9aa61435`: 18 193 lines
+   (14 215 without comments) against 19 417 (15 977); the table per place
+   is in the plan todo.
 
 ## After the conversion
 
