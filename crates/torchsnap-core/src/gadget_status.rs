@@ -15,9 +15,13 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::console::{Level, Log};
 use crate::gadgets::{Gadget, GadgetMessage};
+
+/// The console target of the records host notes write.
+const HOST_NOTE_TARGET: &str = "gadget.host";
 
 /// Emitted to every window when a gadget's enable failure is recorded
 /// or cleared.
@@ -155,10 +159,106 @@ impl StatusAnnouncer {
 /// answer). Settings show the text under the gadget's switch until the
 /// gadget clears it with `clear-problem`, is turned off, crashes or
 /// starts again.
+///
+/// The host keeps notes of its own next to them ([`HostNoteKind`]): what
+/// it does to the gadget or knows about it that the user should see, such
+/// as calls that run long. Each kind's owner sets and clears its note;
+/// neither the gadget's `clear-problem` nor turning it off touches them,
+/// and a start clears only the kinds a restart ends.
 #[derive(Default)]
 pub struct ProblemNotes {
     notes: Mutex<BTreeMap<String, String>>,
+    host: Mutex<BTreeMap<String, BTreeMap<HostNoteKind, String>>>,
     on_change: OnceLock<Box<dyn Fn() + Send + Sync>>,
+}
+
+/// What a host note is about. A gadget has at most one note of each kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum HostNoteKind {
+    /// The host holds the gadget's pictures back.
+    Pictures,
+    /// A SQL worker the host gave up on still runs.
+    SqlWorker,
+    /// The gadget's calls run longer than the host waits for.
+    SlowCall,
+}
+
+impl HostNoteKind {
+    /// Whether the gadget's start ends what the note says, so a start
+    /// clears it. A SQL worker the host gave up on runs on through a
+    /// restart, and so does its note.
+    pub fn clears_on_start(self) -> bool {
+        match self {
+            HostNoteKind::Pictures | HostNoteKind::SlowCall => true,
+            HostNoteKind::SqlWorker => false,
+        }
+    }
+}
+
+/// The host's notes about one gadget, for host code that runs inside the
+/// gadget's runtime and holds no [`ProblemNotes`] (its bridge, its SQL
+/// storage). Bound to the gadget's id and its console; a clone is the same
+/// handle.
+#[derive(Clone)]
+pub struct HostNotes {
+    gadget_id: Arc<str>,
+    notes: Arc<ProblemNotes>,
+    console: Log,
+}
+
+impl HostNotes {
+    pub fn new(gadget_id: &str, notes: Arc<ProblemNotes>, console: Log) -> Self {
+        Self {
+            gadget_id: Arc::from(gadget_id),
+            notes,
+            console,
+        }
+    }
+
+    /// Set or replace the note of `kind`, see [`ProblemNotes::set_host_note`].
+    pub fn set(&self, kind: HostNoteKind, text: impl Into<String>) {
+        self.notes
+            .set_host_note(&self.gadget_id, kind, text.into(), &self.console);
+    }
+
+    /// Remove the note of `kind`, see [`ProblemNotes::clear_host_note`].
+    pub fn clear(&self, kind: HostNoteKind, resolved: &str) {
+        self.notes
+            .clear_host_note(&self.gadget_id, kind, resolved, &self.console);
+    }
+}
+
+impl std::fmt::Debug for HostNotes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HostNotes")
+            .field("gadget_id", &self.gadget_id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// One note the host keeps about a gadget.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostNote {
+    pub kind: HostNoteKind,
+    pub text: String,
+}
+
+/// What Settings show when a note has no words.
+const BLANK_PROBLEM: &str = "The gadget did not say what is wrong";
+
+/// How many characters of a problem or a host note Settings keep.
+const PROBLEM_TEXT_LIMIT: usize = 500;
+
+/// `text` cleaned of characters that do not belong in a line and cut to
+/// a length the page can show.
+pub(crate) fn clean_problem_text(text: &str) -> String {
+    let cleaned = torchsnap_gadget_ui::ui::clean_text(text);
+    if torchsnap_gadget_ui::ui::is_blank(&cleaned) {
+        BLANK_PROBLEM.to_owned()
+    } else {
+        cleaned.chars().take(PROBLEM_TEXT_LIMIT).collect()
+    }
 }
 
 impl ProblemNotes {
@@ -185,10 +285,94 @@ impl ProblemNotes {
         self.lock().clone()
     }
 
+    /// Set or replace the host's note of `kind` about `gadget_id`. The
+    /// gadget's console gets `text` as a warning when the note is new or
+    /// says something else.
+    pub fn set_host_note(&self, gadget_id: &str, kind: HostNoteKind, text: String, console: &Log) {
+        let text = clean_problem_text(&text);
+        let previous = self
+            .host_lock()
+            .entry(gadget_id.to_owned())
+            .or_default()
+            .insert(kind, text.clone());
+        let changed = previous.as_ref() != Some(&text);
+        if changed {
+            console.write(Level::Warn, HOST_NOTE_TARGET, text, Vec::new(), None);
+        }
+        self.announce(changed);
+    }
+
+    /// Remove the host's note of `kind` about `gadget_id`. The gadget's
+    /// console gets `resolved` when there was a note to remove.
+    pub fn clear_host_note(
+        &self,
+        gadget_id: &str,
+        kind: HostNoteKind,
+        resolved: &str,
+        console: &Log,
+    ) {
+        let removed = {
+            let mut host = self.host_lock();
+            let removed = host
+                .get_mut(gadget_id)
+                .and_then(|notes| notes.remove(&kind))
+                .is_some();
+            if host.get(gadget_id).is_some_and(BTreeMap::is_empty) {
+                host.remove(gadget_id);
+            }
+            removed
+        };
+        if removed {
+            console.write(Level::Info, HOST_NOTE_TARGET, resolved, Vec::new(), None);
+        }
+        self.announce(removed);
+    }
+
+    /// The host's notes about each gadget, in the order of their kind.
+    pub fn host_notes(&self) -> BTreeMap<String, Vec<HostNote>> {
+        self.host_lock()
+            .iter()
+            .map(|(gadget, notes)| {
+                let notes = notes
+                    .iter()
+                    .map(|(kind, text)| HostNote {
+                        kind: *kind,
+                        text: text.clone(),
+                    })
+                    .collect();
+                (gadget.clone(), notes)
+            })
+            .collect()
+    }
+
+    /// The gadget starts: its host notes go that the start ends.
+    fn clear_host_notes_on_start(&self, gadget_id: &str) {
+        let removed = {
+            let mut host = self.host_lock();
+            let Some(notes) = host.get_mut(gadget_id) else {
+                return;
+            };
+            let before = notes.len();
+            notes.retain(|kind, _| !kind.clears_on_start());
+            let removed = notes.len() != before;
+            if notes.is_empty() {
+                host.remove(gadget_id);
+            }
+            removed
+        };
+        self.announce(removed);
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, String>> {
         self.notes
             .lock()
             .expect("problem notes lock is never poisoned")
+    }
+
+    fn host_lock(
+        &self,
+    ) -> std::sync::MutexGuard<'_, BTreeMap<String, BTreeMap<HostNoteKind, String>>> {
+        self.host.lock().expect("host notes lock is never poisoned")
     }
 
     /// Runs after the lock is released, so `on_change` may read the
@@ -299,6 +483,7 @@ pub(crate) fn apply_enabled_setting(
         if !running.load(Ordering::SeqCst) {
             crashes.clear(gadget.id());
             problems.clear(gadget.id());
+            problems.clear_host_notes_on_start(gadget.id());
             start_gadget(gadget, active, running, failures);
         }
     } else {
@@ -1042,5 +1227,240 @@ mod tests {
         worker.join().expect("enable finishes");
 
         assert!(!running.load(Ordering::SeqCst));
+    }
+
+    // -----------------------------------------------------
+    // host notes
+    // -----------------------------------------------------
+
+    use crate::console::{Collector, Level};
+
+    /// The messages and levels of the records `collector` holds.
+    fn records(collector: &Collector) -> Vec<(Level, String)> {
+        collector
+            .records()
+            .iter()
+            .filter(|record| record.target == "gadget.host")
+            .map(|record| (record.level, record.message.clone()))
+            .collect()
+    }
+
+    fn notes_of(notes: &ProblemNotes, gadget: &str) -> Vec<(HostNoteKind, String)> {
+        notes
+            .host_notes()
+            .remove(gadget)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|note| (note.kind, note.text))
+            .collect()
+    }
+
+    #[test]
+    fn a_host_note_is_kept_by_its_kind_and_written_once_per_text() {
+        let collector = Collector::new(true);
+        let console = collector.log().for_gadget("things");
+        let notes = ProblemNotes::default();
+
+        notes.set_host_note(
+            "things",
+            HostNoteKind::SlowCall,
+            "Its calls are slow".into(),
+            &console,
+        );
+        notes.set_host_note(
+            "things",
+            HostNoteKind::SlowCall,
+            "Its calls are slow".into(),
+            &console,
+        );
+        notes.set_host_note(
+            "things",
+            HostNoteKind::Pictures,
+            "Its pictures are paused".into(),
+            &console,
+        );
+        assert_eq!(
+            notes_of(&notes, "things"),
+            [
+                (HostNoteKind::Pictures, "Its pictures are paused".to_owned()),
+                (HostNoteKind::SlowCall, "Its calls are slow".to_owned()),
+            ],
+            "in the order of their kind"
+        );
+        notes.set_host_note(
+            "things",
+            HostNoteKind::SlowCall,
+            "Its calls are slower".into(),
+            &console,
+        );
+        assert_eq!(
+            records(&collector),
+            [
+                (Level::Warn, "Its calls are slow".to_owned()),
+                (Level::Warn, "Its pictures are paused".to_owned()),
+                (Level::Warn, "Its calls are slower".to_owned()),
+            ],
+            "an unchanged text writes no second record"
+        );
+    }
+
+    #[test]
+    fn clearing_a_host_note_writes_its_resolution_only_when_one_was_there() {
+        let collector = Collector::new(true);
+        let console = collector.log().for_gadget("things");
+        let notes = ProblemNotes::default();
+        notes.clear_host_note(
+            "things",
+            HostNoteKind::SlowCall,
+            "Its calls are fast again",
+            &console,
+        );
+        assert!(records(&collector).is_empty());
+
+        notes.set_host_note(
+            "things",
+            HostNoteKind::SlowCall,
+            "Its calls are slow".into(),
+            &console,
+        );
+        notes.clear_host_note(
+            "things",
+            HostNoteKind::SlowCall,
+            "Its calls are fast again",
+            &console,
+        );
+        assert!(notes.host_notes().is_empty());
+        assert_eq!(
+            records(&collector).last(),
+            Some(&(Level::Info, "Its calls are fast again".to_owned()))
+        );
+    }
+
+    #[test]
+    fn host_notes_and_the_gadgets_own_problem_never_clear_each_other() {
+        let console = Collector::new(true).log().for_gadget("things");
+        let notes = ProblemNotes::default();
+        notes.record("things", "token expired".into());
+        notes.set_host_note(
+            "things",
+            HostNoteKind::SlowCall,
+            "Its calls are slow".into(),
+            &console,
+        );
+
+        notes.clear("things");
+        assert_eq!(
+            notes_of(&notes, "things").len(),
+            1,
+            "clear-problem keeps it"
+        );
+
+        notes.record("things", "token expired".into());
+        notes.clear_host_note("things", HostNoteKind::SlowCall, "fast", &console);
+        assert_eq!(
+            notes.snapshot().get("things").map(String::as_str),
+            Some("token expired")
+        );
+    }
+
+    #[test]
+    fn a_host_note_is_cleaned_and_cut_like_a_problem() {
+        let console = Collector::new(true).log().for_gadget("things");
+        let notes = ProblemNotes::default();
+        notes.set_host_note(
+            "things",
+            HostNoteKind::SlowCall,
+            format!("a\u{202e}b{}", "x".repeat(600)),
+            &console,
+        );
+        let [(_, text)] = &notes_of(&notes, "things")[..] else {
+            panic!("one note");
+        };
+        assert!(text.starts_with("ab"));
+        assert_eq!(text.chars().count(), 500);
+    }
+
+    #[test]
+    fn a_change_of_a_host_note_is_announced() {
+        let console = Collector::new(true).log().for_gadget("things");
+        let notes = ProblemNotes::default();
+        let changes = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&changes);
+        notes.set_on_change(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+        });
+        notes.set_host_note("things", HostNoteKind::SlowCall, "slow".into(), &console);
+        notes.set_host_note("things", HostNoteKind::SlowCall, "slow".into(), &console);
+        notes.clear_host_note("things", HostNoteKind::SlowCall, "fast", &console);
+        assert_eq!(changes.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_start_clears_the_host_notes_a_restart_ends_and_turning_off_keeps_them() {
+        let console = Collector::new(true).log().for_gadget("broken");
+        let notes = ProblemNotes::default();
+        for kind in [
+            HostNoteKind::Pictures,
+            HostNoteKind::SqlWorker,
+            HostNoteKind::SlowCall,
+        ] {
+            notes.set_host_note("broken", kind, format!("{kind:?}"), &console);
+        }
+        let gadget = TestGadget::new();
+        let active = AtomicBool::new(true);
+        let running = AtomicBool::new(true);
+        let failures = EnableFailures::default();
+        let crashes = CrashNotes::default();
+
+        apply_enabled_setting(
+            &gadget, &active, &running, &failures, &crashes, &notes, false,
+        );
+        assert_eq!(
+            notes_of(&notes, "broken").len(),
+            3,
+            "turning off keeps every note"
+        );
+
+        apply_enabled_setting(
+            &gadget, &active, &running, &failures, &crashes, &notes, true,
+        );
+        assert_eq!(
+            notes_of(&notes, "broken"),
+            [(HostNoteKind::SqlWorker, "SqlWorker".to_owned())],
+            "a worker that outlived the gadget runs on"
+        );
+        assert!(HostNoteKind::Pictures.clears_on_start());
+        assert!(HostNoteKind::SlowCall.clears_on_start());
+        assert!(!HostNoteKind::SqlWorker.clears_on_start());
+    }
+
+    #[test]
+    fn a_gadgets_host_notes_handle_sets_and_clears_the_notes_of_its_gadget() {
+        let collector = Collector::new(true);
+        let notes = Arc::new(ProblemNotes::default());
+        let handle = HostNotes::new(
+            "things",
+            Arc::clone(&notes),
+            collector.log().for_gadget("things"),
+        );
+        let copy = handle.clone();
+
+        copy.set(HostNoteKind::SlowCall, "Its calls are slow");
+        assert_eq!(
+            notes_of(&notes, "things"),
+            [(HostNoteKind::SlowCall, "Its calls are slow".to_owned())]
+        );
+        handle.clear(HostNoteKind::SlowCall, "Its calls are fast again");
+        assert!(notes.host_notes().is_empty());
+        let gadgets: Vec<_> = collector
+            .records()
+            .iter()
+            .filter(|record| record.target == "gadget.host")
+            .map(|record| record.gadget.clone())
+            .collect();
+        assert_eq!(
+            gadgets,
+            [Some("things".to_owned()), Some("things".to_owned())]
+        );
     }
 }

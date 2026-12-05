@@ -196,24 +196,11 @@ fn dispatch_shortcut(
 // Effects of a gadget's background calls
 // =========================================================
 
-/// What Settings show when a gadget reports a problem and has no words for
-/// it.
-const BLANK_PROBLEM: &str = "The gadget did not say what is wrong";
-
-/// How many characters of a reported problem Settings keep.
-const PROBLEM_TEXT_LIMIT: usize = 500;
-
 /// Keeps what a gadget reported as wrong for Settings, cleaned of
 /// characters that do not belong in a line and cut to a length the page
 /// can show.
 fn report_problem(problems: &ProblemNotes, gadget_id: &str, text: String) {
-    let cleaned = torchsnap_gadget_ui::ui::clean_text(&text);
-    let kept = if torchsnap_gadget_ui::ui::is_blank(&cleaned) {
-        BLANK_PROBLEM.to_owned()
-    } else {
-        cleaned.chars().take(PROBLEM_TEXT_LIMIT).collect()
-    };
-    problems.record(gadget_id, kept);
+    problems.record(gadget_id, crate::gadget_status::clean_problem_text(&text));
 }
 
 /// Hands the effects of a gadget's background calls to the host services.
@@ -560,6 +547,11 @@ impl GadgetSlot {
         let enabled = Arc::new(AtomicBool::new(true));
         let running = Arc::new(AtomicBool::new(false));
         let shutting_down = Arc::new(AtomicBool::new(false));
+        gadget.set_host_notes(crate::gadget_status::HostNotes::new(
+            gadget.id(),
+            Arc::clone(&problems),
+            console.for_gadget(gadget.id()),
+        ));
         gadget.set_crash_hook(crash_hook(
             gadget.id().to_string(),
             CrashHookState {
@@ -1663,6 +1655,14 @@ impl GadgetHost {
     /// the Settings gadget pages.
     pub fn problems(&self) -> std::collections::BTreeMap<String, String> {
         self.problem_notes.snapshot()
+    }
+
+    /// What the host has to say about each gadget, by gadget id, in the
+    /// order of the notes' kinds. Read by the Settings gadget pages.
+    pub fn host_notes(
+        &self,
+    ) -> std::collections::BTreeMap<String, Vec<crate::gadget_status::HostNote>> {
+        self.problem_notes.host_notes()
     }
 
     /// Start the gadgets whose switch is on, in parallel and in the
@@ -6026,6 +6026,7 @@ mod host_services_tests {
     /// and reports each `enable()`.
     struct CrashingGadget {
         hook: Arc<std::sync::Mutex<Option<crate::gadgets::CrashHook>>>,
+        notes: Arc<std::sync::Mutex<Option<crate::gadget_status::HostNotes>>>,
         enables: Arc<std::sync::atomic::AtomicUsize>,
         enabled: std::sync::Mutex<std::sync::mpsc::Sender<()>>,
     }
@@ -6033,22 +6034,26 @@ mod host_services_tests {
     /// What the test keeps of a [`CrashingGadget`] the host owns.
     struct CrashingProbe {
         hook: Arc<std::sync::Mutex<Option<crate::gadgets::CrashHook>>>,
+        notes: Arc<std::sync::Mutex<Option<crate::gadget_status::HostNotes>>>,
         enables: Arc<std::sync::atomic::AtomicUsize>,
         enabled: std::sync::mpsc::Receiver<()>,
     }
 
     fn crashing_gadget() -> (CrashingGadget, CrashingProbe) {
         let hook = Arc::new(std::sync::Mutex::new(None));
+        let notes = Arc::new(std::sync::Mutex::new(None));
         let enables = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let (enabled_tx, enabled_rx) = std::sync::mpsc::channel();
         (
             CrashingGadget {
                 hook: Arc::clone(&hook),
+                notes: Arc::clone(&notes),
                 enables: Arc::clone(&enables),
                 enabled: std::sync::Mutex::new(enabled_tx),
             },
             CrashingProbe {
                 hook,
+                notes,
                 enables,
                 enabled: enabled_rx,
             },
@@ -6096,6 +6101,10 @@ mod host_services_tests {
         fn set_crash_hook(&self, hook: crate::gadgets::CrashHook) {
             *self.hook.lock().expect("not poisoned") = Some(hook);
         }
+
+        fn set_host_notes(&self, notes: crate::gadget_status::HostNotes) {
+            *self.notes.lock().expect("not poisoned") = Some(notes);
+        }
     }
 
     /// Registers a [`CrashingGadget`] on the host of `fixture`.
@@ -6113,6 +6122,32 @@ mod host_services_tests {
             )
             .expect("registers");
         probe
+    }
+
+    #[test]
+    fn every_gadget_gets_a_handle_for_the_hosts_notes_about_it() {
+        let mut fixture = fixture();
+        let probe = register_crasher(&mut fixture);
+        let notes = probe
+            .notes
+            .lock()
+            .expect("not poisoned")
+            .clone()
+            .expect("the host handed the gadget its notes");
+
+        notes.set(
+            crate::gadget_status::HostNoteKind::SlowCall,
+            "Its calls are slow",
+        );
+        let shown: Vec<String> = fixture
+            .host
+            .host_notes()
+            .remove("crasher")
+            .unwrap_or_default()
+            .into_iter()
+            .map(|note| note.text)
+            .collect();
+        assert_eq!(shown, ["Its calls are slow"]);
     }
 
     #[test]

@@ -49,6 +49,8 @@ pub struct SqlStorageCap {
     /// The workers of this gadget's database that a call gave up and that
     /// still run their statement.
     abandoned_alive: Arc<AtomicUsize>,
+    /// The host's notes about the gadget, set once its host knows them.
+    host_notes: std::sync::OnceLock<crate::gadget_status::HostNotes>,
     /// Run once by the next `open`, right before the migrations start, so a
     /// test can turn the gadget off while they run.
     #[cfg(test)]
@@ -62,6 +64,7 @@ impl SqlStorageCap {
             migrations,
             migration_limit,
             abandoned_alive: Arc::new(AtomicUsize::new(0)),
+            host_notes: std::sync::OnceLock::new(),
             #[cfg(test)]
             before_migrations: std::sync::Mutex::new(None),
         }
@@ -70,6 +73,20 @@ impl SqlStorageCap {
     #[cfg(test)]
     pub(crate) fn set_before_migrations(&self, hook: Box<dyn FnOnce() + Send>) {
         *self.before_migrations.lock().expect("not poisoned") = Some(hook);
+    }
+
+    /// Hand the storage the host's notes about its gadget. The first
+    /// handle stays; the host gives each gadget one.
+    pub fn set_host_notes(&self, notes: crate::gadget_status::HostNotes) {
+        crate::best_effort::discard(
+            self.host_notes.set(notes),
+            "the host hands one handle per gadget; a second one is ignored",
+        );
+    }
+
+    /// The host's notes about the storage's gadget, once its host set them.
+    pub fn host_notes(&self) -> Option<&crate::gadget_status::HostNotes> {
+        self.host_notes.get()
     }
 
     /// Where the gadget's database lives.

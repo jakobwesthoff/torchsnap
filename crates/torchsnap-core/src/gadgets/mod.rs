@@ -238,6 +238,11 @@ pub trait Gadget: ErasedSearch {
     /// the default drops it.
     fn set_crash_hook(&self, _hook: CrashHook) {}
 
+    /// Receive the handle for the host's notes about the gadget, which
+    /// host code inside the gadget's runtime sets and clears. Only a gadget
+    /// whose runtime has such notes keeps it; the default drops it.
+    fn set_host_notes(&self, _notes: crate::gadget_status::HostNotes) {}
+
     /// Receive the sink for the effects of the gadget's background calls.
     /// Only a gadget with background calls keeps it; the default drops it.
     fn set_effect_sink(&self, _sink: std::sync::Arc<dyn GadgetEffectSink>) {}

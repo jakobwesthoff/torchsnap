@@ -232,6 +232,8 @@ struct InstanceSlot {
     scheduler_shutdown: Arc<AtomicBool>,
     /// Where the host wants to hear about a crash.
     crash_hook: std::sync::OnceLock<crate::gadgets::CrashHook>,
+    /// The host's notes about the gadget, for host code of its runtime.
+    host_notes: std::sync::OnceLock<crate::gadget_status::HostNotes>,
     /// Where the effects of the gadget's background calls go.
     effect_sink: std::sync::OnceLock<Arc<dyn crate::gadgets::GadgetEffectSink>>,
     /// Numbers the requests of every instance this slot builds, so a request
@@ -747,6 +749,7 @@ impl WasmGadgetBridge {
             scheduler_handle: Mutex::new(None),
             scheduler_shutdown: Arc::new(AtomicBool::new(false)),
             crash_hook: std::sync::OnceLock::new(),
+            host_notes: std::sync::OnceLock::new(),
             effect_sink: std::sync::OnceLock::new(),
             request_ids: Arc::new(AtomicU64::new(0)),
             lane: Mutex::new(None),
@@ -993,6 +996,11 @@ impl WasmGadgetBridge {
             .permissions
             .as_ref()
             .is_some_and(|permissions| permissions.inline_view)
+    }
+
+    /// The host's notes about this gadget, once the host handed them over.
+    pub fn host_notes(&self) -> Option<&crate::gadget_status::HostNotes> {
+        self.slot.host_notes.get()
     }
 
     /// Whether the lane's running call has run for longer than `limit`.
@@ -1587,6 +1595,18 @@ impl Gadget for WasmGadgetBridge {
         crate::best_effort::discard(
             self.slot.crash_hook.set(hook),
             "the host installs one hook per gadget; a second install is ignored",
+        );
+    }
+
+    /// Keeps the handle for the bridge's own host code and hands it to
+    /// the gadget's SQL storage, which notes a worker that outlives a call.
+    fn set_host_notes(&self, notes: crate::gadget_status::HostNotes) {
+        if let Some(storage) = &self.slot.caps.sql_storage {
+            storage.set_host_notes(notes.clone());
+        }
+        crate::best_effort::discard(
+            self.slot.host_notes.set(notes),
+            "the host hands one handle per gadget; a second one is ignored",
         );
     }
 
@@ -6574,5 +6594,52 @@ schedule = "*/5 * * * *"
         assert_eq!(bridge.parsed_tasks.len(), 2);
         assert_eq!(bridge.parsed_tasks[0].id, "hourly");
         assert_eq!(bridge.parsed_tasks[1].id, "every-five");
+    }
+
+    #[test]
+    fn the_host_notes_handle_reaches_the_gadgets_sql_storage() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let storage = Arc::new(crate::caps::SqlStorageCap::new(
+            tmp.path().join("storage.sqlite3"),
+            Vec::new(),
+            std::time::Duration::from_secs(10),
+        ));
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("lifecycle-only-gadget");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
+        let manifest = source.manifest().clone();
+        let bridge = WasmGadgetBridge::new(
+            manifest,
+            test_runtime(),
+            LogContext::test_context(),
+            source,
+            tmp.path(),
+            test_caps_with_sql(Some(Arc::clone(&storage))),
+        )
+        .expect("bridge construction");
+        assert!(bridge.host_notes().is_none());
+        assert!(storage.host_notes().is_none());
+
+        let notes = Arc::new(crate::gadget_status::ProblemNotes::default());
+        Gadget::set_host_notes(
+            &bridge,
+            crate::gadget_status::HostNotes::new(
+                "lifecycle-only-gadget",
+                Arc::clone(&notes),
+                crate::console::Collector::new(true).log(),
+            ),
+        );
+        storage
+            .host_notes()
+            .expect("the storage has the handle")
+            .set(
+                crate::gadget_status::HostNoteKind::SqlWorker,
+                "A worker runs on",
+            );
+        bridge.host_notes().expect("the bridge has the handle").set(
+            crate::gadget_status::HostNoteKind::SlowCall,
+            "Its calls are slow",
+        );
+        assert_eq!(notes.host_notes()["lifecycle-only-gadget"].len(), 2);
     }
 }
