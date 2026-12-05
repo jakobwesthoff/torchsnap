@@ -97,9 +97,8 @@ takes the crash path of ADR 112.
 
 The steps that carry this out are tracked from
 `01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md`.
-The guest bounds are
-`01M7V7QX7243H0YRG54TK7RH9Z-bound-guest-fuel-memory-time-and-file-reads-before-gadgets-draw-ui.md`,
-the inline view
+The guest bounds are in
+ADR 118, the inline view
 `01M7V7W0VK9W001NX91FQWVQM6-show-a-gadget-drawn-inline-view-above-the-results-and-give-the.md`
 and the launcher views
 `01M7V7QKZ85R1RE17W56QA63AQ-add-launcher-views-with-lists-driven-by-gadget-sessions.md`.
