@@ -238,6 +238,9 @@ pub struct TextField {
     scroll_x: Pixels,
     is_selecting: bool,
     cursor_visible: bool,
+    /// Whether the blink task runs. It is false for a field that gained focus
+    /// without a focus event reaching it.
+    blinking: bool,
     blink_task: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -267,6 +270,7 @@ impl TextField {
         });
         let blur_subscription = cx.on_blur(&focus_handle, window, |this, _, cx| {
             this.cursor_visible = false;
+            this.blinking = false;
             this.is_selecting = false;
             this.blink_task = Task::ready(());
             cx.emit(TextFieldEvent::Blurred);
@@ -288,6 +292,7 @@ impl TextField {
             scroll_x: px(0.),
             is_selecting: false,
             cursor_visible: false,
+            blinking: false,
             blink_task: Task::ready(()),
             _subscriptions: vec![focus_subscription, blur_subscription],
         }
@@ -452,6 +457,7 @@ impl TextField {
 
     fn reset_blink(&mut self, cx: &mut Context<Self>) {
         self.cursor_visible = true;
+        self.blinking = true;
         self.blink_task = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(BLINK_INTERVAL).await;
@@ -1114,6 +1120,12 @@ impl gpui::Element for TextElement {
 
 impl Render for TextField {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A field focused before its focus subscription existed (the
+        // launcher focuses it while building its window) gets no focus
+        // event, so the first render starts the blink instead.
+        if !self.blinking && self.focus_handle.is_focused(window) {
+            self.reset_blink(cx);
+        }
         let mut context = KeyContext::default();
         context.add(CONTEXT);
         if self.state.has_selection() && !self.masked {
@@ -1886,6 +1898,39 @@ mod tests {
             field.replace_text_in_range(None, "\r", window, cx);
         });
         assert_eq!(read(&field, cx).0, "a");
+    }
+
+    /// The launcher focuses its search field while it builds the window,
+    /// before the field's focus subscription can see a focus change.
+    #[gpui::test]
+    fn a_field_focused_while_its_window_is_built_shows_its_caret_at_once(cx: &mut TestAppContext) {
+        let (bare, cx) = cx.add_window_view(|window, cx| {
+            let field = cx.new(|cx| TextField::new("bare", "Name", window, cx));
+            window.focus(&field.focus_handle(cx), cx);
+            Bare { field }
+        });
+        let field = bare.read_with(cx, |bare, _| bare.field.clone());
+        cx.run_until_parked();
+        assert!(
+            field.read_with(cx, |field, _| field.cursor_visible),
+            "the focused field's caret is hidden after the first frame"
+        );
+    }
+
+    /// Focus given later, once the window is active, still reaches the
+    /// focus subscription: the blink must not start twice or stop.
+    #[gpui::test]
+    fn a_blurred_field_hides_its_caret_and_a_refocus_shows_it(cx: &mut TestAppContext) {
+        let (field, cx) = bare(cx);
+        assert!(field.read_with(cx, |field, _| field.cursor_visible));
+        cx.update(|window, cx| window.blur(cx));
+        cx.run_until_parked();
+        assert!(!field.read_with(cx, |field, _| field.cursor_visible));
+        field.update_in(cx, |field, window, cx| {
+            window.focus(&field.focus_handle, cx)
+        });
+        cx.run_until_parked();
+        assert!(field.read_with(cx, |field, _| field.cursor_visible));
     }
 
     const BULLET: &str = "\u{2022}";

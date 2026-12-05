@@ -46,3 +46,8 @@ unwrap_used = "deny"
 let_underscore_must_use = "deny"
 map_err_ignore = "deny"
 unused_result_ok = "deny"
+
+# Needs the main thread, so it brings its own `main`.
+[[test]]
+name = "panel"
+harness = false

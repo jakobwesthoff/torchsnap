@@ -12,7 +12,7 @@ use objc2::runtime::NSObjectProtocol;
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSEvent, NSScreen, NSView, NSWindow,
-    NSWindowButton, NSWindowCollectionBehavior,
+    NSWindowAnimationBehavior, NSWindowButton, NSWindowCollectionBehavior,
 };
 use objc2_foundation::{NSNumber, NSPoint, NSRect, NSSize, ns_string};
 
@@ -70,6 +70,10 @@ impl NativeWindow for MacWindow {
     fn prepare_panel(&self, window: RawWindowHandle) -> PlatformResult<()> {
         let window = ns_window(window, "NativeWindow::prepare_panel")?;
         window.setHasShadow(false);
+        // AppKit's default animation fades a closed window out over about
+        // 170 ms. The launcher is closed on every hide (ADR 0074), so it
+        // would linger that long after each one.
+        window.setAnimationBehavior(NSWindowAnimationBehavior::None);
         window.setHidesOnDeactivate(false);
         for button in [
             NSWindowButton::CloseButton,
