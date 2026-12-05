@@ -215,6 +215,8 @@ mod tests {
                 id: "/Applications/Firefox.app".into(),
                 title: "Firefox".into(),
                 subtitle: None,
+                icon: None,
+                actions: Vec::new(),
             }],
             selected_index: Some(0),
             inline_view: None,
