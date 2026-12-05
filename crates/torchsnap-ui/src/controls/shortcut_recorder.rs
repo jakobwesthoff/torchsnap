@@ -2,7 +2,29 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The shortcut recorder's view of the keyboard.
+//! `ShortcutRecorder`: shows a shortcut and records a new one.
+//!
+//! The rules and the state machine live in [`super::shortcut_combo`]. This
+//! file feeds them GPUI's events. While recording, three things happen:
+//!
+//! - `App::intercept_keystrokes` stops the app's key bindings from firing
+//!   on the keys being recorded. It sees key-downs and standalone modifier
+//!   releases only.
+//! - [`KeySource::physical_name`] names the physical key, which a
+//!   `Keystroke` cannot (it carries the layout's character). It is read
+//!   inside the interceptor, the one place the platform still holds the
+//!   key event.
+//! - [`KeySource::pause_hotkeys`] stops the registered global shortcuts, so
+//!   the current launcher shortcut reaches the recorder instead of
+//!   toggling the launcher.
+//!
+//! Key-ups and modifier changes reach the recorder through its own
+//! element, which takes focus for the recording and ends it when it loses
+//! focus.
+//!
+//! Combinations the system takes first (Cmd+Space, Cmd+Tab, Ctrl+Space)
+//! never arrive. The recorder sees only the modifiers, treats that as no
+//! input, and its hint promises none of them.
 
 /// What the recorder needs from the operating system. `torchsnap-ui` cannot
 /// name the platform crate, so the recorder's caller supplies this.
@@ -19,4 +41,626 @@ pub trait KeySource {
     fn pause_hotkeys(&self);
     /// Ends the recording and registers the shortcuts again.
     fn resume_hotkeys(&self);
+}
+
+// =========================================================
+// The recorder
+// =========================================================
+
+use std::rc::Rc;
+
+use gpui::{
+    Context, ElementId, EventEmitter, FocusHandle, InteractiveElement, IntoElement, KeyUpEvent,
+    Keystroke, ModifiersChangedEvent, ParentElement, Render, SharedString, Styled, Subscription,
+    Window, div, px,
+};
+
+use super::shortcut_combo::{Effect, Input, Modifiers, Recorder, caps_of_accelerator};
+use super::{Button, ButtonSize, ShortcutKeys};
+use crate::a11y::{Accessible, Role};
+use crate::assets::HeroIconAssets;
+use crate::icon::Icon;
+use crate::theme;
+
+/// What a recorder reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShortcutRecorderEvent {
+    /// A complete combination was recorded, as the accelerator string the
+    /// settings store. The recorder keeps showing its old value until the
+    /// owner calls [`ShortcutRecorder::set_value`].
+    Changed(String),
+}
+
+pub struct ShortcutRecorder {
+    id: SharedString,
+    value: String,
+    disabled: bool,
+    key_source: Rc<dyn KeySource>,
+    recorder: Recorder,
+    focus: FocusHandle,
+    interceptor: Option<Subscription>,
+    _blur: Subscription,
+}
+
+impl EventEmitter<ShortcutRecorderEvent> for ShortcutRecorder {}
+
+/// The names `Keystroke::key` has for a modifier released on its own.
+const MODIFIER_KEYS: [&str; 5] = ["shift", "control", "alt", "platform", "function"];
+
+fn modifiers(held: gpui::Modifiers) -> Modifiers {
+    Modifiers {
+        control: held.control,
+        alt: held.alt,
+        shift: held.shift,
+        command: held.platform,
+    }
+}
+
+impl ShortcutRecorder {
+    /// A recorder showing the accelerator `value`. `id` prefixes the ids
+    /// of its parts, so it must be unique in the window.
+    pub fn new(
+        id: impl Into<SharedString>,
+        value: impl Into<String>,
+        key_source: Rc<dyn KeySource>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let focus = cx.focus_handle();
+        // Focus moving elsewhere ends the recording, so the paused
+        // shortcuts always come back.
+        let blur = cx.on_blur(&focus, window, |this, _, cx| this.cancel(cx));
+        Self {
+            id: id.into(),
+            value: value.into(),
+            disabled: false,
+            key_source,
+            recorder: Recorder::new(),
+            focus,
+            interceptor: None,
+            _blur: blur,
+        }
+    }
+
+    /// A recorder in a state a story shows, without a recording's side
+    /// effects: `inputs` go straight to the state machine.
+    pub(crate) fn staged(mut self, inputs: impl IntoIterator<Item = Input>) -> Self {
+        for input in inputs {
+            self.recorder.handle(input);
+        }
+        self
+    }
+
+    /// The accelerator shown while not recording.
+    pub fn set_value(&mut self, value: impl Into<String>, cx: &mut Context<Self>) {
+        self.value = value.into();
+        cx.notify();
+    }
+
+    pub(crate) fn disabled(mut self) -> Self {
+        self.disabled = true;
+        self
+    }
+
+    /// A disabled recorder cannot start a recording. One in progress ends.
+    pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
+        self.disabled = disabled;
+        if disabled {
+            self.cancel(cx);
+        }
+        cx.notify();
+    }
+
+    pub fn is_recording(&self) -> bool {
+        self.recorder.is_recording()
+    }
+
+    /// The key caps on show: the preview while recording, the value
+    /// otherwise.
+    pub fn shown_caps(&self) -> Vec<String> {
+        if self.is_recording() {
+            self.recorder.preview_caps()
+        } else {
+            caps_of_accelerator(&self.value)
+        }
+    }
+
+    /// The line shown below the recorder while recording.
+    pub fn hint(&self) -> &'static str {
+        self.recorder.hint()
+    }
+
+    /// Starts a recording. Does nothing while disabled or already
+    /// recording.
+    pub fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled || self.is_recording() {
+            return;
+        }
+        self.key_source.pause_hotkeys();
+        self.recorder.handle(Input::Start);
+        // A modifier already down when the recording starts shows at once.
+        self.recorder
+            .handle(Input::Modifiers(modifiers(window.modifiers())));
+        self.focus.focus(window, cx);
+
+        let this = cx.weak_entity();
+        self.interceptor = Some(cx.intercept_keystrokes(move |event, window, cx| {
+            // A modifier released on its own reaches the element's own
+            // modifiers listener, which a stopped event would skip.
+            if MODIFIER_KEYS.contains(&event.keystroke.key.as_str()) {
+                return;
+            }
+            let Some(this) = this.upgrade() else {
+                return;
+            };
+            if !this.read(cx).focus.is_focused(window) {
+                return;
+            }
+            cx.stop_propagation();
+            this.update(cx, |this, cx| this.on_keystroke(&event.keystroke, cx));
+        }));
+        cx.notify();
+    }
+
+    /// Ends a recording without a result.
+    pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        self.feed(Input::Cancel, cx);
+    }
+
+    fn on_keystroke(&mut self, keystroke: &Keystroke, cx: &mut Context<Self>) {
+        if keystroke.key == "escape" {
+            self.feed(Input::Cancel, cx);
+            return;
+        }
+        // The keystroke carries the layout's character, so the name of the
+        // physical key comes from the platform, read while the event is
+        // being dispatched.
+        let key = self.key_source.physical_name().map(str::to_owned);
+        self.feed(
+            Input::KeyDown {
+                modifiers: modifiers(keystroke.modifiers),
+                key,
+            },
+            cx,
+        );
+    }
+
+    fn feed(&mut self, input: Input, cx: &mut Context<Self>) {
+        if !self.is_recording() {
+            return;
+        }
+        let effect = self.recorder.handle(input);
+        if effect != Effect::None {
+            // The shortcuts come back before the owner hears of the new
+            // one, so registering it works against live shortcuts.
+            self.interceptor = None;
+            self.key_source.resume_hotkeys();
+        }
+        if let Effect::Commit(combo) = effect {
+            cx.emit(ShortcutRecorderEvent::Changed(combo.accelerator()));
+        }
+        cx.notify();
+    }
+}
+
+impl Drop for ShortcutRecorder {
+    fn drop(&mut self) {
+        if self.is_recording() {
+            self.key_source.resume_hotkeys();
+        }
+    }
+}
+
+impl Render for ShortcutRecorder {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = theme::palette(cx);
+        let recording = self.is_recording();
+        let this = cx.weak_entity();
+
+        let controls = if recording {
+            let caps = self.recorder.preview_caps();
+            let preview = if caps.is_empty() {
+                div()
+                    .text_size(px(12.))
+                    .italic()
+                    .text_color(palette.text_muted)
+                    .child("waiting…")
+                    .into_any_element()
+            } else {
+                ShortcutKeys::new(caps).into_any_element()
+            };
+            let cancel = Button::icon(
+                element_id(&self.id, "cancel-button"),
+                Icon::hero(&HeroIconAssets::new(), "x-mark").size(16.),
+                "Cancel shortcut recording",
+            )
+            .size(ButtonSize::Small)
+            .on_click(move |_, cx| {
+                this.update(cx, |this, cx| this.cancel(cx)).ok();
+            });
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(preview)
+                .child(selectable(&self.id, "cancel", cancel))
+        } else {
+            let change = Button::new(element_id(&self.id, "change-button"), "Change")
+                .size(ButtonSize::Small)
+                .disabled(self.disabled)
+                .on_click(move |window, cx| {
+                    this.update(cx, |this, cx| this.start(window, cx)).ok();
+                });
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(ShortcutKeys::new(caps_of_accelerator(&self.value)))
+                .child(selectable(&self.id, "change", change))
+        };
+
+        let hint = recording.then(|| {
+            let colour = if self.recorder.is_rejected() {
+                palette.accent
+            } else {
+                palette.text_tertiary
+            };
+            Accessible::new(Role::Status).apply(
+                div()
+                    .id(element_id(&self.id, "hint"))
+                    .max_w(px(256.))
+                    .text_right()
+                    .text_size(px(11.))
+                    .line_height(px(16.))
+                    .text_color(colour)
+                    .child(self.hint()),
+            )
+        });
+
+        div()
+            .id(ElementId::from(self.id.clone()))
+            .track_focus(&self.focus)
+            .on_key_up(cx.listener(|this, _: &KeyUpEvent, _, cx| this.feed(Input::KeyUp, cx)))
+            .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
+                this.feed(Input::Modifiers(modifiers(event.modifiers)), cx);
+            }))
+            .flex()
+            .flex_col()
+            .items_end()
+            .gap(px(4.))
+            .child(controls)
+            .children(hint)
+    }
+}
+
+fn element_id(id: &SharedString, part: &str) -> ElementId {
+    ElementId::from(SharedString::from(format!("{id}-{part}")))
+}
+
+/// Wraps `element` so a test can find it under `<id>-<part>`.
+fn selectable(id: &SharedString, part: &str, element: impl IntoElement) -> impl IntoElement {
+    let selector = format!("{id}-{part}");
+    div().debug_selector(move || selector).child(element)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+
+    use gpui::{Entity, KeyDownEvent, TestAppContext, VisualTestContext, actions};
+
+    use super::*;
+    use crate::controls::testing::click_selector;
+
+    #[derive(Default)]
+    struct FakeKeys {
+        name: Cell<Option<&'static str>>,
+        calls: RefCell<Vec<&'static str>>,
+    }
+
+    impl KeySource for FakeKeys {
+        fn physical_code(&self) -> Option<u16> {
+            None
+        }
+        fn physical_name(&self) -> Option<&'static str> {
+            self.name.get()
+        }
+        fn pause_hotkeys(&self) {
+            self.calls.borrow_mut().push("pause");
+        }
+        fn resume_hotkeys(&self) {
+            self.calls.borrow_mut().push("resume");
+        }
+    }
+
+    struct Harness {
+        recorder: Entity<ShortcutRecorder>,
+        keys: Rc<FakeKeys>,
+        changes: Rc<RefCell<Vec<String>>>,
+    }
+
+    fn harness<'a>(
+        cx: &'a mut TestAppContext,
+        value: &str,
+    ) -> (Harness, &'a mut VisualTestContext) {
+        let keys = Rc::new(FakeKeys::default());
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let source = keys.clone();
+        let value = value.to_owned();
+        let (recorder, window) = cx.add_window_view(move |window, cx| {
+            ShortcutRecorder::new("launcher", value, source, window, cx)
+        });
+        let sink = changes.clone();
+        window.update(|window, cx| {
+            let _ = window;
+            cx.subscribe(&recorder, move |_, event: &ShortcutRecorderEvent, _| {
+                let ShortcutRecorderEvent::Changed(accelerator) = event;
+                sink.borrow_mut().push(accelerator.clone());
+            })
+            .detach();
+        });
+        (
+            Harness {
+                recorder,
+                keys,
+                changes,
+            },
+            window,
+        )
+    }
+
+    fn key_down(cx: &mut VisualTestContext, harness: &Harness, name: &'static str, stroke: &str) {
+        harness.keys.name.set(Some(name));
+        cx.simulate_event(KeyDownEvent {
+            keystroke: Keystroke::parse(stroke).expect("a valid keystroke"),
+            is_held: false,
+            prefer_character_input: false,
+        });
+    }
+
+    fn start(cx: &mut VisualTestContext, harness: &Harness) {
+        cx.update(|window, cx| {
+            harness
+                .recorder
+                .update(cx, |this, cx| this.start(window, cx))
+        });
+        cx.run_until_parked();
+    }
+
+    fn caps(cx: &mut VisualTestContext, harness: &Harness) -> Vec<String> {
+        cx.update(|_, cx| harness.recorder.read(cx).shown_caps())
+    }
+
+    fn recording(cx: &mut VisualTestContext, harness: &Harness) -> bool {
+        cx.update(|_, cx| harness.recorder.read(cx).is_recording())
+    }
+
+    #[gpui::test]
+    fn the_stored_value_shows_as_key_caps(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Alt+Space");
+        assert_eq!(caps(cx, &harness), ["⌃", "⌥", "Space"]);
+    }
+
+    #[gpui::test]
+    fn starting_pauses_the_hotkeys_and_listens(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        start(cx, &harness);
+        assert!(recording(cx, &harness));
+        assert_eq!(*harness.keys.calls.borrow(), ["pause"]);
+        assert!(caps(cx, &harness).is_empty());
+    }
+
+    #[gpui::test]
+    fn starting_twice_pauses_once(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        start(cx, &harness);
+        start(cx, &harness);
+        assert_eq!(*harness.keys.calls.borrow(), ["pause"]);
+    }
+
+    #[gpui::test]
+    fn a_disabled_recorder_does_not_start(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        cx.update(|_, cx| {
+            harness
+                .recorder
+                .update(cx, |this, cx| this.set_disabled(true, cx))
+        });
+        start(cx, &harness);
+        assert!(!recording(cx, &harness));
+        assert!(harness.keys.calls.borrow().is_empty());
+    }
+
+    #[gpui::test]
+    fn disabling_ends_a_recording_and_resumes_the_hotkeys(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        start(cx, &harness);
+        cx.update(|_, cx| {
+            harness
+                .recorder
+                .update(cx, |this, cx| this.set_disabled(true, cx))
+        });
+        assert!(!recording(cx, &harness));
+        assert_eq!(*harness.keys.calls.borrow(), ["pause", "resume"]);
+    }
+
+    #[gpui::test]
+    fn held_modifiers_preview_live(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        start(cx, &harness);
+        cx.simulate_modifiers_change(gpui::Modifiers::command());
+        assert_eq!(caps(cx, &harness), ["⌘"]);
+        cx.simulate_modifiers_change(gpui::Modifiers::command_shift());
+        assert_eq!(caps(cx, &harness), ["⇧", "⌘"]);
+    }
+
+    #[gpui::test]
+    fn modifiers_already_held_at_the_start_show_at_once(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        cx.simulate_modifiers_change(gpui::Modifiers::command());
+        start(cx, &harness);
+        assert_eq!(caps(cx, &harness), ["⌘"]);
+    }
+
+    #[gpui::test]
+    fn a_combo_commits_on_key_up_and_resumes_the_hotkeys(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        start(cx, &harness);
+        cx.simulate_modifiers_change(gpui::Modifiers::command_shift());
+        key_down(cx, &harness, "K", "cmd-shift-k");
+        assert_eq!(caps(cx, &harness), ["⇧", "⌘", "K"]);
+        assert!(harness.changes.borrow().is_empty());
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: Keystroke::parse("cmd-shift-k").expect("valid"),
+        });
+        assert_eq!(*harness.changes.borrow(), ["Shift+Super+K"]);
+        assert!(!recording(cx, &harness));
+        assert_eq!(*harness.keys.calls.borrow(), ["pause", "resume"]);
+    }
+
+    #[gpui::test]
+    fn a_withheld_key_up_commits_on_the_next_modifiers_change(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        start(cx, &harness);
+        cx.simulate_modifiers_change(gpui::Modifiers::command());
+        key_down(cx, &harness, "K", "cmd-k");
+        cx.simulate_modifiers_change(gpui::Modifiers::none());
+        assert_eq!(*harness.changes.borrow(), ["Super+K"]);
+        assert!(!recording(cx, &harness));
+    }
+
+    #[gpui::test]
+    fn a_function_key_alone_commits(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        start(cx, &harness);
+        key_down(cx, &harness, "F5", "f5");
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: Keystroke::parse("f5").expect("valid"),
+        });
+        assert_eq!(*harness.changes.borrow(), ["F5"]);
+    }
+
+    #[gpui::test]
+    fn the_physical_key_names_the_combo_not_the_layout_character(cx: &mut TestAppContext) {
+        // On a German layout the key at the US "Z" position prints "y".
+        let (harness, cx) = harness(cx, "Control+Space");
+        start(cx, &harness);
+        cx.simulate_modifiers_change(gpui::Modifiers::command());
+        key_down(cx, &harness, "Z", "cmd-y");
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: Keystroke::parse("cmd-y").expect("valid"),
+        });
+        assert_eq!(*harness.changes.borrow(), ["Super+Z"]);
+    }
+
+    #[gpui::test]
+    fn shift_with_a_letter_is_rejected_and_the_recording_goes_on(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        start(cx, &harness);
+        cx.simulate_modifiers_change(gpui::Modifiers::shift());
+        key_down(cx, &harness, "A", "shift-a");
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: Keystroke::parse("shift-a").expect("valid"),
+        });
+        assert!(harness.changes.borrow().is_empty());
+        assert!(recording(cx, &harness));
+        assert_eq!(
+            cx.update(|_, cx| harness.recorder.read(cx).hint()),
+            "Add ⌃, ⌥ or ⌘. Without one, the key would stop working in every other app."
+        );
+    }
+
+    #[gpui::test]
+    fn a_key_without_a_name_is_rejected(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        start(cx, &harness);
+        cx.simulate_modifiers_change(gpui::Modifiers::command());
+        harness.keys.name.set(None);
+        cx.simulate_event(KeyDownEvent {
+            keystroke: Keystroke::parse("cmd-§").expect("valid"),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: Keystroke::parse("cmd-§").expect("valid"),
+        });
+        assert!(harness.changes.borrow().is_empty());
+        assert!(recording(cx, &harness));
+    }
+
+    #[gpui::test]
+    fn escape_cancels_without_a_change(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        start(cx, &harness);
+        key_down(cx, &harness, "Escape", "escape");
+        assert!(!recording(cx, &harness));
+        assert!(harness.changes.borrow().is_empty());
+        assert_eq!(*harness.keys.calls.borrow(), ["pause", "resume"]);
+        assert_eq!(caps(cx, &harness), ["⌃", "Space"]);
+    }
+
+    #[gpui::test]
+    fn the_cancel_button_cancels(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        start(cx, &harness);
+        click_selector(cx, "launcher-cancel");
+        assert!(!recording(cx, &harness));
+        assert_eq!(*harness.keys.calls.borrow(), ["pause", "resume"]);
+    }
+
+    #[gpui::test]
+    fn the_change_button_starts_a_recording(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        click_selector(cx, "launcher-change");
+        assert!(recording(cx, &harness));
+    }
+
+    #[gpui::test]
+    fn losing_focus_cancels_the_recording(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        // Focus events reach listeners only in an active window.
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        start(cx, &harness);
+        cx.update(|window, cx| window.blur(cx));
+        cx.refresh().expect("the window redraws");
+        cx.run_until_parked();
+        assert!(!recording(cx, &harness));
+        assert_eq!(*harness.keys.calls.borrow(), ["pause", "resume"]);
+    }
+
+    #[gpui::test]
+    fn dropping_a_recording_recorder_resumes_the_hotkeys(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        start(cx, &harness);
+        let keys = harness.keys.clone();
+        drop(harness);
+        cx.update(|window, _| window.remove_window());
+        cx.run_until_parked();
+        assert_eq!(*keys.calls.borrow(), ["pause", "resume"]);
+    }
+
+    actions!(recorder_test, [Fired]);
+
+    #[gpui::test]
+    fn app_bindings_do_not_fire_on_recorded_keys(cx: &mut TestAppContext) {
+        let fired = Rc::new(Cell::new(0));
+        cx.update(|cx| cx.bind_keys([gpui::KeyBinding::new("cmd-k", Fired, None)]));
+        let (harness, cx) = harness(cx, "Control+Space");
+        let count = fired.clone();
+        cx.update(|_, cx| {
+            cx.on_action(move |_: &Fired, _| count.set(count.get() + 1));
+        });
+        cx.simulate_keystrokes("cmd-k");
+        assert_eq!(fired.get(), 1, "the binding works before recording");
+        start(cx, &harness);
+        cx.simulate_modifiers_change(gpui::Modifiers::command());
+        key_down(cx, &harness, "K", "cmd-k");
+        assert_eq!(fired.get(), 1, "the binding must not fire while recording");
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: Keystroke::parse("cmd-k").expect("valid"),
+        });
+        cx.simulate_keystrokes("cmd-k");
+        assert_eq!(fired.get(), 2, "the binding works again afterwards");
+    }
 }

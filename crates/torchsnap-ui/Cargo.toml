@@ -41,6 +41,7 @@ gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }
 gpui_apple.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
+global-hotkey = "0.8"
 
 [lints.clippy]
 unwrap_used = "deny"
