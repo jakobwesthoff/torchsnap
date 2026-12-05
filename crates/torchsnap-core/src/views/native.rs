@@ -80,6 +80,8 @@ struct Session<V> {
     /// The fingerprint of the tree the host holds.
     last_hash: Option<u64>,
     query: String,
+    /// What the view's long matcher list found under the query.
+    filter_memo: window::FilterMemo,
 }
 
 /// Core's host for the native view type `V`: the context the view shares
@@ -162,6 +164,7 @@ where
             model,
             last_hash: None,
             query: request.query.clone(),
+            filter_memo: window::FilterMemo::default(),
         };
         let window = WindowRequest {
             opening: true,
@@ -173,6 +176,7 @@ where
         render(
             &opened.model,
             &mut opened.last_hash,
+            &mut opened.filter_memo,
             false,
             window,
             &mut reply,
@@ -221,6 +225,7 @@ where
         render(
             &open.model,
             &mut open.last_hash,
+            &mut open.filter_memo,
             host.resend,
             window,
             &mut reply,
@@ -333,6 +338,7 @@ fn selected_by(effects: &[Effect]) -> Option<String> {
 fn render<V: View>(
     model: &V,
     last_hash: &mut Option<u64>,
+    filter_memo: &mut window::FilterMemo,
     resend: bool,
     window: WindowRequest,
     reply: &mut NativeReply,
@@ -353,8 +359,8 @@ fn render<V: View>(
             _ => ViewSubscription::Extension("unknown".into()),
         })
         .collect();
-    let build = |window: WindowRequest| {
-        let node = window::scope(window, || model.view());
+    let mut build = |window: WindowRequest| {
+        let node = window::scope_with_memo(window, filter_memo, || model.view());
         node.encode_with(|message| serde_json::to_string(message).map_err(|e| e.to_string()))
             .map(|tree| (node, tree))
     };

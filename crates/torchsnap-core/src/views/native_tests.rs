@@ -580,3 +580,62 @@ fn a_native_view_names_the_bytes_of_its_images() {
         .collect();
     assert_eq!(images, [("shot", &[1u8, 2, 3][..])]);
 }
+
+thread_local! {
+    /// How many items `Picker` built on this test's thread.
+    static PICKER_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// `Shelf` with the host's matcher, counting the items it builds.
+struct Picker {
+    letters: Vec<String>,
+}
+
+impl View for Picker {
+    const NAME: &'static str = "picker";
+    type Context = Notes;
+    type Msg = NotesMsg;
+
+    fn open(_notes: &Notes, _request: OpenRequest) -> Result<(Self, Cmd<NotesMsg>), String> {
+        Ok((
+            Picker {
+                letters: (0..10_000).map(|n| format!("l{n}")).collect(),
+            },
+            Cmd::none(),
+        ))
+    }
+
+    fn update(&mut self, _notes: &Notes, _event: Event<NotesMsg>) -> Cmd<NotesMsg> {
+        Cmd::none()
+    }
+
+    fn view(&self) -> ui::Node<NotesMsg> {
+        ui::list("Letters")
+            .filter_matcher()
+            .items(
+                &self.letters,
+                |letter| letter.as_str(),
+                |letter| {
+                    PICKER_BUILT.with(|built| built.set(built.get() + 1));
+                    ui::item(letter.as_str(), letter.as_str())
+                },
+            )
+            .into()
+    }
+}
+
+#[test]
+fn a_native_view_s_window_moves_under_one_query_build_only_the_window() {
+    let built = || PICKER_BUILT.with(|built| built.replace(0));
+    let host: ViewHost<Picker> = ViewHost::new(Notes::with(&[]));
+    host.open(ONE, &request("picker", "")).expect("opens");
+    built();
+    host.update(ONE, &[UiEvent::Query("l1".into())], &shown(0, 50))
+        .expect("updates");
+    assert_eq!(built(), 10_000, "the query matches every letter once");
+
+    let moved = host.update(ONE, &[], &shown(200, 50)).expect("updates");
+    assert!(built() <= 50, "the move builds its window only");
+    let tree = moved.tree.expect("the window moved");
+    assert_eq!(offset(&tree), 200);
+}

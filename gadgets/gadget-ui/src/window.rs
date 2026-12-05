@@ -78,6 +78,7 @@ impl Default for WindowRequest {
 
 thread_local! {
     static REQUEST: RefCell<Option<WindowRequest>> = const { RefCell::new(None) };
+    static MEMO: RefCell<Option<FilterMemo>> = const { RefCell::new(None) };
 }
 
 /// Run `view` with `request` as the window every collection it builds
@@ -96,6 +97,85 @@ pub fn scope<R>(request: WindowRequest, view: impl FnOnce() -> R) -> R {
     }
     let _restore = Restore(Some(outer));
     view()
+}
+
+/// [`scope`] with a session's memo of what its long matcher list's filter
+/// found. A call under the query and over the list the memo holds builds
+/// only the items of its window; another query or a list with other keys
+/// runs the matcher again and replaces the memo.
+pub fn scope_with_memo<R>(
+    request: WindowRequest,
+    memo: &mut FilterMemo,
+    view: impl FnOnce() -> R,
+) -> R {
+    let outer = MEMO.with(|current| current.replace(Some(std::mem::take(memo))));
+    // Give the memo back even when `view` panics, as `scope` does with
+    // the request.
+    struct Restore<'m> {
+        memo: &'m mut FilterMemo,
+        outer: Option<Option<FilterMemo>>,
+    }
+    impl Drop for Restore<'_> {
+        fn drop(&mut self) {
+            if let Some(outer) = self.outer.take() {
+                *self.memo = MEMO
+                    .with(|current| current.replace(outer))
+                    .unwrap_or_default();
+            }
+        }
+    }
+    let _restore = Restore {
+        memo,
+        outer: Some(outer),
+    };
+    scope(request, view)
+}
+
+/// What a long matcher list's filter found under one query over one list,
+/// which a session keeps between its calls (see [`scope_with_memo`]). A
+/// window move, a tick or a selection that rests then costs a scan of the
+/// keys, not a build of every item and a run of the matcher.
+#[derive(Debug, Default)]
+pub struct FilterMemo {
+    kept: Option<Filtered>,
+}
+
+/// One filter's result: the matches in the order shown, by their index in
+/// the unfiltered list, with their highlights as the wire counts them.
+#[derive(Debug, Clone)]
+pub(crate) struct Filtered {
+    pub(crate) query: String,
+    /// A hash over the list's keys and section table.
+    pub(crate) identity: u64,
+    pub(crate) hits: std::sync::Arc<[Hit]>,
+    pub(crate) sections: Vec<crate::node::SectionStart>,
+    pub(crate) no_matches: bool,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Hit {
+    pub(crate) source: u32,
+    pub(crate) title: Vec<u32>,
+    pub(crate) subtitle: Vec<u32>,
+}
+
+/// The memo's result for `query` over the list of `identity`, if it holds
+/// one. Outside [`scope_with_memo`] there is none.
+pub(crate) fn memo_for(query: &str, identity: u64) -> Option<Filtered> {
+    MEMO.with(|current| {
+        let current = current.borrow();
+        let kept = current.as_ref()?.kept.as_ref()?;
+        (kept.query == query && kept.identity == identity).then(|| kept.clone())
+    })
+}
+
+/// Keep `filtered` in the memo of the scope in force, if any.
+pub(crate) fn remember(filtered: Filtered) {
+    MEMO.with(|current| {
+        if let Some(memo) = current.borrow_mut().as_mut() {
+            memo.kept = Some(filtered);
+        }
+    });
 }
 
 /// The request in force, or `None` outside any scope.

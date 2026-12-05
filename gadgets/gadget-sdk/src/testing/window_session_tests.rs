@@ -76,7 +76,10 @@ impl View for Letters {
         let list = ui::list("Letters").filter_matcher().items(
             &self.letters,
             |letter| letter.as_str(),
-            |letter| ui::item(letter.as_str(), letter.as_str()),
+            |letter| {
+                BUILT.with(|built| built.set(built.get() + 1));
+                ui::item(letter.as_str(), letter.as_str())
+            },
         );
         let detail = self.selected.as_deref().map(|key| {
             let index: usize = key[1..].parse().expect("a number");
@@ -96,6 +99,21 @@ impl View for Letters {
 }
 
 crate::wire_gadget!(ArchiveWiring for Archive, views: [Letters]);
+
+thread_local! {
+    /// How many items the view's list built on this test's thread.
+    static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn built_since(reset: bool) -> usize {
+    BUILT.with(|built| {
+        let count = built.get();
+        if reset {
+            built.set(0);
+        }
+        count
+    })
+}
 
 fn session() -> testing::TestSession<Letters> {
     let archive = testing::start::<Archive>().expect("starts");
@@ -177,4 +195,28 @@ fn an_image_over_the_cap_is_never_sent() {
 fn detail_is_none_without_a_split_or_while_loading() {
     let letters = session();
     assert_eq!(letters.detail(), None, "the placeholder has no key");
+}
+
+#[test]
+fn window_moves_under_one_query_build_only_the_window_after_the_first() {
+    let mut letters = session();
+    built_since(true);
+    let _ = letters.query("l1");
+    assert_eq!(
+        built_since(true),
+        10_000,
+        "the query matches every letter once"
+    );
+    let matches = letters.collection().expect("a collection").total();
+
+    let _ = letters.scroll_to(200, 50);
+    let _ = letters.scroll_to(400, 50);
+    assert!(
+        built_since(true) <= 100,
+        "two moves build their windows only"
+    );
+    let collection = letters.collection().expect("a collection");
+    assert_eq!(collection.total(), matches);
+    assert_eq!(collection.offset(), 400);
+    assert!(collection.matcher_applied());
 }

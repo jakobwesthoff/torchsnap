@@ -356,3 +356,110 @@ fn matcher_applied_and_no_matches_are_flags_on_the_wire() {
     assert_eq!(flag("matcher-applied"), Some(Value::Flag(true)));
     assert_eq!(flag("no-matches"), Some(Value::Flag(true)));
 }
+
+// --- the filter result a session keeps ------------------------------------------
+
+/// The list of `animals` with a counter of the items built.
+fn counted<'a>(entries: &'a [(String, String)], built: &'a Cell<usize>) -> ui::Collection<'a, Msg> {
+    ui::list("Animals").filter_matcher().items(
+        entries,
+        |entry| entry.0.as_str(),
+        move |entry| {
+            built.set(built.get() + 1);
+            row(entry)
+        },
+    )
+}
+
+fn moved(text: &str, start: u32) -> WindowRequest {
+    WindowRequest {
+        query: text.to_owned(),
+        start,
+        count: 50,
+        ..WindowRequest::default()
+    }
+}
+
+fn under_memo(
+    request: WindowRequest,
+    memo: &mut window::FilterMemo,
+    list: ui::Collection<'_, Msg>,
+) -> CollectionNode<Msg> {
+    let node: ui::Node<Msg> = window::scope_with_memo(request, memo, || list.into());
+    collection_of(&node).clone()
+}
+
+#[test]
+fn a_window_move_under_the_same_query_builds_only_the_window() {
+    let entries = animals();
+    let built = Cell::new(0);
+    let mut memo = window::FilterMemo::default();
+
+    let first = under_memo(query("animal"), &mut memo, counted(&entries, &built));
+    assert_eq!(built.get(), 2_000, "the first call matches every item");
+    let total = first.total;
+
+    built.set(0);
+    let second = under_memo(moved("animal", 100), &mut memo, counted(&entries, &built));
+    assert!(
+        built.get() <= 50,
+        "only the window is built: {}",
+        built.get()
+    );
+    assert_eq!(second.total, total);
+    assert_eq!(second.offset, 100);
+    assert!(second.matcher_applied);
+
+    // The same window without the memo holds the same items.
+    let fresh = collection_of(&node_of(
+        moved("animal", 100),
+        counted(&entries, &Cell::new(0)),
+    ))
+    .clone();
+    assert_eq!(titles(&second), titles(&fresh));
+    let highlights = |c: &CollectionNode<Msg>| {
+        c.items
+            .iter()
+            .map(|item| item.title_highlight_offsets().to_vec())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(highlights(&second), highlights(&fresh));
+}
+
+#[test]
+fn a_new_query_or_a_changed_list_runs_the_matcher_again() {
+    let entries = animals();
+    let built = Cell::new(0);
+    let mut memo = window::FilterMemo::default();
+    let _ = under_memo(query("animal"), &mut memo, counted(&entries, &built));
+
+    built.set(0);
+    let crabs = under_memo(moved("crab", 0), &mut memo, counted(&entries, &built));
+    assert_eq!(built.get(), 2_000, "a new query matches again");
+    assert_eq!(crabs.total, 20);
+    assert_eq!(crabs.items.len(), 20, "a few matches go whole");
+
+    let mut changed = entries.clone();
+    changed[7].0 = "renamed".into();
+    built.set(0);
+    let _ = under_memo(moved("crab", 0), &mut memo, counted(&changed, &built));
+    assert_eq!(built.get(), 2_000, "a list with other keys matches again");
+}
+
+/// Build and match 10 000 items once, for architecture 6.9. Run with
+/// `cargo test --release -p torchsnap-gadget-ui -- --ignored --nocapture
+/// build_and_match`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn build_and_match_ten_thousand_items() {
+    let entries: Vec<(String, String)> = (0..10_000)
+        .map(|n| (format!("a{n}"), format!("Animal {n} of the zoo")))
+        .collect();
+    let started = std::time::Instant::now();
+    let node = node_of(query("zoo 7"), counted(&entries, &Cell::new(0)));
+    let elapsed = started.elapsed();
+    println!(
+        "build and match of 10 000 items: {elapsed:?}, {} matches",
+        collection_of(&node).total
+    );
+}

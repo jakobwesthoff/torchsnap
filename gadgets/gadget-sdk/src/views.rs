@@ -163,6 +163,8 @@ struct Session {
     query: String,
     /// The image keys whose bytes the host holds, with their lengths.
     sent: HashMap<String, usize>,
+    /// What the view's long matcher list found under the query.
+    filter_memo: window::FilterMemo,
 }
 
 thread_local! {
@@ -373,12 +375,13 @@ fn render<V: View>(
     model: &V,
     last_hash: &mut Option<u64>,
     sent: &mut HashMap<String, usize>,
+    filter_memo: &mut window::FilterMemo,
     ask: Ask,
     answer: &mut Answer,
 ) {
     answer.subscriptions = effects::encode_subscriptions(model.subscriptions());
-    let build = |window: WindowRequest| {
-        let node = window::scope(window, || model.view());
+    let mut build = |window: WindowRequest| {
+        let node = window::scope_with_memo(window, filter_memo, || model.view());
         let tree = node.encode_with(data::encode);
         (node, tree)
     };
@@ -605,12 +608,14 @@ where
             last_hash: None,
             query,
             sent: HashMap::new(),
+            filter_memo: window::FilterMemo::default(),
         };
         let ask = open_ask(&session.query, collection, selected_by(&answer.effects));
         render(
             &model,
             &mut session.last_hash,
             &mut session.sent,
+            &mut session.filter_memo,
             ask,
             &mut answer,
         );
@@ -741,6 +746,7 @@ where
             &*model,
             &mut session.last_hash,
             &mut session.sent,
+            &mut session.filter_memo,
             ask,
             &mut answer,
         );

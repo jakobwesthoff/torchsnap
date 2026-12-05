@@ -7,8 +7,10 @@
 
 use std::borrow::Cow;
 use std::fmt;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::marker::PhantomData;
 use std::ops::Range;
+use std::sync::Arc;
 
 use crate::filter::{MatchText, MatcherFilter};
 use crate::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
@@ -45,6 +47,10 @@ pub struct Collection<'a, M, L = Rows> {
     /// The index of each part's first item, filled when the list turns
     /// into a node, so finding an item's part is a binary search.
     firsts: Vec<u32>,
+    /// The matches of a long matcher list, by their index among the
+    /// parts, once the list is filtered: item `n` of the list is then
+    /// `hits[n]`, built with its highlights.
+    hits: Option<Arc<[window::Hit]>>,
     _layout: PhantomData<fn() -> L>,
 }
 
@@ -125,6 +131,7 @@ fn collection<'a, M, L>(
         },
         parts: Vec::new(),
         firsts: Vec::new(),
+        hits: None,
         _layout: PhantomData,
     }
 }
@@ -223,6 +230,9 @@ impl<'a, M, L> Collection<'a, M, L> {
 
     /// How many items the whole list holds.
     fn total(&self) -> u32 {
+        if let Some(hits) = &self.hits {
+            return hits.len() as u32;
+        }
         self.parts
             .iter()
             .map(|part| match part {
@@ -243,6 +253,15 @@ impl<'a, M, L> Collection<'a, M, L> {
     }
 
     fn key_at(&self, index: u32) -> Cow<'_, str> {
+        let index = self
+            .hits
+            .as_ref()
+            .map_or(index, |hits| hits[index as usize].source);
+        self.source_key_at(index)
+    }
+
+    /// The key of item `index` among the parts, before any filter.
+    fn source_key_at(&self, index: u32) -> Cow<'_, str> {
         let (part, inner) = self.locate(index);
         match &self.parts[part] {
             Part::One(item) => Cow::Borrowed(item.as_ref().map_or("", |item| item.key())),
@@ -253,6 +272,18 @@ impl<'a, M, L> Collection<'a, M, L> {
     /// Build item `index`. A single item is moved out, so each index is
     /// built at most once per conversion.
     fn build_at(&mut self, index: u32) -> Item<M> {
+        if let Some(hits) = self.hits.clone() {
+            let hit = &hits[index as usize];
+            return self
+                .build_source(hit.source)
+                .title_highlights(hit.title.clone())
+                .subtitle_highlights(hit.subtitle.clone());
+        }
+        self.build_source(index)
+    }
+
+    /// Build item `index` among the parts, before any filter.
+    fn build_source(&mut self, index: u32) -> Item<M> {
         let (part, inner) = self.locate(index);
         match &mut self.parts[part] {
             Part::One(item) => *item.take().expect("each item is built once"),
@@ -285,7 +316,9 @@ impl<'a, M, L> Collection<'a, M, L> {
     /// Build every item now, so the list's nodes can be counted and its
     /// items moved without building one twice.
     fn materialise(&mut self) {
-        if self.parts.iter().all(|part| matches!(part, Part::One(_))) {
+        // A filtered list maps its items onto the parts, so it always
+        // turns into its matches.
+        if self.hits.is_none() && self.parts.iter().all(|part| matches!(part, Part::One(_))) {
             return;
         }
         let items: Vec<Item<M>> = (0..self.total())
@@ -295,6 +328,7 @@ impl<'a, M, L> Collection<'a, M, L> {
     }
 
     fn set_items(&mut self, items: Vec<Item<M>>) {
+        self.hits = None;
         self.parts = items
             .into_iter()
             .map(|item| Part::One(Some(Box::new(item))))
@@ -326,49 +360,96 @@ impl<'a, M, L> Collection<'a, M, L> {
 
     /// Keep only the items that match `query`, best first inside each
     /// section, with the matcher's highlights in place of the gadget's.
-    /// Sections without a match leave the table.
+    /// Sections without a match leave the table. A session's memo that
+    /// holds this query over this list answers without building an item.
     fn filter(&mut self, matcher: MatcherFilter, query: &str) {
+        let identity = self.identity();
+        let filtered = match window::memo_for(query, identity) {
+            Some(filtered) => filtered,
+            None => {
+                let filtered = self.run_matcher(matcher, query, identity);
+                window::remember(filtered.clone());
+                filtered
+            }
+        };
+        self.node.sections = filtered.sections;
+        self.node.matcher_applied = true;
+        self.node.no_matches = filtered.no_matches;
+        self.hits = Some(filtered.hits);
+    }
+
+    /// A hash over the list's keys and section table, which tells whether
+    /// a memo's result still belongs to this list. Its items' texts are
+    /// not read: a list that keeps its keys but changes a title meets an
+    /// outdated memo until the query changes.
+    fn identity(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        self.total().hash(&mut hasher);
+        for section in &self.node.sections {
+            section.first.hash(&mut hasher);
+            section.title.hash(&mut hasher);
+        }
+        for index in 0..self.total() {
+            self.source_key_at(index).hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
+    /// Build every item and run the matcher over their text.
+    fn run_matcher(
+        &mut self,
+        matcher: MatcherFilter,
+        query: &str,
+        identity: u64,
+    ) -> window::Filtered {
         self.materialise();
-        let items: Vec<Item<M>> = (0..self.total())
-            .map(|index| self.build_at(index))
+        let texts: Vec<MatchText> = self
+            .parts
+            .iter()
+            .map(|part| match part {
+                Part::One(Some(item)) => MatchText::of(item),
+                _ => unreachable!("a materialised list holds built items only"),
+            })
             .collect();
-        let texts: Vec<MatchText> = items.iter().map(MatchText::of).collect();
 
         // The run before the first section has no title; each section runs
         // to the next one's first item.
-        let total = items.len();
+        let total = texts.len();
         let mut bounds: Vec<usize> = vec![0];
         bounds.extend(self.node.sections.iter().map(|section| section.first));
         bounds.push(total);
         let ranges: Vec<Range<usize>> = bounds.windows(2).map(|pair| pair[0]..pair[1]).collect();
-        let filtered = matcher.filter(&ranges, &texts, query);
-        let no_matches = filtered.no_matches();
+        let found = matcher.filter(&ranges, &texts, query);
 
-        let titles: Vec<String> = self.node.sections.drain(..).map(|s| s.title).collect();
-        let mut slots: Vec<Option<Item<M>>> = items.into_iter().map(Some).collect();
-        let mut kept = Vec::new();
-        for section in filtered.sections {
+        let mut sections = Vec::new();
+        let mut hits = Vec::new();
+        for section in &found.sections {
             if section.section > 0 {
-                self.node.sections.push(SectionStart {
-                    title: titles[section.section - 1].clone(),
-                    first: kept.len(),
+                sections.push(SectionStart {
+                    title: self.node.sections[section.section - 1].title.clone(),
+                    first: hits.len(),
                 });
             }
-            for hit in section.items {
-                let item = slots[hit.index].take().expect("each item matches once");
+            for hit in &section.items {
                 let text = &texts[hit.index];
-                let title = crate::highlight::chars(&text.title, &hit.title_highlights);
-                let subtitle = text
-                    .subtitle
-                    .as_deref()
-                    .map(|subtitle| crate::highlight::chars(subtitle, &hit.subtitle_highlights))
-                    .unwrap_or_default();
-                kept.push(item.title_highlights(title).subtitle_highlights(subtitle));
+                hits.push(window::Hit {
+                    source: hit.index as u32,
+                    title: crate::highlight::chars(&text.title, &hit.title_highlights),
+                    subtitle: text
+                        .subtitle
+                        .as_deref()
+                        .map(|subtitle| crate::highlight::chars(subtitle, &hit.subtitle_highlights))
+                        .unwrap_or_default(),
+                });
             }
         }
-        self.node.matcher_applied = true;
-        self.node.no_matches = no_matches;
-        self.set_items(kept);
+        window::Filtered {
+            query: query.to_owned(),
+            identity,
+            hits: hits.into(),
+            sections,
+            no_matches: found.no_matches(),
+        }
     }
 
     /// The collection one tree carries under `request`: the whole list
