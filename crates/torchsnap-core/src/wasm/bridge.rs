@@ -225,6 +225,10 @@ struct InstanceSlot {
     /// instance, which no cut can reach yet, so it looks here once the
     /// instance is in the slot.
     abort_requested: AtomicBool,
+    /// The request table of every instance this slot built, kept so a test
+    /// can look into one after its start failed and the lane is gone.
+    #[cfg(test)]
+    built_tables: Mutex<Vec<Arc<RequestTable>>>,
 }
 
 impl InstanceSlot {
@@ -257,6 +261,11 @@ impl InstanceSlot {
             },
         ));
         instance.set_requests(Arc::clone(&table));
+        #[cfg(test)]
+        self.built_tables
+            .lock()
+            .expect("not poisoned")
+            .push(Arc::clone(&table));
         let arc = Arc::new(instance);
         let links: Arc<dyn SlotLinks> = Arc::clone(self) as Arc<dyn SlotLinks>;
         // Held until the gadget has started and answered its first update,
@@ -693,6 +702,8 @@ impl WasmGadgetBridge {
             prefixes: std::sync::RwLock::new(Arc::from([])),
             starting: AtomicBool::new(false),
             abort_requested: AtomicBool::new(false),
+            #[cfg(test)]
+            built_tables: Mutex::new(Vec::new()),
         });
 
         Ok(Self {
@@ -2223,12 +2234,50 @@ mod tests {
         assert!(bridge.lane().is_none(), "the lane is gone");
     }
 
+    /// [`test_bridge`] with a console the test reads.
+    fn test_bridge_collecting(
+        fixture: &str,
+        app_data_dir: &std::path::Path,
+    ) -> (WasmGadgetBridge, crate::console::Collector) {
+        let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
+            DirectorySource::open(std::path::Path::new(FIXTURE_ROOT).join(fixture))
+                .expect("open the fixture"),
+        );
+        let manifest = source.manifest().clone();
+        let (context, collector) = LogContext::test_context_collecting();
+        let bridge = WasmGadgetBridge::new(
+            manifest,
+            test_runtime(),
+            context,
+            source,
+            app_data_dir,
+            test_caps(),
+        )
+        .expect("bridge construction");
+        (bridge, collector)
+    }
+
+    /// How often the host called the guest's `disable`, whether it ran or
+    /// failed: either way the call writes a record about it.
+    fn guest_disables(collector: &crate::console::Collector) -> usize {
+        collector
+            .records()
+            .iter()
+            .filter(|record| record.message.contains("isabled"))
+            .count()
+    }
+
     #[test]
     fn a_describe_that_traps_fails_the_enable_and_undoes_the_start() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let bridge = test_bridge("describe-trap-gadget", tmp.path()).expect("bridge");
+        let (bridge, collector) = test_bridge_collecting("describe-trap-gadget", tmp.path());
 
         let error = Gadget::enable(&bridge).expect_err("the describe traps");
+        assert_eq!(
+            guest_disables(&collector),
+            0,
+            "a trap poisons the store, so the guest's disable cannot run"
+        );
 
         assert!(
             format!("{error:#}").contains("ask the gadget to describe itself"),
@@ -2240,9 +2289,14 @@ mod tests {
     #[test]
     fn a_first_update_that_fails_fails_the_enable_and_undoes_the_start() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let bridge = test_bridge("first-update-fails-gadget", tmp.path()).expect("bridge");
+        let (bridge, collector) = test_bridge_collecting("first-update-fails-gadget", tmp.path());
 
         let error = Gadget::enable(&bridge).expect_err("the first update answers an error");
+        assert_eq!(
+            guest_disables(&collector),
+            1,
+            "the store is healthy, so the guest gets to stop what it started"
+        );
 
         assert!(
             format!("{error:#}").contains("the gadget's first update failed"),
@@ -2253,6 +2307,80 @@ mod tests {
             "{error:#}"
         );
         assert_start_undone(&bridge);
+    }
+
+    #[test]
+    fn a_start_that_fails_after_the_guest_began_a_request_cancels_it() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("bad-prefix-gadget", tmp.path()).expect("bridge");
+
+        let error = Gadget::enable(&bridge).expect_err("the prefix is refused");
+
+        assert!(
+            format!("{error:#}").contains("check the prefixes the gadget describes"),
+            "{error:#}"
+        );
+        assert_eq!(
+            bridge.slot.request_ids.load(Ordering::SeqCst),
+            1,
+            "the guest's start began a request"
+        );
+        let tables = bridge.slot.built_tables.lock().expect("not poisoned");
+        assert_eq!(tables.len(), 1);
+        assert_eq!(tables[0].open_requests(), 0, "the sleep is cancelled");
+        assert_start_undone(&bridge);
+    }
+
+    // A call may start a request only in the exports made for the gadget's
+    // own work. The fixture tries from `describe` and from `stats` and
+    // records what the host answered.
+
+    const REFUSED_START: &str = "a request can only start from a call made for the gadget";
+
+    #[test]
+    fn a_stats_call_may_not_start_a_request() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("requests-gadget", tmp.path());
+
+        let rows = Gadget::stats(&bridge, "start").expect("the fixture answers stats");
+
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].value, REFUSED_START);
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        assert_eq!(lane.target().open_requests(), 0, "nothing was started");
+    }
+
+    #[test]
+    fn a_describe_call_may_not_start_a_request() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("requests-gadget", tmp.path());
+
+        let rows = Gadget::stats(&bridge, "log").expect("the fixture answers stats");
+
+        let described: Vec<&str> = rows.iter().map(|row| row.value.as_str()).collect();
+        assert_eq!(described, [format!("describe: {REFUSED_START}")]);
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        assert_eq!(lane.target().open_requests(), 0, "nothing was started");
+    }
+
+    #[test]
+    fn a_search_may_start_a_request() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("requests-gadget", tmp.path());
+
+        ErasedSearch::search(&bridge, "go", None);
+
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        assert_eq!(lane.target().open_requests(), 1);
+    }
+
+    #[test]
+    fn a_gadget_that_uses_requests_and_no_website_metadata_enables_without_that_grant() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("sdk-requests-gadget", tmp.path());
+
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        assert_eq!(lane.target().open_requests(), 1, "its start sleeps");
     }
 
     #[test]
