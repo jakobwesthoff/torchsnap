@@ -71,6 +71,20 @@ pub enum GadgetSourceKind {
     Dev,
 }
 
+impl GadgetSourceKind {
+    /// Whether the gadget `gadget_id` loaded from this kind of root ships
+    /// with the app: a native or system gadget, or a development gadget
+    /// whose id `gadgets/bundled.toml` lists (`bundled_dev_ids`). A gadget
+    /// of the user's directory is somebody else's, whatever its id.
+    pub(crate) fn ships_with_app(self, gadget_id: &str, bundled_dev_ids: &[String]) -> bool {
+        match self {
+            GadgetSourceKind::Builtin | GadgetSourceKind::System => true,
+            GadgetSourceKind::Dev => bundled_dev_ids.iter().any(|id| id == gadget_id),
+            GadgetSourceKind::User => false,
+        }
+    }
+}
+
 // =========================================================
 // Size limits for files read out of a gadget
 //
@@ -704,6 +718,16 @@ impl GadgetSource for ArchiveSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_bundled_kinds_and_listed_development_gadgets_ship_with_the_app() {
+        let listed = ["calculator".to_owned()];
+        assert!(GadgetSourceKind::Builtin.ships_with_app("clipboard", &[]));
+        assert!(GadgetSourceKind::System.ships_with_app("calculator", &[]));
+        assert!(GadgetSourceKind::Dev.ships_with_app("calculator", &listed));
+        assert!(!GadgetSourceKind::Dev.ships_with_app("weather", &listed));
+        assert!(!GadgetSourceKind::User.ships_with_app("calculator", &listed));
+    }
 
     // =========================================================
     // GadgetSourceKind serialization

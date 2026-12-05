@@ -441,7 +441,14 @@ struct SlotLinks {
     store: Arc<dyn SettingsStore>,
     /// Wakes the host's shortcut reactor after a switch change.
     shortcut_signal: mpsc::Sender<()>,
+    /// The ids of `gadgets/bundled.toml`, shared with the host.
+    bundled_dev_ids: BundledDevIds,
 }
+
+/// The ids of `gadgets/bundled.toml` a debug build reads: a development
+/// gadget with one of them ships with the app. The loader writes the list
+/// once it registered the slots, so the slots share it with the host.
+type BundledDevIds = Arc<std::sync::RwLock<Vec<String>>>;
 
 /// The next place in the order gadgets start in, shared by all slots. Only
 /// the order of two values matters, so one counter for the process serves
@@ -521,6 +528,9 @@ struct GadgetSlot {
 
     /// How long a switch-off waits for a call of the native views.
     native_views_wait: std::time::Duration,
+
+    /// The ids of `gadgets/bundled.toml`, for [`GadgetSlot::is_bundled`].
+    bundled_dev_ids: BundledDevIds,
 }
 
 impl GadgetSlot {
@@ -537,6 +547,7 @@ impl GadgetSlot {
             status,
             store,
             shortcut_signal,
+            bundled_dev_ids,
         } = links;
         let enabled = Arc::new(AtomicBool::new(true));
         let running = Arc::new(AtomicBool::new(false));
@@ -579,7 +590,20 @@ impl GadgetSlot {
             shutting_down,
             console,
             native_views_wait: NATIVE_VIEWS_WAIT,
+            bundled_dev_ids,
         }
+    }
+
+    /// Whether this gadget ships with the app. Decides who keeps a prefix
+    /// two gadgets claim and who wins a tie of inline views.
+    fn is_bundled(&self) -> bool {
+        self.source_kind.ships_with_app(
+            self.gadget.id(),
+            &self
+                .bundled_dev_ids
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
     }
 
     /// Whether this gadget is currently active. The host owns
@@ -928,7 +952,7 @@ pub struct GadgetHost {
     notes: GadgetNotes,
     /// The ids of `gadgets/bundled.toml` a debug build reads: a development
     /// gadget with one of them counts as bundled.
-    bundled_dev_ids: std::sync::RwLock<Vec<String>>,
+    bundled_dev_ids: BundledDevIds,
     load_failures: Vec<LoadFailure>,
     /// Where the host's own records go. Off until the app hands in
     /// the collector's handle with `set_console`.
@@ -1026,7 +1050,7 @@ impl GadgetHost {
             inline: std::sync::Mutex::default(),
             next_inline_serial: std::sync::atomic::AtomicU64::new(1),
             notes: GadgetNotes::new(Arc::new(crate::wasm::runtime::clock::SystemClock)),
-            bundled_dev_ids: std::sync::RwLock::default(),
+            bundled_dev_ids: BundledDevIds::default(),
             load_failures: Vec::new(),
             console: Collector::new(false).log(),
         }
@@ -1064,23 +1088,12 @@ impl GadgetHost {
         self.notes = GadgetNotes::new(clock);
     }
 
-    /// Whether `gadget_id` ships with the app: a native or system gadget,
-    /// or a development gadget of the bundled list. A gadget of the user's
-    /// directory is somebody else's, whatever its id.
+    /// Whether `gadget_id` ships with the app, as its slot says.
     fn is_bundled(&self, gadget_id: &str) -> bool {
         self.slots
             .iter()
             .find(|slot| slot.gadget.id() == gadget_id)
-            .is_some_and(|slot| match slot.source_kind {
-                GadgetSourceKind::Builtin | GadgetSourceKind::System => true,
-                GadgetSourceKind::Dev => self
-                    .bundled_dev_ids
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .iter()
-                    .any(|id| id == gadget_id),
-                GadgetSourceKind::User => false,
-            })
+            .is_some_and(GadgetSlot::is_bundled)
     }
 
     fn lock_inline(&self) -> std::sync::MutexGuard<'_, InlineState> {
@@ -1694,6 +1707,7 @@ impl GadgetHost {
             status: Arc::clone(&self.status),
             store: Arc::clone(&self.store),
             shortcut_signal: self.shortcut_signal_tx.clone(),
+            bundled_dev_ids: Arc::clone(&self.bundled_dev_ids),
         }
     }
 
@@ -2763,10 +2777,7 @@ fn prefix_owners(
     // latest one.
     let rank = |index: usize| {
         let slot = &slots[index];
-        let bundled = matches!(
-            slot.source_kind,
-            GadgetSourceKind::Builtin | GadgetSourceKind::System
-        );
+        let bundled = slot.is_bundled();
         let order = match slot.start_order.load(Ordering::SeqCst) {
             0 => u64::MAX,
             order => order,
@@ -3221,6 +3232,7 @@ pub(super) mod tests {
                 status: Arc::new(StatusAnnouncer::default()),
                 store: Arc::new(MemorySettings::with_keys(&[])),
                 shortcut_signal,
+                bundled_dev_ids: BundledDevIds::default(),
             },
             Collector::new(false).log(),
         )
@@ -3887,6 +3899,7 @@ pub(super) mod tests {
                 status: Arc::new(StatusAnnouncer::default()),
                 store: Arc::new(MemorySettings::with_keys(&[])),
                 shortcut_signal,
+                bundled_dev_ids: BundledDevIds::default(),
             },
             Collector::new(false).log(),
         );
@@ -3914,6 +3927,7 @@ pub(super) mod tests {
                 status: Arc::new(StatusAnnouncer::default()),
                 store: Arc::new(MemorySettings::with_keys(&[])),
                 shortcut_signal,
+                bundled_dev_ids: BundledDevIds::default(),
             },
             Collector::new(false).log(),
         )
@@ -4442,6 +4456,7 @@ pub(super) mod tests {
                     status: Arc::new(StatusAnnouncer::default()),
                     store: Arc::clone(&store) as Arc<dyn SettingsStore>,
                     shortcut_signal,
+                    bundled_dev_ids: BundledDevIds::default(),
                 },
                 console,
             );
@@ -5871,6 +5886,7 @@ mod host_services_tests {
                     status: Arc::new(StatusAnnouncer::default()),
                     store: Arc::clone(&self.store),
                     shortcut_signal,
+                    bundled_dev_ids: Arc::clone(&self.host.bundled_dev_ids),
                 },
                 Collector::new(false).log(),
             ));
@@ -6085,6 +6101,52 @@ mod host_services_tests {
         let (owner, _) = find_prefix_match(&host.slots, "!x").expect("someone owns it");
         assert_eq!(owner.id(), "first");
         host.disable_all();
+    }
+
+    /// A host with a user gadget that started first and a development
+    /// gadget called `calculator` that started second, both claiming `=`,
+    /// with `listed` as the ids of `gadgets/bundled.toml`.
+    fn host_where_a_user_gadget_started_before_the_calculator(listed: &[&str]) -> GadgetHost {
+        let mut fixture = fixture();
+        fixture.add_gadget_of_kind(
+            Arc::new(MockGadget::new("early").with_prefixes(&["="])),
+            GadgetSourceKind::User,
+        );
+        fixture.add_gadget_of_kind(
+            Arc::new(MockGadget::new("calculator").with_prefixes(&["="])),
+            GadgetSourceKind::Dev,
+        );
+        fixture.host.slots[0].start_order.store(1, Ordering::SeqCst);
+        fixture.host.slots[1].start_order.store(2, Ordering::SeqCst);
+        fixture
+            .host
+            .set_bundled_dev_ids(listed.iter().map(|id| (*id).to_owned()).collect());
+        fixture.host
+    }
+
+    #[test]
+    fn a_listed_development_gadget_keeps_its_prefix_against_a_user_gadget_that_started_first() {
+        let host = host_where_a_user_gadget_started_before_the_calculator(&["calculator"]);
+
+        let (owner, _) = find_prefix_match(&host.slots, "=1").expect("someone owns it");
+
+        assert_eq!(owner.id(), "calculator");
+        assert_eq!(
+            host.prefixes("early")
+                .into_iter()
+                .map(|claim| (claim.prefix, claim.lost_to))
+                .collect::<Vec<_>>(),
+            [("=".to_owned(), Some("calculator".to_owned()))]
+        );
+    }
+
+    #[test]
+    fn an_unlisted_development_gadget_loses_a_prefix_to_the_gadget_that_started_first() {
+        let host = host_where_a_user_gadget_started_before_the_calculator(&[]);
+
+        let (owner, _) = find_prefix_match(&host.slots, "=1").expect("someone owns it");
+
+        assert_eq!(owner.id(), "early");
     }
 
     /// Runs `start` of a host over `fixture` the way the app does and

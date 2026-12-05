@@ -54,7 +54,9 @@ Empty queries short-circuit by sending only `Done`.
 reports them, with one
 owner per prefix. `prefix_owners` picks the owner when two active
 gadgets claim the same prefix: a gadget that ships with the app
-(`Builtin` or `System`) wins, else the one that started first, else
+(`Builtin` or `System`, or a `Dev` gadget that `gadgets/bundled.toml`
+lists, `GadgetSourceKind::ships_with_app`) wins, else the one that
+started first, else
 the earlier slot; the other keeps its other prefixes (ADR 0119). The
 longest prefix that is a literal `starts_with` match wins; ties are not
 possible because length is the sole key and disabled slots are skipped.

@@ -231,7 +231,7 @@ pub fn load_wasm_gadgets(
             let name = source.manifest().gadget.name.clone();
             match load_single_wasm_gadget(&mut ctx, source, source_kind) {
                 Ok(gadget_id) => {
-                    if is_bundled_gadget(&ctx.bundled_ids, source_kind, &gadget_id) {
+                    if source_kind.ships_with_app(&gadget_id, &ctx.bundled_ids) {
                         protected.push(crate::gadget_name::ProtectedName::new(
                             Some(&gadget_id),
                             &name,
@@ -277,24 +277,11 @@ fn prefix_context_for(
     use crate::wasm::manifest::prefix_rules::PrefixContext;
     // The id list names gadgets of the repository. A gadget of the same
     // id in the user's directory is somebody else's.
-    if is_bundled_gadget(&ctx.bundled_ids, source_kind, gadget_id) {
+    if source_kind.ships_with_app(gadget_id, &ctx.bundled_ids) {
         PrefixContext::Bundled
     } else {
         PrefixContext::Other(Arc::clone(&ctx.bundled_prefixes))
     }
-}
-
-/// Whether a gadget ships with the app: it loads from the system root,
-/// or from the repository (the Dev root) under an id of `bundled.toml`.
-/// A gadget of the same id in the user's directory is somebody else's.
-fn is_bundled_gadget(
-    bundled_ids: &[String],
-    source_kind: crate::wasm::source::GadgetSourceKind,
-    gadget_id: &str,
-) -> bool {
-    use crate::wasm::source::GadgetSourceKind;
-    source_kind == GadgetSourceKind::System
-        || (source_kind == GadgetSourceKind::Dev && bundled_ids.iter().any(|id| id == gadget_id))
 }
 
 /// `gadgets/bundled.toml`: the gadgets that ship with the app and the
