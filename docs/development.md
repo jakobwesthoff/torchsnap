@@ -23,6 +23,20 @@ and `cargo torchsnap pack`).
 | `torchsnap-ui` | GPUI components, theme, text editing, the Markdown view and the gallery of stories. |
 | `torchsnap-app` | The windows, their models, the ports and adapters that connect models to core, the main-thread bridge and the `torchsnap` binary. |
 
+Each crate has a README for a first look: what it is, how it works and
+where to start. Gadget authors find one in each gadget directory too.
+
+- [`torchsnap-app`](../crates/torchsnap-app/README.md)
+- [`torchsnap-ui`](../crates/torchsnap-ui/README.md)
+- [`torchsnap-platform`](../crates/torchsnap-platform/README.md)
+- [`torchsnap-markdown`](../crates/torchsnap-markdown/README.md)
+- [`torchsnap-gadget-ui`](../gadgets/gadget-ui/README.md)
+- [`torchsnap-gadget-sdk`](../gadgets/gadget-sdk/README.md)
+- [`torchsnap-gadget-manifest`](../gadgets/gadget-manifest/README.md)
+- [`torchsnap-gadget-sql`](../gadgets/gadget-sql/README.md)
+- [`torchsnap-gadget-tool`](../tools/gadget-tool/README.md)
+- [`torchsnap-sign-update`](../tools/sign-update/README.md)
+
 `crates/torchsnap-app/tests/architecture/` fails when a rule below is
 broken. Each rule is a function over a parsed file (`syn`) or plain data
 with a planted violation in the same module, so you can see what it
