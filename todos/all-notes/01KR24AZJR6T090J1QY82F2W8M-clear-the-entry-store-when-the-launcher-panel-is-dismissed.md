@@ -25,7 +25,10 @@ field (`crates/torchsnap-core/src/gadget_host.rs`) and clears it only at
 the start of each search (`entry_store.begin_search`).
 
 When the launcher is dismissed without a new search, the entries stay in
-memory until the next search starts.
+memory until the next search starts. Still so on R3's branch
+`rw-r3async` (2026-11-20). Step U3 of the gadget rebuild puts the inline
+view into the entry store as well (U3 todo, "The entry store resolves the
+inline's six slots"), which makes the residue larger.
 
 This is bounded: at most one search session's worth of entries
 (typically a few hundred small structs). The stale entries cannot be

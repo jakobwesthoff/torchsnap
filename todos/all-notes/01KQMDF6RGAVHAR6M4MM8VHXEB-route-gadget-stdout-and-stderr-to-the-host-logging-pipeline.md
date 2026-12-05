@@ -6,11 +6,13 @@ tags: [logging]
 ---
 # Route gadget stdout and stderr to the host logging pipeline
 
-Gadget WASM components are instantiated with `.inherit_stdout()` and `.inherit_stderr()`, so any `println!` or `eprintln!` in a gadget goes straight to the host terminal. That is convenient during development, but it bypasses the structured log pipeline (`log_sender` and `SpanRegistry`) that the DevTools window and future log exporters consume.
+Gadget WASM components are instantiated with `.inherit_stdout()` and `.inherit_stderr()`, so any `println!` or `eprintln!` in a gadget goes straight to the host terminal. That is convenient during development, but it bypasses the structured log pipeline (the console collector, `Collector::record_guest`, which the console window and the log file read; ADR 0084, ADR 0091). In a bundled app nobody reads the terminal, so the output is lost. Still so on R3's branch `rw-r3async` (2026-11-20), where the `WasiCtxBuilder` block carries a `TODO(redirect-gadget-stdout)` comment citing this todo.
+
+There is a second reason since step U2: ADR 0118 lists "a write to a full stdout or stderr pipe" among the things the call ceiling does not shorten. A gadget that prints while the host's stdout is a full pipe blocks its call past the ceiling; a sink of the host's own that never blocks closes that.
 
 ## Intent
 
-Replace `WasiCtxBuilder::inherit_stdout()` and `inherit_stderr()` with a custom `AsyncWrite` sink (or a `wasi_common` pipe) that forwards each line as a `LogItem` through the existing `log_sender` channel, attributed to the originating gadget ID.
+Replace `WasiCtxBuilder::inherit_stdout()` and `inherit_stderr()` with a sink of the host's own (a `wasmtime-wasi` output stream implementation) that splits the bytes into lines and writes each as a guest record through the gadget's console handle (`GadgetState.console`), attributed to the gadget, with a cap per line and per call so a flood cannot grow memory.
 
 ## Location
 
@@ -18,6 +20,8 @@ Replace `WasiCtxBuilder::inherit_stdout()` and `inherit_stderr()` with a custom 
 
 ## Considerations
 
-- The WASI stdout sink must be non-blocking from the guest's perspective. A synchronous write to `log_sender` is acceptable, because the channel is bounded and gadgets are expected to log infrequently.
+- The WASI stdout sink must be non-blocking from the guest's perspective: it never waits, and drops (with a count) what exceeds its caps.
 - The log level can default to `DEBUG` for stdout and `WARN` for stderr.
-- `wasmtime-wasi` exposes `pipe()` helpers that make this straightforward.
+- `wasmtime-wasi` exposes `pipe()` helpers (for example a memory output pipe) that may serve as the base; not checked against wasmtime 49.
+- Remove the TODO comment in `engine.rs` with the change.
+- Test: a fixture gadget that prints to stdout and stderr produces a debug and a warn record with its gadget id, and a print of more than the cap is cut.

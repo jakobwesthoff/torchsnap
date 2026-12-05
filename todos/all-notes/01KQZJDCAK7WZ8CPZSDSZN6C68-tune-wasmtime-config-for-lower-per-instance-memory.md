@@ -16,7 +16,13 @@ each running gadget instance also consumes runtime RAM via
 wasmtime's linear-memory machinery and Cranelift's compiled image
 caching. Several wasmtime `Config` knobs control this directly and
 are currently at their defaults in `WasmRuntime::new()`
-(`crates/torchsnap-core/src/wasm/runtime/engine.rs`).
+(`crates/torchsnap-core/src/wasm/runtime/engine.rs`). On R3's branch
+`rw-r3async` (2026-11-20) that function sets only the component model,
+`Strategy::Winch` and `epoch_interruption(true)`; wasmtime is 49 with
+`default-features = false` and the features `component-model` and
+`winch`. Since step U2 each store has a memory budget of its own
+(`GuestLimiter` in `wasm/runtime/limits.rs`, 256 MiB by default), which
+bounds what a guest can commit but not the reservation below.
 
 The separate todo Switch the wasmtime engine to the pooling allocator
 covers the biggest host-side change, `PoolingAllocationConfig`. This todo covers the *non-pooling* knobs
@@ -126,17 +132,20 @@ change without profile data.
 
 ### `epoch_interruption` / `consume_fuel`
 
-Currently used (or not) for cooperative scheduling. Each adds a
-small per-instance cost. If we don't actively rely on one of them,
-disable explicitly so the default doesn't drift.
+`epoch_interruption` is on and relied on: the call deadline of U2 and
+the cut of a call when a gadget is turned off (R3, ADR 0119) both work
+through the epoch. `consume_fuel` is off (the store's hostcall fuel,
+`set_hostcall_fuel`, is a different setting that bounds what one lift
+copies). Nothing to change here; keep `consume_fuel` off explicitly if
+the default ever drifts.
 
 ### Not a knob here: wasm GC
 
 `crates/torchsnap-core/Cargo.toml` builds wasmtime with `default-features =
 false`, which drops wasmtime's `gc`, `gc-copying`, `gc-drc` and
 `gc-null` features. No collector is compiled in and
-`Config::collector` does not exist in this build, so wasmtime 46's
-change of default collector does not apply. Gadget state lives in
+`Config::collector` does not exist in this build, so the change of
+default collector in wasmtime 46 does not apply to the wasmtime 49 in use. Gadget state lives in
 linear memory: rustc has no wasm-gc target, and all gadgets are Rust
 on `wasm32-wasip2`.
 
