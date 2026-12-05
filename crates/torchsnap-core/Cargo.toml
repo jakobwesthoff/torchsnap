@@ -1,7 +1,7 @@
 [package]
 name = "torchsnap-core"
 version = "0.16.0"
-description = "Launcher core of Torchsnap: search, gadgets, frecency, icons, settings and the control server, without any UI toolkit"
+description = "Facade and composition root of the Torchsnap host: the gadget loader, the mascot selection and the modules of the host crates under their former paths, without any UI toolkit"
 authors = ["Jakob Westhoff <jakob@westhoffswelt.de> (https://westhoffswelt.de)"]
 edition = "2024"
 license = "MPL-2.0"
