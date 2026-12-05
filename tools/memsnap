@@ -23,7 +23,10 @@
 #      memsnap snapshot -l "app started" -o snapshots.jsonl
 #
 # Both modes auto-discover the Torchsnap process and its
-# WebKit XPC child processes via macOS coalition groups.
+# WebKit XPC child processes via macOS coalition groups. A
+# differently named build is selected with `-N <name>`. A binary
+# that was started from a shell shares that shell's coalition, so
+# `-S tree` measures it and its descendants instead.
 #
 # Prerequisites:
 #   - Torchsnap must be running
@@ -39,16 +42,31 @@ set -euo pipefail
 # and all coalition members (WebKit XPC services).
 # =========================================================
 
-# Find the torchsnap PID, either from the argument or by
-# searching. Sets the global PID variable.
+PROCESS_NAME="torchsnap"
+SCOPE="coalition"
+
+# Reject a scope that discover_members does not know, before any
+# process is looked up.
+validate_scope() {
+    case "$SCOPE" in
+        coalition|tree) ;;
+        *)
+            echo "Error: unknown scope '$SCOPE' (expected coalition or tree)." >&2
+            exit 1
+            ;;
+    esac
+}
+
+# Find the PID of the process named $PROCESS_NAME, either from the
+# argument or by searching. Sets the global PID variable.
 resolve_pid() {
     local explicit_pid="$1"
     if [[ -n "$explicit_pid" ]]; then
         PID="$explicit_pid"
     else
-        PID=$(pgrep -x torchsnap 2>/dev/null | head -1 || true)
+        PID=$(pgrep -x "$PROCESS_NAME" 2>/dev/null | head -1 || true)
         if [[ -z "$PID" ]]; then
-            echo "Error: Torchsnap is not running." >&2
+            echo "Error: $PROCESS_NAME is not running." >&2
             exit 1
         fi
     fi
@@ -59,10 +77,44 @@ resolve_pid() {
     fi
 }
 
-# Discover coalition members for the given PID.
+# Print the PID and all its descendants, one per line.
+# A process started from a shell sits in the coalition of the
+# terminal app that owns the shell, so the process tree is the only
+# way to tell its own helpers from the terminal's other children.
+descendant_pids() {
+    ps -axo pid=,ppid= | awk -v root="$1" '
+        { parent[$1] = $2 }
+        END {
+            member[root] = 1
+            do {
+                grew = 0
+                for (p in parent) {
+                    if (!(p in member) && (parent[p] in member)) {
+                        member[p] = 1
+                        grew = 1
+                    }
+                }
+            } while (grew)
+            for (p in member) print p
+        }'
+}
+
+# Discover the measured processes for the given PID, per $SCOPE.
 # Sets ALL_PIDS (array) and FP_ARGS (footprint -p flags).
 discover_coalition() {
     local pid="$1"
+
+    if [[ "$SCOPE" == "tree" ]]; then
+        ALL_PIDS=()
+        while IFS= read -r p; do
+            ALL_PIDS+=("$p")
+        done < <(descendant_pids "$pid")
+        FP_ARGS=()
+        for p in "${ALL_PIDS[@]}"; do
+            FP_ARGS+=(-p "$p")
+        done
+        return
+    fi
 
     local coalition_line
     coalition_line=$(lsappinfo list | grep -E "coalition:.*\{.*\b${pid}\b.*\}" || true)
@@ -84,7 +136,7 @@ discover_coalition() {
 
 # Print the tracked process list to stderr.
 print_process_summary() {
-    echo "Torchsnap PID: $PID" >&2
+    echo "$PROCESS_NAME PID: $PID" >&2
     echo "Tracking ${#ALL_PIDS[@]} process(es): ${ALL_PIDS[*]}" >&2
     for pid in "${ALL_PIDS[@]}"; do
         local name
@@ -111,6 +163,8 @@ cmd_sample() {
             -d|--duration) duration="$2"; shift 2 ;;
             -o|--output)   output="$2"; shift 2 ;;
             -p|--pid)      explicit_pid="$2"; shift 2 ;;
+            -N|--process-name) PROCESS_NAME="$2"; shift 2 ;;
+            -S|--scope)    SCOPE="$2"; shift 2 ;;
             -h|--help)
                 cat <<'EOF'
 Usage: memsnap sample [OPTIONS]
@@ -121,7 +175,12 @@ Options:
   -i, --interval <SEC>   Sampling interval in seconds [default: 0.5]
   -d, --duration <SEC>   Stop after this many seconds, 0 = unlimited [default: 0]
   -o, --output <FILE>    JSON output file [default: memsnap-<timestamp>.json]
-  -p, --pid <PID>        Torchsnap PID (auto-detected if omitted)
+  -p, --pid <PID>        Process PID (auto-detected if omitted)
+  -N, --process-name <NAME>
+                         Executable name to look up [default: torchsnap]
+  -S, --scope <SCOPE>    coalition (process plus its coalition, WebKit
+                         helpers included) or tree (process plus its
+                         descendants) [default: coalition]
   -h, --help             Show this help
 EOF
                 exit 0
@@ -133,6 +192,7 @@ EOF
         esac
     done
 
+    validate_scope
     resolve_pid "$explicit_pid"
     discover_coalition "$PID"
     print_process_summary
@@ -187,6 +247,8 @@ cmd_snapshot() {
             -l|--label)  label="$2"; shift 2 ;;
             -o|--output) output="$2"; shift 2 ;;
             -p|--pid)    explicit_pid="$2"; shift 2 ;;
+            -N|--process-name) PROCESS_NAME="$2"; shift 2 ;;
+            -S|--scope)  SCOPE="$2"; shift 2 ;;
             -h|--help)
                 cat <<'EOF'
 Usage: memsnap snapshot [OPTIONS]
@@ -196,7 +258,12 @@ Take a single memory footprint snapshot and append it to a JSONL file.
 Options:
   -l, --label <TEXT>     Phase label for this snapshot (required)
   -o, --output <FILE>    JSONL output file (appended to) [default: snapshots.jsonl]
-  -p, --pid <PID>        Torchsnap PID (auto-detected if omitted)
+  -p, --pid <PID>        Process PID (auto-detected if omitted)
+  -N, --process-name <NAME>
+                         Executable name to look up [default: torchsnap]
+  -S, --scope <SCOPE>    coalition (process plus its coalition, WebKit
+                         helpers included) or tree (process plus its
+                         descendants) [default: coalition]
   -h, --help             Show this help
 EOF
                 exit 0
@@ -217,6 +284,7 @@ EOF
         output="snapshots.jsonl"
     fi
 
+    validate_scope
     resolve_pid "$explicit_pid"
     discover_coalition "$PID"
 
