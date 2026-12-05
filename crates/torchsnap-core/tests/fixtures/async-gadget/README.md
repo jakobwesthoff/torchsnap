@@ -14,6 +14,8 @@ Modes:
   logged as `sleep <i> rejected`.
 - `http:<url>`: fetches the URL, logs the status or the error.
 - `http-twice:<url>`: fetches the URL twice in a row inside one task.
+- `http-dismiss:<url>`: fetches the URL, logs `fetched <result>` and answers
+  `dismiss`.
 - `sleep-then-http:<url>`: sleeps 100 ms, then fetches the URL.
 - `command:<binary>`: runs the binary with the argument `hi`, logs the
   exit code or the error.

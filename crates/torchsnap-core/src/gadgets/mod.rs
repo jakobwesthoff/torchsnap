@@ -45,12 +45,36 @@ use crate::settings::SettingsInit;
 /// may run on any thread and must not block.
 pub type CrashHook = std::sync::Arc<dyn Fn(String) -> bool + Send + Sync>;
 
+/// A user interaction with the launcher (a key press, a typed character, a
+/// shortcut), numbered by the app. A call a gadget runs for the user carries
+/// its stamp, and so do the requests that call starts, until
+/// [`UserStamp::LIFETIME`] after the interaction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UserStamp {
+    pub value: u64,
+    pub user_event_at: std::time::Instant,
+}
+
+impl UserStamp {
+    /// How long an interaction lends its stamp to the requests it caused.
+    pub const LIFETIME: std::time::Duration = std::time::Duration::from_secs(10);
+
+    pub fn is_alive(&self, now: std::time::Instant) -> bool {
+        now.saturating_duration_since(self.user_event_at) <= Self::LIFETIME
+    }
+}
+
 /// Where the host sends the effects of a gadget's background calls that it
-/// honours (a `dismiss` after a finished request, say). `stamp` is the value
-/// of the user interaction the call descends from, when one is still recent.
-/// It may run on any thread and must not block.
+/// honours (a `dismiss` after a finished request, say). `stamp` is the user
+/// interaction the call descends from, when one is still recent. It may run
+/// on any thread and must not block.
 pub trait GadgetEffectSink: Send + Sync {
-    fn apply(&self, gadget_id: &str, stamp: Option<u64>, effects: Vec<torchsnap_gadget_ui::Effect>);
+    fn apply(
+        &self,
+        gadget_id: &str,
+        stamp: Option<UserStamp>,
+        effects: Vec<torchsnap_gadget_ui::Effect>,
+    );
 }
 
 // =========================================================
@@ -199,6 +223,18 @@ pub trait Gadget: ErasedSearch {
         Ok(NativeOutcome::none())
     }
 
+    /// [`Gadget::handle_shortcut`] for the press `stamp` stands for. Only a
+    /// gadget whose background calls need the stamp (a WASM gadget) reads
+    /// it; the default ignores it.
+    fn handle_shortcut_stamped(
+        &self,
+        shortcut_id: &str,
+        stamp: Option<UserStamp>,
+    ) -> anyhow::Result<NativeOutcome> {
+        let _ = stamp;
+        self.handle_shortcut(shortcut_id)
+    }
+
     fn handle_message(
         &self,
         _method: &str,
@@ -285,6 +321,18 @@ pub trait ErasedSearch: Send + Sync {
 
     /// Run the command of the action the user triggered.
     fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome>;
+
+    /// [`ErasedSearch::execute`] for the key press `stamp` stands for. Only
+    /// a gadget whose background calls need the stamp (a WASM gadget)
+    /// reads it; the default ignores it.
+    fn execute_stamped(
+        &self,
+        command: &str,
+        stamp: Option<UserStamp>,
+    ) -> anyhow::Result<NativeOutcome> {
+        let _ = stamp;
+        self.execute(command)
+    }
 }
 
 /// Search for native gadgets, typed by the gadget's command.

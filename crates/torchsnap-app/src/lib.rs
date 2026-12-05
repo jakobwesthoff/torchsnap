@@ -14,6 +14,7 @@ pub mod crash;
 pub mod dock;
 pub mod file_log;
 pub mod install;
+pub mod interaction;
 pub mod keymap;
 pub mod log;
 pub mod models;

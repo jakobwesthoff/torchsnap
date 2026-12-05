@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use torchsnap_core::error::SharedError;
+use torchsnap_core::gadgets::UserStamp;
 
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
@@ -31,6 +32,7 @@ use torchsnap_core::host::{HostError, HostEvent, HostServices, ShortcutRegistrat
 use torchsnap_platform::{HotkeyBinding, HotkeyId, MainThreadPlatform, Platform, PlatformError};
 
 use crate::bridge::main_thread::MainThread;
+use crate::interaction::InteractionCounter;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 
@@ -64,6 +66,7 @@ pub struct GpuiHostServices {
     platform: Platform,
     hotkeys: Arc<HotkeyHandlers>,
     events: broadcast::Sender<HostEvent>,
+    interactions: InteractionCounter,
 }
 
 impl GpuiHostServices {
@@ -74,6 +77,7 @@ impl GpuiHostServices {
         platform: Platform,
         hotkeys: Arc<HotkeyHandlers>,
         events: broadcast::Sender<HostEvent>,
+        interactions: InteractionCounter,
     ) -> Self {
         Self {
             dirs,
@@ -82,6 +86,7 @@ impl GpuiHostServices {
             platform,
             hotkeys,
             events,
+            interactions,
         }
     }
 }
@@ -254,6 +259,22 @@ impl HostServices for GpuiHostServices {
     fn emit(&self, event: HostEvent) {
         torchsnap_core::best_effort::discard(self.events.send(event), "the receiver may be gone");
     }
+
+    fn interaction_stamp(&self) -> Option<UserStamp> {
+        Some(self.interactions.bump())
+    }
+
+    fn apply_gadget_effects(
+        &self,
+        gadget_id: &str,
+        stamp: Option<UserStamp>,
+        effects: Vec<torchsnap_core::commands::types::Effect>,
+    ) {
+        let gadget_id = gadget_id.to_owned();
+        self.main_thread.post(move |cx| {
+            crate::windows::launcher::apply_gadget_effects(&gadget_id, stamp, effects, cx);
+        });
+    }
 }
 
 #[cfg(test)]
@@ -293,8 +314,36 @@ mod tests {
             fake.platform(),
             Arc::new(HotkeyHandlers::default()),
             events,
+            InteractionCounter::default(),
         ));
         (services, received)
+    }
+
+    #[test]
+    fn a_shortcut_press_is_the_next_interaction() {
+        let (main_thread, _recorder) = MainThread::recording();
+        let (services, _received) = services(&Fake::new(), main_thread);
+
+        let first = services.interaction_stamp().expect("the app keeps a count");
+        let second = services.interaction_stamp().expect("the app keeps a count");
+
+        assert_eq!((first.value, second.value), (1, 2));
+        assert_eq!(services.interactions.current(), 2);
+    }
+
+    #[gpui::test]
+    fn the_effects_of_a_background_call_go_to_the_main_thread(cx: &mut TestAppContext) {
+        let (main_thread, mut recorder) = MainThread::recording();
+        let (services, _received) = services(&Fake::new(), main_thread);
+
+        services.apply_gadget_effects(
+            "calc",
+            None,
+            vec![torchsnap_core::commands::types::Effect::Dismiss],
+        );
+
+        assert_eq!(recorder.received(), 0, "nothing runs on the calling thread");
+        assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 1);
     }
 
     fn registration(

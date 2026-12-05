@@ -32,6 +32,7 @@ use super::Launcher;
 use super::mascot_lifecycle;
 #[cfg(test)]
 use super::mascot_lifecycle::PreparedMascot;
+use crate::interaction::InteractionCounter;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_jobs::LauncherJobs;
 use crate::models::launcher_session::LauncherSession;
@@ -97,6 +98,12 @@ pub fn session(cx: &App) -> &LauncherWindow {
 pub fn prepared_mascot(cx: &App) -> Option<PreparedMascot> {
     let handle = launcher_window(cx)?;
     handle.read(cx).ok()?.mascot.clone()
+}
+
+/// The count of the user's interactions with the launcher. Tests that never
+/// start the app get a count of their own.
+pub fn interaction(cx: &mut App) -> InteractionCounter {
+    cx.default_global::<InteractionCounter>().clone()
 }
 
 /// The number of the show now on screen or fading out. An action keeps the
@@ -290,6 +297,7 @@ mod tests {
             _: &str,
             _: &str,
             _: ActionSlot,
+            _: torchsnap_core::gadgets::UserStamp,
         ) -> Result<PostAction, torchsnap_core::error::SharedError> {
             Ok(PostAction::KeepOpen)
         }

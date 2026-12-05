@@ -1,0 +1,66 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The effects of a gadget's background calls that reach the launcher: a
+//! request the user's action started has finished, and the gadget asks to
+//! dismiss the launcher or to show a line.
+
+use gpui::App;
+use torchsnap_core::commands::types::Effect;
+use torchsnap_core::gadgets::UserStamp;
+
+use super::session;
+
+/// Acts on the effects of a background call of `gadget_id`, on the main
+/// thread. Nothing happens while the launcher is hidden: the user has
+/// moved on, and a line shown now would greet the next show.
+///
+/// A `dismiss` needs the stamp of the latest interaction. Any key the
+/// user pressed since the gadget's request started has moved the count,
+/// and the launcher then belongs to what they are doing now.
+pub fn apply(gadget_id: &str, stamp: Option<UserStamp>, effects: Vec<Effect>, cx: &mut App) {
+    if !session::is_visible(cx) {
+        log::debug!("dropped the effects of {gadget_id}: the launcher is hidden");
+        return;
+    }
+    let latest = session::interaction(cx).current();
+    for effect in effects {
+        match effect {
+            Effect::Dismiss if stamp.is_some_and(|stamp| stamp.value == latest) => {
+                session::dismiss(cx);
+            }
+            Effect::Dismiss => {
+                log::debug!("dropped the dismiss of {gadget_id}: the user did something since");
+            }
+            Effect::ShowMessage(text) => show_message(gadget_id, text, cx),
+            other => log::warn!(
+                "dropped the {} effect of {gadget_id}: the launcher honours no more of a background call",
+                other.name()
+            ),
+        }
+    }
+}
+
+/// The footer line of the launcher, headed by the gadget's name.
+fn show_message(gadget_id: &str, text: String, cx: &mut App) {
+    let name = session::session(cx)
+        .gadgets
+        .clone()
+        .and_then(|model| {
+            model
+                .read(cx)
+                .gadgets()
+                .iter()
+                .find(|gadget| gadget.id == gadget_id)
+                .map(|gadget| gadget.name.clone())
+        })
+        .unwrap_or_else(|| gadget_id.to_owned());
+    let Some(window) = session::launcher_window(cx) else {
+        return;
+    };
+    let line = format!("{name}: {text}");
+    torchsnap_ui::released::ignore_released(
+        window.update(cx, |launcher, _, cx| launcher.show_footer_line(line, cx)),
+    );
+}

@@ -91,10 +91,17 @@ impl LauncherPort for CoreLauncher {
         source: &str,
         entry_id: &str,
         slot: ActionSlot,
+        stamp: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         let effects = self
             .host
-            .execute(source, entry_id, core_slot(slot), self.services.as_ref())
+            .execute(
+                source,
+                entry_id,
+                core_slot(slot),
+                Some(stamp),
+                self.services.as_ref(),
+            )
             .map_err(SharedError::from)?;
         Ok(convert_effects(&effects))
     }
@@ -921,6 +928,7 @@ mod tests {
                 fake.platform(),
                 Arc::new(crate::adapters::host_services::HotkeyHandlers::default()),
                 events,
+                crate::interaction::InteractionCounter::default(),
             ));
         let context = ProvisioningContext {
             services: Arc::clone(&services),
@@ -960,7 +968,12 @@ mod tests {
         let (launcher, _dir) = launcher_after_a_search();
 
         let post_action = launcher
-            .execute("command-gadget", "pass", ActionSlot::Primary)
+            .execute(
+                "command-gadget",
+                "pass",
+                ActionSlot::Primary,
+                crate::interaction::stamp_for_test(),
+            )
             .expect("the action passes");
 
         assert_eq!(post_action, PostAction::Dismiss);
@@ -974,7 +987,12 @@ mod tests {
         let (launcher, _dir) = launcher_after_a_search();
 
         let error = launcher
-            .execute("command-gadget", "fail", ActionSlot::Primary)
+            .execute(
+                "command-gadget",
+                "fail",
+                ActionSlot::Primary,
+                crate::interaction::stamp_for_test(),
+            )
             .expect_err("the action fails");
 
         assert_eq!(error.to_string(), "run the command: the socket is closed");
@@ -991,7 +1009,12 @@ mod tests {
 
         // The entry store knows no entry of this source, so the host
         // reports it and goes on without an action.
-        let outcome = launcher.execute("no-such-gadget", "pass", ActionSlot::Primary);
+        let outcome = launcher.execute(
+            "no-such-gadget",
+            "pass",
+            ActionSlot::Primary,
+            crate::interaction::stamp_for_test(),
+        );
 
         assert_eq!(
             outcome.expect("an unknown entry is not an error"),

@@ -43,6 +43,7 @@ impl LauncherPort for FixtureBackend {
         _: &str,
         _: &str,
         _: ActionSlot,
+        _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }

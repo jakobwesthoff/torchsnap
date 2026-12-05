@@ -301,6 +301,10 @@ pub fn start(
     );
     let (host_events, _) = broadcast::channel::<HostEvent>(HOST_EVENT_CAPACITY);
 
+    // The launcher window counts the user's interactions, and the host
+    // services judge a gadget's late effects against the same count.
+    let interactions = crate::interaction::InteractionCounter::default();
+    cx.set_global(interactions.clone());
     let services: Arc<dyn HostServices> = Arc::new(GpuiHostServices::new(
         dirs,
         resource_dir.clone(),
@@ -308,6 +312,7 @@ pub fn start(
         platform,
         hotkeys,
         host_events.clone(),
+        interactions,
     ));
 
     let frecency = Arc::new(

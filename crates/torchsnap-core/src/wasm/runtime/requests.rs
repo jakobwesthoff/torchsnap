@@ -23,7 +23,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+#[cfg(test)]
+use std::time::Duration;
 
 use tokio::sync::{Semaphore, oneshot, watch};
 
@@ -46,23 +47,7 @@ const WAITING_NETWORK_REQUESTS: usize = 32;
 const SLEEPS: usize = 16;
 /// How many bytes of outcomes the gadget may leave untaken.
 const HELD_BYTES: usize = 32 * 1024 * 1024;
-/// How long a user's key press lends its stamp to the requests it causes.
-pub(crate) const STAMP_LIFETIME: Duration = Duration::from_secs(10);
-
-/// The launcher interaction a call stands for. A request inherits the
-/// stamp of the call that starts it, and its completion hands it on until
-/// ten seconds after the user event.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Stamp {
-    pub(crate) value: u64,
-    pub(crate) user_event_at: Instant,
-}
-
-impl Stamp {
-    pub(crate) fn is_alive(&self, now: Instant) -> bool {
-        now.saturating_duration_since(self.user_event_at) <= STAMP_LIFETIME
-    }
-}
+pub(crate) use crate::gadgets::UserStamp as Stamp;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -1142,7 +1127,7 @@ mod tests {
         h.table.start(work, Some(stamp)).expect("starts");
         probe.wait_started();
 
-        h.clock.advance(STAMP_LIFETIME + Duration::from_millis(1));
+        h.clock.advance(Stamp::LIFETIME + Duration::from_millis(1));
         probe.finish_with(body_of(1));
 
         assert_eq!(next(&h.completions).stamp, None);
@@ -1156,7 +1141,7 @@ mod tests {
         h.table.start(work, Some(stamp)).expect("starts");
         probe.wait_started();
 
-        h.clock.advance(STAMP_LIFETIME);
+        h.clock.advance(Stamp::LIFETIME);
         probe.finish_with(body_of(1));
 
         assert_eq!(next(&h.completions).stamp, Some(stamp));

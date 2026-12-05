@@ -280,6 +280,7 @@ impl LauncherPort for MockLauncher {
         source: &str,
         entry_id: &str,
         slot: ActionSlot,
+        _stamp: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         if let Some(query) = entry_id.strip_prefix("web:") {
             return match slot {
@@ -426,16 +427,31 @@ mod tests {
     fn failing_actions_report_a_message() {
         let backend = MockLauncher::new(Fake::new().platform());
         let error = backend
-            .execute("torchsnap", "settings", ActionSlot::Primary)
+            .execute(
+                "torchsnap",
+                "settings",
+                ActionSlot::Primary,
+                crate::interaction::stamp_for_test(),
+            )
             .expect_err("no settings window");
         assert!(error.to_string().contains("settings window"));
         assert_eq!(
-            backend.execute("torchsnap", "quit", ActionSlot::Primary),
+            backend.execute(
+                "torchsnap",
+                "quit",
+                ActionSlot::Primary,
+                crate::interaction::stamp_for_test()
+            ),
             Ok(PostAction::Quit)
         );
         assert!(
             backend
-                .execute("nobody", "nothing", ActionSlot::Primary)
+                .execute(
+                    "nobody",
+                    "nothing",
+                    ActionSlot::Primary,
+                    crate::interaction::stamp_for_test()
+                )
                 .is_err()
         );
     }
@@ -447,7 +463,12 @@ mod tests {
         let backend = MockLauncher::new(fake.platform());
 
         let error = backend
-            .execute("web-search", "web:rust", ActionSlot::Primary)
+            .execute(
+                "web-search",
+                "web:rust",
+                ActionSlot::Primary,
+                crate::interaction::stamp_for_test(),
+            )
             .expect_err("the opener fails");
 
         assert!(

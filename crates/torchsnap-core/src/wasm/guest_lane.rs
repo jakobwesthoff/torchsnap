@@ -28,6 +28,7 @@ use super::runtime::clock::Clock;
 use super::runtime::lane::{Event, GadgetLane, LaneTarget, Queued, Timers, call_stamp};
 use super::runtime::requests::{Completion, RequestId, RequestTable};
 use super::timer_set::{Fire, TimerSet};
+use crate::gadgets::UserStamp;
 
 pub(crate) type GuestLane = GadgetLane<GuestTarget>;
 
@@ -37,9 +38,8 @@ pub(crate) trait SlotLinks: Send + Sync {
     fn guest_failed(&self, instance: &Arc<WasmGadgetInstance>, error: &anyhow::Error);
 
     /// Effects of a background call that the host honours. `stamp` is the
-    /// value of the user interaction behind the call, when one is still
-    /// recent.
-    fn honour(&self, stamp: Option<u64>, effects: Vec<Effect>);
+    /// user interaction behind the call, when one is still recent.
+    fn honour(&self, stamp: Option<UserStamp>, effects: Vec<Effect>);
 }
 
 pub(crate) struct GuestTarget {
@@ -233,7 +233,7 @@ impl LaneTarget for GuestTarget {
             return;
         }
         match self.links.upgrade() {
-            Some(links) => links.honour(stamp.map(|stamp| stamp.value), judged.honoured),
+            Some(links) => links.honour(stamp, judged.honoured),
             None => self.debug("the gadget was torn down before its effects were applied"),
         }
     }

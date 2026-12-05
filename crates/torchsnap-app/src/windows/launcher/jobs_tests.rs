@@ -78,7 +78,13 @@ impl LauncherPort for Probe {
         SearchHandle::new(|| {})
     }
 
-    fn execute(&self, _: &str, _: &str, _: ActionSlot) -> Result<PostAction, SharedError> {
+    fn execute(
+        &self,
+        _: &str,
+        _: &str,
+        _: ActionSlot,
+        _: torchsnap_core::gadgets::UserStamp,
+    ) -> Result<PostAction, SharedError> {
         self.record();
         match self.outcome {
             Outcome::Return(post_action) => Ok(post_action),

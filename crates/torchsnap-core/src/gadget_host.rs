@@ -44,7 +44,7 @@ use crate::frecency::FrecencyStore;
 use crate::gadget_status::{
     CrashNotes, EnableFailures, apply_enabled_setting, retry_with, start_gadget,
 };
-use crate::gadgets::{CrashHook, Gadget};
+use crate::gadgets::{CrashHook, Gadget, GadgetEffectSink, UserStamp};
 use crate::host::{HostEvent, HostServices, ShortcutRegistration};
 use crate::icons::IconCache;
 use crate::network::website_metadata::WebsiteMetadataService;
@@ -134,7 +134,7 @@ fn dispatch_shortcut(services: &dyn HostServices, console: &Log, target: &Shortc
             gadget_id,
             shortcut_id,
             owner,
-        } => match owner.handle_shortcut(shortcut_id) {
+        } => match owner.handle_shortcut_stamped(shortcut_id, services.interaction_stamp()) {
             Ok(outcome) => {
                 apply_host_effect(services, outcome.host);
                 apply_effects(
@@ -155,6 +155,27 @@ fn dispatch_shortcut(services: &dyn HostServices, console: &Log, target: &Shortc
                 );
             }
         },
+    }
+}
+
+// =========================================================
+// Effects of a gadget's background calls
+// =========================================================
+
+/// Hands the effects of a gadget's background calls to the host services.
+struct ServicesSink {
+    services: Arc<dyn HostServices>,
+}
+
+impl GadgetEffectSink for ServicesSink {
+    /// A stamp that outlived [`UserStamp::LIFETIME`] while the effects
+    /// travelled is no stamp: the host would let it dismiss the launcher
+    /// for an interaction that is long over.
+    fn apply(&self, gadget_id: &str, stamp: Option<UserStamp>, effects: Vec<Effect>) {
+        let now = std::time::Instant::now();
+        let stamp = stamp.filter(|stamp| stamp.is_alive(now));
+        self.services
+            .apply_gadget_effects(gadget_id, stamp, effects);
     }
 }
 
@@ -1020,6 +1041,10 @@ impl GadgetHost {
             let initialized = slot.gadget.initialize_settings(current);
             initialized.apply(&self.store, &prefix);
 
+            slot.gadget.set_effect_sink(Arc::new(ServicesSink {
+                services: Arc::clone(&ctx.services),
+            }));
+
             // Host-managed enabled key: `enabled.<id>`.
             // Defaults to true if no value exists.
             let enabled_key = format!("enabled.{id}");
@@ -1658,11 +1683,16 @@ impl GadgetHost {
     /// internal machinery. A thread without a runtime, such as the
     /// main thread, does **not** satisfy this precondition: its caller
     /// wraps the call in `tokio::task::spawn_blocking`.
+    ///
+    /// `stamp` is the user interaction behind the call (the key press that
+    /// ran the action); the gadget lends it to the requests the action
+    /// starts.
     pub fn execute(
         &self,
         source: &str,
         entry_id: &str,
         slot: Slot,
+        stamp: Option<UserStamp>,
         services: &dyn HostServices,
     ) -> anyhow::Result<Vec<Effect>> {
         let command = match resolve_and_record_use(
@@ -1696,7 +1726,7 @@ impl GadgetHost {
         };
 
         let gadget_slot = find_dispatch_target(&self.slots, source)?;
-        let outcome = gadget_slot.gadget.execute(&command)?;
+        let outcome = gadget_slot.gadget.execute_stamped(&command, stamp)?;
         apply_host_effect(services, outcome.host);
         // The host's share leaves the launcher nothing to show.
         let mut effects = outcome.effects;
@@ -4728,6 +4758,189 @@ mod host_services_tests {
     }
 
     // -------------------------------------------------------
+    // User stamps
+    // -------------------------------------------------------
+
+    /// A gadget that writes down the stamps its calls came with and keeps
+    /// the sink the host gave it.
+    struct StampGadget {
+        seen: Arc<Mutex<Vec<String>>>,
+        sink: SinkSlot,
+    }
+
+    impl ErasedSearch for StampGadget {
+        fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+            self.seen
+                .lock()
+                .expect("not poisoned")
+                .push("unstamped execute".into());
+            Ok(NativeOutcome::none())
+        }
+
+        fn execute_stamped(
+            &self,
+            command: &str,
+            stamp: Option<crate::gadgets::UserStamp>,
+        ) -> anyhow::Result<NativeOutcome> {
+            self.seen
+                .lock()
+                .expect("not poisoned")
+                .push(format!("execute {command} {:?}", stamp.map(|s| s.value)));
+            Ok(NativeOutcome::none())
+        }
+    }
+
+    impl Gadget for StampGadget {
+        fn id(&self) -> &str {
+            "stamper"
+        }
+
+        fn shortcuts(&self) -> Vec<GadgetShortcut> {
+            vec![GadgetShortcut {
+                id: "open".into(),
+                label: "Open".into(),
+                default_shortcut: "Alt+T".into(),
+                settings_key: "openShortcut".into(),
+            }]
+        }
+
+        fn handle_shortcut_stamped(
+            &self,
+            shortcut_id: &str,
+            stamp: Option<crate::gadgets::UserStamp>,
+        ) -> anyhow::Result<NativeOutcome> {
+            self.seen.lock().expect("not poisoned").push(format!(
+                "shortcut {shortcut_id} {:?}",
+                stamp.map(|s| s.value)
+            ));
+            Ok(NativeOutcome::none())
+        }
+
+        fn set_effect_sink(&self, sink: Arc<dyn crate::gadgets::GadgetEffectSink>) {
+            *self.sink.lock().expect("not poisoned") = Some(sink);
+        }
+    }
+
+    /// Where a [`StampGadget`] keeps the sink the host gave it.
+    type SinkSlot = Arc<Mutex<Option<Arc<dyn crate::gadgets::GadgetEffectSink>>>>;
+
+    fn stamp_fixture() -> (Fixture, Arc<Mutex<Vec<String>>>, SinkSlot) {
+        let mut fixture = fixture();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::new(Mutex::new(None));
+        fixture.add_gadget(Arc::new(StampGadget {
+            seen: Arc::clone(&seen),
+            sink: Arc::clone(&sink),
+        }));
+        (fixture, seen, sink)
+    }
+
+    fn stamp_of(value: u64, age: std::time::Duration) -> crate::gadgets::UserStamp {
+        crate::gadgets::UserStamp {
+            value,
+            user_event_at: std::time::Instant::now()
+                .checked_sub(age)
+                .expect("the clock has run for longer than the age"),
+        }
+    }
+
+    #[test]
+    fn an_action_hands_the_stamp_of_its_key_press_to_the_gadget() {
+        let (fixture, seen, _sink) = stamp_fixture();
+        let generation = fixture.host.entry_store.begin_search();
+        let mut entry = scored_entry("e1", 1);
+        entry.actions = EntryActions {
+            primary: Some(Action::labeled("Do", "do-it".to_string())),
+            ..EntryActions::new()
+        };
+        fixture
+            .host
+            .entry_store
+            .insert(generation, "stamper", &[entry]);
+
+        fixture
+            .host
+            .execute(
+                "stamper",
+                "e1",
+                Slot::Primary,
+                Some(stamp_of(7, std::time::Duration::ZERO)),
+                &*fixture.services,
+            )
+            .expect("executes");
+
+        assert_eq!(
+            *seen.lock().expect("not poisoned"),
+            ["execute do-it Some(7)"]
+        );
+        fixture.host.disable_all();
+    }
+
+    #[test]
+    fn a_shortcut_press_asks_the_host_for_its_stamp_and_hands_it_to_the_gadget() {
+        let (fixture, seen, _sink) = stamp_fixture();
+        *fixture.services.stamp.lock().expect("not poisoned") =
+            Some(stamp_of(9, std::time::Duration::ZERO));
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        press(&fixture.services, "gadgets.stamper.openShortcut");
+
+        assert_eq!(
+            *seen.lock().expect("not poisoned"),
+            ["shortcut open Some(9)"]
+        );
+    }
+
+    #[test]
+    fn the_effects_of_a_background_call_reach_the_host_with_a_live_stamp() {
+        let (mut fixture, _seen, sink) = stamp_fixture();
+        let context = fixture.context();
+        fixture.host.initialize_and_start(context);
+        let sink = sink
+            .lock()
+            .expect("not poisoned")
+            .clone()
+            .expect("the host gave the gadget a sink");
+
+        sink.apply(
+            "stamper",
+            Some(stamp_of(7, std::time::Duration::from_secs(1))),
+            vec![Effect::Dismiss],
+        );
+
+        assert_eq!(
+            fixture.services.calls().last().cloned(),
+            Some("apply_gadget_effects stamper Some(7) [\"dismiss\"]".to_string())
+        );
+    }
+
+    #[test]
+    fn a_stamp_older_than_its_lifetime_reaches_the_host_as_none() {
+        let (mut fixture, _seen, sink) = stamp_fixture();
+        let context = fixture.context();
+        fixture.host.initialize_and_start(context);
+        let sink = sink
+            .lock()
+            .expect("not poisoned")
+            .clone()
+            .expect("the host gave the gadget a sink");
+
+        sink.apply(
+            "stamper",
+            Some(stamp_of(
+                7,
+                crate::gadgets::UserStamp::LIFETIME + std::time::Duration::from_secs(1),
+            )),
+            vec![Effect::Dismiss],
+        );
+
+        assert_eq!(
+            fixture.services.calls().last().cloned(),
+            Some("apply_gadget_effects stamper None [\"dismiss\"]".to_string())
+        );
+    }
+
+    // -------------------------------------------------------
     // Effects of an executed action
     // -------------------------------------------------------
 
@@ -4756,7 +4969,7 @@ mod host_services_tests {
 
         let effects = fixture
             .host
-            .execute("gadget-a", "e1", Slot::Primary, &*fixture.services)
+            .execute("gadget-a", "e1", Slot::Primary, None, &*fixture.services)
             .expect("executes");
         // The collector's first record announces the console itself.
         let records = collector.records().into_iter().skip(1).collect();
@@ -4801,7 +5014,13 @@ mod host_services_tests {
 
         let effects = fixture
             .host
-            .execute("gadget-a", "missing", Slot::Primary, &*fixture.services)
+            .execute(
+                "gadget-a",
+                "missing",
+                Slot::Primary,
+                None,
+                &*fixture.services,
+            )
             .expect("executes");
 
         assert_eq!(effects, []);

@@ -12,6 +12,7 @@
 use std::path::PathBuf;
 
 use torchsnap_core::error::SharedError;
+use torchsnap_core::gadgets::UserStamp;
 
 /// The fixed action slots of an entry (ADR 0055). The slot alone decides
 /// the key that runs an action.
@@ -181,11 +182,16 @@ pub trait LauncherPort: Send + Sync + 'static {
     /// Runs the action in `slot` of the entry `source`/`entry_id` from the
     /// latest search. The footer shows the error, chain on one line,
     /// after "<title> failed: ".
+    ///
+    /// `stamp` is the user interaction that ran the action: the key press
+    /// or click, numbered when it happened. The gadget lends it to the
+    /// requests the action starts.
     fn execute(
         &self,
         source: &str,
         entry_id: &str,
         slot: ActionSlot,
+        stamp: UserStamp,
     ) -> Result<PostAction, SharedError>;
 
     /// The encoded image behind an `EntryIcon::AssetIcon` or `DataUrl`. `None` when it

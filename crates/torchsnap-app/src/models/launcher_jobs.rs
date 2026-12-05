@@ -97,13 +97,14 @@ impl LauncherJobs {
         source: &str,
         entry_id: &str,
         slot: ActionSlot,
+        stamp: torchsnap_core::gadgets::UserStamp,
         cx: &App,
     ) -> Task<Result<PostAction, SharedError>> {
         let port = self.port.clone();
         let (source, entry_id) = (source.to_owned(), entry_id.to_owned());
         let job = self
             .pool
-            .run(cx, move || port.execute(&source, &entry_id, slot));
+            .run(cx, move || port.execute(&source, &entry_id, slot, stamp));
         cx.background_executor().spawn(async move {
             match job.await {
                 Ok(outcome) => outcome,
@@ -171,7 +172,13 @@ mod tests {
             unreachable!("the jobs never search")
         }
 
-        fn execute(&self, _: &str, _: &str, _: ActionSlot) -> Result<PostAction, SharedError> {
+        fn execute(
+            &self,
+            _: &str,
+            _: &str,
+            _: ActionSlot,
+            _: torchsnap_core::gadgets::UserStamp,
+        ) -> Result<PostAction, SharedError> {
             unreachable!("a lost job never runs")
         }
 
@@ -187,7 +194,15 @@ mod tests {
     #[gpui::test]
     async fn a_lost_action_answers_with_the_failure_the_footer_shows(cx: &mut TestAppContext) {
         let outcome = cx
-            .update(|cx| lost_jobs().execute("source", "entry", ActionSlot::Primary, cx))
+            .update(|cx| {
+                lost_jobs().execute(
+                    "source",
+                    "entry",
+                    ActionSlot::Primary,
+                    crate::interaction::stamp_for_test(),
+                    cx,
+                )
+            })
             .await;
 
         let error = outcome.expect_err("the job was lost");
@@ -232,7 +247,13 @@ mod tests {
             unreachable!("the jobs never search")
         }
 
-        fn execute(&self, _: &str, _: &str, _: ActionSlot) -> Result<PostAction, SharedError> {
+        fn execute(
+            &self,
+            _: &str,
+            _: &str,
+            _: ActionSlot,
+            _: torchsnap_core::gadgets::UserStamp,
+        ) -> Result<PostAction, SharedError> {
             *self.action_thread.lock().expect("no panic holds the lock") =
                 std::thread::current().name().map(str::to_owned);
             Ok(PostAction::KeepOpen)
@@ -298,7 +319,15 @@ mod tests {
 
         cx.update(|cx| jobs.icon(request(1), 36, cx)).await;
         let action = cx
-            .update(|cx| jobs.execute("source", "entry", ActionSlot::Primary, cx))
+            .update(|cx| {
+                jobs.execute(
+                    "source",
+                    "entry",
+                    ActionSlot::Primary,
+                    crate::interaction::stamp_for_test(),
+                    cx,
+                )
+            })
             .await;
 
         action.expect("the action ran");
@@ -327,7 +356,15 @@ mod tests {
         arrivals.wait(2);
 
         let action = cx
-            .update(|cx| jobs.execute("source", "entry", ActionSlot::Primary, cx))
+            .update(|cx| {
+                jobs.execute(
+                    "source",
+                    "entry",
+                    ActionSlot::Primary,
+                    crate::interaction::stamp_for_test(),
+                    cx,
+                )
+            })
             .await;
 
         action.expect("the action ran while both decodes hung");

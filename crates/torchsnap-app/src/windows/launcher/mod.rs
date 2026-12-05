@@ -61,6 +61,7 @@ use torchsnap_ui::theme::{self, Palette};
 
 mod actions;
 mod announce;
+mod gadget_effects;
 #[cfg(test)]
 mod jobs_tests;
 mod mascot_data;
@@ -74,6 +75,7 @@ mod window;
 
 use actions::LAUNCHER_CONTEXT;
 pub use actions::bindings;
+pub use gadget_effects::apply as apply_gadget_effects;
 
 // =========================================================
 // Geometry (analysis section 4.3, `src/launcher/layout.ts` at `548d921b`)
@@ -410,6 +412,13 @@ impl Launcher {
         cx.notify();
     }
 
+    /// Shows `line` in the footer until the next key, as an action's
+    /// failure is shown.
+    fn show_footer_line(&mut self, line: String, cx: &mut Context<Self>) {
+        self.action_error = Some(line);
+        cx.notify();
+    }
+
     /// The reset on dismiss: query, selection and error. The query is set
     /// through the input, which starts the (empty) search.
     pub fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -476,6 +485,8 @@ impl Launcher {
     // ---- search ----
 
     fn start_search(&mut self, query: String, cx: &mut Context<Self>) {
+        // A new query is an interaction; so is the reset a hide makes.
+        session::interaction(cx).bump();
         self.query = query.clone();
         self.list.reset();
         self.action_error = None;
@@ -578,8 +589,11 @@ impl Launcher {
         self.action_error = None;
         let jobs = session::session(cx).jobs.clone();
         let show = session::current_show(cx);
+        // The action is an interaction of its own. Its number is taken
+        // here, on the key press, and not when the job runs.
+        let stamp = session::interaction(cx).bump();
         cx.spawn(async move |this, cx| {
-            let job = cx.update(|cx| jobs.execute(&entry.source, &entry.id, slot, cx));
+            let job = cx.update(|cx| jobs.execute(&entry.source, &entry.id, slot, stamp, cx));
             let footer_line = match job.await {
                 Ok(PostAction::Dismiss) => {
                     return cx.update(|cx| session::dismiss_if_current(show, cx));
@@ -1026,6 +1040,7 @@ impl Launcher {
                     .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                         let position = (f32::from(event.position.x), f32::from(event.position.y));
                         if this.hover.follows(index, position) && this.list.selected() != index {
+                            session::interaction(cx).bump();
                             this.list.select(index, this.results.len());
                             cx.notify();
                         }
@@ -1284,6 +1299,8 @@ mod tests {
     struct TestBackend {
         entries: Vec<SourcedEntry>,
         executed: Mutex<Vec<(String, ActionSlot)>>,
+        /// The numbers of the interactions that ran the actions.
+        stamps: Mutex<Vec<u64>>,
     }
 
     impl LauncherPort for TestBackend {
@@ -1307,7 +1324,12 @@ mod tests {
             _source: &str,
             entry_id: &str,
             slot: ActionSlot,
+            stamp: torchsnap_core::gadgets::UserStamp,
         ) -> Result<PostAction, torchsnap_core::error::SharedError> {
+            self.stamps
+                .lock()
+                .expect("no test thread panics while holding the lock")
+                .push(stamp.value);
             self.executed
                 .lock()
                 .expect("no test thread panics while holding the lock")
@@ -1398,6 +1420,7 @@ mod tests {
         Arc::new(TestBackend {
             entries,
             executed: Mutex::new(Vec::new()),
+            stamps: Mutex::new(Vec::new()),
         })
     }
 
@@ -2590,6 +2613,7 @@ mod tests {
             _: &str,
             _: &str,
             _: ActionSlot,
+            _: torchsnap_core::gadgets::UserStamp,
         ) -> Result<PostAction, torchsnap_core::error::SharedError> {
             Ok(PostAction::KeepOpen)
         }
@@ -3021,6 +3045,174 @@ mod tests {
         });
     }
 
+    // ---- user stamps ----
+
+    fn stamps(backend: &TestBackend) -> Vec<u64> {
+        std::mem::take(
+            &mut *backend
+                .stamps
+                .lock()
+                .expect("no test thread panics while holding the lock"),
+        )
+    }
+
+    fn interactions(cx: &mut TestAppContext) -> crate::interaction::InteractionCounter {
+        cx.update(|cx| {
+            cx.default_global::<crate::interaction::InteractionCounter>()
+                .clone()
+        })
+    }
+
+    #[gpui::test]
+    fn an_action_runs_with_the_number_of_its_own_interaction(cx: &mut TestAppContext) {
+        let backend = backend(entries(&[("alpha", &[ActionSlot::Primary])]));
+        let counter = interactions(cx);
+        let (launcher, vcx) = launcher(backend.clone(), cx);
+        type_query(&launcher, "a", vcx);
+        let before = counter.current();
+
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+
+        let after = counter.current();
+        assert_eq!(stamps(&backend), [after]);
+        assert_eq!(after, before + 1, "the action is one interaction");
+    }
+
+    #[gpui::test]
+    fn typing_and_moving_the_selection_are_interactions(cx: &mut TestAppContext) {
+        let backend = backend(entries(&[("alpha", &[]), ("able", &[])]));
+        let counter = interactions(cx);
+        let (launcher, vcx) = launcher(backend, cx);
+        let start = counter.current();
+
+        type_query(&launcher, "a", vcx);
+        let typed = counter.current();
+        vcx.simulate_keystrokes("down");
+        let moved = counter.current();
+
+        assert!(typed > start, "a changed query is an interaction");
+        assert!(moved > typed, "a moved selection is an interaction");
+    }
+
+    // ---- effects of background calls ----
+
+    fn apply_background(
+        stamp: Option<torchsnap_core::gadgets::UserStamp>,
+        effects: Vec<torchsnap_core::commands::types::Effect>,
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| gadget_effects::apply("calc", stamp, effects, cx));
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn a_dismiss_with_the_stamp_of_the_latest_interaction_hides_the_launcher(
+        cx: &mut TestAppContext,
+    ) {
+        let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
+        let stamp = interactions(cx).bump();
+
+        apply_background(
+            Some(stamp),
+            vec![torchsnap_core::commands::types::Effect::Dismiss],
+            cx,
+        );
+
+        assert!(!cx.update(|cx| session::is_visible(cx)));
+    }
+
+    #[gpui::test]
+    fn a_dismiss_after_a_later_interaction_leaves_the_launcher(cx: &mut TestAppContext) {
+        let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
+        let counter = interactions(cx);
+        let stamp = counter.bump();
+        counter.bump();
+
+        apply_background(
+            Some(stamp),
+            vec![torchsnap_core::commands::types::Effect::Dismiss],
+            cx,
+        );
+
+        assert!(cx.update(|cx| session::is_visible(cx)));
+    }
+
+    #[gpui::test]
+    fn a_dismiss_without_a_stamp_leaves_the_launcher(cx: &mut TestAppContext) {
+        let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
+
+        apply_background(
+            None,
+            vec![torchsnap_core::commands::types::Effect::Dismiss],
+            cx,
+        );
+
+        assert!(cx.update(|cx| session::is_visible(cx)));
+    }
+
+    #[gpui::test]
+    fn effects_for_a_hidden_launcher_do_nothing(cx: &mut TestAppContext) {
+        let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
+        cx.update(session::dismiss);
+        cx.run_until_parked();
+        let stamp = interactions(cx).bump();
+
+        apply_background(
+            Some(stamp),
+            vec![
+                torchsnap_core::commands::types::Effect::Dismiss,
+                torchsnap_core::commands::types::Effect::ShowMessage("done".into()),
+            ],
+            cx,
+        );
+
+        assert!(!cx.update(|cx| session::is_visible(cx)));
+    }
+
+    #[gpui::test]
+    fn a_message_shows_in_the_footer_under_the_name_of_its_gadget(cx: &mut TestAppContext) {
+        let (handle, _fake) = open_launcher(backend(Vec::new()), cx);
+        cx.update(|cx| {
+            let fake = crate::test_support::gadgets::FakeGadgets::new(vec![
+                crate::test_support::gadgets::native("calc", "Calculator"),
+            ]);
+            let settings = test_settings(cx);
+            let model = crate::test_support::gadgets::gadgets_model(fake, settings, cx);
+            cx.global_mut::<LauncherWindow>().gadgets = Some(model);
+        });
+        cx.run_until_parked();
+
+        apply_background(
+            None,
+            vec![torchsnap_core::commands::types::Effect::ShowMessage(
+                "lookup failed".into(),
+            )],
+            cx,
+        );
+
+        let footer = cx.update(|cx| handle.read(cx).expect("open").action_error.clone());
+        assert_eq!(footer.as_deref(), Some("Calculator: lookup failed"));
+    }
+
+    #[gpui::test]
+    fn a_message_of_a_gadget_the_launcher_does_not_know_shows_under_its_id(
+        cx: &mut TestAppContext,
+    ) {
+        let (handle, _fake) = open_launcher(backend(Vec::new()), cx);
+
+        apply_background(
+            None,
+            vec![torchsnap_core::commands::types::Effect::ShowMessage(
+                "lookup failed".into(),
+            )],
+            cx,
+        );
+
+        let footer = cx.update(|cx| handle.read(cx).expect("open").action_error.clone());
+        assert_eq!(footer.as_deref(), Some("calc: lookup failed"));
+    }
+
     // ---- window life ----
 
     /// The launcher opened through the registry over the recording fake
@@ -3206,6 +3398,7 @@ mod tests {
             _: &str,
             _: &str,
             _: ActionSlot,
+            _: torchsnap_core::gadgets::UserStamp,
         ) -> Result<PostAction, torchsnap_core::error::SharedError> {
             Ok(PostAction::KeepOpen)
         }

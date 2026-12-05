@@ -151,6 +151,17 @@ impl HostServices for HeadlessServices {
         Ok(BTreeMap::new())
     }
     fn emit(&self, _event: HostEvent) {}
+    fn interaction_stamp(&self) -> Option<torchsnap_core::gadgets::UserStamp> {
+        None
+    }
+    fn apply_gadget_effects(
+        &self,
+        gadget_id: &str,
+        _stamp: Option<torchsnap_core::gadgets::UserStamp>,
+        _effects: Vec<torchsnap_gadget_ui::Effect>,
+    ) {
+        eprintln!("effects of a background call of {gadget_id} dropped: no launcher");
+    }
 }
 
 /// What the control server drives: a launcher that is "visible" when

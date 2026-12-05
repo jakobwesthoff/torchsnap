@@ -112,6 +112,7 @@ impl Launcher {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        session::interaction(cx).bump();
         self.list
             .move_by(action.0.delta(self.list.page_size()), self.results.len());
         cx.notify();

@@ -429,7 +429,11 @@ impl SlotLinks for InstanceSlot {
         self.quarantine(instance, error);
     }
 
-    fn honour(&self, stamp: Option<u64>, effects: Vec<torchsnap_gadget_ui::Effect>) {
+    fn honour(
+        &self,
+        stamp: Option<crate::gadgets::UserStamp>,
+        effects: Vec<torchsnap_gadget_ui::Effect>,
+    ) {
         match self.effect_sink.get() {
             Some(sink) => sink.apply(&self.gadget_id, stamp, effects),
             None => crate::record!(
@@ -954,12 +958,17 @@ impl WasmGadgetBridge {
     /// The lane answers a failed call with its text only. A call that
     /// crashed the instance has set `crashed` by then, and its text is the
     /// one line the footer shows. Anything else is the gadget's own error.
-    fn run_alone(&self, call: &str, event: Event) -> anyhow::Result<GadgetUpdate> {
+    fn run_alone(
+        &self,
+        call: &str,
+        event: Event,
+        stamp: Option<crate::gadgets::UserStamp>,
+    ) -> anyhow::Result<GadgetUpdate> {
         let (Some(instance), Some(lane)) = (self.current_instance(), self.slot.lane()) else {
             self.log_dispatched_while_disabled(&format!("{call}()"));
             anyhow::bail!("{call}() called on disabled gadget");
         };
-        let queued = Queued { event, stamp: None };
+        let queued = Queued { event, stamp };
         lane.run_awaited(queued, instance.call_limit())
             .map_err(|error| self.lane_failure(call, error))
     }
@@ -1260,7 +1269,11 @@ impl Gadget for WasmGadgetBridge {
     /// The text of the `show-message` effect is the failure the action
     /// reports; no other effect has a place on a settings page.
     fn settings_action(&self, item: &str) -> anyhow::Result<crate::gadgets::SettingsActionReply> {
-        let update = self.run_alone("settings_action", Event::SettingsAction(item.to_owned()))?;
+        let update = self.run_alone(
+            "settings_action",
+            Event::SettingsAction(item.to_owned()),
+            None,
+        )?;
         let message = outcome_of(update.effects, &self.console)
             .effects
             .into_iter()
@@ -1318,7 +1331,19 @@ impl Gadget for WasmGadgetBridge {
     /// Sends the press to the guest's `gadget-events.update` (ADR 77) and
     /// returns the effects it answers with.
     fn handle_shortcut(&self, shortcut_id: &str) -> anyhow::Result<NativeOutcome> {
-        let update = self.run_alone("handle_shortcut", Event::Shortcut(shortcut_id.to_owned()))?;
+        self.handle_shortcut_stamped(shortcut_id, None)
+    }
+
+    fn handle_shortcut_stamped(
+        &self,
+        shortcut_id: &str,
+        stamp: Option<crate::gadgets::UserStamp>,
+    ) -> anyhow::Result<NativeOutcome> {
+        let update = self.run_alone(
+            "handle_shortcut",
+            Event::Shortcut(shortcut_id.to_owned()),
+            stamp,
+        )?;
         Ok(outcome_of(update.effects, &self.console))
     }
 
@@ -1412,7 +1437,15 @@ impl ErasedSearch for WasmGadgetBridge {
     }
 
     fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
-        let update = self.run_alone("execute", Event::Action(command.to_owned()))?;
+        self.execute_stamped(command, None)
+    }
+
+    fn execute_stamped(
+        &self,
+        command: &str,
+        stamp: Option<crate::gadgets::UserStamp>,
+    ) -> anyhow::Result<NativeOutcome> {
+        let update = self.run_alone("execute", Event::Action(command.to_owned()), stamp)?;
         Ok(outcome_of(update.effects, &self.console))
     }
 
@@ -1832,12 +1865,17 @@ mod tests {
 
     /// Collects what the host would send to the launcher.
     /// A gadget id, the stamp value and the effects one `apply` carried.
-    type Applied = (String, Option<u64>, Vec<Effect>);
+    type Applied = (String, Option<crate::gadgets::UserStamp>, Vec<Effect>);
 
     struct RecordingSink(Mutex<std::sync::mpsc::Sender<Applied>>);
 
     impl crate::gadgets::GadgetEffectSink for RecordingSink {
-        fn apply(&self, gadget_id: &str, stamp: Option<u64>, effects: Vec<Effect>) {
+        fn apply(
+            &self,
+            gadget_id: &str,
+            stamp: Option<crate::gadgets::UserStamp>,
+            effects: Vec<Effect>,
+        ) {
             self.0
                 .lock()
                 .expect("the sink lock is never poisoned")
@@ -2056,6 +2094,10 @@ mod tests {
             website_metadata: Some(Arc::new(crate::caps::WebsiteMetadataCap::new(Arc::new(
                 service,
             )))),
+            http: Some(Arc::new(crate::caps::HttpCap::with_client(
+                vec!["*".into()],
+                Arc::new(crate::network::Http::new()),
+            ))),
             ..test_caps_inner()
         });
         let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
@@ -2085,6 +2127,33 @@ mod tests {
         assert_eq!(gadget, "async-gadget");
         assert_eq!(stamp, None);
         assert_eq!(effects, vec![Effect::RefreshSearch]);
+    }
+
+    #[test]
+    fn a_stamped_action_lends_its_stamp_to_the_request_it_starts() {
+        let server = httpmock::MockServer::start();
+        let _page = server.mock(|when, then| {
+            when.method(httpmock::Method::GET);
+            then.status(200);
+        });
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, receiver) = async_bridge(tmp.path());
+        let stamp = crate::gadgets::UserStamp {
+            value: 7,
+            user_event_at: std::time::Instant::now(),
+        };
+        let command =
+            serde_json::json!({ "Do": format!("http-dismiss:{}", server.url("/")) }).to_string();
+
+        crate::gadgets::ErasedSearch::execute_stamped(&bridge, &command, Some(stamp))
+            .expect("the action runs");
+
+        let (gadget, applied, effects) = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the dismiss of the finished request arrives");
+        assert_eq!(gadget, "async-gadget");
+        assert_eq!(applied, Some(stamp));
+        assert_eq!(effects, vec![Effect::Dismiss]);
     }
 
     /// What is left of a gadget whose enable failed after its guest started.

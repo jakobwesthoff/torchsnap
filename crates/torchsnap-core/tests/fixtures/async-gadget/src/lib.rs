@@ -113,6 +113,10 @@ impl AsyncGadget {
                     Msg::Done(format!("twice {first}, {second}"))
                 })
             }
+            "http-dismiss" => {
+                let url = argument.to_owned();
+                Cmd::task("http", async move { Msg::Done(format!("fetched {}", get(&url).await)) })
+            }
             "sleep-then-http" => {
                 let url = argument.to_owned();
                 Cmd::task("sleep-then", async move {
@@ -208,6 +212,7 @@ impl Gadget for AsyncGadget {
                 self.log.push(text.clone());
                 match text.as_str() {
                     "slept" => Cmd::dismiss(),
+                    fetched if fetched.starts_with("fetched ") => Cmd::dismiss(),
                     "slept refresh" => Cmd::refresh_search(),
                     "first rejected" => Cmd::task("second", async {
                         let _ = time::sleep(HOUR).await;

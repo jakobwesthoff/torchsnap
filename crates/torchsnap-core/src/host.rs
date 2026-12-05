@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::error::{Cause, Chain, SharedError};
+use crate::gadgets::UserStamp;
 use crate::shortcuts::Shortcut;
 
 /// What a host service could not do. The variant says which service
@@ -159,6 +160,32 @@ pub trait HostServices: Send + Sync + 'static {
     ) -> Result<BTreeMap<String, SharedError>, HostError>;
 
     fn emit(&self, event: HostEvent);
+
+    // -------------------------------------------------------
+    // User interaction
+    // -------------------------------------------------------
+
+    /// The user interaction a press of a gadget's global shortcut is. The
+    /// host numbers every interaction with the launcher, and the press
+    /// counts as one. The stamp rides on the call the gadget runs for the
+    /// press and on the requests it starts, so a request that finishes
+    /// within [`UserStamp::LIFETIME`] may still dismiss the launcher. `None`
+    /// when the host keeps no count.
+    fn interaction_stamp(&self) -> Option<UserStamp>;
+
+    /// Effects a gadget's background call asked for and the core let
+    /// through: `dismiss`, `show-message`. `stamp` is the interaction the
+    /// call descends from, `None` once it is older than
+    /// [`UserStamp::LIFETIME`] or when there never was one. The host acts
+    /// on an effect only while the launcher is on screen, and on a
+    /// `dismiss` only while no later interaction happened. May be called
+    /// from any thread.
+    fn apply_gadget_effects(
+        &self,
+        gadget_id: &str,
+        stamp: Option<UserStamp>,
+        effects: Vec<torchsnap_gadget_ui::Effect>,
+    );
 }
 
 #[cfg(test)]
@@ -262,6 +289,8 @@ pub(crate) mod testing {
         pub register_script: Mutex<Option<RegisterScript>>,
         /// How many times `register_shortcuts` was called.
         pub register_calls: std::sync::atomic::AtomicUsize,
+        /// What `interaction_stamp` answers.
+        pub stamp: Mutex<Option<UserStamp>>,
     }
 
     pub(crate) type RegisterScript = Arc<dyn Fn(usize) -> RegisterBehaviour + Send + Sync>;
@@ -290,6 +319,7 @@ pub(crate) mod testing {
                 directory_error: Mutex::default(),
                 register_script: Mutex::default(),
                 register_calls: std::sync::atomic::AtomicUsize::new(0),
+                stamp: Mutex::default(),
             }
         }
 
@@ -419,6 +449,24 @@ pub(crate) mod testing {
         }
         fn emit(&self, event: HostEvent) {
             self.record(format!("emit {event:?}"));
+        }
+        fn interaction_stamp(&self) -> Option<UserStamp> {
+            *self.stamp.lock().expect("not poisoned")
+        }
+        fn apply_gadget_effects(
+            &self,
+            gadget_id: &str,
+            stamp: Option<UserStamp>,
+            effects: Vec<torchsnap_gadget_ui::Effect>,
+        ) {
+            let names: Vec<_> = effects
+                .iter()
+                .map(torchsnap_gadget_ui::Effect::name)
+                .collect();
+            self.record(format!(
+                "apply_gadget_effects {gadget_id} {:?} {names:?}",
+                stamp.map(|stamp| stamp.value)
+            ));
         }
     }
 }
