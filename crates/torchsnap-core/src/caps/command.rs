@@ -41,6 +41,19 @@ const MAX_COMMAND_TIMEOUT_MS: u64 = 30 * 60 * 1_000;
 const DEFAULT_COMMAND_OUTPUT_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_COMMAND_OUTPUT_BYTES: u64 = 64 * 1024 * 1024;
 
+/// The longest a command of a rule may run: the rule's `timeout-ms-max`
+/// cut to the host maximum. The install review shows this value.
+pub(crate) fn timeout_ceiling_ms(rule: Option<u32>) -> u64 {
+    rule.map_or(u64::MAX, u64::from).min(MAX_COMMAND_TIMEOUT_MS)
+}
+
+/// The most output per stream a command of a rule may keep: the rule's
+/// `max-output-bytes` cut to the host maximum. The install review shows
+/// this value.
+pub(crate) fn output_ceiling_bytes(rule: Option<u64>) -> u64 {
+    rule.unwrap_or(u64::MAX).min(MAX_COMMAND_OUTPUT_BYTES)
+}
+
 /// Resolve the effective command timeout from the gadget-requested
 /// value: default when unset, clamped to the rule's ceiling and the host
 /// maximum.
@@ -48,8 +61,7 @@ fn resolve_timeout_ms(requested: Option<u32>, rule: &argv_matcher::RuleBounds) -
     requested
         .map(|v| v as u64)
         .unwrap_or(DEFAULT_COMMAND_TIMEOUT_MS)
-        .min(rule.timeout_ms_max.map_or(u64::MAX, u64::from))
-        .min(MAX_COMMAND_TIMEOUT_MS)
+        .min(timeout_ceiling_ms(rule.timeout_ms_max))
 }
 
 /// Resolve the effective output-size cap from the gadget-requested
@@ -58,8 +70,7 @@ fn resolve_timeout_ms(requested: Option<u32>, rule: &argv_matcher::RuleBounds) -
 fn resolve_max_output_bytes(requested: Option<u64>, rule: &argv_matcher::RuleBounds) -> u64 {
     requested
         .unwrap_or(DEFAULT_COMMAND_OUTPUT_BYTES)
-        .min(rule.max_output_bytes.unwrap_or(u64::MAX))
-        .min(MAX_COMMAND_OUTPUT_BYTES)
+        .min(output_ceiling_bytes(rule.max_output_bytes))
 }
 
 /// Refuse stdin over the rule's ceiling. Unlike a timeout or an output cap
@@ -1715,6 +1726,31 @@ mod tests {
         assert_eq!(
             resolve_timeout_ms(Some(u32::MAX), &rule),
             MAX_COMMAND_TIMEOUT_MS
+        );
+    }
+
+    #[test]
+    fn the_timeout_ceiling_is_the_rules_bound_cut_to_the_host_maximum() {
+        assert_eq!(timeout_ceiling_ms(None), MAX_COMMAND_TIMEOUT_MS);
+        assert_eq!(timeout_ceiling_ms(Some(5_000)), 5_000);
+        assert_eq!(
+            timeout_ceiling_ms(Some(MAX_COMMAND_TIMEOUT_MS as u32)),
+            MAX_COMMAND_TIMEOUT_MS
+        );
+        assert_eq!(timeout_ceiling_ms(Some(u32::MAX)), MAX_COMMAND_TIMEOUT_MS);
+    }
+
+    #[test]
+    fn the_output_ceiling_is_the_rules_bound_cut_to_the_host_maximum() {
+        assert_eq!(output_ceiling_bytes(None), MAX_COMMAND_OUTPUT_BYTES);
+        assert_eq!(output_ceiling_bytes(Some(1024)), 1024);
+        assert_eq!(
+            output_ceiling_bytes(Some(MAX_COMMAND_OUTPUT_BYTES)),
+            MAX_COMMAND_OUTPUT_BYTES
+        );
+        assert_eq!(
+            output_ceiling_bytes(Some(u64::MAX)),
+            MAX_COMMAND_OUTPUT_BYTES
         );
     }
 
