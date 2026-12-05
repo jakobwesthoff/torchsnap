@@ -13,6 +13,7 @@ use torchsnap_core::gadget_install::review::Change;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::button::{Button, ButtonSize, ButtonVariant};
 use torchsnap_ui::controls::copy_button::CopyButton;
+use torchsnap_ui::controls::disclosure::Disclosure;
 use torchsnap_ui::overlay::modal::Modal;
 use torchsnap_ui::theme;
 
@@ -259,6 +260,18 @@ fn group_block(group: &PermissionGroup, show_changes: bool, cx: &App) -> AnyElem
     }
     for entry in &group.entries {
         lines = lines.child(entry_block(entry, show_changes, cx));
+    }
+    if !group.other_systems.is_empty() {
+        // Grants for paths that exist on another system only stay out of
+        // the way, but a reviewer can still read them.
+        let mut other = Disclosure::new(
+            SharedString::from(format!("other-systems-{}", group.title)),
+            format!("+{} for other systems", group.other_systems.len()),
+        );
+        for entry in &group.other_systems {
+            other = other.child(entry_block(entry, show_changes, cx));
+        }
+        lines = lines.child(other);
     }
     let mut row = div()
         .id(SharedString::from(format!(

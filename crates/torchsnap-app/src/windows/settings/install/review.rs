@@ -519,4 +519,28 @@ mod tests {
         let view = describe(&ready(&bare, None, &InstallDecision::Fresh));
         assert_eq!(reviewed(&view).identity.description, None);
     }
+
+    #[test]
+    fn grants_for_paths_of_another_system_are_set_aside_in_their_group() {
+        let extra = r#"
+            [permissions.filesystem]
+            read = ["${home}/notes/**", "C:\\Users\\jane\\notes\\**"]
+        "#;
+        let view = describe(&ready(
+            &manifest("1.0.0", extra),
+            None,
+            &InstallDecision::Fresh,
+        ));
+        let files = reviewed(&view)
+            .groups
+            .iter()
+            .find(|group| group.id == GroupId::Files)
+            .expect("a files group");
+        assert_eq!(files.entries.len(), 1, "the macOS path is listed");
+        assert_eq!(
+            files.other_systems.len(),
+            1,
+            "the Windows path is set aside"
+        );
+    }
 }
