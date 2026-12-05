@@ -174,11 +174,33 @@ pub(crate) fn start_gadget(
     running: &AtomicBool,
     failures: &EnableFailures,
 ) -> bool {
+    start_with(gadget, active, running, failures, || {})
+}
+
+/// [`start_gadget`] with a step that runs once `running` is set, for a
+/// test to put a crash exactly there.
+fn start_with(
+    gadget: &dyn Gadget,
+    active: &AtomicBool,
+    running: &AtomicBool,
+    failures: &EnableFailures,
+    after_enable: impl FnOnce(),
+) -> bool {
     let failed = enable_gadget(gadget, active, failures);
-    if !failed && active.load(Ordering::SeqCst) {
-        running.store(true, Ordering::SeqCst);
+    if failed {
+        return true;
     }
-    failed
+
+    // `running` is set before `active` is read. A crash clears both, so a
+    // crash after the store is seen by the read, and a crash before it has
+    // cleared `active` already. Reading first would leave a window in
+    // which the store puts `running` back after the crash cleared it.
+    running.store(true, Ordering::SeqCst);
+    after_enable();
+    if !active.load(Ordering::SeqCst) {
+        running.store(false, Ordering::SeqCst);
+    }
+    false
 }
 
 /// Apply a change of the stored `enabled.<id>` setting to the gadget:
@@ -783,6 +805,27 @@ mod tests {
         let failed = start_gadget(&gadget, &active, &running, &EnableFailures::default());
 
         assert!(failed);
+        assert!(!running.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_crash_right_after_enable_returned_leaves_the_gadget_not_running() {
+        let gadget = TestGadget::new();
+        let active = AtomicBool::new(true);
+        let running = AtomicBool::new(false);
+
+        // What the crash hook does: switch off and clear `running`.
+        start_with(
+            &gadget,
+            &active,
+            &running,
+            &EnableFailures::default(),
+            || {
+                active.store(false, Ordering::SeqCst);
+                running.store(false, Ordering::SeqCst);
+            },
+        );
+
         assert!(!running.load(Ordering::SeqCst));
     }
 

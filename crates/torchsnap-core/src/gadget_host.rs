@@ -2809,7 +2809,6 @@ pub(super) mod tests {
         use serde_json::json;
 
         use super::*;
-        use crate::settings::FileSettingsStore;
 
         // ---------------------------------------------------
         // Recording gadget with one-shot gates
@@ -2859,6 +2858,19 @@ pub(super) mod tests {
                     release: release_tx,
                 },
             )
+        }
+
+        /// Spins until `condition` holds, failing after [`GATE_TIMEOUT`]
+        /// instead of hanging the test binary.
+        fn wait_until(what: &str, condition: impl Fn() -> bool) {
+            let deadline = std::time::Instant::now() + GATE_TIMEOUT;
+            while !condition() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{what} did not happen within 10 s"
+                );
+                std::thread::yield_now();
+            }
         }
 
         fn pass(gate: &Mutex<Option<Gate>>) {
@@ -3644,8 +3656,24 @@ pub(super) mod tests {
             let enabler = f.submit_on_thread(SlotChange::Enabled, json!(true));
             control.wait_until_started();
             let slot = Arc::clone(&f.slot);
-            let quitter = std::thread::spawn(move || disable_slots(std::slice::from_ref(&*slot)));
+            let (quit_done, quit_finished) = std_mpsc::channel();
+            let quitter = std::thread::spawn(move || {
+                disable_slots(std::slice::from_ref(&*slot));
+                quit_done.send(()).expect("the test waits for the quit");
+            });
+            // The quit has begun once the slot takes no more changes; it
+            // then waits for the lifecycle lock the enable holds.
+            wait_until("the quit begins", || {
+                f.slot.shutting_down.load(Ordering::SeqCst)
+            });
+            assert!(
+                quit_finished.try_recv().is_err(),
+                "the quit waits for the enable in flight"
+            );
             control.release();
+            quit_finished
+                .recv_timeout(GATE_TIMEOUT)
+                .expect("the quit did not finish within 10 s");
             enabler.join().expect("the enabler finishes");
             quitter.join().expect("the quit finishes");
 
@@ -3846,38 +3874,13 @@ pub(super) mod tests {
             assert!(!f.slot.is_active());
             assert_eq!(f.store.get("enabled.recorder"), Some(json!(false)));
             assert_eq!(f.crashes.snapshot().len(), 1);
-        }
-
-        #[test]
-        fn a_crash_stays_off_after_a_restart() {
-            let dir = tempfile::tempdir().expect("tempdir");
-            let path = dir.path().join("settings.json");
-            let store = Arc::new(FileSettingsStore::open(&path).expect("opens settings"));
-            store.set("enabled.recorder", json!(true));
-            let gadget = Arc::new(RecordingGadget::default());
-            let (shortcut_signal, _unread) = mpsc::channel(1);
-            let _slot = GadgetSlot::new(
-                Arc::clone(&gadget) as Arc<dyn Gadget>,
-                GadgetSourceKind::Builtin,
-                SlotLinks {
-                    failures: Arc::new(EnableFailures::default()),
-                    crashes: Arc::new(CrashNotes::default()),
-                    store: Arc::clone(&store) as Arc<dyn SettingsStore>,
-                    shortcut_signal,
-                },
-                Collector::new(false).log(),
+            assert_eq!(f.store.save_count(), 1, "the save was tried once");
+            assert!(
+                f.store
+                    .entries()
+                    .contains(&("enabled.recorder".to_string(), json!(false))),
+                "the next save writes the switch the failed one held in memory"
             );
-
-            let hook = gadget
-                .crash_hook
-                .lock()
-                .expect("not poisoned")
-                .clone()
-                .expect("the host installed a crash hook");
-            hook("unreachable".to_string());
-
-            let reopened = FileSettingsStore::open(&path).expect("reopens settings");
-            assert_eq!(reopened.get("enabled.recorder"), Some(json!(false)));
         }
     }
 }
@@ -3951,7 +3954,12 @@ mod host_services_tests {
     }
 
     fn fixture() -> Fixture {
-        let dir = tempfile::tempdir().expect("tempdir");
+        fixture_in(tempfile::tempdir().expect("tempdir"))
+    }
+
+    /// A fixture over `dir`: its `settings.json`, if a run left one, is
+    /// what the host reads.
+    fn fixture_in(dir: tempfile::TempDir) -> Fixture {
         let store: Arc<dyn SettingsStore> = Arc::new(
             FileSettingsStore::open(dir.path().join("settings.json")).expect("opens settings"),
         );
@@ -4008,9 +4016,55 @@ mod host_services_tests {
     // A registered gadget that crashes
     // -------------------------------------------------------
 
-    /// A gadget that hands the crash hook the host installed to the test.
+    /// A gadget that hands the crash hook the host installed to the test
+    /// and reports each `enable()`.
     struct CrashingGadget {
         hook: Arc<std::sync::Mutex<Option<crate::gadgets::CrashHook>>>,
+        enables: Arc<std::sync::atomic::AtomicUsize>,
+        enabled: std::sync::Mutex<std::sync::mpsc::Sender<()>>,
+    }
+
+    /// What the test keeps of a [`CrashingGadget`] the host owns.
+    struct CrashingProbe {
+        hook: Arc<std::sync::Mutex<Option<crate::gadgets::CrashHook>>>,
+        enables: Arc<std::sync::atomic::AtomicUsize>,
+        enabled: std::sync::mpsc::Receiver<()>,
+    }
+
+    fn crashing_gadget() -> (CrashingGadget, CrashingProbe) {
+        let hook = Arc::new(std::sync::Mutex::new(None));
+        let enables = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (enabled_tx, enabled_rx) = std::sync::mpsc::channel();
+        (
+            CrashingGadget {
+                hook: Arc::clone(&hook),
+                enables: Arc::clone(&enables),
+                enabled: std::sync::Mutex::new(enabled_tx),
+            },
+            CrashingProbe {
+                hook,
+                enables,
+                enabled: enabled_rx,
+            },
+        )
+    }
+
+    impl CrashingProbe {
+        /// Call the hook the host installed, as the gadget does when it
+        /// crashed.
+        fn crash(&self, cause: &str) -> bool {
+            let hook = self
+                .hook
+                .lock()
+                .expect("not poisoned")
+                .clone()
+                .expect("the host installed a crash hook");
+            hook(cause.to_string())
+        }
+
+        fn enables(&self) -> usize {
+            self.enables.load(Ordering::SeqCst)
+        }
     }
 
     impl ErasedSearch for CrashingGadget {
@@ -4024,16 +4078,23 @@ mod host_services_tests {
             "crasher"
         }
 
+        fn enable(&self) -> anyhow::Result<()> {
+            self.enables.fetch_add(1, Ordering::SeqCst);
+            crate::best_effort::discard(
+                self.enabled.lock().expect("not poisoned").send(()),
+                "a test that does not wait for the start drops the receiver",
+            );
+            Ok(())
+        }
+
         fn set_crash_hook(&self, hook: crate::gadgets::CrashHook) {
             *self.hook.lock().expect("not poisoned") = Some(hook);
         }
     }
 
-    #[test]
-    fn a_registered_gadget_that_crashes_is_off_in_the_store_and_noted_by_the_host() {
-        let mut fixture = fixture();
-        let hook = Arc::new(std::sync::Mutex::new(None));
-        let handed_out = Arc::clone(&hook);
+    /// Registers a [`CrashingGadget`] on the host of `fixture`.
+    fn register_crasher(fixture: &mut Fixture) -> CrashingProbe {
+        let (gadget, probe) = crashing_gadget();
         fixture
             .host
             .register_with_caps(
@@ -4041,20 +4102,22 @@ mod host_services_tests {
                 vec![],
                 &fixture.context(),
                 None,
-                move |_caps| Ok(CrashingGadget { hook: handed_out }),
+                move |_caps| Ok(gadget),
                 GadgetSourceKind::Builtin,
             )
             .expect("registers");
+        probe
+    }
+
+    #[test]
+    fn a_registered_gadget_that_crashes_is_off_in_the_store_and_noted_by_the_host() {
+        let mut fixture = fixture();
+        let probe = register_crasher(&mut fixture);
         fixture
             .store
             .set("enabled.crasher", serde_json::json!(true));
 
-        let crash = hook
-            .lock()
-            .expect("not poisoned")
-            .clone()
-            .expect("the host installed a crash hook");
-        crash("wasm trap: unreachable".to_string());
+        assert!(probe.crash("wasm trap: unreachable"));
 
         assert_eq!(
             fixture.host.crashes().get("crasher").map(String::as_str),
@@ -4065,6 +4128,52 @@ mod host_services_tests {
             Some(serde_json::json!(false))
         );
         assert!(fixture.host.enable_failures().is_empty());
+    }
+
+    /// Runs `start` of a host over `fixture` the way the app does and
+    /// returns the host.
+    fn started(mut fixture: Fixture) -> Arc<GadgetHost> {
+        let context = fixture.context();
+        fixture.host.initialize_and_start(context);
+        let host = Arc::new(fixture.host);
+        host.start_gadgets();
+        host
+    }
+
+    #[test]
+    fn a_gadget_that_crashed_stays_off_when_the_host_starts_again() {
+        let mut first = fixture();
+        let crashed = register_crasher(&mut first);
+        first.store.set("enabled.crasher", serde_json::json!(true));
+        assert!(crashed.crash("wasm trap: unreachable"));
+
+        // The next run reads the settings file the crash saved.
+        let Fixture {
+            _dir, host, store, ..
+        } = first;
+        drop((host, store));
+        let mut second = fixture_in(_dir);
+        let again = register_crasher(&mut second);
+        let _host = started(second);
+
+        assert_eq!(again.enables(), 0, "a gadget that is off is not started");
+    }
+
+    #[test]
+    fn a_gadget_that_is_on_starts_when_the_host_starts() {
+        let mut fixture = fixture();
+        let probe = register_crasher(&mut fixture);
+        fixture
+            .store
+            .set("enabled.crasher", serde_json::json!(true));
+        let _host = started(fixture);
+
+        probe
+            .enabled
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the gadget did not start within 10 s");
+
+        assert_eq!(probe.enables(), 1);
     }
 
     // -------------------------------------------------------

@@ -130,6 +130,7 @@ impl Gadget for SystemPreferencesGadget {
     }
 
     // `disable()` is the default no-op, so quit does not wait for `enable()`.
+    // A gadget that gains a `disable()` must drop this override.
     fn has_disable(&self) -> bool {
         false
     }
