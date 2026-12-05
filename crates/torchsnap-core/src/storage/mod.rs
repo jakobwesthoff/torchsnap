@@ -22,6 +22,7 @@ pub use guest_sql::{
     SqlMemoryBound,
 };
 // TODO(re-export): add `SqlRow` here when callers outside this module need direct row access.
+pub(crate) use sql_storage::RowTooLarge;
 #[cfg(test)]
 pub(crate) use sql_storage::raw_connection;
 pub use sql_storage::{SqlStorage, SqlTransaction, SqlValue, StatementBounds};

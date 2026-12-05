@@ -137,15 +137,39 @@ interface sql-storage {
     blob(list<u8>),
   }
 
+  /// Why a statement or a connection failed. A statement that ran past
+  /// its time limit, and a database that needed more memory than a gadget
+  /// may use, are no case of this: they end the call.
+  variant sql-error {
+    /// The database has no room left: the disk is full, or the gadget's
+    /// size bound is reached.
+    full,
+    /// The statement, or a value of it, is longer than SQLite or the host
+    /// allows, or it compiles to more instructions than a statement may.
+    too-large,
+    /// Another connection holds the database and the statement waited as
+    /// long as it may.
+    busy,
+    /// A constraint failed. The text is SQLite's and names it.
+    constraint(string),
+    /// The statement does not parse, names what does not exist, is more
+    /// than one statement, has the wrong number of parameters, or is one
+    /// the host does not run for a gadget.
+    invalid-statement(string),
+    /// A failure no case above names, with its text. Also a connection
+    /// asked for while the gadget's database is not open.
+    other(string),
+  }
+
   resource sql-handle {
     /// Execute a statement that modifies data (INSERT,
     /// UPDATE, DELETE). Returns the number of rows
     /// affected.
-    execute: func(sql: string, params: list<sql-value>) -> result<u64, string>;
+    execute: func(sql: string, params: list<sql-value>) -> result<u64, sql-error>;
     /// Execute a SELECT and return all matching rows. Each
     /// row is a list of column values matching the SELECT's
     /// column order.
-    query: func(sql: string, params: list<sql-value>) -> result<list<list<sql-value>>, string>;
+    query: func(sql: string, params: list<sql-value>) -> result<list<list<sql-value>>, sql-error>;
     /// Rebuild the database without the free pages that deleted
     /// rows left, so the file shrinks. The host runs SQLite's
     /// `VACUUM` under the call's time limit, the same as a
@@ -153,17 +177,19 @@ interface sql-storage {
     /// `query.answer`. Fails inside an open transaction. Takes time and
     /// temporary disk space in proportion to the database, and the
     /// copy back into the file is a step no time limit stops.
-    vacuum: func() -> result<_, string>;
+    vacuum: func() -> result<_, sql-error>;
   }
 
   /// Obtain a connection handle to the gadget's database.
   /// The host initializes the database (file creation,
   /// migrations) before the guest's `enable()` runs, so
-  /// this always succeeds for gadgets that declare
-  /// `[storage.sql]` in their manifest. The handle is
-  /// released automatically via WIT resource drop semantics
-  /// when the gadget lets it go out of scope.
-  connection: func() -> sql-handle;
+  /// this succeeds for gadgets that declare `[storage.sql]` in their
+  /// manifest; for an instance that has no open database it is
+  /// `sql-error.other`. The handle is released automatically via WIT
+  /// resource drop semantics when the gadget lets it go out of scope.
+  /// A gadget that holds more handles than the host's table takes is
+  /// stopped, as with any other resource.
+  connection: func() -> result<sql-handle, sql-error>;
 }
 
 /// Gadget-scoped frecency tracking.

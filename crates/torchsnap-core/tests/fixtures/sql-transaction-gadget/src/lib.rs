@@ -32,7 +32,12 @@ use torchsnap::gadget::tree::Tree;
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse};
 use torchsnap::gadget::ui_types::Effect;
-use torchsnap::host::sql_storage::{SqlHandle, SqlValue, connection};
+use torchsnap::host::sql_storage::{SqlError, SqlHandle, SqlValue, connection};
+
+/// The error as the text a probe reports.
+fn text(error: SqlError) -> String {
+    format!("{error:?}")
+}
 
 struct SqlTransactionPlugin;
 
@@ -40,20 +45,23 @@ export!(SqlTransactionPlugin);
 
 /// `BEGIN` and one insert into `items`, with no `COMMIT` after it.
 fn leave_transaction_open(db: &SqlHandle, name: &str) -> Result<(), String> {
-    db.execute("BEGIN", &[])?;
+    db.execute("BEGIN", &[]).map_err(text)?;
     db.execute(
         "INSERT INTO items (name) VALUES (?)",
         &[SqlValue::Text(name.to_owned())],
-    )?;
+    )
+    .map_err(text)?;
     Ok(())
 }
 
 impl LifecycleGuest for SqlTransactionPlugin {
     fn enable() -> Result<(), String> {
-        let db = connection();
+        let db = connection().map_err(text)?;
         // The flag is taken before the transaction starts, so it is gone
         // whatever happens to the transaction, and the next enable runs.
-        let taken = db.execute("DELETE FROM control WHERE flag = 'fail-enable'", &[])?;
+        let taken = db
+            .execute("DELETE FROM control WHERE flag = 'fail-enable'", &[])
+            .map_err(text)?;
         if taken > 0 {
             leave_transaction_open(&db, "from a failed enable")?;
             return Err("asked to fail with a transaction open".to_owned());
@@ -86,17 +94,21 @@ impl QueryGuest for SqlTransactionPlugin {
 /// action and read `Ok` as one `show-message` effect and `Err` as the
 /// update's error.
 fn probe(method: String, payload: String) -> Result<String, String> {
-    let db = connection();
+    let db = connection().map_err(text)?;
     match method.as_str() {
         // The payload is a query of the test's own, so a test can make
         // the gadget run any statement within a call.
-        "run" => Ok(db.query(&payload, &[])?.len().to_string()),
+        "run" => Ok(db.query(&payload, &[]).map_err(text)?.len().to_string()),
         "begin" => {
-            db.execute("BEGIN", &[])?;
-            db.execute("ROLLBACK", &[])?;
+            db.execute("BEGIN", &[]).map_err(text)?;
+            db.execute("ROLLBACK", &[]).map_err(text)?;
             Ok("began".to_owned())
         }
-        "count" => match db.query("SELECT count(*) FROM items", &[])?.as_slice() {
+        "count" => match db
+            .query("SELECT count(*) FROM items", &[])
+            .map_err(text)?
+            .as_slice()
+        {
             [row] => match row.as_slice() {
                 [SqlValue::Integer(count)] => Ok(count.to_string()),
                 other => Err(format!("unexpected row {other:?}")),
@@ -108,7 +120,7 @@ fn probe(method: String, payload: String) -> Result<String, String> {
 }
 
 fn execute(command: String) -> Result<Vec<Effect>, String> {
-    let db = connection();
+    let db = connection().map_err(text)?;
     match command.as_str() {
         "open" => leave_transaction_open(&db, "from a call that returned")?,
         "open-and-trap" => {

@@ -17,6 +17,7 @@
 #![cfg(not(target_family = "wasm"))]
 
 pub mod confine;
+pub mod failure;
 pub mod internal_index;
 pub mod limits;
 pub mod migrate;

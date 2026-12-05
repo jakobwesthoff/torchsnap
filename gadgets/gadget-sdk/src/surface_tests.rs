@@ -239,13 +239,7 @@ const TESTING_SOURCES: [(&str, &str); 7] = [
 
 /// Items of private modules that are `pub` for the crate's own code and
 /// that the crate does not re-export, each with the reason.
-const NOT_EXPORTED: [(&str, &str); 1] = [(
-    "sql_storage.rs",
-    // The typed `sql-error` of the next step gives `sql_storage` its own
-    // `SqlValue`, `SqlHandle` and `Row`; until then it re-exports the
-    // generated ones (plan 14.11).
-    "pub use crate::imports::sql_storage::{SqlHandle, SqlValue, connection};",
-)];
+const NOT_EXPORTED: [(&str, &str); 0] = [];
 
 #[test]
 fn no_public_item_of_the_sdk_shows_a_generated_type() {

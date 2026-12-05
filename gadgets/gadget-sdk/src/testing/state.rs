@@ -176,6 +176,8 @@ pub(crate) struct State {
     /// The starts the test made fail, oldest first: each refuses the next
     /// start of its kind.
     pub refusals: Vec<(super::RequestKind, StartError)>,
+    /// The statements the test made fail, oldest first.
+    pub sql_failures: Vec<crate::torchsnap::host::sql_storage::SqlError>,
 }
 
 impl Default for State {
@@ -211,6 +213,7 @@ impl Default for State {
             allow_repairs: false,
             repairs: Vec::new(),
             refusals: Vec::new(),
+            sql_failures: Vec::new(),
         }
     }
 }

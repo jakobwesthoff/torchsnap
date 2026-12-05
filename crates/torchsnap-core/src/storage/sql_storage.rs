@@ -209,7 +209,7 @@ fn value_len(value: rusqlite::types::ValueRef<'_>) -> usize {
 /// collect.
 #[derive(Debug, thiserror::Error)]
 #[error("the result is larger than {0} bytes")]
-struct RowTooLarge(usize);
+pub(crate) struct RowTooLarge(usize);
 
 /// How much of a statement's result cap a row may still take.
 #[derive(Clone, Copy)]

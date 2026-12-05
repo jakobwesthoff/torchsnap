@@ -215,6 +215,15 @@ impl Fakes {
         state::with(|s| s.website.insert(domain.to_owned(), result.into()));
     }
 
+    // ---- sql ------------------------------------------------
+
+    /// Make the next statement of the gadget fail with `error`, as the host
+    /// does for what a test cannot make SQLite do (`busy`, `full`). One call
+    /// fails one `execute`, `query` or `vacuum`.
+    pub fn fail_next_sql(&self, error: crate::sql_storage::SqlError) {
+        state::with(|s| s.sql_failures.push(error.into()));
+    }
+
     // ---- requests -----------------------------------------
 
     /// Make the next start of `kind` fail with `error`. One call refuses

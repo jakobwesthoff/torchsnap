@@ -604,6 +604,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   HTTP request is an `http::Request` and a started command has
   `command::CommandOptions`. `sql_storage` follows with the typed SQL
   errors.
+- For gadget authors: a failed SQL call says why. `sql-handle.execute`,
+  `query` and `vacuum` fail with a `sql-error` (`full`, `too-large`,
+  `busy`, `constraint`, `invalid-statement`, `other`) instead of text, and
+  `connection` returns an error, where it ended the call before, when the
+  gadget has no open database. In the Rust SDK `sql_storage` has its own
+  `SqlValue` and `SqlError`, `Fakes::fail_next_sql` makes the next
+  statement fail with a case a test cannot make SQLite give, such as
+  `busy`, and the fake and the host classify a failure with the same
+  function.
 - The install review and the gadget cards in Settings no longer list
   reading a gadget's own settings or usage history.
 - Uninstalling a gadget also deletes the usage history Torchsnap kept

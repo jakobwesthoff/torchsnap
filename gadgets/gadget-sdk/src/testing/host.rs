@@ -704,7 +704,7 @@ pub mod website_metadata {
 }
 
 pub mod sql_storage {
-    pub use crate::torchsnap::host::sql_storage::SqlValue;
+    pub use crate::torchsnap::host::sql_storage::{SqlError, SqlValue};
 
     use std::rc::Rc;
 
@@ -755,20 +755,31 @@ pub mod sql_storage {
 
     /// The host refuses to load a gadget that imports the service without
     /// a `[storage.sql]` table, so a call without the grant is an error.
-    fn granted() -> Result<(), String> {
+    fn granted() -> Result<(), SqlError> {
         if super::limited(|p| !p.sql_storage) == Some(true) {
-            return Err("gadget manifest declares no [storage.sql] table".to_owned());
+            return Err(SqlError::Other(
+                "gadget manifest declares no [storage.sql] table".to_owned(),
+            ));
         }
         Ok(())
+    }
+
+    /// The failure the test asked for the next statement, if any.
+    fn injected() -> Result<(), SqlError> {
+        let failure =
+            state::with(|s| (!s.sql_failures.is_empty()).then(|| s.sql_failures.remove(0)));
+        failure.map_or(Ok(()), Err)
     }
 
     /// What the host asks after a statement that changed the schema: whether
     /// an index or a trigger sits on an internal table of a full-text table
     /// now (`torchsnap_gadget_sql::internal_index`).
-    fn after_a_statement(connection: &rusqlite::Connection) -> Result<(), String> {
+    fn after_a_statement(connection: &rusqlite::Connection) -> Result<(), SqlError> {
         match torchsnap_gadget_sql::internal_index::refuse_schema_after(connection) {
             Ok(None) => Ok(()),
-            Ok(Some(index)) => Err(format!("execute: execute SQL statement: {index}")),
+            Ok(Some(index)) => Err(SqlError::Other(format!(
+                "execute: execute SQL statement: {index}"
+            ))),
             Err(error) => Err(failed("execute", "look at the schema", &error)),
         }
     }
@@ -776,12 +787,22 @@ pub mod sql_storage {
     /// The error text the host gives a gadget for a statement that failed
     /// in `step` of `call`. SQLite reports a statement past its instruction
     /// limit as out of memory, and the host names that limit in front.
-    fn failed(call: &str, step: &str, error: &rusqlite::Error) -> String {
+    fn failed(call: &str, step: &str, error: &rusqlite::Error) -> SqlError {
+        use torchsnap_gadget_sql::failure::{SqlFailure, classify};
+        // SQLite reports a statement past its instruction limit as out of
+        // memory, and the host says that it is too large.
         if error.sqlite_error_code() == Some(rusqlite::ErrorCode::OutOfMemory) {
-            let too_large = torchsnap_gadget_sql::limits::TOO_LARGE;
-            return format!("{call}: {too_large}: {step}: {error}");
+            return SqlError::TooLarge;
         }
-        format!("{call}: {step}: {error}")
+        let message = format!("{call}: {step}: {error}");
+        match classify(error) {
+            SqlFailure::Full => SqlError::Full,
+            SqlFailure::TooLarge => SqlError::TooLarge,
+            SqlFailure::Busy => SqlError::Busy,
+            SqlFailure::Constraint(_) => SqlError::Constraint(message),
+            SqlFailure::InvalidStatement(_) => SqlError::InvalidStatement(message),
+            SqlFailure::Other(_) => SqlError::Other(message),
+        }
     }
 
     /// Runs `statement` with the host's limits on the size of one statement
@@ -804,8 +825,9 @@ pub mod sql_storage {
     }
 
     impl SqlHandle {
-        pub fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<u64, String> {
+        pub fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<u64, SqlError> {
             granted()?;
+            injected()?;
             sized(&self.connection, || {
                 torchsnap_gadget_sql::statement::prepare_one(&self.connection, sql)
                     .and_then(|mut statement| {
@@ -817,21 +839,37 @@ pub mod sql_storage {
             })
         }
 
-        pub fn query(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Vec<SqlValue>>, String> {
+        pub fn query(
+            &self,
+            sql: &str,
+            params: &[SqlValue],
+        ) -> Result<Vec<Vec<SqlValue>>, SqlError> {
             granted()?;
+            injected()?;
             sized(&self.connection, || self.collect(sql, params))
         }
 
         /// The host's VACUUM, with its rules (`torchsnap_gadget_sql::vacuum`).
-        pub fn vacuum(&self) -> Result<(), String> {
+        pub fn vacuum(&self) -> Result<(), SqlError> {
             granted()?;
+            injected()?;
             sized(&self.connection, || {
-                torchsnap_gadget_sql::vacuum::vacuum(&self.connection)
-                    .map_err(|e| format!("vacuum: {e:#}"))
+                torchsnap_gadget_sql::vacuum::vacuum(&self.connection).map_err(|e| {
+                    use torchsnap_gadget_sql::failure::{SqlFailure, classify};
+                    let message = format!("vacuum: {e:#}");
+                    match classify(e.as_ref()) {
+                        SqlFailure::Full => SqlError::Full,
+                        SqlFailure::TooLarge => SqlError::TooLarge,
+                        SqlFailure::Busy => SqlError::Busy,
+                        SqlFailure::Constraint(_) => SqlError::Constraint(message),
+                        SqlFailure::InvalidStatement(_) => SqlError::InvalidStatement(message),
+                        SqlFailure::Other(_) => SqlError::Other(message),
+                    }
+                })
             })
         }
 
-        fn collect(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Vec<SqlValue>>, String> {
+        fn collect(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Vec<SqlValue>>, SqlError> {
             let mut statement = torchsnap_gadget_sql::statement::prepare_one(&self.connection, sql)
                 .map_err(|e| failed("query", "prepare SQL query", &e))?;
             let columns = statement.column_count();
@@ -856,9 +894,7 @@ pub mod sql_storage {
                     size = size.saturating_add(cell_cost(value));
                 }
                 if size > cap {
-                    return Err(format!(
-                        "query: read result row: the result is larger than {cap} bytes"
-                    ));
+                    return Err(SqlError::TooLarge);
                 }
                 let mut values = Vec::with_capacity(columns);
                 for index in 0..columns {
@@ -874,10 +910,10 @@ pub mod sql_storage {
         }
     }
 
-    pub fn connection() -> SqlHandle {
-        SqlHandle {
+    pub fn connection() -> Result<SqlHandle, SqlError> {
+        Ok(SqlHandle {
             connection: shared_connection(),
-        }
+        })
     }
 
     /// The database of this thread, opened on first use with foreign keys

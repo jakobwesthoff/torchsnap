@@ -255,3 +255,23 @@ reason = "the record ends in `props` (P3)"
 released = "0.10.0"
 finding = "R3 torchsnap:host/website-metadata/website-metadata-error"
 reason = "`permission-denied` goes, since a gadget without the grant is refused at load, and the error gains `other` (P11)"
+
+[[break]]
+released = "0.10.0"
+finding = "R2 torchsnap:host/sql-storage/connection"
+reason = "`connection` returns `result<sql-handle, sql-error>`, so a database that is not open is an error and no trap (OA19)"
+
+[[break]]
+released = "0.10.0"
+finding = "R2 torchsnap:host/sql-storage/[method]sql-handle.execute"
+reason = "the failure is a `sql-error` instead of a string (OA19)"
+
+[[break]]
+released = "0.10.0"
+finding = "R2 torchsnap:host/sql-storage/[method]sql-handle.query"
+reason = "the failure is a `sql-error` instead of a string (OA19)"
+
+[[break]]
+released = "0.10.0"
+finding = "R2 torchsnap:host/sql-storage/[method]sql-handle.vacuum"
+reason = "the failure is a `sql-error` instead of a string (OA19)"

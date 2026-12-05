@@ -25,6 +25,7 @@ use crate::storage::{
     GuestDatabase, GuestSqlError, SqlMemoryBound, SqlValue as HostSqlValue, StatementBounds,
 };
 use crate::wasm::bindings;
+use crate::wasm::bindings::torchsnap::host::sql_storage::SqlError;
 
 use super::super::GadgetState;
 
@@ -50,15 +51,25 @@ pub struct SqlHandleEntry {
 }
 
 impl bindings::torchsnap::host::sql_storage::Host for GadgetState {
-    fn connection(&mut self) -> wasmtime::Result<Resource<SqlHandleEntry>> {
+    fn connection(
+        &mut self,
+    ) -> wasmtime::Result<
+        Result<Resource<SqlHandleEntry>, bindings::torchsnap::host::sql_storage::SqlError>,
+    > {
         // The interface gate admits the import only for a gadget with the
         // SQL cap, and the bridge opens the database before any guest
         // code runs, so only an instance built outside `enable()` lands
-        // here without one.
-        let storage = self
-            .sql_storage
-            .as_ref()
-            .ok_or_else(|| wasmtime::Error::msg("the gadget's database is not open"))?;
+        // here without one. The gadget gets an error it can read, as for
+        // any other call on a database it cannot use.
+        let Some(storage) = self.sql_storage.as_ref() else {
+            let error = SqlError::Other("the gadget's database is not open".to_owned());
+            self.log_cap_error(
+                "gadget.cap.sql",
+                "connection",
+                &"the gadget's database is not open",
+            );
+            return Ok(Err(error));
+        };
 
         let entry = SqlHandleEntry {
             storage: Arc::clone(storage),
@@ -67,7 +78,7 @@ impl bindings::torchsnap::host::sql_storage::Host for GadgetState {
 
         self.sql_handle_reps.push(handle.rep());
 
-        Ok(handle)
+        Ok(Ok(handle))
     }
 }
 
@@ -180,7 +191,7 @@ impl GadgetState {
         call: &str,
         statement: &CallStatement,
         error: GuestSqlError,
-    ) -> wasmtime::Result<Result<T, String>> {
+    ) -> wasmtime::Result<Result<T, SqlError>> {
         let mut message = format!("{call}: {error}");
         if statement.rebuild
             && self.budget.rebuild_time_left().is_zero()
@@ -204,14 +215,39 @@ impl GadgetState {
             GuestSqlError::OutOfMemory { budget } => {
                 Err(wasmtime::Error::new(SqlMemoryBound { budget }))
             }
-            GuestSqlError::Failed(_) | GuestSqlError::Unusable => Ok(Err(message)),
+            GuestSqlError::Failed(failure) => Ok(Err(typed(&failure, message))),
+            GuestSqlError::Unusable => Ok(Err(SqlError::Other(message))),
         }
     }
 
-    /// The error text of a SQL call refused before it reached the database.
-    fn refused(&self, call: &str, message: String) -> String {
+    /// The error of a SQL call refused before it reached the database.
+    fn refused(&self, call: &str, message: String) -> SqlError {
         self.log_cap_error("gadget.cap.sql", call, &message);
-        message
+        SqlError::Other(message)
+    }
+}
+
+/// How the gadget reads a statement that failed: the case SQLite's code
+/// and the host's own limits give it (`torchsnap_gadget_sql::failure`), with
+/// the whole text `message` where the case carries one.
+fn typed(failure: &anyhow::Error, message: String) -> SqlError {
+    use torchsnap_gadget_sql::failure::{SqlFailure, classify};
+    // A result past the cap the host collects for a statement is a size
+    // failure like a statement past its limits.
+    if failure.chain().any(|cause| {
+        cause
+            .downcast_ref::<crate::storage::RowTooLarge>()
+            .is_some()
+    }) {
+        return SqlError::TooLarge;
+    }
+    match classify(failure.as_ref()) {
+        SqlFailure::Full => SqlError::Full,
+        SqlFailure::TooLarge => SqlError::TooLarge,
+        SqlFailure::Busy => SqlError::Busy,
+        SqlFailure::Constraint(_) => SqlError::Constraint(message),
+        SqlFailure::InvalidStatement(_) => SqlError::InvalidStatement(message),
+        SqlFailure::Other(_) => SqlError::Other(message),
     }
 }
 
@@ -221,7 +257,7 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
         handle: Resource<SqlHandleEntry>,
         sql: String,
         params: Vec<bindings::torchsnap::host::sql_storage::SqlValue>,
-    ) -> wasmtime::Result<Result<u64, String>> {
+    ) -> wasmtime::Result<Result<u64, SqlError>> {
         let storage = match self.wasi_table.get(&handle) {
             Ok(entry) => Arc::clone(&entry.storage),
             Err(e) => {
@@ -250,8 +286,9 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
         handle: Resource<SqlHandleEntry>,
         sql: String,
         params: Vec<bindings::torchsnap::host::sql_storage::SqlValue>,
-    ) -> wasmtime::Result<Result<Vec<Vec<bindings::torchsnap::host::sql_storage::SqlValue>>, String>>
-    {
+    ) -> wasmtime::Result<
+        Result<Vec<Vec<bindings::torchsnap::host::sql_storage::SqlValue>>, SqlError>,
+    > {
         let storage = match self.wasi_table.get(&handle) {
             Ok(entry) => Arc::clone(&entry.storage),
             Err(e) => {
@@ -278,7 +315,10 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
         }
     }
 
-    fn vacuum(&mut self, handle: Resource<SqlHandleEntry>) -> wasmtime::Result<Result<(), String>> {
+    fn vacuum(
+        &mut self,
+        handle: Resource<SqlHandleEntry>,
+    ) -> wasmtime::Result<Result<(), SqlError>> {
         let storage = match self.wasi_table.get(&handle) {
             Ok(entry) => Arc::clone(&entry.storage),
             Err(e) => {
@@ -342,7 +382,7 @@ impl From<HostSqlValue> for bindings::torchsnap::host::sql_storage::SqlValue {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bindings::torchsnap::host::sql_storage::{Host, HostSqlHandle, SqlValue as Wit};
+    use bindings::torchsnap::host::sql_storage::{Host, HostSqlHandle, SqlError, SqlValue as Wit};
 
     /// A gadget state whose only capability is SQL storage, the
     /// one capability these host imports read.
@@ -353,17 +393,41 @@ mod tests {
         }
     }
 
+    /// A handle of `state`, which has a database.
+    fn open_handle(state: &mut GadgetState) -> Resource<SqlHandleEntry> {
+        state
+            .connection()
+            .expect("the call does not trap")
+            .expect("the database is open")
+    }
+
+    /// What a gadget reads in `error`: the text it carries, or the case.
+    fn text_of(error: SqlError) -> String {
+        match error {
+            SqlError::Full => "full".into(),
+            SqlError::TooLarge => "too-large".into(),
+            SqlError::Busy => "busy".into(),
+            SqlError::Constraint(text)
+            | SqlError::InvalidStatement(text)
+            | SqlError::Other(text) => text,
+        }
+    }
+
     #[test]
-    fn a_connection_without_an_open_database_is_an_error_not_a_panic() {
+    fn a_connection_without_storage_is_an_error_not_a_trap() {
         let mut state = GadgetState::default_for_test();
 
         let error = state
             .connection()
+            .expect("a missing database is an error of the call, not a trap")
             .map(|_| ())
             .expect_err("no database was opened");
 
-        assert_eq!(error.to_string(), "the gadget's database is not open");
-        assert!(state.sql_handle_reps.is_empty());
+        assert!(
+            matches!(&error, SqlError::Other(text) if text == "the gadget's database is not open"),
+            "{error:?}"
+        );
+        assert!(state.sql_handle_reps.is_empty(), "no handle was pushed");
     }
 
     fn items_storage(dir: &tempfile::TempDir) -> Arc<GuestDatabase> {
@@ -407,7 +471,9 @@ mod tests {
             sql: String,
             params: Vec<Wit>,
         ) -> Result<u64, String> {
-            HostSqlHandle::execute(self, handle, sql, params).expect("the call does not trap")
+            HostSqlHandle::execute(self, handle, sql, params)
+                .expect("the call does not trap")
+                .map_err(text_of)
         }
 
         fn query_ok(
@@ -416,7 +482,9 @@ mod tests {
             sql: String,
             params: Vec<Wit>,
         ) -> Result<Vec<Vec<Wit>>, String> {
-            HostSqlHandle::query(self, handle, sql, params).expect("the call does not trap")
+            HostSqlHandle::query(self, handle, sql, params)
+                .expect("the call does not trap")
+                .map_err(text_of)
         }
     }
 
@@ -452,11 +520,115 @@ mod tests {
             .collect()
     }
 
+    /// The failure of `sql` as the gadget reads it, from a call that
+    /// does not trap.
+    fn failure_of(state: &mut GadgetState, rep: u32, sql: &str) -> SqlError {
+        HostSqlHandle::execute(state, handle(rep), sql.to_owned(), vec![])
+            .expect("the call does not trap")
+            .expect_err("the statement fails")
+    }
+
+    #[test]
+    fn a_full_database_fails_as_full() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let limits = crate::storage::DatabaseLimits {
+            max_bytes: 64 * 1024,
+            ..crate::storage::DatabaseLimits::GADGET
+        };
+        let storage = Arc::new(
+            GuestDatabase::open(
+                &dir.path().join("storage.sqlite3"),
+                vec!["CREATE TABLE blobs (b BLOB);".into()],
+                StatementBounds {
+                    deadline: std::time::Instant::now() + std::time::Duration::from_secs(10),
+                    max_result_bytes: MAX_RESULT_BYTES,
+                    abort: None,
+                },
+                Arc::default(),
+                limits,
+            )
+            .expect("open database"),
+        );
+        let mut state = state_with_sql_storage(storage);
+        let rep = open_handle(&mut state).rep();
+
+        // The first inserts fit; the file reaches its bound within 64.
+        let full = (0..64).find_map(|_| {
+            HostSqlHandle::execute(
+                &mut state,
+                handle(rep),
+                "INSERT INTO blobs VALUES (zeroblob(16384))".to_owned(),
+                vec![],
+            )
+            .expect("the call does not trap")
+            .err()
+        });
+
+        assert!(matches!(full, Some(SqlError::Full)), "{full:?}");
+    }
+
+    #[test]
+    fn a_constraint_failure_names_the_constraint() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(items_storage(&dir));
+        let rep = open_handle(&mut state).rep();
+
+        let error = failure_of(&mut state, rep, "INSERT INTO items (name) VALUES (NULL)");
+
+        let SqlError::Constraint(text) = error else {
+            panic!("a constraint failure, got {error:?}");
+        };
+        assert!(
+            text.contains("NOT NULL constraint failed: items.name"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_statement_over_the_instruction_cap_is_too_large() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(items_storage(&dir));
+        let rep = open_handle(&mut state).rep();
+        let rows = vec!["('x')"; 9_000].join(",");
+
+        let error = failure_of(
+            &mut state,
+            rep,
+            &format!("INSERT INTO items (name) VALUES {rows}"),
+        );
+
+        assert!(matches!(error, SqlError::TooLarge), "{error:?}");
+    }
+
+    #[test]
+    fn a_statement_that_does_not_parse_or_is_refused_is_an_invalid_statement() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(items_storage(&dir));
+        let rep = open_handle(&mut state).rep();
+
+        for sql in [
+            "SELEC 1",
+            "SELECT 1; SELECT 2",
+            "SELECT * FROM nothing_here",
+        ] {
+            let error = failure_of(&mut state, rep, sql);
+            assert!(
+                matches!(error, SqlError::InvalidStatement(_)),
+                "{sql}: {error:?}"
+            );
+        }
+        let denied = failure_of(&mut state, rep, &attach_sql(&dir));
+        assert!(
+            matches!(denied, SqlError::InvalidStatement(_)),
+            "{denied:?}"
+        );
+    }
+
     #[test]
     fn a_gadgets_vacuum_runs_and_inside_a_transaction_gets_sqlites_text() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(items_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
         insert(&mut state, rep, "kept");
 
         HostSqlHandle::vacuum(&mut state, handle(rep))
@@ -467,6 +639,7 @@ mod tests {
             .expect("begin");
         let refused = HostSqlHandle::vacuum(&mut state, handle(rep))
             .expect("the call does not trap")
+            .map_err(text_of)
             .expect_err("a transaction is open");
 
         assert!(
@@ -490,7 +663,7 @@ mod tests {
     fn a_statement_of_a_call_that_is_turned_off_is_stopped() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(items_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
         state.budget.start(
             std::time::Instant::now(),
             std::time::Duration::from_secs(2),
@@ -530,7 +703,7 @@ mod tests {
     fn a_gadget_attach_returns_an_error_and_the_handle_keeps_working() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(items_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
 
         let err = state
             .execute_ok(handle(rep), attach_sql(&dir), vec![])
@@ -546,7 +719,7 @@ mod tests {
     fn a_gadget_query_that_attaches_returns_an_error() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(items_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
 
         let err = state
             .query_ok(handle(rep), attach_sql(&dir), vec![])
@@ -559,7 +732,7 @@ mod tests {
     fn a_gadget_transaction_survives_a_denied_statement() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(items_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
 
         state
             .execute_ok(handle(rep), "BEGIN".to_string(), vec![])
@@ -584,7 +757,7 @@ mod tests {
         let mut state = state_with_sql_storage(items_storage(&dir));
         state.console = collector.log().for_gadget("test-gadget");
         state.current_op = Some(OP);
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
 
         let executed = state
             .execute_ok(handle(rep), attach_sql(&dir), vec![])
@@ -635,7 +808,7 @@ mod tests {
     fn a_query_that_never_ends_stops_with_the_call_ceiling() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(items_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
         in_a_call_of(&mut state, std::time::Duration::from_millis(100));
 
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -670,7 +843,7 @@ mod tests {
     fn a_statement_stops_at_the_guest_time_left_not_at_the_ceiling() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(items_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
         state.budget.start(
             std::time::Instant::now(),
             std::time::Duration::from_millis(100),
@@ -710,7 +883,7 @@ mod tests {
     fn a_statement_that_runs_a_while_lowers_the_guest_time_left_by_that_while() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(items_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
         state.budget.start(
             std::time::Instant::now(),
             std::time::Duration::from_secs(10),
@@ -747,7 +920,7 @@ mod tests {
     fn an_execute_that_never_ends_stops_with_the_call_ceiling() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(items_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
         in_a_call_of(&mut state, std::time::Duration::from_millis(100));
 
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -782,7 +955,7 @@ mod tests {
     fn a_statement_past_its_deadline_traps_the_call() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(items_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
         in_a_call_of(&mut state, std::time::Duration::from_millis(100));
         let loop_free = format!(
             "SELECT {}",
@@ -807,26 +980,24 @@ mod tests {
     }
 
     #[test]
-    fn rows_past_16_mib_stop_the_query() {
+    fn a_result_past_the_cap_is_too_large() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(items_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
         in_a_call_of(&mut state, std::time::Duration::from_secs(8));
 
-        let message = state
-            .query_ok(
-                handle(rep),
-                "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 20) \
-                 SELECT zeroblob(1000000) FROM c"
-                    .to_string(),
-                vec![],
-            )
-            .expect_err("20 MB of rows is past the cap");
+        let error = HostSqlHandle::query(
+            &mut state,
+            handle(rep),
+            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 20) \
+             SELECT zeroblob(1000000) FROM c"
+                .to_owned(),
+            vec![],
+        )
+        .expect("the call does not trap")
+        .expect_err("20 MB of rows is past the cap");
 
-        assert!(
-            message.contains("the result is larger than 16777216 bytes"),
-            "{message}"
-        );
+        assert!(matches!(error, SqlError::TooLarge), "{error:?}");
     }
 
     // ─── FTS5 rebuilds run on the call's time for rebuilds ──
@@ -904,7 +1075,7 @@ mod tests {
     fn a_rebuild_runs_in_a_call_whose_guest_time_is_spent() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(rebuild_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
         in_a_call_with_no_guest_time_left(&mut state, Duration::from_secs(60));
 
         state
@@ -926,7 +1097,7 @@ mod tests {
     fn the_same_statement_in_a_call_without_time_for_rebuilds_runs_out_of_time() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(rebuild_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
         in_a_call_with_no_guest_time_left(&mut state, Duration::ZERO);
 
         let message = state
@@ -987,7 +1158,7 @@ mod tests {
     fn a_trigger_cannot_run_on_the_time_for_rebuilds() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(rebuild_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
         in_a_call_with_no_guest_time_left(&mut state, Duration::from_secs(60));
 
         for table in ["trig", "vw"] {
@@ -1006,7 +1177,7 @@ mod tests {
     fn a_cascade_from_a_shadow_table_cannot_run_on_the_time_for_rebuilds() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(rebuild_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
         state
             .execute_ok(handle(rep), "PRAGMA foreign_keys = ON".to_string(), vec![])
             .expect("a gadget may turn foreign keys on");
@@ -1095,7 +1266,7 @@ mod tests {
     fn a_gadget_cannot_index_a_shadow_table_of_a_full_text_table() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(rebuild_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
 
         let message = state
             .execute_ok(
@@ -1158,7 +1329,7 @@ mod tests {
     fn a_rebuild_takes_its_time_from_the_time_for_rebuilds_and_not_from_the_calls() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(rebuild_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
         state.budget.start(
             Instant::now(),
             Duration::from_secs(60),
@@ -1189,7 +1360,7 @@ mod tests {
     fn a_rebuild_that_runs_out_of_its_time_fails_with_its_own_text() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(rebuild_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
         in_a_call_with_no_guest_time_left(&mut state, Duration::from_nanos(1));
 
         let message = state
@@ -1207,7 +1378,7 @@ mod tests {
     fn a_turn_off_ends_a_rebuild() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(rebuild_storage(&dir));
-        let rep = state.connection().expect("a handle").rep();
+        let rep = open_handle(&mut state).rep();
         in_a_call_with_no_guest_time_left(&mut state, Duration::from_secs(60));
         state.budget.abort_handle().set();
 

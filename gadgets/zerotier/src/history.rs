@@ -70,7 +70,8 @@ pub fn upsert_observed(db: &SqlHandle, net: &Network, now_ms: i64) -> Result<(),
             SqlValue::from(serde_json::to_string(&net.status).unwrap_or_default()),
             SqlValue::from(snapshot),
         ],
-    )?;
+    )
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -82,7 +83,8 @@ pub fn list_all(db: &SqlHandle) -> Result<Vec<HistoryRow>, String> {
          FROM networks
          ORDER BY last_seen DESC",
         &[],
-    )?;
+    )
+    .map_err(|e| e.to_string())?;
     Ok(rows
         .into_iter()
         .filter_map(|row| {
@@ -100,7 +102,8 @@ pub fn list_all(db: &SqlHandle) -> Result<Vec<HistoryRow>, String> {
 
 /// Drop a single row. Used by Forget actions.
 pub fn forget(db: &SqlHandle, id: &str) -> Result<(), String> {
-    db.execute("DELETE FROM networks WHERE id = ?", &[SqlValue::from(id)])?;
+    db.execute("DELETE FROM networks WHERE id = ?", &[SqlValue::from(id)])
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -113,17 +116,19 @@ pub fn import_saved_networks(db: &SqlHandle, json: &str, now_ms: i64) -> Result<
     let entries = parse_saved_networks(json)?;
     let mut inserted = 0;
     for entry in entries {
-        let result = db.execute(
-            "INSERT OR IGNORE INTO networks
+        let result = db
+            .execute(
+                "INSERT OR IGNORE INTO networks
              (id, name, first_seen, last_seen, last_status, last_snapshot)
              VALUES (?, ?, ?, ?, NULL, NULL)",
-            &[
-                SqlValue::from(entry.id.as_str()),
-                SqlValue::from(entry.name.as_str()),
-                SqlValue::from(now_ms),
-                SqlValue::from(now_ms),
-            ],
-        )?;
+                &[
+                    SqlValue::from(entry.id.as_str()),
+                    SqlValue::from(entry.name.as_str()),
+                    SqlValue::from(now_ms),
+                    SqlValue::from(now_ms),
+                ],
+            )
+            .map_err(|e| e.to_string())?;
         // `db.execute` returns rows-affected; `INSERT OR IGNORE`
         // returns 0 when the row already existed.
         if result > 0 {

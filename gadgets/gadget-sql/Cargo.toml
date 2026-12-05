@@ -21,3 +21,6 @@ let_underscore_must_use = "deny"
 map_err_ignore = "deny"
 unused_result_ok = "deny"
 return_self_not_must_use = "warn"
+
+[dev-dependencies]
+tempfile = "3.27.0"
