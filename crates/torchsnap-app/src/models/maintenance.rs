@@ -13,6 +13,7 @@
 use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Entity, Global, Task};
+use torchsnap_core::error::SharedError;
 
 use crate::bridge::call::BlockingPool;
 use crate::ports::PortError;
@@ -100,7 +101,7 @@ impl MaintenanceModel {
         cx.background_executor().spawn(async move {
             match job.await {
                 Ok(result) => result,
-                Err(error) => Err(PortError::new(failure).with_detail(error.to_string())),
+                Err(error) => Err(PortError::caused_by(failure, SharedError::new(error))),
             }
         })
     }
@@ -388,14 +389,14 @@ mod tests {
     #[gpui::test]
     async fn a_failing_clear_reports_the_port_error(cx: &mut TestAppContext) {
         let fake = FakeMaintenance::new();
-        fake.fail_clears(PortError::new("Could not clear").with_detail("disk full"));
+        let failure = PortError::caused_by("Could not clear", SharedError::msg("disk full"));
+        fake.fail_clears(failure.clone());
         let model = model(&fake);
 
         let metadata = cx.update(|cx| model.clear_website_metadata(cx)).await;
         let frecency = cx.update(|cx| model.clear_frecency(cx)).await;
 
-        let expected = PortError::new("Could not clear").with_detail("disk full");
-        assert_eq!(metadata, Err(expected.clone()));
-        assert_eq!(frecency, Err(expected));
+        assert_eq!(metadata, Err(failure.clone()));
+        assert_eq!(frecency, Err(failure));
     }
 }

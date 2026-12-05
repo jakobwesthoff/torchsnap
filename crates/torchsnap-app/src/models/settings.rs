@@ -28,6 +28,7 @@ use std::time::Duration;
 
 use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Subscription, Task};
 use serde_json::Value;
+use torchsnap_core::error::SharedError;
 use torchsnap_core::settings::SettingChange;
 use torchsnap_core::settings::keys::{self, SettingKey};
 
@@ -233,9 +234,10 @@ impl SettingsModel {
         let failure = match result {
             Ok(Ok(())) => None,
             Ok(Err(error)) => Some(error),
-            Err(error) => {
-                Some(PortError::new("Could not save the settings").with_detail(error.to_string()))
-            }
+            Err(error) => Some(PortError::caused_by(
+                "Could not save the settings",
+                SharedError::new(error),
+            )),
         };
         if let Some(error) = failure {
             log::error!("saving the settings failed: {error}");
@@ -577,7 +579,7 @@ mod tests {
         assert_eq!(rig.changed(), ["frecency.enabled"]);
         assert_eq!(rig.failed().len(), 1);
         assert_eq!(rig.failed()[0].keys, ["frecency.enabled"]);
-        assert_eq!(rig.failed()[0].error.detail.as_deref(), Some("disk full"));
+        assert_eq!(rig.failed()[0].error.detail().as_deref(), Some("disk full"));
     }
 
     #[gpui::test]

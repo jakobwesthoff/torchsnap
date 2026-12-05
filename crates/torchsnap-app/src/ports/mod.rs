@@ -20,14 +20,13 @@ use std::fmt;
 
 use torchsnap_core::error::SharedError;
 
-/// What a view may show of a failed port call. `message` is user-facing
-/// text; `detail` is for a copy button or the log. A failure that has a
-/// real error keeps it as `cause`, and `detail` is that error with its
-/// chain on one line.
+/// What a view may show of a failed port call. `message` is the sentence
+/// for the user. A failure that has a real error keeps it as `cause`, and
+/// the view renders its chain with [`PortError::detail`] when it draws or
+/// logs, so the producer never decides that text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PortError {
     pub message: String,
-    pub detail: Option<String>,
     pub cause: Option<SharedError>,
 }
 
@@ -35,7 +34,6 @@ impl PortError {
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
-            detail: None,
             cause: None,
         }
     }
@@ -43,23 +41,22 @@ impl PortError {
     /// A failure `error` caused. The sentence for the user stays
     /// `message`; the error's chain is the detail.
     pub fn caused_by(message: impl Into<String>, error: impl Into<SharedError>) -> Self {
-        let cause = error.into();
         Self {
             message: message.into(),
-            detail: Some(cause.to_string()),
-            cause: Some(cause),
+            cause: Some(error.into()),
         }
     }
 
-    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
-        self.detail = Some(detail.into());
-        self
+    /// The cause with its chain on one line, for a copy button, a line
+    /// under the message or the log.
+    pub fn detail(&self) -> Option<String> {
+        self.cause.as_ref().map(ToString::to_string)
     }
 }
 
 impl fmt::Display for PortError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.detail {
+        match self.detail() {
             Some(detail) => write!(f, "{}: {detail}", self.message),
             None => f.write_str(&self.message),
         }
@@ -81,7 +78,7 @@ mod tests {
         let error = PortError::caused_by("Could not save", SharedError::from(cause));
 
         assert_eq!(error.message, "Could not save");
-        assert_eq!(error.detail.as_deref(), Some("write the file: disk full"));
+        assert_eq!(error.detail().as_deref(), Some("write the file: disk full"));
         assert_eq!(
             error.to_string(),
             "Could not save: write the file: disk full"
@@ -91,10 +88,11 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_with_literal_detail_has_no_cause() {
-        let error = PortError::new("Could not save").with_detail("disk full");
+    fn a_failure_without_a_cause_has_no_detail() {
+        let error = PortError::new("Could not save");
 
         assert!(error.cause.is_none());
+        assert_eq!(error.detail(), None);
     }
 
     #[test]
@@ -118,9 +116,7 @@ mod tests {
             "Could not save"
         );
         assert_eq!(
-            PortError::new("Could not save")
-                .with_detail("disk full")
-                .to_string(),
+            PortError::caused_by("Could not save", SharedError::msg("disk full")).to_string(),
             "Could not save: disk full"
         );
     }

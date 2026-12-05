@@ -11,6 +11,7 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
 use tokio::sync::broadcast;
+use torchsnap_core::error::SharedError;
 use torchsnap_core::gadget_host::{GadgetHost, LoadFailure};
 use torchsnap_core::gadgets::{self, GadgetMetadata};
 use torchsnap_core::host::HostEvent;
@@ -216,17 +217,17 @@ impl GadgetsPort for CoreGadgets {
 
 /// The enable that did not start the gadget.
 fn start_failure(error: anyhow::Error) -> PortError {
-    PortError::new("The gadget did not start").with_detail(format!("{error:#}"))
+    PortError::caused_by("The gadget did not start", error)
 }
 
 /// A gadget call that ended in an error.
 fn answer_failure(error: anyhow::Error) -> PortError {
-    PortError::new("The gadget did not answer").with_detail(format!("{error:#}"))
+    PortError::caused_by("The gadget did not answer", error)
 }
 
 /// A gadget call whose job did not finish.
 fn lost_answer(error: impl std::error::Error + Send + Sync + 'static) -> PortError {
-    PortError::new("The gadget did not answer").with_detail(error.to_string())
+    PortError::caused_by("The gadget did not answer", SharedError::new(error))
 }
 
 #[cfg(test)]

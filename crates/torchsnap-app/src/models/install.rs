@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{Context, EventEmitter, Task};
+use torchsnap_core::error::SharedError;
 use torchsnap_core::gadget_install::{
     InstallOrigin, InstallRequestView, PendingGadget, QueueArrival,
 };
@@ -216,9 +217,10 @@ impl InstallModel {
         cx.spawn(async move |this, cx| {
             let outcome = match job.await {
                 Ok(outcome) => outcome,
-                Err(error) => {
-                    Err(PortError::new("Torchsnap did not restart").with_detail(error.to_string()))
-                }
+                Err(error) => Err(PortError::caused_by(
+                    "Torchsnap did not restart",
+                    SharedError::new(error),
+                )),
             };
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| match outcome {
                 Ok(()) => cx.emit(RestartStarted),
@@ -258,7 +260,7 @@ impl InstallModel {
             let error = match job.await {
                 Ok(Ok(())) => return,
                 Ok(Err(error)) => error,
-                Err(error) => PortError::new(failure).with_detail(error.to_string()),
+                Err(error) => PortError::caused_by(failure, SharedError::new(error)),
             };
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 log::warn!("{failure}: {error}");
@@ -434,7 +436,7 @@ mod tests {
         let rig = rig(FakeInstall::new(Vec::new(), []), cx);
         rig.fake.script_failure(
             "uninstall",
-            PortError::new("Could not remove").with_detail("busy"),
+            PortError::caused_by("Could not remove", SharedError::msg("busy")),
         );
         rig.model
             .update(cx, |model, cx| model.uninstall("weather", cx));
@@ -661,7 +663,10 @@ mod tests {
         let rig = rig(FakeInstall::new(Vec::new(), []), cx);
         rig.fake.script_failure(
             "restart",
-            PortError::new("Torchsnap did not restart").with_detail("not in an app bundle"),
+            PortError::caused_by(
+                "Torchsnap did not restart",
+                SharedError::msg("not in an app bundle"),
+            ),
         );
         rig.model.update(cx, |model, cx| model.restart(cx));
         cx.run_until_parked();

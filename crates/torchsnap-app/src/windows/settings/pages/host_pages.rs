@@ -15,6 +15,7 @@ use std::rc::Rc;
 
 use gpui::{App, Entity, SharedString, Task, Window};
 use serde_json::{Value, json};
+use torchsnap_core::error::SharedError;
 use torchsnap_core::settings::keys::{
     FrecencyEnabled, MascotMode, RandomMascots, SettingKey, ShowNsfwMascots,
     WebsiteMetadataCacheTtlDays, to_stored,
@@ -100,9 +101,20 @@ impl MaintenanceCalls {
     }
 }
 
+/// A call name the page asked for that the host pages do not answer.
+#[derive(Debug, thiserror::Error)]
+#[error("unknown call \"{name}\"")]
+struct UnknownCall {
+    name: String,
+}
+
 fn unknown(name: &str) -> PortError {
-    PortError::new("The page asked for something Torchsnap does not provide")
-        .with_detail(format!("unknown call \"{name}\""))
+    PortError::caused_by(
+        "The page asked for something Torchsnap does not provide",
+        SharedError::new(UnknownCall {
+            name: name.to_owned(),
+        }),
+    )
 }
 
 fn stat_lines(lines: Vec<Line>) -> Vec<StatLine> {
@@ -774,7 +786,7 @@ mod tests {
         let run = cx.update(|cx| calls.run("frecency.nope", cx)).await;
 
         assert_eq!(
-            stats.expect_err("unknown").detail.as_deref(),
+            stats.expect_err("unknown").detail().as_deref(),
             Some("unknown call \"frecency.nope\"")
         );
         assert_eq!(

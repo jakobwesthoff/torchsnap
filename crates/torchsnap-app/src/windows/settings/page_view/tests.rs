@@ -14,6 +14,7 @@ use gpui::{
     TestAppContext, VisualTestContext, WeakEntity, Window, WindowHandle, div, point, px,
 };
 use serde_json::{Value, json};
+use torchsnap_core::error::SharedError;
 use torchsnap_core::settings::page::{
     ActionStyle, ChoiceOption, Condition, Item, Link, Section, SettingsPage, Test, ValueFormat,
 };
@@ -774,9 +775,10 @@ fn an_action_disables_its_button_while_it_runs(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_failed_action_shows_its_error_under_the_row(cx: &mut TestAppContext) {
     let mut rig = rig(vec![section(vec![action("settings_clear", None)])], &[], cx);
-    rig.calls.script_run(Err(
-        PortError::new("Could not clear").with_detail("disk full")
-    ));
+    rig.calls.script_run(Err(PortError::caused_by(
+        "Could not clear",
+        SharedError::msg("disk full"),
+    )));
     rig.click("control-0-0");
     assert_eq!(
         rig.action_error((0, 0)),

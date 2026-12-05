@@ -247,7 +247,7 @@ mod tests {
         let error = install.uninstall("clipboard-manager").expect_err("refused");
 
         assert_eq!(error.message, "The gadget was not uninstalled");
-        assert!(error.detail.is_some_and(|detail| !detail.is_empty()));
+        assert!(error.detail().is_some_and(|detail| !detail.is_empty()));
     }
 
     #[test]
@@ -399,7 +399,7 @@ mod tests {
         assert_eq!(error.message, "The gadget was not installed");
         assert!(
             error
-                .detail
+                .detail()
                 .is_some_and(|detail| detail.contains("nothing"))
         );
     }
@@ -449,7 +449,7 @@ mod tests {
         assert_eq!(error.message, "Torchsnap did not restart");
         assert!(
             error
-                .detail
+                .detail()
                 .is_some_and(|detail| detail.contains("not in an app bundle"))
         );
     }

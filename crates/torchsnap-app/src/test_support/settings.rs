@@ -13,6 +13,7 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use futures::stream::BoxStream;
 use serde_json::Value;
+use torchsnap_core::error::SharedError;
 use torchsnap_core::settings::SettingChange;
 
 use gpui::{App, AppContext as _, Entity};
@@ -139,7 +140,10 @@ impl SettingsPort for FakeSettings {
                 }
             }
             let result = if state.failing_saves {
-                Err(PortError::new("Could not save the settings").with_detail("disk full"))
+                Err(PortError::caused_by(
+                    "Could not save the settings",
+                    SharedError::msg("disk full"),
+                ))
             } else {
                 Ok(())
             };

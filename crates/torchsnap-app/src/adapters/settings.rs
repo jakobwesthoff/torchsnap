@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use futures::StreamExt as _;
 use futures::stream::BoxStream;
 use serde_json::Value;
-use torchsnap_core::error::Chain;
+use torchsnap_core::error::SharedError;
 use torchsnap_core::settings::{SettingChange, SettingsStore};
 
 use crate::bridge::pump::{self, Broadcast};
@@ -57,7 +57,7 @@ impl SettingsPort for CoreSettings {
             self.store.notify(key);
         }
         saved.map_err(|error| {
-            PortError::new("Could not save the settings").with_detail(Chain(&error).to_string())
+            PortError::caused_by("Could not save the settings", SharedError::new(error))
         })
     }
 
@@ -127,7 +127,7 @@ mod tests {
             .expect_err("the save fails");
 
         assert_eq!(error.message, "Could not save the settings");
-        let detail = error.detail.as_deref().expect("the cause is shown");
+        let detail = error.detail().expect("the cause is shown");
         assert_eq!(
             error.to_string(),
             format!("Could not save the settings: {detail}")

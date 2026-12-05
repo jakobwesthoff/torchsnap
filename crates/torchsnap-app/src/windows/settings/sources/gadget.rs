@@ -201,7 +201,7 @@ mod tests {
                 error.message,
                 "The gadget sent an answer the page cannot read"
             );
-            assert!(error.detail.is_some(), "{answer} names its cause");
+            assert!(error.detail().is_some(), "{answer} names its cause");
             assert!(
                 error.cause.is_some(),
                 "{answer} keeps its cause for the log"
@@ -386,7 +386,10 @@ mod tests {
                 gadgets.script_message(
                     "bangs",
                     "settings_refresh",
-                    Err(PortError::new("The gadget did not answer").with_detail("offline")),
+                    Err(PortError::caused_by(
+                        "The gadget did not answer",
+                        SharedError::msg("offline"),
+                    )),
                 );
             },
             cx,

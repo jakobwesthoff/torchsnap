@@ -274,6 +274,7 @@ mod tests {
 
     use gpui::TestAppContext;
     use serde_json::json;
+    use torchsnap_core::error::SharedError;
 
     use super::*;
     use crate::ports::settings::SettingsPort;
@@ -542,18 +543,14 @@ mod tests {
     #[gpui::test]
     async fn a_gadget_error_comes_back_as_the_error(cx: &mut TestAppContext) {
         let rig = rig(&[], cx);
-        rig.gadgets.script_message(
-            "app-launcher",
-            "settings_refresh",
-            Err(PortError::new("The gadget did not answer").with_detail("no network")),
-        );
+        let failure =
+            PortError::caused_by("The gadget did not answer", SharedError::msg("no network"));
+        rig.gadgets
+            .script_message("app-launcher", "settings_refresh", Err(failure.clone()));
         let task = rig.model.read_with(cx, |model, cx| {
             model.message("app-launcher", "settings_refresh", "{}", cx)
         });
-        assert_eq!(
-            task.await,
-            Err(PortError::new("The gadget did not answer").with_detail("no network"))
-        );
+        assert_eq!(task.await, Err(failure));
     }
 
     #[gpui::test]
