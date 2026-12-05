@@ -418,3 +418,51 @@ fn a_virtual_list_is_as_high_as_its_pane_however_many_rows_it_has(cx: &mut TestA
     let pane = cx.debug_bounds("pane").expect("laid out");
     assert_eq!(pane.size.height, px(100.0));
 }
+
+#[test]
+fn a_state_look_keeps_what_it_does_not_set() {
+    use torchsnap_ui_kit::tokens::{Border, Radius};
+    let look = Look {
+        base: Style {
+            fill: Some(Fill::Subtle),
+            radius: Some(Radius::Medium),
+            ..Style::default()
+        },
+        selected: Some(Style {
+            fill: Some(Fill::Selection),
+            border: torchsnap_ui_kit::Edges {
+                left: Some(Border::Accent),
+                ..torchsnap_ui_kit::Edges::default()
+            },
+            ..Style::default()
+        }),
+        disabled: Some(Style {
+            fill: Some(Fill::Raised),
+            ..Style::default()
+        }),
+        ..Look::default()
+    };
+    let selected = EntryState {
+        selected: true,
+        ..EntryState::default()
+    };
+    let style = look_in(&look, selected);
+    assert_eq!(style.fill, Some(Fill::Selection));
+    assert_eq!(
+        style.radius,
+        Some(Radius::Medium),
+        "the base's radius stays"
+    );
+    assert_eq!(style.border.left, Some(Border::Accent));
+    let both = EntryState {
+        disabled: true,
+        ..selected
+    };
+    let style = look_in(&look, both);
+    assert_eq!(style.fill, Some(Fill::Raised), "disabled wins");
+    assert_eq!(
+        style.border.left,
+        Some(Border::Accent),
+        "and keeps the selected edge"
+    );
+}

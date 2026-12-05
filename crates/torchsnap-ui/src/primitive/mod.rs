@@ -169,6 +169,35 @@ fn in_state<T: Copy>(base: T, states: &States<T>, scope: &Scope) -> T {
         .unwrap_or(base)
 }
 
+/// `deviation` on top of `base`: what the deviation sets replaces, the
+/// rest of the base stays, as GPUI's hover and active styles refine.
+fn merged(base: Style, deviation: Style) -> Style {
+    let (base_border, border) = (base.border, deviation.border);
+    Style {
+        fill: deviation.fill.or(base.fill),
+        border: torchsnap_ui_kit::Edges {
+            top: border.top.or(base_border.top),
+            right: border.right.or(base_border.right),
+            bottom: border.bottom.or(base_border.bottom),
+            left: border.left.or(base_border.left),
+        },
+        radius: deviation.radius.or(base.radius),
+    }
+}
+
+/// A `div`'s look in the owner's state: the base with the selected, then
+/// the focused, then the disabled deviation on top, so disabled wins.
+fn look_in(look: &Look, state: EntryState) -> Style {
+    [
+        (state.selected, look.selected),
+        (state.focused, look.focused),
+        (state.disabled, look.disabled),
+    ]
+    .into_iter()
+    .filter_map(|(on, deviation)| deviation.filter(|_| on))
+    .fold(look.base, merged)
+}
+
 /// The style refinement of `deviation` on top of what an element has, for
 /// GPUI's hover and active styles.
 fn refinement(
@@ -189,14 +218,7 @@ fn refinement(
 /// scope's group. The pressed look needs a stateful element, see
 /// [`apply_pressed`].
 fn apply_look(element: Div, look: &Look, scope: &Scope, theme: &Theme) -> Div {
-    let flags = States {
-        hover: None,
-        selected: look.selected,
-        focused: look.focused,
-        pressed: None,
-        disabled: look.disabled,
-    };
-    let style = in_state(look.base, &flags, scope);
+    let style = look_in(look, scope.state);
     let element = style::apply_style(element, &style, &theme.colors, &theme.metrics);
     match (&scope.group, look.hover) {
         (Some(group), Some(hover)) => element.group_hover(group.clone(), refinement(hover, theme)),
