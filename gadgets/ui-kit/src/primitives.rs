@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 use crate::check::{CELL_ASPECT, CELL_WIDTH, GRID_TRACKS, ROW_HEIGHT, Report};
 use crate::text::{Block, Line};
 use crate::tokens::{
-    Align, Animation, Axis, Display, Family, IconSize, ImageFit, Justify, Look, Overflow,
-    OverflowMode, States, TextSize, TimeStyle, Tone, Weight,
+    Align, Animation, Axis, Display, Family, IconSize, ImageFit, Justify, Look, Overflow, States,
+    TextSize, TimeStyle, Tone, Weight,
 };
 use crate::{Actions, Dimensions, Edges, Icon, Key, Size, Space, is_default};
 
@@ -217,7 +217,7 @@ impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for DivProps<N> {
         if self.overflow.scrolls() && self.key.is_none() {
             report.problem("key", "a scrolling div needs a key to keep its offset");
         }
-        let scrolls_vertically = self.overflow.y == OverflowMode::Scroll;
+        let scrolls_vertically = self.overflow.y.scrolls();
         if self.scroll_from_field && !scrolls_vertically {
             report.problem(
                 "scroll_from_field",

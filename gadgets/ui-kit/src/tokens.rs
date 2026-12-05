@@ -90,18 +90,30 @@ pub enum Justify {
     SpaceAround,
 }
 
-/// What a `div` does with content larger than itself on one axis.
+/// What a `div` does with content larger than itself on one axis. The
+/// values are CSS's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OverflowMode {
     /// The content shows outside the `div`, the CSS default.
     #[default]
     Visible,
-    /// The content is cut at the `div`'s edge.
-    Clip,
-    /// The `div` scrolls, the host draws its scrollbar, and it is a tab
-    /// stop.
+    /// The content is cut at the `div`'s edge and does not scroll.
+    Hidden,
+    /// The `div` scrolls and shows its scrollbar even when there is
+    /// nothing to scroll.
     Scroll,
+    /// The `div` scrolls, and its scrollbar shows only when the content is
+    /// larger than the `div`.
+    Auto,
+}
+
+impl OverflowMode {
+    /// Whether the `div` scrolls on this axis, which makes it a scroll
+    /// container and a tab stop.
+    pub fn scrolls(self) -> bool {
+        matches!(self, OverflowMode::Scroll | OverflowMode::Auto)
+    }
 }
 
 /// The overflow of a `div`, per axis.
@@ -117,7 +129,7 @@ pub struct Overflow {
 impl Overflow {
     /// Whether the `div` scrolls on either axis.
     pub fn scrolls(&self) -> bool {
-        self.x == OverflowMode::Scroll || self.y == OverflowMode::Scroll
+        self.x.scrolls() || self.y.scrolls()
     }
 }
 

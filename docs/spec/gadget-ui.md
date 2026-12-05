@@ -112,9 +112,11 @@ rules of the host's own.
   (`repeat(N, minmax(min, 1fr))`, where `min` is `zero` or `content`, the
   two minimums GPUI's grid offers), and a child can span cells and name
   its start line. Free track sizes are not offered.
-- `overflow` is set per axis: `visible`, `clip` or `scroll`. A `div` that
-  scrolls is a scroll container, the host draws its scrollbar, and it is a
-  tab stop.
+- `overflow` is set per axis with CSS's values: `visible` (the content
+  shows outside the `div`, the default), `hidden` (cut at the edge),
+  `scroll` (scrolls, the scrollbar always shows) and `auto` (scrolls, the
+  scrollbar shows when the content is larger). A `div` that scrolls is a
+  scroll container and a tab stop, and the host draws its scrollbar.
 - A view is as high as its content, at most as high as the area it is
   shown in, and the launcher's height follows. A view can ask for the full
   height at its root.

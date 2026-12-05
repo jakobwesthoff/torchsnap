@@ -35,8 +35,8 @@ pub(super) fn render<A: Clone + 'static>(
         element = element.debug_selector(move || key);
     }
     let overflow = props.overflow;
-    let clip_x = overflow.x == OverflowMode::Clip;
-    let clip_y = overflow.y == OverflowMode::Clip;
+    let clip_x = overflow.x == OverflowMode::Hidden;
+    let clip_y = overflow.y == OverflowMode::Hidden;
     let element = match (clip_x, clip_y) {
         (true, true) => element.overflow_hidden(),
         (true, false) => element.overflow_x_hidden(),
@@ -56,8 +56,10 @@ pub(super) fn render<A: Clone + 'static>(
     // A scroll container may shrink below its content, which is what makes
     // it scroll inside a parent of limited size, unless the author sets a
     // minimum of their own.
-    // TODO: the scroll component with a bar per scrolling axis and the
-    // offset kept by the node's key path (step 1.5 of the plan).
+    // TODO: the scroll component with a bar per scrolling axis, always
+    // shown for `scroll` and shown on overflow for `auto`, and the offset
+    // kept by the node's key path (step 1.5 of the plan). Until then both
+    // scroll without a bar.
     let mut element = element;
     if props.sizing.min.width == Size::Auto {
         element = element.min_w_0();
@@ -66,10 +68,10 @@ pub(super) fn render<A: Clone + 'static>(
         element = element.min_h_0();
     }
     let element = look::apply_pressed(element.id(context.id()), &props.look, context, &theme);
-    let element = match (overflow.x, overflow.y) {
-        (OverflowMode::Scroll, OverflowMode::Scroll) => element.overflow_scroll(),
-        (OverflowMode::Scroll, _) => element.overflow_x_scroll(),
-        _ => element.overflow_y_scroll(),
+    let element = match (overflow.x.scrolls(), overflow.y.scrolls()) {
+        (true, true) => element.overflow_scroll(),
+        (true, false) => element.overflow_x_scroll(),
+        (false, _) => element.overflow_y_scroll(),
     };
     let children = children(&props.children, context, owner, window, cx);
     element.children(children).into_any_element()

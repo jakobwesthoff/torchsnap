@@ -158,7 +158,7 @@ fn every_primitive() -> Wire {
             ..Sizing::default()
         },
         overflow: Overflow {
-            x: OverflowMode::Clip,
+            x: OverflowMode::Hidden,
             y: OverflowMode::Scroll,
         },
         scroll_from_field: true,
@@ -451,6 +451,29 @@ fn a_scrolling_div_needs_a_key_and_only_it_scrolls_from_the_field() {
         ..DivProps::default()
     });
     assert_eq!(fields(&still), ["scroll_from_field"]);
+    let auto_unkeyed: Wire = Primitive::Div(DivProps {
+        overflow: Overflow {
+            x: OverflowMode::Hidden,
+            y: OverflowMode::Auto,
+        },
+        scroll_from_field: true,
+        ..DivProps::default()
+    });
+    assert_eq!(fields(&auto_unkeyed), ["key"], "auto scrolls as well");
+}
+
+#[test]
+fn overflow_takes_the_four_css_values() {
+    for (name, mode) in [
+        ("visible", OverflowMode::Visible),
+        ("hidden", OverflowMode::Hidden),
+        ("scroll", OverflowMode::Scroll),
+        ("auto", OverflowMode::Auto),
+    ] {
+        let read: Overflow = serde_json::from_value(json!({ "y": name })).expect("a CSS value");
+        assert_eq!(read.y, mode, "{name}");
+    }
+    assert!(serde_json::from_value::<Overflow>(json!({ "y": "clip" })).is_err());
 }
 
 #[test]
