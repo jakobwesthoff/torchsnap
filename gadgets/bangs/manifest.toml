@@ -36,6 +36,7 @@ type = "action"
 label = "Refresh bang database"
 description = "Download the latest bang definitions from DuckDuckGo"
 message = "settings_refresh"
+button = "Refresh"
 
 [[settings-page.section]]
 [[settings-page.section.item]]

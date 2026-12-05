@@ -79,6 +79,7 @@ title = "History"
   type = "action"
   label = "Clear history"
   message = "settings_clear_history"
+  button = "Clear"
   style = "destructive"
   confirm = "Clear the whole history?"
 ```
@@ -97,7 +98,7 @@ type:
 | `choice` | `key`, `label`, `options` | `description`, `enabled-when` | the chosen option's `value` |
 | `shortcut` | `shortcut` | `label`, `description` | accelerator string |
 | `stats` | `message` | `label`, `refresh` (default false) | none |
-| `action` | `label`, `message` | `description`, `style` (`"normal"` or `"destructive"`, default `"normal"`), `confirm`, `enabled-when` | none |
+| `action` | `label`, `message` | `description`, `button` (default `"Run"`), `style` (`"normal"` or `"destructive"`, default `"normal"`), `confirm`, `enabled-when` | none |
 | `note` | `text` | `link = { label, url }` | none |
 
 - `options` is an array of `{ value, label }` tables with string
@@ -148,10 +149,10 @@ rejected, and the message names the section, the item and its type:
   boolean, number or string, or with a value whose type differs from
   the key's default; an empty `enabled-when` array;
 - a string field that is set but empty or only whitespace, which
-  covers every label, description, title, text, placeholder, confirm
-  question, message, option value, unit and format label; a `message`
-  that does not start with `settings_` followed by at least one more
-  character; a link whose `url` is not `http` or `https` with a host.
+  covers every label, description, title, text, placeholder, button
+  caption, confirm question, message, option value, unit and format
+  label; a `message` that does not start with `settings_` followed by at
+  least one more character; a link whose `url` is not `http` or `https` with a host.
 
 An unknown item type rejects the manifest instead of being skipped. An
 older host refuses a gadget that uses a newer item type.
@@ -179,6 +180,8 @@ older host refuses a gadget that uses a newer item type.
 - An action reply is `null`, `{}` or `{"message": ".."}`. The message
   shows under the row, and so does a gadget error. A call without an
   answer after 10 seconds counts as failed.
+- The button of an action item says its `button` text, or "Run" when
+  the item sets none. The same text is the button's accessible name.
 
 ### Shortcut presses
 

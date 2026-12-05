@@ -273,6 +273,7 @@ fn frecency() -> SettingsPage {
                     description: Some("Permanently delete all frecency data".to_owned()),
                     action: FRECENCY_CLEAR.to_owned(),
                     style: ActionStyle::Destructive,
+                    button: Some("Clear".to_owned()),
                     confirm: Some("Delete all frecency data?".to_owned()),
                     enabled_when: Vec::new(),
                 }],
@@ -324,6 +325,7 @@ fn website_metadata() -> SettingsPage {
                     description: Some("Remove all cached metadata and favicon files".to_owned()),
                     action: WEBSITE_METADATA_CLEAR.to_owned(),
                     style: ActionStyle::Destructive,
+                    button: Some("Clear".to_owned()),
                     confirm: Some("Delete the cached metadata and favicons?".to_owned()),
                     enabled_when: Vec::new(),
                 }],
@@ -390,6 +392,23 @@ mod tests {
             page.page()
                 .validate(&namespace)
                 .unwrap_or_else(|error| panic!("{page:?}: {error}"));
+        }
+    }
+
+    #[test]
+    fn the_clear_actions_of_the_maintenance_pages_say_clear_on_their_button() {
+        for page in [HostPage::Frecency, HostPage::WebsiteMetadata] {
+            let built = page.page();
+            let captions: Vec<_> = built
+                .sections
+                .iter()
+                .flat_map(|section| &section.items)
+                .filter_map(|item| match item {
+                    Item::Action { button, .. } => Some(button.as_deref()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(captions, [Some("Clear")], "{page:?}");
         }
     }
 

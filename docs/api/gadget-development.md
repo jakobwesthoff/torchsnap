@@ -647,7 +647,7 @@ and `action` also take `enabled-when`:
 | `choice` | `key`, `label`, `description`, `options = [{ value, label }]` |
 | `shortcut` | `shortcut` (the id of a `[shortcuts]` entry), `label`, `description` |
 | `stats` | `label`, `message`, `refresh` (shows a button that loads the rows again) |
-| `action` | `label`, `description`, `message`, `style` (`normal` or `destructive`), `confirm` (a question asked before the action runs) |
+| `action` | `label`, `description`, `message`, `button` (the caption of the button, "Run" when omitted), `style` (`normal` or `destructive`), `confirm` (a question asked before the action runs) |
 | `note` | `text`, `link = { label, url }` (`http` or `https`) |
 
 `enabled-when` is one table or an array of tables. Each table has a
@@ -671,7 +671,7 @@ section and the item, for example `section 2 "History", item 1 (slider
 - Every table is strict. A field the item type does not have is an error,
   and so is an unknown item `type`, which rejects the whole manifest
   instead of dropping the item.
-- `label`, `description`, `placeholder`, `confirm` and the other texts of
+- `label`, `description`, `placeholder`, `confirm`, `button` and the other texts of
   an item are not empty (blank counts as empty) when given.
 - Each key belongs to one item. Two items on the same key fail.
 - `toggle`: the key's default is a boolean. `text`: the default is a

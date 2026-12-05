@@ -70,6 +70,7 @@ pub(super) fn page() -> SettingsPage {
                     description: Some("Permanently delete all clipboard entries".to_owned()),
                     action: "settings_clear_history".to_owned(),
                     style: ActionStyle::Destructive,
+                    button: Some("Clear".to_owned()),
                     confirm: Some("Delete all clipboard entries?".to_owned()),
                     enabled_when: Vec::new(),
                 }],
@@ -194,8 +195,8 @@ mod tests {
         )));
         assert!(items.iter().any(|item| matches!(
             item,
-            Item::Action { action, style: ActionStyle::Destructive, confirm: Some(_), .. }
-                if action == "settings_clear_history"
+            Item::Action { action, style: ActionStyle::Destructive, confirm: Some(_), button, .. }
+                if action == "settings_clear_history" && button.as_deref() == Some("Clear")
         )));
     }
 

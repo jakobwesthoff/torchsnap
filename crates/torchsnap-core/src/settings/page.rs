@@ -115,6 +115,8 @@ pub enum Item {
         description: Option<String>,
         action: String,
         style: ActionStyle,
+        /// The caption of the button. The host shows "Run" without one.
+        button: Option<String>,
         /// Ask this question before running the action.
         confirm: Option<String>,
         enabled_when: Vec<Condition>,
@@ -598,10 +600,14 @@ fn validate_item(item: &Item, namespace: &dyn PageNamespace) -> Result<(), Strin
             description,
             action,
             style: _,
+            button,
             confirm,
             enabled_when,
         } => {
             texts(label, description.as_deref())?;
+            if let Some(button) = button {
+                non_empty("button", button)?;
+            }
             if let Some(confirm) = confirm {
                 non_empty("confirm", confirm)?;
             }
@@ -905,6 +911,7 @@ mod tests {
             description: None,
             action: name.into(),
             style: ActionStyle::Destructive,
+            button: None,
             confirm: Some("Clear the whole history?".into()),
             enabled_when: vec![],
         }
@@ -1412,6 +1419,22 @@ mod tests {
             }
         });
         assert!(problem(item).ends_with("label must not be empty"));
+    }
+
+    #[test]
+    fn action_button_is_optional_but_not_empty() {
+        let item = edited(action("settings_clear"), |item| {
+            if let Item::Action { button, .. } = item {
+                *button = Some("  ".into());
+            }
+        });
+        assert!(problem(item).ends_with("button must not be empty"));
+        let item = edited(action("settings_clear"), |item| {
+            if let Item::Action { button, .. } = item {
+                *button = Some("Clear".into());
+            }
+        });
+        assert_eq!(page_of(vec![item]).validate(&namespace()), Ok(()));
     }
 
     #[test]
