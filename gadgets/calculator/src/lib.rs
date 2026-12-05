@@ -8,7 +8,7 @@
 // Evaluates math expressions using `evalexpr`. Three ways in, all
 // answered from one gadget value:
 //
-// - Math typed without a prefix (`2+2`): `search` detects
+// - Math typed without a prefix (`2+2`): `query` detects
 //   math-looking queries via regex heuristics, evaluates them and
 //   answers with an inline view above the results: the value over the
 //   expression. Enter and Cmd+C copy the value; "Open in Calculator"
@@ -76,7 +76,7 @@ struct CalculatorPlugin {
 
 define_gadget!(CalculatorPlugin, views: [CalcView, EntryView]);
 
-/// What the actions of the inline view in search do.
+/// What the actions of the inline view in `query` do.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum Command {
     /// Copy the result and record it in the history. `result_type` is
@@ -182,8 +182,8 @@ impl Gadget for CalculatorPlugin {
         }
     }
 
-    // The calculator keeps no catalog entries and has no search prefix:
-    // `=` belongs to its view, so `search` only ever sees queries
+    // The calculator keeps no catalog entries and has no query prefix:
+    // `=` belongs to its view, so `query` only ever sees queries
     // without a prefix.
     fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
         let query = request.query.as_str();
@@ -221,7 +221,7 @@ impl CalculatorPlugin {
     }
 }
 
-/// Heuristic-mode search (no prefix). A math-looking query that
+/// Heuristic-mode query (no prefix). A math-looking query that
 /// evaluates is answered with its value above the results; anything
 /// else, a failed evaluation included, takes no part in the query.
 fn heuristic_mode_search(enabled: bool, query: &str) -> QueryResponse<Command> {
@@ -246,7 +246,7 @@ fn heuristic_mode_search(enabled: bool, query: &str) -> QueryResponse<Command> {
 }
 
 /// The value of `expression` in display size over the expression,
-/// shared by search and both views; `copy` builds the copy message of
+/// shared by `query` and both views; `copy` builds the copy message of
 /// the scope it is used in. A comparison's `true` or `false` stands in
 /// the accent tone, so it does not read as a number.
 fn result_inline<M>(
@@ -302,7 +302,7 @@ fn calc_copy(copy: CopyPayload) -> CalcMsg {
     }
 }
 
-/// Copies and records like the inline in search; Enter in a view is the
+/// Copies and records like the inline in `query`; Enter in a view is the
 /// user's, so the launcher closes.
 fn copy_from_view(calculator: &CalculatorPlugin, message: CalcMsg) -> Cmd<CalcMsg> {
     let CalcMsg::Copy {

@@ -10,12 +10,12 @@
 //!   and (on macOS) merges the official UI's `saved_networks.json`.
 //!   The daemon is asked in tasks: one validates the token, one
 //!   reads the networks.
-//! * `search()` dispatches the per-keystroke query through
+//! * `query()` dispatches the per-keystroke query through
 //!   intent detection, joining the last list of live networks
 //!   with the history table to surface Connected / JoinedOffline /
 //!   KnownOnly entries. It never waits for the daemon: a list
 //!   older than a second starts the poll task, whose message
-//!   stores the new list and asks the launcher to search again.
+//!   stores the new list and asks the launcher to query again.
 //! * An action runs as a `Command`: join or leave (decided from
 //!   the networks the daemon lists when the task runs), copy the
 //!   id, forget, or open the settings. Join, leave and forget
@@ -40,7 +40,7 @@ use api::{ApiError, Client, Network, NetworkStatus};
 use auth::{ResolvedToken, TokenSource};
 use query::{Intent, NetworkRow, NetworkState, ScoredMatch};
 
-/// The gadget's value. `search` takes `&self` and still has to retry a
+/// The gadget's value. `query` takes `&self` and still has to retry a
 /// failed auth and start the poll of the networks, so the runtime sits
 /// in a `RefCell`: every borrow is released before the gadget calls the
 /// host again.
@@ -54,7 +54,7 @@ define_gadget!(ZeroTierPlugin);
 // Runtime state
 //
 // The value `start` returns holds one `Runtime`. It sits in a
-// `RefCell` because `search` takes `&self` and still has to retry
+// `RefCell` because `query` takes `&self` and still has to retry
 // a failed auth and start the poll of the networks.
 // =========================================================
 
@@ -67,17 +67,17 @@ struct Runtime {
     client: Option<Client>,
     /// Last token-validation outcome (from `GET /status`).
     /// Drives the failure-state entries surfaced in
-    /// `search()`.
+    /// `query()`.
     auth_state: AuthState,
     /// When token resolution and validation last ran. Drives
-    /// the throttled retry in `search()` while `auth_state`
+    /// the throttled retry in `query()` while `auth_state`
     /// is not `Validated`.
     last_auth_attempt: Option<Instant>,
     /// The last list of live networks and the task that refreshes it.
     networks: NetworkList,
 }
 
-/// What the gadget knows about the daemon's networks. `search` reads it
+/// What the gadget knows about the daemon's networks. `query` reads it
 /// and starts a poll when it is stale; the message of the poll task
 /// replaces it.
 #[derive(Default)]
@@ -86,7 +86,7 @@ struct NetworkList {
     /// before the first one. The slot keeps the full `Result` so a
     /// failure is not lost.
     latest: Option<(Instant, Result<Vec<Network>, String>)>,
-    /// A poll task runs. `search` runs on every keystroke and starting a
+    /// A poll task runs. `query` runs on every keystroke and starting a
     /// task under the key of a running one would restart its request, so
     /// it starts none while this is set.
     polling: bool,
@@ -96,7 +96,7 @@ struct NetworkList {
 }
 
 impl NetworkList {
-    /// Whether a search should start a poll.
+    /// Whether a query should start a poll.
     fn poll_due(&self) -> bool {
         let aged = self
             .latest
@@ -105,7 +105,7 @@ impl NetworkList {
         !self.polling && (self.expired || aged)
     }
 
-    /// Make the next search poll, however young the list is.
+    /// Make the next query poll, however young the list is.
     fn invalidate(&mut self) {
         self.expired = true;
     }
@@ -131,7 +131,7 @@ impl Runtime {
 /// often the token files are re-read while the daemon is down.
 const AUTH_RETRY_INTERVAL: Duration = Duration::from_secs(5);
 
-/// Whether `search()` should re-run token resolution and
+/// Whether `query()` should re-run token resolution and
 /// validation. A validated token is never re-checked, the daemon
 /// never rotates it, and a check that still runs is not started twice.
 fn auth_retry_due(state: AuthState, last_attempt: Option<Instant>, now: Instant) -> bool {
@@ -144,8 +144,8 @@ fn auth_retry_due(state: AuthState, last_attempt: Option<Instant>, now: Instant)
     }
 }
 
-/// Whether this search should retry auth. Only queries about
-/// ZeroTier retry, so unrelated searches never pay for token
+/// Whether this query should retry auth. Only queries about
+/// ZeroTier retry, so unrelated queries never pay for token
 /// reads or a status call.
 fn should_retry_auth(
     runtime: &Runtime,
@@ -209,7 +209,7 @@ fn initialize(runtime: &mut Runtime) -> Option<Client> {
 
 /// Resolve the token anew and start the task that validates it. The
 /// networks listed under the old token are dropped: the poll running for
-/// it is cancelled and the next search polls again.
+/// it is cancelled and the next query polls again.
 fn begin_auth(runtime: &mut Runtime) -> Cmd<Command> {
     runtime.networks.polling = false;
     runtime.networks.invalidate();
@@ -423,7 +423,7 @@ impl ZeroTierPlugin {
         }
     }
 
-    /// Keep the list a poll read. The launcher searches again only when
+    /// Keep the list a poll read. The launcher queries again only when
     /// the user can see a difference.
     fn store_poll(&mut self, listed: Result<Vec<Network>, String>) -> Cmd<Command> {
         if let Ok(networks) = &listed {
@@ -534,10 +534,10 @@ fn build_search_entries(
 
 /// The warning entry for an unusable auth state, shown only
 /// for queries about ZeroTier (see
-/// [`query::addresses_zerotier`]) so unrelated searches stay
+/// [`query::addresses_zerotier`]) so unrelated queries stay
 /// clean. Token problems link to the settings panel where the
 /// token is pasted. A stopped daemon is informational only:
-/// nothing in Torchsnap can start it, and `search()` retries
+/// nothing in Torchsnap can start it, and `query()` retries
 /// on its own once it runs.
 fn failure_entry(
     runtime: &Runtime,
@@ -948,7 +948,7 @@ mod tests {
         let _ = answer_networks(&mut gadget, down());
         assert_eq!(auth_state_of(&mut gadget), AuthState::DaemonUnreachable);
 
-        // A search inside the interval does not ask the daemon again.
+        // A query inside the interval does not ask the daemon again.
         let _ = titles(&gadget, "zerotier");
         assert!(
             !waiting_urls().contains(&STATUS_URL.to_owned()),
@@ -970,7 +970,7 @@ mod tests {
             "no failure entry while the retry runs"
         );
 
-        // A second search while the retry runs does not start another.
+        // A second query while the retry runs does not start another.
         let _ = titles(&gadget, "zerotier");
         let status_requests = waiting_urls()
             .iter()

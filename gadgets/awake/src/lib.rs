@@ -43,9 +43,9 @@ struct AwakeGadget {
     /// The selected keep-awake backend, or `None` when no supported
     /// mechanism is available on this host (non-macOS, or Amphetamine
     /// not installed). A `None` backend makes the gadget silent:
-    /// `search` contributes nothing. Shared so a task owns its handle.
+    /// `query` contributes nothing. Shared so a task owns its handle.
     backend: Option<Rc<dyn KeepAwakeBackend>>,
-    /// `search` takes `&self` and still starts probes and reads the
+    /// `query` takes `&self` and still starts probes and reads the
     /// answer of the last one, so the status sits in a `RefCell`.
     probe: RefCell<Probe>,
 }
@@ -55,10 +55,10 @@ struct AwakeGadget {
 struct Probe {
     /// The answer of the last probe and when it arrived, or `None` before
     /// the first answer and after an action changed the session. The
-    /// slot keeps the full `Result` so `search` renders a backend error
+    /// slot keeps the full `Result` so `query` renders a backend error
     /// as an error entry.
     status: Option<(Instant, Result<SessionStatus, String>)>,
-    /// A probe task runs. `search` runs on every keystroke and starting
+    /// A probe task runs. `query` runs on every keystroke and starting
     /// a task under the key of a running one would restart its command,
     /// so it starts none while this is set.
     running: bool,
@@ -79,7 +79,7 @@ define_gadget!(AwakeGadget);
 // Command
 //
 // The primary action of each entry carries this operation as
-// its command: `search` attaches it, `update` receives it
+// its command: `query` attaches it, `update` receives it
 // back and drives the backend accordingly.
 // =========================================================
 
@@ -286,7 +286,7 @@ fn start_spec(status: &SessionStatus, req: &StartRequest) -> EntrySpec {
 }
 
 /// Build the single entry for a matched query. `parsed` is never
-/// `Query::NoMatch`: `search()` short-circuits that to
+/// `Query::NoMatch`: `query()` short-circuits that to
 /// `QueryResponse::nothing()` before reaching here.
 ///
 /// A backend error overrides every parsed case with a
@@ -328,7 +328,7 @@ fn default_icon() -> Icon {
     Icon::HeroIcon("bolt".to_string())
 }
 
-/// Choose the icon for the entry `search()` is about to build.
+/// Choose the icon for the entry `query()` is about to build.
 /// A backend error overrides `backend_icon` with the default:
 /// the error entry does not represent the backend's application,
 /// so it never shows that application's icon. Otherwise the
@@ -343,7 +343,7 @@ fn resolve_icon(status: &Result<SessionStatus, String>, backend_icon: Option<Ico
 
 /// Map the pure [`EntrySpec`] onto a scored row, carrying the
 /// caller-chosen `icon`. Kept a pure mapper: the backend-dependent
-/// icon choice lives in `search()`.
+/// icon choice lives in `query()`.
 fn spec_to_entry(spec: EntrySpec, icon: Icon) -> Scored<Op> {
     let row = ui::item(spec.id, spec.title)
         .subtitle(spec.subtitle)
@@ -404,7 +404,7 @@ impl Gadget for AwakeGadget {
 
         // The session is about to change, so neither the cached status
         // nor a probe that is still reading the old one is worth
-        // keeping. The next search probes again.
+        // keeping. The next query probes again.
         let probe = self.probe.get_mut();
         probe.status = None;
         probe.running = false;
@@ -439,7 +439,7 @@ impl Gadget for AwakeGadget {
         };
 
         // Without an answer yet the gadget shows nothing rather than a
-        // guess; `Op::Probed` asks for a new search when the answer is in.
+        // guess; `Op::Probed` asks for a new query when the answer is in.
         let Some((_, status)) = probe.status.as_ref() else {
             return (QueryResponse::nothing(), cmd);
         };
@@ -450,7 +450,7 @@ impl Gadget for AwakeGadget {
 }
 
 impl AwakeGadget {
-    /// Keep the answer of a probe. The launcher searches again only when
+    /// Keep the answer of a probe. The launcher queries again only when
     /// the user can see a difference.
     fn store_probe(&mut self, status: Result<SessionStatus, String>) -> Cmd<Op> {
         let probe = self.probe.get_mut();

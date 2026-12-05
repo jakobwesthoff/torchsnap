@@ -561,7 +561,7 @@ impl Gadget for EmojiPickerPlugin {
         info!("Emoji picker disabled");
     }
 
-    // `search` keeps its default: ":" belongs to the view, and the picker
+    // `query` keeps its default: ":" belongs to the view, and the picker
     // has no rows without it.
 }
 

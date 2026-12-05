@@ -4,7 +4,7 @@
 
 //! Query intent dispatch and fuzzy matching.
 //!
-//! The launcher invokes `search()` per keystroke. This module
+//! The launcher invokes `query()` per keystroke. This module
 //! covers two concerns:
 //!
 //! * **Intent detection.** `intent_for` classifies the query

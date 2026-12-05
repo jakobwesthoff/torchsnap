@@ -6,7 +6,7 @@
 // Hello World Gadget
 //
 // Validates the end-to-end WASM gadget pipeline with the
-// catalog, a search and a view:
+// catalog, a query and a view:
 //
 // - Catalog: returns a single "Say Hello" entry
 // - Query:   generates 50,000 petname entries when it starts
@@ -69,7 +69,7 @@ impl Gadget for HelloWorld {
     fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
         let query = request.query.as_str();
         let matched_prefix = request.matched_prefix.as_deref();
-        // `!` belongs to the echo view, so a search only ever runs
+        // `!` belongs to the echo view, so `query` only ever runs
         // without a prefix.
         if query.is_empty() || matched_prefix.is_some() {
             return (QueryResponse::nothing(), Cmd::none());

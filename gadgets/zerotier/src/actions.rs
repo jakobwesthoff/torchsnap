@@ -18,7 +18,7 @@
 //!
 //! All three wait for the daemon, so they run inside the action's
 //! task. The lib-level orchestration marks the list of networks stale
-//! and polls it once the task has finished, so the next `search()`
+//! and polls it once the task has finished, so the next `query()`
 //! reflects the post-action state.
 
 use torchsnap_gadget_sdk::sql_storage::SqlHandle;

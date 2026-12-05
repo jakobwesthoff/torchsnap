@@ -19,7 +19,7 @@ use super::error::ApiError;
 use super::types::{Network, Status};
 
 /// Timeout for the list of networks, which the poll task reads
-/// whenever a search finds the list stale. The daemon on localhost
+/// whenever a query finds the list stale. The daemon on localhost
 /// normally answers in single-digit milliseconds; 200 ms bounds the
 /// poll when the daemon hangs.
 const SEARCH_TIMEOUT_MS: u32 = 200;

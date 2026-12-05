@@ -48,7 +48,7 @@ const BUNDLED_BANG_PATH: &str = "assets/bang.json";
 /// replaces it and cancels its request.
 const REFRESH_TASK: &str = "refresh";
 
-/// The key of the favicon lookup task. A search that starts one replaces
+/// The key of the favicon lookup task. A query that starts one replaces
 /// the one still running.
 const FAVICON_TASK: &str = "favicon";
 
@@ -200,7 +200,7 @@ impl Gadget for BangsPlugin {
 
         // The cache answers within the keystroke. A cold cache shows the
         // generic external-link icon and starts a lookup task, which the
-        // host fetches for; when it ends the search runs again and finds
+        // host fetches for; when it ends the query runs again and finds
         // the favicon in the cache. The task has one key, so the next
         // keystroke replaces it.
         let mut lookup = Cmd::none();

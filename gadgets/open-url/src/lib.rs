@@ -13,10 +13,10 @@
 // words don't produce false positives.
 //
 // Metadata enrichment (page title, favicon) comes from the
-// host's `website-metadata` interface. A search answers from
+// host's `website-metadata` interface. A query answers from
 // what the host's cache holds or from what an earlier lookup
 // found, and a cold domain starts one `lookup` task whose
-// answer refreshes the search. The asymmetric explicit-vs-bare
+// answer refreshes the query. The asymmetric explicit-vs-bare
 // handling is load-bearing: a bare domain nobody has answered
 // for shows nothing, and one the host can't reach is
 // suppressed entirely, while an explicit-scheme URL always
@@ -46,10 +46,10 @@ const URL_SCORE: u32 = 500;
 const MAX_REMEMBERED_SITES: usize = 64;
 
 struct OpenUrlPlugin {
-    /// What the lookups found, by domain. Answers the search when
+    /// What the lookups found, by domain. Answers the query when
     /// the host's cache is cold again.
     looked_up: HashMap<String, Site>,
-    /// The domain the running lookup is for. `search` takes `&self`
+    /// The domain the running lookup is for. `query` takes `&self`
     /// and starts the lookup, so this is where it records that.
     pending: RefCell<Option<String>>,
 }
@@ -68,7 +68,7 @@ struct DetectedUrl {
     domain: String,
     /// `true` if the user typed an explicit `http(s)://`.
     /// Drives the asymmetric handling of `Unreachable` in
-    /// `search()`.
+    /// `query()`.
     has_explicit_scheme: bool,
 }
 

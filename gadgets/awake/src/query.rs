@@ -5,7 +5,7 @@
 //! Query grammar for the awake gadget.
 //!
 //! The gadget is keyword-matched in the launcher's global
-//! search, so `search()` receives the raw query on every
+//! search, so `query()` receives the raw query on every
 //! keystroke and this module decides whether that query
 //! addresses the awake gadget and, if so, what it requests.
 //!

@@ -18,7 +18,7 @@
 //   every call, `stop` takes it back
 // - Always-on entries via `catalog()`, which the SDK publishes to
 //   the host whenever the list changes
-// - Prefix-triggered results via `search()`
+// - Prefix-triggered results via `query()`
 // - Actions in fixed slots, each carrying a message of the
 //   gadget's own `Command` type, run via `update()`; the
 //   returned `Cmd` says what the launcher does next
@@ -45,8 +45,8 @@
 //
 // - Work that takes time as a task: `Cmd::task` runs a future,
 //   delivers its output to `update()` as a message and the
-//   message asks the launcher to search again with
-//   `Cmd::rerun_query()`. `search()` itself never waits. The
+//   message asks the launcher to query again with
+//   `Cmd::rerun_query()`. `query()` itself never waits. The
 //   settle task below shows the pattern with `time::sleep`
 // =========================================================
 
@@ -58,7 +58,7 @@ use torchsnap_gadget_sdk::prelude::*;
 /// query the settle task last finished for.
 struct TemplatePlugin {
     /// The query the user stopped typing at, as the settle task reported
-    /// it. `search` shows the settled row while the query on screen is
+    /// it. `query` shows the settled row while the query on screen is
     /// this one.
     settled: Option<String>,
 }
@@ -119,8 +119,8 @@ impl Gadget for TemplatePlugin {
                 Err(e) => Cmd::show_message(format!("open URL: {e}")),
             },
 
-            // The message of the settle task `search` started. The
-            // model keeps the answer and the launcher searches again, so
+            // The message of the settle task `query` started. The
+            // model keeps the answer and the launcher queries again, so
             // the row appears without another keystroke.
             GadgetEvent::Msg(Command::Settled(query)) => {
                 self.settled = Some(query);
@@ -204,7 +204,7 @@ impl Gadget for TemplatePlugin {
                 rows.push(settled_entry(query));
                 return (QueryResponse::results(rows), Cmd::none());
             }
-            // Every search under the same task key replaces the timer
+            // Every query under the same task key replaces the timer
             // that still runs, so only the query the user stopped at
             // reaches `update`.
             return (QueryResponse::results(rows), settle(query));
@@ -279,7 +279,7 @@ fn echo_entry(query: &str) -> Scored<Command> {
 // Settle task
 //
 // Behind `tpl:` a second row appears once the user has stopped
-// typing for `SETTLE_DELAY`. `search` answers at once and starts a
+// typing for `SETTLE_DELAY`. `query` answers at once and starts a
 // task that sleeps and then reports the query it slept for. Starting
 // a task under the key of a running one drops the running one, which
 // cancels its timer, so each keystroke restarts the wait. A request
