@@ -477,24 +477,31 @@ fn the_last_announcement_of_a_key_carries_the_value_the_store_ends_on() {
     let mut changes = store.subscribe();
     let mut stale_endings = 0;
 
-    for attempt in 0..ROUNDS {
-        // The writers start together, so their sets and announcements
-        // overlap as often as the scheduler allows.
-        let start = std::sync::Arc::new(std::sync::Barrier::new(WRITERS));
-        let writers: Vec<_> = (0..WRITERS)
-            .map(|writer| {
-                let store = store.clone();
-                let start = start.clone();
-                std::thread::spawn(move || {
+    // The same writers run every round, started together by `start`, so
+    // their sets and announcements overlap as often as the scheduler
+    // allows. `end` holds the test until all of them have announced. Both
+    // count the test's own thread, which drives the rounds. A thread per
+    // writer and round would spend nearly the whole test starting threads.
+    let start = std::sync::Arc::new(std::sync::Barrier::new(WRITERS + 1));
+    let end = std::sync::Arc::new(std::sync::Barrier::new(WRITERS + 1));
+    let writers: Vec<_> = (0..WRITERS)
+        .map(|writer| {
+            let store = store.clone();
+            let (start, end) = (start.clone(), end.clone());
+            std::thread::spawn(move || {
+                for attempt in 0..ROUNDS {
                     start.wait();
                     store.set("k", json!(format!("{writer}-{attempt}")));
                     store.announce("k", None);
-                })
+                    end.wait();
+                }
             })
-            .collect();
-        for writer in writers {
-            writer.join().expect("the writer finishes");
-        }
+        })
+        .collect();
+
+    for _ in 0..ROUNDS {
+        start.wait();
+        end.wait();
         let mut last = None;
         loop {
             match changes.try_recv() {
@@ -507,6 +514,9 @@ fn the_last_announcement_of_a_key_carries_the_value_the_store_ends_on() {
         if Some(last.value) != store.get("k") {
             stale_endings += 1;
         }
+    }
+    for writer in writers {
+        writer.join().expect("the writer finishes");
     }
 
     assert_eq!(
