@@ -485,7 +485,7 @@ fn a_new_edit_clears_redo_and_set_text_clears_history() {
 fn the_undo_history_is_bounded() {
     let mut state = EditorState::new();
     // Each insert after a move is its own step.
-    for _ in 0..UNDO_LIMIT + 50 {
+    for _ in 0..MAX_UNDO_STEPS + 50 {
         state.insert("a");
         state.move_to_end();
     }
@@ -493,6 +493,6 @@ fn the_undo_history_is_bounded() {
     while state.undo() {
         steps += 1;
     }
-    assert_eq!(steps, UNDO_LIMIT);
+    assert_eq!(steps, MAX_UNDO_STEPS);
     assert_eq!(state.text().len(), 50);
 }

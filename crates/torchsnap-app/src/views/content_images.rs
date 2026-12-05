@@ -11,9 +11,9 @@
 //!
 //! Three bounds keep one gadget from taking what the others need: the
 //! decoded pictures of one gadget, with the source bytes their keys hold,
-//! take at most [`GADGET_CACHE_BYTES`], the least recently drawn going
+//! take at most [`MAX_GADGET_CACHE_BYTES`], the least recently drawn going
 //! first, and pictures whose bytes the session no longer holds leave; a gadget's decodes yield at most
-//! [`GADGET_PIXELS_PER_SECOND`] decoded pixels in a second, and a decode
+//! [`MAX_GADGET_PIXELS_PER_SECOND`] decoded pixels in a second, and a decode
 //! past that waits for the next second; and the image pool runs at most
 //! two of a gadget's decodes at once and refuses more than it queues.
 //!
@@ -50,10 +50,10 @@ pub(crate) enum ShownImage {
 }
 
 /// The most decoded picture bytes the launcher keeps for one gadget.
-pub(crate) const GADGET_CACHE_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_GADGET_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The most pixels the decodes of one gadget yield in a second.
-pub(crate) const GADGET_PIXELS_PER_SECOND: u64 = 32_000_000;
+pub(crate) const MAX_GADGET_PIXELS_PER_SECOND: u64 = 32_000_000;
 
 /// A blake3 digest of a picture's bytes.
 type Digest = [u8; 32];
@@ -174,7 +174,7 @@ pub(crate) struct ContentImages {
 
 impl ContentImages {
     pub(crate) fn new(jobs: LauncherJobs) -> Self {
-        Self::with_limits(jobs, GADGET_CACHE_BYTES, GADGET_PIXELS_PER_SECOND)
+        Self::with_limits(jobs, MAX_GADGET_CACHE_BYTES, MAX_GADGET_PIXELS_PER_SECOND)
     }
 
     fn with_limits(jobs: LauncherJobs, cache_bytes: u64, pixels_per_second: u64) -> Self {

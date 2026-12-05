@@ -14,7 +14,7 @@ use crate::{DatabaseLimits, GuestDatabase, GuestSqlError, StatementBounds};
 fn bounds() -> StatementBounds {
     StatementBounds {
         deadline: Instant::now() + Duration::from_secs(10),
-        max_result_bytes: torchsnap_gadget_ui::limits::SQL_RESULT_BYTES,
+        max_result_bytes: torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES,
         abort: None,
     }
 }

@@ -15,7 +15,7 @@ The developer console is the only user of `torchsnap_ui::scroll::columns`, a col
 - `crates/torchsnap-ui/src/scroll/columns.rs` (491 lines): `Resize::{Fixed, Drag, Fill}`, `ColumnSpec`, `ColumnLayout` (an entity with `fit`, `min`, `max`, `dragged`, `drag`, `settled`, `revision`), `ColumnHeader` with a drag handle after the pattern of `gpui-component`, `widest`, `ceil_to_device`, `ColumnInsets`. Tests: `columns_tests.rs` (508 lines), a story (`tests/visual/stories/columns.rs`) and 4 reference pictures per platform.
 - Its one user: `crates/torchsnap-app/src/windows/console/mod.rs:175-181` builds Time, Level and Host as `Fixed`, Source as `Drag`, Message as `Fill`.
 - `ConsoleWindow::measure_columns` (lines 873 to 920) runs at the top of every `render` (588). It lays out ten clock strings, every level label, every source label and five titles through the text system to find the widest, sets the fits and limits, and when the layout's revision moved it tells the list that every row may have changed height (`list.rows_changed`, which re-measures the variable rows).
-- `FitSourceColumn` with its key W (`keys.rs:75, 95, 164`), `fit_source_column` (859 to 869), `applied_revision`, `SOURCE_MAX_SHARE`.
+- `FitSourceColumn` with its key W (`keys.rs:75, 95, 164`), `fit_source_column` (859 to 869), `applied_revision`, `MAX_SOURCE_SHARE`.
 - `console/tests.rs` mentions columns 32 times.
 
 ## Why it is worth less than it costs

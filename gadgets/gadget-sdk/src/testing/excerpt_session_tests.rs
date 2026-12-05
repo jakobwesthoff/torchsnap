@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_ui::limits::IMAGE_BYTES;
+use torchsnap_gadget_ui::limits::MAX_IMAGE_BYTES;
 use torchsnap_gadget_ui::ui::{self, primitives};
 use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, View};
 
@@ -310,7 +310,7 @@ fn an_image_over_the_cap_is_never_sent() {
     let mut letters = session();
     let _ = letters.send(LettersMsg::Scans {
         count: 1,
-        bytes: IMAGE_BYTES as usize + 1,
+        bytes: MAX_IMAGE_BYTES as usize + 1,
     });
     let _ = letters.select(Some("l0"));
     assert!(letters.images().is_empty());

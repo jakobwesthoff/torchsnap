@@ -72,7 +72,7 @@ well:
   (`results_panel.rs` line 228, `InlineFrame::on_measure`, calls
   `Launcher::measured_inline`), kept as `InlineMeasure { owner, key, height }`
   (`windows/launcher/mod.rs` lines 209 to 215), and turned into a page
-  size: `inline_height` falls back to `CARD_MAX_HEIGHT` until the view is
+  size: `inline_height` falls back to `MAX_CARD_HEIGHT` until the view is
   measured (lines 1417 to 1428), `page_rows` subtracts it from the card
   (1461 to 1478), `apply_card_height` sets the page (1501 to 1506), and a
   changed height redraws once more (1432 to 1449). `show_inline` drops a

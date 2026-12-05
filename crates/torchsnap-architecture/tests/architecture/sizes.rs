@@ -15,7 +15,7 @@ use syn::{Expr, ExprLit, ExprMethodCall, Lit, Macro, Token};
 /// components hold outside their tests, measured on 2026-11-25. Tokens
 /// (`Metrics`) are the way to size corners; the count may only go down.
 /// Sizes named by a constant do not count.
-const RAW_ROUNDED_CEILING: usize = 6;
+const MAX_RAW_ROUNDED_SITES: usize = 6;
 
 /// Whether `expr` starts with a number, as the argument of `px(` does for
 /// `px(12.)` and `px(12. * scale)`. A constant, a variable or a
@@ -119,8 +119,8 @@ fn raw_corner_radii_in_windows_and_shared_do_not_grow() {
     let app = crate_dir("torchsnap-app").join("src");
     let (total, sites) = raw_sites_below(&app, &["windows", "shared"], "rounded");
     assert!(
-        total <= RAW_ROUNDED_CEILING,
-        "{total} raw corner radii, above the ceiling of {RAW_ROUNDED_CEILING}: {sites:#?}"
+        total <= MAX_RAW_ROUNDED_SITES,
+        "{total} raw corner radii, above the ceiling of {MAX_RAW_ROUNDED_SITES}: {sites:#?}"
     );
 }
 

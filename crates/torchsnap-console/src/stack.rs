@@ -40,11 +40,11 @@ thread_local! {
 }
 
 /// Error records that may capture a stack per second.
-pub const ERROR_CAPTURES_PER_SECOND: u32 = 20;
+pub const MAX_ERROR_CAPTURES_PER_SECOND: u32 = 20;
 
 /// Warn records that may capture a stack per second. Dependencies warn
 /// often, and a flood of them must not use up the share of the errors.
-pub const WARN_CAPTURES_PER_SECOND: u32 = 5;
+pub const MAX_WARN_CAPTURES_PER_SECOND: u32 = 5;
 
 /// A count of events in the current second, in one word: the second in
 /// the upper half, the count in the lower. A second that lost a race
@@ -90,8 +90,8 @@ pub struct CaptureBudget {
 impl CaptureBudget {
     pub const fn new() -> Self {
         Self {
-            errors: SecondWindow::new(ERROR_CAPTURES_PER_SECOND),
-            warns: SecondWindow::new(WARN_CAPTURES_PER_SECOND),
+            errors: SecondWindow::new(MAX_ERROR_CAPTURES_PER_SECOND),
+            warns: SecondWindow::new(MAX_WARN_CAPTURES_PER_SECOND),
         }
     }
 

@@ -61,7 +61,7 @@ const MAX_OPACITY_CHAIN: u32 = 8;
 const MAX_GEOMETRY_TOKENS: u64 = 16_384;
 
 /// The side the pictures are rendered at, at most (`image.rs` clamps to it).
-const RENDER_SIDE: f64 = 512.0;
+const MAX_RENDER_SIDE: f64 = 512.0;
 
 /// The farthest a point may lie from the origin on the rendered picture, in
 /// pixels. tiny-skia's stroker works in f32 and subdivides until a curve is
@@ -75,7 +75,7 @@ const DEVICE_BOUND: f64 = 500_000.0;
 /// kurbo splits an arc into (1.1163 r / 0.1)^(1/6) cubics per turn at least
 /// four: at 1e5 that is 11, so a bound keeps the arcs of circles, ellipses,
 /// rounded rectangles and `A` commands small.
-const USER_BOUND: f64 = 100_000.0;
+const MAX_USER_UNITS: f64 = 100_000.0;
 
 /// Why an SVG is not drawn.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -290,9 +290,9 @@ struct View {
 impl View {
     /// The largest number of user units a value may have in the root's space:
     /// [`DEVICE_BOUND`] pixels at the scale the picture is rendered with, and
-    /// never more than [`USER_BOUND`].
+    /// never more than [`MAX_USER_UNITS`].
     fn limit(self) -> f64 {
-        (DEVICE_BOUND * self.smaller / RENDER_SIDE).min(USER_BOUND)
+        (DEVICE_BOUND * self.smaller / MAX_RENDER_SIDE).min(MAX_USER_UNITS)
     }
 }
 

@@ -26,7 +26,7 @@
 use clipboard_rs::common::RustImage;
 use clipboard_rs::{Clipboard, ContentFormat};
 
-use super::schema::DISPLAY_TEXT_MAX_CHARS;
+use super::schema::MAX_DISPLAY_TEXT_CHARS;
 
 // =========================================================
 // Captured Content
@@ -48,7 +48,7 @@ pub struct CaptureResult {
     /// All formats that were successfully read.
     pub formats: Vec<CapturedFormat>,
     /// Human-readable display text derived from the most
-    /// representative format. Capped at [`DISPLAY_TEXT_MAX_CHARS`].
+    /// representative format. Capped at [`MAX_DISPLAY_TEXT_CHARS`].
     pub display_text: String,
 }
 
@@ -209,10 +209,10 @@ fn display_text(formats: &[CapturedFormat], image_size: Option<(u32, u32)>) -> S
     String::new()
 }
 
-/// Cap display text at [`DISPLAY_TEXT_MAX_CHARS`].
+/// Cap display text at [`MAX_DISPLAY_TEXT_CHARS`].
 fn truncate_display_text(s: &str) -> String {
-    if s.chars().count() > DISPLAY_TEXT_MAX_CHARS {
-        s.chars().take(DISPLAY_TEXT_MAX_CHARS).collect()
+    if s.chars().count() > MAX_DISPLAY_TEXT_CHARS {
+        s.chars().take(MAX_DISPLAY_TEXT_CHARS).collect()
     } else {
         s.to_string()
     }

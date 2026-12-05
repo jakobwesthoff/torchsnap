@@ -921,7 +921,7 @@ fn a_card_keeps_tall_content_whole_from_its_top(cx: &mut TestAppContext) {
     let content = cx.debug_bounds("content").expect("laid out");
     assert_eq!(
         f32::from(frame.size.height),
-        torchsnap_ui_kit::components::CARD_MAX_HEIGHT
+        torchsnap_ui_kit::components::MAX_CARD_HEIGHT
     );
     assert_eq!(f32::from(content.size.height), 300.0, "the content shrank");
     // The card's padding above its content.
@@ -935,7 +935,7 @@ fn a_card_centres_short_content(cx: &mut TestAppContext) {
     let content = cx.debug_bounds("content").expect("laid out");
     assert_eq!(
         f32::from(frame.size.height),
-        torchsnap_ui_kit::components::CARD_MIN_HEIGHT
+        torchsnap_ui_kit::components::MIN_CARD_HEIGHT
     );
     // 56 points less 24 of padding leave 12 above and below the 20.
     assert_eq!(f32::from(content.origin.y - frame.origin.y), 18.0);

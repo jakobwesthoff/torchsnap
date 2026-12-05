@@ -536,7 +536,7 @@ fn a_log_crate_message_of_a_megabyte_stays_within_the_cap() {
     assert!(message.len() < 5 * 1024, "{}", message.len());
     assert!(text.contains("bytes left out"));
     // The message cap plus the stack's 8 KiB is the cap of the line.
-    assert!(text.len() < 5 * 1024 + STACK_BYTES, "{}", text.len());
+    assert!(text.len() < 5 * 1024 + MAX_STACK_BYTES, "{}", text.len());
 }
 
 #[test]
@@ -1516,7 +1516,7 @@ fn a_stack_of_hundreds_of_frames_keeps_forty_whole_frames() {
 
     let stack = file_stack(&backtrace);
 
-    assert_eq!(stack.split(" | ").count(), STACK_FRAMES);
+    assert_eq!(stack.split(" | ").count(), MAX_STACK_FRAMES);
     assert!(stack.starts_with("crate::function_0 | crate::function_1 | "));
     assert!(stack.ends_with("crate::function_39"), "{stack}");
 }
@@ -1528,8 +1528,8 @@ fn a_stack_over_eight_kibibytes_drops_whole_frames_from_the_tail() {
 
     let stack = file_stack(&backtrace);
 
-    assert!(stack.len() <= STACK_BYTES, "{}", stack.len());
-    assert!(stack.len() > STACK_BYTES - 1100, "{}", stack.len());
+    assert!(stack.len() <= MAX_STACK_BYTES, "{}", stack.len());
+    assert!(stack.len() > MAX_STACK_BYTES - 1100, "{}", stack.len());
     assert!(
         !stack.contains("bytes left out"),
         "frames are dropped whole"

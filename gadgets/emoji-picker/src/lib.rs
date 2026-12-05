@@ -60,7 +60,7 @@ define_gadget!(EmojiPickerPlugin, views: [PickerView]);
 /// browse order. Below this threshold the frecency list
 /// feels awkwardly sparse, so we fall back to the browse
 /// order instead.
-const FRECENCY_MIN_ITEMS: usize = 2;
+const MIN_FRECENCY_ITEMS: usize = 2;
 
 /// Score bonus added to shortcode-match hits so they rank
 /// above keyword-only hits for the same query.
@@ -436,7 +436,7 @@ fn find(catalogue: &Catalogue, query: &str) -> Vec<Found> {
 /// The empty query: the used emoji once there are enough of them, else
 /// every emoji with a shortcode in the browse order.
 fn browse(catalogue: &Catalogue, used: &[(usize, u32)]) -> Vec<Found> {
-    if used.len() >= FRECENCY_MIN_ITEMS {
+    if used.len() >= MIN_FRECENCY_ITEMS {
         return used.iter().map(|&(index, _)| Found::plain(index)).collect();
     }
     catalogue
@@ -553,7 +553,7 @@ impl View for PickerView {
                 .map(|found| cell(&catalogue.entries, found))
                 .collect()
         });
-        let grid = ui::grid(ui::Grid::new("emoji", "Emoji", CELL_WIDTH, 1.0, cells));
+        let grid = ui::grid(ui::Grid::new("emoji", "Emoji", MIN_CELL_WIDTH, 1.0, cells));
         filling_column(vec![grid_pane(grid), caption(entries, named)])
     }
 
@@ -564,7 +564,7 @@ impl View for PickerView {
 }
 
 /// The least width of a cell: ten square cells across the launcher.
-const CELL_WIDTH: f32 = 64.0;
+const MIN_CELL_WIDTH: f32 = 64.0;
 
 /// The caption's height: a line of `base` text, 20 points high, with 4
 /// points above and below.

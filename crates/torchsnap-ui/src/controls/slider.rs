@@ -198,7 +198,7 @@ const RAIL_HEIGHT: f32 = 6.0;
 
 /// The least width of the value text, so the track does not jump while
 /// a value gains a digit.
-const LABEL_MIN_WIDTH: f32 = 48.0;
+const MIN_LABEL_WIDTH: f32 = 48.0;
 
 /// What a slider keeps between frames, under its id.
 #[derive(Default)]
@@ -410,7 +410,7 @@ impl RenderOnce for Slider {
             .child(track)
             .child(
                 div()
-                    .min_w(px(LABEL_MIN_WIDTH))
+                    .min_w(px(MIN_LABEL_WIDTH))
                     .flex_none()
                     .text_right()
                     .text_step(TextStep::Md, &crate::theme::metrics(cx))

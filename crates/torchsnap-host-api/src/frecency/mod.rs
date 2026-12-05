@@ -48,7 +48,7 @@ const MAX_AGE_MS: i64 = 90 * 24 * 60 * 60 * 1000; // 90 days
 
 /// Maximum items in a single SQL IN clause. Larger sets are
 /// chunked into multiple queries.
-const IN_CLAUSE_CHUNK_SIZE: usize = 500;
+const MAX_IN_CLAUSE_ITEMS: usize = 500;
 
 // =========================================================
 // Decay Buckets
@@ -269,7 +269,7 @@ impl FrecencyStore {
         let now = now_unix_ms();
         let mut result = HashMap::new();
 
-        for chunk in item_ids.chunks(IN_CLAUSE_CHUNK_SIZE) {
+        for chunk in item_ids.chunks(MAX_IN_CLAUSE_ITEMS) {
             let rows = self.fetch_timestamps(gadget_id, chunk);
             for (item_id, timestamps) in &rows {
                 let score = compute_score(timestamps, now);

@@ -41,17 +41,17 @@ pub fn cut_graphemes(text: &str, limit: usize) -> Option<String> {
 
 /// The most graphemes one line of text keeps; a longer line ends in an
 /// ellipsis.
-pub const LINE_GRAPHEMES: usize = 256;
+pub const MAX_LINE_GRAPHEMES: usize = 256;
 
 /// A line of text as the validator cleans it: cleaned, and cut at the
 /// host's grapheme limit of a line.
 pub fn clean_line(raw: &str) -> String {
     let cleaned = clean_text(raw);
-    cut_graphemes(&cleaned, LINE_GRAPHEMES).unwrap_or(cleaned)
+    cut_graphemes(&cleaned, MAX_LINE_GRAPHEMES).unwrap_or(cleaned)
 }
 
 /// The most characters one block of text holds.
-pub const BLOCK_CHARS: usize = 128_000;
+pub const MAX_BLOCK_CHARS: usize = 128_000;
 
 /// Cut `text` to `limit` characters, the last of them an ellipsis, or
 /// `None` when it fits.
@@ -81,9 +81,9 @@ pub enum UnfitText {
     /// (other than a block's line breaks and tabs), a bidi control or an
     /// invisible character.
     Unclean,
-    /// A line longer than [`LINE_GRAPHEMES`] graphemes.
+    /// A line longer than [`MAX_LINE_GRAPHEMES`] graphemes.
     LongLine,
-    /// A block longer than [`BLOCK_CHARS`] characters.
+    /// A block longer than [`MAX_BLOCK_CHARS`] characters.
     LongBlock,
 }
 
@@ -94,9 +94,11 @@ impl fmt::Display for UnfitText {
                 f.write_str("the text holds control, bidi or invisible characters")
             }
             UnfitText::LongLine => {
-                write!(f, "a line is at most {LINE_GRAPHEMES} graphemes long")
+                write!(f, "a line is at most {MAX_LINE_GRAPHEMES} graphemes long")
             }
-            UnfitText::LongBlock => write!(f, "a block is at most {BLOCK_CHARS} characters long"),
+            UnfitText::LongBlock => {
+                write!(f, "a block is at most {MAX_BLOCK_CHARS} characters long")
+            }
         }
     }
 }
@@ -104,7 +106,7 @@ impl fmt::Display for UnfitText {
 impl std::error::Error for UnfitText {}
 
 /// One line of text: a label, a title, an alt text. Clean, and at most
-/// [`LINE_GRAPHEMES`] graphemes long.
+/// [`MAX_LINE_GRAPHEMES`] graphemes long.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize)]
 #[serde(transparent)]
 pub struct Line(String);
@@ -116,7 +118,7 @@ impl Line {
         if clean_text(&text) != text {
             return Err(UnfitText::Unclean);
         }
-        if cut_graphemes(&text, LINE_GRAPHEMES).is_some() {
+        if cut_graphemes(&text, MAX_LINE_GRAPHEMES).is_some() {
             return Err(UnfitText::LongLine);
         }
         Ok(Line(text))
@@ -152,7 +154,7 @@ impl From<String> for Line {
 }
 
 /// A text of one or more lines: a paragraph, a markdown source. Clean
-/// except for line breaks and tabs, and at most [`BLOCK_CHARS`]
+/// except for line breaks and tabs, and at most [`MAX_BLOCK_CHARS`]
 /// characters long.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize)]
 #[serde(transparent)]
@@ -165,7 +167,7 @@ impl Block {
         if clean_block_text(&text) != text {
             return Err(UnfitText::Unclean);
         }
-        if text.chars().nth(BLOCK_CHARS).is_some() {
+        if text.chars().nth(MAX_BLOCK_CHARS).is_some() {
             return Err(UnfitText::LongBlock);
         }
         Ok(Block(text))
@@ -175,7 +177,7 @@ impl Block {
     /// ending in an ellipsis.
     pub fn sanitized(text: &str) -> Block {
         let cleaned = clean_block_text(text);
-        Block(cut_chars(&cleaned, BLOCK_CHARS).unwrap_or(cleaned))
+        Block(cut_chars(&cleaned, MAX_BLOCK_CHARS).unwrap_or(cleaned))
     }
 
     pub fn as_str(&self) -> &str {

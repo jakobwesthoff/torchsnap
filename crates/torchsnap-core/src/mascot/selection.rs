@@ -97,7 +97,7 @@ pub struct MascotDraw {
 pub const ALL_YEAR: &str = "all-year";
 
 /// How many recently shown characters are remembered.
-pub const RECENT_LIMIT: usize = 20;
+pub const MAX_RECENT_CHARACTERS: usize = 20;
 
 // =========================================================
 // Pool contents
@@ -232,11 +232,11 @@ pub fn draw_mascot(input: DrawInput<'_>) -> MascotDraw {
 // =========================================================
 
 /// The recent list after `character` was on screen: moved to the front,
-/// without a second entry, cut to [`RECENT_LIMIT`].
+/// without a second entry, cut to [`MAX_RECENT_CHARACTERS`].
 pub fn remember_shown(recent: &[String], character: &str) -> Vec<String> {
     std::iter::once(character.to_owned())
         .chain(recent.iter().filter(|entry| *entry != character).cloned())
-        .take(RECENT_LIMIT)
+        .take(MAX_RECENT_CHARACTERS)
         .collect()
 }
 

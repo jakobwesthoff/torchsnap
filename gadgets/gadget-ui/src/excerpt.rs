@@ -17,24 +17,24 @@
 use std::ops::Range;
 
 use crate::encode::{EncodeError, encode_tree};
-use crate::limits::{COLLECTION_POINTS, SECTIONS, TREE_NODES};
+use crate::limits::{MAX_COLLECTION_POINTS, MAX_SECTIONS, MAX_TREE_NODES};
 use crate::wire::TreeJson;
 use torchsnap_ui_kit::primitives::{ImageSource, Section};
 use torchsnap_ui_kit::{Key, Primitive, RowSource, path};
 
 /// The most items a collection sends whole: one of at most this many items
-/// whose nodes stay under [`WHOLE_NODES`] crosses as it is.
-pub const WHOLE_ITEMS: u32 = 300;
+/// whose nodes stay under [`MAX_WHOLE_NODES`] crosses as it is.
+pub const MAX_WHOLE_ITEMS: u32 = 300;
 
 /// A collection sent whole has fewer nodes than this.
-pub const WHOLE_NODES: u32 = 1_000;
+pub const MAX_WHOLE_NODES: u32 = 1_000;
 
 /// The most nodes the items of one excerpt take. A row of more goes in no
 /// excerpt.
-pub const EXCERPT_NODES: u32 = 1_000;
+pub const MAX_EXCERPT_NODES: u32 = 1_000;
 
 /// The most items one excerpt holds: the host's cap of a collection.
-pub const EXCERPT_ITEMS: u32 = crate::limits::LIST_ITEMS as u32;
+pub const MAX_EXCERPT_ITEMS: u32 = crate::limits::MAX_LIST_ITEMS as u32;
 
 /// How many items an excerpt holds when the host asked for none.
 pub const DEFAULT_COUNT: u32 = 50;
@@ -45,7 +45,7 @@ pub struct ExcerptAsk {
     pub key_path: String,
     /// The first item the host wants, counted over the whole collection.
     pub start: u32,
-    /// How many items from there; at most [`EXCERPT_ITEMS`] are sent.
+    /// How many items from there; at most [`MAX_EXCERPT_ITEMS`] are sent.
     pub count: u32,
     /// The key the host has selected in the collection: on opening, the
     /// key it remembered for the view.
@@ -113,7 +113,7 @@ pub struct CutCollection {
     /// alone, so no item went.
     pub starved: Option<Starved>,
     /// How many points the whole collection is high, as the host reckons
-    /// it; the host refuses more than [`COLLECTION_POINTS`].
+    /// it; the host refuses more than [`MAX_COLLECTION_POINTS`].
     pub points: u64,
 }
 
@@ -183,9 +183,9 @@ impl Rendered {
     /// which the host refuses.
     pub fn warnings(&self, view: &str) -> Vec<String> {
         let mut warnings = Vec::new();
-        if self.cut.nodes > TREE_NODES {
+        if self.cut.nodes > MAX_TREE_NODES {
             warnings.push(format!(
-                "The tree of the view {view} has {} nodes, over the {TREE_NODES} the host takes; the host refuses it",
+                "The tree of the view {view} has {} nodes, over the {MAX_TREE_NODES} the host takes; the host refuses it",
                 self.cut.nodes
             ));
         }
@@ -196,9 +196,9 @@ impl Rendered {
                     collection.key_path, collection.offset, starved.row_nodes, starved.budget
                 ));
             }
-            if collection.points > u64::from(COLLECTION_POINTS) {
+            if collection.points > u64::from(MAX_COLLECTION_POINTS) {
                 warnings.push(format!(
-                    "The list or grid {:?} of the view {view} is {} points high, over the {COLLECTION_POINTS} the host scrolls; the host refuses it",
+                    "The list or grid {:?} of the view {view} is {} points high, over the {MAX_COLLECTION_POINTS} the host scrolls; the host refuses it",
                     collection.key_path, collection.points
                 ));
             }
@@ -208,8 +208,8 @@ impl Rendered {
 }
 
 /// Cuts `tree` by `asks` and writes it, its messages turned into command
-/// strings by `messages`. Each excerpt takes up to [`EXCERPT_NODES`]. A
-/// tree that still holds more than the host's [`TREE_NODES`] goes as it
+/// strings by `messages`. Each excerpt takes up to [`MAX_EXCERPT_NODES`]. A
+/// tree that still holds more than the host's [`MAX_TREE_NODES`] goes as it
 /// is, and [`Rendered::warnings`] names its node count: the host refuses
 /// it, and the view has to show less beside its collections.
 pub fn render<M>(
@@ -217,7 +217,7 @@ pub fn render<M>(
     asks: &Asks,
     messages: impl FnMut(&M) -> Result<String, String>,
 ) -> Result<Rendered, EncodeError> {
-    let cut = cut(&mut tree, asks, EXCERPT_NODES);
+    let cut = cut(&mut tree, asks, MAX_EXCERPT_NODES);
     Ok(Rendered {
         tree: encode_tree(&tree, messages)?,
         cut,
@@ -308,7 +308,7 @@ impl Walk<'_> {
         let total = u32::try_from(items.rows.len()).unwrap_or(u32::MAX);
         // A collection short enough to go whole needs the nodes of all its
         // items, so a source that short builds them all.
-        let all_nodes = (total <= WHOLE_ITEMS).then(|| {
+        let all_nodes = (total <= MAX_WHOLE_ITEMS).then(|| {
             if items.rows.is_source() {
                 *items.rows = std::mem::take(items.rows).into_rows().into();
             }
@@ -319,14 +319,14 @@ impl Walk<'_> {
                 .map(Primitive::node_count)
                 .sum::<usize>()
         });
-        let whole = all_nodes.is_some_and(|nodes| nodes < WHOLE_NODES as usize);
+        let whole = all_nodes.is_some_and(|nodes| nodes < MAX_WHOLE_NODES as usize);
         let rows = std::mem::take(items.rows);
         let (start, mut kept, row_nodes, starved) = match all_nodes {
             Some(nodes) if whole => (0, rows.into_rows(), nodes, None),
             _ => self.excerpt(rows, total, &self.asks.ask(key_path)),
         };
 
-        merge_sections(items.sections, SECTIONS);
+        merge_sections(items.sections, MAX_SECTIONS);
         if whole {
             *items.total = None;
             *items.offset = 0;
@@ -362,7 +362,7 @@ impl Walk<'_> {
         total: u32,
         ask: &ExcerptAsk,
     ) -> (u32, Vec<Primitive<A>>, usize, Option<Starved>) {
-        let count = ask.count.min(EXCERPT_ITEMS);
+        let count = ask.count.min(MAX_EXCERPT_ITEMS);
         let centred = |index: u32| index.saturating_sub(count / 2);
         // A source builds rows to find a key, so a key is looked up only
         // where the start goes by it.

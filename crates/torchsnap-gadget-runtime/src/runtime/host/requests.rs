@@ -20,7 +20,7 @@ use super::super::GadgetState;
 use super::super::requests::{Kind, Outcome, RequestOwner, RequestTable, StartRefusal, Stop, Work};
 
 /// The shortest sleep: a timer below it would only add load.
-const SHORTEST_SLEEP_MS: u32 = 50;
+const MIN_SLEEP_MS: u32 = 50;
 
 /// How the table's refusal to take another request reaches the gadget.
 pub(super) fn busy(refusal: StartRefusal) -> StartError {
@@ -51,7 +51,7 @@ impl GadgetState {
 impl Host for GadgetState {
     fn start_sleep(&mut self, duration_ms: u32) -> Result<RequestId, StartError> {
         let (table, owner) = self.table_for_start()?;
-        let wait = Duration::from_millis(u64::from(duration_ms.max(SHORTEST_SLEEP_MS)));
+        let wait = Duration::from_millis(u64::from(duration_ms.max(MIN_SLEEP_MS)));
         let work = Work {
             kind: Kind::Sleep,
             future: Box::pin(async move {

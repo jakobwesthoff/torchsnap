@@ -476,6 +476,6 @@ fn a_long_review_body_grows_to_its_limit_plus_the_ring_padding(cx: &mut TestAppC
     let body = cx.debug_bounds("install-review-body").expect("laid out");
     assert_eq!(
         f32::from(body.size.height),
-        super::modal::BODY_MAX_HEIGHT + 2. * torchsnap_ui::focus_ring::REACH
+        super::modal::MAX_BODY_HEIGHT + 2. * torchsnap_ui::focus_ring::REACH
     );
 }

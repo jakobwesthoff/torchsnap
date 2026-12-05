@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- For gadget authors: `MIN_KEYWORD_BYTES` (also in the prelude) is the
+  fewest bytes of a keyword prefix that address a gadget by name, 3. The
+  awake and zerotier gadgets used a copy each.
+
 - For gadget authors: `time::now_unix_ms()` and `time::now_unix_seconds()`
   return the current time as an `i64` count since the Unix epoch.
 
@@ -589,6 +593,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   local network" for other private addresses.
 
 ### Changed
+
+- For gadget authors: every limit constant says what it limits as
+  `MAX_<WHAT>_<UNIT>`, and a floor as `MIN_<WHAT>_<UNIT>`. In the SDK's
+  `limits` module `FILE_READ_BYTES`, `HTTP_BODY_BYTES`, `SQL_RESULT_BYTES`,
+  `SQL_COLUMNS`, `TREE_NODES`, `LIST_ITEMS`, `IMAGE_BYTES`,
+  `LIVE_IMAGE_BYTES`, `SECTIONS` and `COLLECTION_POINTS` take a `MAX_`
+  prefix (`MAX_FILE_READ_BYTES`, and so on), and in `ui` `CARD_MIN_HEIGHT`
+  and `CARD_MAX_HEIGHT` are `MIN_CARD_HEIGHT` and `MAX_CARD_HEIGHT`.
 
 - For gadget authors: the error cases of the WIT follow one vocabulary.
   `permission-denied` is `denied` in `fs-error`, `clipboard-error`,

@@ -20,6 +20,12 @@ use torchsnap_gadget_ui::QueryResponse;
 use crate::data;
 use crate::exports::torchsnap::gadget::query as wit;
 
+/// The fewest bytes of a keyword prefix that address a gadget by name. A
+/// shorter prefix matches too many unrelated queries in the launcher's
+/// global search. A gadget compares the byte length of the first word of the
+/// query against it.
+pub const MIN_KEYWORD_BYTES: usize = 3;
+
 pub(crate) fn log_dropped_entries(errors: &[String]) {
     for error in errors {
         crate::warn!(error = error; "dropped an entry whose command could not be encoded");

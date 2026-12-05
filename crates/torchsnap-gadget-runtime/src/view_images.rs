@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use torchsnap_gadget_ui::limits::{IMAGE_BYTES, LIVE_IMAGE_BYTES};
+use torchsnap_gadget_ui::limits::{MAX_IMAGE_BYTES, MAX_LIVE_IMAGE_BYTES};
 use torchsnap_ui_kit::primitives::ImageSource;
 
 use torchsnap_host_api::views::SessionId;
@@ -30,8 +30,8 @@ pub(crate) type TakenImages = Vec<(ImageSource, Arc<[u8]>)>;
 type ContentIndex = HashMap<[u8; 32], Vec<Weak<[u8]>>>;
 
 /// The most package files the cache keeps, and their bytes together.
-const CACHE_FILES: usize = 16;
-const CACHE_BYTES: usize = 32 * 1024 * 1024;
+const MAX_CACHE_FILES: usize = 16;
+const MAX_CACHE_BYTES: usize = 32 * 1024 * 1024;
 
 /// What a content hash is: 32 bytes of blake3, or a test's own function.
 type Hasher = fn(&[u8]) -> [u8; 32];
@@ -114,7 +114,7 @@ impl ImageIntake {
         let mut state = self.state();
         let mut images = Vec::new();
         for (key, bytes) in sent {
-            if bytes.len() as u64 > IMAGE_BYTES {
+            if bytes.len() as u64 > MAX_IMAGE_BYTES {
                 warnings.push(format!(
                     "Dropped the image {key:?} of a view: {} bytes, over the 8 MiB one image may have",
                     bytes.len()
@@ -316,7 +316,7 @@ impl ImageIntake {
             state.failed.insert(path.to_owned());
             return None;
         }
-        match assets(path, IMAGE_BYTES) {
+        match assets(path, MAX_IMAGE_BYTES) {
             Ok(bytes) => Some(bytes),
             Err(error) => {
                 warnings.push(format!(
@@ -332,7 +332,7 @@ impl ImageIntake {
 /// A file is at most 8 MiB, so a read starts only while one more file of
 /// that size still fits the live budget after `used` bytes.
 fn room_for_one(used: usize) -> bool {
-    used + IMAGE_BYTES as usize <= LIVE_IMAGE_BYTES as usize
+    used + MAX_IMAGE_BYTES as usize <= MAX_LIVE_IMAGE_BYTES as usize
 }
 
 /// The cached bytes of `path`, which become the newest entry.
@@ -351,7 +351,7 @@ fn cache(cache: &mut VecDeque<(String, Arc<[u8]>)>, path: &str, bytes: &Arc<[u8]
     let total = |cache: &VecDeque<(String, Arc<[u8]>)>| -> usize {
         cache.iter().map(|(_, bytes)| bytes.len()).sum()
     };
-    while cache.len() > CACHE_FILES || (cache.len() > 1 && total(cache) > CACHE_BYTES) {
+    while cache.len() > MAX_CACHE_FILES || (cache.len() > 1 && total(cache) > MAX_CACHE_BYTES) {
         cache.pop_front();
     }
 }

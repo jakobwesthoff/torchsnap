@@ -8,6 +8,7 @@ use super::*;
 use crate::assets::AssetsError;
 use crate::clipboard::ClipboardError;
 use crate::filesystem::FsError;
+use crate::limits;
 use crate::opener::OpenerError;
 use crate::path_resolver::ResolveError;
 use crate::platform::{Arch, Os};
@@ -170,22 +171,21 @@ fn a_file_the_test_put_there_can_be_read_and_measured() {
     ));
 }
 
-/// The host's cap on a file read, an HTTP body and a SQL result, pinned
-/// here so a change of the shared limit shows in these tests.
-const HOST_CAP: usize = 16 * 1024 * 1024;
-
 #[test]
 fn a_file_over_the_hosts_read_cap_is_refused_on_read_and_still_measured() {
     let fakes = fakes();
-    fakes.put_file("/at-cap", &vec![0; HOST_CAP]);
-    fakes.put_file("/over-cap", &vec![0; HOST_CAP + 1]);
+    fakes.put_file("/at-cap", &vec![0; limits::MAX_FILE_READ_BYTES as usize]);
+    fakes.put_file(
+        "/over-cap",
+        &vec![0; limits::MAX_FILE_READ_BYTES as usize + 1],
+    );
 
     assert_eq!(
         filesystem::read("/at-cap").expect("at the cap").len(),
-        HOST_CAP
+        limits::MAX_FILE_READ_BYTES as usize
     );
     match filesystem::read("/over-cap") {
-        Err(FsError::TooLarge(limit)) => assert_eq!(limit, HOST_CAP as u64),
+        Err(FsError::TooLarge(limit)) => assert_eq!(limit, limits::MAX_FILE_READ_BYTES),
         other => panic!("expected the host's too-large refusal, got {other:?}"),
     }
     // The host refuses the read only; it looks the file up without reading.
@@ -194,7 +194,7 @@ fn a_file_over_the_hosts_read_cap_is_refused_on_read_and_still_measured() {
         filesystem::metadata("/over-cap")
             .expect("measured")
             .size_bytes,
-        HOST_CAP as u64 + 1
+        limits::MAX_FILE_READ_BYTES + 1
     );
 }
 
@@ -294,11 +294,17 @@ fn body_through_the_fake(
 
 #[test]
 fn a_body_over_the_hosts_cap_reaches_the_gadget_as_the_hosts_error() {
-    let delivered = body_through_the_fake(None, HOST_CAP).expect("held");
-    assert_eq!(delivered.expect("at the cap").body.len(), HOST_CAP);
+    let delivered =
+        body_through_the_fake(None, limits::MAX_HTTP_BODY_BYTES as usize).expect("held");
+    assert_eq!(
+        delivered.expect("at the cap").body.len(),
+        limits::MAX_HTTP_BODY_BYTES as usize
+    );
 
     for max_body_bytes in [None, Some(u64::MAX)] {
-        match body_through_the_fake(max_body_bytes, HOST_CAP + 1).expect("held") {
+        match body_through_the_fake(max_body_bytes, limits::MAX_HTTP_BODY_BYTES as usize + 1)
+            .expect("held")
+        {
             Err(HttpError::Other(text)) => assert_eq!(
                 text,
                 "response Content-Length (16777217 bytes) exceeds max size limit (16777216 bytes)",
@@ -510,14 +516,17 @@ fn a_value_over_the_hosts_cap_is_refused() {
     let db = sql_storage::connection();
     let error = refused(sql_storage::query_all(
         &db,
-        &format!("SELECT zeroblob({})", HOST_CAP + 1),
+        &format!("SELECT zeroblob({})", limits::MAX_SQL_RESULT_BYTES + 1),
         &[],
     ));
     assert_eq!(error, sql_storage::SqlError::TooLarge);
     db.execute("CREATE TABLE t (b BLOB)", &[]).expect("creates");
     let error = db
         .execute(
-            &format!("INSERT INTO t VALUES (zeroblob({}))", HOST_CAP + 1),
+            &format!(
+                "INSERT INTO t VALUES (zeroblob({}))",
+                limits::MAX_SQL_RESULT_BYTES + 1
+            ),
             &[],
         )
         .expect_err("a stored value over the cap");

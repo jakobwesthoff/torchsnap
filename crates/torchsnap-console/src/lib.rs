@@ -23,14 +23,14 @@ pub use collector::{
 };
 pub use detail::{Detail, DetailBody, MAX_DETAIL_NAME_BYTES, MAX_DETAIL_TEXT_BYTES, MAX_DETAILS};
 pub use file_fields::{
-    FILE_FIELD_BYTES, HIDDEN_FIELDS, HIDDEN_VALUE, TRAP_FIELD_BYTES, file_duration, file_fields,
-    file_key,
+    HIDDEN_FIELDS, HIDDEN_VALUE, MAX_FILE_FIELD_BYTES, MAX_TRAP_FIELD_BYTES, file_duration,
+    file_fields, file_key,
 };
 pub use file_limit::{
-    FILE_BYTES_PER_WINDOW, FILE_LINES_PER_WINDOW, FILE_RETAINED_BYTES, FILE_WINDOW, LINE_OVERHEAD,
-    line_cost,
+    FILE_LINES_PER_WINDOW, FILE_RETAINED_BYTES, FILE_WINDOW, LINE_OVERHEAD,
+    MAX_FILE_BYTES_PER_WINDOW, line_cost,
 };
-pub use file_text::{FILE_PRECUT_BYTES, file_text};
+pub use file_text::{MAX_FILE_PRECUT_BYTES, file_text};
 pub use log::{LOG_STACK_ANCHOR, Log, Operation};
 pub use log_crate::{GADGET_KEY, record_key_values};
 pub use record::{
@@ -38,6 +38,6 @@ pub use record::{
     Record, ToValue, Value, cut_middle, format_duration,
 };
 pub use stack::{
-    CaptureBudget, ERROR_CAPTURES_PER_SECOND, SecondWindow, Stack, WARN_CAPTURES_PER_SECOND,
+    CaptureBudget, MAX_ERROR_CAPTURES_PER_SECOND, MAX_WARN_CAPTURES_PER_SECOND, SecondWindow, Stack,
 };
 pub use view::{Applied, MAX_ROWS, Row, Source, View};

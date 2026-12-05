@@ -107,9 +107,12 @@ fn file_line_of(
     (gadget, key_values): &(Option<String>, Vec<(String, Value)>),
     stack: Option<&str>,
 ) -> String {
-    let target = file_text(record.target(), FILE_TARGET_BYTES);
+    let target = file_text(record.target(), MAX_FILE_TARGET_BYTES);
     let source = match gadget {
-        Some(gadget) => format!("{target} [gadget:{}]", file_text(gadget, FILE_TARGET_BYTES)),
+        Some(gadget) => format!(
+            "{target} [gadget:{}]",
+            file_text(gadget, MAX_FILE_TARGET_BYTES)
+        ),
         None => target,
     };
     let mut line = format!(
@@ -128,10 +131,10 @@ fn file_line_of(
 }
 
 /// The most frames of a stack that a file line takes.
-const STACK_FRAMES: usize = 40;
+const MAX_STACK_FRAMES: usize = 40;
 
 /// The most bytes of a stack on a file line, after escaping.
-const STACK_BYTES: usize = 8 * 1024;
+const MAX_STACK_BYTES: usize = 8 * 1024;
 
 /// The separator between two frames on a file line.
 const FRAME_SEPARATOR: &str = " | ";
@@ -289,9 +292,9 @@ fn parse_frames(backtrace: &str) -> Vec<Frame> {
 }
 
 /// A stack as the one escaped piece of text that closes a file line: the
-/// frames of the panic machinery left out, at most [`STACK_FRAMES`] frames
+/// frames of the panic machinery left out, at most [`MAX_STACK_FRAMES`] frames
 /// joined by [`FRAME_SEPARATOR`], whole frames dropped from the tail until
-/// the escaped text fits [`STACK_BYTES`].
+/// the escaped text fits [`MAX_STACK_BYTES`].
 pub fn file_stack(backtrace: &str) -> String {
     let frames = parse_frames(backtrace);
     let texts: Vec<String> = frames.iter().map(Frame::text).collect();
@@ -320,14 +323,14 @@ pub fn file_stack(backtrace: &str) -> String {
         })
         .map_or(frames.len(), |(index, _)| index);
     let mut text = String::new();
-    for frame in texts[first..].iter().take(STACK_FRAMES) {
-        let escaped = file_text(frame, STACK_BYTES);
+    for frame in texts[first..].iter().take(MAX_STACK_FRAMES) {
+        let escaped = file_text(frame, MAX_STACK_BYTES);
         let extra = if text.is_empty() {
             0
         } else {
             FRAME_SEPARATOR.len()
         };
-        if text.len() + extra + escaped.len() > STACK_BYTES {
+        if text.len() + extra + escaped.len() > MAX_STACK_BYTES {
             break;
         }
         if extra > 0 {
@@ -339,7 +342,7 @@ pub fn file_stack(backtrace: &str) -> String {
 }
 
 /// The longest target on a file line.
-const FILE_TARGET_BYTES: usize = 128;
+const MAX_FILE_TARGET_BYTES: usize = 128;
 
 /// One file line of a record the collector handed over: the source is
 /// `gadget:<id>` for what a gadget logged, the target for what the host

@@ -858,7 +858,7 @@ fn the_byte_cap_is_above_what_the_data_caps_allow() {
 fn the_fullest_div_fits_the_pre_scan_s_bound_per_node() {
     let (objects, _) = count(&fullest_div());
     assert!(
-        objects <= crate::decode::OBJECTS_PER_NODE,
+        objects <= crate::decode::MAX_OBJECTS_PER_NODE,
         "the fullest div writes {objects} objects"
     );
 }

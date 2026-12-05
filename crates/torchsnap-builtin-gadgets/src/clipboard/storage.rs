@@ -10,7 +10,7 @@
 // history view, the settings page and the watcher thread.
 //
 // All clipboard content is stored format-agnostically as raw
-// bytes. Small content (<=INLINE_STORAGE_MAX_BYTES) is stored
+// bytes. Small content (<=MAX_INLINE_STORAGE_BYTES) is stored
 // inline as a BLOB in the clipboard_content table. Large or
 // always-binary formats are stored in FileStorage with a
 // file_key reference in the table.
@@ -35,7 +35,7 @@ use torchsnap_storage::{FileStorage, SqlStorage, SqlTransaction, SqlValue, Stora
 use super::formats::CapturedFormat;
 use super::schema::{
     BlankText, ClipboardHistoryEntry, ClipboardListEntry, ClipboardStats, FormatData,
-    INLINE_STORAGE_MAX_BYTES, LIST_DISPLAY_MAX_CHARS, MIGRATION_001,
+    MAX_INLINE_STORAGE_BYTES, MAX_LIST_DISPLAY_CHARS, MIGRATION_001,
 };
 use super::search::build_fts_query;
 
@@ -128,7 +128,7 @@ impl SharedState {
         // and avoids duplicating priority logic in CASE expressions.
         //
         // Display text comes from clipboard_display (1:1 PK join) and is
-        // truncated to LIST_DISPLAY_MAX_CHARS for the list view.
+        // truncated to MAX_LIST_DISPLAY_CHARS for the list view.
         //
         // Performance note: if this join becomes a bottleneck with very
         // large histories, we could denormalize primary_format into a
@@ -384,7 +384,7 @@ impl SharedState {
 
             for fmt in formats {
                 let use_file_storage =
-                    fmt.format == "image" || fmt.data.len() > INLINE_STORAGE_MAX_BYTES;
+                    fmt.format == "image" || fmt.data.len() > MAX_INLINE_STORAGE_BYTES;
 
                 if use_file_storage {
                     // Store in FileStorage. The key is derived from
@@ -698,7 +698,7 @@ fn primary_format_from_csv(csv: Option<&str>) -> &'static str {
 
 /// The text a row shows: one line from the first visible character, with
 /// each run of whitespace, line breaks included, as one space, cut at
-/// [`LIST_DISPLAY_MAX_CHARS`]. The host's cleaning of a title removes
+/// [`MAX_LIST_DISPLAY_CHARS`]. The host's cleaning of a title removes
 /// control and invisible characters without a space, so the line is
 /// built from the cleaned text, and joiners, which show nothing on their
 /// own, do not start it. Empty for a text that shows nothing.
@@ -724,11 +724,11 @@ fn list_text(text: &str) -> String {
         }
         line.push_str(word);
         chars += word.chars().count();
-        if chars > LIST_DISPLAY_MAX_CHARS {
+        if chars > MAX_LIST_DISPLAY_CHARS {
             break;
         }
     }
-    truncate_chars(&line, LIST_DISPLAY_MAX_CHARS)
+    truncate_chars(&line, MAX_LIST_DISPLAY_CHARS)
 }
 
 /// Truncate a string to at most `max_chars` Unicode characters, appending

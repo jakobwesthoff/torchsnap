@@ -9,7 +9,7 @@ tags: [gpui-rewrite, performance]
 # Lay out a large markdown view within one frame on the real text system
 
 A markdown text of 128 000 characters (the cap of a `Block`,
-`BLOCK_CHARS` in `gadgets/ui-kit/src/text.rs`) took about 18 ms to draw
+`MAX_BLOCK_CHARS` in `gadgets/ui-kit/src/text.rs`) took about 18 ms to draw
 on macOS's real text system, more than one 16 ms frame at 60 Hz.
 Measured 2026-11-23 in the app-check run of the GPUI rewrite, on the
 view code of API 0.11. Jakob (asqr 01M842BB0P9K68NKTP8MXK5X0E,

@@ -9,7 +9,7 @@
 //! an order where everything before the swap touches nothing installed:
 //!
 //! 1. Refuse a copy that cannot replace itself (`location.rs`).
-//! 2. Download the archive, capped at [`ARCHIVE_LIMIT`].
+//! 2. Download the archive, capped at [`MAX_UPDATE_ARCHIVE_BYTES`].
 //! 3. Verify it against the release key and the feed's version
 //!    (`verify.rs`).
 //! 4. Unpack it into a staging directory this engine creates inside
@@ -55,10 +55,10 @@ pub const FEED_OVERRIDE_VAR: &str = "TORCHSNAP_UPDATE_FEED";
 
 /// The feed carries the notes of every release; a few hundred KiB at
 /// most.
-pub const FEED_LIMIT: u64 = 4 * 1024 * 1024;
+pub const MAX_FEED_BYTES: u64 = 4 * 1024 * 1024;
 
 /// The 0.16.0 archive is 57 MiB.
-pub const ARCHIVE_LIMIT: u64 = 512 * 1024 * 1024;
+pub const MAX_UPDATE_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
 
 /// The `test-update-trust` override of the release key. The name exists
 /// only in builds with that feature, so a release binary can be checked
@@ -277,7 +277,7 @@ impl UpdateBackend for FeedBackend {
             .get(
                 &self.feed_url,
                 "application/json",
-                FEED_LIMIT,
+                MAX_FEED_BYTES,
                 &mut |_, _| {},
             )
             .map_err(|error| match error {
@@ -352,7 +352,7 @@ impl UpdateBackend for FeedBackend {
             .get(
                 &target.url,
                 "application/octet-stream",
-                ARCHIVE_LIMIT,
+                MAX_UPDATE_ARCHIVE_BYTES,
                 &mut |downloaded, total| progress(Progress::Downloading { downloaded, total }),
             )
             .map_err(|error| match error {

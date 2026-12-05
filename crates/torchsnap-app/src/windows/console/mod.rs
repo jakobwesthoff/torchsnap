@@ -110,7 +110,7 @@ const FILTER_FRAME_RADIUS: f32 = 6.0;
 const HEADER_HEIGHT: f32 = 28.0;
 
 /// The largest share of the window's width the source column may take.
-const SOURCE_MAX_SHARE: f32 = 0.4;
+const MAX_SOURCE_SHARE: f32 = 0.4;
 
 /// The value of the "All sources" option in the source select.
 const ALL_SOURCES: &str = "*all";
@@ -901,7 +901,7 @@ impl ConsoleWindow {
             .max(measure(&mono, &[text("Source")]));
         let host = measure(&mono, &[text("host")]);
         let source_min = measure(&mono, &[text("0000")]);
-        let source_max = window.viewport_size().width * SOURCE_MAX_SHARE;
+        let source_max = window.viewport_size().width * MAX_SOURCE_SHARE;
 
         self.columns.update(cx, |columns, _| {
             columns.set_fits(&[

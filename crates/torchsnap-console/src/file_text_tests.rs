@@ -87,11 +87,11 @@ fn a_url_query_across_the_cut_point_leaks_nothing() {
 
 #[test]
 fn a_url_query_across_the_precut_seam_leaks_nothing() {
-    let half = FILE_PRECUT_BYTES / 2;
+    let half = MAX_FILE_PRECUT_BYTES / 2;
     let text = format!(
         "{}https://h.invalid/?key=SECRET{}",
         "a ".repeat(half / 2 - 10),
-        " b".repeat(FILE_PRECUT_BYTES)
+        " b".repeat(MAX_FILE_PRECUT_BYTES)
     );
     let out = file_text(&text, 100_000);
     assert!(!out.contains("SECRET"), "{}", out.len());

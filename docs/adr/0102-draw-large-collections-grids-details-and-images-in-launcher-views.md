@@ -30,7 +30,7 @@ and code, also inside an inline view.
 
 Excerpted lists:
 
-- A view's list longer than `excerpt::WHOLE_ITEMS` (300) is sent in
+- A view's list longer than `excerpt::MAX_WHOLE_ITEMS` (300) is sent in
   excerpts. The launcher lays the list out over all of its places, asks
   for the excerpt around what shows when the shown places come within
   half a page of an edge of what the tree holds, and shows the list's
@@ -43,7 +43,7 @@ Excerpted lists:
 - A selected item that the excerpt no longer holds stays selected by its
   key and its place in the whole list.
 - The excerpt's node budget counts the collection only. A tree that
-  still exceeds `limits::TREE_NODES` (2 000) goes as it is: the host
+  still exceeds `limits::MAX_TREE_NODES` (2 000) goes as it is: the host
   refuses it, and the SDK and the native view host log its node count
   instead of running the view again with a smaller excerpt.
 

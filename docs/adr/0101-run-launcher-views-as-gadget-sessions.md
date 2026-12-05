@@ -165,7 +165,7 @@ did not see. The gadget's calls already run one at a time on its lane
   instead of closing it.
 - The calculator's history moved behind `=` into a view with an entry view
   on top, and its search answers only without a prefix. A view's list
-  holds at most 512 items (`limits::LIST_ITEMS`), so the calculator lists
+  holds at most 512 items (`limits::MAX_LIST_ITEMS`), so the calculator lists
   its newest 512 calculations.
 - A native gadget can have views; the clipboard's history is one.
 - Large collections, the grid and the detail pane are decided in ADR 0102.

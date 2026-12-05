@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use torchsnap_gadget_ui::model::{Results, TreeJson};
 
 use crate::decode::{
-    ELEMENTS_PER_LIST_ELEMENT, ELEMENTS_PER_NODE, OBJECTS_PER_NODE, decode, measure,
+    ELEMENTS_PER_LIST_ELEMENT, MAX_ELEMENTS_PER_NODE, MAX_OBJECTS_PER_NODE, decode, measure,
 };
 use crate::model::Caps;
 
@@ -63,11 +63,11 @@ fn the_prescan_bounds_hold_every_tree_of_the_corpus() {
         let nodes = nodes_of(&name, &text);
         let (objects, elements) = measure(&text);
         assert!(
-            objects <= OBJECTS_PER_NODE * nodes,
+            objects <= MAX_OBJECTS_PER_NODE * nodes,
             "{name}: {objects} objects for {nodes} nodes"
         );
         assert!(
-            elements <= (ELEMENTS_PER_NODE + ELEMENTS_PER_LIST_ELEMENT) * nodes,
+            elements <= (MAX_ELEMENTS_PER_NODE + ELEMENTS_PER_LIST_ELEMENT) * nodes,
             "{name}: {elements} elements for {nodes} nodes"
         );
     }

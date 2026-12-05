@@ -140,7 +140,7 @@ pub mod catalog {
             Ok(_) => PublishOutcome {
                 accepted: true,
                 cut: u32::try_from(
-                    super::rows(&tree).saturating_sub(torchsnap_gadget_ui::limits::LIST_ITEMS),
+                    super::rows(&tree).saturating_sub(torchsnap_gadget_ui::limits::MAX_LIST_ITEMS),
                 )
                 .unwrap_or(u32::MAX),
                 reason: None,
@@ -400,7 +400,7 @@ pub mod http {
         id: RequestId,
         response: HttpResponse,
     ) -> Result<HttpResponse, HttpError> {
-        let cap = torchsnap_gadget_ui::limits::HTTP_BODY_BYTES;
+        let cap = torchsnap_gadget_ui::limits::MAX_HTTP_BODY_BYTES;
         let asked = state::with(|s| {
             s.requests
                 .started
@@ -571,7 +571,7 @@ pub mod filesystem {
     /// with `too-large`, which carries the cap.
     pub fn read(path: &str) -> Result<Vec<u8>, FsError> {
         let bytes = resolve(path)?;
-        let cap = torchsnap_gadget_ui::limits::FILE_READ_BYTES;
+        let cap = torchsnap_gadget_ui::limits::MAX_FILE_READ_BYTES;
         if bytes.len() as u64 > cap {
             return Err(FsError::TooLarge(cap));
         }
@@ -872,7 +872,7 @@ pub mod sql_storage {
             // The host adds up what each row holds in memory and refuses
             // the row that takes the result over the cap before it copies
             // the row.
-            let cap = torchsnap_gadget_ui::limits::SQL_RESULT_BYTES;
+            let cap = torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES;
             let mut size = 0usize;
             let mut collected = Vec::new();
             while let Some(row) = rows
@@ -921,7 +921,7 @@ pub mod sql_storage {
     pub(in crate::testing) fn shared_connection() -> Rc<rusqlite::Connection> {
         use torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES;
         use torchsnap_gadget_sql::limits::value_limits;
-        use torchsnap_gadget_ui::limits::SQL_RESULT_BYTES;
+        use torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES;
         state::with(|s| {
             s.sql
                 .get_or_insert_with(|| {
@@ -932,7 +932,7 @@ pub mod sql_storage {
                         .expect("foreign_keys is a plain pragma");
                     torchsnap_gadget_sql::confine::confine_connection(&connection)
                         .expect("an in-memory connection takes the confinement");
-                    for (limit, value) in value_limits(SQL_RESULT_BYTES) {
+                    for (limit, value) in value_limits(MAX_SQL_RESULT_BYTES) {
                         connection
                             .set_limit(limit, value)
                             .expect("an open connection takes a limit");

@@ -126,7 +126,7 @@ fn a_long_message_is_cut_to_two_kibibytes() {
     ring.push(entry(&"x".repeat(10 * 1024), Kind::Recovered));
 
     let kept = &ring.0[0].message;
-    assert!(kept.len() <= EARLIER_MESSAGE_BYTES, "{}", kept.len());
+    assert!(kept.len() <= MAX_EARLIER_MESSAGE_BYTES, "{}", kept.len());
     assert!(kept.contains("bytes left out"), "{kept}");
 }
 

@@ -494,7 +494,7 @@ fn pool_of(k: usize) -> (Vec<String>, Scenario) {
 fn fewer_than_half_of_a_pool_is_excluded_when_all_of_it_is_recent() {
     for (k, expected) in [(1, 0), (2, 0), (3, 1), (5, 2), (8, 3), (58, 20)] {
         let (keys, mut scenario) = pool_of(k);
-        scenario.recent = keys.into_iter().take(RECENT_LIMIT).collect();
+        scenario.recent = keys.into_iter().take(MAX_RECENT_CHARACTERS).collect();
         assert_eq!(scenario.draw_seeded(1).excluded, expected, "pool of {k}");
     }
 }
@@ -591,9 +591,11 @@ fn remember_moves_a_character_already_listed_to_the_front() {
 
 #[test]
 fn remember_keeps_the_20_most_recent() {
-    let full: Vec<String> = (0..RECENT_LIMIT).map(|i| format!("c{i}")).collect();
+    let full: Vec<String> = (0..MAX_RECENT_CHARACTERS)
+        .map(|i| format!("c{i}"))
+        .collect();
     let next = remember_shown(&full, "new");
-    assert_eq!(RECENT_LIMIT, 20);
+    assert_eq!(MAX_RECENT_CHARACTERS, 20);
     assert_eq!(next.len(), 20);
     assert_eq!(next[0], "new");
     assert!(!next.contains(&"c19".to_owned()));

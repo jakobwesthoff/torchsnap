@@ -28,7 +28,7 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result};
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageFormat, ImageReader, Limits};
-use torchsnap_gadget_ui::limits::IMAGE_BYTES;
+use torchsnap_gadget_ui::limits::MAX_IMAGE_BYTES;
 
 use torchsnap_images::image_pool::{DecodeSource, ImagePool, PoolJob};
 
@@ -41,11 +41,11 @@ const PREVIEW_SIDES: [u32; 3] = [2048, 1448, 1024];
 /// The largest side the decoder takes. The clipboard writes these files
 /// itself from the pasteboard, so the bound is well above a real screen
 /// and only stops a file that claims a size no screen has.
-const DECODE_SIDE: u32 = 16_384;
+const MAX_DECODE_SIDE: u32 = 16_384;
 
 /// The most the decoder allocates for one image: a 6016 x 3384
 /// screenshot takes 81 MB as RGBA.
-const DECODE_ALLOC: u64 = 256 * 1024 * 1024;
+const MAX_DECODE_ALLOC_BYTES: u64 = 256 * 1024 * 1024;
 
 /// A PNG small enough for the host, and the size of the stored image.
 #[derive(Clone)]
@@ -76,7 +76,7 @@ pub(super) fn preview_size(width: u32, height: u32, long: u32) -> (u32, u32) {
 
 /// The preview of the PNG file at `path`, within the host's per-image cap.
 pub(super) fn read_preview(path: &Path) -> Result<Preview> {
-    read_preview_within(path, IMAGE_BYTES)
+    read_preview_within(path, MAX_IMAGE_BYTES)
 }
 
 fn read_preview_within(path: &Path, max_bytes: u64) -> Result<Preview> {
@@ -84,9 +84,9 @@ fn read_preview_within(path: &Path, max_bytes: u64) -> Result<Preview> {
         let mut reader = ImageReader::open(path).context("open the stored image")?;
         reader.set_format(ImageFormat::Png);
         let mut limits = Limits::default();
-        limits.max_image_width = Some(DECODE_SIDE);
-        limits.max_image_height = Some(DECODE_SIDE);
-        limits.max_alloc = Some(DECODE_ALLOC);
+        limits.max_image_width = Some(MAX_DECODE_SIDE);
+        limits.max_image_height = Some(MAX_DECODE_SIDE);
+        limits.max_alloc = Some(MAX_DECODE_ALLOC_BYTES);
         reader.limits(limits);
         Ok(reader)
     };

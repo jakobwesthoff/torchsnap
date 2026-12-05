@@ -40,7 +40,7 @@ mod size;
 
 pub(crate) use busy::SleepStep;
 
-pub use alloc::GADGET_BUDGET;
+pub use alloc::MAX_GADGET_MEMORY_BYTES;
 
 /// What one gadget's database may hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,7 +63,7 @@ pub struct DatabaseLimits {
 impl DatabaseLimits {
     /// The limits of every gadget's database.
     pub const GADGET: Self = Self {
-        memory_budget: GADGET_BUDGET,
+        memory_budget: MAX_GADGET_MEMORY_BYTES,
         max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
         wal_limit: 16 * 1024 * 1024,
         migration_headroom: 16 * 1024 * 1024,

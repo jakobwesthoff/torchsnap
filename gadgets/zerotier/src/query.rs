@@ -27,6 +27,7 @@
 //! used entries rise to the top regardless of base tier.
 
 use crate::api::{Network, NetworkStatus};
+use torchsnap_gadget_sdk::MIN_KEYWORD_BYTES;
 
 /// 16 hex characters, case-insensitive, no separators.
 fn is_zt_network_id(s: &str) -> bool {
@@ -108,14 +109,9 @@ pub fn base_score_for(state: NetworkState) -> u32 {
 }
 
 /// Keyword that addresses the gadget by name. Any prefix of at
-/// least [`MIN_KEYWORD_LEN`] characters counts, so `zer`,
+/// least [`MIN_KEYWORD_BYTES`] bytes counts, so `zer`,
 /// `zero` and `zerotier` all do.
 const KEYWORD: &str = "zerotier";
-
-/// Shortest keyword prefix that still addresses the gadget.
-/// Shorter prefixes match too many unrelated queries in a
-/// global keystroke search.
-const MIN_KEYWORD_LEN: usize = 3;
 
 /// Whether the query is about ZeroTier, independent of the
 /// daemon's state. Failure entries (missing token, rejected
@@ -137,7 +133,7 @@ pub fn addresses_zerotier(intent: &Intent, known: &[NetworkRow]) -> bool {
                 .next()
                 .map(str::to_ascii_lowercase)
                 .unwrap_or_default();
-            let is_keyword = first.len() >= MIN_KEYWORD_LEN && KEYWORD.starts_with(&first);
+            let is_keyword = first.len() >= MIN_KEYWORD_BYTES && KEYWORD.starts_with(&first);
             is_keyword || !match_networks(q, known).is_empty()
         }
     }

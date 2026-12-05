@@ -58,7 +58,7 @@ fn items_storage(dir: &tempfile::TempDir) -> Arc<GuestDatabase> {
             vec!["CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL);".into()],
             StatementBounds {
                 deadline: std::time::Instant::now() + std::time::Duration::from_secs(10),
-                max_result_bytes: MAX_RESULT_BYTES,
+                max_result_bytes: MAX_SQL_RESULT_BYTES,
                 abort: None,
             },
             Arc::default(),
@@ -162,7 +162,7 @@ fn a_full_database_fails_as_full() {
             vec!["CREATE TABLE blobs (b BLOB);".into()],
             StatementBounds {
                 deadline: std::time::Instant::now() + std::time::Duration::from_secs(10),
-                max_result_bytes: MAX_RESULT_BYTES,
+                max_result_bytes: MAX_SQL_RESULT_BYTES,
                 abort: None,
             },
             Arc::default(),
@@ -684,7 +684,7 @@ fn rebuild_storage(dir: &tempfile::TempDir) -> Arc<GuestDatabase> {
             migrations,
             StatementBounds {
                 deadline: Instant::now() + Duration::from_secs(60),
-                max_result_bytes: MAX_RESULT_BYTES,
+                max_result_bytes: MAX_SQL_RESULT_BYTES,
                 abort: None,
             },
             Arc::default(),

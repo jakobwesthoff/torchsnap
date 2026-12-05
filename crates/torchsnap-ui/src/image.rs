@@ -435,7 +435,7 @@ pub enum ImageState {
 /// The most entries a cache keeps that hold no picture: failed decodes
 /// and decodes the pool refused. Past it the oldest of them go, so a
 /// stream of undecodable pictures cannot grow the cache.
-pub const UNREADY_LIMIT: usize = 256;
+pub const MAX_UNREADY_ENTRIES: usize = 256;
 
 /// Decoded images by [`ImageKey`], least recently used first in `recency`.
 /// The cache holds at most `capacity` entries and, with a budget, at most
@@ -601,7 +601,7 @@ impl<K: Hash + Eq + Clone> ImageCache<K> {
         }
         // Entries without a picture past their limit go, oldest first,
         // a decode on its way included: its result is then dropped.
-        while self.unready > UNREADY_LIMIT {
+        while self.unready > MAX_UNREADY_ENTRIES {
             let Some(evicted) = self
                 .recency
                 .iter()

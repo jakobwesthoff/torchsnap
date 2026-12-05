@@ -16,7 +16,7 @@ use tokio::sync::watch;
 
 use super::file_fields::{file_duration, file_fields};
 use super::file_limit::{
-    Admit, FILE_BYTES_PER_WINDOW, FILE_LINES_PER_WINDOW, FILE_WINDOW, FileLimiter, LimitClass,
+    Admit, FILE_LINES_PER_WINDOW, FILE_WINDOW, FileLimiter, LimitClass, MAX_FILE_BYTES_PER_WINDOW,
     line_cost,
 };
 use super::file_text::file_text;
@@ -98,8 +98,8 @@ fn guest_mirror_line(gadget: &str, level: Level, message: &str) -> Option<String
     Some(format!(
         "torchsnap {} gadget:{}: {}",
         level.label(),
-        file_text(gadget, FILE_LABEL_BYTES),
-        file_text(message, GADGET_FILE_MESSAGE_BYTES)
+        file_text(gadget, MAX_FILE_LABEL_BYTES),
+        file_text(message, MAX_GADGET_FILE_MESSAGE_BYTES)
     ))
 }
 
@@ -144,13 +144,13 @@ pub(super) struct FileEntry<'a> {
 type FileMirror = Box<dyn Fn(&FileRecord) + Send + Sync>;
 
 /// The longest message of a host record in the log file.
-const HOST_FILE_MESSAGE_BYTES: usize = MAX_MESSAGE_BYTES;
+const MAX_HOST_FILE_MESSAGE_BYTES: usize = MAX_MESSAGE_BYTES;
 
 /// The longest message of a record that a gadget writes or triggers.
-const GADGET_FILE_MESSAGE_BYTES: usize = 1024;
+const MAX_GADGET_FILE_MESSAGE_BYTES: usize = 1024;
 
 /// The longest target or gadget id on a file line.
-const FILE_LABEL_BYTES: usize = 128;
+const MAX_FILE_LABEL_BYTES: usize = 128;
 
 fn stderr_mirror() -> Option<Mirror> {
     cfg!(debug_assertions).then(|| {
@@ -399,7 +399,7 @@ impl Collector {
     fn limit_note(&self, mirror: &FileMirror, gadget: &str, message: &str) {
         mirror(&FileRecord {
             origin: Origin::Host,
-            gadget: Some(file_text(gadget, FILE_LABEL_BYTES)),
+            gadget: Some(file_text(gadget, MAX_FILE_LABEL_BYTES)),
             target: "log.limit".to_owned(),
             level: Level::Warn,
             message: message.to_owned(),
@@ -444,11 +444,11 @@ impl Collector {
         // these bytes, so escaping cannot make a line cost more than it
         // was counted at.
         let message_cap = if class.is_some() {
-            GADGET_FILE_MESSAGE_BYTES
+            MAX_GADGET_FILE_MESSAGE_BYTES
         } else {
             match origin {
-                Origin::Host => HOST_FILE_MESSAGE_BYTES,
-                Origin::Guest => GADGET_FILE_MESSAGE_BYTES,
+                Origin::Host => MAX_HOST_FILE_MESSAGE_BYTES,
+                Origin::Guest => MAX_GADGET_FILE_MESSAGE_BYTES,
             }
         };
         let message = file_text(message, message_cap);
@@ -467,8 +467,8 @@ impl Collector {
                 Admit::FirstDropped => {
                     self.limit_note(mirror, gadget, &format!(
                         "log lines of gadget {} are limited to {FILE_LINES_PER_WINDOW} lines and {} KiB per {} s, further lines are dropped",
-                        file_text(gadget, FILE_LABEL_BYTES),
-                        FILE_BYTES_PER_WINDOW / 1024,
+                        file_text(gadget, MAX_FILE_LABEL_BYTES),
+                        MAX_FILE_BYTES_PER_WINDOW / 1024,
                         FILE_WINDOW.as_secs()
                     ));
                     return;
@@ -479,15 +479,15 @@ impl Collector {
                     gadget,
                     &format!(
                         "{resumed} log lines of gadget {} were dropped in the last window",
-                        file_text(gadget, FILE_LABEL_BYTES)
+                        file_text(gadget, MAX_FILE_LABEL_BYTES)
                     ),
                 ),
             }
         }
         mirror(&FileRecord {
             origin,
-            gadget: gadget.map(|id| file_text(id, FILE_LABEL_BYTES)),
-            target: file_text(target, FILE_LABEL_BYTES),
+            gadget: gadget.map(|id| file_text(id, MAX_FILE_LABEL_BYTES)),
+            target: file_text(target, MAX_FILE_LABEL_BYTES),
             level,
             message,
             fields,

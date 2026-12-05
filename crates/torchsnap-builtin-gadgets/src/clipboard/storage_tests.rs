@@ -187,7 +187,7 @@ fn a_failed_file_write_removes_the_files_already_written() {
         .expect("block the text shard");
     let large_text = CapturedFormat {
         format: "text".to_owned(),
-        data: vec![b'x'; INLINE_STORAGE_MAX_BYTES + 1],
+        data: vec![b'x'; MAX_INLINE_STORAGE_BYTES + 1],
     };
 
     let result = state.store_entry("e1", "xxx", &[image(b"png"), large_text]);

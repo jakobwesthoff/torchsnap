@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::TestAppContext;
-use torchsnap_ui_kit::components::CARD_MIN_HEIGHT;
+use torchsnap_ui_kit::components::MIN_CARD_HEIGHT;
 use torchsnap_ui_kit::primitives::{DivProps, IconProps, Sizing, TextProps};
 use torchsnap_ui_kit::tokens::IconSize;
 use torchsnap_ui_kit::{Dimensions, Icon, Primitive, Size};
@@ -162,8 +162,8 @@ fn the_frame_draws_its_content_and_reports_its_height(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("answer").is_some());
     let frame = cx.debug_bounds(FRAME_ID).expect("the frame is drawn");
     // Content shorter than the card's least height takes the least height.
-    assert_eq!(f32::from(frame.size.height), CARD_MIN_HEIGHT);
-    assert_eq!(measured.get(), CARD_MIN_HEIGHT);
+    assert_eq!(f32::from(frame.size.height), MIN_CARD_HEIGHT);
+    assert_eq!(measured.get(), MIN_CARD_HEIGHT);
 }
 
 /// The tree is an actionable without actions around the card, so a click

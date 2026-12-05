@@ -1510,7 +1510,7 @@ fn the_store_stays_within_the_live_budget_until_a_paint_frees_it() {
     }
     let held = last.expect("twenty updates");
     let bytes: usize = held.values().map(|bytes| bytes.len()).sum();
-    assert!(bytes as u64 <= LIVE_IMAGE_BYTES, "{bytes} bytes held");
+    assert!(bytes as u64 <= MAX_LIVE_IMAGE_BYTES, "{bytes} bytes held");
     assert_eq!(held.len(), 8, "eight keys of 4 MiB fill 32 MiB");
     assert!(
         !held.contains_key(&ImageSource::Key("k19".into())),
@@ -1846,7 +1846,7 @@ fn a_call_that_ends_after_its_slot_left_the_table_still_passes_on_its_wakes() {
         .expect("opens");
     let work = sessions.take_work(SessionId(1)).expect("the open");
     sessions.slots.remove(&SessionId(1));
-    let woken: Vec<SessionId> = (2..2 + MOST_WOKEN as u64 + 3).map(SessionId).collect();
+    let woken: Vec<SessionId> = (2..2 + MAX_WOKEN as u64 + 3).map(SessionId).collect();
     let outcome = SessionOutcome {
         reply: Ok(SessionReply {
             wake: woken.clone(),
@@ -1859,7 +1859,7 @@ fn a_call_that_ends_after_its_slot_left_the_table_still_passes_on_its_wakes() {
 
     assert!(finished.message.is_none());
     assert!(finished.wake);
-    assert_eq!(finished.wake_sessions, woken[..MOST_WOKEN]);
+    assert_eq!(finished.wake_sessions, woken[..MAX_WOKEN]);
 }
 
 #[test]

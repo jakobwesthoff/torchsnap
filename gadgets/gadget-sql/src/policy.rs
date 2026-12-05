@@ -37,7 +37,7 @@ const SETTABLE_PRAGMAS: &[&str] = &[
     "defer_foreign_keys",
     "query_only",
     // A trigger that fires itself stays under the depth of triggers
-    // (`limits::TRIGGER_DEPTH`), and SQLite looks at the interrupt each
+    // (`limits::MAX_TRIGGER_DEPTH`), and SQLite looks at the interrupt each
     // time it enters a trigger program.
     "recursive_triggers",
 ];

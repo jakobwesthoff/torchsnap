@@ -91,11 +91,11 @@ fn keys(range: std::ops::Range<u32>) -> Vec<String> {
 
 #[test]
 fn a_list_of_at_most_300_light_rows_goes_whole() {
-    let mut tree = rows("rows", WHOLE_ITEMS);
-    let cut = cut(&mut tree, &Asks::default(), EXCERPT_NODES);
-    assert_eq!(kept(&tree), (None, 0, keys(0..WHOLE_ITEMS)));
+    let mut tree = rows("rows", MAX_WHOLE_ITEMS);
+    let cut = cut(&mut tree, &Asks::default(), MAX_EXCERPT_NODES);
+    assert_eq!(kept(&tree), (None, 0, keys(0..MAX_WHOLE_ITEMS)));
     assert!(!cut.collections[0].excerpted);
-    assert_eq!(cut.collections[0].total, WHOLE_ITEMS);
+    assert_eq!(cut.collections[0].total, MAX_WHOLE_ITEMS);
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn a_list_of_301_rows_is_cut_to_the_excerpt_asked_for() {
     let cut = cut(
         &mut tree,
         &asking(vec![ask("rows", 100, 50)]),
-        EXCERPT_NODES,
+        MAX_EXCERPT_NODES,
     );
     assert_eq!(kept(&tree), (Some(301), 100, keys(100..150)));
     let collection = &cut.collections[0];
@@ -125,7 +125,7 @@ fn an_excerpt_past_the_end_is_moved_back_to_end_there() {
     cut(
         &mut tree,
         &asking(vec![ask("rows", 390, 50)]),
-        EXCERPT_NODES,
+        MAX_EXCERPT_NODES,
     );
     assert_eq!(kept(&tree), (Some(400), 350, keys(350..400)));
 }
@@ -133,7 +133,7 @@ fn an_excerpt_past_the_end_is_moved_back_to_end_there() {
 #[test]
 fn a_list_without_an_ask_sends_its_first_items() {
     let mut tree = rows("rows", 400);
-    cut(&mut tree, &Asks::default(), EXCERPT_NODES);
+    cut(&mut tree, &Asks::default(), MAX_EXCERPT_NODES);
     assert_eq!(kept(&tree), (Some(400), 0, keys(0..DEFAULT_COUNT)));
 }
 
@@ -147,7 +147,7 @@ fn a_select_centres_the_excerpt_in_the_list_that_holds_the_key() {
         select: Some("r200".into()),
         ..Asks::default()
     };
-    let cut = cut(&mut tree, &asks, EXCERPT_NODES);
+    let cut = cut(&mut tree, &asks, MAX_EXCERPT_NODES);
     assert_eq!(kept(&tree), (Some(400), 175, keys(175..225)));
     assert_eq!(
         cut.collections[1].offset, 0,
@@ -165,7 +165,7 @@ fn a_select_in_a_named_list_centres_that_list() {
         select: Some(crate::SelectTarget::in_stop("other", "r200")),
         ..Asks::default()
     };
-    let cut = cut(&mut tree, &asks, EXCERPT_NODES);
+    let cut = cut(&mut tree, &asks, MAX_EXCERPT_NODES);
     assert_eq!(
         (cut.collections[0].offset, cut.collections[1].offset),
         (0, 175)
@@ -180,7 +180,7 @@ fn a_changed_query_starts_every_excerpt_at_the_top() {
         query_changed: true,
         ..Asks::default()
     };
-    cut(&mut tree, &asks, EXCERPT_NODES);
+    cut(&mut tree, &asks, MAX_EXCERPT_NODES);
     assert_eq!(kept(&tree), (Some(400), 0, keys(0..50)));
 }
 
@@ -195,11 +195,11 @@ fn opening_centres_on_the_remembered_key_or_starts_where_asked() {
         ..Asks::default()
     };
     let mut remembered = rows("rows", 400);
-    cut(&mut remembered, &opening(Some("r250")), EXCERPT_NODES);
+    cut(&mut remembered, &opening(Some("r250")), MAX_EXCERPT_NODES);
     assert_eq!(kept(&remembered).1, 225);
 
     let mut gone = rows("rows", 400);
-    cut(&mut gone, &opening(Some("missing")), EXCERPT_NODES);
+    cut(&mut gone, &opening(Some("missing")), MAX_EXCERPT_NODES);
     assert_eq!(kept(&gone).1, 10, "a key the list lacks starts where asked");
 }
 
@@ -215,7 +215,7 @@ fn two_lists_are_cut_by_their_own_asks() {
     let cut = cut(
         &mut tree,
         &asking(vec![ask("left/rows", 100, 20), ask("right/rows", 300, 30)]),
-        EXCERPT_NODES,
+        MAX_EXCERPT_NODES,
     );
     let excerpts: Vec<(&str, u32, u32)> = cut
         .collections
@@ -238,7 +238,7 @@ fn a_list_inside_a_kept_row_is_cut_by_its_own_key_path() {
     let cut = cut(
         &mut tree,
         &asking(vec![ask("outer/r0/inner", 40, 10)]),
-        EXCERPT_NODES,
+        MAX_EXCERPT_NODES,
     );
     let inner = cut
         .collections
@@ -312,7 +312,7 @@ fn render_builds_once_and_reports_a_tree_over_the_node_cap() {
         |m: &String| Ok(m.clone()),
     )
     .expect("renders");
-    assert!(rendered.cut.nodes > TREE_NODES, "{:?}", rendered.cut);
+    assert!(rendered.cut.nodes > MAX_TREE_NODES, "{:?}", rendered.cut);
     assert_eq!(
         rendered.cut.collections[0].sent, 500,
         "the excerpt kept its budget"
@@ -320,7 +320,7 @@ fn render_builds_once_and_reports_a_tree_over_the_node_cap() {
     let warnings = rendered.warnings("shelf");
     assert!(
         warnings.iter().any(|warning| warning.contains(&format!(
-            "has {} nodes, over the {TREE_NODES} the host takes",
+            "has {} nodes, over the {MAX_TREE_NODES} the host takes",
             rendered.cut.nodes
         ))),
         "{warnings:?}"
@@ -384,9 +384,13 @@ fn a_collection_taller_than_the_host_scrolls_is_reported() {
         unreachable!("built as a list");
     };
     let height = 500_000 * u64::from(props.row_height as u32);
-    let cut = cut(&mut tree, &asking(vec![ask("rows", 0, 50)]), EXCERPT_NODES);
+    let cut = cut(
+        &mut tree,
+        &asking(vec![ask("rows", 0, 50)]),
+        MAX_EXCERPT_NODES,
+    );
     assert_eq!(cut.collections[0].points, height);
-    assert!(height > u64::from(COLLECTION_POINTS));
+    assert!(height > u64::from(MAX_COLLECTION_POINTS));
     let rendered = Rendered {
         tree: TreeJson::from_json("{}"),
         cut,
@@ -426,7 +430,11 @@ fn images_report_the_collection_and_item_they_stand_in() {
             list(List::new("rows", line("Rows"), pictured)),
         ],
     );
-    let cut = cut(&mut tree, &asking(vec![ask("rows", 100, 2)]), EXCERPT_NODES);
+    let cut = cut(
+        &mut tree,
+        &asking(vec![ask("rows", 100, 2)]),
+        MAX_EXCERPT_NODES,
+    );
     assert_eq!(
         cut.images,
         [
@@ -450,7 +458,7 @@ fn images_report_the_collection_and_item_they_stand_in() {
 fn long_code_is_cut_like_any_list() {
     let source: String = (0..5_000).map(|n| format!("{n}\n")).collect();
     let mut tree: Tree = code(Code::new("src", Block::sanitized(&source)));
-    let cut = cut(&mut tree, &Asks::default(), EXCERPT_NODES);
+    let cut = cut(&mut tree, &Asks::default(), MAX_EXCERPT_NODES);
     let collection = &cut.collections[0];
     assert!(collection.excerpted);
     assert_eq!((collection.total, collection.sent), (5_001, DEFAULT_COUNT));
@@ -467,7 +475,7 @@ fn a_long_text_of_lines_is_cut_to_the_excerpt_and_builds_only_that() {
         range.map(|n| format!("{n:0>100}")).collect()
     });
     let mut tree: Tree = long_text(LongText::from_lines("log", lines));
-    let cut = cut(&mut tree, &Asks::default(), EXCERPT_NODES);
+    let cut = cut(&mut tree, &Asks::default(), MAX_EXCERPT_NODES);
     let collection = &cut.collections[0];
     assert!(collection.excerpted);
     assert_eq!(
@@ -475,7 +483,7 @@ fn a_long_text_of_lines_is_cut_to_the_excerpt_and_builds_only_that() {
         (200_000, DEFAULT_COUNT)
     );
     assert!(
-        *built.lock().expect("no test panics holding it") <= EXCERPT_NODES as usize,
+        *built.lock().expect("no test panics holding it") <= MAX_EXCERPT_NODES as usize,
         "a source builds the lines it sends, not the whole text"
     );
 }
@@ -530,7 +538,11 @@ fn built_list(total: usize, nodes: usize) -> Tree {
 #[test]
 fn a_source_is_asked_only_for_the_rows_an_excerpt_sends() {
     let (mut tree, log) = source_list(100_000, 2);
-    let cut = cut(&mut tree, &asking(vec![ask("rows", 900, 5)]), EXCERPT_NODES);
+    let cut = cut(
+        &mut tree,
+        &asking(vec![ask("rows", 900, 5)]),
+        MAX_EXCERPT_NODES,
+    );
     assert_eq!(asked(&log), vec![900..905]);
     assert_eq!(kept(&tree), (Some(100_000), 900, keys(900..905)));
     assert_eq!(
@@ -542,17 +554,17 @@ fn a_source_is_asked_only_for_the_rows_an_excerpt_sends() {
 #[test]
 fn a_source_without_an_ask_builds_only_the_first_items() {
     let (mut tree, log) = source_list(100_000, 2);
-    cut(&mut tree, &Asks::default(), EXCERPT_NODES);
+    cut(&mut tree, &Asks::default(), MAX_EXCERPT_NODES);
     assert_eq!(asked(&log), vec![0..DEFAULT_COUNT as usize]);
 }
 
 #[test]
 fn a_source_of_at_most_300_rows_goes_whole() {
-    let (mut tree, log) = source_list(WHOLE_ITEMS as usize, 2);
-    let cut = cut(&mut tree, &Asks::default(), EXCERPT_NODES);
-    assert_eq!(kept(&tree), (None, 0, keys(0..WHOLE_ITEMS)));
+    let (mut tree, log) = source_list(MAX_WHOLE_ITEMS as usize, 2);
+    let cut = cut(&mut tree, &Asks::default(), MAX_EXCERPT_NODES);
+    assert_eq!(kept(&tree), (None, 0, keys(0..MAX_WHOLE_ITEMS)));
     assert!(!cut.collections[0].excerpted);
-    assert_eq!(asked(&log), vec![0..WHOLE_ITEMS as usize]);
+    assert_eq!(asked(&log), vec![0..MAX_WHOLE_ITEMS as usize]);
 }
 
 #[test]
@@ -589,7 +601,7 @@ fn a_select_and_a_remembered_key_are_found_in_a_source() {
         select: Some("r70000".into()),
         ..Asks::default()
     };
-    cut(&mut selected, &asks, EXCERPT_NODES);
+    cut(&mut selected, &asks, MAX_EXCERPT_NODES);
     assert_eq!(kept(&selected).1, 69_975);
 
     let (mut remembered, _) = source_list(100_000, 2);
@@ -601,7 +613,7 @@ fn a_select_and_a_remembered_key_are_found_in_a_source() {
         opening: true,
         ..Asks::default()
     };
-    cut(&mut remembered, &opening, EXCERPT_NODES);
+    cut(&mut remembered, &opening, MAX_EXCERPT_NODES);
     assert_eq!(kept(&remembered).1, 975);
 }
 
@@ -614,7 +626,7 @@ fn a_selected_key_outside_an_opening_asks_the_source_nothing_more() {
         selected: Some("r70000".into()),
         ..ask("rows", 300, 50)
     }]);
-    cut(&mut tree, &asks, EXCERPT_NODES);
+    cut(&mut tree, &asks, MAX_EXCERPT_NODES);
     assert_eq!(asked(&log), vec![300..350]);
 }
 
@@ -634,16 +646,16 @@ fn a_source_renders_the_same_tree_as_its_rows_built() {
         assert_eq!(source_cut, rows_cut, "{asks:?}");
     };
     let at = |start, count| asking(vec![ask("rows", start, count)]);
-    same(5_000, 2, Asks::default(), EXCERPT_NODES);
-    same(5_000, 2, at(2_500, 120), EXCERPT_NODES);
-    same(5_000, 2, at(4_990, 50), EXCERPT_NODES);
-    same(5_000, 2, at(9_000, 50), EXCERPT_NODES);
-    same(5_000, 2, at(100, 0), EXCERPT_NODES);
+    same(5_000, 2, Asks::default(), MAX_EXCERPT_NODES);
+    same(5_000, 2, at(2_500, 120), MAX_EXCERPT_NODES);
+    same(5_000, 2, at(4_990, 50), MAX_EXCERPT_NODES);
+    same(5_000, 2, at(9_000, 50), MAX_EXCERPT_NODES);
+    same(5_000, 2, at(100, 0), MAX_EXCERPT_NODES);
     same(5_000, 10, at(4_950, 300), 1_000);
     same(5_000, 10, at(0, 512), 1_000);
     same(400, 600, at(10, 5), 1_000);
-    same(40, 2, at(10, 5), EXCERPT_NODES);
-    same(200, 10, at(10, 5), EXCERPT_NODES);
+    same(40, 2, at(10, 5), MAX_EXCERPT_NODES);
+    same(200, 10, at(10, 5), MAX_EXCERPT_NODES);
     same(
         5_000,
         2,
@@ -651,7 +663,7 @@ fn a_source_renders_the_same_tree_as_its_rows_built() {
             query_changed: true,
             ..at(3_000, 50)
         },
-        EXCERPT_NODES,
+        MAX_EXCERPT_NODES,
     );
     same(
         5_000,
@@ -660,7 +672,7 @@ fn a_source_renders_the_same_tree_as_its_rows_built() {
             select: Some("r4999".into()),
             ..at(0, 50)
         },
-        EXCERPT_NODES,
+        MAX_EXCERPT_NODES,
     );
     same(
         5_000,
@@ -673,7 +685,7 @@ fn a_source_renders_the_same_tree_as_its_rows_built() {
             }],
             ..Asks::default()
         },
-        EXCERPT_NODES,
+        MAX_EXCERPT_NODES,
     );
 }
 
@@ -696,7 +708,7 @@ fn render_builds_a_source_s_excerpt_once() {
         Ok(m.clone())
     })
     .expect("renders");
-    assert!(rendered.cut.nodes > TREE_NODES, "{:?}", rendered.cut);
+    assert!(rendered.cut.nodes > MAX_TREE_NODES, "{:?}", rendered.cut);
     // The one build asks for the window once.
     assert_eq!(asked(&log), vec![0..500]);
 }

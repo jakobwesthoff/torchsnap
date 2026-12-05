@@ -488,7 +488,7 @@ fn check_offers_a_newer_release() {
         vec![(
             FEED_URL.to_string(),
             "application/json".to_string(),
-            FEED_LIMIT
+            MAX_FEED_BYTES
         )]
     );
 }
@@ -789,7 +789,7 @@ fn install_downloads_verifies_stages_and_swaps() {
         &(
             ARCHIVE_URL.to_string(),
             "application/octet-stream".to_string(),
-            ARCHIVE_LIMIT
+            MAX_UPDATE_ARCHIVE_BYTES
         )
     );
     assert!(matches!(
@@ -990,7 +990,7 @@ fn install_rejects_an_oversized_archive() {
     harness
         .network
         .fail(ARCHIVE_URL, || DownloadError::TooLarge {
-            limit: ARCHIVE_LIMIT,
+            limit: MAX_UPDATE_ARCHIVE_BYTES,
         });
     assert!(matches!(
         harness.install_rejected(),
@@ -1200,9 +1200,9 @@ fn a_feed_with_an_error_status_shows_the_status() {
 #[test]
 fn an_oversized_feed_is_an_invalid_feed() {
     let harness = Harness::new();
-    harness
-        .network
-        .fail(FEED_URL, || DownloadError::TooLarge { limit: FEED_LIMIT });
+    harness.network.fail(FEED_URL, || DownloadError::TooLarge {
+        limit: MAX_FEED_BYTES,
+    });
     assert_eq!(
         check_texts(&harness.check().unwrap_err()),
         texts(
@@ -1320,7 +1320,7 @@ fn an_oversized_archive_is_a_verification_failure_with_the_limit() {
     harness
         .network
         .fail(ARCHIVE_URL, || DownloadError::TooLarge {
-            limit: ARCHIVE_LIMIT,
+            limit: MAX_UPDATE_ARCHIVE_BYTES,
         });
     assert_eq!(
         install_texts(&harness.install_rejected()),

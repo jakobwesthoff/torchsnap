@@ -40,7 +40,7 @@ use rusqlite::ffi;
 const HEADER: usize = 16;
 
 /// What one gadget's connection may hold of SQLite's memory.
-pub const GADGET_BUDGET: usize = 128 * 1024 * 1024;
+pub const MAX_GADGET_MEMORY_BYTES: usize = 128 * 1024 * 1024;
 
 // =========================================================
 // Owner

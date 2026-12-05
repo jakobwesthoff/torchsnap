@@ -343,14 +343,14 @@ fn drive<G: Gadget>(entry: Entry) -> Cmd<G::Msg> {
 
 /// How many calls the host would make for one wake before a test calls the
 /// gadget a runaway.
-pub(super) const MOST_WAKES: usize = 100;
+pub(super) const MAX_WAKES: usize = 100;
 
 /// Run what is ready, and again while the gadget asks to be called again
 /// (its tasks are still ready after one call's round bound), as the host
 /// does with a call that carries no event.
 pub(super) fn drive_until_idle<G: Gadget>(entry: Entry) -> runtime::Driven {
     let mut all = runtime::Driven::default();
-    for _ in 0..MOST_WAKES {
+    for _ in 0..MAX_WAKES {
         let driven = runtime::drive_as::<G>(entry);
         all.effects.extend(driven.effects);
         all.dropped.extend(driven.dropped);
@@ -358,7 +358,7 @@ pub(super) fn drive_until_idle<G: Gadget>(entry: Entry) -> runtime::Driven {
             return all;
         }
     }
-    panic!("the gadget keeps waking itself: its tasks were still ready after {MOST_WAKES} calls")
+    panic!("the gadget keeps waking itself: its tasks were still ready after {MAX_WAKES} calls")
 }
 
 // =========================================================

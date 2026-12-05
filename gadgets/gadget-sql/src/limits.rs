@@ -5,9 +5,7 @@
 //! The limits SQLite keeps on a gadget's connection and statements.
 
 use rusqlite::limits::Limit;
-
-/// The most columns one statement of a gadget may have.
-pub const MAX_GUEST_COLUMNS: i32 = torchsnap_gadget_ui::limits::SQL_COLUMNS as i32;
+use torchsnap_gadget_ui::limits::MAX_SQL_COLUMNS;
 
 /// The most arguments one function call of a gadget may take. A call is one
 /// instruction that nothing interrupts, and a variadic JSON call walks its
@@ -31,7 +29,7 @@ pub const MAX_GUEST_SQL_BYTES: i32 = 1024 * 1024;
 /// foreign keys, may fire each other. Each program that has fired another
 /// keeps its registers until that one returns, and each has an instruction
 /// limit of its own.
-pub const TRIGGER_DEPTH: i32 = 16;
+pub const MAX_TRIGGER_DEPTH: i32 = 16;
 
 /// What a gadget reads when SQLite ran out of memory although the gadget's
 /// budget did not refuse anything.
@@ -47,7 +45,7 @@ pub fn value_limits(max_value_bytes: usize) -> [(Limit, i32); 3] {
             Limit::SQLITE_LIMIT_LENGTH,
             i32::try_from(max_value_bytes).unwrap_or(i32::MAX),
         ),
-        (Limit::SQLITE_LIMIT_COLUMN, MAX_GUEST_COLUMNS),
+        (Limit::SQLITE_LIMIT_COLUMN, MAX_SQL_COLUMNS as i32),
         (Limit::SQLITE_LIMIT_FUNCTION_ARG, MAX_GUEST_FUNCTION_ARGS),
     ]
 }

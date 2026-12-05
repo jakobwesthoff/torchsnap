@@ -8,7 +8,7 @@ use super::*;
 fn new_creates_client_with_defaults() {
     let http = Http::new();
     assert_eq!(http.default_timeout, DEFAULT_TIMEOUT);
-    assert_eq!(http.default_max_size, DEFAULT_MAX_SIZE);
+    assert_eq!(http.default_max_size, DEFAULT_MAX_BODY_BYTES);
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn http_response_header_lookup_is_case_insensitive() {
         ],
         inner: None,
         buffer: Vec::new(),
-        max_size: DEFAULT_MAX_SIZE,
+        max_size: DEFAULT_MAX_BODY_BYTES,
     };
 
     assert_eq!(resp.header("content-type"), Some("text/html"));
@@ -98,7 +98,7 @@ fn http_response_accumulated_empty_without_reads() {
         headers: Vec::new(),
         inner: None,
         buffer: Vec::new(),
-        max_size: DEFAULT_MAX_SIZE,
+        max_size: DEFAULT_MAX_BODY_BYTES,
     };
 
     assert!(resp.accumulated().is_empty());
@@ -111,7 +111,7 @@ fn http_response_read_chunk_returns_none_when_aborted() {
         headers: Vec::new(),
         inner: None,
         buffer: vec![1, 2, 3],
-        max_size: DEFAULT_MAX_SIZE,
+        max_size: DEFAULT_MAX_BODY_BYTES,
     };
 
     // No inner stream → read_chunk returns None.
@@ -127,7 +127,7 @@ fn abort_preserves_buffer() {
         headers: Vec::new(),
         inner: None,
         buffer: vec![10, 20, 30],
-        max_size: DEFAULT_MAX_SIZE,
+        max_size: DEFAULT_MAX_BODY_BYTES,
     };
 
     resp.abort();

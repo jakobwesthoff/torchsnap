@@ -238,3 +238,9 @@ fn an_inline_with_an_unencodable_command_is_dropped_and_the_rows_stay() {
     assert_eq!(errors.len(), 1);
     assert!(errors[0].contains("cannot encode"), "{}", errors[0]);
 }
+
+#[test]
+fn the_keyword_floor_is_three_bytes_and_comes_with_the_prelude() {
+    assert_eq!(crate::prelude::MIN_KEYWORD_BYTES, 3);
+    assert_eq!(crate::MIN_KEYWORD_BYTES, MIN_KEYWORD_BYTES);
+}

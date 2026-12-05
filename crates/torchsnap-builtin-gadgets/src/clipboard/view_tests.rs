@@ -1769,7 +1769,7 @@ fn the_history_builds_rows_only_for_the_excerpt_the_host_is_sent() {
         }],
         ..Asks::default()
     };
-    let cut = excerpt::cut(&mut tree, &asks, excerpt::EXCERPT_NODES);
+    let cut = excerpt::cut(&mut tree, &asks, excerpt::MAX_EXCERPT_NODES);
     assert_eq!(
         *asked.lock().expect("no test panics holding it"),
         vec![900..905]

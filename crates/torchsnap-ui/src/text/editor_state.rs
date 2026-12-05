@@ -20,7 +20,7 @@ use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Undo steps kept. The oldest step is dropped beyond this.
-const UNDO_LIMIT: usize = 100;
+const MAX_UNDO_STEPS: usize = 100;
 
 /// What an edit did, for grouping edits into undo steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -455,7 +455,7 @@ impl EditorState {
 
     fn push_undo(&mut self) {
         self.undo.push_back(self.snapshot());
-        if self.undo.len() > UNDO_LIMIT {
+        if self.undo.len() > MAX_UNDO_STEPS {
             self.undo.pop_front();
         }
         self.redo.clear();

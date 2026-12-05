@@ -116,7 +116,7 @@ fn a_profile_override_moves_the_endpoint_below_the_users_temp_directory() {
             .is_some_and(|hex| hex.len() == 8 && hex.bytes().all(|b| b.is_ascii_hexdigit())),
         "{name}"
     );
-    assert!(path.as_os_str().len() <= MAX_SOCKET_PATH);
+    assert!(path.as_os_str().len() <= MAX_SOCKET_PATH_BYTES);
     assert_eq!(
         path.file_name().and_then(|n| n.to_str()),
         Some("single-instance.sock")
@@ -135,7 +135,7 @@ fn the_control_socket_and_its_private_directory_fit_below_the_real_user_temp_dir
     let user_temp = user_temp_dir().expect("macOS has a user temp directory");
     assert!(control.starts_with(&user_temp), "{control:?}");
     assert!(
-        control.as_os_str().len() + CONTROL_PRIVATE_DIR_RESERVE <= MAX_SOCKET_PATH,
+        control.as_os_str().len() + CONTROL_PRIVATE_DIR_RESERVE <= MAX_SOCKET_PATH_BYTES,
         "{control:?}"
     );
 }
@@ -203,7 +203,7 @@ fn a_user_temp_directory_of_the_largest_size_is_used_for_both_sockets() {
             .path;
             assert!(path.starts_with(&temp), "{len} {slash} {path:?}");
             assert!(
-                path.as_os_str().len() + reserve <= MAX_SOCKET_PATH,
+                path.as_os_str().len() + reserve <= MAX_SOCKET_PATH_BYTES,
                 "{path:?}"
             );
         }
@@ -291,7 +291,7 @@ fn a_control_socket_lives_in_the_data_directory_when_it_fits() {
 #[test]
 fn the_reserve_counts_against_the_socket_path_limit() {
     let data_dir = PathBuf::from(format!("/Users/{}", "x".repeat(70)));
-    assert!(data_dir.join("control.sock").as_os_str().len() <= MAX_SOCKET_PATH);
+    assert!(data_dir.join("control.sock").as_os_str().len() <= MAX_SOCKET_PATH_BYTES);
 
     let without = socket_path(None, &data_dir, UID, "control.sock", 0);
     let with = socket_path(

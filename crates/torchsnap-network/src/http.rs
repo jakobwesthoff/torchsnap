@@ -42,7 +42,7 @@ pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 /// No size limit by default. Callers opt into limits per-gadget
 /// or per-request via `HttpBuilder::max_size` or
 /// `RequestBuilder::max_size`.
-const DEFAULT_MAX_SIZE: u64 = u64::MAX;
+const DEFAULT_MAX_BODY_BYTES: u64 = u64::MAX;
 
 /// Realistic Chrome-on-macOS user agent string. `Torchsnap/0.1`
 /// is appended in the product token extension position, where
@@ -86,7 +86,7 @@ impl Http {
     pub fn builder() -> HttpBuilder {
         HttpBuilder {
             timeout: DEFAULT_TIMEOUT,
-            max_size: DEFAULT_MAX_SIZE,
+            max_size: DEFAULT_MAX_BODY_BYTES,
             user_agent: DEFAULT_USER_AGENT.to_string(),
             accept_invalid_certs: false,
             redirect_check: None,

@@ -137,12 +137,12 @@ fn a_value_is_cut_to_512_bytes_and_a_host_trap_to_4_kib() {
     let host = file_fields(Origin::Host, &fields);
 
     assert!(
-        host[0].1.len() <= FILE_FIELD_BYTES + 2,
+        host[0].1.len() <= MAX_FILE_FIELD_BYTES + 2,
         "{}",
         host[0].1.len()
     );
     assert!(
-        host[1].1.len() > FILE_FIELD_BYTES + 2 && host[1].1.len() <= TRAP_FIELD_BYTES + 2,
+        host[1].1.len() > MAX_FILE_FIELD_BYTES + 2 && host[1].1.len() <= MAX_TRAP_FIELD_BYTES + 2,
         "{}",
         host[1].1.len()
     );
@@ -155,7 +155,7 @@ fn a_gadget_field_named_trap_gets_the_gadget_cap() {
     let guest = file_fields(Origin::Guest, &fields);
 
     assert!(
-        guest[0].1.len() <= FILE_FIELD_BYTES + 2,
+        guest[0].1.len() <= MAX_FILE_FIELD_BYTES + 2,
         "{}",
         guest[0].1.len()
     );

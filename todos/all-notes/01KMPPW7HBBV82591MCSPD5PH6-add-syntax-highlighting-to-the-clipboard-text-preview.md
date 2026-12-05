@@ -16,4 +16,4 @@ The clipboard history's detail pane shows text as plain monospace. For entries h
 - **Library**: a Rust highlighter such as `syntect` or `tree-sitter` with grammars; check the licence and the binary size of the exact version first (project rule). The Tauri build's candidates (highlight.js, shiki) were JavaScript and no longer apply.
 - **Theme**: colours come from the app's theme tokens, light and dark.
 - **Fallback**: when detection is unsure, show plain text rather than wrong colours.
-- **Cost**: highlighting runs on every selection change; long entries (`DISPLAY_TEXT_MAX_CHARS` is 128 000) need a cap or caching.
+- **Cost**: highlighting runs on every selection change; long entries (`MAX_DISPLAY_TEXT_CHARS` is 128 000) need a cap or caching.

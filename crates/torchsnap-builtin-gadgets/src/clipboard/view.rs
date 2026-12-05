@@ -38,7 +38,7 @@ use torchsnap_host_api::views::ViewHost;
 use super::formats::captured_to_clipboard_contents;
 use super::preview::{Preview, PreviewJob, Previews};
 use super::schema::{
-    ClipboardHistoryEntry, ClipboardListEntry, DISPLAY_TEXT_MAX_CHARS, FormatData,
+    ClipboardHistoryEntry, ClipboardListEntry, FormatData, MAX_DISPLAY_TEXT_CHARS,
 };
 use super::storage::SharedState;
 
@@ -54,7 +54,7 @@ pub(super) type Writer = Arc<dyn Fn(Vec<ClipboardContent>) + Send + Sync>;
 const MAX_FILE_FACTS: usize = 64;
 
 /// How many ready previews the views keep for an entry selected again.
-const READY_PREVIEWS: usize = 4;
+const MAX_READY_PREVIEWS: usize = 4;
 
 /// The previews of the history's sessions: the decodes a detail waits for,
 /// by ticket, and the last few ready previews, by entry.
@@ -121,7 +121,7 @@ impl PreviewBook {
         let mut ready = self.ready_previews();
         ready.retain(|(kept, _)| kept != id);
         ready.push_front((id.to_owned(), preview));
-        ready.truncate(READY_PREVIEWS);
+        ready.truncate(MAX_READY_PREVIEWS);
     }
 
     /// Drop the preview of a removed entry.
@@ -647,7 +647,7 @@ fn muted(text: &str) -> ui::Primitive<HistoryMsg> {
 /// Markup cut to the length display text is kept at, which is also the
 /// most block text the host takes without a repair.
 fn markup_text(markup: &str) -> String {
-    markup.chars().take(DISPLAY_TEXT_MAX_CHARS).collect()
+    markup.chars().take(MAX_DISPLAY_TEXT_CHARS).collect()
 }
 
 /// The key the entry's preview is sent under, which the host keeps while

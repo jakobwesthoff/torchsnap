@@ -34,7 +34,7 @@ pub use feedback::{
     placeholder_detail, placeholder_entry, placeholder_rows, progress, spinner,
 };
 pub use frames::{
-    CARD_MAX_HEIGHT, CARD_MIN_HEIGHT, Column, GROUP_TITLE_HEIGHT, card, card_child_parent, column,
+    Column, GROUP_TITLE_HEIGHT, MAX_CARD_HEIGHT, MIN_CARD_HEIGHT, card, card_child_parent, column,
     group, horizontal_divider, scroll_area, spacer, vertical_divider,
 };
 pub use list_entry::{

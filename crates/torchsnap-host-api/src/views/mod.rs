@@ -342,7 +342,7 @@ pub struct SessionReply {
     /// names the images the session keeps (`ViewTree::images`).
     pub images: Vec<(ImageSource, Arc<[u8]>)>,
     /// Other sessions of the gadget, and the session itself, whose tasks
-    /// the call woke. At most `MOST_WOKEN` entries are read.
+    /// the call woke. At most `MAX_WOKEN` entries are read.
     pub wake: Vec<SessionId>,
 }
 
@@ -482,7 +482,7 @@ pub fn judge_view_effects(kind: CallKind, effects: Vec<Effect>) -> JudgedEffects
 pub const MAX_SESSIONS: usize = 8;
 
 /// How many entries of a result's `wake` list the host reads.
-pub const MOST_WOKEN: usize = 8;
+pub const MAX_WOKEN: usize = 8;
 
 #[cfg(test)]
 mod tests;

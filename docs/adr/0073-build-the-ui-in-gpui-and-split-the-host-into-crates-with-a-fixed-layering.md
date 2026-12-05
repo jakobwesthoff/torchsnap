@@ -258,7 +258,7 @@ test modules. `src/shared` of the app names `crate::ports` or
 may only shrink. `src/ports` names neither `torchsnap_ui` nor `gpui`. The
 app's windows and shared components hold no raw
 `text_size(px(<number>))`, and the ui components hold none either. The
-windows and shared components hold at most `RAW_ROUNDED_CEILING` raw
+windows and shared components hold at most `MAX_RAW_ROUNDED_SITES` raw
 `rounded(px(<number>))` sites, and the ceiling may only go down.
 
 ## Consequences

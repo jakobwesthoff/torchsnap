@@ -25,8 +25,10 @@ use torchsnap_console::testing::collecting_console;
 use torchsnap_gadget_source::source::DirectorySource;
 
 use crate::runtime::lane::{MAX_UNDELIVERED, NOTIFY_DELAY};
-use crate::runtime::requests::{RUNNING_NETWORK_REQUESTS, WAITING_NETWORK_REQUESTS};
-use torchsnap_gadget_ui::limits::{IMAGE_BYTES, LIST_ITEMS, LIVE_IMAGE_BYTES, TREE_NODES};
+use crate::runtime::requests::{MAX_RUNNING_NETWORK_REQUESTS, MAX_WAITING_NETWORK_REQUESTS};
+use torchsnap_gadget_ui::limits::{
+    MAX_IMAGE_BYTES, MAX_LIST_ITEMS, MAX_LIVE_IMAGE_BYTES, MAX_TREE_NODES,
+};
 
 type Opened = (
     torchsnap_host_api::views::ViewMessage,
@@ -190,7 +192,7 @@ fn a_search_answer_nested_past_the_parsers_limit_shows_nothing_and_says_why() {
 
 #[test]
 fn a_tree_of_the_most_nodes_is_accepted_and_one_more_is_refused() {
-    let (at, collector) = first_of(&format!("nodes:{TREE_NODES}"));
+    let (at, collector) = first_of(&format!("nodes:{MAX_TREE_NODES}"));
     assert_eq!(outcome_of(&at), (true, None));
     assert!(
         gadget_records(&collector).is_empty(),
@@ -198,7 +200,7 @@ fn a_tree_of_the_most_nodes_is_accepted_and_one_more_is_refused() {
         gadget_records(&collector)
     );
 
-    let (over, _) = first_of(&format!("nodes:{}", TREE_NODES + 1));
+    let (over, _) = first_of(&format!("nodes:{}", MAX_TREE_NODES + 1));
     let (accepted, refused) = outcome_of(&over);
     assert!(!accepted);
     assert!(refused.is_some());
@@ -206,25 +208,25 @@ fn a_tree_of_the_most_nodes_is_accepted_and_one_more_is_refused() {
 
 #[test]
 fn a_list_of_the_most_rows_is_accepted_and_one_more_is_refused() {
-    let (at, collector) = first_of(&format!("items:{LIST_ITEMS}"));
-    assert_eq!(item_keys(&at).len(), LIST_ITEMS);
+    let (at, collector) = first_of(&format!("items:{MAX_LIST_ITEMS}"));
+    assert_eq!(item_keys(&at).len(), MAX_LIST_ITEMS);
     assert!(
         gadget_records(&collector).is_empty(),
         "{:?}",
         gadget_records(&collector)
     );
 
-    let (over, collector) = first_of(&format!("items:{}", LIST_ITEMS + 1));
+    let (over, collector) = first_of(&format!("items:{}", MAX_LIST_ITEMS + 1));
     let (accepted, refused) = outcome_of(&over);
     assert!(
         !accepted,
-        "a list sends at most {LIST_ITEMS} rows at a time"
+        "a list sends at most {MAX_LIST_ITEMS} rows at a time"
     );
     let refused = refused.expect("the refusal says why");
     assert!(
         refused.contains(&format!(
-            "{} rows, the limit is {LIST_ITEMS}",
-            LIST_ITEMS + 1
+            "{} rows, the limit is {MAX_LIST_ITEMS}",
+            MAX_LIST_ITEMS + 1
         )),
         "{refused}"
     );
@@ -247,10 +249,10 @@ fn an_image_of_the_most_bytes_is_kept_and_one_byte_more_is_not() {
         images.contains_key(&big)
     };
 
-    let (at, _) = first_of(&format!("image:{IMAGE_BYTES}"));
+    let (at, _) = first_of(&format!("image:{MAX_IMAGE_BYTES}"));
     assert!(images(&at));
 
-    let (over, collector) = first_of(&format!("image:{}", IMAGE_BYTES + 1));
+    let (over, collector) = first_of(&format!("image:{}", MAX_IMAGE_BYTES + 1));
     assert!(!images(&over));
     assert!(
         gadget_records(&collector)
@@ -349,11 +351,11 @@ fn a_catalog_over_the_cap_is_cut_and_the_gadget_is_told() {
     // Past the cap of the list and within the cap of the tree: kept up to
     // the cap, and the gadget is told how many were cut.
     let over_the_list = publish(1_500);
-    let expected = format!("accepted=true cut={}", 1_500 - LIST_ITEMS);
+    let expected = format!("accepted=true cut={}", 1_500 - MAX_LIST_ITEMS);
     assert!(over_the_list.contains(&expected), "{over_the_list}");
     // The count the gadget is told comes from the tree it sent; the list
     // the host keeps comes from the validator, so each is checked on its own.
-    assert_eq!(kept(), LIST_ITEMS, "the list is cut at the cap");
+    assert_eq!(kept(), MAX_LIST_ITEMS, "the list is cut at the cap");
     assert!(
         collector
             .records()
@@ -366,12 +368,12 @@ fn a_catalog_over_the_cap_is_cut_and_the_gadget_is_told() {
     );
 
     // Past the cap of the tree: refused, and the gadget is told why.
-    let over_the_tree = publish(TREE_NODES + 48);
+    let over_the_tree = publish(MAX_TREE_NODES + 48);
     assert!(over_the_tree.contains("accepted=false"), "{over_the_tree}");
     assert!(over_the_tree.contains("the limit is"), "{over_the_tree}");
     assert_eq!(
         kept(),
-        LIST_ITEMS,
+        MAX_LIST_ITEMS,
         "the refused tree leaves the list as it was"
     );
 }
@@ -547,7 +549,7 @@ fn requests_from_a_view_update_start_up_to_the_cap_and_refuse_the_rest() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _) = hostile_bridge(tmp.path(), Default::default(), &server.base_url());
     let (id, mut received, _) = open_hostile(&bridge, "nodes:3");
-    let allowed = RUNNING_NETWORK_REQUESTS + WAITING_NETWORK_REQUESTS;
+    let allowed = MAX_RUNNING_NETWORK_REQUESTS + MAX_WAITING_NETWORK_REQUESTS;
 
     Gadget::view_sessions(&*bridge).expect("sessions").send(
         id,
@@ -569,7 +571,7 @@ fn requests_from_a_view_update_start_up_to_the_cap_and_refuse_the_rest() {
     assert_the_requests_end_with_the_turn_off(&bridge, &never, true);
 }
 
-/// The requests of `server` run at most `RUNNING_NETWORK_REQUESTS` at once,
+/// The requests of `server` run at most `MAX_RUNNING_NETWORK_REQUESTS` at once,
 /// and the turn-off returns within its limit and ends them all.
 /// `watch_after` also waits half a second to see that none of the waiting
 /// requests starts once a running one ended. Which call started the
@@ -582,7 +584,7 @@ fn assert_the_requests_end_with_the_turn_off(
 ) {
     assert!(
         eventually(std::time::Duration::from_secs(10), || never.calls()
-            == RUNNING_NETWORK_REQUESTS),
+            == MAX_RUNNING_NETWORK_REQUESTS),
         "{} requests reached the server",
         never.calls()
     );
@@ -603,7 +605,7 @@ fn assert_the_requests_end_with_the_turn_off(
     std::thread::sleep(std::time::Duration::from_millis(500));
     assert_eq!(
         never.calls(),
-        RUNNING_NETWORK_REQUESTS,
+        MAX_RUNNING_NETWORK_REQUESTS,
         "a waiting request started after the turn-off"
     );
 }
@@ -617,7 +619,7 @@ fn requests_from_a_gadget_update_start_up_to_the_cap_and_refuse_the_rest() {
     });
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _) = hostile_bridge(tmp.path(), Default::default(), &server.base_url());
-    let allowed = RUNNING_NETWORK_REQUESTS + WAITING_NETWORK_REQUESTS;
+    let allowed = MAX_RUNNING_NETWORK_REQUESTS + MAX_WAITING_NETWORK_REQUESTS;
 
     // The gadget's own `update` answers an action by starting the requests,
     // and says what became of them in the error it returns.
@@ -643,11 +645,14 @@ fn the_images_a_view_keeps_live_stay_within_the_budget() {
     let (id, mut received, _) = open_hostile(&bridge, "nodes:3");
     // One image more than the budget holds, each of the most bytes one may
     // have.
-    let fit = (LIVE_IMAGE_BYTES / IMAGE_BYTES) as usize;
+    let fit = (MAX_LIVE_IMAGE_BYTES / MAX_IMAGE_BYTES) as usize;
 
     Gadget::view_sessions(&*bridge).expect("sessions").send(
         id,
-        torchsnap_host_api::views::UiEvent::Message(format!("images:{}:{IMAGE_BYTES}", fit + 1)),
+        torchsnap_host_api::views::UiEvent::Message(format!(
+            "images:{}:{MAX_IMAGE_BYTES}",
+            fit + 1
+        )),
         None,
     );
 
@@ -656,7 +661,7 @@ fn the_images_a_view_keeps_live_stay_within_the_budget() {
         panic!("an update, got {message:?}");
     };
     let held: u64 = images.values().map(|bytes| bytes.len() as u64).sum();
-    assert!(held <= LIVE_IMAGE_BYTES, "{held} bytes are held");
+    assert!(held <= MAX_LIVE_IMAGE_BYTES, "{held} bytes are held");
     assert_eq!(images.len(), fit, "the image past the budget is not kept");
 }
 

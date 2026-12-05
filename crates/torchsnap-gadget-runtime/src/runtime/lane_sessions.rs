@@ -21,7 +21,7 @@ use std::time::Instant;
 
 use torchsnap_gadget_ui::Effect;
 use torchsnap_gadget_ui::Surface;
-use torchsnap_gadget_ui::limits::LIVE_IMAGE_BYTES;
+use torchsnap_gadget_ui::limits::MAX_LIVE_IMAGE_BYTES;
 use torchsnap_gadget_ui::link::ValidLink;
 use torchsnap_ui_kit::Slot as ActionSlot;
 
@@ -32,7 +32,7 @@ use crate::timer_set::{Fire, TimerSet};
 use torchsnap_host_api::user_stamp::UserStamp;
 use torchsnap_host_api::views::{
     Activated, CallKind, CollectionExcerpt, EndReason, HostView, ImageSource, LinkRefused,
-    MAX_SESSIONS, MOST_WOKEN, OpenRefused, OpenView, QueuedEvent, SessionId, SessionOutcome,
+    MAX_SESSIONS, MAX_WOKEN, OpenRefused, OpenView, QueuedEvent, SessionId, SessionOutcome,
     TreeReply, UiEvent, UiQueued, UpdateEntry, ViewActions, ViewImages, ViewMessage, ViewSink,
     ViewTree, judge_view_effects,
 };
@@ -197,7 +197,7 @@ impl ImageStore {
     /// goes with it instead of showing stale; a package file that does not
     /// fit shows the placeholder until a later call has room.
     fn admit(&mut self, images: Vec<(ImageSource, Arc<[u8]>)>, version: u64) {
-        let budget = LIVE_IMAGE_BYTES as usize;
+        let budget = MAX_LIVE_IMAGE_BYTES as usize;
         for (key, bytes) in images {
             if !self.named.contains(&key) {
                 continue;
@@ -242,7 +242,7 @@ impl ImageStore {
         if self.painted < newest {
             return Vec::new();
         }
-        let room = (LIVE_IMAGE_BYTES as usize).saturating_sub(self.live());
+        let room = (MAX_LIVE_IMAGE_BYTES as usize).saturating_sub(self.live());
         self.missing
             .iter()
             .filter(|(_, len)| **len <= room)
@@ -1013,7 +1013,7 @@ impl Sessions {
         };
         let wake = outcome.wake_gadget;
         let wake_sessions: Vec<SessionId> = match &outcome.reply {
-            Ok(reply) => reply.wake.iter().copied().take(MOST_WOKEN).collect(),
+            Ok(reply) => reply.wake.iter().copied().take(MAX_WOKEN).collect(),
             Err(_) => Vec::new(),
         };
         let named_itself = wake_sessions.contains(&id);

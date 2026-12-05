@@ -26,11 +26,11 @@ use crate::Http;
 
 /// Phase 1 streaming cap: we attempt early metadata extraction after
 /// reading this many bytes (or seeing `</head>` / `<body`).
-const EARLY_CHECK_SIZE: usize = 256 * 1024;
+const EARLY_CHECK_BYTES: usize = 256 * 1024;
 
 /// Maximum total download: phase 1 + phase 2 combined. After reaching
 /// this limit we use whatever metadata we have — no further reading.
-const MAX_DOWNLOAD_SIZE: usize = 512 * 1024;
+const MAX_DOWNLOAD_BYTES: usize = 512 * 1024;
 
 /// Request timeout for page and favicon fetches. Covers the
 /// whole request (connect + headers + body), so an unreachable
@@ -40,7 +40,7 @@ const MAX_DOWNLOAD_SIZE: usize = 512 * 1024;
 const FETCH_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Maximum size for a favicon image download.
-const MAX_FAVICON_SIZE: u64 = 256 * 1024;
+const MAX_FAVICON_BYTES: u64 = 256 * 1024;
 
 // =========================================================
 // Error types
@@ -83,7 +83,7 @@ pub fn fetch_page_metadata(http: &Http, base_url: &Url) -> Result<PageMetadata, 
     let mut response = http
         .get(url_string)
         .timeout(FETCH_TIMEOUT)
-        .max_size(MAX_DOWNLOAD_SIZE as u64)
+        .max_size(MAX_DOWNLOAD_BYTES as u64)
         .send()
         .map_err(FetchError::Http)?;
 
@@ -111,7 +111,7 @@ pub fn fetch_page_metadata(http: &Http, base_url: &Url) -> Result<PageMetadata, 
                 let accumulated = response.accumulated();
 
                 // Check for end-of-head markers or size cap.
-                let reached_limit = accumulated.len() >= EARLY_CHECK_SIZE;
+                let reached_limit = accumulated.len() >= EARLY_CHECK_BYTES;
                 let found_marker = if !reached_limit {
                     let lower = String::from_utf8_lossy(accumulated).to_lowercase();
                     lower.contains("</head>") || lower.contains("<body")
@@ -141,7 +141,7 @@ pub fn fetch_page_metadata(http: &Http, base_url: &Url) -> Result<PageMetadata, 
     }
 
     // =========================================================
-    // Phase 2 — Continue streaming up to MAX_DOWNLOAD_SIZE
+    // Phase 2 — Continue streaming up to MAX_DOWNLOAD_BYTES
     // =========================================================
     //
     // Metadata was incomplete from the initial portion. Read
@@ -177,7 +177,7 @@ pub fn fetch_favicon_image(http: &Http, favicon_url: &str) -> Result<FaviconImag
     let mut response = http
         .get(favicon_url)
         .timeout(FETCH_TIMEOUT)
-        .max_size(MAX_FAVICON_SIZE)
+        .max_size(MAX_FAVICON_BYTES)
         .send()
         .map_err(FetchError::Http)?;
 

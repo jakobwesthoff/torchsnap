@@ -24,10 +24,10 @@ pub const HIDDEN_FIELDS: [&str; 3] = ["query", "command", "argv"];
 pub const HIDDEN_VALUE: &str = "<hidden>";
 
 /// The longest value of a field in the file.
-pub const FILE_FIELD_BYTES: usize = MAX_TEXT_VALUE_BYTES;
+pub const MAX_FILE_FIELD_BYTES: usize = MAX_TEXT_VALUE_BYTES;
 
 /// The longest `trap` value of a host record: a backtrace of the gadget.
-pub const TRAP_FIELD_BYTES: usize = 4 * 1024;
+pub const MAX_TRAP_FIELD_BYTES: usize = 4 * 1024;
 
 /// Whether the file hides the value of a field with this key.
 pub(super) fn is_hidden(key: &str) -> bool {
@@ -39,9 +39,9 @@ pub(super) fn is_hidden(key: &str) -> bool {
 /// `trap` gets the cap of every other gadget field.
 pub(super) fn field_cap(origin: Origin, key: &str) -> usize {
     if origin == Origin::Host && key == "trap" {
-        TRAP_FIELD_BYTES
+        MAX_TRAP_FIELD_BYTES
     } else {
-        FILE_FIELD_BYTES
+        MAX_FILE_FIELD_BYTES
     }
 }
 

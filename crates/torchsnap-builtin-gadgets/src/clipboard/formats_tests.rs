@@ -239,13 +239,13 @@ fn an_empty_clipboard_captures_nothing() {
 
 #[test]
 fn long_text_is_cut_to_the_display_maximum() {
-    let long = "x".repeat(DISPLAY_TEXT_MAX_CHARS + 10);
+    let long = "x".repeat(MAX_DISPLAY_TEXT_CHARS + 10);
     let clipboard = FakeClipboard::default().with_texts(&[&long]);
 
     let result = extract_all_formats(&clipboard);
 
-    assert_eq!(result.display_text.chars().count(), DISPLAY_TEXT_MAX_CHARS);
-    assert_eq!(result.formats[0].data.len(), DISPLAY_TEXT_MAX_CHARS + 10);
+    assert_eq!(result.display_text.chars().count(), MAX_DISPLAY_TEXT_CHARS);
+    assert_eq!(result.formats[0].data.len(), MAX_DISPLAY_TEXT_CHARS + 10);
 }
 
 #[test]

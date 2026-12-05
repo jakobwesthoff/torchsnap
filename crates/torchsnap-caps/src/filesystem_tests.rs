@@ -914,19 +914,19 @@ async fn a_file_of_exactly_the_cap_is_read_and_one_byte_more_is_refused() {
     let over = dir.join("over.dat");
     std::fs::File::create(&at_cap)
         .expect("create")
-        .set_len(READ_CAP)
+        .set_len(MAX_FILE_READ_BYTES)
         .expect("extend");
     std::fs::File::create(&over)
         .expect("create")
-        .set_len(READ_CAP + 1)
+        .set_len(MAX_FILE_READ_BYTES + 1)
         .expect("extend");
 
     let bytes = read(&cap, &at_cap).expect("a file at the cap");
     let refused = read(&cap, &over);
 
-    assert_eq!(bytes.len() as u64, READ_CAP);
+    assert_eq!(bytes.len() as u64, MAX_FILE_READ_BYTES);
     assert!(
-        matches!(refused, Err(FilesystemCapError::TooLarge { limit }) if limit == READ_CAP),
+        matches!(refused, Err(FilesystemCapError::TooLarge { limit }) if limit == MAX_FILE_READ_BYTES),
         "{refused:?}"
     );
 }
@@ -951,7 +951,7 @@ async fn a_refusal_reaches_the_guest_as_its_own_case_without_the_path() {
     let over = dir.join("over.dat");
     std::fs::File::create(&over)
         .expect("create")
-        .set_len(READ_CAP + 1)
+        .set_len(MAX_FILE_READ_BYTES + 1)
         .expect("extend");
 
     let not_regular = read(&cap, &folder).expect_err("a directory");
@@ -959,7 +959,7 @@ async fn a_refusal_reaches_the_guest_as_its_own_case_without_the_path() {
 
     match (not_regular, too_large) {
         (FilesystemCapError::NotAFile, FilesystemCapError::TooLarge { limit }) => {
-            assert_eq!(limit, READ_CAP);
+            assert_eq!(limit, MAX_FILE_READ_BYTES);
         }
         other => panic!("expected not-a-file and too-large, got {other:?}"),
     }

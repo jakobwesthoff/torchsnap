@@ -29,29 +29,29 @@ use torchsnap_ui_kit::text::clean_text;
 /// and every size set and a look whose base and five states each set a
 /// step colour on every border side is the largest, at 67 (pinned by
 /// `the_fullest_div_fits_the_pre_scan_s_bound_per_node`).
-pub(crate) const OBJECTS_PER_NODE: usize = 67;
+pub(crate) const MAX_OBJECTS_PER_NODE: usize = 67;
 
 /// The most objects one list element writes. A section is one object, and
 /// a highlight offset or a keyword none (pinned by
 /// `the_objects_of_each_shape_stay_within_the_bound_per_unit`); the bound
 /// leaves room for three.
-pub(crate) const OBJECTS_PER_LIST_ELEMENT: usize = 3;
+pub(crate) const MAX_OBJECTS_PER_LIST_ELEMENT: usize = 3;
 
 /// The most array elements one counted node and one list element write.
 /// A node is one element, its place in its parent's `children`, `rows`,
 /// `cells` or `items`, and a list element one, its place in its list; no
 /// kind holds an array of its own beyond those. Each bound leaves room
 /// for three.
-pub(crate) const ELEMENTS_PER_NODE: usize = 3;
+pub(crate) const MAX_ELEMENTS_PER_NODE: usize = 3;
 pub(crate) const ELEMENTS_PER_LIST_ELEMENT: usize = 3;
 
 /// The longest part of a path or a reason that is read before it is
 /// cleaned, so cleaning never runs over megabytes of a gadget's text.
-const RAW_DETAIL_BYTES: usize = 1024;
+const MAX_RAW_DETAIL_BYTES: usize = 1024;
 
 /// The longest path and the longest reason a refusal names.
-const PATH_BYTES: usize = 256;
-const REASON_BYTES: usize = 256;
+const MAX_PATH_BYTES: usize = 256;
+const MAX_REASON_BYTES: usize = 256;
 
 /// What the text of a tree may hold, from the caps.
 struct Bounds {
@@ -62,9 +62,9 @@ struct Bounds {
 impl Bounds {
     fn of(caps: &Caps) -> Self {
         Self {
-            objects: OBJECTS_PER_NODE * caps.nodes
-                + OBJECTS_PER_LIST_ELEMENT * caps.tree_list_elements,
-            elements: ELEMENTS_PER_NODE * caps.nodes
+            objects: MAX_OBJECTS_PER_NODE * caps.nodes
+                + MAX_OBJECTS_PER_LIST_ELEMENT * caps.tree_list_elements,
+            elements: MAX_ELEMENTS_PER_NODE * caps.nodes
                 + ELEMENTS_PER_LIST_ELEMENT * caps.tree_list_elements,
         }
     }
@@ -160,9 +160,12 @@ fn refusal(kind: RefusalKind, detail: String) -> Refusal {
 /// is read, cleaned, then cut to its own budget so a long path does not
 /// push the reason out. A path keeps its end, which names the field.
 pub(crate) fn detail_of(root: &str, path: &str, reason: &str) -> String {
-    let path = cut_end(&clean_text(cut_start(path, RAW_DETAIL_BYTES)), PATH_BYTES);
-    let reason = clean_text(cut_start(reason, RAW_DETAIL_BYTES));
-    let reason = cut_start(&reason, REASON_BYTES);
+    let path = cut_end(
+        &clean_text(cut_start(path, MAX_RAW_DETAIL_BYTES)),
+        MAX_PATH_BYTES,
+    );
+    let reason = clean_text(cut_start(reason, MAX_RAW_DETAIL_BYTES));
+    let reason = cut_start(&reason, MAX_REASON_BYTES);
     // A position the parser could not name stands as `?`; a path that
     // starts with an index follows the root without a dot.
     if path.is_empty() || path == "?" {

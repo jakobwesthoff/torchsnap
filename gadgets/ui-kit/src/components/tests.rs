@@ -424,8 +424,8 @@ fn a_card_holds_its_child_between_its_heights_and_marks_its_selection() {
     let Primitive::Div(frame) = &tree else {
         panic!("a card is a div");
     };
-    assert_eq!(frame.sizing.min.height, Size::Points(CARD_MIN_HEIGHT));
-    assert_eq!(frame.sizing.max.height, Size::Points(CARD_MAX_HEIGHT));
+    assert_eq!(frame.sizing.min.height, Size::Points(MIN_CARD_HEIGHT));
+    assert_eq!(frame.sizing.max.height, Size::Points(MAX_CARD_HEIGHT));
     assert_eq!(
         frame.look.selected.and_then(|style| style.fill),
         Some(Color::Selection)

@@ -428,7 +428,7 @@ impl PrimitiveProps for IconProps {
             // A name names a file of the bundled set, so it holds no path
             // and no case; one the set lacks draws the fallback glyph.
             Icon::HeroIcon(name) => {
-                let fit = (1..=HERO_ICON_NAME_BYTES).contains(&name.len())
+                let fit = (1..=MAX_HERO_ICON_NAME_BYTES).contains(&name.len())
                     && name
                         .bytes()
                         .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'));
@@ -436,7 +436,7 @@ impl PrimitiveProps for IconProps {
                     report.problem(
                         "icon.hero_icon",
                         format!(
-                            "a Heroicons name is 1 to {HERO_ICON_NAME_BYTES} characters of a-z, 0-9 and -"
+                            "a Heroicons name is 1 to {MAX_HERO_ICON_NAME_BYTES} characters of a-z, 0-9 and -"
                         ),
                     );
                 }
@@ -447,7 +447,7 @@ impl PrimitiveProps for IconProps {
 }
 
 /// The longest Heroicons name an `icon` may carry, in bytes.
-pub const HERO_ICON_NAME_BYTES: usize = 64;
+pub const MAX_HERO_ICON_NAME_BYTES: usize = 64;
 
 /// An image filling its box.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

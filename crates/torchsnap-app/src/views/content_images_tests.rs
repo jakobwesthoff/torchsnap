@@ -267,7 +267,7 @@ fn one_gadget_filling_its_pictures_bytes_keeps_another_gadgets(cx: &mut TestAppC
     let (jobs, decodes) = counted_jobs();
     // An 8 by 8 picture fits the 8 by 6 box as 6 by 6, 144 bytes: one
     // per gadget fits 200 bytes.
-    let content = ContentImages::with_limits(jobs, 200, GADGET_PIXELS_PER_SECOND);
+    let content = ContentImages::with_limits(jobs, 200, MAX_GADGET_PIXELS_PER_SECOND);
     let (entity, cx) = mount(cx, content);
     let (first, second, other) = (shaded_png(8, 1), shaded_png(8, 2), shaded_png(8, 3));
     let notes = images(&[("first", &first), ("second", &second)]);
@@ -290,7 +290,7 @@ fn one_gadget_filling_its_pictures_bytes_keeps_another_gadgets(cx: &mut TestAppC
 fn a_decode_past_the_seconds_pixels_waits_for_the_next_second(cx: &mut TestAppContext) {
     let (jobs, decodes) = counted_jobs();
     // Each box is 48 pixels; a second holds one decode.
-    let content = ContentImages::with_limits(jobs, GADGET_CACHE_BYTES, 48);
+    let content = ContentImages::with_limits(jobs, MAX_GADGET_CACHE_BYTES, 48);
     let (entity, cx) = mount(cx, content);
     let (first, second) = (shaded_png(8, 1), shaded_png(8, 2));
     let held = images(&[("first", &first), ("second", &second)]);

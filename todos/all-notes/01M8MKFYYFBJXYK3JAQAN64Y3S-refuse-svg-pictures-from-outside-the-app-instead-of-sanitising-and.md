@@ -12,7 +12,7 @@ An icon that a gadget or a website supplies may be an SVG. To draw it safely the
 
 ## Finding
 
-- `crates/torchsnap-ui/src/svg_policy.rs` (1 126 lines), `svg_policy_tests.rs` (1 030 lines). `sanitize` reads the XML, keeps `svg`, `g`, `defs`, `path`, the basic shapes, the two gradients and `stop`, a list of attributes and style properties, and writes a new document. Caps: `MAX_ELEMENTS`, `MAX_ATTRIBUTE_BYTES`, `MAX_DEPTH`, `MAX_STOPS`, `MAX_HREF_LINKS`, `MAX_PAINT_COST`, `MAX_OPACITY_ELEMENTS`, `MAX_OPACITY_CHAIN`, `MAX_GEOMETRY_TOKENS`, `DEVICE_BOUND`, `USER_BOUND` (lines 29 to 85), several with a measurement in the comment (a stroker that takes 300 s at 2e7 pixels, layers of (5 x side)^2 x 4 bytes per opacity element). 24 kinds of `Refusal`.
+- `crates/torchsnap-ui/src/svg_policy.rs` (1 126 lines), `svg_policy_tests.rs` (1 030 lines). `sanitize` reads the XML, keeps `svg`, `g`, `defs`, `path`, the basic shapes, the two gradients and `stop`, a list of attributes and style properties, and writes a new document. Caps: `MAX_ELEMENTS`, `MAX_ATTRIBUTE_BYTES`, `MAX_DEPTH`, `MAX_STOPS`, `MAX_HREF_LINKS`, `MAX_PAINT_COST`, `MAX_OPACITY_ELEMENTS`, `MAX_OPACITY_CHAIN`, `MAX_GEOMETRY_TOKENS`, `DEVICE_BOUND`, `MAX_USER_UNITS` (lines 29 to 85), several with a measurement in the comment (a stroker that takes 300 s at 2e7 pixels, layers of (5 x side)^2 x 4 bytes per opacity element). 24 kinds of `Refusal`.
 - `crates/torchsnap-ui/src/image.rs`: `rasterise_untrusted_svg` beside `rasterise_trusted_svg`, `MAX_SVG_NODES`, `MAX_UNTRUSTED_RASTER_SIDE`, `svg_options` with both `<image href>` resolvers turned off (lines 286 to 330 and on). `decode_trusted_square` takes `&'static [u8]` so only compiled-in data reaches the unchecked path.
 - The module doc names the history: "A design that checked the original document against what usvg would read had to read references exactly as usvg does, and each difference was a way past the check." The file has six commits.
 - Where SVG from outside arrives: a gadget's manifest icon (`shared/gadget_icon.rs:117`, `checked_icon`), an icon in a row or tree as a package file or a `data:` URL (`models/launcher_jobs.rs:268`), and a website's favicon (`crates/torchsnap-network/src/website_metadata/metadata.rs:165, 219, 239`). Of the gadgets in the repository one ships an SVG icon: `gadgets/zerotier/assets/icon.svg` (not in `bundled.toml`).
@@ -21,7 +21,7 @@ An icon that a gadget or a website supplies may be an SVG. To draw it safely the
 
 ## Why it is worth less than it costs
 
-The case: a third-party gadget author prefers to ship `icon.svg` over `icon.png`, or a website offers only an SVG favicon. Both have a fallback that already exists: a pixel icon is decoded at the drawn size with a header check (`MAX_EDGE`, `MAX_DECODE_SIDE`), and a site without a usable favicon gets the fallback icon.
+The case: a third-party gadget author prefers to ship `icon.svg` over `icon.png`, or a website offers only an SVG favicon. Both have a fallback that already exists: a pixel icon is decoded at the drawn size with a header check (`MAX_SIDE`, `MAX_DECODE_SIDE`), and a site without a usable favicon gets the fallback icon.
 
 Against that stands the hardest security code in the UI crate. Its safety rests on the caps matching the internals of two rendering crates at pinned versions (`resvg = "0.46"`); a new resvg release can add a cost the caps do not know, and nobody would notice until someone finds the input. The decode pool's hang handling exists partly for this. A format the app never parses cannot regress.
 

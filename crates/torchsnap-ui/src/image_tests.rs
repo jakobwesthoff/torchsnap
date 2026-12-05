@@ -501,7 +501,7 @@ fn a_stream_of_undecodable_pictures_stays_bounded(cx: &mut gpui::TestAppContext)
             cache.mark_loading(key(&name, 4));
             cache.finish(key(&name, 4), None, window, cx);
         }
-        assert!(cache.len() <= UNREADY_LIMIT, "{}", cache.len());
+        assert!(cache.len() <= MAX_UNREADY_ENTRIES, "{}", cache.len());
     });
 }
 

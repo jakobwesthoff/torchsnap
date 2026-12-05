@@ -75,12 +75,12 @@ pub(super) const FAILED_GLYPH_SELECTOR: &str = "failed-picture-glyph";
 
 /// The least width and height, in points, of a box that shows the glyph.
 /// Picture icons are 36 points at most, so their placeholders stay plain.
-const GLYPH_MIN_BOX: f32 = 48.0;
+const MIN_GLYPH_BOX_SIDE: f32 = 48.0;
 
 /// The glyph's side as a share of the box's height, and the side it stops
 /// growing at.
 const GLYPH_SHARE: f32 = 0.4;
-const GLYPH_MAX_SIDE: f32 = 48.0;
+const MAX_GLYPH_SIDE: f32 = 48.0;
 
 /// What fills the box of a picture that is not `Ready`: the look of the
 /// kit's `placeholder_block`, the placeholder fill rounded, as one element
@@ -133,12 +133,12 @@ fn failed_glyph(colour: gpui::Hsla) -> impl IntoElement {
     canvas(
         move |bounds, window, cx| {
             let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-            if width < GLYPH_MIN_BOX || height < GLYPH_MIN_BOX {
+            if width < MIN_GLYPH_BOX_SIDE || height < MIN_GLYPH_BOX_SIDE {
                 return None;
             }
             // Layout rounds the glyph's box to whole points, so the side
             // is rounded first and the centring below uses the side drawn.
-            let side = px((height * GLYPH_SHARE).min(GLYPH_MAX_SIDE).round());
+            let side = px((height * GLYPH_SHARE).min(MAX_GLYPH_SIDE).round());
             let mut glyph = svg()
                 .path(hero_icon_path(&HeroIconAssets, FAILED_GLYPH))
                 .size(side)

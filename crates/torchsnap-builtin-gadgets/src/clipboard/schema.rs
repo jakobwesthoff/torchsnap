@@ -58,7 +58,7 @@ CREATE TABLE clipboard_content (
     PRIMARY KEY (entry_id, format)
 );
 
--- Derived human-readable display text, capped at DISPLAY_TEXT_MAX_CHARS.
+-- Derived human-readable display text, capped at MAX_DISPLAY_TEXT_CHARS.
 CREATE TABLE clipboard_display (
     entry_id     TEXT PRIMARY KEY REFERENCES clipboard_entries(id) ON DELETE CASCADE,
     display_text TEXT NOT NULL DEFAULT ''
@@ -88,13 +88,13 @@ END;
 /// Maximum length of the `display_text` stored in the database and
 /// indexed by FTS. Capping at this bound keeps the DB and search
 /// index at a reasonable size even for very large clipboard entries.
-pub const DISPLAY_TEXT_MAX_CHARS: usize = 128_000;
+pub const MAX_DISPLAY_TEXT_CHARS: usize = 128_000;
 
 /// Maximum display text length transmitted for list entries.
-pub const LIST_DISPLAY_MAX_CHARS: usize = 40;
+pub const MAX_LIST_DISPLAY_CHARS: usize = 40;
 
 /// Content larger than this goes to FileStorage instead of inline BLOB.
-pub const INLINE_STORAGE_MAX_BYTES: usize = 256 * 1024;
+pub const MAX_INLINE_STORAGE_BYTES: usize = 256 * 1024;
 
 /// Lightweight entry for a row of the history. The detail is loaded
 /// with `load_full_entry` once the selection rests on the row.
@@ -102,7 +102,7 @@ pub const INLINE_STORAGE_MAX_BYTES: usize = 256 * 1024;
 pub struct ClipboardListEntry {
     pub id: String,
     pub captured_at: String,
-    /// Display text truncated to [`LIST_DISPLAY_MAX_CHARS`] characters.
+    /// Display text truncated to [`MAX_LIST_DISPLAY_CHARS`] characters.
     pub display_text: String,
     /// Highest-priority format for this entry, used to determine
     /// the list icon (e.g. image vs text vs files).
@@ -179,7 +179,7 @@ pub enum FormatData {
 pub struct ClipboardHistoryEntry {
     pub id: String,
     pub captured_at: String,
-    /// Full display text (up to [`DISPLAY_TEXT_MAX_CHARS`]).
+    /// Full display text (up to [`MAX_DISPLAY_TEXT_CHARS`]).
     pub display_text: String,
     /// Entry type derived from format priority
     /// (e.g. "text", "files", "image").

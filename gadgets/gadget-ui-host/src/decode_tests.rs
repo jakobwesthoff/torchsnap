@@ -243,8 +243,8 @@ fn text_over_the_byte_cap_is_refused_before_it_is_read() {
 fn more_objects_than_the_node_limit_allows_are_refused_before_anything_is_built() {
     // One object of empty member objects, one more than the bound, holds
     // no array element, so the object count alone refuses it.
-    let bound = crate::decode::OBJECTS_PER_NODE * Caps::HOST.nodes
-        + crate::decode::OBJECTS_PER_LIST_ELEMENT * Caps::HOST.tree_list_elements;
+    let bound = crate::decode::MAX_OBJECTS_PER_NODE * Caps::HOST.nodes
+        + crate::decode::MAX_OBJECTS_PER_LIST_ELEMENT * Caps::HOST.tree_list_elements;
     let wire = objects(bound + 1);
     let refusal = refused(&wire);
     assert_eq!(refusal.kind, RefusalKind::TooManyNodes);
@@ -392,15 +392,18 @@ fn an_unknown_field_nested_past_the_parsers_limit_refuses_the_tree() {
 
 #[test]
 fn the_objects_of_each_shape_stay_within_the_bound_per_unit() {
-    use crate::decode::{OBJECTS_PER_LIST_ELEMENT, OBJECTS_PER_NODE, measure};
+    use crate::decode::{MAX_OBJECTS_PER_LIST_ELEMENT, MAX_OBJECTS_PER_NODE, measure};
     // A result row with every slot and an icon is the largest unit.
     let slot = r#"{"label":"a","command":"c","destructive":true}"#;
     let row = format!(
         r#"{{"item":{{"key":"a","title":"t","icon":{{"emoji":"x"}},"actions":{{"primary":{slot},"secondary":{slot},"copy":{slot},"reveal":{slot},"delete":{slot},"open_settings":{slot}}}}},"score":1}}"#
     );
-    assert!(measure(&row).0 <= OBJECTS_PER_NODE, "a row");
+    assert!(measure(&row).0 <= MAX_OBJECTS_PER_NODE, "a row");
     let section = r#"{"title":"t","first":0}"#;
-    assert!(measure(section).0 <= OBJECTS_PER_LIST_ELEMENT, "a section");
+    assert!(
+        measure(section).0 <= MAX_OBJECTS_PER_LIST_ELEMENT,
+        "a section"
+    );
 }
 
 fn scanned(text: &str, caps: &Caps) -> Result<serde_json::Value, crate::model::Refusal> {
@@ -425,7 +428,8 @@ fn objects(count: usize) -> String {
 
 #[test]
 fn the_scan_allows_its_objects_a_node_and_a_list_element() {
-    let bound = 2 * crate::decode::OBJECTS_PER_NODE + 2 * crate::decode::OBJECTS_PER_LIST_ELEMENT;
+    let bound =
+        2 * crate::decode::MAX_OBJECTS_PER_NODE + 2 * crate::decode::MAX_OBJECTS_PER_LIST_ELEMENT;
     assert!(scanned(&objects(bound), &SMALL).is_ok());
     let refusal = scanned(&objects(bound + 1), &SMALL).expect_err("one object too many");
     assert_eq!(refusal.kind, RefusalKind::TooManyNodes);

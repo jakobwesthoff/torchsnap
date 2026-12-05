@@ -52,6 +52,8 @@
 //! back to "no match": malformed arguments always land on the
 //! hint outcome.
 
+use torchsnap_gadget_sdk::MIN_KEYWORD_BYTES;
+
 /// Outcome of classifying a launcher query against the awake
 /// grammar.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,19 +88,14 @@ pub(crate) struct StartRequest {
 // =========================================================
 
 /// Keywords the gadget answers to. Any prefix of these (subject
-/// to [`MIN_KEYWORD_LEN`]) addresses the gadget.
+/// to [`MIN_KEYWORD_BYTES`]) addresses the gadget.
 const KEYWORDS: [&str; 2] = ["awake", "amphetamine"];
 
-/// Shortest keyword prefix that still addresses the gadget.
-/// Prefixes below this length match too many unrelated queries
-/// in a global keystroke search.
-const MIN_KEYWORD_LEN: usize = 3;
-
 /// Whether `token` addresses the gadget: at least
-/// [`MIN_KEYWORD_LEN`] characters and a prefix of some keyword.
+/// [`MIN_KEYWORD_BYTES`] bytes and a prefix of some keyword.
 /// `token` is expected already lowercased.
 fn is_keyword(token: &str) -> bool {
-    token.len() >= MIN_KEYWORD_LEN && KEYWORDS.iter().any(|kw| kw.starts_with(token))
+    token.len() >= MIN_KEYWORD_BYTES && KEYWORDS.iter().any(|kw| kw.starts_with(token))
 }
 
 // =========================================================

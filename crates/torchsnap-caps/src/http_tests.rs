@@ -345,12 +345,12 @@ async fn max_body_bytes_limits_response() {
 #[test]
 fn a_guest_limit_only_lowers_the_response_cap() {
     let cases = [
-        (None, RESPONSE_CAP),
+        (None, MAX_HTTP_BODY_BYTES),
         (Some(0), 0),
         (Some(100), 100),
-        (Some(RESPONSE_CAP), RESPONSE_CAP),
-        (Some(RESPONSE_CAP + 1), RESPONSE_CAP),
-        (Some(u64::MAX), RESPONSE_CAP),
+        (Some(MAX_HTTP_BODY_BYTES), MAX_HTTP_BODY_BYTES),
+        (Some(MAX_HTTP_BODY_BYTES + 1), MAX_HTTP_BODY_BYTES),
+        (Some(u64::MAX), MAX_HTTP_BODY_BYTES),
     ];
     for (guest, expected) in cases {
         assert_eq!(effective_max_body(guest), expected, "guest limit {guest:?}");
@@ -359,7 +359,7 @@ fn a_guest_limit_only_lowers_the_response_cap() {
 
 #[test]
 fn the_response_cap_is_16_mib() {
-    assert_eq!(RESPONSE_CAP, 16 * 1024 * 1024);
+    assert_eq!(MAX_HTTP_BODY_BYTES, 16 * 1024 * 1024);
 }
 
 /// Fetches a body of `len` bytes with the guest's `max_body_bytes`.
@@ -384,20 +384,20 @@ fn fetch_body_of(len: usize, max_body_bytes: Option<u64>) -> Result<HttpResponse
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_body_over_the_cap_is_refused_without_a_guest_limit() {
-    let result = fetch_body_of(RESPONSE_CAP as usize + 1, None);
+    let result = fetch_body_of(MAX_HTTP_BODY_BYTES as usize + 1, None);
     assert!(result.is_err(), "a body over the cap must be refused");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_guest_limit_above_the_cap_does_not_raise_it() {
-    let result = fetch_body_of(RESPONSE_CAP as usize + 1, Some(u64::MAX));
+    let result = fetch_body_of(MAX_HTTP_BODY_BYTES as usize + 1, Some(u64::MAX));
     assert!(result.is_err(), "the guest cannot raise the cap");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_body_at_the_cap_is_delivered() {
-    let response = fetch_body_of(RESPONSE_CAP as usize, None).expect("at the cap");
-    assert_eq!(response.body.len(), RESPONSE_CAP as usize);
+    let response = fetch_body_of(MAX_HTTP_BODY_BYTES as usize, None).expect("at the cap");
+    assert_eq!(response.body.len(), MAX_HTTP_BODY_BYTES as usize);
 }
 
 // ─── What a gadget sees, and what the host keeps ─────────
@@ -680,7 +680,7 @@ async fn awaited_body_of(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_awaited_body_over_the_cap_is_an_error() {
-    let error = awaited_body_of(RESPONSE_CAP as usize + 1, None)
+    let error = awaited_body_of(MAX_HTTP_BODY_BYTES as usize + 1, None)
         .await
         .expect_err("a body over the cap must be refused");
     assert!(matches!(error, HttpCapError::Other(_)), "{error:?}");
@@ -691,13 +691,13 @@ async fn a_guest_limit_lowers_the_awaited_cap_and_cannot_raise_it() {
     awaited_body_of(1_000, Some(100))
         .await
         .expect_err("the guest lowered the limit");
-    awaited_body_of(RESPONSE_CAP as usize + 1, Some(u64::MAX))
+    awaited_body_of(MAX_HTTP_BODY_BYTES as usize + 1, Some(u64::MAX))
         .await
         .expect_err("the guest cannot raise the cap");
-    let ok = awaited_body_of(RESPONSE_CAP as usize, None)
+    let ok = awaited_body_of(MAX_HTTP_BODY_BYTES as usize, None)
         .await
         .expect("a body at the cap is delivered");
-    assert_eq!(ok.body.len(), RESPONSE_CAP as usize);
+    assert_eq!(ok.body.len(), MAX_HTTP_BODY_BYTES as usize);
 }
 
 #[tokio::test(flavor = "multi_thread")]

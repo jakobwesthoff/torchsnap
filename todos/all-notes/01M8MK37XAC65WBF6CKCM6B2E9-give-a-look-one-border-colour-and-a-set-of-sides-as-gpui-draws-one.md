@@ -40,7 +40,7 @@ and a set of sides says exactly what is drawn.
   `gadgets/emoji-picker/src/lib.rs` lines 703 to 709 (one side).
 - The decode pre-scan's bound counts the worst node with "a step colour
   on every border side" in the base and all five states
-  (`gadgets/gadget-ui-host/src/decode.rs` line 30, `OBJECTS_PER_NODE =
+  (`gadgets/gadget-ui-host/src/decode.rs` line 30, `MAX_OBJECTS_PER_NODE =
   67`).
 
 ## Why it is worth less than it costs
@@ -61,7 +61,7 @@ refusing.
   sides name different colours, as `BadValue`. Keeps the wire, removes
   the silent rule, costs a check and a test.
 - Drop the spec's first-side sentence either way; lower
-  `OBJECTS_PER_NODE` with the type change.
+  `MAX_OBJECTS_PER_NODE` with the type change.
 
 What is lost: per-side colours, which nobody can see today. If GPUI
 gains per-side colours later, the type grows back.
@@ -84,4 +84,4 @@ Found by Opus in the review of 2026-11-29 (rendering).
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small. Take the type change, not the refusal: it makes the impossible value unwritable.
-- Holds (the emoji picker sets all four sides, not one; still no user sets two colours). Lower `OBJECTS_PER_NODE` with it. Batch with the other tree wire changes.
+- Holds (the emoji picker sets all four sides, not one; still no user sets two colours). Lower `MAX_OBJECTS_PER_NODE` with it. Batch with the other tree wire changes.

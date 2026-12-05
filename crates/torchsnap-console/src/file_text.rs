@@ -13,9 +13,9 @@ use super::record::cut_middle;
 
 /// The longest raw text that is redacted and escaped. Escaping can grow
 /// a byte to eight, so this bounds the transient buffer at 512 KiB.
-pub const FILE_PRECUT_BYTES: usize = 64 * 1024;
+pub const MAX_FILE_PRECUT_BYTES: usize = 64 * 1024;
 
-/// The text of one piece of a file line: cut to [`FILE_PRECUT_BYTES`],
+/// The text of one piece of a file line: cut to [`MAX_FILE_PRECUT_BYTES`],
 /// stripped of the userinfo, query and fragment of every URL, escaped to
 /// a single line and cut to `max` bytes.
 ///
@@ -28,16 +28,16 @@ pub fn file_text(text: &str, max: usize) -> String {
 }
 
 /// Keeps the head and the tail of a text longer than
-/// [`FILE_PRECUT_BYTES`]. A word that a seam splits loses its piece on
+/// [`MAX_FILE_PRECUT_BYTES`]. A word that a seam splits loses its piece on
 /// that side when the whole word holds a `://`: the scheme of a URL can
 /// lie in the dropped middle, and [`redact_urls`] cannot recognise a
 /// query without it. A split word without `://` keeps both pieces, so a
 /// long text without spaces still shows its start and its end.
 fn precut(text: &str) -> String {
-    if text.len() <= FILE_PRECUT_BYTES {
+    if text.len() <= MAX_FILE_PRECUT_BYTES {
         return text.to_owned();
     }
-    let half = FILE_PRECUT_BYTES / 2;
+    let half = MAX_FILE_PRECUT_BYTES / 2;
     let mut head_end = half;
     while !text.is_char_boundary(head_end) {
         head_end -= 1;

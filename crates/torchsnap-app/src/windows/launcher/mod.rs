@@ -60,7 +60,7 @@ use results::{HoverGate, ListState, PAGE_SIZE, ResultSet};
 use torchsnap_ui::controls::time_label::{SystemClock, TimeSource};
 use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::theme;
-use torchsnap_ui_kit::components::CARD_MAX_HEIGHT;
+use torchsnap_ui_kit::components::MAX_CARD_HEIGHT;
 
 mod actions;
 mod announce;
@@ -1420,7 +1420,7 @@ impl Launcher {
             Some(measure) if measure.owner == shown.view.owner && measure.key == shown.view.key => {
                 measure.height
             }
-            _ => CARD_MAX_HEIGHT,
+            _ => MAX_CARD_HEIGHT,
         }
     }
 
@@ -1720,16 +1720,19 @@ fn confirmation_footer() -> FooterState {
 }
 
 /// The longest host the footer names in full.
-const FOOTER_HOST_CHARS: usize = 40;
+const MAX_FOOTER_HOST_CHARS: usize = 40;
 
 /// `host`, cut from the front to fit the footer, so its end, the part a
 /// reader checks, stays: "…docs.example.com".
 fn elided_host(host: &str) -> String {
     let count = host.chars().count();
-    if count <= FOOTER_HOST_CHARS {
+    if count <= MAX_FOOTER_HOST_CHARS {
         return host.to_owned();
     }
-    let tail: String = host.chars().skip(count - (FOOTER_HOST_CHARS - 1)).collect();
+    let tail: String = host
+        .chars()
+        .skip(count - (MAX_FOOTER_HOST_CHARS - 1))
+        .collect();
     format!("…{tail}")
 }
 

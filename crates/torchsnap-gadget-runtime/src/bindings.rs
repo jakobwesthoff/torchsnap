@@ -152,10 +152,10 @@ impl From<torchsnap::gadget::ui_types::Effect> for torchsnap_gadget_ui::Effect {
 
 /// How many extension kinds the record of dropped commands names. The rest
 /// are counted.
-const MOST_KINDS_NAMED: usize = 8;
+const MAX_KINDS_NAMED: usize = 8;
 
 /// The longest a gadget's extension kind runs in a record.
-const KIND_TEXT_BYTES: usize = 64;
+const MAX_KIND_TEXT_BYTES: usize = 64;
 
 /// What a gadget's `gadget-events.update` or view call answered for an
 /// action or a shortcut: the effects of the gadget's own UI, one list per
@@ -223,17 +223,17 @@ pub(crate) fn outcome_of(
         // first few, each cut, and counts the rest.
         let mut named: Vec<String> = dropped
             .iter()
-            .take(MOST_KINDS_NAMED)
+            .take(MAX_KINDS_NAMED)
             .map(|known| {
                 format!(
                     "`{}` ({}, {})",
-                    torchsnap_console::cut_middle(known.kind.clone(), KIND_TEXT_BYTES),
+                    torchsnap_console::cut_middle(known.kind.clone(), MAX_KIND_TEXT_BYTES),
                     plural(known.commands, "command"),
                     plural(known.effects, "effect")
                 )
             })
             .collect();
-        let rest = dropped.iter().skip(MOST_KINDS_NAMED);
+        let rest = dropped.iter().skip(MAX_KINDS_NAMED);
         let (more, more_commands, more_effects) =
             rest.fold((0, 0, 0), |(kinds, commands, effects), known| {
                 (

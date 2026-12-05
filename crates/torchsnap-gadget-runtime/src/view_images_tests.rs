@@ -52,7 +52,7 @@ fn counting_hash(bytes: &[u8]) -> [u8; 32] {
 fn a_preview_sent_again_unchanged_is_not_hashed_again() {
     let intake = ImageIntake::default().with_hasher(counting_hash);
     let mut warnings = Vec::new();
-    let preview: Arc<[u8]> = Arc::from(vec![7u8; IMAGE_BYTES as usize]);
+    let preview: Arc<[u8]> = Arc::from(vec![7u8; MAX_IMAGE_BYTES as usize]);
     let before = HASHED.load(Ordering::SeqCst);
 
     let first = intake.take(
@@ -81,7 +81,7 @@ fn a_preview_sent_again_unchanged_is_not_hashed_again() {
 fn an_image_over_8_mib_is_dropped_with_a_warning() {
     let intake = ImageIntake::default();
     let mut warnings = Vec::new();
-    let large: Arc<[u8]> = Arc::from(vec![0u8; IMAGE_BYTES as usize + 1]);
+    let large: Arc<[u8]> = Arc::from(vec![0u8; MAX_IMAGE_BYTES as usize + 1]);
     let images = intake.take(
         ONE,
         vec![("big".into(), large), ("small".into(), bytes(b"png"))],
@@ -149,7 +149,7 @@ fn package_reads_stop_at_the_live_budget() {
         intake.take(ONE, Vec::new(), Some(&tree), &mut warnings);
     }
     assert!(
-        read.load(Ordering::SeqCst) as u64 <= LIVE_IMAGE_BYTES,
+        read.load(Ordering::SeqCst) as u64 <= MAX_LIVE_IMAGE_BYTES,
         "{} bytes read",
         read.load(Ordering::SeqCst)
     );
@@ -166,7 +166,7 @@ fn a_file_that_cannot_be_read_is_not_tried_again() {
         assert!(images.is_empty());
     }
     assert_eq!(warnings.len(), 2, "one warning per file: {warnings:?}");
-    assert_eq!(read.load(Ordering::SeqCst), IMAGE_BYTES as usize + 1);
+    assert_eq!(read.load(Ordering::SeqCst), MAX_IMAGE_BYTES as usize + 1);
 }
 
 // ---- a search's inline view ------------------------------
@@ -248,7 +248,10 @@ fn an_inline_file_over_8_mib_is_dropped_with_a_warning_once() {
     }
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("\"huge.png\""), "{}", warnings[0]);
-    assert_eq!(read.load(Ordering::SeqCst), IMAGE_BYTES as usize + 1 + 10);
+    assert_eq!(
+        read.load(Ordering::SeqCst),
+        MAX_IMAGE_BYTES as usize + 1 + 10
+    );
 }
 
 #[test]
@@ -262,7 +265,7 @@ fn an_inline_reads_no_more_than_the_live_budget() {
     let images = intake.inline_files(&lent(&inline_content(&paths)), &mut warnings);
     assert!(!images.is_empty());
     assert!(
-        read.load(Ordering::SeqCst) as u64 <= LIVE_IMAGE_BYTES,
+        read.load(Ordering::SeqCst) as u64 <= MAX_LIVE_IMAGE_BYTES,
         "{} bytes read",
         read.load(Ordering::SeqCst)
     );
@@ -326,24 +329,24 @@ fn file(n: usize, size: usize) -> (String, Arc<[u8]>) {
 #[test]
 fn the_cache_drops_its_oldest_file_past_the_count() {
     let mut files = VecDeque::new();
-    for n in 0..=CACHE_FILES {
+    for n in 0..=MAX_CACHE_FILES {
         let (path, content) = file(n, 1);
         cache(&mut files, &path, &content);
     }
-    assert_eq!(files.len(), CACHE_FILES);
+    assert_eq!(files.len(), MAX_CACHE_FILES);
     assert_eq!(files.front().expect("entries").0, "img/1.png");
     assert_eq!(
         files.back().expect("entries").0,
-        format!("img/{CACHE_FILES}.png")
+        format!("img/{MAX_CACHE_FILES}.png")
     );
 }
 
 #[test]
 fn the_cache_drops_old_files_past_its_bytes_but_keeps_the_newest() {
     let mut files = VecDeque::new();
-    let (path, content) = file(0, CACHE_BYTES / 2 + 1);
+    let (path, content) = file(0, MAX_CACHE_BYTES / 2 + 1);
     cache(&mut files, &path, &content);
-    let (path, content) = file(1, CACHE_BYTES / 2 + 1);
+    let (path, content) = file(1, MAX_CACHE_BYTES / 2 + 1);
     cache(&mut files, &path, &content);
     assert_eq!(
         files
@@ -353,7 +356,7 @@ fn the_cache_drops_old_files_past_its_bytes_but_keeps_the_newest() {
         ["img/1.png"]
     );
 
-    let (path, content) = file(2, CACHE_BYTES + 1);
+    let (path, content) = file(2, MAX_CACHE_BYTES + 1);
     cache(&mut files, &path, &content);
     assert_eq!(
         files

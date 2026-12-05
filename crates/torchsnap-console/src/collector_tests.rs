@@ -385,8 +385,8 @@ fn the_limiter_counts_the_fields_of_a_gadget_line() {
     // A line carries about 8 KiB of fields, so the byte budget ends
     // the window long before the line budget.
     assert!(
-        written <= FILE_BYTES_PER_WINDOW / (16 * 500) + 1,
-        "{written} lines of 8 KB against {FILE_BYTES_PER_WINDOW} bytes"
+        written <= MAX_FILE_BYTES_PER_WINDOW / (16 * 500) + 1,
+        "{written} lines of 8 KB against {MAX_FILE_BYTES_PER_WINDOW} bytes"
     );
 }
 
@@ -497,7 +497,7 @@ fn the_byte_budget_counts_the_message_as_written_after_escaping() {
     // 300 raw bytes escape to well over the 1 KiB cap, so each line is
     // written at the cap and the budget holds as many of them as one
     // line and its fixed cost take.
-    let fits = FILE_BYTES_PER_WINDOW / (1024 + LINE_OVERHEAD);
+    let fits = MAX_FILE_BYTES_PER_WINDOW / (1024 + LINE_OVERHEAD);
     for _ in 0..FILE_LINES_PER_WINDOW.min(fits as u32 + 20) {
         collector.record_guest("g", None, Level::Warn, "\u{1}".repeat(300), vec![], None);
     }

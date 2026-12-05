@@ -55,7 +55,7 @@ impl Caps {
     /// The limits the host enforces.
     pub const HOST: Caps = Caps {
         json_bytes: 16 * 1024 * 1024,
-        nodes: torchsnap_gadget_ui::limits::TREE_NODES,
+        nodes: torchsnap_gadget_ui::limits::MAX_TREE_NODES,
         depth: 24,
         container_children: 256,
         key_bytes: 128,
@@ -63,11 +63,11 @@ impl Caps {
         list_elements: 4_096,
         tree_list_elements: 16_384,
         tree_text_bytes: 512 * 1024,
-        line_graphemes: torchsnap_ui_kit::text::LINE_GRAPHEMES,
-        items: torchsnap_gadget_ui::limits::LIST_ITEMS,
+        line_graphemes: torchsnap_ui_kit::text::MAX_LINE_GRAPHEMES,
+        items: torchsnap_gadget_ui::limits::MAX_LIST_ITEMS,
         action_payload: 4 * 1024,
-        sections: torchsnap_gadget_ui::limits::SECTIONS,
-        collection_points: torchsnap_gadget_ui::limits::COLLECTION_POINTS,
+        sections: torchsnap_gadget_ui::limits::MAX_SECTIONS,
+        collection_points: torchsnap_gadget_ui::limits::MAX_COLLECTION_POINTS,
         markdown_links: 200,
     };
 

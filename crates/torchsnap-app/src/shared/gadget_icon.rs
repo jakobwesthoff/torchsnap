@@ -84,7 +84,7 @@ pub use torchsnap_core::commands::types::MAX_ICON_FILE_BYTES as MAX_FILE_BYTES;
 
 /// The longest side of an icon picture the app decodes, checked from the
 /// file's header before any pixel is decoded.
-pub const MAX_EDGE: u32 = 1024;
+pub const MAX_SIDE: u32 = 1024;
 
 /// Whether `bytes` read as an SVG document: an `<svg` element in the
 /// first 4 KiB, which leaves room for an XML declaration, a doctype and
@@ -98,7 +98,7 @@ pub(crate) fn looks_like_svg(bytes: &[u8]) -> bool {
 /// A gadget's icon file as the launcher decodes it, after the checks
 /// that keep a hostile file from costing memory: at most
 /// [`MAX_FILE_BYTES`], a PNG, WebP, ICO, JPEG, GIF or SVG file, and for
-/// the pixel formats sides of at most [`MAX_EDGE`]. An SVG is rasterised
+/// the pixel formats sides of at most [`MAX_SIDE`]. An SVG is rasterised
 /// at the drawn size, so its own size costs nothing. `None` with a log
 /// record for a file that fails one.
 pub fn checked_icon(bytes: &[u8]) -> Option<IconBytes> {
@@ -136,7 +136,7 @@ pub fn checked_icon(bytes: &[u8]) -> Option<IconBytes> {
             return None;
         }
     };
-    if width > MAX_EDGE || height > MAX_EDGE {
+    if width > MAX_SIDE || height > MAX_SIDE {
         log::warn!("an icon of {width}x{height} pixels is over the limit");
         return None;
     }

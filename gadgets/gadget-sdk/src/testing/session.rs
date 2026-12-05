@@ -25,7 +25,7 @@ use torchsnap_ui_kit::stops::{Stop, Stops};
 use torchsnap_ui_kit::{Slot, path};
 
 use super::driver::{
-    Driven, MOST_WAKES, PendingRequest, RequestPick, TestGadget, deliver_as, drive_until_idle,
+    Driven, MAX_WAKES, PendingRequest, RequestPick, TestGadget, deliver_as, drive_until_idle,
     fail_on_drops, fail_on_unknown_views, pending_of,
 };
 use super::state;
@@ -452,7 +452,7 @@ where
     fn call_with(&mut self, cause: Cause, events: Vec<wit::Event>) -> Cmd<V::Msg> {
         let mut effects = Vec::new();
         let (mut cause, mut events) = (cause, events);
-        for _ in 0..MOST_WAKES {
+        for _ in 0..MAX_WAKES {
             let (cmd, woke_itself) = self.call_once(cause, events);
             effects.push(cmd);
             if !woke_itself {
@@ -461,7 +461,7 @@ where
             (cause, events) = (Cause::Background, Vec::new());
         }
         panic!(
-            "the view {} keeps waking itself: its tasks were still ready after {MOST_WAKES} calls",
+            "the view {} keeps waking itself: its tasks were still ready after {MAX_WAKES} calls",
             V::NAME
         )
     }

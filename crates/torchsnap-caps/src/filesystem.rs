@@ -36,6 +36,7 @@ use torchsnap_base::fs_read::{self, FileReadError};
 use torchsnap_base::paths::{PathResolver, Platform, is_for_other_system};
 use torchsnap_base::time::unix_ms;
 use torchsnap_gadget_manifest::PermissionError;
+use torchsnap_gadget_ui::limits::MAX_FILE_READ_BYTES;
 
 // =========================================================
 // Error type
@@ -70,9 +71,6 @@ pub enum FilesystemCapError {
     )]
     Dataless,
 }
-
-/// The longest file a gadget may read.
-const READ_CAP: u64 = torchsnap_gadget_ui::limits::FILE_READ_BYTES;
 
 // =========================================================
 // FileMetadata
@@ -224,8 +222,8 @@ impl FilesystemCap {
     ) -> Result<Vec<u8>, FilesystemCapError> {
         tokio::task::block_in_place(|| {
             let canonical = resolve_request(&self.allowlist, path)?;
-            fs_read::read_regular_file(&canonical, READ_CAP, refuse_dataless).map_err(|error| {
-                match error {
+            fs_read::read_regular_file(&canonical, MAX_FILE_READ_BYTES, refuse_dataless).map_err(
+                |error| match error {
                     FileReadError::NotRegular => FilesystemCapError::NotAFile,
                     FileReadError::TooLarge { limit } => FilesystemCapError::TooLarge { limit },
                     FileReadError::Dataless => FilesystemCapError::Dataless,
@@ -233,8 +231,8 @@ impl FilesystemCap {
                         FilesystemCapError::NotFound
                     }
                     FileReadError::Io(e) => FilesystemCapError::Io(e),
-                }
-            })
+                },
+            )
         })
     }
 

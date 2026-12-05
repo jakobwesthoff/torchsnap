@@ -852,7 +852,7 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
                     opening: true,
                     ..Default::default()
                 },
-                torchsnap_gadget_ui::excerpt::EXCERPT_NODES,
+                torchsnap_gadget_ui::excerpt::MAX_EXCERPT_NODES,
             );
             notes
         }

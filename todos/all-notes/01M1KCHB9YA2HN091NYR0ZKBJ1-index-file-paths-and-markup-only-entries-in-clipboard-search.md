@@ -31,8 +31,8 @@ how the query is *built*; this todo is about what the index *contains*.
 `clipboard_display.display_text` serves two consumers with opposite
 requirements, and the searchable one loses:
 
-- The launcher list row, which truncates to `LIST_DISPLAY_MAX_CHARS = 40`
-  (`LIST_DISPLAY_MAX_CHARS` in `crates/torchsnap-core/src/gadgets/clipboard/schema.rs`) and wants
+- The launcher list row, which truncates to `MAX_LIST_DISPLAY_CHARS = 40`
+  (`MAX_LIST_DISPLAY_CHARS` in `crates/torchsnap-core/src/gadgets/clipboard/schema.rs`) and wants
   something short and human-readable.
 - `clipboard_fts`, an external-content FTS5 table whose only content
   source is `clipboard_display` (the `clipboard_fts` definition in `MIGRATION_001`, `schema.rs`), which
@@ -131,7 +131,7 @@ Open questions to settle before implementing:
    (`ORDER BY e.captured_at DESC`) bm25 weights are unused, so a single
    concatenated column is probably sufficient. Prefer the simpler one
    unless relevance ordering returns.
-2. Cap `index_text` separately? `DISPLAY_TEXT_MAX_CHARS = 128_000`
+2. Cap `index_text` separately? `MAX_DISPLAY_TEXT_CHARS = 128_000`
    (`schema.rs`) currently bounds both roles. A long path list
    could want a different bound than a long text paste.
 3. HTML-to-plaintext: a dependency, or a minimal tag stripper? Prefer

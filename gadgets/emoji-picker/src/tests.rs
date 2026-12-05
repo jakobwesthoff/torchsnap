@@ -6,7 +6,7 @@ use super::*;
 
 use torchsnap_gadget_sdk::GadgetViews;
 use torchsnap_gadget_sdk::frecency::FrecencyItem;
-use torchsnap_gadget_sdk::limits::LIST_ITEMS;
+use torchsnap_gadget_sdk::limits::MAX_LIST_ITEMS;
 use torchsnap_gadget_sdk::testing::{self, Fakes, TestSession};
 use torchsnap_gadget_sdk::ui::primitives::VirtualGridProps;
 
@@ -621,11 +621,11 @@ fn a_one_letter_query_sends_the_best_scoring_matches_first() {
     });
     let mut best: Vec<u32> = scores.values().copied().collect();
     best.sort_unstable_by_key(|&score| Reverse(score));
-    assert!(best.len() > LIST_ITEMS, "{} matches", best.len());
+    assert!(best.len() > MAX_LIST_ITEMS, "{} matches", best.len());
 
     let mut session = picker(&gadget, "");
     let _ = session.query("a");
-    let _ = session.scroll_to("emoji", 0, LIST_ITEMS as u32);
+    let _ = session.scroll_to("emoji", 0, MAX_LIST_ITEMS as u32);
 
     assert_eq!(total(&session), best.len());
     let sent: Vec<u32> = session.item_keys().iter().map(|key| scores[key]).collect();
@@ -649,7 +649,7 @@ fn every_emoji_of_the_browse_grid_reaches_the_host_under_its_own_key() {
     // fewer cells, as many as its node budget takes.
     let mut collected: Vec<String> = Vec::new();
     while collected.len() < expected.len() {
-        let _ = session.scroll_to("emoji", collected.len() as u32, LIST_ITEMS as u32);
+        let _ = session.scroll_to("emoji", collected.len() as u32, MAX_LIST_ITEMS as u32);
         // The SDK moves an excerpt that would run past the end back to end
         // there, so it can start before what is collected.
         let offset = session.collection("emoji").expect("the grid").offset as usize;
@@ -771,7 +771,7 @@ fn the_picker_builds_cells_only_for_the_excerpt_the_sdk_sends() {
         }],
         ..Asks::default()
     };
-    let cut = excerpt::cut(&mut tree, &asks, excerpt::EXCERPT_NODES);
+    let cut = excerpt::cut(&mut tree, &asks, excerpt::MAX_EXCERPT_NODES);
     assert_eq!(
         *asked.lock().expect("no test panics holding it"),
         vec![900..905]

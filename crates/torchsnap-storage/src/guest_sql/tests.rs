@@ -46,7 +46,7 @@ fn wait_until(limit: Duration, done: impl Fn() -> bool) -> bool {
 fn bounds_in(limit: Duration) -> StatementBounds {
     StatementBounds {
         deadline: Instant::now() + limit,
-        max_result_bytes: torchsnap_gadget_ui::limits::SQL_RESULT_BYTES,
+        max_result_bytes: torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES,
         abort: None,
     }
 }

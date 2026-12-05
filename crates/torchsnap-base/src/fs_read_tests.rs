@@ -34,7 +34,7 @@ fn a_file_with_its_content_reads_when_dataless_files_are_refused() {
 
 #[test]
 fn the_initial_capacity_never_trusts_a_declared_size_past_the_cap() {
-    const ASSET_CAP: u64 = 32 * 1024 * 1024;
+    const MAX_ASSET_BYTES: u64 = 32 * 1024 * 1024;
 
     assert_eq!(initial_capacity(5, 100), 5);
     assert_eq!(initial_capacity(100, 100), 100);
@@ -44,9 +44,12 @@ fn the_initial_capacity_never_trusts_a_declared_size_past_the_cap() {
     assert_eq!(initial_capacity(u64::MAX, 100), 101);
     // A large honest or lying claim is reserved only up to the bound.
     let bound = MAX_INITIAL_RESERVATION_BYTES as usize;
-    assert_eq!(initial_capacity(1 << 62, ASSET_CAP), bound);
-    assert_eq!(initial_capacity(2 * bound as u64, ASSET_CAP), bound);
-    assert_eq!(initial_capacity(bound as u64 - 1, ASSET_CAP), bound - 1);
+    assert_eq!(initial_capacity(1 << 62, MAX_ASSET_BYTES), bound);
+    assert_eq!(initial_capacity(2 * bound as u64, MAX_ASSET_BYTES), bound);
+    assert_eq!(
+        initial_capacity(bound as u64 - 1, MAX_ASSET_BYTES),
+        bound - 1
+    );
     // A cap of `u64::MAX` must not overflow the sentinel byte.
     assert_eq!(initial_capacity(7, u64::MAX), 7);
 }

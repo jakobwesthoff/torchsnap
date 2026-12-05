@@ -45,13 +45,13 @@ pub(crate) enum RequestOwner {
 }
 
 /// How many HTTP requests, commands and website lookups run at once.
-pub(crate) const RUNNING_NETWORK_REQUESTS: usize = 4;
+pub(crate) const MAX_RUNNING_NETWORK_REQUESTS: usize = 4;
 /// How many of them wait for a slot to run.
-pub(crate) const WAITING_NETWORK_REQUESTS: usize = 32;
+pub(crate) const MAX_WAITING_NETWORK_REQUESTS: usize = 32;
 /// How many sleeps the gadget scope, and each session, may have.
-const SLEEPS: usize = 16;
+const MAX_SLEEPS: usize = 16;
 /// How many bytes of outcomes the gadget may leave untaken.
-const HELD_BYTES: usize = 32 * 1024 * 1024;
+const MAX_HELD_BYTES: usize = 32 * 1024 * 1024;
 pub(crate) use torchsnap_host_api::user_stamp::UserStamp as Stamp;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,11 +215,11 @@ impl std::fmt::Display for StartRefusal {
         match self {
             Self::TurningOff => f.write_str("the gadget is being turned off"),
             Self::ViewClosed => f.write_str("the view is closed"),
-            Self::TooManySleeps => write!(f, "too many sleeps: at most {SLEEPS} at once"),
+            Self::TooManySleeps => write!(f, "too many sleeps: at most {MAX_SLEEPS} at once"),
             Self::TooManyRequests => write!(
                 f,
-                "too many requests: at most {RUNNING_NETWORK_REQUESTS} run and \
-                 {WAITING_NETWORK_REQUESTS} wait"
+                "too many requests: at most {MAX_RUNNING_NETWORK_REQUESTS} run and \
+                 {MAX_WAITING_NETWORK_REQUESTS} wait"
             ),
         }
     }
@@ -236,7 +236,7 @@ impl RequestTable {
                 ids,
                 clock,
                 ready: Box::new(ready),
-                permits: Arc::new(Semaphore::new(RUNNING_NETWORK_REQUESTS)),
+                permits: Arc::new(Semaphore::new(MAX_RUNNING_NETWORK_REQUESTS)),
                 state: Mutex::new(State::default()),
             }),
         }
@@ -436,7 +436,7 @@ impl State {
     /// ending or the work returning frees a slot.
     ///
     /// Sleeps are counted per owner, since each session and the gadget scope
-    /// may have `SLEEPS`; the network requests of every owner share one
+    /// may have `MAX_SLEEPS`; the network requests of every owner share one
     /// count.
     fn check_room_for(&self, kind: Kind, owner: RequestOwner) -> Result<(), StartRefusal> {
         let sleeps = self
@@ -450,9 +450,9 @@ impl State {
             .filter(|entry| entry.kind != Kind::Sleep)
             .count();
         match kind {
-            Kind::Sleep if sleeps >= SLEEPS => Err(StartRefusal::TooManySleeps),
+            Kind::Sleep if sleeps >= MAX_SLEEPS => Err(StartRefusal::TooManySleeps),
             Kind::Http | Kind::Command | Kind::Metadata
-                if network >= RUNNING_NETWORK_REQUESTS + WAITING_NETWORK_REQUESTS =>
+                if network >= MAX_RUNNING_NETWORK_REQUESTS + MAX_WAITING_NETWORK_REQUESTS =>
             {
                 Err(StartRefusal::TooManyRequests)
             }
@@ -568,7 +568,7 @@ impl Shared {
 
             let mut outcome = outcome;
             let mut bytes = outcome.held_bytes();
-            if state.held_bytes + bytes > HELD_BYTES {
+            if state.held_bytes + bytes > MAX_HELD_BYTES {
                 outcome = outcome.replaced_by_over_cap_error();
                 bytes = outcome.held_bytes();
             }

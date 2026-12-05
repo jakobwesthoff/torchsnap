@@ -528,7 +528,7 @@ fn a_relative_asset_icon_of_an_unknown_gadget_or_a_missing_file_gives_none() {
 fn a_gadget_file_over_the_limits_is_refused() {
     let mut too_long = encoded(8, image::ImageFormat::Png);
     too_long.resize(gadget_icon::MAX_FILE_BYTES + 1, 0);
-    let too_wide = encoded(gadget_icon::MAX_EDGE + 1, image::ImageFormat::Png);
+    let too_wide = encoded(gadget_icon::MAX_SIDE + 1, image::ImageFormat::Png);
     let fixture = fixture(&[("long.png", &too_long), ("wide.png", &too_wide)]);
     for name in ["long.png", "wide.png"] {
         let icon = asset(&format!("torchsnap-gadget://localhost/pictured/{name}"));

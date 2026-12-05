@@ -15,14 +15,14 @@ use crate::{Dimensions, Edges, Key, Primitive, Size, Space};
 
 /// The card's least and greatest height: an inline view above the search
 /// results is never shorter or taller.
-pub const CARD_MIN_HEIGHT: f32 = 56.0;
-pub const CARD_MAX_HEIGHT: f32 = 140.0;
+pub const MIN_CARD_HEIGHT: f32 = 56.0;
+pub const MAX_CARD_HEIGHT: f32 = 140.0;
 
 /// The room of a group's title above its body.
 pub const GROUP_TITLE_HEIGHT: f32 = 22.0;
 
-/// The card around an inline view: as wide as the list, `CARD_MIN_HEIGHT`
-/// to `CARD_MAX_HEIGHT` high, with `child` centred in it. A child taller
+/// The card around an inline view: as wide as the list, `MIN_CARD_HEIGHT`
+/// to `MAX_CARD_HEIGHT` high, with `child` centred in it. A child taller
 /// than the card keeps its start and the card cuts its end. Inside an
 /// actionable it marks the selection as a list entry does.
 pub fn card<A>(child: Primitive<A>) -> Primitive<A> {
@@ -47,11 +47,11 @@ pub fn card<A>(child: Primitive<A>) -> Primitive<A> {
         },
         min: Dimensions {
             width: Size::Auto,
-            height: Size::Points(CARD_MIN_HEIGHT),
+            height: Size::Points(MIN_CARD_HEIGHT),
         },
         max: Dimensions {
             width: Size::Auto,
-            height: Size::Points(CARD_MAX_HEIGHT),
+            height: Size::Points(MAX_CARD_HEIGHT),
         },
         ..Sizing::default()
     };

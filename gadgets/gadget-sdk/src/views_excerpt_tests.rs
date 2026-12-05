@@ -11,7 +11,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_ui::limits::{IMAGE_BYTES, LIVE_IMAGE_BYTES, TREE_NODES};
+use torchsnap_gadget_ui::limits::{MAX_IMAGE_BYTES, MAX_LIVE_IMAGE_BYTES, MAX_TREE_NODES};
 use torchsnap_gadget_ui::ui::{self, primitives};
 use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, Prop, Value, View};
 use torchsnap_gadget_ui_host::index::{IndexedCollection, index};
@@ -389,7 +389,7 @@ fn a_tree_of_exactly_the_host_s_node_cap_keeps_its_excerpt() {
     // which the host takes.
     let exact = send(&ShelfMsg::Detail(990), excerpt(0, 500, None));
     let tree = valid(&exact);
-    assert_eq!(tree.node_count(), TREE_NODES);
+    assert_eq!(tree.node_count(), MAX_TREE_NODES);
     assert_eq!(collection(&tree).sent, 500);
     let warned = Fakes::current()
         .take_logs()
@@ -403,8 +403,8 @@ fn a_tree_of_exactly_the_host_s_node_cap_keeps_its_excerpt() {
 #[test]
 fn image_bytes_go_out_within_the_live_budget_and_once() {
     opened(None);
-    let eight = IMAGE_BYTES as usize;
-    assert_eq!(LIVE_IMAGE_BYTES, 4 * IMAGE_BYTES);
+    let eight = MAX_IMAGE_BYTES as usize;
+    assert_eq!(MAX_LIVE_IMAGE_BYTES, 4 * MAX_IMAGE_BYTES);
 
     let first = send(
         &ShelfMsg::Covers {
@@ -483,7 +483,7 @@ fn an_image_the_host_reports_missing_is_sent_again() {
 #[test]
 fn an_image_over_8_mib_is_never_sent() {
     opened(None);
-    let too_large = IMAGE_BYTES as usize + 1;
+    let too_large = MAX_IMAGE_BYTES as usize + 1;
     let answer = send(
         &ShelfMsg::Covers {
             count: 1,
@@ -512,7 +512,7 @@ fn waiting_records() -> Vec<String> {
 #[test]
 fn a_visible_image_that_waits_for_room_is_recorded_once() {
     opened(None);
-    let eight = IMAGE_BYTES as usize;
+    let eight = MAX_IMAGE_BYTES as usize;
 
     send(
         &ShelfMsg::Covers {
@@ -534,7 +534,7 @@ fn a_visible_image_that_waits_for_room_is_recorded_once() {
 #[test]
 fn an_image_that_waits_again_after_it_was_sent_is_recorded_again() {
     opened(None);
-    let eight = IMAGE_BYTES as usize;
+    let eight = MAX_IMAGE_BYTES as usize;
     send(
         &ShelfMsg::Covers {
             count: 5,

@@ -631,7 +631,7 @@ points.
   `base` (line height 20) for the normal font and `sm` (line height 16)
   for `mono`; the list is `reading` and has `scroll_x`, as the list of
   `code`. `LongText::new(key, text)` splits a `Block` at its line breaks,
-  so it holds at most `BLOCK_CHARS` characters. `LongText::from_lines(key,
+  so it holds at most `MAX_BLOCK_CHARS` characters. `LongText::from_lines(key,
   lines)` takes one string a line, built lines or a `RowSource` that
   builds the lines of the range it is asked for: the whole text is never
   held, so the text has no bound but the excerpt the SDK sends. The 512 KiB

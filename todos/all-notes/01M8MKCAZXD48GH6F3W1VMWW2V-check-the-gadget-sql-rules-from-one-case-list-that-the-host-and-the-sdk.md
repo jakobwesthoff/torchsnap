@@ -12,7 +12,7 @@ The rules a gadget's SQLite connection runs under (refused pragmas and functions
 
 ## Finding
 
-The SDK fake: `gadgets/gadget-sdk/src/testing/host.rs`, `shared_connection` (about line 920) opens an in-memory connection and applies `torchsnap_gadget_sql::confine::confine_connection`, `limits::value_limits(SQL_RESULT_BYTES)`, `size::bound(DEFAULT_DATABASE_BYTES)` and `torchsnap_gadget_sql::restrict`. The host: `crates/torchsnap-storage/src/sql_storage.rs` (about line 660) and `guest_sql/` apply `configure_connection`, `confine_connection` and the guest statement rules in their own sequence.
+The SDK fake: `gadgets/gadget-sdk/src/testing/host.rs`, `shared_connection` (about line 920) opens an in-memory connection and applies `torchsnap_gadget_sql::confine::confine_connection`, `limits::value_limits(MAX_SQL_RESULT_BYTES)`, `size::bound(DEFAULT_DATABASE_BYTES)` and `torchsnap_gadget_sql::restrict`. The host: `crates/torchsnap-storage/src/sql_storage.rs` (about line 660) and `guest_sql/` apply `configure_connection`, `confine_connection` and the guest statement rules in their own sequence.
 
 `gadgets/gadget-sdk/src/testing/tests.rs`, lines 379 to 1290: 45 tests of the fake's SQL, most of them one rule each. Pairs with a host test of the same rule (by name):
 

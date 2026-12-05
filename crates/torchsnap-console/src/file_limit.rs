@@ -20,7 +20,7 @@ pub const FILE_LINES_PER_WINDOW: u32 = 600;
 /// window (twice the budget around a boundary) a gadget writes at most
 /// four budgets a minute, which takes more than half an hour to replace
 /// [`FILE_RETAINED_BYTES`].
-pub const FILE_BYTES_PER_WINDOW: usize = 320 * 1024;
+pub const MAX_FILE_BYTES_PER_WINDOW: usize = 320 * 1024;
 
 /// What a line costs besides its message and fields: the time, the level,
 /// the source and the separators. A line can be up to 195 bytes longer
@@ -114,7 +114,7 @@ impl FileLimiter {
         // The first line of a window always fits, so a line longer than the
         // byte budget is not lost for good.
         let fits = bucket.lines < FILE_LINES_PER_WINDOW
-            && (bucket.bytes == 0 || bucket.bytes + bytes <= FILE_BYTES_PER_WINDOW);
+            && (bucket.bytes == 0 || bucket.bytes + bytes <= MAX_FILE_BYTES_PER_WINDOW);
         if fits {
             bucket.lines += 1;
             bucket.bytes += bytes;

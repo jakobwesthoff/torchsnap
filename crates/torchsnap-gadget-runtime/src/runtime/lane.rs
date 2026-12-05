@@ -38,7 +38,7 @@ use super::requests::{RequestId, Stamp};
 use crate::gadget_notes::GadgetNotes;
 use torchsnap_gadget_ui::link::ValidLink;
 use torchsnap_host_api::views::{
-    Activated, CollectionExcerpt, EndReason, HostView, LinkRefused, MOST_WOKEN, OpenRefused,
+    Activated, CollectionExcerpt, EndReason, HostView, LinkRefused, MAX_WOKEN, OpenRefused,
     OpenView, QueuedEvent, SessionId, SessionOutcome, TaskSignal, UiEvent, UiQueued, ViewSessions,
     ViewSink,
 };
@@ -1375,7 +1375,7 @@ impl<T: LaneTarget> Shared<T> {
         self.after(result.as_ref().is_ok_and(T::wants_wake));
         let woken: Vec<SessionId> = result
             .as_ref()
-            .map(|update| T::woken(update).into_iter().take(MOST_WOKEN).collect())
+            .map(|update| T::woken(update).into_iter().take(MAX_WOKEN).collect())
             .unwrap_or_default();
         if !events.is_empty() || !woken.is_empty() {
             let mut warnings = Vec::new();

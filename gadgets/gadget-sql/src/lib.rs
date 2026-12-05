@@ -42,7 +42,7 @@ pub fn restrict(conn: &Connection) -> anyhow::Result<()> {
     overrides::install(conn).context("replace the functions a gadget may not call")?;
     conn.authorizer(Some(policy::authorize_guest))
         .context("install the gadget's SQL allowlists")?;
-    conn.set_limit(Limit::SQLITE_LIMIT_TRIGGER_DEPTH, limits::TRIGGER_DEPTH)
+    conn.set_limit(Limit::SQLITE_LIMIT_TRIGGER_DEPTH, limits::MAX_TRIGGER_DEPTH)
         .context("limit the depth of triggers")?;
     Ok(())
 }

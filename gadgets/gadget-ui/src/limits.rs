@@ -6,42 +6,42 @@
 //! the SDK's test fakes hold a gadget's tests to the same values.
 
 /// The longest file a gadget's `filesystem` read returns.
-pub const FILE_READ_BYTES: u64 = 16 * 1024 * 1024;
+pub const MAX_FILE_READ_BYTES: u64 = 16 * 1024 * 1024;
 
 /// The longest HTTP response body a gadget's request brings in. A
 /// request's `max-body-bytes` can lower it, never raise it.
-pub const HTTP_BODY_BYTES: u64 = 16 * 1024 * 1024;
+pub const MAX_HTTP_BODY_BYTES: u64 = 16 * 1024 * 1024;
 
 /// The most one SQL query of a gadget may collect, and the longest value
 /// one statement may build.
-pub const SQL_RESULT_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_SQL_RESULT_BYTES: usize = 16 * 1024 * 1024;
 
 /// The most columns one SQL statement of a gadget may have: SQLite's own
 /// default, the most its build allows.
-pub const SQL_COLUMNS: usize = 2_000;
+pub const MAX_SQL_COLUMNS: usize = 2_000;
 
 /// The most nodes one tree may hold.
-pub const TREE_NODES: usize = 2_000;
+pub const MAX_TREE_NODES: usize = 2_000;
 
 /// The most items one list of a view holds. The host refuses a tree with
 /// a longer list. A gadget's longer list reaches it as the excerpt the host
 /// asks for, and a `RowSource` builds only the rows of that excerpt. It is
 /// the row cap of a virtual list of primitives, which the kit holds.
-pub const LIST_ITEMS: usize = torchsnap_ui_kit::check::LIST_ROWS;
+pub const MAX_LIST_ITEMS: usize = torchsnap_ui_kit::check::MAX_LIST_ROWS;
 
 /// The longest image one view may send. A longer one is never sent and
 /// shows the host's placeholder.
-pub const IMAGE_BYTES: u64 = 8 * 1024 * 1024;
+pub const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
 
 /// The most image bytes the host keeps for one session: the bytes of every
 /// key its trees name, from the tree the launcher shows to the newest.
-pub const LIVE_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
+pub const MAX_LIVE_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// The most sections one collection keeps; later ones join the last.
-pub const SECTIONS: usize = 4_096;
+pub const MAX_SECTIONS: usize = 4_096;
 
 /// The most points a list or grid may be high, its rows and section
 /// headers together: GPUI's scroll offsets are `f32` points, which hit
 /// every whole point up to 2^24 and miss them beyond. The host refuses a
 /// higher one.
-pub const COLLECTION_POINTS: u32 = 1 << 24;
+pub const MAX_COLLECTION_POINTS: u32 = 1 << 24;

@@ -19,9 +19,9 @@ is cut to 50 items and has to be asked for again.
 
 ## Finding
 
-- `gadgets/gadget-ui/src/excerpt.rs` lines 24 to 30: `WHOLE_ITEMS = 300`
-  and `WHOLE_NODES = 1_000` beside `EXCERPT_ITEMS` (512, the host's
-  collection cap) and `EXCERPT_NODES = 1_000`.
+- `gadgets/gadget-ui/src/excerpt.rs` lines 24 to 30: `MAX_WHOLE_ITEMS = 300`
+  and `MAX_WHOLE_NODES = 1_000` beside `MAX_EXCERPT_ITEMS` (512, the host's
+  collection cap) and `MAX_EXCERPT_NODES = 1_000`.
 - Same file, `Walk::collection` lines 307 to 353: builds a short source
   whole to count its nodes, picks the mode, and writes `*items.total =
   None` or `Some(total)`; `CutCollection::excerpted` records which.
@@ -45,7 +45,7 @@ trip". The excerpt path already serves it when the host's ask covers the
 list: an excerpt of a short list is the whole list at offset 0. What the
 whole mode adds is the default for a collection the host has not asked
 about: all of it instead of `DEFAULT_COUNT` (50). That can be the
-excerpt's own default (the most `EXCERPT_ITEMS` the node budget takes,
+excerpt's own default (the most `MAX_EXCERPT_ITEMS` the node budget takes,
 or all items up to that cap), which then holds for 301 to 512 items too.
 The `Option` buys a few bytes on the wire for short lists and costs a
 `map_or` at seven readers and a "whole or not" question in the spec.
@@ -54,10 +54,10 @@ The `Option` buys a few bytes on the wire for short lists and costs a
 
 - One mode: every collection goes through `excerpt`; a collection the
   host has not asked about starts at 0 with the most items the budget
-  takes (up to `EXCERPT_ITEMS`), not 50.
+  takes (up to `MAX_EXCERPT_ITEMS`), not 50.
 - `total: u32` (always set, default when building a tree by hand: the
   number of rows given, which the SDK's cut fills in) and `offset: u32`.
-  Drop `WHOLE_ITEMS`, `WHOLE_NODES`, `CutCollection::excerpted`, the
+  Drop `MAX_WHOLE_ITEMS`, `MAX_WHOLE_NODES`, `CutCollection::excerpted`, the
   `unwrap_or`/`map_or` readers and the spec's whole-mode sentences.
 - Alternative: keep the modes but drop the `Option`, writing
   `total = len` for a whole collection. Removes the readers' mapping,
@@ -90,7 +90,7 @@ Found by Opus in the review of 2026-11-29 (rendering).
 
 ## Also found by Fable
 
-I agree with one mode. One more piece of the cut that handles a case instead of reporting it: `merge_sections` (`gadgets/gadget-ui/src/excerpt.rs:165-169`, called at 329) truncates a collection's sections to `SECTIONS` (4 096) without a word, so the items of every later section join the last one kept and lose their headers. The host then "refuses a collection with more" (`Caps::sections`), a refusal the SDK's truncation makes unreachable for any gadget that goes through the cut. A list with more than 4 096 section headers is a bug in the gadget; the cut could leave the sections alone and let the host refuse the tree with the path, or log it as it logs a tree over the node cap. That removes the function, its test, and the sentence in `report.rs` that explains the merge.
+I agree with one mode. One more piece of the cut that handles a case instead of reporting it: `merge_sections` (`gadgets/gadget-ui/src/excerpt.rs:165-169`, called at 329) truncates a collection's sections to `MAX_SECTIONS` (4 096) without a word, so the items of every later section join the last one kept and lose their headers. The host then "refuses a collection with more" (`Caps::sections`), a refusal the SDK's truncation makes unreachable for any gadget that goes through the cut. A list with more than 4 096 section headers is a bug in the gadget; the cut could leave the sections alone and let the host refuse the tree with the path, or log it as it logs a tree over the node cap. That removes the function, its test, and the sentence in `report.rs` that explains the merge.
 
 ## Lead's pre-assessment (2026-11-30)
 

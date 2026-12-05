@@ -29,7 +29,7 @@ pub struct LongText {
 impl LongText {
     /// `text` as lines in the normal font, one line to each line break.
     ///
-    /// A [`Block`] holds at most `BLOCK_CHARS` characters, so a longer text
+    /// A [`Block`] holds at most `MAX_BLOCK_CHARS` characters, so a longer text
     /// goes in through [`LongText::from_lines`].
     pub fn new(key: impl Into<Key>, text: impl Into<Block>) -> Self {
         let lines: RowSource<String> = text.into().split('\n').map(str::to_owned).collect();

@@ -92,7 +92,7 @@ fn a_large_image_is_scaled_to_2048_on_its_long_side() {
 
     assert_eq!((preview.width, preview.height), (2400, 1350));
     assert_eq!(decoded_size(&preview.png), (2048, 1152));
-    assert!(preview.png.len() as u64 <= IMAGE_BYTES);
+    assert!(preview.png.len() as u64 <= MAX_IMAGE_BYTES);
 }
 
 #[test]

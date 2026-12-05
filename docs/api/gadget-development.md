@@ -536,7 +536,7 @@ view back for the query, on a rerun too, so a gadget that wants to keep
 its view sends it again.
 
 The launcher draws the view above the results in the kit's `card`, 56 to
-140 points high (`ui::CARD_MIN_HEIGHT`, `ui::CARD_MAX_HEIGHT`), as the
+140 points high (`ui::MIN_CARD_HEIGHT`, `ui::MAX_CARD_HEIGHT`), as the
 first entry of the results' selection; the focus stays in the search
 field. The card centres a short content at its least height and grows
 with a taller one; content that does not fit 140 points keeps its start,
@@ -1639,8 +1639,8 @@ or that does not decode, keeps it, still.
 
 | Limit | Value |
 |---|---|
-| One image's bytes | 8 MiB (`IMAGE_BYTES`). A longer one is never sent, shows the placeholder, and the SDK writes a warn record. |
-| Bytes the host keeps per session | 32 MiB (`LIVE_IMAGE_BYTES`), the bytes of every key the trees from the shown one to the newest name. A key that does not fit stays unsent, and a later call sends it when it fits. |
+| One image's bytes | 8 MiB (`MAX_IMAGE_BYTES`). A longer one is never sent, shows the placeholder, and the SDK writes a warn record. |
+| Bytes the host keeps per session | 32 MiB (`MAX_LIVE_IMAGE_BYTES`), the bytes of every key the trees from the shown one to the newest name. A key that does not fit stays unsent, and a later call sends it when it fits. |
 | Images per tree | 256. A tree with more is refused. |
 | A raster picture's size | 4 096 pixels a side and 64 MiB to decode, host limits checked from the file's header. |
 | Decoded pictures per gadget | 64 MiB held for drawing, and 32 million decoded pixels a second. |
@@ -2408,9 +2408,9 @@ the host included" or "grew past its memory limit of 256 MiB".
   at most 2 000 nodes and 512 KiB of text, 24 levels, 256 children per
   container and 4 KiB per action command; a key is 1 to 128 bytes and a
   line of text 256 graphemes. A list or grid goes whole up to 300 items
-  under 1 000 nodes (`WHOLE_ITEMS`, `WHOLE_NODES`), and beyond that in an
-  excerpt of at most 512 items (`EXCERPT_ITEMS`, `LIST_ITEMS`) within
-  1 000 nodes (`EXCERPT_NODES`). A collection keeps at most 4 096
+  under 1 000 nodes (`MAX_WHOLE_ITEMS`, `MAX_WHOLE_NODES`), and beyond that in an
+  excerpt of at most 512 items (`MAX_EXCERPT_ITEMS`, `MAX_LIST_ITEMS`) within
+  1 000 nodes (`MAX_EXCERPT_NODES`). A collection keeps at most 4 096
   sections, and the later ones join the last. A block of text (a `text`,
   a `markdown` source) holds at most 128 000 characters, and one tree
   opens at most 200 markdown links. An inline view is at most 140 points

@@ -205,9 +205,9 @@ fn a_file_over_the_byte_limit_is_refused() {
 
 #[test]
 fn a_picture_over_the_edge_limit_is_refused_and_one_at_it_is_not() {
-    let at_limit = encoded(MAX_EDGE, 1, image::ImageFormat::Png);
+    let at_limit = encoded(MAX_SIDE, 1, image::ImageFormat::Png);
     assert!(decode_image(&at_limit, 36).is_some());
-    let over = encoded(MAX_EDGE + 1, 1, image::ImageFormat::Png);
+    let over = encoded(MAX_SIDE + 1, 1, image::ImageFormat::Png);
     assert!(decode_image(&over, 36).is_none());
 }
 

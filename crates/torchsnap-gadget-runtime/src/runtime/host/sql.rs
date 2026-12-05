@@ -23,6 +23,7 @@ use wasmtime::error::Context as _;
 
 use crate::bindings;
 use crate::bindings::torchsnap::host::sql_storage::SqlError;
+use torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES;
 use torchsnap_storage::{
     GuestDatabase, GuestSqlError, SqlMemoryBound, SqlValue as HostSqlValue, StatementBounds,
 };
@@ -82,10 +83,6 @@ impl bindings::torchsnap::host::sql_storage::Host for GadgetState {
     }
 }
 
-/// The most one query may collect, and the longest value a statement may
-/// build, on behalf of a gadget.
-pub(crate) const MAX_RESULT_BYTES: usize = torchsnap_gadget_ui::limits::SQL_RESULT_BYTES;
-
 /// How long a statement may run when no call is running, which a guest
 /// cannot reach.
 const NO_CALL_STATEMENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
@@ -122,7 +119,7 @@ impl GadgetState {
         CallStatement {
             bounds: StatementBounds {
                 deadline: now + left,
-                max_result_bytes: MAX_RESULT_BYTES,
+                max_result_bytes: MAX_SQL_RESULT_BYTES,
                 abort: self.budget.abort_flag(),
             },
             ends_at_ceiling,
@@ -145,7 +142,7 @@ impl GadgetState {
         }
         let check = StatementBounds {
             deadline: std::time::Instant::now() + CHECK_STATEMENT_TIMEOUT,
-            max_result_bytes: MAX_RESULT_BYTES,
+            max_result_bytes: MAX_SQL_RESULT_BYTES,
             abort: self.budget.abort_flag(),
         };
         if storage.is_an_fts5_rebuild(sql, check)? {

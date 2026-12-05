@@ -1035,7 +1035,7 @@ impl View for Crowded {
 /// host's check to refuse; the view's warnings name its node count (F22).
 #[test]
 fn a_tree_over_the_node_cap_goes_once_and_is_warned_of() {
-    use torchsnap_gadget_ui::limits::TREE_NODES;
+    use torchsnap_gadget_ui::limits::MAX_TREE_NODES;
     let host: ViewHost<Crowded> = ViewHost::new(Notes::with(&[]));
     host.open(ONE, &request("crowded", "1500")).expect("opens");
 
@@ -1047,16 +1047,16 @@ fn a_tree_over_the_node_cap_goes_once_and_is_warned_of() {
         serde_json::from_str(reply.tree.as_ref().expect("a tree").as_str())
             .expect("the tree decodes");
     let row = letter_row("l0").node_count();
-    let budgeted = torchsnap_gadget_ui::excerpt::EXCERPT_NODES as usize / row;
+    let budgeted = torchsnap_gadget_ui::excerpt::MAX_EXCERPT_NODES as usize / row;
     let rows = torchsnap_gadget_ui_host::index::index(&crowded)
         .actionables
         .iter()
         .filter(|actionable| actionable.item)
         .count();
     assert_eq!(rows, budgeted, "the excerpt keeps its budget");
-    assert!(crowded.node_count() > TREE_NODES);
+    assert!(crowded.node_count() > MAX_TREE_NODES);
     let counted = format!(
-        "has {} nodes, over the {TREE_NODES} the host takes",
+        "has {} nodes, over the {MAX_TREE_NODES} the host takes",
         crowded.node_count()
     );
     assert!(

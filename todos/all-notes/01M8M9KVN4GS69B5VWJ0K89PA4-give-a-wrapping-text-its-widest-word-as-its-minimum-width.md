@@ -43,7 +43,7 @@ changed none of the references but the story "text in a row".
 About 30 lines. Every wrapping text shapes each of its words once to find
 the widest; GPUI caches shaped lines between frames, so the cost falls
 mostly on the first frame of a long text. A text may hold up to 128 000
-characters (`BLOCK_CHARS`), a few thousand words. Nothing of this has been measured.
+characters (`MAX_BLOCK_CHARS`), a few thousand words. Nothing of this has been measured.
 
 ## Decisions
 

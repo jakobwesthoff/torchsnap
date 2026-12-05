@@ -205,8 +205,8 @@ read: `Caps`, `validate_results`, `FromWire`, `Root` and `index`.
 the `testing` feature, so a gadget's production code cannot name a host
 type.
 
-`Caps::HOST` reads two numbers of the author side: `SECTIONS` from the
-model crate's `limits` and `LINE_GRAPHEMES` from the kit's `text`, where
+`Caps::HOST` reads two numbers of the author side: `MAX_SECTIONS` from the
+model crate's `limits` and `MAX_LINE_GRAPHEMES` from the kit's `text`, where
 `clean_line` and `cut_graphemes` are too.
 
 **No gadget depends on `torchsnap-gadget-ui-host`.** The SDK names it only

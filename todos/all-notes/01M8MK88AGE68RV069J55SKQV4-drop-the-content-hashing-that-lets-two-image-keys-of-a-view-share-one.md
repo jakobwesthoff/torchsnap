@@ -23,7 +23,7 @@ The launcher then hashes again: `crates/torchsnap-app/src/windows/launcher/conte
 
 ## Why it is worth less than it costs
 
-The case: one view session holds the same bytes under two keys. A gadget that does that pays twice against its own image budget (`LIVE_IMAGE_BYTES`), which is a cost to the gadget alone and visible to its author as "my second image does not fit". For it, every image of every view is hashed on arrival (up to 8 MiB each), a weak-pointer index is kept and pruned, and a test seam exists for hash collisions of a function whose collisions nobody will see.
+The case: one view session holds the same bytes under two keys. A gadget that does that pays twice against its own image budget (`MAX_LIVE_IMAGE_BYTES`), which is a cost to the gadget alone and visible to its author as "my second image does not fit". For it, every image of every view is hashed on arrival (up to 8 MiB each), a weak-pointer index is kept and pruned, and a test seam exists for hash collisions of a function whose collisions nobody will see.
 
 ## Proposal
 

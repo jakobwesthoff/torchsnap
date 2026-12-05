@@ -34,6 +34,7 @@ use std::net::IpAddr;
 use url::{Host, Url};
 
 use torchsnap_base::error::Cause;
+use torchsnap_gadget_ui::limits::MAX_HTTP_BODY_BYTES;
 use torchsnap_network::{
     GuardedResolver, Http, Lookup, PrivateAddressRefused, is_private, system_lookup,
 };
@@ -369,13 +370,10 @@ impl Grant {
 // HttpCap
 // =========================================================
 
-/// The most response body a gadget request may bring in. A guest's
-/// `max_body_bytes` can lower it, never raise it.
-const RESPONSE_CAP: u64 = torchsnap_gadget_ui::limits::HTTP_BODY_BYTES;
-
-/// The body limit of a request: the guest's own, clamped to the cap.
+/// The body limit of a request: the guest's own, clamped to the wire's
+/// [`MAX_HTTP_BODY_BYTES`].
 fn effective_max_body(guest: Option<u64>) -> u64 {
-    guest.map_or(RESPONSE_CAP, |limit| limit.min(RESPONSE_CAP))
+    guest.map_or(MAX_HTTP_BODY_BYTES, |limit| limit.min(MAX_HTTP_BODY_BYTES))
 }
 
 /// The timeout of an awaited request when the guest names none.
@@ -385,13 +383,13 @@ const AWAITED_DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 /// request runs outside the guest's call and holds one of the gadget's
 /// request permits and nothing else, and a turn-off cancels it, so an API
 /// that takes minutes to answer may.
-const AWAITED_MAX_TIMEOUT: Duration = Duration::from_secs(300);
+const MAX_AWAITED_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// The timeout of an awaited request: the guest's own, clamped to the
 /// maximum, else the default.
 fn awaited_timeout(guest_ms: Option<u32>, default: Duration) -> Duration {
     guest_ms.map_or(default, |ms| {
-        Duration::from_millis(u64::from(ms)).min(AWAITED_MAX_TIMEOUT)
+        Duration::from_millis(u64::from(ms)).min(MAX_AWAITED_TIMEOUT)
     })
 }
 

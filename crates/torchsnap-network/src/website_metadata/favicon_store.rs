@@ -111,8 +111,8 @@ type Decoder = std::sync::Arc<dyn Fn(&[u8], image::ImageFormat) -> Option<Vec<u8
 /// The widest and tallest favicon that is decoded, and the most memory a
 /// decode may allocate. The launcher refuses an icon beyond 1024 pixels
 /// the same way.
-const MAX_FAVICON_EDGE: u32 = 1024;
-const MAX_FAVICON_ALLOC: u64 = 64 * 1024 * 1024;
+const MAX_FAVICON_SIDE: u32 = 1024;
+const MAX_FAVICON_ALLOC_BYTES: u64 = 64 * 1024 * 1024;
 
 /// How many favicons that hung a decoder are remembered. At the cap a
 /// further hang is not remembered, which is intended: each hang holds an
@@ -127,9 +127,9 @@ const MAX_KNOWN_WEBSITES: usize = 4096;
 
 fn decode_to_webp(bytes: &[u8], format: image::ImageFormat) -> Option<Vec<u8>> {
     let mut limits = image::Limits::default();
-    limits.max_image_width = Some(MAX_FAVICON_EDGE);
-    limits.max_image_height = Some(MAX_FAVICON_EDGE);
-    limits.max_alloc = Some(MAX_FAVICON_ALLOC);
+    limits.max_image_width = Some(MAX_FAVICON_SIDE);
+    limits.max_image_height = Some(MAX_FAVICON_SIDE);
+    limits.max_alloc = Some(MAX_FAVICON_ALLOC_BYTES);
     let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
     reader.limits(limits);
     let img = reader.decode().ok()?;

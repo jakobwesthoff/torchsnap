@@ -37,7 +37,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use torchsnap_gadget_ui::excerpt::{self, Asks, Cut, ExcerptAsk};
-use torchsnap_gadget_ui::limits::{IMAGE_BYTES, LIVE_IMAGE_BYTES};
+use torchsnap_gadget_ui::limits::{MAX_IMAGE_BYTES, MAX_LIVE_IMAGE_BYTES};
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui::{
     Cmd, Effect, Event, OpenRequest, Prop, SelectTarget, Selection, Surface, Value, View, ViewInfo,
@@ -69,7 +69,7 @@ const TO_GADGET_REPLY: &str = "torchsnap.sdk.to-gadget-reply";
 
 /// How many replies one event of the host may lead to, so a view whose
 /// reply asks for a reply again does not hold the call forever.
-const MOST_REPLIES: usize = 16;
+const MAX_REPLIES: usize = 16;
 
 /// Deliver `message` to `Gadget::update` as `GadgetEvent::Msg`, in the same
 /// call. In one view call the order is: the view's `update`, then the
@@ -339,7 +339,7 @@ fn absorb<G: Gadget, M: 'static>(
 
 /// Run `cmd` of the view `V` into `answer`, and deliver each reply it
 /// asked for to the view's `update` once the gadget's ran, with what that
-/// asks for in turn, up to [`MOST_REPLIES`].
+/// asks for in turn, up to [`MAX_REPLIES`].
 fn absorb_view<G, V>(
     gadget: &mut G,
     model: &mut V,
@@ -354,10 +354,10 @@ fn absorb_view<G, V>(
         absorb(gadget, V::NAME, session, cmd, answer).into();
     let mut delivered = 0;
     while let Some(json) = replies.pop_front() {
-        if delivered == MOST_REPLIES {
+        if delivered == MAX_REPLIES {
             crate::warn!(
                 view = V::NAME;
-                "Dropped the replies of the view {} after {MOST_REPLIES}: each asked for another",
+                "Dropped the replies of the view {} after {MAX_REPLIES}: each asked for another",
                 V::NAME
             );
             break;
@@ -520,7 +520,7 @@ fn send_images<V: View>(
             }
             continue;
         };
-        if bytes.len() as u64 > IMAGE_BYTES {
+        if bytes.len() as u64 > MAX_IMAGE_BYTES {
             too_large.insert(key.as_str());
             crate::warn!(
                 view = V::NAME;
@@ -530,7 +530,7 @@ fn send_images<V: View>(
             );
             continue;
         }
-        if (live + bytes.len()) as u64 > LIVE_IMAGE_BYTES {
+        if (live + bytes.len()) as u64 > MAX_LIVE_IMAGE_BYTES {
             if order(used.row).0 == 0 && !visible_waiting.contains(key) {
                 visible_waiting.push(key.clone());
             }
@@ -553,7 +553,7 @@ fn send_images<V: View>(
             view = V::NAME;
             "{count} {images_word} of the view {} {wait_word} for room in the {} MiB of image bytes the host holds for a view; the first is {first:?}",
             V::NAME,
-            LIVE_IMAGE_BYTES / (1024 * 1024)
+            MAX_LIVE_IMAGE_BYTES / (1024 * 1024)
         );
     }
     images.visible_waiting = !visible_waiting.is_empty();

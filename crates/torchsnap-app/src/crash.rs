@@ -79,10 +79,10 @@ pub fn crash_file(dir: &Path) -> PathBuf {
 const BACKTRACE_UNAVAILABLE: &str = "unavailable (panic inside backtrace code)";
 
 /// How many earlier panics a report lists.
-const EARLIER_PANICS: usize = 3;
+const MAX_EARLIER_PANICS: usize = 3;
 
 /// The longest message kept for an earlier panic.
-const EARLIER_MESSAGE_BYTES: usize = 2 * 1024;
+const MAX_EARLIER_MESSAGE_BYTES: usize = 2 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -111,17 +111,18 @@ struct PanicEntry {
     kind: Kind,
 }
 
-/// The last [`EARLIER_PANICS`] panics of the process.
+/// The last [`MAX_EARLIER_PANICS`] panics of the process.
 #[derive(Default)]
 struct Earlier(VecDeque<PanicEntry>);
 
 impl Earlier {
     /// Adds `entry` and returns the panics that came before it, oldest
-    /// first. The message is cut to [`EARLIER_MESSAGE_BYTES`].
+    /// first. The message is cut to [`MAX_EARLIER_MESSAGE_BYTES`].
     fn push(&mut self, mut entry: PanicEntry) -> Vec<PanicEntry> {
         let before = self.0.iter().cloned().collect();
-        entry.message = torchsnap_core::console::cut_middle(entry.message, EARLIER_MESSAGE_BYTES);
-        if self.0.len() == EARLIER_PANICS {
+        entry.message =
+            torchsnap_core::console::cut_middle(entry.message, MAX_EARLIER_MESSAGE_BYTES);
+        if self.0.len() == MAX_EARLIER_PANICS {
             self.0.pop_front();
         }
         self.0.push_back(entry);
@@ -143,7 +144,7 @@ fn remember(entry: PanicEntry) -> Vec<PanicEntry> {
 }
 
 /// The longest thread name or location of an earlier panic in a report.
-const EARLIER_LABEL_BYTES: usize = 256;
+const MAX_EARLIER_LABEL_BYTES: usize = 256;
 
 /// The earlier panics as lines for a report, one per panic. A panic's
 /// message and its thread name can carry what a gadget or a file path put
@@ -154,11 +155,11 @@ fn render_recovered(entries: &[PanicEntry]) -> String {
     for entry in entries {
         text.push_str(&format!(
             "- {} {} thread {} at {}: {}\n",
-            file_text(&entry.time, EARLIER_LABEL_BYTES),
+            file_text(&entry.time, MAX_EARLIER_LABEL_BYTES),
             entry.kind.label(),
-            file_text(&entry.thread, EARLIER_LABEL_BYTES),
-            file_text(&entry.location, EARLIER_LABEL_BYTES),
-            file_text(&entry.message, EARLIER_MESSAGE_BYTES),
+            file_text(&entry.thread, MAX_EARLIER_LABEL_BYTES),
+            file_text(&entry.location, MAX_EARLIER_LABEL_BYTES),
+            file_text(&entry.message, MAX_EARLIER_MESSAGE_BYTES),
         ));
     }
     text

@@ -48,11 +48,11 @@ const ENDPOINT_FILE: &str = "single-instance.sock";
 const CONTROL_FILE: &str = "control.sock";
 /// The longest socket path `bind` accepts: `sun_path` is 104 bytes and
 /// the last one is the NUL.
-const MAX_SOCKET_PATH: usize = 103;
+const MAX_SOCKET_PATH_BYTES: usize = 103;
 const PROFILE_DIR_ENV: &str = "TORCHSNAP_PROFILE_DIR";
 /// A request or its reply is one short line. The cap stops a stray
 /// client from making the primary buffer without end.
-const MAX_LINE: u64 = 1024 * 1024;
+const MAX_LINE_BYTES: u64 = 1024 * 1024;
 
 // =========================================================
 // Endpoint location
@@ -133,7 +133,7 @@ fn short_dir(user_temp: Option<&Path>, uid: u32, anchor: &Path) -> (PathBuf, Soc
     let name = short_name(anchor);
     if let Some(user_temp) = user_temp {
         let dir = user_temp.join(&name);
-        if dir.as_os_str().len() + SHORT_DIR_ROOM <= MAX_SOCKET_PATH {
+        if dir.as_os_str().len() + SHORT_DIR_ROOM <= MAX_SOCKET_PATH_BYTES {
             return (dir, SocketHome::UserTemp);
         }
     }
@@ -224,7 +224,7 @@ fn socket_location_in(
 ) -> SocketLocation {
     let (dir, home) = if let Some(profile) = profile_override {
         short_dir(user_temp, uid, profile)
-    } else if data_dir.join(file_name).as_os_str().len() + reserve <= MAX_SOCKET_PATH {
+    } else if data_dir.join(file_name).as_os_str().len() + reserve <= MAX_SOCKET_PATH_BYTES {
         (data_dir.to_path_buf(), SocketHome::DataDir)
     } else {
         short_dir(user_temp, uid, data_dir)
@@ -385,7 +385,7 @@ fn check_peer(peer: io::Result<u32>, owner: u32) -> anyhow::Result<()> {
 
 fn read_line(stream: &UnixStream) -> io::Result<String> {
     let mut line = String::new();
-    BufReader::new(stream.take(MAX_LINE)).read_line(&mut line)?;
+    BufReader::new(stream.take(MAX_LINE_BYTES)).read_line(&mut line)?;
     Ok(line)
 }
 

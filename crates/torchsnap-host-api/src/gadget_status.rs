@@ -256,7 +256,7 @@ pub struct HostNote {
 const BLANK_PROBLEM: &str = "The gadget did not say what is wrong";
 
 /// How many characters of a problem or a host note Settings keep.
-const PROBLEM_TEXT_LIMIT: usize = 500;
+const MAX_PROBLEM_TEXT_CHARS: usize = 500;
 
 /// `text` cleaned of characters that do not belong in a line and cut to
 /// a length the page can show.
@@ -265,7 +265,7 @@ pub fn clean_problem_text(text: &str) -> String {
     if torchsnap_ui_kit::text::is_blank(&cleaned) {
         BLANK_PROBLEM.to_owned()
     } else {
-        cleaned.chars().take(PROBLEM_TEXT_LIMIT).collect()
+        cleaned.chars().take(MAX_PROBLEM_TEXT_CHARS).collect()
     }
 }
 
