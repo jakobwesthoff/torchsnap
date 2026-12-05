@@ -664,12 +664,11 @@ impl Render for Launcher {
             .children(self.render_notice(cx))
             .children(content);
 
-        let announcement = announce::announcement(
-            self.results.entries(),
-            self.list.selected(),
-            &self.query,
-            self.searching,
-        );
+        let announcement =
+            announce::announcement(self.results.entries(), &self.query, self.searching);
+        let active_option = announce::active_option(self.results.entries(), self.list.selected());
+        self.input
+            .update(cx, |input, cx| input.set_active_option(active_option, cx));
 
         let mascot_element = mascot.zip(mascot_placement).map(|(prepared, placement)| {
             let overlay = self.mascot_info.clone();
@@ -698,7 +697,7 @@ impl Render for Launcher {
                     .left(px(SHADOW_PADDING))
                     .w(px(CARD_WIDTH))
                     .child(card)
-                    .children(announcement.as_deref().map(announce::status_node))
+                    .children(announcement.map(announce::status_node))
                     .children(mascot_element),
             )
     }
@@ -1107,6 +1106,39 @@ mod tests {
     fn the_window_announces_its_title(cx: &mut TestAppContext) {
         let (_launcher, cx) = launcher(backend(Vec::new()), cx);
         assert_eq!(cx.window_title().as_deref(), Some("Torchsnap"));
+    }
+
+    /// The result the query field names as its active option.
+    fn active_label(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Option<String> {
+        launcher.read_with(cx, |launcher, cx| {
+            launcher
+                .input
+                .read(cx)
+                .exposed_active_option()
+                .map(|option| format!("{} ({}/{})", option.label, option.position, option.size))
+        })
+    }
+
+    #[gpui::test]
+    fn the_query_field_names_the_selected_result_as_its_active_option(cx: &mut TestAppContext) {
+        let (launcher, cx) = launcher(backend(entries(&[("alpha", &[]), ("beta", &[])])), cx);
+        assert_eq!(active_label(&launcher, cx), None, "nothing is listed yet");
+
+        type_query(&launcher, "a", cx);
+        assert_eq!(active_label(&launcher, cx).as_deref(), Some("alpha (1/2)"));
+        cx.simulate_keystrokes("down");
+        assert_eq!(active_label(&launcher, cx).as_deref(), Some("beta (2/2)"));
+        cx.simulate_keystrokes("up");
+        assert_eq!(active_label(&launcher, cx).as_deref(), Some("alpha (1/2)"));
+    }
+
+    #[gpui::test]
+    fn clearing_the_query_clears_the_active_option(cx: &mut TestAppContext) {
+        let (launcher, cx) = launcher(backend(entries(&[("alpha", &[])])), cx);
+        type_query(&launcher, "a", cx);
+        assert!(active_label(&launcher, cx).is_some());
+        type_query(&launcher, "", cx);
+        assert_eq!(active_label(&launcher, cx), None);
     }
 
     // ---- keys ----

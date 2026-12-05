@@ -184,6 +184,34 @@ fn text_selection(
     gpui::accesskit::TextSelection { anchor, focus }
 }
 
+/// The option of a list next to the field that a keyboard user has moved
+/// to, while keyboard focus stays in the field (a combo box).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveOption {
+    /// Tells options apart. A new key is a new node, which readers announce
+    /// as a focus change.
+    pub key: SharedString,
+    /// What the reader says for the option.
+    pub label: SharedString,
+    /// Counted from 1.
+    pub position: usize,
+    pub size: usize,
+}
+
+/// The option as a node under the field. The field names it as its active
+/// descendant, which AccessKit reports as the focused node. GPUI's own
+/// `aria_active_descendant` needs the option below the focused element, and
+/// the owner's list is a sibling of the field, so the field carries a node
+/// of its own for the option.
+fn option_node(option: &ActiveOption) -> gpui::accesskit::Node {
+    let mut node = gpui::accesskit::Node::new(Role::ListBoxOption);
+    node.set_label(option.label.to_string());
+    node.set_selected(true);
+    node.set_position_in_set(option.position);
+    node.set_size_of_set(option.size);
+    node
+}
+
 /// What a masked field paints for each grapheme of its text.
 const MASK_CHAR: char = '\u{2022}';
 
@@ -194,6 +222,7 @@ pub struct TextField {
     id: ElementId,
     aria_label: SharedString,
     placeholder: SharedString,
+    active_option: Option<ActiveOption>,
     disabled: bool,
     /// Paints one bullet per grapheme instead of the text.
     masked: bool,
@@ -248,6 +277,7 @@ impl TextField {
             id: id.into(),
             aria_label: aria_label.into(),
             placeholder: SharedString::default(),
+            active_option: None,
             disabled: false,
             masked: false,
             focus_ring: true,
@@ -268,6 +298,22 @@ impl TextField {
     }
 
     /// Selection, marked range and the rest, for reading.
+    /// Names the option of the owner's list the user moved to, such as the
+    /// selected search result, so assistive technology announces it while
+    /// focus stays in the field. `None` when there is none.
+    pub fn set_active_option(&mut self, option: Option<ActiveOption>, cx: &mut Context<Self>) {
+        if self.active_option != option {
+            self.active_option = option;
+            cx.notify();
+        }
+    }
+
+    /// The active option as assistive technology sees it: none for a
+    /// masked field.
+    pub fn exposed_active_option(&self) -> Option<&ActiveOption> {
+        self.active_option.as_ref().filter(|_| !self.masked)
+    }
+
     pub fn state(&self) -> &EditorState {
         &self.state
     }
@@ -1082,10 +1128,11 @@ impl Render for TextField {
                 root.focus_visible(|style| focus_ring(style, cx))
             })
             .w_full();
-        // The text run and the caret are built only while assistive
+        // The text run, the caret and the active option are built only while assistive
         // technology is connected, which forces a redraw when it connects.
         let text = (!self.masked && window.is_a11y_active()).then(|| self.text().to_owned());
         let selection = self.state.selection();
+        let option = self.exposed_active_option().cloned();
         let reversed = self.state.is_reversed();
         let root = self.accessible().apply_with_children(root, move |builder| {
             let Some(text) = text else {
@@ -1095,6 +1142,12 @@ impl Render for TextField {
             let caret = text_selection(run, &text, selection, reversed);
             builder.push_child(run, text_run(&text));
             builder.parent_node().set_text_selection(caret);
+            if let Some(option) = option {
+                let id = builder.synthetic_node_id(("option", &option.key));
+                if builder.push_child(id, option_node(&option)) {
+                    builder.parent_node().set_active_descendant(id);
+                }
+            }
         });
         let root = if self.disabled {
             root
@@ -1723,6 +1776,67 @@ mod tests {
         field.read_with(cx, |field, _| {
             assert_eq!(field.accessible().placeholder, None);
         });
+    }
+
+    // =========================================================
+    // Active option for assistive technology
+    // =========================================================
+
+    fn safari() -> ActiveOption {
+        ActiveOption {
+            key: "apps/safari".into(),
+            label: "Safari, Web browser".into(),
+            position: 1,
+            size: 12,
+        }
+    }
+
+    #[test]
+    fn the_option_node_is_a_selected_option_with_its_place_in_the_list() {
+        let node = option_node(&safari());
+        assert_eq!(node.role(), Role::ListBoxOption);
+        assert_eq!(node.label(), Some("Safari, Web browser"));
+        assert_eq!(node.is_selected(), Some(true));
+        assert_eq!(node.position_in_set(), Some(1));
+        assert_eq!(node.size_of_set(), Some(12));
+    }
+
+    #[gpui::test]
+    fn the_field_exposes_the_option_its_owner_moved_to(cx: &mut TestAppContext) {
+        let (_, field, cx) = host(cx);
+        field.update(cx, |field, cx| field.set_active_option(Some(safari()), cx));
+        field.read_with(cx, |field, _| {
+            assert_eq!(field.exposed_active_option(), Some(&safari()));
+        });
+        field.update(cx, |field, cx| field.set_active_option(None, cx));
+        field.read_with(cx, |field, _| {
+            assert_eq!(field.exposed_active_option(), None);
+        });
+    }
+
+    #[gpui::test]
+    fn a_masked_field_exposes_no_option(cx: &mut TestAppContext) {
+        let (_, field, cx) = masked(cx);
+        field.update(cx, |field, cx| field.set_active_option(Some(safari()), cx));
+        field.read_with(cx, |field, _| {
+            assert_eq!(field.exposed_active_option(), None);
+        });
+    }
+
+    #[gpui::test]
+    fn setting_the_same_option_again_does_not_redraw(cx: &mut TestAppContext) {
+        let (_, field, cx) = host(cx);
+        field.update(cx, |field, cx| field.set_active_option(Some(safari()), cx));
+        let redraws = Rc::new(RefCell::new(0));
+        let counter = redraws.clone();
+        let _subscription =
+            cx.update(|_, cx| cx.observe(&field, move |_, _| *counter.borrow_mut() += 1));
+        field.update(cx, |field, cx| field.set_active_option(Some(safari()), cx));
+        assert_eq!(*redraws.borrow(), 0);
+        let mut mail = safari();
+        mail.key = "apps/mail".into();
+        field.update(cx, |field, cx| field.set_active_option(Some(mail), cx));
+        assert_eq!(*redraws.borrow(), 1);
     }
 
     // =========================================================

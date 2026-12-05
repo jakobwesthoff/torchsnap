@@ -3,36 +3,44 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! What the launcher tells assistive technology when the result list or
-//! its selection changes. Focus stays in the query field, and GPUI honours
-//! `aria_active_descendant` only for an ancestor of the focused node, so
-//! the selection is announced through a status node instead.
+//! its selection changes. Focus stays in the query field, so the field
+//! names the selected result as its active descendant
+//! ([`active_option`]). A status node says when nothing matched, as there
+//! is no result to name then.
 
 use gpui::{ElementId, InteractiveElement, Styled, div, px};
 use torchsnap_ui::a11y::{Accessible, Role};
+use torchsnap_ui::text::text_field::ActiveOption;
 
 use crate::ports::launcher::SourcedEntry;
 
-/// The sentence for the current list state: the selected entry with its
-/// position, or that nothing matched. `None` while the field is empty and
-/// nothing is listed, and while a search for a non-empty query has not
-/// finished, since "no results" would be premature.
+/// The selected result as the field's active option, spelled like the
+/// result row's own label with its position in the list. `None` without
+/// results.
+pub(super) fn active_option(entries: &[SourcedEntry], selected: usize) -> Option<ActiveOption> {
+    let entry = entries.get(selected)?;
+    let label = match &entry.subtitle {
+        Some(subtitle) => format!("{}, {subtitle}", entry.title),
+        None => entry.title.clone(),
+    };
+    Some(ActiveOption {
+        key: format!("{}/{}", entry.source, entry.id).into(),
+        label: label.into(),
+        position: selected + 1,
+        size: entries.len(),
+    })
+}
+
+/// "No results" once the search for a non-empty query finished and found
+/// nothing. `None` otherwise: while results are listed the active option
+/// speaks, and "no results" would be premature while the search runs or
+/// the field is empty.
 pub(super) fn announcement(
     entries: &[SourcedEntry],
-    selected: usize,
     query: &str,
     searching: bool,
-) -> Option<String> {
-    match entries.get(selected) {
-        Some(entry) => {
-            let position = format!("{} of {}", selected + 1, entries.len());
-            Some(match &entry.subtitle {
-                Some(subtitle) => format!("{}, {subtitle}, {position}", entry.title),
-                None => format!("{}, {position}", entry.title),
-            })
-        }
-        None if query.is_empty() || searching => None,
-        None => Some("No results".to_owned()),
-    }
+) -> Option<&'static str> {
+    (entries.is_empty() && !query.is_empty() && !searching).then_some("No results")
 }
 
 /// The announcement as a node without size. Its id carries a hash of the
@@ -74,29 +82,47 @@ mod tests {
     }
 
     #[test]
-    fn the_selected_entry_is_announced_with_its_position() {
+    fn the_selected_entry_is_the_active_option_with_its_position() {
         let entries = [entry("Safari", Some("Web browser")), entry("Mail", None)];
-        assert_eq!(
-            announcement(&entries, 0, "s", false).as_deref(),
-            Some("Safari, Web browser, 1 of 2")
+        let safari = active_option(&entries, 0).expect("an entry is selected");
+        assert_eq!(safari.label, "Safari, Web browser");
+        assert_eq!((safari.position, safari.size), (1, 2));
+        let mail = active_option(&entries, 1).expect("an entry is selected");
+        assert_eq!(mail.label, "Mail");
+        assert_eq!((mail.position, mail.size), (2, 2));
+        assert_ne!(safari.key, mail.key, "each result is a node of its own");
+    }
+
+    #[test]
+    fn the_same_title_from_two_sources_is_two_options() {
+        let mut other = entry("Safari", None);
+        other.source = "bookmarks".to_owned();
+        let entries = [entry("Safari", None), other];
+        assert_ne!(
+            active_option(&entries, 0).map(|option| option.key),
+            active_option(&entries, 1).map(|option| option.key)
         );
-        assert_eq!(
-            announcement(&entries, 1, "s", false).as_deref(),
-            Some("Mail, 2 of 2")
-        );
+    }
+
+    #[test]
+    fn nothing_listed_has_no_active_option() {
+        assert_eq!(active_option(&[], 0), None);
     }
 
     #[test]
     fn an_empty_result_for_a_query_says_so_once_the_search_finished() {
-        assert_eq!(
-            announcement(&[], 0, "zzz", false).as_deref(),
-            Some("No results")
-        );
-        assert_eq!(announcement(&[], 0, "zzz", true), None);
+        assert_eq!(announcement(&[], "zzz", false), Some("No results"));
+        assert_eq!(announcement(&[], "zzz", true), None);
+    }
+
+    #[test]
+    fn a_listed_result_is_not_announced_by_the_status() {
+        let entries = [entry("Safari", None)];
+        assert_eq!(announcement(&entries, "s", false), None);
     }
 
     #[test]
     fn an_empty_field_with_nothing_listed_announces_nothing() {
-        assert_eq!(announcement(&[], 0, "", false), None);
+        assert_eq!(announcement(&[], "", false), None);
     }
 }

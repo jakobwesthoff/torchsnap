@@ -27,9 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `actions` in the GPUI build.
 - The launcher footer hints are named for screen readers, such as
   "Command C, Copy", and the footer is a status area, in the GPUI build.
-- The GPUI launcher announces the selected result with its position, such
-  as "Safari, 1 of 12", and "No results" for a query without a match, to
-  screen readers.
+- The GPUI launcher's query field names the selected result with its
+  position, such as "Safari, 1 of 12", to screen readers while focus
+  stays in the field, and a status says "No results" for a query without
+  a match.
 - The GPUI developer console names each record row, its source and
   operation cells (which filter the list), the counter, the empty note
   and the "new" button for screen readers.
