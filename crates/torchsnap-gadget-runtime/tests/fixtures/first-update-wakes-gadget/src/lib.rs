@@ -39,7 +39,6 @@ impl QueryGuest for FirstUpdateWakesPlugin {
     fn describe() -> QueryInfo {
         QueryInfo {
             prefixes: Vec::new(),
-            props: Vec::new(),
         }
     }
 
@@ -48,7 +47,6 @@ impl QueryGuest for FirstUpdateWakesPlugin {
             results: None,
             inline: None,
             wake_gadget: false,
-            props: Vec::new(),
         }
     }
 }
@@ -103,7 +101,6 @@ impl GadgetEventsGuest for FirstUpdateWakesPlugin {
             subscriptions: Vec::new(),
             wake: Vec::new(),
             wake_gadget,
-            props: Vec::new(),
         })
     }
 
@@ -133,5 +130,5 @@ impl exports::torchsnap::gadget::ui::Guest for FirstUpdateWakesPlugin {
         Err("the fixture has no views".to_owned())
     }
 
-    fn close(_session: u64, _info: torchsnap::gadget::ui_types::CloseInfo) {}
+    fn close(_session: u64) {}
 }

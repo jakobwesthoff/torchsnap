@@ -12,24 +12,17 @@ pub(crate) fn wire_request(query: &str, prefix: Option<&str>) -> wit_query::Quer
     wit_query::QueryRequest {
         query: query.to_owned(),
         matched_prefix: prefix.map(str::to_owned),
-        props: Vec::new(),
     }
 }
 
 /// An update request as the tests of the SDK build it.
 pub(crate) fn wire_update(events: Vec<wit_events::GadgetEvent>) -> wit_events::UpdateRequest {
-    wit_events::UpdateRequest {
-        events,
-        props: Vec::new(),
-    }
+    wit_events::UpdateRequest { events }
 }
 
 /// A stats request as the tests of the SDK build it.
 pub(crate) fn wire_stats(item: impl Into<String>) -> wit_events::StatsRequest {
-    wit_events::StatsRequest {
-        item: item.into(),
-        props: Vec::new(),
-    }
+    wit_events::StatsRequest { item: item.into() }
 }
 
 /// `GadgetViews` without views, for the gadgets the SDK's own tests start

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::Value;
+use crate::ExtensionValue;
 
 #[test]
 fn every_effect_has_a_kebab_case_name_for_logs() {
@@ -62,10 +62,13 @@ fn each_constructor_yields_its_effect() {
         ),
         (Cmd::clear_problem(), Effect::ClearProblem),
         (
-            Cmd::extension("later", vec![Prop::new("n", Value::Int(3))]),
+            Cmd::extension(
+                "later",
+                vec![ExtensionArg::new("n", ExtensionValue::Int(3))],
+            ),
             Effect::Extension {
                 kind: "later".into(),
-                args: vec![Prop::new("n", Value::Int(3))],
+                args: vec![ExtensionArg::new("n", ExtensionValue::Int(3))],
             },
         ),
     ];
@@ -157,7 +160,7 @@ fn cancel_names_a_key_and_starts_nothing() {
     assert_eq!(tasks[0].kind(), TaskKind::Cancel);
 }
 
-fn ext(args: Vec<Prop>) -> Effect {
+fn ext(args: Vec<ExtensionArg>) -> Effect {
     Effect::Extension {
         kind: "later".into(),
         args,
@@ -166,15 +169,18 @@ fn ext(args: Vec<Prop>) -> Effect {
 
 #[test]
 fn an_extension_is_required_unless_it_is_marked_optional() {
-    let optional = |flag| vec![Prop::new("optional", Value::Flag(flag))];
+    let optional = |flag| vec![ExtensionArg::new("optional", ExtensionValue::Flag(flag))];
     assert_eq!(ext(Vec::new()).required_extension(), Some("later"));
     assert_eq!(ext(optional(false)).required_extension(), Some("later"));
     assert_eq!(ext(optional(true)).required_extension(), None);
     // The mark is a flag: the text "true" does not count.
-    let text = vec![Prop::new("optional", Value::Text("true".into()))];
+    let text = vec![ExtensionArg::new(
+        "optional",
+        ExtensionValue::Text("true".into()),
+    )];
     assert_eq!(ext(text).required_extension(), Some("later"));
     // Other arguments do not mark it.
-    let other = vec![Prop::new("n", Value::Int(1))];
+    let other = vec![ExtensionArg::new("n", ExtensionValue::Int(1))];
     assert_eq!(ext(other).required_extension(), Some("later"));
     assert_eq!(Effect::Dismiss.required_extension(), None);
     assert_eq!(Effect::ShowMessage("m".into()).required_extension(), None);

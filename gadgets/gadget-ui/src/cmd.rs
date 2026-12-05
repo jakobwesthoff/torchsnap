@@ -6,7 +6,7 @@ use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 
-use crate::Prop;
+use crate::ExtensionArg;
 use torchsnap_ui_kit::Key;
 
 /// A type with no values. `Cmd<Never>` is a command whose tasks deliver no
@@ -125,7 +125,7 @@ pub enum Effect {
     /// A kind the typed cases do not cover.
     Extension {
         kind: String,
-        args: Vec<Prop>,
+        args: Vec<ExtensionArg>,
     },
 }
 
@@ -138,9 +138,9 @@ impl Effect {
         let Effect::Extension { kind, args } = self else {
             return None;
         };
-        let optional = args
-            .iter()
-            .any(|arg| arg.name == "optional" && matches!(arg.value, crate::Value::Flag(true)));
+        let optional = args.iter().any(|arg| {
+            arg.name == "optional" && matches!(arg.value, crate::ExtensionValue::Flag(true))
+        });
         (!optional).then_some(kind.as_str())
     }
 
@@ -459,7 +459,7 @@ impl<M> Cmd<M> {
     /// not know `kind` drops this whole command, and with it every effect
     /// batched into it, unless `args` holds `optional` as a flag set to
     /// true: then only the extension goes.
-    pub fn extension(kind: impl Into<String>, args: Vec<Prop>) -> Self {
+    pub fn extension(kind: impl Into<String>, args: Vec<ExtensionArg>) -> Self {
         Self::of(vec![Effect::Extension {
             kind: kind.into(),
             args,

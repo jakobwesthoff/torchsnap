@@ -45,11 +45,11 @@ fn an_entry_for_a_test_is_built_from_its_three_texts() {
     assert_eq!(entry.title.as_deref(), Some("T"));
     assert_eq!(entry.description, None);
     assert_eq!(entry.favicon.as_deref(), Some("torchsnap-favicon://x"));
-    assert!(wit::CacheEntry::from(entry).props.is_empty());
+    assert_eq!(wit::CacheEntry::from(entry).title.as_deref(), Some("T"));
 }
 
 #[test]
-fn a_lookup_result_converts_both_ways_and_the_host_one_carries_no_props() {
+fn a_lookup_result_converts_both_ways() {
     for metadata in [
         Metadata::Found(CacheEntry::new(Some("T"), None, None)),
         Metadata::NoData,
@@ -57,9 +57,6 @@ fn a_lookup_result_converts_both_ways_and_the_host_one_carries_no_props() {
         Metadata::Pending,
     ] {
         let host = wit::LookupResult::from(metadata.clone());
-        if let wit::LookupResult::Hit(entry) = &host {
-            assert!(entry.props.is_empty());
-        }
         assert_eq!(Metadata::from(host), metadata);
     }
 }

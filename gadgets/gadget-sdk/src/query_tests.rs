@@ -120,7 +120,7 @@ fn a_response_without_results_encodes_to_nothing() {
     let (response, errors) = encode_response(QueryResponse::<Command>::nothing());
     assert!(response.results.is_none(), "no rows tree");
     assert!(response.inline.is_none(), "no inline tree");
-    assert!(response.props.is_empty(), "no wake");
+    assert!(!response.wake_gadget, "no wake");
     assert!(errors.is_empty());
 }
 

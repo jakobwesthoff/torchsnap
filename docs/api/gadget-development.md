@@ -2740,14 +2740,14 @@ gadget never loads.
 
 ## Host APIs (WIT imports)
 
-The `world gadget` block in `torchsnap-gadget.wit` imports fifteen
-interfaces of `torchsnap:host`: `props`, `logging`, `clipboard`,
+The `world gadget` block in `torchsnap-gadget.wit` imports fourteen
+interfaces of `torchsnap:host`: `logging`, `clipboard`,
 `sql-storage`, `frecency`, `settings`, `opener`, `requests`, `http`,
 `filesystem`, `assets`, `command`, `platform`, `path-resolver` and
 `website-metadata`, and four interfaces of `torchsnap:gadget`: the
 type-only `tree` and `ui-types`, `catalog`, whose `publish` the SDK calls
 for [catalog entries](#catalog-entries), and `ui-host`, whose `notify` is
-the SDK's `notify`. `props` is type-only. The interfaces that start work
+the SDK's `notify`. The interfaces that start work
 on a capability (`http`, `command` and `website-metadata`) have their own
 records, a `start` and a `take`; `requests` holds `start-sleep`, `cancel`
 and the types they share (ADR 0097).

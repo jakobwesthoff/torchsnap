@@ -594,6 +594,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- For gadget authors: no WIT record ends in `props: list<prop>` any more,
+  and the `prop` and `value` types of `tree` and the type-only host
+  interface `props` are gone. Before 1.0 a new datum takes a typed field;
+  the property lists come back in the release that freezes the API. The
+  data that travelled as props has fields of its own: `collection-state`
+  has `visible: option<item-range>` (`start` and `count` of the items on
+  screen) and `host-state` has `images-missing: list<string>`. `ui.close`
+  takes the session id alone, as `close-info` held only `props`. The
+  arguments of an `extension` are `extension-arg` with an
+  `extension-value`, and in the Rust model crate `Prop` and `Value` are
+  `ExtensionArg` and `ExtensionValue`. Gadgets rebuild against the new
+  WIT.
+
 - For gadget authors: every limit constant says what it limits as
   `MAX_<WHAT>_<UNIT>`, and a floor as `MIN_<WHAT>_<UNIT>`. In the SDK's
   `limits` module `FILE_READ_BYTES`, `HTTP_BODY_BYTES`, `SQL_RESULT_BYTES`,
@@ -821,8 +834,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   relative path and `clipboard-error` has `permission-denied` for a rule
   the host does not enforce yet. File reads say when a file is not
   downloaded, too large or not a file. The records of HTTP, commands,
-  files, website metadata and frecency end in `props`, a list of
-  properties that a host or a gadget ignores when it does not know them.
+  files, website metadata and frecency carry no property list.
   `file-metadata.size` is `size-bytes`, the log duration is `duration-us`
   and `frecency-item.item-id` is `key`. A command result says when its
   output may be incomplete. `frecency.top-items` reads the result list or

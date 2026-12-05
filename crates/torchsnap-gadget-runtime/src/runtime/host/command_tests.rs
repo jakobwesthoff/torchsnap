@@ -39,7 +39,6 @@ fn a_command_that_ran_writes_a_trace_record() {
         exit_code: Some(0),
         signal: None,
         output_incomplete: false,
-        props: vec![],
         stdout: b"/tmp\n".to_vec(),
         stderr: Vec::new(),
     });
@@ -132,7 +131,6 @@ fn a_command_with_incomplete_output_writes_a_warn_record_that_says_so() {
         exit_code: Some(0),
         signal: None,
         output_incomplete: false,
-        props: vec![],
         stdout: b"done\n".to_vec(),
         stderr: Vec::new(),
     });

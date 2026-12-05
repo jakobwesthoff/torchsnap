@@ -117,7 +117,6 @@ impl From<HttpResponse> for wit::HttpResponse {
             status: response.status,
             headers: response.headers,
             body: response.body,
-            props: Vec::new(),
         }
     }
 }
@@ -227,7 +226,6 @@ impl Request {
                 .map(|timeout| u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX)),
             max_body_bytes: self.max_body_bytes,
             insecure_tls: self.insecure_tls,
-            props: Vec::new(),
         }
     }
 }

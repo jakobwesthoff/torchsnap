@@ -43,7 +43,6 @@ impl GadgetEventsGuest for Images {
             subscriptions: Vec::new(),
             wake: Vec::new(),
             wake_gadget: false,
-            props: Vec::new(),
         })
     }
 
@@ -97,7 +96,6 @@ impl QueryGuest for Images {
     fn describe() -> QueryInfo {
         QueryInfo {
             prefixes: Vec::new(),
-            props: Vec::new(),
         }
     }
 
@@ -106,7 +104,6 @@ impl QueryGuest for Images {
             results: None,
             inline: Some(inline_view()),
             wake_gadget: false,
-            props: Vec::new(),
         }
     }
 }
@@ -119,7 +116,6 @@ fn answer(render: Option<Tree>, images: Vec<ImageBytes>) -> ViewUpdate {
         subscriptions: Vec::new(),
         wake: Vec::new(),
         wake_gadget: false,
-        props: Vec::new(),
     }
 }
 
@@ -132,7 +128,6 @@ impl UiGuest for Images {
                 title: None,
                 prefix: None,
                 record_frecency: false,
-                props: Vec::new(),
             })
             .collect()
     }
@@ -160,5 +155,5 @@ impl UiGuest for Images {
         Ok(answer(None, Vec::new()))
     }
 
-    fn close(_session: u64, _info: torchsnap::gadget::ui_types::CloseInfo) {}
+    fn close(_session: u64) {}
 }

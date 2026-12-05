@@ -24,7 +24,7 @@ effects, the events of `gadget-events`, and ancillary settings shapes.
 | Concept | WIT (guest-visible) | Host Rust |
 |---|---|---|
 | Tree | `tree.tree`, a `string` of JSON | `TreeJson` (`torchsnap-gadget-ui`, `wire.rs`) |
-| Property list of a record that grows | `tree.prop`, `tree.value` | `Prop`, `Value` (`torchsnap-gadget-ui`) |
+| Argument of an extension | `ui-types.extension-arg`, `ui-types.extension-value` | `ExtensionArg`, `ExtensionValue` (`torchsnap-gadget-ui`) |
 | Answer to a query | `query.query-response` | `Option<GadgetResponse>` |
 | Rows of a query answer | a tree `{"items": [...]}` in `query-response.results` | `ScoredEntry` |
 | Inline view | an inline tree in `query-response.inline` | `InlineTree`, then `InlineOffer`, `InlineAnswer` |
@@ -186,8 +186,8 @@ leaves the previous entries in place and writes a `gadget.catalog` warn
 record; it never traps the call. `publish` answers with a
 `publish-outcome`: `accepted` (the host took the catalog), `cut` (how
 many items past the cap of 512 the host cut, zero for a refused
-catalog), `reason` (why the host refused it, `none` when it took it)
-and `props`. Native gadgets return `Vec<CatalogEntry>` from
+catalog) and `reason` (why the host refused it, `none` when it took it).
+Native gadgets return `Vec<CatalogEntry>` from
 `entries()`.
 
 The host runs nucleo fuzzy matching against `title + keywords` of every
@@ -207,19 +207,16 @@ routes by until the gadget is disabled.
 record query-request {
   query: string,
   matched-prefix: option<string>,  // one of query-info.prefixes, when the query came behind it
-  props: list<prop>,
 }
 
 record query-info {
   prefixes: list<string>,
-  props: list<prop>,
 }
 
 record query-response {
   results: option<tree>,   // a tree {"items": [...]}
   inline: option<tree>,    // an InlineTree {"key", "title", "score", "actions", "content"}; needs the inline-view permission
   wake-gadget: bool,       // call gadget-events.update again
-  props: list<prop>,
 }
 ```
 
@@ -313,7 +310,7 @@ the gadget's view in the result list's place, or says
 point is in the author guide,
 [Effects](../api/gadget-development.md#effects).
 
-`view-request` carries `view`, `argument`, `query` and `props`; the
+`view-request` carries `view`, `argument` and `query`; the
 launcher opens the view with the argument and the query (ADR 0101).
 
 A failure of the call itself (an `err` from `update`, a trap, a call
@@ -330,7 +327,7 @@ stats: func(request: stats-request) -> result<tree, string>;
 ```
 
 `update` gets every event that waited, oldest first, in an
-`update-request { events, props }`. The host calls it once with no events
+`update-request { events }`. The host calls it once with no events
 right after `query.describe`, for the effects of the start and the first
 subscription list.
 
@@ -351,7 +348,6 @@ record gadget-update {
   subscriptions: list<subscription>, // the gadget's subscriptions from now on
   wake: list<session-id>,
   wake-gadget: bool,                 // tasks are still ready: call update again
-  props: list<prop>,
 }
 ```
 
@@ -360,14 +356,14 @@ Tasks of the gadget itself are announced by `wake-gadget`, which also
 says that gadget-scope tasks are still ready after the SDK's round bound.
 
 `stats` answers a settings page `stats` item. The request holds
-`item`, the item's `id`, and `props`, and the answer is a display-only tree of
+`item`, the item's `id`, and the answer is a display-only tree of
 primitives. The SDK's `StatsReply` writes its rows as the kit's `facts`
 laid out in rows, one fact a row.
 
 ### Subscriptions
 
 ```wit
-record timer { key: string, interval-ms: u32, props: list<prop> }
+record timer { key: string, interval-ms: u32 }
 
 variant subscription {
   every(timer),
@@ -385,20 +381,14 @@ extension kinds are dropped with a warn record (`crates/torchsnap-gadget-runtime
 
 ### Open records
 
-`extension { kind, args: list<prop> }` carries a kind that a typed case
-does not cover, and several records end in `props: list<prop>` so they
-can grow (ADR 0096). A `prop` is a `name` and a `value` of the `tree`
-interface (`text`, `int`, `float`, `flag`, `texts`, `ints`, `floats`,
-`data`). The records of the host package end in `props` too,
-with the host package's own `prop` (`text`, `int`, `float`, `flag`,
-`texts`, `data`), since a package may not use another package's types:
-`http-request`, `http-response`, `command-options`, `command-result`,
-`file-metadata`, `cache-entry` and `frecency-item`. A host ignores a
-property it does not know, and so does a gadget. The host writes a warn
-record for the `props` of an `open-view` request it gets (`outcome_of`
-in `crates/torchsnap-gadget-runtime/src/bindings.rs`) and drops an extension subscription with a warn
-record; the SDK drops an extension event with a warn record
-(`adapter.rs` `decode_event`).
+`extension { kind, args: list<extension-arg> }` carries a kind that a
+typed case does not cover. An `extension-arg` is a `name` and a `value`
+(`text`, `int`, `float`, `flag`, `texts`, `ints`, `floats`, `data`). No
+record carries a property list: before 1.0, new data takes a typed field
+of its own, and the records that may grow gain a `props` list in the
+release that freezes the API (ADR 0096). The host drops an extension
+subscription with a warn record; the SDK drops an extension event with a
+warn record (`adapter.rs` `decode_event`).
 
 Every error variant of the host package ends in `other(string)`, the case
 for a failure no other case names.
@@ -412,7 +402,7 @@ The `ui` export of `torchsnap-gadget.wit` carries a gadget's views (ADR
 describe: func() -> list<view-info>;
 open: func(session: session-id, request: open-request) -> result<view-update, string>;
 update: func(session: session-id, events: list<event>, state: host-state) -> result<view-update, string>;
-close: func(session: session-id, info: close-info);
+close: func(session: session-id);
 ```
 
 `describe` runs once after `enable` and `query.describe`, before
@@ -430,8 +420,8 @@ queues a message for one session of the gadget, or for all of them with
 `open-request` holds the `view` name, the `argument` of the
 `view-request` that opened it, the launcher's `query`, a
 `collection-state` for each collection the host wants an excerpt of
-first, and `props`; a collection left out starts at its first items with
-nothing selected. `close-info` holds `props`. `host-state` carries what
+first; a collection left out starts at its first items with nothing
+selected. `host-state` carries what
 the host owns for the next tree:
 
 | Field | Meaning |
@@ -440,8 +430,8 @@ the host owns for the next tree:
 | `collections` | One `collection-state` per list or grid the host asks about, named by its `key-path`: the keys of its keyed ancestors and its own, joined by `/`, each with `%`, `/` and `#` written as `%25`, `%2F` and `%23`. |
 | `collection-state.start`, `count` | The first item the host wants and how many from there, counted in items. Section headers are not counted. |
 | `collection-state.selected` | The key of the selected item, if one is selected. |
-| `collection-state.props` `visible-start`, `visible-count` | The items the launcher shows now, which the SDK sends the images of first. |
-| `props` `images-missing` | Image keys whose bytes reached the host and were dropped there, which the SDK sends again. |
+| `collection-state.visible` | An `item-range` (`start`, `count`, counted in items) of the items the launcher shows now, which the SDK sends the images of first. `none` in an `open-request`, where the host has laid nothing out. |
+| `images-missing` | Image keys whose bytes reached the host and were dropped there, which the SDK sends again. |
 
 An `event` is `query-changed`, `selection-changed` (a `selection`: the
 key path of the stop and the key of the selected actionable or row, or

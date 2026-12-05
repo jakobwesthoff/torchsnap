@@ -4,6 +4,7 @@
 
 use super::*;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_host_api::views::CollectionExcerpt;
 
 /// `trapped_because` for a call that hit no bound.
 fn trapped(op: &Operation, step: &'static str, trap: wasmtime::Error) -> anyhow::Error {
@@ -385,8 +386,7 @@ fn the_idle_hook_runs_when_the_last_of_two_overlapping_calls_ends() {
 // ---- what the host tells a view's update -------------------
 
 #[test]
-fn the_images_the_host_did_not_keep_ride_on_the_host_state_as_a_prop() {
-    use crate::bindings::torchsnap::gadget::tree::Value;
+fn the_images_the_host_did_not_keep_ride_on_the_host_state() {
     let host = HostView {
         images_missing: vec!["a".to_owned(), "b".to_owned()],
         ..HostView::default()
@@ -394,21 +394,66 @@ fn the_images_the_host_did_not_keep_ride_on_the_host_state_as_a_prop() {
 
     let state = host_state(&host);
 
-    assert_eq!(state.props.len(), 1);
-    assert_eq!(state.props[0].name, "images-missing");
-    assert!(matches!(
-        &state.props[0].value,
-        Value::Texts(keys) if keys == &["a".to_owned(), "b".to_owned()]
-    ));
+    assert_eq!(state.images_missing, ["a", "b"]);
 }
 
 #[test]
-fn a_view_with_all_its_images_has_no_images_missing_prop() {
+fn a_view_with_all_its_images_has_no_images_missing() {
     let state = host_state(&HostView::default());
 
-    assert!(state.props.is_empty());
+    assert!(state.images_missing.is_empty());
     assert!(!state.resend);
     assert!(state.collections.is_empty());
+}
+
+#[test]
+fn an_excerpt_carries_the_items_on_screen_as_a_start_and_a_count() {
+    let host = HostView {
+        excerpts: vec![CollectionExcerpt {
+            key_path: "list".to_owned(),
+            start: 10,
+            count: 40,
+            selected: Some("k".to_owned()),
+            visible: 1_000..1_070,
+        }],
+        ..HostView::default()
+    };
+
+    let state = host_state(&host);
+
+    let [collection] = state.collections.as_slice() else {
+        panic!("one collection expected");
+    };
+    assert_eq!(collection.key_path, "list");
+    assert_eq!((collection.start, collection.count), (10, 40));
+    assert_eq!(collection.selected.as_deref(), Some("k"));
+    let visible = collection
+        .visible
+        .as_ref()
+        .expect("the host knows the items on screen");
+    assert_eq!((visible.start, visible.count), (1_000, 70));
+}
+
+#[test]
+fn an_empty_visible_range_is_a_count_of_zero_not_a_missing_range() {
+    let host = HostView {
+        excerpts: vec![CollectionExcerpt {
+            key_path: "list".to_owned(),
+            start: 0,
+            count: 40,
+            selected: None,
+            visible: 5..5,
+        }],
+        ..HostView::default()
+    };
+
+    let state = host_state(&host);
+
+    let visible = state.collections[0]
+        .visible
+        .as_ref()
+        .expect("a range is sent");
+    assert_eq!((visible.start, visible.count), (5, 0));
 }
 
 // ---- view calls through built fixtures ---------------------

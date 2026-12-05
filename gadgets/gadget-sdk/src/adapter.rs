@@ -74,7 +74,6 @@ pub fn describe<G: Gadget>() -> wit_query::QueryInfo {
             .iter()
             .map(|prefix| (*prefix).to_owned())
             .collect(),
-        props: Vec::new(),
     }
 }
 
@@ -88,7 +87,6 @@ pub fn gadget_events_stats<G: Gadget>(
 pub fn gadget_events_update<G: Gadget>(
     request: wit_events::UpdateRequest,
 ) -> Result<wit_events::GadgetUpdate, String> {
-    // The request's props are room for what later versions add.
     let events = request.events;
     let alone = events.len() == 1;
     let mut effects = runtime::take_held_effects();
@@ -152,7 +150,6 @@ pub fn gadget_events_update<G: Gadget>(
         subscriptions,
         wake: executor::woken(executor::Owner::Gadget).0,
         wake_gadget: more,
-        props: Vec::new(),
     })
 }
 

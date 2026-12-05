@@ -696,7 +696,7 @@ fn an_action_that_asks_for_dismiss_answers_the_host_with_that_effect() {
 fn the_calls_of_a_gadget_that_is_not_started_answer_neutrally() {
     fakes_fresh();
     let answer = adapter::query::<Counter>(crate::test_support::wire_request("q", None));
-    assert!(answer.results.is_none() && answer.inline.is_none() && answer.props.is_empty());
+    assert!(answer.results.is_none() && answer.inline.is_none() && !answer.wake_gadget);
     assert!(
         Fakes::current().published_catalogs().is_empty(),
         "a gadget that is not started publishes nothing"
@@ -801,18 +801,17 @@ fn define_gadget_without_views_describes_none_and_refuses_open() {
         argument: None,
         query: String::new(),
         collections: Vec::new(),
-        props: Vec::new(),
     };
     let opened = <CounterWiring as UiGuest>::open(1, request);
     assert_eq!(opened.err().as_deref(), Some("the gadget has no views"));
     let state = HostState {
         resend: false,
         collections: Vec::new(),
-        props: Vec::new(),
+        images_missing: Vec::new(),
     };
     let updated = <CounterWiring as UiGuest>::update(1, Vec::new(), state);
     assert_eq!(updated.err().as_deref(), Some("the gadget has no views"));
-    <CounterWiring as UiGuest>::close(1, crate::wit_ui_types::CloseInfo { props: Vec::new() });
+    <CounterWiring as UiGuest>::close(1);
     assert!(
         seen().is_empty(),
         "no call reached the gadget: {:?}",

@@ -53,7 +53,7 @@ records.
 `torchsnap:host` holds the 14 services a gadget imports (`logging`,
 `clipboard`, `sql-storage`, `frecency`, `settings`, `opener`, `requests`,
 `http`, `filesystem`, `assets`, `command`, `platform`, `path-resolver`,
-`website-metadata`) and the type-only `props`. It lives in
+`website-metadata`). It lives in
 `gadgets/gadget-sdk/wit/deps/host/` and uses no gadget type.
 `torchsnap:gadget` holds `tree`, `ui-types`, `catalog`, `ui-host`,
 `lifecycle`, `gadget-events`, `query` and `ui`, and the `gadget` world.
@@ -78,8 +78,8 @@ warn record per call that dropped some.
 
 **The interface gate fails closed.** It judges every import by package and
 interface, for every `torchsnap:*` package, and skips only `wasi:`
-imports. It lets through the type-only `props` and `logging`, `platform`,
-`assets`, `requests`, `settings` and `frecency`. It requires the
+imports. It lets through `logging`, `platform`, `assets`, `requests`,
+`settings` and `frecency`. It requires the
 capability of the same name for the other eight host services
 (`clipboard`, `sql-storage`, `opener`, `filesystem`, `path-resolver`,
 `http`, `command`, `website-metadata`) and refuses every other name. A
@@ -102,13 +102,14 @@ wasmtime compares case counts exactly. So:
   major they only grow (ADR 106).
 - Typed lists of events, effects and subscriptions carry an `extension`
   case from the first release. A kind added later travels as an
-  extension with a kind name and properties, and a gadget receives it
+  extension with a kind name and arguments, and a gadget receives it
   only when it asked for it.
-- Records that may grow end in `props: list<prop>`. The records of the
-  host package that gadgets receive, such as `http-response` and
-  `frecency-item`, end in `props` too (ADR 104).
-- The closed types that remain are those that never grow: the property
-  value kinds, `logging.level` and `sql-value`.
+- Records that may grow end in `props: list<prop>` from 1.0 on, the
+  records of the host package that gadgets receive, such as
+  `http-response` and `frecency-item`, included. Before 1.0 a record has no
+  such list, and new data takes a typed field of its own.
+- The closed types that remain are those that never grow: the value
+  kinds of an extension argument, `logging.level` and `sql-value`.
 
 **Both packages stay at 0.x until the third-party readiness step.** Each
 step that changes a package's WIT takes that package's next `0.x` minor.

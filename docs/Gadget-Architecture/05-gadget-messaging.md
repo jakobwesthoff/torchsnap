@@ -91,7 +91,6 @@ stats: func(request: stats-request) -> result<tree, string>;
 
 record stats-request {
   item: string,            // the `id` of the settings page item
-  props: list<prop>,
 }
 ```
 

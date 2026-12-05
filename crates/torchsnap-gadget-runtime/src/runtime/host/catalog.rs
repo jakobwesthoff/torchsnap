@@ -31,7 +31,6 @@ impl bindings::torchsnap::gadget::catalog::Host for GadgetState {
                 accepted: false,
                 cut: 0,
                 reason: Some("the instance keeps no catalog".to_owned()),
-                props: Vec::new(),
             };
         };
         let outcome = catalog.replace(&TreeJson::from_json(entries), self.current_op);
@@ -39,7 +38,6 @@ impl bindings::torchsnap::gadget::catalog::Host for GadgetState {
             accepted: outcome.accepted,
             cut: outcome.cut,
             reason: outcome.reason,
-            props: Vec::new(),
         }
     }
 }

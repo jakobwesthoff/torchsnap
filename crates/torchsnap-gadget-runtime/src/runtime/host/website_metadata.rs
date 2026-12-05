@@ -119,7 +119,6 @@ impl From<LookupResult> for bindings::torchsnap::host::website_metadata::LookupR
                     EntryIcon::AssetIcon(reference) => Some(reference),
                     _ => None,
                 },
-                props: Vec::new(),
             }),
             LookupResult::ReachableNoData => WitResult::ReachableNoData,
             LookupResult::Unreachable => WitResult::Unreachable,

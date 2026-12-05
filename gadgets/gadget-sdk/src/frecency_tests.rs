@@ -10,10 +10,9 @@ fn an_item_is_built_from_its_key_and_score() {
 }
 
 #[test]
-fn an_item_converts_both_ways_and_the_host_one_carries_no_props() {
+fn an_item_converts_both_ways() {
     let wit = crate::torchsnap::host::frecency::FrecencyItem::from(FrecencyItem::new("a", 9));
     assert_eq!((wit.key.as_str(), wit.score), ("a", 9));
-    assert!(wit.props.is_empty());
     assert_eq!(FrecencyItem::from(wit), FrecencyItem::new("a", 9));
 }
 

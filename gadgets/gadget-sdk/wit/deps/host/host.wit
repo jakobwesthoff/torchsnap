@@ -6,34 +6,11 @@
 /// `sql-storage`, `opener`, `filesystem`, `path-resolver`, `http`, `command`
 /// and `website-metadata` are gated by the gadget's manifest: a gadget that
 /// imports one without its grant is refused at load. `logging`, `platform`,
-/// `assets`, `requests`, `settings`, `frecency` and the type-only `props`
-/// are open to every gadget.
+/// `assets`, `requests`, `settings` and `frecency` are open to every
+/// gadget.
 package torchsnap:host@0.12.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
-/// The properties a host record may grow. A record that ends in `props`
-/// can gain a property in a later minor version without a new field: a
-/// host ignores a property it does not know, and a gadget ignores one it
-/// does not know. Type-only, like `tree`'s `prop`; the host package has
-/// its own copy, as a package may not use another package's types.
-interface props {
-  /// The value of a property.
-  variant value {
-    text(string),
-    int(s64),
-    float(f64),
-    flag(bool),
-    texts(list<string>),
-    data(list<u8>),
-  }
-
-  /// One named property of a record.
-  record prop {
-    name: string,
-    value: value,
-  }
-}
-
 interface logging {
   /// Severity of a record.
   enum level {
@@ -217,15 +194,12 @@ interface sql-storage {
 /// cannot read other gadgets' frecency data, same guarantee
 /// as the `settings` interface.
 interface frecency {
-  use props.{prop};
-
   /// A single item with its computed frecency score. `key` is the key
   /// the gadget's tree gave the item. `score` is opaque: gadgets should
   /// treat it as a relative ordering key, not an absolute magnitude.
   record frecency-item {
     key: string,
     score: u32,
-    props: list<prop>,
   }
 
   /// Whether frecency tracking is currently enabled. When
@@ -382,8 +356,6 @@ interface opener {
 /// have no async runtime, and the host scheduler keeps other
 /// gadgets responsive while one gadget waits on a read.
 interface filesystem {
-  use props.{prop};
-
   /// Error variants for `read`, `metadata` and the others of this
   /// interface: one variant per semantic category, and `other` for what no
   /// category names.
@@ -428,7 +400,6 @@ interface filesystem {
     size-bytes: u64,
     modified-unix-ms: s64,
     is-symlink: bool,
-    props: list<prop>,
   }
 
   /// Read the full contents of `path`. Resolves symlinks; the real
@@ -621,7 +592,6 @@ interface requests {
 /// load.
 interface website-metadata {
   use requests.{request-id, start-error};
-  use props.{prop};
 
   /// Cached metadata payload.
   record cache-entry {
@@ -631,7 +601,6 @@ interface website-metadata {
     /// `torchsnap-favicon://` URL, to use as an `asset-icon`. `none` when
     /// the site has no favicon.
     favicon: option<string>,
-    props: list<prop>,
   }
 
   /// Result of a lookup. `pending` is only ever returned by `lookup`
@@ -687,7 +656,6 @@ interface website-metadata {
 /// event names the id and `take` reads the outcome (see `requests`).
 interface http {
   use requests.{request-id, start-error};
-  use props.{prop};
 
   /// HTTP method. The six common methods are named variants; `other(string)`
   /// covers non-standard methods (WebDAV, etc.) without exposing the common
@@ -718,7 +686,6 @@ interface http {
     timeout-ms: option<u32>,
     max-body-bytes: option<u64>,
     insecure-tls: bool,
-    props: list<prop>,
   }
 
   /// The HTTP response returned to a WASM gadget. Status `100` to `599`
@@ -729,7 +696,6 @@ interface http {
     status: u16,
     headers: list<tuple<string, string>>,
     body: list<u8>,
-    props: list<prop>,
   }
 
   /// Transport-level errors of an HTTP request. Each variant covers a single
@@ -809,7 +775,6 @@ interface http {
 /// ```
 interface command {
   use requests.{request-id, start-error};
-  use props.{prop};
 
   /// Per-call options. All fields except `args` are optional; omitted
   /// fields fall back to the rule's `[[permissions.command]]` defaults
@@ -843,7 +808,6 @@ interface command {
     /// unset. Cut to the matching rule's `max-output-bytes` and to
     /// 64 MiB.
     max-output-bytes: option<u64>,
-    props: list<prop>,
   }
 
   /// Result of a successful spawn.
@@ -861,7 +825,6 @@ interface command {
     /// 500 ms drain grace ended. `stdout` and `stderr` hold what was read
     /// until then.
     output-incomplete: bool,
-    props: list<prop>,
   }
 
   /// What `take` gives when a started command did not finish with a

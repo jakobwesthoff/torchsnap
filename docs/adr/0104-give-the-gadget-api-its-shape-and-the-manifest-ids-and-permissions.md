@@ -10,7 +10,7 @@ Amends [32. WASM plugin scheduled tasks via host-managed cron scheduler](0032-wa
 
 Amends [33. WASM plugin bridge owns instance lifecycle with compile-at-load and instantiate-on-enable](0033-wasm-plugin-bridge-owns-instance-lifecycle-with-compile-at-load-and-instantiate-on-enable.md) (`[schedules.<id>]`)
 
-Amends [38. WASM plugin HTTP API](0038-wasm-plugin-http-api.md) (`max-body-bytes`, the records of `http`, `props`)
+Amends [38. WASM plugin HTTP API](0038-wasm-plugin-http-api.md) (`max-body-bytes`, the records of `http`)
 
 Amends [39. WASM plugin assets API](0039-wasm-plugin-assets-api.md) (`io`, `other`)
 
@@ -33,16 +33,16 @@ are at 0.12.0 and each minor refuses the previous minor's gadgets (ADR 96).
 prefixes (`query-info`), and `query.answer` takes a `query-request` and returns
 a `query-response`. `gadget-events.describe`, `gadget-info` and `stat-row` are
 gone. `gadget-events.update`, `gadget-events.stats` and `ui.close` take request
-records (`update-request`, `stats-request`, `close-info`). A settings `stats`
-item answers with a `ts.facts` tree. A tree has no `root` field: its first node
-is the root. A timer is `{ key, interval-ms, props }`. The effect `close` is
+records (`update-request`, `stats-request`); `ui.close` takes the session id
+alone. A settings `stats` item answers with a `ts.facts` tree. A tree has no `root` field: its first node
+is the root. A timer is `{ key, interval-ms }`. The effect `close` is
 `close-view` and `refresh-search` is `rerun-query`.
 
 **Effects and the catalog.** A call's effects travel as one list per command
 (`list<list<effect>>`), and a command that holds an extension the host cannot
 honour and that is not marked optional is dropped as a whole, with one
 aggregated record per call. `catalog.publish` returns `publish-outcome` with
-`accepted`, `cut`, `reason` and `props`.
+`accepted`, `cut` and `reason`.
 
 **Requests by capability.** `requests` keeps `request-id`, `start-error`,
 `start-sleep(duration-ms)` and `cancel`. `http` and `command` are interfaces
@@ -68,10 +68,12 @@ gate refuses the import of a gadget without the grant. A command result has
 error and no trap. SQLite's limits on the shape of a statement are an
 `invalid-statement`.
 
-**Properties on host records.** The type-only interface `torchsnap:host/props`
-has `prop`. `http-request`, `http-response`, `command-options`,
-`command-result`, `file-metadata`, `cache-entry` and `frecency-item` end in
-`props`. A host ignores a property it does not know and so does a gadget.
+**No property lists before 1.0.** No record ends in `props: list<prop>`, and
+the types `prop` and `value` and the host interface `props` are gone. The
+items on screen of a collection are `collection-state.visible`, an
+`item-range` of `start` and `count`, and the image keys the host dropped are
+`host-state.images-missing`. The arguments of an `extension` are
+`extension-arg` records with an `extension-value`.
 
 **Units and verbs.** Names carry their unit: `duration-ms`, `interval-ms`,
 `max-body-bytes`, `size-bytes`, `duration-us`. The filesystem calls are `read`,

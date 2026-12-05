@@ -36,7 +36,6 @@ fn request(url: &str) -> HttpRequest {
         timeout_ms: None,
         max_body_bytes: None,
         insecure_tls: false,
-        props: Vec::new(),
     }
 }
 
@@ -48,7 +47,6 @@ fn command_options() -> CommandOptions {
         stdin: None,
         timeout_ms: None,
         max_output_bytes: None,
-        props: Vec::new(),
     }
 }
 

@@ -171,7 +171,6 @@ fn a_metadata_size_is_in_bytes() {
     });
     assert_eq!(metadata.size_bytes, 12);
     assert_eq!(metadata.modified_unix_ms, 3);
-    assert!(metadata.props.is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]

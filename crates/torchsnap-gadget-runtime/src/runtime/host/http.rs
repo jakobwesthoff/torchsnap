@@ -123,7 +123,6 @@ impl From<HttpResponse> for bindings::torchsnap::host::http::HttpResponse {
             status: r.status,
             headers: r.headers,
             body: r.body,
-            props: Vec::new(),
         }
     }
 }

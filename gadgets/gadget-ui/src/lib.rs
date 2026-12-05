@@ -22,12 +22,12 @@ mod encode;
 #[cfg(test)]
 mod encode_tests;
 pub mod excerpt;
+mod extension_arg;
 pub mod filter;
 #[cfg(test)]
 mod filter_tests;
 pub mod highlight;
 mod item;
-mod prop;
 mod sub;
 #[cfg(test)]
 mod surface_tests;
@@ -44,8 +44,8 @@ pub use encode::{
     DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_inline, encode_results,
     encode_tree,
 };
+pub use extension_arg::{ExtensionArg, ExtensionValue};
 pub use item::{ItemParts, QueryResponse, Scored};
-pub use prop::{Prop, Value};
 pub use sub::{Sub, SubEntry, Timer};
 pub use view::{Event, OpenRequest, Selection, Surface, View, ViewInfo};
 

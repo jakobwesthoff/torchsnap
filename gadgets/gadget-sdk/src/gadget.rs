@@ -210,8 +210,7 @@ impl QueryRequest {
         self
     }
 
-    /// The request as the host sent it. Its `props` are room for what
-    /// later versions add, and this SDK reads none.
+    /// The request as the host sent it.
     pub(crate) fn from_wit(request: crate::wit_query::QueryRequest) -> Self {
         Self {
             query: request.query,

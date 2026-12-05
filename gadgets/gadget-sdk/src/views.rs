@@ -40,7 +40,8 @@ use torchsnap_gadget_ui::excerpt::{self, Asks, Cut, ExcerptAsk};
 use torchsnap_gadget_ui::limits::{MAX_IMAGE_BYTES, MAX_LIVE_IMAGE_BYTES};
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui::{
-    Cmd, Effect, Event, OpenRequest, Prop, SelectTarget, Selection, Surface, Value, View, ViewInfo,
+    Cmd, Effect, Event, ExtensionArg, ExtensionValue, OpenRequest, SelectTarget, Selection,
+    Surface, View, ViewInfo,
 };
 
 use crate::executor::Owner;
@@ -81,7 +82,10 @@ const MAX_REPLIES: usize = 16;
 /// gadget-scope call that follows.
 pub fn to_gadget<G: Gadget, M>(message: G::Msg) -> Cmd<M> {
     match data::encode(&message) {
-        Ok(json) => Cmd::extension(TO_GADGET, vec![Prop::new("message", Value::Text(json))]),
+        Ok(json) => Cmd::extension(
+            TO_GADGET,
+            vec![ExtensionArg::new("message", ExtensionValue::Text(json))],
+        ),
         Err(error) => {
             crate::warn!("Dropped a to_gadget message: it does not encode ({error})");
             Cmd::none()
@@ -106,7 +110,7 @@ impl<M: Serialize> ThenReply<M> for Cmd<M> {
                 self,
                 Cmd::extension(
                     TO_GADGET_REPLY,
-                    vec![Prop::new("message", Value::Text(json))],
+                    vec![ExtensionArg::new("message", ExtensionValue::Text(json))],
                 ),
             ]),
             Err(error) => {
@@ -251,7 +255,6 @@ impl Answer {
             subscriptions: self.subscriptions,
             wake: self.wake,
             wake_gadget: self.wake_gadget,
-            props: Vec::new(),
         }
     }
 }
@@ -271,9 +274,9 @@ fn split<M>(cmd: Cmd<M>) -> Split<M> {
     let mut effects = Vec::new();
     let mut to_gadget = Vec::new();
     let mut replies = Vec::new();
-    let messages = |args: Vec<Prop>| {
-        args.into_iter().filter_map(|prop| match prop.value {
-            Value::Text(json) if prop.name == "message" => Some(json),
+    let messages = |args: Vec<ExtensionArg>| {
+        args.into_iter().filter_map(|arg| match arg.value {
+            ExtensionValue::Text(json) if arg.name == "message" => Some(json),
             _ => None,
         })
     };
@@ -560,15 +563,15 @@ fn send_images<V: View>(
 }
 
 /// The excerpt of each collection the host names in `collections`, with
-/// the items on screen its props carry.
+/// the items on screen.
 fn excerpts_of(collections: &[wit::CollectionState]) -> Vec<ExcerptAsk> {
     collections
         .iter()
         .map(|collection| {
-            let visible = int_prop(&collection.props, "visible-start").and_then(|start| {
-                let count = int_prop(&collection.props, "visible-count")?;
-                Some(start..start.saturating_add(count))
-            });
+            let visible = collection
+                .visible
+                .as_ref()
+                .map(|range| range.start..range.start.saturating_add(range.count));
             ExcerptAsk {
                 key_path: collection.key_path.clone(),
                 start: collection.start,
@@ -605,7 +608,7 @@ fn update_ask(state: &wit::HostState, query_changed: bool, select: Option<Select
             opening: false,
         },
         resend: state.resend,
-        missing: texts_prop(&state.props, "images-missing"),
+        missing: state.images_missing.clone(),
     }
 }
 
@@ -625,23 +628,6 @@ fn selected_by(commands: &[Vec<Effect>]) -> Option<SelectTarget> {
             Effect::Select(target) => Some(target.clone()),
             _ => None,
         })
-}
-
-fn int_prop(props: &[wit_tree::Prop], name: &str) -> Option<u32> {
-    props.iter().find_map(|prop| match prop.value {
-        wit_tree::Value::Int(value) if prop.name == name => u32::try_from(value).ok(),
-        _ => None,
-    })
-}
-
-fn texts_prop(props: &[wit_tree::Prop], name: &str) -> Vec<String> {
-    props
-        .iter()
-        .find_map(|prop| match &prop.value {
-            wit_tree::Value::Texts(texts) if prop.name == name => Some(texts.clone()),
-            _ => None,
-        })
-        .unwrap_or_default()
 }
 
 /// Open session `id` of the view `V`. `collections` are the excerpts the
@@ -862,7 +848,6 @@ pub fn describe<G: GadgetViews>() -> Vec<wit::ViewInfo> {
             title: info.title,
             prefix: info.prefix,
             record_frecency: info.record_frecency,
-            props: Vec::new(),
         })
         .collect()
 }

@@ -10,26 +10,13 @@ use torchsnap_gadget_manifest::test_support::gid;
 // The search response: two trees and a wake
 // =====================================================
 
-use torchsnap::gadget::tree as wit_tree;
 use torchsnap_gadget_ui::wire::TreeJson;
 
-fn wit_prop(name: &str, value: wit_tree::Value) -> wit_tree::Prop {
-    wit_tree::Prop {
-        name: name.to_owned(),
-        value,
-    }
-}
-
-fn response(
-    results: Option<String>,
-    inline: Option<String>,
-    props: Vec<wit_tree::Prop>,
-) -> wit::QueryResponse {
+fn response(results: Option<String>, inline: Option<String>) -> wit::QueryResponse {
     wit::QueryResponse {
         results,
         inline,
         wake_gadget: false,
-        props,
     }
 }
 
@@ -38,7 +25,6 @@ fn a_response_lifts_its_two_trees_as_the_text_the_gadget_sent() {
     let (answer, wake) = lift_search_response(response(
         Some(r#"{"items":[]}"#.to_owned()),
         Some(r#"{"key":"k","title":"t","content":{"text":{}}}"#.to_owned()),
-        vec![],
     ));
 
     assert!(!wake);
@@ -53,7 +39,7 @@ fn a_response_lifts_its_two_trees_as_the_text_the_gadget_sent() {
 
 #[test]
 fn a_response_without_trees_lifts_into_an_answer_without_tables() {
-    let (answer, wake) = lift_search_response(response(None, None, vec![]));
+    let (answer, wake) = lift_search_response(response(None, None));
     assert!(answer.results.is_none());
     assert!(answer.inline.is_none());
     assert!(!wake);
@@ -61,22 +47,16 @@ fn a_response_without_trees_lifts_into_an_answer_without_tables() {
 
 #[test]
 fn only_the_wake_gadget_field_asks_for_a_call() {
-    let asking = |wake_gadget: bool, props: Vec<wit_tree::Prop>| {
+    let asking = |wake_gadget: bool| {
         lift_search_response(wit::QueryResponse {
             wake_gadget,
-            ..response(None, None, props)
+            ..response(None, None)
         })
         .1
     };
-    let old_flag = || vec![wit_prop("wake-gadget", wit_tree::Value::Flag(true))];
 
-    assert!(asking(true, Vec::new()));
-    assert!(!asking(false, Vec::new()));
-    assert!(
-        !asking(false, old_flag()),
-        "a property of the old name asks for nothing"
-    );
-    assert!(asking(true, old_flag()));
+    assert!(asking(true));
+    assert!(!asking(false));
 }
 
 // =====================================================
@@ -85,8 +65,9 @@ fn only_the_wake_gadget_field_asks_for_a_call() {
 
 #[test]
 fn every_wit_effect_decodes_to_the_model_effect_of_the_same_case() {
-    use torchsnap::gadget::tree::{Prop, Value};
-    use torchsnap::gadget::ui_types::{Effect as Wit, Extension, ViewRequest};
+    use torchsnap::gadget::ui_types::{
+        Effect as Wit, Extension, ExtensionArg, ExtensionValue, ViewRequest,
+    };
     use torchsnap_gadget_ui::{Effect, ViewRequest as ModelRequest};
 
     let wit = vec![
@@ -96,13 +77,11 @@ fn every_wit_effect_decodes_to_the_model_effect_of_the_same_case() {
             view: "history".into(),
             argument: Some("42".into()),
             query: Some("abc".into()),
-            props: vec![],
         }),
         Wit::OpenView(ViewRequest {
             view: "plain".into(),
             argument: None,
             query: None,
-            props: vec![],
         }),
         Wit::OpenSettings,
         Wit::ShowMessage("done".into()),
@@ -121,13 +100,13 @@ fn every_wit_effect_decodes_to_the_model_effect_of_the_same_case() {
         Wit::Extension(Extension {
             kind: "future".into(),
             args: vec![
-                Prop {
+                ExtensionArg {
                     name: "n".into(),
-                    value: Value::Int(3),
+                    value: ExtensionValue::Int(3),
                 },
-                Prop {
+                ExtensionArg {
                     name: "optional".into(),
-                    value: Value::Flag(true),
+                    value: ExtensionValue::Flag(true),
                 },
             ],
         }),
@@ -154,10 +133,13 @@ fn every_wit_effect_decodes_to_the_model_effect_of_the_same_case() {
             Effect::Extension {
                 kind: "future".into(),
                 args: vec![
-                    torchsnap_gadget_ui::Prop::new("n", torchsnap_gadget_ui::Value::Int(3)),
-                    torchsnap_gadget_ui::Prop::new(
+                    torchsnap_gadget_ui::ExtensionArg::new(
+                        "n",
+                        torchsnap_gadget_ui::ExtensionValue::Int(3)
+                    ),
+                    torchsnap_gadget_ui::ExtensionArg::new(
                         "optional",
-                        torchsnap_gadget_ui::Value::Flag(true)
+                        torchsnap_gadget_ui::ExtensionValue::Flag(true)
                     ),
                 ],
             },
@@ -165,55 +147,14 @@ fn every_wit_effect_decodes_to_the_model_effect_of_the_same_case() {
     );
 }
 
-#[test]
-fn a_view_request_with_props_is_decoded_without_them_and_logged_naming_the_gadget() {
-    use torchsnap::gadget::tree::{Prop, Value};
-    use torchsnap::gadget::ui_types::{Effect as Wit, ViewRequest};
-
-    let collector = torchsnap_console::Collector::new(true);
-    let request = |props| {
-        Wit::OpenView(ViewRequest {
-            view: "history".into(),
-            argument: None,
-            query: None,
-            props,
-        })
-    };
-    let wit = vec![
-        request(vec![Prop {
-            name: "n".into(),
-            value: Value::Int(3),
-        }]),
-        request(vec![]),
-    ];
-
-    let outcome = outcome_of(vec![wit], &collector.log().for_gadget("things"));
-
-    assert_eq!(outcome.effects.len(), 2);
-    let records: Vec<_> = collector
-        .records()
-        .into_iter()
-        .filter(|record| record.target == "gadget.effect")
-        .collect();
-    assert_eq!(records.len(), 1, "{records:#?}");
-    assert_eq!(records[0].level, torchsnap_console::Level::Warn);
-    assert_eq!(records[0].gadget.as_deref(), Some("things"));
-    assert!(
-        records[0].message.contains("props"),
-        "{}",
-        records[0].message
-    );
-}
-
 fn extension(kind: &str, optional: bool) -> torchsnap::gadget::ui_types::Effect {
-    use torchsnap::gadget::tree::{Prop, Value};
-    use torchsnap::gadget::ui_types::{Effect as Wit, Extension};
+    use torchsnap::gadget::ui_types::{Effect as Wit, Extension, ExtensionArg, ExtensionValue};
     Wit::Extension(Extension {
         kind: kind.into(),
         args: if optional {
-            vec![Prop {
+            vec![ExtensionArg {
                 name: "optional".into(),
-                value: Value::Flag(true),
+                value: ExtensionValue::Flag(true),
             }]
         } else {
             Vec::new()
@@ -221,21 +162,12 @@ fn extension(kind: &str, optional: bool) -> torchsnap::gadget::ui_types::Effect 
     })
 }
 
-/// A record of the host package ends in `props`: what a newer gadget
-/// puts there is not read, and what the host sends has none.
+/// The host's records convert field by field in both directions.
 #[test]
-fn a_host_record_ignores_props_it_does_not_know() {
-    use torchsnap::host::props::{Prop, Value};
+fn a_host_record_converts_field_by_field() {
     use torchsnap::host::{command, filesystem, frecency, http, website_metadata};
 
-    let unknown = || {
-        vec![Prop {
-            name: "future".into(),
-            value: Value::Text("x".into()),
-        }]
-    };
-
-    // What a gadget sends: the props change nothing of the native request.
+    // What a gadget sends.
     let request = http::HttpRequest {
         url: "https://a.test/".into(),
         method: http::HttpMethod::Get,
@@ -244,7 +176,6 @@ fn a_host_record_ignores_props_it_does_not_know() {
         timeout_ms: Some(5),
         max_body_bytes: Some(6),
         insecure_tls: true,
-        props: unknown(),
     };
     let native: torchsnap_caps::HttpRequest = request.into();
     assert_eq!(native.url, "https://a.test/");
@@ -259,13 +190,12 @@ fn a_host_record_ignores_props_it_does_not_know() {
         stdin: None,
         timeout_ms: Some(7),
         max_output_bytes: Some(8),
-        props: unknown(),
     };
     let native: torchsnap_caps::CommandOptions = options.into();
     assert_eq!(native.args, ["a"]);
     assert_eq!(native.timeout_ms, Some(7));
 
-    // What the host sends: no props.
+    // What the host sends.
     let response: http::HttpResponse = torchsnap_caps::HttpResponse {
         status: 200,
         headers: vec![],
@@ -273,7 +203,6 @@ fn a_host_record_ignores_props_it_does_not_know() {
     }
     .into();
     assert_eq!(response.status, 200);
-    assert!(response.props.is_empty());
 
     let result: command::CommandResult = torchsnap_caps::CommandResult {
         exit_code: Some(0),
@@ -283,7 +212,7 @@ fn a_host_record_ignores_props_it_does_not_know() {
         output_incomplete: false,
     }
     .into();
-    assert!(result.props.is_empty());
+    assert_eq!(result.exit_code, Some(0));
 
     let metadata: filesystem::FileMetadata = torchsnap_caps::FileMetadata {
         size: 3,
@@ -291,7 +220,7 @@ fn a_host_record_ignores_props_it_does_not_know() {
         is_symlink: false,
     }
     .into();
-    assert!(metadata.props.is_empty());
+    assert_eq!((metadata.size_bytes, metadata.modified_unix_ms), (3, 4));
 
     let hit: website_metadata::LookupResult =
         torchsnap_network::website_metadata::LookupResult::Hit(
@@ -305,7 +234,7 @@ fn a_host_record_ignores_props_it_does_not_know() {
     let website_metadata::LookupResult::Hit(entry) = hit else {
         panic!("a hit stays a hit");
     };
-    assert!(entry.props.is_empty());
+    assert_eq!(entry.title.as_deref(), Some("t"));
 
     let item: frecency::FrecencyItem = torchsnap_host_api::frecency::FrecencyItem {
         item_id: "k".into(),
@@ -313,7 +242,6 @@ fn a_host_record_ignores_props_it_does_not_know() {
     }
     .into();
     assert_eq!(item.key, "k");
-    assert!(item.props.is_empty());
 }
 
 #[test]
@@ -431,22 +359,21 @@ fn a_long_kind_is_cut_in_the_record_of_dropped_commands() {
 /// the host and the SDK judge a command alike.
 #[test]
 fn the_host_drops_a_command_by_the_rule_of_the_model_crate() {
-    use torchsnap::gadget::tree::{Prop, Value};
-    use torchsnap::gadget::ui_types::{Effect as Wit, Extension};
+    use torchsnap::gadget::ui_types::{Effect as Wit, Extension, ExtensionArg, ExtensionValue};
 
-    let with_args = |args: Vec<Prop>| {
+    let with_args = |args: Vec<ExtensionArg>| {
         Wit::Extension(Extension {
             kind: "later".into(),
             args,
         })
     };
-    let flag = |value| Prop {
+    let flag = |value| ExtensionArg {
         name: "optional".into(),
-        value: Value::Flag(value),
+        value: ExtensionValue::Flag(value),
     };
-    let text = Prop {
+    let text = ExtensionArg {
         name: "optional".into(),
-        value: Value::Text("true".into()),
+        value: ExtensionValue::Text("true".into()),
     };
     let cases = [
         (with_args(vec![flag(true)]), true),
@@ -510,9 +437,9 @@ fn an_empty_wit_answer_is_an_outcome_without_effects() {
 }
 
 #[test]
-fn every_wit_value_kind_decodes_to_the_model_value_of_the_same_kind() {
-    use torchsnap::gadget::tree::Value as Wit;
-    use torchsnap_gadget_ui::Value;
+fn every_wit_extension_value_kind_decodes_to_the_model_value_of_the_same_kind() {
+    use torchsnap::gadget::ui_types::ExtensionValue as Wit;
+    use torchsnap_gadget_ui::ExtensionValue as Value;
     let cases = [
         (Wit::Text("a".into()), Value::Text("a".into())),
         (Wit::Int(-1), Value::Int(-1)),

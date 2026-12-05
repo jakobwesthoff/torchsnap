@@ -15,10 +15,7 @@ fn a_result_for_a_test_is_built_from_an_exit_code_and_the_output() {
     assert_eq!(result.signal, None);
     assert!(!result.output_incomplete);
     let wit = wit::CommandResult::from(result);
-    assert!(
-        wit.props.is_empty(),
-        "the host record carries no properties"
-    );
+    assert_eq!(wit.exit_code, Some(0));
 }
 
 #[test]
@@ -59,7 +56,6 @@ fn the_options_of_a_start_read_back_from_the_host_record() {
         .into_parts();
     assert_eq!(binary, "osascript");
     let wit = wit::CommandOptions::from(options.clone());
-    assert!(wit.props.is_empty());
     assert_eq!(CommandOptions::from(wit), options);
 }
 

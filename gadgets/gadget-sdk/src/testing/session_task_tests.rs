@@ -477,7 +477,7 @@ fn host_state() -> HostState {
     HostState {
         resend: false,
         collections: Vec::new(),
-        props: Vec::new(),
+        images_missing: Vec::new(),
     }
 }
 

@@ -44,7 +44,6 @@ impl QueryGuest for DescribeTrapPlugin {
             results: None,
             inline: None,
             wake_gadget: false,
-            props: Vec::new(),
         }
     }
 }
@@ -88,7 +87,6 @@ impl GadgetEventsGuest for DescribeTrapPlugin {
             subscriptions: Vec::new(),
             wake: Vec::new(),
             wake_gadget: false,
-            props: Vec::new(),
         })
     }
 
@@ -118,5 +116,5 @@ impl exports::torchsnap::gadget::ui::Guest for DescribeTrapPlugin {
         Err("the fixture has no views".to_owned())
     }
 
-    fn close(_session: u64, _info: torchsnap::gadget::ui_types::CloseInfo) {}
+    fn close(_session: u64) {}
 }

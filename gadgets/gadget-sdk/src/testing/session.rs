@@ -487,14 +487,14 @@ where
                         .as_ref()
                         .filter(|selection| selection.stop_key_path == collection.key_path)
                         .map(|selection| selection.key.clone()),
-                    props: Vec::new(),
+                    visible: None,
                 }
             })
             .collect();
         let state = wit::HostState {
             resend: false,
             collections,
-            props: Vec::new(),
+            images_missing: Vec::new(),
         };
         let stamped = !matches!(cause, Cause::Background);
         let answer = stamped_call(stamped, || {

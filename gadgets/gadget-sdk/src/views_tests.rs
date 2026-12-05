@@ -39,9 +39,9 @@ fn a_select_in_a_command_the_host_drops_does_not_set_the_selected_key() {
     assert_eq!(selected_by(&commands), Some("kept".into()));
     let optional = Effect::Extension {
         kind: "later".into(),
-        args: vec![torchsnap_gadget_ui::Prop::new(
+        args: vec![torchsnap_gadget_ui::ExtensionArg::new(
             "optional",
-            torchsnap_gadget_ui::Value::Flag(true),
+            torchsnap_gadget_ui::ExtensionValue::Flag(true),
         )],
     };
     let commands = vec![
@@ -247,7 +247,6 @@ fn request(view: &str, query: &str) -> WitOpenRequest {
         argument: None,
         query: query.into(),
         collections: Vec::new(),
-        props: Vec::new(),
     }
 }
 
@@ -255,7 +254,7 @@ fn state() -> HostState {
     HostState {
         resend: false,
         collections: Vec::new(),
-        props: Vec::new(),
+        images_missing: Vec::new(),
     }
 }
 
@@ -504,12 +503,12 @@ fn the_session_map_is_empty_after_close() {
     <NotesWiring as UiGuest>::open(1, request("list", "")).expect("opens");
     <NotesWiring as UiGuest>::open(2, request("other", "")).expect("opens");
     assert_eq!(open_sessions(), 2);
-    <NotesWiring as UiGuest>::close(2, crate::wit_ui_types::CloseInfo { props: Vec::new() });
+    <NotesWiring as UiGuest>::close(2);
     assert_eq!(log().last().map(String::as_str), Some("other:closed"));
-    <NotesWiring as UiGuest>::close(1, crate::wit_ui_types::CloseInfo { props: Vec::new() });
+    <NotesWiring as UiGuest>::close(1);
     assert_eq!(open_sessions(), 0);
     // The host closes a session whose open it never saw finish too.
-    <NotesWiring as UiGuest>::close(7, crate::wit_ui_types::CloseInfo { props: Vec::new() });
+    <NotesWiring as UiGuest>::close(7);
     assert_eq!(open_sessions(), 0);
     let gone = <NotesWiring as UiGuest>::update(1, Vec::new(), state());
     assert_eq!(gone.err().as_deref(), Some("no session 1 is open"));

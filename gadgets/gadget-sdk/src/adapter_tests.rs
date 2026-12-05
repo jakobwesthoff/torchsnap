@@ -562,7 +562,6 @@ fn describe_reports_the_prefixes_of_the_gadget() {
     let info = describe::<Probe>();
 
     assert_eq!(info.prefixes, ["probe", "pb"]);
-    assert!(info.props.is_empty());
 }
 
 #[test]
@@ -669,14 +668,8 @@ fn a_search_that_leaves_effects_for_the_next_update_asks_to_be_called() {
     assert_eq!(effect_names(&update(Vec::new())), ["rerun-query"]);
 }
 
-/// Whether the answer asks the host to call the gadget again, by its
-/// typed field alone: no property carries the request.
+/// Whether the answer asks the host to call the gadget again.
 fn wakes(response: &wit_query::QueryResponse) -> bool {
-    assert!(
-        response.props.is_empty(),
-        "the wake travels in its field: {:?}",
-        response.props
-    );
     response.wake_gadget
 }
 

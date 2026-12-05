@@ -41,7 +41,6 @@ impl From<FileMetadata> for bindings::torchsnap::host::filesystem::FileMetadata 
             size_bytes: m.size,
             modified_unix_ms: m.modified_unix_ms,
             is_symlink: m.is_symlink,
-            props: Vec::new(),
         }
     }
 }

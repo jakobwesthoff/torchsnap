@@ -27,8 +27,7 @@ rules (lengths, counts, text cleaning, links) are needed in any transport.
 ## Decision
 
 **The tree crosses WIT as JSON text.** In the WIT interface `tree`, `tree` is
-`type tree = string`, and the record `node` is gone. `value` and `prop` stay,
-since records that grow still end in `props: list<prop>` (ADR 96). The text
+`type tree = string`, and the record `node` is gone. The text
 holds a view, an inline view, the rows of a search response, a published
 catalog or a stats tree.
 
@@ -180,7 +179,7 @@ linked the whole crate through the SDK. The crate is split in two.
 **`torchsnap-gadget-ui`** keeps what an author uses and what both sides
 share: commands and effects (`cmd`), the rows of a search (`item`), views
 and their subscriptions (`view`, `sub`), `excerpt`, `filter`, `highlight`,
-`limits`, `link`, `prop`, the JSON text of a tree (`wire`) and the encoders
+`limits`, `link`, `extension_arg`, the JSON text of a tree (`wire`) and the encoders
 (`encode`). The primitives, the components and the text helpers are in the
 kit, `torchsnap-ui-kit`, which both crates use.
 

@@ -56,7 +56,6 @@ impl GadgetEventsGuest for Hostile {
             subscriptions: Vec::new(),
             wake: Vec::new(),
             wake_gadget: false,
-            props: Vec::new(),
         })
     }
 
@@ -173,7 +172,6 @@ impl QueryGuest for Hostile {
     fn describe() -> QueryInfo {
         QueryInfo {
             prefixes: Vec::new(),
-            props: Vec::new(),
         }
     }
 
@@ -187,7 +185,6 @@ impl QueryGuest for Hostile {
             results: None,
             inline,
             wake_gadget: false,
-            props: Vec::new(),
         }
     }
 }
@@ -200,7 +197,6 @@ fn update_of(render: Option<Tree>, images: Vec<ImageBytes>) -> ViewUpdate {
         subscriptions: Vec::new(),
         wake: Vec::new(),
         wake_gadget: false,
-        props: Vec::new(),
     }
 }
 
@@ -238,7 +234,6 @@ fn start_requests(rest: &str) -> String {
             timeout_ms: None,
             max_body_bytes: None,
             insecure_tls: false,
-            props: Vec::new(),
         };
         match torchsnap::host::http::start(&request) {
             Ok(_) => started += 1,
@@ -302,7 +297,6 @@ impl UiGuest for Hostile {
             title: None,
             prefix: None,
             record_frecency: false,
-            props: Vec::new(),
         }]
     }
 
@@ -329,5 +323,5 @@ impl UiGuest for Hostile {
         Ok(update_of(render, images))
     }
 
-    fn close(_session: u64, _info: torchsnap::gadget::ui_types::CloseInfo) {}
+    fn close(_session: u64) {}
 }

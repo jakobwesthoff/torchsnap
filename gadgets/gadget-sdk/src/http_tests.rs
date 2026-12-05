@@ -28,7 +28,6 @@ fn the_http_builder_fills_every_field() {
     assert_eq!(wit.timeout_ms, Some(1500));
     assert_eq!(wit.max_body_bytes, Some(4096));
     assert!(wit.insecure_tls);
-    assert!(wit.props.is_empty(), "the builder sends no properties");
 }
 
 #[test]
@@ -36,7 +35,6 @@ fn a_plain_request_leaves_the_optional_fields_to_the_host() {
     let wit = Request::get("https://a.test/").into_wit();
 
     assert!(matches!(wit.method, wit::HttpMethod::Get));
-    assert!(wit.props.is_empty());
     assert!(wit.headers.is_empty());
     assert_eq!(wit.body, None);
     assert_eq!(wit.timeout_ms, None);
@@ -63,10 +61,6 @@ fn a_response_for_a_test_is_built_from_a_status_and_a_body() {
     assert!(response.headers.is_empty());
     let wit = wit::HttpResponse::from(response.header("etag", "x"));
     assert_eq!(wit.headers, [("etag".to_owned(), "x".to_owned())]);
-    assert!(
-        wit.props.is_empty(),
-        "the host record carries no properties"
-    );
 }
 
 #[test]

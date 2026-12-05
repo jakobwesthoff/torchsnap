@@ -13,7 +13,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::limits::{MAX_IMAGE_BYTES, MAX_LIVE_IMAGE_BYTES, MAX_TREE_NODES};
 use torchsnap_gadget_ui::ui::{self, primitives};
-use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, Prop, Value, View};
+use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, View};
 use torchsnap_gadget_ui_host::index::{IndexedCollection, index};
 use torchsnap_gadget_ui_host::model::Caps;
 use torchsnap_gadget_ui_host::{FromWire, Root};
@@ -220,7 +220,6 @@ fn opened_with(argument: Option<&str>, collection: Option<CollectionState>) -> V
         argument: argument.map(str::to_owned),
         query: String::new(),
         collections: collection.into_iter().collect(),
-        props: Vec::new(),
     };
     <LibraryWiring as UiGuest>::open(1, request).expect("opens")
 }
@@ -233,7 +232,7 @@ fn remembered(start: u32, count: u32, selected: Option<&str>) -> CollectionState
         start,
         count,
         selected: selected.map(str::to_owned),
-        props: Vec::new(),
+        visible: None,
     }
 }
 
@@ -241,7 +240,7 @@ fn excerpt(start: u32, count: u32, selected: Option<&str>) -> HostState {
     HostState {
         resend: false,
         collections: vec![remembered(start, count, selected)],
-        props: Vec::new(),
+        images_missing: Vec::new(),
     }
 }
 
@@ -472,10 +471,7 @@ fn an_image_the_host_reports_missing_is_sent_again() {
         excerpt(0, 50, None),
     );
     let mut state = excerpt(0, 50, None);
-    state.props.push(crate::effects::encode_prop(Prop::new(
-        "images-missing",
-        Value::Texts(vec!["b1".into()]),
-    )));
+    state.images_missing = vec!["b1".into()];
     let answer = update(Vec::new(), state);
     assert_eq!(sent_keys(&answer), ["b1"]);
 }
@@ -573,10 +569,10 @@ fn visible_images_go_out_first() {
     );
     let mut state = excerpt(895, 210, None);
     if let Some(collection) = state.collections.first_mut() {
-        collection.props = vec![
-            crate::effects::encode_prop(Prop::new("visible-start", Value::Int(1_000))),
-            crate::effects::encode_prop(Prop::new("visible-count", Value::Int(70))),
-        ];
+        collection.visible = Some(crate::wit_ui_types::ItemRange {
+            start: 1_000,
+            count: 70,
+        });
     }
     let answer = update(Vec::new(), state);
     let keys = sent_keys(&answer);

@@ -82,7 +82,6 @@ fn a_denied_command_start_reaches_the_log_file_while_the_console_is_off() {
             stdin: None,
             timeout_ms: None,
             max_output_bytes: None,
-            props: vec![],
         },
     )
     .expect_err("no rule accepts /bin/ls");
@@ -118,7 +117,6 @@ fn a_denied_http_start_reaches_the_log_file_while_the_console_is_off() {
             timeout_ms: None,
             max_body_bytes: None,
             insecure_tls: false,
-            props: vec![],
         },
     )
     .expect_err("the origin is not granted");
@@ -187,7 +185,6 @@ fn a_started_http_request_sends_the_headers_and_body_of_the_wit_request() {
             timeout_ms: None,
             max_body_bytes: None,
             insecure_tls: false,
-            props: vec![],
         },
     )
     .expect("the origin is granted");
@@ -213,7 +210,6 @@ fn http_get(url: &str, method: WitMethod) -> HttpRequest {
         timeout_ms: None,
         max_body_bytes: None,
         insecure_tls: false,
-        props: vec![],
     }
 }
 
@@ -225,7 +221,6 @@ fn echo_options(args: &[&str]) -> CommandOptions {
         stdin: None,
         timeout_ms: None,
         max_output_bytes: None,
-        props: vec![],
     }
 }
 

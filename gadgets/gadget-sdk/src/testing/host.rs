@@ -144,13 +144,11 @@ pub mod catalog {
                 )
                 .unwrap_or(u32::MAX),
                 reason: None,
-                props: Vec::new(),
             },
             Err(refusal) => PublishOutcome {
                 accepted: false,
                 cut: 0,
                 reason: Some(refusal.to_string()),
-                props: Vec::new(),
             },
         };
         state::with(|s| s.published.push(tree));
@@ -587,7 +585,6 @@ pub mod filesystem {
             size_bytes: bytes.len() as u64,
             modified_unix_ms: 0,
             is_symlink: false,
-            props: Vec::new(),
         })
     }
 }

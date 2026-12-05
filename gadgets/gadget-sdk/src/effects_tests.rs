@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use torchsnap_gadget_ui::{Cmd, Never};
+use torchsnap_gadget_ui::{Cmd, ExtensionArg, ExtensionValue, Never};
 
 use super::*;
 
@@ -16,7 +16,10 @@ fn every_effect_keeps_its_case_and_content() {
         Cmd::show_message("done"),
         Cmd::set_query("abc"),
         Cmd::select("row-1"),
-        Cmd::extension("future", vec![Prop::new("n", Value::Int(3))]),
+        Cmd::extension(
+            "future",
+            vec![ExtensionArg::new("n", ExtensionValue::Int(3))],
+        ),
         Cmd::select_in("pane/history", "row-2"),
     ]);
 
@@ -33,7 +36,6 @@ fn every_effect_keeps_its_case_and_content() {
             if r.view == "history"
                 && r.argument.as_deref() == Some("7")
                 && r.query.as_deref() == Some("q")
-                && r.props.is_empty()
     ));
     assert!(matches!(encoded[3], wit::Effect::OpenSettings));
     assert!(matches!(&encoded[4], wit::Effect::ShowMessage(t) if t == "done"));
@@ -51,7 +53,7 @@ fn every_effect_keeps_its_case_and_content() {
         &encoded[7],
         wit::Effect::Extension(e)
             if e.kind == "future"
-                && matches!(e.args.as_slice(), [p] if p.name == "n" && matches!(p.value, wit_tree::Value::Int(3)))
+                && matches!(e.args.as_slice(), [p] if p.name == "n" && matches!(p.value, wit::ExtensionValue::Int(3)))
     ));
     assert_eq!(encoded.len(), 9);
 }
@@ -103,18 +105,6 @@ fn every_subscription_keeps_its_case_key_and_interval() {
 }
 
 #[test]
-fn a_timer_keeps_its_props() {
-    use std::time::Duration;
-
-    let encoded = encode_subscriptions(Sub::every("clock", Duration::from_secs(2), 1_u8));
-    let wit::Subscription::Every(timer) = &encoded[0] else {
-        panic!("an every subscription");
-    };
-    assert_eq!(timer.interval_ms, 2000);
-    assert!(timer.props.is_empty());
-}
-
-#[test]
 fn the_timer_interval_is_in_milliseconds() {
     use std::time::Duration;
 
@@ -131,28 +121,28 @@ fn a_command_without_effects_encodes_to_an_empty_list() {
 }
 
 #[test]
-fn every_value_kind_keeps_its_kind() {
+fn every_extension_value_kind_keeps_its_kind() {
     let cases = [
-        Value::Text("a".into()),
-        Value::Int(-1),
-        Value::Float(0.5),
-        Value::Flag(true),
-        Value::Texts(vec!["x".into()]),
-        Value::Ints(vec![2]),
-        Value::Floats(vec![1.5]),
-        Value::Data(vec![9]),
+        ExtensionValue::Text("a".into()),
+        ExtensionValue::Int(-1),
+        ExtensionValue::Float(0.5),
+        ExtensionValue::Flag(true),
+        ExtensionValue::Texts(vec!["x".into()]),
+        ExtensionValue::Ints(vec![2]),
+        ExtensionValue::Floats(vec![1.5]),
+        ExtensionValue::Data(vec![9]),
     ];
     let kinds: Vec<&str> = cases
         .into_iter()
         .map(|value| match encode_value(value) {
-            wit_tree::Value::Text(_) => "text",
-            wit_tree::Value::Int(_) => "int",
-            wit_tree::Value::Float(_) => "float",
-            wit_tree::Value::Flag(_) => "flag",
-            wit_tree::Value::Texts(_) => "texts",
-            wit_tree::Value::Ints(_) => "ints",
-            wit_tree::Value::Floats(_) => "floats",
-            wit_tree::Value::Data(_) => "data",
+            wit::ExtensionValue::Text(_) => "text",
+            wit::ExtensionValue::Int(_) => "int",
+            wit::ExtensionValue::Float(_) => "float",
+            wit::ExtensionValue::Flag(_) => "flag",
+            wit::ExtensionValue::Texts(_) => "texts",
+            wit::ExtensionValue::Ints(_) => "ints",
+            wit::ExtensionValue::Floats(_) => "floats",
+            wit::ExtensionValue::Data(_) => "data",
         })
         .collect();
     assert_eq!(

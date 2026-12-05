@@ -749,10 +749,7 @@ impl WasmGadgetInstance {
         call.data_mut().call_stamp = call_stamp(&told);
         let wit: Vec<wit_events::GadgetEvent> =
             told.iter().map(|queued| wit_event(&queued.event)).collect();
-        let request = wit_events::UpdateRequest {
-            events: wit,
-            props: Vec::new(),
-        };
+        let request = wit_events::UpdateRequest { events: wit };
         let result = guest
             .call_update(&mut *call, &request)
             .map_err(|trap| call.trapped(&op, "call the gadget's update()", trap));
@@ -814,7 +811,6 @@ impl WasmGadgetInstance {
                 &mut *call,
                 &wit_events::StatsRequest {
                     item: item.to_owned(),
-                    props: Vec::new(),
                 },
             )
             .map_err(|trap| call.trapped(&op, "call the gadget's stats()", trap));
@@ -894,7 +890,7 @@ impl WasmGadgetInstance {
                 start: 0,
                 count: torchsnap_host_api::views::REMEMBERED_EXCERPT,
                 selected: Some(item.key.clone()),
-                props: Vec::new(),
+                visible: None,
             })
             .collect();
         let wit = ui_types::OpenRequest {
@@ -906,7 +902,6 @@ impl WasmGadgetInstance {
             argument: request.argument.clone(),
             query: request.query.clone(),
             collections,
-            props: Vec::new(),
         };
         let mut call = self.begin_call(&op, GuestExport::UiOpen);
         call.data_mut().current_owner = Some(RequestOwner::Session(id));
@@ -1002,11 +997,7 @@ impl WasmGadgetInstance {
         let op = self.console.op("gadget.ui.close");
         let mut call = self.begin_call_as(&op, GuestExport::UiClose, class);
         let result = guest
-            .call_close(
-                &mut *call,
-                id.0,
-                &crate::bindings::torchsnap::gadget::ui_types::CloseInfo { props: Vec::new() },
-            )
+            .call_close(&mut *call, id.0)
             .map_err(|trap| call.trapped(&op, "call the gadget's ui.close()", trap));
         drop(call);
         let name = self.gadget_name();
@@ -1166,7 +1157,6 @@ impl WasmGadgetInstance {
                 &wit_query::QueryRequest {
                     query: query.to_owned(),
                     matched_prefix: matched_prefix.map(str::to_owned),
-                    props: Vec::new(),
                 },
             )
             .map_err(|trap| call.trapped(&op, "call the gadget's query.answer()", trap));
@@ -1288,13 +1278,8 @@ fn guest_trapped_because(error: wasmtime::Error, bound: Option<String>) -> anyho
 }
 
 /// What the host tells a view's update, in the WIT's terms: each excerpt
-/// with the items on screen as props, and the image keys it did not keep.
+/// with the items on screen, and the image keys it did not keep.
 fn host_state(host: &HostView) -> ui_types::HostState {
-    use crate::bindings::torchsnap::gadget::tree::{Prop, Value};
-    let int = |name: &str, value: u32| Prop {
-        name: name.to_owned(),
-        value: Value::Int(i64::from(value)),
-    };
     let collections = host
         .excerpts
         .iter()
@@ -1303,26 +1288,16 @@ fn host_state(host: &HostView) -> ui_types::HostState {
             start: excerpt.start,
             count: excerpt.count,
             selected: excerpt.selected.clone(),
-            props: vec![
-                int("visible-start", excerpt.visible.start),
-                int(
-                    "visible-count",
-                    excerpt.visible.end.saturating_sub(excerpt.visible.start),
-                ),
-            ],
+            visible: Some(ui_types::ItemRange {
+                start: excerpt.visible.start,
+                count: excerpt.visible.end.saturating_sub(excerpt.visible.start),
+            }),
         })
         .collect();
-    let mut props = Vec::new();
-    if !host.images_missing.is_empty() {
-        props.push(Prop {
-            name: "images-missing".to_owned(),
-            value: Value::Texts(host.images_missing.clone()),
-        });
-    }
     ui_types::HostState {
         resend: host.resend,
         collections,
-        props,
+        images_missing: host.images_missing.clone(),
     }
 }
 

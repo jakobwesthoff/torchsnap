@@ -42,7 +42,6 @@ impl From<FrecencyItem> for wit::FrecencyItem {
         Self {
             key: item.key,
             score: item.score,
-            props: Vec::new(),
         }
     }
 }

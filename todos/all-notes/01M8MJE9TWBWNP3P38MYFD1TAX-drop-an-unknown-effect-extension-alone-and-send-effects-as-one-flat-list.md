@@ -57,4 +57,4 @@ Found by Fable in the review of 2026-11-29 (simplification).
 - Verdict: do. Effort: medium. WIT change of 0.12.
 - Holds (`list<list<effect>>` at both answers, `required_extension`, the per-kind aggregation in `outcome_of`, the SDK special cases, `judge` in api.rs).
 - Of the two variants I prefer dropping the unknown effect alone with one warn record, over refusing the whole answer: it keeps the other effects of a call and is the smaller rule. The `to_gadget` tunnel can stay an SDK-internal extension on a flat list.
-- Batch with the other WIT changes before the 0.12 snapshot (01M8MKMQSX step 1, 01M8MM1567, the N7b WIT step of the naming plan). Amending ADR for ADR 96 and ADR 104.
+- Batch with the other WIT changes before the 0.12 snapshot (01M8MM1567; the props lists and the N7b WIT step of the naming plan already landed). Amending ADR for ADR 96 and ADR 104.

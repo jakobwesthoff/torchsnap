@@ -5,28 +5,27 @@
 //! Encoding of a gadget's [`Cmd`](torchsnap_gadget_ui::Cmd) into the effects of the
 //! WIT boundary.
 
-use torchsnap_gadget_ui::{Effect, Prop, Sub, SubEntry, Value, ViewRequest};
+use torchsnap_gadget_ui::{Effect, ExtensionArg, ExtensionValue, Sub, SubEntry, ViewRequest};
 
-use crate::torchsnap::gadget::tree as wit_tree;
 use crate::torchsnap::gadget::ui_types as wit;
 
-fn encode_value(value: Value) -> wit_tree::Value {
+fn encode_value(value: ExtensionValue) -> wit::ExtensionValue {
     match value {
-        Value::Text(v) => wit_tree::Value::Text(v),
-        Value::Int(v) => wit_tree::Value::Int(v),
-        Value::Float(v) => wit_tree::Value::Float(v),
-        Value::Flag(v) => wit_tree::Value::Flag(v),
-        Value::Texts(v) => wit_tree::Value::Texts(v),
-        Value::Ints(v) => wit_tree::Value::Ints(v),
-        Value::Floats(v) => wit_tree::Value::Floats(v),
-        Value::Data(v) => wit_tree::Value::Data(v),
+        ExtensionValue::Text(v) => wit::ExtensionValue::Text(v),
+        ExtensionValue::Int(v) => wit::ExtensionValue::Int(v),
+        ExtensionValue::Float(v) => wit::ExtensionValue::Float(v),
+        ExtensionValue::Flag(v) => wit::ExtensionValue::Flag(v),
+        ExtensionValue::Texts(v) => wit::ExtensionValue::Texts(v),
+        ExtensionValue::Ints(v) => wit::ExtensionValue::Ints(v),
+        ExtensionValue::Floats(v) => wit::ExtensionValue::Floats(v),
+        ExtensionValue::Data(v) => wit::ExtensionValue::Data(v),
     }
 }
 
-pub(crate) fn encode_prop(prop: Prop) -> wit_tree::Prop {
-    wit_tree::Prop {
-        name: prop.name,
-        value: encode_value(prop.value),
+pub(crate) fn encode_arg(arg: ExtensionArg) -> wit::ExtensionArg {
+    wit::ExtensionArg {
+        name: arg.name,
+        value: encode_value(arg.value),
     }
 }
 
@@ -35,7 +34,6 @@ fn encode_view_request(request: ViewRequest) -> wit::ViewRequest {
         view: request.view,
         argument: request.argument,
         query: request.query,
-        props: Vec::new(),
     }
 }
 
@@ -56,7 +54,7 @@ fn encode_effect(effect: Effect) -> wit::Effect {
         Effect::ClearProblem => wit::Effect::ClearProblem,
         Effect::Extension { kind, args } => wit::Effect::Extension(wit::Extension {
             kind,
-            args: args.into_iter().map(encode_prop).collect(),
+            args: args.into_iter().map(encode_arg).collect(),
         }),
         // An effect a later model crate adds that this SDK does not know
         // goes across as an extension of its name, which the host drops
@@ -76,7 +74,6 @@ pub(crate) fn encode_subscriptions<M>(sub: Sub<M>) -> Vec<wit::Subscription> {
             SubEntry::Every(timer) => wit::Subscription::Every(wit::Timer {
                 key: timer.key().to_owned(),
                 interval_ms: u32::try_from(timer.interval().as_millis()).unwrap_or(u32::MAX),
-                props: Vec::new(),
             }),
             SubEntry::Selection => wit::Subscription::Selection,
             SubEntry::Setting(key) => wit::Subscription::Setting(key),

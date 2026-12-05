@@ -83,7 +83,6 @@ impl From<CacheEntry> for wit::CacheEntry {
             title: entry.title,
             description: entry.description,
             favicon: entry.favicon,
-            props: Vec::new(),
         }
     }
 }

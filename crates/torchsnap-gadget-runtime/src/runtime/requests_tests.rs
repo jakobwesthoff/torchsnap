@@ -174,7 +174,6 @@ fn body_of(bytes: usize) -> Outcome {
         status: 200,
         headers: vec![],
         body: vec![0; bytes],
-        props: vec![],
     }))
 }
 
@@ -568,7 +567,6 @@ fn command_output(stdout: usize, stderr: usize) -> Outcome {
         stdout: vec![0; stdout],
         stderr: vec![0; stderr],
         output_incomplete: false,
-        props: vec![],
     }))
 }
 

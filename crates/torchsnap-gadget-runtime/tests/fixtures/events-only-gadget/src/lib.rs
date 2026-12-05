@@ -49,7 +49,6 @@ impl GadgetEventsGuest for EventsOnly {
             subscriptions: Vec::new(),
             wake: Vec::new(),
             wake_gadget: false,
-            props: Vec::new(),
         })
     }
 

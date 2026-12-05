@@ -48,7 +48,6 @@ pub(crate) fn nothing() -> wit::QueryResponse {
         results: None,
         inline: None,
         wake_gadget: false,
-        props: Vec::new(),
     }
 }
 
@@ -105,7 +104,6 @@ pub(crate) fn encode_response<C: Serialize>(
             results,
             inline,
             wake_gadget: false,
-            props: Vec::new(),
         },
         errors,
     )

@@ -146,7 +146,6 @@ fn every(key: &str, milliseconds: u32) -> Subscription {
     Subscription::Every(Timer {
         key: key.to_owned(),
         interval_ms: milliseconds,
-        props: Vec::new(),
     })
 }
 

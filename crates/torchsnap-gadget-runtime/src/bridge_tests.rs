@@ -6653,7 +6653,6 @@ fn update_of(effects: Vec<crate::bindings::torchsnap::gadget::ui_types::Effect>)
         subscriptions: Vec::new(),
         wake: Vec::new(),
         wake_gadget: false,
-        props: Vec::new(),
     }
 }
 

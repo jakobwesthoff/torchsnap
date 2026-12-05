@@ -52,7 +52,6 @@ impl From<CommandResult> for bindings::torchsnap::host::command::CommandResult {
             stdout: r.stdout,
             stderr: r.stderr,
             output_incomplete: r.output_incomplete,
-            props: Vec::new(),
         }
     }
 }

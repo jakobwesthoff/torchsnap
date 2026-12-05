@@ -60,7 +60,6 @@ wasmtime::component::bindgen!({
 use crate::runtime::GadgetState;
 use torchsnap_gadget_manifest::GadgetId;
 
-impl torchsnap::host::props::Host for GadgetState {}
 impl torchsnap::gadget::tree::Host for GadgetState {}
 impl torchsnap::gadget::ui_types::Host for GadgetState {}
 
@@ -89,14 +88,13 @@ impl From<torchsnap_host_api::frecency::FrecencyItem> for torchsnap::host::frece
         torchsnap::host::frecency::FrecencyItem {
             key: item.item_id.into(),
             score: item.score,
-            props: Vec::new(),
         }
     }
 }
 
-impl From<torchsnap::gadget::tree::Value> for torchsnap_gadget_ui::Value {
-    fn from(value: torchsnap::gadget::tree::Value) -> Self {
-        use torchsnap::gadget::tree::Value as Wit;
+impl From<torchsnap::gadget::ui_types::ExtensionValue> for torchsnap_gadget_ui::ExtensionValue {
+    fn from(value: torchsnap::gadget::ui_types::ExtensionValue) -> Self {
+        use torchsnap::gadget::ui_types::ExtensionValue as Wit;
         match value {
             Wit::Text(v) => Self::Text(v),
             Wit::Int(v) => Self::Int(v),
@@ -110,9 +108,9 @@ impl From<torchsnap::gadget::tree::Value> for torchsnap_gadget_ui::Value {
     }
 }
 
-impl From<torchsnap::gadget::tree::Prop> for torchsnap_gadget_ui::Prop {
-    fn from(prop: torchsnap::gadget::tree::Prop) -> Self {
-        torchsnap_gadget_ui::Prop::new(prop.name, prop.value.into())
+impl From<torchsnap::gadget::ui_types::ExtensionArg> for torchsnap_gadget_ui::ExtensionArg {
+    fn from(arg: torchsnap::gadget::ui_types::ExtensionArg) -> Self {
+        torchsnap_gadget_ui::ExtensionArg::new(arg.name, arg.value.into())
     }
 }
 
@@ -196,22 +194,6 @@ pub(crate) fn outcome_of(
             dropped[at].commands += 1;
             dropped[at].effects += command.len();
             continue;
-        }
-        // `props` is room for what later versions add. The host does not
-        // read them, and a gadget that sets them learns so here.
-        for effect in &wit_command {
-            if let torchsnap::gadget::ui_types::Effect::OpenView(request) = effect
-                && !request.props.is_empty()
-            {
-                torchsnap_console::record!(
-                    console,
-                    Warn,
-                    "gadget.effect",
-                    view = request.view.as_str();
-                    "Ignored the props of the request for the view {}: this host does not read them",
-                    request.view
-                );
-            }
         }
         effects.extend(command);
     }

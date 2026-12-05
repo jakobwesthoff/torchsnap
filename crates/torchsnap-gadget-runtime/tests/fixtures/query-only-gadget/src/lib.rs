@@ -34,7 +34,6 @@ impl QueryGuest for QueryOnly {
     fn describe() -> QueryInfo {
         QueryInfo {
             prefixes: Vec::new(),
-            props: Vec::new(),
         }
     }
 
@@ -55,7 +54,6 @@ impl QueryGuest for QueryOnly {
                 results: None,
                 inline: None,
                 wake_gadget: false,
-                props: Vec::new(),
             };
         }
         QueryResponse {
@@ -64,7 +62,6 @@ impl QueryGuest for QueryOnly {
             )),
             inline: None,
             wake_gadget: false,
-            props: Vec::new(),
         }
     }
 }
@@ -90,7 +87,6 @@ impl GadgetEventsGuest for QueryOnly {
             subscriptions: Vec::new(),
             wake: Vec::new(),
             wake_gadget: false,
-            props: Vec::new(),
         })
     }
 

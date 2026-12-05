@@ -300,7 +300,7 @@ macro_rules! wire_gadget {
                 Err("the gadget has no views".to_owned())
             }
 
-            fn close(_session: u64, _info: $crate::wit_ui_types::CloseInfo) {}
+            fn close(_session: u64) {}
         }
 
         impl $crate::GadgetViews for $gadget {
@@ -346,7 +346,7 @@ macro_rules! wire_gadget {
                 Err(format!("the gadget has no view {view:?}"))
             }
 
-            fn close(session: u64, _info: $crate::wit_ui_types::CloseInfo) {
+            fn close(session: u64) {
                 let Some(view) = $crate::views::session_view(session) else {
                     return;
                 };

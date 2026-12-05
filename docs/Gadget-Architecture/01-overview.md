@@ -63,7 +63,6 @@ From `torchsnap-gadget.wit`:
 
 ```
 world gadget {
-  import torchsnap:host/props@0.12.0;
   import torchsnap:host/logging@0.12.0;
   import torchsnap:host/clipboard@0.12.0;
   import torchsnap:host/sql-storage@0.12.0;
@@ -445,7 +444,7 @@ answers them in its own `Gadget::stats` and `Gadget::settings_action`. See
 The interface gate (`crates/torchsnap-gadget-runtime/src/interface_gate.rs`) judges every import of a
 component by package and interface before the instance is built (ADR
 0096). It skips `wasi:` imports, lets the host's `logging`, `platform`,
-`assets`, `requests`, `settings`, `frecency` and `props` and the gadget
+`assets`, `requests`, `settings` and `frecency` and the gadget
 package's `tree`, `ui-types`, `catalog` and `ui-host` through, requires the
 capability of the same name for `clipboard`, `command`, `filesystem`,
 `http`, `opener`, `path-resolver`, `sql-storage` and `website-metadata`, and
@@ -462,7 +461,6 @@ uses when it starts.
 | `frecency` | always | Read-only top-N by score, of the result list or of one view (`top-items(view, limit)`); tracking happens automatically host-side. |
 | `assets` | always | Spatial guarantee: paths validated to stay inside the gadget root. |
 | `platform` | always | OS / arch detection. |
-| `props` | always | Type-only: the `prop` of the host package's records. |
 | `path-resolver` | `[permissions] path-resolver = true` | `${...}` substitution against host-resolved paths. |
 | `sql-storage` | `[storage.sql]` | Per-gadget SQLite at `gadget-home/<id>/sql/storage.sqlite3`. |
 | `opener` | `[permissions.opener]` | Per-capability flags: `schemes`, `open-path`, `reveal-path`. |

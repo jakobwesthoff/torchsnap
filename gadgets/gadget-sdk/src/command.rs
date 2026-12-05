@@ -86,7 +86,6 @@ impl From<CommandResult> for wit::CommandResult {
             stdout: result.stdout,
             stderr: result.stderr,
             output_incomplete: result.output_incomplete,
-            props: Vec::new(),
         }
     }
 }
@@ -133,7 +132,6 @@ impl From<CommandOptions> for wit::CommandOptions {
                 .timeout
                 .map(|timeout| u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX)),
             max_output_bytes: options.max_output_bytes,
-            props: Vec::new(),
         }
     }
 }

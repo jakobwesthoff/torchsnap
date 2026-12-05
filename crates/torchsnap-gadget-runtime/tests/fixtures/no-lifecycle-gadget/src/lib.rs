@@ -21,7 +21,6 @@ impl QueryGuest for NoLifecycle {
     fn describe() -> QueryInfo {
         QueryInfo {
             prefixes: Vec::new(),
-            props: Vec::new(),
         }
     }
 
@@ -30,7 +29,6 @@ impl QueryGuest for NoLifecycle {
             results: None,
             inline: None,
             wake_gadget: false,
-            props: Vec::new(),
         }
     }
 }
