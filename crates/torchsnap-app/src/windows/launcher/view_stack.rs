@@ -115,9 +115,7 @@ impl Launcher {
 
     /// Whether a host overlay waits in the view's place.
     fn overlay_open(&self) -> bool {
-        self.view
-            .as_ref()
-            .is_some_and(|open| open.confirm.is_some())
+        self.confirm.is_some()
     }
 
     /// The field's text after the prefix, and how the launcher's state

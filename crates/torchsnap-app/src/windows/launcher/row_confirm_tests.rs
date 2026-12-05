@@ -1,0 +1,360 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! A result row's destructive action asks first, as a view's does, while
+//! the user has "Confirm destructive actions" on.
+
+use gpui::{TestAppContext, VisualTestContext};
+
+use super::tests::{
+    HeldSearches, TestBackend, backend, entry, executed, launcher, launcher_with_rows, send,
+    type_query,
+};
+use super::*;
+use crate::ports::launcher::Action;
+
+// =========================================================
+// Fixtures
+// =========================================================
+
+/// The row of "Empty Trash" as the system commands list it: Return empties
+/// the trash, which cannot be undone.
+fn empty_trash() -> SourcedEntry {
+    let mut row = entry(0, "Empty Trash", &[]);
+    row.actions = vec![Action::labeled(ActionSlot::Primary, "Empty").destructive()];
+    row
+}
+
+/// A note whose Cmd+Backspace deletes it for good.
+fn note(index: usize, title: &str) -> SourcedEntry {
+    let mut row = entry(index, title, &[ActionSlot::Primary]);
+    row.actions
+        .push(Action::unlabeled(ActionSlot::Delete).destructive());
+    row
+}
+
+fn set_confirm_destructive(launcher: &Entity<Launcher>, on: bool, cx: &mut VisualTestContext) {
+    launcher.update(cx, |_, cx| {
+        let settings = session::session(cx).settings.clone();
+        settings.update(cx, |settings, cx| {
+            settings.set::<keys::ConfirmDestructive>(on, cx);
+        });
+    });
+}
+
+/// A launcher showing the rows `backend` finds for `query`, confirmations
+/// turned on.
+fn asking_launcher<'a>(
+    backend: &Arc<TestBackend>,
+    query: &str,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Launcher>, &'a mut VisualTestContext) {
+    let (launcher, cx) = launcher(backend.clone(), cx);
+    set_confirm_destructive(&launcher, true, cx);
+    type_query(&launcher, query, cx);
+    (launcher, cx)
+}
+
+fn waiting(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
+    launcher.read_with(cx, |launcher, _| launcher.confirm.is_some())
+}
+
+fn question(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Option<String> {
+    launcher.read_with(cx, |launcher, _| {
+        launcher
+            .confirm
+            .as_ref()
+            .map(confirm::Confirmation::question)
+    })
+}
+
+fn field_focused(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
+    launcher.update_in(cx, |launcher, window, cx| {
+        launcher.input.focus_handle(cx).is_focused(window)
+    })
+}
+
+fn action_focused(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
+    launcher.update_in(cx, |launcher, window, _| {
+        launcher.confirm_focus.1.is_focused(window)
+    })
+}
+
+/// Presses `keys` and draws the frames a focus move asks for.
+fn press(cx: &mut VisualTestContext, keys: &str) {
+    cx.simulate_keystrokes(keys);
+    draw(cx);
+}
+
+fn draw(cx: &mut VisualTestContext) {
+    for _ in 0..2 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+}
+
+/// Presses and releases `key`. GPUI turns Return and Space into a focused
+/// button's click on the release.
+fn press_and_release(cx: &mut VisualTestContext, key: &str) {
+    let keystroke = gpui::Keystroke::parse(key).expect("the test names a valid key");
+    cx.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(gpui::KeyUpEvent { keystroke });
+    cx.run_until_parked();
+}
+
+// =========================================================
+// Asking
+// =========================================================
+
+#[gpui::test]
+fn with_confirmations_off_a_destructive_row_runs_at_once(cx: &mut TestAppContext) {
+    let backend = backend(vec![empty_trash()]);
+    let (launcher, cx) = launcher(backend.clone(), cx);
+    type_query(&launcher, "Empty", cx);
+
+    press(cx, "enter");
+
+    assert_eq!(
+        executed(&backend),
+        [("Empty Trash".to_owned(), ActionSlot::Primary)]
+    );
+    assert!(!waiting(&launcher, cx));
+}
+
+#[gpui::test]
+fn return_on_empty_trash_asks_first_with_focus_on_the_action(cx: &mut TestAppContext) {
+    let backend = backend(vec![empty_trash()]);
+    let (launcher, cx) = asking_launcher(&backend, "Empty", cx);
+
+    press(cx, "enter");
+
+    assert!(executed(&backend).is_empty(), "nothing runs yet");
+    assert_eq!(question(&launcher, cx).as_deref(), Some("Empty Trash?"));
+    assert!(action_focused(&launcher, cx));
+}
+
+#[gpui::test]
+fn cmd_backspace_on_a_note_asks_with_the_slots_label(cx: &mut TestAppContext) {
+    let backend = backend(vec![note(0, "alpha")]);
+    let (launcher, cx) = asking_launcher(&backend, "alpha", cx);
+
+    press(cx, "cmd-backspace");
+
+    assert!(executed(&backend).is_empty());
+    assert_eq!(question(&launcher, cx).as_deref(), Some("Delete: alpha?"));
+    assert_eq!(
+        launcher.read_with(cx, |launcher, _| launcher.query.clone()),
+        "alpha",
+        "the key went to the question, not the field"
+    );
+}
+
+#[gpui::test]
+fn the_action_button_runs_the_rows_slot_and_focus_goes_back_to_the_field(cx: &mut TestAppContext) {
+    let backend = backend(vec![empty_trash()]);
+    let (launcher, cx) = asking_launcher(&backend, "Empty", cx);
+    press(cx, "enter");
+
+    press_and_release(cx, "enter");
+
+    assert_eq!(
+        executed(&backend),
+        [("Empty Trash".to_owned(), ActionSlot::Primary)]
+    );
+    assert!(!waiting(&launcher, cx));
+    draw(cx);
+    assert!(field_focused(&launcher, cx));
+}
+
+#[gpui::test]
+fn a_held_return_that_asked_does_not_also_answer(cx: &mut TestAppContext) {
+    let backend = backend(vec![empty_trash()]);
+    let (launcher, cx) = asking_launcher(&backend, "Empty", cx);
+
+    // One Return held down: its press asks, the platform repeats it onto
+    // the focused action, then it comes up.
+    let enter = gpui::Keystroke::parse("enter").expect("a valid key");
+    for is_held in [false, true, true, true] {
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: enter.clone(),
+            is_held,
+            prefer_character_input: false,
+        });
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    cx.simulate_event(gpui::KeyUpEvent { keystroke: enter });
+    cx.run_until_parked();
+
+    assert!(waiting(&launcher, cx), "the question is still open");
+    assert!(
+        executed(&backend).is_empty(),
+        "the held key emptied the trash"
+    );
+}
+
+#[gpui::test]
+fn while_a_rows_question_waits_the_footer_names_only_escapes_cancel(cx: &mut TestAppContext) {
+    let backend = backend(vec![note(0, "alpha")]);
+    let (launcher, cx) = asking_launcher(&backend, "alpha", cx);
+    press(cx, "cmd-backspace");
+
+    let footer = launcher.read_with(cx, |launcher, _| launcher.footer_state());
+
+    assert_eq!(footer.primary, None);
+    let labels: Vec<&str> = footer
+        .hints
+        .iter()
+        .map(|hint| hint.label.as_str())
+        .collect();
+    assert_eq!(labels, ["Cancel"]);
+}
+
+#[gpui::test]
+fn escape_cancels_a_rows_question_and_keeps_the_query(cx: &mut TestAppContext) {
+    let backend = backend(vec![empty_trash()]);
+    let (launcher, cx) = asking_launcher(&backend, "Empty", cx);
+    press(cx, "enter");
+
+    press(cx, "escape");
+
+    assert!(!waiting(&launcher, cx));
+    assert!(executed(&backend).is_empty());
+    assert_eq!(
+        launcher.read_with(cx, |launcher, _| launcher.query.clone()),
+        "Empty"
+    );
+    assert!(field_focused(&launcher, cx));
+}
+
+#[gpui::test]
+fn a_click_on_a_row_under_the_question_runs_nothing(cx: &mut TestAppContext) {
+    let backend = backend(vec![note(0, "alpha"), note(1, "alphabet")]);
+    let (launcher, cx) = asking_launcher(&backend, "alpha", cx);
+    press(cx, "cmd-backspace");
+    let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
+
+    // The second row, below the search row and the first one.
+    cx.simulate_click(
+        card.origin + gpui::point(gpui::px(80.), gpui::px(150.)),
+        gpui::Modifiers::none(),
+    );
+    cx.run_until_parked();
+
+    assert!(executed(&backend).is_empty());
+    assert!(waiting(&launcher, cx));
+}
+
+#[gpui::test]
+fn a_one_row_list_leaves_room_for_the_question(cx: &mut TestAppContext) {
+    let backend = backend(vec![empty_trash()]);
+    let (_launcher, cx) = asking_launcher(&backend, "Empty", cx);
+
+    press(cx, "enter");
+
+    let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
+    let dialog = cx.debug_bounds("modal-card").expect("the dialog is drawn");
+    assert!(
+        dialog.top() >= card.top() && dialog.bottom() <= card.bottom(),
+        "the dialog {dialog:?} spills out of the card {card:?}"
+    );
+}
+
+// =========================================================
+// Ending unanswered
+// =========================================================
+
+#[gpui::test]
+fn a_new_query_ends_a_rows_question_unanswered(cx: &mut TestAppContext) {
+    let backend = backend(vec![note(0, "alpha"), note(1, "beta")]);
+    let (launcher, cx) = asking_launcher(&backend, "alpha", cx);
+    press(cx, "cmd-backspace");
+    assert!(waiting(&launcher, cx));
+
+    type_query(&launcher, "beta", cx);
+
+    assert!(!waiting(&launcher, cx));
+    assert!(executed(&backend).is_empty());
+}
+
+#[gpui::test]
+fn the_hide_ends_a_rows_question_unanswered(cx: &mut TestAppContext) {
+    let backend = backend(vec![empty_trash()]);
+    let (launcher, cx) = asking_launcher(&backend, "Empty", cx);
+    press(cx, "enter");
+
+    launcher.update_in(cx, |launcher, window, cx| launcher.reset(window, cx));
+    cx.run_until_parked();
+
+    assert!(!waiting(&launcher, cx));
+    assert!(executed(&backend).is_empty());
+}
+
+/// A launcher over held searches, showing the notes `alpha` and `beta`
+/// for "a" with `alpha` selected, confirmations turned on.
+fn held_notes<'a>(
+    port: &Arc<HeldSearches>,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Launcher>, &'a mut VisualTestContext) {
+    let (launcher, cx) = launcher_with_rows(port, cx);
+    set_confirm_destructive(&launcher, true, cx);
+    send(
+        port,
+        SearchMessage::Results {
+            source: "test".into(),
+            entries: vec![note(0, "alpha"), note(1, "beta")],
+        },
+        cx,
+    );
+    cx.executor().advance_clock(CHANGE_DWELL);
+    cx.run_until_parked();
+    (launcher, cx)
+}
+
+#[gpui::test]
+fn a_refresh_that_changes_the_rows_actions_ends_its_question(cx: &mut TestAppContext) {
+    let port = Arc::new(HeldSearches::default());
+    let (launcher, cx) = held_notes(&port, cx);
+    press(cx, "cmd-backspace");
+    assert!(waiting(&launcher, cx));
+
+    let mut kept = note(0, "alpha");
+    kept.actions
+        .retain(|action| action.slot != ActionSlot::Delete);
+    send(
+        &port,
+        SearchMessage::Refreshed {
+            source: "test".into(),
+            entries: vec![kept, note(1, "beta")],
+        },
+        cx,
+    );
+
+    assert!(!waiting(&launcher, cx), "the row reads otherwise");
+    assert_eq!(port.executed.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[gpui::test]
+fn a_refresh_that_leaves_the_row_as_it_was_keeps_its_question(cx: &mut TestAppContext) {
+    let port = Arc::new(HeldSearches::default());
+    let (launcher, cx) = held_notes(&port, cx);
+    press(cx, "cmd-backspace");
+
+    send(
+        &port,
+        SearchMessage::Refreshed {
+            source: "test".into(),
+            entries: vec![note(0, "alpha"), note(1, "beta"), note(2, "gamma")],
+        },
+        cx,
+    );
+
+    assert!(waiting(&launcher, cx));
+    press_and_release(cx, "enter");
+    assert_eq!(port.executed.load(std::sync::atomic::Ordering::SeqCst), 1);
+}

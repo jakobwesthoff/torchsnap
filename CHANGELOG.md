@@ -102,12 +102,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   history switched off, the empty list says "History is off" and where to
   turn it on.
 - Settings, General, "Confirm destructive actions" makes the launcher ask
-  before it runs an action a gadget's view marks as one that cannot be
-  undone. It is off by default, and then such an action runs at once. The
-  question opens over the whole launcher with focus on the action's
-  button: Return or Space presses the focused button, Tab and the arrows
-  move between it and Cancel, and Escape cancels. Holding down the key
-  that asked does not answer.
+  before it runs an action that cannot be undone: Restart, Shut Down, Log
+  Out and Empty Trash, and what a gadget marks so in its view or its
+  result rows. It is off by default, and then such an action runs at once.
+  The question, such as "Empty Trash?" or "Delete: Trip ideas?", opens
+  over the whole launcher with focus on the action's button: Return or
+  Space presses the focused button, Tab and the arrows move between it
+  and Cancel, and Escape cancels. Holding down the key that asked does
+  not answer.
 - Settings, General, "Escape key" picks what Escape does in the
   launcher's search field. "Clear", the default, empties the field, a
   prefix such as `:` or `=` included, and the next Escape closes the

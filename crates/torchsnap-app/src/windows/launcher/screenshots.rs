@@ -978,6 +978,88 @@ fn launcher_scene(
     })
 }
 
+/// The launcher asking before it empties the trash: a one-row list, the
+/// shortest card a question opens over.
+fn launcher_row_confirm(appearance: WindowAppearance) -> RgbaImage {
+    capture(Scene {
+        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+        appearance,
+        setup: |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.bind_keys(crate::keymap::all_bindings());
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = super::tests::test_settings(cx);
+            settings.update(cx, |settings, cx| {
+                settings.set::<torchsnap_core::settings::keys::ConfirmDestructive>(true, cx);
+            });
+            let empty_trash = SourcedEntry {
+                source: "fixture".into(),
+                id: "empty-trash".into(),
+                title: "Empty Trash".into(),
+                subtitle: Some("System command".into()),
+                icon: Some(EntryIcon::HeroIcon("trash".into())),
+                score: 1000,
+                title_positions: (0..5).collect(),
+                subtitle_positions: Vec::new(),
+                actions: vec![Action::labeled(ActionSlot::Primary, "Empty").destructive()],
+            };
+            cx.set_global(
+                LauncherWindow::new(
+                    Arc::new(FixtureBackend(vec![empty_trash])),
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor(),
+            );
+        },
+        build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+            handle
+                .update(cx, |launcher, window, cx| {
+                    launcher.set_query("Empty", window, cx);
+                })
+                .expect("the window is open");
+            cx.run_until_parked();
+            // The key, so the action's button draws its ring.
+            cx.update_window((*handle).into(), |_, window, cx| {
+                window.dispatch_keystroke(
+                    gpui::Keystroke::parse("enter").expect("enter is a valid key"),
+                    cx,
+                );
+            })
+            .expect("the window is open");
+            cx.run_until_parked();
+            // The dialog takes focus once its first frame is drawn.
+            handle
+                .update(cx, |_, window, _| window.refresh())
+                .expect("the window is open");
+            cx.run_until_parked();
+        },
+        view: std::marker::PhantomData,
+    })
+}
+
+#[test]
+fn launcher_row_confirm_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-row-confirm-light",
+        &launcher_row_confirm(WindowAppearance::Light),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_row_confirm_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-row-confirm-dark",
+        &launcher_row_confirm(WindowAppearance::Dark),
+        Tolerance::EXACT,
+    );
+}
+
 /// The launcher with results under the notice about a damaged
 /// `settings.json`.
 fn launcher_startup_notice(appearance: WindowAppearance) -> RgbaImage {

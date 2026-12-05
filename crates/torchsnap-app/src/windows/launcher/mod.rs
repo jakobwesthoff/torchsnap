@@ -80,6 +80,8 @@ mod mascot_data;
 mod mascot_lifecycle;
 pub mod placement;
 pub mod results;
+#[cfg(test)]
+mod row_confirm_tests;
 #[cfg(all(test, feature = "visual-tests"))]
 mod screenshots;
 pub mod session;
@@ -311,6 +313,8 @@ pub struct Launcher {
     /// Keeps Tab and Shift+Tab among the card's controls: the field, a
     /// notice's buttons and what a view's content offers.
     trap: torchsnap_ui::overlay::focus_trap::FocusTrap,
+    /// The destructive action that waits for the user's confirmation.
+    confirm: Option<confirm::Confirmation>,
     /// Whether the last frame drew a confirmation. The frame after it
     /// closed, however it closed, gives focus back to the field.
     confirmation_drawn: bool,
@@ -538,11 +542,7 @@ impl Launcher {
                     return;
                 }
                 // A waiting confirmation keeps focus in its dialog.
-                let waiting = this
-                    .view
-                    .as_ref()
-                    .is_some_and(|open| open.confirm.is_some());
-                let target = if waiting {
+                let target = if this.confirm.is_some() {
                     &this.confirm_focus.1
                 } else {
                     &field
@@ -562,6 +562,7 @@ impl Launcher {
         let mut launcher = Self {
             focus_handle: cx.focus_handle(),
             trap: torchsnap_ui::overlay::focus_trap::FocusTrap::new(cx),
+            confirm: None,
             confirmation_drawn: false,
             confirm_focus: (
                 cx.focus_handle().tab_stop(true),
@@ -800,6 +801,8 @@ impl Launcher {
     fn start_search(&mut self, query: String, cx: &mut Context<Self>) {
         // A new query is an interaction; so is the reset a hide makes.
         session::interaction(cx).bump();
+        // A question about a row of the old query ends unanswered.
+        self.confirm = None;
         self.query = query.clone();
         self.list.reset();
         self.footer_line = None;
@@ -901,6 +904,20 @@ impl Launcher {
         }
         self.settle_selection();
         self.select_remembered_row();
+        // A row's question ends unanswered once no row reads and runs as
+        // the one it asks about.
+        if let Some(confirm::Confirmation {
+            target: confirm::ConfirmTarget::Row(asked),
+            ..
+        }) = &self.confirm
+            && !self
+                .results
+                .entries()
+                .iter()
+                .any(|entry| same_row(entry, asked))
+        {
+            self.confirm = None;
+        }
     }
 
     /// Shows the host's note about `gadget` in the footer for
@@ -1027,15 +1044,9 @@ impl Launcher {
         })
     }
 
-    /// Runs `slot` of `target` on core's blocking pool. A failure shows in
-    /// the footer.
-    ///
-    /// The task is not owned by the launcher: an action that moved focus
-    /// away has already hidden the launcher when its result arrives, and
-    /// the result still has to apply. Only what acts on a launcher
-    /// (`Dismiss`) checks that the show it started in is still the one on
-    /// screen; the footer line goes through the view, which is gone by
-    /// then.
+    /// Runs `slot` of `target`, unless it changed just now or a
+    /// confirmation waits. A destructive action of a row asks first while
+    /// the user has that on.
     fn run(
         &mut self,
         target: Runnable,
@@ -1043,9 +1054,19 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !target.actions.iter().any(|action| action.slot == slot) {
+        // While a confirmation waits its buttons answer; no key or click
+        // below it runs anything.
+        if self.confirm.is_some() {
             return;
         }
+        let Some(action) = target
+            .actions
+            .iter()
+            .find(|action| action.slot == slot)
+            .cloned()
+        else {
+            return;
+        };
         if self.changed_just_now(&target, cx) {
             // The footer clears itself on a key press, after the action of
             // the key ran, so the line is set once that is over.
@@ -1058,6 +1079,51 @@ impl Launcher {
             .detach();
             return;
         }
+        // Read from the settings model, so a switch flipped a moment ago
+        // counts before it is saved.
+        let asks = action.destructive
+            && session::session(cx)
+                .settings
+                .read(cx)
+                .get::<keys::ConfirmDestructive>();
+        let row = match &target.address {
+            Address::Row { source, id } => self
+                .results
+                .entries()
+                .iter()
+                .find(|entry| &entry.source == source && &entry.id == id)
+                .cloned(),
+            Address::Inline { .. } => None,
+        };
+        if asks && let Some(row) = row {
+            self.confirm = Some(confirm::Confirmation {
+                slot,
+                label: slots::action_label(&action, &target.title),
+                title: target.title,
+                target: confirm::ConfirmTarget::Row(row),
+            });
+            cx.notify();
+            return;
+        }
+        self.execute(target, slot, window, cx);
+    }
+
+    /// Runs `slot` of `target` on core's blocking pool. A failure shows in
+    /// the footer.
+    ///
+    /// The task is not owned by the launcher: an action that moved focus
+    /// away has already hidden the launcher when its result arrives, and
+    /// the result still has to apply. Only what acts on a launcher
+    /// (`Dismiss`) checks that the show it started in is still the one on
+    /// screen; the footer line goes through the view, which is gone by
+    /// then.
+    fn execute(
+        &mut self,
+        target: Runnable,
+        slot: ActionSlot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.footer_line = None;
         let jobs = session::session(cx).jobs.clone();
         let show = session::current_show(cx);
@@ -1290,6 +1356,9 @@ impl Launcher {
     // ---- layout ----
 
     fn footer_state(&self) -> FooterState {
+        if self.confirm.is_some() {
+            return confirmation_footer();
+        }
         self.selected_runnable()
             .map(|target| FooterState::for_entry(&target.actions, &target.title))
             .unwrap_or_default()
@@ -1424,12 +1493,13 @@ impl Launcher {
     fn key_context(&self) -> KeyContext {
         let mut context = KeyContext::default();
         context.add(LAUNCHER_CONTEXT);
+        // A waiting confirmation binds no slot key; its buttons take the
+        // keys.
+        if self.confirm.is_some() {
+            return context;
+        }
         if let Some(open) = &self.view {
-            // A view's stop binds the keys of the slots it fills; a waiting
-            // confirmation binds none, its buttons take the keys.
-            if open.confirm.is_some() {
-                return context;
-            }
+            // A view's stop binds the keys of the slots it fills.
             if open.detail_overflows() {
                 context.add(DETAIL_OVERFLOW);
             }
@@ -1475,28 +1545,24 @@ impl Render for Launcher {
             .as_ref()
             .map(|prepared| mascot::place(prepared.mode, prepared.info.as_ref(), CARD_WIDTH));
 
-        let confirmation = self
-            .view
-            .as_ref()
-            .and_then(|open| open.confirm.as_ref())
-            .map(|waiting| {
-                let confirm = cx.weak_entity();
-                let cancel = cx.weak_entity();
-                confirm::modal(
-                    waiting,
-                    (&self.confirm_focus.0, &self.confirm_focus.1),
-                    move |_, cx| {
-                        torchsnap_ui::released::ignore_released(
-                            confirm.update(cx, |this, cx| this.click_confirm(cx)),
-                        );
-                    },
-                    move |_, cx| {
-                        torchsnap_ui::released::ignore_released(
-                            cancel.update(cx, |this, cx| this.cancel_confirmation(cx)),
-                        );
-                    },
-                )
-            });
+        let confirmation = self.confirm.as_ref().map(|waiting| {
+            let confirm = cx.weak_entity();
+            let cancel = cx.weak_entity();
+            confirm::modal(
+                waiting,
+                (&self.confirm_focus.0, &self.confirm_focus.1),
+                move |window, cx| {
+                    torchsnap_ui::released::ignore_released(
+                        confirm.update(cx, |this, cx| this.click_confirm(window, cx)),
+                    );
+                },
+                move |_, cx| {
+                    torchsnap_ui::released::ignore_released(
+                        cancel.update(cx, |this, cx| this.cancel_confirmation(cx)),
+                    );
+                },
+            )
+        });
         // Focus goes back to the field, also when the confirmation opened
         // from a control of the content: the field's keys answer next.
         let drawn = std::mem::replace(&mut self.confirmation_drawn, confirmation.is_some());
@@ -1585,6 +1651,19 @@ impl Render for Launcher {
                     .children(mascot_element),
             );
         motion::window_fade(root, window, cx)
+    }
+}
+
+/// The footer under a waiting confirmation: no slot key runs there, and
+/// Escape cancels.
+fn confirmation_footer() -> FooterState {
+    FooterState {
+        primary: None,
+        hints: vec![slots::Hint {
+            combo: torchsnap_ui::keys::Combo::key("Escape"),
+            also: None,
+            label: escape::hint(escape::EscapeOutcome::CloseOverlay).to_owned(),
+        }],
     }
 }
 
@@ -1726,7 +1805,12 @@ impl Launcher {
                     .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                         let position = (f32::from(event.position.x), f32::from(event.position.y));
                         let on_it = this.stop == Stop::Row && this.list.selected() == index;
-                        if this.hover.follows(Hovered::Row(index), position) && !on_it {
+                        // A waiting confirmation keeps the selection on
+                        // the row it asks about.
+                        if this.hover.follows(Hovered::Row(index), position)
+                            && !on_it
+                            && this.confirm.is_none()
+                        {
                             session::interaction(cx).bump();
                             this.user_moved = true;
                             this.stop = Stop::Row;
@@ -1947,6 +2031,9 @@ impl Launcher {
         let Some(open) = &self.view else {
             return slots::FooterState::default();
         };
+        if self.confirm.is_some() {
+            return confirmation_footer();
+        }
         let mut state = open.footer_state();
         // Return belongs to a focused control of the card then; on a link,
         // it opens the link, and the footer says where it goes.
@@ -2054,6 +2141,7 @@ impl Launcher {
                 if this.hover.follows(Hovered::Inline, position)
                     && this.stop != Stop::Inline
                     && this.live_inline().is_some()
+                    && this.confirm.is_none()
                 {
                     session::interaction(cx).bump();
                     this.user_moved = true;
@@ -2338,7 +2426,7 @@ mod tests {
 
     /// Answers every search at once with the entries whose title contains
     /// the query, and records what `execute` was asked to run.
-    struct TestBackend {
+    pub(super) struct TestBackend {
         entries: Vec<SourcedEntry>,
         executed: Mutex<Vec<(String, ActionSlot)>>,
         /// The numbers of the interactions that ran the actions.
@@ -2443,7 +2531,7 @@ mod tests {
 
     /// An entry titled `title` (also its id) that fills `slots`. Scores
     /// fall with the index, so the list keeps the given order.
-    fn entry(index: usize, title: &str, slots: &[ActionSlot]) -> SourcedEntry {
+    pub(super) fn entry(index: usize, title: &str, slots: &[ActionSlot]) -> SourcedEntry {
         SourcedEntry {
             source: "test".into(),
             id: title.into(),
@@ -2466,7 +2554,7 @@ mod tests {
     }
 
     /// A launcher in a test window, on a `LauncherSession` with `backend`.
-    fn launcher(
+    pub(super) fn launcher(
         backend: Arc<TestBackend>,
         cx: &mut TestAppContext,
     ) -> (Entity<Launcher>, &mut VisualTestContext) {
@@ -2507,7 +2595,7 @@ mod tests {
         settings_model(FakeSettings::new([]), cx)
     }
 
-    fn backend(entries: Vec<SourcedEntry>) -> Arc<TestBackend> {
+    pub(super) fn backend(entries: Vec<SourcedEntry>) -> Arc<TestBackend> {
         Arc::new(TestBackend {
             entries,
             executed: Mutex::new(Vec::new()),
@@ -2515,14 +2603,14 @@ mod tests {
         })
     }
 
-    fn type_query(launcher: &Entity<Launcher>, text: &str, cx: &mut VisualTestContext) {
+    pub(super) fn type_query(launcher: &Entity<Launcher>, text: &str, cx: &mut VisualTestContext) {
         launcher.update_in(cx, |launcher, window, cx| {
             launcher.set_query(text, window, cx)
         });
         cx.run_until_parked();
     }
 
-    fn executed(backend: &TestBackend) -> Vec<(String, ActionSlot)> {
+    pub(super) fn executed(backend: &TestBackend) -> Vec<(String, ActionSlot)> {
         std::mem::take(
             &mut *backend
                 .executed
@@ -4754,10 +4842,10 @@ mod tests {
     /// Hands every search's sink to the test, which answers when it
     /// likes.
     #[derive(Default)]
-    struct HeldSearches {
+    pub(super) struct HeldSearches {
         sinks: Mutex<Vec<crate::ports::launcher::SearchSink>>,
         /// How many actions ran.
-        executed: std::sync::atomic::AtomicUsize,
+        pub(super) executed: std::sync::atomic::AtomicUsize,
     }
 
     impl LauncherPort for HeldSearches {
@@ -4834,7 +4922,7 @@ mod tests {
     /// A launcher over `port` whose search for "a" is running, with the
     /// rows `alpha` and `beta` of source "test" shown and `alpha`
     /// selected.
-    fn launcher_with_rows<'a>(
+    pub(super) fn launcher_with_rows<'a>(
         port: &Arc<HeldSearches>,
         cx: &'a mut TestAppContext,
     ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
@@ -4869,7 +4957,7 @@ mod tests {
     }
 
     /// Sends `message` into the search the launcher started last.
-    fn send(port: &HeldSearches, message: SearchMessage, cx: &mut VisualTestContext) {
+    pub(super) fn send(port: &HeldSearches, message: SearchMessage, cx: &mut VisualTestContext) {
         {
             let sinks = port
                 .sinks

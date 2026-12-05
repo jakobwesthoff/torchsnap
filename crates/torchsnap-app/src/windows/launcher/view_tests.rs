@@ -3416,12 +3416,7 @@ fn on_trash<'a>(
 }
 
 fn waiting(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
-    launcher.read_with(cx, |launcher, _| {
-        launcher
-            .view
-            .as_ref()
-            .is_some_and(|open| open.confirm.is_some())
-    })
+    launcher.read_with(cx, |launcher, _| launcher.confirm.is_some())
 }
 
 fn announced(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Option<String> {
@@ -3563,6 +3558,30 @@ fn a_click_on_a_stop_while_the_confirmation_waits_runs_nothing(cx: &mut TestAppC
     assert!(activations(&port.calls()).is_empty());
     assert!(waiting(&launcher, cx));
     assert_eq!(selected(&launcher, cx), Some(item_stop("dune")));
+}
+
+#[gpui::test]
+fn while_a_confirmation_waits_the_footer_names_only_escapes_cancel(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    press(cx, "cmd-backspace");
+
+    let footer = launcher.update_in(cx, |launcher, window, cx| {
+        let in_content = launcher.content_focused(window, cx);
+        launcher.view_footer(in_content, cx)
+    });
+
+    assert_eq!(footer.primary, None);
+    let labels: Vec<&str> = footer
+        .hints
+        .iter()
+        .map(|hint| hint.label.as_str())
+        .collect();
+    assert_eq!(
+        labels,
+        ["Cancel"],
+        "a slot key under the question does nothing"
+    );
 }
 
 #[gpui::test]
@@ -3752,7 +3771,9 @@ fn the_confirm_button_runs_the_action_and_cancel_runs_nothing(cx: &mut TestAppCo
     assert!(activations(&port.calls()).is_empty());
 
     press(cx, "cmd-backspace");
-    launcher.update(cx, |launcher, cx| launcher.click_confirm(cx));
+    launcher.update_in(cx, |launcher, window, cx| {
+        launcher.click_confirm(window, cx)
+    });
     cx.run_until_parked();
     assert_eq!(activations(&port.calls()).len(), 1);
 }
@@ -5603,17 +5624,17 @@ fn link_view_asking(
 ) -> (Arc<ViewPort>, Entity<Launcher>, &mut VisualTestContext) {
     let (port, launcher, cx) = on_link_view(cx);
     launcher.update(cx, |launcher, cx| {
-        if let Some(open) = launcher.view.as_mut() {
-            open.confirm = Some(super::super::confirm::Confirmation {
+        launcher.confirm = Some(super::super::confirm::Confirmation {
+            slot: ActionSlot::Delete,
+            label: "Delete".into(),
+            title: "apple".into(),
+            target: super::super::confirm::ConfirmTarget::ViewStop {
                 version: 1,
                 fingerprint: None,
                 path: "/c/i0".into(),
-                slot: ActionSlot::Delete,
                 stop: item_stop("apple"),
-                label: "Delete".into(),
-                title: "apple".into(),
-            });
-        }
+            },
+        });
         cx.notify();
     });
     cx.run_until_parked();
@@ -5629,12 +5650,7 @@ fn tab_and_return_under_a_waiting_confirmation_open_no_link(cx: &mut TestAppCont
         tab(cx);
         press_and_release(cx, "enter");
         // Return on Cancel ends the question; ask again for the next lap.
-        if launcher.read_with(cx, |launcher, _| {
-            launcher
-                .view
-                .as_ref()
-                .is_some_and(|open| open.confirm.is_none())
-        }) {
+        if !waiting(&launcher, cx) {
             break;
         }
     }

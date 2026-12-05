@@ -17,7 +17,7 @@ A `linux_commands` module next to `macos_commands`, selected by `system_commands
 ## Open questions
 
 - Which commands Linux gets, and in which desktop order (GNOME first).
-- Whether the destructive ones need a confirmation first; see the todo on confirming destructive system commands.
+- Restart, shut down and log out ask first like their macOS twins: `run_on_enter(..).destructive(Slot::Primary)` marks the action, and the launcher then asks before running it while "Confirm destructive actions" is on.
 
 ## Where it stands
 
@@ -26,4 +26,3 @@ Still as described on base `93d8336a` (2026-11-20): `system_commands()` for `not
 ## Relations
 
 - Depends on: [Build the GPUI app on Linux](01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md)
-- Relates to: [Require confirmation before destructive system commands run](01KWG2JSBMV9EHEW6XFX7DZZR8-require-confirmation-before-destructive-system-commands-run.md), the same question for Linux's restart, shut down and log out
