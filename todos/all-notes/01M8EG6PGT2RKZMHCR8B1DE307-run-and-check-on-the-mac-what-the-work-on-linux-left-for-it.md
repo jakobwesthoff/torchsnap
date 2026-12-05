@@ -81,14 +81,6 @@ own list in the related todo.
   the macOS rendering does the same, which says whether the cause is
   GPUI's quad drawing or the Linux renderer.
 
-- The emoji grid at 36 pt (`IconSize::Xl` in 64 pt cells, set in the
-  emoji picker on 2026-11-28 after asqr rounds 73 and 75): Jakob judged
-  it on Linux pictures with Noto Color Emoji and wants to see it on the
-  Mac, where Apple Color Emoji look smaller. 44 and 48 pt were shown as
-  alternatives (they need a new kit icon size on the wire). Jakob,
-  2026-11-28 23:55: if they do look smaller on the Mac, go one size
-  larger (44 pt, a new kit icon size), or they are too small again.
-
 - Re-render the whole macOS reference sets, once, when the rewrite is at
   a sensible point and there is Mac time (Jakob, asqr round 96,
   2026-11-30): `crates/torchsnap-ui/tests/references/` and
