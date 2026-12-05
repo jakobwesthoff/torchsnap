@@ -106,16 +106,19 @@ struct WriteState {
     /// started under, so a job that starts late writes nothing over what
     /// quit saved.
     order: u64,
-    /// The drain `job` belongs to. A job given up by its drain (its result
-    /// was lost) may still run later, so an outcome counts only for the
-    /// drain that is running.
+    /// The drain `job` belongs to; quit counts an outcome only for the
+    /// drain it takes. A job of an earlier drain that runs late would
+    /// otherwise vouch for the running one. No current path reaches this:
+    /// quit raises `order` before it reads, so such a job returns before it
+    /// records anything. The guard keeps a later change to that ordering
+    /// from silently dropping a drain's values.
     job_drain: u64,
     job: JobOutcome,
 }
 
 fn lock_state(state: &Mutex<WriteState>) -> std::sync::MutexGuard<'_, WriteState> {
-    // The state is plain data: a job that panicked after its write left
-    // nothing half-set that the next reader depends on.
+    // A panic that poisons the mutex happens inside `port.write`, before
+    // the job assigns its outcome, so the fields are never half-set.
     state
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -379,11 +382,7 @@ impl SettingsModel {
         self.drain_count += 1;
         let drain_id = self.drain_count;
         let write_state = self.write_state.clone();
-        let started_under = {
-            let mut state = lock_state(&write_state);
-            state.job = JobOutcome::NotRun;
-            state.order
-        };
+        let started_under = lock_state(&write_state).order;
         let job = self.pool.run(cx, move || {
             let mut state = lock_state(&write_state);
             if state.order != started_under {
@@ -1443,16 +1442,31 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_quit_after_the_drain_saved_leaves_the_echo_accounting_right(cx: &mut TestAppContext) {
+    fn a_quit_after_the_drain_saved_still_awaits_the_echo_of_its_values(cx: &mut TestAppContext) {
         let fake = FakeSettings::new([]);
         let rig = rig_on(&fake, BlockingPool::Deferred, cx);
         drain_whose_job_ran(&rig, "k", json!("A"), cx);
         fake.foreign_change("k", json!("B"));
-        quit(&rig, cx).expect("saves");
+        rig.set_raw("k", json!("C"), cx);
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let record = seen.clone();
+        let _subscription = cx.update(|cx| {
+            cx.subscribe(&rig.model, move |model, _: &SettingChanged, cx| {
+                let value = model.read(cx).get_raw("k").cloned();
+                record.lock().expect("no panics while held").push(value);
+            })
+        });
 
+        quit(&rig, cx).expect("saves");
         cx.run_until_parked();
 
-        assert_eq!(rig.raw("k", cx), Some(json!("B")));
+        // The job's echo (A) is ours and changes nothing; the write from
+        // elsewhere (B) shows; our newest value (C) ends it. An echo that
+        // is no longer awaited would show A first.
+        assert_eq!(
+            *seen.lock().expect("no panics while held"),
+            [Some(json!("B")), Some(json!("C"))]
+        );
         assert!(pending_is_empty(&rig, cx));
     }
 
