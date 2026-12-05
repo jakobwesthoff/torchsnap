@@ -128,7 +128,7 @@ mod tests {
     }
 
     #[test]
-    fn the_volume_is_asked_once_and_only_under_volumes() {
+    fn the_volume_is_asked_exactly_once_for_a_path_under_volumes() {
         let asked = Cell::new(0);
         let probe = || {
             asked.set(asked.get() + 1);

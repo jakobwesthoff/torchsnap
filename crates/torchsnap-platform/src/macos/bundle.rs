@@ -187,9 +187,12 @@ fn find_staging_root(
 /// `f_flags`.
 const MNT_RDONLY: u32 = libc::MNT_RDONLY as u32;
 
-/// The mount flags of the volume that holds `path`. `statfs` follows a
-/// symlink, so `/Volumes/Macintosh HD/...` answers for the volume it
-/// leads to.
+/// The mount flags of the volume that holds `path`. `statfs` follows
+/// symlinks and firmlinks: `/Volumes/Macintosh HD` is a symlink to `/`,
+/// the sealed, read-only system volume, while the Applications folder
+/// below it leads through a firmlink to the writable data volume. The
+/// caller passes the bundle path itself, never one of its parents, so the
+/// answer is the volume the bundle sits on.
 fn volume_flags(path: &Path) -> anyhow::Result<u32> {
     let c_path = CString::new(path.as_os_str().as_bytes())
         .with_context(|| format!("{} has a NUL byte", path.display()))?;
@@ -2018,6 +2021,17 @@ mod tests {
             error.starts_with("/no/such/torchsnap/Torchsnap.app: "),
             "{error}"
         );
+    }
+
+    /// The root of a current macOS is the sealed system volume, which is
+    /// mounted read-only; a symlink to it answers the same way.
+    #[test]
+    fn a_symlink_to_the_root_answers_for_the_read_only_system_volume() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let link = dir.path().join("root");
+        std::os::unix::fs::symlink("/", &link).expect("a symlink in the temp dir");
+        let flags = volume_flags(&link).expect("the root has a volume");
+        assert!(flags_are_read_only(flags));
     }
 
     #[test]
