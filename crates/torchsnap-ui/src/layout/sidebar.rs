@@ -188,7 +188,7 @@ fn item_accessible(label: &SharedString) -> Accessible {
 }
 
 impl RenderOnce for Sidebar {
-    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
 
         // The sidebar is one tab stop on the selected item, and the up and
@@ -409,7 +409,7 @@ mod tests {
 
     use super::*;
     use crate::controls::testing::{focus_tab_stop, press};
-    use crate::test_support::{laid_out_height, probe};
+    use crate::test_support::probe;
 
     /// A sidebar of an untitled group of two items and a group titled
     /// "Gadgets" of two, in a window tall enough for all of them.
