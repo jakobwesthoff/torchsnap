@@ -14,7 +14,7 @@ The API review of 2026-11-21 (reviewers OA and FA, logbook `plans/api-review-led
 
 - (OA2) Effects carry their Cmd boundary: `effects: list<list<effect>>` in gadget-update and view-update; the host judges each inner list and drops it whole on an unknown extension without `optional: flag(true)` (architecture 5.4); tests per entry point and a two-event batch test.
 - (OA5) Every growable export takes an input record ending in `props`: `search(request: search-request)`, the update state, `stats-request`, a close-info for `ui.close`; enable, disable and the two describes stay bare, with the reason in U7's ADR. The SDK keeps the author-facing signatures. J1's rename can ride along.
-- (OA6) `requests.start-*` return a typed `start-error` (permission-denied, invalid, busy, not-in-call, other); the services' start-time cases that never reach `take-*` are removed in 0.x after a per-case check; `http-error.permission-denied` stays, documented for a redirect or resolved address outside the grant (both refusals are in place); `website-metadata-error.permission-denied` goes (the gate refuses the import). SDK `RequestError` split, non_exhaustive, with a separate `Lost`.
+- (OA6) `requests.start-*` return a typed `start-error` (permission-denied, invalid, busy, not-in-call, other); the services' start-time cases that never reach `take-*` are removed in 0.x after a per-case check; `http-error.permission-denied` stays, documented for a redirect or resolved address outside the grant (both refusals are in place). U7's WIT doc comment of `http-error.permission-denied` (`gadgets/gadget-sdk/wit/deps/host/host.wit`) says today "Message is the rejected origin". It must also cover a redirect hop off the list (the message is that hop's origin) and a private destination (the message is the refusal text, `<origin> is a private address` for a hop, `<host> resolves to the private address <address>` for a DNS answer), as the netredir doc note `plans/doc-notes/netredir.md` states; `website-metadata-error.permission-denied` goes (the gate refuses the import). SDK `RequestError` split, non_exhaustive, with a separate `Lost`.
 - (OA7) `catalog.publish` returns a publish-outcome (accepted, cut, reason, props); the SDK forgets its last-published copy on refusal and surfaces the outcome (a warn by default, a hook for report-problem).
 - (OA3, OA4) `search-response` gets a typed `wake-gadget` and `open-request` a `collection: option<collection-state>` (done in U4's 0.9.0); the remaining record props and extension kinds are registered in new `records` and `extensions` sections of vocabulary.json (extensions empty at 1.0), pinned by a conformance test and rendered in U7's levels table.
 - (OA12) The WIT doc of `view-update.wake` names the self-wake (own id, 50 ms floor, at most 8, unknown ids ignored); gadget-update.wake points to wake-gadget.
@@ -31,19 +31,23 @@ The API review of 2026-11-21 (reviewers OA and FA, logbook `plans/api-review-led
 
 ## Jakob's decisions (2026-11-21)
 
-- Not 1.0 yet. U7 makes every change this list and the questions below need for a stable 1.0, but the packages stay 0.x; Jakob declares 1.0 later in a release of its own. Until then breaks are allowed. (His exact reading of the version and the release guard is asked in the follow-up asqr session; the U7 plan follows the answer.)
-- J1: the WIT `search` becomes `query` in U7, together with OA5's input record. Whether the SDK's `Gadget::search` follows is asked.
+- Not 1.0 yet. U7 makes every change this list and the questions below need for a stable 1.0, but the packages stay 0.x; Jakob declares 1.0 later in a release of its own. Until then breaks are allowed.
+- Release guard (follow-up asqr session, 2026-11-21): the guard's checks go live now. Before 1.0 a breaking change stays possible by switching the check off explicitly for that change, documented in the README and wherever else needed, so every break is noticed.
+- J1: the WIT `search` becomes `query` in U7, together with OA5's input record. The SDK follows: `Gadget::search` becomes `Gadget::query`.
 - J4: `version` must be semver, unknown top-level keys warn, unknown `[permissions]` keys refuse the manifest.
 - J5: a manifest addition raises the package line (OA15), with the 0.x caveat above.
 - J7: a gadget built for a newer API than the host is refused at install and load with a "needs a newer Torchsnap" message.
 - J8: changes stay possible until the first release ships the version.
 - J12 (SA6b): U7 brings an author tool (or cargo subcommand) that builds, copies the wasm, stamps the API version and packs; `just build-gadget` calls it.
 - J13: redirect hops and resolved private addresses are checked, refused as `http-error.permission-denied` (item netredir, before C4).
+- J3: gadget ids are hyphenated reverse-domain ids (option b'), and ids contain no dots; the idea that the system normalises ids (every non-alphanumeric character to `-`, runs of `-` collapsed) was raised. The follow-up answer: keep refusing an id that is not valid, with a suggested form; no ban on `--`.
+- J10 (a): `open-url`, `open-path`, `reveal-path` and `clipboard.write-text` need a user activation. The activation check uses its own short window, not the 30-minute stamp lifetime that the limits item sets for show-message and dismiss.
+- J11 (a): views get actions of their own, shown in the footer (view-scoped actions).
 - J2: a Unix-socket transport does not go into the HTTP request; if a gadget needs it, it gets its own capability and its own API.
 
 ## Open with Jakob
 
-OA8/J10 (opener and clipboard calls without a user stamp; Jakob asks to weigh the solution's complexity against the real threat), FA8/J11 (view-scoped actions) and J3's ID normalisation are in the follow-up asqr session of 2026-11-21. OA9/J9 (SQL rules in the promise) and J6 (limits only raised) are deferred by Jakob.
+OA9/J9 (SQL rules in the promise) and J6 (limits only raised) are deferred by Jakob.
 
 ## Relations
 

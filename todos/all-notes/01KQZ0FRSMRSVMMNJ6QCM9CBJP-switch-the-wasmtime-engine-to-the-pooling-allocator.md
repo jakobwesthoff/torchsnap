@@ -78,7 +78,7 @@ size (32) should be well above the current gadget count (7 built-in + WASM).
 
 - `crates/torchsnap-core/src/wasm/runtime/engine.rs`: `WasmRuntime::new()`. The only file
   that needs structural changes.
-- `crates/torchsnap-core/Cargo.toml`: wasmtime 49 is built with
+- `crates/torchsnap-core/Cargo.toml`: wasmtime 51 is built with
   `default-features = false` and only `component-model` and `winch`, so the
   `pooling-allocator` feature (a default feature of wasmtime) is off and has to
   be added; checked on R3's branch `rw-r3async` (2026-11-20).

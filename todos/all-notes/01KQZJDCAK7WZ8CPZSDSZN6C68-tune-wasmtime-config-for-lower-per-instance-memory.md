@@ -18,7 +18,7 @@ caching. Several wasmtime `Config` knobs control this directly and
 are currently at their defaults in `WasmRuntime::new()`
 (`crates/torchsnap-core/src/wasm/runtime/engine.rs`). On R3's branch
 `rw-r3async` (2026-11-20) that function sets only the component model,
-`Strategy::Winch` and `epoch_interruption(true)`; wasmtime is 49 with
+`Strategy::Winch` and `epoch_interruption(true)`; wasmtime is 51 with
 `default-features = false` and the features `component-model` and
 `winch`. Since step U2 each store has a memory budget of its own
 (`GuestLimiter` in `wasm/runtime/limits.rs`, 256 MiB by default), which
@@ -145,7 +145,7 @@ the default ever drifts.
 false`, which drops wasmtime's `gc`, `gc-copying`, `gc-drc` and
 `gc-null` features. No collector is compiled in and
 `Config::collector` does not exist in this build, so the change of
-default collector in wasmtime 46 does not apply to the wasmtime 49 in use. Gadget state lives in
+default collector in wasmtime 46 does not apply to the wasmtime 51 in use. Gadget state lives in
 linear memory: rustc has no wasm-gc target, and all gadgets are Rust
 on `wasm32-wasip2`.
 
