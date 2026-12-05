@@ -4541,6 +4541,37 @@ mod tests {
     }
 
     #[gpui::test]
+    fn an_effect_a_background_call_cannot_have_is_dropped_with_the_rest_applied(
+        cx: &mut TestAppContext,
+    ) {
+        use torchsnap_core::commands::types::Effect;
+        let (handle, _fake) = open_launcher(backend(Vec::new()), cx);
+        let stamp = interactions(cx).bump();
+
+        // The launcher honours a dismiss and a message of a background
+        // call only; the others go, and the effects after them still run.
+        apply_background(
+            Some(stamp),
+            vec![
+                Effect::RerunQuery,
+                Effect::SetQuery("typed".into()),
+                Effect::ReportProblem("late".into()),
+            ],
+            cx,
+        );
+
+        assert!(cx.update(|cx| session::is_visible(cx)));
+        let footer = cx.update(|cx| handle.read(cx).expect("open").footer_text());
+        assert_eq!(footer, None, "nothing of them reached the footer");
+
+        apply_background(Some(stamp), vec![Effect::RerunQuery, Effect::Dismiss], cx);
+        assert!(
+            !cx.update(|cx| session::is_visible(cx)),
+            "the dismiss after a dropped effect still applies"
+        );
+    }
+
+    #[gpui::test]
     fn effects_for_a_hidden_launcher_do_nothing(cx: &mut TestAppContext) {
         let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
         cx.update(session::dismiss);

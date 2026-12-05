@@ -76,6 +76,13 @@ impl LauncherPort for InlinePort {
         if key == "failing" {
             return Err(torchsnap_core::error::SharedError::msg("boom"));
         }
+        if key == "opening" {
+            return Ok(PostAction::OpenView(crate::ports::launcher::ViewAsk {
+                view: "details".into(),
+                argument: None,
+                query: String::new(),
+            }));
+        }
         Ok(PostAction::KeepOpen)
     }
 
@@ -897,6 +904,25 @@ fn a_failing_view_action_names_the_view_in_the_footer(cx: &mut TestAppContext) {
 
     let line = launcher.read_with(cx, |launcher, _| launcher.footer_text());
     assert_eq!(line.as_deref(), Some("4 failed: boom"));
+}
+
+#[gpui::test]
+fn a_view_an_inline_action_opens_belongs_to_the_inlines_owner(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(
+        &port,
+        rows(1),
+        Some(answer("opening", 1, &[ActionSlot::Primary])),
+        cx,
+    );
+
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    // The port opens no view, and the refusal names the gadget the launcher
+    // asked: the inline's owner.
+    let line = launcher.read_with(cx, |launcher, _| launcher.footer_text());
+    assert_eq!(line.as_deref(), Some("calculator: the view could not open"));
 }
 
 #[gpui::test]

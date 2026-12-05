@@ -4169,13 +4169,21 @@ fn letters_tree(
     selected: Option<&str>,
     initial: Option<&str>,
 ) -> (Arc<ViewTree>, bool) {
-    let letters: Vec<String> = (0..10_000).map(|n| format!("l{n}")).collect();
     let request = torchsnap_gadget_ui::window::WindowRequest {
         start,
         count,
         selected: selected.map(str::to_owned),
         ..torchsnap_gadget_ui::window::WindowRequest::default()
     };
+    letters_under(request, initial)
+}
+
+/// The `=` view's tree over 10 000 letters, cut by `request`.
+fn letters_under(
+    request: torchsnap_gadget_ui::window::WindowRequest,
+    initial: Option<&str>,
+) -> (Arc<ViewTree>, bool) {
+    let letters: Vec<String> = (0..10_000).map(|n| format!("l{n}")).collect();
     let tree = torchsnap_gadget_ui::window::scope(request, || {
         let list = ui::list("Letters").items(
             &letters,
@@ -6094,5 +6102,204 @@ fn a_long_wrapped_text_fills_the_detail_pane_down_to_the_hairline_over_the_facts
     assert!(
         metrics.offset + metrics.viewport + 1.0 >= metrics.content,
         "the last row is cut off at the end of the scroll: {metrics:?}"
+    );
+}
+
+// =========================================================
+// Keys and windows with nothing to move to
+// =========================================================
+
+#[gpui::test]
+fn the_page_and_cell_keys_before_the_first_tree_leave_the_selection_unset(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.calls();
+    assert_eq!(selected(&launcher, cx), None);
+
+    press(cx, "pagedown");
+    press(cx, "pageup");
+    let stamp = stamp_of(&launcher, 0, cx);
+    for step in [Step::Left, Step::Right] {
+        launcher.update(cx, |launcher, cx| {
+            launcher.move_view_selection(step, stamp, cx)
+        });
+    }
+
+    assert_eq!(selected(&launcher, cx), None);
+    assert!(
+        sends(&port.calls()).is_empty(),
+        "a move to nowhere tells the view nothing"
+    );
+}
+
+#[gpui::test]
+fn a_select_of_a_place_the_window_does_not_hold_selects_it_at_the_place_the_tree_names(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_letters(&port, None, cx);
+    let stamp = stamp_of(&launcher, 0, cx);
+    // The gadget names `l5000` and the tree centres its window on it, but
+    // the node budget ends the window before the letter.
+    port.deliver(
+        1,
+        view_update(
+            1,
+            2,
+            Some(
+                letters_under(
+                    torchsnap_gadget_ui::window::WindowRequest {
+                        count: 50,
+                        select: Some("l5000".to_owned()),
+                        node_budget: 10,
+                        ..torchsnap_gadget_ui::window::WindowRequest::default()
+                    },
+                    None,
+                )
+                .0,
+            ),
+            vec![torchsnap_gadget_ui::Effect::Select("l5000".into())],
+            Origin::User(stamp),
+        ),
+    );
+    cx.run_until_parked();
+
+    assert_eq!(selected(&launcher, cx), Some(item_stop("l5000")));
+    let (index, position) = launcher.read_with(cx, |launcher, _| {
+        let open = launcher.view.as_ref().expect("a view");
+        (open.selected_index, open.selected_position)
+    });
+    assert_eq!(index, Some(5_000));
+    assert_eq!(position, 5_000);
+}
+
+#[gpui::test]
+fn a_list_the_gadget_sends_whole_or_a_room_without_places_asks_for_no_window(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_letters(&port, None, cx);
+    let room = launcher.read_with(cx, |launcher, _| launcher.view_list_room());
+    let places = |launcher: &Entity<Launcher>, room: f32, cx: &mut VisualTestContext| {
+        launcher.update(cx, |launcher, _| {
+            let open = launcher.view.as_mut().expect("a view");
+            open.windowed_places(room)
+                .map(|places| (places.held, places.total))
+        })
+    };
+    assert_eq!(places(&launcher, room, cx), Some((0..50, 10_000)));
+    assert_eq!(
+        places(&launcher, 0.0, cx),
+        None,
+        "a room of no height shows no place"
+    );
+}
+
+#[gpui::test]
+fn a_window_is_short_only_against_the_places_the_shown_list_has(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_letters(&port, None, cx);
+    let short =
+        |launcher: &Entity<Launcher>, start: u32, count: u32, cx: &mut VisualTestContext| {
+            launcher.read_with(cx, |launcher, _| {
+                launcher
+                    .view
+                    .as_ref()
+                    .expect("a view")
+                    .came_short(start, count)
+            })
+        };
+    assert!(!short(&launcher, 0, 50, cx), "the tree holds all 50");
+    assert!(
+        short(&launcher, 0, 60, cx),
+        "ten places asked for are missing"
+    );
+    assert!(
+        !short(&launcher, 9_990, 50, cx),
+        "the list ends at place 9 999"
+    );
+
+    // A tree without a list holds no place to come short of.
+    let note: ui::Node<String> = ui::text("Nothing to list").into();
+    let note = Arc::new(
+        note.validate_view_with(|message| Ok(message.clone()))
+            .expect("a valid view")
+            .value
+            .map_icons(&mut |_| None),
+    );
+    port.deliver(1, tree_update(1, 2, (note, false), 0));
+    cx.run_until_parked();
+    assert!(!short(&launcher, 0, 50, cx));
+}
+
+#[gpui::test]
+fn messages_to_a_view_in_a_closed_window_apply_nowhere(cx: &mut TestAppContext) {
+    use crate::shell::registry;
+    use crate::shell::spec::WindowId;
+
+    let (port, handle, _fake) = shown_calc(cx);
+    let mut window = VisualTestContext::from_window(handle.into(), cx);
+    let launcher = handle.root(&mut window).expect("the root view");
+    type_query(&launcher, "=", &mut window);
+    cx.update(|cx| registry::force_close(WindowId::Launcher, cx));
+    cx.run_until_parked();
+
+    port.deliver(1, tree_update(1, 1, calc_tree(&["apple"], false), 0));
+    cx.run_until_parked();
+
+    let shown = cx.read_entity(&launcher, |launcher, _| {
+        launcher
+            .view
+            .as_ref()
+            .is_some_and(|open| open.shown_tree().is_some())
+    });
+    assert!(!shown, "the tree reached no view");
+}
+
+#[gpui::test]
+fn a_view_whose_prefix_routes_to_another_view_stacks_instead_of_taking_the_prefix(
+    cx: &mut TestAppContext,
+) {
+    // `entry` declares `=`, but `=` leads to `calc`: typing the prefix
+    // would not open `entry`, so an open-view of it must not type it.
+    let port = Arc::new(ViewPort {
+        routes: vec![("=".into(), "calculator".into(), "calc".into())],
+        entries: rows(&["alpha"]),
+        declared: vec![("calculator".into(), "entry".into(), "=".into())],
+        ..ViewPort::default()
+    });
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "a", cx);
+    port.calls();
+
+    open_from(&launcher, request("entry", "7"), OpenOrigin::Results, cx);
+
+    assert_eq!(
+        opened_query(&port.calls()),
+        [("entry".to_owned(), "7".to_owned())]
+    );
+    assert_eq!(field(&launcher, cx), "7", "no prefix in the field");
+    assert!(launcher.read_with(cx, |launcher, _| {
+        matches!(
+            launcher.view.as_ref().map(|open| &open.activation),
+            Some(Activation::Action)
+        )
+    }));
+}
+
+#[gpui::test]
+fn page_up_moves_the_selection_back_by_the_rows_the_room_holds(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit(&port, false, cx);
+    press(cx, "down down down");
+    assert_eq!(selected(&launcher, cx), Some(item_stop("cherry")));
+
+    press(cx, "pageup");
+
+    assert_eq!(
+        selected(&launcher, cx),
+        Some(item_stop("apple")),
+        "the test window's room holds one row above the selection"
     );
 }
