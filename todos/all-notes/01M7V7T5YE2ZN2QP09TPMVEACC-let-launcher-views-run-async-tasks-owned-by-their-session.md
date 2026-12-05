@@ -2,7 +2,6 @@
 title: "Let launcher views run async tasks owned by their session"
 kind: feature
 component: gadget-host
-status: blocked
 origin: discussion
 tags: [gpui-rewrite, api-design, concurrency, security]
 ---
@@ -14,7 +13,7 @@ A view's `update` answers at once; code that waits runs in a task: `Cmd::task(ke
 
 ## Scope
 
-**WIT, `torchsnap:gadget`'s next 0.x minor** (section 13): the `completed(u64)` case in `ui-types.event`, carrying a `torchsnap:host` request id; the outcome is read with `requests.take-*` because no package uses a type of the other. No record changes here: `view-update.wake` (other sessions of the same gadget whose tasks a waker of this call woke) exists since step U4, with `wake-gadget`, and stays empty until this step brings tasks.
+**WIT** (section 13): no change. The `completed(u64)` case of `ui-types.event`, carrying a `torchsnap:host` request id, exists since API 0.9: the SDK hands the id to its executor, which ignores one no task waits on, and the outcome is read with `requests.take-*` because no package uses a type of the other. `view-update.wake` (other sessions of the same gadget whose tasks a waker of this call woke) exists too, with `wake-gadget`, and stays empty until this step brings tasks.
 
 **Host** (7.1, 7.2, 9.5):
 
@@ -35,7 +34,7 @@ Effect matrix (6.5): "tasks" in a `View::open` and a `View::update` call are hon
 
 ## Breaks
 
-No build outside the repository breaks, since none exists before step U7. `torchsnap:gadget` takes its next 0.x minor (the new `completed` event case), so built gadgets stop loading until rebuilt; the bundled gadgets, the other gadgets of the `gadgets/` workspace and the test fixtures are rebuilt in the same step, which Q31 accepted (section 10.2, 14.2).
+No break: the WIT types this step uses exist since API 0.9, so built gadgets keep loading.
 
 ## Decisions
 
@@ -59,4 +58,3 @@ None open for this step. R3 (branch `rw-r3async`) built the executor and the req
 ## Relations
 
 - Part of: [Rebuild the gadget API and gadget UI on one declarative model](01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md)
-- Depends on: [Add launcher views with lists driven by gadget sessions](01M7V7QKZ85R1RE17W56QA63AQ-add-launcher-views-with-lists-driven-by-gadget-sessions.md)

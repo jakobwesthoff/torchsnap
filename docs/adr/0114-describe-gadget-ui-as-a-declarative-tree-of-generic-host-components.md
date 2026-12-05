@@ -99,8 +99,8 @@ The steps that carry this out are tracked from
 `01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md`.
 The guest bounds are in
 ADR 118, the inline view in ADR 120,
-and the launcher views
-`01M7V7QKZ85R1RE17W56QA63AQ-add-launcher-views-with-lists-driven-by-gadget-sessions.md`.
+and the launcher views in [ADR
+124](0124-run-launcher-views-as-gadget-sessions.md).
 
 ## Consequences
 

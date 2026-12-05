@@ -1,0 +1,135 @@
+# 124. Run launcher views as gadget sessions
+
+Date: 2026-11-21
+
+## Status
+
+Accepted
+
+Amends [78. Custom gadget views are out of scope until their UI is
+designed](0078-custom-gadget-views-are-out-of-scope-until-their-ui-is-designed.md)
+
+Amends [119. Run a gadget's calls on a lane and cut a call when the user
+turns the gadget
+off](0119-run-a-gadgets-calls-on-a-lane-and-cut-a-call-when-the-user-turns-the-gadget-off.md)
+(view sessions run on the lane)
+
+Amends [122. Take search prefixes from gadget code and remove the 0.7
+gadget
+interfaces](0122-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
+(the bundled prefix table lists view prefixes too)
+
+Related to [114. Describe gadget UI as a declarative tree of generic host
+components](0114-describe-gadget-ui-as-a-declarative-tree-of-generic-host-components.md),
+[120. Show one gadget-drawn inline view above the
+results](0120-show-one-gadget-drawn-inline-view-above-the-results.md) and
+[85. Accessibility is best effort and every gap becomes a tagged
+todo](0085-accessibility-is-best-effort-and-every-gap-becomes-a-tagged-todo.md)
+
+## Context
+
+ADR 78 kept gadget views out of the launcher until their UI was designed.
+ADR 114 describes gadget UI as a tree of generic host components, and ADR
+120 shows one such tree, an inline view, above the results. A gadget such
+as the calculator needs more: a view of its own in the result list's
+place, with a list the user moves through and runs actions on, that
+follows what is typed.
+
+A view runs the gadget's code on every keystroke and every action, while
+the launcher has to stay responsive and must never run an action the user
+did not see. The gadget's calls already run one at a time on its lane
+(ADR 119).
+
+## Decision
+
+- **Views in the Elm shape.** A view is a type that implements the SDK's
+  `View`: `open` builds its model from the gadget value and the request,
+  `update` takes one event (the query, the resting selection, a setting, a
+  message), `view` returns the tree, `subscriptions` names timers, the
+  selection and settings, and `close` ends it. A gadget lists its views in
+  `define_gadget!(MyGadget, views: [...])`. The gadget WIT 0.9 has the
+  `ui` export (`describe`, `open`, `update`, `close`) and the `ui-host`
+  import (`notify`).
+- **Names and prefixes come from code.** The host reads each view's name,
+  prefix and frecency flag through `ui.describe` when the gadget is
+  enabled. A view's prefix routes the query to the view; prefix conflicts
+  between gadgets are settled as for search prefixes, and the bundled
+  prefix table (ADR 122) lists the search and the view prefixes of each
+  bundled gadget.
+- **Sessions on the gadget's lane.** Every open view is a session. Its
+  events wait in the lane in order; a newer query, selection, timer tick
+  of one key or change of one setting replaces a waiting one of its kind,
+  and an action or a message is a barrier nothing moves across. A gadget
+  holds at most 8 sessions. A `notify` waits 50 ms after a UI call, and a
+  session holds at most 64 that its view has not taken.
+- **Versioned action tables.** Core keeps the actions of the tree the
+  launcher painted last and of the newer ones, at most 8 versions. An
+  activation names the version, the stop's path and the slot; one the
+  host no longer holds is dropped quietly. The launcher's port takes a
+  `UserActivation`, which only the launcher's key and click handlers
+  build, and an architecture test holds that.
+- **Effects by entry point and stamp.** Core judges a view call's effects
+  by what the call was: the user's open and a call with a user event may
+  ask for every UI effect, opening Settings only when the call answered
+  typing or an action; a rebuild and an open without the user's stamp may
+  only show a message; a call without a user event may only show a
+  message or close. `refresh-search`, `report-problem` and
+  `clear-problem` pass from every call. The launcher then honours a
+  stamped effect only while its stamp is the latest interaction, and
+  judges `close` by what Escape would do: going back a level always,
+  closing the launcher or the typed prefix only with the latest stamp.
+- **The dwell is the app's.** An activation within 400 ms of an update
+  that did not answer the user's input, with no input of theirs since, is
+  dropped with "Changed, press again" when the selected stop reads or runs
+  otherwise than in the tree painted before, or when something other than
+  the user moved the selection.
+- **The view stack.** A view an action of the result list opened goes back
+  to that list with its query and its selected row; a view another view
+  opened goes back to that view, which opens again as a rebuild, without a
+  stamp, with the text and the selected stop it had. The stack keeps at
+  most 4 levels, and a full one replaces its top. A view whose gadget holds
+  its prefix opens as if the prefix and the query were typed; a view a
+  global shortcut opened closes the launcher on Escape.
+- **One Escape function.** One function decides what Escape does, in
+  order: close a host overlay, clear the text after the prefix, then, by
+  how the view came about, remove the prefix, go back a level or close the
+  launcher. The footer's Escape hint comes from the same function. A view
+  never receives Escape.
+- **The matcher filters in the app.** A view's list marked for the matcher
+  is sent whole and filtered against the query by the host's matcher in
+  the app, without a call per key.
+- **The result list keeps its paging.** The result list pages by rows; a
+  view's stops page by points, as its inline and its rows have different
+  heights. Both stay side by side until one paging model covers both.
+- **A dataless file is refused in a view's call.** A view's own call that
+  reads a file in iCloud that is not downloaded gets an error at once
+  instead of holding the launcher; the gadget reads it in a task.
+- **Frecency per view item.** A run action of a view's item counts as a use
+  under `view:<view>:<key>` when the view records frecency, except the
+  Settings slot.
+- **Destructive actions ask first.** An action a view marks destructive
+  opens a confirmation the launcher draws from its own strings; Return or
+  the Confirm button runs the action of the tree version the user saw.
+- **What reaches assistive technology.** Focus stays in the query field.
+  The selected stop is the field's active option with its place among the
+  stops, and each session has one polite announcer for the view's static
+  text and status, said on change and at most once in 2 s. The host's own
+  lines are never held back.
+- **No per-action shortcut.** A view's actions run by the slot keys only.
+  A shortcut property added later is limited to the shortcut allowlist:
+  Cmd, Ctrl or Alt held, not a host key, at most 16 per surface.
+
+## Consequences
+
+- Gadgets built for API 0.8 must be rebuilt for 0.9.
+- The calculator's history moved behind `=` into a view with an entry view
+  on top, and its search answers only without a prefix. A view's list
+  holds at most 512 items (`limits::LIST_ITEMS`), so the calculator lists
+  its newest 512 calculations.
+- A native gadget can have views. The clipboard still asks for a view it
+  does not describe, which shows "this view is not available" until it
+  moves to one.
+- Large collections, the grid and the detail pane follow in
+  `01M7V7S7GEAMJ0HYW73H71H8DN-add-large-collections-the-grid-and-the-detail-pane-to-launcher-views.md`,
+  and tasks a view owns in
+  `01M7V7T5YE2ZN2QP09TPMVEACC-let-launcher-views-run-async-tasks-owned-by-their-session.md`.

@@ -2,13 +2,12 @@
 title: "Add a `!` prefix mode with a bang browser to the bangs gadget"
 kind: feature
 component: gadgets
-status: blocked
 tags: [ux]
 ---
 
 # Add a `!` prefix mode with a bang browser to the bangs gadget
 
-Typing `!` alone, or `!` with part of a trigger or service name, should open a bang browser in the bangs gadget: a launcher view that lists and searches the bangs, the way `:` opens the emoji picker. The browser is a launcher view, which step U4 of the gadget API plan brings, so this waits for it.
+Typing `!` alone, or `!` with part of a trigger or service name, should open a bang browser in the bangs gadget: a launcher view that lists and searches the bangs, the way `:` opens the emoji picker. The browser is a launcher view (ADR 0124), like the calculator's view behind `=`.
 
 ## Behaviour
 
@@ -28,7 +27,3 @@ Typing `!` alone, or `!` with part of a trigger or service name, should open a b
 - Frecency is in place: the result row's key is `!<trigger>` (`url_row` in `search`, `gadgets/bangs/src/lib.rs`).
 - Favicons: `website_metadata::favicon_or` answers from the host's cache, as the result row does.
 - The demo prefix of hello-world also claims `!`; see the related todo.
-
-## Relations
-
-- Depends on: [Add launcher views with lists driven by gadget sessions](01M7V7QKZ85R1RE17W56QA63AQ-add-launcher-views-with-lists-driven-by-gadget-sessions.md)

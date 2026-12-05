@@ -6,6 +6,9 @@ Date: 2026-11-20
 
 Accepted
 
+Amended by [124. Run launcher views as gadget
+sessions](0124-run-launcher-views-as-gadget-sessions.md) (view sessions run on the lane)
+
 Builds on [116. Run gadget async work in tasks over request
 imports](0116-run-gadget-async-work-in-tasks-over-request-imports.md) and
 [118. Bound what a gadget guest may

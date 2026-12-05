@@ -6,6 +6,9 @@ Date: 2026-11-21
 
 Accepted
 
+Amended by [124. Run launcher views as gadget
+sessions](0124-run-launcher-views-as-gadget-sessions.md) (the bundled prefix table lists view prefixes too)
+
 Amends [117. Split the gadget WIT into a host and a gadget package with
 optional exports](0117-split-the-gadget-wit-into-a-host-and-a-gadget-package-with-optional-exports.md)
 
