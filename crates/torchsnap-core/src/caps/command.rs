@@ -324,8 +324,8 @@ impl CommandCap {
     }
 
     /// Give the child `search_path` as its `PATH`, so a test can put a
-    /// program of its own on it.
-    #[cfg(test)]
+    /// program of its own on it. Only the Unix tests make such programs.
+    #[cfg(all(test, unix))]
     pub(crate) fn with_search_path(mut self, search_path: &str) -> Self {
         self.search_path = search_path.to_owned();
         self
