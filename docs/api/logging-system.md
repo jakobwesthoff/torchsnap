@@ -17,7 +17,9 @@ console is off. The setting `devConsole.enabled` is off by default.
 - [Gadget authors (WASM guest)](#gadget-authors-wasm-guest)
 - [Host developers (Rust)](#host-developers-rust)
 - [Developer console](#developer-console)
+- [Host events](#host-events)
 - [Log file](#log-file)
+- [Crash log](#crash-log)
 - [Limits](#limits)
 
 ---
@@ -212,11 +214,59 @@ gadget, message, duration and all fields. Rows do not expand.
 - A row of its own marks where records were dropped before the console
   read them.
 - Each row has a copy button, and "Copy all" copies every row that
-  passes the filters. Text cannot be selected.
+  passes the filters. Text cannot be selected. A copied line has this
+  form, in the local time zone:
+
+  ```text
+  <date> <time> <LEVEL> <source> [host] <target> <message> [(<duration>)] [<key>=<value> ...] [op=<n>]
+  ```
+
+  `<source>` is the gadget id, or `Torchsnap` for a record without a
+  gadget. `host` follows it on a record the host wrote about a gadget. The
+  duration reads `850 us`, `12.4 ms` or `3.21 s`. A text value that
+  contains whitespace is quoted. `op=<n>` is the operation id. A row
+  that marks dropped records copies as `... <n> records were dropped before
+  this point ...`. For example:
+
+  ```text
+  2026-11-15 23:10:04.123 INFO calculator host gadget.enable Enabled calculator (3.2 ms) op=42
+  ```
 - After a crash, the next console window that is built shows one Error
   record with the time of the crash and the path of `crash.log`. A
   marker file `crash.seen` keeps it from being shown again. While the
   setting is off the note is not shown and stays pending.
+
+---
+
+## Host events
+
+The host writes these records about gadgets and its own services. The
+target is the dotted name in the first column.
+
+| Target | Level | When |
+|--------|-------|------|
+| `gadget.load` | Info | A gadget was loaded, with `version`, `source` and `path` |
+| `gadget.load` | Warn | A gadget was skipped because the same id was already loaded from an earlier root |
+| `gadget.load` | Error | A gadget could not be loaded |
+| `gadget.compile` | Info or Error | The component was compiled or prepared, or that failed. Nothing is written when it was already resident |
+| `gadget.enable`, `gadget.disable` | Info or Error | `enable()` or `disable()` returned or failed |
+| `gadget.setting` | Debug or Error | `on_setting_changed` returned or failed, with the `key`. Error as well when the gadget panicked while handling a settings change |
+| `gadget.task` | Info or Error | A scheduled task ran or failed, with the `task` id |
+| `gadget.message` | Debug or Error | A message was handled or answered with an error, with `method` and `bytes` |
+| `gadget.entries` | Info or Error | The catalog was read, with the `count`, or reading it failed |
+| `gadget.search` | Error | A search failed. A successful search writes no record |
+| `gadget.search` | Warn | The host dropped a `CustomUI` (only prefix mode honours it) or an `InlineUI` (another gadget already holds the inline slot) |
+| `gadget.execute` | Info or Error | An action ran or failed, with the `command`. Error as well when the UI asked for an entry or slot the host does not hold |
+| `gadget.shortcut` | Error | The handler of a gadget's global shortcut failed |
+| `shortcuts.register` | Warn | A global shortcut could not be registered, with the settings `key` |
+| `gadget.cap.command` | Warn | The spawn directory of a command call could not be removed |
+| `console.enabled` | Info | The console was switched on: "Collecting records from now on" |
+
+Records written by operations (`gadget.enable` to `gadget.execute`) carry
+the operation id of the call. A call into a gadget waits when the gadget
+is still busy with an earlier call. When the wait was longer than 1 ms,
+the record has a `wait` field with the duration, so a slow call can be
+told from a gadget that was blocked.
 
 ---
 
@@ -227,7 +277,10 @@ crate, of every target, to `~/Library/Logs/Torchsnap/torchsnap.log`,
 whether the console is on or off. Gadget records of level warn and
 above are written as well, with the target `gadget:<id>`. Records of
 `info` and below never reach the file. Debug builds write no file and
-log to stderr.
+log to stderr: records of targets that start with `torchsnap` from `info`
+up, records of other crates from `warn` up. A stderr line is
+`torchsnap <LEVEL> <target>: <message>`. Release builds write nothing to
+stderr.
 
 - With `TORCHSNAP_PROFILE_DIR` set, the directory is `<profile>/logs`.
 - The file is rotated before a line would take it past 1 MiB: it
@@ -236,6 +289,38 @@ log to stderr.
   durations stay with the console.
 - The logger puts each line on a queue of 256 lines and a writer thread
   does the I/O. A full queue drops the new line.
+
+---
+
+## Crash log
+
+A panic writes `crash.log` in the app data directory,
+`~/Library/Application Support/app.torchsnap/crash.log` (below the profile
+directory as `data/app.torchsnap/crash.log` under `TORCHSNAP_PROFILE_DIR`).
+The file is written whether the console is on or off, and only the last
+crash is kept. It never leaves the machine, so a bug report attaches it by
+hand. A panic inside a gadget is not a crash of the app: it traps the
+gadget's component and the host writes the record for it.
+
+The report is plain text, one `key: value` per line, then the backtrace:
+
+```text
+Torchsnap 0.16.0 crashed
+time: 2026-11-15T23:10:04+01:00
+thread: main
+location: crates/torchsnap-app/src/start.rs:97:9
+message: first line of the panic message
+more lines of the message, if any
+
+backtrace:
+...
+```
+
+The time is local, to the second. The backtrace is captured whether or
+not `RUST_BACKTRACE` is set. The console reads the `message:` line for
+its crash note, so the key names stay as they are. The hook also lets the
+default panic output reach stderr and logs the panic as an error record
+(`panic: <message> (<location>)`).
 
 ---
 

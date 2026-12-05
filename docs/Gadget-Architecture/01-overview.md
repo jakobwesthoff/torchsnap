@@ -328,6 +328,18 @@ per-rule `cwd`, and `[permissions.filesystem] read` patterns. See the
 relevant ADR (0029–0032, 0037–0040) for each capability's design
 rationale.
 
+## Logging
+
+Three kinds of writers feed one collector in `torchsnap-core`: gadgets
+through the `logging` import, the gadget runtime in core through a `Log`
+handle, and the other crates through the `log` crate. The collector holds
+a bounded buffer for the developer console and takes nothing while the
+setting `devConsole.enabled` is off, which is the default. A release
+build also writes `warn` and `error` records to
+`~/Library/Logs/Torchsnap/torchsnap.log`, and a panic writes `crash.log`
+to the app data directory. [`docs/api/logging-system.md`](../api/logging-system.md)
+has the record model, the host events, the limits and the file formats.
+
 ## SDK ergonomics
 
 `torchsnap-gadget-sdk` (`gadgets/gadget-sdk/src/`) re-exports the
