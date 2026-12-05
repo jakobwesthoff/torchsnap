@@ -55,6 +55,14 @@ the host cuts every call that still runs. Before it waits, the quit closes
 every window and deactivates the tray: the tray icon stays, every menu item is
 hidden, and clicks on the icon are ignored.
 
+**Turn-off time.** A user disable of a gadget with a running call takes up
+to the teardown limit, 1 second after the cut and 1 second to release the
+gadget's capabilities: about 12 seconds, where ADR 44 said about 5. The same
+holds for the thread that delivers settings changes while it waits for a
+stuck gadget. The 12 seconds a caller of an action waits for its call to
+answer (ADR 44: the slow time of a long call, 10 seconds, plus a margin of 2)
+is a separate number and does not follow `TEARDOWN_LIMIT`.
+
 ## Consequences
 
 A gadget that sleeps or waits for the opener inside a call has 60 or 120

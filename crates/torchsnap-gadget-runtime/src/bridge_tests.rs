@@ -3818,6 +3818,26 @@ fn a_disable_waits_for_a_running_call_as_long_as_a_teardown_may_take() {
     );
 }
 
+/// A caller of an action waits the slow time of a long call and the lane's
+/// margin once the call started. That is a number of its own, not the
+/// teardown time that a turn-off waits for a running call.
+#[test]
+fn the_default_answer_wait_is_the_long_slow_time_plus_the_margin() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, _collector, _causes) = cutting_bridge(tmp.path());
+    let instance = bridge.current_instance().expect("an instance");
+
+    assert_eq!(
+        instance.answer_wait(),
+        crate::runtime::limits::GuestLimits::default().long_slow
+    );
+    assert_eq!(
+        instance.answer_wait() + crate::runtime::lane::LaneConfig::default().answer_margin,
+        std::time::Duration::from_secs(12)
+    );
+    bridge.disable();
+}
+
 #[test]
 fn a_disable_cuts_a_looping_action_once_the_idle_wait_is_over() {
     let tmp = tempfile::tempdir().expect("tempdir");

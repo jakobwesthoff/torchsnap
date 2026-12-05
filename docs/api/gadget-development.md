@@ -884,7 +884,7 @@ the gadget as an `action` event that runs alone in its own `update` call
 (ADR 0044). If the entry is not in the current search or the slot is
 empty, the host logs it and keeps the launcher open without calling the
 gadget. The launcher waits at most 3 seconds for the call to start and
-then 12 seconds, the call's [slow time](#limits) plus 2 seconds; a call
+then 12 seconds, the [slow time](#limits) of a long call (10 seconds) plus 2; a call
 that does not start in time fails the action with "the gadget did not
 answer in time", one that does not answer in time with "the gadget is
 still working on it". The call goes on, and its answer is carried out as
