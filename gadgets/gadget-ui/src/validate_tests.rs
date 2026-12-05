@@ -1201,3 +1201,153 @@ fn the_host_opens_at_most_200_markdown_links_per_tree() {
     // The launcher's Tab walk has room for 256 stops, its own among them.
     assert_eq!(Caps::HOST.markdown_links(), 200);
 }
+
+// --- refusal texts -----------------------------------------------------
+//
+// The texts reach the gadget's console, so each names a place in the
+// gadget's own tree and the cause, not a row of the wire table.
+
+fn detail_of(wire: &WireTree) -> String {
+    match run(wire) {
+        Ok(checked) => panic!("expected a refusal, got {checked:?}"),
+        Err(refusal) => refusal.detail,
+    }
+}
+
+/// The path of node `index` in `chain`: every node is the first child of
+/// the one before.
+fn chain_path(index: usize) -> String {
+    match index {
+        0 => "/".to_owned(),
+        _ => format!("/{}", vec!["#0"; index].join("/")),
+    }
+}
+
+#[test]
+fn a_too_deep_refusal_names_where_the_nesting_goes_too_deep() {
+    assert_eq!(
+        detail_of(&chain(25)),
+        format!(
+            "{}: the content nests to depth 25, counting each fallback as a level, \
+             the limit is 24",
+            chain_path(23)
+        )
+    );
+}
+
+#[test]
+fn a_too_deep_fallback_chain_names_the_place_it_stands_at() {
+    assert_eq!(
+        detail_of(&fallback_chain(24)),
+        "/: the content nests to depth 25, counting each fallback as a level, the limit is 24"
+    );
+}
+
+/// `nodes` followed by leaves up to a table of `count` nodes.
+fn padded(mut nodes: Vec<WireNode>, count: usize) -> WireTree {
+    while nodes.len() < count {
+        nodes.push(text_node("x"));
+    }
+    tree(nodes)
+}
+
+#[test]
+fn the_node_limit_refusal_names_the_node_that_crosses_it() {
+    assert_eq!(
+        detail_of(&flat(2001)),
+        "/#1999: node number 2001 of the table brings the tree past its limit, \
+         2001 nodes, the limit is 2000"
+    );
+}
+
+#[test]
+fn the_node_limit_refusal_names_the_path_through_keyed_containers() {
+    let mut nodes = vec![stack(vec![1, 2]), text_node("x")];
+    nodes.push(keyed("results", stack((3..=2000).collect())));
+    assert_eq!(
+        detail_of(&padded(nodes, 2001)),
+        "/results/#1997: node number 2001 of the table brings the tree past its limit, \
+         2001 nodes, the limit is 2000"
+    );
+
+    let mut keyed_root = vec![keyed("app", stack((1..=2000).collect()))];
+    keyed_root.extend((0..2000).map(|_| text_node("x")));
+    assert_eq!(
+        detail_of(&tree(keyed_root)),
+        "/app/#1999: node number 2001 of the table brings the tree past its limit, \
+         2001 nodes, the limit is 2000"
+    );
+}
+
+#[test]
+fn a_node_reached_through_a_property_is_named_by_its_referencing_node() {
+    let mut holder = stack((2..=1999).collect());
+    holder.props.push(p("extras", Value::Nodes(vec![2000])));
+    let nodes = vec![stack(vec![1]), holder];
+    assert_eq!(
+        detail_of(&padded(nodes, 2001)),
+        "/#0: node number 2001 of the table brings the tree past its limit, \
+         2001 nodes, the limit is 2000"
+    );
+}
+
+#[test]
+fn a_table_over_the_limit_that_is_no_tree_is_refused_without_a_path() {
+    let plain = "2001 nodes, the limit is 2000";
+    let cases = [
+        ("a reference past the table", vec![stack(vec![5000])]),
+        (
+            "a reference back to the root",
+            vec![stack(vec![1]), stack(vec![0])],
+        ),
+        (
+            "a node referred to twice",
+            vec![stack(vec![1, 2]), stack(vec![2])],
+        ),
+        ("an orphan at the limit", vec![stack(vec![])]),
+    ];
+    for (name, nodes) in cases {
+        let table = padded(nodes, 2001);
+        assert_eq!(refusal(&table), RefusalKind::TooManyNodes, "{name}");
+        assert_eq!(detail_of(&table), plain, "{name}");
+    }
+}
+
+#[test]
+fn a_required_node_of_an_unknown_kind_says_so() {
+    let unknown = node(
+        "x.sparkline",
+        vec![p("required", Value::Flag(true))],
+        vec![],
+    );
+    assert_eq!(
+        detail_of(&tree(vec![stack(vec![1]), unknown])),
+        "/#0: a required node is unusable: the kind \"x.sparkline\" is not known"
+    );
+}
+
+#[test]
+fn a_required_node_of_a_newer_level_names_the_level() {
+    let newer = node(
+        "ts.text",
+        vec![
+            t("text", "a"),
+            p("requires-ui", Value::Int(2)),
+            p("required", Value::Flag(true)),
+        ],
+        vec![],
+    );
+    assert_eq!(
+        detail_of(&tree(vec![stack(vec![1]), newer])),
+        "/#0: a required node is unusable: ts.text needs a newer vocabulary level than 1"
+    );
+}
+
+#[test]
+fn a_required_node_without_a_required_property_names_the_property() {
+    let blank = node("ts.text", vec![p("required", Value::Flag(true))], vec![]);
+    assert_eq!(
+        detail_of(&tree(vec![stack(vec![1]), blank])),
+        "/#0: a required node is unusable: ts.text needs the property \"text\""
+    );
+}

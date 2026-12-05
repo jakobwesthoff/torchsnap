@@ -342,6 +342,15 @@ fn a_placement_node_of_a_newer_level_takes_its_fallback_or_is_dropped_or_refuses
             RefusalKind::RequiredNodeUnusable,
             "{kind}"
         );
+        let detail = view_of(&newer(kind, false, true))
+            .expect_err("a required node of a newer level refuses the view")
+            .detail;
+        assert!(
+            detail.ends_with(&format!(
+                "a required node is unusable: {kind} needs a newer vocabulary level than 1"
+            )),
+            "{kind}: {detail}"
+        );
     }
 }
 
@@ -386,6 +395,12 @@ fn an_item_of_a_newer_level_follows_the_same_rule() {
         vec![],
     );
     assert_eq!(refusal(&required), RefusalKind::RequiredNodeUnusable);
+    assert_eq!(
+        view_of(&required)
+            .expect_err("a required row refuses the view")
+            .detail,
+        "/a: a required row is unusable: ts.item needs a newer vocabulary level than 1"
+    );
 }
 
 // --- repairs ---------------------------------------------------------------
@@ -1090,5 +1105,33 @@ fn an_empty_state_fingerprint_changes_with_its_text_and_action() {
     assert_ne!(
         print_of(ui::list("L").empty(ui::empty("Other").action("Help", "help"))),
         print
+    );
+}
+
+#[test]
+fn a_view_nested_too_deep_names_the_path_where_it_goes_too_deep() {
+    let mut nodes: Vec<WireNode> = (0..25u32)
+        .map(|level| WireNode {
+            kind: "ts.stack".into(),
+            key: None,
+            props: Vec::new(),
+            children: if level < 24 { vec![level + 1] } else { vec![] },
+        })
+        .collect();
+    nodes[24].children = Vec::new();
+    let detail = view_of(&WireTree {
+        root: 0,
+        nodes,
+        props: Vec::new(),
+    })
+    .expect_err("25 levels are over the cap")
+    .detail;
+    assert_eq!(
+        detail,
+        format!(
+            "/{}: the content nests to depth 25, counting each fallback as a level, \
+             the limit is 24",
+            vec!["#0"; 23].join("/")
+        )
     );
 }

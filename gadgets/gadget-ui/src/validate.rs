@@ -100,10 +100,15 @@ fn check_counts(wire: &WireTree, caps: &Caps) -> Result<(), Refusal> {
         return Err(refuse(RefusalKind::EmptyTable, "the node table is empty"));
     }
     if wire.nodes.len() > caps.nodes {
-        return Err(refuse(
-            RefusalKind::TooManyNodes,
-            format!("{} nodes, the limit is {}", wire.nodes.len(), caps.nodes),
-        ));
+        let counts = format!("{} nodes, the limit is {}", wire.nodes.len(), caps.nodes);
+        let detail = match node_past_the_limit(wire, caps.nodes) {
+            Some(path) => format!(
+                "{path}: node number {} of the table brings the tree past its limit, {counts}",
+                caps.nodes + 1
+            ),
+            None => counts,
+        };
+        return Err(refuse(RefusalKind::TooManyNodes, detail));
     }
     if wire.root != 0 {
         return Err(refuse(
@@ -190,6 +195,66 @@ fn check_counts(wire: &WireTree, caps: &Caps) -> Result<(), Refusal> {
         }
     }
     Ok(())
+}
+
+/// How a node is reached from its parent.
+#[derive(Clone, Copy)]
+enum Edge {
+    /// The child at this position.
+    Child(usize),
+    /// A node-list property, which has no path of its own.
+    Property,
+}
+
+/// The path of the node at table index `limit`, the first one past the
+/// cap, as the walk would name it; `None` when the table is not a tree.
+/// Runs before the wire rules, so it checks what it relies on (every
+/// reference in range, after its node and made once, the node reachable)
+/// and gives up otherwise. A node reached through a property is named by
+/// the node that holds the property, the place an author can act on.
+fn node_past_the_limit(wire: &WireTree, limit: usize) -> Option<String> {
+    let mut parents: Vec<Option<(usize, Edge)>> = vec![None; wire.nodes.len()];
+    for (index, node) in wire.nodes.iter().enumerate() {
+        let children = node
+            .children
+            .iter()
+            .enumerate()
+            .map(|(position, &reference)| (reference, Edge::Child(position)));
+        let in_props = node.props.iter().flat_map(|prop| match &prop.value {
+            Value::Nodes(nodes) => nodes.as_slice(),
+            _ => &[],
+        });
+        for (reference, edge) in
+            children.chain(in_props.map(|&reference| (reference, Edge::Property)))
+        {
+            let slot = parents.get_mut(reference as usize)?;
+            if slot.is_some() || reference as usize <= index {
+                return None;
+            }
+            *slot = Some((index, edge));
+        }
+    }
+
+    // Every step goes to a lower index, so the climb ends at the root.
+    let mut climb = Vec::new();
+    let mut at = limit;
+    while at != 0 {
+        let (parent, edge) = parents[at]?;
+        climb.push((at, edge));
+        at = parent;
+    }
+    let mut path = node_path(
+        None,
+        wire.nodes[0].key.as_deref().map(clean_text).as_deref(),
+        0,
+    );
+    for (index, edge) in climb.into_iter().rev() {
+        if let Edge::Child(position) = edge {
+            let key = wire.nodes[index].key.as_deref().map(clean_text);
+            path = node_path(Some(&path), key.as_deref(), position);
+        }
+    }
+    Some(path)
 }
 
 // =========================================================
@@ -311,11 +376,13 @@ fn newer_level_detail(kind: &str) -> String {
     format!("{kind} needs a newer vocabulary level than {HOST_LEVEL}")
 }
 
-fn too_deep(index: u32, depth: usize, caps: &Caps) -> Refusal {
+/// `at` is the path of the place whose content nests too deep: the parent
+/// of the node past the cap.
+fn too_deep(at: &str, depth: usize, caps: &Caps) -> Refusal {
     refuse(
         RefusalKind::TooDeep,
         format!(
-            "node {index} is at depth {depth}, counting each fallback as a level, \
+            "{at}: the content nests to depth {depth}, counting each fallback as a level, \
              the limit is {}",
             caps.depth
         ),
@@ -326,9 +393,9 @@ fn too_deep(index: u32, depth: usize, caps: &Caps) -> Refusal {
 enum Unusable {
     Unknown,
     Level,
-    /// A required property is absent. Reported where it was found, with
-    /// the property's name.
-    Missing,
+    /// A required property is absent. Carries the diagnostic's text, which
+    /// names the property.
+    Missing(String),
 }
 
 /// What the tree under the walk is for. An inline's content may hold
@@ -513,7 +580,7 @@ impl<'a> Walker<'a> {
             return Ok(None);
         }
         if depth > self.caps.depth {
-            return Err(too_deep(index, depth, self.caps));
+            return Err(too_deep(parent.unwrap_or("/"), depth, self.caps));
         }
         let wire_node = &self.wire.nodes[index as usize];
         if self.mode == Mode::ViewContent && VIEW_PLACED_KINDS.contains(&wire_node.kind.as_str()) {
@@ -581,18 +648,20 @@ impl<'a> Walker<'a> {
             Ok(None) => return Ok(None),
             Err(why) => why,
         };
-        match why {
-            Unusable::Unknown => self.diagnostics.push(
-                DiagnosticKind::UnknownKind,
-                &path,
+        // `decode` has reported a missing property itself.
+        let (reported, cause) = match why {
+            Unusable::Unknown => (
+                Some(DiagnosticKind::UnknownKind),
                 format!("the kind {:?} is not known", wire_node.kind),
             ),
-            Unusable::Level => self.diagnostics.push(
-                DiagnosticKind::UnusableKind,
-                &path,
+            Unusable::Level => (
+                Some(DiagnosticKind::UnusableKind),
                 newer_level_detail(&wire_node.kind),
             ),
-            Unusable::Missing => {}
+            Unusable::Missing(detail) => (None, detail),
+        };
+        if let Some(kind) = reported {
+            self.diagnostics.push(kind, &path, cause.clone());
         }
         if let Some(fallback) = fallback_of(wire_node) {
             // The fallback stands where the node stood. Its own key is
@@ -609,7 +678,7 @@ impl<'a> Walker<'a> {
         if flag_of(wire_node, "required") {
             return Err(refuse(
                 RefusalKind::RequiredNodeUnusable,
-                format!("{path}: a required node is unusable"),
+                format!("{path}: a required node is unusable: {cause}"),
             ));
         }
         Ok(None)
@@ -628,18 +697,7 @@ impl<'a> Walker<'a> {
         // A diagnostic needs the path before the key is known to be
         // good, so the path uses the cleaned key when it has one.
         let cleaned_key = wire_node.key.as_deref().map(clean_text);
-        let segment = match &cleaned_key {
-            Some(key) if !key.is_empty() => path_segment(key),
-            _ => format!("#{position}"),
-        };
-        let path = match parent {
-            None if cleaned_key.as_deref().is_some_and(|key| !key.is_empty()) => {
-                format!("/{segment}")
-            }
-            None => "/".to_owned(),
-            Some("/") => format!("/{segment}"),
-            Some(parent) => format!("{parent}/{segment}"),
-        };
+        let path = node_path(parent, cleaned_key.as_deref(), position);
 
         let key = match cleaned_key {
             None => None,
@@ -690,12 +748,10 @@ impl<'a> Walker<'a> {
         }
         for prop in def.props {
             if prop.required && !props.values.contains_key(prop.name) {
-                self.diagnostics.push(
-                    DiagnosticKind::MissingProperty,
-                    path,
-                    format!("{} needs the property {:?}", def.kind, prop.name),
-                );
-                return Err(Unusable::Missing);
+                let detail = format!("{} needs the property {:?}", def.kind, prop.name);
+                self.diagnostics
+                    .push(DiagnosticKind::MissingProperty, path, detail.clone());
+                return Err(Unusable::Missing(detail));
             }
         }
         Ok(self.decode_kind(def.kind, node, &props, path, depth))
@@ -1088,6 +1144,22 @@ impl<'a> Walker<'a> {
     }
 }
 
+/// The path of a node: its parent's path and a segment, the cleaned key
+/// when it has one and `#` and the position otherwise. The root stands as
+/// `/` unless it has a key.
+fn node_path(parent: Option<&str>, cleaned_key: Option<&str>, position: usize) -> String {
+    let segment = match cleaned_key {
+        Some(key) if !key.is_empty() => path_segment(key),
+        _ => format!("#{position}"),
+    };
+    match parent {
+        None if cleaned_key.is_some_and(|key| !key.is_empty()) => format!("/{segment}"),
+        None => "/".to_owned(),
+        Some("/") => format!("/{segment}"),
+        Some(parent) => format!("{parent}/{segment}"),
+    }
+}
+
 /// The path segment of a keyed node. A node without a key stands as `#`
 /// and its position, so a key's `#`, the separator `/` and the escape
 /// `%` itself are written as `%23`, `%2F` and `%25`: no key can spell the
@@ -1265,7 +1337,7 @@ const INLINE_PATH: &str = "<inline>";
 impl<'a> Walker<'a> {
     fn inline_root(&mut self, index: u32, depth: usize) -> Result<InlineRoot<'a>, Refusal> {
         if depth > self.caps.depth {
-            return Err(too_deep(index, depth, self.caps));
+            return Err(too_deep(INLINE_PATH, depth, self.caps));
         }
         let node = &self.wire.nodes[index as usize];
         if node.kind != "ts.inline" {
@@ -1478,7 +1550,7 @@ impl<'a> Walker<'a> {
         list: Option<InList<'_>>,
     ) -> Result<Option<ValidItem<Icon>>, Refusal> {
         if depth > self.caps.depth {
-            return Err(too_deep(index, depth, self.caps));
+            return Err(too_deep(position_path, depth, self.caps));
         }
         let node = &self.wire.nodes[index as usize];
         if node.kind != "ts.item" {
@@ -1533,7 +1605,10 @@ impl<'a> Walker<'a> {
             if flag_of(node, "required") {
                 return Err(refuse(
                     RefusalKind::RequiredNodeUnusable,
-                    format!("{path}: a required row is unusable"),
+                    format!(
+                        "{path}: a required row is unusable: {}",
+                        newer_level_detail(&node.kind)
+                    ),
                 ));
             }
             return Ok(None);
@@ -1841,7 +1916,7 @@ impl<'a> Walker<'a> {
         view: &mut ViewParts,
     ) -> Result<(), Refusal> {
         if depth > self.caps.depth {
-            return Err(too_deep(index, depth, self.caps));
+            return Err(too_deep(parent.unwrap_or("/"), depth, self.caps));
         }
         // The split takes the room its content above leaves, so nothing
         // has a place after it.
@@ -1930,7 +2005,10 @@ impl<'a> Walker<'a> {
         if flag_of(node, "required") {
             return Err(refuse(
                 RefusalKind::RequiredNodeUnusable,
-                format!("{path}: a required node is unusable"),
+                format!(
+                    "{path}: a required node is unusable: {}",
+                    newer_level_detail(&node.kind)
+                ),
             ));
         }
         Ok(Unplaced::Dropped)
@@ -2030,7 +2108,7 @@ impl<'a> Walker<'a> {
         depth: usize,
     ) -> Result<ValidDetail<Icon>, Refusal> {
         if depth > self.caps.depth {
-            return Err(too_deep(index, depth, self.caps));
+            return Err(too_deep(split, depth, self.caps));
         }
         let node = &self.wire.nodes[index as usize];
         let placeholder = |path: String| ValidDetail {
@@ -2504,7 +2582,7 @@ impl<'a> Walker<'a> {
         depth: usize,
     ) -> Result<Option<ValidEmpty<Icon>>, Refusal> {
         if depth > self.caps.depth {
-            return Err(too_deep(index, depth, self.caps));
+            return Err(too_deep(collection, depth, self.caps));
         }
         let path = if collection == "/" {
             "/#empty".to_owned()
