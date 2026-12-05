@@ -726,10 +726,9 @@ fn emoji_empty_query_lists_the_recent_emoji_in_frecency_order() {
 // Awake
 // ---------------------------------------------------------
 
-/// Pins only the path without a keep-awake backend: the filesystem cap
-/// permits nothing, so awake never sees Amphetamine and stays silent.
-/// The status row, with a backend, is todo
-/// `01M7XKAH4EN3EAN13TQDEJQ163-pin-awakes-status-row-from-its-built-component.md`.
+/// The path without a keep-awake backend: the filesystem cap permits
+/// nothing, so awake never sees Amphetamine and stays silent. The status
+/// row, with a backend, is pinned in `awake_with_a_backend` below.
 #[test]
 fn awake_enables_without_a_keep_awake_backend_and_says_so_when_asked_to_start() {
     use torchsnap_core::commands::types::Effect;
@@ -880,4 +879,284 @@ fn bangs_answers_from_the_bundled_bang_list() {
         assert_eq!(url.host_str(), Some("duckduckgo.com"));
         assert_eq!(url.query(), Some("q=rust"));
     });
+}
+
+// ---------------------------------------------------------
+// Awake with a keep-awake backend
+// ---------------------------------------------------------
+
+/// Awake with Amphetamine as its backend. Amphetamine's bundle exists
+/// below a test root (`FilesystemCap::below_root`) and a fake `osascript`
+/// is the only program on the command cap's search path
+/// (`CommandCap::with_search_path`), so neither the test machine's
+/// `/Applications` nor its running Amphetamine decides anything. Both
+/// seams exist only with core's `test-support` feature, and awake looks
+/// for a backend on macOS only.
+///
+/// The icon cache stays unprovisioned. The host resolves awake's
+/// `app-icon` through the system's application lookup, which answers
+/// differently on a machine with Amphetamine installed, so the row
+/// carries no icon and the test pins the bridge's warning that names the
+/// bundle identifier the component sent.
+#[cfg(all(target_os = "macos", feature = "test-support"))]
+mod awake_with_a_backend {
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::mpsc::{Receiver, Sender};
+    use std::time::Duration;
+
+    use torchsnap_core::caps::CommandCap;
+    use torchsnap_core::commands::types::Effect;
+    use torchsnap_core::console::{Collector, Level};
+    use torchsnap_core::gadgets::{GadgetEffectSink, UserStamp};
+    use torchsnap_core::paths::{GadgetPaths, PlatformPaths};
+    use torchsnap_core::wasm::logging::channel::LogContext;
+
+    use super::*;
+
+    /// How long the test waits for the gadget's background work.
+    const WAIT: Duration = Duration::from_secs(10);
+
+    /// The status script of `gadgets/awake/src/backend/amphetamine.rs`.
+    const STATUS_SCRIPT: &str = "\
+if application \"Amphetamine\" is running then\n\
+tell application \"Amphetamine\"\n\
+set isActive to session is active\n\
+set remaining to session time remaining\n\
+set displayAllowed to display sleep allowed\n\
+end tell\n\
+return isActive as text & \"|\" & remaining as text & \"|\" & displayAllowed as text\n\
+else\n\
+return \"not-running\"\n\
+end if";
+
+    /// Puts an executable `osascript` into `dir` that hands the test each
+    /// call's first two arguments, one per line, and answers that
+    /// Amphetamine is not running. The calls arrive on the returned
+    /// channel in the order the gadget made them.
+    fn fake_osascript(dir: &Path) -> Receiver<String> {
+        let calls = dir.join("calls");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&calls)
+            .status()
+            .expect("mkfifo runs");
+        assert!(made.success(), "the FIFO is made");
+        let calls_text = calls.to_str().expect("a UTF-8 temporary path");
+        assert!(!calls_text.contains('\''), "the path can be single-quoted");
+
+        // The FIFO lets the test wait for a call without polling: each
+        // write blocks until the reader below has opened it.
+        let script = format!(
+            "#!/bin/sh\n\
+             # Stands in for osascript: hands each call to the test through the FIFO\n\
+             # and answers that Amphetamine is not running.\n\
+             printf '%s\\n%s' \"$1\" \"$2\" > '{calls_text}'\n\
+             echo not-running\n"
+        );
+        let program = dir.join("osascript");
+        std::fs::write(&program, script).expect("the fake osascript writes");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+            .expect("the fake osascript becomes executable");
+
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            // Opening blocks until the fake opens the FIFO for a call, and
+            // the read ends when that call closes it. The thread stays
+            // parked in the next open once the test is over.
+            while let Ok(call) = std::fs::read_to_string(&calls) {
+                if sender.send(call).is_err() {
+                    return;
+                }
+            }
+        });
+        receiver
+    }
+
+    /// A gadget id and the effects of one background call.
+    type Applied = (String, Vec<Effect>);
+
+    struct RecordingSink(Mutex<Sender<Applied>>);
+
+    impl GadgetEffectSink for RecordingSink {
+        fn apply(&self, gadget_id: &str, _stamp: Option<UserStamp>, effects: Vec<Effect>) {
+            torchsnap_core::best_effort::discard(
+                self.0
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .send((gadget_id.to_owned(), effects)),
+                "a test that failed has stopped listening",
+            );
+        }
+    }
+
+    /// The caps [`provision`] builds, with awake's filesystem cap below
+    /// `root` and its command cap finding programs in `programs` only.
+    fn caps_with_a_backend(
+        source: &Arc<dyn GadgetSource + Send + Sync>,
+        data: &Path,
+        store: &Arc<dyn SettingsStore>,
+        root: &Path,
+        programs: &Path,
+    ) -> Arc<ProvisionedCaps> {
+        let mut caps =
+            Arc::into_inner(provision(source, data, store)).expect("nothing else holds the caps");
+        let paths = GadgetPaths {
+            platform: Arc::new(PlatformPaths {
+                home: data.join("home"),
+                xdg_config: data.join("xdg-config"),
+                xdg_data: data.join("xdg-data"),
+            }),
+            gadget_data: data.join("gadget-home/awake"),
+            gadget_archive: PathBuf::new(),
+        };
+        let requests =
+            WasmGadgetBridge::cap_requests_from_manifest(source.manifest(), source.as_ref())
+                .expect("the manifest's capability requests resolve");
+        for request in requests {
+            match request {
+                CapRequest::Filesystem { permissions } => {
+                    caps.filesystem = Some(Arc::new(
+                        FilesystemCap::below_root(&permissions.read_patterns, &paths, root)
+                            .expect("the manifest's patterns compile below the root"),
+                    ));
+                }
+                CapRequest::Command { permissions } => {
+                    caps.command = Some(Arc::new(
+                        CommandCap::new(&permissions.rules, &paths, paths.gadget_data.clone())
+                            .expect("the manifest's command rule compiles")
+                            .with_search_path(programs.to_str().expect("a UTF-8 temporary path")),
+                    ));
+                }
+                _ => {}
+            }
+        }
+        Arc::new(caps)
+    }
+
+    /// Enables awake as [`enabled_bridge`] does, with `caps`, the console
+    /// `log`, and `sink` for the effects of its background calls.
+    fn enabled_awake(
+        source: Arc<dyn GadgetSource + Send + Sync>,
+        data: &Path,
+        store: &Arc<dyn SettingsStore>,
+        caps: Arc<ProvisionedCaps>,
+        log: LogContext,
+        sink: Arc<dyn GadgetEffectSink>,
+    ) -> (WasmGadgetBridge, Crashes) {
+        let manifest = source.manifest().clone();
+        let bridge = WasmGadgetBridge::new(
+            manifest,
+            WasmRuntime::new().expect("the runtime builds"),
+            log,
+            source,
+            data,
+            caps,
+        )
+        .expect("the bridge builds from the real component");
+
+        let crashes = Crashes::default();
+        let recorder = Arc::clone(&crashes);
+        Gadget::set_crash_hook(
+            &bridge,
+            Arc::new(move |cause| {
+                recorder
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(cause);
+                true
+            }),
+        );
+        Gadget::set_effect_sink(&bridge, sink);
+        let prefix = "gadgets.awake.";
+        Gadget::initialize_settings(&bridge, SettingsInit::from_store(store, prefix))
+            .apply(store, prefix);
+        Gadget::enable(&bridge).expect("the real component enables");
+        (bridge, crashes)
+    }
+
+    #[test]
+    fn awake_answers_its_status_row_once_the_probe_is_in_and_starts_a_session() {
+        let Some((source, _keep_alive)) = built_gadget("awake") else {
+            skip_unbuilt("awake", builds_required());
+            return;
+        };
+        let _runtime = torchsnap_core::runtime::handle().enter();
+        let data = tempfile::tempdir().expect("a data directory is created");
+        let root = tempfile::tempdir().expect("a filesystem root is created");
+        let programs = tempfile::tempdir().expect("a program directory is created");
+        let plist = root
+            .path()
+            .join("Applications/Amphetamine.app/Contents/Info.plist");
+        std::fs::create_dir_all(plist.parent().expect("the plist has a folder"))
+            .expect("the bundle's folders are created");
+        std::fs::write(&plist, "<plist/>").expect("the plist writes");
+        let calls = fake_osascript(programs.path());
+
+        let store: Arc<dyn SettingsStore> = Arc::new(
+            FileSettingsStore::open(data.path().join("settings.json")).expect("settings open"),
+        );
+        let caps = caps_with_a_backend(&source, data.path(), &store, root.path(), programs.path());
+        let console = Collector::new(true);
+        let log = LoggingSystem::start().context().with_console(console.log());
+        let (sender, applied) = std::sync::mpsc::channel();
+        let (bridge, crashes) = enabled_awake(
+            source,
+            data.path(),
+            &store,
+            caps,
+            log,
+            Arc::new(RecordingSink(Mutex::new(sender))),
+        );
+
+        // The first search has no status yet: it answers nothing and
+        // starts the probe, whose answer asks for a new search.
+        assert_eq!(answered_rows(&bridge, "awake", None), None);
+        assert_eq!(
+            calls.recv_timeout(WAIT).expect("the probe runs osascript"),
+            format!("-e\n{STATUS_SCRIPT}")
+        );
+        assert_eq!(
+            applied
+                .recv_timeout(WAIT)
+                .expect("the probe's answer arrives"),
+            ("awake".to_owned(), vec![Effect::RefreshSearch])
+        );
+
+        // The icon is `None` because the bridge dropped the app icon it
+        // could not resolve without an icon cache; the warning shows which.
+        let entries = answered_entries(&bridge, "awake", None).expect("a batch");
+        assert_eq!(
+            entries.iter().map(row_text).collect::<Vec<_>>(),
+            vec![r#"awake:start | Keep Mac awake | Some("No active session · starts an infinite session") | None | 500 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Start"), command: "{\"Start\":{\"minutes\":null,\"display_sleep_allowed\":false}}" }), secondary: None, copy: None, reveal: None, delete: None, open_settings: None }"#.to_owned()]
+        );
+        let dropped_icon = console.records().iter().any(|record| {
+            record.level == Level::Warn
+                && record.message
+                    == "AppIcon `com.if.Amphetamine` requires the `icon-cache` permission; \
+                        dropping icon."
+        });
+        assert!(dropped_icon, "the row's app icon names Amphetamine");
+
+        // The row's own command starts the session: the launcher closes
+        // and the start script runs in the background.
+        let start = &entries[0]
+            .actions
+            .primary
+            .as_ref()
+            .expect("the row starts a session")
+            .command;
+        let outcome = ErasedSearch::execute(&bridge, start).expect("the start command runs");
+        assert_eq!(outcome.effects, [Effect::Dismiss]);
+        assert_eq!(
+            calls.recv_timeout(WAIT).expect("the start runs osascript"),
+            "-e\ntell application \"Amphetamine\" to start new session with options \
+             {duration:0, interval:0, displaySleepAllowed:false}"
+        );
+
+        let crashes = crashes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert!(crashes.is_empty(), "awake crashed: {crashes:?}");
+        drop(crashes);
+        Gadget::disable(&bridge);
+    }
 }
