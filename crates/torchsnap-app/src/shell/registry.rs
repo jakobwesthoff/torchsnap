@@ -17,7 +17,10 @@ use gpui::{AnyWindowHandle, App, AppContext as _, Global, Window, WindowHandle};
 use torchsnap_core::control::host::{StatusReport, WindowInfo};
 use torchsnap_core::control::snapshot::LauncherSnapshot;
 
-use super::spec::{OpenRequest, ShellError, WindowId, WindowSpec};
+use torchsnap_platform::MainThreadPlatform;
+
+use super::present;
+use super::spec::{OpenRequest, Presentation, ShellError, WindowId, WindowSpec};
 
 type Opener = Rc<dyn Fn(OpenRequest, &mut App) -> Result<(), ShellError>>;
 type MayClose = Rc<dyn Fn(AnyWindowHandle, &mut App) -> bool>;
@@ -134,7 +137,9 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
         // without the registry noticing is reported, not opened anew.
         let reopened = handle.update(cx, |view, window, cx| {
             view.reopen(params, window, cx);
-            window.activate_window();
+            if W::PRESENTATION == Presentation::Activate {
+                window.activate_window();
+            }
         });
         if reopened.is_err() {
             registry(cx).open.remove(&W::ID);
@@ -143,15 +148,28 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
                 message: "the window was gone; the next open creates it".into(),
             });
         }
+        if W::PRESENTATION == Presentation::Activate {
+            present::activate_app(cx);
+        }
         return Ok(());
     }
 
-    let options = W::options(&params, cx);
-    // TODO: centre on the display under the cursor, set the collection
-    // behaviour through the platform and present by `W::PRESENTATION`
-    // (F7).
+    let platform = MainThreadPlatform::current();
+    let mut options = W::options(&params, cx);
+    if W::PRESENTATION == Presentation::Activate {
+        let screen = platform
+            .as_ref()
+            .and_then(|platform| platform.window.cursor_display());
+        present::centre_on(&mut options, screen, cx);
+    }
     let handle: WindowHandle<W> = cx
         .open_window(options, |window, cx| {
+            // A panel is prepared before its first frame, so it never
+            // shows with a title bar.
+            match W::PRESENTATION {
+                Presentation::Panel => present::prepare_panel(window, platform.as_ref()),
+                Presentation::Activate => present::prepare_auxiliary(window, platform.as_ref()),
+            }
             cx.new(|cx| W::build(params, window, cx))
         })
         .map_err(|error| ShellError::OpenFailed {
@@ -159,7 +177,70 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
             message: error.to_string(),
         })?;
     registry(cx).open.insert(W::ID, handle.into());
-    Ok(())
+
+    match W::PRESENTATION {
+        Presentation::Activate => {
+            sync_close_button(W::ID, cx);
+            // The window becomes key only once the app is active.
+            present::activate_app(cx);
+            handle
+                .update(cx, |_, window, _| window.activate_window())
+                .ok();
+            Ok(())
+        }
+        Presentation::Panel => show_panel(handle, platform.as_ref(), cx),
+    }
+}
+
+/// Puts the panel on the work area of the screen under the cursor and
+/// shows it without activating the app. A panel that cannot be shown is
+/// removed, since a hidden window the registry lists as open would make
+/// the next open a no-op.
+fn show_panel<W: WindowSpec>(
+    handle: WindowHandle<W>,
+    platform: Option<&MainThreadPlatform>,
+    cx: &mut App,
+) -> Result<(), ShellError> {
+    let shown = handle.update(cx, |view, window, _| {
+        let frame = platform
+            .and_then(present::panel_screen)
+            .and_then(|screen| view.place(screen.work_area));
+        match frame {
+            Some(frame) => present::show_panel(window, platform, frame),
+            None => false,
+        }
+    });
+    if matches!(shown, Ok(true)) {
+        return Ok(());
+    }
+    force_close(W::ID, cx);
+    Err(ShellError::OpenFailed {
+        window: W::ID,
+        message: "the panel could not be placed and shown".into(),
+    })
+}
+
+/// Re-reads `may_close` and enables or disables the close button to
+/// match. A window whose answer changes (the welcome, on its last page)
+/// calls this after the change.
+pub fn sync_close_button(id: WindowId, cx: &mut App) {
+    let Some(handle) = registry(cx).open.get(&id).copied() else {
+        return;
+    };
+    let Some(may_close) = registry(cx)
+        .windows
+        .get(&id)
+        .and_then(|registered| registered.may_close.clone())
+    else {
+        return;
+    };
+    let enabled = may_close(handle, cx);
+    let platform = MainThreadPlatform::current();
+    handle
+        .update(cx, |_, window, _| {
+            present::set_close_enabled(window, platform.as_ref(), enabled)
+        })
+        .ok();
 }
 
 // =========================================================
@@ -243,7 +324,11 @@ mod tests {
 
     use gpui::{Context, IntoElement, Render, TestAppContext, WindowOptions, div};
 
+    use torchsnap_platform::fake::Fake;
+    use torchsnap_platform::{Rect, Screen};
+
     use super::*;
+    use crate::shell::present;
     use crate::shell::spec::Presentation;
 
     /// A settings-like window that counts its reopens and can refuse to
@@ -316,6 +401,174 @@ mod tests {
                 .and_then(|handle| handle.downcast::<Probe>())
                 .expect("the probe window is open")
         })
+    }
+
+    /// A panel like the launcher: never activates, placed by `place`.
+    struct PanelProbe;
+
+    impl Render for PanelProbe {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    impl WindowSpec for PanelProbe {
+        const ID: WindowId = WindowId::Launcher;
+        const PRESENTATION: Presentation = Presentation::Panel;
+        type Params = ();
+
+        fn params(request: OpenRequest) -> Option<Self::Params> {
+            matches!(request, OpenRequest::Launcher).then_some(())
+        }
+
+        fn options(_: &Self::Params, _: &App) -> WindowOptions {
+            WindowOptions::default()
+        }
+
+        fn place(&self, work_area: Rect) -> Option<Rect> {
+            Some(Rect::new(work_area.x, work_area.y, 100.0, 50.0))
+        }
+
+        fn build(_: Self::Params, _: &mut Window, _: &mut Context<Self>) -> Self {
+            Self
+        }
+
+        fn reopen(&mut self, _: Self::Params, _: &mut Window, _: &mut Context<Self>) {}
+
+        fn snapshot(&self, _: &App) -> serde_json::Value {
+            serde_json::Value::Null
+        }
+    }
+
+    /// Installs a fresh recording fake as the main-thread platform.
+    fn fake_platform() -> Fake {
+        let fake = Fake::new();
+        fake.main_thread().install();
+        fake
+    }
+
+    #[gpui::test]
+    fn an_auxiliary_window_gets_its_collection_behaviour_and_activates_the_app(
+        cx: &mut TestAppContext,
+    ) {
+        let fake = fake_platform();
+        let before = present::activations();
+        cx.update(|cx| {
+            register::<Probe>(cx);
+            open(settings("general"), cx).expect("opens");
+        });
+        assert_eq!(
+            fake.calls(),
+            [
+                "NativeWindow::set_collection_behavior",
+                "NativeWindow::set_close_enabled true"
+            ]
+        );
+        assert_eq!(present::activations(), before + 1);
+    }
+
+    #[gpui::test]
+    fn the_panel_is_prepared_placed_and_shown_without_activating_the_app(cx: &mut TestAppContext) {
+        let fake = fake_platform();
+        let before = present::activations();
+        cx.update(|cx| {
+            register::<PanelProbe>(cx);
+            open(OpenRequest::Launcher, cx).expect("opens");
+        });
+        let calls = fake.calls();
+        assert_eq!(calls.len(), 3, "{calls:?}");
+        assert_eq!(calls[0], "NativeWindow::prepare_panel");
+        assert!(calls[1].starts_with("NativeWindow::set_frame"), "{calls:?}");
+        assert_eq!(calls[2], "NativeWindow::show_without_activation");
+        assert_eq!(present::activations(), before, "a panel never activates");
+    }
+
+    #[gpui::test]
+    fn a_panel_goes_to_the_work_area_of_the_cursor_screen(cx: &mut TestAppContext) {
+        let fake = fake_platform();
+        {
+            let mut state = fake.state();
+            let frame = Rect::new(1440.0, 0.0, 1920.0, 1080.0);
+            state.screens.push(Screen {
+                frame,
+                work_area: Rect::new(1440.0, 70.0, 1920.0, 1000.0),
+                scale: 1.0,
+                display_id: 2,
+            });
+            state.cursor = (2000.0, 500.0);
+        }
+        cx.update(|cx| {
+            register::<PanelProbe>(cx);
+            open(OpenRequest::Launcher, cx).expect("opens");
+        });
+        let frame = fake
+            .calls()
+            .into_iter()
+            .find(|call| call.starts_with("NativeWindow::set_frame"))
+            .expect("the panel was placed");
+        assert!(frame.contains("x: 1440.0, y: 70.0"), "{frame}");
+    }
+
+    #[gpui::test]
+    fn a_failed_show_removes_the_panel_and_reports_it(cx: &mut TestAppContext) {
+        let fake = fake_platform();
+        fake.fail("NativeWindow::show_without_activation");
+        let result = cx.update(|cx| {
+            register::<PanelProbe>(cx);
+            let result = open(OpenRequest::Launcher, cx);
+            assert!(!is_open(WindowId::Launcher, cx));
+            result
+        });
+        assert!(matches!(result, Err(ShellError::OpenFailed { .. })));
+        cx.run_until_parked();
+        assert!(cx.windows().is_empty());
+    }
+
+    #[gpui::test]
+    fn an_auxiliary_window_opens_centred_on_the_cursor_display(cx: &mut TestAppContext) {
+        let fake = fake_platform();
+        let screen = fake.state().screens[0];
+        cx.update(|cx| {
+            let mut options = WindowOptions {
+                window_bounds: Some(gpui::WindowBounds::Windowed(gpui::Bounds::new(
+                    gpui::point(gpui::px(0.), gpui::px(0.)),
+                    gpui::size(gpui::px(720.), gpui::px(520.)),
+                ))),
+                ..Default::default()
+            };
+            present::centre_on(&mut options, Some(screen), cx);
+            assert!(options.display_id == Some(gpui::DisplayId::new(1)));
+            let Some(gpui::WindowBounds::Windowed(bounds)) = options.window_bounds else {
+                panic!("windowed bounds expected");
+            };
+            // The test display is 1920x1080 and has no menu bar or Dock.
+            assert_eq!(
+                (bounds.origin.x, bounds.origin.y),
+                (gpui::px(600.), gpui::px(280.))
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn a_window_whose_may_close_is_false_opens_with_a_disabled_close_button(
+        cx: &mut TestAppContext,
+    ) {
+        let fake = fake_platform();
+        CLOSABLE.with(|closable| closable.set(false));
+        cx.update(|cx| {
+            register::<Probe>(cx);
+            open(settings("general"), cx).expect("opens");
+        });
+        assert!(
+            fake.calls()
+                .contains(&"NativeWindow::set_close_enabled false".to_owned())
+        );
+        CLOSABLE.with(|closable| closable.set(true));
+        cx.update(|cx| sync_close_button(WindowId::Settings, cx));
+        assert_eq!(
+            fake.calls().last().map(String::as_str),
+            Some("NativeWindow::set_close_enabled true")
+        );
     }
 
     #[gpui::test]
