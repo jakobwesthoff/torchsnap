@@ -84,6 +84,11 @@ Error:
 Make the launcher window visible. Positions it on the monitor under the
 cursor, matching the behavior of the keyboard shortcut.
 
+In the GPUI build a `show` that arrives before the launcher is
+registered (see `status`, `ready`) is queued and answers `{"ok": true}`.
+The launcher shows as soon as it registers. Several early shows count
+as one.
+
 **Parameters:** none
 
 **Response:**
@@ -190,7 +195,7 @@ Report the current launcher state.
 |-------|------|-------------|
 | `visible` | boolean | Whether the launcher window is currently visible |
 | `focused` | boolean | Whether the launcher window has keyboard focus. Some desktops (for example GNOME on Wayland) can refuse focus to a window that just appeared, so read it a moment after `show` |
-| `ready` | boolean | Whether the launcher has reported its layout and its frontend is connected. Until then `show` fails and `query` and `dismiss` answer with error `-1` |
+| `ready` | boolean | Whether the launcher has reported its layout and its frontend is connected. Until then `show` is queued (GPUI build) and `query` and `dismiss` answer with error `-1` |
 | `shownCount` | number | GPUI build only: how often the launcher was shown since the app started. A script that waits for a show reads it before the command and waits for a higher value |
 | `targetMonitor` | object or null | The monitor Torchsnap last placed the launcher on, `null` before the first placement (see below) |
 
@@ -208,9 +213,9 @@ the window really appears.
 
 In the GPUI build `ready` is `false` from the moment the control socket
 opens until the launcher window is registered, a few start steps later.
-`status` answers in that window with `ready: false`, and `show`,
-`hide`, `toggle`, `dismiss`, `query` and `snapshot` fail with error `-1`
-("the launcher is not ready yet"). A script polls `status` until `ready`
+`status` answers in that window with `ready: false`, and `hide`, `toggle`, `dismiss`, `query` and `snapshot` fail with error `-1`
+("the launcher is not ready yet"). `show` is the exception: it is
+queued and runs when the launcher registers. A script polls `status` until `ready`
 is `true`. The launcher is a panel that exists only while it is
 visible, so `visible` and the window's existence are the same fact.
 

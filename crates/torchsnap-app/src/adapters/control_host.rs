@@ -223,7 +223,7 @@ impl ControlHost for GpuiControl {
     }
 
     fn show(&self) -> Result<(), ControlError> {
-        self.with_launcher(|launcher, cx| (launcher.show)(cx))
+        self.ask(registry::show_launcher_when_ready)
     }
 
     fn hide(&self) -> Result<(), ControlError> {
@@ -344,6 +344,23 @@ mod tests {
         }
     }
 
+    #[derive(Default)]
+    struct ShowCount(usize);
+
+    impl Global for ShowCount {}
+
+    fn counting_launcher() -> LauncherControl {
+        LauncherControl {
+            show: |cx| cx.default_global::<ShowCount>().0 += 1,
+            hide: |_| {},
+            toggle: |_| {},
+            dismiss: |_| {},
+            set_query: |_, _| {},
+            status: |_| unreachable!("a show reads no status"),
+            snapshot: |_| unreachable!("a show takes no snapshot"),
+        }
+    }
+
     struct Rig {
         control: Arc<GpuiControl>,
         recorder: Recorder,
@@ -431,12 +448,66 @@ mod tests {
     fn the_launcher_methods_before_registration_fail_with_a_state_error(cx: &mut TestAppContext) {
         let mut rig = rig(cx);
 
-        let error = serve(&mut rig, cx, |control| {
-            control.show().expect_err("not ready")
+        let errors = serve(&mut rig, cx, |control| {
+            [
+                control.hide().expect_err("not ready"),
+                control.toggle().expect_err("not ready"),
+                control.dismiss().expect_err("not ready"),
+                control.set_query("x").expect_err("not ready"),
+                control.snapshot().expect_err("not ready"),
+            ]
         });
 
-        assert_eq!(error.code(), -1);
-        assert!(error.message().contains("not ready"), "{}", error.message());
+        for error in errors {
+            assert_eq!(error.code(), -1);
+            assert!(error.message().contains("not ready"), "{}", error.message());
+        }
+    }
+
+    #[gpui::test]
+    fn a_show_before_registration_is_answered_and_runs_once_the_launcher_registers(
+        cx: &mut TestAppContext,
+    ) {
+        let mut rig = rig(cx);
+
+        serve(&mut rig, cx, |control| {
+            control.show().expect("a show queues instead of failing");
+        });
+        cx.update(|cx| {
+            assert_eq!(cx.default_global::<ShowCount>().0, 0, "nothing to show yet");
+            registry::register_launcher_control(counting_launcher(), cx);
+            assert_eq!(cx.default_global::<ShowCount>().0, 1, "the queued show ran");
+        });
+    }
+
+    #[gpui::test]
+    fn several_shows_before_registration_run_one_show(cx: &mut TestAppContext) {
+        let mut rig = rig(cx);
+
+        serve(&mut rig, cx, |control| {
+            control.show().expect("queues");
+            control.show().expect("queues");
+        });
+        cx.update(|cx| {
+            registry::register_launcher_control(counting_launcher(), cx);
+            assert_eq!(cx.default_global::<ShowCount>().0, 1);
+        });
+    }
+
+    #[gpui::test]
+    fn a_show_after_registration_shows_at_once_and_queues_nothing(cx: &mut TestAppContext) {
+        let mut rig = rig(cx);
+        cx.update(|cx| registry::register_launcher_control(counting_launcher(), cx));
+
+        serve(&mut rig, cx, |control| control.show().expect("shows"));
+        assert_eq!(cx.update(|cx| cx.default_global::<ShowCount>().0), 1);
+
+        cx.update(|cx| registry::register_launcher_control(counting_launcher(), cx));
+        assert_eq!(
+            cx.update(|cx| cx.default_global::<ShowCount>().0),
+            1,
+            "registering again does not replay the show"
+        );
     }
 
     #[gpui::test]

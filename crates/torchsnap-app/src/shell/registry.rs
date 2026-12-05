@@ -51,6 +51,9 @@ struct Registry {
     windows: BTreeMap<WindowId, Registered>,
     open: BTreeMap<WindowId, AnyWindowHandle>,
     launcher: Option<LauncherControl>,
+    /// A show asked for before the launcher registered. Any number of
+    /// early shows are one, since the launcher is either shown or not.
+    show_when_registered: bool,
     /// How many times each window was created, which for the launcher is
     /// how often it was shown.
     created: BTreeMap<WindowId, u64>,
@@ -128,8 +131,24 @@ pub fn register_opener(
     );
 }
 
+/// Registers the launcher's controls and runs the show that was asked
+/// for before they existed, if any.
 pub fn register_launcher_control(control: LauncherControl, cx: &mut App) {
-    registry(cx).launcher = Some(control);
+    let registry = registry(cx);
+    registry.launcher = Some(control);
+    if std::mem::take(&mut registry.show_when_registered) {
+        (control.show)(cx);
+    }
+}
+
+/// Shows the launcher, or remembers the show for the moment it registers.
+/// The hotkey and the control channel can fire during start, before the
+/// launcher window is registered, and neither should lose the show.
+pub fn show_launcher_when_ready(cx: &mut App) {
+    match launcher_control(cx) {
+        Some(launcher) => (launcher.show)(cx),
+        None => registry(cx).show_when_registered = true,
+    }
 }
 
 pub fn launcher_control(cx: &App) -> Option<LauncherControl> {
