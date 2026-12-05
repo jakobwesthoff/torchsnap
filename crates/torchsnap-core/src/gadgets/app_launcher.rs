@@ -553,7 +553,7 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_open_names_the_step_and_keeps_the_host_error() {
+    fn a_refused_open_names_the_step_and_shows_what_the_host_reported() {
         let opener = OpenerCap::from_closures(
             OpenerPermissions {
                 schemes: vec![],
@@ -587,14 +587,13 @@ mod tests {
             .execute(Command::Reveal("/Applications/Gone.app".into()))
             .expect_err("the opener refuses");
 
-        assert!(crate::error::find_source::<HostError>(open.as_ref()).is_some());
         assert_eq!(
             format!("{open:#}"),
-            "open application: backend failure: open the path: no such bundle"
+            "open application: backend failure: no such bundle"
         );
         assert_eq!(
             format!("{reveal:#}"),
-            "reveal application in file manager: backend failure: reveal the path: no such bundle"
+            "reveal application in file manager: backend failure: no such bundle"
         );
     }
 

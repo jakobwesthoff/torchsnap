@@ -17,6 +17,7 @@
 // tests inject mock closures for isolation.
 // =========================================================
 
+use crate::error::{Cause, Chain};
 use crate::host::HostError;
 
 /// Error type for opener operations.
@@ -30,8 +31,18 @@ pub enum OpenerError {
         #[source]
         source: url::ParseError,
     },
+    /// What the host reported for a failed open or reveal. The source is
+    /// the host's own cause, so the chain reads `backend failure: <cause>`
+    /// and the host's step ("open the path") stays out of the launcher
+    /// footer.
     #[error("backend failure")]
-    BackendFailure(#[source] HostError),
+    BackendFailure(#[source] Cause),
+}
+
+impl From<HostError> for OpenerError {
+    fn from(error: HostError) -> Self {
+        Self::BackendFailure(error.into_cause())
+    }
 }
 
 impl OpenerError {
@@ -41,7 +52,7 @@ impl OpenerError {
         match self {
             Self::PermissionDenied(message) => message.clone(),
             Self::InvalidUrl { url, .. } => url.clone(),
-            Self::BackendFailure(error) => error.reported(),
+            Self::BackendFailure(cause) => Chain(cause.as_ref()).to_string(),
         }
     }
 }
@@ -105,7 +116,7 @@ impl OpenerCap {
 
     pub fn open_url(&self, url: &str) -> Result<(), OpenerError> {
         check_scheme(&self.schemes, url)?;
-        (self.open_url_fn)(url).map_err(OpenerError::BackendFailure)
+        (self.open_url_fn)(url).map_err(OpenerError::from)
     }
 
     pub fn open_path(&self, path: &str) -> Result<(), OpenerError> {
@@ -114,7 +125,7 @@ impl OpenerCap {
                 "open-path not granted".into(),
             ));
         }
-        (self.open_path_fn)(path).map_err(OpenerError::BackendFailure)
+        (self.open_path_fn)(path).map_err(OpenerError::from)
     }
 
     pub fn reveal_path(&self, path: &str) -> Result<(), OpenerError> {
@@ -123,7 +134,7 @@ impl OpenerCap {
                 "reveal-path not granted".into(),
             ));
         }
-        (self.reveal_path_fn)(path).map_err(OpenerError::BackendFailure)
+        (self.reveal_path_fn)(path).map_err(OpenerError::from)
     }
 }
 
@@ -435,7 +446,7 @@ mod tests {
         };
         assert!(err.to_string().contains("bad-url"));
 
-        let err = OpenerError::BackendFailure(HostError::OpenUrl("oops".into()));
+        let err = OpenerError::BackendFailure("oops".into());
         assert!(err.guest_message().contains("oops"));
     }
 
@@ -470,14 +481,21 @@ mod tests {
     }
 
     #[test]
-    fn a_failing_backend_keeps_the_host_error_as_its_source() {
-        let cap = opener_with(|| HostError::OpenUrl("no handler".into()));
+    fn a_failing_backend_keeps_the_host_cause_as_its_source() {
+        let cap = opener_with(|| {
+            HostError::OpenUrl(Box::new(std::io::Error::other("no handler for the URL")))
+        });
 
         let error = cap.open_url("https://example.com").expect_err("fails");
 
         assert!(
-            crate::error::find_source::<HostError>(&error).is_some(),
-            "{error:?} has no HostError among its sources"
+            crate::error::find_source::<std::io::Error>(&error).is_some(),
+            "{error:?} has no io::Error among its sources"
+        );
+        assert_eq!(
+            Chain(&error).to_string(),
+            "backend failure: no handler for the URL",
+            "the host's own words (\"open the URL\") stay out of the chain"
         );
     }
 

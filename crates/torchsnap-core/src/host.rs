@@ -42,6 +42,18 @@ pub enum HostError {
 }
 
 impl HostError {
+    /// The host's cause without the variant around it, for an error that
+    /// words the step itself.
+    pub fn into_cause(self) -> Cause {
+        match self {
+            Self::Directory { source, .. }
+            | Self::OpenUrl(source)
+            | Self::OpenPath(source)
+            | Self::RevealPath(source)
+            | Self::Clipboard(source) => source,
+        }
+    }
+
     /// What the host reported, its causes on one line and without the
     /// variant's own words. Gadgets see this text, so it stays what the
     /// host's message was before the error had a type.
@@ -184,6 +196,15 @@ mod error_tests {
             );
             assert!(find_source::<io::Error>(&error).is_some(), "{words}");
         }
+    }
+
+    #[test]
+    fn the_cause_comes_out_without_the_variant() {
+        let error = HostError::RevealPath(Box::new(denied()));
+
+        let cause = error.into_cause();
+
+        assert_eq!(cause.to_string(), "operation not permitted");
     }
 
     #[test]

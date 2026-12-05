@@ -324,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_open_names_the_step_and_keeps_the_host_error() {
+    fn a_refused_open_names_the_step_and_shows_what_the_host_reported() {
         let opener = OpenerCap::from_closures(
             OpenerPermissions {
                 schemes: vec!["*".into()],
@@ -354,13 +354,9 @@ mod tests {
             .execute(Command::OpenPane("network".into()))
             .expect_err("the opener refuses");
 
-        assert!(
-            crate::error::find_source::<HostError>(error.as_ref()).is_some(),
-            "{error:#} has no HostError among its sources"
-        );
         assert_eq!(
             format!("{error:#}"),
-            "open settings pane: backend failure: open the URL: no handler"
+            "open settings pane: backend failure: no handler"
         );
     }
 }
