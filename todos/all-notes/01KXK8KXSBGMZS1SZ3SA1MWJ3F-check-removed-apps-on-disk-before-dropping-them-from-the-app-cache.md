@@ -16,7 +16,7 @@ of each vanished entry tells a real uninstall apart from an index dropout.
 
 Discussed 2026-07-15. A cheap filesystem check can tell a genuine
 uninstall from an index dropout, because `DiscoveredApp` carries the bundle
-path (`src-tauri/src/platform/app_discovery.rs:27-50`):
+path (`crates/torchsnap-core/src/platform/app_discovery.rs:27-50`):
 
 1. Diff the current cache against the fresh discovery result.
 2. For every entry that disappeared, `stat` its bundle path.

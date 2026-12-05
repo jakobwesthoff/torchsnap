@@ -24,12 +24,12 @@ updates without polling.
 ## Problem
 
 macOS app discovery is a one-shot `mdfind` subprocess call
-(`MdfindDiscovery::discover` in `src-tauri/src/platform/macos/app_discovery.rs`, query
+(`MacAppDiscovery::discover` in `crates/torchsnap-platform/src/macos/app_discovery.rs`, query
 `kMDItemContentType == 'com.apple.application-bundle'`, plus a
 `/Applications/`-path filter, an embedded-helper filter and `Info.plist`
 parsing). The app-launcher
 gadget runs it once at startup (`enable()` in
-`src-tauri/src/gadgets/app_launcher.rs`) and afterwards at most every
+`crates/torchsnap-core/src/gadgets/app_launcher.rs`) and afterwards at most every
 `REFRESH_INTERVAL_SECS = 300` (`app_launcher.rs`). It is triggered
 lazily from `entries()` during searches
 (`maybe_trigger_background_refresh` in `app_launcher.rs`).
@@ -81,7 +81,7 @@ app identities is equally cheap and actually correct.
 
 ## Implementation plan (proposed)
 
-All changes are confined to `src-tauri/src/gadgets/app_launcher.rs`. The
+All changes are confined to `crates/torchsnap-core/src/gadgets/app_launcher.rs`. The
 `AppDiscovery` trait and the mdfind backend stay untouched.
 
 ### 1. Constants
@@ -225,7 +225,7 @@ object-safe and injected via `AppLauncherGadget::new`
 
 ## Documentation updates (part of the implementation)
 
-- Module header of `src-tauri/src/gadgets/app_launcher.rs` (it
+- Module header of `crates/torchsnap-core/src/gadgets/app_launcher.rs` (it
   currently documents the flat 5-minute refresh). Describe the two
   cadences, the stability criterion, and the cleanup-only-when-stable rule.
 - CHANGELOG entry.

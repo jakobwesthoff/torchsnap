@@ -8,7 +8,7 @@ tags: [concurrency]
 ---
 # Clipboard capture can mix the formats of two quick copies
 
-The clipboard watcher reads every format of a change one after the other (`formats::extract_all_formats`, called from `process_clipboard_change` in `src-tauri/src/gadgets/clipboard/watcher.rs`) without checking that the pasteboard did not change in between. Two copies in quick succession can then produce one history entry that holds formats from both. Found on 2026-10-20 while fixing the display-text race (commit 359815c4, which removed the second pasteboard read for the display text but not this one), read in the code, not reproduced.
+The clipboard watcher reads every format of a change one after the other (`formats::extract_all_formats`, called from `process_clipboard_change` in `crates/torchsnap-core/src/gadgets/clipboard/watcher.rs`) without checking that the pasteboard did not change in between. Two copies in quick succession can then produce one history entry that holds formats from both. Found on 2026-10-20 while fixing the display-text race (commit 359815c4, which removed the second pasteboard read for the display text but not this one), read in the code, not reproduced.
 
 ## Impact
 

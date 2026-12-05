@@ -17,11 +17,11 @@ described in the directory-scan fallback todo.
 - Index statistics (e.g. number of discovered applications).
 - A "last indexed" time display. The gadget already tracks this as
   `last_refresh: Arc<AtomicI64>`
-  (`src-tauri/src/gadgets/app_launcher.rs:49`). It only needs to be
+  (`crates/torchsnap-core/src/gadgets/app_launcher.rs:49`). It only needs to be
   exposed.
 - A button to force a re-read of the index, bypassing the 5-minute refresh
   interval (`REFRESH_INTERVAL_SECS = 300`,
-  `src-tauri/src/gadgets/app_launcher.rs:44`).
+  `crates/torchsnap-core/src/gadgets/app_launcher.rs:44`).
 - Help text describing how to repair a damaged Spotlight index when the
   numbers look implausible. Discovery uses `mdfind`, and
   `sudo mdutil -E /` erases and rebuilds the volume's Spotlight index.

@@ -14,20 +14,20 @@ Both built-in catalog gadgets request the wildcard URL-scheme
 grant although neither needs it:
 
 - `AppLauncherGadget::cap_requests`
-  (`src-tauri/src/gadgets/app_launcher.rs:56-66`) requests
+  (`crates/torchsnap-core/src/gadgets/app_launcher.rs:56-66`) requests
   `schemes: vec!["*".into()]` plus `open_path`/`reveal_path`. The
   gadget only ever calls `opener.open_path` and
   `opener.reveal_path` (`app_launcher.rs:236-250`). No
   `open_url` call exists in the file.
 - `SystemPreferencesGadget::cap_requests`
-  (`src-tauri/src/gadgets/system_preferences.rs:45-56`) requests
+  (`crates/torchsnap-core/src/gadgets/system_preferences.rs:45-56`) requests
   `schemes: vec!["*".into()]`, but only opens
   `x-apple.systempreferences:` URLs
   (`system_preferences.rs:160-166`).
 
 The opener capability treats `*` as a short-circuit that passes
 raw, unparsed strings straight to the opener backend (see
-`src-tauri/src/caps/opener.rs:129-131` and the todo on opener root
+`crates/torchsnap-core/src/caps/opener.rs:129-131` and the todo on opener root
 constraints and the `open_url` wildcard). Built-ins are trusted
 code, so this is not an exploit path by itself. They do set the
 reference example for what a "normal" permission request looks

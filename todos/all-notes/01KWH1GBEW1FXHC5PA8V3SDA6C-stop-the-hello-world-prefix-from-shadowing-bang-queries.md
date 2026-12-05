@@ -21,7 +21,7 @@ incompatible mechanisms:
   when an enabled gadget's declared prefix matches the start of
   the query, only that gadget's `search()` runs, and all other
   gadgets are bypassed for the keystroke
-  (`GadgetHost::search` prefix branch, `src-tauri/src/gadget_host.rs`).
+  (`GadgetHost::search` prefix branch, `crates/torchsnap-core/src/gadget_host.rs`).
 - The bangs gadget declares no prefix and detects `!bang` tokens
   anywhere in the query (`gadgets/bangs/src/lib.rs`, around lines 297-303,
   `find_bang_token`). Leading-bang syntax is an explicitly

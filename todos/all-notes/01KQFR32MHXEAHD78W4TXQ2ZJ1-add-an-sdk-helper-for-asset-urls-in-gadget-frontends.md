@@ -15,7 +15,7 @@ The launcher-side `EntryIcon::AssetIcon` path now accepts
 gadget-relative paths (`assets/icon.svg`). The host bridge
 rewrites them to `torchsnap-gadget://localhost/<gadget-id>/<path>`
 URLs that the existing protocol scheme already serves
-(`src-tauri/src/wasm/protocol.rs`, `src-tauri/src/wasm/bindings.rs`,
+(`src-tauri/src/wasm/protocol.rs`, `crates/torchsnap-core/src/wasm/bindings.rs`,
 after commit `8352429`). Gadget Rust code now writes
 `EntryIcon::AssetIcon("assets/icon.svg".into())` and the icon
 shows up.
@@ -74,7 +74,7 @@ running app instance.
 - A gadget frontend that uses an absolute path or fully-
   qualified URL through the helper is rejected at
   build/compile time, mirroring the Rust-side rule
-  (`resolve_entry_icon` in `src-tauri/src/wasm/bindings.rs`, after commit `8352429`).
+  (`resolve_entry_icon` in `crates/torchsnap-core/src/wasm/bindings.rs`, after commit `8352429`).
 
 ## Out of scope
 

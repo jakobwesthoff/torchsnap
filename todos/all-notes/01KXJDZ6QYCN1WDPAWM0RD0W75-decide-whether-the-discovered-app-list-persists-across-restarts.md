@@ -18,10 +18,10 @@ trustworthy discovery from a partial one, is still to be decided.
 
 The app-launcher gadget holds the discovered application list only in
 memory (`cache: Arc<RwLock<Vec<DiscoveredApp>>>`,
-`src-tauri/src/gadgets/app_launcher.rs:48`). Every app start re-runs
+`crates/torchsnap-core/src/gadgets/app_launcher.rs:48`). Every app start re-runs
 Spotlight discovery from scratch via
 `mdfind "kMDItemContentType == 'com.apple.application-bundle'"`
-(`MdfindDiscovery::discover` in `src-tauri/src/platform/macos/app_discovery.rs`).
+(`MacAppDiscovery::discover` in `crates/torchsnap-platform/src/macos/app_discovery.rs`).
 
 When torchsnap auto-starts right after login, Spotlight's Data-volume
 index may not be serving complete results yet. Observed on 2026-07-15

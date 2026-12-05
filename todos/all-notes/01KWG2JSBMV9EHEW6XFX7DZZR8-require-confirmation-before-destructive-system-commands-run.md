@@ -23,7 +23,7 @@ deletes data (`tell application "Finder" to empty trash`); the
 power commands end the session.
 
 The `SystemCommand` trait already has the hook for this
-(`src-tauri/src/gadgets/system_commands/mod.rs:44-49`):
+(`crates/torchsnap-core/src/gadgets/system_commands/mod.rs:44-49`):
 
 ```rust
 /// Whether the command requires user confirmation before executing.

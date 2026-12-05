@@ -171,4 +171,4 @@ wasmtime's `ResourceAny` holds the guest-side index. The actual struct lives in 
 - ADR 0055 and ADR 0056: fixed action slots and gadget commands, the fix that already retired the `PENDING_URL`-style search-to-execute handoff. See `docs/adr/0055-dispatch-entry-actions-through-gadget-commands-in-fixed-slots.md` and `docs/adr/0056-version-the-wit-contract-and-both-gadget-sdks-in-lockstep.md`.
 - `gadgets/gadget-sdk/wit/torchsnap-gadget.wit`: the current WIT world definition.
 - `gadgets/gadget-sdk/src/lib.rs`: the `define_gadget!` macro.
-- `src-tauri/src/wasm/runtime/instance.rs`: host-side instance management.
+- `crates/torchsnap-core/src/wasm/runtime/instance.rs`: host-side instance management.

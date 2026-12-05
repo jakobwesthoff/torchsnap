@@ -15,7 +15,7 @@ not say so, although the manifest parser and the interface gate enforce it.
 Read in the code and docs.
 
 The manifest parser recognizes boolean opt-ins for clipboard and
-frecency (the `frecency` and `clipboard` fields of the permissions struct in `src-tauri/src/wasm/manifest/permissions/mod.rs`):
+frecency (the `frecency` and `clipboard` fields of the permissions struct in `crates/torchsnap-core/src/wasm/manifest/permissions/mod.rs`):
 
 ```rust
 /// `permissions.frecency` — opt-in for the WIT frecency interface ...
@@ -27,7 +27,7 @@ pub clipboard: bool,
 and the interface gate enforces them at load time: a component
 that imports a gated interface without the matching permission is
 rejected with "imports interfaces without matching permissions"
-(`src-tauri/src/wasm/interface_gate.rs`, `is_provisioned` arms).
+(`crates/torchsnap-core/src/wasm/interface_gate.rs`, `is_provisioned` arms).
 `docs/Gadget-Architecture/01-overview.md` (the capability table) documents both
 gates correctly.
 

@@ -14,7 +14,7 @@ to X11 otherwise.
 
 ## Context
 
-`src-tauri/Cargo.toml` pins `clipboard-rs = "0.3.3"`. On Linux this crate
+`crates/torchsnap-core/Cargo.toml` pins `clipboard-rs = "0.3.3"`. On Linux this crate
 uses **X11 only**: its Linux backend speaks `xcb` against the X server and
 knows nothing about Wayland data-device protocols. On a Wayland session the
 crate works today because GNOME Mutter's XWayland bridge mirrors most
@@ -70,7 +70,7 @@ quality as native GTK or Qt apps, and it has no process-management hazards.
 
 ## Scope of changes
 
-- A new Linux-specific backend inside `src-tauri/src/gadgets/clipboard/`
+- A new Linux-specific backend inside `crates/torchsnap-core/src/gadgets/clipboard/`
   that implements whatever trait or channel shape the existing
   `ClipboardWatcher` exposes. The current code is written against
   `clipboard-rs`'s `ClipboardHandler` interface, so the abstraction layer may
@@ -85,9 +85,9 @@ quality as native GTK or Qt apps, and it has no process-management hazards.
 
 ## Pointers
 
-- `src-tauri/src/gadgets/clipboard/mod.rs`: watcher thread. Setup points are
+- `crates/torchsnap-core/src/gadgets/clipboard/mod.rs`: watcher thread. Setup points are
   at lines 159 to 167, the active-query read at line 502.
-- `src-tauri/Cargo.toml`: `clipboard-rs = "0.3.3"` dependency.
+- `crates/torchsnap-core/Cargo.toml`: `clipboard-rs = "0.3.3"` dependency.
 - `wl-clipboard-rs` on crates.io: <https://crates.io/crates/wl-clipboard-rs>
 - `wlr-data-control` protocol: <https://wayland.app/protocols/wlr-data-control-unstable-v1>
 

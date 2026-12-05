@@ -36,9 +36,9 @@ host-core todo.
 
 Verified-accurate claims in the same doc block (no action
 needed): the default cwd is an empty directory created per call
-(`SpawnDirs` in `src-tauri/src/caps/command.rs`), and manifest-time rule
+(`SpawnDirs` in `crates/torchsnap-core/src/caps/command.rs`), and manifest-time rule
 overlap rejection exists
-(`detect_command_rule_overlap` in `src-tauri/src/wasm/manifest/permissions/command.rs`).
+(`detect_command_rule_overlap` in `crates/torchsnap-core/src/wasm/manifest/permissions/command.rs`).
 
 ## Suggested fix
 

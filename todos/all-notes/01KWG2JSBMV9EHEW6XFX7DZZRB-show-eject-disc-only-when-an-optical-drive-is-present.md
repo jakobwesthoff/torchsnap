@@ -26,7 +26,7 @@ The `SystemCommand` trait explicitly designed `is_available` for
 this: "Whether this command should appear in the launcher right
 now. Called on every search keystroke: implementations should be
 cheap (no I/O, or cached I/O)"
-(`src-tauri/src/gadgets/system_commands/mod.rs:35-38`).
+(`crates/torchsnap-core/src/gadgets/system_commands/mod.rs:35-38`).
 
 ## Suggested fix
 
