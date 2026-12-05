@@ -196,10 +196,12 @@ impl Gadget for BangsPlugin {
 
         // Highlight the service-name span inside the title
         // so the result visually anchors on the target
-        // service. The native gadget used `Utf16Positions` —
-        // we compute the same UTF-16 offset list inline here
-        // since a helper crate isn't available in the guest.
-        let title_highlight_positions = utf16_positions_for_substring(&title, &bang.service_name);
+        // service.
+        let title_highlight_positions = title
+            .find(&bang.service_name)
+            .filter(|_| !bang.service_name.is_empty())
+            .map(|start| ui::highlight::range(&title, start..start + bang.service_name.len()))
+            .unwrap_or_default();
 
         // The cache answers within the keystroke. A cold cache shows the
         // generic external-link icon and starts a lookup task, which the
@@ -317,40 +319,6 @@ fn byte_offset_of_token(s: &str, token_index: usize) -> usize {
         }
     }
     0
-}
-
-/// Compute the UTF-16 code-unit offsets inside `haystack`
-/// that correspond to every character of the first occurrence
-/// of `needle`. Returns an empty vec if `needle` does not
-/// appear. The host treats these offsets as a "highlight this
-/// range" hint when rendering the result title.
-///
-/// Inline here rather than shared via the SDK because the
-/// logic is small (~15 lines) and only one guest needs it
-/// today. If a second gadget lands with the same requirement,
-/// lift it into the SDK.
-fn utf16_positions_for_substring(haystack: &str, needle: &str) -> Vec<u32> {
-    if needle.is_empty() {
-        return Vec::new();
-    }
-    let Some(byte_offset) = haystack.find(needle) else {
-        return Vec::new();
-    };
-
-    // Walk the haystack up to `byte_offset` accumulating
-    // UTF-16 code-unit counts; from there, emit one offset
-    // per character of `needle`.
-    let mut utf16_offset: u32 = 0;
-    for ch in haystack[..byte_offset].chars() {
-        utf16_offset += ch.len_utf16() as u32;
-    }
-
-    let mut positions = Vec::with_capacity(needle.chars().count());
-    for ch in needle.chars() {
-        positions.push(utf16_offset);
-        utf16_offset += ch.len_utf16() as u32;
-    }
-    positions
 }
 
 /// Remove the bang token at the given byte offset. Collapses
@@ -872,6 +840,16 @@ mod tests {
     }
 
     #[test]
+    fn the_service_name_is_highlighted_in_utf16_units_of_the_title() {
+        let gadget = started_offline();
+        // "Open '" is 6 units, the party popper 2, "' in " 5.
+        let (response, _) = testing::search(&gadget, "!g 🎉");
+        let item = &response.rows()[0].item;
+        assert_eq!(item.title_text(), "Open '🎉' in Google");
+        assert_eq!(item.title_highlight_offsets(), [13, 14, 15, 16, 17, 18]);
+    }
+
+    #[test]
     fn a_bang_without_a_query_opens_the_service_domain() {
         let gadget = started_offline();
         let (response, _) = testing::search(&gadget, "!yt");
@@ -1350,47 +1328,6 @@ mod tests {
         // caller — find_bang_token — already iterated via
         // split_whitespace so it won't hit this in practice).
         assert_eq!(byte_offset_of_token("one two", 5), 0);
-    }
-
-    // ---- utf16_positions_for_substring ---------------------
-
-    #[test]
-    fn utf16_positions_ascii() {
-        // "GitHub" appears at offset 5 ("Open ")
-        let positions = utf16_positions_for_substring("Open GitHub", "GitHub");
-        assert_eq!(positions, vec![5, 6, 7, 8, 9, 10]);
-    }
-
-    #[test]
-    fn utf16_positions_with_astral_plane_character_before() {
-        // "🎉" is U+1F389, which is one UTF-16 surrogate
-        // pair (2 code units) but 4 UTF-8 bytes. The
-        // highlight offsets must use UTF-16 units, not
-        // bytes.
-        let positions = utf16_positions_for_substring("🎉 Open GitHub", "GitHub");
-        // "🎉" = 2 UTF-16 units, " " = 1, "Open" = 4, " " = 1 = 8.
-        assert_eq!(positions[0], 8);
-        assert_eq!(positions.len(), 6);
-    }
-
-    #[test]
-    fn utf16_positions_needle_is_multichar_unicode() {
-        // "café" contains é (1 UTF-16 unit), total 4 code units.
-        let positions = utf16_positions_for_substring("Open café now", "café");
-        // "Open " = 5 UTF-16 units.
-        assert_eq!(positions, vec![5, 6, 7, 8]);
-    }
-
-    #[test]
-    fn utf16_positions_empty_needle() {
-        let positions = utf16_positions_for_substring("Open GitHub", "");
-        assert!(positions.is_empty());
-    }
-
-    #[test]
-    fn utf16_positions_needle_absent() {
-        let positions = utf16_positions_for_substring("Open GitHub", "Twitter");
-        assert!(positions.is_empty());
     }
 
     // ---- parse_bang_json ----------------------------------

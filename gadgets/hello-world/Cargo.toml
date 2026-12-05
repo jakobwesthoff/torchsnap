@@ -9,7 +9,6 @@ license = "MPL-2.0"
 
 [dependencies]
 torchsnap-gadget-sdk = { path = "../gadget-sdk" }
-nucleo-matcher = "0.3"
 serde = { version = "1.0.229", features = ["derive"] }
 
 [dev-dependencies]

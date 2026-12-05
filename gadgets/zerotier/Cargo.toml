@@ -11,9 +11,6 @@ license = "MPL-2.0"
 torchsnap-gadget-sdk = { path = "../gadget-sdk" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.149"
-# Pin to the host's exact version so fuzzy match scoring is
-# consistent between this gadget and the host catalog matcher.
-nucleo-matcher = "=0.3.1"
 thiserror = "2"
 
 [dev-dependencies]

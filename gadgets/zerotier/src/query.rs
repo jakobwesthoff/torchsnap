@@ -13,8 +13,8 @@
 //!   maps to either an existing entry or a synthetic
 //!   `"Connect to network <id>"` entry).
 //!
-//! * **Match scoring.** `match_networks` runs the launcher's
-//!   nucleo matcher against network names and assembles
+//! * **Match scoring.** `match_networks` ranks network names
+//!   with the launcher's matcher (`ui::rank`) and assembles
 //!   scored matches with state-tier-aware base scores so
 //!   connected networks rank above stored-only candidates.
 //!
@@ -98,7 +98,7 @@ impl NetworkRow {
 }
 
 /// Base score per state tier. Combined additively with the
-/// per-match nucleo score.
+/// per-match matcher score.
 pub fn base_score_for(state: NetworkState) -> u32 {
     match state {
         NetworkState::Connected => 750,
@@ -163,44 +163,35 @@ pub fn entry_id(network_id: &str) -> String {
 /// Matching is name-only. Partial-id queries do not match here
 /// — full-id queries take the `JoinById` intent path and find
 /// the row by exact match. Allowing partial-id fuzzy matching
-/// pollutes the result list because nucleo's smart matching is
+/// pollutes the result list because the matcher's smart matching is
 /// permissive against 16-char hex ids and short queries hit
 /// nearly every row.
 ///
-/// Uses `nucleo_matcher::Pattern` with `Smart` case and
-/// normalization — same configuration the host catalog path
-/// uses, kept in lockstep so gadget and host scoring behave
-/// identically.
+/// Ranks with the model crate's `ui::rank`, the matcher and
+/// configuration of the host's catalog, so gadget and host
+/// scoring behave identically and the highlights count UTF-16
+/// units of the name the launcher shows.
 pub fn match_networks(query: &str, rows: &[NetworkRow]) -> Vec<ScoredMatch> {
-    use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
-    use nucleo_matcher::{Config, Matcher, Utf32Str};
+    use torchsnap_gadget_sdk::prelude::{Never, ui};
 
-    let mut matcher = Matcher::new(Config::DEFAULT);
-    let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
-
-    let mut out = Vec::new();
-    let mut name_buf: Vec<char> = Vec::new();
-    let mut indices_buf: Vec<u32> = Vec::new();
-
-    for row in rows {
-        name_buf.clear();
-        name_buf.extend(row.name.chars());
-        indices_buf.clear();
-
-        let name_haystack = Utf32Str::new(&row.name, &mut name_buf);
-        let Some(nucleo_score) = pattern.indices(name_haystack, &mut matcher, &mut indices_buf)
-        else {
-            continue;
-        };
-        let highlight_positions = std::mem::take(&mut indices_buf);
-
-        let total = base_score_for(row.state).saturating_add(nucleo_score);
-        out.push(ScoredMatch {
-            row: row.clone(),
-            score: total,
-            title_highlight_positions: highlight_positions,
-        });
-    }
+    // Each row is ranked by its name alone, under its index as the
+    // key, so the matches find their rows again.
+    let names = rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| ui::item::<Never>(index.to_string(), row.name.as_str()));
+    let mut out: Vec<ScoredMatch> = ui::rank(query, names)
+        .into_iter()
+        .map(|ranked| {
+            let index: usize = ranked.item.key().parse().expect("keyed by the row index");
+            let row = &rows[index];
+            ScoredMatch {
+                row: row.clone(),
+                score: base_score_for(row.state).saturating_add(ranked.score),
+                title_highlight_positions: ranked.item.title_highlight_offsets().to_vec(),
+            }
+        })
+        .collect();
 
     // Sort descending by total score so the launcher can
     // stable-sort across gadgets later without re-ordering
@@ -350,6 +341,18 @@ mod tests {
             vec![0, 1, 2],
             "expected highlight on the prefix",
         );
+    }
+
+    #[test]
+    fn a_name_match_is_highlighted_in_utf16_units() {
+        // The house emoji takes 2 UTF-16 units, the space 1.
+        let rows = vec![live_row(
+            "1111111111111111",
+            "🏠 home",
+            NetworkState::Connected,
+        )];
+        let matches = match_networks("home", &rows);
+        assert_eq!(matches[0].title_highlight_positions, vec![3, 4, 5, 6]);
     }
 
     #[test]

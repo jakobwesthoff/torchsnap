@@ -10,7 +10,7 @@
 //
 // - Catalog: returns a single "Say Hello" entry
 // - Query:   generates 50,000 petname entries when it starts
-//            and fuzzy-matches them using nucleo-matcher
+//            and ranks them with the launcher's matcher
 // - View:    `!` opens the echo view, which shows what is typed
 //            after it and copies it
 // =========================================================

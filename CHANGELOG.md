@@ -817,6 +817,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Open URL row ranks by how often and how recently each domain was
   opened again. Before, every opened URL counted toward one shared row, so
   opening github.com raised whatever domain was typed next.
+- A ZeroTier network whose name holds an emoji or another character
+  outside the Basic Multilingual Plane highlights the letters the query
+  matched, instead of letters before them.
 - A gadget icon or website icon whose file declares a huge picture is no
   longer decoded: a raster picture wider or taller than 4096 pixels, or one
   whose decoding would take more than 64 MiB, is refused from its header

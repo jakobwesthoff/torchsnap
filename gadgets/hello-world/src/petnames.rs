@@ -6,11 +6,9 @@
 // Petname Generator & Fuzzy Search
 //
 // Generates deterministic "adjective-animal" names and
-// provides nucleo-based fuzzy matching over them.
+// ranks them against a query with the launcher's matcher.
 // =========================================================
 
-use nucleo_matcher::pattern::{Atom, AtomKind, CaseMatching, Normalization};
-use nucleo_matcher::{Config, Matcher, Utf32Str};
 use torchsnap_gadget_sdk::prelude::*;
 
 use crate::Command;
@@ -145,67 +143,35 @@ pub fn generate_petnames(count: usize) -> Vec<String> {
 // =========================================================
 // Fuzzy Search
 //
-// Uses nucleo-matcher (same engine as the host) to fuzzy
-// match a query against the petname list. Returns scored
-// entries with highlight positions.
+// Ranks the petnames with `ui::rank`, the matcher and
+// configuration of the host's catalog. Returns the best 20 as
+// scored entries with highlight positions.
 // =========================================================
 
 pub fn fuzzy_search(query: &str, names: &[String]) -> Vec<Scored<Command>> {
-    // `prefer_prefix` nudges matches that start at the
-    // beginning of the name above interior matches — the
-    // autocompletion bias we want for short query strings.
-    let mut config = Config::DEFAULT;
-    config.prefer_prefix = true;
-    let mut matcher = Matcher::new(config);
-    let pattern = Atom::new(
+    // The names alone are ranked, so the 50 000 rows a keystroke
+    // matches against cost a title each; only the best 20 become
+    // whole rows with their icon and actions.
+    let mut ranked = ui::rank(
         query,
-        CaseMatching::Ignore,
-        Normalization::Smart,
-        AtomKind::Fuzzy,
-        false,
+        names
+            .iter()
+            .map(|name| ui::item::<Command>(name.as_str(), name.as_str())),
     );
-
-    let mut buf = Vec::new();
-    let mut results: Vec<Scored<Command>> = Vec::new();
-
-    for name in names {
-        let haystack = Utf32Str::new(name, &mut buf);
-        let mut indices = Vec::new();
-
-        if let Some(score) = pattern.indices(haystack, &mut matcher, &mut indices) {
-            // nucleo returns UTF-32 indices — convert to UTF-16
-            // offsets for the host. For ASCII petnames these
-            // are identical, but we do it correctly regardless.
-            let utf16_positions: Vec<u32> = indices
-                .iter()
-                .map(|&idx| char_index_to_utf16_offset(name, idx as usize))
-                .collect();
-
+    ranked.truncate(20);
+    ranked
+        .into_iter()
+        .map(|ranked| {
+            let name = ranked.item.key().to_owned();
             // Copying is the main action, so it runs on Enter as
             // well as on Cmd+C.
-            results.push(
-                ui::item(name.as_str(), name.as_str())
-                    .subtitle("Petname (WASM fuzzy search)")
-                    .icon(Icon::Emoji("🐾".into()))
-                    .title_highlights(utf16_positions)
-                    .primary("Copy", Command::CopyName(name.clone()))
-                    .copy(Command::CopyName(name.clone()))
-                    .scored(score as u32),
-            );
-        }
-
-        buf.clear();
-    }
-
-    // Sort by score descending, take top 20.
-    results.sort_by_key(|r| std::cmp::Reverse(r.score));
-    results.truncate(20);
-    results
-}
-
-/// Convert a character index (0-based) to a UTF-16 code unit
-/// offset. For ASCII strings these are identical, but this
-/// handles multi-byte characters correctly.
-fn char_index_to_utf16_offset(s: &str, char_idx: usize) -> u32 {
-    s.chars().take(char_idx).map(|c| c.len_utf16() as u32).sum()
+            ui::item(name.as_str(), name.as_str())
+                .subtitle("Petname (WASM fuzzy search)")
+                .icon(Icon::Emoji("🐾".into()))
+                .title_highlights(ranked.item.title_highlight_offsets().to_vec())
+                .primary("Copy", Command::CopyName(name.clone()))
+                .copy(Command::CopyName(name))
+                .scored(ranked.score)
+        })
+        .collect()
 }
