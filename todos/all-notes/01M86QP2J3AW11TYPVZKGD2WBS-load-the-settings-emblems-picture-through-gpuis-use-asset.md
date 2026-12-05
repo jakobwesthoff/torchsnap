@@ -2,7 +2,6 @@
 title: "Load the settings emblem's picture through GPUI's use_asset"
 kind: refactor
 component: ui
-status: needs-discussion
 impact: low
 origin: discussion
 tags: [gpui-rewrite, memory]
@@ -14,8 +13,7 @@ learning session. `EmblemLink`
 (`crates/torchsnap-app/src/windows/settings/pages/emblem.rs`) makes its
 picture off the main thread with a state machine of its own, where GPUI
 has an idiom for "make a value once in the background and redraw when
-it is ready". Open question: whether the emblem may keep its pictures
-for the life of the process, which the idiom implies.
+it is ready". Jakob decided on 2026-11-24 to switch to it.
 
 ## Today
 
@@ -61,14 +59,15 @@ if let Some(picture) = window.use_asset::<EmblemPicture>(&key, cx).flatten() {
 `ImageCache`, `wanted`, the spawn and the release hook go away, and
 every settings window shares the picture.
 
-## The trade to decide
+## The trade, accepted
 
 GPUI's asset cache keeps every loaded picture for the life of the
 process, and a window's atlas keeps every texture it drew until the
 window closes. For the emblem that is one picture per appearance and
 screen scale, a 189 px square of about 140 KB at a scale of 2. The bounded
 `ImageCache` of `crates/torchsnap-ui/src/image.rs` stays for lists,
-whose module doc names the missing eviction as its reason.
+whose module doc names the missing eviction as its reason. Jakob
+accepted keeping the emblem's few pictures on 2026-11-24.
 
 ## Tests
 
