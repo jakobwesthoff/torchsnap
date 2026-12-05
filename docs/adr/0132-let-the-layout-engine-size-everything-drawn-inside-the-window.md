@@ -26,19 +26,28 @@ offsets.
 
 The UI does not compute layout geometry that the layout engine can
 produce. Everything drawn inside a window is sized by flex, percentage
-and aspect-ratio layout. A parent that has more content than space gives
-its child `flex_1` with `min_h_0` (or an absolute `size_full` child of a
-grown box, as a grown box is no definite height for a percentage height);
-it does not pass a number down.
+and aspect-ratio layout. A box that must not be taller than its parent
+takes a percentage maximum height of a parent whose height the layout
+fixes: a grown flex item, or a box with a height of its own. A box that
+fills a grown box is laid over it as an absolute child of the box's full
+size, as a grown box is no definite height for a percentage height. The
+children of a detail's stack stand in the detail pane's scrolled area
+itself, so the area is their parent.
 
 Two numbers stay computed in code:
 
 - The list window: which entries the host asks a gadget for must be known
   before render, so a virtual list takes its row count and its viewport
-  height for paging. The viewport height is read after layout and decides
-  only which rows are asked for, never a size.
+  height for paging. The viewport height is the height its area was laid
+  out at, read after layout. It decides which rows are asked for and
+  built. In a list that scrolls by windowing, no ancestor of a row has a
+  definite height, so the window height also caps one row's picture, code
+  block or scroll area. It is passed on from the windowing code as one
+  named value.
 - The size of the launcher's window. GPUI cannot size a window from
-  its laid-out content before layout.
+  its laid-out content before layout. While a view is open the card has
+  the height of the window's card and the view's area takes what the rest
+  of the card leaves.
 
 Other exceptions are listed in `crates/torchsnap-app/tests/architecture/geometry.rs`,
 each with its reason:

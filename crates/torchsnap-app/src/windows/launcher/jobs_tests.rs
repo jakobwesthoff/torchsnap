@@ -24,6 +24,8 @@ use torchsnap_ui::theme::Theme;
 use super::session::LauncherWindow;
 use super::*;
 use crate::ports::launcher::{Action, IconBytes, SearchSink};
+use crate::shared::launcher_parts::icons::IconState;
+use crate::shell::spec::OpenRequest;
 use crate::test_support::gate::FullImagePool;
 
 /// What a probe's `execute` does.

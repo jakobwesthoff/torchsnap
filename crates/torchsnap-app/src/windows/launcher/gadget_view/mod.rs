@@ -182,7 +182,7 @@ pub struct ViewSurface<I: Eq + Hash + Clone + 'static> {
     filtered: Option<Arc<Filtered>>,
     selected: Option<SurfaceStop>,
     scroll: f32,
-    room: f32,
+    window_height: f32,
     /// Where the list starts below the surface's top, as the last frame
     /// laid it out.
     list_top: f32,
@@ -223,14 +223,14 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         view: Arc<ValidView<I>>,
         icons: HashMap<I, InlineIcon>,
         time_source: Arc<dyn TimeSource>,
-        room: f32,
+        window_height: f32,
     ) -> Self {
         Self {
             view,
             filtered: None,
             selected: None,
             scroll: 0.0,
-            room,
+            window_height,
             list_top: 0.0,
             list_viewport: None,
             stand_ins: false,
@@ -283,8 +283,8 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
     /// The list's own scroll and visible height, for a list that scrolls
     /// apart from the surface.
     #[must_use]
-    pub fn list_viewport(mut self, scroll: f32, room: f32) -> Self {
-        self.list_viewport = Some((scroll.max(0.0), room));
+    pub fn list_viewport(mut self, scroll: f32, window_height: f32) -> Self {
+        self.list_viewport = Some((scroll.max(0.0), window_height));
         self
     }
 
@@ -578,7 +578,7 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             spoken: true,
             stops: true,
             state: self.state.clone(),
-            cap: Cap::Points(self.room),
+            cap: Cap::Points(self.window_height),
             in_detail_column: false,
             markdown: &self.markdown,
             on_link: self.on_link.clone(),
@@ -846,8 +846,7 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
         div()
             .id("gadget-view")
             .relative()
-            .w_full()
-            .h(px(self.room))
+            .size_full()
             .flex()
             .flex_col()
             .children(above_part)
@@ -894,10 +893,10 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         // The list scrolls with the surface, unless it has a viewport of
         // its own: the room shows it from the surface's scroll less the
         // list's own top.
-        let (scroll, room) = self
+        let (scroll, window_height) = self
             .list_viewport
-            .unwrap_or((self.scroll - self.list_top, self.room));
-        let Built { rows, above, below } = built(&geometry, scroll, room);
+            .unwrap_or((self.scroll - self.list_top, self.window_height));
+        let Built { rows, above, below } = built(&geometry, scroll, window_height);
         if let LayoutGeometry::Grid(grid) = layout {
             let frame = GridFrame {
                 collection,

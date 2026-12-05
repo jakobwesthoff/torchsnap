@@ -953,7 +953,7 @@ fn rows_beside(height: Option<f32>, cx: &mut TestAppContext) -> usize {
             key: "result".into(),
             height,
         });
-        launcher.apply_card_room();
+        launcher.apply_card_height();
         launcher.list.page_size()
     })
 }

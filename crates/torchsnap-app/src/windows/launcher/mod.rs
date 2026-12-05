@@ -15,27 +15,23 @@
 //! for the control channel comes from a next-frame callback.
 
 use std::collections::{HashMap, HashSet};
-use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable, KeyContext, MouseButton, MouseMoveEvent,
-    ScrollEvent, Subscription, Task, Window, div, prelude::*, px,
+    App, Context, Entity, FocusHandle, Focusable, KeyContext, MouseButton, ScrollEvent,
+    Subscription, Task, Window, div, prelude::*, px,
 };
 
 use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry, SnapshotView};
 
 use torchsnap_core::settings::keys;
-use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::layout::{Card, SearchRow};
 use torchsnap_ui::list::{ListIcon, ListRow};
 use torchsnap_ui::motion;
 use torchsnap_ui::overlay::modal::BehindModal;
-use torchsnap_ui::prelude::*;
 
-use self::gadget_view::ViewSurface;
 use crate::app_state::AppState;
 use crate::models::gadgets::{
     GadgetsModel, crash_notice_plural_text, crash_notice_text, load_failure_text,
@@ -43,27 +39,24 @@ use crate::models::gadgets::{
 use crate::models::launcher_jobs::IconLoad;
 use crate::models::launcher_session::LauncherSession;
 use crate::models::opener_jobs::OpenerJobs;
-use crate::models::settings::{RETRYING_SAVE, SaveState, SettingsModel};
+use crate::models::settings::{SaveState, SettingsModel};
 use crate::ports::launcher::{
     Action, ActionSlot, EntryIcon, InlineView, LauncherPort, PostAction, SearchHandle,
     SearchMessage, SourcedEntry,
 };
-use crate::shared::launcher_parts::icons::{IconCache, IconKey, IconState};
+use crate::shared::launcher_parts::icons::{IconCache, IconKey};
 use crate::shared::launcher_parts::mascot;
 use crate::shared::launcher_parts::mascot_info_overlay::MascotInfoOverlay;
 use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shared::launcher_parts::{LauncherFooter, LauncherMascot, LauncherNotice, search_row};
 use crate::shell::registry::{self, LauncherControl};
-use crate::shell::spec::OpenRequest;
 use crate::shell::spec::WindowId;
-use inline_view::{InlineFrame, InlineIcon};
 use mascot_lifecycle::PreparedMascot;
-use results::{HoverGate, Hovered, ListState, PAGE_SIZE, ResultSet};
+use results::{HoverGate, ListState, PAGE_SIZE, ResultSet};
 use torchsnap_gadget_ui::ui::layout::INLINE_MAX_HEIGHT;
-use torchsnap_ui::controls::progress_bar::ProgressBar;
 use torchsnap_ui::controls::time_label::{SystemClock, TimeSource};
 use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
-use torchsnap_ui::theme::{self, Palette};
+use torchsnap_ui::theme;
 use view_stops::ResultStops;
 
 mod actions;
@@ -80,21 +73,24 @@ mod inline_view;
 mod jobs_tests;
 mod mascot_data;
 mod mascot_lifecycle;
+mod notice_bar;
 pub mod placement;
 pub mod results;
+mod results_panel;
 #[cfg(test)]
 mod row_confirm_tests;
 #[cfg(all(test, feature = "visual-tests"))]
 mod screenshots;
 pub mod session;
 mod view;
+mod view_panel;
 mod view_stack;
 mod view_stops;
 mod window;
 
 pub(crate) use actions::DETAIL_OVERFLOW;
 pub use actions::bindings;
-use actions::{CONTENT_FOCUS, GRID_COLUMNS, LAUNCHER_CONTEXT};
+use actions::{GRID_COLUMNS, LAUNCHER_CONTEXT};
 pub use gadget_effects::apply as apply_gadget_effects;
 pub use view_stack::show_with_view;
 
@@ -355,7 +351,7 @@ pub struct Launcher {
     time_source: Arc<dyn TimeSource>,
     /// The tallest card the window has room for, fixed when the window is
     /// placed. `None` until then, and then the list shows a full page.
-    card_room: Option<f64>,
+    card_height: Option<f64>,
     hover: HoverGate,
     /// A search was started and its `Done` has not arrived.
     searching: bool,
@@ -485,7 +481,7 @@ impl Launcher {
         // this one subscription keeps both in step without a call at each
         // mutation, and render only reads.
         let content_changed = cx.observe_in(&cx.entity(), window, |this, _, window, cx| {
-            this.apply_card_room();
+            this.apply_card_height();
             this.request_visible_icons(window, cx);
         });
 
@@ -588,7 +584,7 @@ impl Launcher {
             user_moved: false,
             inline_measure: None,
             time_source: Arc::new(SystemClock),
-            card_room: None,
+            card_height: None,
             hover: HoverGate::default(),
             searching: false,
             search: None,
@@ -1413,7 +1409,7 @@ impl Launcher {
             // The measurement arrives while the frame is drawn, where a
             // notify does not reach the content observer, so the page
             // follows it here.
-            self.apply_card_room();
+            self.apply_card_height();
             cx.notify();
         }
     }
@@ -1440,11 +1436,11 @@ impl Launcher {
     /// comes, goes or wraps. Before placement the room is the window's
     /// first size, a full page.
     fn page_rows(&self, notice: f32, inline: f32) -> usize {
-        let room = self
-            .card_room
+        let window_height = self
+            .card_height
             .unwrap_or_else(|| f64::from(full_page_card(notice, PAGE_SIZE)));
         let fixed = SearchRow::HEIGHT + notice + 1.0 + inline + LauncherFooter::MAX_HEIGHT;
-        ResultStops::rows_in((room - f64::from(fixed)) as f32).clamp(1, PAGE_SIZE)
+        ResultStops::rows_in((window_height - f64::from(fixed)) as f32).clamp(1, PAGE_SIZE)
     }
 
     /// Fits the list to a work area of `work_height` and fixes the card
@@ -1453,7 +1449,7 @@ impl Launcher {
     /// never the window: AppKit keeps a resized window's bottom edge, and
     /// each resize would move the mascot and the search row.
     pub(super) fn fit_to_work_height(&mut self, work_height: f64) {
-        self.card_room = Some(placement::max_card_height(
+        self.card_height = Some(placement::max_card_height(
             work_height,
             f64::from(CARD_TOP_OFFSET),
         ));
@@ -1461,14 +1457,14 @@ impl Launcher {
         // notice that comes later takes its room from the rows, and one
         // that goes leaves the rows as they are. All heights are whole
         // points, so the page's rows fit this room exactly.
-        self.card_room = Some(f64::from(self.full_page_card_height()));
-        self.apply_card_room();
+        self.card_height = Some(f64::from(self.full_page_card_height()));
+        self.apply_card_height();
     }
 
     /// Fits the page to the room the window has left for rows. The inline
     /// frame takes its room from the rows, so the window, sized for a full
     /// page without one, never changes for it.
-    fn apply_card_room(&mut self) {
+    fn apply_card_height(&mut self) {
         let rows = self.page_rows(self.notice_height(), self.inline_height());
         self.list.set_page_size(rows, self.results.len());
     }
@@ -1476,8 +1472,8 @@ impl Launcher {
     /// The card height the window holds room for: the room fixed by the
     /// last placement, or before the first one the card of a full page.
     fn frame_card_height(&self) -> f32 {
-        match self.card_room {
-            Some(room) => room as f32,
+        match self.card_height {
+            Some(window_height) => window_height as f32,
             None => self.full_page_card_height(),
         }
     }
@@ -1549,7 +1545,6 @@ fn inline_icon_pixels(size: torchsnap_gadget_ui::ui::IconSize, window: &Window) 
 
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = theme::palette(cx);
         let icon_pixels = icon_pixel_size(window);
 
         let mascot = self.mascot.clone();
@@ -1590,10 +1585,10 @@ impl Render for Launcher {
             self.search_row_escape(window, cx),
         );
         let content = if self.view.is_some() {
-            Some(self.render_view(&palette, window, cx).into_any_element())
+            Some(self.view_panel(window, cx).into_any_element())
         } else {
             (!self.results.is_empty() || self.inline.is_some()).then(|| {
-                self.render_content(&palette, icon_pixels, window, cx)
+                self.results_panel(icon_pixels, window, cx)
                     .into_any_element()
             })
         };
@@ -1601,15 +1596,17 @@ impl Render for Launcher {
         let card = Card::new("card")
             .debug_selector(|| "launcher-card".into())
             .w(px(CARD_WIDTH))
+            // A view has the card's whole height, the window's own, and
+            // takes what the rest of the card leaves.
+            .when(self.view.is_some(), |card| {
+                card.h(px(self.frame_card_height()))
+            })
             // Clicks inside the card never reach the dismiss handler.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(search_row)
             // Focus on a notice's button takes the arrows and Return from
             // the launcher's bindings, through the dispatch path.
-            .children(
-                self.render_notice(cx)
-                    .map(|notice| div().key_context(CONTENT_FOCUS).child(notice)),
-            )
+            .children(self.notice_bar(cx))
             .children(content)
             // Last, so it paints over the rest of the card.
             .child(self.mascot_info.clone());
@@ -1697,525 +1694,6 @@ fn elided_host(host: &str) -> String {
 }
 
 impl Launcher {
-    fn render_notice(&self, cx: &mut Context<Self>) -> Option<LauncherNotice> {
-        if let Some(moved_to) = &self.recovery {
-            return Some(self.render_recovery_notice(moved_to.clone()));
-        }
-        if let Some(save) = &self.save_failure {
-            return self.render_save_failure_notice(save, cx);
-        }
-        let message = self.notice.clone()?;
-        let launcher = cx.entity();
-        Some(
-            LauncherNotice::new(message)
-                .on_open(|_, cx| {
-                    let request = OpenRequest::Settings {
-                        section: Some("gadgets".to_owned()),
-                    };
-                    if let Err(error) = registry::open(request, cx) {
-                        log::warn!("failed to open the Gadgets settings: {error}");
-                    }
-                    // A Settings window that is already key does not take
-                    // the key from the launcher, so nothing else hides it.
-                    cx.defer(session::dismiss);
-                })
-                .on_dismiss(move |_, cx| {
-                    launcher.update(cx, |this, cx| this.dismiss_notice(cx));
-                }),
-        )
-    }
-
-    /// The notice for a damaged `settings.json`. The visible line is short
-    /// because the row is cut to one line, so the file's place is one
-    /// button away and in the text assistive technology reads.
-    fn render_recovery_notice(&self, moved_to: PathBuf) -> LauncherNotice {
-        let session = self.session.clone();
-        let description = format!(
-            "Settings were damaged and reset to the defaults. The old file is kept as {}.",
-            moved_to.display()
-        );
-        LauncherNotice::new("Settings were damaged and reset")
-            .ids("settings-notice")
-            .open_label("Show file")
-            .description(description)
-            .on_open(move |_, cx| reveal_in_finder(&moved_to, cx))
-            .on_dismiss(move |_, cx| {
-                if let Some(session) = &session {
-                    session.update(cx, |session, cx| session.dismiss_settings_recovery(cx));
-                }
-            })
-    }
-
-    /// The notice for settings that could not be written. The visible line
-    /// is short because the row is cut to one line; the cause and what the
-    /// app does next are in the text assistive technology reads. While a
-    /// Retry runs, the notice says so and its Retry is disabled.
-    fn render_save_failure_notice(
-        &self,
-        save: &SaveState,
-        cx: &mut Context<Self>,
-    ) -> Option<LauncherNotice> {
-        let error = save.failure.as_ref()?;
-        let session = self.session.clone();
-        let notice = if save.retrying {
-            LauncherNotice::new(RETRYING_SAVE).busy()
-        } else {
-            let settings = session::session(cx).settings.clone();
-            let description = format!(
-                "{error}. Torchsnap tries again with the next change and when it quits. \
-                 Changes that still cannot be saved are lost when it quits."
-            );
-            LauncherNotice::new("Settings could not be saved")
-                .description(description)
-                .announcement(save.alerts)
-                .on_open(move |_, cx| {
-                    settings.update(cx, |settings, cx| settings.retry_save(cx));
-                })
-        };
-        Some(
-            notice
-                .ids("save-failure-notice")
-                .open_label("Retry")
-                .on_dismiss(move |_, cx| {
-                    if let Some(session) = &session {
-                        session.update(cx, |session, cx| {
-                            session.set_save_failure_dismissed(true, cx);
-                        });
-                    }
-                }),
-        )
-    }
-
-    /// Divider, the inline view and the visible rows, the footer.
-    fn render_content(
-        &self,
-        palette: &Palette,
-        icon_pixels: u32,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let count = self.results.len();
-        let visible: Range<usize> = self.list.visible(count);
-        let selected = match self.stop {
-            Stop::Row => Some(self.list.selected()),
-            Stop::Inline => None,
-        };
-        let inline = self
-            .inline
-            .as_ref()
-            .map(|shown| self.render_inline(shown, window, cx));
-
-        let rows: Vec<ListRow> = visible
-            .map(|index| {
-                let entry = &self.results.entries()[index];
-                let clicked = entry.clone();
-                ListRow::new(("row", index), entry.title.clone())
-                    .title_matches(entry.title_positions.clone())
-                    .when_some(entry.subtitle.clone(), ListRow::subtitle)
-                    .subtitle_matches(entry.subtitle_positions.clone())
-                    .icon(self.result_icon(entry.icon.as_ref(), icon_pixels, cx))
-                    .selected(Some(index) == selected)
-                    // The pointer selects a row only on arriving at it by a
-                    // move (see `HoverGate`).
-                    .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                        let position = (f32::from(event.position.x), f32::from(event.position.y));
-                        let on_it = this.stop == Stop::Row && this.list.selected() == index;
-                        // A waiting confirmation keeps the selection on
-                        // the row it asks about.
-                        if this.hover.follows(Hovered::Row(index), position)
-                            && !on_it
-                            && this.confirm.is_none()
-                        {
-                            session::interaction(cx).bump();
-                            this.user_moved = true;
-                            this.stop = Stop::Row;
-                            this.list.select(index, this.results.len());
-                            cx.notify();
-                        }
-                    }))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.run(Runnable::row(&clicked), ActionSlot::Primary, window, cx);
-                    }))
-            })
-            .collect();
-
-        let footer = match &self.footer_line {
-            Some(FooterLine {
-                level: FooterLevel::Error,
-                text,
-            }) => Some(LauncherFooter::error(text.clone())),
-            Some(FooterLine {
-                level: FooterLevel::Warning,
-                text,
-            }) => Some(LauncherFooter::warning(text.clone())),
-            None => {
-                let state = self.footer_state();
-                (!state.is_empty()).then(|| LauncherFooter::hints(state))
-            }
-        };
-
-        div()
-            .flex()
-            .flex_col()
-            .child(div().h(px(1.)).bg(palette.border))
-            .child(
-                results_accessible()
-                    .apply(div().id("results"))
-                    .flex()
-                    .flex_col()
-                    .on_scroll(cx.listener(Self::on_scroll))
-                    .children(inline)
-                    .children(rows),
-            )
-            .children(footer)
-    }
-
-    /// The open view in the result list's place: its tree in the room a
-    /// full page of rows takes, the busy indicator while it works on
-    /// what the user sent, and the footer with what is wrong.
-    fn render_view(
-        &mut self,
-        palette: &Palette,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        self.follow_view_scrollbar(cx);
-        let in_content = self.content_focused(window, cx);
-        let room = self.view_room();
-        let list_room = self.view_list_room();
-        let filtered = self.view.as_mut().and_then(view::OpenedView::filtered);
-        let now = cx.background_executor().now();
-        let stand_ins = self
-            .view
-            .as_mut()
-            .is_some_and(|open| open.stand_ins_due(now, list_room));
-        let open = self
-            .view
-            .as_ref()
-            .expect("render_view runs while a view shows");
-        let busy = self
-            .view_busy(cx)
-            .then(|| ProgressBar::new("view-busy", "Working").pulsing());
-        // A split's list scrolls in its pane, which holds its scrollbar;
-        // without one the room does.
-        let split = open.shown_tree().is_some_and(|tree| tree.split().is_some());
-        let scrollbar =
-            torchsnap_ui::scroll::Scrollbar::new("gadget-view-scrollbar", open.scrollbar.clone());
-        let (pane_scrollbar, room_scrollbar) = if split {
-            (Some(scrollbar), None)
-        } else {
-            (None, Some(scrollbar))
-        };
-        let surface = open.shown_tree().map(|tree| {
-            let icons = gadget_view::view_icons(tree)
-                .into_iter()
-                .map(|(icon, points)| (icon.clone(), self.view_icon(icon, points, window, cx)))
-                .collect();
-            let launcher = cx.weak_entity();
-            let hover = cx.weak_entity();
-            let click = cx.weak_entity();
-            ViewSurface::new(Arc::clone(tree), icons, self.time_source.clone(), room)
-                .session(open.session.id)
-                .detail_scroll(open.detail_scroll.clone())
-                .link_focus(open.link_focus.clone())
-                .markdown(Arc::clone(&open.markdown))
-                .on_link({
-                    let launcher = cx.weak_entity();
-                    let session = open.session.id;
-                    move |path, _, cx| {
-                        torchsnap_ui::released::ignore_released(
-                            launcher.update(cx, |this, cx| this.open_view_link(path, session, cx)),
-                        );
-                    }
-                })
-                .images(
-                    self.content_images
-                        .read(cx)
-                        .shown(&open.session.gadget, &open.images),
-                )
-                .on_images({
-                    let content = self.content_images.clone();
-                    let (owner, held) = (open.session.gadget.clone(), Arc::clone(&open.images));
-                    move |requests, window, cx| {
-                        content.update(cx, |images, cx| {
-                            images.want(&owner, &held, requests, window, cx);
-                        });
-                    }
-                })
-                .filtered(filtered.clone())
-                .selected(open.surface_selection())
-                .scroll(open.scroll)
-                .list_top(open.measure.list_top)
-                .list_width(open.list_width())
-                .stand_ins(stand_ins)
-                .on_measure(move |measure, _, cx| {
-                    torchsnap_ui::released::ignore_released(
-                        launcher.update(cx, |this, cx| this.view_measured(measure, cx)),
-                    );
-                })
-                .on_hover(move |stop, _, cx| {
-                    torchsnap_ui::released::ignore_released(
-                        hover.update(cx, |this, cx| this.hover_view_stop(stop, cx)),
-                    );
-                })
-                .on_click(move |stop, _, cx| {
-                    torchsnap_ui::released::ignore_released(
-                        click.update(cx, |this, cx| this.click_view_stop(stop, cx)),
-                    );
-                })
-        });
-        // A split's list pages in its pane: its own scroll from the top of
-        // the pane's column, in the pane's room.
-        let list_scroll = (open.scroll - open.measure.list_top).max(0.0);
-        let surface = surface.map(|surface| match pane_scrollbar {
-            Some(scrollbar) => surface
-                .pane_overlay(scrollbar)
-                .list_viewport(list_scroll, list_room),
-            None => surface,
-        });
-        // A grid names its selected cell on a line under the room, which
-        // stays in sight however far the grid scrolls.
-        let caption = open.shows_grid().then(|| {
-            let line = open
-                .shown_tree()
-                .and_then(|tree| gadget_view::grid_caption(tree, open.surface_selection()));
-            torchsnap_ui::layout::selectable(
-                "view-grid-caption",
-                div()
-                    .h(px(torchsnap_ui::list::GridCaption::HEIGHT))
-                    .px(px(torchsnap_gadget_ui::ui::layout::GRID_INSET))
-                    .children(line),
-            )
-        });
-        let footer = match (&self.footer_line, open.trouble_line()) {
-            (
-                Some(FooterLine {
-                    level: FooterLevel::Warning,
-                    text,
-                }),
-                _,
-            ) => Some(LauncherFooter::warning(text.clone())),
-            (Some(FooterLine { text, .. }), _) => Some(LauncherFooter::error(text.clone())),
-            (None, Some(line)) => Some(LauncherFooter::error(line.to_owned())),
-            (None, None) => Some(LauncherFooter::hints(self.view_footer(in_content, cx))),
-        };
-        div()
-            .flex()
-            .flex_col()
-            .child(div().h(px(1.)).bg(palette.border))
-            .child(
-                div()
-                    .id("gadget-view-room")
-                    .debug_selector(|| "gadget-view-room".into())
-                    // Focus on a control of the view takes the arrows and
-                    // Return from the launcher's bindings, in the very key
-                    // that follows a Tab.
-                    .key_context(CONTENT_FOCUS)
-                    .relative()
-                    .h(px(room))
-                    .overflow_hidden()
-                    .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
-                        // A wheel line is one row of the shown list, or one
-                        // cell row of its grid.
-                        let line = this
-                            .view
-                            .as_mut()
-                            .map_or(ListRow::HEIGHT, view::OpenedView::line_height);
-                        let delta = -f32::from(event.delta.pixel_delta(px(line)).y);
-                        this.scroll_view(delta, cx);
-                    }))
-                    .children(surface)
-                    .children(room_scrollbar)
-                    .children(busy.map(|bar| {
-                        div()
-                            .absolute()
-                            .top(px(0.))
-                            .left(px(0.))
-                            .w_full()
-                            .child(bar)
-                    })),
-            )
-            .children(caption)
-            .children(footer)
-    }
-
-    /// The hints of the open view's footer: the selected stop's slots,
-    /// Ctrl+D and Ctrl+U while the detail overflows, and Escape's.
-    pub(super) fn view_footer(&self, in_content: bool, cx: &App) -> slots::FooterState {
-        let Some(open) = &self.view else {
-            return slots::FooterState::default();
-        };
-        if self.confirm.is_some() {
-            return confirmation_footer();
-        }
-        let mut state = open.footer_state();
-        // Return belongs to a focused control of the card then; on a link,
-        // it opens the link, and the footer says where it goes.
-        if in_content {
-            state.primary = open
-                .link_focus
-                .borrow()
-                .now
-                .as_deref()
-                .map(|host| slots::Hint {
-                    combo: slots::slot_key(ActionSlot::Primary),
-                    also: None,
-                    label: format!("Opens {}", elided_host(host)),
-                });
-        }
-        if open.detail_overflows() {
-            let ctrl = torchsnap_ui::keys::Modifiers {
-                control: true,
-                ..Default::default()
-            };
-            state.hints.push(slots::Hint {
-                combo: torchsnap_ui::keys::Combo::new(ctrl, "D"),
-                also: Some(torchsnap_ui::keys::Combo::new(ctrl, "U")),
-                label: "Scroll".to_owned(),
-            });
-        }
-        // Escape's hint says what the key does in this view.
-        state.hints.push(slots::Hint {
-            combo: torchsnap_ui::keys::Combo::key("Escape"),
-            also: None,
-            label: self.escape_hint(in_content, cx).to_owned(),
-        });
-        state
-    }
-
-    /// An icon of the open view as the icon cache has it, at `points`.
-    fn view_icon(&self, icon: &EntryIcon, points: f32, window: &Window, cx: &App) -> InlineIcon {
-        match icon {
-            EntryIcon::HeroIcon(name) => InlineIcon::Hero(torchsnap_ui::assets::hero_icon_path(
-                &session::session(cx).hero_icons,
-                name,
-            )),
-            EntryIcon::Emoji(emoji) => InlineIcon::Emoji(emoji.clone().into()),
-            EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_) => {
-                let pixels = (points * window.scale_factor()).round() as u32;
-                let key = IconKey::new(icon.clone(), pixels);
-                match self.icons.peek(&key) {
-                    Some(IconState::Ready(image)) => InlineIcon::Image(image.clone()),
-                    _ => InlineIcon::Empty,
-                }
-            }
-        }
-    }
-
-    /// The inline frame of `shown`, selected when the selection is on it.
-    /// The pointer selects it on arriving, a click runs its primary slot,
-    /// and its laid-out height comes back to the page arithmetic.
-    fn render_inline(
-        &self,
-        shown: &ShownInline,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> InlineFrame<EntryIcon> {
-        let icons = inline_view::icons(&shown.view.content)
-            .into_iter()
-            .map(|(icon, size)| (icon.clone(), self.inline_icon(icon, size, window, cx)))
-            .collect();
-        let selected = !shown.stale && self.stop == Stop::Inline;
-        let view = &shown.view;
-        let frame = InlineFrame::new(
-            inline_view::accessible(view, selected, shown.stale),
-            Arc::new(view.content.clone()),
-            icons,
-            self.time_source.clone(),
-        )
-        .markdown(Arc::clone(&view.markdown))
-        .images(
-            self.content_images
-                .read(cx)
-                .shown(&view.owner, &view.images),
-        )
-        .on_images({
-            let content = self.content_images.clone();
-            let (owner, held) = (view.owner.clone(), Arc::clone(&view.images));
-            move |requests, window, cx| {
-                content.update(cx, |images, cx| {
-                    images.want(&owner, &held, requests, window, cx);
-                });
-            }
-        })
-        .selected(selected);
-        let launcher = cx.weak_entity();
-        let frame = frame.on_measure(move |height, _, cx| {
-            torchsnap_ui::released::ignore_released(
-                launcher.update(cx, |this, cx| this.measured_inline(height, cx)),
-            );
-        });
-        if shown.stale {
-            return frame;
-        }
-        let clicked = Runnable::inline(&shown.view);
-        frame
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                let position = (f32::from(event.position.x), f32::from(event.position.y));
-                if this.hover.follows(Hovered::Inline, position)
-                    && this.stop != Stop::Inline
-                    && this.live_inline().is_some()
-                    && this.confirm.is_none()
-                {
-                    session::interaction(cx).bump();
-                    this.user_moved = true;
-                    this.stop = Stop::Inline;
-                    cx.notify();
-                }
-            }))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.run(clicked.clone(), ActionSlot::Primary, window, cx);
-            }))
-    }
-
-    /// An icon of the inline view as the icon cache has it, at the size
-    /// the frame draws it.
-    fn inline_icon(
-        &self,
-        icon: &EntryIcon,
-        size: torchsnap_gadget_ui::ui::IconSize,
-        window: &Window,
-        cx: &App,
-    ) -> InlineIcon {
-        match icon {
-            EntryIcon::HeroIcon(name) => InlineIcon::Hero(torchsnap_ui::assets::hero_icon_path(
-                &session::session(cx).hero_icons,
-                name,
-            )),
-            EntryIcon::Emoji(emoji) => InlineIcon::Emoji(emoji.clone().into()),
-            EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_) => {
-                let key = IconKey::new(icon.clone(), inline_icon_pixels(size, window));
-                match self.icons.peek(&key) {
-                    Some(IconState::Ready(image)) => InlineIcon::Image(image.clone()),
-                    _ => InlineIcon::Empty,
-                }
-            }
-        }
-    }
-
-    fn result_icon(&self, icon: Option<&EntryIcon>, icon_pixels: u32, cx: &App) -> ListIcon {
-        match icon {
-            None => ListIcon::fallback(),
-            Some(EntryIcon::HeroIcon(name)) => ListIcon::hero(
-                torchsnap_ui::assets::hero_icon_path(&session::session(cx).hero_icons, name),
-            ),
-            Some(EntryIcon::Emoji(emoji)) => ListIcon::emoji(emoji.clone()),
-            // An icon nobody asked for yet is requested by the next
-            // `request_visible_icons`; until then it shows as loading.
-            Some(asset @ (EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_))) => {
-                let key = IconKey::new(asset.clone(), icon_pixels);
-                match self.icons.peek(&key) {
-                    Some(IconState::Ready(image)) => ListIcon::image(image.clone()),
-                    Some(IconState::Failed) => ListIcon::fallback(),
-                    Some(IconState::Loading) if self.icons_to_ask_again.contains(&key) => {
-                        ListIcon::fallback()
-                    }
-                    Some(IconState::Loading) | None => ListIcon::pending(),
-                }
-            }
-        }
-    }
-
     /// Marks the visible rows' asset icons as used, which keeps them in the
     /// cache, and starts a decode for each one not asked for yet, at the
     /// window's pixel size. Starts tasks only and never notifies.
@@ -2412,11 +1890,6 @@ fn show_on_start(cx: &mut App) {
         });
     })
     .detach();
-}
-
-/// The list the rows belong to, which gives their options a context.
-fn results_accessible() -> Accessible {
-    Accessible::labelled(Role::ListBox, "Results")
 }
 
 #[cfg(test)]

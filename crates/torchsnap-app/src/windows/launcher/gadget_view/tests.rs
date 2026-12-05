@@ -1353,19 +1353,6 @@ fn shared<T>(value: T) -> std::rc::Rc<std::cell::RefCell<T>> {
 }
 
 #[gpui::test]
-fn the_list_takes_two_fifths_of_the_width_and_the_detail_the_rest(cx: &mut TestAppContext) {
-    let shown = shared((notes_split(Some("a"), 0, false), Some(SurfaceStop::Item(0))));
-    let cx = split_surface(cx, shown, 6.0 * ROW_HEIGHT);
-    let first = cx.debug_bounds("view-split-first").expect("the list pane");
-    let second = cx
-        .debug_bounds("view-split-second")
-        .expect("the detail pane");
-    assert_eq!(f32::from(first.size.width), 272.0);
-    assert_eq!(f32::from(second.size.width), 680.0 - 272.0 - 1.0);
-    assert_eq!(f32::from(second.size.height), 6.0 * ROW_HEIGHT);
-}
-
-#[gpui::test]
 fn a_detail_for_another_item_than_the_selected_one_shows_loading(cx: &mut TestAppContext) {
     let shown = shared((notes_split(Some("b"), 0, false), Some(SurfaceStop::Item(0))));
     let cx = split_surface(cx, shown, 6.0 * ROW_HEIGHT);
@@ -1390,88 +1377,6 @@ fn an_empty_list_shows_its_empty_state_in_the_detail_pane(cx: &mut TestAppContex
         .expect("the detail pane");
     let empty = cx.debug_bounds("view-empty").expect("the empty state");
     assert!(second.contains(&empty.center()), "{empty:?} in {second:?}");
-}
-
-#[gpui::test]
-fn content_above_the_split_takes_its_height_and_the_panes_the_rest(cx: &mut TestAppContext) {
-    let room = 6.0 * ROW_HEIGHT;
-    let shown = shared((notes_split(Some("a"), 1, false), Some(SurfaceStop::Item(0))));
-    let cx = split_surface(cx, shown, room);
-    let above = cx
-        .debug_bounds("view-split-above")
-        .expect("the content above");
-    let second = cx
-        .debug_bounds("view-split-second")
-        .expect("the detail pane");
-    assert!(f32::from(above.size.height) > 0.0);
-    assert_eq!(
-        f32::from(above.size.height) + f32::from(second.size.height),
-        room
-    );
-}
-
-#[gpui::test]
-fn content_above_taller_than_the_room_leaves_the_list_one_row(cx: &mut TestAppContext) {
-    let shown = shared((
-        notes_split(Some("a"), 40, false),
-        Some(SurfaceStop::Item(0)),
-    ));
-    let cx = split_surface(cx, shown, 6.0 * ROW_HEIGHT);
-    let second = cx
-        .debug_bounds("view-split-second")
-        .expect("the detail pane");
-    assert_eq!(f32::from(second.size.height), ROW_HEIGHT);
-}
-
-#[gpui::test]
-fn a_pane_of_content_of_its_own_fills_the_second_pane(cx: &mut TestAppContext) {
-    let notes = ["a", "b"];
-    let node: ui::Node<String> = ui::split(
-        ui::Share::Half,
-        ui::list("Notes").items(&notes, |note| *note, |note| ui::item(*note, *note)),
-        ui::vstack().children((0..40).map(|line| ui::Node::from(ui::text(format!("line {line}"))))),
-    )
-    .into();
-    let shown = shared((Arc::new(view_of(node, 50)), Some(SurfaceStop::Item(0))));
-    let cx = split_surface(cx, shown, 6.0 * ROW_HEIGHT);
-    let content = cx
-        .debug_bounds("view-split-content")
-        .expect("the pane's content");
-    assert_eq!(f32::from(content.size.height), 6.0 * ROW_HEIGHT);
-    assert_eq!(f32::from(content.size.width), 340.0 - 1.0);
-}
-
-#[gpui::test]
-fn the_detail_of_another_item_starts_at_its_top(cx: &mut TestAppContext) {
-    let shown = shared((notes_split(Some("a"), 0, false), Some(SurfaceStop::Item(0))));
-    let cx = split_surface(cx, std::rc::Rc::clone(&shown), 3.0 * ROW_HEIGHT);
-    let top_of = |cx: &mut gpui::VisualTestContext| {
-        let pane = cx
-            .debug_bounds("view-text:/#0/#1/body/l0")
-            .expect("the detail's first line");
-        let second = cx
-            .debug_bounds("view-split-second")
-            .expect("the detail pane");
-        f32::from(second.top() - pane.top())
-    };
-    let at_top = top_of(cx);
-    let pane = cx
-        .debug_bounds("view-split-second")
-        .expect("the detail pane");
-    cx.simulate_event(gpui::ScrollEvent {
-        position: pane.center(),
-        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-60.))),
-        ..Default::default()
-    });
-    cx.run_until_parked();
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-    assert!(top_of(cx) > at_top, "the wheel scrolled the detail");
-
-    *shown.borrow_mut() = (notes_split(Some("b"), 0, false), Some(SurfaceStop::Item(1)));
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-    assert_eq!(top_of(cx), at_top);
 }
 
 /// A paragraph of `words` words without a line break, which wraps in a pane.

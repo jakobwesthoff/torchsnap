@@ -334,7 +334,7 @@ impl StopGeometry<'_> {
     /// PageDown from `from`: the last stop that still ends within one room
     /// below `from`'s top, at least the next stop. Within the list the
     /// geometry pages by rows, crossing section headers by their height.
-    pub(super) fn page_down(&self, from: &StopKey, room: f32) -> Option<StopKey> {
+    pub(super) fn page_down(&self, from: &StopKey, window_height: f32) -> Option<StopKey> {
         let at = self.stops.position(from)?;
         let next = || self.stops.get((at + 1).min(self.stops.len() - 1));
         let Some(layout) = self.layout else {
@@ -343,7 +343,7 @@ impl StopGeometry<'_> {
         match self.stops.list_position(from) {
             Some(position) => match layout
                 .geometry
-                .page_down(u32::try_from(position).unwrap_or(u32::MAX), room)
+                .page_down(u32::try_from(position).unwrap_or(u32::MAX), window_height)
             {
                 Move::To(to) => self.list_stop(to),
                 // At the list's end, PageDown goes to the stop below it.
@@ -353,7 +353,7 @@ impl StopGeometry<'_> {
                 // From the inline, the last row that ends within the room
                 // below the inline's top.
                 let (top, _) = self.span(from);
-                let reach = top + room - self.measure.list_top;
+                let reach = top + window_height - self.measure.list_top;
                 let rows = layout.geometry.items_in(0.0..reach.max(0.0));
                 let ends_within = |row: u32| {
                     layout.geometry.item_top(row) + layout.geometry.row_height() <= reach
@@ -428,7 +428,7 @@ impl StopGeometry<'_> {
 
     /// PageUp from `from`: the first stop that starts within one room above
     /// `from`'s bottom, at least the previous stop.
-    pub(super) fn page_up(&self, from: &StopKey, room: f32) -> Option<StopKey> {
+    pub(super) fn page_up(&self, from: &StopKey, window_height: f32) -> Option<StopKey> {
         let at = self.stops.position(from)?;
         let previous = || self.stops.get(at.saturating_sub(1));
         let (Some(layout), Some(position)) = (self.layout, self.stops.list_position(from)) else {
@@ -436,7 +436,7 @@ impl StopGeometry<'_> {
         };
         match layout
             .geometry
-            .page_up(u32::try_from(position).unwrap_or(u32::MAX), room)
+            .page_up(u32::try_from(position).unwrap_or(u32::MAX), window_height)
         {
             Move::To(to) => self.list_stop(to),
             Move::Above => self.stops.get(0),
@@ -447,29 +447,29 @@ impl StopGeometry<'_> {
     /// The scroll that shows `stop` in a room of `room` points, moving
     /// `scroll` as little as it takes. The first stop shows the view from
     /// its top, so a header above it is in sight too.
-    pub(super) fn scroll_to_show(&self, stop: &StopKey, scroll: f32, room: f32) -> f32 {
+    pub(super) fn scroll_to_show(&self, stop: &StopKey, scroll: f32, window_height: f32) -> f32 {
         if self.stops.first().as_ref() == Some(stop) {
             return 0.0;
         }
         let (top, height) = self.span(stop);
         let scroll = if top < scroll {
             top
-        } else if top + height > scroll + room {
-            top + height - room
+        } else if top + height > scroll + window_height {
+            top + height - window_height
         } else {
             scroll
         };
-        scroll.clamp(0.0, self.max_scroll(room))
+        scroll.clamp(0.0, self.max_scroll(window_height))
     }
 
     /// The furthest the view scrolls in a room of `room` points. The list's
     /// geometry knows its height before a frame measured the surface, so a
     /// place of a list that just arrived scrolls into view at once.
-    pub(super) fn max_scroll(&self, room: f32) -> f32 {
+    pub(super) fn max_scroll(&self, window_height: f32) -> f32 {
         let list_bottom = self.layout.map_or(0.0, |layout| {
             self.measure.list_top + layout.geometry.total_height()
         });
-        (self.measure.height.max(list_bottom) - room).max(0.0)
+        (self.measure.height.max(list_bottom) - window_height).max(0.0)
     }
 }
 
@@ -494,8 +494,11 @@ impl ResultStops {
     }
 
     /// How many rows fit `room` points, and at least one.
-    pub(super) fn rows_in(room: f32) -> usize {
-        Self::new(None, 0).layout.geometry.page_items(room.max(0.0)) as usize
+    pub(super) fn rows_in(window_height: f32) -> usize {
+        Self::new(None, 0)
+            .layout
+            .geometry
+            .page_items(window_height.max(0.0)) as usize
     }
 
     pub(super) fn new(inline: Option<&str>, count: usize) -> Self {

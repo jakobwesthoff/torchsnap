@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::cell::Cell;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Mutex;
@@ -11,13 +12,16 @@ use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 
 use super::*;
 
+use super::results_panel::results_accessible;
 use super::session::LauncherWindow;
 use crate::ports::launcher::{Action, IconBytes, LauncherPort, SearchSink};
 use crate::shared::launcher_parts::slots::ALL_SLOTS;
+use crate::shell::spec::OpenRequest;
 use crate::test_support::mascot_set::dir_store;
 use crate::test_support::settings::{
     MakeSettings, run_held_writes, settings_model, settings_model_held,
 };
+use torchsnap_ui::a11y::{Accessible, Role};
 
 /// Answers every search at once with the entries whose title contains
 /// the query, and records what `execute` was asked to run.
