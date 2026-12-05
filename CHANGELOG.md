@@ -827,6 +827,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Text a gadget draws in the warning tone reads in the normal text colour,
+  since the amber was hard to read on the light theme; warning icons
+  stay amber.
 - A command that exited is no longer reported to the gadget as timed
   out when a process it started still held its output pipes 500 ms
   later, or the machine was too busy to read them in time. The gadget

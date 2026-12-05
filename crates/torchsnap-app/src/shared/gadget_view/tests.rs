@@ -20,7 +20,7 @@ use torchsnap_ui::list::{ListIcon, RowHeight, SectionHeader};
 use torchsnap_ui::theme::{Colors, Metrics};
 
 use super::collection::{ShownRows, ShownSection, built, geometry, shown};
-use super::content::{Speech, badge_tone, speech, text_size, tone_colour};
+use super::content::{Speech, badge_tone, speech, text_colour, text_size, tone_colour};
 use super::*;
 
 /// `node` as the host's validator passes a view, every message its own
@@ -71,6 +71,29 @@ fn tones_map_to_the_palette() {
     assert_eq!(tone_colour(Tone::Danger, &palette), palette.error);
     assert_eq!(badge_tone(Tone::Danger), BadgeTone::Error);
     assert_eq!(badge_tone(Tone::Muted), BadgeTone::Neutral);
+}
+
+#[test]
+fn warning_text_reads_in_the_primary_colour_and_its_icon_stays_amber() {
+    // The amber reaches 2.13:1 on the light surface, too little for text;
+    // an icon keeps it, as the footer's warning line does.
+    for palette in [Colors::light(), Colors::dark()] {
+        assert_eq!(text_colour(Tone::Warning, &palette), palette.text_primary);
+        assert_eq!(tone_colour(Tone::Warning, &palette), palette.warning);
+        for tone in [
+            Tone::Normal,
+            Tone::Muted,
+            Tone::Accent,
+            Tone::Success,
+            Tone::Danger,
+        ] {
+            assert_eq!(
+                text_colour(tone, &palette),
+                tone_colour(tone, &palette),
+                "{tone:?}"
+            );
+        }
+    }
 }
 
 #[test]

@@ -60,6 +60,18 @@ pub(super) fn text_size(style: TextStyle, metrics: &Metrics) -> TextSize {
     }
 }
 
+/// The colour of text in `tone`. Warning text reads in the primary text
+/// colour: the amber reaches 2.13:1 on the light surface, too little for
+/// text, so only a warning icon carries it, as in the footer's warning
+/// line.
+pub(super) fn text_colour(tone: Tone, palette: &Palette) -> Hsla {
+    match tone {
+        Tone::Warning => palette.text_primary,
+        other => tone_colour(other, palette),
+    }
+}
+
+/// The colour of an icon in `tone`.
 pub(super) fn tone_colour(tone: Tone, palette: &Palette) -> Hsla {
     match tone {
         Tone::Normal => palette.text_primary,
@@ -371,7 +383,7 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             .min_w_0()
             .text_size(size.size)
             .line_height(size.line_height)
-            .text_color(tone_colour(tone, &self.palette))
+            .text_color(text_colour(tone, &self.palette))
             .when(style == TextStyle::Mono, |text| text.font_family(self.mono))
             .when(style == TextStyle::Display, |text| {
                 text.font_weight(FontWeight::SEMIBOLD)
