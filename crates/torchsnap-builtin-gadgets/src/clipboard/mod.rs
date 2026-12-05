@@ -31,12 +31,17 @@ mod formats;
 mod preview;
 mod schema;
 mod search;
+#[cfg(any(test, feature = "test-support"))]
+mod seeded;
 mod settings_page;
 mod storage;
 mod view;
 mod watcher;
 
 pub use settings_page::{declared_page as declared_settings_page, statistics_block};
+
+#[cfg(feature = "test-support")]
+pub use seeded::SeededEntry;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -132,7 +137,12 @@ pub struct ClipboardGadget {
     /// Acquires the system clipboard for the watcher. Always
     /// [`open_system_clipboard`] outside tests, which replace it to
     /// make the acquisition fail.
-    open_clipboard: fn() -> Result<ClipboardAccess>,
+    open_clipboard: fn() -> Result<Option<ClipboardAccess>>,
+
+    /// The history `enable()` writes before the gadget runs, which a
+    /// seeded gadget has and the gadget of the app does not.
+    #[cfg(any(test, feature = "test-support"))]
+    seed: Vec<seeded::SeededEntry>,
 }
 
 /// What the clipboard watcher needs from the system.
@@ -141,16 +151,17 @@ struct ClipboardAccess {
     clipboard: ClipboardContext,
 }
 
-/// Acquire the system clipboard. On macOS this cannot fail; on Linux
-/// it fails without a reachable X server.
-fn open_system_clipboard() -> Result<ClipboardAccess> {
+/// Acquire the system clipboard, or `None` for a gadget that watches
+/// none. On macOS this cannot fail; on Linux it fails without a reachable
+/// X server.
+fn open_system_clipboard() -> Result<Option<ClipboardAccess>> {
     let watcher = ClipboardWatcherContext::new()
         .map_err(anyhow::Error::from_boxed)
         .context("create the clipboard watcher")?;
     let clipboard = ClipboardContext::new()
         .map_err(anyhow::Error::from_boxed)
         .context("acquire the clipboard context")?;
-    Ok(ClipboardAccess { watcher, clipboard })
+    Ok(Some(ClipboardAccess { watcher, clipboard }))
 }
 
 impl ClipboardGadget {
@@ -196,6 +207,8 @@ impl ClipboardGadget {
             retention_days: Arc::new(AtomicU32::new(30)),
             bring_to_front,
             open_clipboard: open_system_clipboard,
+            #[cfg(any(test, feature = "test-support"))]
+            seed: Vec::new(),
         }
     }
 
@@ -384,6 +397,9 @@ impl Gadget for ClipboardGadget {
         // nothing behind.
         let access = (self.open_clipboard)().context("start the clipboard watcher")?;
 
+        #[cfg(any(test, feature = "test-support"))]
+        seeded::plant(&shared, &self.seed).context("write the seeded history")?;
+
         *self.state.lock().expect("state not poisoned") = Some(Arc::clone(&shared));
 
         // Read initial values for settings managed via setting_changed.
@@ -403,15 +419,17 @@ impl Gadget for ClipboardGadget {
         }
 
         // ----- Start watcher + retention cleanup -----
-        start_watcher(
-            access,
-            &self.platform,
-            &shared,
-            &self.views,
-            &self.lifecycle,
-            &self.work,
-            &self.retention_days,
-        );
+        if let Some(access) = access {
+            start_watcher(
+                access,
+                &self.platform,
+                &shared,
+                &self.views,
+                &self.lifecycle,
+                &self.work,
+                &self.retention_days,
+            );
+        }
         Ok(())
     }
 

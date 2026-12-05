@@ -840,6 +840,39 @@ It says why in `skipped/<name>.txt` in the gallery directory.
 with a stand-in icon into `stand-in/` of the gallery directory, to check
 them away from a Mac; those pictures never belong on the site.
 
+The rows and views of the gadgets built as WASM, and of the clipboard
+history, come from the same launcher and host. `Rows::Gadgets` runs a
+`Setup` (`test_support/builtin_launcher.rs`) that adds the built components
+to the host, and `docs_gallery/views.rs` opens a gadget's view in the
+window itself: it types the view's prefix, or asks for the view of a gadget
+without a prefix as a shortcut does, and waits until the gadget's tree has
+arrived and stays the same. The gadgets are registered with
+`GadgetHost::register_with_caps`
+(`test_support/wasm_gadgets.rs`), so the host provisions each gadget's
+capabilities from its manifest, as it does in the app. Only what reaches out
+of the process is replaced, by the gadget's `Edge`:
+
+| Picture | Gadget | What stands in |
+|---|---|---|
+| `gadget-calculator` | Calculator | Nothing. Its history is written by the gadget's own copy action, run through `execute_inline`, and each record is dated back with one `UPDATE`, since the gadget stamps a record with the moment it writes it. |
+| `gadget-emoji-picker` | Emoji Picker | Nothing. |
+| `gadget-clipboard-manager` | Clipboard (built in) | `ClipboardGadget::seeded` (feature `test-support` of `torchsnap-builtin-gadgets`): the gadget watches the system clipboard through clipboard-rs, which has no seam, so a seeded gadget writes its history through the store's own `store_entry`, dates it back and watches nothing. Otherwise the clipboard of the machine that renders would end up in the picture. |
+| `gadget-open-url` | Open URL | The website metadata service, pointed at a made-up site (`Site` in `test_support/local_services.rs`) that serves torchsnap.app's title and icon. The icon is a copy of the website's `favicon-32.png` (`test_support/fixtures/`). |
+| `gadget-bangs` | Bangs | An HTTP capability that permits no origin, so it downloads nothing, and a site without pages, so the row keeps the gadget's own icon and no third-party favicon. |
+| `gadget-awake` | Awake | `Edge::Amphetamine`: Amphetamine's bundle below a made-up filesystem root and an `osascript` that answers "running, no session". Awake looks for a backend on macOS only, so the scene is skipped elsewhere (`skipped/gadget-awake.txt`); the icon of Amphetamine comes from the Mac's application lookup. |
+| `gadget-zerotier` | ZeroTier | `ZeroTierService`, a server on a free port that answers `/status` and `/network` with one made-up network. `Edge::LocalService` gives the gadget an HTTP capability built from its manifest that sends requests for the granted `localhost:9993` to that port, so the scene renders while a real ZeroTier holds 9993. The gadget gets a made-up token through its `manual_token` setting. |
+
+`just docs-gallery` stages the bundled gadgets (`just stage-bundled-gadgets`)
+and packs ZeroTier (`just build-gadget zerotier`) first. A scene whose
+gadget has no build fails and names the command; it never skips, since a
+picture made without the gadget would show an older one. The tests that run
+a built gadget (`build_for_test`) skip it in a checkout that built none, as
+the gadget runtime's tests do, and fail under
+`TORCHSNAP_REQUIRE_GADGET_BUILDS=1`, which `just test` sets after the build.
+A picture's times (`2 min ago`) are relative to the moment it is rendered and
+stay within the half hour that lists as minutes, so the time of day does not
+change them.
+
 The same recipe renders the window samples of the docs
 (`window-welcome-*`), each in two framings: `plain`, the window as the
 renderer draws it with the corners of a macOS window, and `framed`, with

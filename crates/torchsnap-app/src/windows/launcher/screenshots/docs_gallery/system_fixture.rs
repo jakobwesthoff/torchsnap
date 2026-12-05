@@ -17,7 +17,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use torchsnap_platform::{DiscoveredApp, Icons, PlatformResult, SettingsDiscovery, SettingsPane};
+use torchsnap_platform::{
+    ApplicationLookup, DiscoveredApp, Icons, PlatformResult, SettingsDiscovery, SettingsPane,
+};
 
 /// An app the picture lists, as the user's Applications folder would show
 /// it. The path is both the subtitle the row shows and the bundle the icon
@@ -57,9 +59,12 @@ impl SystemFixture {
 }
 
 /// Where a scene gets what only the system knows: the icons, the panes'
-/// bundles and whether an app is installed.
+/// bundles, where an app is installed and whether it is.
 pub(super) struct SystemSource {
     pub icons: Arc<dyn Icons>,
+    /// Where the apps that gadgets name by their bundle identifier are, such
+    /// as the Amphetamine that Awake draws the icon of.
+    pub applications: Arc<dyn ApplicationLookup>,
     pub panes: Arc<dyn SettingsDiscovery>,
     pub installed: fn(&Path) -> bool,
 }
@@ -67,11 +72,13 @@ pub(super) struct SystemSource {
 /// The macOS the picture is rendered on.
 #[cfg(target_os = "macos")]
 pub(super) fn system() -> Result<SystemSource, String> {
+    use torchsnap_platform::macos::application_lookup::MacApplicationLookup;
     use torchsnap_platform::macos::icons::MacIcons;
     use torchsnap_platform::macos::settings_discovery::MacSettingsDiscovery;
     use torchsnap_platform::macos::system::MacSystemInfo;
     Ok(SystemSource {
         icons: Arc::new(MacIcons),
+        applications: Arc::new(MacApplicationLookup),
         panes: Arc::new(MacSettingsDiscovery::new(Arc::new(MacSystemInfo))),
         installed: Path::exists,
     })
@@ -102,6 +109,7 @@ impl SystemSource {
             .collect();
         Self {
             icons: Arc::new(OneIcon(icon)),
+            applications: Arc::new(NoApplications),
             panes: Arc::new(KnownPanes(panes)),
             installed: |_| true,
         }
@@ -167,6 +175,15 @@ struct OneIcon(Vec<u8>);
 impl Icons for OneIcon {
     fn file_icon_png(&self, _path: &Path, _size: u32) -> PlatformResult<Vec<u8>> {
         Ok(self.0.clone())
+    }
+}
+
+/// A system that has no app a gadget looks up by its bundle identifier.
+struct NoApplications;
+
+impl ApplicationLookup for NoApplications {
+    fn path_for_bundle_identifier(&self, _identifier: &str) -> PlatformResult<Option<PathBuf>> {
+        Ok(None)
     }
 }
 

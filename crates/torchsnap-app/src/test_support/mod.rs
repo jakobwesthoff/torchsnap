@@ -6,6 +6,7 @@
 //! behind the `test-support` feature.
 
 pub mod app;
+#[cfg(test)]
 pub mod builtin_launcher;
 pub mod console;
 #[cfg(test)]
@@ -15,6 +16,8 @@ pub mod gate;
 pub mod ids;
 pub mod install;
 pub mod interaction;
+#[cfg(test)]
+pub mod local_services;
 pub mod log_capture;
 pub mod maintenance;
 pub mod mascot_set;
@@ -28,3 +31,5 @@ pub mod settings;
 pub mod shortcuts;
 pub mod surface;
 pub mod update;
+#[cfg(test)]
+pub mod wasm_gadgets;

@@ -3,36 +3,88 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The app's launcher over a running host that holds the built-in
-//! gadgets, on the services of a given platform.
+//! gadgets and, when asked, the gadgets built as WASM, on the services of a
+//! given platform.
 //!
-//! The docs gallery asks it for the rows the built-in gadgets answer a
-//! query with, so the pictures of those rows come from the gadgets and the
+//! The docs gallery asks it for the rows and views the gadgets answer a
+//! query with, so the pictures of those come from the gadgets and the
 //! host rather than from text written into a scene. It registers the
 //! gadgets as `core::start` does, over the discoveries and icons of the
-//! platform it is given.
+//! platform it is given. What a [`Setup`] adds to that is only what a
+//! picture needs from outside the process: the pages the website metadata
+//! service fetches, settings written before the gadgets start and a history
+//! for the clipboard gadget to start with.
 
 #![expect(
     clippy::disallowed_types,
     reason = "builds a core host with the built-in gadgets, which only adapters and test support may name"
 )]
 
+use std::any::Any;
 use std::sync::Arc;
 
 use anyhow::Context as _;
 use torchsnap_core::app_dirs::AppDirs;
 use torchsnap_core::frecency::FrecencyStore;
 use torchsnap_core::gadget_host::{GadgetHost, ProvisioningContext};
+use torchsnap_core::gadget_source::source::GadgetSourceKind;
+use torchsnap_core::gadgets::clipboard::{ClipboardGadget, SeededEntry};
 use torchsnap_core::host::HostServices;
 use torchsnap_core::icons::IconCache;
 use torchsnap_core::network::website_metadata::WebsiteMetadataService;
 use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_platform::Platform;
 
+use super::local_services::Site;
+use super::wasm_gadgets::{self, WasmGadget};
 use crate::adapters::discovery::{PlatformApps, PlatformPanes};
 use crate::adapters::host_services::{GpuiHostServices, HotkeyHandlers};
 use crate::adapters::launcher::CoreLauncher;
-use crate::adapters::system::{PasteboardMarks, PlatformScripts};
+use crate::adapters::system::{PasteboardMarks, PlatformAppLookup, PlatformScripts};
 use crate::bridge::main_thread::{MainThread, Recorder};
+
+/// How long [`BuiltinLauncher::wait_until_view_opens`] waits.
+const VIEW_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Which of the built-in gadgets run.
+pub enum Native {
+    /// All of them, as the app registers them.
+    All,
+    /// Only the clipboard gadget, over a history that was written before it
+    /// starts and without a system clipboard to watch.
+    SeededClipboard(Vec<SeededEntry>),
+    /// No built-in gadget, so no row of one shows beside the rows and views
+    /// of the gadgets built as WASM.
+    None,
+}
+
+/// What a launcher runs and what it runs over.
+pub struct Setup {
+    pub native: Native,
+    /// Gadgets built as WASM, registered after the built-in ones.
+    pub wasm: Vec<WasmGadget>,
+    /// The websites the metadata service finds. Without a site it fetches
+    /// from the internet, as the app does.
+    pub site: Option<Arc<Site>>,
+    /// Settings written before the gadgets read theirs, by key.
+    pub settings: Vec<(&'static str, serde_json::Value)>,
+    /// What the picture's services need to keep running for as long as the
+    /// launcher does, such as a server the gadgets talk to.
+    pub services: Vec<Box<dyn Any + Send + Sync>>,
+}
+
+impl Setup {
+    /// The built-in gadgets and nothing else.
+    pub fn native() -> Self {
+        Self {
+            native: Native::All,
+            wasm: Vec::new(),
+            site: None,
+            settings: Vec::new(),
+            services: Vec::new(),
+        }
+    }
+}
 
 /// A launcher over the built-in gadgets, and what keeps them running.
 pub struct BuiltinLauncher {
@@ -43,9 +95,53 @@ pub struct BuiltinLauncher {
     /// The host's jobs on the main thread fail once the receiver of the
     /// recording is gone.
     _main_thread: Recorder,
+    /// The servers the gadgets talk to.
+    _services: Vec<Box<dyn Any + Send + Sync>>,
 }
 
 impl BuiltinLauncher {
+    /// The directory the gadgets keep their homes in: `gadget-home/<id>/`
+    /// holds a gadget's database.
+    pub fn workspace(&self) -> &std::path::Path {
+        self._workspace.path()
+    }
+
+    /// Waits until `view` of `gadget` opens. A gadget that starts on a
+    /// thread of its own has its view only once it has started, and the
+    /// catalog entry that leads to the view is there before that, so a row
+    /// of the gadget does not say the view opens.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "waits for a gadget that starts on a thread of its own, bounded by VIEW_TIMEOUT"
+    )]
+    pub fn wait_until_view_opens(&self, gadget: &str, view: &str) -> Result<(), String> {
+        use crate::ports::launcher::{LauncherPort as _, OpenViewRequest};
+        let started = std::time::Instant::now();
+        loop {
+            let request = OpenViewRequest {
+                gadget: crate::test_support::ids::gid(gadget),
+                view: view.to_owned(),
+                argument: None,
+                query: String::new(),
+                stamp: None,
+                rebuild: false,
+                remembered: None,
+            };
+            match self.launcher.open_view(request, Box::new(|_| {})) {
+                Ok(session) => {
+                    self.launcher.close(&session);
+                    return Ok(());
+                }
+                Err(refused) if started.elapsed() > VIEW_TIMEOUT => {
+                    return Err(format!(
+                        "the view {view} of {gadget} did not open within {VIEW_TIMEOUT:?}: {refused:?}"
+                    ));
+                }
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            }
+        }
+    }
+
     /// The launcher port over the gadgets.
     pub fn launcher(&self) -> Arc<dyn crate::ports::launcher::LauncherPort> {
         Arc::clone(&self.launcher) as _
@@ -55,6 +151,18 @@ impl BuiltinLauncher {
     /// gadgets discover and draw their icons on threads of their own, so
     /// their rows are complete only some time after this returns.
     pub fn start(platform: Platform) -> anyhow::Result<Self> {
+        Self::start_with(platform, Setup::native())
+    }
+
+    /// Like [`BuiltinLauncher::start`] over what `setup` says.
+    pub fn start_with(platform: Platform, setup: Setup) -> anyhow::Result<Self> {
+        let Setup {
+            native,
+            wasm,
+            site,
+            settings,
+            services: kept_services,
+        } = setup;
         let workspace = tempfile::tempdir().context("make a workspace for the gadgets")?;
         let dir = workspace.path();
         let store = crate::adapters::core::open_settings(dir).context("open the settings store")?;
@@ -63,10 +171,12 @@ impl BuiltinLauncher {
             FrecencyStore::open(dir, &notifier, store.as_ref())
                 .context("open the frecency store")?,
         );
-        let metadata = Arc::new(
-            WebsiteMetadataService::new(dir.join("website-metadata"), &notifier, 30)
-                .context("start the website metadata service")?,
-        );
+        let mut metadata = WebsiteMetadataService::new(dir.join("website-metadata"), &notifier, 30)
+            .context("start the website metadata service")?;
+        if let Some(site) = site {
+            metadata = metadata.with_url_builder(move |domain, path| site.url_for(domain, path));
+        }
+        let metadata = Arc::new(metadata);
         let (main_thread, recorder) = MainThread::recording();
         let (events, _received) = tokio::sync::broadcast::channel(8);
         let app_discovery = PlatformApps::new(
@@ -79,6 +189,10 @@ impl BuiltinLauncher {
         );
         let clipboard = PasteboardMarks::new(Arc::clone(&platform.clipboard));
         let scripts = Arc::new(PlatformScripts::new(Arc::clone(&platform.scripts)));
+        let app_lookup = Arc::new(PlatformAppLookup::new(
+            Arc::clone(&platform.applications),
+            Arc::clone(&platform.icons),
+        ));
         let services: Arc<dyn HostServices> = Arc::new(GpuiHostServices::new(
             AppDirs {
                 home_dir: dir.into(),
@@ -95,7 +209,7 @@ impl BuiltinLauncher {
             events,
             crate::interaction::InteractionCounter::default(),
         ));
-        let icon_cache = Arc::new(IconCache::new(dir.join("icons")));
+        let icon_cache = Arc::new(IconCache::new(dir.join("icons")).with_app_lookup(app_lookup));
         let context = ProvisioningContext {
             services: Arc::clone(&services),
             store: Arc::clone(&store),
@@ -104,15 +218,46 @@ impl BuiltinLauncher {
             metadata_service: Arc::clone(&metadata),
             migration_limit: torchsnap_core::gadget_host::MIGRATION_TIMEOUT,
         };
+        for (key, value) in settings {
+            store.set(key, value);
+        }
         let mut host = GadgetHost::new(Arc::clone(&store), frecency);
-        torchsnap_core::gadget_loader::register_builtin_gadgets(
-            &mut host,
-            &context,
-            app_discovery,
-            settings_discovery,
-            clipboard,
-            scripts,
-        );
+        match native {
+            Native::All => torchsnap_core::gadget_loader::register_builtin_gadgets(
+                &mut host,
+                &context,
+                app_discovery,
+                settings_discovery,
+                clipboard,
+                scripts,
+            ),
+            Native::SeededClipboard(entries) => host
+                .register_with_caps::<ClipboardGadget, _>(
+                    torchsnap_core::gadgets::clipboard::gadget_id(),
+                    ClipboardGadget::cap_requests(),
+                    &context,
+                    None,
+                    |caps| Ok(ClipboardGadget::seeded(caps, clipboard, entries)),
+                    GadgetSourceKind::Builtin,
+                )
+                .context("register the clipboard gadget over its seeded history")?,
+            Native::None => {}
+        }
+        let source_registry = torchsnap_core::gadget_source::source_registry::new_registry();
+        if !wasm.is_empty() {
+            let runtime = torchsnap_core::wasm::runtime::WasmRuntime::new()
+                .context("create the WASM runtime")?;
+            for gadget in &wasm {
+                wasm_gadgets::register(
+                    &mut host,
+                    &context,
+                    &runtime,
+                    &source_registry,
+                    dir,
+                    gadget,
+                )?;
+            }
+        }
         host.initialize_and_start(context);
         let host = Arc::new(host);
         host.start_gadgets();
@@ -121,12 +266,17 @@ impl BuiltinLauncher {
             services,
             metadata.favicon_store(),
             icon_cache,
-            torchsnap_core::gadget_source::source_registry::new_registry(),
+            source_registry,
         ));
         Ok(Self {
             launcher,
             _workspace: workspace,
             _main_thread: recorder,
+            _services: kept_services,
         })
     }
 }
+
+#[cfg(test)]
+#[path = "builtin_launcher_tests.rs"]
+mod tests;

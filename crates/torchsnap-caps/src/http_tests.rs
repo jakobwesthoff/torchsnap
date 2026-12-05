@@ -1632,3 +1632,48 @@ fn a_guest_timeout_is_clamped_to_five_minutes() {
         Duration::from_secs(300)
     );
 }
+
+// ─── Rerouting a granted port (test seam) ────────────────
+
+fn rerouting_cap() -> HttpCap {
+    HttpCap::new(origins(&["http://localhost:9993"])).with_port_rerouted(9993, 4242)
+}
+
+#[test]
+fn a_rerouted_port_is_sent_to_the_port_it_was_rerouted_to() {
+    let url = Url::parse("http://localhost:9993/network?x=1").expect("a url");
+
+    let sent = rerouting_cap().rerouted(url);
+
+    assert_eq!(sent.as_str(), "http://localhost:4242/network?x=1");
+}
+
+#[test]
+fn another_port_of_the_same_host_is_sent_as_it_is() {
+    let url = Url::parse("http://localhost:9994/").expect("a url");
+
+    assert_eq!(
+        rerouting_cap().rerouted(url).as_str(),
+        "http://localhost:9994/"
+    );
+}
+
+#[test]
+fn a_rerouted_cap_still_refuses_the_origins_the_grant_does_not_name() {
+    let cap = rerouting_cap();
+    let request = HttpRequest {
+        url: "http://localhost:4242/".into(),
+        method: HttpMethod::Get,
+        headers: Vec::new(),
+        body: None,
+        timeout_ms: None,
+        max_body_bytes: None,
+        insecure_tls: false,
+    };
+
+    let Err(error) = cap.start(request) else {
+        panic!("the port it is sent to is not an origin the gadget may name");
+    };
+
+    assert!(matches!(error, HttpCapError::Denied(_)), "{error}");
+}

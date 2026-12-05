@@ -74,6 +74,9 @@ torchsnap-gadget-source = { path = "../torchsnap-gadget-source", features = ["te
 # `crash::install_without_frames`. Written by hand: `cargo add` refuses a
 # crate as its own dependency.
 torchsnap-app = { path = ".", features = ["test-support"] }
+torchsnap-network = { path = "../torchsnap-network", features = ["test-support"] }
+torchsnap-builtin-gadgets = { path = "../torchsnap-builtin-gadgets", features = ["test-support"] }
+torchsnap-test-support = { path = "../torchsnap-test-support" }
 
 [lints.clippy]
 unwrap_used = "deny"

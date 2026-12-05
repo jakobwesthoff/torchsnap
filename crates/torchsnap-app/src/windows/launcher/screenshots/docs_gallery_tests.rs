@@ -627,3 +627,274 @@ fn docs_gallery_stand_in_native_rows() {
         rows::write_stand_in(scene);
     }
 }
+
+// =========================================================
+// The rows of the gadgets built as WASM
+// =========================================================
+
+fn without_a_build() -> Result<crate::test_support::builtin_launcher::Setup, String> {
+    Err("bangs has no build: target/bundled-gadgets/bangs.torchsnap does not exist".into())
+}
+
+#[test]
+fn a_wasm_scene_whose_gadget_has_no_build_fails_naming_it() {
+    let scene = rows::RowsScene::gadgets("any", "query", without_a_build, |_| true, None);
+
+    let rows::Prepared::Failed(why) = rows::prepare(
+        &scene,
+        Ok(SystemSource::stand_in(&SystemFixture::EMPTY, Vec::new())),
+    ) else {
+        panic!("a gadget without a build is no picture");
+    };
+
+    assert!(why.starts_with("bangs has no build"), "{why}");
+}
+
+#[test]
+fn a_wasm_scene_of_a_gadget_that_needs_a_mac_is_skipped_where_there_is_none() {
+    let prepared = rows::prepare(&rows::GADGET_AWAKE, Err("this system is not macOS".into()));
+
+    let rows::Prepared::Skipped(reason) = prepared else {
+        panic!("awake cannot be drawn without a Mac");
+    };
+    assert!(reason.contains("Amphetamine"), "{reason}");
+    assert!(reason.contains("not macOS"), "{reason}");
+}
+
+fn row_of_gadget(source: &str, title: &str, subtitle: Option<&str>) -> SourcedEntry {
+    SourcedEntry {
+        source: gid(source),
+        subtitle: subtitle.map(str::to_owned),
+        ..row_of(title)
+    }
+}
+
+#[test]
+fn the_rows_of_an_answer_come_from_every_source_and_every_kind_of_batch() {
+    let answer = vec![
+        SearchMessage::Results {
+            source: "a".into(),
+            entries: vec![row_of("first")],
+        },
+        SearchMessage::Refreshed {
+            source: "b".into(),
+            entries: vec![row_of("second")],
+        },
+        SearchMessage::Inline(None),
+        SearchMessage::Done,
+    ];
+
+    let titles: Vec<&str> = super::native_rows::rows_of(&answer)
+        .iter()
+        .map(|row| row.title.as_str())
+        .collect();
+
+    assert_eq!(titles, ["first", "second"]);
+}
+
+#[test]
+fn awake_is_done_with_the_row_that_starts_the_session_it_was_asked_for() {
+    let done = row_of_gadget(
+        "awake",
+        "Keep Mac awake for 4 hours",
+        Some("Starts a new session"),
+    );
+    let hint = row_of_gadget("awake", "Keep Mac awake", Some("No active session"));
+    let other = row_of_gadget("bangs", "Keep Mac awake for 4 hours", None);
+
+    assert!(super::gadget_rows::awake_is_done(&[&done]));
+    assert!(!super::gadget_rows::awake_is_done(&[&hint]));
+    assert!(!super::gadget_rows::awake_is_done(&[&other]));
+    assert!(!super::gadget_rows::awake_is_done(&[]));
+}
+
+#[test]
+fn open_url_is_done_once_the_row_carries_the_title_of_the_page() {
+    let titled = row_of_gadget(
+        "open-url",
+        super::gadget_rows::TORCHSNAP_TITLE,
+        Some("Open https://torchsnap.app"),
+    );
+    let fallback = row_of_gadget(
+        "open-url",
+        "torchsnap.app",
+        Some("Open https://torchsnap.app"),
+    );
+
+    assert!(super::gadget_rows::open_url_is_done(&[&titled]));
+    assert!(!super::gadget_rows::open_url_is_done(&[&fallback]));
+}
+
+#[test]
+fn zerotier_is_done_once_the_daemon_listed_the_network_as_connected() {
+    let connected = row_of_gadget(
+        "zerotier",
+        "harbor-lab",
+        Some("Connected \u{b7} 10.147.17.42/24"),
+    );
+    let remembered = row_of_gadget(
+        "zerotier",
+        "harbor-lab",
+        Some("Stored \u{b7} 3f9a5c1e7b2d4086"),
+    );
+
+    assert!(super::gadget_rows::zerotier_is_done(&[&connected]));
+    assert!(!super::gadget_rows::zerotier_is_done(&[&remembered]));
+}
+
+#[test]
+fn bangs_is_done_with_a_row_of_the_bangs_gadget() {
+    let bang = row_of_gadget("bangs", "Open 'torchsnap' in GitHub", None);
+    let command = row_of_gadget("builtin-commands", "Quit Torchsnap", None);
+
+    assert!(super::gadget_rows::bangs_is_done(&[&command, &bang]));
+    assert!(!super::gadget_rows::bangs_is_done(&[&command]));
+}
+
+// =========================================================
+// The views of the gadgets
+// =========================================================
+
+/// Whether the characters of `typed` stand in `text` in the same order,
+/// which is what the calculator's history matches a typed expression by.
+fn contains_in_order(text: &str, typed: &str) -> bool {
+    let mut rest = text.chars();
+    typed
+        .chars()
+        .all(|wanted| rest.any(|found| found == wanted))
+}
+
+#[test]
+fn every_earlier_calculation_of_the_calculator_picture_matches_the_typed_expression() {
+    let typed = views::GADGET_CALCULATOR.query.trim_start_matches('=');
+
+    for (expression, _) in views::CALCULATOR_HISTORY {
+        assert!(
+            contains_in_order(expression, typed),
+            "{expression} does not match {typed}"
+        );
+    }
+}
+
+#[test]
+fn the_pictures_ages_list_as_minutes_so_the_hour_of_the_day_cannot_change_them() {
+    let clipboard = views::clipboard_history();
+    let ages = views::CALCULATOR_HISTORY
+        .iter()
+        .map(|(_, minutes)| *minutes)
+        .chain(clipboard.iter().map(|entry| entry.minutes_ago));
+
+    for minutes in ages {
+        assert!((1..=30).contains(&minutes), "{minutes} minutes");
+    }
+}
+
+#[test]
+fn the_calculator_histories_ages_grow_along_the_order_the_view_ranks_them_in() {
+    let ages: Vec<u32> = views::CALCULATOR_HISTORY
+        .iter()
+        .map(|(_, minutes)| *minutes)
+        .collect();
+
+    assert!(ages.windows(2).all(|pair| pair[0] < pair[1]), "{ages:?}");
+}
+
+#[test]
+fn the_clipboard_history_holds_the_formats_the_history_stores_and_is_newest_first() {
+    let history = views::clipboard_history();
+
+    for entry in &history {
+        for (format, bytes) in &entry.formats {
+            assert!(
+                ["text", "html", "image"].contains(&format.as_str()),
+                "{format}"
+            );
+            assert!(!bytes.is_empty());
+        }
+    }
+    let ages: Vec<u32> = history.iter().map(|entry| entry.minutes_ago).collect();
+    assert!(ages.windows(2).all(|pair| pair[0] < pair[1]), "{ages:?}");
+}
+
+#[test]
+fn the_clipboard_picture_holds_an_image_a_link_a_colour_and_a_snippet_of_code() {
+    let history = views::clipboard_history();
+    let texts: Vec<&str> = history
+        .iter()
+        .map(|entry| entry.display_text.as_str())
+        .collect();
+
+    assert!(
+        history
+            .iter()
+            .any(|entry| entry.formats.iter().any(|(format, _)| format == "image"))
+    );
+    assert!(texts.contains(&"https://torchsnap.app"));
+    assert!(texts.contains(&"#F26B1D"));
+    assert!(texts.iter().any(|text| text.starts_with("fn ")));
+}
+
+#[test]
+fn the_picture_of_the_clipboard_image_is_a_png_of_the_size_the_detail_names() {
+    let decoded =
+        image::load_from_memory_with_format(&views::sunrise_png(), image::ImageFormat::Png)
+            .expect("the sunrise decodes as PNG");
+
+    assert_eq!((decoded.width(), decoded.height()), (640, 400));
+}
+
+#[test]
+fn the_calculator_history_is_made_by_the_gadget_and_dated_back() {
+    let Some(_) = crate::test_support::wasm_gadgets::build_for_test(
+        "calculator",
+        crate::test_support::wasm_gadgets::Edge::Host,
+    ) else {
+        return;
+    };
+    let gadgets = views::start(&views::GADGET_CALCULATOR).expect("the scene's gadgets start");
+    let calculator = crate::test_support::wasm_gadgets::WasmGadget::bundled(
+        "calculator",
+        crate::test_support::wasm_gadgets::Edge::Host,
+    )
+    .expect("the build exists");
+    let database = calculator
+        .database(gadgets.workspace())
+        .expect("the gadget's database opens");
+
+    let records: Vec<(String, String, String)> = database
+        .query_map(
+            "SELECT expression, result, computed_at FROM calc_history ORDER BY computed_at DESC",
+            &[],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .expect("the history reads");
+
+    let made: Vec<(&str, &str)> = records
+        .iter()
+        .map(|(expression, result, _)| (expression.as_str(), result.as_str()))
+        .collect();
+    assert_eq!(
+        made,
+        [
+            ("42+23*2", "88"),
+            ("42+23+8", "73"),
+            ("420+23", "443"),
+            ("(42+23)/5", "13"),
+            ("142+23", "165")
+        ],
+        "the gadget calculated each result itself"
+    );
+    for ((expression, minutes_ago), (_, _, computed_at)) in
+        views::CALCULATOR_HISTORY.iter().zip(&records)
+    {
+        let at = chrono::DateTime::parse_from_rfc3339(computed_at)
+            .expect("the gadget stores RFC 3339")
+            .timestamp();
+        let age = chrono::Utc::now().timestamp() - at;
+        let wanted = i64::from(*minutes_ago) * 60;
+        assert!(
+            (wanted..wanted + 120).contains(&age),
+            "{expression} is {age} s old, not {wanted} s"
+        );
+    }
+}

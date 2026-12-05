@@ -7,10 +7,12 @@
 //! what the launcher itself draws, which is what the docs' pages on the
 //! launcher, the mascot and the gadgets' result rows picture.
 
+use super::gadget_rows;
 use super::native_rows::{self, NativeLauncher};
 use super::system_fixture::{FixtureApp, FixturePane, SystemFixture, SystemSource, system};
 use super::*;
 use crate::ports::launcher::{IconBytes, Route};
+use crate::test_support::builtin_launcher::Setup;
 use crate::test_support::screenshots::{docs_gallery_dir, write_both, write_site};
 
 /// What the gallery shows of the plain launcher.
@@ -43,6 +45,17 @@ pub(super) enum Rows {
         /// gadgets or icons exist nowhere else. Such a scene is skipped on
         /// other systems.
         needs_macos: Option<&'static str>,
+    },
+    /// What the app's own gadgets and gadgets built as WASM answer the
+    /// query with, over the services `setup` makes.
+    Gadgets {
+        setup: fn() -> Result<Setup, String>,
+        /// Why only macOS can show the scene's rows, as for `Native`.
+        needs_macos: Option<&'static str>,
+        /// Whether the rows of an answer are the ones the scene shows. A
+        /// gadget that looks something up answers with less before the
+        /// lookup is in.
+        done: fn(&[&SourcedEntry]) -> bool,
     },
 }
 
@@ -185,6 +198,67 @@ pub(super) const GADGET_SYSTEM_COMMANDS: RowsScene = RowsScene::native(
     "light",
     &SystemFixture::EMPTY,
     Some("the System Commands gadget lists commands on macOS only"),
+);
+
+// =========================================================
+// The rows of the WASM gadgets
+//
+// The gadgets are the builds `just stage-bundled-gadgets` stages, and
+// ZeroTier's, which `just build-gadget zerotier` packs. A scene whose
+// gadget has no build fails.
+// =========================================================
+
+impl RowsScene {
+    /// The launcher with `query` typed, showing what the gadgets of `setup`
+    /// answer with once `done` says so.
+    pub(super) const fn gadgets(
+        name: &'static str,
+        query: &'static str,
+        setup: fn() -> Result<Setup, String>,
+        done: fn(&[&SourcedEntry]) -> bool,
+        needs_macos: Option<&'static str>,
+    ) -> Self {
+        Self {
+            rows: Rows::Gadgets {
+                setup,
+                needs_macos,
+                done,
+            },
+            ..Self::empty(name, query)
+        }
+    }
+}
+
+pub(super) const GADGET_AWAKE: RowsScene = RowsScene::gadgets(
+    "gadget-awake",
+    "awake 4h",
+    gadget_rows::awake,
+    gadget_rows::awake_is_done,
+    Some("Awake drives Amphetamine, which runs on a Mac only"),
+);
+
+pub(super) const GADGET_BANGS: RowsScene = RowsScene::gadgets(
+    "gadget-bangs",
+    "torchsnap !gh",
+    gadget_rows::bangs,
+    gadget_rows::bangs_is_done,
+    None,
+);
+
+pub(super) const GADGET_OPEN_URL: RowsScene = RowsScene::gadgets(
+    "gadget-open-url",
+    "torchsnap.app",
+    gadget_rows::open_url,
+    gadget_rows::open_url_is_done,
+    None,
+);
+
+pub(super) const GADGET_ZEROTIER: RowsScene = RowsScene::gadgets(
+    "gadget-zerotier",
+    "harbor",
+    gadget_rows::zerotier,
+    gadget_rows::zerotier_is_done,
+    None,
 );
 
 // =========================================================
@@ -338,14 +412,24 @@ pub(super) enum Prepared {
 /// The backend of `scene`, over `system` for a scene whose gadgets list
 /// apps and panes.
 pub(super) fn prepare(scene: &RowsScene, system: Result<SystemSource, String>) -> Prepared {
-    let (fixture, needs_macos) = match &scene.rows {
+    let (fixture, needs_macos, setup, done) = match &scene.rows {
         Rows::Fixed { entries, icons } => {
             return Prepared::Ready(RowsBackend::new(entries(), icons()));
         }
         Rows::Native {
             fixture,
             needs_macos,
-        } => (*fixture, *needs_macos),
+        } => (*fixture, *needs_macos, None, None),
+        Rows::Gadgets {
+            setup,
+            needs_macos,
+            done,
+        } => (
+            &SystemFixture::EMPTY,
+            *needs_macos,
+            Some(*setup),
+            Some(*done),
+        ),
     };
     let source = match (system, needs_macos) {
         (Ok(source), _) => source,
@@ -353,8 +437,18 @@ pub(super) fn prepare(scene: &RowsScene, system: Result<SystemSource, String>) -
         // Nothing of this scene comes from the system, so any source does.
         (Err(_), None) => SystemSource::stand_in(fixture, Vec::new()),
     };
-    let found = native_rows::start(fixture, &source).and_then(|gadgets| {
-        let messages = gadgets.search(scene.query)?;
+    let found = match setup {
+        Some(setup) => setup(),
+        None => Ok(Setup::native()),
+    }
+    .and_then(|setup| native_rows::start(fixture, &source, setup))
+    .and_then(|gadgets| {
+        let messages = match done {
+            Some(done) => gadgets.search_until(scene.query, |messages| {
+                native_rows::is_settled(messages) && done(&native_rows::rows_of(messages))
+            })?,
+            None => gadgets.search(scene.query)?,
+        };
         Ok(RowsBackend::found_by(messages, gadgets))
     });
     match found {
@@ -416,12 +510,44 @@ pub(super) fn picture(
     scene: &RowsScene,
     backend: Arc<RowsBackend>,
 ) -> RgbaImage {
-    let (query, selected) = (scene.query, scene.selected);
+    let selected = scene.selected;
+    launcher_picture(
+        appearance,
+        backend,
+        scene.query,
+        scene.figure,
+        move |cx, handle| {
+            // The rows ask for their pictures, the decodes finish, and the
+            // rows draw what they got.
+            draw_frames(cx, handle, 3);
+            for _ in 0..selected {
+                handle
+                    .update(cx, |_, window, cx| {
+                        window
+                            .dispatch_action(Box::new(MoveSelection(ViewSelectionMove::Next)), cx);
+                    })
+                    .expect("the window is open");
+                draw_frames(cx, handle, 1);
+            }
+        },
+    )
+}
+
+/// The launcher over `backend` with `query` typed and `figure` on the card,
+/// cropped to the card. `settle` runs once the query is typed and takes the
+/// window to what the picture shows.
+pub(super) fn launcher_picture(
+    appearance: WindowAppearance,
+    backend: Arc<dyn LauncherPort>,
+    query: &'static str,
+    figure: FigureSpec,
+    settle: impl FnOnce(&mut HeadlessAppContext, &WindowHandle<Launcher>),
+) -> RgbaImage {
     let radius = Rc::new(Cell::new(0.0));
     let radius_in_drive = Rc::clone(&radius);
     let card_height = Rc::new(Cell::new(0.0));
     let card_height_in_drive = Rc::clone(&card_height);
-    let figure = Figure::load(scene.figure);
+    let figure = Figure::load(figure);
     let shown = figure.prepared.clone();
     let window = capture(Scene::new(
         size(px(WINDOW_WIDTH), px(unplaced_window_height())),
@@ -455,18 +581,7 @@ pub(super) fn picture(
                     launcher.set_query(query, window, cx);
                 })
                 .expect("the window is open");
-            // The rows ask for their pictures, the decodes finish, and the
-            // rows draw what they got.
-            draw_frames(cx, handle, 3);
-            for _ in 0..selected {
-                handle
-                    .update(cx, |_, window, cx| {
-                        window
-                            .dispatch_action(Box::new(MoveSelection(ViewSelectionMove::Next)), cx);
-                    })
-                    .expect("the window is open");
-                draw_frames(cx, handle, 1);
-            }
+            settle(cx, handle);
             cx.run_until_parked();
             let card = handle
                 .update(cx, |launcher, _, _| launcher.card_bounds.get())

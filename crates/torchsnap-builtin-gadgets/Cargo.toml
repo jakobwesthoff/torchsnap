@@ -6,6 +6,12 @@ license = "MPL-2.0"
 publish = false
 description = "The gadgets compiled into Torchsnap: app launcher, clipboard manager, system commands, system preferences and the built-in commands"
 
+[features]
+# `ClipboardGadget::seeded`: the clipboard gadget over a history a test or
+# the docs gallery wrote, which watches no system clipboard. Only
+# dev-dependencies may enable it.
+test-support = []
+
 [dependencies]
 torchsnap-base = { path = "../torchsnap-base" }
 torchsnap-console = { path = "../torchsnap-console" }

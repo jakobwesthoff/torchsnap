@@ -20,12 +20,14 @@
 mod collections;
 mod controls;
 mod facts;
+mod gadget_rows;
 mod layout;
 mod native_rows;
 mod primitives;
 mod rows;
 mod system_fixture;
 mod text_blocks;
+mod views;
 
 use super::super::actions::{MoveSelection, ViewSelectionMove};
 use super::super::mascot_data::{MascotData, ORIGINAL};
@@ -609,6 +611,30 @@ site_tests! {
     docs_gallery_site_gadget_system_preferences => rows::GADGET_SYSTEM_PREFERENCES,
     docs_gallery_site_gadget_builtin_commands => rows::GADGET_BUILTIN_COMMANDS,
     docs_gallery_site_gadget_system_commands => rows::GADGET_SYSTEM_COMMANDS,
+    docs_gallery_site_gadget_awake => rows::GADGET_AWAKE,
+    docs_gallery_site_gadget_bangs => rows::GADGET_BANGS,
+    docs_gallery_site_gadget_open_url => rows::GADGET_OPEN_URL,
+    docs_gallery_site_gadget_zerotier => rows::GADGET_ZEROTIER,
+}
+
+/// The same for the pictures of a gadget's view, which run the launcher
+/// over the gadget itself.
+macro_rules! view_site_tests {
+    ($($test:ident => $scene:expr),+ $(,)?) => {
+        $(
+            #[test]
+            #[ignore = "writes the docs site pictures; `just docs-gallery` runs it"]
+            fn $test() {
+                views::write(&$scene);
+            }
+        )+
+    };
+}
+
+view_site_tests! {
+    docs_gallery_site_gadget_calculator => views::GADGET_CALCULATOR,
+    docs_gallery_site_gadget_emoji_picker => views::GADGET_EMOJI_PICKER,
+    docs_gallery_site_gadget_clipboard_manager => views::GADGET_CLIPBOARD_MANAGER,
 }
 
 gallery_tests! {

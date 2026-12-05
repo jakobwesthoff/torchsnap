@@ -391,6 +391,10 @@ pub struct HttpCap {
     /// Builds the client for `insecure_tls` requests on first use. A
     /// field so that a test can make the build fail.
     insecure_builder: fn(&ClientSettings) -> anyhow::Result<Http>,
+    /// A port the grant names that requests are sent to another port of,
+    /// as `(granted, sent to)`.
+    #[cfg(any(test, feature = "test-support"))]
+    reroute: Option<(u16, u16)>,
 }
 
 /// What both clients of a cap are built from.
@@ -460,6 +464,8 @@ impl HttpCap {
             awaited_default_timeout: AWAITED_DEFAULT_TIMEOUT,
             insecure_client: Arc::new(OnceLock::new()),
             insecure_builder: build_insecure_client,
+            #[cfg(any(test, feature = "test-support"))]
+            reroute: None,
         }
     }
 
@@ -496,6 +502,33 @@ impl HttpCap {
             grant: Arc::new(Grant::new(origins, Vec::new(), false)),
             lookup: system_lookup(),
         })
+    }
+
+    /// A cap whose requests to `granted_port` go to `sent_to` instead, after
+    /// the grant checked the URL the gadget named. A test stands a server
+    /// on a free port in for a service that listens on a fixed one the
+    /// machine may already use.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn with_port_rerouted(mut self, granted_port: u16, sent_to: u16) -> Self {
+        self.reroute = Some((granted_port, sent_to));
+        self
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    fn rerouted(&self, mut url: Url) -> Url {
+        if let Some((granted, sent_to)) = self.reroute
+            && url.port_or_known_default() == Some(granted)
+        {
+            url.set_port(Some(sent_to))
+                .expect("a URL with a host takes a port");
+        }
+        url
+    }
+
+    #[cfg(not(any(test, feature = "test-support")))]
+    fn rerouted(&self, url: Url) -> Url {
+        url
     }
 
     /// The client for `insecure_tls` requests, built on the first one.
@@ -570,7 +603,8 @@ impl HttpCap {
             Arc::clone(&self.client)
         };
 
-        // The URL as checked is the URL sent.
+        // The URL as checked is the URL sent, but for a port a test rerouted.
+        let url = self.rerouted(url);
         let mut builder = client.request(method, url.as_str());
         for (k, v) in &request.headers {
             builder = builder.header(k, v);
