@@ -7,24 +7,14 @@ use torchsnap_ui_kit::Node;
 
 use super::*;
 
-fn check(tree: Value) -> Result<Checked<Node<String>>, Refusal> {
+fn check(tree: Value) -> Result<Node<String>, Refusal> {
     check_primitives(&TreeJson::from_json(tree.to_string()), "view", &Caps::HOST)
 }
 
-fn accepted(tree: Value) -> Checked<Node<String>> {
-    check(tree).expect("the tree is accepted")
-}
-
-fn written(node: &Node<String>) -> Value {
-    serde_json::to_value(node).expect("a checked tree writes")
-}
-
-fn kinds(checked: &Checked<Node<String>>) -> Vec<(DiagnosticKind, String)> {
-    checked
-        .diagnostics
-        .iter()
-        .map(|diagnostic| (diagnostic.kind, diagnostic.path.clone()))
-        .collect()
+/// The kind and the detail of the refusal of `tree`.
+fn refused(tree: Value) -> (RefusalKind, String) {
+    let refusal = check(tree).expect_err("the tree is refused");
+    (refusal.kind, refusal.detail)
 }
 
 fn entry(key: &str) -> Value {
@@ -35,116 +25,103 @@ fn entry(key: &str) -> Value {
 fn a_clean_tree_passes_unchanged() {
     let tree = json!({ "div": { "key": "root", "children": [
         { "tabgroup": { "key": "rows", "child": { "div": { "children": [entry("a"), entry("b")] } } } },
-        { "text": { "text": "Hello" } }
+        { "text": { "text": "Hello\n\tthere" } }
     ] } });
-    let checked = accepted(tree.clone());
-    assert_eq!(checked.diagnostics, []);
-    assert_eq!(written(&checked.value), tree);
+    let node = check(tree.clone()).expect("a clean tree is accepted");
+    assert_eq!(serde_json::to_value(&node).expect("the tree writes"), tree);
 }
 
 #[test]
 fn an_unknown_field_refuses_the_tree_with_its_path() {
-    let refusal = check(json!({ "div": { "children": [{ "text": { "txt": "a" } }] } }))
-        .expect_err("an unknown field");
-    assert_eq!(refusal.kind, RefusalKind::Decode);
-    assert!(
-        refusal.detail.contains("view.div.children[0].text"),
-        "{}",
-        refusal.detail
-    );
+    let (kind, detail) = refused(json!({ "div": { "children": [{ "text": { "txt": "a" } }] } }));
+    assert_eq!(kind, RefusalKind::Decode);
+    assert!(detail.contains("view.div.children[0].text"), "{detail}");
 }
 
 #[test]
-fn a_value_outside_its_bounds_is_repaired_and_named() {
-    let checked = accepted(json!({ "div": { "key": "root", "children": [
+fn a_value_outside_its_bounds_is_refused_with_the_node_and_the_field() {
+    let (kind, detail) = refused(json!({ "div": { "key": "root", "children": [
         { "div": { "sizing": { "size": { "width": { "fraction": 3.0 } } } } }
     ] } }));
-    assert_eq!(
-        kinds(&checked),
-        [(DiagnosticKind::BadPropertyValue, "/root/#0".to_owned())]
-    );
-    assert_eq!(
-        written(&checked.value)["div"]["children"][0]["div"]["sizing"]["size"]["width"],
-        json!({ "fraction": 1.0 })
+    assert_eq!(kind, RefusalKind::BadValue);
+    assert!(
+        detail.starts_with("/root/#0: sizing.size.width:"),
+        "{detail}"
     );
 }
 
 #[test]
-fn a_tabgroup_inside_a_tabgroup_is_refused() {
+fn nested_tabgroups_and_nested_actionables_are_refused() {
     let inner = json!({ "tabgroup": { "key": "inner", "child": entry("a") } });
-    let refusal = check(json!({ "tabgroup": { "key": "outer", "child": { "div": { "children": [inner, entry("b")] } } } }))
-        .expect_err("nested tab groups");
-    assert_eq!(refusal.kind, RefusalKind::MisplacedKind);
+    let tabgroups = json!({ "tabgroup": { "key": "outer", "child": { "div": { "children": [inner, entry("b")] } } } });
+    assert_eq!(refused(tabgroups).0, RefusalKind::MisplacedKind);
+    let actionables =
+        json!({ "actionable": { "key": "outer", "label": "Outer", "child": entry("inner") } });
+    let (kind, detail) = refused(actionables);
+    assert_eq!(kind, RefusalKind::MisplacedKind);
+    assert!(
+        detail.contains("an actionable inside an actionable"),
+        "{detail}"
+    );
 }
 
 #[test]
-fn a_tabgroup_without_an_actionable_draws_as_its_child() {
-    let checked = accepted(
-        json!({ "tabgroup": { "key": "empty", "child": { "text": { "text": "none" } } } }),
-    );
-    assert_eq!(
-        kinds(&checked),
-        [(DiagnosticKind::EmptyGroup, "/empty".to_owned())]
-    );
-    assert_eq!(
-        written(&checked.value),
-        json!({ "text": { "text": "none" } })
-    );
+fn a_tabgroup_without_an_actionable_is_refused() {
+    let (kind, detail) =
+        refused(json!({ "tabgroup": { "key": "empty", "child": { "text": { "text": "none" } } } }));
+    assert_eq!(kind, RefusalKind::MisplacedKind);
+    assert!(detail.contains("holds no actionable"), "{detail}");
 }
 
 #[test]
 fn a_spin_turns_only_an_icon() {
     let icon = json!({ "icon": { "icon": { "hero-icon": "arrow-path" } } });
-    let spinning = accepted(json!({ "animate": { "animation": "spin", "child": icon.clone() } }));
-    assert_eq!(spinning.diagnostics, []);
+    check(json!({ "animate": { "animation": "spin", "child": icon } })).expect("a spinning icon");
     let text = json!({ "text": { "text": "busy" } });
-    let still = accepted(json!({ "animate": { "animation": "spin", "child": text.clone() } }));
     assert_eq!(
-        kinds(&still),
-        [(DiagnosticKind::MisplacedKind, "/".to_owned())]
+        refused(json!({ "animate": { "animation": "spin", "child": text } })).0,
+        RefusalKind::MisplacedKind
     );
-    assert_eq!(written(&still.value), text);
 }
 
 #[test]
-fn a_view_keeps_one_overlay_and_one_div_scrolled_from_the_field() {
+fn a_view_has_one_overlay_and_one_div_scrolled_from_the_field() {
     let overlay = |label: &str| json!({ "overlay": { "label": label, "child": { "text": { "text": label } } } });
     let scrolled = |key: &str| json!({ "div": { "key": key, "overflow": { "y": "scroll" }, "scroll_from_field": true } });
-    let checked = accepted(json!({ "div": { "key": "root", "children": [
-        scrolled("first"), scrolled("second"), overlay("one"), overlay("two")
-    ] } }));
-    assert_eq!(
-        kinds(&checked),
-        [
-            (DiagnosticKind::MisplacedKind, "/root/second".to_owned()),
-            (DiagnosticKind::MisplacedKind, "/root/#3".to_owned()),
-        ]
-    );
-    let children = &written(&checked.value)["div"]["children"];
-    assert_eq!(
-        children.as_array().map(Vec::len),
-        Some(3),
-        "the second overlay is dropped"
-    );
-    assert_eq!(children[1]["div"].get("scroll_from_field"), None);
+    let two_overlays = json!({ "div": { "children": [overlay("one"), overlay("two")] } });
+    assert_eq!(refused(two_overlays).0, RefusalKind::MisplacedKind);
+    let two_scrolled =
+        json!({ "div": { "key": "root", "children": [scrolled("first"), scrolled("second")] } });
+    let (kind, detail) = refused(two_scrolled);
+    assert_eq!(kind, RefusalKind::MisplacedKind);
+    assert!(detail.starts_with("/root/second"), "{detail}");
 }
 
 #[test]
-fn an_actionable_without_a_usable_key_is_refused_and_a_div_loses_its_key() {
-    let refusal = check(entry(" ")).expect_err("a blank key");
-    assert_eq!(refusal.kind, RefusalKind::MissingKey);
-    let checked = accepted(json!({ "div": { "key": "\u{7}" } }));
+fn a_key_that_is_unusable_or_taken_is_refused() {
+    assert_eq!(refused(entry(" ")).0, RefusalKind::MissingKey);
     assert_eq!(
-        kinds(&checked),
-        [(DiagnosticKind::KeyRejected, "/".to_owned())]
+        refused(json!({ "div": { "key": "a\u{7}b" } })).0,
+        RefusalKind::MissingKey
     );
-    assert_eq!(written(&checked.value), json!({ "div": {} }));
+    let (kind, detail) =
+        refused(json!({ "div": { "key": "root", "children": [entry("a"), entry("a")] } }));
+    assert_eq!(kind, RefusalKind::DuplicateKey);
+    assert!(detail.starts_with("/root/a:"), "{detail}");
 }
 
 #[test]
-fn texts_are_cleaned() {
-    let checked = accepted(json!({ "text": { "text": "a\u{0}b" } }));
-    assert_eq!(written(&checked.value), json!({ "text": { "text": "ab" } }));
+fn text_with_control_characters_or_past_its_length_is_refused() {
+    assert_eq!(
+        refused(json!({ "text": { "text": "a\u{0}b" } })).0,
+        RefusalKind::UnfitText
+    );
+    let long_label = "x".repeat(Caps::HOST.line_graphemes + 1);
+    let (kind, detail) = refused(
+        json!({ "actionable": { "key": "a", "label": long_label, "child": { "text": { "text": "a" } } } }),
+    );
+    assert_eq!(kind, RefusalKind::UnfitText);
+    assert!(detail.contains("label is longer than a line"), "{detail}");
 }
 
 #[test]
@@ -153,42 +130,16 @@ fn a_tree_deeper_than_the_cap_is_refused() {
     for _ in 0..=Caps::HOST.depth {
         tree = json!({ "div": { "children": [tree] } });
     }
-    let refusal = check(tree).expect_err("too deep");
-    assert_eq!(refusal.kind, RefusalKind::TooDeep);
+    assert_eq!(refused(tree).0, RefusalKind::TooDeep);
 }
 
 #[test]
-fn a_key_used_by_an_earlier_sibling_drops_its_node() {
-    let checked = accepted(
-        json!({ "div": { "key": "root", "children": [entry("a"), entry("a"), entry("b")] } }),
-    );
-    assert_eq!(
-        kinds(&checked),
-        [(DiagnosticKind::DuplicateKey, "/root/a".to_owned())]
-    );
-    let keys: Vec<Value> = written(&checked.value)["div"]["children"]
-        .as_array()
-        .expect("children")
-        .iter()
-        .map(|child| child["actionable"]["key"].clone())
-        .collect();
-    assert_eq!(keys, [json!("a"), json!("b")]);
-}
-
-#[test]
-fn an_image_past_the_cap_keeps_an_empty_box() {
+fn an_image_past_the_cap_is_refused() {
     // Rows of 16 images, so no container holds more children than its cap.
     let image = json!({ "image": { "source": { "asset": "a.png" }, "alt": "decorative" } });
     let row = json!({ "div": { "children": vec![image; 16] } });
-    let rows = MAX_IMAGES / 16 + 1;
-    let checked = accepted(json!({ "div": { "key": "root", "children": vec![row; rows] } }));
-    assert_eq!(checked.diagnostics.len(), 1, "{:?}", checked.diagnostics);
-    let written = written(&checked.value);
-    let last_row = &written["div"]["children"][rows - 1]["div"]["children"];
-    assert!(
-        last_row[0].get("div").is_some(),
-        "the 257th image is a box: {last_row}"
-    );
-    let full_row = &written["div"]["children"][rows - 2]["div"]["children"];
-    assert!(full_row[15].get("image").is_some(), "the 256th image stays");
+    let fits = json!({ "div": { "children": vec![row.clone(); MAX_IMAGES / 16] } });
+    check(fits).expect("256 images fit");
+    let one_more = json!({ "div": { "children": vec![row; MAX_IMAGES / 16 + 1] } });
+    assert_eq!(refused(one_more).0, RefusalKind::TooManyImages);
 }

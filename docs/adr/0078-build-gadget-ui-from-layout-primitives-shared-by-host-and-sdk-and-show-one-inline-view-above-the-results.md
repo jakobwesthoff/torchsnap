@@ -172,13 +172,17 @@ gadget (`Caps::HOST`):
 | Rows of a results tree | 512 |
 | Command of an action | 4 KiB |
 
-A broken structural rule refuses the tree; a broken data rule is repaired
-and named in a diagnostic. The SDK's test harness runs the same validator
-on every answer, so a gadget's test fails where the host would refuse.
+Every broken rule refuses the tree, with the node's path and the reason;
+the host repairs nothing, so the author fixes the tree where it is made.
+Text that comes from data, such as a copied clip, is the gadget's to make
+fit: the SDK has functions that strip control characters and cut a text to
+the length of a line or a block. The SDK's test harness runs the same
+checks on every answer, so a gadget's test fails where the host would
+refuse.
 
-**Wire format.** Every props type implements a trait `Primitive` (serde,
-schemars, `Default`, its wire name, its key and a check of what its type
-cannot express). A node is an object with the primitive's name as its only
+**Wire format.** Every props type implements a trait `PrimitiveProps`
+(serde, its wire name, its key and a check of what its type cannot
+express). A node is an object with the primitive's name as its only
 key. Every wire type refuses unknown fields.
 
 **Paths name every node apart.** A node's path joins its ancestors' keys
@@ -259,9 +263,9 @@ ADR 13's React components, `sendMessage` bus and the plugin-owned
 keybindings are not the model for gadget UI. A gadget cannot take the
 keyboard, so the host's Escape function decides every Escape press.
 
-The gadget's UI is checked before it is drawn: a tree that breaks a
-structural rule is refused, and a data problem such as an over-long list
-is repaired and logged to the gadget's console.
+The gadget's UI is checked before it is drawn: a tree that breaks any rule
+is refused, and the refusal with its path is logged to the gadget's
+console.
 
 The calculator answers math typed without a prefix with its value over the
 expression as an inline view. The control channel's snapshot reports the

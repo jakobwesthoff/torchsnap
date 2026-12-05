@@ -112,6 +112,16 @@ pub enum RefusalKind {
     Window,
     /// An image has neither an alt text nor the decorative flag.
     MissingAlt,
+    /// A value of a primitive lies outside its bounds, such as a fraction
+    /// above 1 or a row height of 2 points.
+    BadValue,
+    /// A key is used by an earlier sibling.
+    DuplicateKey,
+    /// A tree shows more images than the host draws.
+    TooManyImages,
+    /// A text holds control characters, or is longer than a line or a
+    /// block may be. The SDK's text functions make text from data fit.
+    UnfitText,
 }
 
 /// A tree that is not shown at all.

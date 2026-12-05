@@ -14,9 +14,7 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::check::{
-    CELL_ASPECT, CELL_WIDTH, DEFAULT_SECTION_HEIGHT, GRID_TRACKS, ROW_HEIGHT, Report,
-};
+use crate::check::{CELL_ASPECT, CELL_WIDTH, GRID_TRACKS, ROW_HEIGHT, Report};
 use crate::tokens::{
     Align, Animation, Axis, Display, Family, IconSize, ImageFit, Justify, Look, Overflow,
     OverflowMode, States, TextSize, TimeStyle, Tone, Weight,
@@ -25,7 +23,7 @@ use crate::{Actions, Dimensions, Edges, Icon, Key, Size, Space, is_default};
 
 /// What every props type is: a wire type with a name, maybe a key, and a
 /// check of the values its type cannot rule out.
-pub trait Primitive: Serialize + DeserializeOwned + Clone {
+pub trait PrimitiveProps: Serialize + DeserializeOwned + Clone {
     /// The primitive's name on the wire, such as "div".
     const KIND: &'static str;
 
@@ -34,10 +32,9 @@ pub trait Primitive: Serialize + DeserializeOwned + Clone {
         None
     }
 
-    /// Reports every value outside its bounds and puts it back inside
-    /// them. The nodes the props hold are not checked here: each is a
-    /// primitive of its own.
-    fn check(&mut self, report: &mut Report);
+    /// Reports every value outside its bounds. The nodes the props hold
+    /// are not checked here: each is a primitive of its own.
+    fn check(&self, report: &mut Report);
 }
 
 // =========================================================
@@ -180,50 +177,42 @@ fn is_one_track(value: &u16) -> bool {
     *value == 1
 }
 
-impl<N: Serialize + DeserializeOwned + Clone> Primitive for DivProps<N> {
+impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for DivProps<N> {
     const KIND: &'static str = "div";
 
     fn key(&self) -> Option<&Key> {
         self.key.as_ref()
     }
 
-    fn check(&mut self, report: &mut Report) {
-        let layout = &mut self.layout;
-        if let Display::Grid(grid) = &mut layout.display {
-            report.within_count("layout.display.grid.count", &mut grid.count, &GRID_TRACKS);
+    fn check(&self, report: &mut Report) {
+        let layout = &self.layout;
+        if let Display::Grid(grid) = layout.display {
+            report.within_count("layout.display.grid.count", grid.count, &GRID_TRACKS);
         }
-        report.space("layout.gap", &mut layout.gap);
-        let padding = &mut layout.padding;
-        for (side, space) in [
-            ("top", &mut padding.top),
-            ("right", &mut padding.right),
-            ("bottom", &mut padding.bottom),
-            ("left", &mut padding.left),
-        ] {
+        report.space("layout.gap", layout.gap);
+        for (side, space) in layout.padding.sides() {
             report.space(&format!("layout.padding.{side}"), space);
         }
 
-        let sizing = &mut self.sizing;
-        report.factor("sizing.grow", &mut sizing.grow, 0.0);
-        report.factor("sizing.shrink", &mut sizing.shrink, 1.0);
-        report.size("sizing.basis", &mut sizing.basis);
+        let sizing = &self.sizing;
+        report.factor("sizing.grow", sizing.grow);
+        report.factor("sizing.shrink", sizing.shrink);
+        report.size("sizing.basis", sizing.basis);
         for (name, dimensions) in [
-            ("size", &mut sizing.size),
-            ("min", &mut sizing.min),
-            ("max", &mut sizing.max),
+            ("size", sizing.size),
+            ("min", sizing.min),
+            ("max", sizing.max),
         ] {
-            report.size(&format!("sizing.{name}.width"), &mut dimensions.width);
-            report.size(&format!("sizing.{name}.height"), &mut dimensions.height);
+            report.size(&format!("sizing.{name}.width"), dimensions.width);
+            report.size(&format!("sizing.{name}.height"), dimensions.height);
         }
-        report.within_count("sizing.span", &mut sizing.span, &GRID_TRACKS);
-        if let Some(start) = &mut sizing.start {
+        report.within_count("sizing.span", sizing.span, &GRID_TRACKS);
+        if let Some(start) = sizing.start {
             // A line lies between two tracks, so there is one more line
             // than there can be tracks.
             report.within_count("sizing.start", start, &(1..=GRID_TRACKS.end() + 1));
         }
 
-        // A scrolling div without a key still scrolls; only its offset is
-        // not kept from tree to tree, so the problem has no repair.
         if self.overflow.scrolls() && self.key.is_none() {
             report.problem("key", "a scrolling div needs a key to keep its offset");
         }
@@ -231,9 +220,8 @@ impl<N: Serialize + DeserializeOwned + Clone> Primitive for DivProps<N> {
         if self.scroll_from_field && !scrolls_vertically {
             report.problem(
                 "scroll_from_field",
-                "only a div that scrolls vertically can be scrolled from the search field; ignored",
+                "only a div that scrolls vertically can be scrolled from the search field",
             );
-            self.scroll_from_field = false;
         }
     }
 }
@@ -269,24 +257,22 @@ pub struct TextProps {
     pub highlights: Vec<u32>,
 }
 
-impl Primitive for TextProps {
+impl PrimitiveProps for TextProps {
     const KIND: &'static str = "text";
 
-    fn check(&mut self, report: &mut Report) {
+    fn check(&self, report: &mut Report) {
         if self.max_lines == Some(0) {
-            report.problem("max_lines", "a text takes at least one line, 1 is used");
-            self.max_lines = Some(1);
+            report.problem("max_lines", "a text takes at least one line");
         }
         let units = self.text.encode_utf16().count();
-        let before = self.highlights.len();
-        self.highlights.retain(|offset| (*offset as usize) < units);
-        if self.highlights.len() < before {
+        if let Some(offset) = self
+            .highlights
+            .iter()
+            .find(|offset| **offset as usize >= units)
+        {
             report.problem(
                 "highlights",
-                format!(
-                    "{} offsets lie past the text's {units} UTF-16 code units and are dropped",
-                    before - self.highlights.len()
-                ),
+                format!("{offset} lies past the text's {units} UTF-16 code units"),
             );
         }
     }
@@ -312,10 +298,10 @@ pub struct TimeProps {
     pub tone_in: States<Tone>,
 }
 
-impl Primitive for TimeProps {
+impl PrimitiveProps for TimeProps {
     const KIND: &'static str = "time";
 
-    fn check(&mut self, _report: &mut Report) {}
+    fn check(&self, _report: &mut Report) {}
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -334,10 +320,10 @@ pub struct IconProps {
     pub label: Option<String>,
 }
 
-impl Primitive for IconProps {
+impl PrimitiveProps for IconProps {
     const KIND: &'static str = "icon";
 
-    fn check(&mut self, report: &mut Report) {
+    fn check(&self, report: &mut Report) {
         if let Some(label) = &self.label {
             report.not_blank("label", label);
         }
@@ -374,10 +360,10 @@ pub enum Alt {
     Decorative,
 }
 
-impl Primitive for ImageProps {
+impl PrimitiveProps for ImageProps {
     const KIND: &'static str = "image";
 
-    fn check(&mut self, report: &mut Report) {
+    fn check(&self, report: &mut Report) {
         if let Alt::Text(text) = &self.alt {
             report.not_blank("alt.text", text);
         }
@@ -392,10 +378,10 @@ pub struct MarkdownProps {
     pub source: String,
 }
 
-impl Primitive for MarkdownProps {
+impl PrimitiveProps for MarkdownProps {
     const KIND: &'static str = "markdown";
 
-    fn check(&mut self, _report: &mut Report) {}
+    fn check(&self, _report: &mut Report) {}
 }
 
 // =========================================================
@@ -460,26 +446,25 @@ impl<N> VirtualListProps<N> {
     }
 }
 
-impl<N: Serialize + DeserializeOwned + Clone> Primitive for VirtualListProps<N> {
+impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for VirtualListProps<N> {
     const KIND: &'static str = "virtual_list";
 
     fn key(&self) -> Option<&Key> {
         Some(&self.key)
     }
 
-    fn check(&mut self, report: &mut Report) {
-        report.within("row_height", &mut self.row_height, &ROW_HEIGHT);
-        if let Some(height) = &mut self.section_height {
+    fn check(&self, report: &mut Report) {
+        report.within("row_height", self.row_height, &ROW_HEIGHT);
+        if let Some(height) = self.section_height {
             report.within("section_height", height, &ROW_HEIGHT);
         }
-        let sent = self.rows.len();
         check_window(
             report,
-            &mut self.total,
-            &mut self.offset,
-            sent,
-            &mut self.sections,
-            &mut self.section_height,
+            self.total,
+            self.offset,
+            self.rows.len(),
+            &self.sections,
+            self.section_height,
         );
     }
 }
@@ -526,91 +511,74 @@ impl<N> VirtualGridProps<N> {
     }
 }
 
-impl<N: Serialize + DeserializeOwned + Clone> Primitive for VirtualGridProps<N> {
+impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for VirtualGridProps<N> {
     const KIND: &'static str = "virtual_grid";
 
     fn key(&self) -> Option<&Key> {
         Some(&self.key)
     }
 
-    fn check(&mut self, report: &mut Report) {
-        report.within("min_cell_width", &mut self.min_cell_width, &CELL_WIDTH);
-        report.within("aspect", &mut self.aspect, &CELL_ASPECT);
-        if let Some(height) = &mut self.section_height {
+    fn check(&self, report: &mut Report) {
+        report.within("min_cell_width", self.min_cell_width, &CELL_WIDTH);
+        report.within("aspect", self.aspect, &CELL_ASPECT);
+        if let Some(height) = self.section_height {
             report.within("section_height", height, &ROW_HEIGHT);
         }
-        let sent = self.cells.len();
         check_window(
             report,
-            &mut self.total,
-            &mut self.offset,
-            sent,
-            &mut self.sections,
-            &mut self.section_height,
+            self.total,
+            self.offset,
+            self.cells.len(),
+            &self.sections,
+            self.section_height,
         );
     }
 }
 
 /// The window of a virtual collection lies inside the whole, and its
 /// sections start in order inside the whole and have a header height.
-/// What does not fit is repaired: the whole grows to the window, a
-/// section out of order or past the end is dropped, a missing header
-/// height takes [`DEFAULT_SECTION_HEIGHT`].
 fn check_window(
     report: &mut Report,
-    total: &mut Option<u32>,
-    offset: &mut u32,
+    total: Option<u32>,
+    offset: u32,
     sent: usize,
-    sections: &mut Vec<Section>,
-    section_height: &mut Option<f32>,
+    sections: &[Section],
+    section_height: Option<f32>,
 ) {
-    if total.is_none() && *offset != 0 {
-        report.problem("offset", "a collection sent whole starts at 0, 0 is used");
-        *offset = 0;
-    }
-    let end = u64::from(*offset) + sent as u64;
-    let whole = match *total {
-        Some(whole) => u64::from(whole),
-        None => end,
+    let end = u64::from(offset) + sent as u64;
+    let total = match total {
+        Some(total) => u64::from(total),
+        None => {
+            if offset != 0 {
+                report.problem("offset", "a collection sent whole starts at 0");
+            }
+            end
+        }
     };
-    let whole = if end > whole {
+    if end > total {
         report.problem(
             "total",
-            format!("the window ends at {end}, past the {whole} of the whole; {end} is used"),
+            format!("the window ends at {end}, past the {total} of the whole"),
         );
-        *total = Some(u32::try_from(end).unwrap_or(u32::MAX));
-        end
-    } else {
-        whole
-    };
+    }
+    if !sections.is_empty() && section_height.is_none() {
+        report.problem("section_height", "a collection with sections needs it");
+    }
     let mut previous = None;
-    let mut index = 0;
-    sections.retain(|section| {
-        let at = index;
-        index += 1;
-        let past = u64::from(section.first) >= whole.max(1);
-        let back = previous.is_some_and(|previous| section.first <= previous);
-        if past || back {
-            let reason = if past {
-                format!(
-                    "{} lies past the {whole} of the whole; dropped",
-                    section.first
-                )
-            } else {
-                "sections start in order, one per row at most; dropped".to_owned()
-            };
-            report.problem(format!("sections[{at}].first"), reason);
-            return false;
+    for (index, section) in sections.iter().enumerate() {
+        if u64::from(section.first) >= total.max(1) {
+            report.problem(
+                format!("sections[{index}].first"),
+                format!("{} lies past the {total} of the whole", section.first),
+            );
+        }
+        if previous.is_some_and(|previous| section.first <= previous) {
+            report.problem(
+                format!("sections[{index}].first"),
+                "sections start in order, one per row at most",
+            );
         }
         previous = Some(section.first);
-        true
-    });
-    if !sections.is_empty() && section_height.is_none() {
-        report.problem(
-            "section_height",
-            format!("a collection with sections needs it, {DEFAULT_SECTION_HEIGHT} is used"),
-        );
-        *section_height = Some(DEFAULT_SECTION_HEIGHT);
     }
 }
 
@@ -646,7 +614,7 @@ impl<A, N> ActionableProps<A, N> {
     }
 }
 
-impl<A, N> Primitive for ActionableProps<A, N>
+impl<A, N> PrimitiveProps for ActionableProps<A, N>
 where
     A: Serialize + DeserializeOwned + Clone,
     N: Serialize + DeserializeOwned + Clone,
@@ -657,7 +625,7 @@ where
         Some(&self.key)
     }
 
-    fn check(&mut self, report: &mut Report) {
+    fn check(&self, report: &mut Report) {
         report.not_blank("key", &self.key);
         report.not_blank("label", &self.label);
     }
@@ -686,14 +654,14 @@ impl<N> TabgroupProps<N> {
     }
 }
 
-impl<N: Serialize + DeserializeOwned + Clone> Primitive for TabgroupProps<N> {
+impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for TabgroupProps<N> {
     const KIND: &'static str = "tabgroup";
 
     fn key(&self) -> Option<&Key> {
         Some(&self.key)
     }
 
-    fn check(&mut self, report: &mut Report) {
+    fn check(&self, report: &mut Report) {
         report.not_blank("key", &self.key);
     }
 }
@@ -724,14 +692,14 @@ impl<A, N> OverlayProps<A, N> {
     }
 }
 
-impl<A, N> Primitive for OverlayProps<A, N>
+impl<A, N> PrimitiveProps for OverlayProps<A, N>
 where
     A: Serialize + DeserializeOwned + Clone,
     N: Serialize + DeserializeOwned + Clone,
 {
     const KIND: &'static str = "overlay";
 
-    fn check(&mut self, report: &mut Report) {
+    fn check(&self, report: &mut Report) {
         report.not_blank("label", &self.label);
     }
 }
@@ -754,8 +722,8 @@ impl<N> AnimateProps<N> {
     }
 }
 
-impl<N: Serialize + DeserializeOwned + Clone> Primitive for AnimateProps<N> {
+impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for AnimateProps<N> {
     const KIND: &'static str = "animate";
 
-    fn check(&mut self, _report: &mut Report) {}
+    fn check(&self, _report: &mut Report) {}
 }

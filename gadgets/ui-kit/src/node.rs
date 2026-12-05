@@ -71,9 +71,8 @@ macro_rules! primitives {
                 }
             }
 
-            /// Checks and repairs this node's props, not the nodes inside
-            /// them.
-            pub fn check(&mut self, report: &mut Report) {
+            /// Checks this node's props, not the nodes inside them.
+            pub fn check(&self, report: &mut Report) {
                 match self {
                     $( Node::$variant(props) => props.check(report), )*
                 }
@@ -108,7 +107,7 @@ macro_rules! primitives {
     };
 }
 
-fn kind_of<P: Primitive>(_: &P) -> &'static str {
+fn kind_of<P: PrimitiveProps>(_: &P) -> &'static str {
     P::KIND
 }
 

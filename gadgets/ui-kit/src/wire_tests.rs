@@ -371,7 +371,7 @@ fn a_missing_required_field_is_refused() {
 
 fn problems(node: &Wire) -> Vec<(String, String)> {
     let mut report = Report::new();
-    node.clone().check(&mut report);
+    node.check(&mut report);
     report
         .into_problems()
         .into_iter()
@@ -539,96 +539,4 @@ fn check_reports_text_lines_highlights_and_blank_labels() {
         child: text("entry"),
     }));
     assert_eq!(fields(&entry), ["key", "label"]);
-}
-
-#[test]
-fn check_puts_each_value_back_inside_its_bounds() {
-    let mut div: Wire = Node::Div(DivProps {
-        layout: Layout {
-            display: Display::Grid(Grid {
-                tracks: Tracks::Columns,
-                count: 0,
-                min: TrackMin::Zero,
-            }),
-            gap: Space::Fraction(f32::NAN),
-            ..Layout::default()
-        },
-        sizing: Sizing {
-            shrink: -1.0,
-            size: Dimensions {
-                width: Size::Fraction(2.0),
-                height: Size::Points(9_000.0),
-            },
-            ..Sizing::default()
-        },
-        scroll_from_field: true,
-        ..DivProps::default()
-    });
-    div.check(&mut Report::new());
-    let Node::Div(div) = div else {
-        unreachable!("the node stays a div")
-    };
-    assert_eq!(
-        div.layout.display,
-        Display::Grid(Grid {
-            tracks: Tracks::Columns,
-            count: 1,
-            min: TrackMin::Zero
-        })
-    );
-    assert_eq!(
-        div.layout.gap,
-        Space::Fraction(0.0),
-        "NaN takes the start of the range"
-    );
-    assert_eq!(div.sizing.shrink, 1.0, "a bad shrink takes the default");
-    assert_eq!(div.sizing.size.width, Size::Fraction(1.0));
-    assert_eq!(div.sizing.size.height, Size::Points(check::MAX_POINTS));
-    assert!(!div.scroll_from_field, "only a scrolling div keeps it");
-
-    let mut line: Wire = Node::Text(TextProps {
-        text: "abc".into(),
-        max_lines: Some(0),
-        highlights: vec![0, 2, 3, 9],
-        ..TextProps::default()
-    });
-    line.check(&mut Report::new());
-    let Node::Text(line) = line else {
-        unreachable!("the node stays a text")
-    };
-    assert_eq!((line.max_lines, line.highlights), (Some(1), vec![0, 2]));
-
-    let mut list: Wire = Node::VirtualList(Box::new(VirtualListProps {
-        key: "list".into(),
-        label: String::new(),
-        row_height: 2.0,
-        section_height: None,
-        total: Some(2),
-        offset: 1,
-        rows: vec![text("a"), text("b")],
-        sections: vec![
-            Section {
-                title: "A".into(),
-                first: 0,
-            },
-            Section {
-                title: "B".into(),
-                first: 0,
-            },
-            Section {
-                title: "C".into(),
-                first: 2,
-            },
-        ],
-        placeholder: text(""),
-    }));
-    list.check(&mut Report::new());
-    let Node::VirtualList(list) = list else {
-        unreachable!("the node stays a list")
-    };
-    assert_eq!(list.row_height, 16.0);
-    assert_eq!(list.total, Some(3), "the whole grows to the window");
-    let firsts: Vec<u32> = list.sections.iter().map(|section| section.first).collect();
-    assert_eq!(firsts, [0, 2], "the section out of order is dropped");
-    assert_eq!(list.section_height, Some(check::DEFAULT_SECTION_HEIGHT));
 }

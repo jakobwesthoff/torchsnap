@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use gpui::{AnyElement, App, IntoElement, RenderImage, Window};
 use torchsnap_ui::controls::time_label::Now;
-use torchsnap_ui::primitive::{EntryState, GpuiUi, PrimitiveHost};
+use torchsnap_ui::primitive::{ActionableState, GpuiUi, TreeOwner};
 use torchsnap_ui_kit::primitives::{
     ActionableProps, DivProps, IconProps, ImageSource, Layout, Section, Sizing, TextProps,
     TimeProps, VirtualGridProps, VirtualListProps,
@@ -38,13 +38,13 @@ pub const STORIES: &[Story] = &[
 /// stands still, so a relative time reads the same in every run.
 struct StoryHost;
 
-impl PrimitiveHost<String> for StoryHost {
-    fn trigger(&self, _: &String, _: &mut Window, _: &mut App) {}
+impl TreeOwner<String> for StoryHost {
+    fn run(&self, _: &String, _: &mut Window, _: &mut App) {}
 
-    fn entry_state(&self, key: &str) -> EntryState {
-        EntryState {
+    fn actionable_state(&self, key: &str) -> ActionableState {
+        ActionableState {
             selected: key == "row-2",
-            ..EntryState::default()
+            ..ActionableState::default()
         }
     }
 
@@ -67,7 +67,7 @@ impl PrimitiveHost<String> for StoryHost {
 }
 
 fn drawn(tree: Node<String>) -> AnyElement {
-    let mut ui = GpuiUi::new(Rc::new(StoryHost) as Rc<dyn PrimitiveHost<String>>);
+    let mut ui = GpuiUi::new(Rc::new(StoryHost) as Rc<dyn TreeOwner<String>>);
     tree.build(&mut ui).into_any_element()
 }
 

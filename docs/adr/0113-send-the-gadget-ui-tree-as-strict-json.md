@@ -22,8 +22,7 @@ vocabulary table, the encoder and the validator. Two
 test files kept the copies equal.
 
 A gadget writes its tree, so the host reads it as untrusted input. The data
-rules (lengths, counts, text cleaning, links) are needed in any transport and
-repair a tree instead of refusing it (ADR 78).
+rules (lengths, counts, text cleaning, links) are needed in any transport.
 
 ## Decision
 
@@ -61,7 +60,8 @@ behind an ellipsis and the reason to 256 bytes.
 keys, links, the fraction clamp, highlights past the text, sections, windows
 and the calendar range of a time keep their code on the typed tree and report a
 diagnostic. A value the declared type cannot hold is a `Decode` refusal. A value
-the type holds and the data rules do not accept is repaired.
+the type holds and the data rules do not accept is repaired. A tree of
+layout primitives (ADR 78) is not repaired: every rule refuses it.
 
 **The bounds on untrusted text.** In this order:
 

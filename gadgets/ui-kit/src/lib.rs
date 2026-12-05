@@ -21,7 +21,7 @@ pub use actions::{Action, Actions, Slot};
 pub use check::{Problem, Report};
 pub use icon::Icon;
 pub use node::{Node, PrimitiveKind};
-pub use primitives::Primitive;
+pub use primitives::PrimitiveProps;
 pub use size::{Dimensions, Edges, Size, Space};
 pub use ui::{Ui, WireUi};
 

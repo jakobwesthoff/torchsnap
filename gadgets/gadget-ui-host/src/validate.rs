@@ -588,7 +588,7 @@ struct Walker<'a> {
     images: usize,
 }
 
-pub(crate) fn cut_block(text: &str, limit: usize) -> Option<String> {
+fn cut_block(text: &str, limit: usize) -> Option<String> {
     let total = text.chars().count();
     if total <= limit {
         return None;

@@ -9,16 +9,15 @@ tags: [gpui-rewrite]
 
 Step 1.4 of `docs/spec/gadget-ui-plan.md`. Landed on 2026-11-27:
 `check_primitives` in `gadgets/gadget-ui-host/src/primitive_check.rs`
-decodes a tree strictly and walks it once. The caps refuse a tree too deep
-or with too many nodes; an actionable, list, grid or tab group without a
-usable key refuses it; keys and texts are cleaned and cut, children and
-items past the caps are cut, and each primitive's `check` repairs its
-values, each repair a diagnostic at the node's path. A tab group inside a
-tab group is refused, one without an actionable draws as its child, a spin
-around anything but an icon draws its child still, and a view keeps one
-overlay and one `div` scrolled from the search field. A key used by an
-earlier sibling drops its node, and an image past the 256th keeps an empty
-box.
+decodes a tree strictly and walks it once; every broken rule refuses the
+tree with the node's path and the reason, nothing is repaired. It refuses
+a tree too deep or with more nodes, children, items, sections or images
+than the caps allow, a key that is unusable or taken by an earlier
+sibling, a text with control characters or past a line's or a block's
+length, a value outside its bounds (each primitive's `check`), a tab group
+or an actionable inside one of its own kind, a tab group without an
+actionable, a spin around anything but an icon, and a second overlay or
+`div` scrolled from the search field.
 
 ## What remains
 

@@ -12,7 +12,7 @@
 //! holds a function that makes the element once its parent hands it the
 //! [`Scope`] it stands in.
 //!
-//! What only the owner of the tree knows comes from a [`PrimitiveHost`]:
+//! What only the owner of the tree knows comes from a [`TreeOwner`]:
 //! running a command, which entries are selected, the pixels of an image,
 //! the time.
 
@@ -50,7 +50,7 @@ pub struct Scope {
     /// The GPUI group of that actionable, which its hover and pressed
     /// looks key on: GPUI tracks the pointer, so they are no flag here.
     group: Option<SharedString>,
-    state: EntryState,
+    state: ActionableState,
     /// Set inside an `animate` that spins: the icon below turns, keyed by
     /// the animation's element id. GPUI rotates only SVG, so the icon
     /// applies it, not the `animate`.
@@ -70,7 +70,7 @@ const SLIDE_LEAD: f32 = 0.4;
 
 /// The state of an actionable that its owner decides.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct EntryState {
+pub struct ActionableState {
     pub selected: bool,
     pub focused: bool,
     pub disabled: bool,
@@ -113,12 +113,12 @@ fn elements(nodes: &[Built], scope: &Scope, window: &mut Window, cx: &mut App) -
 // =========================================================
 
 /// What the owner of a tree provides to its primitives.
-pub trait PrimitiveHost<A> {
+pub trait TreeOwner<A> {
     /// Runs the command of an actionable or of a closed overlay.
-    fn trigger(&self, command: &A, window: &mut Window, cx: &mut App);
+    fn run(&self, command: &A, window: &mut Window, cx: &mut App);
 
     /// The state of the actionable keyed `key`.
-    fn entry_state(&self, key: &str) -> EntryState;
+    fn actionable_state(&self, key: &str) -> ActionableState;
 
     /// The pixels of an image, once they are loaded.
     fn image(&self, source: &ImageSource) -> Option<Arc<RenderImage>>;
@@ -136,15 +136,15 @@ pub trait PrimitiveHost<A> {
 
 /// The GPUI backend of [`Ui`].
 pub struct GpuiUi<A> {
-    host: Rc<dyn PrimitiveHost<A>>,
+    owner: Rc<dyn TreeOwner<A>>,
     /// Names the elements of primitives without a key, in build order, so
     /// each one is unique within the tree.
     next_id: usize,
 }
 
 impl<A> GpuiUi<A> {
-    pub fn new(host: Rc<dyn PrimitiveHost<A>>) -> Self {
-        Self { host, next_id: 0 }
+    pub fn new(owner: Rc<dyn TreeOwner<A>>) -> Self {
+        Self { owner, next_id: 0 }
     }
 
     fn unique_id(&mut self, kind: &'static str) -> ElementId {
@@ -187,7 +187,7 @@ fn merged(base: Style, deviation: Style) -> Style {
 
 /// A `div`'s look in the owner's state: the base with the selected, then
 /// the focused, then the disabled deviation on top, so disabled wins.
-fn look_in(look: &Look, state: EntryState) -> Style {
+fn look_in(look: &Look, state: ActionableState) -> Style {
     [
         (state.selected, look.selected),
         (state.focused, look.focused),
@@ -351,11 +351,11 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
     }
 
     fn time(&mut self, props: TimeProps) -> Built {
-        let host = self.host.clone();
+        let owner = self.owner.clone();
         let id = self.unique_id("time");
         Built::new(move |scope, window, cx| {
             let props = props.clone();
-            let host = host.clone();
+            let owner = owner.clone();
             let theme = Theme::of(cx);
             let tone = tone_in(props.tone, &props.tone_in, scope);
             let colour = style::text_colour(tone, &theme.colors);
@@ -373,12 +373,12 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
                 TimeStyle::DateTime => time_label::TimeStyle::DateTime,
             };
             if style != time_label::TimeStyle::Relative {
-                let written = time_label::format_time(style, props.unix_seconds, host.now());
+                let written = time_label::format_time(style, props.unix_seconds, owner.now());
                 return frame.child(written).into_any_element();
             }
             // A relative time ages, so it is a view of its own that redraws
             // every minute while it is drawn.
-            let now: Rc<dyn Fn() -> Now> = Rc::new(move || host.now());
+            let now: Rc<dyn Fn() -> Now> = Rc::new(move || owner.now());
             let label =
                 window.use_keyed_state(id.clone(), cx, |_, cx| LiveTime::new(now.clone(), cx));
             label.update(cx, |label, _| {
@@ -390,10 +390,10 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
     }
 
     fn icon(&mut self, props: IconProps) -> Built {
-        let host = self.host.clone();
+        let owner = self.owner.clone();
         Built::new(move |scope, _, cx| {
             let props = props.clone();
-            let host = host.clone();
+            let owner = owner.clone();
             let theme = Theme::of(cx);
             let side = px(style::icon_side(props.size));
             let tone = tone_in(props.tone, &props.tone_in, scope);
@@ -430,7 +430,7 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
                     .text_size(side * 0.8)
                     .child(SharedString::from(emoji.clone()))
                     .into_any_element(),
-                other => match host.icon_image(other) {
+                other => match owner.icon_image(other) {
                     Some(image) => img(image).size(side).into_any_element(),
                     None => div().size(side).into_any_element(),
                 },
@@ -440,15 +440,15 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
     }
 
     fn image(&mut self, props: ImageProps) -> Built {
-        let host = self.host.clone();
+        let owner = self.owner.clone();
         Built::new(move |_, _, _| {
             let props = props.clone();
-            let host = host.clone();
+            let owner = owner.clone();
             let fit = match props.fit {
                 torchsnap_ui_kit::tokens::ImageFit::Contain => gpui::ObjectFit::Contain,
                 torchsnap_ui_kit::tokens::ImageFit::Cover => gpui::ObjectFit::Cover,
             };
-            match host.image(&props.source) {
+            match owner.image(&props.source) {
                 Some(image) => img(image).size_full().object_fit(fit).into_any_element(),
                 None => div().size_full().into_any_element(),
             }
@@ -456,15 +456,15 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
     }
 
     fn markdown(&mut self, props: MarkdownProps) -> Built {
-        let host = self.host.clone();
+        let owner = self.owner.clone();
         let id = self.unique_id("markdown");
         Built::new(move |_, _, _| {
             let props = props.clone();
             let id = id.clone();
-            let host = host.clone();
+            let owner = owner.clone();
             let document = Arc::new(torchsnap_markdown::parse(&props.source));
             crate::markdown::view::MarkdownView::new(id, document, move |_, url, window, cx| {
-                host.open_link(url, window, cx)
+                owner.open_link(url, window, cx)
             })
             .into_any_element()
         })
@@ -512,11 +512,11 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
     }
 
     fn actionable(&mut self, props: ActionableProps<A, Built>) -> Built {
-        let host = self.host.clone();
+        let owner = self.owner.clone();
         Built::new(move |_, window, cx| {
             let props = props.clone();
-            let host = host.clone();
-            let mut state = host.entry_state(&props.key);
+            let owner = owner.clone();
+            let mut state = owner.actionable_state(&props.key);
             state.disabled |= props.disabled;
             let group: SharedString = format!("actionable:{}", props.key).into();
             let inner = Scope {
@@ -533,7 +533,7 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
                 .child(child);
             if let (false, Some(primary)) = (state.disabled, props.actions.primary.clone()) {
                 element = element.on_click(move |_, window, cx| {
-                    host.trigger(&primary.command, window, cx);
+                    owner.run(&primary.command, window, cx);
                 });
             }
             element.into_any_element()

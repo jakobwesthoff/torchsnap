@@ -25,15 +25,15 @@ struct TestHost {
     later: std::cell::Cell<i64>,
 }
 
-impl PrimitiveHost<String> for TestHost {
-    fn trigger(&self, command: &String, _: &mut Window, _: &mut App) {
+impl TreeOwner<String> for TestHost {
+    fn run(&self, command: &String, _: &mut Window, _: &mut App) {
         self.ran.borrow_mut().push(command.clone());
     }
 
-    fn entry_state(&self, key: &str) -> EntryState {
-        EntryState {
+    fn actionable_state(&self, key: &str) -> ActionableState {
+        ActionableState {
             selected: self.selected.iter().any(|selected| selected == key),
-            ..EntryState::default()
+            ..ActionableState::default()
         }
     }
 
@@ -58,7 +58,7 @@ impl PrimitiveHost<String> for TestHost {
 /// Draws the wire tree `tree` through the GPUI backend in the probe.
 fn draw(cx: &mut TestAppContext, host: Rc<TestHost>, tree: Node<String>) -> &mut VisualTestContext {
     let (_, cx) = probe(cx, move || {
-        let mut ui = GpuiUi::new(host.clone() as Rc<dyn PrimitiveHost<String>>);
+        let mut ui = GpuiUi::new(host.clone() as Rc<dyn TreeOwner<String>>);
         tree.clone().build(&mut ui).into_any_element()
     });
     cx
@@ -221,7 +221,7 @@ fn disabled_wins_over_focused_and_selected() {
     };
     let scope = |selected, focused, disabled| Scope {
         group: None,
-        state: EntryState {
+        state: ActionableState {
             selected,
             focused,
             disabled,
@@ -444,9 +444,9 @@ fn a_state_look_keeps_what_it_does_not_set() {
         }),
         ..Look::default()
     };
-    let selected = EntryState {
+    let selected = ActionableState {
         selected: true,
-        ..EntryState::default()
+        ..ActionableState::default()
     };
     let style = look_in(&look, selected);
     assert_eq!(style.fill, Some(Fill::Selection));
@@ -456,7 +456,7 @@ fn a_state_look_keeps_what_it_does_not_set() {
         "the base's radius stays"
     );
     assert_eq!(style.border.left, Some(Border::Accent));
-    let both = EntryState {
+    let both = ActionableState {
         disabled: true,
         ..selected
     };

@@ -62,11 +62,12 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
 
 - `gadgets/gadget-ui-host` decodes and checks trees of primitives:
   strict decode, the limits of `Caps::HOST`, `check` of each type, the
-  `tabgroup` rules (an empty one is a diagnostic, a nested one is
-  refused) and `spin` only around an icon.
+  `tabgroup` and `actionable` rules (an empty or a nested tabgroup and a
+  nested actionable are refused) and `spin` only around an icon. Every
+  broken rule refuses the tree.
 - The bridge in the launcher, which hands a checked tree to the GPUI
   backend through `Node::build`.
-- Tests: the placement rules, the diagnostics, and one rendered tree per
+- Tests: the placement rules, the refusals, and one rendered tree per
   primitive through the bridge.
 
 ### 1.5 Element state

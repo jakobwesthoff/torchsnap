@@ -272,9 +272,9 @@ Rules for `tabgroup`:
 - A tabgroup has no kind. Which arrows move its selection follows from
   where its members are: members in one column take up and down, members
   in one row take left and right, all others take all four arrows.
-- A tabgroup without actionables is a diagnostic, and its wrapper is
-  ignored.
-- A tabgroup inside a tabgroup is refused.
+- A tabgroup without actionables is refused.
+- A tabgroup inside a tabgroup is refused, and so is an actionable inside
+  an actionable, whose click would run both.
 - `active` marks the group that gets the search field's arrows. Without
   it, the first group in tree order is active.
 
@@ -350,10 +350,10 @@ the action hints, and the confirmation of destructive actions.
 
 ## Wire format
 
-Every props type implements `Primitive`:
+Every props type implements `PrimitiveProps`:
 
 ```rust
-pub trait Primitive: Serialize + DeserializeOwned + Clone {
+pub trait PrimitiveProps: Serialize + DeserializeOwned + Clone {
     /// The primitive's name on the wire, such as "div".
     const KIND: &'static str;
 
@@ -363,16 +363,17 @@ pub trait Primitive: Serialize + DeserializeOwned + Clone {
     }
 
     /// Checks what the type cannot express, such as bounds, lengths and
-    /// fractions between 0 and 1, reports problems as diagnostics and
-    /// puts each value back inside its bounds.
-    fn check(&mut self, report: &mut Report);
+    /// fractions between 0 and 1, and reports each problem.
+    fn check(&self, report: &mut Report);
 }
 ```
 
-A value outside its bounds is repaired, not refused: a number takes the
-nearest end of its range, a flag that does not apply is cleared, a
-highlight past the end of its text and a section out of order are
-dropped.
+The host repairs nothing: any problem `check` reports, and any other
+broken rule, refuses the tree with the node's path and the reason, so the
+author fixes the tree where it is made. Text must arrive fit to show,
+without control characters (a block keeps line breaks and tabs) and
+within a line's 256 graphemes or a block's 128 000 characters. Text from
+data, such as a copied clip, is made fit with the SDK's text functions.
 
 A node is an object with the primitive's name as its only key and the
 props as its value. Fields left out take their defaults; a field without

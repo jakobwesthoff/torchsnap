@@ -2,434 +2,372 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Checks a tree of layout primitives, as gadget API 0.12 sends it. The
-//! text is decoded strictly (`decode`), then walked once:
+//! Reads a tree of layout primitives, as gadget API 0.12 sends it: the
+//! JSON text is decoded strictly (`decode`), then walked once. Whatever is
+//! wrong refuses the whole tree with the node's path and the reason, so
+//! the author fixes it where it comes from; nothing is repaired.
 //!
-//! - what the caps bound refuses the tree: its depth, its count of nodes,
-//!   an actionable, list, grid or tab group without a usable key;
-//! - what is data is repaired: keys and texts are cleaned and cut, the
-//!   children of a container beyond the cap are cut, and each primitive's
-//!   own `check` puts its values back inside their bounds;
-//! - the rules that need the tree around a node: a tab group inside a tab
-//!   group is refused, a tab group without an actionable draws as its
-//!   child, a spin that turns no icon draws its child still, a view has
-//!   one overlay and one `div` scrolled from the search field, a key used
-//!   by an earlier sibling drops its node, and an image past the 256th
-//!   keeps an empty box.
-//!
-//! The cap on markdown links is the renderer's: it draws the links past
-//! `Caps::markdown_links` as text.
+//! The walk refuses a tree that nests deeper or holds more nodes,
+//! children, items, sections or images than the caps allow; a key that is
+//! blank, too long, holds control characters or is used by an earlier
+//! sibling; a text with control characters or longer than a line or a
+//! block may be; a value outside its bounds (each primitive's `check`);
+//! and what breaks a rule about the nodes around it: a tab group or an
+//! actionable inside one of its own kind, a tab group without an
+//! actionable, a spin around anything but an icon, a second overlay, a
+//! second `div` scrolled from the search field.
 
 use std::collections::HashSet;
 
 use torchsnap_gadget_ui::model::{clean_block_text, clean_text, cut_graphemes};
 use torchsnap_gadget_ui::wire::TreeJson;
-use torchsnap_ui_kit::primitives::Section;
+use torchsnap_ui_kit::primitives::Alt;
 use torchsnap_ui_kit::tokens::Animation;
 use torchsnap_ui_kit::{Node, Report};
 
 use crate::decode::decode;
-use crate::report::{Caps, Checked, DiagnosticKind, Diagnostics, Refusal, RefusalKind};
-use crate::validate::{cut_block, node_path, too_deep, usable_key};
+use crate::report::{Caps, Refusal, RefusalKind};
+use crate::validate::{node_path, too_deep, usable_key};
+
+/// The most images one tree shows, the cap of API 0.11's image nodes.
+const MAX_IMAGES: usize = 256;
 
 /// Decodes and checks the tree of primitives `tree`, whose root is named
 /// `root` in a refusal, such as "view".
-pub fn check_primitives(
-    tree: &TreeJson,
-    root: &str,
-    caps: &Caps,
-) -> Result<Checked<Node<String>>, Refusal> {
+pub fn check_primitives(tree: &TreeJson, root: &str, caps: &Caps) -> Result<Node<String>, Refusal> {
     let node: Node<String> = decode(tree, root, caps)?;
     let mut walk = Walk {
         caps,
-        diagnostics: Diagnostics::default(),
         nodes: 0,
+        images: 0,
         overlay: false,
         scroll_from_field: false,
-        images: 0,
     };
-    let checked = walk
-        .node(node, None, 0, 0, false, &mut HashSet::new())?
-        .unwrap_or_else(empty_div);
-    Ok(walk.diagnostics.finish(checked))
+    walk.node(&node, None, 0, 0, Within::default(), &mut HashSet::new())?;
+    Ok(node)
 }
 
-/// What stands where a node was dropped and something must stand.
-fn empty_div() -> Node<String> {
-    Node::Div(torchsnap_ui_kit::primitives::DivProps::default())
+fn refuse(kind: RefusalKind, path: &str, reason: impl std::fmt::Display) -> Refusal {
+    Refusal {
+        kind,
+        detail: format!("{path}: {reason}"),
+    }
 }
 
-/// What stands where an image past [`MAX_IMAGES`] was: a box that fills
-/// its place as the image would.
-fn empty_box() -> Node<String> {
-    use torchsnap_ui_kit::primitives::{DivProps, Sizing};
-    use torchsnap_ui_kit::{Dimensions, Size};
-    Node::Div(DivProps {
-        sizing: Sizing {
-            size: Dimensions {
-                width: Size::Fraction(1.0),
-                height: Size::Fraction(1.0),
-            },
-            ..Sizing::default()
-        },
-        ..DivProps::default()
-    })
-}
-
-fn refuse(kind: RefusalKind, detail: String) -> Refusal {
-    Refusal { kind, detail }
+/// Whether the walk is inside a tab group or an actionable, which may not
+/// hold one of their own kind.
+#[derive(Debug, Clone, Copy, Default)]
+struct Within {
+    tabgroup: bool,
+    actionable: bool,
 }
 
 struct Walk<'a> {
     caps: &'a Caps,
-    diagnostics: Diagnostics,
     nodes: usize,
-    /// Whether the walk kept an overlay already.
-    overlay: bool,
-    /// Whether the walk kept a `div` scrolled from the search field.
-    scroll_from_field: bool,
-    /// How many images the walk met.
     images: usize,
+    /// Whether the walk met an overlay already.
+    overlay: bool,
+    /// Whether the walk met a `div` scrolled from the search field.
+    scroll_from_field: bool,
 }
 
-/// The most images one tree shows; each one past it keeps its place as an
-/// empty box. The same cap as API 0.11's image nodes.
-const MAX_IMAGES: usize = 256;
-
 impl Walk<'_> {
-    /// Checks `node` at `position` below `parent` and gives back what
-    /// stands in its place: the node repaired, its child for a wrapper that
-    /// is ignored, or nothing for a node that is dropped.
+    /// Checks `node` at `position` below `parent`; `siblings` holds the
+    /// keys of the siblings before it.
     fn node(
         &mut self,
-        mut node: Node<String>,
+        node: &Node<String>,
         parent: Option<&str>,
         position: usize,
         depth: usize,
-        in_tabgroup: bool,
+        within: Within,
         siblings: &mut HashSet<String>,
-    ) -> Result<Option<Node<String>>, Refusal> {
+    ) -> Result<(), Refusal> {
         self.nodes += 1;
+        let at = node_path(parent, None, position);
         if self.nodes > self.caps.nodes {
             return Err(refuse(
                 RefusalKind::TooManyNodes,
+                &at,
                 format!("the tree holds more than {} nodes", self.caps.nodes),
             ));
         }
-        let key = self.key(&mut node, parent, position)?;
-        let path = node_path(parent, key.as_deref(), position);
-        if let Some(key) = &key
-            && !siblings.insert(key.clone())
-        {
-            self.diagnostics.push(
-                DiagnosticKind::DuplicateKey,
-                &path,
-                format!("the key {key:?} is used by an earlier sibling, the node is dropped"),
-            );
-            return Ok(None);
-        }
+        let path = match node.key() {
+            None => at,
+            Some(key) => self.key(key, parent, position, siblings, &at)?,
+        };
         if depth > self.caps.depth {
             return Err(too_deep(&path, depth, self.caps));
         }
-        self.texts(&mut node, &path);
-
+        self.texts(node, &path)?;
         let mut report = Report::new();
         node.check(&mut report);
-        for problem in report.into_problems() {
-            self.diagnostics.push(
-                DiagnosticKind::BadPropertyValue,
+        if let Some(problem) = report.into_problems().into_iter().next() {
+            return Err(refuse(
+                RefusalKind::BadValue,
                 &path,
                 format!("{}: {}", problem.field, problem.message),
-            );
+            ));
         }
 
         let below = depth + 1;
-        let node = match node {
-            Node::Div(mut div) => {
+        match node {
+            Node::Div(div) => {
                 if div.scroll_from_field {
                     if self.scroll_from_field {
-                        self.diagnostics.push(
-                            DiagnosticKind::MisplacedKind,
+                        return Err(refuse(
+                            RefusalKind::MisplacedKind,
                             &path,
-                            "a second div scrolled from the search field; ignored",
-                        );
-                        div.scroll_from_field = false;
+                            "a second div with scroll_from_field: the search field scrolls one",
+                        ));
                     }
                     self.scroll_from_field = true;
                 }
-                if div.children.len() > self.caps.container_children {
-                    self.diagnostics.push(
-                        DiagnosticKind::ChildrenCut,
-                        &path,
-                        format!("children cut at {}", self.caps.container_children),
-                    );
-                    div.children.truncate(self.caps.container_children);
-                }
-                div.children = self.children(div.children, &path, below, in_tabgroup)?;
-                Node::Div(div)
+                list(
+                    div.children.len(),
+                    self.caps.container_children,
+                    &path,
+                    "children",
+                )?;
+                self.children(&div.children, &path, below, within)
             }
-            Node::VirtualList(mut list) => {
-                self.cut_items(&mut list.rows, &mut list.sections, &path);
-                list.rows = self.children(list.rows, &path, below, in_tabgroup)?;
-                list.placeholder = self.required(list.placeholder, &path, below, in_tabgroup)?;
-                Node::VirtualList(list)
+            Node::VirtualList(virtual_list) => {
+                list(virtual_list.rows.len(), self.caps.items, &path, "rows")?;
+                list(
+                    virtual_list.sections.len(),
+                    self.caps.sections,
+                    &path,
+                    "sections",
+                )?;
+                self.children(&virtual_list.rows, &path, below, within)?;
+                self.only_child(&virtual_list.placeholder, &path, below, within)
             }
-            Node::VirtualGrid(mut grid) => {
-                self.cut_items(&mut grid.cells, &mut grid.sections, &path);
-                grid.cells = self.children(grid.cells, &path, below, in_tabgroup)?;
-                grid.placeholder = self.required(grid.placeholder, &path, below, in_tabgroup)?;
-                Node::VirtualGrid(grid)
+            Node::VirtualGrid(grid) => {
+                list(grid.cells.len(), self.caps.items, &path, "cells")?;
+                list(grid.sections.len(), self.caps.sections, &path, "sections")?;
+                self.children(&grid.cells, &path, below, within)?;
+                self.only_child(&grid.placeholder, &path, below, within)
             }
-            Node::Actionable(mut actionable) => {
-                actionable.child = self.required(actionable.child, &path, below, in_tabgroup)?;
-                Node::Actionable(actionable)
-            }
-            Node::Tabgroup(group) => {
-                if in_tabgroup {
+            Node::Actionable(actionable) => {
+                if within.actionable {
                     return Err(refuse(
                         RefusalKind::MisplacedKind,
-                        format!("{path}: a tabgroup inside a tabgroup"),
+                        &path,
+                        "an actionable inside an actionable: a click would run both",
                     ));
                 }
-                let mut group = *group;
-                group.child = self.required(group.child, &path, below, true)?;
-                if !holds_actionable(&group.child) {
-                    self.diagnostics.push(
-                        DiagnosticKind::EmptyGroup,
-                        &path,
-                        "a tabgroup holds no actionable; it draws as its child",
-                    );
-                    return Ok(Some(group.child));
-                }
-                Node::Tabgroup(Box::new(group))
+                let within = Within {
+                    actionable: true,
+                    ..within
+                };
+                self.only_child(&actionable.child, &path, below, within)
             }
-            Node::Overlay(mut overlay) => {
-                if self.overlay {
-                    self.diagnostics.push(
-                        DiagnosticKind::MisplacedKind,
+            Node::Tabgroup(group) => {
+                if within.tabgroup {
+                    return Err(refuse(
+                        RefusalKind::MisplacedKind,
                         &path,
-                        "a second overlay; dropped, one is open at a time",
-                    );
-                    return Ok(None);
+                        "a tabgroup inside a tabgroup",
+                    ));
+                }
+                if !holds_actionable(&group.child) {
+                    return Err(refuse(
+                        RefusalKind::MisplacedKind,
+                        &path,
+                        "a tabgroup holds no actionable",
+                    ));
+                }
+                let within = Within {
+                    tabgroup: true,
+                    ..within
+                };
+                self.only_child(&group.child, &path, below, within)
+            }
+            Node::Overlay(overlay) => {
+                if self.overlay {
+                    return Err(refuse(
+                        RefusalKind::MisplacedKind,
+                        &path,
+                        "a second overlay: one is open at a time",
+                    ));
                 }
                 self.overlay = true;
-                overlay.child = self.required(overlay.child, &path, below, in_tabgroup)?;
-                Node::Overlay(overlay)
+                self.only_child(&overlay.child, &path, below, within)
             }
-            Node::Animate(mut animate) => {
-                animate.child = self.required(animate.child, &path, below, in_tabgroup)?;
+            Node::Animate(animate) => {
                 if animate.animation == Animation::Spin && !matches!(animate.child, Node::Icon(_)) {
-                    self.diagnostics.push(
-                        DiagnosticKind::MisplacedKind,
+                    return Err(refuse(
+                        RefusalKind::MisplacedKind,
                         &path,
-                        "a spin turns only an icon; its child draws still",
-                    );
-                    return Ok(Some(animate.child));
+                        "a spin turns only an icon",
+                    ));
                 }
-                Node::Animate(animate)
+                self.only_child(&animate.child, &path, below, within)
             }
             Node::Image(_) => {
                 self.images += 1;
                 if self.images > MAX_IMAGES {
-                    if self.images == MAX_IMAGES + 1 {
-                        self.diagnostics.push(
-                            DiagnosticKind::BadPropertyValue,
-                            &path,
-                            format!("a tree shows {MAX_IMAGES} images, the rest keep an empty box"),
-                        );
-                    }
-                    return Ok(Some(empty_box()));
+                    return Err(refuse(
+                        RefusalKind::TooManyImages,
+                        &path,
+                        format!("a tree shows at most {MAX_IMAGES} images"),
+                    ));
                 }
-                node
+                Ok(())
             }
-            leaf => leaf,
-        };
-        Ok(Some(node))
+            Node::Text(_) | Node::Time(_) | Node::Icon(_) | Node::Markdown(_) => Ok(()),
+        }
+    }
+
+    /// The node's key is fit to identify it: 1 to `key_bytes` bytes, not
+    /// blank, without control characters, and not taken by an earlier
+    /// sibling. Gives the node's path.
+    fn key(
+        &self,
+        key: &str,
+        parent: Option<&str>,
+        position: usize,
+        siblings: &mut HashSet<String>,
+        at: &str,
+    ) -> Result<String, Refusal> {
+        let usable = (key.len() <= self.caps.raw_key_bytes)
+            .then(|| usable_key(key, self.caps))
+            .flatten()
+            .filter(|cleaned| cleaned == key);
+        if usable.is_none() {
+            return Err(refuse(
+                RefusalKind::MissingKey,
+                at,
+                format!(
+                    "a key is 1 to {} bytes, not blank, without control characters",
+                    self.caps.key_bytes
+                ),
+            ));
+        }
+        let path = node_path(parent, Some(key), position);
+        if !siblings.insert(key.to_owned()) {
+            return Err(refuse(
+                RefusalKind::DuplicateKey,
+                &path,
+                format!("the key {key:?} is used by an earlier sibling"),
+            ));
+        }
+        Ok(path)
     }
 
     fn children(
         &mut self,
-        children: Vec<Node<String>>,
+        children: &[Node<String>],
         parent: &str,
         depth: usize,
-        in_tabgroup: bool,
-    ) -> Result<Vec<Node<String>>, Refusal> {
-        let mut kept = Vec::with_capacity(children.len());
+        within: Within,
+    ) -> Result<(), Refusal> {
         let mut keys = HashSet::new();
-        for (position, child) in children.into_iter().enumerate() {
-            if let Some(child) =
-                self.node(child, Some(parent), position, depth, in_tabgroup, &mut keys)?
-            {
-                kept.push(child);
-            }
+        for (position, child) in children.iter().enumerate() {
+            self.node(child, Some(parent), position, depth, within, &mut keys)?;
         }
-        Ok(kept)
+        Ok(())
     }
 
-    /// The one child a primitive cannot do without. A dropped one, a
-    /// second overlay, leaves an empty `div` in its place.
-    fn required(
+    fn only_child(
         &mut self,
-        child: Node<String>,
+        child: &Node<String>,
         parent: &str,
         depth: usize,
-        in_tabgroup: bool,
-    ) -> Result<Node<String>, Refusal> {
-        Ok(self
-            .node(
-                child,
-                Some(parent),
-                0,
-                depth,
-                in_tabgroup,
-                &mut HashSet::new(),
-            )?
-            .unwrap_or_else(empty_div))
+        within: Within,
+    ) -> Result<(), Refusal> {
+        self.node(child, Some(parent), 0, depth, within, &mut HashSet::new())
     }
 
-    /// The window and the sections of a collection, cut at the caps.
-    fn cut_items(
-        &mut self,
-        items: &mut Vec<Node<String>>,
-        sections: &mut Vec<Section>,
-        path: &str,
-    ) {
-        if items.len() > self.caps.items {
-            self.diagnostics.push(
-                DiagnosticKind::ChildrenCut,
-                path,
-                format!("items cut at {}", self.caps.items),
-            );
-            items.truncate(self.caps.items);
-        }
-        if sections.len() > self.caps.sections {
-            self.diagnostics.push(
-                DiagnosticKind::SectionsMerged,
-                path,
-                format!("sections cut at {}", self.caps.sections),
-            );
-            sections.truncate(self.caps.sections);
-        }
-    }
-
-    /// The node's key, cleaned. A primitive that keeps state by its key
-    /// cannot do without one, so an unusable key refuses the tree; any
-    /// other key that is unusable is dropped.
-    fn key(
-        &mut self,
-        node: &mut Node<String>,
-        parent: Option<&str>,
-        position: usize,
-    ) -> Result<Option<String>, Refusal> {
-        let (key, required): (&mut String, bool) = match node {
-            Node::Div(div) => match &mut div.key {
-                Some(key) => (key, false),
-                None => return Ok(None),
-            },
-            Node::VirtualList(list) => (&mut list.key, true),
-            Node::VirtualGrid(grid) => (&mut grid.key, true),
-            Node::Actionable(actionable) => (&mut actionable.key, true),
-            Node::Tabgroup(group) => (&mut group.key, true),
-            _ => return Ok(None),
-        };
-        let raw_too_long = key.len() > self.caps.raw_key_bytes;
-        match (!raw_too_long)
-            .then(|| usable_key(key, self.caps))
-            .flatten()
-        {
-            Some(cleaned) => {
-                *key = cleaned.clone();
-                Ok(Some(cleaned))
-            }
-            None if required => Err(refuse(
-                RefusalKind::MissingKey,
-                format!(
-                    "{}: no usable key: 1 to {} bytes, not blank",
-                    node_path(parent, None, position),
-                    self.caps.key_bytes
-                ),
-            )),
-            None => {
-                let at = node_path(parent, None, position);
-                self.diagnostics.push(
-                    DiagnosticKind::KeyRejected,
-                    &at,
-                    format!(
-                        "the key is not 1 to {} bytes or is blank; dropped",
-                        self.caps.key_bytes
-                    ),
-                );
-                if let Node::Div(div) = node {
-                    div.key = None;
-                }
-                Ok(None)
-            }
-        }
-    }
-
-    /// Cleans the texts of `node`: a line where one line is meant, block
-    /// text where a text may break.
-    fn texts(&mut self, node: &mut Node<String>, path: &str) {
+    /// The texts of `node` are fit to show: lines and blocks without
+    /// control characters (a block keeps line breaks and tabs) and within
+    /// their lengths.
+    fn texts(&self, node: &Node<String>, path: &str) -> Result<(), Refusal> {
+        let line = |text: &str, field: &str| self.line(text, path, field);
         match node {
-            Node::Text(text) => text.text = self.block(&text.text, path),
-            Node::Markdown(markdown) => markdown.source = self.block(&markdown.source, path),
-            Node::Icon(icon) => {
-                if let Some(label) = &mut icon.label {
-                    *label = self.line(label, path);
-                }
-            }
-            Node::Image(image) => {
-                if let torchsnap_ui_kit::primitives::Alt::Text(text) = &mut image.alt {
-                    *text = self.line(text, path);
-                }
-            }
-            Node::VirtualList(list) => {
-                list.label = self.line(&list.label, path);
-                for section in &mut list.sections {
-                    section.title = self.line(&section.title, path);
-                }
+            Node::Text(text) => self.block(&text.text, path, "text"),
+            Node::Markdown(markdown) => self.block(&markdown.source, path, "source"),
+            Node::Icon(icon) => icon
+                .label
+                .as_deref()
+                .map_or(Ok(()), |label| line(label, "label")),
+            Node::Image(image) => match &image.alt {
+                Alt::Text(text) => line(text, "alt.text"),
+                Alt::Decorative => Ok(()),
+            },
+            Node::VirtualList(virtual_list) => {
+                line(&virtual_list.label, "label")?;
+                virtual_list
+                    .sections
+                    .iter()
+                    .try_for_each(|section| line(&section.title, "sections.title"))
             }
             Node::VirtualGrid(grid) => {
-                grid.label = self.line(&grid.label, path);
-                for section in &mut grid.sections {
-                    section.title = self.line(&section.title, path);
-                }
+                line(&grid.label, "label")?;
+                grid.sections
+                    .iter()
+                    .try_for_each(|section| line(&section.title, "sections.title"))
             }
-            Node::Actionable(actionable) => actionable.label = self.line(&actionable.label, path),
-            Node::Overlay(overlay) => overlay.label = self.line(&overlay.label, path),
-            Node::Div(_) | Node::Time(_) | Node::Tabgroup(_) | Node::Animate(_) => {}
+            Node::Actionable(actionable) => line(&actionable.label, "label"),
+            Node::Overlay(overlay) => line(&overlay.label, "label"),
+            Node::Div(_) | Node::Time(_) | Node::Tabgroup(_) | Node::Animate(_) => Ok(()),
         }
     }
 
-    fn line(&mut self, raw: &str, path: &str) -> String {
-        let cleaned = clean_text(raw);
-        match cut_graphemes(&cleaned, self.caps.line_graphemes) {
-            Some(cut) => {
-                self.diagnostics.push(
-                    DiagnosticKind::TextCut,
-                    path,
-                    format!("a line is cut at {} graphemes", self.caps.line_graphemes),
-                );
-                cut
-            }
-            None => cleaned,
+    fn line(&self, text: &str, path: &str, field: &str) -> Result<(), Refusal> {
+        if clean_text(text) != text {
+            return Err(refuse(
+                RefusalKind::UnfitText,
+                path,
+                format!("{field} holds control characters"),
+            ));
         }
+        if cut_graphemes(text, self.caps.line_graphemes).is_some() {
+            return Err(refuse(
+                RefusalKind::UnfitText,
+                path,
+                format!(
+                    "{field} is longer than a line's {} graphemes",
+                    self.caps.line_graphemes
+                ),
+            ));
+        }
+        Ok(())
     }
 
-    fn block(&mut self, raw: &str, path: &str) -> String {
-        let cleaned = clean_block_text(raw);
-        match cut_block(&cleaned, self.caps.block_chars) {
-            Some(cut) => {
-                self.diagnostics.push(
-                    DiagnosticKind::TextCut,
-                    path,
-                    format!("block text is cut at {} characters", self.caps.block_chars),
-                );
-                cut
-            }
-            None => cleaned,
+    fn block(&self, text: &str, path: &str, field: &str) -> Result<(), Refusal> {
+        if clean_block_text(text) != text {
+            return Err(refuse(
+                RefusalKind::UnfitText,
+                path,
+                format!("{field} holds control characters"),
+            ));
         }
+        if text.chars().count() > self.caps.block_chars {
+            return Err(refuse(
+                RefusalKind::UnfitText,
+                path,
+                format!(
+                    "{field} is longer than a block's {} characters",
+                    self.caps.block_chars
+                ),
+            ));
+        }
+        Ok(())
     }
+}
+
+/// A list of `length` elements stays within `cap`.
+fn list(length: usize, cap: usize, path: &str, what: &str) -> Result<(), Refusal> {
+    if length > cap {
+        return Err(refuse(
+            RefusalKind::ListTooLong,
+            path,
+            format!("{length} {what}, the limit is {cap}"),
+        ));
+    }
+    Ok(())
 }
 
 /// Whether an actionable stands anywhere below `node`.
@@ -437,7 +375,7 @@ fn holds_actionable(node: &Node<String>) -> bool {
     match node {
         Node::Actionable(_) => true,
         Node::Div(div) => div.children.iter().any(holds_actionable),
-        Node::VirtualList(list) => list.rows.iter().any(holds_actionable),
+        Node::VirtualList(virtual_list) => virtual_list.rows.iter().any(holds_actionable),
         Node::VirtualGrid(grid) => grid.cells.iter().any(holds_actionable),
         Node::Tabgroup(group) => holds_actionable(&group.child),
         Node::Overlay(overlay) => holds_actionable(&overlay.child),
