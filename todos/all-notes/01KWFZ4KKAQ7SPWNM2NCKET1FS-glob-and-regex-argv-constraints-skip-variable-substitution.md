@@ -10,9 +10,9 @@ Permission rules with `${...}` variables in `glob` or `regex` argv constraints n
 
 ## Problem
 
-Read in the code, not reproduced.
+Read in the code, not reproduced; unchanged on R3's branch `rw-r3async` (2026-11-20).
 
-`compile_constraint` in `crates/torchsnap-core/src/wasm/argv_matcher.rs` (around lines 146 to 165 and 191 to 198) substitutes `${...}` path variables for `literal`, `enum` and `path-under` constraints via `resolver.substitute_variables(...)`. It does NOT substitute them for `glob` (around lines 167 to 174) or `regex` (around lines 176 to 189), which are compiled from the raw manifest string.
+`compile_constraint` in `crates/torchsnap-core/src/wasm/argv_matcher.rs` substitutes `${...}` path variables for `literal`, `enum` and `path-under` constraints via `resolver.substitute_variables(...)`. It does NOT substitute them for the `ArgvConstraint::Glob` or `ArgvConstraint::Regex` arms, which are compiled from the raw manifest string.
 
 A gadget author who writes a pattern containing a variable, for example
 
@@ -24,7 +24,7 @@ gets a rule that compiles successfully but can never match. The runtime argv con
 
 ## Impact
 
-Permission rules containing variables in glob or regex patterns are silently dead. The gadget's `command::run` calls fail with `NoMatchingRule` at runtime, with no hint that the pattern text was never substituted. Debugging requires reading host source.
+Permission rules containing variables in glob or regex patterns are silently dead. The gadget's command requests (`command::run_async` in the SDK since R3) fail with `NoMatchingRule` at runtime, with no hint that the pattern text was never substituted. Debugging requires reading host source.
 
 ## Suggested fix
 

@@ -54,7 +54,7 @@ Every capability audited:
   `file_exists` / `metadata` (`FilesystemCap` in `filesystem.rs`), with no write
   path. It cannot write the cache.
 - **sql_storage** exposes arbitrary SQL (`execute`/`query` in the
-  `sql-storage` interface of `torchsnap-gadget.wit`, implemented in
+  `sql-storage` interface of `gadgets/gadget-sdk/wit/deps/host/host.wit`, implemented in
   `storage/sql_storage.rs`). It used to allow `ATTACH DATABASE` to create a
   file at an arbitrary path. ATTACH, DETACH and VACUUM are now denied and
   defensive mode is on (ADR 0065), so SQL no longer writes outside the
@@ -176,6 +176,8 @@ the documented same-user trust assumption. If the RSS and latency budget
 tolerates it, prefer recompile-always, which removes the `unsafe` outright.
 
 ## Key files
+Paths are under `crates/torchsnap-core/src/` (`wasm/runtime/` for the first
+two); every symbol was checked on R3's branch `rw-r3async` (2026-11-20).
 - `engine.rs`, `WasmRuntime::deserialize_component`: the `unsafe` deserialize.
 - `cached_component.rs`, `CachedComponent::first_acquire` (load,
   corrupt-only recompile, directory creation) and `cache_filename`
@@ -184,7 +186,7 @@ tolerates it, prefer recompile-always, which removes the `unsafe` outright.
   gadget-reachable native-subprocess write vector.
 - `caps/filesystem.rs`: read-only fs cap (no write path).
 - `storage/sql_storage.rs` and the `sql-storage` interface in
-  `torchsnap-gadget.wit`: arbitrary SQL, confined to the gadget's own
+  `gadgets/gadget-sdk/wit/deps/host/host.wit`: arbitrary SQL, confined to the gadget's own
   database file by ADR 0065.
 - `Cargo.toml`: blake3 already present (keyed mode is a MAC, no new
   dependency).

@@ -20,8 +20,9 @@ behind a single struct:
    re-registration, `watched_keys` set.
 4. **Settings-change dispatch**: routing `enabled.<id>` and
    `gadgets.<id>.*` changes, driving enable/disable transitions.
-5. **Entry store correlation**: caching search results so
-   `execute()` can pass the full `ScoredEntry` to the gadget.
+5. **Entry store correlation**: keeping the shown results so
+   `execute()` can resolve the action of a stored entry and record its
+   use (`resolve_and_record_use`).
 
 ## Partially addressed
 
@@ -37,6 +38,15 @@ since: `GadgetSlot::submit` owns each gadget's change queue,
 `route_setting_key` and `deliver_setting_change` route a settings key to
 its slot, and `EnableFailures` lives in `crates/torchsnap-core/src/gadget_status.rs`.
 These are free functions and a helper type, not the extraction below.
+
+Step R3 of the GPUI rewrite (branch `rw-r3async`, 2026-11-20) grew the
+struct further: `gadget_host.rs` went from about 5 300 to 6 900 lines.
+New fields hold crash and problem notes and the status announcer
+(`CrashNotes`, `ProblemNotes`, `StatusAnnouncer` in `gadget_status.rs`)
+and the search refresh (`RefreshHub` in `search_refresh.rs`, driven by
+`GadgetHost::refresh_run`); prefix routing gained an owner table
+(`prefix_owners`). Status reporting and refresh are candidates for their
+own types in the same split.
 - Extract `ShortcutManager`, `SearchRouter`, and
   `SettingsDispatcher` as distinct types.
 - `GadgetHost` becomes a thin coordinator that owns the slot

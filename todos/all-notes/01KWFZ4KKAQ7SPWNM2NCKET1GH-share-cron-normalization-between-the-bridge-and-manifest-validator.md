@@ -10,7 +10,9 @@ impact: low
 
 ## Problem
 `WasmGadgetBridge::new` re-parses each task schedule with its own
-inline normalization (`crates/torchsnap-core/src/wasm/bridge.rs:237-253`):
+inline normalization (`WasmGadgetBridge::new` in
+`crates/torchsnap-core/src/wasm/bridge.rs`; still so on R3's branch
+`rw-r3async`, 2026-11-20):
 
 ```rust
 let normalized = format!("0 {} *", task.schedule);
@@ -18,8 +20,9 @@ let schedule = Schedule::from_str(&normalized)...
 ```
 
 This duplicates `manifest::tasks::parse_cron_schedule`
-(`manifest/tasks.rs:71-99`), which performs the identical
-wrapping plus the friendly field-count pre-check. The two copies
+(`wasm/manifest/tasks.rs`), which performs the identical
+wrapping plus the friendly field-count pre-check
+(`ScheduleError::FieldCount`). The two copies
 must stay in sync. Any fix to the normalization, such as the
 POSIX/Quartz weekday remap (see the Relations section), has to
 land in both, and missing one produces schedules that validate
@@ -38,4 +41,4 @@ parse entirely.
 
 ## Relations
 
-- Relates to: [Verify POSIX-vs-Quartz weekday numbering in task schedules](01KWFZ4KKAQ7SPWNM2NCKET1G5-verify-posix-vs-quartz-weekday-numbering-in-task-schedules.md), the weekday remap would have to land in both copies
+- Relates to: [Task schedules read the weekday field with Quartz numbering instead of POSIX](01KWFZ4KKAQ7SPWNM2NCKET1G5-task-schedules-read-the-weekday-field-with-quartz-numbering-instead-of.md), the weekday remap would have to land in both copies

@@ -10,8 +10,9 @@ The bridge builds its `SqlConfig` with a `migrations` list that is always empty,
 
 ## Problem
 `WasmGadgetBridge::new` builds its `SqlConfig` with an
-always-empty migrations vector
-(`crates/torchsnap-core/src/wasm/bridge.rs:255-263`):
+always-empty migrations vector (`WasmGadgetBridge::new` in
+`crates/torchsnap-core/src/wasm/bridge.rs`; still so on R3's branch
+`rw-r3async`, 2026-11-20):
 
 ```rust
 let sql_config = match manifest.storage.as_ref().and_then(|s| s.sql.as_ref()) {
@@ -25,13 +26,14 @@ let sql_config = match manifest.storage.as_ref().and_then(|s| s.sql.as_ref()) {
 
 The real migration contents travel through
 `cap_requests_from_manifest` → `CapRequest::SqlStorage`
-(`bridge.rs:179-205`). The bridge-held `SqlConfig` is, per its
-own comment (`:255-256`), only "used by test helpers that verify
-SQL lifecycle" (`sql_config_for_tests`, `:780-783`). The
+(`bridge.rs`). The bridge-held `SqlConfig` is, per its
+own comment, only "used by test helpers that verify
+SQL lifecycle" (`sql_config_for_tests`). The
 `migrations` field of `SqlConfig::Configured`
-(`runtime/host/sql.rs:29-35`) is therefore dead data with a
+(`wasm/runtime/host/sql.rs`) is therefore dead data with a
 misleading name: it always says "no migrations" even for gadgets
-that declare some.
+that declare some. Both fields carry `#[allow(dead_code)]` there,
+which the project's rule against silencing lints also wants gone.
 
 There is also a second copy of the db-path convention here:
 `gadget_data.join("sql").join("storage.sqlite3")` must match

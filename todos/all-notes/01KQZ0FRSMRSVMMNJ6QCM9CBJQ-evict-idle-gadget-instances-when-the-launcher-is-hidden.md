@@ -2,6 +2,7 @@
 title: "Evict idle gadget instances when the launcher is hidden"
 kind: improvement
 component: gadget-host
+status: needs-discussion
 impact: low
 tags: [memory]
 ---
@@ -36,69 +37,51 @@ when the launcher is shown. Re-instantiation is cheap (1 to 5 ms per gadget)
 since `CachedComponent.acquire()` re-deserializes from the cache file and
 `WasmRuntime::instantiate()` is just linker + Store construction.
 
-## Design
+## What changed with the async runtime (2026-11-20)
 
-### API
+The design below this todo first carried predates steps R1 and R3 of
+the GPUI rewrite's gadget rebuild (R3 on branch `rw-r3async`). Since
+then an instance holds more than the store:
 
-Add to `WasmGadgetBridge` (not the `Gadget` trait, since this is WASM-specific):
+- the gadget's own state: R1's SDK keeps the gadget's model in guest
+  memory (`Gadget` trait in `gadgets/gadget-sdk/src/gadget.rs`), and R3's
+  executor keeps its tasks there (`gadgets/gadget-sdk/src/executor.rs`);
+- the requests it started (`RequestTable`, one per instance,
+  `wasm/runtime/requests.rs`) and the timers it subscribed to
+  (`wasm/timer_set.rs`);
+- the lane its events queue on (`wasm/runtime/lane.rs`), held until the
+  first `update` after `describe` (`InstanceSlot` in `wasm/bridge.rs`).
 
-```rust
-fn evict_instance(&self);
-```
+Dropping the store therefore loses the model, cancels the gadget's
+requests and stops its timers. A re-created instance is a fresh start
+(`start`, `describe`, a first `update`), not a resume; the old
+`set_settings`/`set_frecency`/... setters this todo named are gone (the
+capabilities arrive through `ProvisionedCaps` at instantiation). The
+only gadgets that could be evicted without a visible change are those
+that hold no model state worth keeping and have no task, request or
+timer outstanding, and the host cannot tell the first from outside.
 
-Distinct from `disable()`: `disable()` tears down the full gadget lifecycle
-(clears all capability state, stops scheduler, calls guest `disable()` export,
-releases compiled component). `evict_instance()` only drops the `Store` for
-memory reclamation. On next `search()` / `entries()` / `execute()`,
-`ensure_instance()` re-creates it with the same capability state.
+## Open question for Jakob
 
-### Re-enable path
-
-`ensure_instance()` already creates a fresh instance when the slot is empty.
-The challenge is re-applying all capability state that `enable()` stashes onto
-`GadgetState`:
-- `set_settings` / `set_frecency` / `set_gadget_source` / `set_path_context`
-- `set_sql_storage` (re-open or re-attach the SQLite handle)
-- `set_clipboard_writer` / `set_opener_writer` / etc.
-- `set_fs_allowlist` / `set_http_client` / `set_command_rules`
-- `set_website_metadata`
-
-Most handles are retained on bridge fields. The key question is whether
-`enable()` can be factored into "full enable" (first time, runs guest
-`enable()` export) vs "warm re-instantiate" (re-apply capability state, skip
-guest `enable()` since the gadget was never logically disabled).
-
-### Scheduler interaction
-
-Gadgets with `[[tasks]]` in their manifest must keep their instance alive
-regardless of launcher visibility, because the scheduler needs to call
-`run_task`. The eviction must skip gadgets with active schedulers.
-
-### Where to hook the launcher lifecycle
-
-- **Dismiss**: `hide_launcher()` in `lib.rs` calls into `GadgetHost` to
-  evict idle instances.
-- **Show**: `toggle_launcher_window` / global shortcut handler re-instantiates
-  before the frontend sends the first query.
+Is idle eviction still wanted? Options: drop it (the saving was put at
+5 to 7 MB across all gadgets); evict only gadgets that opt in through
+the manifest or the SDK and accept a fresh start; or evict only
+gadgets with nothing outstanding and document that their in-memory
+state is lost on hide.
 
 ## Key files
 
-- `crates/torchsnap-core/src/wasm/bridge.rs`: add `evict_instance()`, factor `enable()`
-  capability-stashing into a reusable path.
-- `crates/torchsnap-core/src/gadget_host.rs`: add method to evict/warm all WASM instances.
-- `crates/torchsnap-app/src/windows/launcher/mod.rs`: hook eviction/warm-up into launcher lifecycle.
-
-## Tests
-
-- `evict_instance()` drops the Store (strong count goes to 0).
-- `ensure_instance()` after eviction produces a working instance with all
-  capabilities re-applied.
-- Gadgets with active schedulers are not evicted.
-- Search after eviction + re-instantiation returns correct results.
-- Benchmark re-instantiation latency per gadget.
+- `crates/torchsnap-core/src/wasm/bridge.rs`: `ensure_instance`,
+  `release_component`, `disable_by` (the teardown an eviction would
+  share).
+- `crates/torchsnap-core/src/gadget_host.rs`: a host method to evict
+  WASM instances.
+- `crates/torchsnap-app/src/windows/launcher/session.rs` (`dismiss`):
+  where the launcher's dismiss would call it.
 
 ## Priority
 
-Low: idle RSS is already ~52 MB after the compile cache. This would reclaim
-the remaining per-instance Store overhead (~5 to 7 MB across all gadgets), trading
-a small latency bump on launcher show for lower idle memory.
+Low: idle RSS is already ~52 MB after the compile cache (the number
+predates the GPUI rewrite). This would reclaim the remaining
+per-instance Store overhead (~5 to 7 MB across all gadgets), trading a
+fresh start on launcher show for lower idle memory.

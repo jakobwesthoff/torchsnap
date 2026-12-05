@@ -2,7 +2,7 @@
 title: "Support gadget-bundled executables"
 kind: feature
 component: gadget-host
-status: blocked
+status: needs-discussion
 tags: [security, macos, capabilities]
 ---
 # Support gadget-bundled executables
@@ -15,7 +15,10 @@ Bundled executables let gadgets ship narrow, purpose-built tools (a Rust binary 
 
 ## What's missing for bundled executables
 
-1. **Archive format honours executable bits.** The `.torchsnap` archive format and its extraction code path must preserve and apply Unix file modes on extract. Extraction may strip modes today; this needs verification and a fix.
+1. **Archive format honours executable bits.** The `.torchsnap` archive must keep the executable bit and the extraction must apply it. Checked on 2026-11-20:
+   - Packaging keeps it. The `package-gadget` recipe (`just/gadgets.just`) packs with `zip -r`; macOS's Info-ZIP `zip` 3.0 records each file's Unix mode (`zipinfo` shows `-rwxr-xr-x  3.0 unx` for a 0755 file packed that way, and `-rw-r--r--` for the files of the bundled archives). The mode comes from the file on disk, so a helper in the repository needs its executable bit tracked by git.
+   - The host extracts nothing today. An installed archive is copied as a whole (`gadget_install/archive_ops.rs`, `publish_fresh`, `publish_replace`), and `ArchiveSource` (`crates/torchsnap-core/src/wasm/source.rs`) reads entries out of the zip with `by_name`. The extraction this item needs is new code.
+   - The `zip` crate in `Cargo.lock` (9.6.0) applies Unix modes on extract: `ZipArchive::extract` (`src/read/extract.rs`) sets each entry's permissions after its children. Whether it masks setuid, setgid and group or other write bits is not checked; for an untrusted archive the extraction should apply only a masked mode (for example `& 0o755`), with a test that a 4755 entry lands as 0755.
 2. **`binary` field accepts `${gadget-archive}/...` paths.** The manifest parser must canonicalize the path against the gadget's archive root (using the same lexical and canonicalize idiom as `path-under` constraints) and verify at gadget load time that the binary exists and is marked executable. Reject loudly if not.
 3. **Cross-platform binary selection.** Gadgets shipping bundled binaries need per-platform builds. Two patterns to choose between:
    - **Manifest-level platform tables**: separate `[[permissions.command]]` entries per platform, with the host picking the matching one at load time.
@@ -25,14 +28,14 @@ Bundled executables let gadgets ship narrow, purpose-built tools (a Rust binary 
 
 ## Out of scope
 
-- General read and write filesystem access for gadgets. Bundled binaries read their own argv inputs via normal `command::run`. Gadgets gain no new filesystem capabilities through this work.
-- Dynamically downloaded binaries. The bundled binary must come from the gadget archive (signed and consented to as part of the gadget install flow). A gadget that pulls an executable down at runtime via `http::fetch` and tries to run it must remain *not* possible.
+- General read and write filesystem access for gadgets. Bundled binaries read their own argv inputs through the normal command request (`command::run_async` in the SDK since step R3 of the GPUI rewrite removed the blocking `command::run`). Gadgets gain no new filesystem capabilities through this work.
+- Dynamically downloaded binaries. The bundled binary must come from the gadget archive (signed and consented to as part of the gadget install flow). A gadget that pulls an executable down at runtime via `http::fetch_async` and tries to run it must remain *not* possible.
 
-## Prerequisites and follow-on work
+## Follow-on work
 
-- An audit of archive-format mode preservation must come before item 1 above.
 - Enables gadgets that ship purpose-built tools rather than relying on system-installed binaries.
 
-## Relations
+## Open questions for Jakob
 
-- Depends on: [Check whether gadget archives keep Unix file modes from packaging to extraction](01M4HKABQ31HQ1QBM1YNAVX2BS-check-whether-gadget-archives-keep-unix-file-modes-from-packaging-to.md)
+- Item 3: platform tables in the manifest, or path templating with platform tokens? It shapes the manifest's `binary` field and `[[permissions.command]]`.
+- Item 5: ad-hoc signing by the gadget author at build time, or signing by the host on extraction?

@@ -2,22 +2,22 @@
 title: "Configure a priority order for gadgets that claim inline UI"
 kind: feature
 component: gadget-host
+status: needs-discussion
 origin: discussion
 ---
 # Configure a priority order for gadgets that claim inline UI
 
-Several query gadgets can claim the single inline slot, and the host resolves a conflict by first-registered-wins. That rule is arbitrary and not under the user's control. A configurable priority order fixes this, and it should be designed together with the deferred prefix conflict resolution, which needs the same general gadget priority system.
+Several query gadgets can claim the single inline slot, and the host resolved a conflict by first-registered-wins, an arbitrary rule outside the user's control. This todo asked for a configurable priority order, shared with the prefix conflict resolution, which needs the same kind of gadget priority. Both conflicts now get fixed rules from the GPUI rewrite's gadget rebuild, so what is left is whether a user-configured order is still wanted on top of them.
 
-## Problem
+## What the rebuild decides
 
-When multiple query gadgets return `SearchResponse::InlineUI` for the same query (no-prefix path), only one inline slot is available. Currently resolved by first-registered-wins, which is arbitrary and not user-controllable.
+- **Inline conflicts (step U3, "Show a gadget-drawn inline view above the results and give the calculator its answer back").** At most one inline per result list; the inline with the highest score wins (0 to 1 000), ties go to gadgets listed in `gadgets/bundled.toml` first, then by gadget id; a gadget without the `inline-view` permission is dropped. The "first gadget to finish" rule in `gadget_host.rs` goes away with U3. Decided by the lead on 2026-11-20 (architecture L2, review change F13). On the base and on R3's branch `rw-r3async`, no WASM gadget can send an inline at all (the `InlineUI` variant stays in core, `crates/torchsnap-core/src/commands/types.rs`, but nothing produces it since `bf37f157`).
+- **Prefix conflicts (step R3, branch `rw-r3async`, 2026-11-20).** `prefix_owners` in `crates/torchsnap-core/src/gadget_host.rs` gives a prefix that two gadgets claim to the bundled gadget, else to the one that started first, else by slot order.
 
-## Proposal
+## Open question for Jakob
 
-Add a configurable priority order in settings for all gadgets that provide inline UI. The host consults this order when multiple gadgets claim inline for the same query, and the highest-priority gadget wins.
-
-The deferred prefix conflict resolution needs a general gadget priority system that the user can configure, too. Both should share that system.
+Is a user-configurable priority still wanted on top of these rules, for inlines, prefixes or both? If yes: one order shared by both (as this todo proposed), shown in Settings, consulted before the score for inlines and before the bundled-first rule for prefixes. If no: close this todo.
 
 ## Context
 
-Decided during calculator gadget planning. Currently only the calculator gadget uses `InlineUI`, so first-wins is sufficient. This becomes relevant once a second inline-capable gadget is added.
+Decided during calculator gadget planning: only the calculator used `InlineUI`, so first-wins was enough until a second inline-capable gadget exists.

@@ -50,14 +50,22 @@ pool.table_elements(10_000);
 ```
 
 The exact numbers need empirical tuning against the current gadget set.
+They also have to agree with the per-store memory budget step U2 added
+(`GuestLimiter` and `memory_bytes`, 256 MiB by default, in
+`crates/torchsnap-core/src/wasm/runtime/limits.rs`, ADR 0118): a pool
+whose `max_memory_size` is below the budget refuses growth the limiter
+would allow, and the bounds tests (`wasm/runtime/bounds_tests.rs`) pin
+the limiter's numbers.
 
 ### Impact on existing code
 
-- `WasmRuntime::instantiate()`: no changes needed. `Store::new()` and
-  `Gadget::instantiate()` automatically use the pooling allocator when
-  configured on the `Engine`.
-- `WasmGadgetBridge::disable()`: dropping the `Store` returns the instance
+- `WasmRuntime::instantiate()`: no changes needed. `Store::new()` and the
+  generated bindings' instantiation automatically use the pooling allocator
+  when configured on the `Engine`.
+- `WasmGadgetBridge::disable_by()`: dropping the `Store` returns the instance
   slot to the pool instead of freeing to the OS. Re-enabling reuses a slot.
+  A store left behind by a call that ignored the cut (R3, ADR 0119) keeps its
+  slot until that call ends.
 - The pooling allocator uses `mmap` + `mprotect` to reserve virtual address
   space up front. On macOS this is cheap (virtual != physical).
 
@@ -70,8 +78,10 @@ size (32) should be well above the current gadget count (7 built-in + WASM).
 
 - `crates/torchsnap-core/src/wasm/runtime/engine.rs`: `WasmRuntime::new()`. The only file
   that needs structural changes.
-- `crates/torchsnap-core/Cargo.toml`: verify the `wasmtime` feature flags. The pooling
-  allocator may need the `pooling-allocator` feature (check wasmtime 43 docs).
+- `crates/torchsnap-core/Cargo.toml`: wasmtime 49 is built with
+  `default-features = false` and only `component-model` and `winch`, so the
+  `pooling-allocator` feature (a default feature of wasmtime) is off and has to
+  be added; checked on R3's branch `rw-r3async` (2026-11-20).
 
 ## Tests
 

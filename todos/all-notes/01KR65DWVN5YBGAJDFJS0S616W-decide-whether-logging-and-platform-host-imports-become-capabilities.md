@@ -17,9 +17,12 @@ host imports without native gadget equivalents.
 As part of the unified capability system, evaluate whether these should
 become proper cap types:
 
-- **Logging**: structured log output. Currently WASM-only (`LogLevel`,
-  span management). Native gadgets use `eprintln!` directly. A `LoggingCap`
-  could give native gadgets structured logging too.
+- **Logging**: structured log output. Currently WASM-only (`LogLevel`
+  and fields; spans are gone since ADR 0084). Native gadgets use the
+  `log` crate (`log::warn!` in `gadgets/clipboard/storage.rs`), which
+  reaches the log file but not the console's per-gadget records. A
+  `LoggingCap` could give native gadgets the same records a WASM gadget
+  writes.
 - **Platform**: `current_os()` and `current_arch()`. Stateless compile-time
   constants. May not warrant a cap. It could stay as a bridge-only concern.
 
@@ -30,3 +33,8 @@ become proper cap types:
 - Decide whether `PlatformCap` is worth extracting or should remain
   bridge-only (stateless, no permission surface, no runtime state)
 - If yes, create cap types in `caps/` and migrate the bridge
+
+Checked on R3's branch `rw-r3async` (2026-11-20): both imports are still
+bridge-only (`wasm/runtime/host/logging.rs`, `wasm/runtime/host/platform.rs`),
+now in the `torchsnap:host` package; the interface gate lists them as
+ungated.

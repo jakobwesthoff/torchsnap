@@ -10,11 +10,13 @@ tags: [capabilities]
 The filesystem allowlist substitutes `${...}` variables into a manifest pattern and then compiles the whole result as a glob, so glob metacharacters in the substituted values are read as glob syntax. A home directory with `?[]{}` makes the gadget fail to enable with an error that blames the manifest, and a `*` widens the allowlist silently.
 
 ## Problem
-Read in the code, not reproduced.
+Read in the code, not reproduced; still so on R3's branch `rw-r3async`
+(2026-11-20). Line hints below are from 2026-07-02 and have drifted;
+the symbols are current.
 
 `compile_fs_patterns` substitutes `${...}` variables into the
 pattern string and then compiles the *whole* result as a glob
-(`crates/torchsnap-core/src/caps/filesystem.rs:185-224`). The values that
+(`compile_fs_patterns` in `crates/torchsnap-core/src/caps/filesystem.rs`). The values that
 substitution inserts (home directory, xdg dirs, gadget-data path
 all deriving from user-account/OS-level paths) are spliced in
 verbatim, so any glob metacharacter that happens to occur in a
@@ -67,11 +69,12 @@ variable value* contains `*`, and every substitution value is
 host/user/OS-derived. A malicious gadget chooses only *which*
 variable to reference, never the value:
 
-- `${home}` / `${xdg-config}` / `${xdg-data}` resolve from Tauri's
-  path resolver (`home_dir()`/`config_dir()`/`data_dir()`,
-  `crates/torchsnap-core/src/gadget_host.rs:240-245`), which is pure OS/user state.
+- `${home}` / `${xdg-config}` / `${xdg-data}` resolve from the host's
+  path services (`HostServices::home_dir`, `config_dir`, `data_dir` in
+  `crates/torchsnap-core/src/host.rs`, called from `GadgetHost` in
+  `crates/torchsnap-core/src/gadget_host.rs`), which is pure OS/user state.
 - `${gadget-data}` = `app_data_dir.join("gadget-home").join(gadget_id)`
-  (`crates/torchsnap-core/src/gadget_host.rs:251`), where `gadget_id` is the validated manifest
+  (`GadgetHost` in `crates/torchsnap-core/src/gadget_host.rs`), where `gadget_id` is the validated manifest
   `GadgetId`: non-empty, lowercase ASCII alphanumeric plus hyphen, no
   leading/trailing hyphen (`crates/torchsnap-core/src/wasm/manifest/mod.rs:174-204`). No
   metacharacters are possible.

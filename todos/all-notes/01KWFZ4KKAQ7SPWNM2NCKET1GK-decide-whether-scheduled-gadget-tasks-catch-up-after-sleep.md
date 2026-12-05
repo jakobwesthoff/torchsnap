@@ -11,15 +11,26 @@ Scheduled gadget tasks that fall due while the host sleeps never run, and the sc
 
 ## Context
 The scheduler loop snapshots future fire times and sleeps until
-the earliest (`crates/torchsnap-core/src/wasm/bridge.rs:408-492`). After the
+the earliest (`scheduler_loop` in `crates/torchsnap-core/src/wasm/bridge.rs`;
+since R3, branch `rw-r3async`, a due task is queued on the gadget's
+lane by `fire_task` as an `Event::Scheduled`). After the
 machine wakes from sleep (or the process was suspended), the
 loop re-queries `sched.after(&now)`, which by construction
 returns only *future* fires. Every fire whose time passed while
-asleep is skipped without a log line. The module comment
-(`:403-405`) frames the re-query as handling "clock jumps,
+asleep is skipped without a log line. The section comment above
+`scheduler_loop` frames the re-query as handling "clock jumps,
 laptop sleep/wake, and DST naturally", which is true for
 correctness of the *next* fire but leaves the missed-fire policy
 implicit.
+
+One detail is not settled and decides what "skipped" means in
+practice (reading on 2026-11-20, not run): the loop waits with
+`tokio::time::sleep(delta)`, and tokio's timer runs on the monotonic
+clock. If that clock stops while the Mac sleeps (Rust's `Instant` on
+macOS reads `CLOCK_UPTIME_RAW`, which does), the fire snapshotted before
+the sleep is not skipped but runs late, after the wake plus the rest of
+its wait, and only the fires after it are skipped. A test with a fake
+clock cannot show this; it needs a run across a real system sleep.
 
 For the current workloads (retention cleanup) skip-and-wait is
 probably right. For a task like "daily 04:00 data refresh" on a

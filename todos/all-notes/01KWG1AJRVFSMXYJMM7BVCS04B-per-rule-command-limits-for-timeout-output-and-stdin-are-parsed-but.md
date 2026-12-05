@@ -45,3 +45,11 @@ require: `min(per-rule, global)` for timeout and output, and enforce
 `max_stdin_bytes` before writing. Alternatively, delete the three
 manifest fields until they are real. Parsing and then ignoring them
 is the worst of both.
+
+Rechecked on R3's branch `rw-r3async` (2026-11-20): `CompiledCommandRule`
+still has the four fields above, and `CommandCap::start` resolves the
+timeout and output cap from the call's options and the globals only.
+Tests in `command.rs`: a rule with `timeout-ms-max = 100` stops a
+`sleep 5` after about 100 ms; `max-output-bytes = 16` turns 17 bytes of
+output into `OutputTooLarge`; `max-stdin-bytes = 4` refuses 5 bytes of
+stdin before the child starts.

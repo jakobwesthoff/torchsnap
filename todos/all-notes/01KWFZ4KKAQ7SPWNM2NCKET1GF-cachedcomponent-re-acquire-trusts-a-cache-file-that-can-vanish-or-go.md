@@ -8,7 +8,7 @@ component: gadget-host
 Re-acquiring a `CachedComponent` after release assumes its cache file still exists and still matches the source. If the file is removed, every later acquire fails and the gadget stays wedged until app restart, although it could be recompiled. For a dev `DirectorySource` gadget, a rebuilt `.wasm` is silently ignored after an idle release and re-acquire cycle.
 
 ## Problem
-Read in the code, not reproduced. After the first acquire, `acquire_inner` takes the fast path for all later acquires (`crates/torchsnap-core/src/wasm/runtime/cached_component.rs`, around lines 203 to 211):
+Read in the code, not reproduced; still so on R3's branch `rw-r3async` (2026-11-20). After the first acquire, `acquire_inner` takes the fast path for all later acquires (the `Some(resolved)` arm in `crates/torchsnap-core/src/wasm/runtime/cached_component.rs`):
 
 ```rust
 Some(resolved) => {
@@ -24,13 +24,13 @@ The file can be gone. Anything that clears `<gadget-home>/<id>/compile-cache/` b
 
 Dev sources go stale. `resolved.cache_path` pins the blake3 hash of the WASM bytes read at first acquire. For a `DirectorySource` dev gadget, rebuilding the `.wasm` and then triggering a release and re-acquire cycle (for example idle eviction, see Relations) silently reloads the old compiled component. The developer's new build is ignored until the `CachedComponent` itself is reconstructed.
 
-A minor related note: the engine-compat half of the cache filename comes from `std::collections::hash_map::DefaultHasher` (`crates/torchsnap-core/src/wasm/runtime/engine.rs`, around lines 105 to 111). Its output is not guaranteed stable across Rust releases. The failure direction is safe (a spurious recompile after a toolchain bump), so this is only worth fixing opportunistically alongside the above.
+A minor related note: the engine-compat half of the cache filename comes from `std::collections::hash_map::DefaultHasher` (the engine-compat hash in `crates/torchsnap-core/src/wasm/runtime/engine.rs`). Its output is not guaranteed stable across Rust releases. The failure direction is safe (a spurious recompile after a toolchain bump), so this is only worth fixing opportunistically alongside the above.
 
 ## Impact
 The first case turns a recoverable cache miss into a persistent gadget load failure. The second produces confusing stale-code behavior in exactly the workflow (dev iteration) that the directory source exists for.
 
 ## Suggested fix
-On a re-acquire deserialize failure, fall back to the `first_acquire` path instead of propagating the error. For dev (`DirectorySource`) gadgets, skip the `resolved` fast path, or re-hash the wasm bytes when the file mtime changed.
+On a re-acquire deserialize failure, fall back to the `first_acquire` path instead of propagating the error. For dev (`DirectorySource`) gadgets, skip the `resolved` fast path, or re-hash the wasm bytes when the file mtime changed. Tests in `cached_component.rs`: delete the cache file between release and re-acquire and expect a recompile; rewrite a directory source's `.wasm` between release and re-acquire and expect the new component.
 
 ## Relations
 - Relates to: [Evict idle gadget instances when the launcher is hidden](01KQZ0FRSMRSVMMNJ6QCM9CBJQ-evict-idle-gadget-instances-when-the-launcher-is-hidden.md), idle eviction triggers the release and re-acquire cycle described above.
