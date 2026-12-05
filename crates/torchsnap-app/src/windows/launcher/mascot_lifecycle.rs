@@ -264,10 +264,14 @@ pub fn reconcile(
                 .map(|(redecoded, _)| redecoded)
                 .or_else(|| Some(held.clone()))
         }
-        Plan::Draw => {
-            remember_held(held, cx);
-            redraw(wanted, scale, cx).or_else(|| held.cloned())
-        }
+        Plan::Draw => match redraw(wanted, scale, cx) {
+            Some(drawn) => {
+                remember_held(held, cx);
+                Some(drawn)
+            }
+            // The mascot on screen stays when no other can be shown.
+            None => held.cloned(),
+        },
     }
 }
 
@@ -792,6 +796,39 @@ mod tests {
 
         release(&rig, cx);
         assert_eq!(recent(&rig, cx).len(), 2, "nothing is held to remember");
+    }
+
+    #[gpui::test]
+    fn a_mascot_whose_replacement_does_not_exist_is_kept_and_not_remembered(
+        cx: &mut TestAppContext,
+    ) {
+        // A store with the data files and none of the images: a draw has
+        // nothing to decode.
+        let data_only = tempfile::tempdir().expect("tempdir");
+        for file in [
+            "mascots.json",
+            "mascot-groups.json",
+            "timezone-coordinates.json",
+        ] {
+            std::fs::copy(
+                crate::test_support::mascot_set::export_dir().join(file),
+                data_only.path().join(file),
+            )
+            .expect("the export has the data file");
+        }
+        let rig = rig_over(
+            Arc::new(MascotStore::open(data_only.path()).expect("the directory opens")),
+            &[],
+            cx,
+        );
+        let nsfw = decoded(&some_nsfw_variant(), MascotMode::Center);
+        *rig.held.borrow_mut() = Some(nsfw.clone());
+
+        set(&rig, "showNsfwMascots", json!(false), cx);
+
+        let kept = held(&rig).expect("the mascot stays when no other can be drawn");
+        assert_eq!(kept.variant, nsfw.variant);
+        assert!(recent(&rig, cx).is_empty(), "nothing replaced it");
     }
 
     #[gpui::test]
