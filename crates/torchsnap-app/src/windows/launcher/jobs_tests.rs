@@ -333,6 +333,67 @@ fn a_late_dismiss_does_not_wipe_the_query_a_hide_kept(cx: &mut TestAppContext) {
     assert_eq!(kept_query(cx).as_deref(), Some("typed"));
 }
 
+/// With the fade on, a window that is shown again before its fade ends is
+/// the same window and the same view.
+fn with_the_fade_on(cx: &mut TestAppContext) {
+    cx.update(|cx| Theme::set_reduce_motion(false, cx));
+}
+
+#[gpui::test]
+fn a_late_dismiss_leaves_a_launcher_alone_that_came_back_in_its_fade(cx: &mut TestAppContext) {
+    let (port, _seen) = Probe::new(Outcome::Return(PostAction::Dismiss));
+    setup(port, true, cx);
+    with_the_fade_on(cx);
+    let handle = open(cx);
+    type_into(handle, "typed", cx);
+    start_action(handle, cx);
+    // Nothing has run yet: the launcher hides and comes back before its
+    // result.
+    cx.update(session::hide);
+    cx.update(session::show);
+
+    cx.run_until_parked();
+
+    assert!(is_visible(cx), "the launcher that came back was dismissed");
+    let query = cx.update(|cx| handle.read(cx).expect("the same window").query.clone());
+    assert_eq!(query, "typed");
+}
+
+#[gpui::test]
+fn a_late_dismiss_leaves_the_query_typed_after_a_dismissed_launcher_came_back(
+    cx: &mut TestAppContext,
+) {
+    let (port, _seen) = Probe::new(Outcome::Return(PostAction::Dismiss));
+    setup(port, true, cx);
+    with_the_fade_on(cx);
+    let handle = open(cx);
+    start_action(handle, cx);
+    cx.update(session::dismiss);
+    cx.update(session::show);
+    type_into(handle, "new", cx);
+
+    cx.run_until_parked();
+
+    assert!(is_visible(cx), "the launcher that came back was dismissed");
+    let query = cx.update(|cx| handle.read(cx).expect("the same window").query.clone());
+    assert_eq!(query, "new");
+}
+
+#[gpui::test]
+fn a_late_dismiss_does_nothing_to_a_launcher_that_is_only_fading(cx: &mut TestAppContext) {
+    let (port, _seen) = Probe::new(Outcome::Return(PostAction::Dismiss));
+    setup(port, true, cx);
+    with_the_fade_on(cx);
+    let handle = open(cx);
+    type_into(handle, "typed", cx);
+    start_action(handle, cx);
+    cx.update(session::hide);
+
+    cx.run_until_parked();
+
+    assert_eq!(kept_query(cx).as_deref(), Some("typed"));
+}
+
 #[gpui::test]
 fn a_footer_result_after_dismissal_is_dropped_without_panic(cx: &mut TestAppContext) {
     let (port, _seen) = Probe::new(Outcome::Fail);

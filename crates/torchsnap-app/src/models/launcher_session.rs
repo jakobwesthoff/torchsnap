@@ -61,6 +61,9 @@ pub struct LauncherSession {
     /// saved. It stays dismissed until a save succeeds, so the next
     /// failure shows anew.
     save_failure_dismissed: bool,
+    /// How many times a launcher was put on screen, new or brought back
+    /// from its fade-out.
+    shows: u64,
 }
 
 impl LauncherSession {
@@ -86,6 +89,19 @@ impl LauncherSession {
     /// Hands the kept query to a window that is being shown.
     pub fn take_query(&mut self) -> Option<String> {
         self.query.take()
+    }
+
+    /// A launcher is being shown. Returns the number of this show, which
+    /// an action that started during it keeps to tell whether its result
+    /// still belongs to what is on screen.
+    pub fn begin_show(&mut self) -> u64 {
+        self.shows += 1;
+        self.shows
+    }
+
+    /// The number of the latest show.
+    pub fn current_show(&self) -> u64 {
+        self.shows
     }
 
     pub fn mascot(&self) -> Option<&PreparedMascot> {
@@ -227,6 +243,20 @@ mod tests {
         assert_eq!(
             session.read_with(cx, |session, _| session.dismissed_gadgets().to_vec()),
             keys
+        );
+    }
+
+    #[gpui::test]
+    fn each_show_gets_the_next_number(cx: &mut TestAppContext) {
+        let session = session(cx);
+        let numbers = session.update(cx, |session, _| {
+            assert_eq!(session.current_show(), 0, "nothing was shown yet");
+            [session.begin_show(), session.begin_show()]
+        });
+        assert_eq!(numbers, [1, 2]);
+        assert_eq!(
+            session.read_with(cx, |session, _| session.current_show()),
+            2
         );
     }
 

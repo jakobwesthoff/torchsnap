@@ -321,6 +321,9 @@ impl Launcher {
     /// Runs before the window is ordered front: focus the input and make
     /// sure the first frame draws.
     pub fn prepare_show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(session) = &self.session {
+            session.update(cx, |session, _| session.begin_show());
+        }
         self.rendered_since_show = false;
         // GPUI runs next-frame callbacks at the start of the next frame
         // request and draws that frame in the same main-thread turn, and
@@ -492,24 +495,21 @@ impl Launcher {
     /// The task is not owned by the launcher: an action that moved focus
     /// away has already hidden the launcher when its result arrives, and
     /// the result still has to apply. Only what acts on a launcher
-    /// (`Dismiss`) checks that it is the one that ran the action; the
-    /// footer line goes through the view, which is gone by then.
+    /// (`Dismiss`) checks that the show it started in is still the one on
+    /// screen; the footer line goes through the view, which is gone by
+    /// then.
     fn run_entry(&mut self, entry: SourcedEntry, slot: ActionSlot, cx: &mut Context<Self>) {
         if !entry.actions.iter().any(|action| action.slot == slot) {
             return;
         }
         self.action_error = None;
         let jobs = session::session(cx).jobs.clone();
+        let show = session::current_show(cx);
         cx.spawn(async move |this, cx| {
             let job = cx.update(|cx| jobs.execute(&entry.source, &entry.id, slot, cx));
             let footer_line = match job.await {
                 Ok(PostAction::Dismiss) => {
-                    let id = this.entity_id();
-                    return cx.update(|cx| {
-                        if session::is_live_launcher(id, cx) {
-                            session::dismiss(cx);
-                        }
-                    });
+                    return cx.update(|cx| session::dismiss_if_current(show, cx));
                 }
                 Ok(PostAction::KeepOpen) => return,
                 Ok(PostAction::Quit) => return cx.update(|cx| cx.quit()),

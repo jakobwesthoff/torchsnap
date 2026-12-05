@@ -23,7 +23,7 @@
 
 use std::sync::Arc;
 
-use gpui::{App, Entity, EntityId, Global, WindowHandle};
+use gpui::{App, Entity, Global, WindowHandle};
 use torchsnap_core::control::host::StatusReport;
 use torchsnap_core::control::snapshot::LauncherSnapshot;
 use torchsnap_platform::MainThreadPlatform;
@@ -94,13 +94,21 @@ pub fn prepared_mascot(cx: &App) -> Option<PreparedMascot> {
     session(cx).session.read(cx).mascot().cloned()
 }
 
-/// Whether the open launcher window shows the view `launcher`. A late
-/// result of an action must not act on a launcher that is not the one
-/// that ran it.
-pub fn is_live_launcher(launcher: EntityId, cx: &mut App) -> bool {
-    launcher_window(cx)
-        .and_then(|handle| handle.update(cx, |_, _, cx| cx.entity_id()).ok())
-        .is_some_and(|live| live == launcher)
+/// The number of the show now on screen or fading out. An action keeps the
+/// number of the show it started in, for [`dismiss_if_current`].
+pub fn current_show(cx: &App) -> u64 {
+    session(cx).session.read(cx).current_show()
+}
+
+/// Dismisses the launcher for an action that started in show `show`, when
+/// that show is still the one on screen. A late result must not hide a
+/// launcher the user opened or brought back since, with or without a new
+/// window: the window of a show that fades out is the same window when it
+/// is shown again.
+pub fn dismiss_if_current(show: u64, cx: &mut App) {
+    if is_visible(cx) && current_show(cx) == show {
+        dismiss(cx);
+    }
 }
 
 /// The scale assumed when no screen answers, which is a Retina display.
