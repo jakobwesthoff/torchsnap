@@ -16,6 +16,7 @@
 //! size and line height come from the surrounding text style; the frame
 //! around the field (border, padding, background) is the owner's.
 
+use std::borrow::Cow;
 use std::ops::Range;
 use std::time::Duration;
 
@@ -27,6 +28,7 @@ use gpui::{
     Subscription, Task, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point,
     prelude::*, px, relative, size,
 };
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::a11y::{Accessible, Role};
 use crate::actions::focus_ring;
@@ -145,6 +147,9 @@ pub enum TextFieldEvent {
     Blurred,
 }
 
+/// What a masked field paints for each grapheme of its text.
+const MASK_CHAR: char = '\u{2022}';
+
 const CURSOR_WIDTH: Pixels = px(1.5);
 const BLINK_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -153,6 +158,8 @@ pub struct TextField {
     aria_label: SharedString,
     placeholder: SharedString,
     disabled: bool,
+    /// Paints one bullet per grapheme instead of the text.
+    masked: bool,
     /// Whether keyboard focus draws the ring around the field.
     focus_ring: bool,
     focus_handle: FocusHandle,
@@ -205,6 +212,7 @@ impl TextField {
             aria_label: aria_label.into(),
             placeholder: SharedString::default(),
             disabled: false,
+            masked: false,
             focus_ring: true,
             focus_handle,
             state: EditorState::new(),
@@ -227,8 +235,15 @@ impl TextField {
         &self.state
     }
 
+    /// A masked field reports the password role, which assistive
+    /// technology reads without announcing the text.
     pub fn accessible(&self) -> Accessible {
-        Accessible::labelled(Role::TextInput, self.aria_label.clone())
+        let role = if self.masked {
+            Role::PasswordInput
+        } else {
+            Role::TextInput
+        };
+        Accessible::labelled(role, self.aria_label.clone())
     }
 
     /// The text shown in a muted colour while the field is empty.
@@ -256,6 +271,63 @@ impl TextField {
     pub fn set_focus_ring(&mut self, shown: bool, cx: &mut Context<Self>) {
         self.focus_ring = shown;
         cx.notify();
+    }
+
+    /// Hides the text behind one bullet per grapheme, for secrets. Copy
+    /// and Cut do nothing while masked and reach the window instead, so
+    /// the text cannot leave through the clipboard. The whole text counts
+    /// as one word, as in a macOS secure field: word moves, word deletes
+    /// and a double click go to the ends, since word boundaries would show
+    /// where the spaces are.
+    pub fn set_masked(&mut self, masked: bool, cx: &mut Context<Self>) {
+        self.masked = masked;
+        cx.notify();
+    }
+
+    /// The text as painted: the text itself, or its bullets while masked.
+    fn shown_text(&self) -> Cow<'_, str> {
+        if self.masked {
+            Cow::Owned(
+                MASK_CHAR
+                    .to_string()
+                    .repeat(self.state.text().graphemes(true).count()),
+            )
+        } else {
+            Cow::Borrowed(self.state.text())
+        }
+    }
+
+    /// The painted position of the byte `offset` of the text. A bullet
+    /// takes the place of a whole grapheme, so offsets inside one round
+    /// down to its start.
+    fn shown_offset(&self, offset: usize) -> usize {
+        if !self.masked {
+            return offset;
+        }
+        let before = self
+            .state
+            .text()
+            .grapheme_indices(true)
+            .take_while(|(start, _)| *start < offset)
+            .count();
+        before * MASK_CHAR.len_utf8()
+    }
+
+    /// The byte offset of the text for a painted position, the inverse of
+    /// [`Self::shown_offset`] on grapheme boundaries.
+    fn text_offset(&self, offset: usize) -> usize {
+        if !self.masked {
+            return offset;
+        }
+        let graphemes = offset / MASK_CHAR.len_utf8();
+        let text = self.state.text();
+        text.grapheme_indices(true)
+            .nth(graphemes)
+            .map_or(text.len(), |(start, _)| start)
+    }
+
+    pub fn is_masked(&self) -> bool {
+        self.masked
     }
 
     pub fn is_disabled(&self) -> bool {
@@ -368,10 +440,20 @@ impl TextField {
             }),
         )
         .on_action(cx.listener(|this, _: &DeleteWordBackward, window, cx| {
-            this.editing(window, cx, EditorState::delete_word_backward)
+            let operation = if this.masked {
+                EditorState::delete_to_start
+            } else {
+                EditorState::delete_word_backward
+            };
+            this.editing(window, cx, operation)
         }))
         .on_action(cx.listener(|this, _: &DeleteWordForward, window, cx| {
-            this.editing(window, cx, EditorState::delete_word_forward)
+            let operation = if this.masked {
+                EditorState::delete_to_end
+            } else {
+                EditorState::delete_word_forward
+            };
+            this.editing(window, cx, operation)
         }))
         .on_action(cx.listener(|this, _: &DeleteToStart, window, cx| {
             this.editing(window, cx, EditorState::delete_to_start)
@@ -381,7 +463,12 @@ impl TextField {
         }))
         .on_action(
             cx.listener(|this, _: &DeleteToPreviousWhitespace, window, cx| {
-                this.editing(window, cx, EditorState::delete_unix_word_backward)
+                let operation = if this.masked {
+                    EditorState::delete_to_start
+                } else {
+                    EditorState::delete_unix_word_backward
+                };
+                this.editing(window, cx, operation)
             }),
         )
         .on_action(
@@ -393,10 +480,20 @@ impl TextField {
             this.moving(window, cx, EditorState::move_right)
         }))
         .on_action(cx.listener(|this, _: &WordLeft, window, cx| {
-            this.moving(window, cx, EditorState::move_word_left)
+            let operation = if this.masked {
+                EditorState::move_to_start
+            } else {
+                EditorState::move_word_left
+            };
+            this.moving(window, cx, operation)
         }))
         .on_action(cx.listener(|this, _: &WordRight, window, cx| {
-            this.moving(window, cx, EditorState::move_word_right)
+            let operation = if this.masked {
+                EditorState::move_to_end
+            } else {
+                EditorState::move_word_right
+            };
+            this.moving(window, cx, operation)
         }))
         .on_action(cx.listener(|this, _: &Home, window, cx| {
             this.moving(window, cx, EditorState::move_to_start)
@@ -411,10 +508,20 @@ impl TextField {
             this.moving(window, cx, EditorState::select_right)
         }))
         .on_action(cx.listener(|this, _: &SelectWordLeft, window, cx| {
-            this.moving(window, cx, EditorState::select_word_left)
+            let operation = if this.masked {
+                EditorState::select_to_start
+            } else {
+                EditorState::select_word_left
+            };
+            this.moving(window, cx, operation)
         }))
         .on_action(cx.listener(|this, _: &SelectWordRight, window, cx| {
-            this.moving(window, cx, EditorState::select_word_right)
+            let operation = if this.masked {
+                EditorState::select_to_end
+            } else {
+                EditorState::select_word_right
+            };
+            this.moving(window, cx, operation)
         }))
         .on_action(cx.listener(|this, _: &SelectToStart, window, cx| {
             this.moving(window, cx, EditorState::select_to_start)
@@ -426,14 +533,14 @@ impl TextField {
             this.moving(window, cx, EditorState::select_all)
         }))
         .on_action(cx.listener(|this, _: &Copy, _, cx| {
-            if this.disabled || !this.state.has_selection() {
+            if this.disabled || this.masked || !this.state.has_selection() {
                 cx.propagate();
                 return;
             }
             this.copy_selection(cx);
         }))
         .on_action(cx.listener(|this, _: &Cut, window, cx| {
-            if this.disabled || !this.state.has_selection() {
+            if this.disabled || this.masked || !this.state.has_selection() {
                 cx.propagate();
                 return;
             }
@@ -486,6 +593,8 @@ impl TextField {
                     self.state.move_to(index);
                 }
             }
+            // Word boundaries of a secret would show where its spaces are.
+            2 if self.masked => self.state.select_all(),
             2 => self.state.select_word_at(index),
             _ => self.state.select_all(),
         }
@@ -517,7 +626,7 @@ impl TextField {
         if self.state.text().is_empty() {
             return 0;
         }
-        line.closest_index_for_x(position.x - bounds.left() + self.scroll_x)
+        self.text_offset(line.closest_index_for_x(position.x - bounds.left() + self.scroll_x))
     }
 
     // =========================================================
@@ -528,13 +637,18 @@ impl TextField {
     /// the field is empty, the text muted while disabled, otherwise the
     /// text in the surrounding text colour.
     fn display(&self, palette: &theme::Palette, text_color: Hsla) -> (SharedString, Hsla) {
-        let text = self.state.text();
-        if text.is_empty() {
+        if self.state.text().is_empty() {
             (self.placeholder.clone(), palette.placeholder)
         } else if self.disabled {
-            (SharedString::from(text.to_string()), palette.text_muted)
+            (
+                SharedString::from(self.shown_text().into_owned()),
+                palette.text_muted,
+            )
         } else {
-            (SharedString::from(text.to_string()), text_color)
+            (
+                SharedString::from(self.shown_text().into_owned()),
+                text_color,
+            )
         }
     }
 
@@ -549,6 +663,7 @@ impl TextField {
             return vec![run];
         };
         let total = run.len;
+        let marked = self.shown_offset(marked.start)..self.shown_offset(marked.end);
         let underlined = TextRun {
             len: marked.len(),
             underline: Some(UnderlineStyle {
@@ -579,7 +694,7 @@ impl TextField {
     fn current_layout(&self) -> Option<&ShapedLine> {
         self.last_layout
             .as_ref()
-            .filter(|line| line.text.as_ref() == self.state.text())
+            .filter(|line| line.text.as_ref() == self.shown_text())
     }
 }
 
@@ -631,6 +746,11 @@ impl EntityInputHandler for TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The platform delivers an Enter that no action took as a
+        // newline. The field is one line, so that key never becomes text.
+        if matches!(text, "\n" | "\r" | "\r\n") {
+            return;
+        }
         let range = range_utf16.map(|range| self.state.range_from_utf16(&range));
         if self.state.replace(range, text) {
             self.content_changed(window, cx);
@@ -669,8 +789,14 @@ impl EntityInputHandler for TextField {
         let range = self.state.range_from_utf16(&range_utf16);
         let left = element_bounds.left() - self.scroll_x;
         Some(Bounds::from_corners(
-            point(left + line.x_for_index(range.start), element_bounds.top()),
-            point(left + line.x_for_index(range.end), element_bounds.bottom()),
+            point(
+                left + line.x_for_index(self.shown_offset(range.start)),
+                element_bounds.top(),
+            ),
+            point(
+                left + line.x_for_index(self.shown_offset(range.end)),
+                element_bounds.bottom(),
+            ),
         ))
     }
 
@@ -682,7 +808,7 @@ impl EntityInputHandler for TextField {
     ) -> Option<usize> {
         let line = self.current_layout()?;
         let local = self.last_bounds?.localize(&point)?;
-        let index = line.closest_index_for_x(local.x + self.scroll_x);
+        let index = self.text_offset(line.closest_index_for_x(local.x + self.scroll_x));
         Some(self.state.offset_to_utf16(index))
     }
 
@@ -782,7 +908,11 @@ impl gpui::Element for TextElement {
 
         // Keep the cursor inside the visible width. The placeholder never
         // scrolls.
-        let cursor_x = line.x_for_index(if is_placeholder { 0 } else { state.cursor() });
+        let cursor_x = line.x_for_index(if is_placeholder {
+            0
+        } else {
+            field.shown_offset(state.cursor())
+        });
         let visible = bounds.size.width - CURSOR_WIDTH;
         let mut scroll_x = if is_placeholder {
             px(0.)
@@ -800,6 +930,7 @@ impl gpui::Element for TextElement {
         }
 
         let selection = state.selection();
+        let selection = field.shown_offset(selection.start)..field.shown_offset(selection.end);
         let selection = (!is_placeholder && !selection.is_empty()).then(|| {
             fill(
                 Bounds::from_corners(
@@ -897,7 +1028,7 @@ impl Render for TextField {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut context = KeyContext::default();
         context.add(CONTEXT);
-        if self.state.has_selection() {
+        if self.state.has_selection() && !self.masked {
             context.add(HAS_SELECTION);
         }
 
@@ -1442,6 +1573,210 @@ mod tests {
                 Accessible::labelled(Role::TextInput, "Search")
             );
         });
+    }
+
+    // =========================================================
+    // Enter, masking
+    // =========================================================
+
+    /// A window with nothing bound but the field's own keys.
+    struct Bare {
+        field: Entity<TextField>,
+    }
+
+    impl Render for Bare {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().child(self.field.clone())
+        }
+    }
+
+    fn bare(cx: &mut TestAppContext) -> (Entity<TextField>, &mut VisualTestContext) {
+        cx.update(|cx| cx.bind_keys(bindings()));
+        let (bare, cx) = cx.add_window_view(|window, cx| {
+            let field = cx.new(|cx| TextField::new("bare", "Name", window, cx));
+            window.focus(&field.focus_handle(cx), cx);
+            Bare { field }
+        });
+        let field = bare.read_with(cx, |bare, _| bare.field.clone());
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        (field, cx)
+    }
+
+    #[gpui::test]
+    fn enter_in_a_window_without_handlers_leaves_the_text_alone(cx: &mut TestAppContext) {
+        let (field, cx) = bare(cx);
+        cx.simulate_input("ab");
+        cx.simulate_keystrokes("enter");
+        assert_eq!(read(&field, cx), ("ab".into(), 2..2));
+        cx.simulate_keystrokes("left enter");
+        assert_eq!(read(&field, cx), ("ab".into(), 1..1));
+    }
+
+    #[gpui::test]
+    fn a_platform_newline_is_no_text(cx: &mut TestAppContext) {
+        let (field, cx) = bare(cx);
+        field.update_in(cx, |field, window, cx| {
+            field.replace_text_in_range(None, "a", window, cx);
+            field.replace_text_in_range(None, "\n", window, cx);
+            field.replace_text_in_range(None, "\r", window, cx);
+        });
+        assert_eq!(read(&field, cx).0, "a");
+    }
+
+    const BULLET: &str = "\u{2022}";
+
+    fn masked(
+        cx: &mut TestAppContext,
+    ) -> (Entity<Host>, Entity<TextField>, &mut VisualTestContext) {
+        let (host, field, cx) = host(cx);
+        field.update(cx, |field, cx| field.set_masked(true, cx));
+        cx.run_until_parked();
+        (host, field, cx)
+    }
+
+    fn painted(field: &Entity<TextField>, cx: &mut VisualTestContext) -> Option<String> {
+        field.read_with(cx, |field, _| {
+            field.last_layout.as_ref().map(|line| line.text.to_string())
+        })
+    }
+
+    #[gpui::test]
+    fn a_masked_field_paints_one_bullet_per_grapheme(cx: &mut TestAppContext) {
+        let (_, field, cx) = masked(cx);
+        cx.simulate_input("ae\u{301}x");
+        assert_eq!(read(&field, cx).0, "ae\u{301}x", "the text stays real");
+        assert_eq!(painted(&field, cx), Some(BULLET.repeat(3)));
+
+        field.update(cx, |field, cx| field.set_masked(false, cx));
+        cx.run_until_parked();
+        assert_eq!(painted(&field, cx), Some("ae\u{301}x".into()));
+    }
+
+    #[gpui::test]
+    fn a_masked_field_neither_copies_nor_cuts(cx: &mut TestAppContext) {
+        let (host, field, cx) = masked(cx);
+        cx.simulate_input("hunter2");
+        cx.simulate_keystrokes("cmd-a cmd-c");
+        assert_eq!(cx.read_from_clipboard(), None);
+        host.read_with(cx, |host, _| {
+            assert!(host.copied, "Cmd+C reaches the window")
+        });
+        cx.simulate_keystrokes("cmd-x");
+        assert_eq!(cx.read_from_clipboard(), None);
+        assert_eq!(read(&field, cx), ("hunter2".into(), 0..7));
+
+        field.update(cx, |field, cx| field.set_masked(false, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("cmd-c");
+        assert_eq!(
+            cx.read_from_clipboard().and_then(|item| item.text()),
+            Some("hunter2".into())
+        );
+    }
+
+    #[gpui::test]
+    fn a_masked_field_does_not_expose_its_text_to_assistive_technology(cx: &mut TestAppContext) {
+        let (_, field, cx) = masked(cx);
+        cx.simulate_input("hunter2");
+        field.read_with(cx, |field, _| {
+            assert_eq!(
+                field.accessible(),
+                Accessible::labelled(Role::PasswordInput, "Search")
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn masked_positions_map_between_bullets_and_text(cx: &mut TestAppContext) {
+        let (_, field, cx) = masked(cx);
+        // "a", "e" with an accent (one grapheme, 3 bytes), "\u{4e2d}" (3 bytes).
+        cx.simulate_input("ae\u{301}\u{4e2d}");
+        field.update_in(cx, |field, window, cx| {
+            // Every grapheme boundary of the text and its bullet position.
+            for (text_at, shown_at) in [(0, 0), (1, 3), (4, 6), (7, 9)] {
+                assert_eq!(field.shown_offset(text_at), shown_at);
+                assert_eq!(field.text_offset(shown_at), text_at);
+            }
+            // The platform counts UTF-16 units of the text: 1..3 covers the
+            // accented grapheme, bytes 1..4.
+            field.set_selected_text_range(1..3, window, cx);
+        });
+        assert_eq!(read(&field, cx).1, 1..4);
+
+        // The candidate window sits at the bullets, which are narrower or
+        // wider than the glyphs they hide.
+        let (left, right) = field.update_in(cx, |field, window, cx| {
+            let bounds = field.last_bounds.expect("the field has painted");
+            let line = field.last_layout.clone().expect("the field has painted");
+            let mut at = |range| {
+                field
+                    .bounds_for_range(range, bounds, window, cx)
+                    .expect("the layout shows the current text")
+            };
+            let first = at(0..1);
+            assert_eq!(first.right() - bounds.left(), line.x_for_index(3));
+            (first, at(1..3))
+        });
+        assert_eq!(left.right(), right.left());
+
+        // A click on the second bullet lands after the second grapheme.
+        let second = field.read_with(cx, |field, _| {
+            let bounds = field.last_bounds.expect("the field has painted");
+            let line = field.last_layout.as_ref().expect("the field has painted");
+            point(
+                bounds.left() + line.x_for_index(6),
+                bounds.top() + bounds.size.height / 2.,
+            )
+        });
+        cx.simulate_click(second, Modifiers::none());
+        assert_eq!(read(&field, cx).1, 4..4);
+    }
+
+    #[gpui::test]
+    fn a_masked_field_treats_its_whole_text_as_one_word(cx: &mut TestAppContext) {
+        let (_, field, cx) = masked(cx);
+        let mut failures = Vec::new();
+        for (keys, text, selection) in [
+            ("alt-left", "foo bar-baz", 0..0),
+            ("cmd-left alt-right", "foo bar-baz", 11..11),
+            ("shift-alt-left", "foo bar-baz", 0..11),
+            ("cmd-left shift-alt-right", "foo bar-baz", 0..11),
+            ("alt-backspace", "", 0..0),
+            ("cmd-left alt-delete", "", 0..0),
+            ("ctrl-w", "", 0..0),
+            ("left left alt-backspace", "az", 0..0),
+        ] {
+            set_text(&field, "foo bar-baz", cx);
+            cx.simulate_keystrokes(keys);
+            let actual = read(&field, cx);
+            if actual != (text.to_string(), selection.clone()) {
+                failures.push(format!(
+                    "{keys:?}: expected ({text:?}, {selection:?}), got {actual:?}"
+                ));
+            }
+        }
+        // A double click is a select-all, wherever it lands.
+        set_text(&field, "foo bar-baz", cx);
+        let at = position_of(&field, 5, cx);
+        cx.simulate_event(MouseDownEvent {
+            position: at,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count: 2,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseUpEvent {
+            position: at,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count: 2,
+        });
+        let selection = read(&field, cx).1;
+        if selection != (0..11) {
+            failures.push(format!("double click selected {selection:?}"));
+        }
+        assert!(failures.is_empty(), "\n{}", failures.join("\n"));
     }
 
     struct Blank;
