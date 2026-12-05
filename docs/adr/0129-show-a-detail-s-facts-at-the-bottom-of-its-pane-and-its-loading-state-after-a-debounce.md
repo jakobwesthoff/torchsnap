@@ -42,6 +42,10 @@ Image box:
   as its column at 4:3 and at most as tall as the room. The box's tint
   shows in the margins of a picture that is not 4:3. A picture with the
   fit `Cover` fills the box and crops around its middle.
+- A box the room caps is narrower than its column and takes its place from
+  the align of the stack it stands in: at the start by default, in the
+  middle or at the end when the gadget aligns the stack so. The model gives
+  an image no size of its own.
 - In a horizontal stack, every child with an image somewhere below it,
   through vertical stacks and groups at any depth, takes at most a third of
   the row and at most 240 points. The item shrinks when several share the

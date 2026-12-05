@@ -943,6 +943,16 @@ fn an_image_box_is_no_taller_than_the_room(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_box_capped_by_the_room_keeps_its_four_by_three_shape(cx: &mut TestAppContext) {
+    let cx = photo_surface(cx, 200.0, std::rc::Rc::default(), std::rc::Rc::default());
+    let image = cx
+        .debug_bounds("view-image:/photo")
+        .expect("the image is drawn");
+    assert_eq!(f32::from(image.size.height), 200.0);
+    assert!((f32::from(image.size.width) - 200.0 * 4.0 / 3.0).abs() < 0.6);
+}
+
+#[gpui::test]
 fn a_measured_image_asks_for_its_decode_and_draws_it_once_decoded(cx: &mut TestAppContext) {
     let shown: std::rc::Rc<std::cell::RefCell<HashMap<ImageRequest, ShownImage>>> =
         std::rc::Rc::default();
@@ -2260,4 +2270,37 @@ fn an_image_in_a_row_of_an_inline_frame_takes_a_third_of_it_too(cx: &mut TestApp
         f32::from(text.size.height) >= 3.0 * HOST.text_body,
         "the text does not wrap in its share: {wrong}"
     );
+}
+
+#[gpui::test]
+fn a_box_narrower_than_its_column_follows_the_align_of_its_stack(cx: &mut TestAppContext) {
+    // The probe is 1200 wide and the view room 600 high, so the box is
+    // 800 wide in a column of 1168 that starts 16 points in.
+    let (column_left, column_width, box_width) = (16.0, 1168.0, 800.0);
+    for (align, left) in [
+        (ui::Align::Start, column_left),
+        (
+            ui::Align::Center,
+            column_left + (column_width - box_width) / 2.0,
+        ),
+        (ui::Align::End, column_left + column_width - box_width),
+        (ui::Align::Stretch, column_left),
+    ] {
+        let column = ui::vstack()
+            .key("col")
+            .align(align)
+            .child(image_node("img", Some("A photo")))
+            .child(ui::text("A caption").key("cap"));
+        let cx = row_in(cx, column.into(), 1200.0);
+        let image = bounds_of(cx, "view-image:/root/col/img");
+        assert!(
+            (f32::from(image.size.width) - box_width).abs() < 0.6,
+            "{align:?}: the box is {image:?}"
+        );
+        assert!(
+            (f32::from(image.left()) - left).abs() < 0.6,
+            "{align:?}: the box starts at {} and not at {left}",
+            f32::from(image.left())
+        );
+    }
 }

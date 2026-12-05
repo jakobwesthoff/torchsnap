@@ -991,6 +991,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and a stack or group with an image in it, now takes at most a third of the
   row and at most 240 points, stays at the top, and the text beside it wraps
   in the rest.
+- A picture box that the launcher's room caps is narrower than its column
+  and now takes its place from the align of the stack it stands in.
 
 - For gadget authors: an image a view shows that does not fit the 32 MiB
   of image bytes the host holds for a view writes a warning in the

@@ -74,6 +74,9 @@ fn takes_the_rest<I>(node: &ValidNode<I>) -> bool {
     )
 }
 
+/// The width of an image's box over its height.
+const IMAGE_ASPECT_RATIO: f32 = 4.0 / 3.0;
+
 /// The gap between a fact's label and its value.
 const FACT_GAP: f32 = 8.0;
 
@@ -431,10 +434,15 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             return drawn;
         }
         let id = child_id(node, "speech");
-        // An image's box spans its column, so the node around it must too:
-        // a stack that aligns its children to the start gives a node only
-        // the width of its content, which an image has none of.
+        // An image's box spans its column up to what the room's height
+        // allows at 4:3, so the node around it spans the same: a stack that
+        // aligns its children to the start gives a node only the width of
+        // its content, which an image has none of, and a node wider than the
+        // box would keep the box from following the stack's align.
         let spans = matches!(node.kind(), ValidKind::Image { .. });
+        let spanned = |element: gpui::Stateful<gpui::Div>| {
+            element.w_full().max_w(px(self.room * IMAGE_ASPECT_RATIO))
+        };
         match speech(node, self.time_source.now()) {
             Speech::Children => drawn,
             Speech::Heading(title) => a11y_text::heading_node(id, 2, title)
@@ -450,7 +458,7 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             Speech::Image(label) => Accessible::labelled(Role::Image, label)
                 .apply(div().id(id))
                 .flex_none()
-                .when(spans, Styled::w_full)
+                .when(spans, spanned)
                 .child(drawn)
                 .into_any_element(),
             Speech::Progress { label, fraction } => {
@@ -471,7 +479,7 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                 .hidden()
                 .apply(div().id(id))
                 .flex_none()
-                .when(spans, Styled::w_full)
+                .when(spans, spanned)
                 .child(drawn)
                 .into_any_element(),
         }
@@ -956,7 +964,11 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             .debug_selector(move || format!("view-image:{path}"))
             .relative()
             .w_full()
-            .aspect_ratio(4.0 / 3.0)
+            // The box is as wide as the room's height allows at 4:3, so a
+            // box the room caps is narrower than its column as a real width
+            // and the stack's align places it.
+            .max_w(px(self.room * IMAGE_ASPECT_RATIO))
+            .aspect_ratio(IMAGE_ASPECT_RATIO)
             .max_h(px(self.room))
             .overflow_hidden()
             // The margins of a picture that does not fill its box.
