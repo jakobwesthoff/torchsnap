@@ -102,7 +102,9 @@ pub struct Launcher {
     /// A search was started and its `Done` has not arrived.
     searching: bool,
     search: Option<ActiveSearch>,
-    /// `<title> failed: <message>` of the last failed action (ADR 0062).
+    /// The footer's line for the last action that did not run to an end:
+    /// `<title> failed: <message>` (ADR 0062), or `<title>: view not
+    /// available yet` for an entry that asks for a gadget view.
     action_error: Option<String>,
     icons: IconCache,
     /// Last height asked of the window, to resize only on change.
@@ -362,18 +364,20 @@ impl Launcher {
             let outcome = cx
                 .background_spawn(async move { backend.execute(&source, &id, slot) })
                 .await;
-            match outcome {
-                Ok(PostAction::Dismiss) => cx.update(session::dismiss),
-                Ok(PostAction::KeepOpen) => {}
-                Ok(PostAction::Quit) => cx.update(|cx| cx.quit()),
-                Err(message) => {
-                    this.update(cx, |this, cx| {
-                        this.action_error = Some(format!("{} failed: {message}", entry.title));
-                        cx.notify();
-                    })
-                    .ok();
+            let footer_line = match outcome {
+                Ok(PostAction::Dismiss) => return cx.update(session::dismiss),
+                Ok(PostAction::KeepOpen) => return,
+                Ok(PostAction::Quit) => return cx.update(|cx| cx.quit()),
+                Ok(PostAction::ViewUnavailable) => {
+                    format!("{}: view not available yet", entry.title)
                 }
-            }
+                Err(message) => format!("{} failed: {message}", entry.title),
+            };
+            this.update(cx, |this, cx| {
+                this.action_error = Some(footer_line);
+                cx.notify();
+            })
+            .ok();
         })
         .detach();
     }
@@ -745,6 +749,8 @@ mod tests {
                 .push((entry_id.to_owned(), slot));
             if entry_id.starts_with("failing") {
                 Err("boom".into())
+            } else if entry_id.starts_with("view") {
+                Ok(PostAction::ViewUnavailable)
             } else {
                 Ok(PostAction::KeepOpen)
             }
@@ -1060,6 +1066,24 @@ mod tests {
         });
         cx.simulate_keystrokes("down");
         launcher.read_with(cx, |launcher, _| assert_eq!(launcher.action_error, None));
+    }
+
+    #[gpui::test]
+    fn an_entry_that_asks_for_a_view_says_so_in_the_footer(cx: &mut TestAppContext) {
+        let backend = backend(entries(&[("view of things", &[ActionSlot::Primary])]));
+        let (launcher, cx) = launcher(backend, cx);
+        type_query(&launcher, "view", cx);
+
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        launcher.read_with(cx, |launcher, _| {
+            assert_eq!(
+                launcher.action_error.as_deref(),
+                Some("view of things: view not available yet")
+            );
+        });
+        // The launcher stays open on its results.
+        assert!(!launcher.read_with(cx, |launcher, _| launcher.results.is_empty()));
     }
 
     // ---- window height ----
