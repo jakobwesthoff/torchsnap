@@ -491,7 +491,7 @@ fn a_guest_record_becomes_a_file_line_naming_the_gadget() {
 }
 
 #[test]
-fn a_log_crate_record_is_one_line_without_a_forged_second_line_or_a_secret() {
+fn a_log_crate_record_is_one_line_without_a_forged_second_line_and_keeps_its_url() {
     // The warning of a torchsnap target carries a stack that the writer
     // resolves: a capture elsewhere declines meanwhile.
     let _serial = stack_serial();
@@ -509,7 +509,7 @@ fn a_log_crate_record_is_one_line_without_a_forged_second_line_or_a_secret() {
 
     let text = flushed_file(&logger, &path);
     assert_eq!(text.lines().count(), 1, "{text}");
-    assert!(!text.contains("SECRET"), "{text}");
+    assert!(text.contains("https://h.invalid/?key=SECRET"), "{text}");
     assert!(
         text.contains("\\n2026-11-17T10:00:00+01:00 ERROR forged"),
         "{text}"
@@ -1539,13 +1539,13 @@ fn a_stack_over_eight_kibibytes_drops_whole_frames_from_the_tail() {
 }
 
 #[test]
-fn a_hostile_symbol_cannot_break_the_line_or_leak_a_url_query() {
+fn a_hostile_symbol_cannot_break_the_line_and_keeps_its_url() {
     let backtrace = "   0: evil https://h.invalid/?key=SECRET \u{1b}[31m and\\more\n";
 
     let stack = file_stack(backtrace);
 
     assert!(stack.starts_with("evil "), "{stack}");
-    assert!(!stack.contains("SECRET"), "{stack}");
+    assert!(stack.contains("https://h.invalid/?key=SECRET"), "{stack}");
     assert!(!stack.contains('\u{1b}'), "{stack}");
     assert!(
         stack.contains("and\\\\more"),
@@ -1579,7 +1579,7 @@ fn a_file_record_line_shows_its_fields_and_duration_after_the_message() {
 }
 
 #[test]
-fn a_log_crate_warn_shows_its_key_values_and_hides_a_query() {
+fn a_log_crate_warn_shows_its_key_values_query_included() {
     let record = Record::builder()
         .level(Level::Warn)
         .target("torchsnap_app::search")
@@ -1591,9 +1591,8 @@ fn a_log_crate_warn_shows_its_key_values_and_hides_a_query() {
 
     assert_eq!(
         line,
-        "2026-11-18T10:00:00+01:00 WARN torchsnap_app::search: search failed query=<hidden> domain=example.org"
+        "2026-11-18T10:00:00+01:00 WARN torchsnap_app::search: search failed query=secret domain=example.org"
     );
-    assert!(!line.contains("secret"));
 }
 
 #[test]

@@ -8,7 +8,7 @@ tags: [logging, gpui-rewrite]
 ---
 # Find the console records that belong together but cannot be found from one another
 
-Every console record carries the operation it was written under (`Record::op`, an `OpId` from `Collector::next_op_id`, `crates/torchsnap-console/src/record.rs` and `log.rs`), and the developer console filters by it (the operation chip, for example "operation #5"). That links the records of one operation. It does not link work that spans several operations: a gadget's request was started in one guest call and its completion arrives as an event of a later `gadget.update`, and until 2026-12-01 nothing in the console tied the two (a field with the request number on the start record is being built that day, so a search for the number finds both ends; see the related todo).
+Every console record carries the operation it was written under (`Record::op`, an `OpId` from `Collector::next_op_id`, `crates/torchsnap-console/src/record.rs` and `log.rs`), and the developer console filters by it (the operation chip, for example "operation #5"). That links the records of one operation. It does not link work that spans several operations: a gadget's request was started in one guest call and its completion arrives as an event of a later `gadget.update`, and until 2026-12-01 nothing in the console tied the two (since then the starting call's record names the request as `requests=#12`, so a search for the number finds both ends; the direct pointer is the related todo).
 
 Jakob, 2026-12-01 (asqr round 141): "ich dachte dafür sind diese nummern felder da um zusammenhängende einträge zu finden... schau mal ob das an anderen stellen nicht auch passieren sollte und schreib da mal nen todo für morgen zu".
 
@@ -36,4 +36,4 @@ A short list for Jakob with the chains, what links them today, and the proposed 
 
 ## Relations
 
-- Relates to: [Let a completed request in the console point to the record that started it](01M8SQYJATW97ZBS3EYDN6A37J-let-a-completed-request-in-the-console-point-to-the-record-that-started.md)
+- Relates to: [Let a completed request in the console name the operation that started it](01M8SQYJATW97ZBS3EYDN6A37J-let-a-completed-request-in-the-console-name-the-operation-that-started.md)

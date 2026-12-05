@@ -248,7 +248,7 @@ fn nothing_is_wanted_of_the_host_without_a_mirror_while_the_console_is_off() {
 }
 
 #[test]
-fn a_host_record_hands_over_its_fields_with_query_command_and_argv_hidden() {
+fn a_host_record_hands_over_its_fields_with_query_command_and_argv_as_written() {
     let (collector, seen) = host_mirrored(false);
     let backtrace = "frame\n".repeat(400);
 
@@ -268,7 +268,10 @@ fn a_host_record_hands_over_its_fields_with_query_command_and_argv_hidden() {
     let records = taken(&seen);
     let fields = &records[0].fields;
     assert_eq!(fields.len(), 4, "{fields:?}");
-    assert_eq!(fields[0], ("command".to_owned(), "<hidden>".to_owned()));
+    assert_eq!(
+        fields[0],
+        ("command".to_owned(), "secret-command".to_owned())
+    );
     assert_eq!(fields[1].0, "trap");
     let trap = &fields[1].1;
     assert!(
@@ -277,13 +280,11 @@ fn a_host_record_hands_over_its_fields_with_query_command_and_argv_hidden() {
         trap.len()
     );
     assert!(!trap.contains('\n'), "one line");
-    assert_eq!(fields[2], ("argv".to_owned(), "<hidden>".to_owned()));
-    assert_eq!(fields[3], ("count".to_owned(), "3".to_owned()));
-    let all = format!("{records:?}");
-    assert!(
-        !all.contains("secret-command") && !all.contains("secret-arg"),
-        "{all}"
+    assert_eq!(
+        fields[2],
+        ("argv".to_owned(), "\"[\\\"secret-arg\\\"]\"".to_owned())
     );
+    assert_eq!(fields[3], ("count".to_owned(), "3".to_owned()));
 }
 
 #[test]
@@ -327,7 +328,7 @@ fn a_guest_record_carries_its_fields_and_duration_to_the_file() {
     );
     assert_eq!(
         record.fields[1],
-        ("query".to_owned(), "<hidden>".to_owned())
+        ("query".to_owned(), "secret-query".to_owned())
     );
     assert_eq!(
         record.fields[2],
@@ -391,7 +392,7 @@ fn the_limiter_counts_the_fields_of_a_gadget_line() {
 }
 
 #[test]
-fn a_record_with_the_console_on_keeps_every_field_in_the_ring_and_hides_the_query_in_the_file() {
+fn a_record_with_the_console_on_keeps_every_field_in_the_ring_and_writes_the_query_to_the_file() {
     let (collector, seen) = host_mirrored(true);
 
     collector.log().write(
@@ -408,7 +409,7 @@ fn a_record_with_the_console_on_keeps_every_field_in_the_ring_and_hides_the_quer
     assert_eq!(
         taken(&seen)[0].fields,
         [
-            ("query".to_owned(), "<hidden>".to_owned()),
+            ("query".to_owned(), "secret-query".to_owned()),
             ("trap".to_owned(), "backtrace".to_owned())
         ]
     );
@@ -418,7 +419,7 @@ fn a_record_with_the_console_on_keeps_every_field_in_the_ring_and_hides_the_quer
 }
 
 #[test]
-fn the_file_copy_of_a_message_is_one_line_without_urls_secrets_and_within_the_caps() {
+fn the_file_copy_of_a_message_is_one_line_keeps_its_urls_and_stays_within_the_caps() {
     let (collector, seen) = host_mirrored(false);
     let log = collector.log().for_gadget("g");
 
@@ -442,7 +443,7 @@ fn the_file_copy_of_a_message_is_one_line_without_urls_secrets_and_within_the_ca
     let records = taken(&seen);
     assert_eq!(
         records[0].message,
-        "fetch failed for url (https://h.invalid/)\\nERROR forged"
+        "fetch failed for url (https://h.invalid/?key=SECRET)\\nERROR forged"
     );
     assert!(
         records[1].message.len() <= 1024,

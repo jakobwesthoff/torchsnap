@@ -20,7 +20,6 @@ use torchsnap_ui_kit::Icon;
 
 use super::super::GadgetState;
 use super::super::requests::{Kind, Outcome, Stop, Work};
-use super::requests::busy;
 use crate::bindings::torchsnap::host::requests::{RequestId, StartError};
 
 pub(super) const TARGET: &str = "gadget.cap.website-metadata";
@@ -83,7 +82,7 @@ impl bindings::torchsnap::host::website_metadata::Host for GadgetState {
             }),
             stop: Stop::RunsOn,
         };
-        table.start(work, self.call_stamp, owner).map_err(busy)
+        self.start_request(&table, work, owner)
     }
 
     fn take_fetch(

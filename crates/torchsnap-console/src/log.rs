@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use super::collector::{Collector, FileEntry};
 use super::detail::Detail;
-use super::file_fields::{HIDDEN_VALUE, field_cap, file_key, is_hidden};
+use super::file_fields::{field_cap, file_key};
 use super::record::{Level, MAX_FIELDS, OpId, Origin, Record, ToValue, Value, cut_middle};
 use super::stack::Stack;
 
@@ -418,13 +418,9 @@ impl Operation {
 }
 
 /// A field of an operation that began while the console was off. It is
-/// kept for the log file only if the operation fails, so nothing is held
-/// that the file would not show: the text of a hidden field is never read,
-/// and a long text is cut now rather than when it is written.
+/// kept for the log file only if the operation fails, so a long text is cut
+/// now rather than when it is written.
 fn cold_value(key: &str, value: &impl ToValue) -> Value {
-    if is_hidden(key) {
-        return Value::Text(HIDDEN_VALUE.to_owned());
-    }
     match value.to_value() {
         Value::Text(text) => Value::Text(cut_middle(text, field_cap(Origin::Host, &file_key(key)))),
         other => other,

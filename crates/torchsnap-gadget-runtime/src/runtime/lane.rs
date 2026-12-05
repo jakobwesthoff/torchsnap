@@ -73,6 +73,23 @@ pub enum Event {
     Tick(String),
 }
 
+/// The text of an event in the console's `events` field: its kind word and
+/// its identifying part, as the gadget got them. A completion names the
+/// request by its id.
+impl std::fmt::Display for Event {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Event::Action(command) => write!(f, "action {command}"),
+            Event::SettingsAction(message) => write!(f, "settings-action {message}"),
+            Event::Setting { key, value } => write!(f, "setting {key}={value}"),
+            Event::Shortcut(id) => write!(f, "shortcut {id}"),
+            Event::Scheduled(id) => write!(f, "scheduled {id}"),
+            Event::Completed(id) => write!(f, "completed #{id}"),
+            Event::Tick(id) => write!(f, "tick {id}"),
+        }
+    }
+}
+
 /// An event with the stamp of the user interaction behind it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Queued {

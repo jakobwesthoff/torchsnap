@@ -142,6 +142,29 @@ impl QueuedEvent {
     }
 }
 
+/// The text of an event in the console's `events` field: its kind word and
+/// its identifying part, as the view got them. The kinds that a gadget's
+/// own lane also knows read the same there.
+impl std::fmt::Display for QueuedEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            QueuedEvent::Ui(UiEvent::Query(text)) => write!(f, "query {text}"),
+            QueuedEvent::Ui(UiEvent::Selected(Some(selection))) => {
+                write!(f, "selection {}", selection.key)
+            }
+            QueuedEvent::Ui(UiEvent::Selected(None)) => f.write_str("selection none"),
+            QueuedEvent::Ui(UiEvent::Action(command)) => write!(f, "action {command}"),
+            QueuedEvent::Ui(UiEvent::Tick(id)) => write!(f, "tick {id}"),
+            QueuedEvent::Ui(UiEvent::Setting { key, value }) => {
+                write!(f, "setting {key}={value}")
+            }
+            QueuedEvent::Ui(UiEvent::Message(text)) => write!(f, "message {text}"),
+            QueuedEvent::Completed(id) => write!(f, "completed #{id}"),
+            QueuedEvent::TaskDone(id) => write!(f, "task #{id}"),
+        }
+    }
+}
+
 /// An event waiting for its session's next call. `seq` numbers the
 /// launcher's events of the session in the order it sent them; an event of
 /// the host has none.

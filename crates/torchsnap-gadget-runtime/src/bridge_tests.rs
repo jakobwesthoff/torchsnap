@@ -3227,10 +3227,10 @@ fn a_trap_during_execute_gives_the_footer_one_line_and_the_log_the_backtrace() {
     );
 }
 
-/// The finish of a successful execute is an info record. At the level of
-/// info the file takes it, and it must not say what the person typed.
+/// The finish of a successful update is a debug record. At the level of
+/// debug the file takes it, and it names the command as written.
 #[test]
-fn an_action_that_works_names_no_command_in_the_file_at_level_debug() {
+fn an_action_that_works_names_its_command_in_the_file_at_level_debug() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
@@ -3269,16 +3269,19 @@ fn an_action_that_works_names_no_command_in_the_file_at_level_debug() {
         .find(|record| record.target == "gadget.update")
         .expect("the finish reaches the file at level debug");
     assert_eq!(record.level, Level::Debug);
-    assert!(
-        !format!("{records:?}").contains("secret-command"),
-        "{records:?}"
-    );
+    let events = &record
+        .fields
+        .iter()
+        .find(|(key, _)| *key == "events")
+        .expect("the record lists its events")
+        .1;
+    assert_eq!(events, "\"action secret-command\"");
 }
 
 /// ADR 0087: with the console off, the trap's backtrace still reaches
-/// the log file, and what the person typed does not.
+/// the log file, together with the events the call took.
 #[test]
-fn a_trap_with_the_console_off_reaches_the_file_with_its_backtrace_and_without_the_command() {
+fn a_trap_with_the_console_off_reaches_the_file_with_its_backtrace_and_its_events() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("trapping-execute-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
@@ -3323,10 +3326,297 @@ fn a_trap_with_the_console_off_reaches_the_file_with_its_backtrace_and_without_t
         .1;
     assert!(backtrace.contains("wasm backtrace"), "{backtrace}");
     assert!(!backtrace.contains('\n'));
+    let events = &record
+        .fields
+        .iter()
+        .find(|(key, _)| *key == "events")
+        .expect("the record lists its events")
+        .1;
+    assert_eq!(events, "\"action secret-command\"");
+}
+
+/// Events for an update of the events-only gadget, one of every kind a
+/// gadget lane delivers, with a URL and a secret in two of them.
+fn several_events() -> Vec<Queued> {
+    let event = |event| Queued { event, stamp: None };
+    vec![
+        event(Event::Action(
+            "open https://u:pw@h.invalid/p?key=SECRET#f".into(),
+        )),
+        event(Event::SettingsAction("reset".into())),
+        event(Event::Setting {
+            key: "manual_token".into(),
+            value: "abc".into(),
+        }),
+        event(Event::Shortcut("open-settings".into())),
+        event(Event::Scheduled("nightly".into())),
+        event(Event::Tick("refresh".into())),
+    ]
+}
+
+const SEVERAL_EVENTS_TEXT: &str = "action open https://u:pw@h.invalid/p?key=SECRET#f, \
+    settings-action reset, setting manual_token=abc, shortcut open-settings, \
+    scheduled nightly, tick refresh";
+
+/// The console shows which events a call took, in order and as written,
+/// next to the count in the message.
+#[test]
+fn the_update_record_lists_every_event_it_took_unredacted() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("events-only-gadget");
+    let source: Arc<dyn GadgetSource + Send + Sync> =
+        Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+    let manifest = source.manifest().clone();
+    let (context, collector) = collecting_console();
+    let compile_cache = shared_compile_cache(&source);
+    let bridge = WasmGadgetBridge::new(
+        manifest,
+        test_runtime(),
+        context,
+        source,
+        tmp.path(),
+        compile_cache,
+        test_caps(),
+    )
+    .expect("bridge");
+
+    bridge
+        .ensure_instance()
+        .expect("instantiate")
+        .update(&several_events())
+        .expect("the events-only gadget takes the events")
+        .expect("the events-only gadget answers");
+
+    let record = collector
+        .records()
+        .into_iter()
+        .find(|record| record.target == "gadget.update")
+        .expect("the call writes its record");
+    let events = record
+        .fields
+        .iter()
+        .find(|(key, _)| key == "events")
+        .map(|(_, value)| value.to_string())
+        .expect("the record lists its events");
+    assert_eq!(events, format!("\"{SEVERAL_EVENTS_TEXT}\""));
     assert!(
-        !format!("{records:?}").contains("secret-command"),
-        "{records:?}"
+        record.message.ends_with("took 6 events"),
+        "{}",
+        record.message
     );
+}
+
+/// A call that takes no event has nothing to list.
+#[test]
+fn an_update_without_events_writes_no_events_field() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("events-only-gadget");
+    let source: Arc<dyn GadgetSource + Send + Sync> =
+        Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+    let manifest = source.manifest().clone();
+    let (context, collector) = collecting_console();
+    let compile_cache = shared_compile_cache(&source);
+    let bridge = WasmGadgetBridge::new(
+        manifest,
+        test_runtime(),
+        context,
+        source,
+        tmp.path(),
+        compile_cache,
+        test_caps(),
+    )
+    .expect("bridge");
+
+    bridge
+        .ensure_instance()
+        .expect("instantiate")
+        .update(&[])
+        .expect("the events-only gadget takes no events")
+        .expect("the events-only gadget answers");
+
+    let record = collector
+        .records()
+        .into_iter()
+        .find(|record| record.target == "gadget.update")
+        .expect("the call writes its record");
+    assert!(record.fields.iter().all(|(key, _)| key != "events"));
+    assert!(
+        record.message.ends_with("took 0 events"),
+        "{}",
+        record.message
+    );
+}
+
+/// The file takes the same text, with the URL as written, on one line.
+#[test]
+fn the_file_copy_of_the_update_record_keeps_a_url_in_its_events() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("events-only-gadget");
+    let source: Arc<dyn GadgetSource + Send + Sync> =
+        Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+    let manifest = source.manifest().clone();
+    let (context, collector) = collecting_console();
+    collector.set_enabled(false);
+    collector.set_file_level(Level::Debug);
+    let seen: Arc<Mutex<Vec<torchsnap_console::FileRecord>>> = Arc::default();
+    let sink = Arc::clone(&seen);
+    assert!(collector.set_file_mirror(move |record| {
+        sink.lock().expect("never poisoned").push(record.clone());
+    }));
+    let compile_cache = shared_compile_cache(&source);
+    let bridge = WasmGadgetBridge::new(
+        manifest,
+        test_runtime(),
+        context,
+        source,
+        tmp.path(),
+        compile_cache,
+        test_caps(),
+    )
+    .expect("bridge");
+
+    bridge
+        .ensure_instance()
+        .expect("instantiate")
+        .update(&several_events())
+        .expect("the events-only gadget takes the events")
+        .expect("the events-only gadget answers");
+
+    let records = seen.lock().expect("never poisoned").clone();
+    let record = records
+        .iter()
+        .find(|record| record.target == "gadget.update")
+        .expect("the finish reaches the file at level debug");
+    let events = &record
+        .fields
+        .iter()
+        .find(|(key, _)| *key == "events")
+        .expect("the record lists its events")
+        .1;
+    assert_eq!(events, &format!("\"{SEVERAL_EVENTS_TEXT}\""));
+}
+
+/// The text of the field `key` of a console record, `None` when it has none.
+fn text_field(record: &torchsnap_console::Record, key: &str) -> Option<String> {
+    record.fields.iter().find_map(|(name, value)| match value {
+        torchsnap_console::Value::Text(text) if name == key => Some(text.clone()),
+        _ => None,
+    })
+}
+
+/// The `gadget.update` records of a collector, oldest first.
+fn update_records(collector: &torchsnap_console::Collector) -> Vec<Arc<torchsnap_console::Record>> {
+    collector
+        .records()
+        .into_iter()
+        .filter(|record| record.target == "gadget.update")
+        .collect()
+}
+
+/// The record of the update that took the action `command`.
+fn update_taking(
+    collector: &torchsnap_console::Collector,
+    command: &str,
+) -> Arc<torchsnap_console::Record> {
+    let needle = format!("action {command}");
+    update_records(collector)
+        .into_iter()
+        .find(|record| text_field(record, "events").is_some_and(|text| text.contains(&needle)))
+        .expect("the update that took the action wrote its record")
+}
+
+fn async_action(mode: &str) -> Queued {
+    act(&serde_json::json!({ "Do": mode }).to_string())
+}
+
+/// The number a request is searched for by: the same text in the record of
+/// the call that started it (`requests=#12`) and in the one that took its
+/// completion (`events=completed #12`).
+#[test]
+fn a_request_is_named_on_the_record_of_the_call_that_started_it_and_by_its_completion() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (context, collector) = collecting_console();
+    let (bridge, receiver) = async_bridge_in(tmp.path(), context);
+    let lane = bridge.lane().expect("an enabled gadget has a lane");
+
+    lane.enqueue(async_action("sleep-refresh"));
+    receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the refresh of the finished task arrives");
+    assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+
+    let started = text_field(
+        &update_taking(&collector, "{\"Do\":\"sleep-refresh\"}"),
+        "requests",
+    )
+    .expect("the call that started a request names it");
+    assert!(started.starts_with('#'), "{started}");
+    let completed = update_records(&collector)
+        .into_iter()
+        .filter_map(|record| text_field(&record, "events"))
+        .any(|events| events.contains(&format!("completed {started}")));
+    assert!(completed, "a later update took `completed {started}`");
+}
+
+#[test]
+fn two_requests_started_in_one_call_are_both_named_in_order() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (context, collector) = collecting_console();
+    let (bridge, _receiver) = async_bridge_in(tmp.path(), context);
+    let lane = bridge.lane().expect("an enabled gadget has a lane");
+
+    lane.enqueue(async_action("sleeps:2"));
+    assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+
+    let requests = text_field(
+        &update_taking(&collector, "{\"Do\":\"sleeps:2\"}"),
+        "requests",
+    )
+    .expect("the call names its requests");
+    let numbers: Vec<u64> = requests
+        .split(", ")
+        .map(|number| number.trim_start_matches('#').parse().expect("a number"))
+        .collect();
+    assert_eq!(numbers.len(), 2, "{requests}");
+    assert_eq!(numbers[1], numbers[0] + 1, "{requests}");
+}
+
+#[test]
+fn a_call_that_starts_nothing_names_no_request_after_a_call_that_did() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (context, collector) = collecting_console();
+    let (bridge, _receiver) = async_bridge_in(tmp.path(), context);
+    let lane = bridge.lane().expect("an enabled gadget has a lane");
+    lane.enqueue(async_action("sleeps:2"));
+    assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+
+    Gadget::setting_changed(&bridge, "theme", serde_json::json!("dark"));
+    assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+
+    let later = update_records(&collector)
+        .into_iter()
+        .find(|record| {
+            text_field(record, "events").is_some_and(|text| text.contains("setting theme"))
+        })
+        .expect("the setting change wrote its record");
+    assert_eq!(text_field(&later, "requests"), None);
+}
+
+#[test]
+fn with_the_console_off_a_request_starts_and_completes_and_nothing_is_written() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (context, collector) = collecting_console();
+    collector.set_enabled(false);
+    let (bridge, receiver) = async_bridge_in(tmp.path(), context);
+    let lane = bridge.lane().expect("an enabled gadget has a lane");
+
+    lane.enqueue(async_action("sleep-refresh"));
+
+    receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the request completes and its refresh arrives");
+    assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+    assert!(collector.records().is_empty());
 }
 
 /// The fixture that traps in any call on demand, enabled once.

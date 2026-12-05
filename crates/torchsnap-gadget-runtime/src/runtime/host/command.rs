@@ -20,7 +20,6 @@ use torchsnap_console::{Level, Log, Value};
 
 use super::super::GadgetState;
 use super::super::requests::{Kind, Outcome, Stop, Work};
-use super::requests::busy;
 
 // =========================================================
 // From impls: WIT → Cap (inputs)
@@ -169,7 +168,7 @@ impl Host for GadgetState {
             }),
             stop: Stop::Kill(kill),
         };
-        table.start(work, self.call_stamp, owner).map_err(busy)
+        self.start_request(&table, work, owner)
     }
 
     fn take(
@@ -254,9 +253,8 @@ pub(super) fn emit_command_audit(
     } else {
         Level::Warn
     };
-    // A failed call says why in its message. The log file shows the fields
-    // too, but writes `argv` as `<hidden>`: the arguments hold what a person
-    // typed.
+    // A failed call says why in its message. The fields, `argv` included,
+    // go to the console and the log file as they are.
     let message = match &error {
         Some(error) => format!("{binary} {status_label}: {error}"),
         None => format!("ran {binary}"),

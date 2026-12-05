@@ -287,7 +287,7 @@ target is the dotted name in the first column.
 | `gadget.compile` | Info or Error | The component was compiled or prepared, or that failed. Nothing is written when it was already resident |
 | `gadget.enable`, `gadget.disable` | Info or Error | `enable()` or `disable()` returned or failed. `gadget.disable` is Error as well when a gadget panicked in its shutdown or `disable()` while the app quit |
 | `gadget.describe` | Debug or Error | A WASM gadget described itself after its start, or could not |
-| `gadget.update` | Debug or Error | A WASM gadget took its events in a `gadget-events.update` call, with the `events` count, or answered with an error or trapped. Actions, settings actions, shortcuts, setting changes, scheduled tasks, timers and finished requests reach a WASM gadget this way |
+| `gadget.update` | Debug or Error | A WASM gadget took its events in a `gadget-events.update` call, with an `events` field that lists each event as written (see below), and the count in the message, or answered with an error or trapped. Actions, settings actions, shortcuts, setting changes, scheduled tasks, timers and finished requests reach a WASM gadget this way |
 | `gadget.stats` | Debug or Error | A WASM gadget answered a settings page `stats` item, with the `item`, or could not |
 | `gadget.lane` | Warn | A background call of a WASM gadget (a setting change, a timer, a finished request) failed, and no caller reads the error. Also the lane's own warnings, such as a gadget that asked to be called again 200 times in a row, or a view's footer line held back by the one-line-per-2-s rule (at most one record per view per 2 s, counting the lines held since; the count left when the view ends gets a record of its own), or an action, shortcut or settings action that answered after its caller stopped waiting, naming the effects applied and dropped |
 | `gadget.effect` | Warn | An effect a gadget asked for was dropped because its entry point does not honour it, with `effect` (one record per kind, with a `count` for several) |
@@ -320,6 +320,35 @@ is still busy with an earlier call. When the wait was longer than 1 ms,
 the record has a `wait` field with the duration, so a slow call can be
 told from a gadget that was blocked.
 
+The `events` field of `gadget.update` lists the events of the call in the
+order the gadget got them, joined by `, `. A call that took none has no
+`events` field, and its message says `took 0 events`. Each event is a kind
+word and its identifying part, written as it arrived and not redacted:
+
+| Event | Text |
+|-------|------|
+| Action of a result | `action <command>` |
+| Action item of a settings page | `settings-action <message>` |
+| Setting of the gadget changed | `setting <key>=<value>` |
+| Shortcut | `shortcut <id>` |
+| Scheduled task | `scheduled <id>` |
+| Finished request | `completed #<request id>` |
+| Timer | `tick <id>` |
+
+For example: `action open:42, setting manual_token=abc, tick refresh,
+completed #12`. A value that holds `, ` reads like the start of another
+event, which the kind words tell apart. The text is escaped and cut like
+every other field. The `gadget.ui.update` record of a view lists its events
+the same way, with `query <text>`, `selection <key>` (or `selection none`),
+`message <text>` and `task #<id>` besides.
+
+A call that started requests (an HTTP request, a command, a website lookup
+or a sleep) names them in the field `requests` of its own record, in the
+order it started them, for example `requests=#12, #13`. A later
+`completed #12` in the `events` field of the update that takes the outcome
+carries the same number, so a search for `#12` finds both records. A call
+that started none has no `requests` field.
+
 ---
 
 ## Log file
@@ -349,11 +378,10 @@ stderr.
   - Fields are ` key=value`, at most 16. A key keeps letters, digits, `_`,
     `.` and `-`; every other character becomes `_`. A value is one escaped
     line, cut to 512 bytes (the `trap` of a host record to 4 KiB), and in
-    double quotes when it holds a space, a quote or an `=`. The value of
-    `query`, `command` and `argv` is written as `<hidden>`: they hold
-    what a person typed. A gadget's own message and fields reach the file as
-    the gadget wrote them, with URL queries and credentials removed, so a
-    gadget keeps typed text under the key `query`.
+    double quotes when it holds a space, a quote or an `=`. No value is
+    replaced: `query`, `command` and `argv` are written like every other
+    field. A gadget's own message and fields reach the file as the gadget
+    wrote them, URLs included.
   - The duration is `850us`, `12.4ms` or `3.21s`.
   - The line of an error or warning ends with ` stack=<frames>`: the
     frames of the code that logged it, joined by ` | `, at most 40 frames
@@ -408,7 +436,7 @@ When the process had panicked before, the report ends with the section
 `panics before this one:`: the last three panics of the process, one per
 line with time, `recovered` or `crash`, thread, location and message. The
 texts are escaped like a line of the log file: a message is one line,
-control characters are escaped and URL queries are removed. A recovered
+control characters are escaped. A recovered
 panic is often the root cause of the crash that follows.
 
 A panic counts as recovered when it happens inside code that catches

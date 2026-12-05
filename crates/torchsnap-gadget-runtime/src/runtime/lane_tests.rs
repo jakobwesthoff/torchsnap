@@ -3328,3 +3328,44 @@ fn an_activation_of_a_painted_action_is_taken_and_reaches_the_view_as_an_action(
     );
     assert!(rig.fake.debugs.lock().unwrap().is_empty(), "no drop record");
 }
+
+#[test]
+fn each_kind_of_event_is_written_as_its_kind_and_its_identifying_part() {
+    let text = |event: Event| event.to_string();
+
+    assert_eq!(text(Event::Action("open:42".into())), "action open:42");
+    assert_eq!(
+        text(Event::SettingsAction("reset".into())),
+        "settings-action reset"
+    );
+    assert_eq!(
+        text(Event::Setting {
+            key: "manual_token".into(),
+            value: "abc".into()
+        }),
+        "setting manual_token=abc"
+    );
+    assert_eq!(text(Event::Shortcut("toggle".into())), "shortcut toggle");
+    assert_eq!(
+        text(Event::Scheduled("nightly".into())),
+        "scheduled nightly"
+    );
+    assert_eq!(text(Event::Completed(12)), "completed #12");
+    assert_eq!(text(Event::Tick("refresh".into())), "tick refresh");
+}
+
+#[test]
+fn an_event_is_written_as_it_is_with_a_url_and_a_secret_value() {
+    assert_eq!(
+        Event::Action("open https://u:pw@h.invalid/p?key=SECRET#f".into()).to_string(),
+        "action open https://u:pw@h.invalid/p?key=SECRET#f"
+    );
+    assert_eq!(
+        Event::Setting {
+            key: "token".into(),
+            value: "\"s3cret\"".into()
+        }
+        .to_string(),
+        "setting token=\"s3cret\""
+    );
+}

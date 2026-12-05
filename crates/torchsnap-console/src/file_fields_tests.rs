@@ -71,13 +71,13 @@ fn a_duration_value_is_written_like_the_duration_of_a_record() {
 }
 
 #[test]
-fn query_command_and_argv_are_hidden_for_host_and_gadget_alike() {
+fn query_command_and_argv_are_written_with_their_value_for_host_and_gadget_alike() {
     for origin in [Origin::Host, Origin::Guest] {
-        for key in HIDDEN_FIELDS {
-            let fields = vec![text(key, "secret")];
+        for key in ["query", "command", "argv"] {
+            let fields = vec![text(key, "typed text")];
             assert_eq!(
                 file_fields(origin, &fields),
-                [kv(key, HIDDEN_VALUE)],
+                [kv(key, "\"typed text\"")],
                 "{origin:?} {key}"
             );
         }
@@ -85,29 +85,36 @@ fn query_command_and_argv_are_hidden_for_host_and_gadget_alike() {
 }
 
 #[test]
-fn a_hidden_key_is_hidden_in_any_case_and_after_cleaning() {
-    let fields = vec![text("QUERY", "secret"), text("Command", "secret")];
+fn the_value_of_query_is_escaped_and_capped_like_any_other() {
+    let fields = vec![text("query", "a\nb"), text("command", &"x".repeat(5000))];
 
     let written = file_fields(Origin::Guest, &fields);
 
-    assert_eq!(written[0], kv("QUERY", HIDDEN_VALUE));
-    assert_eq!(written[1], kv("Command", HIDDEN_VALUE));
+    assert_eq!(written[0], kv("query", "a\\nb"));
+    assert!(
+        written[1].1.len() <= MAX_FILE_FIELD_BYTES + 2,
+        "the cap plus the quotes: {}",
+        written[1].1.len()
+    );
 }
 
 #[test]
-fn a_key_that_only_looks_like_a_hidden_one_is_cleaned_and_shown() {
+fn a_key_with_a_trailing_space_is_cleaned_and_shown() {
     let fields = vec![text("query ", "typed")];
 
     assert_eq!(file_fields(Origin::Guest, &fields), [kv("query_", "typed")]);
 }
 
 #[test]
-fn a_value_is_one_escaped_line_without_url_secrets() {
+fn a_value_is_one_escaped_line_that_keeps_its_url() {
     let fields = vec![text("note", "a\nb https://u:p@h.invalid/x?key=SECRET#f")];
 
     let written = file_fields(Origin::Host, &fields);
 
-    assert_eq!(written[0].1, "\"a\\nb https://h.invalid/x\"");
+    assert_eq!(
+        written[0].1,
+        "\"a\\nb https://u:p@h.invalid/x?key=SECRET#f\""
+    );
 }
 
 #[test]

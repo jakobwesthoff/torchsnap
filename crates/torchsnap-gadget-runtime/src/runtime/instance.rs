@@ -344,6 +344,9 @@ const REPORTED_WAIT_THRESHOLD: Duration = Duration::from_millis(1);
 /// operation written into the store's state.
 struct GuestCall<'a> {
     store: MutexGuard<'a, Store<GadgetState>>,
+    /// The call's operation, which names the requests the call started
+    /// when the call ends.
+    op: &'a Operation,
     /// Keeps the epoch ticking while the call runs, and watches it for its
     /// slow time.
     running: RunningCall,
@@ -593,6 +596,13 @@ impl Drop for GuestCall<'_> {
         state.current_export = None;
         state.current_owner = None;
         state.call_stamp = None;
+        // Written before the caller finishes the operation, which is after
+        // the call is dropped, so the request numbers are on its record.
+        let started = std::mem::take(&mut state.started_requests);
+        if !started.is_empty() {
+            let numbers: Vec<String> = started.iter().map(|id| format!("#{id}")).collect();
+            self.op.field("requests", numbers.join(", "));
+        }
         // The outcomes this call was told of and did not take go.
         if let Some(requests) = &state.requests {
             requests.end_call();
@@ -615,18 +625,18 @@ impl WasmGadgetInstance {
     ///
     /// The call's time limit starts here, once the mutex is held: the wait
     /// behind another call is not guest compute.
-    fn begin_call(&self, op: &Operation, export: GuestExport) -> GuestCall<'_> {
+    fn begin_call<'a>(&'a self, op: &'a Operation, export: GuestExport) -> GuestCall<'a> {
         self.begin_call_as(op, export, export.class())
     }
 
     /// [`Self::begin_call`] under `class`, for a call whose export runs
     /// under another class in this place.
-    fn begin_call_as(
-        &self,
-        op: &Operation,
+    fn begin_call_as<'a>(
+        &'a self,
+        op: &'a Operation,
         export: GuestExport,
         class: CallClass,
-    ) -> GuestCall<'_> {
+    ) -> GuestCall<'a> {
         let asked = Instant::now();
         // Counted before the store is asked for: a disable that finds the
         // store taken must also find the call, or it takes the gadget for
@@ -662,6 +672,7 @@ impl WasmGadgetInstance {
         );
         GuestCall {
             store,
+            op,
             running,
             counted,
             bounds: CallBounds {
@@ -745,7 +756,12 @@ impl WasmGadgetInstance {
                 .collect(),
             None => events.to_vec(),
         };
-        op.field("events", told.len());
+        if !told.is_empty() {
+            op.field(
+                "events",
+                event_list(told.iter().map(|queued| &queued.event)),
+            );
+        }
         call.data_mut().call_stamp = call_stamp(&told);
         let wit: Vec<wit_events::GadgetEvent> =
             told.iter().map(|queued| wit_event(&queued.event)).collect();
@@ -940,7 +956,12 @@ impl WasmGadgetInstance {
                 .collect(),
             None => events.iter().collect(),
         };
-        op.field("events", told.len());
+        if !told.is_empty() {
+            op.field(
+                "events",
+                event_list(told.iter().map(|queued| &queued.event)),
+            );
+        }
         // The requests the call starts inherit the newest stamp among its
         // events, completions included.
         call.data_mut().call_stamp = told
@@ -1178,6 +1199,18 @@ impl WasmGadgetInstance {
 }
 
 /// The WIT form of a queued event.
+/// The events of one call as the console's `events` field shows them:
+/// each in its own text form, in the order the guest got them, joined by
+/// `, `. Nothing is redacted. A value that holds a `, ` itself reads the
+/// same as two events, which the kind words in front tell apart.
+fn event_list<E: std::fmt::Display>(events: impl IntoIterator<Item = E>) -> String {
+    events
+        .into_iter()
+        .map(|event| event.to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn wit_event(event: &Event) -> wit_events::GadgetEvent {
     use crate::bindings::torchsnap::gadget::ui_types::SettingChange;
     match event {

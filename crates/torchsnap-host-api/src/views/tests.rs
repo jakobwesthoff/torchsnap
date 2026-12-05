@@ -185,3 +185,45 @@ fn a_settings_view_may_show_a_message_and_report_for_its_gadget_and_nothing_else
         );
     }
 }
+
+#[test]
+fn each_kind_of_view_event_is_written_as_its_kind_and_its_identifying_part() {
+    let text = |event: QueuedEvent| event.to_string();
+
+    assert_eq!(
+        text(QueuedEvent::Ui(UiEvent::Query("zt".into()))),
+        "query zt"
+    );
+    assert_eq!(
+        text(QueuedEvent::Ui(UiEvent::Selected(Some(Selection {
+            stop_key_path: "list".into(),
+            key: "net-7".into()
+        })))),
+        "selection net-7"
+    );
+    assert_eq!(
+        text(QueuedEvent::Ui(UiEvent::Selected(None))),
+        "selection none"
+    );
+    assert_eq!(
+        text(QueuedEvent::Ui(UiEvent::Action("open:42".into()))),
+        "action open:42"
+    );
+    assert_eq!(
+        text(QueuedEvent::Ui(UiEvent::Tick("refresh".into()))),
+        "tick refresh"
+    );
+    assert_eq!(
+        text(QueuedEvent::Ui(UiEvent::Setting {
+            key: "manual_token".into(),
+            value: "abc".into()
+        })),
+        "setting manual_token=abc"
+    );
+    assert_eq!(
+        text(QueuedEvent::Ui(UiEvent::Message("hello".into()))),
+        "message hello"
+    );
+    assert_eq!(text(QueuedEvent::Completed(12)), "completed #12");
+    assert_eq!(text(QueuedEvent::TaskDone(3)), "task #3");
+}

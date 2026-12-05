@@ -264,7 +264,7 @@ fn a_failed_inert_operation_writes_its_step_chain_fields_and_duration_to_the_fil
     assert_eq!(
         fields[..3],
         [
-            ("query", "<hidden>"),
+            ("query", "secret-query"),
             ("trap", "\"wasm backtrace: frame 1\""),
             ("count", "3"),
         ]
@@ -272,26 +272,19 @@ fn a_failed_inert_operation_writes_its_step_chain_fields_and_duration_to_the_fil
     assert_eq!(fields[3].0, "compile", "the timed step is a field");
     assert!(fields[3].1.ends_with("s"), "{fields:?}");
     assert!(records[0].duration.is_some(), "the operation was timed");
-    assert!(!format!("{records:?}").contains("secret-query"));
     assert!(!collector.holds_buffer());
 }
 
 #[test]
-fn an_inert_operation_never_holds_the_text_of_a_hidden_field() {
-    struct Typed;
-    impl ToValue for Typed {
-        fn to_value(&self) -> Value {
-            panic!("the text of a hidden field is never read");
-        }
-    }
+fn an_inert_operation_holds_the_text_of_a_query_field() {
     let (collector, _seen) = file_mirrored(false);
     let op = collector.log().op("gadget.search");
 
-    op.field("query", Typed);
+    op.field("query", "typed");
 
     assert_eq!(
         op.cold().fields,
-        [("query".to_owned(), Value::Text("<hidden>".into()))]
+        [("query".to_owned(), Value::Text("typed".into()))]
     );
 }
 
@@ -428,11 +421,10 @@ fn an_operation_started_while_on_still_reaches_the_file_when_the_console_goes_of
     assert_eq!(
         records[0].fields,
         [
-            ("query".to_owned(), "<hidden>".to_owned()),
+            ("query".to_owned(), "secret-query".to_owned()),
             ("trap".to_owned(), "backtrace".to_owned())
         ]
     );
-    assert!(!format!("{records:?}").contains("secret-query"));
     assert!(records[0].duration.is_some(), "a live operation is timed");
 }
 

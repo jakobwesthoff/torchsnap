@@ -76,6 +76,9 @@ pub struct GadgetState {
     pub(crate) current_owner: Option<RequestOwner>,
     /// The stamp requests started in the running call inherit.
     pub(crate) call_stamp: Option<Stamp>,
+    /// The requests the running call started, in the order it started them.
+    /// The call's operation names them in its record when the call ends.
+    pub(crate) started_requests: Vec<super::requests::RequestId>,
     /// The entries this instance published, which `catalog.publish`
     /// replaces. Set when the instance is built; without it a publish is
     /// dropped with a warning.
@@ -115,6 +118,7 @@ impl GadgetState {
             current_export: None,
             current_owner: None,
             call_stamp: None,
+            started_requests: Vec::new(),
             published: None,
             notify: None,
         }

@@ -608,6 +608,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   high, as the selects and small buttons are, so a settings row without a
   description is 4 points lower. A select draws its box at the full width
   it is given, where it was 4 points narrower.
+- The developer console's `gadget.update` record lists the events the
+  gadget took, for example `action open:42, setting manual_token=abc, tick
+  refresh, completed #12`, and the `gadget.ui.update` record of a view does
+  the same. Commands and setting values appear as written. The record of a
+  call that starts requests names them, for example `requests=#12, #13`, so
+  a `completed #12` can be traced to the call that started it.
+- The developer console and the log file no longer remove the userinfo,
+  query and fragment of URLs, and the log file no longer replaces the
+  values of the fields `query`, `command` and `argv` with `<hidden>`.
+  Control characters are still escaped and long texts still cut.
 - The update window keeps the release notes while the update downloads,
   installs or has failed. The progress or the error message stands at the
   top and the notes below it, as in the offer. A failed check has no offer

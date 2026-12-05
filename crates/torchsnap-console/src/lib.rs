@@ -23,8 +23,7 @@ pub use collector::{
 };
 pub use detail::{Detail, DetailBody, MAX_DETAIL_NAME_BYTES, MAX_DETAIL_TEXT_BYTES, MAX_DETAILS};
 pub use file_fields::{
-    HIDDEN_FIELDS, HIDDEN_VALUE, MAX_FILE_FIELD_BYTES, MAX_TRAP_FIELD_BYTES, file_duration,
-    file_fields, file_key,
+    MAX_FILE_FIELD_BYTES, MAX_TRAP_FIELD_BYTES, file_duration, file_fields, file_key,
 };
 pub use file_limit::{
     FILE_LINES_PER_WINDOW, FILE_RETAINED_BYTES, FILE_WINDOW, LINE_OVERHEAD,

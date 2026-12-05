@@ -8,6 +8,8 @@ Accepted
 
 Amends [84. Collect flat log records only while the dev console is enabled](0084-collect-flat-log-records-only-while-the-dev-console-is-enabled.md)
 
+Amended by [116. Write console and log records without redacting URLs](0116-write-console-and-log-records-without-redacting-urls.md)
+
 ## Context
 
 The developer console is opt-in (ADR 84). With the console off, a release

@@ -17,7 +17,6 @@ use torchsnap_caps::{HttpCapError, HttpMethod, HttpRequest, HttpResponse};
 
 use super::super::GadgetState;
 use super::super::requests::{Kind, Outcome, Stop, Work};
-use super::requests::busy;
 
 pub(super) const TARGET: &str = "gadget.cap.http";
 
@@ -65,7 +64,7 @@ impl Host for GadgetState {
             }),
             stop: Stop::Drop,
         };
-        table.start(work, self.call_stamp, owner).map_err(busy)
+        self.start_request(&table, work, owner)
     }
 
     fn take(

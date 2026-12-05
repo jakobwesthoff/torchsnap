@@ -13,26 +13,11 @@ use super::record::{
     MAX_FIELDS, MAX_KEY_BYTES, MAX_TEXT_VALUE_BYTES, Origin, Value, format_duration,
 };
 
-/// The keys whose value the file never shows. A search query, a command
-/// and the arguments of a command hold what a person typed; the key stays
-/// so a reader sees that a value was there. Only the value under the key is
-/// replaced: a value nested in another one (a text that holds a command,
-/// a list that holds an argument) is written as it is.
-pub const HIDDEN_FIELDS: [&str; 3] = ["query", "command", "argv"];
-
-/// What the file shows instead of a hidden value.
-pub const HIDDEN_VALUE: &str = "<hidden>";
-
 /// The longest value of a field in the file.
 pub const MAX_FILE_FIELD_BYTES: usize = MAX_TEXT_VALUE_BYTES;
 
 /// The longest `trap` value of a host record: a backtrace of the gadget.
 pub const MAX_TRAP_FIELD_BYTES: usize = 4 * 1024;
-
-/// Whether the file hides the value of a field with this key.
-pub(super) fn is_hidden(key: &str) -> bool {
-    HIDDEN_FIELDS.contains(&file_key(key).to_ascii_lowercase().as_str())
-}
 
 /// The longest value of the field `key` of a record written by `origin`.
 /// Only the host's own trap report is long: a gadget that names a field
@@ -97,18 +82,13 @@ fn quoted(text: String) -> String {
 
 /// The fields of one record as `(key, value)` pairs ready for the line:
 /// the first [`MAX_FIELDS`], as the console keeps them. Every value goes
-/// through [`file_text`], and the value of a hidden key is replaced.
+/// through [`file_text`].
 pub fn file_fields(origin: Origin, fields: &[(String, Value)]) -> Vec<(String, String)> {
     fields
         .iter()
         .take(MAX_FIELDS)
         .map(|(key, value)| {
             let key = reserved(origin, file_key(key));
-            // The check runs on the cleaned key, so what a reader sees as
-            // `query=` is always hidden.
-            if is_hidden(&key) {
-                return (key, HIDDEN_VALUE.to_owned());
-            }
             let cap = field_cap(origin, &key);
             let text = match value {
                 Value::Duration(duration) => file_duration(*duration),

@@ -40,6 +40,19 @@ impl GadgetState {
         Ok((table, owner))
     }
 
+    /// Starts `work` in `table` for the running call and notes the id it got,
+    /// so the call's record can name the request.
+    pub(super) fn start_request(
+        &mut self,
+        table: &RequestTable,
+        work: Work,
+        owner: RequestOwner,
+    ) -> Result<RequestId, StartError> {
+        let id = table.start(work, self.call_stamp, owner).map_err(busy)?;
+        self.started_requests.push(id);
+        Ok(id)
+    }
+
     pub(super) fn table_for_take(&self) -> Option<&Arc<RequestTable>> {
         self.request_access
             .take
@@ -60,7 +73,7 @@ impl Host for GadgetState {
             }),
             stop: Stop::Drop,
         };
-        table.start(work, self.call_stamp, owner).map_err(busy)
+        self.start_request(&table, work, owner)
     }
 
     fn cancel(&mut self, request: RequestId) {

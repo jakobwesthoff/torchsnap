@@ -191,7 +191,7 @@ fn a_denied_command_writes_a_warn_record_with_the_chain_and_the_running_operatio
 }
 
 #[test]
-fn with_the_console_off_the_file_shows_the_reason_and_hides_the_arguments() {
+fn with_the_console_off_the_file_shows_the_reason_and_the_arguments() {
     let collector = Collector::new(false);
     let seen: std::sync::Arc<std::sync::Mutex<Vec<torchsnap_console::FileRecord>>> =
         std::sync::Arc::default();
@@ -217,15 +217,11 @@ fn with_the_console_off_the_file_shows_the_reason_and_hides_the_arguments() {
         .fields
         .iter()
         .find(|(key, _)| key == "argv")
-        .expect("the key is shown");
-    assert_eq!(argv.1, "<hidden>");
+        .expect("the argv is written");
+    assert!(argv.1.contains("--secret-argument"), "{argv:?}");
     assert!(
         records[0].fields.iter().any(|(key, _)| key == "binary"),
         "the other fields are shown: {records:?}"
-    );
-    assert!(
-        !format!("{records:?}").contains("--secret-argument"),
-        "{records:?}"
     );
 }
 

@@ -336,13 +336,17 @@ writes records follows these points.
   `Operation`; the `log` crate reaches the file too, through the same
   text rule.
 - Every variable part of a line goes through `console::file_text`, which
-  redacts URLs, escapes control characters and cuts to a cap. A new
-  place that writes to the file takes its text from there.
+  escapes control characters and cuts to a cap. It leaves URLs as they are
+  (ADR 0116). A new place that writes to the file takes its text from
+  there.
 - A record's fields and duration reach the file as the console shows
-  them (`console::file_fields`). The value of `query`, `command` and
-  `argv` is written as `<hidden>`: add a key to `HIDDEN_FIELDS` when its
-  value can hold what a person typed. Keys are cleaned to
-  `[A-Za-z0-9_.-]` and a record shows at most 16 fields.
+  them (`console::file_fields`). Every value is written as it is, the
+  value of `query`, `command` and `argv` too (ADR 0116). Keys are cleaned
+  to `[A-Za-z0-9_.-]` and a record shows at most 16 fields.
+- A host import that starts a request goes through
+  `GadgetState::start_request`. It notes the id, and the record of the
+  guest call that started it gets the field `requests=#<id>`, which a
+  later `completed #<id>` in a `gadget.update` record names again.
 - A gadget's lines and the host records of its capability calls
   (`gadget.cap.*` targets) are limited to 600 lines and 320 KiB per 60 s
   and gadget, counted apart for the two classes, with 200 bytes charged

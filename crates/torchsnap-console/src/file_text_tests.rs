@@ -49,16 +49,10 @@ fn a_forged_host_line_stays_inside_one_line() {
 }
 
 #[test]
-fn a_url_loses_userinfo_query_and_fragment() {
-    assert_eq!(
-        file_text(
-            "fetch failed for url (https://user:pw@h.invalid/p?key=SECRET&a=b#frag)",
-            4096
-        ),
-        "fetch failed for url (https://h.invalid/p)"
-    );
-    assert_eq!(file_text("open http://h/ now", 4096), "open http://h/ now");
-    assert_eq!(file_text("see ftp://h/a?b", 4096), "see ftp://h/a");
+fn a_url_is_written_as_it_is_with_userinfo_query_and_fragment() {
+    let text = "fetch failed for url (https://user:pw@h.invalid/p?key=SECRET&a=b#frag)";
+    assert_eq!(file_text(text, 4096), text);
+    assert_eq!(file_text("see ftp://h/a?b", 4096), "see ftp://h/a?b");
 }
 
 #[test]
@@ -75,32 +69,20 @@ fn a_long_text_is_cut_in_the_middle_with_a_marker_within_the_cap() {
 }
 
 #[test]
-fn a_url_query_across_the_cut_point_leaks_nothing() {
+fn a_url_across_the_cut_point_is_cut_like_any_other_text() {
     let text = format!(
         "{}https://h.invalid/?key=SECRET {}",
         "a".repeat(4090),
         "b".repeat(2000)
     );
     let out = file_text(&text, 4096);
-    assert!(!out.contains("SECRET"), "{out}");
+    assert!(out.len() <= 4096, "{}", out.len());
+    assert!(out.contains("bytes left out"), "{out}");
 }
 
 #[test]
-fn a_url_query_across_the_precut_seam_leaks_nothing() {
-    let half = MAX_FILE_PRECUT_BYTES / 2;
-    let text = format!(
-        "{}https://h.invalid/?key=SECRET{}",
-        "a ".repeat(half / 2 - 10),
-        " b".repeat(MAX_FILE_PRECUT_BYTES)
-    );
-    let out = file_text(&text, 100_000);
-    assert!(!out.contains("SECRET"), "{}", out.len());
-}
-
-#[test]
-fn a_url_whose_scheme_falls_into_the_dropped_middle_leaks_no_query() {
-    // 72 787 bytes: the tail starts at byte 40 019, inside the URL
-    // right after its `?`, so it opens with `key=SSSS...`.
+fn a_url_across_the_precut_seam_keeps_the_pieces_that_stay() {
+    // The tail starts inside the URL's query, so it opens with `key=SSSS`.
     let text = format!(
         "{}https://h.invalid/?key={}{}",
         "a ".repeat(20_000),
@@ -108,25 +90,12 @@ fn a_url_whose_scheme_falls_into_the_dropped_middle_leaks_no_query() {
         " b".repeat(16_350)
     );
     let out = file_text(&text, 100_000);
-    assert!(!out.contains("SSSS"), "{out}");
+    assert!(out.contains("SSSS"), "{out}");
 }
 
 #[test]
-fn a_query_of_multibyte_characters_across_the_tail_seam_leaks_nothing() {
-    let text = format!(
-        "{}https://h.invalid/?k={}{}",
-        "a ".repeat(20_000),
-        "é".repeat(100),
-        " b".repeat(16_350)
-    );
-    let out = file_text(&text, 100_000);
-    assert!(!out.contains("éé"), "{out}");
-}
-
-#[test]
-fn a_url_whose_separator_falls_into_the_dropped_middle_leaves_no_piece_in_the_head() {
-    // The URL starts at byte 32 761, so the head ends with `https:/`
-    // and the rest of the separator lies in the dropped middle.
+fn the_head_of_a_text_keeps_a_url_the_precut_seam_splits() {
+    // The URL starts at byte 32 761, so the head ends with `https:/`.
     let text = format!(
         "{} https://h.invalid/?key={}{}",
         "a ".repeat(16_380),
@@ -134,7 +103,7 @@ fn a_url_whose_separator_falls_into_the_dropped_middle_leaves_no_piece_in_the_he
         " b".repeat(20_000)
     );
     let out = file_text(&text, 100_000);
-    assert!(!out.contains("https:"), "{out}");
+    assert!(out.contains("https:/"), "{out}");
 }
 
 #[test]

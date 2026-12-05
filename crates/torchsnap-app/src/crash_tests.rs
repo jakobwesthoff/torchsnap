@@ -92,7 +92,7 @@ fn earlier_panics_come_after_the_backtrace_with_their_kind_and_thread() {
 }
 
 #[test]
-fn an_earlier_message_is_one_line_without_control_codes_or_url_secrets() {
+fn an_earlier_message_is_one_line_without_control_codes_and_keeps_its_url() {
     let text = render_recovered(&[entry(
         "first\nsecond \u{1b}[31m https://h.invalid/?key=SECRET",
         Kind::Crash,
@@ -101,7 +101,7 @@ fn an_earlier_message_is_one_line_without_control_codes_or_url_secrets() {
     assert!(text.contains("crash thread"), "{text}");
     assert_eq!(text.lines().count(), 1, "{text}");
     assert!(!text.contains('\u{1b}'), "{text}");
-    assert!(!text.contains("SECRET"), "{text}");
+    assert!(text.contains("https://h.invalid/?key=SECRET"), "{text}");
     assert!(text.contains("first\\nsecond"), "{text}");
 }
 
