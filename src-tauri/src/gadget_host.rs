@@ -29,8 +29,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
-use tauri::{Emitter, Manager};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
@@ -40,18 +38,16 @@ use crate::commands::types::{
 };
 use crate::entry_store::{EntryStore, SearchGeneration};
 use crate::frecency::FrecencyStore;
-use crate::gadget_status::{
-    EnableFailures, GADGET_ENABLE_FAILURES_CHANGED, apply_enabled_setting, enable_gadget,
-    retry_with,
-};
+use crate::gadget_status::{EnableFailures, apply_enabled_setting, enable_gadget, retry_with};
 use crate::gadgets::Gadget;
+use crate::host::{HostEvent, HostServices, ShortcutRegistration};
 use crate::icons::IconCache;
 use crate::network::website_metadata::WebsiteMetadataService;
 use crate::settings::coalescing_dispatcher::CoalescingDispatcher;
 use crate::settings::{SettingsInit, SettingsStore};
 use crate::shortcuts::{
-    LAUNCHER_SETTINGS_KEY, SHORTCUT_PROBLEMS_CHANGED, ShortcutPlan, ShortcutProblem,
-    ShortcutProblems, ShortcutRequest, plan_shortcuts,
+    LAUNCHER_SETTINGS_KEY, ShortcutPlan, ShortcutProblem, ShortcutProblems, ShortcutRequest,
+    plan_shortcuts,
 };
 use crate::sinks::{MessageSink, ResultSink};
 use crate::unicode::Utf16Positions;
@@ -67,7 +63,7 @@ use crate::wasm::source::GadgetSourceKind;
 /// once in `lib.rs::setup` and passed to `register_with_caps`
 /// and `initialize_and_start`.
 pub struct ProvisioningContext {
-    pub app: tauri::AppHandle,
+    pub services: Arc<dyn HostServices>,
     pub store: Arc<dyn SettingsStore>,
     pub frecency: Arc<FrecencyStore>,
     pub icon_cache: Arc<IconCache>,
@@ -77,7 +73,7 @@ pub struct ProvisioningContext {
 impl Clone for ProvisioningContext {
     fn clone(&self) -> Self {
         Self {
-            app: self.app.clone(),
+            services: Arc::clone(&self.services),
             store: Arc::clone(&self.store),
             frecency: Arc::clone(&self.frecency),
             icon_cache: Arc::clone(&self.icon_cache),
@@ -126,22 +122,16 @@ where
 // Shortcut dispatch
 // =========================================================
 
-fn dispatch_shortcut(handle: &tauri::AppHandle, target: &ShortcutTarget) {
+fn dispatch_shortcut(services: &dyn HostServices, target: &ShortcutTarget) {
     match target {
-        ShortcutTarget::Launcher => {
-            // On the welcome's last step the shortcut finishes the
-            // welcome, which opens the launcher already.
-            if !crate::welcome::launcher_shortcut_pressed(handle) {
-                crate::toggle_launcher_window(handle);
-            }
-        }
+        ShortcutTarget::Launcher => services.on_launcher_shortcut(),
         ShortcutTarget::Gadget {
             gadget_id,
             shortcut_id,
             owner,
         } => match owner.handle_shortcut(shortcut_id) {
             Ok(PostAction::ShowCustomUI { view, data }) => {
-                show_launcher_with_gadget(handle, gadget_id, &view, data);
+                services.show_launcher_with_gadget_view(gadget_id, &view, data);
             }
             Ok(_) => {}
             Err(e) => {
@@ -198,15 +188,6 @@ enum ShortcutTarget {
 /// Name Settings gives the launcher shortcut; shown when a gadget
 /// shortcut collides with it.
 const LAUNCHER_SHORTCUT_LABEL: &str = "Global Shortcut";
-
-/// Payload emitted with the `activate-gadget-custom-ui` event.
-#[derive(Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ActivateGadgetPayload {
-    gadget_id: String,
-    view: String,
-    data: Option<serde_json::Value>,
-}
 
 // =========================================================
 // GadgetSlot — per-gadget state managed by the host
@@ -362,14 +343,12 @@ impl GadgetHost {
         ctx: &ProvisioningContext,
         source_path: Option<&std::path::Path>,
     ) -> anyhow::Result<Arc<crate::caps::ProvisionedCaps>> {
-        use anyhow::Context;
-        use std::path::PathBuf;
-        use tauri::Manager;
-
         use crate::caps::*;
         use crate::frecency::GadgetFrecency;
         use crate::paths::{GadgetPaths, PlatformPaths};
         use crate::settings::GadgetSettings;
+        use anyhow::Context;
+        use std::path::PathBuf;
 
         let mut caps = ProvisionedCaps {
             opener: None,
@@ -397,14 +376,15 @@ impl GadgetHost {
         });
 
         let gadget_paths = if needs_paths {
-            let path_resolver = ctx.app.path();
-            let home = path_resolver.home_dir().context("resolve home directory")?;
-            let xdg_config = path_resolver
+            let home = ctx.services.home_dir().context("resolve home directory")?;
+            let xdg_config = ctx
+                .services
                 .config_dir()
                 .context("resolve config directory")?;
-            let xdg_data = path_resolver.data_dir().context("resolve data directory")?;
+            let xdg_data = ctx.services.data_dir().context("resolve data directory")?;
 
-            let app_data_dir = path_resolver
+            let app_data_dir = ctx
+                .services
                 .app_data_dir()
                 .context("resolve app data directory")?;
 
@@ -427,8 +407,8 @@ impl GadgetHost {
         for request in requests {
             match request {
                 CapRequest::Opener { permissions } => {
-                    caps.opener = Some(Arc::new(OpenerCap::from_app(
-                        &ctx.app,
+                    caps.opener = Some(Arc::new(OpenerCap::from_services(
+                        Arc::clone(&ctx.services),
                         OpenerPermissions {
                             schemes: permissions.schemes.clone(),
                             open_path: permissions.open_path,
@@ -458,8 +438,7 @@ impl GadgetHost {
                 }
                 CapRequest::SqlStorage { config } => {
                     let app_data_dir = ctx
-                        .app
-                        .path()
+                        .services
                         .app_data_dir()
                         .context("resolve app data directory for sql")?;
                     let db_path = app_data_dir
@@ -474,12 +453,10 @@ impl GadgetHost {
                     caps.sql_storage = Some(Arc::new(SqlStorageCap::new(Arc::new(storage))));
                 }
                 CapRequest::Clipboard => {
-                    let clipboard_handle = ctx.app.clone();
+                    let services = Arc::clone(&ctx.services);
                     let clipboard_writer = Box::new(move |text: &str| {
-                        use tauri_plugin_clipboard_manager::ClipboardExt;
-                        clipboard_handle
-                            .clipboard()
-                            .write_text(text)
+                        services
+                            .write_clipboard(text)
                             .map_err(|e| format!("write to clipboard: {e}"))
                     });
                     caps.clipboard = Some(Arc::new(ClipboardCap::new(clipboard_writer)));
@@ -618,7 +595,7 @@ impl GadgetHost {
         // -------------------------------------------------------
         // Register initial shortcuts
         // -------------------------------------------------------
-        self.register_all_shortcuts(&ctx.app);
+        self.register_all_shortcuts(&ctx.services);
 
         // -------------------------------------------------------
         // Phase 2: Parallel gadget startup (background)
@@ -630,12 +607,9 @@ impl GadgetHost {
         // above still include a gadget that failed, so a failure
         // asks the reactor to register them again without it.
         // -------------------------------------------------------
-        let app = ctx.app.clone();
-        self.enable_failures.set_on_change(move || {
-            if let Err(e) = app.emit(GADGET_ENABLE_FAILURES_CHANGED, ()) {
-                eprintln!("gadget: failed to announce enable failures: {e}");
-            }
-        });
+        let services = Arc::clone(&ctx.services);
+        self.enable_failures
+            .set_on_change(move || services.emit(HostEvent::GadgetEnableFailuresChanged));
 
         let runtime = crate::runtime::handle();
         for slot in &self.slots {
@@ -658,7 +632,7 @@ impl GadgetHost {
     /// Spawn the shortcut reactor task. Called once after the host
     /// is wrapped in `Arc` and managed as Tauri state, so we can
     /// pass `Arc<GadgetHost>` into the async task.
-    pub fn start_shortcut_reactor(self: &Arc<Self>, app: &tauri::AppHandle) {
+    pub fn start_shortcut_reactor(self: &Arc<Self>, services: Arc<dyn HostServices>) {
         let rx = self
             .shortcut_signal_rx
             .lock()
@@ -667,7 +641,6 @@ impl GadgetHost {
             .expect("start_shortcut_reactor called exactly once");
 
         let host = Arc::clone(self);
-        let handle = app.clone();
 
         crate::runtime::spawn(async move {
             let mut rx = rx;
@@ -676,7 +649,7 @@ impl GadgetHost {
                 // rapid changes into a single re-registration.
                 while rx.try_recv().is_ok() {}
 
-                host.register_all_shortcuts(&handle);
+                host.register_all_shortcuts(&services);
             }
         });
     }
@@ -724,7 +697,7 @@ impl GadgetHost {
         )
     }
 
-    fn register_all_shortcuts(&self, app: &tauri::AppHandle) {
+    fn register_all_shortcuts(&self, services: &Arc<dyn HostServices>) {
         // Plan before unregistering: a missing, invalid or duplicate
         // combo is found here and costs only its own shortcut.
         let ShortcutPlan {
@@ -732,44 +705,32 @@ impl GadgetHost {
             mut problems,
         } = plan_shortcuts(self.shortcut_requests());
 
-        // Unregister everything first — the only safe way to
-        // re-register with tauri-plugin-global-shortcut.
-        let _ = app.global_shortcut().unregister_all();
-
-        // One registration per shortcut, so a combo the OS refuses
-        // (another app holds it, or the system reserves it) loses only
-        // itself.
-        for (shortcut, request) in accepted {
-            let ShortcutRequest {
-                settings_key,
-                target,
-                ..
-            } = request;
-            let handle = app.clone();
-            let registered =
-                app.global_shortcut()
-                    .on_shortcut(shortcut, move |_app, _shortcut, event| {
-                        if event.state == ShortcutState::Pressed {
-                            dispatch_shortcut(&handle, &target);
-                        }
-                    });
-            if let Err(e) = registered {
-                problems.insert(
+        let registrations = accepted
+            .into_iter()
+            .map(|(shortcut, request)| {
+                let ShortcutRequest {
                     settings_key,
-                    ShortcutProblem::Rejected {
-                        reason: e.to_string(),
-                    },
-                );
-            }
+                    target,
+                    ..
+                } = request;
+                let press_services = Arc::clone(services);
+                ShortcutRegistration {
+                    settings_key,
+                    shortcut,
+                    on_press: Arc::new(move || dispatch_shortcut(&*press_services, &target)),
+                }
+            })
+            .collect();
+
+        for (settings_key, reason) in services.register_shortcuts(registrations) {
+            problems.insert(settings_key, ShortcutProblem::Rejected { reason });
         }
 
         for (settings_key, problem) in &problems {
             eprintln!("shortcut: {settings_key} is not registered: {problem:?}");
         }
         self.shortcut_problems.replace(problems);
-        if let Err(e) = app.emit(SHORTCUT_PROBLEMS_CHANGED, ()) {
-            eprintln!("shortcut: failed to announce registration problems: {e}");
-        }
+        services.emit(HostEvent::ShortcutProblemsChanged);
     }
 
     /// Every shortcut to register, in the order that decides
@@ -1129,7 +1090,7 @@ impl GadgetHost {
         source: &str,
         entry_id: &str,
         slot: Slot,
-        app: &tauri::AppHandle,
+        services: &dyn HostServices,
     ) -> anyhow::Result<PostAction> {
         let command = match resolve_and_record_use(
             &self.entry_store,
@@ -1158,11 +1119,11 @@ impl GadgetHost {
         let gadget_slot = find_dispatch_target(&self.slots, source)?;
         let (effect, forwarded) = split_post_action(gadget_slot.gadget.execute(&command)?);
         match effect {
-            Some(HostEffect::Quit) => app.exit(0),
-            Some(HostEffect::ShowSettings) => crate::show_settings_window(app),
+            Some(HostEffect::Quit) => services.quit(),
+            Some(HostEffect::ShowSettings) => services.show_settings(None),
             // Settings sections are keyed by gadget id.
-            Some(HostEffect::OpenGadgetSettings) => crate::show_settings_window_at(app, source),
-            Some(HostEffect::ShowDevtools) => crate::show_devtools_window(app),
+            Some(HostEffect::OpenGadgetSettings) => services.show_settings(Some(source)),
+            Some(HostEffect::ShowDevtools) => services.show_devtools(),
             None => {}
         }
         Ok(forwarded)
@@ -1376,46 +1337,11 @@ fn find_dispatch_target<'a>(
 }
 
 // =========================================================
-// Helpers
-// =========================================================
-
-/// Show the launcher and emit `activate-gadget-custom-ui` so the
-/// frontend switches to the gadget's view.
-fn show_launcher_with_gadget(
-    app: &tauri::AppHandle,
-    gadget_id: &str,
-    view: &str,
-    data: Option<serde_json::Value>,
-) {
-    let Some(layout) = app.state::<crate::LauncherLayoutState>().get().copied() else {
-        eprintln!("shortcut: launcher layout not yet received, ignoring");
-        return;
-    };
-    crate::position_launcher_on_cursor_monitor(app, &layout);
-
-    if let Err(e) = crate::show_launcher(app) {
-        eprintln!("shortcut: failed to show launcher: {e:#}");
-        return;
-    }
-
-    if let Err(e) = app.emit(
-        "activate-gadget-custom-ui",
-        ActivateGadgetPayload {
-            gadget_id: gadget_id.to_string(),
-            view: view.to_string(),
-            data,
-        },
-    ) {
-        eprintln!("shortcut: failed to emit activate-gadget-custom-ui: {e:#}");
-    }
-}
-
-// =========================================================
 // Tests
 // =========================================================
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::commands::types::{Action, CatalogEntry, EntryActions};
     use crate::gadgets::ErasedSearch;
@@ -1430,7 +1356,7 @@ mod tests {
     // gadget.
     // -------------------------------------------------------
 
-    struct MockGadget {
+    pub(super) struct MockGadget {
         id: String,
         enabled: bool,
         prefixes: Vec<String>,
@@ -1440,7 +1366,7 @@ mod tests {
     }
 
     impl MockGadget {
-        fn new(id: &str) -> Self {
+        pub(super) fn new(id: &str) -> Self {
             Self {
                 id: id.to_string(),
                 enabled: true,
@@ -1466,7 +1392,7 @@ mod tests {
             self
         }
 
-        fn with_execute_response(mut self, response: PostAction) -> Self {
+        pub(super) fn with_execute_response(mut self, response: PostAction) -> Self {
             self.execute_response = response;
             self
         }
@@ -1497,7 +1423,7 @@ mod tests {
     }
 
     /// Helper to build a `ScoredEntry` with minimal boilerplate.
-    fn scored_entry(id: &str, score: u32) -> ScoredEntry {
+    pub(super) fn scored_entry(id: &str, score: u32) -> ScoredEntry {
         ScoredEntry {
             id: id.to_string(),
             title: id.to_string(),
@@ -2809,5 +2735,526 @@ mod tests {
             assert_eq!(f.disables(), 1);
             assert_eq!(f.take_shortcut_signals(), 1);
         }
+    }
+}
+
+// =========================================================
+// Tests: what the host asks of `HostServices`
+// =========================================================
+
+#[cfg(test)]
+mod host_services_tests {
+    use std::sync::Mutex;
+
+    use super::tests::{MockGadget, scored_entry};
+    use super::*;
+    use crate::caps::{CapRequest, OpenerPermissions};
+    use crate::commands::types::{Action, CatalogEntry, EntryActions};
+    use crate::gadgets::{ErasedSearch, GadgetShortcut};
+    use crate::host::testing::RecordingHost;
+    use crate::settings::FileSettingsStore;
+    use crate::settings::notifier::SettingsNotifier;
+
+    /// A gadget that declares one shortcut and answers its press with a
+    /// fixed `PostAction`.
+    struct ShortcutGadget {
+        id: &'static str,
+        on_press: Mutex<Option<PostAction>>,
+    }
+
+    impl ErasedSearch for ShortcutGadget {
+        fn entries(&self) -> Vec<CatalogEntry> {
+            vec![]
+        }
+
+        fn search(&self, _query: &str, _matched_prefix: Option<&str>) -> Option<GadgetResponse> {
+            None
+        }
+
+        fn execute(&self, _command: &str) -> anyhow::Result<PostAction> {
+            Ok(PostAction::Nothing)
+        }
+    }
+
+    impl Gadget for ShortcutGadget {
+        fn id(&self) -> &str {
+            self.id
+        }
+
+        fn shortcuts(&self) -> Vec<GadgetShortcut> {
+            vec![GadgetShortcut {
+                id: "open",
+                label: "Open the thing",
+                default_shortcut: "Alt+T",
+                settings_key: "openShortcut",
+            }]
+        }
+
+        fn handle_shortcut(&self, _shortcut_id: &str) -> anyhow::Result<PostAction> {
+            self.on_press
+                .lock()
+                .expect("not poisoned")
+                .take()
+                .ok_or_else(|| anyhow::anyhow!("no answer configured"))
+        }
+    }
+
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        store: Arc<dyn SettingsStore>,
+        services: Arc<RecordingHost>,
+        host: GadgetHost,
+    }
+
+    fn fixture() -> Fixture {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store: Arc<dyn SettingsStore> = Arc::new(
+            FileSettingsStore::open(dir.path().join("settings.json")).expect("opens settings"),
+        );
+        let notifier = SettingsNotifier::new();
+        let frecency = Arc::new(
+            FrecencyStore::open(dir.path(), &notifier, store.as_ref()).expect("opens frecency"),
+        );
+        let services = Arc::new(RecordingHost::rooted_at(dir.path()));
+        let host = GadgetHost::new(Arc::clone(&store), frecency);
+        Fixture {
+            _dir: dir,
+            store,
+            services,
+            host,
+        }
+    }
+
+    impl Fixture {
+        fn services(&self) -> Arc<dyn HostServices> {
+            Arc::clone(&self.services) as Arc<dyn HostServices>
+        }
+
+        fn add_gadget(&mut self, gadget: Arc<dyn Gadget>) {
+            let (shortcut_signal, _unread) = mpsc::channel(1);
+            self.host.slots.push(GadgetSlot::new(
+                gadget,
+                GadgetSourceKind::Builtin,
+                Arc::new(EnableFailures::default()),
+                shortcut_signal,
+            ));
+        }
+
+        fn context(&self) -> ProvisioningContext {
+            let notifier = SettingsNotifier::new();
+            ProvisioningContext {
+                services: self.services(),
+                store: Arc::clone(&self.store),
+                frecency: Arc::clone(&self.host.frecency),
+                icon_cache: Arc::new(IconCache::new(self._dir.path().join("icons"))),
+                metadata_service: Arc::new(
+                    WebsiteMetadataService::new(self._dir.path().join("metadata"), &notifier, 30)
+                        .expect("metadata service"),
+                ),
+            }
+        }
+    }
+
+    // -------------------------------------------------------
+    // Capabilities built from the services
+    // -------------------------------------------------------
+
+    #[test]
+    fn the_clipboard_cap_writes_through_the_services() {
+        let fixture = fixture();
+
+        let caps = GadgetHost::build_provisioned_caps(
+            "notes",
+            &[CapRequest::Clipboard],
+            &fixture.context(),
+            None,
+        )
+        .expect("caps");
+        caps.clipboard
+            .as_ref()
+            .expect("clipboard cap")
+            .write_text("copied")
+            .expect("writes");
+
+        assert_eq!(
+            *fixture.services.clipboard.lock().expect("not poisoned"),
+            vec!["copied"]
+        );
+    }
+
+    #[test]
+    fn a_clipboard_failure_carries_the_services_message() {
+        let fixture = fixture();
+        *fixture
+            .services
+            .clipboard_error
+            .lock()
+            .expect("not poisoned") = Some("pasteboard busy".to_string());
+        let caps = GadgetHost::build_provisioned_caps(
+            "notes",
+            &[CapRequest::Clipboard],
+            &fixture.context(),
+            None,
+        )
+        .expect("caps");
+
+        let error = caps
+            .clipboard
+            .as_ref()
+            .expect("clipboard cap")
+            .write_text("copied")
+            .expect_err("the services refuse");
+
+        assert!(error.to_string().contains("pasteboard busy"), "{error}");
+    }
+
+    #[test]
+    fn the_opener_cap_opens_through_the_services_within_its_permissions() {
+        let fixture = fixture();
+        let caps = GadgetHost::build_provisioned_caps(
+            "links",
+            &[CapRequest::Opener {
+                permissions: OpenerPermissions {
+                    schemes: vec!["https".to_string()],
+                    open_path: false,
+                    reveal_path: true,
+                },
+            }],
+            &fixture.context(),
+            None,
+        )
+        .expect("caps");
+        let opener = caps.opener.as_ref().expect("opener cap");
+
+        opener.open_url("https://torchsnap.app").expect("opens");
+        opener.reveal_path("/tmp/file").expect("reveals");
+        assert!(opener.open_path("/tmp/file").is_err());
+        assert!(opener.open_url("ftp://example.test").is_err());
+
+        assert_eq!(
+            fixture.services.calls(),
+            vec!["open_url https://torchsnap.app", "reveal_path /tmp/file"]
+        );
+    }
+
+    #[test]
+    fn sql_storage_lives_under_the_app_data_dir_of_the_services() {
+        let fixture = fixture();
+
+        GadgetHost::build_provisioned_caps(
+            "notes",
+            &[CapRequest::SqlStorage {
+                config: crate::caps::SqlStorageConfig {
+                    migrations: vec!["CREATE TABLE notes (id INTEGER PRIMARY KEY);".to_string()],
+                },
+            }],
+            &fixture.context(),
+            None,
+        )
+        .expect("caps");
+
+        let database = fixture
+            .services
+            .app_data_dir()
+            .expect("dir")
+            .join("gadget-home/notes/sql/storage.sqlite3");
+        assert!(database.exists(), "{}", database.display());
+    }
+
+    #[test]
+    fn the_settings_cap_reads_the_store_under_the_gadgets_namespace() {
+        let fixture = fixture();
+        fixture
+            .store
+            .set("gadgets.notes.fontSize", serde_json::json!(14));
+
+        let caps = GadgetHost::build_provisioned_caps(
+            "notes",
+            &[CapRequest::Settings],
+            &fixture.context(),
+            None,
+        )
+        .expect("caps");
+
+        assert_eq!(
+            caps.settings
+                .as_ref()
+                .expect("settings cap")
+                .get::<u32>("fontSize"),
+            Some(14)
+        );
+    }
+
+    // -------------------------------------------------------
+    // Effects of an executed action
+    // -------------------------------------------------------
+
+    /// Run the primary action of an entry of a gadget that answers
+    /// with `response`.
+    fn execute_with(response: PostAction) -> (Vec<String>, PostAction) {
+        let mut fixture = fixture();
+        fixture.add_gadget(Arc::new(
+            MockGadget::new("gadget-a").with_execute_response(response),
+        ));
+        let generation = fixture.host.entry_store.begin_search();
+        let mut entry = scored_entry("e1", 1);
+        entry.actions = EntryActions {
+            primary: Some(Action::labeled("Do", "do-it".to_string())),
+            ..EntryActions::new()
+        };
+        fixture
+            .host
+            .entry_store
+            .insert(generation, "gadget-a", &[entry]);
+
+        let forwarded = fixture
+            .host
+            .execute("gadget-a", "e1", Slot::Primary, &*fixture.services)
+            .expect("executes");
+        (fixture.services.calls(), forwarded)
+    }
+
+    #[test]
+    fn a_quit_action_quits_the_host_and_dismisses_the_launcher() {
+        let (calls, forwarded) = execute_with(PostAction::Quit);
+
+        assert_eq!(calls, vec!["quit"]);
+        assert!(matches!(forwarded, PostAction::Dismiss));
+    }
+
+    #[test]
+    fn a_show_settings_action_opens_settings_without_a_section() {
+        let (calls, _) = execute_with(PostAction::ShowSettings);
+
+        assert_eq!(calls, vec!["show_settings None"]);
+    }
+
+    #[test]
+    fn an_open_settings_action_opens_the_section_of_the_gadget() {
+        let (calls, _) = execute_with(PostAction::OpenSettings);
+
+        assert_eq!(calls, vec!["show_settings Some(\"gadget-a\")"]);
+    }
+
+    #[test]
+    fn a_show_devtools_action_opens_the_developer_tools() {
+        let (calls, _) = execute_with(PostAction::ShowDevtools);
+
+        assert_eq!(calls, vec!["show_devtools"]);
+    }
+
+    #[test]
+    fn a_launcher_action_asks_nothing_of_the_host() {
+        let (calls, forwarded) = execute_with(PostAction::Dismiss);
+
+        assert!(calls.is_empty());
+        assert!(matches!(forwarded, PostAction::Dismiss));
+    }
+
+    // -------------------------------------------------------
+    // Shortcut registration
+    // -------------------------------------------------------
+
+    fn registered_keys(services: &RecordingHost) -> Vec<String> {
+        services
+            .registrations
+            .lock()
+            .expect("not poisoned")
+            .iter()
+            .map(|(key, _)| key.clone())
+            .collect()
+    }
+
+    fn press(services: &RecordingHost, key: &str) {
+        let on_press = services
+            .registrations
+            .lock()
+            .expect("not poisoned")
+            .iter()
+            .find(|(registered, _)| registered == key)
+            .map(|(_, on_press)| Arc::clone(on_press))
+            .unwrap_or_else(|| panic!("{key} is registered"));
+        on_press();
+    }
+
+    #[test]
+    fn the_launcher_and_active_gadget_shortcuts_are_registered_and_announced() {
+        let mut fixture = fixture();
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        fixture.add_gadget(Arc::new(ShortcutGadget {
+            id: "things",
+            on_press: Mutex::new(None),
+        }));
+
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        assert_eq!(
+            registered_keys(&fixture.services),
+            vec!["globalShortcut", "gadgets.things.openShortcut"]
+        );
+        assert_eq!(
+            fixture.services.calls(),
+            vec!["emit ShortcutProblemsChanged"]
+        );
+        assert!(fixture.host.shortcut_problems().is_empty());
+    }
+
+    #[test]
+    fn a_gadget_that_is_switched_off_registers_no_shortcut() {
+        let mut fixture = fixture();
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        fixture.add_gadget(Arc::new(ShortcutGadget {
+            id: "things",
+            on_press: Mutex::new(None),
+        }));
+        fixture.host.slots[0]
+            .enabled
+            .store(false, Ordering::Relaxed);
+
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        assert_eq!(registered_keys(&fixture.services), vec!["globalShortcut"]);
+    }
+
+    #[test]
+    fn pressing_the_launcher_shortcut_calls_the_launcher_hook() {
+        let fixture = fixture();
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        press(&fixture.services, LAUNCHER_SETTINGS_KEY);
+
+        assert!(
+            fixture
+                .services
+                .calls()
+                .contains(&"on_launcher_shortcut".to_string())
+        );
+    }
+
+    #[test]
+    fn a_gadget_shortcut_that_asks_for_a_view_shows_the_launcher_on_it() {
+        let mut fixture = fixture();
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        fixture.add_gadget(Arc::new(ShortcutGadget {
+            id: "things",
+            on_press: Mutex::new(Some(PostAction::ShowCustomUI {
+                view: "main".to_string(),
+                data: Some(serde_json::json!({"page": 2})),
+            })),
+        }));
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        press(&fixture.services, "gadgets.things.openShortcut");
+
+        assert!(
+            fixture
+                .services
+                .calls()
+                .contains(&"show_view things main Some(Object {\"page\": Number(2)})".to_string())
+        );
+    }
+
+    #[test]
+    fn a_gadget_shortcut_without_a_view_leaves_the_launcher_alone() {
+        let mut fixture = fixture();
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        fixture.add_gadget(Arc::new(ShortcutGadget {
+            id: "things",
+            on_press: Mutex::new(Some(PostAction::Nothing)),
+        }));
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        press(&fixture.services, "gadgets.things.openShortcut");
+
+        assert_eq!(
+            fixture.services.calls(),
+            vec!["emit ShortcutProblemsChanged"]
+        );
+    }
+
+    #[test]
+    fn a_failing_gadget_shortcut_handler_does_not_reach_the_host() {
+        let mut fixture = fixture();
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        fixture.add_gadget(Arc::new(ShortcutGadget {
+            id: "things",
+            on_press: Mutex::new(None),
+        }));
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        press(&fixture.services, "gadgets.things.openShortcut");
+
+        assert_eq!(
+            fixture.services.calls(),
+            vec!["emit ShortcutProblemsChanged"]
+        );
+    }
+
+    #[test]
+    fn a_combo_the_services_refuse_becomes_a_rejected_problem_for_its_key() {
+        let mut fixture = fixture();
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        fixture.add_gadget(Arc::new(ShortcutGadget {
+            id: "things",
+            on_press: Mutex::new(None),
+        }));
+        fixture
+            .services
+            .refuse
+            .lock()
+            .expect("not poisoned")
+            .insert(
+                "gadgets.things.openShortcut".to_string(),
+                "held by another app".to_string(),
+            );
+
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        assert_eq!(registered_keys(&fixture.services), vec!["globalShortcut"]);
+        assert_eq!(
+            fixture
+                .host
+                .shortcut_problems()
+                .get("gadgets.things.openShortcut"),
+            Some(&ShortcutProblem::Rejected {
+                reason: "held by another app".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn a_missing_or_invalid_launcher_combo_is_a_problem_and_nothing_is_registered() {
+        let fixture = fixture();
+
+        fixture.host.register_all_shortcuts(&fixture.services());
+        assert_eq!(
+            fixture.host.shortcut_problems().get(LAUNCHER_SETTINGS_KEY),
+            Some(&ShortcutProblem::Missing)
+        );
+
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("NotAKey+++"));
+        fixture.host.register_all_shortcuts(&fixture.services());
+        assert!(matches!(
+            fixture.host.shortcut_problems().get(LAUNCHER_SETTINGS_KEY),
+            Some(ShortcutProblem::Invalid { .. })
+        ));
+        assert!(registered_keys(&fixture.services).is_empty());
     }
 }

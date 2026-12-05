@@ -11,6 +11,7 @@ mod gadget_host;
 mod gadget_install;
 mod gadget_status;
 mod gadgets;
+pub mod host;
 mod icons;
 mod monitor_placement;
 mod navigation_guard;
@@ -22,6 +23,7 @@ pub mod settings;
 mod shortcuts;
 mod sinks;
 mod storage;
+mod tauri_host;
 mod tauri_settings;
 mod unicode;
 mod updates;
@@ -1093,8 +1095,10 @@ pub fn run() {
             // Provisioning context — constructed once before
             // registration so factory-based registration can
             // build caps immediately.
+            let services: Arc<dyn host::HostServices> =
+                Arc::new(tauri_host::TauriHostServices::new(app.handle().clone()));
             let prov_ctx = gadget_host::ProvisioningContext {
-                app: app.handle().clone(),
+                services: Arc::clone(&services),
                 store: Arc::clone(&settings),
                 frecency: Arc::clone(&frecency_store),
                 icon_cache: Arc::clone(&icon_cache),
@@ -1228,7 +1232,8 @@ pub fn run() {
 
             // Spawn the shortcut reactor — watches for settings changes
             // and re-registers all shortcuts when relevant keys change.
-            host.start_shortcut_reactor(app.handle());
+            host.start_shortcut_reactor(Arc::clone(&services));
+            app.manage(Arc::clone(&services));
 
             // Install and uninstall work on plain values rather than
             // the host, so they stay testable without a Tauri runtime.

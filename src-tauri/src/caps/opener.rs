@@ -59,34 +59,21 @@ pub struct OpenerCap {
 }
 
 impl OpenerCap {
-    /// Construct from permission config and an `AppHandle`.
-    pub fn from_app(app: &tauri::AppHandle, permissions: OpenerPermissions) -> Self {
-        use tauri_plugin_opener::OpenerExt;
-
-        let url_app = app.clone();
-        let path_app = app.clone();
-        let reveal_app = app.clone();
+    /// Construct from permission config and the host's opening
+    /// services.
+    pub fn from_services(
+        services: std::sync::Arc<dyn crate::host::HostServices>,
+        permissions: OpenerPermissions,
+    ) -> Self {
+        let url_services = std::sync::Arc::clone(&services);
+        let path_services = std::sync::Arc::clone(&services);
+        let reveal_services = services;
 
         Self::from_closures(
             permissions,
-            Box::new(move |url: &str| {
-                url_app
-                    .opener()
-                    .open_url(url, None::<&str>)
-                    .map_err(|e| e.to_string())
-            }),
-            Box::new(move |path: &str| {
-                path_app
-                    .opener()
-                    .open_path(path, None::<&str>)
-                    .map_err(|e| e.to_string())
-            }),
-            Box::new(move |path: &str| {
-                reveal_app
-                    .opener()
-                    .reveal_item_in_dir(path)
-                    .map_err(|e| e.to_string())
-            }),
+            Box::new(move |url: &str| url_services.open_url(url)),
+            Box::new(move |path: &str| path_services.open_path(path)),
+            Box::new(move |path: &str| reveal_services.reveal_path(path)),
         )
     }
 

@@ -18,6 +18,7 @@ use tauri::State;
 use tauri::ipc::Channel;
 
 use crate::gadget_host::GadgetHost;
+use crate::host::HostServices;
 use crate::sinks::{MessageSink, ResultSink, SinkClosed};
 use serde_json::Value;
 use types::{PostAction, SearchMessage, Slot};
@@ -68,11 +69,12 @@ pub async fn search_execute(
     entry_id: String,
     slot: Slot,
     state: State<'_, Arc<GadgetHost>>,
-    app: tauri::AppHandle,
+    services: State<'_, Arc<dyn HostServices>>,
 ) -> Result<PostAction, String> {
     let host = Arc::clone(&state);
+    let services = Arc::clone(&services);
     tokio::task::spawn_blocking(move || {
-        host.execute(&source, &entry_id, slot, &app)
+        host.execute(&source, &entry_id, slot, &*services)
             .map_err(|e| format!("{e:#}"))
     })
     .await
