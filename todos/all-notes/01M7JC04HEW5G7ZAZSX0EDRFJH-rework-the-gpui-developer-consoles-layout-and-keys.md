@@ -19,7 +19,7 @@ Jakob reported it on 2026-11-16 from the Developer Tools window of the bundle bu
 
 ## Steps
 
-Done: the Page key caps (`PgUp`/`PgDn`), the level pill colours, the content-sized columns (timestamp on one line), the wrapping of messages and fields, the copy icon, the resizable Source column with its header, the reveal of an off-screen selection (Page keys page by the rows in view) and the closed source filter that says "All sources", the one name or "N sources" and the key hint strip, whose hints wrap whole onto a second line, and a colour dot per gadget (Jakob, 2026-11-16: by position in the sorted list of gadgets, 16 colours that repeat; none for the host). Open: "Compare the GPUI console with the Tauri console feature by feature" finds what Jakob did not get to; its findings become further steps.
+Done: the Page key caps (`PgUp`/`PgDn`), the level pill colours, the content-sized columns (timestamp on one line), the wrapping of messages and fields, the copy icon, the resizable Source column with its header, the reveal of an off-screen selection (Page keys page by the rows in view), the closed source filter ("All sources", the one name or "N sources"), the key hint strip (whole hints wrap onto a second line), a colour dot per gadget and the row separation. Jakob decided on 2026-11-16: the dot's colour is the gadget's position in the sorted list of gadgets, from 16 colours that repeat, and the host gets a neutral dot; rows get a hover fill and a hairline between them, no zebra stripes. Open: keyboard resizing of the Source column ("Let the console columns be resized from the keyboard"), and "Compare the GPUI console with the Tauri console feature by feature", which finds what Jakob did not get to; its findings become further steps.
 
 ## Relations
 

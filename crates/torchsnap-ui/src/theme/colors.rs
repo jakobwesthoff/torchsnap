@@ -56,6 +56,10 @@ pub struct Colors {
     pub accent_muted: Hsla,
     /// Background of the selected row.
     pub selection: Hsla,
+    /// Background of a list row under the pointer: lighter than the
+    /// surface and, in dark, darker than `selection`, so a hovered row is
+    /// not mistaken for the selected one.
+    pub row_hover: Hsla,
 
     // Status and interaction, without a token in `theme.css`
     pub error: Hsla,
@@ -125,6 +129,7 @@ impl Colors {
             on_accent: rgb(0xffffff).into(),
             accent_muted: rgb(0xff8904).into(),
             selection: rgba(0xff69001a).into(),
+            row_hover: rgb(0xf3f4f6).into(),
 
             error: rgb(0xfb2c36).into(),
             warning: rgb(0xfe9a00).into(),
@@ -195,6 +200,7 @@ impl Colors {
             on_accent: rgb(0xffffff).into(),
             accent_muted: rgb(0xff8904).into(),
             selection: rgb(0x2a2a2c).into(),
+            row_hover: rgb(0x242426).into(),
 
             error: rgb(0xfb2c36).into(),
             warning: rgb(0xfe9a00).into(),
@@ -277,6 +283,18 @@ mod tests {
             assert_ne!(colors.gadget_dot(0), colors.gadget_dot(1));
             assert_eq!(colors.gadget_dot(0), colors.gadget_dot(16));
             assert_eq!(colors.gadget_dot(5), colors.gadget_dot(21));
+        }
+    }
+
+    #[test]
+    fn a_hovered_row_differs_from_the_surface_and_from_the_selected_row() {
+        for colors in [Colors::light(), Colors::dark()] {
+            assert_ne!(colors.row_hover, colors.surface);
+            assert_ne!(colors.row_hover, colors.selection);
+            assert_eq!(
+                colors.row_hover.a, 1.0,
+                "an opaque fill, so it covers the row"
+            );
         }
     }
 

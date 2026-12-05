@@ -612,13 +612,23 @@ fn the_selected_row_brings_its_copy_button_into_the_tab_order(cx: &mut TestAppCo
 }
 
 #[test]
-fn the_selected_row_has_the_theme_selection_background_in_both_themes() {
+fn a_row_is_filled_by_its_selection_then_its_hover_and_otherwise_not_at_all() {
     for palette in [Palette::light(), Palette::dark()] {
         assert_eq!(
-            rows::row_background(&palette, true),
+            rows::row_background(&palette, true, false),
             Some(palette.selection)
         );
-        assert_eq!(rows::row_background(&palette, false), None);
+        assert_eq!(
+            rows::row_background(&palette, false, true),
+            Some(palette.row_hover),
+            "a hovered row gets the hover fill"
+        );
+        assert_eq!(
+            rows::row_background(&palette, true, true),
+            Some(palette.selection),
+            "the selected row keeps its own fill under the pointer"
+        );
+        assert_eq!(rows::row_background(&palette, false, false), None);
     }
 }
 
@@ -1051,6 +1061,37 @@ fn the_source_column_holds_the_dot_and_the_longest_name(cx: &mut TestAppContext)
         "{:?} leaves no room for the dot next to {needed:?}",
         cell.size.width
     );
+}
+
+#[gpui::test]
+fn a_hairline_runs_along_the_bottom_of_every_row_without_changing_its_height(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    fake.send(vec![timed(1, None), timed(2, Some("clipboard"))], 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    for seq in [1, 2] {
+        let row = cell(visual, "console-row", seq);
+        let rule = cell(visual, "console-row-rule", seq);
+        assert_eq!(f32::from(rule.size.height), 1.0);
+        assert_eq!(
+            rule.bottom(),
+            row.bottom(),
+            "the rule lies on the row's bottom edge"
+        );
+        assert_eq!(rule.right(), row.right());
+        assert_eq!(rule.left(), row.left() + gpui::px(rows::ROW_STRIPE));
+        assert_eq!(
+            f32::from(row.size.height),
+            4.0 + 16.0 + 4.0,
+            "one line plus padding"
+        );
+    }
 }
 
 #[gpui::test]
