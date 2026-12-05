@@ -10,6 +10,10 @@ Supersedes [2. Use platform abstraction trait for launcher window behavior](0002
 
 Supersedes [3. Use programmatic window creation](0003-use-programmatic-window-creation.md)
 
+Amends [20. Size launcher webview to content and shrink on hide](0020-size-launcher-webview-to-content-and-shrink-on-hide.md)
+
+Supersedes [34. Custom title bar for auxiliary windows with native controls hidden](0034-custom-title-bar-for-auxiliary-windows-with-native-controls-hidden.md)
+
 ## Context
 
 The tray, the app actions, the host services and the control channel
@@ -43,6 +47,16 @@ closed. `registry::force_close` skips it, for quit and for a finished
 welcome. Cmd+W, the should-close callback and the control command
 `window.close` use `close`. Only the registry calls `remove_window`, and
 it drops its entry when GPUI closes a window on its own.
+
+The launcher window is closed on hide instead of being shrunk to 1x1 px
+(ADR 20), and its size rules (ADR 20, 71, 72) stay in
+`launcher/placement.rs`.
+
+Every window keeps the native title bar and traffic lights, and none
+draws its own window controls (ADR 34). The console and update windows
+use the default title bar. The welcome and settings windows let their
+content run under a transparent one, and the settings window moves the
+lights with `traffic_light_position`.
 
 ## Consequences
 

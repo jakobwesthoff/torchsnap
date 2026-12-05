@@ -4,7 +4,7 @@ Date: 2026-04-11
 
 ## Status
 
-Accepted
+Superseded by [74. Open windows through a registry that presents them by kind](0074-open-windows-through-a-registry-that-presents-them-by-kind.md)
 
 Amended by [42. Rename plugins to gadgets](0042-rename-plugins-to-gadgets.md)
 
