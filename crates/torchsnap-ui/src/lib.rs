@@ -6,6 +6,7 @@
 //! crate (ADR 0073).
 
 pub mod assets;
+pub mod controls;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub mod theme;

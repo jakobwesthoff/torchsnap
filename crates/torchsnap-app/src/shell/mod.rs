@@ -5,5 +5,6 @@
 //! Windows as the rest of the app sees them: ids, open requests and the
 //! registry.
 
+pub mod key_source;
 pub mod registry;
 pub mod spec;
