@@ -22,10 +22,6 @@
 // suppressed entirely, while an explicit-scheme URL always
 // produces a result, with its fallback row until the lookup
 // has answered.
-//
-// See `01KQF2TCBZ6N2M4KN8299DDFNW-decide-whether-open-url-uses-cached-metadata-for-explicit-scheme-urls.md`
-// for the deferred follow-up that splits the lookup mode by
-// URL kind once we have UX data to motivate it.
 // =========================================================
 
 use std::cell::RefCell;

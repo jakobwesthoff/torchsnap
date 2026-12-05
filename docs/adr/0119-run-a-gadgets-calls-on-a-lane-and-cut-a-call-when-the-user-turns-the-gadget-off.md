@@ -97,7 +97,7 @@ not cut. Quit with several stuck gadgets therefore takes about 3 seconds plus
 one abort window. A gadget whose call ignores the cut still holds the quit
 for its abort window and the bounded release of its capabilities, about 2
 seconds, one gadget after another.
-`01M7X6VQ9QWJ0ZW5BGDRJWEY5V-abort-every-stuck-gadget-at-once-when-the-app-quits.md`
+`01M7X6VQ9QWJ0ZW5BGDRJWEY5V-overlap-the-quit-waits-of-gadgets-whose-calls-ignore-the-cut.md`
 covers that remainder.
 
 A call that ends after the lane closed settles nothing and arms no timer.
