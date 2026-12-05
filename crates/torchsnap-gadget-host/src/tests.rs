@@ -3,10 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::commands::types::{Action, CatalogEntry, EntryActions, NativeOutcome};
-use crate::gadget_contract::ErasedSearch;
-use crate::settings::memory::MemorySettings;
 use global_hotkey::hotkey::HotKey as Shortcut;
+use torchsnap_host_api::commands::types::{Action, CatalogEntry, EntryActions, NativeOutcome};
+use torchsnap_host_api::gadget_contract::ErasedSearch;
+use torchsnap_settings::memory::MemorySettings;
 
 // ---- LoadFailure -----------------------------------------
 
@@ -45,7 +45,7 @@ fn a_load_failure_keeps_the_whole_chain_and_the_typed_cause() {
     let failure = LoadFailure::new("notes.tsgadget".to_owned(), None, error);
 
     assert_eq!(failure.error.to_string(), "open the archive: no such file");
-    assert!(crate::error::find_source::<std::io::Error>(&**failure.error).is_some());
+    assert!(torchsnap_base::error::find_source::<std::io::Error>(&**failure.error).is_some());
 }
 
 // -------------------------------------------------------
@@ -67,7 +67,7 @@ pub(super) struct MockGadget {
     search_response: Option<GadgetResponse>,
     may_offer_inline: bool,
     execute_response: NativeOutcome,
-    settings_page: Option<crate::settings::page::SettingsPage>,
+    settings_page: Option<torchsnap_settings::page::SettingsPage>,
 }
 
 impl MockGadget {
@@ -86,7 +86,7 @@ impl MockGadget {
         }
     }
 
-    fn with_settings_page(mut self, page: crate::settings::page::SettingsPage) -> Self {
+    fn with_settings_page(mut self, page: torchsnap_settings::page::SettingsPage) -> Self {
         self.settings_page = Some(page);
         self
     }
@@ -152,7 +152,7 @@ impl Gadget for MockGadget {
         Arc::from(self.views.as_slice())
     }
 
-    fn settings_page(&self) -> Option<crate::settings::page::SettingsPage> {
+    fn settings_page(&self) -> Option<torchsnap_settings::page::SettingsPage> {
         self.settings_page.clone()
     }
 }
@@ -194,7 +194,7 @@ fn greeting_entry() -> CatalogEntry {
         id: "greet".to_owned(),
         title: "Say Hello".to_owned(),
         subtitle: Some("Hello World WASM gadget".to_owned()),
-        icon: Some(crate::commands::types::EntryIcon::HeroIcon(
+        icon: Some(torchsnap_host_api::commands::types::EntryIcon::HeroIcon(
             "hand-raised".to_owned(),
         )),
         keywords: vec!["hello".into(), "greet".into(), "test".into()],
@@ -204,16 +204,16 @@ fn greeting_entry() -> CatalogEntry {
 
 /// The committed catalog-gadget fixture, enabled: it publishes the same
 /// entry at enable.
-fn catalog_fixture(dir: &std::path::Path) -> crate::wasm::bridge::WasmGadgetBridge {
-    use crate::gadget_source::source::GadgetSource;
-    let fixture =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalog-gadget");
+fn catalog_fixture(dir: &std::path::Path) -> torchsnap_gadget_runtime::bridge::WasmGadgetBridge {
+    use torchsnap_gadget_source::source::GadgetSource;
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../torchsnap-gadget-runtime/tests/fixtures/catalog-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
-        crate::gadget_source::source::DirectorySource::open(&fixture).expect("open the fixture"),
+        torchsnap_gadget_source::source::DirectorySource::open(&fixture).expect("open the fixture"),
     );
-    let bridge = crate::wasm::bridge::WasmGadgetBridge::new(
+    let bridge = torchsnap_gadget_runtime::bridge::WasmGadgetBridge::new(
         source.manifest().clone(),
-        crate::wasm::runtime::WasmRuntime::new().expect("runtime"),
+        torchsnap_gadget_runtime::runtime::WasmRuntime::new().expect("runtime"),
         torchsnap_console::testing::quiet_console(),
         source,
         dir,
@@ -1003,7 +1003,7 @@ fn mock_execute_returns_configured_response() {
 
 #[test]
 fn settings_pages_list_only_the_gadgets_that_declare_one() {
-    let page = crate::settings::page::SettingsPage {
+    let page = torchsnap_settings::page::SettingsPage {
         sections: Vec::new(),
     };
     let slots = [
@@ -1056,8 +1056,8 @@ fn slot_aggregation_produces_expected_source_map() {
 // next gadget.
 // -------------------------------------------------------
 
-fn no_caps() -> Arc<crate::caps::ProvisionedCaps> {
-    Arc::new(crate::caps::ProvisionedCaps {
+fn no_caps() -> Arc<torchsnap_caps::ProvisionedCaps> {
+    Arc::new(torchsnap_caps::ProvisionedCaps {
         opener: None,
         http: None,
         filesystem: None,
@@ -1273,7 +1273,7 @@ fn every_function_key_the_recorder_accepts_parses() {
 // `handle_setting_changed` apart from the slot lookup.
 // =======================================================
 
-pub(in crate::gadget_host) mod setting_dispatch {
+pub(crate) mod setting_dispatch {
     use std::sync::Mutex;
     use std::sync::atomic::AtomicUsize;
     use std::sync::mpsc as std_mpsc;
@@ -1334,7 +1334,7 @@ pub(in crate::gadget_host) mod setting_dispatch {
 
     /// Spins until `condition` holds, failing after [`GATE_TIMEOUT`]
     /// instead of hanging the test binary.
-    pub(in crate::gadget_host) fn wait_until(what: &str, condition: impl Fn() -> bool) {
+    pub(crate) fn wait_until(what: &str, condition: impl Fn() -> bool) {
         let deadline = std::time::Instant::now() + GATE_TIMEOUT;
         while !condition() {
             assert!(
@@ -1394,7 +1394,7 @@ pub(in crate::gadget_host) mod setting_dispatch {
         /// Whether the cut was there when the stuck `disable_by` ended.
         ended_cut: AtomicBool,
         /// Native views the host runs while the gadget runs.
-        ui: Option<Arc<dyn crate::views::ErasedUi>>,
+        ui: Option<Arc<dyn torchsnap_host_api::views::ErasedUi>>,
     }
 
     impl Default for RecordingGadget {
@@ -1478,7 +1478,7 @@ pub(in crate::gadget_host) mod setting_dispatch {
             (self, control)
         }
 
-        fn with_views(mut self, ui: Arc<dyn crate::views::ErasedUi>) -> Self {
+        fn with_views(mut self, ui: Arc<dyn torchsnap_host_api::views::ErasedUi>) -> Self {
             self.ui = Some(ui);
             self
         }
@@ -1525,7 +1525,7 @@ pub(in crate::gadget_host) mod setting_dispatch {
             self.has_disable
         }
 
-        fn ui(&self) -> Option<Arc<dyn crate::views::ErasedUi>> {
+        fn ui(&self) -> Option<Arc<dyn torchsnap_host_api::views::ErasedUi>> {
             self.ui.clone()
         }
 
@@ -1579,7 +1579,7 @@ pub(in crate::gadget_host) mod setting_dispatch {
             self.in_scope
                 .lock()
                 .expect("not poisoned")
-                .push(crate::panics::is_recovering());
+                .push(torchsnap_base::panics::is_recovering());
             pass(&self.setting_gate);
             if self.panic_on_setting == Some(key) {
                 panic!("gadget bug in setting_changed");
@@ -1807,7 +1807,10 @@ pub(in crate::gadget_host) mod setting_dispatch {
 
         // The panic hook reads the scope to tell this recovered panic
         // from a crash.
-        assert!(!crate::panics::is_recovering(), "the scope has ended");
+        assert!(
+            !torchsnap_base::panics::is_recovering(),
+            "the scope has ended"
+        );
         assert_eq!(
             *fixture.gadget.in_scope.lock().expect("not poisoned"),
             [true]
@@ -1852,7 +1855,7 @@ pub(in crate::gadget_host) mod setting_dispatch {
 
         let records: Vec<_> = collector.records().into_iter().skip(1).collect();
         assert_eq!(records.len(), 1, "{records:#?}");
-        assert_eq!(records[0].level, crate::console::Level::Error);
+        assert_eq!(records[0].level, torchsnap_console::Level::Error);
         assert_eq!(records[0].gadget.as_deref(), Some("recorder"));
         assert!(
             records[0].message.contains("gadget bug in setting_changed"),
@@ -2236,34 +2239,40 @@ pub(in crate::gadget_host) mod setting_dispatch {
     /// A recorder with the test-only notes view, and the view's notes.
     fn with_notes_view(
         gadget: RecordingGadget,
-    ) -> (RecordingGadget, Arc<crate::views::native::testing::Notes>) {
-        let notes = crate::views::native::testing::Notes::with(&["milk"]);
-        let host = crate::views::ViewHost::<crate::views::native::testing::NotesView>::new(
-            Arc::clone(&notes),
-        );
+    ) -> (
+        RecordingGadget,
+        Arc<torchsnap_host_api::views::native::testing::Notes>,
+    ) {
+        let notes = torchsnap_host_api::views::native::testing::Notes::with(&["milk"]);
+        let host = torchsnap_host_api::views::ViewHost::<
+            torchsnap_host_api::views::native::testing::NotesView,
+        >::new(Arc::clone(&notes));
         (gadget.with_views(Arc::new(host)), notes)
     }
 
     /// Open the notes view on the slot's lane; its sink's receiver.
     fn open_notes(
         slot: &GadgetSlot,
-    ) -> tokio::sync::mpsc::UnboundedReceiver<crate::views::ViewMessage> {
+    ) -> tokio::sync::mpsc::UnboundedReceiver<torchsnap_host_api::views::ViewMessage> {
         let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
         slot.view_sessions()
             .expect("a running native gadget has sessions")
-            .open(crate::views::native::testing::request("notes", ""), sink)
+            .open(
+                torchsnap_host_api::views::native::testing::request("notes", ""),
+                sink,
+            )
             .expect("opens");
         assert!(matches!(
             next_view_message(&mut messages),
-            crate::views::ViewMessage::Update { .. }
+            torchsnap_host_api::views::ViewMessage::Update { .. }
         ));
         messages
     }
 
     fn next_view_message(
-        messages: &mut tokio::sync::mpsc::UnboundedReceiver<crate::views::ViewMessage>,
-    ) -> crate::views::ViewMessage {
-        crate::runtime::block_on(async {
+        messages: &mut tokio::sync::mpsc::UnboundedReceiver<torchsnap_host_api::views::ViewMessage>,
+    ) -> torchsnap_host_api::views::ViewMessage {
+        torchsnap_base::runtime::block_on(async {
             tokio::time::timeout(GATE_TIMEOUT, messages.recv())
                 .await
                 .expect("a message comes")
@@ -2292,8 +2301,8 @@ pub(in crate::gadget_host) mod setting_dispatch {
 
         assert!(matches!(
             next_view_message(&mut messages),
-            crate::views::ViewMessage::Ended {
-                reason: crate::views::EndReason::Disabled,
+            torchsnap_host_api::views::ViewMessage::Ended {
+                reason: torchsnap_host_api::views::EndReason::Disabled,
                 ..
             }
         ));
@@ -2307,9 +2316,9 @@ pub(in crate::gadget_host) mod setting_dispatch {
     /// receiver, and the sender that releases the call.
     fn hold_a_notes_call(
         slot: &GadgetSlot,
-        notes: &crate::views::native::testing::Notes,
+        notes: &torchsnap_host_api::views::native::testing::Notes,
     ) -> (
-        tokio::sync::mpsc::UnboundedReceiver<crate::views::ViewMessage>,
+        tokio::sync::mpsc::UnboundedReceiver<torchsnap_host_api::views::ViewMessage>,
         std_mpsc::Sender<()>,
     ) {
         let sessions = slot
@@ -2317,11 +2326,18 @@ pub(in crate::gadget_host) mod setting_dispatch {
             .expect("a running native gadget has sessions");
         let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
         let id = sessions
-            .open(crate::views::native::testing::request("notes", ""), sink)
+            .open(
+                torchsnap_host_api::views::native::testing::request("notes", ""),
+                sink,
+            )
             .expect("opens");
         next_view_message(&mut messages);
         let (entered, release) = notes.hold_next_update();
-        sessions.send(id, crate::views::UiEvent::Query("m".into()), None);
+        sessions.send(
+            id,
+            torchsnap_host_api::views::UiEvent::Query("m".into()),
+            None,
+        );
         entered.recv_timeout(GATE_TIMEOUT).expect("the call runs");
         (messages, release)
     }
@@ -2379,8 +2395,8 @@ pub(in crate::gadget_host) mod setting_dispatch {
 
         assert!(matches!(
             next_view_message(&mut messages),
-            crate::views::ViewMessage::Ended {
-                reason: crate::views::EndReason::Disabled,
+            torchsnap_host_api::views::ViewMessage::Ended {
+                reason: torchsnap_host_api::views::EndReason::Disabled,
                 ..
             }
         ));
@@ -2697,7 +2713,7 @@ pub(in crate::gadget_host) mod setting_dispatch {
             .filter(|record| record.target == "gadget.disable")
             .collect();
         assert_eq!(records.len(), 1, "{records:#?}");
-        assert_eq!(records[0].level, crate::console::Level::Error);
+        assert_eq!(records[0].level, torchsnap_console::Level::Error);
         assert_eq!(records[0].gadget.as_deref(), Some("recorder"));
         assert!(
             records[0].message.contains("gadget bug in disable"),
@@ -2924,7 +2940,7 @@ pub(in crate::gadget_host) mod setting_dispatch {
             .into_iter()
             .find(|record| record.target == "gadget.crash")
             .expect("the failed save is written to the console");
-        assert_eq!(warning.level, crate::console::Level::Warn);
+        assert_eq!(warning.level, torchsnap_console::Level::Warn);
         assert!(warning.message.contains("disk full"), "{}", warning.message);
         assert_eq!(warning.gadget.as_deref(), Some("recorder"));
     }

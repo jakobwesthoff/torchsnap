@@ -272,7 +272,7 @@ one call are one warn record, with the counts per extension kind
 (`outcome_of` in `wasm/bindings.rs`).
 
 `GadgetHost::execute` holds the effects of a result action against the
-result entry point (`apply_effects` in `gadget_host/mod.rs`). It keeps
+result entry point (`apply_effects` in `crates/torchsnap-gadget-host/src/lib.rs`). It keeps
 `dismiss`, `open-view` and `show-message` for the launcher, runs
 `open-settings` itself and replaces it with `dismiss`, records a
 `report-problem`, removes it on `clear-problem` and asks for a rerun on

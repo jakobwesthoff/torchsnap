@@ -23,11 +23,11 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use super::GadgetHost;
-use crate::entry_store::SearchGeneration;
-use crate::sinks::ResultSink;
-use crate::wasm::RuntimeTimers;
-use crate::wasm::runtime::clock::{Clock, SystemClock};
-use crate::wasm::runtime::lane::Timers;
+use torchsnap_gadget_runtime::RuntimeTimers;
+use torchsnap_gadget_runtime::runtime::clock::{Clock, SystemClock};
+use torchsnap_gadget_runtime::runtime::lane::Timers;
+use torchsnap_host_api::entry_store::SearchGeneration;
+use torchsnap_host_api::sinks::ResultSink;
 
 /// How long a gadget waits between two refresh runs.
 pub(crate) const REFRESH_WINDOW: Duration = Duration::from_millis(250);
@@ -191,7 +191,7 @@ impl RefreshHub {
             let Some(host) = target.get().and_then(Weak::upgrade) else {
                 return;
             };
-            crate::runtime::spawn(async move { host.refresh_run(&gadget).await });
+            torchsnap_base::runtime::spawn(async move { host.refresh_run(&gadget).await });
         });
         Arc::new(Self {
             gate: RefreshGate::new(Arc::new(SystemClock), Arc::new(RuntimeTimers), run),
@@ -202,7 +202,7 @@ impl RefreshHub {
 
     /// The host that runs the refreshes.
     pub(crate) fn bind(&self, host: Weak<GadgetHost>) {
-        crate::best_effort::discard(self.host.set(host), "a host binds its hub once");
+        torchsnap_base::best_effort::discard(self.host.set(host), "a host binds its hub once");
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<ActiveSearch>> {

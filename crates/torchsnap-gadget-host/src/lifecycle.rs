@@ -13,8 +13,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::gadget_contract::{Gadget, GadgetMessage};
-use crate::gadget_status::{CrashNotes, EnableFailures, ProblemNotes};
+use torchsnap_host_api::gadget_contract::{Gadget, GadgetMessage};
+use torchsnap_host_api::gadget_status::{CrashNotes, EnableFailures, ProblemNotes};
 
 /// Start `gadget` and keep its failure, if any. Returns whether
 /// `enable()` failed.
@@ -117,7 +117,7 @@ pub(super) fn apply_enabled_setting(
             problems.clear(gadget.id());
             // The pool first, so a note it brings up to date after the
             // start finds no hung decode in the gadget's places.
-            crate::image_pool::ImagePool::shared().gadget_started(gadget.id());
+            torchsnap_images::image_pool::ImagePool::shared().gadget_started(gadget.id());
             problems.clear_host_notes_on_start(gadget.id());
             start_gadget(gadget, active, running, failures);
         }

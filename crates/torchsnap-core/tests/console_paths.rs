@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 const HANDLE_PATHS: &[&str] = &[
     "torchsnap-gadget-runtime/src",
     "torchsnap-core/src/gadget_loader.rs",
-    "torchsnap-core/src/gadget_host/mod.rs",
+    "torchsnap-gadget-host/src/lib.rs",
     "torchsnap-gadget-source/src",
     "torchsnap-caps/src",
 ];

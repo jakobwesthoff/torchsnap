@@ -33,31 +33,35 @@ use nucleo_matcher::{Config, Matcher, Utf32Str};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
-use crate::commands::types::{
+use torchsnap_base::error::SharedError;
+use torchsnap_base::unicode::Utf16Positions;
+use torchsnap_console::{Collector, Log};
+use torchsnap_gadget_runtime::gadget_notes::GadgetNotes;
+use torchsnap_gadget_source::source::GadgetSourceKind;
+use torchsnap_host_api::commands::types::{
     Effect, GadgetResponse, HostEffect, InlineAnswer, InlineOffer, InlineView, ResultSource,
     ScoredEntry, SearchMessage, Slot, SourcedEntry,
 };
-use crate::console::{Collector, Log};
-use crate::entry_store::{EntryStore, InlineUnresolved, SearchGeneration, SearchOrder};
-use crate::error::SharedError;
-use crate::frecency::FrecencyStore;
-use crate::gadget_contract::{CrashHook, Gadget, GadgetEffectSink, PrefixClaim};
-use crate::gadget_source::source::GadgetSourceKind;
-use crate::gadget_status::{CrashNotes, EnableFailures, ProblemNotes, StatusAnnouncer};
-use crate::host::{HostEvent, HostServices, ShortcutRegistration};
-use crate::icons::IconCache;
-use crate::inline_pool::InlinePool;
-use crate::network::website_metadata::WebsiteMetadataService;
-use crate::settings::coalescing_dispatcher::CoalescingDispatcher;
-use crate::settings::{SettingsInit, SettingsStore};
-use crate::shortcuts::{
+use torchsnap_host_api::entry_store::{
+    EntryStore, InlineUnresolved, SearchGeneration, SearchOrder,
+};
+use torchsnap_host_api::frecency::FrecencyStore;
+use torchsnap_host_api::gadget_contract::{CrashHook, Gadget, GadgetEffectSink, PrefixClaim};
+use torchsnap_host_api::gadget_status::{
+    CrashNotes, EnableFailures, ProblemNotes, StatusAnnouncer,
+};
+use torchsnap_host_api::host::{HostEvent, HostServices, ShortcutRegistration};
+use torchsnap_host_api::inline_pool::InlinePool;
+use torchsnap_host_api::shortcuts::{
     LAUNCHER_SETTINGS_KEY, Shortcut, ShortcutPlan, ShortcutProblem, ShortcutProblems,
     ShortcutRequest, plan_shortcuts,
 };
-use crate::sinks::ResultSink;
-use crate::unicode::Utf16Positions;
-use crate::user_stamp::UserStamp;
-use crate::wasm::gadget_notes::GadgetNotes;
+use torchsnap_host_api::sinks::ResultSink;
+use torchsnap_host_api::user_stamp::UserStamp;
+use torchsnap_images::icons::IconCache;
+use torchsnap_network::website_metadata::WebsiteMetadataService;
+use torchsnap_settings::coalescing_dispatcher::CoalescingDispatcher;
+use torchsnap_settings::{SettingsInit, SettingsStore};
 
 use lifecycle::{apply_enabled_setting, retry_with, start_gadget};
 use search_refresh::{RefreshHub, Searched};
@@ -139,7 +143,7 @@ struct InlineState {
 /// Construct a gadget from its provisioned caps and wrap it in a slot
 /// that reports to the host through `links`.
 fn build_slot<G, F>(
-    caps: Arc<crate::caps::ProvisionedCaps>,
+    caps: Arc<torchsnap_caps::ProvisionedCaps>,
     factory: F,
     source_kind: GadgetSourceKind,
     links: SlotLinks,
@@ -147,7 +151,7 @@ fn build_slot<G, F>(
 ) -> anyhow::Result<GadgetSlot>
 where
     G: Gadget + 'static,
-    F: FnOnce(Arc<crate::caps::ProvisionedCaps>) -> anyhow::Result<G>,
+    F: FnOnce(Arc<torchsnap_caps::ProvisionedCaps>) -> anyhow::Result<G>,
 {
     let gadget = factory(caps).context("construct the gadget")?;
     Ok(GadgetSlot::new(
@@ -189,7 +193,7 @@ fn dispatch_shortcut(
                 );
             }
             Err(e) => {
-                crate::record!(
+                torchsnap_console::record!(
                     console.for_gadget(gadget_id),
                     Error,
                     "gadget.shortcut",
@@ -209,7 +213,10 @@ fn dispatch_shortcut(
 /// characters that do not belong in a line and cut to a length the page
 /// can show.
 fn report_problem(problems: &ProblemNotes, gadget_id: &str, text: String) {
-    problems.record(gadget_id, crate::gadget_status::clean_problem_text(&text));
+    problems.record(
+        gadget_id,
+        torchsnap_host_api::gadget_status::clean_problem_text(&text),
+    );
 }
 
 /// Hands the effects of a gadget's background calls to the host services.
@@ -235,7 +242,7 @@ impl GadgetEffectSink for ServicesSink {
                 Effect::ClearProblem => self.problems.clear(gadget_id),
                 Effect::RerunQuery => self.refresh.ask(gadget_id),
                 Effect::Dismiss | Effect::ShowMessage(_) if stamp.is_none() => {
-                    crate::record!(
+                    torchsnap_console::record!(
                         self.console.for_gadget(gadget_id),
                         Debug,
                         "gadget.effect";
@@ -351,7 +358,7 @@ fn apply_effects(
         unshown_messages += 1;
     }
     if unshown_messages == 1 {
-        crate::record!(
+        torchsnap_console::record!(
             console.for_gadget(gadget_id),
             Warn,
             "gadget.effect",
@@ -359,7 +366,7 @@ fn apply_effects(
             "Dropped the show-message effect of {gadget_id} at a result entry point: the launcher shows only the first message, and none when it closes or opens a view"
         );
     } else if unshown_messages > 1 {
-        crate::record!(
+        torchsnap_console::record!(
             console.for_gadget(gadget_id),
             Warn,
             "gadget.effect",
@@ -372,7 +379,7 @@ fn apply_effects(
     // thousands of effects does not fill the console.
     for (name, count) in drops {
         if count == 1 {
-            crate::record!(
+            torchsnap_console::record!(
                 console.for_gadget(gadget_id),
                 Warn,
                 "gadget.effect",
@@ -381,7 +388,7 @@ fn apply_effects(
                 entry_point.name()
             );
         } else {
-            crate::record!(
+            torchsnap_console::record!(
                 console.for_gadget(gadget_id),
                 Warn,
                 "gadget.effect",
@@ -523,7 +530,7 @@ struct GadgetSlot {
 
     /// The views of a native gadget that has any, with their lane while
     /// the gadget runs.
-    native: Option<crate::wasm::native_ui::NativeViews>,
+    native: Option<torchsnap_gadget_runtime::native_ui::NativeViews>,
 
     /// How long a switch-off waits for a call of the native views.
     native_views_wait: std::time::Duration,
@@ -556,12 +563,12 @@ impl GadgetSlot {
         let enabled = Arc::new(AtomicBool::new(true));
         let running = Arc::new(AtomicBool::new(false));
         let shutting_down = Arc::new(AtomicBool::new(false));
-        let host_notes = crate::gadget_status::HostNotes::new(
+        let host_notes = torchsnap_host_api::gadget_status::HostNotes::new(
             gadget.id(),
             Arc::clone(&problems),
             console.for_gadget(gadget.id()),
         );
-        crate::image_pool::ImagePool::shared().watch_gadget(host_notes.clone());
+        torchsnap_images::image_pool::ImagePool::shared().watch_gadget(host_notes.clone());
         gadget.set_host_notes(host_notes);
         gadget.set_crash_hook(crash_hook(
             gadget.id().to_string(),
@@ -577,7 +584,7 @@ impl GadgetSlot {
             console.for_gadget(gadget.id()),
         ));
         let native = gadget.ui().map(|ui| {
-            crate::wasm::native_ui::NativeViews::new(
+            torchsnap_gadget_runtime::native_ui::NativeViews::new(
                 ui,
                 gadget.id(),
                 console.for_gadget(gadget.id()),
@@ -658,7 +665,7 @@ impl GadgetSlot {
         }
     }
 
-    fn view_sessions(&self) -> Option<Arc<dyn crate::views::ViewSessions>> {
+    fn view_sessions(&self) -> Option<Arc<dyn torchsnap_host_api::views::ViewSessions>> {
         match &self.native {
             Some(native) => native.sessions(),
             None => self.gadget.view_sessions(),
@@ -738,7 +745,7 @@ impl GadgetSlot {
                 return;
             }
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                crate::panics::recovering(|| match change {
+                torchsnap_base::panics::recovering(|| match change {
                     SlotChange::Enabled => {
                         let new_enabled = value.as_bool().unwrap_or(true);
                         let deadline = std::time::Instant::now() + self.native_views_wait;
@@ -760,7 +767,7 @@ impl GadgetSlot {
 
                         // The reactor registers the shortcuts of active
                         // gadgets, so it runs once the switch is applied.
-                        crate::best_effort::discard(
+                        torchsnap_base::best_effort::discard(
                             self.shortcut_signal.try_send(()),
                             "a full or closed channel means the signal is pending or moot",
                         );
@@ -776,7 +783,7 @@ impl GadgetSlot {
                                 &self.failures,
                             );
                             if failed {
-                                crate::best_effort::discard(
+                                torchsnap_base::best_effort::discard(
                                     self.shortcut_signal.try_send(()),
                                     "a full or closed channel means the signal is pending or moot",
                                 );
@@ -789,12 +796,12 @@ impl GadgetSlot {
             self.follow_native_views();
             self.note_start();
             if let Err(payload) = outcome {
-                crate::record!(
+                torchsnap_console::record!(
                     self.console.for_gadget(self.gadget.id()),
                     Error,
                     "gadget.setting";
                     "The gadget panicked while handling a settings change ({change:?}): {}",
-                    crate::panics::panic_message(payload.as_ref())
+                    torchsnap_base::panics::panic_message(payload.as_ref())
                 );
             }
         });
@@ -851,18 +858,18 @@ fn crash_hook(
         let key = format!("enabled.{id}");
         store.set(&key, serde_json::Value::Bool(false));
         if let Err(error) = store.save() {
-            crate::record!(
+            torchsnap_console::record!(
                 console,
                 Warn,
                 "gadget.crash";
                 "The switch of the crashed gadget could not be saved: {}",
-                crate::error::Chain(&error)
+                torchsnap_base::error::Chain(&error)
             );
         }
         store.notify(&key);
 
         // The reactor registered this gadget's shortcuts at startup.
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             shortcut_signal.try_send(()),
             "a full or closed channel means the signal is pending or moot",
         );
@@ -932,7 +939,7 @@ impl LoadFailure {
         let error: &(dyn std::error::Error + 'static) = &**self.error;
         // The SDK's test harness words a refused manifest with the same
         // `refusal_line`, so a gadget's test fails with this text.
-        if let Some(located) = crate::wasm::manifest::located(error) {
+        if let Some(located) = torchsnap_gadget_runtime::manifest::located(error) {
             return torchsnap_gadget_manifest::chain::refusal_line(located);
         }
         let root = self.error.root_cause().to_string();
@@ -1015,14 +1022,14 @@ async fn run_shortcut_reactor(
 
         let round_host = Arc::clone(&host);
         let round_services = Arc::clone(&services);
-        let round = crate::runtime::spawn_blocking(move || {
+        let round = torchsnap_base::runtime::spawn_blocking(move || {
             round_host.register_all_shortcuts(&round_services)
         })
         .await;
         match round {
             Ok(Registration::Answered) => {}
             Ok(Registration::Unanswered) => retry_pending = !is_retry,
-            Err(error) => crate::record!(
+            Err(error) => torchsnap_console::record!(
                 host.console(),
                 Warn,
                 "shortcuts.register";
@@ -1032,10 +1039,10 @@ async fn run_shortcut_reactor(
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// Replaces the migration time limit on this thread.
-    pub(crate) static MIGRATION_LIMIT:std::cell::Cell<Option<std::time::Duration>> =
+    pub static MIGRATION_LIMIT:std::cell::Cell<Option<std::time::Duration>> =
         const { std::cell::Cell::new(None) };
 }
 
@@ -1043,11 +1050,11 @@ thread_local! {
 /// cuts them between statements and inside a statement that loops, so this
 /// holds nothing the user cannot stop, and a rebuild of a large database
 /// gets its time.
-const MIGRATION_TIME_LIMIT: std::time::Duration = crate::storage::LONG_SQL_TIME;
+const MIGRATION_TIME_LIMIT: std::time::Duration = torchsnap_storage::LONG_SQL_TIME;
 
 /// How long a gadget's database migrations may run, or a test's own limit.
 fn migration_time_limit() -> std::time::Duration {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Some(limit) = MIGRATION_LIMIT.with(std::cell::Cell::get) {
         return limit;
     }
@@ -1075,7 +1082,9 @@ impl GadgetHost {
             inline: std::sync::Mutex::default(),
             next_inline_serial: std::sync::atomic::AtomicU64::new(1),
             next_search_sequence: AtomicU64::new(0),
-            notes: GadgetNotes::new(Arc::new(crate::wasm::runtime::clock::SystemClock)),
+            notes: GadgetNotes::new(Arc::new(
+                torchsnap_gadget_runtime::runtime::clock::SystemClock,
+            )),
             bundled_dev_ids: BundledDevIds::default(),
             load_failures: Vec::new(),
             console: Collector::new(false).log(),
@@ -1084,7 +1093,7 @@ impl GadgetHost {
 
     /// Write the host's records through `console`, the handle of the
     /// process's collector.
-    pub(crate) fn console(&self) -> &Log {
+    pub fn console(&self) -> &Log {
         &self.console
     }
 
@@ -1094,15 +1103,15 @@ impl GadgetHost {
 
     /// The ids of the development gadgets that ship with the app. A gadget
     /// of the development root counts as bundled when its id is listed.
-    pub(crate) fn set_bundled_dev_ids(&self, ids: Vec<String>) {
+    pub fn set_bundled_dev_ids(&self, ids: Vec<String>) {
         *self
             .bundled_dev_ids
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = ids;
     }
 
-    #[cfg(test)]
-    pub(crate) fn bundled_dev_ids(&self) -> Vec<String> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn bundled_dev_ids(&self) -> Vec<String> {
         self.bundled_dev_ids
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1110,7 +1119,7 @@ impl GadgetHost {
     }
 
     #[cfg(test)]
-    fn set_notes_clock(&mut self, clock: Arc<dyn crate::wasm::runtime::clock::Clock>) {
+    fn set_notes_clock(&mut self, clock: Arc<dyn torchsnap_gadget_runtime::runtime::clock::Clock>) {
         self.notes = GadgetNotes::new(clock);
     }
 
@@ -1282,17 +1291,17 @@ impl GadgetHost {
     /// `gadget_archive` pointing to an empty path).
     pub(crate) fn build_provisioned_caps(
         gadget_id: &str,
-        requests: &[crate::caps::CapRequest],
+        requests: &[torchsnap_caps::CapRequest],
         ctx: &ProvisioningContext,
         source_path: Option<&std::path::Path>,
         console: &Log,
-    ) -> anyhow::Result<Arc<crate::caps::ProvisionedCaps>> {
-        use crate::caps::*;
-        use crate::frecency::GadgetFrecency;
-        use crate::paths::{GadgetPaths, PlatformPaths};
-        use crate::settings::GadgetSettings;
+    ) -> anyhow::Result<Arc<torchsnap_caps::ProvisionedCaps>> {
         use anyhow::Context;
         use std::path::PathBuf;
+        use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
+        use torchsnap_caps::*;
+        use torchsnap_host_api::frecency::GadgetFrecency;
+        use torchsnap_settings::GadgetSettings;
 
         let mut caps = ProvisionedCaps {
             opener: None,
@@ -1453,7 +1462,7 @@ impl GadgetHost {
     pub fn register_with_caps<G, F>(
         &mut self,
         gadget_id: &str,
-        requests: Vec<crate::caps::CapRequest>,
+        requests: Vec<torchsnap_caps::CapRequest>,
         ctx: &ProvisioningContext,
         source_path: Option<&std::path::Path>,
         factory: F,
@@ -1461,7 +1470,7 @@ impl GadgetHost {
     ) -> anyhow::Result<()>
     where
         G: Gadget + 'static,
-        F: FnOnce(Arc<crate::caps::ProvisionedCaps>) -> anyhow::Result<G>,
+        F: FnOnce(Arc<torchsnap_caps::ProvisionedCaps>) -> anyhow::Result<G>,
     {
         let caps =
             Self::build_provisioned_caps(gadget_id, &requests, ctx, source_path, &self.console)
@@ -1494,7 +1503,7 @@ impl GadgetHost {
     /// gadget id. Stable for the process, like `gadget_sources`.
     pub fn settings_pages(
         &self,
-    ) -> std::collections::HashMap<String, crate::settings::page::SettingsPage> {
+    ) -> std::collections::HashMap<String, torchsnap_settings::page::SettingsPage> {
         settings_pages_of(&self.slots)
     }
 
@@ -1603,7 +1612,7 @@ impl GadgetHost {
     /// that search, is off, or the search has moved on.
     pub(crate) async fn refresh_run(&self, gadget_id: &str) {
         let Some((search, searched)) = self.refresh.ticket(gadget_id) else {
-            crate::record!(
+            torchsnap_console::record!(
                 self.console.for_gadget(gadget_id),
                 Debug,
                 "gadget.search";
@@ -1683,7 +1692,7 @@ impl GadgetHost {
     /// order of the notes' kinds. Read by the Settings gadget pages.
     pub fn host_notes(
         &self,
-    ) -> std::collections::BTreeMap<String, Vec<crate::gadget_status::HostNote>> {
+    ) -> std::collections::BTreeMap<String, Vec<torchsnap_host_api::gadget_status::HostNote>> {
         self.problem_notes.host_notes()
     }
 
@@ -1701,7 +1710,7 @@ impl GadgetHost {
     /// again without it.
     pub fn start_gadgets(self: &Arc<Self>) {
         self.refresh.bind(Arc::downgrade(self));
-        let runtime = crate::runtime::handle();
+        let runtime = torchsnap_base::runtime::handle();
         // The starts run in parallel and end in any order, so the places
         // are handed out here, in the order the loader listed the gadgets:
         // of two gadgets that claim one prefix, the earlier slot owns it.
@@ -1730,7 +1739,7 @@ impl GadgetHost {
             .take()
             .expect("start_shortcut_reactor called exactly once");
 
-        crate::runtime::spawn(run_shortcut_reactor(Arc::clone(self), services, rx));
+        torchsnap_base::runtime::spawn(run_shortcut_reactor(Arc::clone(self), services, rx));
     }
 
     /// Check whether a settings key change should trigger shortcut
@@ -1742,7 +1751,7 @@ impl GadgetHost {
     /// Signal the reactor to re-register shortcuts. Non-blocking;
     /// drops the signal if the channel is full (coalescing).
     pub fn notify_shortcut_change(&self) {
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             self.shortcut_signal_tx.try_send(()),
             "a full or closed channel means the signal is pending or moot",
         );
@@ -1864,7 +1873,7 @@ impl GadgetHost {
                 // Settings shows the cause the host reported, without the
                 // step around it.
                 let error = SharedError::from(anyhow::Error::from_boxed(error.into_cause()));
-                crate::record!(
+                torchsnap_console::record!(
                     self.console,
                     Warn,
                     "shortcuts.register";
@@ -1876,7 +1885,7 @@ impl GadgetHost {
         };
 
         for (settings_key, problem) in &problems {
-            crate::record!(
+            torchsnap_console::record!(
                 self.console,
                 Warn,
                 "shortcuts.register",
@@ -1984,7 +1993,7 @@ impl GadgetHost {
         let on_results: &dyn ResultSink = &*sink;
 
         if query.is_empty() {
-            crate::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 on_results.send(SearchMessage::Done),
                 "the receiver may be gone",
             );
@@ -1999,7 +2008,7 @@ impl GadgetHost {
         // A query behind a view prefix belongs to the view the launcher
         // shows; no gadget searches it.
         if matches!(route_of(&self.slots, query), Route::View { .. }) {
-            crate::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 on_results.send(SearchMessage::Done),
                 "the receiver may be gone",
             );
@@ -2044,7 +2053,7 @@ impl GadgetHost {
 
             self.store_sourced_entries(generation, &entries);
 
-            crate::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 on_results.send(SearchMessage::SearchResults {
                     source: ResultSource::Gadget { id: source.clone() },
                     entries,
@@ -2059,7 +2068,7 @@ impl GadgetHost {
                 .record(generation, &source, &searched_text, Some(&prefix_owned));
             drop(keystroke);
             self.finish_inline(generation, on_results);
-            crate::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 on_results.send(SearchMessage::Done),
                 "the receiver may be gone",
             );
@@ -2093,7 +2102,7 @@ impl GadgetHost {
         // the canonical "new generation, recompute" signal, so
         // an empty catalog must still cross the wire.
         self.store_sourced_entries(generation, &catalog_results);
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             on_results.send(SearchMessage::SearchResults {
                 source: ResultSource::Catalog,
                 entries: catalog_results,
@@ -2167,7 +2176,7 @@ impl GadgetHost {
 
                 // Always emit; a gadget going from results to empty
                 // relies on this message to evict its prior entries.
-                crate::best_effort::discard(
+                torchsnap_base::best_effort::discard(
                     on_results.send(SearchMessage::SearchResults {
                         source: ResultSource::Gadget { id: source.clone() },
                         entries,
@@ -2186,7 +2195,7 @@ impl GadgetHost {
         }
 
         self.finish_inline(generation, on_results);
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             on_results.send(SearchMessage::Done),
             "the receiver may be gone",
         );
@@ -2241,7 +2250,10 @@ impl GadgetHost {
     }
 
     /// The sessions of the running gadget `gadget`.
-    fn sessions_of(&self, gadget: &str) -> Option<Arc<dyn crate::views::ViewSessions>> {
+    fn sessions_of(
+        &self,
+        gadget: &str,
+    ) -> Option<Arc<dyn torchsnap_host_api::views::ViewSessions>> {
         let slot = self
             .slots
             .iter()
@@ -2254,10 +2266,10 @@ impl GadgetHost {
     pub fn open_view(
         &self,
         gadget: &str,
-        request: crate::views::OpenView,
-        sink: crate::views::ViewSink,
-    ) -> Result<crate::views::SessionId, crate::views::OpenRefused> {
-        use crate::views::OpenRefused;
+        request: torchsnap_host_api::views::OpenView,
+        sink: torchsnap_host_api::views::ViewSink,
+    ) -> Result<torchsnap_host_api::views::SessionId, torchsnap_host_api::views::OpenRefused> {
+        use torchsnap_host_api::views::OpenRefused;
         let slot = self
             .slots
             .iter()
@@ -2275,8 +2287,8 @@ impl GadgetHost {
     pub fn send_view(
         &self,
         gadget: &str,
-        session: crate::views::SessionId,
-        event: crate::views::UiEvent,
+        session: torchsnap_host_api::views::SessionId,
+        event: torchsnap_host_api::views::UiEvent,
         stamp: Option<UserStamp>,
     ) -> Option<u64> {
         self.sessions_of(gadget)?.send(session, event, stamp)
@@ -2290,7 +2302,7 @@ impl GadgetHost {
     pub fn activate_view(
         &self,
         gadget: &str,
-        session: crate::views::SessionId,
+        session: torchsnap_host_api::views::SessionId,
         version: u64,
         path: &str,
         slot: Slot,
@@ -2315,7 +2327,7 @@ impl GadgetHost {
         if let Some(key) = view_frecency_key(&activated, slot, records) {
             let frecency = Arc::clone(&self.frecency);
             let gadget = gadget.to_owned();
-            crate::runtime::spawn_blocking(move || frecency.record(&gadget, &key));
+            torchsnap_base::runtime::spawn_blocking(move || frecency.record(&gadget, &key));
         }
         true
     }
@@ -2324,7 +2336,7 @@ impl GadgetHost {
     pub fn report_view_painted(
         &self,
         gadget: &str,
-        session: crate::views::SessionId,
+        session: torchsnap_host_api::views::SessionId,
         version: u64,
     ) {
         if let Some(sessions) = self.sessions_of(gadget) {
@@ -2333,12 +2345,12 @@ impl GadgetHost {
     }
 
     /// The launcher shows `window` of `gadget`'s session's collection, as
-    /// [`crate::views::ViewSessions::want_window`] takes it.
+    /// [`torchsnap_host_api::views::ViewSessions::want_window`] takes it.
     pub fn want_view_window(
         &self,
         gadget: &str,
-        session: crate::views::SessionId,
-        window: crate::views::CollectionWindow,
+        session: torchsnap_host_api::views::SessionId,
+        window: torchsnap_host_api::views::CollectionWindow,
     ) {
         if let Some(sessions) = self.sessions_of(gadget) {
             sessions.want_window(session, window);
@@ -2350,18 +2362,18 @@ impl GadgetHost {
     pub fn open_view_link(
         &self,
         gadget: &str,
-        session: crate::views::SessionId,
+        session: torchsnap_host_api::views::SessionId,
         version: u64,
         path: &str,
         stamp: UserStamp,
-    ) -> Result<torchsnap_gadget_ui::link::ValidLink, crate::views::LinkRefused> {
+    ) -> Result<torchsnap_gadget_ui::link::ValidLink, torchsnap_host_api::views::LinkRefused> {
         self.sessions_of(gadget)
-            .ok_or(crate::views::LinkRefused::NotOpen)?
+            .ok_or(torchsnap_host_api::views::LinkRefused::NotOpen)?
             .open_link(session, version, path, stamp)
     }
 
     /// End `gadget`'s session.
-    pub fn close_view(&self, gadget: &str, session: crate::views::SessionId) {
+    pub fn close_view(&self, gadget: &str, session: torchsnap_host_api::views::SessionId) {
         if let Some(sessions) = self.sessions_of(gadget) {
             sessions.close(session);
         }
@@ -2482,7 +2494,7 @@ impl GadgetHost {
         ) {
             Ok(command) => {
                 if slot != Slot::OpenSettings && !records_use(entry_id) {
-                    crate::record!(
+                    torchsnap_console::record!(
                         self.console.for_gadget(source),
                         Warn,
                         "gadget.execute",
@@ -2493,7 +2505,7 @@ impl GadgetHost {
                 command
             }
             Err(Unresolved::UnknownEntry) => {
-                crate::record!(
+                torchsnap_console::record!(
                     self.console.for_gadget(source),
                     Error,
                     "gadget.execute",
@@ -2503,7 +2515,7 @@ impl GadgetHost {
                 return Ok(Vec::new());
             }
             Err(Unresolved::EmptySlot) => {
-                crate::record!(
+                torchsnap_console::record!(
                     self.console.for_gadget(source),
                     Error,
                     "gadget.execute",
@@ -2563,7 +2575,7 @@ impl GadgetHost {
         let command = match self.entry_store.inline_command(source, key, serial, slot) {
             Ok(command) => command,
             Err(InlineUnresolved::Stale) => {
-                crate::record!(
+                torchsnap_console::record!(
                     self.console.for_gadget(source),
                     Debug,
                     "gadget.execute",
@@ -2573,7 +2585,7 @@ impl GadgetHost {
                 return Ok(Vec::new());
             }
             Err(InlineUnresolved::EmptySlot) => {
-                crate::record!(
+                torchsnap_console::record!(
                     self.console.for_gadget(source),
                     Error,
                     "gadget.execute",
@@ -2591,7 +2603,7 @@ impl GadgetHost {
         &self,
         source: &str,
         item: &str,
-    ) -> anyhow::Result<Vec<crate::gadget_contract::StatLine>> {
+    ) -> anyhow::Result<Vec<torchsnap_host_api::gadget_contract::StatLine>> {
         find_dispatch_target(&self.slots, source)?
             .gadget
             .stats(item)
@@ -2602,7 +2614,7 @@ impl GadgetHost {
         &self,
         source: &str,
         item: &str,
-    ) -> anyhow::Result<crate::gadget_contract::SettingsActionReply> {
+    ) -> anyhow::Result<torchsnap_host_api::gadget_contract::SettingsActionReply> {
         find_dispatch_target(&self.slots, source)?
             .gadget
             .settings_action(item)
@@ -2724,15 +2736,15 @@ fn disable_slots_within(slots: &[GadgetSlot], quit_wait: std::time::Duration) {
 /// on the gadget's console instead of letting it unwind.
 fn quit_call(slot: &GadgetSlot, call: &str, work: impl FnOnce()) {
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        crate::panics::recovering(work)
+        torchsnap_base::panics::recovering(work)
     }));
     if let Err(payload) = outcome {
-        crate::record!(
+        torchsnap_console::record!(
             slot.console.for_gadget(slot.gadget.id()),
             Error,
             "gadget.disable";
             "The gadget panicked in {call}() while the app quit: {}",
-            crate::panics::panic_message(payload.as_ref())
+            torchsnap_base::panics::panic_message(payload.as_ref())
         );
     }
 }
@@ -2772,7 +2784,7 @@ enum Unresolved {
 /// records, only an item's action counts, and opening its settings
 /// inspects the item rather than using it.
 fn view_frecency_key(
-    activated: &crate::views::Activated,
+    activated: &torchsnap_host_api::views::Activated,
     slot: Slot,
     records: bool,
 ) -> Option<String> {
@@ -2788,7 +2800,7 @@ fn view_frecency_key(
 /// `view:<view>:<key>`, so a row whose key starts with it would count for
 /// the item of a view of that name.
 fn records_use(entry_id: &str) -> bool {
-    !crate::frecency::is_view_item(entry_id)
+    !torchsnap_host_api::frecency::is_view_item(entry_id)
 }
 
 /// Resolve the command in `slot` of the stored entry and record the
@@ -3020,7 +3032,7 @@ fn find_dispatch_target<'a>(
 
 fn settings_pages_of(
     slots: &[GadgetSlot],
-) -> std::collections::HashMap<String, crate::settings::page::SettingsPage> {
+) -> std::collections::HashMap<String, torchsnap_settings::page::SettingsPage> {
     slots
         .iter()
         .filter_map(|slot| {
@@ -3033,7 +3045,7 @@ fn settings_pages_of(
 
 #[cfg(test)]
 #[path = "tests.rs"]
-pub(super) mod tests;
+pub(crate) mod tests;
 
 // =========================================================
 // Tests: what the host asks of `HostServices`

@@ -7549,12 +7549,9 @@ version = "0.16.0"
 dependencies = [
  "anyhow",
  "chrono",
- "global-hotkey",
- "globset",
  "iana-time-zone",
  "image",
  "log",
- "nucleo-matcher",
  "serde",
  "serde_json",
  "tempfile",
@@ -7565,6 +7562,7 @@ dependencies = [
  "torchsnap-caps",
  "torchsnap-console",
  "torchsnap-control",
+ "torchsnap-gadget-host",
  "torchsnap-gadget-manifest",
  "torchsnap-gadget-runtime",
  "torchsnap-gadget-source",
@@ -7577,8 +7575,35 @@ dependencies = [
  "torchsnap-settings",
  "torchsnap-storage",
  "torchsnap-test-support",
- "url",
  "wit-parser",
+]
+
+[[package]]
+name = "torchsnap-gadget-host"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "global-hotkey",
+ "globset",
+ "log",
+ "nucleo-matcher",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "torchsnap-base",
+ "torchsnap-caps",
+ "torchsnap-console",
+ "torchsnap-gadget-manifest",
+ "torchsnap-gadget-runtime",
+ "torchsnap-gadget-source",
+ "torchsnap-gadget-ui",
+ "torchsnap-host-api",
+ "torchsnap-images",
+ "torchsnap-network",
+ "torchsnap-settings",
+ "torchsnap-storage",
+ "torchsnap-test-support",
+ "url",
 ]
 
 [[package]]

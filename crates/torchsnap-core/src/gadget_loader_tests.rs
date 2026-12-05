@@ -17,7 +17,10 @@ use crate::settings::{FileSettingsStore, SettingsStore};
 use crate::wasm::manifest::prefix_rules::PrefixContext;
 use torchsnap_console::testing::{collecting_console, quiet_console};
 
-const MINIMAL_FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/minimal-gadget");
+const MINIMAL_FIXTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../torchsnap-gadget-runtime/tests/fixtures/minimal-gadget"
+);
 
 /// Registration needs discoveries; these tests never search.
 struct NoApps;
@@ -528,7 +531,8 @@ fn a_user_gadget_that_describes_a_prefix_under_a_bundled_one_fails_to_enable() {
     let mut fixture = fixture();
     let target = fixture.dir.path().join("gadgets/under-bundled-gadget");
     std::fs::create_dir_all(&target).expect("create gadget dir");
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/under-bundled-gadget");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../torchsnap-gadget-runtime/tests/fixtures/under-bundled-gadget");
     for file in ["manifest.toml", "under_bundled_gadget.wasm"] {
         std::fs::copy(source.join(file), target.join(file)).expect("copy fixture file");
     }

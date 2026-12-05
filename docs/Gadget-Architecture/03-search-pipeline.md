@@ -42,7 +42,7 @@ from a thread with a current Tokio runtime.
 
 ## Host dispatch: `GadgetHost::search`
 
-`crates/torchsnap-core/src/gadget_host/mod.rs`
+`crates/torchsnap-gadget-host/src/lib.rs`
 
 Two branches: prefix-exclusive and the normal catalog + fan-out path.
 Empty queries short-circuit by sending only `Done`.
@@ -91,7 +91,7 @@ whether it also declares prefixes (ADR 0023).
 
 #### Phase 1: catalog (synchronous, single batch)
 
-`search_catalogs_static` in `gadget_host/mod.rs`.
+`search_catalogs_static` in `crates/torchsnap-gadget-host/src/lib.rs`.
 
 The host clones an `Arc<dyn Gadget>` for every active slot and offloads
 to `spawn_blocking`. Inside the blocking task:
@@ -183,7 +183,7 @@ Native gadgets do not have this problem and do not need this gate.
 
 ## `process_gadget_response`
 
-`gadget_host/mod.rs`.
+`crates/torchsnap-gadget-host/src/lib.rs`.
 
 Turns the rows of a `GadgetResponse` (host-internal, in
 `commands/types.rs`) into `SourcedEntry` values with
@@ -273,7 +273,7 @@ generation, both under one `RwLock`.
 - **During execute**, `GadgetHost::execute(source, entry_id, slot)`
   looks up the entry with `entry_store.get(source, entry_id)` and
   takes the command of the action in `slot`
-  (`resolve_command` in `gadget_host/mod.rs`). That command goes to the
+  (`resolve_command` in `crates/torchsnap-gadget-host/src/lib.rs`). That command goes to the
   gadget's `execute_stamped()`, which for a WASM gadget sends it as
   the `action` event of `gadget-events.update`. The commands stay on
   the host side: the launcher receives each action as

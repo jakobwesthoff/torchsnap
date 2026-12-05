@@ -10,8 +10,8 @@ use serde_json::json;
 use tokio::sync::broadcast;
 
 use super::*;
-use crate::frecency::FrecencyStore;
-use crate::settings::FileSettingsStore;
+use torchsnap_host_api::frecency::FrecencyStore;
+use torchsnap_settings::FileSettingsStore;
 
 fn change(key: &str, value: Value) -> SettingChange {
     SettingChange {
@@ -91,10 +91,10 @@ fn a_panic_during_the_resync_does_not_skip_the_other_keys() {
 fn guarded_work_runs_inside_a_recovery_scope() {
     let seen = std::cell::Cell::new(None);
     guarded("a test", "key", || {
-        seen.set(Some(crate::panics::is_recovering()));
+        seen.set(Some(torchsnap_base::panics::is_recovering()));
     });
     assert_eq!(seen.get(), Some(true));
-    assert!(!crate::panics::is_recovering());
+    assert!(!torchsnap_base::panics::is_recovering());
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn an_announced_change_reaches_the_notifier_watchers() {
     store.set("controlChannel.enabled", json!(true));
     store.notify("controlChannel.enabled");
 
-    let changed = crate::runtime::block_on(async {
+    let changed = torchsnap_base::runtime::block_on(async {
         tokio::time::timeout(Duration::from_secs(5), watch.changed()).await
     });
     assert_eq!(changed.expect("the change arrived in time"), Some(true));

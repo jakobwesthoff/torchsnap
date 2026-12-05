@@ -6,14 +6,14 @@ use std::sync::Mutex;
 
 use super::tests::{MockGadget, scored_entry};
 use super::*;
-use crate::caps::{CapRequest, OpenerPermissions};
-use crate::commands::types::{
+use torchsnap_caps::{CapRequest, OpenerPermissions};
+use torchsnap_host_api::commands::types::{
     Action, CatalogEntry, EntryActions, InlineAnswer, InlineOffer, NativeOutcome, ViewRequest,
 };
-use crate::gadget_contract::{ErasedSearch, GadgetShortcut};
-use crate::host::testing::RecordingHost;
-use crate::settings::FileSettingsStore;
-use crate::settings::notifier::SettingsNotifier;
+use torchsnap_host_api::gadget_contract::{ErasedSearch, GadgetShortcut};
+use torchsnap_host_api::host::testing::RecordingHost;
+use torchsnap_settings::FileSettingsStore;
+use torchsnap_settings::notifier::SettingsNotifier;
 
 /// A gadget that declares one shortcut and answers its press with a
 /// fixed `NativeOutcome`.
@@ -140,16 +140,16 @@ impl Fixture {
 /// A gadget that hands the crash hook the host installed to the test
 /// and reports each `enable()`.
 struct CrashingGadget {
-    hook: Arc<std::sync::Mutex<Option<crate::gadget_contract::CrashHook>>>,
-    notes: Arc<std::sync::Mutex<Option<crate::gadget_status::HostNotes>>>,
+    hook: Arc<std::sync::Mutex<Option<torchsnap_host_api::gadget_contract::CrashHook>>>,
+    notes: Arc<std::sync::Mutex<Option<torchsnap_host_api::gadget_status::HostNotes>>>,
     enables: Arc<std::sync::atomic::AtomicUsize>,
     enabled: std::sync::Mutex<std::sync::mpsc::Sender<()>>,
 }
 
 /// What the test keeps of a [`CrashingGadget`] the host owns.
 struct CrashingProbe {
-    hook: Arc<std::sync::Mutex<Option<crate::gadget_contract::CrashHook>>>,
-    notes: Arc<std::sync::Mutex<Option<crate::gadget_status::HostNotes>>>,
+    hook: Arc<std::sync::Mutex<Option<torchsnap_host_api::gadget_contract::CrashHook>>>,
+    notes: Arc<std::sync::Mutex<Option<torchsnap_host_api::gadget_status::HostNotes>>>,
     enables: Arc<std::sync::atomic::AtomicUsize>,
     enabled: std::sync::mpsc::Receiver<()>,
 }
@@ -206,18 +206,18 @@ impl Gadget for CrashingGadget {
 
     fn enable(&self) -> anyhow::Result<()> {
         self.enables.fetch_add(1, Ordering::SeqCst);
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             self.enabled.lock().expect("not poisoned").send(()),
             "a test that does not wait for the start drops the receiver",
         );
         Ok(())
     }
 
-    fn set_crash_hook(&self, hook: crate::gadget_contract::CrashHook) {
+    fn set_crash_hook(&self, hook: torchsnap_host_api::gadget_contract::CrashHook) {
         *self.hook.lock().expect("not poisoned") = Some(hook);
     }
 
-    fn set_host_notes(&self, notes: crate::gadget_status::HostNotes) {
+    fn set_host_notes(&self, notes: torchsnap_host_api::gadget_status::HostNotes) {
         *self.notes.lock().expect("not poisoned") = Some(notes);
     }
 }
@@ -251,7 +251,7 @@ fn every_gadget_gets_a_handle_for_the_hosts_notes_about_it() {
         .expect("the host handed the gadget its notes");
 
     notes.set(
-        crate::gadget_status::HostNoteKind::SlowCall,
+        torchsnap_host_api::gadget_status::HostNoteKind::SlowCall,
         "Its calls are slow",
     );
     let shown: Vec<String> = fixture
@@ -310,7 +310,7 @@ impl Gadget for GatedStart {
     }
 
     fn enable(&self) -> anyhow::Result<()> {
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             self.entered.lock().expect("not poisoned").send(()),
             "the test listens until both gadgets began",
         );
@@ -341,7 +341,7 @@ fn at_launch_the_gadget_loaded_first_owns_a_shared_prefix_whichever_start_ends_f
     for slot in &fixture.host.slots {
         let started_tx = started_tx.clone();
         slot.status.set_on_change(move || {
-            crate::best_effort::discard(started_tx.send(()), "the test listens");
+            torchsnap_base::best_effort::discard(started_tx.send(()), "the test listens");
         });
     }
     let context = fixture.context();
@@ -531,19 +531,25 @@ fn the_opener_cap_opens_through_the_services_within_its_permissions() {
     let opener = caps.opener.as_ref().expect("opener cap");
 
     opener
-        .open_url("https://torchsnap.app", &crate::host::OpenLimit::none())
+        .open_url(
+            "https://torchsnap.app",
+            &torchsnap_host_api::host::OpenLimit::none(),
+        )
         .expect("opens");
     opener
-        .reveal_path("/tmp/file", &crate::host::OpenLimit::none())
+        .reveal_path("/tmp/file", &torchsnap_host_api::host::OpenLimit::none())
         .expect("reveals");
     assert!(
         opener
-            .open_path("/tmp/file", &crate::host::OpenLimit::none())
+            .open_path("/tmp/file", &torchsnap_host_api::host::OpenLimit::none())
             .is_err()
     );
     assert!(
         opener
-            .open_url("ftp://example.test", &crate::host::OpenLimit::none())
+            .open_url(
+                "ftp://example.test",
+                &torchsnap_host_api::host::OpenLimit::none()
+            )
             .is_err()
     );
 
@@ -573,13 +579,13 @@ fn the_opener_cap_refuses_a_relative_path_before_the_services_see_it() {
     let opener = caps.opener.as_ref().expect("opener cap");
 
     opener
-        .open_path("rel", &crate::host::OpenLimit::none())
+        .open_path("rel", &torchsnap_host_api::host::OpenLimit::none())
         .expect_err("relative");
     opener
-        .reveal_path("rel", &crate::host::OpenLimit::none())
+        .reveal_path("rel", &torchsnap_host_api::host::OpenLimit::none())
         .expect_err("relative");
     opener
-        .reveal_path("/tmp/file", &crate::host::OpenLimit::none())
+        .reveal_path("/tmp/file", &torchsnap_host_api::host::OpenLimit::none())
         .expect("absolute");
 
     assert_eq!(fixture.services.calls(), vec!["reveal_path /tmp/file"]);
@@ -592,7 +598,7 @@ fn sql_storage_opens_under_the_app_data_dir_of_the_services_and_not_before() {
     let caps = GadgetHost::build_provisioned_caps(
         "notes",
         &[CapRequest::SqlStorage {
-            config: crate::caps::SqlStorageConfig {
+            config: torchsnap_caps::SqlStorageConfig {
                 migrations: vec!["CREATE TABLE notes (id INTEGER PRIMARY KEY);".to_string()],
                 max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
             },
@@ -629,7 +635,7 @@ fn the_migrations_of_a_gadget_get_five_minutes() {
     );
     assert_eq!(
         super::MIGRATION_TIME_LIMIT,
-        crate::wasm::runtime::limits::GuestLimits::default().rebuild
+        torchsnap_gadget_runtime::runtime::limits::GuestLimits::default().rebuild
     );
 }
 
@@ -644,7 +650,7 @@ fn a_migration_that_never_ends_fails_the_open_with_the_time_limit_set_at_provisi
         let caps = GadgetHost::build_provisioned_caps(
             "notes",
             &[CapRequest::SqlStorage {
-                config: crate::caps::SqlStorageConfig {
+                config: torchsnap_caps::SqlStorageConfig {
                     migrations: vec![
                         "CREATE TABLE endless AS WITH RECURSIVE c(x) AS \
                              (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) AS n FROM c;"
@@ -665,7 +671,7 @@ fn a_migration_that_never_ends_fails_the_open_with_the_time_limit_set_at_provisi
             .open()
             .map(|_| ())
             .map_err(|error| format!("{error:#}"));
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             sender.send(result),
             "the test gave up waiting and dropped the receiver",
         );
@@ -726,7 +732,7 @@ impl ErasedSearch for StampGadget {
     fn execute_stamped(
         &self,
         command: &str,
-        stamp: Option<crate::user_stamp::UserStamp>,
+        stamp: Option<torchsnap_host_api::user_stamp::UserStamp>,
     ) -> anyhow::Result<NativeOutcome> {
         self.seen
             .lock()
@@ -753,7 +759,7 @@ impl Gadget for StampGadget {
     fn handle_shortcut_stamped(
         &self,
         shortcut_id: &str,
-        stamp: Option<crate::user_stamp::UserStamp>,
+        stamp: Option<torchsnap_host_api::user_stamp::UserStamp>,
     ) -> anyhow::Result<NativeOutcome> {
         self.seen.lock().expect("not poisoned").push(format!(
             "shortcut {shortcut_id} {:?}",
@@ -762,13 +768,16 @@ impl Gadget for StampGadget {
         Ok(NativeOutcome::none())
     }
 
-    fn set_effect_sink(&self, sink: Arc<dyn crate::gadget_contract::GadgetEffectSink>) {
+    fn set_effect_sink(
+        &self,
+        sink: Arc<dyn torchsnap_host_api::gadget_contract::GadgetEffectSink>,
+    ) {
         *self.sink.lock().expect("not poisoned") = Some(sink);
     }
 }
 
 /// Where a [`StampGadget`] keeps the sink the host gave it.
-type SinkSlot = Arc<Mutex<Option<Arc<dyn crate::gadget_contract::GadgetEffectSink>>>>;
+type SinkSlot = Arc<Mutex<Option<Arc<dyn torchsnap_host_api::gadget_contract::GadgetEffectSink>>>>;
 
 fn stamp_fixture() -> (Fixture, Arc<Mutex<Vec<String>>>, SinkSlot) {
     let mut fixture = fixture();
@@ -781,8 +790,8 @@ fn stamp_fixture() -> (Fixture, Arc<Mutex<Vec<String>>>, SinkSlot) {
     (fixture, seen, sink)
 }
 
-fn stamp_of(value: u64, age: std::time::Duration) -> crate::user_stamp::UserStamp {
-    crate::user_stamp::UserStamp {
+fn stamp_of(value: u64, age: std::time::Duration) -> torchsnap_host_api::user_stamp::UserStamp {
+    torchsnap_host_api::user_stamp::UserStamp {
         value,
         user_event_at: std::time::Instant::now()
             .checked_sub(age)
@@ -875,7 +884,7 @@ fn a_stamp_older_than_its_lifetime_reaches_the_host_as_none() {
         "stamper",
         Some(stamp_of(
             7,
-            crate::user_stamp::UserStamp::LIFETIME + std::time::Duration::from_secs(1),
+            torchsnap_host_api::user_stamp::UserStamp::LIFETIME + std::time::Duration::from_secs(1),
         )),
         vec![Effect::Dismiss, Effect::ShowMessage("late".into())],
     );
@@ -900,7 +909,7 @@ fn an_expired_stamp_still_lets_the_other_effects_through() {
         "stamper",
         Some(stamp_of(
             7,
-            crate::user_stamp::UserStamp::LIFETIME + std::time::Duration::from_secs(1),
+            torchsnap_host_api::user_stamp::UserStamp::LIFETIME + std::time::Duration::from_secs(1),
         )),
         vec![
             Effect::ShowMessage("late".into()),
@@ -942,7 +951,7 @@ fn a_message_without_any_stamp_is_dropped_like_a_dismiss() {
 fn started_sink(
     fixture: &mut Fixture,
     sink: &SinkSlot,
-) -> Arc<dyn crate::gadget_contract::GadgetEffectSink> {
+) -> Arc<dyn torchsnap_host_api::gadget_contract::GadgetEffectSink> {
     let context = fixture.context();
     fixture.host.initialize_and_start(context);
     sink.lock()
@@ -1259,7 +1268,7 @@ impl ErasedSearch for RefreshGadget {
             .push((query.to_owned(), matched_prefix.map(str::to_owned)));
         let gate = std::mem::take(&mut *self.gate.lock().expect("not poisoned"));
         if let Some(entered) = gate.entered {
-            crate::best_effort::discard(entered.send(()), "the test listens");
+            torchsnap_base::best_effort::discard(entered.send(()), "the test listens");
         }
         if let Some(release) = gate.release {
             release
@@ -1295,7 +1304,10 @@ impl Gadget for RefreshGadget {
         Arc::from(["r:".to_owned()])
     }
 
-    fn set_effect_sink(&self, sink: Arc<dyn crate::gadget_contract::GadgetEffectSink>) {
+    fn set_effect_sink(
+        &self,
+        sink: Arc<dyn torchsnap_host_api::gadget_contract::GadgetEffectSink>,
+    ) {
         *self.sink.lock().expect("not poisoned") = Some(sink);
     }
 }
@@ -1308,9 +1320,12 @@ fn collecting_sink() -> (Arc<dyn ResultSink>, Received, std::sync::mpsc::Receive
     let kept = Arc::clone(&received);
     let (arrived_tx, arrived_rx) = std::sync::mpsc::channel();
     let sink: Arc<dyn ResultSink> = Arc::new(
-        move |message: SearchMessage| -> Result<(), crate::sinks::SinkClosed> {
+        move |message: SearchMessage| -> Result<(), torchsnap_host_api::sinks::SinkClosed> {
             kept.lock().expect("not poisoned").push(message);
-            crate::best_effort::discard(arrived_tx.send(()), "the test may stop listening");
+            torchsnap_base::best_effort::discard(
+                arrived_tx.send(()),
+                "the test may stop listening",
+            );
             Ok(())
         },
     );
@@ -1395,7 +1410,7 @@ fn refreshing_host_whose_gadget(query: &str, prepare: impl FnOnce(&RefreshGadget
     host.refresh.bind(Arc::downgrade(&host));
     host.slots[0].running.store(true, Ordering::SeqCst);
     let (sink, received, arrived) = collecting_sink();
-    crate::runtime::block_on(host.search(query, Arc::clone(&sink)));
+    torchsnap_base::runtime::block_on(host.search(query, Arc::clone(&sink)));
     (host, gadget, sink_slot, sink, received, arrived, services)
 }
 
@@ -1422,7 +1437,7 @@ fn a_view_opens_only_on_a_running_gadget_that_has_it() {
     fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
     let context = fixture.context();
     fixture.host.initialize_and_start(context);
-    let request = |view: &str| crate::views::OpenView {
+    let request = |view: &str| torchsnap_host_api::views::OpenView {
         view: view.into(),
         argument: None,
         query: String::new(),
@@ -1435,23 +1450,25 @@ fn a_view_opens_only_on_a_running_gadget_that_has_it() {
 
     assert_eq!(
         host.open_view("notes", request("nope"), sink()),
-        Err(crate::views::OpenRefused::NoSuchView("nope".into()))
+        Err(torchsnap_host_api::views::OpenRefused::NoSuchView(
+            "nope".into()
+        ))
     );
     assert_eq!(
         host.open_view("notes", request("list"), sink()),
-        Err(crate::views::OpenRefused::Closed),
+        Err(torchsnap_host_api::views::OpenRefused::Closed),
         "the mock runs no sessions"
     );
     assert_eq!(
         host.open_view("ghost", request("list"), sink()),
-        Err(crate::views::OpenRefused::Closed)
+        Err(torchsnap_host_api::views::OpenRefused::Closed)
     );
-    let session = crate::views::SessionId(1);
+    let session = torchsnap_host_api::views::SessionId(1);
     assert_eq!(
         host.send_view(
             "notes",
             session,
-            crate::views::UiEvent::Query("x".into()),
+            torchsnap_host_api::views::UiEvent::Query("x".into()),
             None
         ),
         None
@@ -1460,12 +1477,12 @@ fn a_view_opens_only_on_a_running_gadget_that_has_it() {
     host.report_view_painted("notes", session, 1);
     assert_eq!(
         host.open_view_link("notes", session, 1, "/x#link0", stamp_now()),
-        Err(crate::views::LinkRefused::NotOpen)
+        Err(torchsnap_host_api::views::LinkRefused::NotOpen)
     );
     host.want_view_window(
         "notes",
         session,
-        crate::views::CollectionWindow {
+        torchsnap_host_api::views::CollectionWindow {
             start: 0,
             count: 50,
             selected: None,
@@ -1561,7 +1578,7 @@ impl torchsnap_gadget_ui::View for PlainListView {
 /// settings page. The action reports a failure.
 struct NativeGadget {
     id: &'static str,
-    ui: Option<Arc<dyn crate::views::ErasedUi>>,
+    ui: Option<Arc<dyn torchsnap_host_api::views::ErasedUi>>,
 }
 
 impl ErasedSearch for NativeGadget {
@@ -1575,13 +1592,16 @@ impl Gadget for NativeGadget {
         self.id
     }
 
-    fn ui(&self) -> Option<Arc<dyn crate::views::ErasedUi>> {
+    fn ui(&self) -> Option<Arc<dyn torchsnap_host_api::views::ErasedUi>> {
         self.ui.clone()
     }
 
-    fn stats(&self, item: &str) -> anyhow::Result<Vec<crate::gadget_contract::StatLine>> {
+    fn stats(
+        &self,
+        item: &str,
+    ) -> anyhow::Result<Vec<torchsnap_host_api::gadget_contract::StatLine>> {
         anyhow::ensure!(item == "totals", "no statistics \"{item}\"");
-        Ok(vec![crate::gadget_contract::StatLine {
+        Ok(vec![torchsnap_host_api::gadget_contract::StatLine {
             label: "Entries".into(),
             value: "3".into(),
         }])
@@ -1590,9 +1610,9 @@ impl Gadget for NativeGadget {
     fn settings_action(
         &self,
         item: &str,
-    ) -> anyhow::Result<crate::gadget_contract::SettingsActionReply> {
+    ) -> anyhow::Result<torchsnap_host_api::gadget_contract::SettingsActionReply> {
         anyhow::ensure!(item == "clear", "no action \"{item}\"");
-        Ok(crate::gadget_contract::SettingsActionReply {
+        Ok(torchsnap_host_api::gadget_contract::SettingsActionReply {
             message: Some("the cache is locked".into()),
         })
     }
@@ -1600,7 +1620,10 @@ impl Gadget for NativeGadget {
 
 /// A host over native gadgets, each started, as `(id, views)`.
 fn native_fixture(
-    gadgets: Vec<(&'static str, Option<Arc<dyn crate::views::ErasedUi>>)>,
+    gadgets: Vec<(
+        &'static str,
+        Option<Arc<dyn torchsnap_host_api::views::ErasedUi>>,
+    )>,
 ) -> Fixture {
     let mut fixture = fixture();
     for (id, ui) in gadgets {
@@ -1614,17 +1637,18 @@ fn native_fixture(
     fixture
 }
 
-fn notes_fixture(notes: &Arc<crate::views::native::testing::Notes>) -> Fixture {
-    let views =
-        crate::views::ViewHost::<crate::views::native::testing::NotesView>::new(Arc::clone(notes));
+fn notes_fixture(notes: &Arc<torchsnap_host_api::views::native::testing::Notes>) -> Fixture {
+    let views = torchsnap_host_api::views::ViewHost::<
+        torchsnap_host_api::views::native::testing::NotesView,
+    >::new(Arc::clone(notes));
     native_fixture(vec![("notes", Some(Arc::new(views)))])
 }
 
-type ViewMessages = tokio::sync::mpsc::UnboundedReceiver<crate::views::ViewMessage>;
+type ViewMessages = tokio::sync::mpsc::UnboundedReceiver<torchsnap_host_api::views::ViewMessage>;
 
 /// The next message of a session, waited for at most ten seconds.
-fn next_view_message(messages: &mut ViewMessages) -> crate::views::ViewMessage {
-    crate::runtime::block_on(async {
+fn next_view_message(messages: &mut ViewMessages) -> torchsnap_host_api::views::ViewMessage {
+    torchsnap_base::runtime::block_on(async {
         tokio::time::timeout(std::time::Duration::from_secs(10), messages.recv())
             .await
             .expect("a message comes")
@@ -1638,17 +1662,19 @@ fn next_update(
     messages: &mut ViewMessages,
 ) -> (
     u64,
-    Option<Arc<torchsnap_gadget_ui::model::ValidView<crate::commands::types::EntryIcon>>>,
+    Option<
+        Arc<torchsnap_gadget_ui::model::ValidView<torchsnap_host_api::commands::types::EntryIcon>>,
+    >,
 ) {
     match next_view_message(messages) {
-        crate::views::ViewMessage::Update { version, tree, .. } => (version, tree),
+        torchsnap_host_api::views::ViewMessage::Update { version, tree, .. } => (version, tree),
         other => panic!("an update, got {other:?}"),
     }
 }
 
 /// Where the item `key` of the first tree of a list stands.
 fn item_path(
-    tree: &torchsnap_gadget_ui::model::ValidView<crate::commands::types::EntryIcon>,
+    tree: &torchsnap_gadget_ui::model::ValidView<torchsnap_host_api::commands::types::EntryIcon>,
     key: &str,
 ) -> String {
     tree.collection()
@@ -1665,16 +1691,16 @@ fn item_path(
 fn open_notes(
     host: &GadgetHost,
 ) -> (
-    crate::views::SessionId,
+    torchsnap_host_api::views::SessionId,
     ViewMessages,
     u64,
-    Arc<torchsnap_gadget_ui::model::ValidView<crate::commands::types::EntryIcon>>,
+    Arc<torchsnap_gadget_ui::model::ValidView<torchsnap_host_api::commands::types::EntryIcon>>,
 ) {
     let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
     let session = host
         .open_view(
             "notes",
-            crate::views::native::testing::request("notes", ""),
+            torchsnap_host_api::views::native::testing::request("notes", ""),
             sink,
         )
         .expect("the running gadget opens its view");
@@ -1684,7 +1710,7 @@ fn open_notes(
 
 #[test]
 fn a_native_view_opens_through_the_host_and_shows_its_first_tree() {
-    let notes = crate::views::native::testing::Notes::with(&["milk", "bread"]);
+    let notes = torchsnap_host_api::views::native::testing::Notes::with(&["milk", "bread"]);
     let fixture = notes_fixture(&notes);
 
     let (_session, _messages, version, tree) = open_notes(&fixture.host);
@@ -1704,7 +1730,7 @@ fn a_native_view_opens_through_the_host_and_shows_its_first_tree() {
 
 #[test]
 fn activating_a_view_item_runs_its_action_and_records_its_use() {
-    let notes = crate::views::native::testing::Notes::with(&["milk"]);
+    let notes = torchsnap_host_api::views::native::testing::Notes::with(&["milk"]);
     let fixture = notes_fixture(&notes);
     let host = &fixture.host;
     let (session, mut messages, version, tree) = open_notes(host);
@@ -1728,10 +1754,11 @@ fn activating_a_view_item_runs_its_action_and_records_its_use() {
 
 #[test]
 fn activating_an_item_of_a_view_that_does_not_ask_for_it_records_no_use() {
-    let notes = crate::views::native::testing::Notes::with(&["milk"]);
-    let views =
-        crate::views::ViewHost::<crate::views::native::testing::NotesView>::new(Arc::clone(&notes));
-    let plain = crate::views::ViewHost::<PlainListView>::new(Arc::new(()));
+    let notes = torchsnap_host_api::views::native::testing::Notes::with(&["milk"]);
+    let views = torchsnap_host_api::views::ViewHost::<
+        torchsnap_host_api::views::native::testing::NotesView,
+    >::new(Arc::clone(&notes));
+    let plain = torchsnap_host_api::views::ViewHost::<PlainListView>::new(Arc::new(()));
     let fixture = native_fixture(vec![
         ("lists", Some(Arc::new(plain))),
         ("notes", Some(Arc::new(views))),
@@ -1742,7 +1769,7 @@ fn activating_an_item_of_a_view_that_does_not_ask_for_it_records_no_use() {
         let session = host
             .open_view(
                 gadget,
-                crate::views::native::testing::request(view, ""),
+                torchsnap_host_api::views::native::testing::request(view, ""),
                 sink,
             )
             .expect("opens");
@@ -1779,7 +1806,7 @@ fn activating_an_item_of_a_view_that_does_not_ask_for_it_records_no_use() {
 
 #[test]
 fn an_activation_the_session_cannot_take_is_dropped() {
-    let notes = crate::views::native::testing::Notes::with(&["milk"]);
+    let notes = torchsnap_host_api::views::native::testing::Notes::with(&["milk"]);
     let fixture = notes_fixture(&notes);
     let host = &fixture.host;
     let (session, _messages, version, tree) = open_notes(host);
@@ -1799,7 +1826,7 @@ fn an_activation_the_session_cannot_take_is_dropped() {
 
 #[test]
 fn a_tree_the_launcher_painted_drops_the_actions_of_the_older_ones() {
-    let notes = crate::views::native::testing::Notes::with(&["milk"]);
+    let notes = torchsnap_host_api::views::native::testing::Notes::with(&["milk"]);
     let fixture = notes_fixture(&notes);
     let host = &fixture.host;
     let (session, mut messages, first, tree) = open_notes(host);
@@ -1808,7 +1835,7 @@ fn a_tree_the_launcher_painted_drops_the_actions_of_the_older_ones() {
         host.send_view(
             "notes",
             session,
-            crate::views::UiEvent::Query("zz".into()),
+            torchsnap_host_api::views::UiEvent::Query("zz".into()),
             None
         )
         .is_some()
@@ -1827,7 +1854,7 @@ fn a_tree_the_launcher_painted_drops_the_actions_of_the_older_ones() {
 
 #[test]
 fn the_window_the_launcher_shows_makes_the_view_call_again() {
-    let notes = crate::views::native::testing::Notes::with(&["milk"]);
+    let notes = torchsnap_host_api::views::native::testing::Notes::with(&["milk"]);
     let fixture = notes_fixture(&notes);
     let host = &fixture.host;
     let (session, mut messages, _version, _tree) = open_notes(host);
@@ -1835,7 +1862,7 @@ fn the_window_the_launcher_shows_makes_the_view_call_again() {
     host.want_view_window(
         "notes",
         session,
-        crate::views::CollectionWindow {
+        torchsnap_host_api::views::CollectionWindow {
             start: 0,
             count: 50,
             selected: None,
@@ -1848,11 +1875,11 @@ fn the_window_the_launcher_shows_makes_the_view_call_again() {
 
 #[test]
 fn closing_a_view_ends_its_session() {
-    let notes = crate::views::native::testing::Notes::with(&["milk"]);
+    let notes = torchsnap_host_api::views::native::testing::Notes::with(&["milk"]);
     let fixture = notes_fixture(&notes);
     let host = &fixture.host;
     let (session, _messages, _version, _tree) = open_notes(host);
-    let query = || crate::views::UiEvent::Query("m".into());
+    let query = || torchsnap_host_api::views::UiEvent::Query("m".into());
     assert!(host.send_view("notes", session, query(), None).is_some());
 
     host.close_view("notes", session);
@@ -1862,14 +1889,16 @@ fn closing_a_view_ends_its_session() {
 
 #[test]
 fn a_native_view_reports_through_the_sink_and_opens_its_links_through_the_services() {
-    let docs = Arc::new(crate::views::ViewHost::<DocsView>::new(Arc::new(())));
+    let docs = Arc::new(torchsnap_host_api::views::ViewHost::<DocsView>::new(
+        Arc::new(()),
+    ));
     let fixture = native_fixture(vec![("docs", Some(docs))]);
     let host = &fixture.host;
     let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
     let session = host
         .open_view(
             "docs",
-            crate::views::native::testing::request("docs", ""),
+            torchsnap_host_api::views::native::testing::request("docs", ""),
             sink,
         )
         .expect("opens");
@@ -1880,7 +1909,7 @@ fn a_native_view_reports_through_the_sink_and_opens_its_links_through_the_servic
         host.send_view(
             "docs",
             session,
-            crate::views::UiEvent::Query("q".into()),
+            torchsnap_host_api::views::UiEvent::Query("q".into()),
             None
         )
         .is_some()
@@ -1906,7 +1935,7 @@ fn a_native_view_reports_through_the_sink_and_opens_its_links_through_the_servic
     );
     assert_eq!(
         host.open_view_link("docs", session, version, "/md#link1", stamp_now()),
-        Err(crate::views::LinkRefused::NoSuchLink)
+        Err(torchsnap_host_api::views::LinkRefused::NoSuchLink)
     );
 }
 
@@ -1918,7 +1947,7 @@ fn the_stats_and_actions_of_a_settings_page_go_to_the_gadget_that_owns_them() {
     let lines = host.stats("pager", "totals").expect("the gadget answers");
     assert_eq!(
         lines,
-        [crate::gadget_contract::StatLine {
+        [torchsnap_host_api::gadget_contract::StatLine {
             label: "Entries".into(),
             value: "3".into()
         }]
@@ -1983,12 +2012,13 @@ fn an_inline_answer_for_a_search_that_is_over_still_reports_a_closed_sink() {
     let fixture = fixture();
     let generation = fixture.host.entry_store.begin_search();
     let closed: Arc<dyn ResultSink> = Arc::new(
-        |_message: SearchMessage| -> Result<(), crate::sinks::SinkClosed> {
-            Err(crate::sinks::SinkClosed)
+        |_message: SearchMessage| -> Result<(), torchsnap_host_api::sinks::SinkClosed> {
+            Err(torchsnap_host_api::sinks::SinkClosed)
         },
     );
-    let open: Arc<dyn ResultSink> =
-        Arc::new(|_message: SearchMessage| -> Result<(), crate::sinks::SinkClosed> { Ok(()) });
+    let open: Arc<dyn ResultSink> = Arc::new(
+        |_message: SearchMessage| -> Result<(), torchsnap_host_api::sinks::SinkClosed> { Ok(()) },
+    );
     let refused = |reason: &str| InlineAnswer::Refused(reason.into());
 
     assert!(
@@ -2010,7 +2040,7 @@ fn an_action_in_an_empty_slot_writes_one_error_naming_the_slot() {
     let records = records_of_executing("e1", Slot::Secondary);
 
     assert_eq!(records.len(), 1, "{records:#?}");
-    assert_eq!(records[0].level, crate::console::Level::Error);
+    assert_eq!(records[0].level, torchsnap_console::Level::Error);
     assert_eq!(records[0].gadget.as_deref(), Some("gadget-a"));
     assert_eq!(records[0].target, "gadget.execute");
     assert!(
@@ -2022,7 +2052,7 @@ fn an_action_in_an_empty_slot_writes_one_error_naming_the_slot() {
 
 #[test]
 fn a_view_item_records_frecency_under_its_view_only_when_the_view_asks() {
-    let activated = |item_key: Option<&str>| crate::views::Activated {
+    let activated = |item_key: Option<&str>| torchsnap_host_api::views::Activated {
         view: "calc".into(),
         item_key: item_key.map(str::to_owned),
         seq: 1,
@@ -2073,12 +2103,12 @@ fn a_query_routed_to_a_view_calls_no_search() {
         }
     );
     let (sink, received, _arrived) = collecting_sink();
-    crate::runtime::block_on(fixture.host.search("v milk", Arc::clone(&sink)));
+    torchsnap_base::runtime::block_on(fixture.host.search("v milk", Arc::clone(&sink)));
     assert_eq!(gadget.searches(), 0);
     assert_eq!(titles(&received), ["done"]);
 
     let (sink, received, _arrived) = collecting_sink();
-    crate::runtime::block_on(fixture.host.search("vs milk", sink));
+    torchsnap_base::runtime::block_on(fixture.host.search("vs milk", sink));
     assert_eq!(gadget.searches(), 1);
     assert_eq!(titles(&received), ["results row", "done"]);
 }
@@ -2088,7 +2118,7 @@ fn a_refresh_answers_the_prefix_search_again_and_sends_the_new_entries() {
     let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("r:weather");
     assert_eq!(titles(&received), ["results answer 1", "done"]);
 
-    crate::runtime::block_on(host.refresh_run("refresher"));
+    torchsnap_base::runtime::block_on(host.refresh_run("refresher"));
 
     assert_eq!(
         titles(&received).last().map(String::as_str),
@@ -2105,7 +2135,7 @@ fn a_refresh_answers_the_prefix_search_again_and_sends_the_new_entries() {
 fn a_refresh_after_a_fan_out_search_asks_the_whole_query_without_a_prefix() {
     let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("weather");
 
-    crate::runtime::block_on(host.refresh_run("refresher"));
+    torchsnap_base::runtime::block_on(host.refresh_run("refresher"));
 
     assert!(
         titles(&received)
@@ -2132,7 +2162,7 @@ fn a_gadget_that_answered_nothing_is_searched_again_on_its_refresh() {
         "{before:?}"
     );
 
-    crate::runtime::block_on(host.refresh_run("refresher"));
+    torchsnap_base::runtime::block_on(host.refresh_run("refresher"));
 
     assert_eq!(
         titles(&received).last().map(String::as_str),
@@ -2146,7 +2176,7 @@ fn a_refresh_that_answers_nothing_again_sends_nothing() {
         refreshing_host_whose_gadget("weather", |gadget| gadget.answer_nothing_to(2));
     let before = titles(&received);
 
-    crate::runtime::block_on(host.refresh_run("refresher"));
+    torchsnap_base::runtime::block_on(host.refresh_run("refresher"));
 
     assert_eq!(titles(&received), before, "no batch, so nothing is evicted");
 }
@@ -2155,7 +2185,7 @@ fn a_refresh_that_answers_nothing_again_sends_nothing() {
 fn a_refresh_of_a_gadget_the_search_did_not_ask_is_dropped() {
     let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("r:weather");
 
-    crate::runtime::block_on(host.refresh_run("somebody-else"));
+    torchsnap_base::runtime::block_on(host.refresh_run("somebody-else"));
 
     assert_eq!(gadget.calls(), 1);
     assert_eq!(titles(&received), ["results answer 1", "done"]);
@@ -2166,7 +2196,7 @@ fn a_refresh_after_a_newer_search_began_is_dropped() {
     let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("r:weather");
     host.entry_store.begin_search();
 
-    crate::runtime::block_on(host.refresh_run("refresher"));
+    torchsnap_base::runtime::block_on(host.refresh_run("refresher"));
 
     assert_eq!(gadget.calls(), 1, "the gadget is not even asked");
     assert_eq!(titles(&received), ["results answer 1", "done"]);
@@ -2178,7 +2208,7 @@ fn a_refresh_whose_search_moved_on_while_the_gadget_answered_is_dropped() {
     let (entered, release) = gadget.hold_next_search();
     let refreshing = {
         let host = Arc::clone(&host);
-        std::thread::spawn(move || crate::runtime::block_on(host.refresh_run("refresher")))
+        std::thread::spawn(move || torchsnap_base::runtime::block_on(host.refresh_run("refresher")))
     };
     entered
         .recv_timeout(std::time::Duration::from_secs(10))
@@ -2196,7 +2226,7 @@ fn a_refresh_for_a_gadget_that_is_off_is_dropped() {
     let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("r:weather");
     host.slots[0].enabled.store(false, Ordering::SeqCst);
 
-    crate::runtime::block_on(host.refresh_run("refresher"));
+    torchsnap_base::runtime::block_on(host.refresh_run("refresher"));
 
     assert_eq!(gadget.calls(), 1);
     assert_eq!(titles(&received), ["results answer 1", "done"]);
@@ -2207,7 +2237,7 @@ fn a_refresh_after_the_search_ended_is_dropped() {
     let (host, gadget, _, sink, received, _arrived, _services) = refreshing_host("r:weather");
 
     host.end_search(&sink);
-    crate::runtime::block_on(host.refresh_run("refresher"));
+    torchsnap_base::runtime::block_on(host.refresh_run("refresher"));
 
     assert_eq!(gadget.calls(), 1);
     assert_eq!(titles(&received), ["results answer 1", "done"]);
@@ -2222,8 +2252,8 @@ fn entry_of(id: &str) -> ScoredEntry {
         subtitle: None,
         icon: None,
         score: 1,
-        title_positions: crate::unicode::Utf16Positions::empty(),
-        subtitle_positions: crate::unicode::Utf16Positions::empty(),
+        title_positions: torchsnap_base::unicode::Utf16Positions::empty(),
+        subtitle_positions: torchsnap_base::unicode::Utf16Positions::empty(),
         actions: EntryActions::new().primary("Open", id.to_owned()),
     }
 }
@@ -2241,7 +2271,7 @@ fn messages_for_answer(response: GadgetResponse) -> Vec<String> {
     host.refresh.bind(Arc::downgrade(&host));
     host.slots[0].running.store(true, Ordering::SeqCst);
     let (sink, received, _arrived) = collecting_sink();
-    crate::runtime::block_on(host.search("anything", sink));
+    torchsnap_base::runtime::block_on(host.search("anything", sink));
     titles(&received)
 }
 
@@ -2311,7 +2341,7 @@ struct ScriptedGadget {
     prefixes: Vec<String>,
     answers: Mutex<Vec<GadgetResponse>>,
     ran: Arc<Mutex<Vec<String>>>,
-    hook: Mutex<Option<crate::gadget_contract::CrashHook>>,
+    hook: Mutex<Option<torchsnap_host_api::gadget_contract::CrashHook>>,
     gate: Mutex<SearchGate>,
 }
 
@@ -2374,7 +2404,7 @@ impl Gadget for ScriptedGadget {
         Arc::from(self.prefixes.as_slice())
     }
 
-    fn set_crash_hook(&self, hook: crate::gadget_contract::CrashHook) {
+    fn set_crash_hook(&self, hook: torchsnap_host_api::gadget_contract::CrashHook) {
         *self.hook.lock().expect("not poisoned") = Some(hook);
     }
 
@@ -2387,7 +2417,7 @@ impl ErasedSearch for ScriptedGadget {
     fn search(&self, _query: &str, _prefix: Option<&str>) -> Option<GadgetResponse> {
         let gate = std::mem::take(&mut *self.gate.lock().expect("not poisoned"));
         if let Some(entered) = gate.entered {
-            crate::best_effort::discard(entered.send(()), "the test listens");
+            torchsnap_base::best_effort::discard(entered.send(()), "the test listens");
         }
         if let Some(release) = gate.release {
             release
@@ -2409,7 +2439,7 @@ impl ErasedSearch for ScriptedGadget {
     fn execute_stamped(
         &self,
         command: &str,
-        _stamp: Option<crate::user_stamp::UserStamp>,
+        _stamp: Option<torchsnap_host_api::user_stamp::UserStamp>,
     ) -> anyhow::Result<NativeOutcome> {
         self.ran
             .lock()
@@ -2436,9 +2466,9 @@ fn inline_host(
     let context = fixture.context();
     fixture.host.initialize_and_start(context);
     let clock = torchsnap_gadget_runtime::runtime::clock::FakeClock::new();
-    fixture
-        .host
-        .set_notes_clock(Arc::clone(&clock) as Arc<dyn crate::wasm::runtime::clock::Clock>);
+    fixture.host.set_notes_clock(
+        Arc::clone(&clock) as Arc<dyn torchsnap_gadget_runtime::runtime::clock::Clock>
+    );
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
     for slot in &host.slots {
@@ -2449,7 +2479,7 @@ fn inline_host(
 
 fn search_messages(host: &Arc<GadgetHost>, query: &str) -> (Received, Vec<String>) {
     let (sink, received, _arrived) = collecting_sink();
-    crate::runtime::block_on(host.search(query, sink));
+    torchsnap_base::runtime::block_on(host.search(query, sink));
     let lines = messages_of(&received);
     (received, lines)
 }
@@ -2490,7 +2520,7 @@ fn the_best_inline_of_all_gadgets_is_the_last_one_sent() {
 /// A gadget that claims `o:` and writes down the order of every search
 /// call it gets.
 struct OrderRecorder {
-    orders: Mutex<Vec<crate::entry_store::SearchOrder>>,
+    orders: Mutex<Vec<torchsnap_host_api::entry_store::SearchOrder>>,
 }
 
 impl ErasedSearch for OrderRecorder {
@@ -2498,7 +2528,7 @@ impl ErasedSearch for OrderRecorder {
         &self,
         _query: &str,
         _matched_prefix: Option<&str>,
-        order: crate::entry_store::SearchOrder,
+        order: torchsnap_host_api::entry_store::SearchOrder,
     ) -> Option<GadgetResponse> {
         self.orders.lock().expect("not poisoned").push(order);
         Some(GadgetResponse::Results(Vec::new()))
@@ -2524,7 +2554,7 @@ impl Gadget for OrderRecorder {
 /// skipped, nor skip the stale call it overtakes.
 #[test]
 fn the_host_calls_a_gadgets_search_only_with_an_order() {
-    let source = include_str!("mod.rs");
+    let source = include_str!("lib.rs");
     let host_code = source
         .split("\n#[cfg(test)]\npub(super) mod tests {")
         .next()
@@ -2537,7 +2567,7 @@ fn the_host_calls_a_gadgets_search_only_with_an_order() {
 
 #[test]
 fn every_search_call_of_the_host_comes_later_in_its_order_than_the_one_before() {
-    use crate::entry_store::SearchOrder;
+    use torchsnap_host_api::entry_store::SearchOrder;
     let recorder = Arc::new(OrderRecorder {
         orders: Mutex::default(),
     });
@@ -2550,9 +2580,9 @@ fn every_search_call_of_the_host_comes_later_in_its_order_than_the_one_before() 
     host.slots[0].running.store(true, Ordering::SeqCst);
 
     let _ = search_messages(&host, "plain");
-    crate::runtime::block_on(host.refresh_run("recorder"));
+    torchsnap_base::runtime::block_on(host.refresh_run("recorder"));
     let _ = search_messages(&host, "o:prefixed");
-    crate::runtime::block_on(host.refresh_run("recorder"));
+    torchsnap_base::runtime::block_on(host.refresh_run("recorder"));
 
     let keys: Vec<_> = recorder
         .orders
@@ -2594,7 +2624,7 @@ fn lines_while_a_slow_gadget_answers(quick: MockGadget) -> Vec<String> {
     let (sink, received, arrived) = collecting_sink();
     let searching = Arc::clone(&host);
     let search = std::thread::spawn(move || {
-        crate::runtime::block_on(searching.search("q", sink));
+        torchsnap_base::runtime::block_on(searching.search("q", sink));
     });
     entered
         .recv_timeout(std::time::Duration::from_secs(10))
@@ -2747,8 +2777,8 @@ fn a_refresh_that_changes_the_winner_sends_it_flagged_and_one_that_takes_it_back
     let (host, _, _) = inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);
     let (received, _) = search_messages(&host, "q");
 
-    crate::runtime::block_on(host.refresh_run("r"));
-    crate::runtime::block_on(host.refresh_run("r"));
+    torchsnap_base::runtime::block_on(host.refresh_run("r"));
+    torchsnap_base::runtime::block_on(host.refresh_run("r"));
 
     let lines = messages_of(&received);
     assert_eq!(
@@ -2767,7 +2797,7 @@ fn a_refresh_with_the_same_inline_sends_nothing() {
     let gadget = ScriptedGadget::new("r", vec![offering("r", "k", 500)]);
     let (host, _, _) = inline_host(vec![(gadget, GadgetSourceKind::User)]);
     let (received, _) = search_messages(&host, "q");
-    crate::runtime::block_on(host.refresh_run("r"));
+    torchsnap_base::runtime::block_on(host.refresh_run("r"));
     assert_eq!(only(&messages_of(&received), "inline"), ["inline r/k"]);
 }
 
@@ -2776,7 +2806,7 @@ fn a_refresh_answer_without_rows_still_updates_the_inline() {
     let gadget = ScriptedGadget::new("r", vec![offering("r", "a", 500), offering("r", "b", 500)]);
     let (host, _, _) = inline_host(vec![(gadget, GadgetSourceKind::User)]);
     let (received, _) = search_messages(&host, "q");
-    crate::runtime::block_on(host.refresh_run("r"));
+    torchsnap_base::runtime::block_on(host.refresh_run("r"));
     let lines = messages_of(&received);
     assert_eq!(
         only(&lines, "inline").last().map(String::as_str),
@@ -2867,7 +2897,7 @@ fn a_withdrawn_inline_runs_nothing_for_a_key_press_still_on_its_way() {
     let (received, _) = search_messages(&host, "q");
     let serial = last_inline_serial(&received).expect("an inline was sent");
 
-    crate::runtime::block_on(host.refresh_run("calc"));
+    torchsnap_base::runtime::block_on(host.refresh_run("calc"));
     assert_eq!(
         only(&messages_of(&received), "inline")
             .last()
@@ -2889,7 +2919,7 @@ fn lock_watching_sink(host: &Arc<GadgetHost>) -> (Arc<dyn ResultSink>, Arc<Mutex
     let kept = Arc::clone(&seen);
     let host = Arc::downgrade(host);
     let sink: Arc<dyn ResultSink> = Arc::new(
-        move |message: SearchMessage| -> Result<(), crate::sinks::SinkClosed> {
+        move |message: SearchMessage| -> Result<(), torchsnap_host_api::sinks::SinkClosed> {
             if let SearchMessage::Inline(view) = &message
                 && let Some(host) = host.upgrade()
             {
@@ -2927,10 +2957,10 @@ fn every_inline_message_goes_out_under_the_lock_that_picked_it() {
     ]);
     let (sink, seen) = lock_watching_sink(&host);
 
-    crate::runtime::block_on(host.search("q", Arc::clone(&sink)));
-    crate::runtime::block_on(host.refresh_run("r"));
-    crate::runtime::block_on(host.search("=1", Arc::clone(&sink)));
-    crate::runtime::block_on(host.search("=", Arc::clone(&sink)));
+    torchsnap_base::runtime::block_on(host.search("q", Arc::clone(&sink)));
+    torchsnap_base::runtime::block_on(host.refresh_run("r"));
+    torchsnap_base::runtime::block_on(host.search("=1", Arc::clone(&sink)));
+    torchsnap_base::runtime::block_on(host.search("=", Arc::clone(&sink)));
 
     let seen = seen.lock().expect("not poisoned").clone();
     assert!(!seen.is_empty());
@@ -3001,7 +3031,7 @@ fn an_answer_that_arrives_after_its_gadget_stopped_offers_nothing() {
     let (sink, received, _arrived) = collecting_sink();
     let searching = Arc::clone(&host);
     let search = std::thread::spawn(move || {
-        crate::runtime::block_on(searching.search("q", sink));
+        torchsnap_base::runtime::block_on(searching.search("q", sink));
     });
     entered
         .recv_timeout(std::time::Duration::from_secs(10))
@@ -3025,7 +3055,7 @@ fn withdrawing_after_the_search_ended_sends_nothing() {
         GadgetSourceKind::User,
     )]);
     let (sink, received, _arrived) = collecting_sink();
-    crate::runtime::block_on(host.search("q", Arc::clone(&sink)));
+    torchsnap_base::runtime::block_on(host.search("q", Arc::clone(&sink)));
     host.end_search(&sink);
     let sent = messages_of(&received);
 
@@ -3049,15 +3079,15 @@ fn a_withdrawal_into_a_closed_sink_ends_the_search() {
     let open = Arc::new(AtomicBool::new(true));
     let still_open = Arc::clone(&open);
     let sink: Arc<dyn ResultSink> = Arc::new(
-        move |_message: SearchMessage| -> Result<(), crate::sinks::SinkClosed> {
+        move |_message: SearchMessage| -> Result<(), torchsnap_host_api::sinks::SinkClosed> {
             if still_open.load(Ordering::SeqCst) {
                 Ok(())
             } else {
-                Err(crate::sinks::SinkClosed)
+                Err(torchsnap_host_api::sinks::SinkClosed)
             }
         },
     );
-    crate::runtime::block_on(host.search("q", sink));
+    torchsnap_base::runtime::block_on(host.search("q", sink));
     assert!(
         host.refresh.ticket("b").is_some(),
         "the search is on screen"
@@ -3113,7 +3143,7 @@ impl Gadget for FailingStart {
     }
 
     fn enable(&self) -> anyhow::Result<()> {
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             self.entered.lock().expect("not poisoned").send(()),
             "the test listens",
         );
@@ -3185,19 +3215,19 @@ fn a_refresh_into_a_closed_sink_ends_the_search() {
     let open = Arc::new(AtomicBool::new(true));
     let still_open = Arc::clone(&open);
     let sink: Arc<dyn ResultSink> = Arc::new(
-        move |_message: SearchMessage| -> Result<(), crate::sinks::SinkClosed> {
+        move |_message: SearchMessage| -> Result<(), torchsnap_host_api::sinks::SinkClosed> {
             if still_open.load(Ordering::SeqCst) {
                 Ok(())
             } else {
-                Err(crate::sinks::SinkClosed)
+                Err(torchsnap_host_api::sinks::SinkClosed)
             }
         },
     );
-    crate::runtime::block_on(host.search("r:weather", sink));
+    torchsnap_base::runtime::block_on(host.search("r:weather", sink));
     open.store(false, Ordering::SeqCst);
 
-    crate::runtime::block_on(host.refresh_run("refresher"));
-    crate::runtime::block_on(host.refresh_run("refresher"));
+    torchsnap_base::runtime::block_on(host.refresh_run("refresher"));
+    torchsnap_base::runtime::block_on(host.refresh_run("refresher"));
 
     assert_eq!(gadget.calls(), 2, "the second refresh finds no search");
 }
@@ -3247,7 +3277,9 @@ fn a_refresh_asked_while_the_gadget_answers_a_keystroke_arrives_after_the_keystr
     let searching = {
         let host = Arc::clone(&host);
         let sink = Arc::clone(&sink);
-        std::thread::spawn(move || crate::runtime::block_on(host.search("r:weather", sink)))
+        std::thread::spawn(move || {
+            torchsnap_base::runtime::block_on(host.search("r:weather", sink))
+        })
     };
     entered
         .recv_timeout(std::time::Duration::from_secs(10))
@@ -3340,7 +3372,11 @@ fn a_shortcut_that_asks_for_a_refresh_refreshes() {
 /// effects the launcher receives and the records written.
 fn execute_with(
     outcome: NativeOutcome,
-) -> (Vec<String>, Vec<Effect>, Vec<Arc<crate::console::Record>>) {
+) -> (
+    Vec<String>,
+    Vec<Effect>,
+    Vec<Arc<torchsnap_console::Record>>,
+) {
     let mut fixture = fixture();
     fixture.add_gadget(Arc::new(
         MockGadget::new("gadget-a").with_execute_response(outcome),
@@ -3380,9 +3416,13 @@ fn open_view(view: &str) -> Effect {
 
 /// Assert that exactly one warn about `gadget-a` names `effect` and
 /// `entry_point`.
-fn assert_one_drop_warn(records: &[Arc<crate::console::Record>], effect: &str, entry_point: &str) {
+fn assert_one_drop_warn(
+    records: &[Arc<torchsnap_console::Record>],
+    effect: &str,
+    entry_point: &str,
+) {
     assert_eq!(records.len(), 1, "{records:#?}");
-    assert_eq!(records[0].level, crate::console::Level::Warn);
+    assert_eq!(records[0].level, torchsnap_console::Level::Warn);
     assert_eq!(records[0].gadget.as_deref(), Some("gadget-a"));
     assert_eq!(records[0].target, "gadget.effect");
     assert!(
@@ -3394,7 +3434,7 @@ fn assert_one_drop_warn(records: &[Arc<crate::console::Record>], effect: &str, e
 
 /// Execute `slot` of the entry `entry_id` of `gadget-a`, a row with a
 /// primary and an open-settings action, and return the records written.
-fn records_of_executing(entry_id: &str, slot: Slot) -> Vec<Arc<crate::console::Record>> {
+fn records_of_executing(entry_id: &str, slot: Slot) -> Vec<Arc<torchsnap_console::Record>> {
     let mut fixture = fixture();
     fixture.add_gadget(Arc::new(MockGadget::new("gadget-a")));
     let collector = Collector::new(true);
@@ -3425,7 +3465,7 @@ fn running_a_row_in_the_prefix_of_the_views_warns_that_it_is_not_recorded() {
         .filter(|record| record.message.contains("not recorded for frecency"))
         .collect();
     assert_eq!(warns.len(), 1, "{records:#?}");
-    assert_eq!(warns[0].level, crate::console::Level::Warn);
+    assert_eq!(warns[0].level, torchsnap_console::Level::Warn);
 }
 
 // Opening the settings of a row inspects it and records no use, so the
@@ -3464,7 +3504,7 @@ fn executing_an_entry_that_is_not_in_the_store_writes_one_error_about_the_gadget
     assert_eq!(effects, []);
     let records: Vec<_> = collector.records().into_iter().skip(1).collect();
     assert_eq!(records.len(), 1, "{records:#?}");
-    assert_eq!(records[0].level, crate::console::Level::Error);
+    assert_eq!(records[0].level, torchsnap_console::Level::Error);
     assert_eq!(records[0].gadget.as_deref(), Some("gadget-a"));
     assert_eq!(records[0].target, "gadget.execute");
     assert!(
@@ -3703,7 +3743,7 @@ fn pressing_the_launcher_shortcut_calls_the_launcher_hook() {
 /// Returns the calls the host services saw and the records written.
 fn press_shortcut_answering(
     outcome: NativeOutcome,
-) -> (Vec<String>, Vec<Arc<crate::console::Record>>) {
+) -> (Vec<String>, Vec<Arc<torchsnap_console::Record>>) {
     let (calls, records, _fixture) = press_shortcut_answering_in(outcome);
     (calls, records)
 }
@@ -3711,7 +3751,7 @@ fn press_shortcut_answering(
 /// [`press_shortcut_answering`], and the fixture the press ran in.
 fn press_shortcut_answering_in(
     outcome: NativeOutcome,
-) -> (Vec<String>, Vec<Arc<crate::console::Record>>, Fixture) {
+) -> (Vec<String>, Vec<Arc<torchsnap_console::Record>>, Fixture) {
     press_shortcut_answering_after(outcome, |_| {})
 }
 
@@ -3720,7 +3760,7 @@ fn press_shortcut_answering_in(
 fn press_shortcut_answering_after(
     outcome: NativeOutcome,
     prepare: impl FnOnce(&Fixture),
-) -> (Vec<String>, Vec<Arc<crate::console::Record>>, Fixture) {
+) -> (Vec<String>, Vec<Arc<torchsnap_console::Record>>, Fixture) {
     let mut fixture = fixture();
     fixture
         .store
@@ -3758,7 +3798,7 @@ fn a_gadget_shortcut_that_asks_for_a_view_shows_the_launcher_on_it() {
 #[test]
 fn a_shortcuts_view_keeps_the_argument_and_the_query_it_asked_for() {
     let request = Effect::OpenView(
-        crate::commands::types::ViewRequest::named("main")
+        torchsnap_host_api::commands::types::ViewRequest::named("main")
             .argument("h7")
             .query("2+"),
     );
@@ -3820,7 +3860,7 @@ fn a_gadget_shortcut_drops_the_effects_that_need_a_launcher_with_one_warn_each()
 
         assert_eq!(calls, vec!["emit ShortcutProblemsChanged"], "{name}");
         assert_eq!(records.len(), 1, "{name}: {records:#?}");
-        assert_eq!(records[0].level, crate::console::Level::Warn);
+        assert_eq!(records[0].level, torchsnap_console::Level::Warn);
         assert_eq!(records[0].gadget.as_deref(), Some("things"));
         assert!(
             records[0].message.contains(name) && records[0].message.contains("shortcut"),
@@ -3836,7 +3876,7 @@ fn a_thousand_repeats_of_a_dropped_effect_write_one_warn_with_the_count() {
 
     assert_eq!(calls, vec!["emit ShortcutProblemsChanged"]);
     assert_eq!(records.len(), 1, "{} records", records.len());
-    assert_eq!(records[0].level, crate::console::Level::Warn);
+    assert_eq!(records[0].level, torchsnap_console::Level::Warn);
     assert!(
         records[0].message.contains("1000") && records[0].message.contains("close"),
         "{}",
@@ -3940,7 +3980,7 @@ fn a_missing_or_invalid_launcher_combo_is_a_problem_and_nothing_is_registered() 
 // Registration the host could not carry out, and the reactor
 // -------------------------------------------------------
 
-use crate::host::testing::{RegisterBehaviour, RegisterScript};
+use torchsnap_host_api::host::testing::{RegisterBehaviour, RegisterScript};
 
 /// A fixture with a launcher combo and one `ShortcutGadget` per id,
 /// each with its own combo, so no two collide.
@@ -4022,7 +4062,7 @@ fn the_reactor_does_not_starve_other_tasks_while_registering() {
     script(&fixture, move |_| {
         recorded.lock().expect("not poisoned").push("registering");
         if let Some(entered) = entered.lock().expect("not poisoned").take() {
-            crate::best_effort::discard(entered.send(()), "the test waits for it");
+            torchsnap_base::best_effort::discard(entered.send(()), "the test waits for it");
         }
         // The bound is a safety net: a reactor that blocks its only
         // thread here makes the wait run out instead of hanging.
@@ -4041,7 +4081,7 @@ fn the_reactor_does_not_starve_other_tasks_while_registering() {
     let reactor = reactor_of(fixture).0;
 
     // The reactor and this future share the runtime's one thread. The
-    // registration itself runs where `crate::runtime::spawn_blocking`
+    // registration itself runs where `torchsnap_base::runtime::spawn_blocking`
     // puts it, on the process-wide runtime's pool.
     current_thread_runtime().block_on(async {
         let task = tokio::spawn(run_shortcut_reactor(
@@ -4260,7 +4300,7 @@ fn the_reactor_survives_a_registration_that_panics() {
     script(&fixture, move |call| {
         if call == 0 {
             if let Some(entered) = entered.lock().expect("not poisoned").take() {
-                crate::best_effort::discard(entered.send(()), "the test waits for it");
+                torchsnap_base::best_effort::discard(entered.send(()), "the test waits for it");
             }
             return RegisterBehaviour::Panic;
         }

@@ -12,11 +12,11 @@ use std::time::Duration;
 const GATE_TIMEOUT: Duration = Duration::from_secs(10);
 
 use super::*;
-use crate::commands::types::NativeOutcome;
-use crate::console::Collector;
-use crate::gadget_contract::ErasedSearch;
-use crate::gadget_status::HostNoteKind;
-use crate::gadget_status::notes_of;
+use torchsnap_console::Collector;
+use torchsnap_host_api::commands::types::NativeOutcome;
+use torchsnap_host_api::gadget_contract::ErasedSearch;
+use torchsnap_host_api::gadget_status::HostNoteKind;
+use torchsnap_host_api::gadget_status::notes_of;
 
 /// A gadget whose `enable()` fails with `enable_error` when set,
 /// as a native gadget does, or, with `own_message`, as the WASM
@@ -252,7 +252,7 @@ fn turning_a_failed_gadget_off_clears_the_failure_without_disable() {
 
 #[test]
 fn turning_a_gadget_on_gives_it_the_picture_places_its_hung_decodes_held() {
-    use crate::image_pool::{DecodeSource, ImagePool, PoolRefused};
+    use torchsnap_images::image_pool::{DecodeSource, ImagePool, PoolRefused};
     let gadget = TestGadget::new();
     let pool = ImagePool::shared();
     let source = DecodeSource::Gadget(gadget.id().to_owned());
@@ -263,9 +263,12 @@ fn turning_a_gadget_on_gives_it_the_picture_places_its_hung_decodes_held() {
         .map(|_| {
             let (entered, at) = (entered.clone(), Arc::clone(&at));
             pool.spawn_for(source.clone(), move || {
-                crate::best_effort::discard(entered.send(()), "the test may be over");
+                torchsnap_base::best_effort::discard(entered.send(()), "the test may be over");
                 let at = at.lock().expect("not poisoned");
-                crate::best_effort::discard(at.recv_timeout(GATE_TIMEOUT), "an opened gate");
+                torchsnap_base::best_effort::discard(
+                    at.recv_timeout(GATE_TIMEOUT),
+                    "an opened gate",
+                );
             })
             .expect("room")
         })
@@ -299,7 +302,7 @@ fn turning_a_gadget_on_gives_it_the_picture_places_its_hung_decodes_held() {
     );
     drop(gate);
     for job in jobs {
-        crate::runtime::block_on(job).expect("the job ends");
+        torchsnap_base::runtime::block_on(job).expect("the job ends");
     }
 }
 

@@ -648,9 +648,11 @@ fn the_gadgets_page_shows_the_located_problem() {
 
 mod typed {
     use super::*;
-    use crate::error::find_source;
-    use crate::settings::page::{CallProblem, Field, PageLocation, PageProblem, SettingsPageError};
-    use crate::wasm::manifest::ManifestError;
+    use torchsnap_base::error::find_source;
+    use torchsnap_gadget_runtime::manifest::ManifestError;
+    use torchsnap_settings::page::{
+        CallProblem, Field, PageLocation, PageProblem, SettingsPageError,
+    };
 
     fn page_error(manifest: &str) -> SettingsPageError {
         let error: anyhow::Error = Manifest::parse(&minimal(manifest))

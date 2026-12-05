@@ -29,6 +29,7 @@ and `cargo torchsnap pack`).
 | `torchsnap-caps` | The capabilities a gadget can be granted: opener, HTTP, filesystem, command, clipboard, SQL storage and the others. |
 | `torchsnap-gadget-runtime` | The runtime for WASM gadgets: wasmtime host, host API, lanes, bridge and the fixtures its tests load. |
 | `torchsnap-builtin-gadgets` | The gadgets compiled into the app (commands, system commands, app launcher, system preferences, clipboard manager) and the platform traits they take. |
+| `torchsnap-gadget-host` | The gadget host: registration, lifecycle, settings dispatch, shortcuts, search routing and actions of all gadgets. |
 | `torchsnap-install` | Gadget installation: the queue, staging, the permission review, replace, undo and uninstall. |
 | `torchsnap-control` | The control server: JSON-RPC over a Unix socket that drives a running app. |
 | `torchsnap-updates` | The updater (feed, download, signature check, extraction, update state machine) and the welcome state. |
@@ -59,6 +60,7 @@ where to start. Gadget authors find one in each gadget directory too.
 - [`torchsnap-caps`](../crates/torchsnap-caps/README.md)
 - [`torchsnap-gadget-runtime`](../crates/torchsnap-gadget-runtime/README.md)
 - [`torchsnap-builtin-gadgets`](../crates/torchsnap-builtin-gadgets/README.md)
+- [`torchsnap-gadget-host`](../crates/torchsnap-gadget-host/README.md)
 - [`torchsnap-install`](../crates/torchsnap-install/README.md)
 - [`torchsnap-gadget-ui`](../gadgets/gadget-ui/README.md)
 - [`torchsnap-gadget-sdk`](../gadgets/gadget-sdk/README.md)

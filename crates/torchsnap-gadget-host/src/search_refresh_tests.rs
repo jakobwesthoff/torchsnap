@@ -5,8 +5,8 @@
 use std::sync::Mutex;
 
 use super::*;
-use crate::wasm::runtime::lane::TimerCancel;
 use torchsnap_gadget_runtime::runtime::clock::FakeClock;
+use torchsnap_gadget_runtime::runtime::lane::TimerCancel;
 
 type TimerJob = Box<dyn FnOnce() + Send>;
 
@@ -215,7 +215,7 @@ fn a_sink() -> Arc<dyn ResultSink> {
 #[test]
 fn an_answer_of_another_search_is_not_recorded() {
     let hub = RefreshHub::new();
-    let store = crate::entry_store::EntryStore::new();
+    let store = torchsnap_host_api::entry_store::EntryStore::new();
     let older = store.begin_search();
     let newer = store.begin_search();
     hub.begin(newer, a_sink());
@@ -238,7 +238,7 @@ fn an_answer_of_another_search_is_not_recorded() {
 #[test]
 fn an_answer_without_a_search_on_screen_is_not_recorded() {
     let hub = RefreshHub::new();
-    let generation = crate::entry_store::EntryStore::new().begin_search();
+    let generation = torchsnap_host_api::entry_store::EntryStore::new().begin_search();
 
     hub.record(generation, "weather", "paris", None);
 

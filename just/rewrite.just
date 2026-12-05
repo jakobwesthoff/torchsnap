@@ -68,26 +68,26 @@ lint-workspace-colours:
     esac
 
 # The `test-support` features of `torchsnap-caps`, `torchsnap-console`,
-# `torchsnap-gadget-runtime`, `torchsnap-storage`, `torchsnap-settings`,
-# `torchsnap-host-api`, `torchsnap-images`, `torchsnap-network` and
-# `torchsnap-gadget-source` build test seams into code that guards the
-# gadget sandbox (a filesystem cap that reads below a test root, a command
-# cap with a test's search path, a plain connection past the guards of a
-# gadget's database, a settings store that never touches the disk, a
-# recording host, a mark for a hung decode job, a metadata service that
-# fetches from a test server, manifest and archive builders, console
-# handles, a clock moved by hand), so only dev-dependencies may turn them
-# on. `cargo tree` without dev edges resolves features the way a build of
-# the app does, here for every target and with every feature of the other
-# members on, so no feature of theirs may forward one of these either. The
-# crate itself is left out, since `--all-features` would turn on its own
-# `test-support`.
+# `torchsnap-gadget-runtime`, `torchsnap-gadget-host`, `torchsnap-storage`,
+# `torchsnap-settings`, `torchsnap-host-api`, `torchsnap-images`,
+# `torchsnap-network` and `torchsnap-gadget-source` build test seams into
+# code that guards the gadget sandbox (a filesystem cap that reads below a
+# test root, a command cap with a test's search path, a plain connection
+# past the guards of a gadget's database, a settings store that never
+# touches the disk, a recording host, a mark for a hung decode job, a
+# metadata service that fetches from a test server, manifest and archive
+# builders, console handles, a clock moved by hand, a short migration
+# limit), so only dev-dependencies may turn them on. `cargo tree` without
+# dev edges resolves features the way a build of the app does, here for
+# every target and with every feature of the other members on, so no
+# feature of theirs may forward one of these either. The crate itself is
+# left out, since `--all-features` would turn on its own `test-support`.
 
 # Fail when a build without dev-dependencies enables a crate's test-support feature
 lint-workspace-test-features:
     #!/usr/bin/env bash
     set -euo pipefail
-    for crate in torchsnap-caps torchsnap-gadget-runtime torchsnap-console torchsnap-storage torchsnap-settings torchsnap-host-api torchsnap-images torchsnap-network torchsnap-gadget-source; do
+    for crate in torchsnap-caps torchsnap-gadget-runtime torchsnap-gadget-host torchsnap-console torchsnap-storage torchsnap-settings torchsnap-host-api torchsnap-images torchsnap-network torchsnap-gadget-source; do
         tree="$(cargo tree --workspace --exclude "$crate" --all-features --edges normal,build --target all --invert "$crate" --format '{p} [{f}]' --prefix none)"
         first="$(sed -n 1p <<<"$tree")"
         case "$first" in

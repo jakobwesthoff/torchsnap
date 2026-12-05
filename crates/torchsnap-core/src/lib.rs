@@ -18,9 +18,9 @@ pub use torchsnap_builtin_gadgets::platform;
 pub use torchsnap_caps as caps;
 pub use torchsnap_console as console;
 pub use torchsnap_console::record;
+pub use torchsnap_gadget_host as gadget_host;
 pub use torchsnap_gadget_runtime as wasm;
 pub use torchsnap_gadget_source as gadget_source;
-use torchsnap_host_api::inline_pool;
 pub use torchsnap_host_api::{
     commands, entry_store, frecency, gadget_contract, gadget_name, gadget_status, host, shortcuts,
     sinks, user_stamp, views,
@@ -30,6 +30,5 @@ pub use torchsnap_network as network;
 pub use torchsnap_settings as settings;
 pub use torchsnap_storage as storage;
 
-pub mod gadget_host;
 pub mod gadget_loader;
 pub mod mascot;

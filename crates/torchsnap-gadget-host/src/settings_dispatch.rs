@@ -24,8 +24,8 @@ use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 
 use super::GadgetHost;
-use crate::settings::notifier::SettingsNotifier;
-use crate::settings::{SettingChange, SettingsStore};
+use torchsnap_settings::notifier::SettingsNotifier;
+use torchsnap_settings::{SettingChange, SettingsStore};
 
 /// Apply the changes announced by `store` on a dedicated thread.
 ///
@@ -99,10 +99,12 @@ fn run_dispatch(
 
 /// Run `work`, and log instead of unwinding when it panics.
 fn guarded(what: &str, key: &str, work: impl FnOnce()) {
-    if let Err(payload) = catch_unwind(AssertUnwindSafe(|| crate::panics::recovering(work))) {
+    if let Err(payload) = catch_unwind(AssertUnwindSafe(|| {
+        torchsnap_base::panics::recovering(work)
+    })) {
         log::error!(
             "settings: {what} panicked while handling `{key}`: {}",
-            crate::panics::panic_message(payload.as_ref())
+            torchsnap_base::panics::panic_message(payload.as_ref())
         );
     }
 }

@@ -616,9 +616,11 @@ fn the_gadgets_page_shows_a_variable_problem_with_its_rule() {
 
 mod typed {
     use super::*;
-    use crate::error::find_source;
-    use crate::paths::VariableError;
-    use crate::wasm::manifest::{ConstraintSite, ManifestError, PermissionError, ValueSpot};
+    use torchsnap_base::error::find_source;
+    use torchsnap_base::paths::VariableError;
+    use torchsnap_gadget_runtime::manifest::{
+        ConstraintSite, ManifestError, PermissionError, ValueSpot,
+    };
 
     /// The permission error at the root of a rejected manifest.
     fn permission(error: &anyhow::Error) -> &PermissionError {
@@ -712,7 +714,7 @@ mod typed {
 /// The text for a complete manifest, not one built from `minimal`.
 fn rejected_manifest(source: &str) -> String {
     let error = Manifest::parse(source).expect_err(source);
-    crate::error::Chain(&error).to_string()
+    torchsnap_base::error::Chain(&error).to_string()
 }
 
 #[test]
@@ -866,8 +868,10 @@ fn the_gadgets_page_reason_is_the_shared_refusal_line() {
 
 mod typed_manifest {
     use super::*;
-    use crate::wasm::manifest::{GadgetIdError, ManifestError, ManifestPath, validate_gadget_id};
     use torchsnap_gadget_manifest::schedules::ScheduleError;
+    use torchsnap_gadget_runtime::manifest::{
+        GadgetIdError, ManifestError, ManifestPath, validate_gadget_id,
+    };
 
     fn error_of(source: &str) -> ManifestError {
         Manifest::parse(source).expect_err(source)

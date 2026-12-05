@@ -39,7 +39,7 @@ as a `PortError` with the `anyhow` chain as its detail.
 ## Host routing
 
 `GadgetHost::stats` and `GadgetHost::settings_action`
-(`gadget_host/mod.rs`) find the slot whose `gadget.id() == source`
+(`crates/torchsnap-gadget-host/src/lib.rs`) find the slot whose `gadget.id() == source`
 (`find_dispatch_target`) and call the gadget.
 
 `stats` answers `Vec<StatLine>`, rows of `label` and `value` text.

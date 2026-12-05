@@ -7,7 +7,7 @@ Settings are persisted in `settings.json`, held in memory by a
 `FileSettingsStore` is the implementation). Writes come from the
 settings model of the app. The store announces each written key through
 `SettingsStore::notify`, and `spawn_settings_dispatch`
-(`crates/torchsnap-core/src/gadget_host/settings_dispatch.rs`) routes the change
+(`crates/torchsnap-gadget-host/src/settings_dispatch.rs`) routes the change
 through three independent paths: an in-process watch-channel notifier
 for non-gadget subsystems, a per-gadget coalescing dispatcher for
 gadget reactivity, and a shortcut-reactor signal for global hotkey
@@ -114,7 +114,7 @@ value of every key in the store instead.
 
 ## Host Routing: `handle_setting_changed`
 
-`crates/torchsnap-core/src/gadget_host/mod.rs`. `route_setting_key` turns the store key
+`crates/torchsnap-gadget-host/src/lib.rs`. `route_setting_key` turns the store key
 into the gadget id and a `SlotChange`, the slot with that id is looked
 up, and `GadgetSlot::submit` enqueues the change into the slot's
 `CoalescingDispatcher` and dispatches it. Both kinds of change share the
@@ -370,7 +370,7 @@ gadget's lane as the `shortcut(id)` event of `gadget-events.update`.
 
 ### Registration
 
-`GadgetHost::register_all_shortcuts` (`crates/torchsnap-core/src/gadget_host/mod.rs`)
+`GadgetHost::register_all_shortcuts` (`crates/torchsnap-gadget-host/src/lib.rs`)
 runs a full unregister/re-register cycle every time it is called:
 
 1. `shortcut_requests` lists every shortcut in the order that decides
@@ -403,7 +403,7 @@ runs a full unregister/re-register cycle every time it is called:
 
 `handle_shortcut` returns a `NativeOutcome`. The host carries out its
 host share and holds its effects against the shortcut entry point
-(`apply_effects` in `gadget_host/mod.rs`): `open-settings` opens the
+(`apply_effects` in `crates/torchsnap-gadget-host/src/lib.rs`): `open-settings` opens the
 gadget's section in Settings, `open-view` calls
 `HostServices::show_launcher_with_gadget_view`, and `rerun-query`,
 `report-problem` and `clear-problem` go to the host as from any call. Every other effect is
