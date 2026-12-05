@@ -9,13 +9,13 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use gpui::{App, Pixels, Point, SharedString, Window};
+use gpui::SharedString;
 use torchsnap_markdown::Document;
 use torchsnap_ui::primitive::{ActionableState, Picture, TreeOwner};
 use torchsnap_ui::text::time_format::{Now, TimeSource};
+use torchsnap_ui_kit::Icon;
 use torchsnap_ui_kit::primitives::ImageSource;
 use torchsnap_ui_kit::text::Block;
-use torchsnap_ui_kit::{Action, Icon, Slot};
 
 use crate::views::owner::{FramePictures, IconPictures};
 
@@ -35,10 +35,6 @@ pub(super) struct InlineOwner {
 }
 
 impl TreeOwner<String> for InlineOwner {
-    fn run(&self, _: &str, _: Slot, _: &Action<String>, _: &mut Window, _: &mut App) {}
-
-    fn dismiss(&self, _: &str, _: &String, _: &mut Window, _: &mut App) {}
-
     /// The view holds no actionables of its own, so the one actionable
     /// asked about is the one around the card.
     fn actionable_state(&self, _: &str) -> ActionableState {
@@ -46,10 +42,6 @@ impl TreeOwner<String> for InlineOwner {
             selected: self.selected,
             ..ActionableState::default()
         }
-    }
-
-    fn selected_index(&self, _: &str) -> Option<u32> {
-        None
     }
 
     fn image(&self, path: &str, source: &ImageSource) -> Picture {
@@ -67,11 +59,9 @@ impl TreeOwner<String> for InlineOwner {
         self.markdown.get(ui_tree_path).cloned()
     }
 
-    // A search has no session that could open a link; the host's documents
-    // keep each link's text without a target.
-    fn open_link(&self, _: &str, _: usize, _: &str, _: &mut Window, _: &mut App) {}
-
-    fn pointed(&self, _: &str, _: Point<Pixels>, _: &mut Window, _: &mut App) {}
+    // `open_link` keeps its default: a search has no session that could
+    // open a link, and the host's documents keep each link's text without
+    // a target.
 
     fn now(&self) -> Now {
         self.time_source.now()

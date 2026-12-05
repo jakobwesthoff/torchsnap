@@ -64,28 +64,53 @@ use crate::text::time_format::Now;
 // The owner's side
 // =========================================================
 
-/// The state of an actionable that its owner decides.
+/// The state of an actionable that its owner decides. Whether it is
+/// disabled is not the owner's to say: the tree does, by the actionable's
+/// own `disabled` flag.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ActionableState {
     pub selected: bool,
     pub focused: bool,
-    pub disabled: bool,
+}
+
+/// The state an element is drawn in: what the owner decided and whether
+/// the actionable above is disabled.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct DrawnState {
+    selected: bool,
+    focused: bool,
+    disabled: bool,
 }
 
 /// What the owner of a tree provides to its primitives. A primitive names
 /// itself to the owner by its path, the one [`stops`] gives it too, since a
 /// key is unique only among its siblings.
+///
+/// An owner has to answer for [`TreeOwner::actionable_state`] and
+/// [`TreeOwner::now`]. Every other method has a default that does nothing,
+/// so an owner of a tree that only shows overrides what it serves. The
+/// two without a default decide what a test would otherwise take from the
+/// machine: a state, and the system clock.
 pub trait TreeOwner<A> {
     /// The user ran the action in `slot` of the actionable at `path`, such
     /// as its primary action with a click. `action` is that action in the
     /// tree drawn; an owner that does not trust the tree, such as one
     /// drawing a tree another process sent, runs what it holds for `path`
-    /// and `slot` instead.
-    fn run(&self, path: &str, slot: Slot, action: &Action<A>, window: &mut Window, cx: &mut App);
+    /// and `slot` instead. Runs nothing by default.
+    fn run(
+        &self,
+        _path: &str,
+        _slot: Slot,
+        _action: &Action<A>,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
+    }
 
     /// The user closed the overlay at `path` without one of its actions;
-    /// `command` is its dismiss command in the tree drawn.
-    fn dismiss(&self, path: &str, command: &A, window: &mut Window, cx: &mut App);
+    /// `command` is its dismiss command in the tree drawn. Does nothing by
+    /// default.
+    fn dismiss(&self, _path: &str, _command: &A, _window: &mut Window, _cx: &mut App) {}
 
     /// The state of the actionable at `path`.
     fn actionable_state(&self, path: &str) -> ActionableState;
@@ -93,8 +118,10 @@ pub trait TreeOwner<A> {
     /// The index of the selected row or cell of the list or grid at
     /// `path`, in the whole collection. The collection draws that item
     /// selected, and scrolls it into view in its first frame and whenever
-    /// [`TreeOwner::reveal`] changes.
-    fn selected_index(&self, path: &str) -> Option<u32>;
+    /// [`TreeOwner::reveal`] changes. `None`, nothing selected, by default.
+    fn selected_index(&self, _path: &str) -> Option<u32> {
+        None
+    }
 
     /// The reveal generation of the list, grid or tabgroup at `stop_path`:
     /// a number that changes each time the selection in it moved by key,
@@ -109,28 +136,42 @@ pub trait TreeOwner<A> {
 
     /// The picture of the image at `path`. The owner learns the box each
     /// image is drawn in from [`report::FrameReport::images`], so it can
-    /// decode for that size.
-    fn image(&self, path: &str, source: &ImageSource) -> Picture;
+    /// decode for that size. Every picture stays away by default.
+    fn image(&self, _path: &str, _source: &ImageSource) -> Picture {
+        Picture::Failed
+    }
 
     /// The picture of an icon that is a picture rather than a Heroicon or
-    /// an emoji, drawn `side` points square.
-    fn icon_image(&self, icon: &Icon, side: f32) -> Picture;
+    /// an emoji, drawn `side` points square. Stays away by default.
+    fn icon_image(&self, _icon: &Icon, _side: f32) -> Picture {
+        Picture::Failed
+    }
 
     /// The parsed document of the markdown at `path`, whose source in the
     /// tree drawn is `source`. `None` draws nothing. An owner that parses
     /// the source itself returns that; one whose document comes parsed
     /// with the tree returns it, so its links are numbered as it numbers
-    /// them.
-    fn document(&self, path: &str, source: &Block) -> Option<Arc<Document>>;
+    /// them. `None`, which draws nothing, by default.
+    fn document(&self, _path: &str, _source: &Block) -> Option<Arc<Document>> {
+        None
+    }
 
     /// Opens link `index`, in reading order, of the markdown at `path`,
-    /// whose target in the tree drawn is `url`.
-    fn open_link(&self, path: &str, index: usize, url: &str, window: &mut Window, cx: &mut App);
+    /// whose target in the tree drawn is `url`. Opens nothing by default.
+    fn open_link(
+        &self,
+        _path: &str,
+        _index: usize,
+        _url: &str,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
+    }
 
     /// The pointer moved over the actionable at `path`, to `position` in
     /// window coordinates. An owner that selects a group's member under
-    /// the pointer does it here.
-    fn pointed(&self, path: &str, position: Point<Pixels>, window: &mut Window, cx: &mut App);
+    /// the pointer does it here. Does nothing by default.
+    fn pointed(&self, _path: &str, _position: Point<Pixels>, _window: &mut Window, _cx: &mut App) {}
 
     /// The present, for a `time`.
     fn now(&self) -> Now;
@@ -202,7 +243,7 @@ pub struct TreeElement<A: Clone + 'static> {
     /// Shared with the owner, so a frame draws the tree it holds without
     /// copying it.
     tree: Arc<Primitive<A>>,
-    owner: Rc<dyn TreeOwner<A>>,
+    owner: OwnerOfTree<A>,
     /// The first segment of every path in the tree, so two trees in one
     /// window keep their state apart.
     root: SharedString,
@@ -216,11 +257,27 @@ pub struct TreeElement<A: Clone + 'static> {
     corners: gpui::Corners<Pixels>,
 }
 
+/// Who answers for a [`TreeElement`]: the owner it was given, or the inert
+/// one, which needs the window to find its state and so is made when the
+/// tree is drawn.
+enum OwnerOfTree<A> {
+    Given(Rc<dyn TreeOwner<A>>),
+    Inert,
+}
+
 impl<A: Clone + 'static> TreeElement<A> {
     pub fn new(
         root: impl Into<SharedString>,
         tree: Arc<Primitive<A>>,
         owner: Rc<dyn TreeOwner<A>>,
+    ) -> Self {
+        Self::owned_by(root, tree, OwnerOfTree::Given(owner))
+    }
+
+    fn owned_by(
+        root: impl Into<SharedString>,
+        tree: Arc<Primitive<A>>,
+        owner: OwnerOfTree<A>,
     ) -> Self {
         Self {
             tree,
@@ -236,7 +293,7 @@ impl<A: Clone + 'static> TreeElement<A> {
     /// A tree that only shows: nothing in it runs, selects or opens, and
     /// its pictures stay away.
     pub fn inert(root: impl Into<SharedString>, tree: Arc<Primitive<A>>) -> Self {
-        Self::new(root, tree, Rc::new(inert::Inert))
+        Self::owned_by(root, tree, OwnerOfTree::Inert)
     }
 
     /// Draws the tree without tab stops: no element in it takes a focus
@@ -294,7 +351,21 @@ impl<A: Clone + 'static> RenderOnce for TreeElement<A> {
             .child(path::key_of(&self.tree), 0);
         // `child` starts a node square, so the host's corners go on after it.
         context.corners = self.corners;
-        let tree = draw(&self.tree, &context, &self.owner, window, cx);
+        let owner = match self.owner {
+            OwnerOfTree::Given(owner) => owner,
+            // The owner is new in every frame, so what it parsed lives in
+            // state GPUI keeps for the tree.
+            OwnerOfTree::Inert => {
+                let documents = window
+                    .use_keyed_state(inert::documents_id(&context.root), cx, |_, _| {
+                        inert::DocumentCache::default()
+                    })
+                    .read(cx)
+                    .clone();
+                Rc::new(inert::Inert { documents })
+            }
+        };
+        let tree = draw(&self.tree, &context, &owner, window, cx);
         match self.on_frame {
             None => tree,
             // Children prepaint before their parent's hook runs, so every
@@ -344,7 +415,7 @@ pub struct Context {
     /// pressed looks key on: GPUI tracks the pointer, so they are no flag
     /// here.
     group: Option<SharedString>,
-    state: ActionableState,
+    state: DrawnState,
     /// Set inside an `animate` that spins: the icon below turns, keyed by
     /// the animation's id. GPUI rotates only SVG, so the icon applies it,
     /// not the `animate`.
@@ -412,7 +483,7 @@ impl Context {
             grid: None,
             fills_wrapper: false,
             group: None,
-            state: ActionableState::default(),
+            state: DrawnState::default(),
             spin: None,
             selected_item: false,
             in_tabgroup: false,

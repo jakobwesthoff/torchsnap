@@ -15,7 +15,7 @@ use gpui::{
 use torchsnap_ui_kit::Edges;
 use torchsnap_ui_kit::tokens::{Color, Look, States, Style};
 
-use super::{ActionableState, Context, style};
+use super::{Context, DrawnState, style};
 use crate::theme::Theme;
 
 /// The base value and, for each state the context is in, its replacement.
@@ -115,7 +115,7 @@ fn merged(base: Style, deviation: Style) -> Style {
 
 /// A `div`'s look in the owner's state: the base with the selected, then
 /// the focused, then the disabled deviation on top, so disabled wins.
-pub(super) fn look_in(look: &Look, state: ActionableState) -> Style {
+pub(super) fn look_in(look: &Look, state: DrawnState) -> Style {
     [
         (state.selected, look.selected),
         (state.focused, look.focused),

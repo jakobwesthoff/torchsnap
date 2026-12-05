@@ -105,7 +105,6 @@ impl TreeOwner<String> for TestHost {
                 .iter()
                 .any(|selected| selected == key_of(path)),
             focused: self.focused.iter().any(|focused| focused == key_of(path)),
-            ..ActionableState::default()
         }
     }
 
@@ -138,8 +137,6 @@ impl TreeOwner<String> for TestHost {
     fn pointed(&self, path: &str, _: gpui::Point<gpui::Pixels>, _: &mut Window, _: &mut App) {
         self.pointed.borrow_mut().push(path.to_owned());
     }
-
-    fn open_link(&self, _: &str, _: usize, _: &str, _: &mut Window, _: &mut App) {}
 
     fn now(&self) -> Now {
         Now {
@@ -567,40 +564,12 @@ fn an_actionable_asks_its_owner_for_its_state_by_path(cx: &mut TestAppContext) {
     // whose path the owner names as selected takes the selection.
     struct ByPath;
     impl TreeOwner<String> for ByPath {
-        fn run(
-            &self,
-            _: &str,
-            _: torchsnap_ui_kit::Slot,
-            _: &torchsnap_ui_kit::Action<String>,
-            _: &mut Window,
-            _: &mut App,
-        ) {
-        }
-        fn dismiss(&self, _: &str, _: &String, _: &mut Window, _: &mut App) {}
         fn actionable_state(&self, path: &str) -> ActionableState {
             ActionableState {
                 selected: path == "test/root/second/entry",
                 ..ActionableState::default()
             }
         }
-        fn selected_index(&self, _: &str) -> Option<u32> {
-            None
-        }
-        fn image(&self, _: &str, _: &ImageSource) -> Picture {
-            Picture::Failed
-        }
-        fn icon_image(&self, _: &Icon, _: f32) -> Picture {
-            Picture::Failed
-        }
-        fn document(
-            &self,
-            _: &str,
-            _: &torchsnap_ui_kit::text::Block,
-        ) -> Option<Arc<torchsnap_markdown::Document>> {
-            None
-        }
-        fn pointed(&self, _: &str, _: gpui::Point<gpui::Pixels>, _: &mut Window, _: &mut App) {}
-        fn open_link(&self, _: &str, _: usize, _: &str, _: &mut Window, _: &mut App) {}
         fn now(&self) -> Now {
             Now {
                 unix_seconds: 0,
@@ -658,7 +627,7 @@ fn disabled_wins_over_focused_and_selected() {
         fills_wrapper: false,
         behind_overlay: false,
         group: None,
-        state: ActionableState {
+        state: DrawnState {
             selected,
             focused,
             disabled,
@@ -1165,15 +1134,15 @@ fn a_state_look_keeps_what_it_does_not_set() {
         }),
         ..Look::default()
     };
-    let selected = ActionableState {
+    let selected = DrawnState {
         selected: true,
-        ..ActionableState::default()
+        ..DrawnState::default()
     };
     let style = look_in(&look, selected);
     assert_eq!(style.fill, Some(Color::Selection));
     assert_eq!(style.radius, Some(Radius::Md), "the base's radius stays");
     assert_eq!(style.border.left, Some(Color::Accent(Step::of(9))));
-    let both = ActionableState {
+    let both = DrawnState {
         disabled: true,
         ..selected
     };
@@ -2959,18 +2928,6 @@ impl KeyboardHost {
 }
 
 impl TreeOwner<String> for KeyboardHost {
-    fn run(
-        &self,
-        _: &str,
-        _: torchsnap_ui_kit::Slot,
-        _: &Action<String>,
-        _: &mut Window,
-        _: &mut App,
-    ) {
-    }
-
-    fn dismiss(&self, _: &str, _: &String, _: &mut Window, _: &mut App) {}
-
     fn actionable_state(&self, path: &str) -> ActionableState {
         ActionableState {
             selected: self.keyboard.borrow().selected_members().contains(path),
@@ -3006,8 +2963,6 @@ impl TreeOwner<String> for KeyboardHost {
     ) -> Option<Arc<torchsnap_markdown::Document>> {
         parsed_document(path, source)
     }
-
-    fn open_link(&self, _: &str, _: usize, _: &str, _: &mut Window, _: &mut App) {}
 
     fn pointed(&self, path: &str, _: gpui::Point<gpui::Pixels>, window: &mut Window, _: &mut App) {
         if self.keyboard.borrow_mut().select_path(path) {

@@ -16,17 +16,15 @@ use std::sync::Arc;
 
 use gpui::{
     App, ClickEvent, Corners, InteractiveElement, IntoElement, MouseMoveEvent, ParentElement,
-    Pixels, Point, RenderImage, RenderOnce, SharedString, StatefulInteractiveElement, Window, div,
+    Pixels, RenderImage, RenderOnce, SharedString, StatefulInteractiveElement, Window, div,
 };
-use torchsnap_markdown::Document;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::primitive::{ActionableState, Picture, TreeElement, TreeOwner};
 use torchsnap_ui::text::time_format::{Now, SystemClock, TimeSource};
 use torchsnap_ui::traits::Selectable as _;
+use torchsnap_ui_kit::Icon;
 use torchsnap_ui_kit::components::{EntrySize, ListEntry, Subtitle, list_entry};
-use torchsnap_ui_kit::primitives::ImageSource;
-use torchsnap_ui_kit::text::{Block, Line};
-use torchsnap_ui_kit::{Action, Icon, Slot};
+use torchsnap_ui_kit::text::Line;
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 type MouseMoveHandler = Box<dyn Fn(&MouseMoveEvent, &mut Window, &mut App)>;
@@ -200,24 +198,11 @@ struct RowOwner {
 }
 
 impl TreeOwner<String> for RowOwner {
-    fn run(&self, _: &str, _: Slot, _: &Action<String>, _: &mut Window, _: &mut App) {}
-
-    fn dismiss(&self, _: &str, _: &String, _: &mut Window, _: &mut App) {}
-
     fn actionable_state(&self, _: &str) -> ActionableState {
         ActionableState {
             selected: self.selected,
             ..ActionableState::default()
         }
-    }
-
-    fn selected_index(&self, _: &str) -> Option<u32> {
-        None
-    }
-
-    // An entry holds no image.
-    fn image(&self, _: &str, _: &ImageSource) -> Picture {
-        Picture::Failed
     }
 
     /// The entry holds one icon, so the row's picture is that icon's, on
@@ -227,14 +212,6 @@ impl TreeOwner<String> for RowOwner {
             .clone()
             .map_or(Picture::Loading, Picture::Ready)
     }
-
-    fn document(&self, _: &str, _: &Block) -> Option<Arc<Document>> {
-        None
-    }
-
-    fn open_link(&self, _: &str, _: usize, _: &str, _: &mut Window, _: &mut App) {}
-
-    fn pointed(&self, _: &str, _: Point<Pixels>, _: &mut Window, _: &mut App) {}
 
     fn now(&self) -> Now {
         SystemClock.now()

@@ -19,20 +19,19 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Context, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, Pixels, Point, SharedString, Styled, WeakEntity, Window, div,
+    ParentElement, SharedString, Styled, WeakEntity, Window, div,
 };
-use torchsnap_markdown::Document;
 use torchsnap_ui::actions::{FocusNext, FocusPrev};
 use torchsnap_ui::layout::Card;
 use torchsnap_ui::primitive::keyboard::Keyboard;
 use torchsnap_ui::primitive::report::FrameReport;
 use torchsnap_ui::primitive::stops::TabStop;
-use torchsnap_ui::primitive::{ActionableState, ModalArea, Picture, TreeElement, TreeOwner};
+use torchsnap_ui::primitive::{ActionableState, ModalArea, TreeElement, TreeOwner};
 use torchsnap_ui::released::ignore_released;
 use torchsnap_ui::text::time_format::{Now, TimeSource};
 use torchsnap_ui_kit::components::{Dialog, DialogAction, dialog};
-use torchsnap_ui_kit::primitives::{DivProps, ImageSource};
-use torchsnap_ui_kit::text::{Block, Line};
+use torchsnap_ui_kit::primitives::DivProps;
+use torchsnap_ui_kit::text::Line;
 use torchsnap_ui_kit::tokens::Scale;
 use torchsnap_ui_kit::{Action, Icon, Primitive, Slot};
 
@@ -282,33 +281,12 @@ impl TreeOwner<Answer> for ConfirmOwner {
         ActionableState {
             selected,
             focused: selected && self.focused,
-            disabled: false,
         }
     }
 
-    // The dialog holds no list, image, picture icon or markdown.
-
-    fn selected_index(&self, _: &str) -> Option<u32> {
-        None
-    }
-
-    fn image(&self, _: &str, _: &ImageSource) -> Picture {
-        Picture::Failed
-    }
-
-    fn icon_image(&self, _: &Icon, _: f32) -> Picture {
-        Picture::Failed
-    }
-
-    fn document(&self, _: &str, _: &Block) -> Option<Arc<Document>> {
-        None
-    }
-
-    fn open_link(&self, _: &str, _: usize, _: &str, _: &mut Window, _: &mut App) {}
-
-    // The pointer leaves the selection where the keyboard put it, so the
-    // focused button stays the one Return presses.
-    fn pointed(&self, _: &str, _: Point<Pixels>, _: &mut Window, _: &mut App) {}
+    // `pointed` keeps its default: the pointer leaves the selection where
+    // the keyboard put it, so the focused button stays the one Return
+    // presses.
 
     fn now(&self) -> Now {
         self.time_source.now()

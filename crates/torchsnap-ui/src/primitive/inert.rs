@@ -4,51 +4,86 @@
 
 //! The owner of a tree that only shows. See [`TreeElement::inert`](super::TreeElement::inert).
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{App, Pixels, Point, Window};
+use gpui::ElementId;
 use torchsnap_markdown::Document;
-use torchsnap_ui_kit::primitives::ImageSource;
 use torchsnap_ui_kit::text::Block;
-use torchsnap_ui_kit::{Action, Icon, Slot};
 
-use super::{ActionableState, Picture, TreeOwner};
+use super::{ActionableState, TreeOwner};
 use crate::text::time_format::{Now, SystemClock, TimeSource as _};
 
-/// A tree owner that runs, selects, loads and opens nothing.
-pub(super) struct Inert;
+/// The documents an inert tree parsed from its markdown, by node path.
+/// A frame builds a new [`Inert`], so the cache lives in GPUI's keyed
+/// state under [`documents_id`] and every frame of the tree shares it.
+#[derive(Clone, Default)]
+pub(super) struct DocumentCache {
+    parsed: Rc<RefCell<HashMap<String, Parsed>>>,
+}
+
+/// A document and the source it was parsed from.
+struct Parsed {
+    source: Block,
+    document: Arc<Document>,
+}
+
+impl DocumentCache {
+    /// The document of the markdown at `path`, parsed again only when its
+    /// `source` is not the one parsed last for that path.
+    pub(super) fn document(&self, path: &str, source: &Block) -> Arc<Document> {
+        let mut parsed = self.parsed.borrow_mut();
+        if let Some(kept) = parsed.get(path)
+            && kept.source == *source
+        {
+            return Arc::clone(&kept.document);
+        }
+        let document = Arc::new(torchsnap_markdown::parse(source));
+        parsed.insert(
+            path.to_owned(),
+            Parsed {
+                source: source.clone(),
+                document: Arc::clone(&document),
+            },
+        );
+        document
+    }
+
+    /// Every document held, in no order.
+    #[cfg(test)]
+    pub(super) fn documents(&self) -> Vec<Arc<Document>> {
+        let parsed = self.parsed.borrow();
+        parsed
+            .values()
+            .map(|kept| Arc::clone(&kept.document))
+            .collect()
+    }
+}
+
+/// The id of the keyed state that holds the cache of the inert tree under
+/// `root`. GPUI drops the state in the first frame the tree is not drawn,
+/// so the cache lives as long as the tree shows.
+pub(super) fn documents_id(root: &str) -> ElementId {
+    ElementId::Name(format!("{root}#inert-documents").into())
+}
+
+/// A tree owner that runs, selects, loads and opens nothing. A tree that
+/// comes without its markdown parsed gets it parsed here, so its text
+/// shows.
+pub(super) struct Inert {
+    pub(super) documents: DocumentCache,
+}
 
 impl<A> TreeOwner<A> for Inert {
-    fn run(&self, _: &str, _: Slot, _: &Action<A>, _: &mut Window, _: &mut App) {}
-
-    fn dismiss(&self, _: &str, _: &A, _: &mut Window, _: &mut App) {}
-
     fn actionable_state(&self, _: &str) -> ActionableState {
         ActionableState::default()
     }
 
-    fn selected_index(&self, _: &str) -> Option<u32> {
-        None
+    fn document(&self, path: &str, source: &Block) -> Option<Arc<Document>> {
+        Some(self.documents.document(path, source))
     }
-
-    // The owner loads no pictures, so each one in the tree stays away.
-    fn image(&self, _: &str, _: &ImageSource) -> Picture {
-        Picture::Failed
-    }
-
-    fn icon_image(&self, _: &Icon, _: f32) -> Picture {
-        Picture::Failed
-    }
-
-    // A tree that comes without its markdown parsed gets it parsed here,
-    // so its text shows.
-    fn document(&self, _: &str, source: &Block) -> Option<Arc<Document>> {
-        Some(Arc::new(torchsnap_markdown::parse(source)))
-    }
-
-    fn open_link(&self, _: &str, _: usize, _: &str, _: &mut Window, _: &mut App) {}
-
-    fn pointed(&self, _: &str, _: Point<Pixels>, _: &mut Window, _: &mut App) {}
 
     fn now(&self) -> Now {
         SystemClock.now()

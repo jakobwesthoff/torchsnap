@@ -64,11 +64,15 @@ match primitive {
 
 What only the owner of a tree knows comes from a `TreeOwner`: running an
 actionable's action, closing an overlay with its `dismiss` command, the
-state of an actionable (selected, focused, disabled), the selected row or
+state of an actionable (selected, focused), the selected row or
 cell of a list or grid by index, the picture of an image or a picture
 icon (ready, on its way, or failed), the parsed document of a markdown,
 opening a link, the pointer moving over an actionable, the time, and the
-area an overlay darkens. The renderer reports back in a `FrameReport`
+area an overlay darkens. Whether an actionable is disabled is the
+tree's own flag, not the owner's. Only the actionable state and the time
+have no default in the trait; every other call does nothing, or answers
+with no selection, no document and a failed picture, so the owner of a
+tree that only shows overrides what it serves. The renderer reports back in a `FrameReport`
 what the owner needs of each frame: the bounds of each actionable, the
 columns and the items in view of each list or grid, the scroll handle of
 each scrolling `div`, list and grid, the box of each image, the focus

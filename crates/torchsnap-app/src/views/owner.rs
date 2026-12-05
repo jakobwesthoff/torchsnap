@@ -289,7 +289,6 @@ impl TreeOwner<String> for ViewOwner {
         ActionableState {
             selected: self.selection.members.contains(path),
             focused: self.selection.focused.as_deref() == Some(path),
-            disabled: false,
         }
     }
 

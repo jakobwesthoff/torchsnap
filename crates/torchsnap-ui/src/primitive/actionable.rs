@@ -28,7 +28,7 @@ use gpui::{
 use torchsnap_ui_kit::primitives::ActionableProps;
 use torchsnap_ui_kit::{Primitive, Slot};
 
-use super::{Context, TreeOwner, only_child};
+use super::{Context, DrawnState, TreeOwner, only_child};
 
 pub(super) fn render<A: Clone + 'static>(
     props: &ActionableProps<A, Primitive<A>>,
@@ -37,9 +37,12 @@ pub(super) fn render<A: Clone + 'static>(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let mut state = owner.actionable_state(&context.path);
-    state.disabled |= props.disabled;
-    state.selected |= context.selected_item;
+    let decided = owner.actionable_state(&context.path);
+    let state = DrawnState {
+        selected: decided.selected | context.selected_item,
+        focused: decided.focused,
+        disabled: props.disabled,
+    };
     let group: SharedString = format!("actionable:{}", context.path).into();
     let (mut element, taken) = if context.fills_cell {
         (div().size_full(), false)

@@ -43,8 +43,8 @@ are still two implementations of each look.
 
 The case served is a host window that wants a GPUI element with a click
 handler and no tree owner. For `Badge` and `ProgressBar` that does not
-apply: both are display only, so a `TreeElement` with a display-only
-owner (see the `TreeOwner` defaults todo) draws the kit's version with no
+apply: both are display only, so `TreeElement::inert`, whose owner
+keeps the `TreeOwner` defaults, draws the kit's version with no
 callbacks. What the twins cost: about 900 lines with tests, about 40
 reference pictures per platform (badge 16, button 18, progress 4,
 modal 6), and a look that drifts: the work on ADR 52 (take the colours from the Radix scales) moving the kit's
