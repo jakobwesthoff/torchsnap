@@ -817,6 +817,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Open URL row ranks by how often and how recently each domain was
   opened again. Before, every opened URL counted toward one shared row, so
   opening github.com raised whatever domain was typed next.
+- A bang whose query names its own service, such as `!g Google`,
+  highlights the service name at the end of its row instead of the
+  query.
 - A ZeroTier network whose name holds an emoji or another character
   outside the Basic Multilingual Plane highlights the letters the query
   matched, instead of letters before them.

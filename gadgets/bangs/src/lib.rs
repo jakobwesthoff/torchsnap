@@ -194,14 +194,12 @@ impl Gadget for BangsPlugin {
             format!("Open '{}' in {}", clean_query, bang.service_name)
         };
 
-        // Highlight the service-name span inside the title
-        // so the result visually anchors on the target
-        // service.
-        let title_highlight_positions = title
-            .find(&bang.service_name)
-            .filter(|_| !bang.service_name.is_empty())
-            .map(|start| ui::highlight::range(&title, start..start + bang.service_name.len()))
-            .unwrap_or_default();
+        // Highlight the service name so the result visually
+        // anchors on the target service. Both forms of the title
+        // end with it, so its span is known; a query that names
+        // the service keeps its own text unhighlighted.
+        let service_start = title.len() - bang.service_name.len();
+        let title_highlight_positions = ui::highlight::range(&title, service_start..title.len());
 
         // The cache answers within the keystroke. A cold cache shows the
         // generic external-link icon and starts a lookup task, which the
@@ -847,6 +845,16 @@ mod tests {
         let item = &response.rows()[0].item;
         assert_eq!(item.title_text(), "Open '🎉' in Google");
         assert_eq!(item.title_highlight_offsets(), [13, 14, 15, 16, 17, 18]);
+    }
+
+    #[test]
+    fn a_query_that_names_the_service_leaves_its_own_text_unhighlighted() {
+        let gadget = started_offline();
+        let (response, _) = testing::search(&gadget, "!g Google");
+        let item = &response.rows()[0].item;
+        assert_eq!(item.title_text(), "Open 'Google' in Google");
+        // "Open 'Google' in " is 17 units; the service name follows it.
+        assert_eq!(item.title_highlight_offsets(), [17, 18, 19, 20, 21, 22]);
     }
 
     #[test]
