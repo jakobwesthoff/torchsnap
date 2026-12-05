@@ -1,3 +1,8 @@
 [gadget]
 id = "manifest-prefixes"
+name = "Fixture"
+description = "A gadget of the SDK harness tests"
+version = "0.1.0"
+wasm = "fixture.wasm"
+icon = "heroicons:beaker"
 prefixes = ["="]

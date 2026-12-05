@@ -821,7 +821,10 @@ fn gadget_with_migrations(name: &str, migrations: &[&str]) -> PathBuf {
     std::fs::write(
         dir.join("manifest.toml"),
         format!(
-            "[gadget]\nid = \"fixture\"\n\n[storage.sql]\nmigrations = [{listed}]\n\n\
+            "[gadget]\nid = \"fixture\"\nname = \"Fixture\"\n\
+             description = \"A gadget of the SDK harness tests\"\nversion = \"0.1.0\"\n\
+             wasm = \"fixture.wasm\"\nicon = \"heroicons:beaker\"\n\n\
+             [storage.sql]\nmigrations = [{listed}]\n\n\
              [permissions]\nsql-storage = true\n"
         ),
     )
