@@ -2,7 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The `Badge`: a small filled label, such as the source of a record.
+//! The `Badge`: a small label in a tone, such as the source of a record or
+//! a permission. It is tinted by default, can be outlined instead, or can
+//! be a compact marker in a colour of the caller's.
 
 use crate::text::label::{StepStyled, TextStep};
 use gpui::{
@@ -39,11 +41,25 @@ impl Tone {
     }
 }
 
+/// How a badge is drawn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Look {
+    /// The text on a faint tint of its tone, 20 pt high.
+    Tinted,
+    /// The text in its tone with an outline, 20 pt high.
+    Outlined,
+    /// 10 pt text in a colour on a faint tint of it, no fixed height and
+    /// no outline. It is smaller, shrinks and wraps with its row, and is
+    /// meant for a marker next to a line of text.
+    Compact(Hsla),
+}
+
 #[derive(IntoElement)]
 pub struct Badge {
     id: ElementId,
     text: SharedString,
     tone: Tone,
+    look: Look,
     /// The explanation a sighted person gets as a tooltip.
     description: Option<SharedString>,
 }
@@ -57,8 +73,24 @@ impl Badge {
             id: id.into(),
             text: text.into(),
             tone: Tone::default(),
+            look: Look::Tinted,
             description: None,
         }
+    }
+
+    /// A compact badge in `color`, see [`Look::Compact`].
+    pub fn filled(id: impl Into<ElementId>, text: impl Into<SharedString>, color: Hsla) -> Self {
+        Self {
+            look: Look::Compact(color),
+            ..Self::new(id, text)
+        }
+    }
+
+    /// Draws the badge with an outline in place of the tint.
+    #[must_use]
+    pub fn outlined(mut self) -> Self {
+        self.look = Look::Outlined;
+        self
     }
 
     #[must_use]
@@ -90,21 +122,50 @@ impl Badge {
 
 impl RenderOnce for Badge {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let (text, tint) = self.tone.colours(&theme::palette(cx));
+        let palette = theme::palette(cx);
+        let metrics = theme::metrics(cx);
+        let (text, tint) = self.tone.colours(&palette);
         let accessible = self.accessible();
         let text_node = self.text_node();
-        let badge = div()
-            .h(px(Self::HEIGHT))
-            .px(px(6.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .rounded(px(4.))
-            .bg(tint)
-            .text_color(text)
-            .text_step(TextStep::Caption, &crate::theme::metrics(cx))
-            .font_weight(FontWeight::MEDIUM)
-            .whitespace_nowrap();
+        let badge = match self.look {
+            Look::Tinted => div()
+                .h(px(Self::HEIGHT))
+                .px(px(6.))
+                .flex()
+                .flex_none()
+                .items_center()
+                .rounded(px(4.))
+                .bg(tint)
+                .text_color(text)
+                .text_step(TextStep::Caption, &metrics)
+                .font_weight(FontWeight::MEDIUM)
+                .whitespace_nowrap(),
+            Look::Outlined => {
+                let outline = match self.tone {
+                    Tone::Neutral => palette.border,
+                    Tone::Accent | Tone::Error | Tone::Success | Tone::Warning => text.opacity(0.4),
+                };
+                div()
+                    .h(px(Self::HEIGHT))
+                    .px(px(6.))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(outline)
+                    .text_color(text)
+                    .text_step(TextStep::Caption, &metrics)
+                    .whitespace_nowrap()
+            }
+            Look::Compact(color) => div()
+                .px(px(4.))
+                .rounded(px(4.))
+                .bg(color.opacity(0.15))
+                .text_step(TextStep::Micro, &metrics)
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(color),
+        };
         // A described badge is one node named by its text, so the text
         // inside stays a plain string. Without a description the text is a
         // node of its own.

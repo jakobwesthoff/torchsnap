@@ -5,7 +5,7 @@
 use gpui::TestAppContext;
 
 use super::*;
-use crate::controls::testing::{laid_out_width, paints_background};
+use crate::controls::testing::{laid_out_width, paints_background, paints_border};
 use crate::test_support::{laid_out_height, probe};
 use crate::theme::Colors;
 
@@ -66,4 +66,77 @@ fn each_tone_tints_the_badge_in_its_own_colour(cx: &mut TestAppContext) {
         let (_, tint) = tone.colours(&palette);
         assert!(paints_background(cx, tint), "{tone:?}");
     }
+}
+
+// =========================================================
+// Outlined and compact looks
+// =========================================================
+
+#[gpui::test]
+fn an_outlined_badge_takes_its_fixed_height_and_hugs_its_text(cx: &mut TestAppContext) {
+    let height = laid_out_height(cx, || {
+        Badge::new("badge", "Network").outlined().into_any_element()
+    });
+    assert_eq!(height, Badge::HEIGHT);
+    let short = laid_out_width(cx, || Badge::new("badge", "Files").outlined());
+    let long = laid_out_width(cx, || Badge::new("badge", "Clipboard and files").outlined());
+    assert!(short < long && long < 680.0);
+}
+
+#[gpui::test]
+fn each_tone_outlines_an_outlined_badge_in_its_own_colour(cx: &mut TestAppContext) {
+    for tone in [Tone::Neutral, Tone::Accent, Tone::Error] {
+        let (_, cx) = probe(cx, move || {
+            Badge::new("badge", "Network")
+                .outlined()
+                .tone(tone)
+                .into_any_element()
+        });
+        let palette = cx.update(|_, cx| theme::palette(cx));
+        let (text, _) = tone.colours(&palette);
+        let outline = match tone {
+            Tone::Neutral => palette.border,
+            _ => text.opacity(0.4),
+        };
+        assert!(paints_border(cx, outline), "{tone:?}");
+    }
+}
+
+#[gpui::test]
+fn a_tinted_badge_paints_no_outline(cx: &mut TestAppContext) {
+    let (_, cx) = probe(cx, || Badge::new("badge", "Local").into_any_element());
+    let palette = cx.update(|_, cx| theme::palette(cx));
+    assert!(!paints_border(cx, palette.border));
+}
+
+#[gpui::test]
+fn a_compact_badge_is_its_text_line_high_and_smaller_than_an_outlined_one(cx: &mut TestAppContext) {
+    let color = gpui::black();
+    let height = laid_out_height(cx, move || {
+        Badge::filled("badge", "New", color).into_any_element()
+    });
+    assert_eq!(height, 14.0);
+    let compact = laid_out_width(cx, move || Badge::filled("badge", "Broad access", color));
+    let outlined = laid_out_width(cx, || Badge::new("badge", "Broad access").outlined());
+    assert!(compact < outlined, "{compact} is not below {outlined}");
+}
+
+#[gpui::test]
+fn a_compact_badge_paints_no_outline_and_tints_in_its_colour(cx: &mut TestAppContext) {
+    let color = Colors::light().warning;
+    let (_, cx) = probe(cx, move || {
+        Badge::filled("badge", "New", color).into_any_element()
+    });
+    let palette = cx.update(|_, cx| theme::palette(cx));
+    assert!(!paints_border(cx, palette.border));
+    assert!(paints_background(cx, color.opacity(0.15)));
+}
+
+#[test]
+fn a_compact_badge_names_its_text_node_after_its_id() {
+    let badge = Badge::filled("badge-f", "New", gpui::black());
+    assert_eq!(
+        badge.text_node().id(),
+        Some(&ElementId::from((ElementId::from("badge-f"), "text")))
+    );
 }

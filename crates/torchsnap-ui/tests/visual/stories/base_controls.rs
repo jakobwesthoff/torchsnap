@@ -23,7 +23,6 @@ use torchsnap_ui::controls::progress_bar::ProgressBar;
 use torchsnap_ui::controls::segmented_control::{SegmentOption, SegmentedControl};
 use torchsnap_ui::controls::shortcut_keys::ShortcutKeys;
 use torchsnap_ui::controls::switch::Switch;
-use torchsnap_ui::controls::tag::Tag;
 use torchsnap_ui::controls::time_label::{Now, TimeLabel, TimeSource, TimeStyle};
 use torchsnap_ui::icon::Icon;
 use torchsnap_ui::prelude::*;
@@ -253,19 +252,22 @@ fn time_label_date_time(window: &mut Window, cx: &mut App) -> AnyElement {
     )
 }
 
-fn tag_neutral(_: &mut Window, _: &mut App) -> AnyElement {
-    Tag::new("gallery-tag-network", "Network").into_any_element()
+fn badge_outlined_neutral(_: &mut Window, _: &mut App) -> AnyElement {
+    Badge::new("gallery-tag-network", "Network")
+        .outlined()
+        .into_any_element()
 }
 
-fn tag_accent(_: &mut Window, _: &mut App) -> AnyElement {
-    Tag::new("gallery-tag-broad", "Broad access")
+fn badge_outlined_accent(_: &mut Window, _: &mut App) -> AnyElement {
+    Badge::new("gallery-tag-broad", "Broad access")
+        .outlined()
         .tone(Tone::Accent)
         .into_any_element()
 }
 
-fn tag_filled(_: &mut Window, cx: &mut App) -> AnyElement {
+fn badge_compact(_: &mut Window, cx: &mut App) -> AnyElement {
     let warning = torchsnap_ui::theme::palette(cx).warning;
-    Tag::filled("gallery-tag-filled", "Broad access", warning).into_any_element()
+    Badge::filled("gallery-tag-filled", "Broad access", warning).into_any_element()
 }
 
 fn error_details(_: &mut Window, _: &mut App) -> AnyElement {
@@ -332,9 +334,9 @@ pub const STORIES: &[Story] = &[
     Story::new("Time label", "relative", time_label_relative),
     Story::new("Time label", "date", time_label_date),
     Story::new("Time label", "date and time", time_label_date_time),
-    Story::new("Tag", "neutral", tag_neutral),
-    Story::new("Tag", "accent", tag_accent),
-    Story::new("Tag", "filled", tag_filled),
+    Story::new("Badge", "outlined neutral", badge_outlined_neutral),
+    Story::new("Badge", "outlined accent", badge_outlined_accent),
+    Story::new("Badge", "compact", badge_compact),
     Story::new("Error details", "default", error_details).sized(360.0, 140.0),
     Story::new("Filter pill", "off", filter_pill_off),
     Story::new("Filter pill", "on", filter_pill_on),

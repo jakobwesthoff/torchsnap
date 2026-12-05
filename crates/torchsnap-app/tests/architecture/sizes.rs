@@ -22,7 +22,7 @@ const RAW_ROUNDED_CEILING: usize = 6;
 /// `StepStyled::text_step`); the rest are icon glyph sizes and components
 /// still to be merged. The count may only go down. The app's windows hold
 /// none, which `text_in_windows_and_shared_is_on_the_type_scale` checks.
-const RAW_TEXT_SIZE_CEILING_UI: usize = 3;
+const RAW_TEXT_SIZE_CEILING_UI: usize = 1;
 
 /// Whether `expr` starts with a number, as the argument of `px(` does for
 /// `px(12.)` and `px(12. * scale)`. A constant, a variable or a

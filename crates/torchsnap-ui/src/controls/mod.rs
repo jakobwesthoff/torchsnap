@@ -24,7 +24,6 @@ pub mod shortcut_keys;
 pub mod shortcut_recorder;
 pub mod slider;
 pub mod switch;
-pub mod tag;
 #[cfg(test)]
 pub(crate) mod testing;
 pub mod time_label;
@@ -43,4 +42,3 @@ pub use select::{Select, SelectOption};
 pub use shortcut_keys::ShortcutKeys;
 pub use slider::Slider;
 pub use switch::Switch;
-pub use tag::Tag;

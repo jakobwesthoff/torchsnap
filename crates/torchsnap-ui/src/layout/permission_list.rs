@@ -13,7 +13,7 @@ use gpui::{
 
 use crate::a11y::{Accessible, Role};
 use crate::controls::disclosure::Disclosure;
-use crate::controls::{Tag, Tone};
+use crate::controls::{Badge, Tone};
 use crate::flex::{h_flex, v_flex};
 use crate::text::label::{StepStyled, TextStep};
 use crate::theme;
@@ -185,7 +185,7 @@ impl Draw {
 
     fn tag(&self, part: &str, tag: &PermissionTag) -> AnyElement {
         let colour = tag.tone.colours(&self.palette).0;
-        Tag::filled(self.node_id(Node::Tag, part), tag.label.clone(), colour).into_any_element()
+        Badge::filled(self.node_id(Node::Tag, part), tag.label.clone(), colour).into_any_element()
     }
 
     /// The line of text of a grant or condition, followed by its tags.
