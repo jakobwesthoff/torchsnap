@@ -23,11 +23,11 @@ use std::path::PathBuf;
 
 use crate::console::{Collector, Level, Log};
 use crate::error::{Cause, Chain};
+use crate::gadget_source::argv_matcher::{self, CompiledCommandRule};
+use crate::gadget_source::path_safety::{Containment, lies_within};
 use crate::paths::PathResolver;
-use crate::wasm::argv_matcher::{self, CompiledCommandRule};
-use crate::wasm::manifest::CommandPermissionDef;
-use crate::wasm::manifest::permissions::{is_opener_name, path_tokens};
-use crate::wasm::path_safety::{Containment, lies_within};
+use torchsnap_gadget_manifest::CommandPermissionDef;
+use torchsnap_gadget_manifest::permissions::{is_opener_name, path_tokens};
 
 // =========================================================
 // Constants
@@ -164,7 +164,9 @@ impl CommandCapError {
                     "spawn failed"
                 };
                 match source {
-                    Some(source) if !source.is::<crate::wasm::path_safety::PathError>() => {
+                    Some(source)
+                        if !source.is::<crate::gadget_source::path_safety::PathError>() =>
+                    {
                         format!("{prefix}: {message}: {}", Chain(source.as_ref()))
                     }
                     _ => format!("{prefix}: {message}"),
@@ -196,7 +198,7 @@ impl CommandCapError {
 /// in its own message, so the gadget's text for it carries the whole
 /// chain. Every other source is shown by its own message.
 fn guest_cause(source: &(dyn std::error::Error + Send + Sync + 'static)) -> String {
-    if source.is::<crate::wasm::path_safety::PathError>() {
+    if source.is::<crate::gadget_source::path_safety::PathError>() {
         Chain(source).to_string()
     } else {
         source.to_string()
@@ -765,7 +767,7 @@ fn check_guest_cwd(
     guest: Option<&str>,
     writable: &WritableAreas,
 ) -> Result<Option<PathBuf>, CommandCapError> {
-    use crate::wasm::path_safety::{self, PathError};
+    use crate::gadget_source::path_safety::{self, PathError};
 
     let Some(guest) = guest else {
         return Ok(None);
@@ -1116,8 +1118,8 @@ fn checked_path_value(
             "the value of {key} contains \"..\""
         )));
     }
-    let canonical =
-        crate::wasm::path_safety::canonical_under_root(requested, root).map_err(|e| {
+    let canonical = crate::gadget_source::path_safety::canonical_under_root(requested, root)
+        .map_err(|e| {
             CommandCapError::denied_by(
                 format!("the value of {key} is not inside the declared root"),
                 e,

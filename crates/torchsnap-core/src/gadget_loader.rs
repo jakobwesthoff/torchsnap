@@ -36,7 +36,7 @@ pub fn register_builtin_gadgets(
             prov_ctx,
             None,
             |_caps| Ok(crate::gadgets::commands::BuiltInCommandsGadget),
-            crate::wasm::source::GadgetSourceKind::Builtin,
+            crate::gadget_source::source::GadgetSourceKind::Builtin,
         ),
     ));
     outcomes.push((
@@ -52,7 +52,7 @@ pub fn register_builtin_gadgets(
                     caps,
                 ))
             },
-            crate::wasm::source::GadgetSourceKind::Builtin,
+            crate::gadget_source::source::GadgetSourceKind::Builtin,
         ),
     ));
     outcomes.push((
@@ -69,7 +69,7 @@ pub fn register_builtin_gadgets(
                     app_discovery,
                 ))
             },
-            crate::wasm::source::GadgetSourceKind::Builtin,
+            crate::gadget_source::source::GadgetSourceKind::Builtin,
         ),
     ));
     outcomes.push((
@@ -88,7 +88,7 @@ pub fn register_builtin_gadgets(
                     ),
                 )
             },
-            crate::wasm::source::GadgetSourceKind::Builtin,
+            crate::gadget_source::source::GadgetSourceKind::Builtin,
         ),
     ));
     outcomes.push((
@@ -105,7 +105,7 @@ pub fn register_builtin_gadgets(
                     crate::platform::PlatformClipboard,
                 ))
             },
-            crate::wasm::source::GadgetSourceKind::Builtin,
+            crate::gadget_source::source::GadgetSourceKind::Builtin,
         ),
     ));
 
@@ -115,7 +115,7 @@ pub fn register_builtin_gadgets(
                 host.console(),
                 Error,
                 "gadget.load",
-                source = format!("{:?}", crate::wasm::source::GadgetSourceKind::Builtin);
+                source = format!("{:?}", crate::gadget_source::source::GadgetSourceKind::Builtin);
                 "Could not register the built-in gadget {id}: {error:#}"
             );
             host.record_load_failure(load_failure(name.to_owned(), None, error));
@@ -127,7 +127,7 @@ pub fn register_builtin_gadgets(
 // WASM Gadget Loader
 //
 // Scans every configured search root (see
-// `crate::wasm::discovery`) for gadget archives and directory-form
+// `crate::gadget_source::discovery`) for gadget archives and directory-form
 // gadgets, instantiates each one once, and registers it with
 // the `GadgetHost` tagged with its `GadgetSourceKind`.
 //
@@ -139,13 +139,13 @@ pub fn register_builtin_gadgets(
 // why their install did not take effect.
 //
 // Per-root precedence (archive-over-directory) is owned by
-// `crate::wasm::discovery::scan_gadget_entries`.
+// `crate::gadget_source::discovery::scan_gadget_entries`.
 // =========================================================
 
 pub fn load_wasm_gadgets(
     host: &mut crate::gadget_host::GadgetHost,
     console: &crate::console::Log,
-    source_registry: &crate::wasm::source_registry::GadgetSourceRegistry,
+    source_registry: &crate::gadget_source::source_registry::GadgetSourceRegistry,
     app_data_dir: &std::path::Path,
     resource_dir: Option<&std::path::Path>,
     prov_ctx: &crate::gadget_host::ProvisioningContext,
@@ -153,7 +153,7 @@ pub fn load_wasm_gadgets(
     let runtime: Arc<crate::wasm::runtime::WasmRuntime> =
         crate::wasm::runtime::WasmRuntime::new().context("create the WASM runtime")?;
 
-    let roots = crate::wasm::discovery::enumerate_search_roots(resource_dir, app_data_dir);
+    let roots = crate::gadget_source::discovery::enumerate_search_roots(resource_dir, app_data_dir);
 
     let mut loaded_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut count: usize = 0;
@@ -172,12 +172,12 @@ pub fn load_wasm_gadgets(
     );
 
     for (source_kind, root) in roots {
-        for path in crate::wasm::discovery::scan_gadget_entries(&root) {
+        for path in crate::gadget_source::discovery::scan_gadget_entries(&root) {
             // Open the source once. On any error — corrupt
             // archive, missing manifest, failing path guard —
             // log and move on so one broken gadget does not
             // prevent the rest from loading.
-            let source: Arc<dyn crate::wasm::source::GadgetSource + Send + Sync> =
+            let source: Arc<dyn crate::gadget_source::source::GadgetSource + Send + Sync> =
                 match open_gadget_source(&path) {
                     Ok(s) => s,
                     Err(e) => {
@@ -290,7 +290,7 @@ pub fn load_wasm_gadgets(
 /// How a gadget's prefixes relate to the bundled gadgets'.
 fn prefix_context_for(
     ctx: &GadgetLoadContext,
-    source_kind: crate::wasm::source::GadgetSourceKind,
+    source_kind: crate::gadget_source::source::GadgetSourceKind,
     gadget_id: &str,
 ) -> crate::wasm::manifest::prefix_rules::PrefixContext {
     use crate::wasm::manifest::prefix_rules::PrefixContext;
@@ -341,15 +341,16 @@ impl BundledGadgets {
 /// WASM compile in `WasmGadgetBridge::new`.
 fn open_gadget_source(
     path: &std::path::Path,
-) -> anyhow::Result<Arc<dyn crate::wasm::source::GadgetSource + Send + Sync>> {
+) -> anyhow::Result<Arc<dyn crate::gadget_source::source::GadgetSource + Send + Sync>> {
     if path.is_dir() {
         Ok(Arc::new(
-            crate::wasm::source::DirectorySource::open(path)
+            crate::gadget_source::source::DirectorySource::open(path)
                 .context("open the gadget directory")?,
         ))
     } else {
         Ok(Arc::new(
-            crate::wasm::source::ArchiveSource::open(path).context("open the gadget archive")?,
+            crate::gadget_source::source::ArchiveSource::open(path)
+                .context("open the gadget archive")?,
         ))
     }
 }
@@ -369,7 +370,7 @@ fn load_failure(
 fn log_loader_error(
     console: &crate::console::Log,
     path: &std::path::Path,
-    source_kind: crate::wasm::source::GadgetSourceKind,
+    source_kind: crate::gadget_source::source::GadgetSourceKind,
     error: &anyhow::Error,
 ) {
     crate::record!(
@@ -397,7 +398,7 @@ struct GadgetLoadContext<'a> {
     runtime: Arc<crate::wasm::runtime::WasmRuntime>,
     host: &'a mut crate::gadget_host::GadgetHost,
     console: &'a crate::console::Log,
-    source_registry: &'a crate::wasm::source_registry::GadgetSourceRegistry,
+    source_registry: &'a crate::gadget_source::source_registry::GadgetSourceRegistry,
     app_data_dir: &'a std::path::Path,
     prov_ctx: &'a crate::gadget_host::ProvisioningContext,
 }
@@ -408,7 +409,7 @@ impl<'a> GadgetLoadContext<'a> {
         runtime: Arc<crate::wasm::runtime::WasmRuntime>,
         host: &'a mut crate::gadget_host::GadgetHost,
         console: &'a crate::console::Log,
-        source_registry: &'a crate::wasm::source_registry::GadgetSourceRegistry,
+        source_registry: &'a crate::gadget_source::source_registry::GadgetSourceRegistry,
         app_data_dir: &'a std::path::Path,
         prov_ctx: &'a crate::gadget_host::ProvisioningContext,
     ) -> Self {
@@ -427,8 +428,8 @@ impl<'a> GadgetLoadContext<'a> {
 
 fn load_single_wasm_gadget(
     ctx: &mut GadgetLoadContext,
-    source: Arc<dyn crate::wasm::source::GadgetSource + Send + Sync>,
-    source_kind: crate::wasm::source::GadgetSourceKind,
+    source: Arc<dyn crate::gadget_source::source::GadgetSource + Send + Sync>,
+    source_kind: crate::gadget_source::source::GadgetSourceKind,
 ) -> anyhow::Result<String> {
     let gadget_id = source.manifest().gadget.id.as_str().to_string();
     let manifest = source.manifest().clone();

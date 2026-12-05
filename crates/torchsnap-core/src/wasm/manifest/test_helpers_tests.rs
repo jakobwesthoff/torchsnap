@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::wasm::source::{ArchiveSource, GadgetSource};
+use crate::gadget_source::source::{ArchiveSource, GadgetSource};
 
 #[test]
 fn archive_with_manifest_opens_with_the_given_identity() {

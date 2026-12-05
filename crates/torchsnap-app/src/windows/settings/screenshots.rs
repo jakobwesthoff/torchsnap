@@ -18,8 +18,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use torchsnap_core::control::host::BuildInfo;
+use torchsnap_core::gadget_source::source::GadgetSourceKind;
 use torchsnap_core::settings::page::{ChoiceOption, Item, Section, SettingsPage};
-use torchsnap_core::wasm::source::GadgetSourceKind;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 use torchsnap_ui::theme::Theme;

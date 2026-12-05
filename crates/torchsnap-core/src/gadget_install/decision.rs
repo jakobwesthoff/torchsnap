@@ -12,7 +12,7 @@
 use super::pending::{PendingChange, PendingChanges};
 use super::registered::{RegisteredGadgets, Registration};
 use crate::gadget_name::{ProtectedName, check_display_name, fixed_protected_names};
-use crate::wasm::manifest::Manifest;
+use torchsnap_gadget_manifest::Manifest;
 
 #[derive(Debug)]
 pub enum InstallDecision {

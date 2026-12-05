@@ -46,7 +46,7 @@ use super::runtime::instance::{GuestCallFailed, is_guest_call_failure};
 use super::runtime::lane::{Event, GadgetLane, LaneConfig, LaneError, LaneTarget, Queued};
 use super::runtime::requests::RequestTable;
 use super::runtime::{CachedComponent, SqlConfig, WasmGadgetInstance, WasmRuntime};
-use super::source::GadgetSource;
+use crate::gadget_source::source::GadgetSource;
 use crate::views::{EndReason, ViewSessions};
 
 // =========================================================

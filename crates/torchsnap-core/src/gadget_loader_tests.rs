@@ -7,6 +7,8 @@ use std::path::Path;
 use super::*;
 use crate::frecency::FrecencyStore;
 use crate::gadget_host::{GadgetHost, ProvisioningContext};
+use crate::gadget_source::source::GadgetSourceKind;
+use crate::gadget_source::source_registry::new_registry;
 use crate::host::testing::RecordingHost;
 use crate::icons::IconCache;
 use crate::network::website_metadata::WebsiteMetadataService;
@@ -14,8 +16,6 @@ use crate::settings::notifier::SettingsNotifier;
 use crate::settings::{FileSettingsStore, SettingsStore};
 use crate::test_support::{collecting_console, quiet_console};
 use crate::wasm::manifest::prefix_rules::PrefixContext;
-use crate::wasm::source::GadgetSourceKind;
-use crate::wasm::source_registry::new_registry;
 
 const MINIMAL_FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/minimal-gadget");
 

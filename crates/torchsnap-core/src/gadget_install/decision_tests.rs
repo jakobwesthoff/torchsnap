@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::wasm::manifest::{Manifest, api};
+use torchsnap_gadget_manifest::{Manifest, api};
 
 /// The manifest line of a gadget built for the minor after this host's.
 fn newer_api() -> String {
@@ -243,8 +243,8 @@ fn a_replaced_gadgets_new_name_is_what_counts() {
 
 #[test]
 fn the_names_of_bundled_gadgets_are_protected_too() {
+    use crate::gadget_source::source::{ArchiveSource, GadgetSource, GadgetSourceKind};
     use crate::wasm::manifest::test_helpers::archive_with_manifest;
-    use crate::wasm::source::{ArchiveSource, GadgetSource, GadgetSourceKind};
     use std::collections::HashMap;
     use std::sync::Arc;
 

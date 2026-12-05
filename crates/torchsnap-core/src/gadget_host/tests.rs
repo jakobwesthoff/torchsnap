@@ -205,11 +205,12 @@ fn greeting_entry() -> CatalogEntry {
 /// The committed catalog-gadget fixture, enabled: it publishes the same
 /// entry at enable.
 fn catalog_fixture(dir: &std::path::Path) -> crate::wasm::bridge::WasmGadgetBridge {
-    use crate::wasm::source::GadgetSource;
+    use crate::gadget_source::source::GadgetSource;
     let fixture =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalog-gadget");
-    let source: Arc<dyn GadgetSource + Send + Sync> =
-        Arc::new(crate::wasm::source::DirectorySource::open(&fixture).expect("open the fixture"));
+    let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
+        crate::gadget_source::source::DirectorySource::open(&fixture).expect("open the fixture"),
+    );
     let bridge = crate::wasm::bridge::WasmGadgetBridge::new(
         source.manifest().clone(),
         crate::wasm::runtime::WasmRuntime::new().expect("runtime"),

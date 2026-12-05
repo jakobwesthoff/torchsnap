@@ -10,9 +10,9 @@ use serde_json::json;
 
 use super::*;
 use crate::gadget_install::decision::{InstallDecision, VersionRelation};
-use crate::wasm::manifest::Manifest;
+use crate::gadget_source::source::{ArchiveSource, GadgetSource};
 use crate::wasm::manifest::test_helpers::archive_with_manifest;
-use crate::wasm::source::{ArchiveSource, GadgetSource};
+use torchsnap_gadget_manifest::Manifest;
 
 fn manifest(version: &str, extra: &str) -> Manifest {
     Manifest::parse(&format!(

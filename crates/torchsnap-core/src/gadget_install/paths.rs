@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::wasm::manifest::validate_gadget_id;
+use torchsnap_gadget_manifest::validate_gadget_id;
 
 pub const UNINSTALL_MARKER_SUFFIX: &str = ".uninstall";
 const ARCHIVE_SUFFIX: &str = ".torchsnap";

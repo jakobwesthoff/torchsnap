@@ -36,9 +36,9 @@ use globset::Glob;
 use regex::Regex;
 use thiserror::Error;
 
-use super::manifest::{ArgvConstraint, CommandPermissionDef};
 use super::path_safety::{self, PathError};
 use crate::paths::{PathResolver, ResolveError};
+use torchsnap_gadget_manifest::{ArgvConstraint, CommandPermissionDef};
 
 // =========================================================
 // Compiled rule representation

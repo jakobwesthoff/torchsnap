@@ -12,11 +12,11 @@
 //! driven directly instead.
 
 use super::*;
+use crate::gadget_source::source::DirectorySource;
 use crate::test_support::{collecting_console, quiet_console};
 use crate::wasm::runtime::WasmRuntime;
 use crate::wasm::runtime::lane::{Event, Queued};
 use crate::wasm::runtime::requests::Stamp;
-use crate::wasm::source::DirectorySource;
 use torchsnap_gadget_ui::Effect;
 
 pub(super) const FIXTURE_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");

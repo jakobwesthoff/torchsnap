@@ -250,7 +250,7 @@ impl WasmGadgetInstance {
     /// by the bridge at `enable()`.
     pub fn set_gadget_source(
         &self,
-        source: std::sync::Arc<dyn crate::wasm::source::GadgetSource + Send + Sync>,
+        source: std::sync::Arc<dyn crate::gadget_source::source::GadgetSource + Send + Sync>,
     ) {
         self.with_state_mut(|state| state.gadget_source = Some(source));
     }

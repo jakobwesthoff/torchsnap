@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use torchsnap_core::commands::types::{self as core_types, Effect, ResultSource, Slot};
 use torchsnap_core::error::SharedError;
 use torchsnap_core::gadget_host::GadgetHost;
+use torchsnap_core::gadget_source::source_registry::GadgetSourceRegistry;
 use torchsnap_core::host::HostServices;
 use torchsnap_core::icons::IconCache;
 use torchsnap_core::network::website_metadata::favicon_store::FaviconStore;
@@ -23,7 +24,6 @@ use torchsnap_core::network::website_metadata::favicon_url::{
     HOST_FAVICON_SCHEME, parse_host_favicon_url,
 };
 use torchsnap_core::sinks::{ResultSink, SinkClosed};
-use torchsnap_core::wasm::source_registry::GadgetSourceRegistry;
 use torchsnap_core::{image_pool, runtime};
 
 use torchsnap_core::views::{self as core_views, OpenRefused, SessionId, UiEvent};

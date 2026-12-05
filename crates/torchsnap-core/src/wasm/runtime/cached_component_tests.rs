@@ -10,7 +10,7 @@ fn test_runtime() -> Arc<WasmRuntime> {
 }
 
 fn minimal_source() -> Arc<dyn GadgetSource + Send + Sync> {
-    use crate::wasm::source::DirectorySource;
+    use crate::gadget_source::source::DirectorySource;
     let fixture_root =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/minimal-gadget");
     Arc::new(DirectorySource::open(fixture_root).expect("open minimal fixture"))
@@ -507,7 +507,7 @@ fn a_corrupt_cache_writes_a_warn_record_about_the_gadget() {
 /// A gadget directory whose component is not valid WASM, built
 /// from the minimal fixture's manifest.
 fn invalid_component_source(root: &Path) -> Arc<dyn GadgetSource + Send + Sync> {
-    use crate::wasm::source::DirectorySource;
+    use crate::gadget_source::source::DirectorySource;
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/minimal-gadget");
     let gadget_dir = root.join("invalid-gadget");
     std::fs::create_dir_all(&gadget_dir).expect("create gadget dir");

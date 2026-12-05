@@ -10,8 +10,8 @@ use bindings::torchsnap::host::assets::{AssetsError as Wit, Host};
 use super::super::test_support::{OP, failures, state_with_console};
 use super::*;
 use crate::console::Collector;
+use crate::gadget_source::source::{DirectorySource, GadgetSource};
 use crate::wasm::manifest::Manifest;
-use crate::wasm::source::{DirectorySource, GadgetSource};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
 

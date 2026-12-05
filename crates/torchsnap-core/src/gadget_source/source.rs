@@ -29,8 +29,8 @@ use anyhow::Context as _;
 
 use crate::fs_read::{self, FileReadError};
 
-use super::manifest::Manifest;
 use super::path_safety::{self, PathError};
+use torchsnap_gadget_manifest::Manifest;
 
 /// The lexical guard for every gadget-relative path, shared with the
 /// manifest checks (`torchsnap_gadget_manifest::gadget_path`).

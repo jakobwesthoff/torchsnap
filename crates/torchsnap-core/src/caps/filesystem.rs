@@ -35,7 +35,7 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 
 use crate::fs_read::{self, FileReadError};
 use crate::paths::PathResolver;
-use crate::wasm::manifest::PermissionError;
+use torchsnap_gadget_manifest::PermissionError;
 
 // =========================================================
 // Error type

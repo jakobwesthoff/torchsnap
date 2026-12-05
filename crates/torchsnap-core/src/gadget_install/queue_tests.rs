@@ -8,10 +8,10 @@ use crate::gadget_install::paths::InstallPaths;
 use crate::gadget_install::registered::{RegisteredGadgets, Registration};
 use crate::gadget_install::review::ReviewAction;
 use crate::gadget_install::staging::StagingArea;
+use crate::gadget_source::source::{ArchiveSource, GadgetSource};
 use crate::wasm::manifest::test_helpers::{
     archive_with_manifest, write_archive, write_archive_without_manifest,
 };
-use crate::wasm::source::{ArchiveSource, GadgetSource};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 

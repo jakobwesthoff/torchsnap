@@ -449,8 +449,8 @@ fn icons_keep_what_the_ui_can_draw() {
 
 use std::sync::Arc;
 
-use torchsnap_core::wasm::source::{DirectorySource, GadgetSource};
-use torchsnap_core::wasm::source_registry::new_registry;
+use torchsnap_core::gadget_source::source::{DirectorySource, GadgetSource};
+use torchsnap_core::gadget_source::source_registry::new_registry;
 
 fn encoded(side: u32, format: image::ImageFormat) -> Vec<u8> {
     let image = image::RgbaImage::from_pixel(side, side, image::Rgba([10, 20, 30, 255]));
@@ -672,8 +672,8 @@ fn a_gadget_icon_file_is_read_under_the_icon_size_limit() {
 
 #[test]
 fn a_gadget_icon_entry_that_declares_an_absurd_size_gives_none_without_panicking() {
+    use torchsnap_core::gadget_source::source::ArchiveSource;
     use torchsnap_core::wasm::manifest::test_helpers::write_archive_declaring;
-    use torchsnap_core::wasm::source::ArchiveSource;
 
     let fixture = fixture(&[]);
     let png = encoded(8, image::ImageFormat::Png);
@@ -825,10 +825,10 @@ use torchsnap_core::commands::types::{
 };
 use torchsnap_core::frecency::FrecencyStore;
 use torchsnap_core::gadget_host::ProvisioningContext;
+use torchsnap_core::gadget_source::source::GadgetSourceKind;
 use torchsnap_core::gadgets::{ErasedSearch, Gadget};
 use torchsnap_core::network::website_metadata::WebsiteMetadataService;
 use torchsnap_core::settings::notifier::SettingsNotifier;
-use torchsnap_core::wasm::source::GadgetSourceKind;
 
 /// A gadget with one entry whose action succeeds or fails as its
 /// command says.
@@ -941,7 +941,7 @@ fn launcher_over<G: Gadget + 'static>(
         services,
         metadata.favicon_store(),
         icon_cache,
-        torchsnap_core::wasm::source_registry::new_registry(),
+        torchsnap_core::gadget_source::source_registry::new_registry(),
     );
     runtime::block_on(host.search(query, sink));
     (launcher, dir)

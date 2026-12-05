@@ -12,7 +12,7 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
 use torchsnap_core::gadget_host::LoadFailure;
-use torchsnap_core::wasm::source::GadgetSourceKind;
+use torchsnap_core::gadget_source::source::GadgetSourceKind;
 
 use gpui::{App, AppContext as _, Entity};
 

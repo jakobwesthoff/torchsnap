@@ -12,8 +12,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::wasm::manifest::Manifest;
-use crate::wasm::source::{GadgetSource, GadgetSourceKind};
+use crate::gadget_source::source::{GadgetSource, GadgetSourceKind};
+use torchsnap_gadget_manifest::Manifest;
 
 /// How a gadget id was registered at startup.
 #[derive(Debug, Clone)]

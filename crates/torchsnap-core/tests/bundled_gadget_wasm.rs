@@ -44,6 +44,7 @@ use torchsnap_core::caps::{
 };
 use torchsnap_core::console::Collector;
 use torchsnap_core::frecency::{FrecencyStore, GadgetFrecency};
+use torchsnap_core::gadget_source::source::{ArchiveSource, DirectorySource, GadgetSource};
 use torchsnap_core::gadgets::{Gadget, SettingsActionReply, StatLine};
 use torchsnap_core::host::{HostError, OpenLimit};
 use torchsnap_core::network::website_metadata::WebsiteMetadataService;
@@ -54,7 +55,6 @@ use torchsnap_core::settings::{FileSettingsStore, GadgetSettings, SettingsInit, 
 use torchsnap_core::wasm::bridge::WasmGadgetBridge;
 use torchsnap_core::wasm::manifest::Manifest;
 use torchsnap_core::wasm::runtime::WasmRuntime;
-use torchsnap_core::wasm::source::{ArchiveSource, DirectorySource, GadgetSource};
 
 // =========================================================
 // Locating the built gadget

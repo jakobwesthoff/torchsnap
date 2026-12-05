@@ -12,8 +12,8 @@
 // confined to the gadget root.
 // =========================================================
 
+use crate::gadget_source::source;
 use crate::wasm::bindings;
-use crate::wasm::source;
 
 use super::super::GadgetState;
 

@@ -11,7 +11,7 @@ const LIMIT: Duration = Duration::from_secs(10);
 fn roomy() -> StatementBounds {
     StatementBounds {
         deadline: Instant::now() + LIMIT,
-        max_result_bytes: crate::wasm::runtime::host::sql::MAX_RESULT_BYTES,
+        max_result_bytes: torchsnap_gadget_ui::limits::SQL_RESULT_BYTES,
         abort: None,
     }
 }

@@ -13,10 +13,10 @@ use std::collections::BTreeMap;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use torchsnap_core::gadget_host::LoadFailure;
+use torchsnap_core::gadget_source::source::GadgetSourceKind;
 use torchsnap_core::gadgets::{PrefixClaim, SettingsActionReply, StatLine};
 use torchsnap_core::settings::page::SettingsPage;
 use torchsnap_core::wasm::manifest::{GadgetIcon, PermissionsDef};
-use torchsnap_core::wasm::source::GadgetSourceKind;
 
 use super::PortError;
 

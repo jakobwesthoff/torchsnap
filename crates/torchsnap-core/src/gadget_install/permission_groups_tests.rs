@@ -5,7 +5,7 @@
 use super::*;
 use crate::gadget_install::decision::InstallDecision;
 use crate::gadget_install::review::{EnvRule, build_review};
-use crate::wasm::manifest::Manifest;
+use torchsnap_gadget_manifest::Manifest;
 
 fn item(permission: Permission, severity: Severity, change: Change) -> PermissionItem {
     PermissionItem {

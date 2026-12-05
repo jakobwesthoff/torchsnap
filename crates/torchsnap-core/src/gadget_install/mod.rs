@@ -98,8 +98,8 @@ use decision::{
 };
 use pending::PendingChange;
 
-use crate::wasm::manifest::validate_gadget_id;
-use crate::wasm::source::{ArchiveSource, GadgetSource};
+use crate::gadget_source::source::{ArchiveSource, GadgetSource};
+use torchsnap_gadget_manifest::validate_gadget_id;
 
 // =========================================================
 // Response types
@@ -503,7 +503,7 @@ fn restored_version(
 fn manifest_on_disk(
     paths: &InstallPaths,
     gadget_id: &str,
-) -> anyhow::Result<crate::wasm::manifest::Manifest> {
+) -> anyhow::Result<torchsnap_gadget_manifest::Manifest> {
     Ok(ArchiveSource::open(paths.archive(gadget_id))
         .context("read the restored archive")?
         .manifest()

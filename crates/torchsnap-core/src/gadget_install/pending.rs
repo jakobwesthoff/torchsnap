@@ -35,7 +35,7 @@
 
 use std::collections::HashMap;
 
-use crate::wasm::manifest::Manifest;
+use torchsnap_gadget_manifest::Manifest;
 
 #[derive(Debug, Clone)]
 pub enum PendingChange {

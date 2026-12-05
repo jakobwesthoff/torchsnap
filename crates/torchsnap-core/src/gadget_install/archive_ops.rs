@@ -16,7 +16,7 @@ use super::paths::{BACKUP_SUFFIX, InstallPaths, UNINSTALL_MARKER_SUFFIX};
 use super::store::strip_gadget_settings;
 use crate::frecency::FrecencyStore;
 use crate::settings::store::SettingsStore;
-use crate::wasm::manifest::validate_gadget_id;
+use torchsnap_gadget_manifest::validate_gadget_id;
 
 /// Whether `path` is an entry on disk, a link whose target is gone
 /// included. Discovery and every move or removal here act on the entry

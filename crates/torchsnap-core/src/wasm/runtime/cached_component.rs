@@ -35,7 +35,7 @@ use super::WasmGadgetInstance;
 use super::engine::WasmRuntime;
 use crate::console::{Level, Log, Operation};
 use crate::gadget_contract::GadgetMessage;
-use crate::wasm::source::GadgetSource;
+use crate::gadget_source::source::GadgetSource;
 
 /// Disk-backed compiled component with lazy acquire/release.
 ///

@@ -10,8 +10,8 @@ use super::super::http::TARGET as HTTP_TARGET;
 use super::*;
 use crate::caps::{CommandCap, HttpCap};
 use crate::console::{Collector, FileRecord, Level};
+use crate::gadget_source::argv_matcher::{CompiledArgvConstraint, CompiledCommandRule};
 use crate::test_support::FakeClock;
-use crate::wasm::argv_matcher::{CompiledArgvConstraint, CompiledCommandRule};
 use crate::wasm::bindings::torchsnap::host::command::{CommandOptions, Host as CommandHost};
 use crate::wasm::bindings::torchsnap::host::http::{
     Host as HttpHost, HttpMethod as WitMethod, HttpRequest,
@@ -324,7 +324,7 @@ fn a_start_refusal_arrives_typed_for_stdin_over_the_rules_bound() {
                 argv: vec![],
                 cwd: None,
                 env: vec![],
-                bounds: crate::wasm::argv_matcher::RuleBounds {
+                bounds: crate::gadget_source::argv_matcher::RuleBounds {
                     max_stdin_bytes: Some(4),
                     ..Default::default()
                 },

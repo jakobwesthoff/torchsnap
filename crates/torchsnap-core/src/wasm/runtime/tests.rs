@@ -667,9 +667,9 @@ fn test_caps() -> Arc<crate::caps::ProvisionedCaps> {
 
 fn make_gadget_source_dir() -> (
     tempfile::TempDir,
-    Arc<dyn super::super::source::GadgetSource + Send + Sync>,
+    Arc<dyn crate::gadget_source::source::GadgetSource + Send + Sync>,
 ) {
-    use super::super::source::DirectorySource;
+    use crate::gadget_source::source::DirectorySource;
 
     let dir = tempfile::tempdir().expect("tempdir");
     let root = dir.path();
@@ -692,13 +692,13 @@ icon = "heroicons:beaker"
     std::fs::create_dir_all(root.join("data")).expect("mkdir data");
     std::fs::write(root.join("data/payload.bin"), [0u8, 1, 2, 3, 255]).expect("write payload");
 
-    let src: Arc<dyn super::super::source::GadgetSource + Send + Sync> =
+    let src: Arc<dyn crate::gadget_source::source::GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(root).expect("open"));
     (dir, src)
 }
 
 fn state_with_source(
-    src: Arc<dyn super::super::source::GadgetSource + Send + Sync>,
+    src: Arc<dyn crate::gadget_source::source::GadgetSource + Send + Sync>,
 ) -> GadgetState {
     GadgetState {
         gadget_source: Some(src),
@@ -709,7 +709,7 @@ fn state_with_source(
 /// An archive whose entry `damaged.txt` has a broken local header, so
 /// the central directory still lists it but opening it fails.
 fn state_with_damaged_archive() -> (tempfile::TempDir, GadgetState) {
-    use super::super::source::ArchiveSource;
+    use crate::gadget_source::source::ArchiveSource;
 
     let manifest = r#"
 [gadget]
@@ -733,7 +733,7 @@ icon = "heroicons:beaker"
     bytes[name_at - 30..name_at - 26].copy_from_slice(b"XXXX");
     std::fs::write(&path, bytes).expect("write the damaged archive");
 
-    let source: Arc<dyn super::super::source::GadgetSource + Send + Sync> =
+    let source: Arc<dyn crate::gadget_source::source::GadgetSource + Send + Sync> =
         Arc::new(ArchiveSource::open(&path).expect("the manifest is intact"));
     (dir, state_with_source(source))
 }
@@ -984,8 +984,8 @@ fn compile_assets_fixture() -> (Arc<WasmRuntime>, WasmGadgetInstance) {
 /// does in production: `DirectorySource::open` on the gadget
 /// root, wrapped in an `Arc`, then stashed on the instance
 /// via `set_gadget_source`.
-fn assets_fixture_source() -> Arc<dyn super::super::source::GadgetSource + Send + Sync> {
-    use super::super::source::DirectorySource;
+fn assets_fixture_source() -> Arc<dyn crate::gadget_source::source::GadgetSource + Send + Sync> {
+    use crate::gadget_source::source::DirectorySource;
     let fixture_root =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/assets-gadget");
     Arc::new(DirectorySource::open(fixture_root).expect("open assets fixture"))

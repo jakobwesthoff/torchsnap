@@ -13,7 +13,13 @@ use std::path::{Path, PathBuf};
 /// `gadget_host/` only `mod.rs` counts: its lifecycle and settings
 /// dispatch files hold host code that logs through `log` like the rest
 /// of core.
-const HANDLE_PATHS: &[&str] = &["wasm", "gadget_loader.rs", "gadget_host/mod.rs", "caps"];
+const HANDLE_PATHS: &[&str] = &[
+    "wasm",
+    "gadget_loader.rs",
+    "gadget_host/mod.rs",
+    "gadget_source",
+    "caps",
+];
 
 fn rust_files(path: &Path, files: &mut Vec<PathBuf>) {
     if path.is_dir() {

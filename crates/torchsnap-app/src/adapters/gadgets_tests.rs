@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use anyhow::Context as _;
-use torchsnap_core::wasm::source::DirectorySource;
+use torchsnap_core::gadget_source::source::DirectorySource;
 
 use super::*;
 
@@ -106,8 +106,8 @@ fn the_icon_file_is_read_under_the_icon_size_limit() {
 
 #[test]
 fn an_icon_entry_that_declares_an_absurd_size_is_read_without_panicking() {
+    use torchsnap_core::gadget_source::source::ArchiveSource;
     use torchsnap_core::wasm::manifest::test_helpers::write_archive_declaring;
-    use torchsnap_core::wasm::source::ArchiveSource;
 
     let manifest = r#"
             [gadget]
@@ -202,7 +202,7 @@ fn the_port_reads_by_gadget_id_and_knows_no_other() {
     let dir = gadget_dir("icon.png", &[("icon.png", b"picture")]);
     let source: Arc<dyn GadgetSource> =
         Arc::new(DirectorySource::open(dir.path()).expect("the gadget opens"));
-    let registry = torchsnap_core::wasm::source_registry::new_registry();
+    let registry = torchsnap_core::gadget_source::source_registry::new_registry();
     registry
         .write()
         .expect("nothing else holds the registry")
@@ -365,7 +365,7 @@ fn host_fixture() -> HostFixture {
     host.initialize_and_start(context);
     let port = CoreGadgets::new(
         Arc::new(host),
-        torchsnap_core::wasm::source_registry::new_registry(),
+        torchsnap_core::gadget_source::source_registry::new_registry(),
         events,
     );
     HostFixture {

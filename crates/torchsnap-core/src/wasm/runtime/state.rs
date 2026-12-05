@@ -46,7 +46,8 @@ pub struct GadgetState {
     /// Gadget source for asset resolution. Set by the bridge in
     /// enable(), cleared in clear_caps(). Lives here (not on
     /// caps) because it's a WASM bridge concern, not a capability.
-    pub(crate) gadget_source: Option<Arc<dyn crate::wasm::source::GadgetSource + Send + Sync>>,
+    pub(crate) gadget_source:
+        Option<Arc<dyn crate::gadget_source::source::GadgetSource + Send + Sync>>,
     /// This instance's connection to the gadget's database, opened from
     /// the SQL cap by the bridge before the guest's `enable()` and closed
     /// in `clear_caps()`. Each instance has its own, so a transaction one

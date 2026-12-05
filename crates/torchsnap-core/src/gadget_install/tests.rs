@@ -4,8 +4,8 @@
 
 use super::*;
 use crate::gadget_install::registered::Registration;
-use crate::wasm::manifest::Manifest;
 use crate::wasm::manifest::test_helpers::{archive_with_manifest, write_archive_without_manifest};
+use torchsnap_gadget_manifest::Manifest;
 
 fn temp_paths() -> (tempfile::TempDir, InstallPaths) {
     let root = tempfile::tempdir().expect("create temp app data dir");

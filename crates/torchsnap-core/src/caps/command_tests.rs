@@ -954,7 +954,7 @@ fn overrides_replace_existing_env_vars() {
 /// `declaration` (TOML table body), compiled for a gadget laid out
 /// below `root`.
 fn env_cap(root: &std::path::Path, declaration: &str) -> CommandCap {
-    let manifest = crate::wasm::manifest::Manifest::parse(&format!(
+    let manifest = torchsnap_gadget_manifest::Manifest::parse(&format!(
         r#"
             [gadget]
             id = "env"
@@ -1146,7 +1146,7 @@ fn cap_from_rule(
     body: &str,
     paths: &crate::paths::GadgetPaths,
 ) -> anyhow::Result<CommandCap> {
-    let manifest = crate::wasm::manifest::Manifest::parse(&format!(
+    let manifest = torchsnap_gadget_manifest::Manifest::parse(&format!(
         r#"
             [gadget]
             id = "w"
@@ -1845,7 +1845,7 @@ const AWAKE_START_SCRIPT: &str = "tell application \"Amphetamine\" to start new 
 
 #[test]
 fn awake_manifest_compiles_into_a_command_cap() {
-    let manifest = crate::wasm::manifest::Manifest::parse(include_str!(
+    let manifest = torchsnap_gadget_manifest::Manifest::parse(include_str!(
         "../../../../gadgets/awake/manifest.toml"
     ))
     .expect("awake's manifest parses");
@@ -1885,8 +1885,8 @@ async fn osascript_runs_by_name_in_the_command_environment() {
     let rule = CommandPermissionDef {
         binary: "osascript".into(),
         argv: vec![
-            crate::wasm::manifest::ArgvConstraint::Literal { value: "-e".into() },
-            crate::wasm::manifest::ArgvConstraint::Literal {
+            torchsnap_gadget_manifest::ArgvConstraint::Literal { value: "-e".into() },
+            torchsnap_gadget_manifest::ArgvConstraint::Literal {
                 value: "return \"ok\"".into(),
             },
         ],
@@ -2004,7 +2004,7 @@ async fn a_guest_cwd_outside_the_rule_root_keeps_the_path_error_and_its_text() {
         .expect_err("outside the root");
 
     assert!(
-        crate::error::find_source::<crate::wasm::path_safety::PathError>(&error).is_some(),
+        crate::error::find_source::<crate::gadget_source::path_safety::PathError>(&error).is_some(),
         "{error:?} has no PathError among its sources"
     );
     // The start refusal the gadget reads is `start-error.permission-denied`

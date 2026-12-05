@@ -13,12 +13,12 @@ use futures::{FutureExt as _, StreamExt as _};
 use tokio::sync::broadcast;
 use torchsnap_core::error::SharedError;
 use torchsnap_core::gadget_host::{GadgetHost, LoadFailure};
+use torchsnap_core::gadget_source::source::{GadgetSource, GadgetSourceKind};
+use torchsnap_core::gadget_source::source_registry::GadgetSourceRegistry;
 use torchsnap_core::gadgets::{self, GadgetMetadata, PrefixClaim, SettingsActionReply, StatLine};
 use torchsnap_core::host::HostEvent;
 use torchsnap_core::settings::page::SettingsPage;
 use torchsnap_core::wasm::manifest::{GadgetIcon, Manifest};
-use torchsnap_core::wasm::source::{GadgetSource, GadgetSourceKind};
-use torchsnap_core::wasm::source_registry::GadgetSourceRegistry;
 
 use crate::bridge::pump::{self, Broadcast};
 use crate::ports::PortError;

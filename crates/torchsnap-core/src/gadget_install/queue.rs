@@ -41,7 +41,7 @@ use super::review::{InstallReview, build_review};
 use super::staging::{StagedArchive, StagingArea};
 use super::{GadgetInstaller, InstalledGadgetInfo, install_staged};
 use crate::paths::{GadgetPaths, PlatformPaths};
-use crate::wasm::manifest::Manifest;
+use torchsnap_gadget_manifest::Manifest;
 
 pub type RequestId = String;
 

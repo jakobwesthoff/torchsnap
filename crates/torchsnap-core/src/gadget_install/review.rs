@@ -20,8 +20,8 @@ use serde::Serialize;
 
 use super::decision::{InstallDecision, VersionRelation};
 use super::provenance::Provenance;
-use crate::wasm::manifest::{ArgvConstraint, Manifest, PermissionsDef};
-use crate::wasm::source::GadgetSource;
+use crate::gadget_source::source::GadgetSource;
+use torchsnap_gadget_manifest::{ArgvConstraint, Manifest, PermissionsDef};
 
 // =========================================================
 // Permissions

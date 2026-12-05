@@ -48,7 +48,7 @@ use torchsnap_core::platform::settings_discovery::{
 use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_core::settings::{FileSettingsStore, SettingsInit, SettingsStore};
 use torchsnap_core::sinks::SinkClosed;
-use torchsnap_core::{control, gadget_loader, runtime, wasm};
+use torchsnap_core::{control, gadget_loader, gadget_source, runtime};
 
 /// The discoveries of a process without a desktop: they find nothing.
 struct NoDesktop;
@@ -340,7 +340,7 @@ fn main() -> anyhow::Result<()> {
         metadata_service,
     };
     gadget_loader::register_builtin_gadgets(&mut host, &context, NoDesktop, NoDesktop);
-    let source_registry = wasm::source_registry::new_registry();
+    let source_registry = gadget_source::source_registry::new_registry();
     let loaded = gadget_loader::load_wasm_gadgets(
         &mut host,
         &Collector::new(false).log(),

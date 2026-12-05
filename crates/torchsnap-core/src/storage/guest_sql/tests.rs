@@ -1937,7 +1937,7 @@ fn a_migration_statement_past_the_migration_instruction_limit_says_it_is_too_lar
 fn a_migration_takes_sql_as_long_as_the_largest_migration_file() {
     assert_eq!(
         u64::try_from(torchsnap_gadget_sql::limits::MAX_MIGRATION_SQL_BYTES),
-        Ok(crate::wasm::source::MAX_ASSET_BYTES)
+        Ok(crate::gadget_source::source::MAX_ASSET_BYTES)
     );
 }
 

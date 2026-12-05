@@ -30,7 +30,7 @@ use torchsnap_core::settings::keys::{self, SettingKey as _, WebsiteMetadataCache
 use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_core::settings::{FileSettingsStore, Recovered, SettingsInit, SettingsStore};
 use torchsnap_core::welcome::{SEEN_REVISION_KEY, WELCOME_REVISION};
-use torchsnap_core::{control, gadget_loader, runtime, wasm};
+use torchsnap_core::{control, gadget_loader, gadget_source, runtime};
 use torchsnap_platform::{Platform, ResourceName, Resources};
 
 use super::console::{ConsoleHandle, CoreConsole, EarlyConsole};
@@ -352,7 +352,7 @@ pub fn start(
         metadata_service: Arc::clone(&metadata_service),
     };
     gadget_loader::register_builtin_gadgets(&mut host, &context, app_discovery, settings_discovery);
-    let source_registry = wasm::source_registry::new_registry();
+    let source_registry = gadget_source::source_registry::new_registry();
     if let Err(error) = gadget_loader::load_wasm_gadgets(
         &mut host,
         &collector.log(),
