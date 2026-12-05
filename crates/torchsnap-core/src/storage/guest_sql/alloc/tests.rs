@@ -217,6 +217,307 @@ fn the_probe_sees_an_option_this_build_has() {
 }
 
 // =========================================================
+// Hooks called directly
+// =========================================================
+
+#[test]
+fn a_negative_size_is_refused_by_malloc_and_realloc() {
+    // SAFETY: the size is refused before any pointer is read.
+    let (malloced, realloced) = unsafe { (x_malloc(-1), x_realloc(std::ptr::null_mut(), -1)) };
+
+    assert!(malloced.is_null());
+    assert!(realloced.is_null());
+}
+
+#[test]
+fn freeing_a_null_pointer_changes_no_charge() {
+    let owner = Owner::new(1 << 20);
+    let block = as_owner(&owner, || malloc(1000)).expect("the block fits");
+    let held = owner.used();
+
+    // SAFETY: free of null is a no-op for the wrapper.
+    unsafe { x_free(std::ptr::null_mut()) };
+
+    assert_eq!(owner.used(), held);
+    free(block);
+    assert_eq!(owner.used(), 0);
+}
+
+#[test]
+fn the_size_of_a_null_pointer_is_zero() {
+    // SAFETY: a null pointer is answered before the header is read.
+    assert_eq!(unsafe { x_size(std::ptr::null_mut()) }, 0);
+}
+
+/// A charge races with others on the same owner. Every thread retries when
+/// another one got in between its read and its swap, so nothing is lost
+/// and nothing is refused below the budget.
+#[test]
+fn threads_charging_one_owner_together_lose_no_charge() {
+    const THREADS: usize = 8;
+    const CHARGES: usize = 50_000;
+    let owner = Owner::new(usize::MAX);
+
+    std::thread::scope(|scope| {
+        for _ in 0..THREADS {
+            scope.spawn(|| {
+                for _ in 0..CHARGES {
+                    assert!(owner.charge(3));
+                }
+            });
+        }
+    });
+
+    assert_eq!(owner.used(), THREADS * CHARGES * 3);
+    assert_eq!(owner.refusals(), 0);
+}
+
+// =========================================================
+// Base allocators of their own, in a process each
+//
+// The base allocator is read once per process, so a test that gives the
+// wrapper a different one runs in a process of its own. Nothing here
+// installs the wrapper into SQLite except the test that must.
+// =========================================================
+
+/// Set in the child process of [`in_a_process_of_its_own`].
+const CHILD: &str = "TORCHSNAP_ALLOC_CHILD";
+
+/// Runs `scenario` in a child process that runs only the test `name` of
+/// this module, and fails when the child fails or did not run it.
+fn in_a_process_of_its_own(name: &str, scenario: impl FnOnce()) {
+    if std::env::var_os(CHILD).is_some() {
+        scenario();
+        return;
+    }
+    let module = module_path!()
+        .split_once("::")
+        .expect("the module path starts with the crate")
+        .1;
+    let output = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+        .args(["--exact", &format!("{module}::{name}"), "--test-threads=1"])
+        .env(CHILD, "1")
+        .output()
+        .expect("the child runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "the child failed: {}\n{stdout}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// SQLite's own allocator, as SQLite hands it out before anything is
+/// installed.
+fn sqlite_defaults() -> ffi::sqlite3_mem_methods {
+    let mut methods = std::mem::MaybeUninit::<ffi::sqlite3_mem_methods>::zeroed();
+    // SAFETY: GETMALLOC fills the struct; SQLite is not initialized in the
+    // child, or the call reports it.
+    let read = unsafe { ffi::sqlite3_config(ffi::SQLITE_CONFIG_GETMALLOC, methods.as_mut_ptr()) };
+    assert_eq!(read, ffi::SQLITE_OK);
+    // SAFETY: GETMALLOC succeeded and filled every field.
+    unsafe { methods.assume_init() }
+}
+
+static DEFAULTS: OnceLock<Base> = OnceLock::new();
+static FAIL_MALLOC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static FAIL_REALLOC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SHUTDOWNS: AtomicUsize = AtomicUsize::new(0);
+
+fn defaults() -> &'static ffi::sqlite3_mem_methods {
+    &DEFAULTS.get().expect("set before the wrapper runs").0
+}
+
+unsafe extern "C" fn failing_malloc(n: c_int) -> *mut c_void {
+    if FAIL_MALLOC.load(Ordering::SeqCst) {
+        return std::ptr::null_mut();
+    }
+    let forward = defaults().xMalloc.expect("SQLite's allocator allocates");
+    // SAFETY: SQLite's own allocator, asked as the wrapper asks it.
+    unsafe { forward(n) }
+}
+
+unsafe extern "C" fn failing_realloc(block: *mut c_void, n: c_int) -> *mut c_void {
+    if FAIL_REALLOC.load(Ordering::SeqCst) {
+        return std::ptr::null_mut();
+    }
+    let forward = defaults().xRealloc.expect("SQLite's allocator reallocates");
+    // SAFETY: SQLite's own allocator, asked as the wrapper asks it.
+    unsafe { forward(block, n) }
+}
+
+unsafe extern "C" fn counting_shutdown(_: *mut c_void) {
+    SHUTDOWNS.fetch_add(1, Ordering::SeqCst);
+}
+
+unsafe extern "C" fn failing_init(_: *mut c_void) -> c_int {
+    ffi::SQLITE_ERROR
+}
+
+/// Makes SQLite's allocator the base of the wrapper, with the hooks the
+/// tests switch: `malloc` and `realloc` fail while their flag is set, and
+/// `shutdown` is counted.
+fn use_a_switchable_base() {
+    let own = sqlite_defaults();
+    let init = own.xInit.expect("SQLite's allocator has a setup");
+    // SAFETY: SQLite's own setup with its own data, which SQLite runs
+    // itself before first use.
+    assert_eq!(unsafe { init(own.pAppData) }, ffi::SQLITE_OK);
+    let switchable = ffi::sqlite3_mem_methods {
+        xMalloc: Some(failing_malloc),
+        xRealloc: Some(failing_realloc),
+        xShutdown: Some(counting_shutdown),
+        ..own
+    };
+    assert!(DEFAULTS.set(Base(own)).is_ok());
+    assert!(BASE.set(Base(switchable)).is_ok());
+}
+
+#[test]
+fn a_base_allocator_that_fails_leaves_the_owner_charged_for_nothing() {
+    in_a_process_of_its_own(
+        "a_base_allocator_that_fails_leaves_the_owner_charged_for_nothing",
+        || {
+            use_a_switchable_base();
+            let owner = Owner::new(1 << 20);
+            let _charge = charge_thread_to(Arc::clone(&owner));
+
+            FAIL_MALLOC.store(true, Ordering::SeqCst);
+            // SAFETY: the wrapper allocates through the switchable base.
+            let refused = unsafe { x_malloc(100) };
+            FAIL_MALLOC.store(false, Ordering::SeqCst);
+            assert!(refused.is_null());
+            assert_eq!(owner.used(), 0, "the block was charged before it failed");
+            assert_eq!(owner.refusals(), 0, "the budget refused nothing");
+
+            // SAFETY: as above.
+            let block = unsafe { x_malloc(100) };
+            assert!(!block.is_null());
+            let held = owner.used();
+            assert!(held >= 100 + HEADER);
+            // SAFETY: the block has 100 bytes.
+            unsafe { std::ptr::write_bytes(block.cast::<u8>(), 9, 100) };
+
+            FAIL_REALLOC.store(true, Ordering::SeqCst);
+            // SAFETY: the block came from the wrapper.
+            let grown = unsafe { x_realloc(block, 5000) };
+            FAIL_REALLOC.store(false, Ordering::SeqCst);
+            assert!(grown.is_null());
+            assert_eq!(owner.used(), held, "the growth was charged but not undone");
+            // SAFETY: a failed realloc leaves the block in place.
+            let kept = unsafe { std::slice::from_raw_parts(block.cast::<u8>(), 100) };
+            assert!(kept.iter().all(|byte| *byte == 9));
+
+            // SAFETY: the block came from the wrapper and is freed once.
+            unsafe { x_free(block) };
+            assert_eq!(owner.used(), 0);
+        },
+    );
+}
+
+#[test]
+fn the_shutdown_of_the_wrapper_runs_the_shutdown_of_the_base_allocator() {
+    in_a_process_of_its_own(
+        "the_shutdown_of_the_wrapper_runs_the_shutdown_of_the_base_allocator",
+        || {
+            use_a_switchable_base();
+
+            // SAFETY: the switchable base only counts.
+            unsafe { x_shutdown(std::ptr::null_mut()) };
+
+            assert_eq!(SHUTDOWNS.load(Ordering::SeqCst), 1);
+        },
+    );
+}
+
+#[test]
+fn installing_over_a_base_allocator_that_is_set_fails_and_says_so() {
+    in_a_process_of_its_own(
+        "installing_over_a_base_allocator_that_is_set_fails_and_says_so",
+        || {
+            use_a_switchable_base();
+
+            assert_eq!(
+                install(),
+                Err("the SQLite memory bound was installed twice".to_owned())
+            );
+        },
+    );
+}
+
+#[test]
+fn a_sqlite_that_does_not_initialize_fails_the_install_and_says_so() {
+    in_a_process_of_its_own(
+        "a_sqlite_that_does_not_initialize_fails_the_install_and_says_so",
+        || {
+            let failing = ffi::sqlite3_mem_methods {
+                xInit: Some(failing_init),
+                ..sqlite_defaults()
+            };
+            // SAFETY: SQLite copies the struct and is not initialized yet.
+            let set = unsafe { ffi::sqlite3_config(ffi::SQLITE_CONFIG_MALLOC, &raw const failing) };
+            assert_eq!(set, ffi::SQLITE_OK);
+
+            assert_eq!(
+                install(),
+                Err(format!("SQLite did not initialize ({})", ffi::SQLITE_ERROR))
+            );
+        },
+    );
+}
+
+/// A base allocator without the optional hooks: the wrapper charges what
+/// it asked for, and reports what the missing hooks cannot.
+#[test]
+fn a_base_allocator_without_hooks_is_charged_as_asked_and_fails_where_it_must() {
+    in_a_process_of_its_own(
+        "a_base_allocator_without_hooks_is_charged_as_asked_and_fails_where_it_must",
+        || {
+            // SAFETY: the all-zero struct holds no function: every hook is
+            // missing.
+            let bare = unsafe { std::mem::zeroed::<ffi::sqlite3_mem_methods>() };
+            assert!(BASE.set(Base(bare)).is_ok());
+            let owner = Owner::new(1 << 20);
+            let _charge = charge_thread_to(Arc::clone(&owner));
+
+            // SAFETY: the wrapper reads only the base's hooks, all missing.
+            let malloced = unsafe { x_malloc(100) };
+            assert!(malloced.is_null());
+            assert_eq!(owner.used(), 0, "the charge of the failed block is back");
+
+            // A block as the wrapper would have made it: the owner, the
+            // charged size, then the bytes.
+            let mut storage = [0u64; 8];
+            let raw = storage.as_mut_ptr().cast::<c_void>();
+            let old_charged = 32usize;
+            // SAFETY: the storage has room for the header in front of the
+            // block; the owner outlives the block.
+            let user = unsafe {
+                raw.cast::<*const Owner>().write(Arc::as_ptr(&owner));
+                raw.cast::<u8>().add(8).cast::<usize>().write(old_charged);
+                raw.cast::<u8>().add(HEADER).cast::<c_void>()
+            };
+            owner.hold(old_charged);
+
+            // SAFETY: the header sits in front of `user`.
+            let grown = unsafe { x_realloc(user, 1000) };
+            assert!(grown.is_null());
+            assert_eq!(owner.used(), old_charged, "the growth is back");
+            assert_eq!(owner.refusals(), 0);
+            // SAFETY: as above.
+            assert_eq!(unsafe { x_size(user) }, 0);
+            // SAFETY: the base has no hooks to call.
+            assert_eq!(unsafe { heap_size(std::ptr::null_mut(), 77) }, 77);
+            // SAFETY: as above.
+            assert_eq!(unsafe { x_roundup(100) }, 100);
+            // SAFETY: as above.
+            assert_eq!(unsafe { x_init(std::ptr::null_mut()) }, ffi::SQLITE_OK);
+        },
+    );
+}
+
+// =========================================================
 // Source scans
 //
 // The scans read core's sources and tests and the sources of
