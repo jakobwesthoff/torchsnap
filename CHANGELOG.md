@@ -902,6 +902,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- For gadget authors: an image a view shows that does not fit the 32 MiB
+  of image bytes the host holds for a view writes a warning in the
+  gadget's console when it starts to wait, instead of showing its
+  placeholder without a trace.
 - An action that runs longer than the launcher waits for it no longer
   loses its answer: the launcher says "the gadget is still working on
   it", and when the action answers, its footer line or dismiss still

@@ -382,6 +382,66 @@ fn an_image_over_8_mib_is_never_sent() {
     assert!(warned);
 }
 
+/// The records about images that wait for room in the live budget.
+fn waiting_records() -> Vec<String> {
+    Fakes::current()
+        .take_logs()
+        .into_iter()
+        .filter(|record| record.message.contains("for room in"))
+        .map(|record| record.message)
+        .collect()
+}
+
+#[test]
+fn a_visible_image_that_waits_for_room_is_recorded_once() {
+    opened(None);
+    let eight = IMAGE_BYTES as usize;
+
+    send(
+        &ShelfMsg::Covers {
+            count: 5,
+            bytes: eight,
+        },
+        window(0, 50, None),
+    );
+    let first = waiting_records();
+    update(Vec::new(), window(0, 50, None));
+    let again = waiting_records();
+
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(first[0].contains("1 image of the view shelf"), "{first:?}");
+    assert!(first[0].contains("\"b4\""), "{first:?}");
+    assert_eq!(again, Vec::<String>::new(), "still the same wait");
+}
+
+#[test]
+fn an_image_that_waits_again_after_it_was_sent_is_recorded_again() {
+    opened(None);
+    let eight = IMAGE_BYTES as usize;
+    send(
+        &ShelfMsg::Covers {
+            count: 5,
+            bytes: eight,
+        },
+        window(0, 50, None),
+    );
+    let _ = waiting_records();
+
+    let room = send(&ShelfMsg::Uncover(1), window(0, 50, None));
+    assert_eq!(sent_keys(&room), ["b4"], "the wait is over");
+    let after_room = waiting_records();
+    send(
+        &ShelfMsg::Covers {
+            count: 6,
+            bytes: eight,
+        },
+        window(0, 50, None),
+    );
+
+    assert_eq!(after_room, Vec::<String>::new());
+    assert_eq!(waiting_records().len(), 1, "a new wait");
+}
+
 #[test]
 fn visible_images_go_out_first() {
     opened(None);
@@ -407,6 +467,11 @@ fn visible_images_go_out_first() {
         assert!(keys.contains(&format!("b{index}").as_str()), "b{index}");
     }
     assert_eq!(keys.len(), 131);
+    assert_eq!(
+        waiting_records(),
+        Vec::<String>::new(),
+        "only margin images wait, which is no news"
+    );
 }
 
 #[test]

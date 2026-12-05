@@ -161,10 +161,21 @@ struct Session {
     last_hash: Option<u64>,
     /// The launcher's text after the prefix, as the last event said.
     query: String,
-    /// The image keys whose bytes the host holds, with their lengths.
-    sent: HashMap<String, usize>,
+    /// The image bytes the host holds for the session.
+    sent: SentImages,
     /// What the view's long matcher list found under the query.
     filter_memo: window::FilterMemo,
+}
+
+/// The image keys whose bytes the host holds for a session, with their
+/// lengths, and whether an image the user sees waits for room.
+#[derive(Default)]
+struct SentImages {
+    lengths: HashMap<String, usize>,
+    /// A visible image did not fit the live budget at the last tree. Its
+    /// wait is recorded when it starts, not again at every tree while it
+    /// lasts.
+    visible_waiting: bool,
 }
 
 thread_local! {
@@ -374,7 +385,7 @@ struct Ask {
 fn render<V: View>(
     model: &V,
     last_hash: &mut Option<u64>,
-    sent: &mut HashMap<String, usize>,
+    sent: &mut SentImages,
     filter_memo: &mut window::FilterMemo,
     ask: Ask,
     answer: &mut Answer,
@@ -447,10 +458,11 @@ fn render<V: View>(
 /// placeholder until a later call has room.
 fn send_images<V: View>(
     node: &ui::Node<V::Msg>,
-    sent: &mut HashMap<String, usize>,
+    images: &mut SentImages,
     ask: &Ask,
     answer: &mut Answer,
 ) {
+    let sent = &mut images.lengths;
     if ask.resend {
         sent.clear();
     }
@@ -479,6 +491,10 @@ fn send_images<V: View>(
 
     let mut live: usize = sent.values().sum();
     let mut too_large = HashSet::new();
+    // Images below or above the visible items wait while a gallery
+    // scrolls, which is how the budget is meant to work; one the user sees
+    // that waits shows a placeholder, and that is worth a record.
+    let mut visible_waiting: Vec<String> = Vec::new();
     for used in uses {
         let ImageRef::Bytes { key, bytes } = used.source else {
             continue;
@@ -498,12 +514,32 @@ fn send_images<V: View>(
             continue;
         }
         if (live + bytes.len()) as u64 > LIVE_IMAGE_BYTES {
+            if order(used.item).0 == 0 && !visible_waiting.contains(key) {
+                visible_waiting.push(key.clone());
+            }
             continue;
         }
         live += bytes.len();
         sent.insert(key.clone(), bytes.len());
         answer.images.push((key.clone(), bytes.clone()));
     }
+    if let Some(first) = visible_waiting.first()
+        && !images.visible_waiting
+    {
+        let count = visible_waiting.len();
+        let (images_word, wait_word) = if count == 1 {
+            ("image", "waits")
+        } else {
+            ("images", "wait")
+        };
+        crate::warn!(
+            view = V::NAME;
+            "{count} {images_word} of the view {} {wait_word} for room in the {} MiB of image bytes the host holds for a view; the first is {first:?}",
+            V::NAME,
+            LIVE_IMAGE_BYTES / (1024 * 1024)
+        );
+    }
+    images.visible_waiting = !visible_waiting.is_empty();
 }
 
 /// The window an open asks for: the first items, or the ones around the
@@ -607,7 +643,7 @@ where
             model: Box::new(()),
             last_hash: None,
             query,
-            sent: HashMap::new(),
+            sent: SentImages::default(),
             filter_memo: window::FilterMemo::default(),
         };
         let ask = open_ask(&session.query, collection, selected_by(&answer.effects));
