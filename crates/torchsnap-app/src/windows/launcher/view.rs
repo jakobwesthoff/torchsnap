@@ -1705,12 +1705,8 @@ impl Launcher {
         let Some(open) = &mut self.view else {
             return;
         };
-        // While a confirmation waits, Return confirms it and the other
-        // slot keys do nothing.
+        // While a confirmation waits its buttons answer; no slot key runs.
         if open.confirm.is_some() {
-            if slot == ActionSlot::Primary {
-                self.confirm_view_action(activation, cx);
-            }
             return;
         }
         let Some((version, tree)) = open.painted.clone() else {
@@ -1761,9 +1757,6 @@ impl Launcher {
                 label,
                 title,
             });
-            // Return and Escape answer the confirmation from the field,
-            // also when a control of the content ran the slot.
-            self.refocus_field = true;
             cx.notify();
             return;
         }

@@ -3449,20 +3449,37 @@ fn with_confirmations_off_a_destructive_slot_runs_at_once(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn a_destructive_slot_asks_first_and_says_so_to_assistive_technology(cx: &mut TestAppContext) {
+fn a_destructive_slot_asks_first_with_focus_on_the_action_button(cx: &mut TestAppContext) {
     let port = calc();
     let (launcher, cx) = on_trash(&port, cx);
+    let card = cx.debug_bounds("launcher-card");
 
     press(cx, "cmd-backspace");
 
     assert!(activations(&port.calls()).is_empty(), "nothing runs yet");
     assert!(waiting(&launcher, cx));
     assert_eq!(
-        announced(&launcher, cx).as_deref(),
-        Some("Delete: dune? Confirm with Return, cancel with Escape")
+        cx.debug_bounds("launcher-card"),
+        card,
+        "hiding the card from assistive technology moved it"
+    );
+    assert!(action_focused(&launcher, cx));
+    assert!(in_content(&launcher, cx), "the field's keys are off");
+    assert_eq!(
+        announced(&launcher, cx),
+        None,
+        "VoiceOver reads the focused button in its dialog"
+    );
+    assert!(
+        cx.debug_bounds("modal-card").is_some(),
+        "the question is a dialog"
     );
     assert_eq!(outcome(&launcher, cx), EscapeOutcome::CloseOverlay);
     assert_eq!(field(&launcher, cx), "=", "the key went to the overlay");
+    let input_focused = launcher.update_in(cx, |launcher, window, cx| {
+        launcher.snapshot(true, window, cx).input_focused
+    });
+    assert!(!input_focused, "the control snapshot says where focus is");
 }
 
 #[gpui::test]
@@ -3484,7 +3501,7 @@ fn return_runs_the_stops_action_in_the_painted_tree_with_a_fresh_stamp(cx: &mut 
     cx.run_until_parked();
     let before = latest(&launcher, cx);
 
-    press(cx, "enter");
+    press_and_release(cx, "enter");
 
     let tree = trash_view(&["dune", "emma"], "paperback");
     assert_eq!(
@@ -3510,18 +3527,26 @@ fn a_click_on_the_confirmations_backdrop_runs_nothing(cx: &mut TestAppContext) {
     let (launcher, cx) = on_trash(&port, cx);
     press(cx, "cmd-backspace");
     let backdrop = cx
-        .debug_bounds("view-confirmation")
+        .debug_bounds("modal-scrim")
         .expect("the overlay is drawn");
+    let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
+    let room = cx
+        .debug_bounds("gadget-view-room")
+        .expect("the room is drawn");
+    assert_eq!(backdrop, card, "the backdrop covers the search row too");
 
-    // Where the first book's row lies under the backdrop.
-    cx.simulate_click(
-        backdrop.origin + gpui::point(gpui::px(24.), gpui::px(12.)),
-        gpui::Modifiers::none(),
-    );
-    cx.run_until_parked();
+    // Where the first book's row lies, then the field, under the backdrop.
+    for at in [
+        room.origin + gpui::point(gpui::px(24.), gpui::px(12.)),
+        card.origin + gpui::point(gpui::px(120.), gpui::px(24.)),
+    ] {
+        cx.simulate_click(at, gpui::Modifiers::none());
+        cx.run_until_parked();
+    }
 
     assert!(activations(&port.calls()).is_empty());
     assert!(waiting(&launcher, cx), "only the buttons answer");
+    assert!(!field_focused(&launcher, cx), "the field took the click");
 }
 
 #[gpui::test]
@@ -3552,6 +3577,112 @@ fn escape_cancels_the_confirmation_without_running(cx: &mut TestAppContext) {
     assert!(activations(&port.calls()).is_empty());
     assert_eq!(field(&launcher, cx), "=", "Escape only closed the overlay");
     assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_some()));
+    assert!(field_focused(&launcher, cx), "focus went back to the field");
+}
+
+#[gpui::test]
+fn cancel_hands_focus_to_the_field_also_when_a_control_of_the_card_had_it(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    launcher.update(cx, |launcher, cx| {
+        launcher.notice = Some("Clipboard could not start".to_owned());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    tab(cx);
+    assert!(in_content(&launcher, cx), "Tab reached the notice");
+
+    press(cx, "cmd-backspace");
+    assert!(action_focused(&launcher, cx));
+    tab(cx);
+    assert!(cancel_focused(&launcher, cx));
+    press_and_release(cx, "enter");
+
+    assert!(!waiting(&launcher, cx));
+    assert!(activations(&port.calls()).is_empty());
+    assert!(field_focused(&launcher, cx), "focus went to the field");
+}
+
+#[gpui::test]
+fn tab_shift_tab_and_the_arrows_walk_only_the_confirmations_two_buttons(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    press(cx, "cmd-backspace");
+
+    // The action's button has focus, Cancel sits before it.
+    let walk = [
+        ("tab", false),
+        ("tab", true),
+        ("shift-tab", false),
+        ("right", true),
+        ("down", false),
+        ("up", true),
+        ("left", false),
+    ];
+    for (key, on_action) in walk {
+        press_and_draw(cx, key);
+        assert_eq!(action_focused(&launcher, cx), on_action, "after {key}");
+        assert_eq!(cancel_focused(&launcher, cx), !on_action, "after {key}");
+        assert_eq!(
+            selected(&launcher, cx),
+            Some(item_stop("dune")),
+            "after {key}"
+        );
+    }
+    assert!(waiting(&launcher, cx));
+    assert!(activations(&port.calls()).is_empty());
+}
+
+#[gpui::test]
+fn a_held_return_does_not_confirm(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    press(cx, "cmd-backspace");
+    assert!(action_focused(&launcher, cx));
+
+    // The key that opened the question repeats onto its preselected
+    // button, then comes up.
+    let enter = gpui::Keystroke::parse("enter").expect("a valid key");
+    for _ in 0..3 {
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: enter.clone(),
+            is_held: true,
+            prefer_character_input: false,
+        });
+    }
+    cx.simulate_event(gpui::KeyUpEvent { keystroke: enter });
+    cx.run_until_parked();
+
+    assert!(
+        activations(&port.calls()).is_empty(),
+        "the repeat confirmed"
+    );
+    assert!(waiting(&launcher, cx));
+
+    press_and_release(cx, "enter");
+    assert_eq!(
+        activations(&port.calls()).len(),
+        1,
+        "a fresh press confirms"
+    );
+}
+
+#[gpui::test]
+fn focus_lost_while_the_confirmation_waits_goes_to_its_action_button(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    press(cx, "cmd-backspace");
+
+    // A handle no frame draws stands for a focused control that left.
+    let gone = cx.update(|_, cx| cx.focus_handle());
+    cx.update(|window, cx| window.focus(&gone, cx));
+    for _ in 0..2 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+
+    assert!(waiting(&launcher, cx));
+    assert!(action_focused(&launcher, cx));
 }
 
 #[gpui::test]
@@ -3627,15 +3758,17 @@ fn the_confirm_button_runs_the_action_and_cancel_runs_nothing(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn while_the_overlay_waits_arrows_do_nothing_and_typing_leaves_it_unanswered(
+fn while_the_overlay_waits_arrows_and_page_keys_leave_the_selection_and_a_new_query_ends_it(
     cx: &mut TestAppContext,
 ) {
     let port = calc();
     let (launcher, cx) = on_trash(&port, cx);
     press(cx, "cmd-backspace");
 
-    press(cx, "down");
-    assert_eq!(selected(&launcher, cx), Some(item_stop("dune")));
+    for key in ["down", "pagedown", "pageup", "up"] {
+        press(cx, key);
+        assert_eq!(selected(&launcher, cx), Some(item_stop("dune")), "{key}");
+    }
     assert!(waiting(&launcher, cx));
 
     type_query(&launcher, "=d", cx);
@@ -4597,6 +4730,27 @@ fn field_text(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> String
     })
 }
 
+fn action_focused(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
+    launcher.update_in(cx, |launcher, window, _| {
+        launcher.confirm_focus.1.is_focused(window)
+    })
+}
+
+fn cancel_focused(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
+    launcher.update_in(cx, |launcher, window, _| {
+        launcher.confirm_focus.0.is_focused(window)
+    })
+}
+
+/// Presses `key` and draws the frames a focus move asks for.
+fn press_and_draw(cx: &mut VisualTestContext, key: &str) {
+    cx.simulate_keystrokes(key);
+    for _ in 0..2 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+}
+
 fn in_content(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
     launcher.update_in(cx, |launcher, window, cx| {
         launcher.content_focused(window, cx)
@@ -4756,16 +4910,14 @@ fn return_and_space_press_the_focused_buttons_of_the_confirmation(cx: &mut TestA
     press(cx, "cmd-backspace");
     assert!(waiting(&launcher, cx));
 
-    // The overlay's buttons come after the view's content: Cancel, then
-    // the action.
-    cx.simulate_keystrokes("tab");
-    assert!(in_content(&launcher, cx), "Tab reached Cancel");
+    // Focus opens on the action; Cancel is one Tab away.
+    tab(cx);
+    assert!(cancel_focused(&launcher, cx), "Tab reached Cancel");
     press_and_release(cx, "enter");
     assert!(!waiting(&launcher, cx), "Return pressed Cancel");
     assert!(activations(&port.calls()).is_empty(), "Return confirmed");
 
     press(cx, "cmd-backspace");
-    cx.simulate_keystrokes("tab tab");
     press_and_release(cx, "space");
     assert_eq!(
         activations(&port.calls()).len(),
@@ -4791,12 +4943,13 @@ fn the_delete_key_with_a_control_of_the_card_focused_asks_and_return_confirms(
     press(cx, "cmd-backspace");
     assert!(waiting(&launcher, cx));
     assert!(
-        field_focused(&launcher, cx),
-        "the confirmation took focus home"
+        action_focused(&launcher, cx),
+        "the confirmation took focus to its action"
     );
 
-    press(cx, "enter");
+    press_and_release(cx, "enter");
     assert_eq!(activations(&port.calls()).len(), 1);
+    assert!(field_focused(&launcher, cx), "focus went to the field");
 }
 
 #[gpui::test]
@@ -5215,11 +5368,7 @@ fn the_footer_leaves_ctrl_d_and_ctrl_u_out_while_the_detail_fits(cx: &mut TestAp
 
 /// Tabs once and draws the frames the focus move asks for.
 fn tab(cx: &mut VisualTestContext) {
-    cx.simulate_keystrokes("tab");
-    for _ in 0..2 {
-        cx.update(|window, _| window.refresh());
-        cx.run_until_parked();
-    }
+    press_and_draw(cx, "tab");
 }
 
 fn footer_primary(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Option<String> {

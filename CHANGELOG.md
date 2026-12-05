@@ -103,7 +103,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   turn it on.
 - Settings, General, "Confirm destructive actions" makes the launcher ask
   before it runs an action a gadget's view marks as one that cannot be
-  undone. It is off by default, and then such an action runs at once.
+  undone. It is off by default, and then such an action runs at once. The
+  question opens over the whole launcher with focus on the action's
+  button: Return or Space presses the focused button, Tab and the arrows
+  move between it and Cancel, and Escape cancels. Holding down the key
+  that asked does not answer.
 - Settings, General, "Escape key" picks what Escape does in the
   launcher's search field. "Clear", the default, empties the field, a
   prefix such as `:` or `=` included, and the next Escape closes the
@@ -535,7 +539,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   column; with one column they move the cursor in the search field. A
   screen reader says a cell's title with its row and column.
 - Tab and Shift+Tab move between the launcher's search field and the
-  buttons of a notice or of a confirmation, and back to the field. While
+  buttons of a notice, and back to the field. While
   such a button has focus, Return presses it and the arrows leave the
   selection alone; Escape takes focus back to the search field first, and
   the Escape hints say "Back to search" until it has.
@@ -543,8 +547,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them, and its detail pane. Return opens the focused link, and the footer
   says where it goes: "Opens example.com". A focused link that the view
   takes away hands focus back to the search field. While a confirmation
-  waits, Tab walks only the search field and the confirmation's buttons,
-  and nothing below the confirmation takes a click.
+  waits, Tab walks only its two buttons, and nothing below it takes a
+  click.
 - While a gadget view's detail pane, or the pane of its own content
   beside a list, holds more than it shows, Ctrl+D and Ctrl+U scroll it
   half a pane down and up from the search field, and the footer shows

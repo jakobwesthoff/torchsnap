@@ -32,6 +32,7 @@ use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::layout::{Card, SearchRow};
 use torchsnap_ui::list::{ListIcon, ListRow};
 use torchsnap_ui::motion;
+use torchsnap_ui::overlay::modal::BehindModal;
 use torchsnap_ui::prelude::*;
 
 use crate::app_state::AppState;
@@ -310,11 +311,12 @@ pub struct Launcher {
     /// Keeps Tab and Shift+Tab among the card's controls: the field, a
     /// notice's buttons and what a view's content offers.
     trap: torchsnap_ui::overlay::focus_trap::FocusTrap,
-    /// A confirmation opened: the next render gives focus to the field,
-    /// whose Return and Escape answer it.
-    refocus_field: bool,
-    /// The focus of a confirmation's Cancel and action buttons, which Tab
-    /// walks with the field while the question waits.
+    /// Whether the last frame drew a confirmation. The frame after it
+    /// closed, however it closed, gives focus back to the field.
+    confirmation_drawn: bool,
+    /// The focus of a confirmation's Cancel and action buttons. The action
+    /// has focus while the question waits, unless the user moved it to
+    /// Cancel.
     confirm_focus: (FocusHandle, FocusHandle),
     input: Entity<TextField>,
     /// The text the current search runs for.
@@ -529,13 +531,23 @@ impl Launcher {
         // window's keys keep working.
         let focus_lost = {
             let field = input.focus_handle(cx);
-            cx.on_focus_lost(window, move |_, window, cx| {
+            cx.on_focus_lost(window, move |this: &mut Self, window, cx| {
                 // A launcher fading out takes no input; its focus stays
                 // gone until it shows again, which focuses the field.
                 if motion::fading_out(window, cx) {
                     return;
                 }
-                window.focus(&field, cx);
+                // A waiting confirmation keeps focus in its dialog.
+                let waiting = this
+                    .view
+                    .as_ref()
+                    .is_some_and(|open| open.confirm.is_some());
+                let target = if waiting {
+                    &this.confirm_focus.1
+                } else {
+                    &field
+                };
+                window.focus(target, cx);
                 // GPUI draws no frame for a focus move made while it reports
                 // a loss.
                 window.defer(cx, |window, _| window.refresh());
@@ -550,7 +562,7 @@ impl Launcher {
         let mut launcher = Self {
             focus_handle: cx.focus_handle(),
             trap: torchsnap_ui::overlay::focus_trap::FocusTrap::new(cx),
-            refocus_field: false,
+            confirmation_drawn: false,
             confirm_focus: (
                 cx.focus_handle().tab_stop(true),
                 cx.focus_handle().tab_stop(true),
@@ -681,14 +693,11 @@ impl Launcher {
         cx.notify();
     }
 
-    /// What the status node says: a view's waiting confirmation while a
-    /// view shows, else "No results" for a search that found nothing.
+    /// What the status node says: "No results" for a search that found
+    /// nothing. A view says nothing there.
     fn announcement_text(&self) -> Option<String> {
         match &self.view {
-            Some(open) => open
-                .confirm
-                .as_ref()
-                .map(confirm::Confirmation::announcement),
+            Some(_) => None,
             None => announce::announcement(
                 self.results.entries(),
                 self.live_inline().is_some(),
@@ -1417,7 +1426,7 @@ impl Launcher {
         context.add(LAUNCHER_CONTEXT);
         if let Some(open) = &self.view {
             // A view's stop binds the keys of the slots it fills; a waiting
-            // confirmation leaves only Return and Escape.
+            // confirmation binds none, its buttons take the keys.
             if open.confirm.is_some() {
                 return context;
             }
@@ -1466,7 +1475,32 @@ impl Render for Launcher {
             .as_ref()
             .map(|prepared| mascot::place(prepared.mode, prepared.info.as_ref(), CARD_WIDTH));
 
-        if std::mem::take(&mut self.refocus_field) {
+        let confirmation = self
+            .view
+            .as_ref()
+            .and_then(|open| open.confirm.as_ref())
+            .map(|waiting| {
+                let confirm = cx.weak_entity();
+                let cancel = cx.weak_entity();
+                confirm::modal(
+                    waiting,
+                    (&self.confirm_focus.0, &self.confirm_focus.1),
+                    move |_, cx| {
+                        torchsnap_ui::released::ignore_released(
+                            confirm.update(cx, |this, cx| this.click_confirm(cx)),
+                        );
+                    },
+                    move |_, cx| {
+                        torchsnap_ui::released::ignore_released(
+                            cancel.update(cx, |this, cx| this.cancel_confirmation(cx)),
+                        );
+                    },
+                )
+            });
+        // Focus goes back to the field, also when the confirmation opened
+        // from a control of the content: the field's keys answer next.
+        let drawn = std::mem::replace(&mut self.confirmation_drawn, confirmation.is_some());
+        if drawn && confirmation.is_none() {
             window.focus(&self.input.focus_handle(cx), cx);
         }
         let search_row = search_row(
@@ -1542,7 +1576,10 @@ impl Render for Launcher {
                     .top(px(CARD_TOP_OFFSET))
                     .left(px(SHADOW_PADDING))
                     .w(px(CARD_WIDTH))
-                    .child(card)
+                    // A screen reader stays in the confirmation's dialog
+                    // while it waits, as Tab does.
+                    .child(BehindModal::new("launcher-behind", confirmation.is_some()).child(card))
+                    .children(confirmation)
                     .children(announcement.as_deref().map(announce::status_node))
                     .children(view_speech.as_deref().map(announce::view_speech_node))
                     .children(mascot_element),
@@ -1838,25 +1875,6 @@ impl Launcher {
                 .list_viewport(list_scroll, list_room),
             None => surface,
         });
-        let confirmation = open.confirm.as_ref().map(|waiting| {
-            let confirm = cx.weak_entity();
-            let cancel = cx.weak_entity();
-            confirm::overlay(
-                waiting,
-                (palette, &theme::Theme::of(cx).metrics),
-                (&self.confirm_focus.0, &self.confirm_focus.1),
-                move |_, cx| {
-                    torchsnap_ui::released::ignore_released(
-                        confirm.update(cx, |this, cx| this.click_confirm(cx)),
-                    );
-                },
-                move |_, cx| {
-                    torchsnap_ui::released::ignore_released(
-                        cancel.update(cx, |this, cx| this.cancel_confirmation(cx)),
-                    );
-                },
-            )
-        });
         // A grid names its selected cell on a line under the room, which
         // stays in sight however far the grid scrolls.
         let caption = open.shows_grid().then(|| {
@@ -1910,7 +1928,6 @@ impl Launcher {
                     }))
                     .children(surface)
                     .children(room_scrollbar)
-                    .children(confirmation)
                     .children(busy.map(|bar| {
                         div()
                             .absolute()

@@ -879,13 +879,22 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                         .update(cx, |_, window, _| window.refresh())
                         .expect("the window is open");
                     cx.run_until_parked();
+                    // The key, not the action, so the window knows the
+                    // keyboard moved focus and the action's button draws
+                    // its ring. The window, not the launcher, takes the key,
+                    // as the launcher's handlers update it.
+                    cx.update_window((*handle).into(), |_, window, cx| {
+                        window.dispatch_keystroke(
+                            gpui::Keystroke::parse("cmd-backspace")
+                                .expect("cmd-backspace is a valid key"),
+                            cx,
+                        );
+                    })
+                    .expect("the window is open");
+                    cx.run_until_parked();
+                    // The dialog takes focus once its first frame is drawn.
                     handle
-                        .update(cx, |_, window, cx| {
-                            window.dispatch_action(
-                                Box::new(super::actions::RunSlot(ActionSlot::Delete)),
-                                cx,
-                            );
-                        })
+                        .update(cx, |_, window, _| window.refresh())
                         .expect("the window is open");
                 }
             }

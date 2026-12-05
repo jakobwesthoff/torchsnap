@@ -3,23 +3,27 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The confirmation of a view's destructive action: `<slot label>: <stop
-//! title>?` over the view, with Confirm and Cancel.
+//! title>?` in a modal dialog over the launcher's card, with Cancel and
+//! the action.
 //!
 //! The launcher draws it from host strings, so a gadget never sees or
-//! shapes it. Focus stays in the query field: Return confirms through the
-//! launcher's Enter, Escape cancels through its one Escape, and the
-//! sentence reaches assistive technology through the launcher's
-//! announcement, with the two buttons in the accessibility tree for the
-//! pointer and for a reader that walks the window.
+//! shapes it. Focus opens on the action's button: Return or Space presses
+//! the focused button, Tab and the arrows move between the two, and
+//! Escape cancels. A held key that
+//! repeats onto the button presses nothing, so the Return that asked does
+//! not also answer.
+
+use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    Styled, Window, div,
+    AnyElement, App, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
+    Styled, Window, div, px,
 };
-use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::button::{Button, ButtonVariant};
-use torchsnap_ui::theme::{Metrics, Palette};
+use torchsnap_ui::layout::Card;
+use torchsnap_ui::overlay::modal::Modal;
 
+use super::actions::{CONFIRM_CONTEXT, CONTENT_FOCUS};
 use super::view_stops::StopKey;
 use crate::ports::launcher::ActionSlot;
 
@@ -46,81 +50,61 @@ impl Confirmation {
     pub(super) fn question(&self) -> String {
         format!("{}: {}?", self.label, self.title)
     }
-
-    /// What assistive technology hears when the overlay opens: the
-    /// question and the keys that answer it, as focus stays in the field.
-    pub(super) fn announcement(&self) -> String {
-        format!(
-            "{} Confirm with Return, cancel with Escape",
-            self.question()
-        )
-    }
 }
 
-/// The overlay over the view's room, with `on_confirm` and `on_cancel`
-/// for the buttons.
-pub(super) fn overlay(
+/// The dialog over the card, to be drawn as the last child of the
+/// element that holds the card and has its size. `on_confirm` runs on the
+/// action's button, `on_cancel` on Cancel and on Escape.
+pub(super) fn modal(
     confirmation: &Confirmation,
-    (palette, metrics): (&Palette, &Metrics),
     (cancel_focus, confirm_focus): (&FocusHandle, &FocusHandle),
     on_confirm: impl Fn(&mut Window, &mut App) + 'static,
     on_cancel: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let question = confirmation.question();
-    let card = div()
-        .flex()
-        .flex_col()
-        .gap(Metrics::space(3.))
-        .p(Metrics::space(4.))
-        .rounded(metrics.radius_lg)
-        .border_1()
-        .border_color(palette.border)
-        .bg(palette.surface)
-        .child(
-            div()
-                .text_size(metrics.text_sm.size)
-                .line_height(metrics.text_sm.line_height)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(palette.text_primary)
-                .child(question.clone()),
+    let on_cancel = Rc::new(on_cancel);
+    let on_escape = on_cancel.clone();
+    let dialog = Modal::new("view-confirmation", confirmation.question())
+        .scrim_radius(px(Card::CORNER_RADIUS))
+        .secondary(
+            Button::new("view-confirm-cancel", "Cancel")
+                .track_focus(cancel_focus)
+                .on_click(move |window, cx| on_cancel(window, cx)),
         )
+        .primary(
+            Button::new("view-confirm", confirmation.label.clone())
+                .variant(ButtonVariant::Destructive)
+                .on_click(on_confirm),
+        )
+        .primary_focus(confirm_focus.clone())
+        .on_cancel(move |window, cx| on_escape(window, cx));
+    // The content-focus context turns off the launcher's Return, arrows
+    // and slot keys while a button has focus; the confirmation's own
+    // context gives the arrows to the buttons.
+    div()
+        .absolute()
+        .inset_0()
+        .key_context(CONTENT_FOCUS)
         .child(
             div()
-                .flex()
-                .justify_end()
-                .gap(Metrics::space(2.))
-                .child(
-                    Button::new("view-confirm-cancel", "Cancel")
-                        .track_focus(cancel_focus)
-                        .on_click(on_cancel),
-                )
-                .child(
-                    Button::new("view-confirm", confirmation.label.clone())
-                        .variant(ButtonVariant::Destructive)
-                        .track_focus(confirm_focus)
-                        .on_click(on_confirm),
-                ),
-        );
-    Accessible::labelled(Role::Dialog, question)
-        .apply(
-            div()
-                .id("view-confirmation")
-                .debug_selector(|| "view-confirmation".into())
-                // The rows beneath take no pointer while it shows.
-                .occlude()
                 .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(palette.surface.opacity(0.85))
-                // The view below takes no click while the question waits.
-                .occlude()
-                .child(card),
+                .inset_0()
+                .key_context(CONFIRM_CONTEXT)
+                .capture_key_down(|event: &KeyDownEvent, _, cx| {
+                    if is_held_press(event) {
+                        cx.stop_propagation();
+                    }
+                })
+                .child(dialog),
         )
         .into_any_element()
+}
+
+/// A Return or Space the platform repeats while the key stays down. GPUI
+/// turns a press of either into a click of the focused button when the key
+/// comes up, so a repeat that reached the button would answer for the user.
+fn is_held_press(event: &KeyDownEvent) -> bool {
+    let key = event.keystroke.key.as_str();
+    event.is_held && matches!(key, "enter" | "space")
 }
 
 #[cfg(test)]
@@ -142,13 +126,5 @@ mod tests {
     #[test]
     fn the_question_names_the_action_and_the_stop() {
         assert_eq!(delete_of("Trip ideas").question(), "Delete: Trip ideas?");
-    }
-
-    #[test]
-    fn the_announcement_says_which_keys_answer() {
-        assert_eq!(
-            delete_of("Trip ideas").announcement(),
-            "Delete: Trip ideas? Confirm with Return, cancel with Escape"
-        );
     }
 }

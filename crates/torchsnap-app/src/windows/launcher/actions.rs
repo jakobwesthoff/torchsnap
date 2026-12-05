@@ -9,7 +9,7 @@
 //! The slot keys come from the same table as the footer's key caps
 //! (`slots::slot_key`), so a key shown in the footer is the key bound.
 
-use gpui::{Context, Focusable as _, InteractiveElement, KeyBinding, Window, actions};
+use gpui::{Context, InteractiveElement, KeyBinding, Window, actions};
 use torchsnap_ui::actions::{FocusNext, FocusPrev};
 
 use super::session;
@@ -81,6 +81,9 @@ pub(super) const LAUNCHER_CONTEXT: &str = "Launcher";
 /// other than the field. The arrows and Return then reach that control.
 pub(crate) const CONTENT_FOCUS: &str = "content_focus";
 
+/// The key context of a waiting confirmation, around its dialog.
+pub(super) const CONFIRM_CONTEXT: &str = "LauncherConfirm";
+
 /// The launcher's context key while the shown view's grid has more than one
 /// column. Left and Right then move through its cells; the search field
 /// leaves them alone, its bindings require the key's absence.
@@ -114,6 +117,14 @@ pub fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-d", ScrollDetail(true), Some(&detail)),
         KeyBinding::new("ctrl-u", ScrollDetail(false), Some(&detail)),
     ]);
+    // The arrows step between a confirmation's two buttons, as Tab does.
+    let confirm = Some(CONFIRM_CONTEXT);
+    bindings.extend([
+        KeyBinding::new("left", FocusPrev, confirm),
+        KeyBinding::new("up", FocusPrev, confirm),
+        KeyBinding::new("right", FocusNext, confirm),
+        KeyBinding::new("down", FocusNext, confirm),
+    ]);
     // Tab and Shift+Tab walk the card's controls; its focus trap keeps
     // them inside.
     bindings.extend(torchsnap_ui::actions::focus_bindings(LAUNCHER_CONTEXT));
@@ -134,48 +145,10 @@ impl Launcher {
     /// view's root.
     pub(super) fn on_actions<E: InteractiveElement>(element: E, cx: &mut Context<Self>) -> E {
         element
-            // Before the card's trap sees Tab: a waiting confirmation keeps
-            // it to the field and its own buttons.
-            .capture_action(cx.listener(|this, _: &FocusNext, window, cx| {
-                this.step_in_confirmation(true, window, cx);
-            }))
-            .capture_action(cx.listener(|this, _: &FocusPrev, window, cx| {
-                this.step_in_confirmation(false, window, cx);
-            }))
             .on_action(cx.listener(Self::move_selection_action))
             .on_action(cx.listener(Self::cancel))
             .on_action(cx.listener(Self::scroll_detail_action))
             .on_action(cx.listener(Self::run_slot_action))
-    }
-
-    /// Tab and Shift+Tab while a confirmation waits: the field, Cancel and
-    /// the action's button, in a circle, so no stop of the view below takes
-    /// focus. Without a confirmation the card's trap walks as usual.
-    fn step_in_confirmation(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !self
-            .view
-            .as_ref()
-            .is_some_and(|open| open.confirm.is_some())
-        {
-            return;
-        }
-        let stops = [
-            self.input.focus_handle(cx),
-            self.confirm_focus.0.clone(),
-            self.confirm_focus.1.clone(),
-        ];
-        let at = stops
-            .iter()
-            .position(|stop| stop.is_focused(window))
-            .unwrap_or(0);
-        let next = if forward {
-            (at + 1) % stops.len()
-        } else {
-            (at + stops.len() - 1) % stops.len()
-        };
-        window.focus(&stops[next], cx);
-        cx.stop_propagation();
-        cx.notify();
     }
 
     fn move_selection_action(
