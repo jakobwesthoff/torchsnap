@@ -14,7 +14,7 @@ use gpui::{
 };
 
 use super::source::ScrollSource;
-use crate::theme::palette;
+use crate::theme::{Theme, palette};
 
 // =========================================================
 // Scroll maths
@@ -30,7 +30,8 @@ pub const MIN_THUMB_LEN: f32 = 24.0;
 /// How long the thumb stays fully visible after the last scroll.
 pub const IDLE_BEFORE_FADE: Duration = Duration::from_millis(900);
 
-/// How long the fade-out takes.
+/// How long the fade-out takes. With Reduce Motion on there is no fade:
+/// the thumb vanishes once [`IDLE_BEFORE_FADE`] has passed.
 pub const FADE_DURATION: Duration = Duration::from_millis(250);
 
 /// What a scroll source reports, in pixels along the scrolling axis.
@@ -105,9 +106,21 @@ pub fn offset_for_drag(metrics: Metrics, track_len: f32, pointer_y: f32, grab: f
 
 /// The thumb's opacity. `auto_hide` follows the system setting. A hovered
 /// or dragged thumb stays opaque.
-pub fn thumb_opacity(auto_hide: bool, since_activity: Duration, engaged: bool) -> f32 {
+pub fn thumb_opacity(
+    auto_hide: bool,
+    reduce_motion: bool,
+    since_activity: Duration,
+    engaged: bool,
+) -> f32 {
     if !auto_hide || engaged {
         return 1.0;
+    }
+    if reduce_motion {
+        return if since_activity < IDLE_BEFORE_FADE {
+            1.0
+        } else {
+            0.0
+        };
     }
     let fading = since_activity.saturating_sub(IDLE_BEFORE_FADE);
     1.0 - (fading.as_secs_f32() / FADE_DURATION.as_secs_f32()).min(1.0)
@@ -142,6 +155,10 @@ struct ScrollbarState {
     /// What the last render drew from. The paint pass compares it with the
     /// source, which only knows its size after layout.
     drawn: Option<Metrics>,
+    /// Re-renders once the idle time is over when Reduce Motion rules out
+    /// the animation frames that would otherwise drive the hide. Replacing
+    /// the task cancels the earlier one.
+    hide_timer: Option<gpui::Task<()>>,
 }
 
 /// An overlay scrollbar for any [`ScrollSource`]. It draws inside its
@@ -184,11 +201,31 @@ impl RenderOnce for Scrollbar {
                 s.last_activity.map(|at| now.duration_since(at)),
             )
         });
-        let opacity = thumb_opacity(auto_hide, since_activity.unwrap_or(Duration::MAX), engaged);
-        let fading = since_activity.is_some_and(|d| d < IDLE_BEFORE_FADE + FADE_DURATION);
-        if auto_hide && !engaged && fading {
-            // Nothing else renders while the thumb fades out.
-            window.request_animation_frame();
+        let reduce_motion = Theme::of(cx).reduce_motion;
+        let opacity = thumb_opacity(
+            auto_hide,
+            reduce_motion,
+            since_activity.unwrap_or(Duration::MAX),
+            engaged,
+        );
+        if auto_hide && !engaged {
+            if reduce_motion {
+                // No frames are requested, so a timer renders once more
+                // when the thumb is due to go.
+                let remaining = since_activity.and_then(|d| IDLE_BEFORE_FADE.checked_sub(d));
+                let timer = remaining.map(|remaining| {
+                    let state = state.clone();
+                    window.spawn(cx, async move |cx| {
+                        cx.background_executor().timer(remaining).await;
+                        cx.update(|_, cx| state.update(cx, |_, cx| cx.notify()))
+                            .ok();
+                    })
+                });
+                state.update(cx, |s, _| s.hide_timer = timer);
+            } else if since_activity.is_some_and(|d| d < IDLE_BEFORE_FADE + FADE_DURATION) {
+                // Nothing else renders while the thumb fades out.
+                window.request_animation_frame();
+            }
         }
 
         let track = div()
@@ -427,6 +464,29 @@ mod tests {
     }
 
     #[test]
+    fn reduced_motion_hides_the_thumb_at_once() {
+        let ms = Duration::from_millis;
+        let cases = [
+            // (since activity, engaged, expected)
+            (ms(0), false, 1.0),
+            (ms(899), false, 1.0),
+            (ms(900), false, 0.0),
+            (ms(900 + 125), false, 0.0),
+            (ms(60_000), false, 0.0),
+            (ms(60_000), true, 1.0),
+        ];
+        for (since, engaged, expected) in cases {
+            assert_eq!(
+                thumb_opacity(true, true, since, engaged),
+                expected,
+                "{since:?}, engaged {engaged}"
+            );
+        }
+        // A system that never hides its scrollbars keeps them.
+        assert_eq!(thumb_opacity(false, true, ms(60_000), false), 1.0);
+    }
+
+    #[test]
     fn opacity_table() {
         let ms = Duration::from_millis;
         let cases = [
@@ -440,7 +500,7 @@ mod tests {
             (true, ms(60_000), true, 1.0),
         ];
         for (auto_hide, since, engaged, expected) in cases {
-            let got = thumb_opacity(auto_hide, since, engaged);
+            let got = thumb_opacity(auto_hide, false, since, engaged);
             assert!(
                 (got - expected).abs() < 1e-3,
                 "auto_hide {auto_hide}, {since:?}, engaged {engaged}: {got}"

@@ -7,12 +7,12 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
+    App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
     StatefulInteractiveElement, Styled, Toggled, Window, div, px, svg,
 };
 
 use crate::a11y::{Accessible, Role};
-use crate::theme;
+use crate::theme::{self, Colors};
 
 use super::interaction::{Handler, interactive};
 
@@ -68,6 +68,34 @@ impl Checkbox {
     }
 }
 
+/// The box of a checkbox, checked or not, without the label or any
+/// interaction. A control that draws its own rows (the multi `Select`)
+/// shows it as an indicator.
+pub(crate) fn check_box(checked: bool, palette: &Colors) -> Div {
+    let check_box = div()
+        .debug_selector(|| "checkbox-box".into())
+        .size(px(Checkbox::BOX))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
+        .border_1();
+    if checked {
+        check_box
+            .border_color(palette.accent)
+            .bg(palette.accent)
+            .child(
+                svg()
+                    .path(CHECK_ICON_PATH)
+                    .size(px(12.))
+                    .text_color(palette.on_accent),
+            )
+    } else {
+        check_box.border_color(palette.border).bg(palette.surface)
+    }
+}
+
 impl RenderOnce for Checkbox {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
@@ -76,27 +104,7 @@ impl RenderOnce for Checkbox {
             Rc::new(move |window, cx| on_change(&!checked, window, cx))
         });
 
-        let mut check_box = div()
-            .size(px(Self::BOX))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(4.))
-            .border_1();
-        check_box = if checked {
-            check_box
-                .border_color(palette.accent)
-                .bg(palette.accent)
-                .child(
-                    svg()
-                        .path(CHECK_ICON_PATH)
-                        .size(px(12.))
-                        .text_color(palette.on_accent),
-                )
-        } else {
-            check_box.border_color(palette.border).bg(palette.surface)
-        };
+        let check_box = check_box(checked, &palette);
 
         let row = div()
             .id(self.id)
@@ -122,7 +130,7 @@ mod tests {
 
     use super::*;
     use crate::controls::testing::{
-        Count, click, focus_first_tab_stop, paints_border, press, target,
+        Count, bounds_around_focus, click, focus_first_tab_stop, press, ring_pixels, target,
     };
     use crate::test_support::{laid_out_height, probe};
 
@@ -187,17 +195,36 @@ mod tests {
         press(cx, "enter");
         press(cx, "space");
         assert_eq!(count.get(), 0);
-        let ring = cx.update(|_, cx| theme::palette(cx).focus_ring);
-        assert!(!paints_border(cx, ring));
+        let (before, after) = ring_pixels(
+            || {
+                Checkbox::new("c", false, "Warnings")
+                    .disabled(true)
+                    .into_any_element()
+            },
+            1,
+        );
+        assert_eq!(before, after, "a disabled control takes no focus ring");
+    }
+
+    #[test]
+    fn the_checkbox_is_a_tab_stop_and_shows_the_focus_ring() {
+        let (before, after) = ring_pixels(
+            || Checkbox::new("c", false, "Warnings").into_any_element(),
+            1,
+        );
+        assert!(
+            after > before,
+            "{before} ring pixels before Tab, {after} after"
+        );
     }
 
     #[gpui::test]
-    fn the_checkbox_is_a_tab_stop_and_shows_the_focus_ring(cx: &mut TestAppContext) {
+    fn the_focus_ring_leaves_the_row_and_its_box_where_and_as_big_as_they_were(
+        cx: &mut TestAppContext,
+    ) {
         let (_, cx) = probe(cx, || target(Checkbox::new("c", false, "Warnings")));
-        let ring = cx.update(|_, cx| theme::palette(cx).focus_ring);
-        assert!(!paints_border(cx, ring));
-        focus_first_tab_stop(cx);
-        assert!(paints_border(cx, ring));
+        let (before, after) = bounds_around_focus(cx, &["target", "checkbox-box"]);
+        assert_eq!(before, after);
     }
 
     #[test]

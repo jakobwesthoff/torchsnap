@@ -229,6 +229,18 @@ mod tests {
         assert!(!content_shows(cx));
     }
 
+    #[test]
+    fn a_focused_header_shows_the_focus_ring() {
+        let (before, after) = crate::controls::testing::ring_pixels(
+            || Disclosure::new("d", "Permissions").into_any_element(),
+            1,
+        );
+        assert!(
+            after > before,
+            "{before} ring pixels before Tab, {after} after"
+        );
+    }
+
     #[gpui::test]
     fn the_state_survives_a_re_render_and_ends_with_the_id(cx: &mut TestAppContext) {
         let generation = Rc::new(Cell::new(0_usize));

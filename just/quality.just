@@ -54,20 +54,29 @@ test-frontend:
 # `test-frontend` with instrumentation and write their reports to the
 # gitignored `target/coverage/`: an HTML report to browse and an
 # `lcov.info` per suite for tools that check single lines. They stay
-# out of `fullcycle`. `coverage-crates` needs cargo-llvm-cov and the
-# `llvm-tools` rustup component (`just doctor` checks both); it covers
-# the Tauri host in `src-tauri/` only, not the root workspace and not
-# the gadget workspace.
+# out of `fullcycle`. The Rust recipes need cargo-llvm-cov and the
+# `llvm-tools` rustup component (`just doctor` checks both).
+# `coverage-crates` covers the root workspace (core, platform, ui, app
+# and the release tool), `coverage-tauri` the Tauri host in `src-tauri/`
+# until the removal package deletes it. The gadget workspace has no
+# coverage recipe.
 
-# Write test coverage reports for the Rust crate and the frontend
-coverage: coverage-crates coverage-frontend
+# Write test coverage reports for the Rust crates and the frontend
+coverage: coverage-crates coverage-tauri coverage-frontend
+
+# Write test coverage reports for the root workspace (core, platform, ui, app)
+coverage-crates:
+    cargo llvm-cov --workspace --no-report
+    cargo llvm-cov report --summary-only
+    cargo llvm-cov report --html --output-dir target/coverage/crates
+    cargo llvm-cov report --lcov --output-path target/coverage/crates/lcov.info
 
 # Write test coverage reports for the src-tauri Rust crate
-coverage-crates:
+coverage-tauri:
     cargo llvm-cov --manifest-path src-tauri/Cargo.toml --workspace --no-report
     cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --summary-only
-    cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --html --output-dir target/coverage/crates
-    cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --lcov --output-path target/coverage/crates/lcov.info
+    cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --html --output-dir target/coverage/tauri
+    cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --lcov --output-path target/coverage/tauri/lcov.info
 
 # Write test coverage reports for the frontend
 coverage-frontend:

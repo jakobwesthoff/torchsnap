@@ -14,7 +14,7 @@ use gpui::{
 };
 
 use crate::a11y::{Accessible, Role};
-use crate::theme;
+use crate::theme::{self, Theme};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Progress {
@@ -92,8 +92,9 @@ impl RenderOnce for ProgressBar {
                 .aria_min_numeric_value(0.0)
                 .aria_max_numeric_value(100.0)
                 .child(fill.w(relative(fraction))),
-            // TODO: hold the bar still when `Theme::reduce_motion` is set
-            // (F2a). The pulse runs regardless until the flag exists.
+            // With Reduce Motion on, the bar of unknown length is a full,
+            // still bar: the pulse is the only thing that says "working".
+            Progress::Pulsing if Theme::of(cx).reduce_motion => track.child(fill.w_full()),
             Progress::Pulsing => track.child(
                 fill.w_full().with_animation(
                     (self.id, "pulse"),
@@ -117,6 +118,43 @@ mod tests {
 
     use super::*;
     use crate::test_support::{laid_out_height, probe};
+    use crate::theme::Theme;
+    use gpui::WindowAppearance;
+
+    /// The opacity the fill of a pulsing bar is painted at, with Reduce
+    /// Motion as given.
+    fn pulsing_fill_alpha(cx: &mut TestAppContext, reduce_motion: bool) -> f32 {
+        let accent = cx.update(|cx| {
+            Theme::force(WindowAppearance::Light, cx);
+            Theme::set_reduce_motion(reduce_motion, cx);
+            theme::palette(cx).accent
+        });
+        let (_, cx) = probe(cx, || {
+            ProgressBar::new("p", "Download")
+                .pulsing()
+                .into_any_element()
+        });
+        cx.update(|window, _| {
+            window
+                .painted_quads()
+                .iter()
+                .filter_map(|quad| quad.background.as_solid())
+                .find(|colour| colour.h == accent.h && colour.s == accent.s)
+                .map(|colour| colour.a)
+                .expect("the fill is painted in the accent colour")
+        })
+    }
+
+    #[gpui::test]
+    fn a_pulsing_bar_dims_and_brightens_when_motion_is_allowed(cx: &mut TestAppContext) {
+        let alpha = pulsing_fill_alpha(cx, false);
+        assert!(alpha < 1.0, "the pulse starts below full opacity: {alpha}");
+    }
+
+    #[gpui::test]
+    fn a_pulsing_bar_holds_still_at_full_opacity_when_motion_is_reduced(cx: &mut TestAppContext) {
+        assert_eq!(pulsing_fill_alpha(cx, true), 1.0);
+    }
 
     #[test]
     fn a_fraction_is_limited_to_the_range_of_the_bar() {

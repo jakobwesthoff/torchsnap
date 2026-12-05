@@ -10,8 +10,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
-    ParentElement, Styled, VisualTestContext, div,
+    AnyElement, Bounds, Context, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
+    Keystroke, Modifiers, ParentElement, Pixels, Render, Styled, VisualTestContext, Window, div,
+    px,
 };
 
 /// Counts how often a handler ran.
@@ -83,8 +84,7 @@ pub(crate) fn press(cx: &mut VisualTestContext, key: &str) {
     cx.simulate_event(KeyUpEvent { keystroke });
 }
 
-/// Whether some painted quad has a border in `colour`, which is how the
-/// focus ring shows.
+/// Whether some painted quad has a border in `colour`.
 pub(crate) fn paints_border(cx: &mut VisualTestContext, colour: gpui::Hsla) -> bool {
     cx.update(|window, _| {
         window
@@ -92,6 +92,88 @@ pub(crate) fn paints_border(cx: &mut VisualTestContext, colour: gpui::Hsla) -> b
             .iter()
             .any(|quad| quad.border_color == colour && quad.border_widths.top.0 > 0.0)
     })
+}
+
+/// A window with one control on the card colour, for [`ring_pixels`].
+struct RingWindow {
+    build: fn() -> AnyElement,
+}
+
+impl Render for RingWindow {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .p(px(16.))
+            .bg(crate::theme::palette(cx).surface)
+            .child((self.build)())
+    }
+}
+
+/// How many pixels of the focus ring colour the control `build` draws
+/// before and after Tab has moved focus to its `n`th tab stop. The ring
+/// is an inset shadow, which the test platform does not record as a quad,
+/// so the pixels are rendered with the headless Metal renderer.
+///
+/// A control whose own fill is the ring colour already has such pixels
+/// before the focus, so a test compares the two counts.
+pub(crate) fn ring_pixels(build: fn() -> AnyElement, n: usize) -> (usize, usize) {
+    use crate::test_support::screenshot::{Scene, capture};
+    use gpui::AppContext as _;
+
+    let colour = Rc::new(Cell::new(gpui::Rgba::default()));
+    let count = |tab_stops: usize| {
+        let drive_colour = colour.clone();
+        let image = capture(Scene {
+            size: gpui::size(px(320.), px(120.)),
+            appearance: gpui::WindowAppearance::Light,
+            setup: |_: &mut gpui::App| {},
+            build: move |_: &mut Window, cx: &mut gpui::App| cx.new(|_| RingWindow { build }),
+            drive: move |cx: &mut gpui::HeadlessAppContext,
+                         handle: &gpui::WindowHandle<RingWindow>| {
+                drive_colour.set(cx.update(|cx| crate::theme::palette(cx).focus_ring.into()));
+                cx.update_window((*handle).into(), |_, window, cx| {
+                    if tab_stops > 0 {
+                        window.dispatch_keystroke(
+                            Keystroke::parse("tab").expect("tab is a valid key"),
+                            cx,
+                        );
+                    }
+                    for _ in 0..tab_stops {
+                        window.focus_next(cx);
+                    }
+                })
+                .expect("the window is open");
+            },
+            view: std::marker::PhantomData,
+        });
+        let ring = colour.get();
+        let near = |channel: u8, expected: f32| (f32::from(channel) - expected * 255.).abs() <= 3.;
+        image
+            .pixels()
+            .filter(|pixel| {
+                near(pixel[0], ring.r) && near(pixel[1], ring.g) && near(pixel[2], ring.b)
+            })
+            .count()
+    };
+    (count(0), count(n))
+}
+
+/// Focuses the first tab stop from the keyboard and returns the bounds
+/// of each element named by `selectors` before and after. The focus ring
+/// must not move or resize anything, so the two lists are equal.
+pub(crate) fn bounds_around_focus(
+    cx: &mut VisualTestContext,
+    selectors: &[&'static str],
+) -> (Vec<Bounds<Pixels>>, Vec<Bounds<Pixels>>) {
+    let measure = |cx: &mut VisualTestContext| {
+        selectors
+            .iter()
+            .map(|selector| cx.debug_bounds(selector).expect("the element was laid out"))
+            .collect::<Vec<_>>()
+    };
+    let before = measure(cx);
+    focus_first_tab_stop(cx);
+    (before, measure(cx))
 }
 
 /// Whether some painted quad is filled with the solid `colour`.

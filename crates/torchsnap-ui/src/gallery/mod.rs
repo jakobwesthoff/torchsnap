@@ -34,8 +34,10 @@ pub mod layout;
 pub mod markdown;
 pub mod modal;
 pub mod scroll;
+pub mod select;
 pub mod shortcut_recorder;
 pub mod slider;
+pub mod text_field;
 pub mod theme;
 
 use gpui::{AnyElement, App, Context, Render, Subscription, Window, div, prelude::*};
@@ -103,6 +105,8 @@ pub const SOURCES: &[&[Story]] = &[
     markdown::STORIES,
     modal::STORIES,
     shortcut_recorder::STORIES,
+    select::STORIES,
+    text_field::STORIES,
 ];
 
 /// Every registered story.
@@ -243,7 +247,10 @@ mod tests {
             "Slider",
             "MarkdownView",
             "Modal",
-            "Shortcut recorder",
+            "ShortcutRecorder",
+            "Select",
+            "Popover",
+            "Text field",
         ] {
             assert!(groups.contains(&expected), "no story for {expected}");
         }

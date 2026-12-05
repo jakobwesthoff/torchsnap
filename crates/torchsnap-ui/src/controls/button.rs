@@ -221,7 +221,7 @@ mod tests {
     use super::*;
     use crate::assets::HeroIconAssets;
     use crate::controls::testing::{
-        Count, click, focus_first_tab_stop, paints_border, press, target,
+        Count, bounds_around_focus, click, focus_first_tab_stop, press, ring_pixels, target,
     };
     use crate::test_support::{laid_out_height, probe};
 
@@ -293,21 +293,27 @@ mod tests {
         press(cx, "enter");
         press(cx, "space");
         assert_eq!(count.get(), 0);
-        let ring = cx.update(|_, cx| theme::palette(cx).focus_ring);
-        assert!(!paints_border(cx, ring));
+        let (before, after) = ring_pixels(
+            || Button::new("b", "Save").disabled(true).into_any_element(),
+            1,
+        );
+        assert_eq!(before, after, "a disabled control takes no focus ring");
+    }
+
+    #[test]
+    fn the_button_is_a_tab_stop_and_shows_the_focus_ring() {
+        let (before, after) = ring_pixels(|| Button::new("b", "Save").into_any_element(), 1);
+        assert!(
+            after > before,
+            "{before} ring pixels before Tab, {after} after"
+        );
     }
 
     #[gpui::test]
-    fn the_button_is_a_tab_stop_and_shows_the_focus_ring(cx: &mut TestAppContext) {
-        let count = Count::default();
-        let (_, cx) = probe(cx, {
-            let count = count.clone();
-            move || target(counted(&count))
-        });
-        let ring = cx.update(|_, cx| theme::palette(cx).focus_ring);
-        assert!(!paints_border(cx, ring));
-        focus_first_tab_stop(cx);
-        assert!(paints_border(cx, ring));
+    fn the_focus_ring_leaves_a_hugging_button_where_and_as_big_as_it_was(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, || target(Button::new("b", "Save")));
+        let (before, after) = bounds_around_focus(cx, &["target"]);
+        assert_eq!(before, after);
     }
 
     #[gpui::test]

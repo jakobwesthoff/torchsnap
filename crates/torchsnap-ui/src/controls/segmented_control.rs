@@ -171,7 +171,7 @@ mod tests {
 
     use super::*;
     use crate::controls::testing::{
-        Count, click_selector, focus_tab_stop, paints_border, press, target,
+        Count, click_selector, focus_tab_stop, press, ring_pixels, target,
     };
     use crate::test_support::{laid_out_height, probe};
 
@@ -254,19 +254,27 @@ mod tests {
         press(cx, "enter");
         press(cx, "space");
         assert_eq!(count.get(), 0);
-        let ring = cx.update(|_, cx| theme::palette(cx).focus_ring);
-        assert!(!paints_border(cx, ring));
+        let (before, after) = ring_pixels(
+            || {
+                SegmentedControl::new("v", "View", options(), "list")
+                    .disabled(true)
+                    .into_any_element()
+            },
+            1,
+        );
+        assert_eq!(before, after, "a disabled control takes no focus ring");
     }
 
-    #[gpui::test]
-    fn a_focused_segment_shows_the_focus_ring(cx: &mut TestAppContext) {
-        let (_, cx) = probe(cx, || {
-            target(SegmentedControl::new("v", "View", options(), "list"))
-        });
-        let ring = cx.update(|_, cx| theme::palette(cx).focus_ring);
-        assert!(!paints_border(cx, ring));
-        focus_tab_stop(cx, 1);
-        assert!(paints_border(cx, ring));
+    #[test]
+    fn a_focused_segment_shows_the_focus_ring() {
+        let (before, after) = ring_pixels(
+            || SegmentedControl::new("v", "View", options(), "list").into_any_element(),
+            1,
+        );
+        assert!(
+            after > before,
+            "{before} ring pixels before Tab, {after} after"
+        );
     }
 
     #[test]

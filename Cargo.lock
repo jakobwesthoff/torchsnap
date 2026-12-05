@@ -7572,6 +7572,7 @@ dependencies = [
  "gpui_platform",
  "image",
  "log",
+ "unicode-segmentation",
 ]
 
 [[package]]
