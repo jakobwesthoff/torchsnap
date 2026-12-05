@@ -23,6 +23,7 @@ use gpui::{
 
 use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
 
+use torchsnap_core::settings::keys;
 use torchsnap_ui::assets::HeroIconAssets;
 
 use crate::app_state::AppState;
@@ -65,6 +66,17 @@ pub const WINDOW_WIDTH: f32 = CARD_WIDTH + 2.0 * SHADOW_PADDING;
 /// Headroom above the card for the 192 px mascot whose feet reach 10.1 px
 /// into the card.
 pub const CARD_TOP_OFFSET: f32 = 192.0 - 10.1;
+
+/// The built-in entry that opens the console, as the core's commands
+/// gadget names it.
+const DEVELOPER_TOOLS_SOURCE: &str = "builtin-commands";
+const DEVELOPER_TOOLS_ID: &str = "devtools";
+
+/// The "Developer Tools" entry, which has no console to open while the dev
+/// console is off.
+fn is_developer_tools(entry: &SourcedEntry) -> bool {
+    entry.source == DEVELOPER_TOOLS_SOURCE && entry.id == DEVELOPER_TOOLS_ID
+}
 
 /// The icon cache holds about four screens of rows.
 const ICON_CACHE_CAPACITY: usize = 4 * PAGE_SIZE;
@@ -280,7 +292,7 @@ impl Launcher {
             while let Some(message) = receiver.next().await {
                 let fresh = std::mem::take(&mut first);
                 let applied = this.update(cx, |this, cx| {
-                    this.apply_message(message, fresh);
+                    this.apply_message(message, fresh, cx);
                     cx.notify();
                 });
                 if applied.is_err() {
@@ -297,9 +309,21 @@ impl Launcher {
 
     /// Applies one message of the current search. `fresh` marks the first
     /// one, which replaces the previous query's rows.
-    fn apply_message(&mut self, message: SearchMessage, fresh: bool) {
+    fn apply_message(&mut self, message: SearchMessage, fresh: bool, cx: &App) {
         match message {
-            SearchMessage::Results { source, entries } => {
+            SearchMessage::Results {
+                source,
+                mut entries,
+            } => {
+                // Read from the settings model, so a switch flipped a moment
+                // ago counts before it is saved.
+                if !session::session(cx)
+                    .settings
+                    .read(cx)
+                    .get::<keys::DevConsoleEnabled>()
+                {
+                    entries.retain(|entry| !is_developer_tools(entry));
+                }
                 if fresh {
                     self.results.clear();
                 }
@@ -752,10 +776,23 @@ mod tests {
         backend: Arc<TestBackend>,
         cx: &mut TestAppContext,
     ) -> (Entity<Launcher>, &mut VisualTestContext) {
+        launcher_with_settings(
+            backend,
+            crate::test_support::settings::FakeSettings::new([]),
+            cx,
+        )
+    }
+
+    /// Like `launcher`, over a settings model on `store`.
+    fn launcher_with_settings(
+        backend: Arc<TestBackend>,
+        store: Arc<crate::test_support::settings::FakeSettings>,
+        cx: &mut TestAppContext,
+    ) -> (Entity<Launcher>, &mut VisualTestContext) {
         cx.update(|cx| {
             cx.bind_keys(bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
-            let settings = test_settings(cx);
+            let settings = crate::test_support::settings::settings_model(store, cx);
             cx.set_global(LauncherWindow::new(
                 backend,
                 Arc::new(HeroIconAssets::new()),
@@ -881,6 +918,83 @@ mod tests {
         cx.simulate_keystrokes("cmd-backspace");
         assert!(executed(&backend).is_empty());
         launcher.read_with(cx, |launcher, _| assert_eq!(launcher.query, ""));
+    }
+
+    /// An entry as the real catalog sends it: `source` is the gadget that
+    /// owns it.
+    fn catalog_entry(index: usize, source: &str, id: &str) -> SourcedEntry {
+        SourcedEntry {
+            source: source.into(),
+            ..entry(index, id, &[ActionSlot::Primary])
+        }
+    }
+
+    #[gpui::test]
+    fn the_developer_tools_entry_is_hidden_while_the_dev_console_is_off(cx: &mut TestAppContext) {
+        use crate::test_support::settings::FakeSettings;
+
+        let entries = || {
+            vec![
+                catalog_entry(0, DEVELOPER_TOOLS_SOURCE, "settings"),
+                catalog_entry(1, DEVELOPER_TOOLS_SOURCE, DEVELOPER_TOOLS_ID),
+            ]
+        };
+        let titles = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
+            launcher.read_with(cx, |launcher, _| {
+                launcher
+                    .results
+                    .entries()
+                    .iter()
+                    .map(|entry| entry.id.clone())
+                    .collect::<Vec<_>>()
+            })
+        };
+
+        let off = backend(entries());
+        let (launcher_off, cx) = launcher_with_settings(
+            off,
+            FakeSettings::new([("devConsole.enabled", serde_json::json!(false))]),
+            cx,
+        );
+        type_query(&launcher_off, "s", cx);
+        assert_eq!(titles(&launcher_off, cx), ["settings"]);
+    }
+
+    #[gpui::test]
+    fn the_developer_tools_entry_is_listed_while_the_dev_console_is_on(cx: &mut TestAppContext) {
+        use crate::test_support::settings::FakeSettings;
+
+        let entries = vec![
+            catalog_entry(0, DEVELOPER_TOOLS_SOURCE, "settings"),
+            catalog_entry(1, DEVELOPER_TOOLS_SOURCE, DEVELOPER_TOOLS_ID),
+        ];
+        let (launcher, cx) = launcher_with_settings(
+            backend(entries),
+            FakeSettings::new([("devConsole.enabled", serde_json::json!(true))]),
+            cx,
+        );
+        type_query(&launcher, "s", cx);
+        launcher.read_with(cx, |launcher, _| assert_eq!(launcher.results.len(), 2));
+    }
+
+    #[gpui::test]
+    fn a_gadget_entry_that_happens_to_be_named_devtools_is_kept(cx: &mut TestAppContext) {
+        let entries = vec![catalog_entry(0, "some-gadget", DEVELOPER_TOOLS_ID)];
+        let (launcher, cx) = launcher(backend(entries), cx);
+        type_query(&launcher, "d", cx);
+        launcher.read_with(cx, |launcher, _| assert_eq!(launcher.results.len(), 1));
+    }
+
+    #[test]
+    fn the_filtered_entry_is_the_one_the_core_ships() {
+        use torchsnap_core::gadgets::{Gadget, Search, commands::BuiltInCommandsGadget};
+
+        assert_eq!(BuiltInCommandsGadget.id(), DEVELOPER_TOOLS_SOURCE);
+        let ids: Vec<String> = Search::entries(&BuiltInCommandsGadget)
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect();
+        assert!(ids.contains(&DEVELOPER_TOOLS_ID.to_owned()), "{ids:?}");
     }
 
     #[gpui::test]
