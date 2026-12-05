@@ -17,7 +17,7 @@
 
 use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use wasmtime::Store;
@@ -25,8 +25,10 @@ use wasmtime::Store;
 use crate::console::{Level, Log, Operation};
 use crate::gadgets::GadgetMessage;
 
+use super::epoch::{CallTiming, RunningCall};
 use super::exports::{GadgetExports, missing_export};
 use super::into_anyhow;
+use super::limits::GuestExport;
 use super::state::GadgetState;
 
 /// A loaded WASM gadget instance.
@@ -55,6 +57,8 @@ pub struct WasmGadgetInstance {
     pub(crate) exports: GadgetExports,
     pub(crate) console: Log,
     pub(crate) search_generation: AtomicU64,
+    /// Sets the time limit of every guest call.
+    timing: Arc<CallTiming>,
 }
 
 impl WasmGadgetInstance {
@@ -65,12 +69,14 @@ impl WasmGadgetInstance {
         store: Store<GadgetState>,
         exports: GadgetExports,
         console: Log,
+        timing: Arc<CallTiming>,
     ) -> Self {
         Self {
             store: Mutex::new(store),
             exports,
             console,
             search_generation: AtomicU64::new(0),
+            timing,
         }
     }
 
@@ -147,6 +153,8 @@ const REPORTED_WAIT: Duration = Duration::from_millis(1);
 /// operation written into the store's state.
 struct GuestCall<'a> {
     store: MutexGuard<'a, Store<GadgetState>>,
+    /// Keeps the epoch ticking while the call runs.
+    _running: RunningCall,
 }
 
 impl Deref for GuestCall<'_> {
@@ -175,7 +183,10 @@ impl WasmGadgetInstance {
     }
 
     /// Take the store mutex for one guest call of `op`.
-    fn begin_call(&self, op: &Operation) -> GuestCall<'_> {
+    ///
+    /// The call's time limit starts here, once the mutex is held: the wait
+    /// behind another call is not guest compute.
+    fn begin_call(&self, op: &Operation, export: GuestExport) -> GuestCall<'_> {
         let asked = Instant::now();
         let mut store = self.store.lock().expect("store not poisoned");
         let waited = asked.elapsed();
@@ -183,13 +194,17 @@ impl WasmGadgetInstance {
             op.field("wait", waited);
         }
         store.data_mut().current_op = op.id();
-        GuestCall { store }
+        let running = self.timing.begin(&mut store, export.class());
+        GuestCall {
+            store,
+            _running: running,
+        }
     }
 
     /// Call the guest's `enable` export.
     pub fn enable(&self) -> anyhow::Result<()> {
         let op = self.console.op("gadget.enable");
-        let mut call = self.begin_call(&op);
+        let mut call = self.begin_call(&op, GuestExport::Enable);
         let result = self
             .exports
             .lifecycle
@@ -210,7 +225,7 @@ impl WasmGadgetInstance {
     /// Call the guest's `disable` export.
     pub fn disable(&self) -> anyhow::Result<()> {
         let op = self.console.op("gadget.disable");
-        let mut call = self.begin_call(&op);
+        let mut call = self.begin_call(&op, GuestExport::Disable);
         let result = self
             .exports
             .lifecycle
@@ -238,7 +253,7 @@ impl WasmGadgetInstance {
         };
         let op = self.console.op("gadget.setting");
         op.field("key", key);
-        let mut call = self.begin_call(&op);
+        let mut call = self.begin_call(&op, GuestExport::OnSettingChanged);
         let result = guest
             .call_on_setting_changed(&mut *call, key, value)
             .map_err(|trap| trapped(&op, "call the gadget's on_setting_changed()", trap));
@@ -271,7 +286,7 @@ impl WasmGadgetInstance {
         };
         let op = self.console.op("gadget.shortcut");
         op.field("shortcut", id);
-        let mut call = self.begin_call(&op);
+        let mut call = self.begin_call(&op, GuestExport::ShortcutPressed);
         let result = guest
             .call_shortcut_pressed(&mut *call, id)
             .map_err(|trap| trapped(&op, "call the gadget's shortcut_pressed()", trap));
@@ -317,7 +332,7 @@ impl WasmGadgetInstance {
         };
         let op = self.console.op("gadget.task");
         op.field("task", task_id);
-        let mut call = self.begin_call(&op);
+        let mut call = self.begin_call(&op, GuestExport::RunTask);
         let result = guest
             .call_run_task(&mut *call, task_id)
             .map_err(|trap| trapped(&op, "call the gadget's run_task()", trap));
@@ -351,7 +366,7 @@ impl WasmGadgetInstance {
         let op = self.console.op("gadget.message");
         op.field("method", method);
         op.field("bytes", payload.len());
-        let mut call = self.begin_call(&op);
+        let mut call = self.begin_call(&op, GuestExport::HandleMessage);
         let result = guest
             .call_handle_message(&mut *call, method, payload)
             .map_err(|trap| trapped(&op, "call the gadget's handle_message()", trap));
@@ -379,7 +394,7 @@ impl WasmGadgetInstance {
             return Ok(Vec::new());
         };
         let op = self.console.op("gadget.entries");
-        let mut call = self.begin_call(&op);
+        let mut call = self.begin_call(&op, GuestExport::Entries);
         let wit_entries = guest
             .call_entries(&mut *call)
             .map_err(|trap| trapped(&op, "call the gadget's entries()", trap));
@@ -438,7 +453,7 @@ impl WasmGadgetInstance {
 
         let op = self.console.op("gadget.search");
         op.field("query", query);
-        let mut call = self.begin_call(&op);
+        let mut call = self.begin_call(&op, GuestExport::Search);
 
         if self.search_generation.load(Ordering::Acquire) > my_gen {
             drop(call);
@@ -473,7 +488,7 @@ impl WasmGadgetInstance {
         };
         let op = self.console.op("gadget.execute");
         op.field("command", command);
-        let mut call = self.begin_call(&op);
+        let mut call = self.begin_call(&op, GuestExport::Execute);
 
         let result = guest
             .call_execute(&mut *call, command)

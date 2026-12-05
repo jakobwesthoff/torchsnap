@@ -149,7 +149,12 @@ impl SearchGuest for BoundsGadget {
 }
 
 impl MessagingGuest for BoundsGadget {
-    fn handle_message(_method: String, _payload: String) -> Result<String, String> {
+    fn handle_message(method: String, _payload: String) -> Result<String, String> {
+        if method == "loop" {
+            loop {
+                black_box(0u64);
+            }
+        }
         Ok(String::new())
     }
 }

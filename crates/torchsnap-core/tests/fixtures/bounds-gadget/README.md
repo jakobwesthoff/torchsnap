@@ -17,6 +17,10 @@ keyword, so the host tests can check each bound the host puts on a guest.
 | `clip2` | writes 30 MiB to the clipboard twice in one call |
 | anything else | returns nothing |
 
+`handle-message` with the method `loop` computes forever; every other
+method answers an empty string. The call has a different time limit than
+`search`.
+
 `alias` builds `String`s that share one allocation, so a guest that returns
 the list without the host failing its lift would free the buffer a million
 times. The host fails the lift first, which is what the test asserts.

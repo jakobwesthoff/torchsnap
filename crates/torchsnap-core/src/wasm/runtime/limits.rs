@@ -10,6 +10,8 @@
 // values, not measurements against real gadgets.
 // =========================================================
 
+use std::time::Duration;
+
 use wasmtime::ResourceLimiter;
 
 /// The bounds a runtime puts on every gadget instance it builds.
@@ -22,6 +24,13 @@ pub struct GuestLimits {
     /// of one host call, or the result of one export. wasmtime starts the
     /// budget afresh for each lift.
     pub hostcall_fuel: usize,
+    /// How long a [`CallClass::Quick`] call may run.
+    pub quick: Duration,
+    /// How long a [`CallClass::Long`] call may run.
+    pub long: Duration,
+    /// How often the epoch moves while a guest call runs. A call is
+    /// stopped at its limit plus up to one tick.
+    pub tick: Duration,
 }
 
 impl Default for GuestLimits {
@@ -29,7 +38,30 @@ impl Default for GuestLimits {
         Self {
             memory_bytes: 256 * 1024 * 1024,
             hostcall_fuel: 48 * 1024 * 1024,
+            quick: Duration::from_secs(2),
+            long: Duration::from_secs(10),
+            tick: Duration::from_millis(50),
         }
+    }
+}
+
+impl GuestLimits {
+    /// The time a call of `class` may run.
+    pub fn limit(&self, class: CallClass) -> Duration {
+        match class {
+            CallClass::Quick => self.quick,
+            CallClass::Long => self.long,
+        }
+    }
+
+    /// The epoch deadline of a call of `class`, in ticks beyond the epoch
+    /// at the moment it is set. The epoch may move right after the
+    /// deadline is set, so the deadline holds one tick more than the limit
+    /// needs, and the call never gets less than its limit.
+    pub fn deadline_ticks(&self, class: CallClass) -> u64 {
+        let limit = self.limit(class).as_nanos();
+        let tick = self.tick.as_nanos().max(1);
+        u64::try_from(limit.div_ceil(tick) + 1).unwrap_or(u64::MAX)
     }
 }
 
@@ -130,6 +162,52 @@ pub enum CallClass {
     Long,
 }
 
+/// A guest export the host calls, which decides how long the call may run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuestExport {
+    Enable,
+    Disable,
+    OnSettingChanged,
+    ShortcutPressed,
+    RunTask,
+    HandleMessage,
+    Entries,
+    Search,
+    Execute,
+}
+
+impl GuestExport {
+    /// Every export, so a test can check that each has a class.
+    #[cfg(test)]
+    const ALL: [GuestExport; 9] = [
+        GuestExport::Enable,
+        GuestExport::Disable,
+        GuestExport::OnSettingChanged,
+        GuestExport::ShortcutPressed,
+        GuestExport::RunTask,
+        GuestExport::HandleMessage,
+        GuestExport::Entries,
+        GuestExport::Search,
+        GuestExport::Execute,
+    ];
+
+    /// How long a call of this export may run. The exact match makes a new
+    /// export fail to compile until it has a class.
+    pub fn class(self) -> CallClass {
+        match self {
+            GuestExport::Search
+            | GuestExport::Execute
+            | GuestExport::ShortcutPressed
+            | GuestExport::OnSettingChanged
+            | GuestExport::Entries
+            | GuestExport::Disable => CallClass::Quick,
+            GuestExport::Enable | GuestExport::RunTask | GuestExport::HandleMessage => {
+                CallClass::Long
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,7 +215,7 @@ mod tests {
     fn limiter(budget: usize) -> GuestLimiter {
         GuestLimiter::new(&GuestLimits {
             memory_bytes: budget,
-            hostcall_fuel: 0,
+            ..GuestLimits::default()
         })
     }
 
@@ -146,6 +224,49 @@ mod tests {
         let limits = GuestLimits::default();
         assert_eq!(limits.memory_bytes, 256 * 1024 * 1024);
         assert_eq!(limits.hostcall_fuel, 48 * 1024 * 1024);
+    }
+
+    #[test]
+    fn the_default_time_limits_are_2_and_10_seconds_at_a_50_ms_tick() {
+        let limits = GuestLimits::default();
+        assert_eq!(limits.limit(CallClass::Quick), Duration::from_secs(2));
+        assert_eq!(limits.limit(CallClass::Long), Duration::from_secs(10));
+        assert_eq!(limits.tick, Duration::from_millis(50));
+    }
+
+    #[test]
+    fn a_deadline_never_gives_a_call_less_than_its_limit() {
+        let limits = GuestLimits::default();
+        // 2 s is 40 ticks of 50 ms; one more covers the epoch moving at once.
+        assert_eq!(limits.deadline_ticks(CallClass::Quick), 41);
+        assert_eq!(limits.deadline_ticks(CallClass::Long), 201);
+
+        let uneven = GuestLimits {
+            quick: Duration::from_millis(101),
+            ..GuestLimits::default()
+        };
+        // 101 ms needs 3 ticks of 50 ms, and one more.
+        assert_eq!(uneven.deadline_ticks(CallClass::Quick), 4);
+    }
+
+    #[test]
+    fn every_export_has_the_class_of_the_decision() {
+        use CallClass::{Long, Quick};
+        let expected = [
+            (GuestExport::Enable, Long),
+            (GuestExport::Disable, Quick),
+            (GuestExport::OnSettingChanged, Quick),
+            (GuestExport::ShortcutPressed, Quick),
+            (GuestExport::RunTask, Long),
+            (GuestExport::HandleMessage, Long),
+            (GuestExport::Entries, Quick),
+            (GuestExport::Search, Quick),
+            (GuestExport::Execute, Quick),
+        ];
+        assert_eq!(expected.len(), GuestExport::ALL.len());
+        for (export, class) in expected {
+            assert_eq!(export.class(), class, "{export:?}");
+        }
     }
 
     #[test]

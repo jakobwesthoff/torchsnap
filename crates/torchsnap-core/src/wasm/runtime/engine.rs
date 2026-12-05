@@ -33,10 +33,11 @@ use crate::wasm::bindings;
 use crate::wasm::logging::channel::LogContext;
 
 use super::CompileFailed;
+use super::epoch::{CallTiming, EpochTicker};
 use super::exports::GadgetExports;
 use super::instance::WasmGadgetInstance;
 use super::into_anyhow;
-use super::limits::GuestLimits;
+use super::limits::{CallClass, GuestLimits};
 use super::state::GadgetState;
 
 /// Shared WASM runtime providing compilation and
@@ -48,6 +49,7 @@ use super::state::GadgetState;
 pub struct WasmRuntime {
     engine: Engine,
     limits: GuestLimits,
+    timing: Arc<CallTiming>,
 }
 
 impl WasmRuntime {
@@ -75,11 +77,30 @@ impl WasmRuntime {
         // compiled code than Cranelift, cutting idle RSS from ~242 MB
         // to ~110 MB with 7 gadgets loaded. See ADR 0043.
         config.strategy(Strategy::Winch);
+        // The deadline that stops a guest that computes too long, which
+        // needs the compiled code to check the epoch.
+        config.epoch_interruption(true);
 
         let engine = Engine::new(&config)
             .map_err(into_anyhow)
             .context("create wasmtime engine")?;
-        Ok(Arc::new(Self { engine, limits }))
+
+        // The ticker holds the engine weakly, so it never keeps the engine
+        // alive.
+        let weak_engine = engine.weak();
+        let ticker = EpochTicker::start(limits.tick, move || {
+            weak_engine
+                .upgrade()
+                .map(|engine| engine.increment_epoch())
+                .is_some()
+        })
+        .context("start the epoch ticker")?;
+        let timing = Arc::new(CallTiming::new(ticker, limits.clone()));
+        Ok(Arc::new(Self {
+            engine,
+            limits,
+            timing,
+        }))
     }
 
     /// Deserialize a compiled component from a cache file.
@@ -190,6 +211,9 @@ impl WasmRuntime {
         store.limiter(|state| &mut state.limiter);
         store.set_hostcall_fuel(self.limits.hostcall_fuel);
 
+        // Instantiating runs guest code, which the deadline bounds too.
+        let running = self.timing.begin(&mut store, CallClass::Long);
+
         // `Gadget::instantiate` would demand every export of the world, so
         // the exports are loaded one interface at a time below.
         let pre = linker
@@ -203,6 +227,12 @@ impl WasmRuntime {
         let exports = GadgetExports::load(component, &pre, &mut store, &instance)?;
 
         let console = log_ctx.console.for_gadget(gadget_id);
-        Ok(WasmGadgetInstance::from_parts(store, exports, console))
+        drop(running);
+        Ok(WasmGadgetInstance::from_parts(
+            store,
+            exports,
+            console,
+            Arc::clone(&self.timing),
+        ))
     }
 }

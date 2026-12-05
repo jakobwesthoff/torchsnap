@@ -11,6 +11,7 @@
 // =========================================================
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use crate::wasm::logging::channel::LogContext;
 
@@ -66,6 +67,17 @@ fn growing_past_the_memory_limit_fails_the_call() {
     });
 
     let error = search(&instance, "grow").expect_err("512 MiB is past a 64 MiB limit");
+
+    assert!(is_guest_call_failure(&error), "{error:#}");
+}
+
+/// The limiter is wired into the store a real runtime builds, with the
+/// limit it ships with: the fixture asks for 512 MiB, twice the default.
+#[test]
+fn the_default_limits_stop_a_gadget_that_grows_past_256_mib() {
+    let (_runtime, instance) = instance_under(GuestLimits::default());
+
+    let error = search(&instance, "grow").expect_err("512 MiB is past the 256 MiB default");
 
     assert!(is_guest_call_failure(&error), "{error:#}");
 }
@@ -148,4 +160,143 @@ fn two_host_calls_of_30_mib_in_one_export_call_both_get_the_whole_budget() {
     let (_runtime, instance) = instance_under(GuestLimits::default());
 
     search(&instance, "clip2").expect("two clipboard writes of 30 MiB each");
+}
+
+// =========================================================
+// Time
+// =========================================================
+
+/// Limits that stop a looping guest within a fraction of a second.
+fn fast_limits() -> GuestLimits {
+    GuestLimits {
+        quick: Duration::from_millis(100),
+        long: Duration::from_secs(5),
+        tick: Duration::from_millis(5),
+        ..GuestLimits::default()
+    }
+}
+
+/// Runs `work` on its own thread and gives it ten seconds, so a call that
+/// the deadline does not stop fails its test and does not hang the run.
+fn answers_within_ten_seconds<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        crate::best_effort::discard(
+            sender.send(work()),
+            "the test gave up waiting and dropped the receiver",
+        );
+    });
+    receiver
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the guest call did not return: the deadline did not stop it")
+}
+
+#[test]
+fn a_guest_that_loops_in_search_is_stopped_at_the_quick_limit() {
+    let (_runtime, instance) = instance_under(fast_limits());
+    let started = Instant::now();
+
+    let result = answers_within_ten_seconds(move || search(&instance, "loop"));
+
+    let error = result.expect_err("a loop never answers");
+    assert_eq!(failed_call(&error).trap(), Some(wasmtime::Trap::Interrupt));
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed >= Duration::from_millis(100),
+        "stopped after {elapsed:?}, before its limit"
+    );
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "stopped after {elapsed:?}, at the long limit"
+    );
+}
+
+#[test]
+fn a_guest_that_loops_in_handle_message_gets_the_long_limit() {
+    let limits = GuestLimits {
+        quick: Duration::from_millis(100),
+        long: Duration::from_millis(600),
+        tick: Duration::from_millis(5),
+        ..GuestLimits::default()
+    };
+    let (_runtime, instance) = instance_under(limits);
+    let started = Instant::now();
+
+    let result =
+        answers_within_ten_seconds(move || instance.handle_message("loop", "{}").map(|_| ()));
+
+    let error = result.expect_err("a loop never answers");
+    assert_eq!(failed_call(&error).trap(), Some(wasmtime::Trap::Interrupt));
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed >= Duration::from_millis(600),
+        "stopped after {elapsed:?}, at the quick limit"
+    );
+}
+
+#[test]
+fn a_call_that_ends_in_time_is_not_stopped() {
+    let (_runtime, instance) = instance_under(fast_limits());
+
+    search(&instance, "grow-ok").expect("a quick call finishes within its limit");
+}
+
+#[test]
+fn the_deadline_is_set_for_every_call() {
+    let (runtime, instance) = instance_under(fast_limits());
+    search(&instance, "grow-ok").expect("first call");
+
+    // The epoch moves a thousand ticks while nothing runs: a deadline that
+    // was set once, at instantiation, has long passed.
+    for _ in 0..1_000 {
+        runtime.engine().increment_epoch();
+    }
+
+    search(&instance, "grow-ok").expect("second call gets a fresh deadline");
+}
+
+#[test]
+fn a_call_stopped_by_the_deadline_leaves_the_instance_unusable() {
+    let (_runtime, instance) = instance_under(fast_limits());
+    let instance = Arc::new(instance);
+    let looping = Arc::clone(&instance);
+    answers_within_ten_seconds(move || search(&looping, "loop")).expect_err("stopped");
+
+    let error = search(&instance, "grow-ok").expect_err("the store is poisoned");
+
+    assert_eq!(
+        failed_call(&error).trap(),
+        Some(wasmtime::Trap::CannotEnterComponent)
+    );
+}
+
+#[test]
+fn another_thread_gets_its_own_deadline() {
+    let (_runtime, instance) = instance_under(fast_limits());
+    let instance = Arc::new(instance);
+
+    // Two threads call the same instance: the second waits for the mutex
+    // behind the loop and then finds the poisoned store, not an expired
+    // deadline of the first call.
+    let looping = Arc::clone(&instance);
+    let first = std::thread::spawn(move || search(&looping, "loop"));
+    let second = {
+        let instance = Arc::clone(&instance);
+        std::thread::spawn(move || search(&instance, "grow-ok"))
+    };
+
+    let first = answers_within_ten_seconds(move || first.join().expect("thread ends"));
+    let second = answers_within_ten_seconds(move || second.join().expect("thread ends"));
+    // Which of the two got the mutex first is up to the scheduler.
+    let failed: Vec<_> = [first, second]
+        .into_iter()
+        .filter_map(Result::err)
+        .collect();
+    assert!(!failed.is_empty(), "the loop must fail");
+    assert!(
+        failed
+            .iter()
+            .any(|error| failed_call(error).trap() == Some(wasmtime::Trap::Interrupt)),
+        "{failed:?}"
+    );
 }
