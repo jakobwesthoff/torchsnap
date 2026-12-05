@@ -23,14 +23,18 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use gpui::App;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use torchsnap_core::app_dirs::AppDirs;
 use torchsnap_core::host::{HostEvent, HostServices, ShortcutRegistration};
+use torchsnap_core::settings::keys;
 use torchsnap_platform::{HotkeyBinding, HotkeyId, MainThreadPlatform, Platform};
 
+use crate::app_state::AppState;
 use crate::bridge::main_thread::MainThread;
 use crate::shell::registry;
+use crate::shell::spec::OpenRequest;
 
 /// What each registered hotkey does when pressed.
 #[derive(Default)]
@@ -118,6 +122,14 @@ fn replace_hotkeys(
     platform.hotkeys.replace(bindings)
 }
 
+/// `devConsole.enabled`, read from the settings model so a switch flipped
+/// a moment ago counts before it is saved.
+fn dev_console_enabled(cx: &App) -> bool {
+    cx.try_global::<AppState>()
+        .and_then(|state| state.models.as_ref())
+        .is_some_and(|models| models.settings.read(cx).get::<keys::DevConsoleEnabled>())
+}
+
 impl HostServices for GpuiHostServices {
     fn home_dir(&self) -> anyhow::Result<PathBuf> {
         Ok(self.dirs.home_dir.clone())
@@ -168,14 +180,26 @@ impl HostServices for GpuiHostServices {
         self.main_thread.post(crate::app_state::quit);
     }
 
-    // TODO: open the settings, console and gadget-view windows through
-    // `registry::open` once they exist (F6, S1, WC).
+    // A window that is not registered yet (S1, WC) makes `open` log and
+    // do nothing.
     fn show_settings(&self, gadget_id: Option<&str>) {
-        log::warn!("settings window requested ({gadget_id:?}), not available");
+        let section = gadget_id.map(str::to_owned);
+        self.main_thread.post(move |cx| {
+            registry::open(OpenRequest::Settings { section }, cx).ok();
+        });
     }
+    /// The console does not exist while `devConsole.enabled` is off, so a
+    /// gadget's request for it is dropped then (D22).
     fn show_devtools(&self) {
-        log::warn!("developer tools requested, not available");
+        self.main_thread.post(|cx| {
+            if dev_console_enabled(cx) {
+                registry::open(OpenRequest::Console, cx).ok();
+            } else {
+                log::info!("developer tools requested while the dev console is off");
+            }
+        });
     }
+    // TODO: open the gadget-view window once it exists.
     fn show_launcher_with_gadget_view(
         &self,
         gadget_id: &str,
@@ -234,6 +258,7 @@ mod tests {
 
     use super::*;
     use crate::bridge::main_thread::Recorder;
+    use crate::shell::spec::{OpenRequest, WindowId};
 
     fn dirs() -> AppDirs {
         AppDirs {
@@ -446,6 +471,79 @@ mod tests {
 
         assert_eq!(refused.keys().collect::<Vec<_>>(), ["globalShortcut"]);
         assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 0);
+    }
+
+    thread_local! {
+        static OPENED: std::cell::RefCell<Vec<OpenRequest>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// The services over a recording main thread, with recording openers
+    /// for the settings and console windows and the models over fakes
+    /// whose `devConsole.enabled` is `dev_console`.
+    fn services_with_windows(
+        dev_console: bool,
+        cx: &mut TestAppContext,
+    ) -> (Arc<GpuiHostServices>, crate::bridge::main_thread::Recorder) {
+        use crate::test_support::gadgets::FakeGadgets;
+        use crate::test_support::settings::FakeSettings;
+
+        let fake = Fake::new();
+        let (main_thread, recorder) = MainThread::recording();
+        let (services, _events) = services(&fake, main_thread);
+        OPENED.with_borrow_mut(Vec::clear);
+        cx.update(|cx| {
+            cx.set_global(crate::app_state::AppState::new(fake.platform()));
+            let store = FakeSettings::new([("devConsole.enabled", serde_json::json!(dev_console))]);
+            crate::models::init(store, FakeGadgets::new(Vec::new()), cx);
+            for id in [WindowId::Settings, WindowId::Console] {
+                registry::register_opener(
+                    id,
+                    |request, _| {
+                        OPENED.with_borrow_mut(|opened| opened.push(request));
+                        Ok(())
+                    },
+                    cx,
+                );
+            }
+        });
+        (services, recorder)
+    }
+
+    fn opened() -> Vec<OpenRequest> {
+        OPENED.with_borrow(Clone::clone)
+    }
+
+    #[gpui::test]
+    fn the_settings_window_opens_on_the_gadget_a_gadget_names(cx: &mut TestAppContext) {
+        let (services, mut recorder) = services_with_windows(false, cx);
+
+        services.show_settings(None);
+        services.show_settings(Some("clipboard-manager"));
+        cx.update(|cx| recorder.run_pending(cx));
+
+        assert_eq!(
+            opened(),
+            [
+                OpenRequest::Settings { section: None },
+                OpenRequest::Settings {
+                    section: Some("clipboard-manager".to_owned())
+                },
+            ]
+        );
+    }
+
+    #[gpui::test]
+    fn the_console_opens_only_while_the_dev_console_is_on(cx: &mut TestAppContext) {
+        let (services, mut recorder) = services_with_windows(false, cx);
+        services.show_devtools();
+        cx.update(|cx| recorder.run_pending(cx));
+        assert_eq!(opened(), []);
+
+        let (services, mut recorder) = services_with_windows(true, cx);
+        services.show_devtools();
+        cx.update(|cx| recorder.run_pending(cx));
+        assert_eq!(opened(), [OpenRequest::Console]);
     }
 
     #[test]
