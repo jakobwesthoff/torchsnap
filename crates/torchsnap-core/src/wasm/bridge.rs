@@ -8171,4 +8171,731 @@ cron = "*/5 * * * *"
         );
         assert_eq!(notes.host_notes()["lifecycle-only-gadget"].len(), 2);
     }
+
+    // ---- the host's own records and error texts --------------------------
+
+    fn ui_records(collector: &crate::console::Collector) -> Vec<String> {
+        collector
+            .records()
+            .iter()
+            .filter(|record| record.target == "gadget.ui")
+            .map(|record| record.message.clone())
+            .collect()
+    }
+
+    /// The limiter reads the real clock, so the test asks only what holds
+    /// however slowly the calls come: the first repair is written, and a
+    /// burst of them is not written in full.
+    #[test]
+    fn a_burst_of_repair_records_is_held_back_and_a_refusal_never() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp.path());
+        let repair = format!(
+            "{}view tree: row 3: dropped",
+            crate::wasm::ui_tree::REPAIR_RECORD_PREFIX
+        );
+        let refusal = "refused the view's tree: too deep";
+        let burst = 200;
+
+        for _ in 0..burst {
+            bridge.log_ui_record(repair.clone());
+        }
+        for _ in 0..burst {
+            bridge.log_ui_record(refusal.to_owned());
+        }
+
+        let written = ui_records(&collector);
+        let repairs = written.iter().filter(|record| **record == repair).count();
+        let refusals = written.iter().filter(|record| *record == refusal).count();
+        assert!(repairs >= 1, "the first repair is written");
+        assert!(repairs < burst, "{repairs} of {burst} repairs were written");
+        assert_eq!(refusals, burst, "a refusal is always written");
+    }
+
+    #[test]
+    fn a_failed_lane_call_reads_as_the_text_its_caller_can_use() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge");
+        let read = |error: LaneError| bridge.lane_failure("search", error).to_string();
+
+        assert_eq!(
+            read(LaneError::Failed("the index is gone".into())),
+            "gadget search() returned error: the index is gone"
+        );
+        assert_eq!(read(LaneError::Closed), "the gadget was turned off");
+        assert_eq!(
+            read(LaneError::NotStarted),
+            "the gadget did not answer in time"
+        );
+        assert_eq!(
+            read(LaneError::NoAnswer),
+            "the gadget is still working on it"
+        );
+        assert_eq!(
+            read(LaneError::Panicked),
+            "the gadget's call failed in the host"
+        );
+
+        // A call that crashed the gadget has its one line as the text.
+        bridge.slot.crashed.store(true, Ordering::Relaxed);
+        assert_eq!(read(LaneError::Failed("wasm trap".into())), "wasm trap");
+    }
+
+    #[test]
+    fn a_settings_action_on_a_gadget_that_is_off_is_an_error() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge");
+
+        let error = Gadget::settings_action(&bridge, "refresh").expect_err("the gadget is off");
+
+        assert_eq!(
+            error.to_string(),
+            "settings_action() called on disabled gadget"
+        );
+    }
+
+    // ---- the start meets a cut --------------------------------------------
+
+    #[test]
+    fn a_cut_that_lands_while_the_instance_is_built_ends_the_start() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp.path());
+        let cut = Arc::clone(&bridge.slot.abort_requested);
+        *bridge.slot.instantiating.lock().expect("not poisoned") =
+            Some(Box::new(move || cut.store(true, Ordering::SeqCst)));
+
+        let error = Gadget::enable(&bridge).expect_err("the start was cut");
+
+        assert!(
+            format!("{error:#}").contains("turned off while it started"),
+            "{error:#}"
+        );
+        assert_start_undone(&bridge);
+        assert_eq!(
+            guest_disables(&collector),
+            0,
+            "the guest never started, so it has nothing to disable"
+        );
+    }
+
+    #[test]
+    fn a_start_whose_instance_left_the_slot_meanwhile_opens_no_lane() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = test_bridge_collecting("minimal-gadget", tmp.path());
+        *bridge.after_guest_start.lock().expect("not poisoned") = Some(Box::new(|bridge| {
+            drop(bridge.take_instance());
+        }));
+
+        crate::best_effort::discard(
+            Gadget::enable(&bridge),
+            "the start's outcome is not what the test looks at, the empty slot is",
+        );
+
+        assert_start_undone(&bridge);
+    }
+
+    // ---- the scheduler's loop -----------------------------------------------
+
+    /// A schedule that is due every second.
+    fn every_second() -> Schedule {
+        Schedule::from_str("* * * * * *").expect("six cron fields parse")
+    }
+
+    #[test]
+    fn the_scheduler_ends_at_a_fire_that_finds_the_gadget_without_a_lane() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge");
+        assert!(bridge.lane().is_none(), "the gadget never started");
+        let slot = Arc::clone(&bridge.slot);
+
+        finishes_within_ten_seconds(move || {
+            crate::runtime::block_on(scheduler_loop(
+                slot,
+                vec![("tick".to_owned(), every_second())],
+                Arc::new(AtomicBool::new(false)),
+            ));
+        });
+    }
+
+    #[test]
+    fn the_scheduler_keeps_firing_while_the_gadget_has_a_lane() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (context, collector) = LogContext::test_context_collecting();
+        let (bridge, _applied) = async_bridge_in(tmp.path(), context);
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let looping = crate::runtime::spawn(scheduler_loop(
+            Arc::clone(&bridge.slot),
+            vec![("cleanup".to_owned(), every_second())],
+            Arc::clone(&shutdown),
+        ));
+        let ran = || {
+            collector
+                .records()
+                .iter()
+                .filter(|record| record.target == "gadget.task")
+                .count()
+        };
+
+        let fired_twice = eventually(std::time::Duration::from_secs(60), || ran() >= 2);
+        shutdown.store(true, Ordering::Relaxed);
+
+        assert!(fired_twice, "the loop stopped after {} fire(s)", ran());
+        crate::runtime::block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(10), looping)
+                .await
+                .expect("the loop sees the shutdown flag")
+                .expect("the loop does not panic");
+        });
+    }
+
+    /// Polls `condition` every 10 ms until it holds or `limit` passes.
+    fn eventually(limit: std::time::Duration, mut condition: impl FnMut() -> bool) -> bool {
+        let deadline = std::time::Instant::now() + limit;
+        while !condition() {
+            if std::time::Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        true
+    }
+
+    // ---- the lane's target over a real instance -------------------------------
+
+    /// Stands in for the slot: keeps what the target hands it.
+    #[derive(Default)]
+    struct RecordedLinks {
+        honoured: Mutex<Vec<(Option<crate::gadgets::UserStamp>, Vec<Effect>)>>,
+        failures: Mutex<Vec<String>>,
+    }
+
+    impl SlotLinks for RecordedLinks {
+        fn guest_failed(&self, _instance: &Arc<WasmGadgetInstance>, error: &anyhow::Error) {
+            self.failures
+                .lock()
+                .expect("not poisoned")
+                .push(error.to_string());
+        }
+
+        fn honour(&self, stamp: Option<crate::gadgets::UserStamp>, effects: Vec<Effect>) {
+            self.honoured
+                .lock()
+                .expect("not poisoned")
+                .push((stamp, effects));
+        }
+    }
+
+    struct TargetRig {
+        target: GuestTarget,
+        /// `None` when the target was built over links that are gone.
+        links: Option<Arc<RecordedLinks>>,
+        table: Arc<RequestTable>,
+        collector: crate::console::Collector,
+        bridge: Arc<WasmGadgetBridge>,
+        _tmp: tempfile::TempDir,
+    }
+
+    impl TargetRig {
+        fn honoured(&self) -> Vec<(Option<crate::gadgets::UserStamp>, Vec<Effect>)> {
+            std::mem::take(
+                &mut *self
+                    .links
+                    .as_ref()
+                    .expect("the links are alive")
+                    .honoured
+                    .lock()
+                    .expect("not poisoned"),
+            )
+        }
+
+        fn failures(&self) -> Vec<String> {
+            self.links
+                .as_ref()
+                .expect("the links are alive")
+                .failures
+                .lock()
+                .expect("not poisoned")
+                .clone()
+        }
+
+        /// The records of `target` as level and message.
+        fn records(&self, target: &str) -> Vec<(Level, String)> {
+            self.collector
+                .records()
+                .iter()
+                .filter(|record| record.target == target)
+                .map(|record| (record.level, record.message.clone()))
+                .collect()
+        }
+    }
+
+    /// A target of the fixture's instance, taking its calls itself and
+    /// reporting to links the test reads. `links_alive` false builds it over
+    /// links that were dropped, as a gadget torn down meanwhile leaves them.
+    fn target_rig(fixture: &str, links_alive: bool) -> TargetRig {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = collecting_bridge(fixture, tmp.path());
+        target_rig_over(Arc::new(bridge), collector, tmp, links_alive)
+    }
+
+    fn target_rig_over(
+        bridge: Arc<WasmGadgetBridge>,
+        collector: crate::console::Collector,
+        tmp: tempfile::TempDir,
+        links_alive: bool,
+    ) -> TargetRig {
+        let instance = bridge
+            .current_instance()
+            .expect("an enabled gadget has an instance");
+        let clock: Arc<dyn crate::wasm::runtime::clock::Clock> = Arc::new(SystemClock);
+        let table = Arc::new(RequestTable::new(
+            Arc::new(AtomicU64::new(0)),
+            Arc::clone(&clock),
+            |_| {},
+        ));
+        let links = Arc::new(RecordedLinks::default());
+        let as_links: Arc<dyn SlotLinks> = Arc::clone(&links) as _;
+        let weak = Arc::downgrade(&as_links);
+        drop(as_links);
+        let target = GuestTarget::new(
+            instance,
+            Arc::clone(&table),
+            weak,
+            clock,
+            bridge.console.clone(),
+            Arc::new(RuntimeTimers),
+            Arc::new(LaneLink::default()),
+        );
+        TargetRig {
+            target,
+            links: links_alive.then_some(links),
+            table,
+            collector,
+            bridge,
+            _tmp: tmp,
+        }
+    }
+
+    fn setting_event() -> Queued {
+        Queued {
+            event: Event::Setting {
+                key: "theme".into(),
+                value: "\"dark\"".into(),
+            },
+            stamp: None,
+        }
+    }
+
+    /// An update whose commands are `effects`, one command each.
+    fn update_of(
+        effects: Vec<crate::wasm::bindings::torchsnap::gadget::ui_types::Effect>,
+    ) -> GadgetUpdate {
+        GadgetUpdate {
+            effects: effects.into_iter().map(|effect| vec![effect]).collect(),
+            subscriptions: Vec::new(),
+            wake: Vec::new(),
+            wake_gadget: false,
+            props: Vec::new(),
+        }
+    }
+
+    fn fresh_stamp() -> crate::gadgets::UserStamp {
+        crate::gadgets::UserStamp {
+            value: 1,
+            user_event_at: std::time::Instant::now(),
+        }
+    }
+
+    #[test]
+    fn a_view_call_the_gadget_answers_with_an_error_is_the_sessions_error() {
+        let rig = target_rig("minimal-gadget", true);
+        let request = crate::views::OpenView {
+            view: "list".into(),
+            argument: None,
+            query: String::new(),
+            stamp: None,
+            rebuild: false,
+            remembered: None,
+        };
+
+        let outcome = rig
+            .target
+            .open_session(crate::views::SessionId(7), &request);
+
+        assert_eq!(
+            outcome.reply.err().as_deref(),
+            Some("the fixture has no views")
+        );
+        assert!(!outcome.wake_gadget, "an error wakes nobody");
+    }
+
+    #[test]
+    fn a_stats_call_that_traps_is_the_error_text_and_reaches_the_slot() {
+        let rig = target_rig("trapping-calls-gadget", true);
+        let instance = rig.bridge.current_instance().expect("enabled");
+        instance
+            .update(&[act("trap")])
+            .expect_err("the call traps and poisons the store");
+
+        let answer = rig.target.stats("anything");
+
+        let Err(text) = answer else {
+            panic!("the poisoned store cannot answer");
+        };
+        assert_eq!(
+            text,
+            "call the gadget's stats(): wasm trap: cannot enter component instance"
+        );
+        assert_eq!(rig.failures(), [text], "the slot heard of the failure");
+    }
+
+    #[test]
+    fn a_task_the_gadget_failed_writes_an_error_record_with_its_name_and_cause() {
+        let rig = target_rig("minimal-gadget", true);
+        let events = [Queued {
+            event: Event::Scheduled("nightly".into()),
+            stamp: None,
+        }];
+
+        rig.target.settle(&events, &Err("the disk is full".into()));
+
+        let name = &rig.bridge.gadget_id;
+        let records: Vec<_> = rig
+            .collector
+            .records()
+            .into_iter()
+            .filter(|record| record.target == "gadget.task")
+            .collect();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].level, Level::Error);
+        assert_eq!(
+            records[0].message,
+            format!("{name} task \"nightly\" failed")
+        );
+        let field = |wanted: &str| {
+            records[0]
+                .fields
+                .iter()
+                .find(|(key, _)| key == wanted)
+                .map(|(_, value)| value.to_string())
+                .unwrap_or_else(|| panic!("the record has the field {wanted}"))
+        };
+        assert_eq!(field("task"), "nightly");
+        assert_eq!(field("error"), "\"the disk is full\"");
+        assert!(rig.honoured().is_empty());
+    }
+
+    #[test]
+    fn the_effects_of_a_background_call_with_no_meaning_there_are_counted_and_the_rest_honoured() {
+        use crate::wasm::bindings::torchsnap::gadget::ui_types::Effect as Wit;
+        let rig = target_rig("minimal-gadget", true);
+        let update = update_of(vec![
+            Wit::CloseView,
+            Wit::Select("row".into()),
+            Wit::CloseView,
+            Wit::RerunQuery,
+        ]);
+
+        rig.target.settle(&[setting_event()], &Ok(update));
+
+        let warned: Vec<String> = rig
+            .records("gadget.effect")
+            .into_iter()
+            .map(|(_, message)| message)
+            .collect();
+        assert_eq!(
+            warned,
+            [
+                format!(
+                    "Dropped 2 {} effect(s) of a background call: they have no meaning there",
+                    Effect::CloseView.name()
+                ),
+                format!(
+                    "Dropped 1 {} effect(s) of a background call: they have no meaning there",
+                    Effect::Select(String::new()).name()
+                ),
+            ]
+        );
+        let record = rig
+            .collector
+            .records()
+            .into_iter()
+            .find(|record| record.target == "gadget.effect")
+            .expect("a record");
+        let field = |wanted: &str| {
+            record
+                .fields
+                .iter()
+                .find(|(key, _)| key == wanted)
+                .map(|(_, value)| value.to_string())
+                .unwrap_or_else(|| panic!("the record has the field {wanted}"))
+        };
+        assert_eq!(field("effect"), Effect::CloseView.name());
+        assert_eq!(field("count"), "2");
+        assert_eq!(rig.honoured(), vec![(None, vec![Effect::RerunQuery])]);
+    }
+
+    #[test]
+    fn a_background_call_under_a_live_stamp_may_dismiss() {
+        use crate::wasm::bindings::torchsnap::gadget::ui_types::Effect as Wit;
+        let rig = target_rig("minimal-gadget", true);
+        let stamp = fresh_stamp();
+        let events = [Queued {
+            event: Event::Completed(3),
+            stamp: Some(stamp),
+        }];
+
+        rig.target
+            .settle(&events, &Ok(update_of(vec![Wit::Dismiss])));
+
+        assert_eq!(rig.honoured(), vec![(Some(stamp), vec![Effect::Dismiss])]);
+        assert!(rig.records("gadget.effect").is_empty());
+    }
+
+    #[test]
+    fn effects_to_honour_after_the_gadget_was_torn_down_leave_a_debug_record() {
+        use crate::wasm::bindings::torchsnap::gadget::ui_types::Effect as Wit;
+        let rig = target_rig("minimal-gadget", false);
+
+        rig.target
+            .settle(&[setting_event()], &Ok(update_of(vec![Wit::RerunQuery])));
+
+        assert_eq!(
+            rig.records("gadget.lane"),
+            [(
+                Level::Debug,
+                "the gadget was torn down before its effects were applied".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_late_answer_names_the_call_it_belongs_to() {
+        let rig = target_rig("minimal-gadget", true);
+        let took = std::time::Duration::from_millis(3_200);
+        let call = |event| Queued { event, stamp: None };
+        let cases = [
+            (Event::Action("go".into()), "An action"),
+            (Event::Shortcut("open".into()), "A shortcut"),
+            (Event::SettingsAction("item".into()), "A settings action"),
+            (
+                Event::Setting {
+                    key: "k".into(),
+                    value: "1".into(),
+                },
+                "A call",
+            ),
+        ];
+
+        for (event, what) in cases {
+            rig.target
+                .settle_late(&[call(event)], Err("too slow".into()), took);
+
+            let last = rig.records("gadget.lane").pop().expect("a record");
+            assert_eq!(
+                last,
+                (
+                    Level::Warn,
+                    format!(
+                        "{what} answered with an error after 3.2 s, when its caller had \
+                         stopped waiting: too slow"
+                    )
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn a_late_answer_applies_what_has_meaning_and_names_what_it_dropped() {
+        use crate::wasm::bindings::torchsnap::gadget::ui_types::Effect as Wit;
+        let rig = target_rig("minimal-gadget", true);
+        let stamp = fresh_stamp();
+        let events = [Queued {
+            event: Event::Action("go".into()),
+            stamp: Some(stamp),
+        }];
+        let took = std::time::Duration::from_millis(12_340);
+
+        rig.target.settle_late(
+            &events,
+            Ok(update_of(vec![Wit::Dismiss, Wit::CloseView])),
+            took,
+        );
+
+        assert_eq!(
+            rig.records("gadget.lane"),
+            [(
+                Level::Warn,
+                format!(
+                    "An action answered after 12.3 s, when its caller had stopped waiting; \
+                     applied: {}; dropped: {}",
+                    Effect::Dismiss.name(),
+                    Effect::CloseView.name()
+                )
+            )]
+        );
+        assert_eq!(rig.honoured(), vec![(Some(stamp), vec![Effect::Dismiss])]);
+    }
+
+    #[test]
+    fn a_late_answer_with_nothing_to_apply_hands_nothing_on() {
+        use crate::wasm::bindings::torchsnap::gadget::ui_types::Effect as Wit;
+        let rig = target_rig("minimal-gadget", true);
+        let events = [Queued {
+            event: Event::Shortcut("open".into()),
+            stamp: None,
+        }];
+
+        rig.target.settle_late(
+            &events,
+            Ok(update_of(vec![Wit::CloseView])),
+            std::time::Duration::from_secs(5),
+        );
+
+        assert_eq!(
+            rig.records("gadget.lane"),
+            [(
+                Level::Warn,
+                format!(
+                    "A shortcut answered after 5.0 s, when its caller had stopped waiting; \
+                     applied: none; dropped: {}",
+                    Effect::CloseView.name()
+                )
+            )]
+        );
+        assert!(rig.honoured().is_empty(), "no empty list reaches the slot");
+    }
+
+    #[test]
+    fn a_late_answer_after_the_gadget_was_torn_down_leaves_a_debug_record() {
+        use crate::wasm::bindings::torchsnap::gadget::ui_types::Effect as Wit;
+        let rig = target_rig("minimal-gadget", false);
+        let events = [Queued {
+            event: Event::Action("go".into()),
+            stamp: Some(fresh_stamp()),
+        }];
+
+        rig.target.settle_late(
+            &events,
+            Ok(update_of(vec![Wit::Dismiss])),
+            std::time::Duration::from_secs(1),
+        );
+
+        let debug: Vec<String> = rig
+            .records("gadget.lane")
+            .into_iter()
+            .filter(|(level, _)| *level == Level::Debug)
+            .map(|(_, message)| message)
+            .collect();
+        assert_eq!(
+            debug,
+            ["the gadget was torn down before its effects were applied"]
+        );
+    }
+
+    #[test]
+    fn a_dropped_completion_cancels_its_request() {
+        use crate::wasm::runtime::requests::{Kind, Outcome, RequestOwner, Stop, Work};
+        let rig = target_rig("minimal-gadget", true);
+        let id = rig
+            .table
+            .start(
+                Work {
+                    kind: Kind::Sleep,
+                    future: Box::pin(std::future::pending::<Outcome>()),
+                    stop: Stop::Drop,
+                },
+                None,
+                RequestOwner::Gadget,
+            )
+            .expect("the table takes the request");
+        assert_eq!(rig.table.open_requests(), 1);
+
+        rig.target.drop_completion(id);
+
+        assert_eq!(rig.table.open_requests(), 0);
+    }
+
+    #[test]
+    fn the_effects_of_a_view_reach_the_slot_without_a_stamp_or_a_debug_record_when_it_is_gone() {
+        let rig = target_rig("minimal-gadget", true);
+        rig.target
+            .honour_view_effects(vec![Effect::RerunQuery, Effect::Dismiss]);
+        assert_eq!(
+            rig.honoured(),
+            vec![(None, vec![Effect::RerunQuery, Effect::Dismiss])]
+        );
+
+        let gone = target_rig("minimal-gadget", false);
+        gone.target.honour_view_effects(vec![Effect::RerunQuery]);
+        assert_eq!(
+            gone.records("gadget.lane"),
+            [(
+                Level::Debug,
+                "the gadget was torn down before its effects were applied".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_close_the_guest_never_finishes_reports_the_failure_to_the_slot() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = views_bridge_under(
+            tmp.path(),
+            crate::wasm::runtime::limits::GuestLimits {
+                quick: std::time::Duration::from_millis(200),
+                tick: std::time::Duration::from_millis(5),
+                ..Default::default()
+            },
+        );
+        let (id, _received) = open_list(&bridge);
+        let lane = bridge.lane().expect("lane");
+        Gadget::view_sessions(&*bridge).expect("sessions").send(
+            id,
+            crate::views::UiEvent::Action("\"StickOnClose\"".into()),
+            None,
+        );
+        assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+        let rig = target_rig_over(
+            Arc::clone(&bridge),
+            crate::console::Collector::new(true),
+            tmp,
+            true,
+        );
+
+        rig.target.close_session(id);
+
+        assert_eq!(rig.failures().len(), 1, "the cut close reached the slot");
+        Gadget::disable(&*bridge);
+    }
+
+    // ---- the link from the timers and requests to the lane ------------------
+
+    #[test]
+    fn a_tick_ends_its_timer_when_the_lane_is_unbound_or_closed() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = collecting_bridge("minimal-gadget", tmp.path());
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        let link = LaneLink::default();
+        assert!(!link.tick("poll"), "no lane is bound yet");
+
+        link.bind(&lane);
+        assert!(link.tick("poll"), "an open lane takes the tick");
+        assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+        Gadget::disable(&bridge);
+
+        assert!(lane.is_closed());
+        assert!(!link.tick("poll"), "a closed lane ends the timer");
+    }
+
+    #[test]
+    fn a_completion_for_a_lane_that_was_never_bound_is_dropped() {
+        use crate::wasm::runtime::requests::{Completion, RequestOwner};
+
+        LaneLink::default().completed(Completion {
+            id: 1,
+            owner: RequestOwner::Gadget,
+            stamp: None,
+        });
+    }
 }
