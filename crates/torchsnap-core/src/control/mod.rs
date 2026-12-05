@@ -94,21 +94,20 @@ fn remove_socket_if(path: &std::path::Path, id: SocketId) -> bool {
     SocketId::of(path) == Some(id) && std::fs::remove_file(path).is_ok()
 }
 
-/// Whether a process still accepts connections on the socket at `path`.
-#[cfg(unix)]
-fn answers(path: &std::path::Path) -> bool {
-    std::os::unix::net::UnixStream::connect(path).is_ok()
-}
-
 /// Binds `path`, replacing whatever socket file lies there. The single
 /// instance guard has already decided that this process is the primary,
-/// so a socket that still answers belongs to a predecessor that is on its
-/// way out, as when an update restarts the app.
+/// so a socket file that is still there belongs to a predecessor that is
+/// on its way out, as when an update restarts the app, or is a leftover of
+/// a crash.
+///
+/// The file's presence alone decides the log line. A connect to ask the
+/// predecessor would block on Linux when its accept queue is full, and the
+/// reactor calls this under the lock that quit waits for.
 #[cfg(unix)]
 fn bind_over(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
-    if answers(path) {
+    if SocketId::of(path).is_some() {
         log::info!(
-            "control: {} still answers, taking it over from its previous owner",
+            "control: a socket file is at {}, taking it over",
             path.display()
         );
     }
@@ -1191,7 +1190,7 @@ mod takeover_tests {
     }
 
     // The single-instance guard has decided this process is the primary,
-    // so a socket that still answers belongs to a predecessor on its way
+    // so a socket with a live listener belongs to a predecessor on its way
     // out (an update restarts the app while the old one quits).
     #[tokio::test]
     async fn a_socket_a_live_predecessor_still_holds_is_taken_over() {
@@ -1204,6 +1203,28 @@ mod takeover_tests {
 
         assert_eq!(status(&socket).await["result"]["ready"], true);
         server.stop();
+    }
+
+    // A connect to a socket whose accept queue is full blocks on Linux, and
+    // the takeover runs under the lock that quit waits for, so the takeover
+    // makes no connection at all. A connection would sit in the
+    // predecessor's accept queue.
+    #[tokio::test]
+    async fn the_takeover_makes_no_connection_to_the_predecessor() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let predecessor = StdListener::bind(&socket).expect("predecessor binds");
+        predecessor
+            .set_nonblocking(true)
+            .expect("the accept does not wait");
+
+        let _ours = bind_over(&socket).expect("takes over");
+
+        let accepted = predecessor.accept();
+        assert!(
+            matches!(&accepted, Err(e) if e.kind() == std::io::ErrorKind::WouldBlock),
+            "the predecessor got a connection: {accepted:?}"
+        );
     }
 
     #[tokio::test]
