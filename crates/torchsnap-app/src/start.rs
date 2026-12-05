@@ -1,0 +1,289 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The start order inside GPUI's run closure (architecture section 5.6,
+//! steps 6 to 22). Each step calls one owner function; an owner fills its
+//! function and touches no other step. The steps before the run closure
+//! (update verify mode, single-instance guard, the application builder)
+//! are in `main.rs`.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use gpui::App;
+
+use crate::adapters;
+use crate::app_state::AppState;
+use crate::bridge::main_thread::{self, MainThread};
+use crate::ports::launcher::LauncherPort;
+use crate::{install, keymap, models, platform, shortcuts, tray, update, welcome, windows};
+
+/// One method per start step, in the order [`run`] calls them.
+pub trait StartSteps {
+    fn assets(&mut self, cx: &mut App);
+    fn theme(&mut self, cx: &mut App);
+    fn log(&mut self, cx: &mut App);
+    fn main_thread(&mut self, cx: &mut App);
+    fn platform(&mut self, cx: &mut App);
+    fn open_store(&mut self, cx: &mut App);
+    fn install_startup(&mut self, cx: &mut App);
+    /// Returns `false` when core did not start; the app cannot run then.
+    fn core(&mut self, cx: &mut App) -> bool;
+    fn models(&mut self, cx: &mut App);
+    fn windows(&mut self, cx: &mut App);
+    fn feature_models(&mut self, cx: &mut App);
+    fn keymap(&mut self, cx: &mut App);
+    fn tray(&mut self, cx: &mut App);
+    fn attach_intake(&mut self, cx: &mut App);
+    fn reopen_settings(&mut self, cx: &mut App);
+    fn update_marker(&mut self, cx: &mut App);
+    fn welcome(&mut self, cx: &mut App);
+    fn update_schedule(&mut self, cx: &mut App);
+}
+
+/// Runs every step in order. Returns `false` when the app cannot run.
+pub fn run(steps: &mut impl StartSteps, cx: &mut App) -> bool {
+    steps.assets(cx);
+    steps.theme(cx);
+    steps.log(cx);
+    steps.main_thread(cx);
+    steps.platform(cx);
+    steps.open_store(cx);
+    steps.install_startup(cx);
+    if !steps.core(cx) {
+        return false;
+    }
+    steps.models(cx);
+    steps.windows(cx);
+    steps.feature_models(cx);
+    steps.keymap(cx);
+    steps.tray(cx);
+    steps.attach_intake(cx);
+    steps.reopen_settings(cx);
+    steps.update_marker(cx);
+    steps.welcome(cx);
+    steps.update_schedule(cx);
+    true
+}
+
+/// The checkout the binary was built from, or `TORCHSNAP_REPO_ROOT`:
+/// where the mascot export and the Tauri bundle's gadgets are read from.
+///
+/// TODO: resolve resources through the platform's `Resources`, with the
+/// checkout only in debug builds (F2b).
+pub fn repo_root() -> PathBuf {
+    std::env::var_os("TORCHSNAP_REPO_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
+}
+
+/// The steps of the real app.
+#[derive(Default)]
+pub struct AppStart {
+    launcher: Option<Arc<dyn LauncherPort>>,
+}
+
+impl StartSteps for AppStart {
+    fn assets(&mut self, cx: &mut App) {
+        torchsnap_ui::assets::init(cx);
+    }
+
+    fn theme(&mut self, cx: &mut App) {
+        torchsnap_ui::theme::init(cx);
+    }
+
+    fn log(&mut self, _cx: &mut App) {
+        crate::log::init();
+    }
+
+    fn main_thread(&mut self, cx: &mut App) {
+        main_thread::init(cx);
+    }
+
+    fn platform(&mut self, cx: &mut App) {
+        platform::init(cx);
+    }
+
+    fn open_store(&mut self, cx: &mut App) {
+        adapters::core::open_store(cx);
+    }
+
+    fn install_startup(&mut self, cx: &mut App) {
+        install::startup(cx);
+    }
+
+    fn core(&mut self, cx: &mut App) -> bool {
+        let main_thread = cx.global::<MainThread>().clone();
+        let platform = cx.global::<AppState>().platform.clone();
+        let hotkeys = cx.global::<platform::Hotkeys>().0.clone();
+        match adapters::core::start(&repo_root(), main_thread, platform, hotkeys, cx) {
+            Ok(core) => {
+                self.launcher = Some(core.launcher);
+                cx.global_mut::<AppState>().on_quit = Some(core.shutdown);
+                true
+            }
+            Err(error) => {
+                log::error!("the core did not start: {error:#}");
+                false
+            }
+        }
+    }
+
+    fn models(&mut self, cx: &mut App) {
+        models::init(cx);
+    }
+
+    fn windows(&mut self, cx: &mut App) {
+        if let Some(launcher) = self.launcher.clone() {
+            windows::launcher::init(launcher, cx);
+        }
+    }
+
+    fn feature_models(&mut self, cx: &mut App) {
+        shortcuts::init(cx);
+        install::init(cx);
+        update::init(cx);
+    }
+
+    fn keymap(&mut self, cx: &mut App) {
+        keymap::init(cx);
+    }
+
+    fn tray(&mut self, cx: &mut App) {
+        tray::init(cx);
+    }
+
+    fn attach_intake(&mut self, cx: &mut App) {
+        install::attach_intake(cx);
+    }
+
+    fn reopen_settings(&mut self, cx: &mut App) {
+        install::reopen(cx);
+    }
+
+    fn update_marker(&mut self, cx: &mut App) {
+        update::take_marker(cx);
+    }
+
+    fn welcome(&mut self, cx: &mut App) {
+        welcome::maybe_open(cx);
+    }
+
+    fn update_schedule(&mut self, cx: &mut App) {
+        update::start_schedule(cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::*;
+
+    /// Records the name of each step; `core` answers as set.
+    struct Recording {
+        steps: Vec<&'static str>,
+        core_starts: bool,
+    }
+
+    impl StartSteps for Recording {
+        fn assets(&mut self, _: &mut App) {
+            self.steps.push("assets");
+        }
+        fn theme(&mut self, _: &mut App) {
+            self.steps.push("theme");
+        }
+        fn log(&mut self, _: &mut App) {
+            self.steps.push("log");
+        }
+        fn main_thread(&mut self, _: &mut App) {
+            self.steps.push("main_thread");
+        }
+        fn platform(&mut self, _: &mut App) {
+            self.steps.push("platform");
+        }
+        fn open_store(&mut self, _: &mut App) {
+            self.steps.push("open_store");
+        }
+        fn install_startup(&mut self, _: &mut App) {
+            self.steps.push("install_startup");
+        }
+        fn core(&mut self, _: &mut App) -> bool {
+            self.steps.push("core");
+            self.core_starts
+        }
+        fn models(&mut self, _: &mut App) {
+            self.steps.push("models");
+        }
+        fn windows(&mut self, _: &mut App) {
+            self.steps.push("windows");
+        }
+        fn feature_models(&mut self, _: &mut App) {
+            self.steps.push("feature_models");
+        }
+        fn keymap(&mut self, _: &mut App) {
+            self.steps.push("keymap");
+        }
+        fn tray(&mut self, _: &mut App) {
+            self.steps.push("tray");
+        }
+        fn attach_intake(&mut self, _: &mut App) {
+            self.steps.push("attach_intake");
+        }
+        fn reopen_settings(&mut self, _: &mut App) {
+            self.steps.push("reopen_settings");
+        }
+        fn update_marker(&mut self, _: &mut App) {
+            self.steps.push("update_marker");
+        }
+        fn welcome(&mut self, _: &mut App) {
+            self.steps.push("welcome");
+        }
+        fn update_schedule(&mut self, _: &mut App) {
+            self.steps.push("update_schedule");
+        }
+    }
+
+    #[gpui::test]
+    fn the_steps_run_in_the_order_of_the_architecture(cx: &mut TestAppContext) {
+        let mut steps = Recording {
+            steps: Vec::new(),
+            core_starts: true,
+        };
+        assert!(cx.update(|cx| run(&mut steps, cx)));
+        assert_eq!(
+            steps.steps,
+            [
+                "assets",
+                "theme",
+                "log",
+                "main_thread",
+                "platform",
+                "open_store",
+                "install_startup",
+                "core",
+                "models",
+                "windows",
+                "feature_models",
+                "keymap",
+                "tray",
+                "attach_intake",
+                "reopen_settings",
+                "update_marker",
+                "welcome",
+                "update_schedule",
+            ]
+        );
+    }
+
+    #[gpui::test]
+    fn nothing_after_core_runs_when_core_fails(cx: &mut TestAppContext) {
+        let mut steps = Recording {
+            steps: Vec::new(),
+            core_starts: false,
+        };
+        assert!(!cx.update(|cx| run(&mut steps, cx)));
+        assert_eq!(steps.steps.last(), Some(&"core"));
+    }
+}

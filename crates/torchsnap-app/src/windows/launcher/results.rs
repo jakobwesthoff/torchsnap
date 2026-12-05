@@ -1,0 +1,386 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The result list's state without any GPUI: per-source batches merged
+//! into one sorted list, the selection, and the 8-row window over it.
+//!
+//! Ported from the React launcher: `useSearch.ts` (batches),
+//! `compareEntries.ts` (order), `Launcher.tsx` (selection kept on a late
+//! batch) and `useWindowedList.ts` (window and wheel).
+
+use std::cmp::Ordering;
+use std::ops::Range;
+
+use crate::ports::launcher::SourcedEntry;
+
+/// Rows shown at once, and the step of PageUp/PageDown.
+pub const PAGE_SIZE: usize = 8;
+
+/// Score DESC, source ASC, id ASC, strings in code point order. The host's
+/// `SourcedEntry::cmp_sort_key` sorts the same way.
+pub fn compare_entries(a: &SourcedEntry, b: &SourcedEntry) -> Ordering {
+    b.score
+        .cmp(&a.score)
+        .then_with(|| a.source.cmp(&b.source))
+        .then_with(|| a.id.cmp(&b.id))
+}
+
+// =========================================================
+// Merged results
+// =========================================================
+
+/// The entries of one search, one batch per result source.
+#[derive(Default)]
+pub struct ResultSet {
+    /// In arrival order; the order does not matter after sorting.
+    batches: Vec<(String, Vec<SourcedEntry>)>,
+    sorted: Vec<SourcedEntry>,
+}
+
+impl ResultSet {
+    pub fn entries(&self) -> &[SourcedEntry] {
+        &self.sorted
+    }
+
+    pub fn len(&self) -> usize {
+        self.sorted.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.sorted.is_empty()
+    }
+
+    pub fn clear(&mut self) {
+        self.batches.clear();
+        self.sorted.clear();
+    }
+
+    /// Replaces the batch of `source`. An empty batch removes the source,
+    /// so a gadget that stops matching drops its old rows.
+    pub fn apply_batch(&mut self, source: String, entries: Vec<SourcedEntry>) {
+        let existing = self.batches.iter().position(|(name, _)| *name == source);
+        match (existing, entries.is_empty()) {
+            (Some(index), true) => {
+                self.batches.remove(index);
+            }
+            (Some(index), false) => self.batches[index].1 = entries,
+            (None, true) => {}
+            (None, false) => self.batches.push((source, entries)),
+        }
+        self.sorted = self
+            .batches
+            .iter()
+            .flat_map(|(_, entries)| entries.iter().cloned())
+            .collect();
+        self.sorted.sort_by(compare_entries);
+    }
+}
+
+// =========================================================
+// Selection and the visible window
+// =========================================================
+
+/// Which row is selected and which 8 rows are visible. Every method takes
+/// the current result count, because the list itself lives in `ResultSet`.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct ListState {
+    selected: usize,
+    window_start: usize,
+}
+
+impl ListState {
+    pub fn selected(&self) -> usize {
+        self.selected
+    }
+
+    /// The indices of the rows to draw.
+    pub fn visible(&self, count: usize) -> Range<usize> {
+        self.window_start..(self.window_start + PAGE_SIZE).min(count)
+    }
+
+    /// Back to the first row, as for a new query.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Moves the selection by `delta` rows, clamped to the list without
+    /// wrapping around (arrow keys move by 1, page keys by `PAGE_SIZE`).
+    pub fn move_by(&mut self, delta: isize, count: usize) {
+        if count == 0 {
+            return;
+        }
+        let target = self.selected as isize + delta;
+        self.selected = target.clamp(0, count as isize - 1) as usize;
+        self.follow(count);
+    }
+
+    /// Selects `index` directly (mouse hover).
+    pub fn select(&mut self, index: usize, count: usize) {
+        if index < count {
+            self.selected = index;
+            self.follow(count);
+        }
+    }
+
+    /// Shifts the window by one row per wheel event, in the direction of
+    /// `delta`, and the selection with it so the highlight keeps its place
+    /// on screen. Returns whether anything moved.
+    pub fn wheel(&mut self, delta: f32, count: usize) -> bool {
+        let step = if delta > 0.0 {
+            1
+        } else if delta < 0.0 {
+            -1
+        } else {
+            return false;
+        };
+        let max_start = count.saturating_sub(PAGE_SIZE) as isize;
+        let new_start = (self.window_start as isize + step).clamp(0, max_start) as usize;
+        if new_start == self.window_start {
+            return false;
+        }
+        let offset = self.selected as isize - self.window_start as isize;
+        let new_selected = (new_start as isize + offset).clamp(0, count as isize - 1);
+        self.window_start = new_start;
+        self.selected = new_selected as usize;
+        true
+    }
+
+    /// Keeps the selection on the same entry after a late batch re-sorted
+    /// the list. Only a selection the user moved is kept: at row 0 the
+    /// selection stays on whatever ranks first, so a better late match
+    /// takes the top.
+    pub fn keep_entry_after_merge(
+        &mut self,
+        previous: Option<&SourcedEntry>,
+        entries: &[SourcedEntry],
+    ) {
+        if self.selected > 0
+            && let Some(previous) = previous
+            && let Ok(index) = entries.binary_search_by(|probe| compare_entries(probe, previous))
+        {
+            self.selected = index;
+        }
+        self.selected = self.selected.min(entries.len().saturating_sub(1));
+        self.follow(entries.len());
+    }
+
+    /// Moves the window the least needed to show the selection, clamped to
+    /// the list.
+    fn follow(&mut self, count: usize) {
+        if self.selected < self.window_start {
+            self.window_start = self.selected;
+        } else if self.selected >= self.window_start + PAGE_SIZE {
+            self.window_start = self.selected + 1 - PAGE_SIZE;
+        }
+        self.window_start = self.window_start.min(count.saturating_sub(PAGE_SIZE));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(source: &str, id: &str, score: u32) -> SourcedEntry {
+        SourcedEntry {
+            source: source.into(),
+            id: id.into(),
+            title: id.into(),
+            subtitle: None,
+            icon: None,
+            score,
+            title_positions: Vec::new(),
+            subtitle_positions: Vec::new(),
+            actions: Vec::new(),
+        }
+    }
+
+    fn ids(set: &ResultSet) -> Vec<&str> {
+        set.entries()
+            .iter()
+            .map(|entry| entry.id.as_str())
+            .collect()
+    }
+
+    fn filled(count: usize) -> Vec<SourcedEntry> {
+        (0..count)
+            .map(|index| entry("apps", &format!("{index:02}"), 1000 - index as u32))
+            .collect()
+    }
+
+    #[test]
+    fn sorts_by_score_then_source_then_id() {
+        let mut set = ResultSet::default();
+        set.apply_batch(
+            "catalog".into(),
+            vec![
+                entry("b", "x", 5),
+                entry("a", "y", 5),
+                entry("a", "b", 5),
+                entry("z", "z", 9),
+            ],
+        );
+        assert_eq!(ids(&set), ["z", "b", "y", "x"]);
+    }
+
+    #[test]
+    fn code_point_order_puts_uppercase_first() {
+        let mut set = ResultSet::default();
+        set.apply_batch("s".into(), vec![entry("s", "a", 1), entry("s", "B", 1)]);
+        assert_eq!(ids(&set), ["B", "a"]);
+    }
+
+    #[test]
+    fn a_batch_replaces_its_source_and_keeps_the_others() {
+        let mut set = ResultSet::default();
+        set.apply_batch("catalog".into(), vec![entry("apps", "safari", 10)]);
+        set.apply_batch("calc".into(), vec![entry("calc", "1", 5)]);
+        set.apply_batch("calc".into(), vec![entry("calc", "2", 20)]);
+        assert_eq!(ids(&set), ["2", "safari"]);
+    }
+
+    #[test]
+    fn an_empty_batch_evicts_its_source() {
+        let mut set = ResultSet::default();
+        set.apply_batch("catalog".into(), vec![entry("apps", "safari", 10)]);
+        set.apply_batch("calc".into(), vec![entry("calc", "1", 5)]);
+        set.apply_batch("calc".into(), Vec::new());
+        assert_eq!(ids(&set), ["safari"]);
+        set.apply_batch("unknown".into(), Vec::new());
+        assert_eq!(set.len(), 1);
+        set.clear();
+        assert!(set.is_empty());
+    }
+
+    #[test]
+    fn arrows_clamp_without_wrapping() {
+        let mut list = ListState::default();
+        list.move_by(-1, 3);
+        assert_eq!(list.selected(), 0);
+        list.move_by(1, 3);
+        list.move_by(1, 3);
+        list.move_by(1, 3);
+        assert_eq!(list.selected(), 2);
+    }
+
+    #[test]
+    fn moving_in_an_empty_list_does_nothing() {
+        let mut list = ListState::default();
+        list.move_by(1, 0);
+        assert_eq!(list, ListState::default());
+        assert_eq!(list.visible(0), 0..0);
+    }
+
+    #[test]
+    fn page_keys_jump_eight_rows_and_clamp() {
+        let mut list = ListState::default();
+        list.move_by(PAGE_SIZE as isize, 20);
+        assert_eq!(list.selected(), 8);
+        list.move_by(PAGE_SIZE as isize, 20);
+        list.move_by(PAGE_SIZE as isize, 20);
+        assert_eq!(list.selected(), 19);
+        list.move_by(-(PAGE_SIZE as isize), 20);
+        assert_eq!(list.selected(), 11);
+    }
+
+    #[test]
+    fn the_window_follows_the_selection_with_minimal_movement() {
+        let mut list = ListState::default();
+        for _ in 0..7 {
+            list.move_by(1, 20);
+        }
+        assert_eq!((list.selected(), list.window_start), (7, 0));
+        list.move_by(1, 20);
+        assert_eq!((list.selected(), list.window_start), (8, 1));
+        assert_eq!(list.visible(20), 1..9);
+        // Moving back up inside the window leaves the window alone.
+        list.move_by(-3, 20);
+        assert_eq!((list.selected(), list.window_start), (5, 1));
+        list.move_by(-5, 20);
+        assert_eq!((list.selected(), list.window_start), (0, 0));
+    }
+
+    #[test]
+    fn the_window_is_short_when_the_list_is() {
+        let list = ListState::default();
+        assert_eq!(list.visible(3), 0..3);
+    }
+
+    #[test]
+    fn hover_selects_inside_the_list_only() {
+        let mut list = ListState::default();
+        list.select(4, 6);
+        assert_eq!(list.selected(), 4);
+        list.select(6, 6);
+        assert_eq!(list.selected(), 4);
+    }
+
+    #[test]
+    fn the_wheel_shifts_window_and_selection_together() {
+        let mut list = ListState::default();
+        list.move_by(2, 12);
+        assert!(list.wheel(3.5, 12));
+        assert_eq!((list.selected(), list.window_start), (3, 1));
+        assert!(list.wheel(-0.1, 12));
+        assert_eq!((list.selected(), list.window_start), (2, 0));
+    }
+
+    #[test]
+    fn the_wheel_stops_at_both_ends() {
+        let mut list = ListState::default();
+        assert!(!list.wheel(-1.0, 12));
+        for _ in 0..4 {
+            assert!(list.wheel(1.0, 12));
+        }
+        assert!(!list.wheel(1.0, 12));
+        assert_eq!(list.window_start, 4);
+        assert!(!list.wheel(0.0, 12));
+    }
+
+    #[test]
+    fn the_wheel_does_nothing_on_a_list_that_fits() {
+        let mut list = ListState::default();
+        assert!(!list.wheel(1.0, PAGE_SIZE));
+    }
+
+    #[test]
+    fn a_moved_selection_stays_on_its_entry_after_a_late_batch() {
+        let mut set = ResultSet::default();
+        set.apply_batch("catalog".into(), filled(3));
+        let mut list = ListState::default();
+        list.move_by(1, set.len());
+        let previous = set.entries()[1].clone();
+
+        set.apply_batch("late".into(), vec![entry("late", "top", 5000)]);
+        list.keep_entry_after_merge(Some(&previous), set.entries());
+        assert_eq!(set.entries()[list.selected()].id, previous.id);
+        assert_eq!(list.selected(), 2);
+    }
+
+    #[test]
+    fn a_selection_at_the_top_stays_at_the_top_after_a_late_batch() {
+        let mut set = ResultSet::default();
+        set.apply_batch("catalog".into(), filled(3));
+        let mut list = ListState::default();
+        let previous = set.entries()[0].clone();
+
+        set.apply_batch("late".into(), vec![entry("late", "top", 5000)]);
+        list.keep_entry_after_merge(Some(&previous), set.entries());
+        assert_eq!(list.selected(), 0);
+        assert_eq!(set.entries()[0].id, "top");
+    }
+
+    #[test]
+    fn a_selection_whose_entry_left_keeps_its_index_within_bounds() {
+        let mut set = ResultSet::default();
+        set.apply_batch("catalog".into(), filled(10));
+        let mut list = ListState::default();
+        list.move_by(9, set.len());
+        let previous = set.entries()[9].clone();
+
+        set.apply_batch("catalog".into(), filled(4));
+        list.keep_entry_after_merge(Some(&previous), set.entries());
+        assert_eq!(list.selected(), 3);
+        assert_eq!(list.window_start, 0);
+    }
+}

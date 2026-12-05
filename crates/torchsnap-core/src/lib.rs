@@ -13,6 +13,7 @@
 pub mod app_dirs;
 pub mod caps;
 pub mod commands;
+pub mod console;
 pub mod control;
 pub mod entry_store;
 pub mod frecency;

@@ -4,6 +4,7 @@
 
 pub mod coalescing_dispatcher;
 pub mod dispatch;
+pub mod keys;
 pub mod notifier;
 pub mod page;
 pub mod store;

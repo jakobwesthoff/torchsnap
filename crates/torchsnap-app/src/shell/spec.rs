@@ -1,0 +1,118 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! What a window is to the registry: its id, how it opens, and the
+//! request that names it with its parameters.
+
+use std::fmt;
+
+use gpui::{App, Context, Render, Window, WindowOptions};
+
+/// One id per kind of window; at most one window of each exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum WindowId {
+    Launcher,
+    Settings,
+    Console,
+    Update,
+    Welcome,
+}
+
+impl WindowId {
+    /// The label the control channel's `windows` lists, kept from the
+    /// Tauri build.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Launcher => "main",
+            Self::Settings => "settings",
+            Self::Console => "devtools",
+            Self::Update => "update",
+            Self::Welcome => "welcome",
+        }
+    }
+}
+
+/// How a window comes to the front. The launcher is a panel: it becomes
+/// key without activating the app, so the app the user came from stays
+/// active (ADR 0072). Every other window activates the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Presentation {
+    Activate,
+    Panel,
+}
+
+/// A request to open a window, with that window's parameters. Callers
+/// without a window type at hand (the tray, the host, the control
+/// channel) open windows through it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenRequest {
+    Launcher,
+    Settings {
+        /// The section to show, such as a gadget id. `None` keeps the
+        /// window's current section.
+        section: Option<String>,
+    },
+    Console,
+    Update,
+    Welcome,
+}
+
+impl OpenRequest {
+    pub fn window_id(&self) -> WindowId {
+        match self {
+            Self::Launcher => WindowId::Launcher,
+            Self::Settings { .. } => WindowId::Settings,
+            Self::Console => WindowId::Console,
+            Self::Update => WindowId::Update,
+            Self::Welcome => WindowId::Welcome,
+        }
+    }
+}
+
+/// Why a window did not open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShellError {
+    /// No window registered for the id.
+    NotRegistered(WindowId),
+    /// The request does not carry the parameters the window takes.
+    WrongRequest(WindowId),
+    /// GPUI refused to open the window.
+    OpenFailed { window: WindowId, message: String },
+}
+
+impl fmt::Display for ShellError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotRegistered(id) => write!(f, "no window is registered as {id:?}"),
+            Self::WrongRequest(id) => write!(f, "the request does not open {id:?}"),
+            Self::OpenFailed { window, message } => {
+                write!(f, "the {window:?} window did not open: {message}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ShellError {}
+
+/// A window the registry opens, focuses and closes.
+pub trait WindowSpec: Render + Sized + 'static {
+    const ID: WindowId;
+    const PRESENTATION: Presentation;
+    /// What the window opens with, such as the settings section.
+    type Params: 'static;
+
+    /// The parameters `request` carries for this window, `None` when it
+    /// names another window.
+    fn params(request: OpenRequest) -> Option<Self::Params>;
+    fn options(params: &Self::Params, cx: &App) -> WindowOptions;
+    fn build(params: Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self;
+    /// The window is open and was asked for again.
+    fn reopen(&mut self, params: Self::Params, window: &mut Window, cx: &mut Context<Self>);
+    /// Whether a close that is not forced may proceed.
+    fn may_close(&self, _cx: &App) -> bool {
+        true
+    }
+    /// Structured state for the control channel's `window.snapshot`.
+    fn snapshot(&self, cx: &App) -> serde_json::Value;
+}

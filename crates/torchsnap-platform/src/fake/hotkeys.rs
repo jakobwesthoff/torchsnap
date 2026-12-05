@@ -1,0 +1,43 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use std::collections::BTreeMap;
+
+use crate::{HotkeyBinding, Hotkeys, PlatformResult};
+
+use super::Fake;
+
+impl Hotkeys for Fake {
+    fn replace(&self, bindings: Vec<HotkeyBinding>) -> BTreeMap<String, String> {
+        let keys: Vec<&str> = bindings
+            .iter()
+            .map(|binding| binding.key.as_str())
+            .collect();
+        // A refused registration is the result, not a failure of the call.
+        self.record("Hotkeys::replace", keys.join(",")).ok();
+        let mut state = self.state();
+        let refused: BTreeMap<String, String> = bindings
+            .iter()
+            .filter_map(|binding| {
+                let reason = state.refused_hotkeys.get(&binding.key)?;
+                Some((binding.key.clone(), reason.clone()))
+            })
+            .collect();
+        state.hotkeys = bindings
+            .into_iter()
+            .filter(|binding| !refused.contains_key(&binding.key))
+            .collect();
+        refused
+    }
+    fn pause(&self) -> PlatformResult<()> {
+        self.record("Hotkeys::pause", "")?;
+        self.state().hotkeys_paused = true;
+        Ok(())
+    }
+    fn resume(&self) -> PlatformResult<()> {
+        self.record("Hotkeys::resume", "")?;
+        self.state().hotkeys_paused = false;
+        Ok(())
+    }
+}

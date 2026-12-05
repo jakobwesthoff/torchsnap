@@ -6,6 +6,8 @@ Date: 2026-10-23
 
 Accepted
 
+Amended by [73. Build the UI in GPUI and split the host into four crates without Tauri](0073-build-the-ui-in-gpui-and-split-the-host-into-four-crates-without-tauri.md)
+
 ## Context
 
 The control API answers from the backend: `status` reports what the

@@ -1,0 +1,22 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Torchsnap's GPUI components and theme. Imports no other Torchsnap
+//! crate (ADR 0073). Components are controlled, take every user-facing
+//! string as a parameter and read colours and sizes from the theme.
+
+pub mod a11y;
+pub mod actions;
+pub mod assets;
+pub mod controls;
+pub mod gallery;
+pub mod icon;
+pub mod layout;
+pub mod markdown;
+pub mod overlay;
+pub mod scroll;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+pub mod text;
+pub mod theme;

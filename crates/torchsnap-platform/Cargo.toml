@@ -1,0 +1,21 @@
+[package]
+name = "torchsnap-platform"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "Torchsnap's operating system services behind traits, with a macOS implementation, recording fakes and an unsupported fallback"
+
+[dependencies]
+auto-launch = "0.6.0"
+global-hotkey = "0.8"
+log = "0.4"
+muda = "0.20.0"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSView", "NSResponder", "NSButton", "NSControl", "NSApplication", "NSRunningApplication", "NSScreen", "NSEvent", "NSGraphics", "NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSPasteboard"] }
+objc2-foundation = "0.3"
+raw-window-handle = "0.6"
+tray-icon = "0.25.1"
+
+[lints.clippy]
+unwrap_used = "deny"

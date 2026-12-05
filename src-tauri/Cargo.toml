@@ -5,8 +5,11 @@ description = "torchsnap"
 authors = ["Jakob Westhoff <jakob@westhoffswelt.de> (https://westhoffswelt.de)"]
 edition = "2024"
 
+# `torchsnap-core` is a member of the root workspace and a path
+# dependency here, so this workspace keeps its own lockfile and the GPUI
+# crates never enter Tauri's dependency graph.
 [workspace]
-members = [".", "../crates/torchsnap-core"]
+members = ["."]
 
 [lib]
 # The `_lib` suffix keeps the lib name apart from the bin name, which

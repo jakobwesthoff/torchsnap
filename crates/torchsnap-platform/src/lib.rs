@@ -1,0 +1,395 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Operating system services for Torchsnap, each behind a trait with a
+//! macOS implementation, a recording fake (`fake`) and an implementation
+//! that refuses every call (`unsupported`). Depends on neither GPUI nor
+//! `torchsnap-core` (ADR 0073).
+//!
+//! The services come in two bundles, by the thread they may run on:
+//!
+//! - [`Platform`] is `Send + Sync`: core threads, the blocking pool and
+//!   the GPUI foreground may all call it.
+//! - [`MainThreadPlatform`] holds the services whose objects AppKit ties to
+//!   the main thread (windows, the Carbon hotkey handler, the status item,
+//!   the key event monitor). It is `!Send`; the app keeps it on the GPUI
+//!   foreground, which is the main thread.
+//!
+//! Events that start in the OS (a hotkey press, a tray click, a second
+//! launch) leave through the sinks in [`PlatformSinks`], given once at
+//! construction. A sink must be cheap and must not block: the app's sinks
+//! post to its main-thread queue.
+
+pub mod fake;
+pub mod geometry;
+#[cfg(target_os = "macos")]
+pub mod macos;
+pub mod unsupported;
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+
+pub use global_hotkey::hotkey::HotKey;
+pub use raw_window_handle::RawWindowHandle;
+
+pub use geometry::{Rect, Screen};
+
+// =========================================================
+// Errors
+// =========================================================
+
+/// Why a platform call did not happen. `operation` names the trait method,
+/// so a log line says what failed without a backtrace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlatformError {
+    /// This platform has no implementation of the call.
+    Unsupported { operation: &'static str },
+    /// A main-thread service was called from another thread.
+    NotMainThread { operation: &'static str },
+    /// The OS refused or the call failed; `message` is for the log.
+    Failed {
+        operation: &'static str,
+        message: String,
+    },
+}
+
+impl PlatformError {
+    pub fn failed(operation: &'static str, message: impl Into<String>) -> Self {
+        Self::Failed {
+            operation,
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for PlatformError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unsupported { operation } => {
+                write!(f, "{operation} is not supported on this platform")
+            }
+            Self::NotMainThread { operation } => {
+                write!(f, "{operation} must run on the main thread")
+            }
+            Self::Failed { operation, message } => write!(f, "{operation} failed: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for PlatformError {}
+
+pub type PlatformResult<T> = Result<T, PlatformError>;
+
+/// Whether the calling thread is the process's main thread, which is
+/// GPUI's foreground thread.
+pub fn is_main_thread() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        objc2::MainThreadMarker::new().is_some()
+    }
+    // TODO: a Linux implementation names the thread that runs the event
+    // loop; until then no thread counts as the main thread.
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+// =========================================================
+// Send + Sync services
+// =========================================================
+
+/// Hands a URL or file to the system: the default browser, the default
+/// app for a file, Finder. Blocks while the system starts the handler, so
+/// callers on the GPUI foreground go through the blocking pool.
+pub trait Opener: Send + Sync {
+    fn open_url(&self, url: &str) -> PlatformResult<()>;
+    fn open_path(&self, path: &Path) -> PlatformResult<()>;
+    fn reveal_path(&self, path: &Path) -> PlatformResult<()>;
+}
+
+/// The general pasteboard, write side only.
+pub trait Clipboard: Send + Sync {
+    fn write_text(&self, text: &str) -> PlatformResult<()>;
+}
+
+/// Launch at login, compatible with the LaunchAgent the Tauri build's
+/// autostart plugin wrote (`~/Library/LaunchAgents/Torchsnap.plist`).
+pub trait LoginItem: Send + Sync {
+    fn is_enabled(&self) -> PlatformResult<bool>;
+    fn set_enabled(&self, enabled: bool) -> PlatformResult<()>;
+}
+
+/// System settings the theme and the components follow, other than the
+/// light or dark appearance, which GPUI reports per window.
+pub trait SystemAppearance: Send + Sync {
+    /// "Reduce motion" in the accessibility settings.
+    fn reduce_motion(&self) -> bool;
+}
+
+/// Files the app ships next to its binary.
+pub trait Resources: Send + Sync {
+    /// `Contents/Resources` of the bundle, an override, or in debug builds
+    /// the checkout. `None` when none of them exists.
+    fn resource_dir(&self) -> Option<PathBuf>;
+}
+
+/// A later launch of the app while one runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForwardedLaunch {
+    pub args: Vec<String>,
+    pub cwd: PathBuf,
+}
+
+/// What this process is after claiming the single-instance endpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstanceRole {
+    /// The first instance: later launches arrive through
+    /// [`PlatformSinks::on_launch`].
+    Primary,
+    /// Another instance runs; forward this launch and exit.
+    Secondary,
+}
+
+/// One running Torchsnap per user. Runs before GPUI starts, so it needs
+/// no main-thread service.
+pub trait SingleInstance: Send + Sync {
+    fn acquire(&self) -> PlatformResult<InstanceRole>;
+    fn forward(&self, launch: &ForwardedLaunch) -> PlatformResult<()>;
+}
+
+/// Swaps an installed bundle for a staged one and relaunches it. The rules
+/// that decide whether an install is allowed live in core; this trait only
+/// moves files and starts processes.
+pub trait BundleInstaller: Send + Sync {
+    /// The bundle the running binary belongs to.
+    fn locate(&self) -> PlatformResult<PathBuf>;
+    /// Replaces `target` with `staged`, asking for administrator rights
+    /// when the user cannot write `target`'s parent.
+    fn install(&self, staged: &Path, target: &Path) -> PlatformResult<()>;
+    fn relaunch(&self, bundle: &Path) -> PlatformResult<()>;
+}
+
+/// An installed application.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoveredApp {
+    pub name: String,
+    pub path: PathBuf,
+    pub bundle_id: Option<String>,
+}
+
+pub trait AppDiscovery: Send + Sync {
+    fn applications(&self) -> PlatformResult<Vec<DiscoveredApp>>;
+}
+
+/// A pane of the system settings app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingsPane {
+    pub name: String,
+    /// What `Opener::open_url` opens to show the pane.
+    pub url: String,
+}
+
+pub trait SettingsDiscovery: Send + Sync {
+    fn panes(&self) -> PlatformResult<Vec<SettingsPane>>;
+}
+
+/// File and app icons as the system draws them.
+pub trait Icons: Send + Sync {
+    /// The icon Finder shows for `path`, as PNG of `size` points square.
+    fn file_icon_png(&self, path: &Path, size: u32) -> PlatformResult<Vec<u8>>;
+}
+
+/// Facts about the running system.
+pub trait SystemInfo: Send + Sync {
+    /// BCP 47 tag of the user's preferred locale.
+    fn locale(&self) -> Option<String>;
+    /// The OS version as dotted numbers, such as `15.4.1`.
+    fn os_version(&self) -> PlatformResult<String>;
+}
+
+// =========================================================
+// Main-thread services
+// =========================================================
+
+/// AppKit calls on a window that GPUI has no API for. The window is named
+/// by its raw handle, so this crate needs no GPUI type.
+pub trait NativeWindow {
+    /// Makes a borderless pop-up: no shadow, stays on deactivation, no
+    /// traffic lights.
+    fn prepare_panel(&self, window: RawWindowHandle) -> PlatformResult<()>;
+    /// Moves and sizes the window in global coordinates (points, origin
+    /// bottom left of the primary screen).
+    fn set_frame(&self, window: RawWindowHandle, frame: Rect) -> PlatformResult<()>;
+    /// Orders the window front and makes it key without activating the
+    /// app, as the launcher needs.
+    fn show_without_activation(&self, window: RawWindowHandle) -> PlatformResult<()>;
+    /// Every screen, the primary one first.
+    fn screens(&self) -> Vec<Screen>;
+    /// The mouse position in global coordinates.
+    fn cursor(&self) -> (f64, f64);
+    /// The primary screen's backing scale factor.
+    fn main_screen_scale(&self) -> f64;
+}
+
+/// Which registered hotkey was pressed: [`HotKey::id`] of its accelerator.
+pub type HotkeyId = u32;
+
+/// A global shortcut to register. `key` names it for the caller, such as
+/// the settings key the accelerator came from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HotkeyBinding {
+    pub key: String,
+    pub accelerator: HotKey,
+}
+
+/// Global shortcuts. Presses leave through [`PlatformSinks::on_hotkey`].
+pub trait Hotkeys {
+    /// Replaces every registration. Returns the keys the OS refused, with
+    /// the reason.
+    fn replace(&self, bindings: Vec<HotkeyBinding>) -> BTreeMap<String, String>;
+    /// Unregisters everything until [`Hotkeys::resume`], so the shortcut
+    /// recorder can capture a combination that is registered.
+    fn pause(&self) -> PlatformResult<()>;
+    fn resume(&self) -> PlatformResult<()>;
+}
+
+/// One entry of the tray menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrayMenuItem {
+    Item { id: String, label: String },
+    Separator,
+}
+
+/// What the user did with the tray icon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrayEvent {
+    LeftClick,
+    MenuItem { id: String },
+}
+
+/// The status item. Events leave through [`PlatformSinks::on_tray`].
+pub trait Tray {
+    /// Shows the icon (a template PNG) with `menu`, replacing any earlier
+    /// icon and menu.
+    fn show(&self, icon_png: &[u8], menu: Vec<TrayMenuItem>) -> PlatformResult<()>;
+    fn set_label(&self, id: &str, label: &str) -> PlatformResult<()>;
+    fn set_visible(&self, id: &str, visible: bool) -> PlatformResult<()>;
+}
+
+/// The physical key of a key event, which GPUI's `Keystroke` lacks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct KeyCode(pub u16);
+
+/// Watches key events while the shortcut recorder records.
+pub trait KeyCapture {
+    fn begin(&self) -> PlatformResult<()>;
+    fn end(&self);
+    /// The key code of the latest key-down event since `begin`.
+    fn current_key(&self) -> Option<KeyCode>;
+}
+
+// =========================================================
+// Bundles
+// =========================================================
+
+/// Where events that start in the OS go. Given once at construction,
+/// since the OS-side handlers are process-wide and installed once.
+#[derive(Clone)]
+pub struct PlatformSinks {
+    pub on_hotkey: Arc<dyn Fn(HotkeyId) + Send + Sync>,
+    pub on_tray: Arc<dyn Fn(TrayEvent) + Send + Sync>,
+    pub on_launch: Arc<dyn Fn(ForwardedLaunch) + Send + Sync>,
+}
+
+impl PlatformSinks {
+    /// Sinks that drop every event, for tests and tools.
+    pub fn discard() -> Self {
+        Self {
+            on_hotkey: Arc::new(|_| {}),
+            on_tray: Arc::new(|_| {}),
+            on_launch: Arc::new(|_| {}),
+        }
+    }
+}
+
+/// The `Send + Sync` services.
+#[derive(Clone)]
+pub struct Platform {
+    pub opener: Arc<dyn Opener>,
+    pub clipboard: Arc<dyn Clipboard>,
+    pub login_item: Arc<dyn LoginItem>,
+    pub appearance: Arc<dyn SystemAppearance>,
+    pub resources: Arc<dyn Resources>,
+    pub single_instance: Arc<dyn SingleInstance>,
+    pub bundle: Arc<dyn BundleInstaller>,
+    pub app_discovery: Arc<dyn AppDiscovery>,
+    pub settings_discovery: Arc<dyn SettingsDiscovery>,
+    pub icons: Arc<dyn Icons>,
+    pub system: Arc<dyn SystemInfo>,
+}
+
+/// The services that live on the main thread.
+#[derive(Clone)]
+pub struct MainThreadPlatform {
+    pub window: Rc<dyn NativeWindow>,
+    pub hotkeys: Rc<dyn Hotkeys>,
+    pub tray: Rc<dyn Tray>,
+    pub key_capture: Rc<dyn KeyCapture>,
+}
+
+impl Platform {
+    /// Every service refuses with [`PlatformError::Unsupported`].
+    pub fn unsupported() -> Self {
+        let unsupported = Arc::new(unsupported::Unsupported);
+        Self {
+            opener: unsupported.clone(),
+            clipboard: unsupported.clone(),
+            login_item: unsupported.clone(),
+            appearance: unsupported.clone(),
+            resources: unsupported.clone(),
+            single_instance: unsupported.clone(),
+            bundle: unsupported.clone(),
+            app_discovery: unsupported.clone(),
+            settings_discovery: unsupported.clone(),
+            icons: unsupported.clone(),
+            system: unsupported,
+        }
+    }
+}
+
+thread_local! {
+    /// The main-thread services of the thread that installed them. Only
+    /// the main thread installs any, so other threads see `None`.
+    static MAIN_THREAD_PLATFORM: RefCell<Option<MainThreadPlatform>> = const { RefCell::new(None) };
+}
+
+impl MainThreadPlatform {
+    /// Makes these services the calling thread's, for code that runs on
+    /// the main thread without a handle to them: a host callback core makes
+    /// synchronously during start. Replaces an earlier installation.
+    pub fn install(self) {
+        MAIN_THREAD_PLATFORM.with_borrow_mut(|slot| *slot = Some(self));
+    }
+
+    /// The services the calling thread installed, if any.
+    pub fn current() -> Option<Self> {
+        MAIN_THREAD_PLATFORM.with_borrow(Clone::clone)
+    }
+
+    /// Every service refuses with [`PlatformError::Unsupported`].
+    pub fn unsupported() -> Self {
+        let unsupported = Rc::new(unsupported::Unsupported);
+        Self {
+            window: unsupported.clone(),
+            hotkeys: unsupported.clone(),
+            tray: unsupported.clone(),
+            key_capture: unsupported,
+        }
+    }
+}

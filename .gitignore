@@ -24,11 +24,11 @@ dist-ssr
 *.sln
 *.sw?
 
-# Repo-root `target/` holds the staging dir for bundled
-# gadgets (`target/bundled-gadgets/`, populated by
-# `just stage-bundled-gadgets`). Cargo does not use this
-# directory because all Rust crates live under `src-tauri/`
-# or `gadgets/*/` with their own `target/` dirs.
+# Repo-root `target/` is the build directory of the root
+# Cargo workspace (the GPUI crates) and also holds the staging
+# dir for bundled gadgets (`target/bundled-gadgets/`,
+# populated by `just stage-bundled-gadgets`). `src-tauri/` and
+# `gadgets/` keep their own `target/` dirs.
 /target/
 
 # Rust build artifacts — the gadget workspace owns a single

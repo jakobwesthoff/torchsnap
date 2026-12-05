@@ -1,0 +1,8 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Fakes of the ports and the platform for tests of models and windows,
+//! behind the `test-support` feature.
+
+pub mod mock_launcher;
