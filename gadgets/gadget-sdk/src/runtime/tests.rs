@@ -690,10 +690,10 @@ fn a_search_answers_rows_with_their_actions_encoded() {
     )
     .expect("the rows pass the host's validator")
     .value
-    .items;
+    .into_items();
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].title, "count 0 prefix Some(\"=\")");
-    let primary = rows[0].actions.primary.as_ref().expect("primary action");
+    assert_eq!(rows[0].title(), "count 0 prefix Some(\"=\")");
+    let primary = rows[0].actions().primary.as_ref().expect("primary action");
     assert_eq!(primary.command, "\"Bump\"");
 }
 

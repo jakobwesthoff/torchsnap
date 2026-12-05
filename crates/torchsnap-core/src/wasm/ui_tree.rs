@@ -161,19 +161,22 @@ pub(crate) fn convert_answer(
                 ui_records.extend(repair_record("rows", &checked));
                 let entries: Vec<ScoredEntry> = checked
                     .value
-                    .items
+                    .into_items()
                     .into_iter()
-                    .map(|item| ScoredEntry {
-                        id: item.key,
-                        title: item.title,
-                        subtitle: item.subtitle,
-                        icon: item
-                            .icon
-                            .and_then(|icon| gate_icon(icon, gadget_id, app_icons, &mut warnings)),
-                        score: item.score,
-                        title_positions: Utf16Positions(item.title_highlights),
-                        subtitle_positions: Utf16Positions(item.subtitle_highlights),
-                        actions: entry_actions(item.actions),
+                    .map(|item| {
+                        let item = item.into_parts();
+                        ScoredEntry {
+                            id: item.key,
+                            title: item.title,
+                            subtitle: item.subtitle,
+                            icon: item.icon.and_then(|icon| {
+                                gate_icon(icon, gadget_id, app_icons, &mut warnings)
+                            }),
+                            score: item.score,
+                            title_positions: Utf16Positions(item.title_highlights),
+                            subtitle_positions: Utf16Positions(item.subtitle_highlights),
+                            actions: entry_actions(item.actions),
+                        }
                     })
                     .collect();
                 Some(entries)
@@ -195,7 +198,7 @@ pub(crate) fn convert_answer(
         Some(tree) => match validate_inline(&tree, &Caps::HOST) {
             Ok(checked) => {
                 ui_records.extend(repair_record("inline view", &checked));
-                let inline = checked.value;
+                let inline = checked.value.into_parts();
                 let content = inline
                     .content
                     .map_icons(&mut |icon| gate_icon(icon, gadget_id, app_icons, &mut warnings));

@@ -467,7 +467,7 @@ mod tests {
         let encoded = ui::encode_results(&rows, |command| Ok(format!("{command:?}")));
         let checked =
             ui::validate_results(&encoded.tree, &ui::Caps::HOST).expect("the rows validate");
-        assert_eq!(checked.value.items.len(), 1, "{:?}", checked.diagnostics);
+        assert_eq!(checked.value.items().len(), 1, "{:?}", checked.diagnostics);
     }
 
     #[test]

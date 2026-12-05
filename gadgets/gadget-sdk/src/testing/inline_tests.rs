@@ -80,13 +80,10 @@ fn validate_gives_the_inline_view_the_host_would_show() {
 
     assert!(checked.rows.is_none(), "no rows tree, no part in the list");
     let inline = checked.inline.expect("an inline view");
-    assert_eq!(
-        (inline.key.as_str(), inline.title.as_str()),
-        ("result", "4")
-    );
-    assert_eq!(inline.score, 1_000);
-    assert_eq!(content_text(&inline.content), ["4", "2+2"]);
-    assert!(inline.actions.primary.is_some() && inline.actions.copy.is_some());
+    assert_eq!((inline.key(), inline.title()), ("result", "4"));
+    assert_eq!(inline.score(), 1_000);
+    assert_eq!(content_text(inline.content()), ["4", "2+2"]);
+    assert!(inline.actions().primary.is_some() && inline.actions().copy.is_some());
     assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
 }
 
@@ -98,8 +95,8 @@ fn validate_gives_the_rows_the_host_would_list() {
     let checked = validate(&response).expect("the host takes the answer");
 
     let rows = checked.rows.expect("a rows tree");
-    assert_eq!(rows.items.len(), 1);
-    assert_eq!(rows.items[0].title, "A row");
+    assert_eq!(rows.items().len(), 1);
+    assert_eq!(rows.items()[0].title(), "A row");
     assert!(checked.inline.is_none());
 }
 
@@ -111,7 +108,7 @@ fn validate_reports_the_repairs_the_host_makes() {
     let checked = validate(&response).expect("a repair is no refusal");
 
     let inline = checked.inline.expect("an inline view");
-    assert_eq!(content_text(&inline.content), ["4", "2+2"]);
+    assert_eq!(content_text(inline.content()), ["4", "2+2"]);
     assert_eq!(
         checked
             .diagnostics

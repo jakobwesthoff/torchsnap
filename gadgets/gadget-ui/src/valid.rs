@@ -192,8 +192,39 @@ impl<I> ValidNode<I> {
 }
 
 /// An inline view that passed the validator.
+///
+/// Only this crate builds or changes one, like a [`ValidNode`]. The host
+/// reads it through the accessors and takes it apart with
+/// [`ValidInline::into_parts`].
+///
+/// ```compile_fail
+/// // The fields are private, so no code outside the crate can give a
+/// // valid view the blank title the validator refuses.
+/// use torchsnap_gadget_ui::ui::{self, Caps};
+/// let wire = ui::inline("result", "4", ui::text("4"))
+///     .scored(900)
+///     .encode_with(|_: &u8| unreachable!("no actions"))
+///     .expect("encodes");
+/// let mut valid = ui::validate_inline(&wire, &Caps::HOST).expect("valid").value;
+/// valid.title = String::new();
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidInline<I> {
+    pub(crate) key: String,
+    pub(crate) title: String,
+    /// 0 to 1 000.
+    pub(crate) score: u32,
+    /// The commands are the strings the gadget encoded its messages to.
+    pub(crate) actions: Actions<String>,
+    pub(crate) content: ValidNode<I>,
+}
+
+/// The parts of a [`ValidInline`], as [`ValidInline::into_parts`] returns
+/// them. Nothing takes them back, so building one forges nothing. The
+/// content stays a [`ValidNode`].
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ValidInlineParts<I> {
     pub key: String,
     pub title: String,
     /// 0 to 1 000.
@@ -204,6 +235,41 @@ pub struct ValidInline<I> {
 }
 
 impl<I> ValidInline<I> {
+    /// The key the gadget gave the view, after cleaning.
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    /// Cleaned, never blank.
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// 0 to 1 000.
+    pub fn score(&self) -> u32 {
+        self.score
+    }
+
+    /// The commands are the strings the gadget encoded its messages to.
+    pub fn actions(&self) -> &Actions<String> {
+        &self.actions
+    }
+
+    pub fn content(&self) -> &ValidNode<I> {
+        &self.content
+    }
+
+    /// The view's parts, for a host that moves them into its own types.
+    pub fn into_parts(self) -> ValidInlineParts<I> {
+        ValidInlineParts {
+            key: self.key,
+            title: self.title,
+            score: self.score,
+            actions: self.actions,
+            content: self.content,
+        }
+    }
+
     /// The same inline with every icon of its content passed through
     /// `resolve`.
     pub fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidInline<J> {
@@ -218,8 +284,44 @@ impl<I> ValidInline<I> {
 }
 
 /// One row of a results tree that passed the validator.
+///
+/// Only this crate builds or changes one. The host reads it through the
+/// accessors and takes it apart with [`ValidItem::into_parts`].
+///
+/// ```compile_fail
+/// // The fields are private, so no code outside the crate can put
+/// // together a row whose title the validator never cleaned.
+/// use torchsnap_gadget_ui::{Actions, Icon, ui};
+/// let _forged: ui::ValidItem<Icon> = ui::ValidItem {
+///     key: "row".to_owned(),
+///     title: "\u{202e}unclean".to_owned(),
+///     subtitle: None,
+///     score: 1_000,
+///     title_highlights: Vec::new(),
+///     subtitle_highlights: Vec::new(),
+///     keywords: Vec::new(),
+///     icon: None,
+///     actions: Actions::new(),
+/// };
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidItem<I> {
+    pub(crate) key: String,
+    pub(crate) title: String,
+    pub(crate) subtitle: Option<String>,
+    pub(crate) score: u32,
+    pub(crate) title_highlights: Vec<u32>,
+    pub(crate) subtitle_highlights: Vec<u32>,
+    pub(crate) keywords: Vec<String>,
+    pub(crate) icon: Option<I>,
+    pub(crate) actions: Actions<String>,
+}
+
+/// The parts of a [`ValidItem`], as [`ValidItem::into_parts`] returns
+/// them. Nothing takes them back, so building one forges nothing.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ValidItemParts<I> {
     pub key: String,
     pub title: String,
     pub subtitle: Option<String>,
@@ -231,13 +333,98 @@ pub struct ValidItem<I> {
     pub actions: Actions<String>,
 }
 
+impl<I> ValidItem<I> {
+    /// The key the gadget gave the row, after cleaning. No two rows of
+    /// one results tree share it.
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    /// Cleaned, never blank.
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub fn subtitle(&self) -> Option<&str> {
+        self.subtitle.as_deref()
+    }
+
+    pub fn score(&self) -> u32 {
+        self.score
+    }
+
+    /// Offsets into the title in UTF-16 units.
+    pub fn title_highlights(&self) -> &[u32] {
+        &self.title_highlights
+    }
+
+    /// Offsets into the subtitle in UTF-16 units.
+    pub fn subtitle_highlights(&self) -> &[u32] {
+        &self.subtitle_highlights
+    }
+
+    pub fn keywords(&self) -> &[String] {
+        &self.keywords
+    }
+
+    pub fn icon(&self) -> Option<&I> {
+        self.icon.as_ref()
+    }
+
+    /// The commands are the strings the gadget encoded its messages to.
+    pub fn actions(&self) -> &Actions<String> {
+        &self.actions
+    }
+
+    /// The row's parts, for a host that moves them into its own types.
+    pub fn into_parts(self) -> ValidItemParts<I> {
+        ValidItemParts {
+            key: self.key,
+            title: self.title,
+            subtitle: self.subtitle,
+            score: self.score,
+            title_highlights: self.title_highlights,
+            subtitle_highlights: self.subtitle_highlights,
+            keywords: self.keywords,
+            icon: self.icon,
+            actions: self.actions,
+        }
+    }
+}
+
 /// A results tree that passed the validator.
+///
+/// Only this crate builds one, so its rows are the ones the validator
+/// kept, within the caps and with no key twice.
+///
+/// ```compile_fail
+/// // The field is private, so no code outside the crate can join the
+/// // rows of two valid results into one that holds the key `a` twice.
+/// use torchsnap_gadget_ui::ui::{self, Caps};
+/// let rows = [ui::item("a", "A").scored(1)];
+/// let encoded = ui::encode_results(&rows, |_: &u8| unreachable!("no actions"));
+/// let valid = || ui::validate_results(&encoded.tree, &Caps::HOST).expect("valid").value;
+/// let _forged = ui::ValidResults {
+///     items: valid().into_items().into_iter().chain(valid().into_items()).collect(),
+/// };
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidResults<I> {
-    pub items: Vec<ValidItem<I>>,
+    pub(crate) items: Vec<ValidItem<I>>,
 }
 
 impl<I> ValidResults<I> {
+    /// The rows in the gadget's order.
+    pub fn items(&self) -> &[ValidItem<I>] {
+        &self.items
+    }
+
+    /// The rows in the gadget's order, for a host that moves them into
+    /// its own types.
+    pub fn into_items(self) -> Vec<ValidItem<I>> {
+        self.items
+    }
+
     /// The same rows with every icon passed through `resolve`. A row
     /// whose icon `resolve` refuses stays and has no icon.
     pub fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidResults<J> {

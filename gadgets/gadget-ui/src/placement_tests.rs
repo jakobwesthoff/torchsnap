@@ -97,6 +97,33 @@ fn a_calculator_style_inline_decodes_whole() {
 }
 
 #[test]
+fn a_valid_inline_reads_through_its_accessors_and_parts() {
+    let wire = ui::inline("result", "4", ui::content::value("4", "2+2"))
+        .primary("Copy to Clipboard", "copy")
+        .scored(700)
+        .encode_with(|message| Ok((*message).to_owned()))
+        .expect("encodes");
+    let inline = inline_ok(&wire).value;
+    let actions = Actions::new().primary("Copy to Clipboard", "copy".to_owned());
+
+    assert_eq!(
+        (inline.key(), inline.title(), inline.score()),
+        ("result", "4", 700)
+    );
+    assert_eq!(inline.actions(), &actions);
+    assert_eq!(inline.content().path(), "/");
+    let content = inline.content().clone();
+
+    let parts = inline.into_parts();
+    assert_eq!(
+        (parts.key.as_str(), parts.title.as_str(), parts.score),
+        ("result", "4", 700)
+    );
+    assert_eq!(parts.actions, actions);
+    assert_eq!(parts.content, content);
+}
+
+#[test]
 fn the_root_of_an_inline_must_be_an_inline() {
     let mut wire = inline_wire(good_props(), vec![text_node("x")]);
     wire.nodes[0].kind = "ts.stack".into();
@@ -552,6 +579,58 @@ fn rows_survive_encoding_and_validation_field_for_field() {
     assert_eq!(items[1].key, "a");
     assert_eq!(items[1].score, 0);
     assert_eq!(items[1].actions, Actions::new());
+}
+
+#[test]
+fn valid_rows_read_through_their_accessors_and_parts() {
+    let rows = vec![
+        ui::item("b", "Beta")
+            .subtitle("Second")
+            .icon(Icon::HeroIcon("heroicons:bolt".into()))
+            .keywords(["x", "y"])
+            .title_highlights(vec![0, 2])
+            .subtitle_highlights(vec![1])
+            .primary("Open", 1u8)
+            .scored(900),
+        ui::item("a", "Alpha").scored(0),
+    ];
+    let encoded = ui::encode_results(&rows, |message| Ok(message.to_string()));
+    let results = results_ok(&encoded.tree).value;
+    let primary = Actions::new().primary("Open", "1".to_owned());
+
+    let [full, bare] = results.items() else {
+        panic!("expected two rows, got {results:?}");
+    };
+    assert_eq!(
+        (full.key(), full.title(), full.subtitle(), full.score()),
+        ("b", "Beta", Some("Second"), 900)
+    );
+    assert_eq!(full.icon(), Some(&Icon::HeroIcon("heroicons:bolt".into())));
+    assert_eq!(full.keywords(), ["x", "y"]);
+    assert_eq!(full.title_highlights(), [0, 2]);
+    assert_eq!(full.subtitle_highlights(), [1]);
+    assert_eq!(full.actions(), &primary);
+    assert_eq!(
+        (bare.key(), bare.subtitle(), bare.icon(), bare.score()),
+        ("a", None, None, 0)
+    );
+    assert!(bare.keywords().is_empty() && bare.title_highlights().is_empty());
+    assert_eq!(bare.actions(), &Actions::new());
+
+    let read = results.items().to_vec();
+    let items = results.into_items();
+    assert_eq!(items, read, "into_items hands out the rows items() reads");
+    let parts = items.into_iter().next().expect("two rows").into_parts();
+    assert_eq!(
+        (parts.key.as_str(), parts.title.as_str(), parts.score),
+        ("b", "Beta", 900)
+    );
+    assert_eq!(parts.subtitle.as_deref(), Some("Second"));
+    assert_eq!(parts.icon, Some(Icon::HeroIcon("heroicons:bolt".into())));
+    assert_eq!(parts.keywords, ["x", "y"]);
+    assert_eq!(parts.title_highlights, [0, 2]);
+    assert_eq!(parts.subtitle_highlights, [1]);
+    assert_eq!(parts.actions, primary);
 }
 
 #[test]

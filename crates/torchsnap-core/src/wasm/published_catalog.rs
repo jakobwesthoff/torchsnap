@@ -79,15 +79,18 @@ pub fn catalog_entries_from_tree(tree: &WireTree) -> Result<ConvertedCatalog, Re
     let repairs = repair_record("catalog", &checked);
     let entries = checked
         .value
-        .items
+        .into_items()
         .into_iter()
-        .map(|item| CatalogEntry {
-            id: item.key,
-            title: item.title,
-            subtitle: item.subtitle,
-            icon: item.icon.map(entry_icon),
-            keywords: item.keywords,
-            actions: entry_actions(item.actions),
+        .map(|item| {
+            let item = item.into_parts();
+            CatalogEntry {
+                id: item.key,
+                title: item.title,
+                subtitle: item.subtitle,
+                icon: item.icon.map(entry_icon),
+                keywords: item.keywords,
+                actions: entry_actions(item.actions),
+            }
         })
         .collect();
     Ok(ConvertedCatalog { entries, repairs })

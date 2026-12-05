@@ -307,7 +307,7 @@ mod tests {
         validate_results(&wire_of(tree), &Caps::HOST)
             .expect("the rows pass the host's validator")
             .value
-            .items
+            .into_items()
     }
 
     /// One row through the whole encoding, as the host receives it.
@@ -331,15 +331,15 @@ mod tests {
         )
         .expect("encodes");
 
-        let primary = encoded.actions.primary.clone().expect("primary kept");
+        let primary = encoded.actions().primary.clone().expect("primary kept");
         assert_eq!(primary.label.as_deref(), Some("Open"));
         assert_eq!(
             data::decode::<Command>(&primary.command),
             Ok(Command::Open("https://example.com".into()))
         );
-        let copy = encoded.actions.copy.expect("copy kept");
+        let copy = encoded.actions().copy.clone().expect("copy kept");
         assert_eq!(copy.label, None);
-        assert!(encoded.actions.secondary.is_none());
+        assert!(encoded.actions().secondary.is_none());
     }
 
     #[test]
@@ -352,13 +352,13 @@ mod tests {
                 .scored(7),
         )
         .expect("encodes");
-        assert_eq!(encoded.key, "a");
-        assert_eq!(encoded.title, "Title a");
-        assert_eq!(encoded.subtitle.as_deref(), Some("Sub"));
-        assert_eq!(encoded.icon, Some(Icon::Emoji("x".into())));
-        assert_eq!(encoded.score, 7);
-        assert_eq!(encoded.title_highlights, vec![0]);
-        assert_eq!(encoded.subtitle_highlights, vec![1, 2]);
+        assert_eq!(encoded.key(), "a");
+        assert_eq!(encoded.title(), "Title a");
+        assert_eq!(encoded.subtitle(), Some("Sub"));
+        assert_eq!(encoded.icon(), Some(&Icon::Emoji("x".into())));
+        assert_eq!(encoded.score(), 7);
+        assert_eq!(encoded.title_highlights(), [0]);
+        assert_eq!(encoded.subtitle_highlights(), [1, 2]);
     }
 
     #[test]
@@ -370,7 +370,7 @@ mod tests {
 
         let results = valid_items(&response);
         assert_eq!(results.len(), 1);
-        assert_eq!(results[0].key, "good");
+        assert_eq!(results[0].key(), "good");
         assert_eq!(errors.len(), 1);
         assert!(errors[0].contains("cannot encode"), "{}", errors[0]);
     }
@@ -401,7 +401,7 @@ mod tests {
         validate_results(&wire_of(tree), &Caps::HOST)
             .expect("valid")
             .value
-            .items
+            .into_items()
     }
 
     #[test]
@@ -415,7 +415,7 @@ mod tests {
         assert_eq!(tree.nodes[0].kind, "ts.results");
         assert_eq!(tree.nodes[0].children, vec![1, 2]);
         let items = valid_items_of(&tree);
-        let keys: Vec<(&str, u32)> = items.iter().map(|i| (i.key.as_str(), i.score)).collect();
+        let keys: Vec<(&str, u32)> = items.iter().map(|i| (i.key(), i.score())).collect();
         assert_eq!(keys, [("b", 5), ("a", 9)]);
     }
 
@@ -431,10 +431,10 @@ mod tests {
         assert!(response.results.is_none(), "no rows tree");
         let tree = response.inline.expect("an inline tree");
         let checked = ui::validate_inline(&wire_of(&tree), &Caps::HOST).expect("valid inline");
-        assert_eq!(checked.value.key, "result");
-        assert_eq!(checked.value.title, "4");
-        assert_eq!(checked.value.score, 1000);
-        let primary = checked.value.actions.primary.expect("primary");
+        assert_eq!(checked.value.key(), "result");
+        assert_eq!(checked.value.title(), "4");
+        assert_eq!(checked.value.score(), 1000);
+        let primary = checked.value.actions().primary.clone().expect("primary");
         assert_eq!(primary.label.as_deref(), Some("Copy to Clipboard"));
         assert_eq!(
             data::decode::<Command>(&primary.command),
@@ -479,13 +479,13 @@ mod tests {
 
         assert_eq!(scored.score, 42);
         let encoded = encode_scored(scored).expect("encodes");
-        assert_eq!(encoded.key, "k");
-        assert_eq!(encoded.subtitle.as_deref(), Some("Su"));
-        assert_eq!(encoded.icon, Some(Icon::HeroIcon("globe-alt".into())));
-        assert_eq!(encoded.subtitle_highlights, vec![1]);
+        assert_eq!(encoded.key(), "k");
+        assert_eq!(encoded.subtitle(), Some("Su"));
+        assert_eq!(encoded.icon(), Some(&Icon::HeroIcon("globe-alt".into())));
+        assert_eq!(encoded.subtitle_highlights(), [1]);
         assert_eq!(
             encoded
-                .actions
+                .actions()
                 .primary
                 .clone()
                 .expect("primary")
@@ -493,7 +493,7 @@ mod tests {
                 .as_deref(),
             Some("Open")
         );
-        assert!(encoded.actions.copy.is_some());
+        assert!(encoded.actions().copy.is_some());
     }
 
     #[allow(deprecated)]
@@ -518,7 +518,7 @@ mod tests {
 
         assert_eq!(
             encoded
-                .actions
+                .actions()
                 .primary
                 .clone()
                 .expect("primary")
@@ -528,7 +528,7 @@ mod tests {
         );
         assert_eq!(
             encoded
-                .actions
+                .actions()
                 .secondary
                 .clone()
                 .expect("secondary")

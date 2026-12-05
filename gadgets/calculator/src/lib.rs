@@ -869,16 +869,14 @@ mod tests {
 
         let inline = inline_of(&gadget, "2+2");
 
-        assert_eq!(
-            (inline.key.as_str(), inline.title.as_str()),
-            ("result", "4")
-        );
-        assert_eq!(inline.score, 1_000);
-        assert_eq!(testing::content_text(&inline.content), ["4", "2+2"]);
-        let primary = inline.actions.primary.as_ref().expect("Enter copies");
+        assert_eq!((inline.key(), inline.title()), ("result", "4"));
+        assert_eq!(inline.score(), 1_000);
+        assert_eq!(testing::content_text(inline.content()), ["4", "2+2"]);
+        let actions = inline.actions();
+        let primary = actions.primary.as_ref().expect("Enter copies");
         assert_eq!(primary.label.as_deref(), Some("Copy to Clipboard"));
-        assert!(inline.actions.copy.is_some(), "Cmd+C copies");
-        assert!(inline.actions.secondary.is_none());
+        assert!(actions.copy.is_some(), "Cmd+C copies");
+        assert!(actions.secondary.is_none());
     }
 
     #[test]
@@ -887,8 +885,8 @@ mod tests {
 
         let inline = inline_of(&gadget, "2<3");
 
-        assert_eq!(inline.title, "true");
-        let ui::ValidKind::Stack { children, .. } = inline.content.kind() else {
+        assert_eq!(inline.title(), "true");
+        let ui::ValidKind::Stack { children, .. } = inline.content().kind() else {
             panic!("the value and its expression stand in a stack");
         };
         let ui::ValidKind::Text { tone, .. } = children[0].kind() else {
@@ -901,7 +899,7 @@ mod tests {
     fn a_number_answers_in_the_normal_tone() {
         let gadget = started();
         let inline = inline_of(&gadget, "6*7");
-        let ui::ValidKind::Stack { children, .. } = inline.content.kind() else {
+        let ui::ValidKind::Stack { children, .. } = inline.content().kind() else {
             panic!("the value and its expression stand in a stack");
         };
         let ui::ValidKind::Text { tone, .. } = children[0].kind() else {

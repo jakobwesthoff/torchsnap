@@ -78,7 +78,10 @@ pub mod ui {
     };
     pub use crate::report::{Caps, Checked, Diagnostic, DiagnosticKind, Refusal, RefusalKind};
     pub use crate::text::{clean_block_text, clean_text, is_blank};
-    pub use crate::valid::{ValidInline, ValidItem, ValidKind, ValidNode, ValidResults};
+    pub use crate::valid::{
+        ValidInline, ValidInlineParts, ValidItem, ValidItemParts, ValidKind, ValidNode,
+        ValidResults,
+    };
     pub use crate::validate::{validate_content, validate_inline, validate_results};
 
     /// The identity of an item or an inline view within one result list.
