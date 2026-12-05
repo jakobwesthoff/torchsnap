@@ -18,6 +18,16 @@ by the million while a test compiles a component.
 test can make a delete fail. It gives the permissions back when dropped,
 so the temporary directory can still be removed.
 
+`compile_cache::dir_for` gives the tests of gadget bridges one compile-cache
+directory per WASM content, under `test-compile-cache` next to the `deps`
+directory of the running test executable. A bridge writes the compiled
+component to its cache directory, and a directory of its own per test would
+compile the same fixture into a new file each time. The caller's closure
+compiles the content into the directory once per process, under a lock per
+content, before the first test gets the path. A cache directory holds one
+content, because a cache removes the other compiled files in its
+directory.
+
 ## Getting started
 
 1. Add the crate as a dev-dependency.

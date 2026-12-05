@@ -33,7 +33,7 @@ and `cargo torchsnap pack`).
 | `torchsnap-install` | Gadget installation: the queue, staging, the permission review, replace, undo and uninstall. |
 | `torchsnap-control` | The control server: JSON-RPC over a Unix socket that drives a running app. |
 | `torchsnap-updates` | The updater (feed, download, signature check, extraction, update state machine) and the welcome state. |
-| `torchsnap-test-support` | Helpers shared by the tests of the crates: a capturing logger and a read-only directory guard. Dev-dependency only. |
+| `torchsnap-test-support` | Helpers shared by the tests of the crates: a capturing logger, a read-only directory guard and the compile-cache directories that gadget bridge tests share. Dev-dependency only. |
 | `torchsnap-platform` | One trait per operating system service, a recording fake, an `Unsupported` implementation and the macOS implementation. |
 | `torchsnap-markdown` | The Markdown subset parsed into blocks, with the link rule. No UI toolkit. |
 | `torchsnap-ui` | GPUI components, theme, text editing and the Markdown view. |

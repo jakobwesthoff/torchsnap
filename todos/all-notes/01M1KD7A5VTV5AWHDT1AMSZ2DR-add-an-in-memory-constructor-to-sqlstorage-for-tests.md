@@ -14,6 +14,15 @@ Scope: `crates/torchsnap-core/src/storage/sql_storage.rs`, plus optional migrati
 of test helpers across the crate. This is a test-ergonomics and
 test-speed change; no production behaviour changes.
 
+## Measured value (2026-11-25)
+
+The `sql_storage_tests` module (65 tests) writes 0.03 GB per run of the
+unit tests of `torchsnap-storage` (0.02 GB after the settings and compile
+cache changes of the same day), 2 % of what all tests of the workspace write
+per run. That is the whole saving of converting those tests, so the todo
+is a test-ergonomics change first. Its `guest_sql` neighbours stay on disk:
+their tests assert on file size and WAL bounds.
+
 ## Background
 
 `SqlStorage` (`crates/torchsnap-core/src/storage/sql_storage.rs`) has

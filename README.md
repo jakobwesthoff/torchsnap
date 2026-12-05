@@ -207,6 +207,21 @@ instead is costly: one ten-run loop over a module of 238 tests wrote
 `CARGO_MANIFEST_DIR` set; the other variables cargo sets for a test run
 (`CARGO_PKG_*`, `CARGO_BIN_EXE_*`) are not set.
 
+Tests keep data off the disk where the test does not look at the disk.
+`FileSettingsStore::open` takes a `Durability`: the app passes `Synced`
+(the settings file is fsynced on every save, the only `sync_all` in the
+production sources), and the two tests that save hundreds of times to
+check the file's content pass `Unsynced`. Tests of gadget bridges share one
+compile-cache directory per gadget content under
+`target/<profile>/test-compile-cache/`
+(`torchsnap_test_support::compile_cache::dir_for`) instead of compiling
+the fixture into a fresh temporary directory each time. One run of a
+module wrote, before and after (2026-11-25, nothing else running):
+gadget-runtime `bridge::` 0.29 and 0.01 GB, `bundled_gadget_wasm` 0.17 and
+0.03 GB, settings `store::` 0.26 and 0.02 GB, app `adapters::` 0.15 and
+0.04 GB. Tests of persistence, WAL and file layout (`guest_sql`, the
+`SqlStorage` tests) stay on temporary directories.
+
 Two more practices keep build output down. `.kache.toml` leaves test
 executables out of kache's store, since an executable of a changed crate
 never hits the cache ([Test executables and
