@@ -58,7 +58,7 @@ mod mascot_data;
 mod mascot_lifecycle;
 pub mod placement;
 pub mod results;
-#[cfg(test)]
+#[cfg(all(test, feature = "visual-tests"))]
 mod screenshots;
 pub mod session;
 mod window;

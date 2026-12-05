@@ -52,7 +52,7 @@ mod window;
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "visual-tests"))]
 mod screenshots;
 
 /// The key context of the window root.

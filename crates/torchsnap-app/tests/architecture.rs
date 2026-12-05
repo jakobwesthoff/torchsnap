@@ -529,6 +529,40 @@ fn no_selectable_text_type_exists() {
     assert!(offenders.is_empty(), "{offenders:#?}");
 }
 
+/// The attribute that keeps a window's pixel-exact screenshot tests out
+/// of `cargo test --workspace`: they run only from `just test-visual`.
+const SCREENSHOT_GATE: &str = "#[cfg(all(test, feature = \"visual-tests\"))]";
+
+/// The `mod screenshots;` declarations of `text` whose line above is not
+/// the [`SCREENSHOT_GATE`], as 1-based line numbers.
+fn ungated_screenshot_modules(text: &str) -> Vec<usize> {
+    let lines: Vec<&str> = text.lines().collect();
+    lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.trim() == "mod screenshots;")
+        .filter(|(index, _)| {
+            index
+                .checked_sub(1)
+                .is_none_or(|above| lines[above].trim() != SCREENSHOT_GATE)
+        })
+        .map(|(index, _)| index + 1)
+        .collect()
+}
+
+#[test]
+fn every_screenshot_module_of_the_app_sits_behind_the_visual_tests_feature() {
+    let offenders: Vec<String> = rust_files(&crate_dir("torchsnap-app").join("src"))
+        .into_iter()
+        .flat_map(|file| {
+            ungated_screenshot_modules(&read(&file))
+                .into_iter()
+                .map(move |line| format!("{}:{line}", file.display()))
+        })
+        .collect();
+    assert!(offenders.is_empty(), "{offenders:#?}");
+}
+
 #[test]
 fn every_rust_file_starts_with_the_mpl_header() {
     let offenders: Vec<PathBuf> = all_crate_files()
@@ -790,6 +824,23 @@ mod planted {
             graph.entry((*to).to_owned()).or_default();
         }
         graph
+    }
+
+    #[test]
+    fn a_screenshot_module_gated_only_by_test_is_caught() {
+        let text = "pub mod results;\n#[cfg(test)]\nmod screenshots;\n";
+        assert_eq!(ungated_screenshot_modules(text), [3]);
+    }
+
+    #[test]
+    fn a_screenshot_module_without_any_attribute_is_caught() {
+        assert_eq!(ungated_screenshot_modules("mod screenshots;\n"), [1]);
+    }
+
+    #[test]
+    fn a_screenshot_module_behind_the_visual_tests_feature_passes() {
+        let text = format!("{SCREENSHOT_GATE}\nmod screenshots;\n");
+        assert!(ungated_screenshot_modules(&text).is_empty());
     }
 
     #[test]

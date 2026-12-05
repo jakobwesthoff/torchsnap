@@ -363,8 +363,8 @@ slice of a module under `crates/torchsnap-ui/src/gallery/`, listed in
 `SOURCES` in `gallery/mod.rs` (its module documentation has the steps).
 
 `just test-visual` renders every story in light and dark and the
-screenshot tests of the launcher and the developer console of
-`torchsnap-app` (`windows/*/screenshots.rs`), and compares
+screenshot tests of the windows of `torchsnap-app`
+(`windows/*/screenshots.rs`), and compares
 each image with the PNG tracked in the crate's `tests/references/`. A
 story `Button` / `primary` has the references `button-primary-light.png`
 and `button-primary-dark.png`. The comparison is pixel-exact unless a call
@@ -375,8 +375,10 @@ rendered image in `target/screenshots/`, with the differing pixels in red.
 The renderer is GPUI's Metal one, drawing into an off-screen texture, so
 the recipe needs a Mac with Metal. No window opens and a locked screen
 does not matter.
-The UI crate's tests sit behind the `visual-tests` feature, so `cargo test
---workspace` skips them, and the recipe is not part of `just fullcycle`.
+The visual tests of both crates sit behind a `visual-tests` feature, so
+`cargo test --workspace` skips them, and the recipe is not part of `just
+fullcycle`. `just check` and `just lint` compile and lint them with the
+feature on.
 
 After you change a component, run `just test-visual-update`, look at the
 changed PNGs and commit them with the change. The recipe also deletes

@@ -20,7 +20,7 @@ pub mod words;
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "visual-tests"))]
 mod screenshots;
 
 use std::rc::Rc;

@@ -14,6 +14,7 @@ test-workspace:
 # Check that the root workspace compiles, tests and examples included
 check-workspace:
     cargo check --workspace --all-targets
+    cargo check --package torchsnap-app --package torchsnap-ui --all-targets --features torchsnap-app/visual-tests,torchsnap-ui/visual-tests
 
 # Lint the root workspace (clippy in debug and release, then the colour-literal scan)
 lint-workspace: lint-workspace-clippy lint-workspace-release lint-workspace-colours
@@ -21,6 +22,7 @@ lint-workspace: lint-workspace-clippy lint-workspace-release lint-workspace-colo
 # Lint the root workspace with clippy, including test targets
 lint-workspace-clippy:
     cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy --package torchsnap-app --package torchsnap-ui --all-targets --features torchsnap-app/visual-tests,torchsnap-ui/visual-tests -- -D warnings
 
 # The release profile compiles without `debug_assertions`, so code under
 # `#[cfg(not(debug_assertions))]` is only checked here, and an import used
@@ -69,7 +71,7 @@ fmt-check-workspace:
 # the red-marked differences of a failure, in `target/screenshots/`.
 test-visual:
     cargo test --package torchsnap-ui --features visual-tests --test visual
-    cargo test --package torchsnap-app --lib screenshots
+    cargo test --package torchsnap-app --features visual-tests --lib screenshots
 
 # Accept the current rendering as the references and delete the ones no
 # story or window produces any more. Review the changed PNGs before
@@ -80,7 +82,7 @@ test-visual:
 # Accept the current rendering as the new references
 test-visual-update:
     TORCHSNAP_UPDATE_REFERENCES=1 cargo test --package torchsnap-ui --features visual-tests --test visual every_story
-    TORCHSNAP_UPDATE_REFERENCES=1 cargo test --package torchsnap-app --lib screenshots -- --skip a_changed_rendering --skip the_tolerance
+    TORCHSNAP_UPDATE_REFERENCES=1 cargo test --package torchsnap-app --features visual-tests --lib screenshots -- --skip a_changed_rendering --skip the_tolerance
 
 # The control channel against the built binary, on a throw-away profile.
 # The binary runs with `window-screenshot`, GPUI's `test-support` renderer,

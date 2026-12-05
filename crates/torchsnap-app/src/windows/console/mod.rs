@@ -929,7 +929,7 @@ impl ConsoleWindow {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "visual-tests"))]
 mod screenshots;
 #[cfg(test)]
 mod tests;
