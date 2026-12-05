@@ -450,7 +450,7 @@ impl<I> ValidCollection<I> {
     }
 }
 
-impl ValidCollection<crate::Icon> {
+impl<I> ValidCollection<I> {
     /// What the host shows of a matcher list for `query`; `None` for a
     /// list the gadget filters itself, for a window, since the host holds
     /// only part of the list, and for a list the matcher filtered already.

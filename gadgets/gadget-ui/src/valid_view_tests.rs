@@ -711,6 +711,24 @@ fn the_matcher_never_matches_an_inert_slot_and_keeps_the_indices() {
 }
 
 #[test]
+fn the_matcher_filters_a_collection_whatever_its_icon_type() {
+    let view = ok(&wire(
+        ui::list("Fruit")
+            .filter_matcher()
+            .item(ui::item("a", "Apple"))
+            .item(ui::item("b", "Banana")),
+    ))
+    .value
+    .map_icons(&mut |_| Some("host icon"));
+    let filtered = view
+        .collection()
+        .expect("kept")
+        .filter_by("ban")
+        .expect("a matcher list");
+    assert_eq!(filtered.sections[0].items[0].index, 1);
+}
+
+#[test]
 fn accessories_decode_and_the_fourth_is_dropped() {
     let row = ui::item("p", "Parcel")
         .accessory(Accessory::text("3 kg"))
