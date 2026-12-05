@@ -609,6 +609,23 @@ mod tests {
         )
     }
 
+    /// [`gated`] that also tells `started` its own number when it starts.
+    fn gated_reporting(
+        kind: Kind,
+        stop: Stop,
+        started: &mpsc::Sender<usize>,
+        number: usize,
+    ) -> (Work, Probe) {
+        let (mut work, probe) = gated(kind, stop);
+        let inner = work.future;
+        let started = started.clone();
+        work.future = Box::pin(async move {
+            started.send(number).expect("the test listens");
+            inner.await
+        });
+        (work, probe)
+    }
+
     /// A command worker that ends when it is told to, as the real one
     /// does, and reports the end.
     fn killable_command() -> (Work, Probe) {
@@ -781,8 +798,12 @@ mod tests {
             probe.wait_started();
             probes.push(probe);
         }
-        for _ in 0..2 {
-            let (work, probe) = gated(Kind::Http, Stop::Drop);
+        // The two waiting tasks ask for a permit in whichever order the
+        // threads run them, so which of them gets the freed permit is not
+        // fixed. Both report to one channel.
+        let (first_to_run, order) = mpsc::channel();
+        for n in 4..6 {
+            let (work, probe) = gated_reporting(Kind::Http, Stop::Drop, &first_to_run, n);
             h.table.start(work, None).expect("starts");
             probes.push(probe);
         }
@@ -793,7 +814,12 @@ mod tests {
 
         probes[0].finish_with(body_of(1));
 
-        probes[4].wait_started();
+        let next_in_line = order.recv_timeout(WAIT).expect("a waiting request starts");
+        assert!(
+            order.try_recv().is_err(),
+            "one freed permit started two requests"
+        );
+        probes[next_in_line].wait_started();
     }
 
     #[tokio::test(flavor = "multi_thread")]
